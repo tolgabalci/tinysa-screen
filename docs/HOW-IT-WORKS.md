@@ -163,7 +163,9 @@ built-in groups to start with, after any bands saved by earlier versions (`saved
 - **The span picker** (`SpanPicker`, its arithmetic in `FrequencyChart`): the chart is logarithmic, a decade the
   same width anywhere, as radio charts are drawn, so 100 kHz to 6 GHz fits and a 26 MHz band is still a hand's width
   when zoomed. Its bands (`ChartBand.all`), each with what it's for and where (Americas, Europe, worldwide), go in up
-  to six lanes, the first free one in order of start, so overlapping bands stack. A dragged end snaps to the nearest
+  to six lanes, the first free one in order of start, so overlapping bands stack. A box shows its band's symbol and
+  the longest of its names that fits (`ChartBand.names`: the whole name, without its brackets, then without the word
+  the symbol says), else the symbol alone. A dragged end snaps to the nearest
   edge of a band shown within 10 points, holds it until dragged 24 points away, and is otherwise rounded to a step of
   a thousandth of what the chart shows (a 1, 2 or 5). The range shown is the analyzer's by its model
   (`AnalyzerRange`), from the name it gives over USB, or its USB product when another program feeds its pictures. Set
