@@ -116,113 +116,6 @@ extension PeakHold {
   }
 }
 
-/// Where the labels written beside peaks go, and which are away from their peaks, with an arrow to show whose they are.
-public enum PeakLabels {
-  public struct Place: Equatable, Sendable {
-    public var rect: CGRect
-    /// Away from its peak: an arrow from it to the peak's top says whose it is.
-    public var away: Bool
-  }
-
-  /// Places for labels of `sizes` for peaks whose tops are at `tops`, inside `bounds`, top-down, taken in `order` (the
-  /// oldest peak's first, so a newer one gives way). Beside its top, right or left, or just above it, where that's
-  /// clear of the labels placed, their arrows and every peak's top (the graph's lines may go under it). Else the best
-  /// spot nearby: touching its top (within `near` of it, `gap` × 2.5, and clearly nearer its own top than any other, by
-  /// `gap` × 2), with no arrow, which reads as the peak's; or far enough for an arrow to show its line as well as its
-  /// head (`gap` × 5 at least), the arrow short and angled or upright (a level one, sideways, counts four times as
-  /// long, a shallow one half as long again; below the top a quarter longer than above), passing behind no label.
-  /// Nothing in between: an arrow too short to see is only its head. Else beside it all the same. Close, over the
-  /// graph, beats clear and far.
-  public static func place(
-    _ sizes: [CGSize], at tops: [CGPoint], order: [Int]? = nil, within bounds: CGRect, gap: CGFloat
-  ) -> [Place] {
-    var places = sizes.map { Place(rect: CGRect(origin: .zero, size: $0), away: false) }
-    var taken: [CGRect] = []
-    var arrows: [(from: CGPoint, to: CGPoint)] = []
-    let (near, shortestArrow) = (gap * 2.5, gap * 5)
-    func distance(_ rect: CGRect, _ point: CGPoint) -> CGFloat {
-      let (from, _) = arrow(from: rect, to: point)
-      return hypot(point.x - from.x, point.y - from.y)
-    }
-    for i in order ?? Array(sizes.indices) where i < sizes.count && i < tops.count {
-      let (size, top) = (sizes[i], tops[i])
-      func fits(_ rect: CGRect) -> Bool {
-        bounds.contains(rect) && !taken.contains { $0.intersects(rect) }
-          && !tops.contains { rect.insetBy(dx: -3, dy: -3).contains($0) }
-          && !arrows.contains { crosses($0.from, $0.to, rect.insetBy(dx: -1, dy: -1)) }
-      }
-      let beside = [
-        CGRect(x: top.x + gap, y: top.y - size.height / 2, width: size.width, height: size.height),
-        CGRect(x: top.x - gap - size.width, y: top.y - size.height / 2, width: size.width, height: size.height),
-        CGRect(x: top.x - size.width / 2, y: top.y - gap - size.height, width: size.width, height: size.height),
-      ]
-      var place = beside.first(where: fits).map { Place(rect: $0, away: false) }
-      if place == nil {
-        var best: (cost: CGFloat, place: Place)?
-        let (stepX, stepY) = (max(size.width / 8, 2), max(size.height / 6, 2))
-        for row in -36...36 {
-          for column in -36...36 {
-            let center = CGPoint(x: top.x + CGFloat(column) * stepX, y: top.y + CGFloat(row) * stepY)
-            let rect = inside(
-              CGRect(
-                x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height),
-              bounds)
-            let length = distance(rect, top)
-            // Touching its own top, the nearest to it: the peak's, no arrow. Too far to touch, too near for an arrow:
-            // neither.
-            let touching =
-              length <= near && !tops.indices.contains { $0 != i && distance(rect, tops[$0]) <= length + 2 * gap }
-            guard touching || length >= shortestArrow else { continue }
-            let (from, to) = arrow(from: rect, to: top)
-            let steep = abs(to.y - from.y) / max(length, 1)  // 0 level, 1 upright
-            var cost =
-              touching ? length : length * (steep < 0.42 ? 4 : steep < 0.7 ? 1.5 : 1) * (rect.minY > top.y ? 1.25 : 1)
-            cost += 0.001 * CGFloat(abs(row) + abs(column))  // equal costs: the nearer spot
-            guard cost < best?.cost ?? .infinity, fits(rect),
-              touching || !taken.contains(where: { crosses(from, to, $0.insetBy(dx: 0.5, dy: 0.5)) })
-            else { continue }
-            best = (cost, Place(rect: rect, away: !touching))
-          }
-        }
-        place = best?.place
-      }
-      let chosen = place ?? Place(rect: inside(beside[0], bounds), away: false)
-      places[i] = chosen
-      taken.append(chosen.rect)
-      if chosen.away { arrows.append(arrow(from: chosen.rect, to: top)) }
-    }
-    return places
-  }
-
-  /// Whether the line from `a` to `b` passes through `rect` (a stretch of it inside, not a touch of an edge).
-  static func crosses(_ a: CGPoint, _ b: CGPoint, _ rect: CGRect) -> Bool {
-    var (low, high): (CGFloat, CGFloat) = (0, 1)
-    let (dx, dy) = (b.x - a.x, b.y - a.y)
-    for (p, q) in [(-dx, a.x - rect.minX), (dx, rect.maxX - a.x), (-dy, a.y - rect.minY), (dy, rect.maxY - a.y)] {
-      if p == 0 {
-        if q <= 0 { return false }
-        continue
-      }
-      let t = q / p
-      if p < 0 { low = max(low, t) } else { high = min(high, t) }
-      if low >= high { return false }
-    }
-    return true
-  }
-
-  /// The arrow from a label away from its peak: from the label's edge nearest the peak's top to that top.
-  public static func arrow(from rect: CGRect, to top: CGPoint) -> (from: CGPoint, to: CGPoint) {
-    (CGPoint(x: min(max(top.x, rect.minX), rect.maxX), y: min(max(top.y, rect.minY), rect.maxY)), top)
-  }
-
-  private static func inside(_ rect: CGRect, _ bounds: CGRect) -> CGRect {
-    var rect = rect
-    rect.origin.x = min(max(rect.minX, bounds.minX), max(bounds.maxX - rect.width, bounds.minX))
-    rect.origin.y = min(max(rect.minY, bounds.minY), max(bounds.maxY - rect.height, bounds.minY))
-    return rect
-  }
-}
-
 /// The peak hold drawn into a picture of the screen (a GIF's frames, a screenshot), as the window draws it over the
 /// screen: the held trace, a line in the hold's colour edged in black; with the peaks listed, each high peak's number
 /// in a tag of that colour and the readouts in a black box edged in it, where the window puts them; else beside each
@@ -262,8 +155,9 @@ struct PeakPicture {
     lineHeight = Int((CTFontGetAscent(font) + CTFontGetDescent(font) + CTFontGetLeading(font)).rounded(.up))
   }
 
-  /// What the hold covers, in its colours; 0 where it leaves the screen as it is.
-  func pixels(for state: PeakHold.State) -> [UInt32] {
+  /// What the hold covers, in its colours; 0 where it leaves the screen as it is. `memory`: where the labels went in
+  /// the picture before (a GIF's moment before), which they keep where they can.
+  func pixels(for state: PeakHold.State, memory: LabelMemory? = nil) -> [UInt32] {
     var pixels = [UInt32](repeating: 0, count: width * height)
     drawLine(state, into: &pixels)
     switch look.readouts {
@@ -279,7 +173,7 @@ struct PeakPicture {
       }
       if look.readouts == .box { drawReadouts(state, into: &pixels) }
     case .labels:
-      drawLabels(state, into: &pixels)
+      drawLabels(state, memory: memory, into: &pixels)
     }
     return pixels
   }
@@ -332,8 +226,24 @@ struct PeakPicture {
     drawBox(lines, x: x, y: y, width: box.width, padding: padding, edge: color, into: &pixels)
   }
 
-  /// Each peak's label beside it, inside the graph.
-  private func drawLabels(_ state: PeakHold.State, into pixels: inout [UInt32]) {
+  /// Each peak's label by it (above it, where there's room), inside the graph.
+  private func drawLabels(_ state: PeakHold.State, memory: LabelMemory?, into pixels: inout [UInt32]) {
+    let layout = labelLayout(state, memory: memory)
+    for (place, top) in zip(layout.places, layout.tops) {
+      if let start = place.arrowStart { drawArrow((start, top), into: &pixels) }
+    }
+    for (lines, place) in zip(layout.lines, layout.places) {
+      let rect = place.rect
+      drawBox(
+        lines, x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), padding: layout.padding,
+        edge: look.labelColor.pixel, centred: true, into: &pixels)
+    }
+  }
+
+  /// The peaks' labels, their words, their peaks' tops and where they go, in the picture's pixels.
+  func labelLayout(
+    _ state: PeakHold.State, memory: LabelMemory? = nil
+  ) -> (lines: [[String]], tops: [CGPoint], places: [PeakLabels.Place], padding: Int) {
     let padding = 2 * scale
     let labels = state.peaks.map { $0.label(locale: locale, timeZone: timeZone) }
     let sizes = labels.map { lines in
@@ -351,16 +261,17 @@ struct PeakPicture {
       (state.peaks[$0].time ?? .distantPast, state.peaks[$0].number)
         < (state.peaks[$1].time ?? .distantPast, state.peaks[$1].number)
     }
-    let places = PeakLabels.place(sizes, at: tops, order: order, within: graph, gap: CGFloat(4 * scale))
-    for (place, top) in zip(places, tops) where place.away {
-      drawArrow(PeakLabels.arrow(from: place.rect, to: top), into: &pixels)
+    // The held line, which labels keep off where they can.
+    let trace = state.rows.enumerated().map { i, row -> CGPoint? in
+      guard let row else { return nil }
+      let point = center(state.graph.left + i, row)
+      return CGPoint(x: point.x, y: point.y)
     }
-    for (lines, place) in zip(labels, places) {
-      let rect = place.rect
-      drawBox(
-        lines, x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), padding: padding,
-        edge: look.labelColor.pixel, centred: true, into: &pixels)
-    }
+    let places = PeakLabels.place(
+      sizes, at: tops, order: order, within: graph, gap: CGFloat(4 * scale), trace: trace,
+      previous: memory?.previous(for: state) ?? [])
+    memory?.remember(places, for: state)
+    return (labels, tops, places, padding)
   }
 
   /// A line in the labels' colour from a label to its peak's top, its head there.

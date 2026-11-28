@@ -1,0 +1,670 @@
+import CoreGraphics
+import Foundation
+
+/// Where the labels written by peaks go, and the arrows from those away from their peaks. A label sits right above its
+/// peak, centred on it, where the graph has room: the way a chart labels its peaks. Where that spot is taken, the
+/// label goes higher, still centred, with an arrow straight down from the middle of its bottom edge to the peak; only
+/// where no such spot is clear does it move aside, a little at first (the peak still right under it reads as its own,
+/// no arrow), then further with an arrow; beside the peak next, and below it last. An arrow starts at the middle of
+/// the label's side facing the peak, never at a corner; no arrow crosses another or passes behind a label, a label
+/// moving further out with a longer arrow instead. Labels keep clear of each other, of every peak's top and, where
+/// they can, of the held line itself.
+///
+/// Each label's spots are priced once (how far each is from the label's first choice), then neighbours are placed
+/// together, a few at a time in every order (the order given first, the oldest peak's, so a newer one gives way where
+/// it costs the same), the cheapest arrangement kept: two peaks too close for one label each right above them do
+/// better side by side, each with its own short arrow, than one right above and the other's label far off. A label
+/// keeps its spot of last time while that's clear, moving only for a clearly better one or to make room for another.
+public enum PeakLabels {
+  public struct Place: Equatable, Sendable {
+    public var rect: CGRect
+    /// Where its arrow to the peak starts, the middle of its side facing the peak: nil when it's right by its peak
+    /// and needs none.
+    public var arrowStart: CGPoint?
+    /// Away from its peak: an arrow from it to the peak's top says whose it is.
+    public var away: Bool { arrowStart != nil }
+    /// No spot was clear of the other labels (a crowd too thick): this one is the least in the way.
+    var unclear = false
+
+    public init(rect: CGRect, arrowStart: CGPoint? = nil) {
+      self.rect = rect
+      self.arrowStart = arrowStart
+    }
+  }
+
+  /// A spot considered for a label: where it goes, where its arrow starts if it needs one, and its price.
+  struct Spot {
+    var rect: CGRect
+    var start: CGPoint?
+    var cost: CGFloat
+  }
+
+  /// What a spot's price starts from, the label's first choice free: right above its peak, centred.
+  enum Price {
+    static let centredHigher: CGFloat = 100
+    static let shiftedTouching: CGFloat = 150
+    static let shiftedArrow: CGFloat = 200
+    static let besideTouching: CGFloat = 300
+    static let besideArrow: CGFloat = 400
+    static let below: CGFloat = 600
+    /// For each column of the held line a label covers.
+    static let covering: CGFloat = 2
+    /// Off a label's spot of last time, while it's clear (below nothing for one right above its peak): the label stays
+    /// put unless another spot is better by more (right above its peak again, from higher up), or another label needs
+    /// the room.
+    static let staying: CGFloat = 80
+    /// A label with no spot clear of the others.
+    static let unplaced: CGFloat = 10_000
+  }
+
+  /// Places for labels of `sizes` for peaks whose tops are at `tops`, inside `bounds`, top-down, taken in `order`
+  /// (the oldest peak's first, so a newer one gives way). `gap`: the room between a label and its peak right by it; an
+  /// arrow is 5 gaps long at least, so its line shows as well as its head. `trace`: the held line's points (nil where
+  /// it breaks), which labels keep off where they can. `previous`: each label's place last time, if it had one.
+  public static func place(
+    _ sizes: [CGSize], at tops: [CGPoint], order: [Int]? = nil, within bounds: CGRect, gap: CGFloat,
+    trace: [CGPoint?] = [], previous: [CGRect?] = []
+  ) -> [Place] {
+    let count = min(sizes.count, tops.count)
+    var labels: [Int] = []
+    var listed = [Bool](repeating: false, count: count)
+    for i in order ?? Array(0..<count) where i >= 0 && i < count && !listed[i] {
+      listed[i] = true
+      labels.append(i)
+    }
+    let line = Line(trace, within: bounds)
+    var spots = [[Spot]](repeating: [], count: count)
+    var kept = [Spot?](repeating: nil, count: count)
+    for i in labels {
+      let was = i < previous.count ? previous[i] : nil
+      (spots[i], kept[i]) = Self.spots(i, size: sizes[i], tops: tops, within: bounds, gap: gap, line: line, was: was)
+    }
+    var layout = Layout(tops: tops, gap: gap, count: count)
+    for group in groups(labels, tops: tops, sizes: sizes) {
+      var best: (cost: CGFloat, chosen: [Spot?])?
+      // First, the labels where they were (those still clear of each other), the new ones placed around them: what
+      // another order must beat, so that a label moves only for a clearly better layout.
+      if group.contains(where: { kept[$0] != nil }) {
+        var trial = layout
+        var cost: CGFloat = 0
+        for i in group {
+          guard let spot = kept[i], trial.fits(spot, for: i) else { continue }
+          trial.chosen[i] = spot
+          cost += spot.cost
+        }
+        for i in group where trial.chosen[i] == nil {
+          cost += trial.choose(i, from: spots[i], size: sizes[i], within: bounds)
+        }
+        best = (cost, trial.chosen)
+      }
+      for order in orders(group, tops: tops) {
+        var trial = layout
+        var cost: CGFloat = 0
+        for (k, i) in order.enumerated() {
+          cost += trial.choose(i, from: spots[i], size: sizes[i], within: bounds)
+          // No better than the best so far even if each label left kept its place of last time.
+          if cost - CGFloat(order.count - k - 1) * Price.staying >= best?.cost ?? .infinity { break }
+        }
+        if cost < best?.cost ?? .infinity { best = (cost, trial.chosen) }
+      }
+      if let best { layout.chosen = best.chosen }
+    }
+    layout.improve(labels, spots: spots, sizes: sizes)
+    if labels.contains(where: { (layout.chosen[$0]?.cost ?? 0) >= Price.unplaced }) {
+      layout.settle(labels, spots: spots)
+      layout.improve(labels, spots: spots, sizes: sizes)
+    }
+    // A crowd still not clear: its labels in a row, in the order of their peaks across, so that no two arrows cross.
+    for group in groups(labels, tops: tops, sizes: sizes)
+    where group.contains(where: { (layout.chosen[$0]?.cost ?? 0) >= Price.unplaced }) {
+      layout.row(group, sizes: sizes, within: bounds, line: line)
+    }
+    return sizes.indices.map { i in
+      guard i < count, let spot = layout.chosen[i] else { return Place(rect: CGRect(origin: .zero, size: sizes[i])) }
+      var place = Place(rect: spot.rect, arrowStart: spot.start)
+      place.unclear = spot.cost >= Price.unplaced
+      return place
+    }
+  }
+
+  /// The labels in groups of neighbours (peaks closer than their labels' widths, one to the next), in the order of
+  /// their first label.
+  static func groups(_ labels: [Int], tops: [CGPoint], sizes: [CGSize]) -> [[Int]] {
+    var parent = Dictionary(uniqueKeysWithValues: labels.map { ($0, $0) })
+    func root(_ i: Int) -> Int {
+      var i = i
+      while let next = parent[i], next != i { i = next }
+      return i
+    }
+    for (k, i) in labels.enumerated() {
+      for j in labels[(k + 1)...] where abs(tops[i].x - tops[j].x) < sizes[i].width + sizes[j].width {
+        let (a, b) = (root(i), root(j))
+        if a != b { parent[b] = a }
+      }
+    }
+    var groups: [[Int]] = []
+    var index: [Int: Int] = [:]
+    for i in labels {
+      let r = root(i)
+      if let k = index[r] {
+        groups[k].append(i)
+      } else {
+        index[r] = groups.count
+        groups.append([i])
+      }
+    }
+    return groups
+  }
+
+  /// The orders to try a group in: the order given first, then every other for a few labels; for more, the tallest
+  /// peak's first, and across the graph either way.
+  static func orders(_ group: [Int], tops: [CGPoint]) -> [[Int]] {
+    guard group.count > 1 else { return [group] }
+    if group.count <= 4 { return permutations(group) }
+    return [
+      group, group.sorted { (tops[$0].y, $0) < (tops[$1].y, $1) }, group.sorted { (tops[$0].x, $0) < (tops[$1].x, $1) },
+      group.sorted { (tops[$0].x, $0) > (tops[$1].x, $1) },
+    ]
+  }
+
+  /// Every order of `items`, theirs first.
+  static func permutations(_ items: [Int]) -> [[Int]] {
+    guard items.count > 1 else { return [items] }
+    var all: [[Int]] = []
+    for (k, first) in items.enumerated() {
+      var rest = items
+      rest.remove(at: k)
+      for tail in permutations(rest) { all.append([first] + tail) }
+    }
+    return all
+  }
+
+  /// The labels placed so far, and what a spot must keep clear of them.
+  struct Layout {
+    let tops: [CGPoint]
+    let gap: CGFloat
+    var chosen: [Spot?]
+
+    init(tops: [CGPoint], gap: CGFloat, count: Int) {
+      self.tops = tops
+      self.gap = gap
+      chosen = Array(repeating: nil, count: count)
+    }
+
+    /// The room kept between two labels, and between a label and another's arrow.
+    var margin: CGFloat { max(1, gap / 2) }
+
+    /// Puts label `i` at its cheapest spot clear of those placed, and says what it cost. With none clear, the
+    /// cheapest clear of the other labels at least, priced high so that any spot clear later replaces it.
+    mutating func choose(_ i: Int, from spots: [Spot], size: CGSize, within bounds: CGRect) -> CGFloat {
+      if let spot = spots.first(where: { fits($0, for: i) }) {
+        chosen[i] = spot
+        return spot.cost
+      }
+      let above = CGRect(
+        x: tops[i].x - size.width / 2, y: tops[i].y - gap - size.height, width: size.width, height: size.height)
+      var spot =
+        spots.first(where: { clearOfLabels($0, for: i) }) ?? spots.first
+        ?? Spot(rect: inside(above, bounds), start: nil, cost: 0)
+      spot.cost += Price.unplaced
+      chosen[i] = spot
+      return spot.cost
+    }
+
+    /// Clear of every other label placed and its arrow, its own arrow behind no label and across no arrow.
+    func fits(_ spot: Spot, for i: Int) -> Bool {
+      for j in chosen.indices where j != i {
+        guard let other = chosen[j] else { continue }
+        if !Self.apart(spot, tops[i], other, tops[j], margin: margin) { return false }
+      }
+      return true
+    }
+
+    func clearOfLabels(_ spot: Spot, for i: Int) -> Bool {
+      for j in chosen.indices where j != i {
+        if let other = chosen[j], spot.rect.intersects(other.rect) { return false }
+      }
+      return true
+    }
+
+    /// Two spots that can both be taken: the labels apart, neither on the other's arrow, the arrows not crossing.
+    static func apart(_ a: Spot, _ aTop: CGPoint, _ b: Spot, _ bTop: CGPoint, margin: CGFloat) -> Bool {
+      if a.rect.insetBy(dx: -margin, dy: -margin).intersects(b.rect) { return false }
+      if let start = b.start, crosses(start, bTop, a.rect.insetBy(dx: -margin / 2, dy: -margin / 2)) { return false }
+      if let start = a.start {
+        if crosses(start, aTop, b.rect.insetBy(dx: -margin / 2, dy: -margin / 2)) { return false }
+        if let other = b.start, intersects(start, aTop, other, bTop) { return false }
+      }
+      return true
+    }
+
+    /// Better spots, once all are placed: each label alone at its best spot clear of the others, then neighbours
+    /// together, a pair at a time, where that costs less (twin peaks: side by side, each with a short arrow).
+    mutating func improve(_ labels: [Int], spots: [[Spot]], sizes: [CGSize]) {
+      for _ in 0..<3 {
+        var better = false
+        for i in labels {
+          guard let current = chosen[i] else { continue }
+          chosen[i] = nil
+          if let spot = spots[i].first(where: { fits($0, for: i) }), spot.cost < current.cost - 0.01 {
+            chosen[i] = spot
+            better = true
+          } else {
+            chosen[i] = current
+          }
+        }
+        for (k, i) in labels.enumerated() {
+          for j in labels[(k + 1)...] {
+            guard let a = chosen[i], let b = chosen[j], a.cost + b.cost >= Price.centredHigher else { continue }
+            guard abs(tops[i].x - tops[j].x) < sizes[i].width + sizes[j].width else { continue }
+            chosen[i] = nil
+            chosen[j] = nil
+            if let pair = bestPair(i, j, spots: spots, under: a.cost + b.cost - 0.01) {
+              chosen[i] = pair.0
+              chosen[j] = pair.1
+              better = true
+            } else {
+              chosen[i] = a
+              chosen[j] = b
+            }
+          }
+        }
+        if !better { break }
+      }
+    }
+
+    /// Labels left with no spot clear of the others (a crowd): each moved in turn to the spot that blocks the fewest
+    /// others, the cheapest of those, and the ones it blocks moved next, until none is left or the moves run out.
+    mutating func settle(_ labels: [Int], spots: [[Spot]]) {
+      var moved = [Int](repeating: -10, count: chosen.count)
+      for step in 0..<(labels.count * 8) {
+        guard let i = labels.first(where: { (chosen[$0]?.cost ?? 0) >= Price.unplaced }) else { return }
+        var best: (blocked: [Int], spot: Spot)?
+        for spot in spots[i].prefix(600) {
+          var blocked: [Int] = []
+          for j in chosen.indices where j != i {
+            guard let other = chosen[j], !Self.apart(spot, tops[i], other, tops[j], margin: margin) else { continue }
+            blocked.append(j)
+            if blocked.count >= (best?.blocked.count ?? .max) { break }
+          }
+          guard blocked.count < (best?.blocked.count ?? .max) else { continue }
+          // Not straight back over a label just moved, which would only move this one again.
+          guard !blocked.contains(where: { step - moved[$0] < 2 }) else { continue }
+          best = (blocked, spot)
+          if blocked.isEmpty { break }
+        }
+        guard let best else { return }
+        chosen[i] = best.spot
+        moved[i] = step
+        for j in best.blocked { chosen[j]?.cost += Price.unplaced }
+      }
+    }
+
+    /// The labels of `group` side by side in a row, in the order of their peaks across the graph and centred on them,
+    /// each with its arrow from the middle of the edge facing them: no two arrows can cross. The nearest row clear of
+    /// the other labels: above the group's highest peak, else below its lowest. Left as they were when none is clear.
+    mutating func row(_ group: [Int], sizes: [CGSize], within bounds: CGRect, line: Line) {
+      let across = group.sorted { (tops[$0].x, $0) < (tops[$1].x, $1) }
+      let spacing = margin + 1
+      let width = across.reduce(CGFloat(0)) { $0 + sizes[$1].width } + CGFloat(across.count - 1) * spacing
+      guard width <= bounds.width, let height = across.map({ sizes[$0].height }).max() else { return }
+      let middle = across.reduce(CGFloat(0)) { $0 + tops[$1].x } / CGFloat(across.count)
+      let left = min(max(middle - width / 2, bounds.minX), bounds.maxX - width)
+      let highest = across.map { tops[$0].y }.min() ?? 0
+      let lowest = across.map { tops[$0].y }.max() ?? 0
+      var rows: [CGFloat] = []
+      var y = highest - gap * 5 - height
+      while y >= bounds.minY - 1e-6 && rows.count < 16 {
+        rows.append(y)
+        y -= height / 4
+      }
+      y = lowest + gap * 5
+      while y + height <= bounds.maxY + 1e-6 && rows.count < 48 {
+        rows.append(y)
+        y += height / 4
+      }
+      let before = chosen
+      for i in group { chosen[i] = nil }
+      for top in rows {
+        var x = left
+        var placed: [(Int, Spot)] = []
+        for i in across {
+          let rect = CGRect(x: x, y: top, width: sizes[i].width, height: sizes[i].height)
+          x += sizes[i].width + spacing
+          guard let spot = PeakLabels.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line),
+            fits(spot, for: i)
+          else { break }
+          chosen[i] = spot
+          placed.append((i, spot))
+        }
+        if placed.count == across.count { return }
+        for (i, _) in placed { chosen[i] = nil }
+      }
+      chosen = before
+    }
+
+    /// The cheapest pair of spots for `i` and `j` together, clear of the others, if any costs less than `limit`.
+    func bestPair(_ i: Int, _ j: Int, spots: [[Spot]], under limit: CGFloat) -> (Spot, Spot)? {
+      let most = 48
+      let first = Array(spots[i].lazy.filter { fits($0, for: i) }.prefix(most))
+      let second = Array(spots[j].lazy.filter { fits($0, for: j) }.prefix(most))
+      guard let cheapest = second.first?.cost else { return nil }
+      var best: (cost: CGFloat, pair: (Spot, Spot))?
+      for a in first {
+        if a.cost + cheapest >= (best?.cost ?? limit) { break }
+        for b in second {
+          let cost = a.cost + b.cost
+          if cost >= (best?.cost ?? limit) { break }
+          if Self.apart(a, tops[i], b, tops[j], margin: margin) {
+            best = (cost, (a, b))
+            break
+          }
+        }
+      }
+      return best?.pair
+    }
+  }
+
+  /// The spots for label `i`, cheapest first: each inside the graph, over no peak's top, priced by where it is from
+  /// the peak (right above it, centred, costs nothing) and how much of the held line it covers. `was`: its place
+  /// last time, cheaper by what staying is worth.
+  static func spots(
+    _ i: Int, size: CGSize, tops: [CGPoint], within bounds: CGRect, gap: CGFloat, line: Line, was: CGRect? = nil
+  ) -> (all: [Spot], kept: Spot?) {
+    let top = tops[i]
+    let (width, height) = (size.width, size.height)
+    let shortest = gap * 5
+    let stepX = max(2, width / 8)
+    let stepY = max(2, height / 8)
+    var spots: [Spot] = []
+    spots.reserveCapacity(1500)
+    var seen = Set<Int64>()
+    func key(_ rect: CGRect) -> Int64 {
+      (Int64((rect.minX * 4).rounded()) << 32) ^ (Int64((rect.minY * 4).rounded()) & 0xFFFF_FFFF)
+    }
+    func consider(_ rect: CGRect) {
+      guard seen.insert(key(rect)).inserted else { return }
+      if let spot = Self.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line) { spots.append(spot) }
+    }
+    // Its place of last time first (its own size now), cheaper while it's clear.
+    var kept: Spot?
+    if let was {
+      let rect = CGRect(x: was.midX - width / 2, y: was.midY - height / 2, width: width, height: height)
+      seen.insert(key(rect))
+      if var spot = Self.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line) {
+        spot.cost -= Price.staying
+        spots.append(spot)
+        kept = spot
+      }
+    }
+    // Over the peak, across: centred, shifted either way up to a width and a half, and flush with the graph's edges.
+    var centres: [CGFloat] = [top.x]
+    let reach = Int((width * 1.6 / stepX).rounded(.up))
+    for k in 1...max(reach, 1) {
+      centres.append(top.x + CGFloat(k) * stepX)
+      centres.append(top.x - CGFloat(k) * stepX)
+    }
+    for edge in [bounds.minX + width / 2, bounds.maxX - width / 2] where abs(edge - top.x) <= width * 1.6 {
+      centres.append(edge)
+    }
+    // Shifted as far as it goes with its peak still right under it, and to the middle between its peak and a
+    // neighbour's: two peaks too close for a label each right above them share the room, a label to each side.
+    if width / 2 - gap > 0 { centres += [top.x + width / 2 - gap, top.x - width / 2 + gap] }
+    let margin = max(1, gap / 2)
+    for other in tops where other != top && abs(other.x - top.x) < width + margin {
+      let middle = (other.x + top.x) / 2
+      centres.append(other.x > top.x ? middle - margin / 2 - width / 2 : middle + margin / 2 + width / 2)
+    }
+    // Above: right above its top, then high enough for an arrow, and higher, up to the graph's top.
+    var bottoms: [CGFloat] = [top.y - gap]
+    var bottom = top.y - shortest
+    while bottom - height >= bounds.minY - 1e-6 {
+      bottoms.append(bottom)
+      bottom -= stepY
+    }
+    for bottom in bottoms {
+      for centre in centres {
+        consider(CGRect(x: centre - width / 2, y: bottom - height, width: width, height: height))
+      }
+    }
+    // Beside, either side, level with its top or a little above or below, right by it or further out.
+    for side in [CGFloat(1), -1] {
+      for out in 0...10 {
+        let x = side > 0 ? top.x + gap + CGFloat(out) * stepX : top.x - gap - width - CGFloat(out) * stepX
+        for lift in -4...4 {
+          let midY = top.y + CGFloat(lift) * height / 8
+          consider(CGRect(x: x, y: midY - height / 2, width: width, height: height))
+        }
+      }
+    }
+    // Below, last: under its top, far enough for an arrow.
+    var below = top.y + shortest
+    while below + height <= bounds.maxY + 1e-6 {
+      for centre in centres {
+        consider(CGRect(x: centre - width / 2, y: below, width: width, height: height))
+      }
+      below += stepY * 2
+    }
+    // Cheapest first; of equal ones, the first considered (its place of last time, then the nearer).
+    let sorted = spots.enumerated().sorted { ($0.element.cost, $0.offset) < ($1.element.cost, $1.offset) }
+    return (sorted.map(\.element), kept)
+  }
+
+  /// The spot `rect` for label `i`, priced; nil where it can't go: outside the graph, over a peak's top, too far from
+  /// its peak to be its own and too near for an arrow, or its arrow by another peak's top.
+  static func spot(
+    _ rect: CGRect, for i: Int, tops: [CGPoint], within bounds: CGRect, gap: CGFloat, line: Line
+  ) -> Spot? {
+    guard rect.minX >= bounds.minX - 1e-6, rect.maxX <= bounds.maxX + 1e-6, rect.minY >= bounds.minY - 1e-6,
+      rect.maxY <= bounds.maxY + 1e-6
+    else { return nil }
+    let clearance = max(3, gap * 0.75)
+    let cleared = rect.insetBy(dx: -clearance, dy: -clearance)
+    for other in tops where cleared.contains(other) { return nil }
+    let top = tops[i]
+    let near = gap * 2.5
+    let shortest = gap * 5
+    let shift = abs(rect.midX - top.x)
+    let centred = shift < 0.5
+    let start = arrow(from: rect, to: top).from
+    let length = hypot(top.x - start.x, top.y - start.y)
+    let steepness = abs(top.y - start.y) / max(length, 1)
+    // Another peak's top where this label would read as its, right by it: then this one needs an arrow.
+    func alone(_ zone: CGRect) -> Bool {
+      for (k, other) in tops.enumerated() where k != i && zone.contains(other) { return false }
+      return true
+    }
+    var cost: CGFloat
+    var touching = false
+    if rect.maxY <= top.y - gap + 0.5 {
+      // Above its top.
+      let under = top.x >= rect.minX + gap && top.x <= rect.maxX - gap
+      let zone = CGRect(x: rect.minX - gap, y: rect.maxY, width: rect.width + 2 * gap, height: near + gap)
+      touching = under && rect.maxY >= top.y - near && alone(zone)
+      if touching {
+        cost = centred ? 0 : Price.shiftedTouching + 2 * shift
+      } else if centred {
+        cost = Price.centredHigher + length / 2
+      } else {
+        cost = Price.shiftedArrow + length * slant(steepness) + shift / 2
+      }
+    } else if rect.minY >= top.y + gap - 0.5 {
+      // Below its top: over the peak's own line, never right by it.
+      cost = Price.below + length * slant(steepness)
+    } else {
+      // Beside it, level with its top.
+      let level = top.y >= rect.minY + gap && top.y <= rect.maxY - gap
+      let across = top.x < rect.minX ? rect.minX - top.x : top.x - rect.maxX
+      guard across >= gap - 0.5 else { return nil }
+      let facing = top.x < rect.minX ? rect.minX - near - gap : rect.maxX
+      let zone = CGRect(x: facing, y: rect.minY - gap, width: near + gap, height: rect.height + 2 * gap)
+      touching = level && across <= near && alone(zone)
+      if touching {
+        cost = Price.besideTouching + abs(rect.midY - top.y) / 2 + across
+      } else {
+        cost = Price.besideArrow + length * (steepness < 0.5 ? 1 : 1.5)
+      }
+    }
+    if !touching {
+      guard length >= shortest else { return nil }
+      // Its arrow by no other peak's top (a twin right by its own excepted), which it would seem to point at.
+      for (k, other) in tops.enumerated() where k != i && hypot(other.x - top.x, other.y - top.y) > gap * 1.5 {
+        if distance(other, from: start, to: top) < gap { return nil }
+      }
+    }
+    cost += Price.covering * CGFloat(line.covered(by: rect))
+    return Spot(rect: rect, start: touching ? nil : start, cost: cost)
+  }
+
+  /// How much more an arrow costs for each unit of its length, the less upright it is: an arrow lying along the graph
+  /// reads less clearly as pointing down at a peak.
+  static func slant(_ steepness: CGFloat) -> CGFloat {
+    steepness >= 0.85 ? 1 : steepness >= 0.6 ? 1.5 : steepness >= 0.4 ? 3 : 6
+  }
+
+  /// The arrow from a label away from its peak, to the peak's top: from the middle of the label's bottom edge when
+  /// the label is above the peak, of its top edge when below it, of the side facing the peak when beside it.
+  public static func arrow(from rect: CGRect, to top: CGPoint) -> (from: CGPoint, to: CGPoint) {
+    if top.y >= rect.maxY { return (CGPoint(x: rect.midX, y: rect.maxY), top) }
+    if top.y <= rect.minY { return (CGPoint(x: rect.midX, y: rect.minY), top) }
+    return (CGPoint(x: top.x < rect.midX ? rect.minX : rect.maxX, y: rect.midY), top)
+  }
+
+  /// Whether the line from `a` to `b` passes through `rect` (a stretch of it inside, not a touch of an edge).
+  static func crosses(_ a: CGPoint, _ b: CGPoint, _ rect: CGRect) -> Bool {
+    var low: CGFloat = 0
+    var high: CGFloat = 1
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    for side in 0..<4 {
+      let p: CGFloat
+      let q: CGFloat
+      switch side {
+      case 0: (p, q) = (-dx, a.x - rect.minX)
+      case 1: (p, q) = (dx, rect.maxX - a.x)
+      case 2: (p, q) = (-dy, a.y - rect.minY)
+      default: (p, q) = (dy, rect.maxY - a.y)
+      }
+      if p == 0 {
+        if q <= 0 { return false }
+        continue
+      }
+      let t = q / p
+      if p < 0 { low = max(low, t) } else { high = min(high, t) }
+      if low >= high { return false }
+    }
+    return true
+  }
+
+  /// Whether the lines from `a` to `b` and from `c` to `d` cross (each passes from one side of the other to the other).
+  static func intersects(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint, _ d: CGPoint) -> Bool {
+    func turn(_ p: CGPoint, _ q: CGPoint, _ r: CGPoint) -> CGFloat {
+      (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)
+    }
+    let first = turn(a, b, c) * turn(a, b, d)
+    let second = turn(c, d, a) * turn(c, d, b)
+    return first < 0 && second < 0
+  }
+
+  /// How far `point` is from the line from `a` to `b`.
+  static func distance(_ point: CGPoint, from a: CGPoint, to b: CGPoint) -> CGFloat {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let lengthSquared = dx * dx + dy * dy
+    guard lengthSquared > 0 else { return hypot(point.x - a.x, point.y - a.y) }
+    let t = min(max(((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSquared, 0), 1)
+    return hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy))
+  }
+
+  static func inside(_ rect: CGRect, _ bounds: CGRect) -> CGRect {
+    var rect = rect
+    rect.origin.x = min(max(rect.minX, bounds.minX), max(bounds.maxX - rect.width, bounds.minX))
+    rect.origin.y = min(max(rect.minY, bounds.minY), max(bounds.maxY - rect.height, bounds.minY))
+    return rect
+  }
+
+  /// The held line, column by column across the graph: the highest and lowest it reaches in each, to count the
+  /// columns a label would cover.
+  struct Line {
+    let left: Int
+    private var low: [CGFloat]
+    private var high: [CGFloat]
+
+    init(_ points: [CGPoint?], within bounds: CGRect) {
+      left = Int(bounds.minX.rounded(.down))
+      let count = max(0, Int(bounds.maxX.rounded(.up)) - left + 1)
+      low = Array(repeating: .infinity, count: count)
+      high = Array(repeating: -.infinity, count: count)
+      var previous: CGPoint?
+      for point in points {
+        guard let point else {
+          previous = nil
+          continue
+        }
+        let from = previous ?? point
+        previous = point
+        let (a, b) = from.x <= point.x ? (from, point) : (point, from)
+        let first = max(Int(a.x.rounded(.down)) - left, 0)
+        let last = min(Int(b.x.rounded(.up)) - left, count - 1)
+        guard first <= last else { continue }
+        let span = max(b.x - a.x, 1e-6)
+        for column in first...last {
+          let x = CGFloat(column + left)
+          let t0 = min(max((x - a.x) / span, 0), 1)
+          let t1 = min(max((x + 1 - a.x) / span, 0), 1)
+          let y0 = a.y + (b.y - a.y) * t0
+          let y1 = a.y + (b.y - a.y) * t1
+          low[column] = min(low[column], min(y0, y1) - 1)
+          high[column] = max(high[column], max(y0, y1) + 1)
+        }
+      }
+    }
+
+    /// The columns where the line passes through `rect`.
+    func covered(by rect: CGRect) -> Int {
+      guard !low.isEmpty else { return 0 }
+      let first = max(Int(rect.minX.rounded(.down)) - left, 0)
+      let last = min(Int(rect.maxX.rounded(.up)) - left - 1, low.count - 1)
+      guard first <= last else { return 0 }
+      var count = 0
+      for column in first...last where low[column] <= rect.maxY && high[column] >= rect.minY { count += 1 }
+      return count
+    }
+  }
+}
+
+/// Where a picture's labels went last, by their peaks' numbers, for the next picture of the same hold (the window's
+/// next frame, a GIF's next moment): a label stays where it was while that spot is clear and no other is clearly
+/// better, so labels don't wander from frame to frame.
+public final class LabelMemory: @unchecked Sendable {
+  private let lock = NSLock()
+  private var since: Date?
+  private var graph: Graph?
+  private var places: [Int: (rect: CGRect, column: Int)] = [:]
+
+  public init() {}
+
+  /// The places of last time for `state`'s peaks: a peak's by its number, while it's where it was within a few
+  /// columns (a number freed by a peak gone goes to the next new one, anywhere); none when the hold has started over.
+  public func previous(for state: PeakHold.State) -> [CGRect?] {
+    lock.locked {
+      guard since == state.since, graph == state.graph else { return Array(repeating: nil, count: state.peaks.count) }
+      return state.peaks.map { peak in
+        guard let was = places[peak.number], abs(was.column - peak.column) <= 3 else { return nil }
+        return was.rect
+      }
+    }
+  }
+
+  /// Where the labels went, those clear of the others.
+  public func remember(_ placed: [PeakLabels.Place], for state: PeakHold.State) {
+    lock.locked {
+      since = state.since
+      graph = state.graph
+      places = [:]
+      for (peak, place) in zip(state.peaks, placed) where !place.unclear {
+        places[peak.number] = (place.rect, peak.column)
+      }
+    }
+  }
+}

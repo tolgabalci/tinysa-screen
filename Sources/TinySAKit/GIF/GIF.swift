@@ -166,6 +166,7 @@ public enum GIF {
           timeZone: options.timeZone) : nil
     }
     var peaks: (state: PeakHold.State?, pixels: [UInt32]?, drawing: Int) = (nil, nil, 0)
+    let labels = LabelMemory()  // a label stays where it was from one moment to the next, where it can
     var shownPeaks: (pixels: [UInt32]?, drawing: Int) = (nil, 0)
     for (k, event) in events.enumerated() {
       if k % 16 == 0, stop() { return nil }
@@ -177,7 +178,9 @@ public enum GIF {
       if let words = caption?.words(event.caption) { strip = caption?.pixels(for: words) }
       if let peakPicture {
         let state = clip.peaks(at: event.caption.clock)
-        if state != peaks.state { peaks = (state, state.map { peakPicture.pixels(for: $0) }, peaks.drawing + 1) }
+        if state != peaks.state {
+          peaks = (state, state.map { peakPicture.pixels(for: $0, memory: labels) }, peaks.drawing + 1)
+        }
       }
 
       // The rows that changed: the screen's, at the GIF's size, and the strip's under it.
@@ -252,7 +255,8 @@ public enum GIF {
   /// A frame as the GIF shows it, the strip under it saying `caption`, the peak hold over it as `options.peaks` say:
   /// for a preview, or a screenshot.
   public static func still(
-    _ screen: Snapshot, caption: Caption, options: GIFOptions, peaks: PeakHold.State? = nil
+    _ screen: Snapshot, caption: Caption, options: GIFOptions, peaks: PeakHold.State? = nil,
+    labels: LabelMemory? = nil
   ) -> Snapshot {
     let scale = min(max(options.scale, 1), 4)
     let width = screen.width * scale
@@ -267,7 +271,7 @@ public enum GIF {
       let hold = PeakPicture(
         width: width, height: screenHeight, scale: scale, look: look, locale: options.locale,
         timeZone: options.timeZone)
-      for (i, pixel) in hold.pixels(for: peaks).enumerated() where pixel != 0 { pixels[i] = pixel }
+      for (i, pixel) in hold.pixels(for: peaks, memory: labels).enumerated() where pixel != 0 { pixels[i] = pixel }
     }
     if let words = strip?.words(caption), let colors = strip?.pixels(for: words) {
       for (i, color) in colors.enumerated() { pixels[screenHeight * width + i] = color }

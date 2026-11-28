@@ -98,42 +98,80 @@ public struct Clip: Sendable {
   /// The peak hold was on at some time of it, for a GIF to draw.
   public var hasPeaks: Bool { peaks.contains { $0.state != nil } }
 
-  /// The clip with its peak hold captured afresh from `start` (its own start unless given), as if Clear Peaks had been
-  /// pressed there: none before it, then the frames from the one on the screen there added to a new hold as they came
-  /// (holding each level as long as the recording's hold did, its `count` highest peaks), until the recording's own
-  /// hold starts over (Clear Peaks, turned off, another period), from where it's the recording's own again. Each
-  /// frame's frequencies and levels are its labels as the recording's hold had read them then (not read again); a span
-  /// it read only after a moment is known from its first frame. Where the hold was off at `start`, or had just been
-  /// cleared, it's the clip as it is.
-  public func peaksCapturedAfresh(from start: Date? = nil, count: Int) -> Clip {
-    let from = max(start ?? self.start, self.start)
-    guard let then = peaks(at: from) else { return self }
-    let restart = peaks.firstIndex { $0.time > from && $0.state == nil } ?? peaks.endIndex
-    let until = restart < peaks.endIndex ? peaks[restart].time : .distantFuture
+  /// How long the recording's peak hold held each level when it ended, the last period it had: seconds, 0 for until
+  /// cleared; nil when the hold was never on.
+  public var lastHoldSeconds: Int? {
+    guard let state = peaks.last(where: { $0.state != nil })?.state else { return nil }
+    return state.window.map { Int($0.rounded()) } ?? 0
+  }
+
+  /// The clip with its peak hold made again from its frames, each level held `window` seconds (nil: until cleared)
+  /// all through, its `count` highest peaks: a GIF holds for one period however the window's changed while it
+  /// recorded. With `fresh`, nothing is held before `start` (its own start unless given), as if Clear Peaks had been
+  /// pressed there; else it starts from what the recording's hold held at the clip's start, which lasts as the period
+  /// lets it. Clear Peaks pressed while it recorded starts it over there too, and while the hold was off there's none.
+  /// Each frame's frequencies and levels are its labels as the recording's hold had read them then (not read again); a
+  /// span it read only after a moment is known from its first frame.
+  public func peaksReplayed(window: TimeInterval?, from start: Date? = nil, fresh: Bool, count: Int) -> Clip {
+    guard hasPeaks else { return self }
+    let from = fresh ? max(start ?? self.start, self.start) : self.start
+    // Where the recording's hold started over and stayed empty until its next state: Clear Peaks, or turned off. A
+    // start over for another period (the next state at once, with another period) is no stop: the GIF holds for one.
+    var stops: [(at: Date, until: Date)] = []
+    var period: TimeInterval??
+    for (k, moment) in peaks.enumerated() {
+      if let state = moment.state {
+        period = .some(state.window)
+        continue
+      }
+      let next = peaks[(k + 1)...].first { $0.state != nil }
+      if case .some(let before) = period, let after = next, let state = after.state, state.window != before,
+        after.time.timeIntervalSince(moment.time) < 3
+      {
+        continue
+      }
+      stops.append((moment.time, next?.time ?? .distantFuture))
+    }
     let hold = PeakHold(readsLabels: false)
-    hold.window = then.window
+    hold.window = window
     hold.peakCount = count
     // Each span as the recording's hold first had it read, with the labels on the screen then: known from the start.
     var before: GraphScale?
-    for moment in peaks[..<restart] {
+    for moment in peaks {
       let scale = moment.state?.scale
       defer { before = scale }
       guard let scale, scale != before, let screen = frame(at: moment.time)?.snapshot() else { continue }
       hold.know(scale, for: screen)
     }
+    if !fresh, let then = peaks(at: from) { hold.seed(then) }
     var moments = [PeakMoment(time: self.start, state: nil)]
+    var stop = stops.startIndex
+    var off: Date?  // the hold off, or just cleared, until then
+    while stop < stops.endIndex, stops[stop].at <= from {
+      off = stops[stop].until > from ? stops[stop].until : nil
+      stop += 1
+    }
     let first = frames.lastIndex { $0.time <= from } ?? frames.startIndex
     var after = peaks.startIndex  // past the recording's hold as it was just after the frame
-    for i in first..<frames.endIndex where frames[i].time < until {
-      guard let screen = frames[i].snapshot() else { continue }
-      let next = min(i + 1 < frames.endIndex ? frames[i + 1].time : .distantFuture, until)
-      while after < restart, peaks[after].time < next { after += 1 }
+    for i in first..<frames.endIndex {
       let time = max(frames[i].time, from)
+      while stop < stops.endIndex, stops[stop].at <= time {
+        hold.reset()
+        moments.append(PeakMoment(time: stops[stop].at, state: nil))
+        off = stops[stop].until
+        stop += 1
+      }
+      if let until = off {
+        guard time >= until else { continue }
+        off = nil
+      }
+      guard let screen = frames[i].snapshot() else { continue }
+      let next = i + 1 < frames.endIndex ? frames[i + 1].time : .distantFuture
+      while after < peaks.endIndex, peaks[after].time < next { after += 1 }
       hold.add(screen, at: time, labels: after > peaks.startIndex ? peaks[after - 1].state?.scale : nil)
       let state = hold.state
       if moments.last?.state != state { moments.append(PeakMoment(time: time, state: state)) }
     }
-    moments += peaks[restart...]
     return Clip(frames: frames, from: self.start, to: end, arrivals: arrivals, peaks: moments) ?? self
   }
 

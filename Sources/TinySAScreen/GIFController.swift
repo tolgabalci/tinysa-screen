@@ -120,7 +120,8 @@ final class GIFController {
       reachedLimit
       ? "Recording stopped at \(TimeText.duration(longest)), the longest Settings › Recording lets it run." : nil
     if andSave || window == nil {
-      save(clip.part(trim), options: options(), note: note.map { $0 + " " } ?? "")
+      let hold = Preferences.gifHold(for: clip)
+      save(clip, trim: trim, options: options(), hold: hold, note: note.map { $0 + " " } ?? "")
     } else {
       edit(clip, began: began, trim: trim, note: note)
     }
@@ -149,11 +150,11 @@ final class GIFController {
     window?.makeKeyAndOrderFront(nil)
     onChange?()
     guard let action else { return }
-    let part = model.clip.part(model.trim)
     let options = options(speed: model.speed, framesPerSecond: model.effectiveFramesPerSecond)
+    let hold = model.hold
     switch action {
-    case .save: save(part, options: options, note: keepFolder(model))
-    case .copy: copy(part, options: options)
+    case .save: save(model.clip, trim: model.trim, options: options, hold: hold, note: keepFolder(model))
+    case .copy: copy(model.clip, trim: model.trim, options: options, hold: hold)
     }
   }
 
@@ -202,15 +203,18 @@ final class GIFController {
     ].compactMap { $0 }.joined(separator: " · ")
   }
 
-  private func make(_ clip: Clip, options: GIFOptions, then finish: @escaping @MainActor (GIFResult?) -> Void) {
+  /// The GIF of the part of `clip` that `trim` keeps, its peak hold made again as `hold` says, on the queue (under a
+  /// millisecond a frame).
+  private func make(
+    _ clip: Clip, trim: Trim, options: GIFOptions, hold: GIFHold,
+    then finish: @escaping @MainActor (GIFResult?) -> Void
+  ) {
     var options = options
-    options.comment = comment(clip)
+    options.comment = comment(clip.part(trim))
     saving += 1
-    // New peak capture: the hold replayed from the GIF's start, on the queue (under a millisecond a frame).
-    let fresh = options.peaks == nil ? nil : Preferences.gifFreshPeakCount
     Self.queue.async {
-      let clip = fresh.map { clip.peaksCapturedAfresh(count: $0) } ?? clip
-      let result = GIF.make(clip, options: options)
+      let part = options.peaks == nil || !clip.hasPeaks ? clip.part(trim) : hold.apply(to: clip, trim: trim)
+      let result = GIF.make(part, options: options)
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
           finish(result)
@@ -242,14 +246,15 @@ final class GIFController {
 
   var isBusy: Bool { isRecording || !editors.isEmpty || saving > 0 }
 
-  private func save(_ clip: Clip, options: GIFOptions, note: String = "") {
+  private func save(_ clip: Clip, trim: Trim, options: GIFOptions, hold: GIFHold, note: String = "") {
     view.flash(note + "Making the GIF…")
-    make(clip, options: options) { [weak self] result in
+    let start = clip.part(trim).start
+    make(clip, trim: trim, options: options, hold: hold) { [weak self] result in
       guard let self else { return }
       do {
         guard let result else { throw CocoaError(.fileWriteUnknown) }
         // Named now: another GIF may have been saved meanwhile.
-        let saved = try Preferences.saveFolder.save(for: clip.start, extension: "gif") {
+        let saved = try Preferences.saveFolder.save(for: start, extension: "gif") {
           try result.data.write(to: $0, options: .atomic)
         }
         if let moved = saved.moved { Preferences.saveFolder = moved }
@@ -263,15 +268,16 @@ final class GIFController {
 
   /// Copies the GIF as a file, as Finder does, which chats and mail take as an animated GIF; and as GIF data for apps
   /// that take images.
-  private func copy(_ clip: Clip, options: GIFOptions) {
+  private func copy(_ clip: Clip, trim: Trim, options: GIFOptions, hold: GIFHold) {
     view.flash("Making the GIF…")
-    make(clip, options: options) { [weak self] result in
+    let start = clip.part(trim).start
+    make(clip, trim: trim, options: options, hold: hold) { [weak self] result in
       guard let self else { return }
       do {
         guard let result else { throw CocoaError(.fileWriteUnknown) }
         let folder = Self.copiesFolder
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appendingPathComponent(SaveFolder.fileName(for: clip.start))
+        let url = folder.appendingPathComponent(SaveFolder.fileName(for: start))
         try result.data.write(to: url, options: .atomic)
         let item = NSPasteboardItem()
         item.setString(url.absoluteString, forType: .fileURL)
@@ -319,3 +325,34 @@ extension SaveFolder.Saved {
     return "Saved to \(onDesktop ? "the Desktop" : folder): \(file)"
   }
 }
+
+/// How a GIF holds the peaks: each level for `seconds` (0: until cleared) all through it, however the window's hold
+/// changed while it recorded; from the GIF's start with nothing held before (New peak capture) when `fresh`; its
+/// `count` highest peaks.
+struct GIFHold: Hashable, Sendable {
+  var seconds: Int
+  var fresh: Bool
+  var count: Int
+
+  var window: TimeInterval? { seconds > 0 ? TimeInterval(seconds) : nil }
+
+  /// The part of `clip` that `trim` keeps, its hold made again so (from the whole recording, so that what was held
+  /// before the GIF's start is there when the hold carries on).
+  func apply(to clip: Clip, trim: Trim) -> Clip {
+    clip.peaksReplayed(window: window, from: trim.start, fresh: fresh, count: count).part(trim)
+  }
+
+  /// The periods a GIF's hold can have, as Settings offers them, the longest last: 10 s, 30 s, 1 min, 5 min, until
+  /// cleared.
+  static let choices = Preferences.peakWindows.filter { $0 > 0 }.sorted() + [0]
+
+  /// "10 s", "1 min", "Until cleared".
+  static func name(_ seconds: Int) -> String {
+    switch seconds {
+    case 0: return "Until cleared"
+    case ..<60: return "\(seconds) s"
+    default: return "\(seconds / 60) min"
+    }
+  }
+}
+

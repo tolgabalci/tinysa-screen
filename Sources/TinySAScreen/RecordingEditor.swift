@@ -81,11 +81,9 @@ struct RecordingEditor: View {
     .task(id: estimateKey) {
       var options = options
       options.scale = scale
-      estimate.update(
-        model.clip.part(model.trim), options: options,
-        fresh: options.peaks == nil ? nil : Preferences.gifFreshPeakCount)
+      estimate.update(model.clip, trim: model.trim, options: options, hold: model.hold)
     }
-    .task(id: freshKey) { model.captureFreshPeaks(freshWanted) }
+    .task(id: holdKey) { model.makeHeldPeaks(wanted: options.peaks != nil) }
     .onDisappear {
       estimate.cancel()
       model.pause()
@@ -138,7 +136,7 @@ struct RecordingEditor: View {
         ended: model.pausing && options.pauseAtEnd > 1)
       let image = stills.image(
         of: model.clip.frame(at: moment), caption: caption, options: still,
-        peaks: still.peaks == nil ? nil : (freshWanted ? model.freshPeaks : model.clip)?.peaks(at: moment))
+        peaks: still.peaks == nil ? nil : (model.heldPeaks ?? (freshWanted ? nil : model.clip))?.peaks(at: moment))
       let width = CGFloat(screen.width) * shown
       let height = CGFloat(rows) * shown
       // On whole display pixels, so a picture shown at its own pixels isn't blurred by half a pixel.
@@ -246,8 +244,30 @@ struct RecordingEditor: View {
           .disabled(!model.clip.hasPeaks || gifPeaks == GIFPeaks.none.rawValue)
           .help(
             "The peak hold starts over where the GIF starts, as if Clear Peaks were pressed there: only the peaks "
-              + "caught while the GIF plays, none from before it. Off, the hold as the window had it.")
+              + "caught while the GIF plays, none from before it. Off, the hold carries on from the recording.")
       }
+      group("Hold each level") {
+        HStack(spacing: 8) {
+          Slider(
+            value: Binding(
+              get: { Double(GIFHold.choices.firstIndex(of: model.holdSeconds) ?? 0) },
+              set: { model.holdSeconds = GIFHold.choices[min(max(Int($0.rounded()), 0), GIFHold.choices.count - 1)] }),
+            in: 0...Double(GIFHold.choices.count - 1), step: 1
+          )
+          .accessibilityValue(SettingsView.holding(model.holdSeconds))
+          Text(GIFHold.name(model.holdSeconds))
+            .monospacedDigit()
+            .frame(width: 92, alignment: .trailing)
+        }
+        Text(holdNote)
+          .font(.callout)  // as Speed's "Plays in"
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      .disabled(!model.clip.hasPeaks || gifPeaks == GIFPeaks.none.rawValue)
+      .help(
+        "How long the GIF's peak hold keeps each level, as in Settings: one period for the whole GIF, even where it "
+          + "was changed while recording. It starts as the window's was when the recording stopped.")
       group("Under the screen") {
         Toggle("The date", isOn: $showsDate)
         Toggle("The time, to the second", isOn: $showsTime)
@@ -450,14 +470,23 @@ struct RecordingEditor: View {
   private var estimateKey: String {
     let start = model.trim.start.timeIntervalSinceReferenceDate
     let end = model.trim.end.timeIntervalSinceReferenceDate
-    return "\(start) \(end) \(options.hashValue) \(freshWanted)"
+    return "\(start) \(end) \(options.hashValue) \(model.hold.hashValue)"
   }
 
   /// New peak capture asked for, where there's a peak hold to capture.
   private var freshWanted: Bool { freshPeaks && options.peaks != nil }
 
-  /// The picture's hold captured afresh again when the GIF's start or the choice changes.
-  private var freshKey: String { "\(model.trim.start.timeIntervalSinceReferenceDate) \(freshWanted)" }
+  /// The picture's hold made again when the GIF's start (for New peak capture), the period or the choices change.
+  private var holdKey: String {
+    "\(model.trim.start.timeIntervalSinceReferenceDate) \(model.hold.hashValue) \(options.peaks != nil)"
+  }
+
+  /// Under the slider: the period the recording ended with, or that this is another.
+  private var holdNote: String {
+    guard let ended = model.clip.lastHoldSeconds else { return "The peak hold was off while recording" }
+    return ended == model.holdSeconds
+      ? "The whole GIF, as when you stopped" : "The whole GIF (\(GIFHold.name(ended).lowercased()) when you stopped)"
+  }
 
   private func size(_ scale: Int) -> String {
     let name = scale == 1 ? "Small" : "Sharp"
@@ -856,37 +885,52 @@ final class TrimModel: ObservableObject {
   /// the window opens without the room neither takes.
   var pictureArea = (CGSize.zero, CGSize.zero)
   var sideHeight: CGFloat = 0
-  /// The recording with its peak hold captured afresh from the GIF's start (New peak capture), for the picture: made
-  /// in the background a moment after the start stops moving; nil until then, or without it.
-  @Published private(set) var freshPeaks: Clip?
-  private var freshFor: (start: Date, count: Int)?
-  private var freshWork: DispatchWorkItem?
+  /// How long the GIF's peak hold keeps each level, in seconds (0: until cleared): as long as the window's did when
+  /// the recording stopped, unless changed here; this GIF's own, one period all through.
+  @Published var holdSeconds: Int
 
-  func captureFreshPeaks(_ wanted: Bool) {
-    guard wanted, clip.hasPeaks, let count = Preferences.gifFreshPeakCount else {
-      freshWork?.cancel()
-      freshPeaks = nil
-      freshFor = nil
+  /// How the GIF holds the peaks: this period, New peak capture as the editor last left it.
+  var hold: GIFHold {
+    GIFHold(seconds: holdSeconds, fresh: Preferences.gifFreshPeaks, count: Preferences.peakCount)
+  }
+
+  /// The recording with its peak hold made again as the GIF will have it, for the picture: made in the background a
+  /// moment after the period, the choice or (for New peak capture) the start stops changing; nil until then, or
+  /// without a hold.
+  @Published private(set) var heldPeaks: Clip?
+  private var heldFor: (hold: GIFHold, start: Date)?
+  private var wanted: (hold: GIFHold, start: Date)?
+  private var heldWork: DispatchWorkItem?
+
+  func makeHeldPeaks(wanted asked: Bool) {
+    guard asked, clip.hasPeaks else {
+      heldWork?.cancel()
+      heldPeaks = nil
+      heldFor = nil
+      wanted = nil
       return
     }
-    let key = (start: trim.start, count: count)
-    if let freshFor, freshFor == key { return }
-    // None shown meanwhile: one captured from another start would show peaks from before this one.
-    freshWork?.cancel()
-    freshPeaks = nil
-    freshFor = nil
+    let hold = hold
+    let key = (hold: hold, start: hold.fresh ? trim.start : clip.start)
+    if let heldFor, heldFor.hold == key.hold, heldFor.start == key.start { return }
+    // Meanwhile the one before, unless it starts elsewhere: New peak capture from another start would show peaks
+    // from before this one.
+    heldWork?.cancel()
+    if let heldFor, heldFor.hold.fresh != key.hold.fresh || heldFor.start != key.start { heldPeaks = nil }
+    wanted = key
     let clip = clip
     let work = DispatchWorkItem { [weak self] in
-      let made = clip.peaksCapturedAfresh(from: key.start, count: key.count)
+      let made = clip.peaksReplayed(
+        window: key.hold.window, from: key.start, fresh: key.hold.fresh, count: key.hold.count)
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
-          guard let self, self.trim.start == key.start else { return }
-          self.freshPeaks = made
-          self.freshFor = key
+          guard let self, let wanted = self.wanted, wanted.hold == key.hold, wanted.start == key.start else { return }
+          self.heldPeaks = made
+          self.heldFor = key
         }
       }
     }
-    freshWork = work
+    heldWork = work
     DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.2, execute: work)
   }
 
@@ -920,6 +964,7 @@ final class TrimModel: ObservableObject {
     self.clip = clip
     self.began = began
     self.trim = trim
+    holdSeconds = clip.lastHoldSeconds ?? Preferences.peakWindowSeconds
     playhead = trim.start
     let place = saveFolder.place()
     let shown = place.missing != nil ? saveFolder.path.map { URL(fileURLWithPath: $0) } ?? place.url : place.url
@@ -1309,16 +1354,16 @@ final class SizeEstimate: ObservableObject {
     }
   }
 
-  /// With `fresh`, the hold captured afresh from the clip's start (New peak capture), as the GIF will be.
-  func update(_ clip: Clip, options: GIFOptions, fresh: Int? = nil) {
+  /// The GIF of the part of `clip` that `trim` keeps, its peak hold made again as `hold` says, as Save makes it.
+  func update(_ clip: Clip, trim: Trim, options: GIFOptions, hold: GIFHold) {
     current?.stop()
     let ticket = Ticket()
     current = ticket
     bytes = nil
     Self.queue.asyncAfter(deadline: .now() + 0.25) { [weak self] in
       guard !ticket.isStopped else { return }
-      let clip = fresh.map { clip.peaksCapturedAfresh(count: $0) } ?? clip
-      let bytes = GIF.make(clip, options: options, stop: { ticket.isStopped })?.data.count
+      let part = options.peaks == nil || !clip.hasPeaks ? clip.part(trim) : hold.apply(to: clip, trim: trim)
+      let bytes = GIF.make(part, options: options, stop: { ticket.isStopped })?.data.count
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
           guard let self, !ticket.isStopped else { return }

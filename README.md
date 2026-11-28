@@ -28,9 +28,9 @@ last recording._
 - **Mouse control.** Click to tap the analyzer's screen, or hold the button to keep touching (to drag a marker). A
   right-click is a long press, and Esc backs out to the main screen. It works while you're in a call's window too.
 - **Peaks you can read.** The peak hold runs on the Mac and leaves the analyzer's own settings alone. Each peak gets a
-  label right where it is: when it came in, its frequency and its level. Where peaks crowd together, labels step aside
-  with an arrow. One click switches to a box instead, or to a list beside the screen that you can save for a
-  spreadsheet.
+  label right above it: when it came in, its frequency and its level. Where peaks crowd together, a label goes up with
+  an arrow straight down to its peak, and the arrows never cross. One click switches to a box instead, or to a list
+  beside the screen that you can save for a spreadsheet.
 - **GIFs that start before you press Record.** The app always keeps the last minute. Trim the GIF in the editor and play
   it up to 20 times faster, then save it or copy it straight into a chat. The peaks come along with the date and time,
   and the peak hold can start fresh at the GIF's first frame.
@@ -142,11 +142,14 @@ by hand, since it switches the analyzer's live screen off as it quits.
 frequency, as a cyan line over the picture, and points out the highest peaks with when each one came in. Its menu
 chooses how they show, and ⌥⌘P turns it on and off:
 
-- **Labels beside the peaks** (the default): the time, the frequency to the nearest megahertz and the level, right at
-  each peak: "11:09:21 / 911 MHz / −58 dBm". Where peaks crowd together, the older peak keeps its label beside it and
-  a newer one's goes close by, touching its peak when that's clearly its own, or far enough away for an arrow to show,
-  never over another label or another peak's top. Labels and arrows are edged in orange so they're never mistaken for
-  the held line (Settings › Peak hold › Labels and arrows chooses another colour).
+- **Labels above the peaks** (the default): the time, the frequency to the nearest megahertz and the level, right
+  above each peak and centred on it: "11:09:21 / 911 MHz / −58 dBm". When a new peak comes up close to one that's
+  labeled, its label goes higher, still centred, with an arrow straight down from the middle of the label. A label
+  only moves aside, a little at first, then beside or below its peak, when there's no room above. Every arrow starts
+  at the middle of a label's edge, and no arrow crosses another or runs behind a label. Labels stay put from one sweep
+  to the next: one moves only to make room for a new peak, or to go back right above its own when there's room again.
+  They keep off the held line where they can, and they're edged in orange so they're never mistaken for it (Settings ›
+  Peak hold › Labels and arrows chooses another colour).
 - **A box over the graph**, which finds itself an empty spot: the hold's period, then each peak by its number on the
   screen, in the order they came in:
 
@@ -208,7 +211,10 @@ yellow handles:
   I and O set the start or end at the playhead, and ⌘Z undoes.
 - **Peaks**: None, Labels or Box, where the hold was on while recording. **New peak capture at the start**, on unless
   you uncheck it, starts the hold over at the GIF's first frame, as if you'd pressed Clear Peaks right then, so people
-  watching see only the peaks that came in during the GIF. Unchecked, the GIF shows the hold as the window had it.
+  watching see only the peaks that came in during the GIF. Unchecked, the hold carries on from the recording.
+- **Hold each level**: how long the GIF's peak hold keeps each level, from 10 seconds to until cleared, as in Settings.
+  It starts at the period the window had when you stopped, and the whole GIF uses it, even if you changed the period
+  while recording. Clear Peaks pressed while recording still starts the GIF's hold over at that moment.
 - **Under the screen**: the date, the time to the second, the time into the GIF ("0:10 / 2:30") and a progress bar,
   each one optional.
 - **Playing**: loop or play once, a pause at the end (3 seconds unless you change it), and a speed from 1× to 20×:

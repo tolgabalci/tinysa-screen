@@ -21,6 +21,8 @@ final class PeakOverlay {
   var highlighted: Int?
   /// The labels' colour: their edges, the arrows from labels moved away from their peaks, and the ring for the list.
   var labelColor = PeakColor.orange.color
+  /// Where the labels went last frame: a label stays where it was, where it can.
+  private let labelMemory = LabelMemory()
 
   init() {
     line.fillColor = nil
@@ -69,8 +71,8 @@ final class PeakOverlay {
       marks.addSublayer(ring(around: point(peak.column, peak.row), scale: scale))
     }
     guard readouts != .labels else {
-      // Beside each peak: when, the megahertz and the level, centred, placed as a GIF places them (top-down in the
-      // picture).
+      // By each peak (above it, where there's room): when, the megahertz and the level, centred, placed as a GIF
+      // places them (top-down in the picture).
       let padding = 2 * scale
       let texts = state.peaks.map {
         text($0.label().joined(separator: "\n"), font: font, color: .white, contentsScale: contentsScale, centred: true)
@@ -89,12 +91,18 @@ final class PeakOverlay {
         (state.peaks[$0].time ?? .distantPast, state.peaks[$0].number)
           < (state.peaks[$1].time ?? .distantPast, state.peaks[$1].number)
       }
-      let places = PeakLabels.place(sizes, at: tops, order: order, within: graph, gap: 4 * scale)
+      // The held line, which labels keep off where they can.
+      let trace = state.rows.enumerated().map { i, row -> CGPoint? in
+        row.map { CGPoint(x: (CGFloat(state.graph.left + i) + 0.5) * scale, y: (CGFloat($0) + 0.5) * scale) }
+      }
+      let places = PeakLabels.place(
+        sizes, at: tops, order: order, within: graph, gap: 4 * scale, trace: trace,
+        previous: labelMemory.previous(for: state))
+      labelMemory.remember(places, for: state)
       // From the picture's top-down points to the layer's.
       func layer(_ point: CGPoint) -> CGPoint { CGPoint(x: rect.minX + point.x, y: rect.maxY - point.y) }
-      for (place, top) in zip(places, tops) where place.away {
-        let (from, to) = PeakLabels.arrow(from: place.rect, to: top)
-        marks.addSublayer(arrow(from: layer(from), to: layer(to), scale: scale))
+      for (place, top) in zip(places, tops) {
+        if let start = place.arrowStart { marks.addSublayer(arrow(from: layer(start), to: layer(top), scale: scale)) }
       }
       for (text, place) in zip(texts, places) {
         let box = readoutBox(scale: scale, edge: labelColor)

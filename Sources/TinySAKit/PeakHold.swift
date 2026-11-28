@@ -166,6 +166,31 @@ public final class PeakHold: @unchecked Sendable {
 
   public var state: State? { lock.locked { current } }
 
+  /// Starts from `state`, as a hold had it (a recording's at its start): each column's highest row held from when it
+  /// came in, so the period lets go of it on time, the peaks keeping their numbers.
+  public func seed(_ state: State) {
+    lock.locked {
+      startOver()
+      let count = state.rows.count
+      let none = [Int?](repeating: nil, count: count)
+      var seconds: [Int: Bucket] = [:]
+      for i in state.rows.indices {
+        guard let row = state.rows[i] else { continue }
+        let time = i < state.times.count ? state.times[i] ?? state.since : state.since
+        let key = holdWindow == nil ? 0 : Int(time.timeIntervalSinceReferenceDate.rounded(.down))
+        var bucket = seconds[key] ?? Bucket(second: key, rows: none, times: Array(repeating: nil, count: count))
+        bucket.rows[i] = row
+        bucket.times[i] = time
+        seconds[key] = bucket
+      }
+      buckets = seconds.keys.sorted().compactMap { seconds[$0] }
+      heldSince = state.since
+      rowsScale = state.scale
+      numbered = state.peaks
+      current = state
+    }
+  }
+
   /// Starts the hold over.
   public func reset() {
     lock.locked { startOver() }

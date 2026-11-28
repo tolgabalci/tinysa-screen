@@ -502,7 +502,7 @@
       steps.append((1, { picture("3-start-dragged") }))
       // The peak hold captured afresh from there: a debug build's replay takes a few seconds.
       steps.append((8, {
-        print("Fresh capture \(model.freshPeaks == nil ? "not made yet" : "made")")
+        print("The GIF's hold \(model.heldPeaks == nil ? "not made yet" : "made")")
         picture("3b-captured-afresh")
       }))
       // To the GIF's end, back three frames, and the end set there.

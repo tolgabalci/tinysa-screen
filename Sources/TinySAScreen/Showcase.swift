@@ -155,7 +155,9 @@
           let options = GIFOptions(
             scale: 2, showsDate: true, showsTime: true, showsElapsed: true, showsProgress: true, loops: true,
             pauseAtEnd: 3, peaks: look)
-          if let gif = GIF.make(clip.peaksCapturedAfresh(count: count), options: options) {
+          let hold = GIFHold(seconds: clip.lastHoldSeconds ?? 0, fresh: true, count: count)
+          let whole = Trim(clip, began: clip.start, leadIn: 0)
+          if let gif = GIF.make(hold.apply(to: clip, trim: whole), options: options) {
             try? gif.data.write(to: out.appendingPathComponent("app.gif"))
             print("The app's GIF: \(gif.data.count / 1024) KB, \(gif.width) × \(gif.height), \(gif.duration) s")
           }

@@ -191,24 +191,37 @@ analyzer cut its sweep short, and a feeding program's pictures are all there is 
 - **Drawn into a GIF or a screenshot** as the window draws it (`PeakPicture`): the line in the hold's colour edged in
   black, crisp; the tags, boxes and labels opaque, their words in eight shades over them, so a GIF's colours stay exact.
   The recorder keeps the hold's changes with the frames (and always the latest, so a recording knows it from its start),
-  and each moment of a GIF draws the hold as it was then. Labels beside peaks, their lines centred, are placed oldest
-  peak first: beside its top, right, left or just above, clear of the labels placed, their arrows and every peak's top
-  (the graph's lines may go under one). Where none of those is clear, the best spot nearby, slid inside the graph at its
-  edges: touching the top (within 2.5 times the gap a label keeps from its peak, and clearly nearer its own top than any
-  other's), with no arrow; or far enough for an arrow to show its line as well as its head (5 times that gap), the arrow
-  short and angled or upright (a level one counts four times as long, a shallow one half as long again; below the top a
-  quarter longer than above), passing behind no label. Nothing in between: an arrow too short is only its head. Close
-  over the graph beats clear and far. The labels' edges and the arrows are in a colour of their own, orange unless
-  chosen otherwise, so neither is taken for the held line.
-- **New peak capture** (`Clip.peaksCapturedAfresh`): the GIF's frames from its start replayed through a hold of their
-  own, the frame showing at the start taken as coming in then, holding levels as long as the window's hold did. Each
-  frame's labels say what the window's hold had read them to say just after it (they aren't read again), and a span
-  it read only after a moment is known from its first frame: a span chosen during the GIF has its frequencies at once,
-  and nothing of the span before is held over. Where the window's hold started over (Clear Peaks, turned off, another
-  period), the GIF has the recorded hold from there on, as the window showed it; a GIF starting where the hold was off
-  is as recorded. Under a millisecond a frame in the app as built (420 frames in a third of a second): the editor
-  replays a moment after its start stops moving, showing no peaks meanwhile, and the size estimate and the GIF saved
-  do the same.
+  and each moment of a GIF draws the hold as it was then.
+- **Where labels go** (`PeakLabels`, the same for the window and for pictures): each label's spots around its peak are
+  priced once. Right above its top and centred on it costs nothing; centred higher with an arrow straight down costs
+  100 and half the arrow's length; shifted with its peak still under it, 150; shifted further with an arrow, 200 and
+  its length (four to six times that for a shallow arrow); beside the peak, 300 or 400; below it, 600. Each column of
+  the held line a label covers adds 2. A label right by its peak needs no arrow unless another peak's top is right by
+  it too; an arrow is at least 5 times the gap a label keeps from its peak, so its line shows as well as its head, and
+  passes by no other peak's top. An arrow starts at the middle of the label's edge facing the peak: its bottom for a
+  label above the peak, its top for one below, the side for one beside it. Labels are placed in groups of neighbours
+  (peaks closer than their labels' widths): up to four in every order, more in a few likely ones (the order given,
+  oldest peak first, the tallest first, across either way), the cheapest arrangement kept, where every label stays a
+  margin clear of the others and of their arrows, and no arrow crosses another or passes behind a label. Pairs of
+  neighbours are then tried together (twin peaks do better side by side, each with a short arrow). A crowd that still
+  leaves a label without a clear spot is settled by moving it where it blocks the fewest others and moving those next;
+  failing that, its labels go in a row in the order of their peaks across, where no two arrows can cross. Last
+  frame's places (`LabelMemory`, by peak number while the peak is within three columns of where it was) are tried
+  first and priced 80 lower, so a label stays put unless a new peak needs the room or a clearly better spot opens up.
+  About 7 ms a frame in the app as built, 20 at most in a busy RFID inventory. The labels' edges and the arrows are in
+  a colour of their own, orange unless chosen otherwise, so neither is taken for the held line.
+- **A GIF's hold** (`Clip.peaksReplayed`): the recording's frames replayed through a hold of their own, with one period
+  for the whole GIF (the editor's Hold each level: the window's when the recording stopped, unless changed). With New
+  peak capture, it starts empty at the GIF's first frame, the frame showing then taken as coming in then; without, it
+  starts from the hold the recording had at its start (`PeakHold.seed`: each column's level kept from when it came in,
+  so the period lets go of it on time) and carries on. Each frame's labels say what the window's hold had read them to
+  say just after it (they aren't read again), and a span it read only after a moment is known from its first frame: a
+  span chosen during the GIF has its frequencies at once, and nothing of the span before is held over. Clear Peaks
+  pressed while recording starts the GIF's hold over there, and while the hold was off it has none; another period
+  chosen while recording (the window's hold started over, its next state a moment later with the new period) is no
+  start over in the GIF. Under a millisecond a frame in the app as built (420 frames in a third of a second): the
+  editor replays a moment after the period or (for New peak capture) its start stops changing, and the size estimate
+  and the GIF saved do the same.
 - **The list beside the screen** (`PeakLog`): a row a peak, matched from one hold to the next by its number and place
   (2 % of the graph's width, as the numbers are kept), its level and time brought up to date while it's held, kept
   once it's gone; a peak that comes again after it went is a new row. Its CSV file is the rows as the list shows them,

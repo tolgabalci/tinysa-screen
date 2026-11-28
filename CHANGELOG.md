@@ -2,8 +2,22 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## 1.4.1 (2026-11-28)
+## 1.5.0 (2026-11-28)
 
+- Peak labels sit right above their peaks, centred, the way a chart labels them. When a new peak comes up close to one
+  that's labeled, its label goes higher, still centred, with an arrow straight down from the middle of its bottom edge.
+  A label moves aside (a little at first, then with an arrow, then beside its peak, and below it last) only when
+  there's no room above. Arrows always start at the middle of a label's edge, never at a corner, and no arrow crosses
+  another or runs behind a label; in a thick crowd the labels line up in the order of their peaks. Labels keep off the
+  held line where they can.
+- Labels stay put from one sweep to the next, in the window and in GIFs: one moves only to make room for a new peak,
+  or to go back right above its own when there's room again.
+- The GIF editor has **Hold each level**, a slider with Settings' periods (10 seconds to until cleared), and a GIF
+  holds its peaks for one period all through: the window's when you stopped, unless you choose another. A period
+  changed while recording no longer shows in the GIF as the hold starting over partway; Clear Peaks still does, and
+  so does the hold turned off.
+- With New peak capture off, a GIF's hold carries on from the recording's, its peaks from before the GIF lasting as
+  long as the GIF's period keeps them.
 - `tinysa-screen status` says when a stopped recording is open in the editor and not saved yet (`editing` in its
   JSON). Quitting the app saves such a recording as the editor shows it. Recordings still running, the window's Record
   among them, were already counted ("Recording now").

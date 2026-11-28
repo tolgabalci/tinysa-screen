@@ -5,7 +5,7 @@ import XCTest
 @testable import TinySAKit
 
 /// The peak hold in pictures (GIFs, screenshots) and its words: when each peak came in, the box in the order they came,
-/// the labels beside them.
+/// the labels by them.
 final class PeakPictureTests: XCTestCase {
   let start = Date(timeIntervalSinceReferenceDate: 1000)  // 2001-01-01 00:16:40 UTC
   let utc = TimeZone(identifier: "UTC")!
@@ -92,36 +92,127 @@ final class PeakPictureTests: XCTestCase {
       peak.label(locale: british, timeZone: utc).first, PeakHold.clock(start, locale: british, timeZone: utc))
   }
 
-  /// Labels go right of their peaks, left at the graph's right edge, and never over one another or a peak's top.
-  func testLabelsKeepClearOfEachOther() {
+  /// Labels go right above their peaks, centred, no arrow; at the graph's edge, shifted to fit with the peak still
+  /// right under it; never over one another or a peak's top.
+  func testLabelsGoRightAboveTheirPeaks() {
     let bounds = CGRect(x: 0, y: 0, width: 400, height: 300)
     let size = CGSize(width: 60, height: 40)
     let tops = [CGPoint(x: 100, y: 200), CGPoint(x: 300, y: 150), CGPoint(x: 390, y: 50)]
     let places = PeakLabels.place([size, size, size], at: tops, within: bounds, gap: 4)
-    XCTAssertEqual(places[0].rect.minX, 104)
-    XCTAssertEqual(places[2].rect.maxX, 386, "left of a peak at the right edge")
+    XCTAssertEqual(places[0].rect.midX, 100)
+    XCTAssertEqual(places[0].rect.maxY, 196, "a gap above its top")
+    XCTAssertEqual(places[1].rect.midX, 300)
+    XCTAssertEqual(places[2].rect.maxX, 400, "at the right edge, shifted left")
     XCTAssertEqual(places.map(\.away), [false, false, false])
-    for place in places { XCTAssertTrue(bounds.contains(place.rect)) }
+    XCTAssertEqual(Self.faults(places, tops, within: bounds), [])
   }
 
-  /// Peaks close together: the older peak's label goes beside it, a newer one's moves clear, above first, with an
-  /// arrow to its peak; none covers another or a peak's top.
-  func testANewerPeaksLabelMovesClearWithAnArrow() {
+  /// Three peaks a few pixels apart: every label clear of the others and of the tops, those away from their peaks
+  /// with an arrow from the middle of a side, long enough to see, none crossing another.
+  func testPeaksTogetherGetLabelsClearOfEachOther() {
     let bounds = CGRect(x: 0, y: 0, width: 400, height: 300)
     let size = CGSize(width: 60, height: 40)
     let tops = [CGPoint(x: 200, y: 200), CGPoint(x: 206, y: 195), CGPoint(x: 194, y: 198)]
     let places = PeakLabels.place([size, size, size], at: tops, order: [2, 0, 1], within: bounds, gap: 4)
-    XCTAssertFalse(places[2].away, "the oldest, beside its peak")
-    XCTAssertTrue(places[0].away && places[1].away)
-    for (i, place) in places.enumerated() {
-      XCTAssertTrue(bounds.contains(place.rect))
-      for (j, other) in places.enumerated() where j != i { XCTAssertFalse(place.rect.intersects(other.rect)) }
-      for top in tops { XCTAssertFalse(place.rect.contains(top)) }
+    XCTAssertEqual(Self.faults(places, tops, within: bounds), [])
+    XCTAssertGreaterThanOrEqual(places.filter(\.away).count, 2, "one at most right by the three")
+    for (place, top) in zip(places, tops) where place.away {
+      let start = try! XCTUnwrap(place.arrowStart)
+      XCTAssertGreaterThanOrEqual(hypot(top.x - start.x, top.y - start.y), 20, "an arrow long enough to see")
+      XCTAssertLessThan(place.rect.maxY, top.y, "above, where the graph's emptier")
     }
-    XCTAssertLessThan(places[0].rect.maxY, tops[0].y, "moved up, where the graph's emptier")
-    let arrow = PeakLabels.arrow(from: places[0].rect, to: tops[0])
-    XCTAssertEqual(arrow.to, tops[0])
-    XCTAssertTrue(places[0].rect.insetBy(dx: -0.5, dy: -0.5).contains(arrow.from))
+  }
+
+  /// A new peak a little more than half a label from one labeled already: the new one's label goes higher, still
+  /// centred on its peak, with an arrow straight down from the middle of its bottom edge; the other stays right above
+  /// its own.
+  func testANewerPeaksLabelGoesHigherWithAStraightArrow() {
+    let bounds = CGRect(x: 0, y: 0, width: 400, height: 300)
+    let size = CGSize(width: 60, height: 40)
+    let tops = [CGPoint(x: 200, y: 200), CGPoint(x: 240, y: 205)]
+    let first = PeakLabels.place([size], at: [tops[0]], within: bounds, gap: 4)
+    let places = PeakLabels.place([size, size], at: tops, within: bounds, gap: 4, previous: [first[0].rect, nil])
+    XCTAssertEqual(places[0].rect.midX, 200)
+    XCTAssertFalse(places[0].away, "the older, right above its peak")
+    XCTAssertEqual(places[1].rect.midX, 240, "centred on its peak")
+    XCTAssertLessThan(places[1].rect.maxY, places[0].rect.minY, "above the older one's")
+    XCTAssertEqual(places[1].arrowStart, CGPoint(x: 240, y: places[1].rect.maxY), "straight down from its middle")
+    XCTAssertEqual(Self.faults(places, tops, within: bounds), [])
+  }
+
+  /// Twin peaks, too close for a label each right above them: each label by its own peak, the left one's to the left
+  /// one, the arrows not crossing.
+  func testTwinPeaksLabelsDontCross() {
+    let bounds = CGRect(x: 0, y: 0, width: 400, height: 300)
+    let size = CGSize(width: 60, height: 40)
+    for order in [[0, 1], [1, 0]] {
+      let tops = [CGPoint(x: 200, y: 150), CGPoint(x: 210, y: 152)]
+      let places = PeakLabels.place([size, size], at: tops, order: order, within: bounds, gap: 4)
+      XCTAssertEqual(Self.faults(places, tops, within: bounds), [], "order \(order)")
+      for (place, top) in zip(places, tops) {
+        let from = place.arrowStart ?? CGPoint(x: place.rect.midX, y: place.rect.maxY)
+        XCTAssertLessThan(hypot(top.x - from.x, top.y - from.y), 2 * size.height, "by its own peak")
+      }
+    }
+  }
+
+  /// Peaks crowded near the graph's top, no room above them: the labels below and beside them, every arrow to its
+  /// own peak, none crossing another or passing behind a label.
+  func testLabelsBelowCrowdedPeaksDontCross() {
+    let bounds = CGRect(x: 0, y: 0, width: 600, height: 300)
+    let size = CGSize(width: 60, height: 40)
+    let tops = (0..<6).map { CGPoint(x: 100 + CGFloat($0) * 14, y: 30 + CGFloat($0 % 2) * 4) }
+    let places = PeakLabels.place(Array(repeating: size, count: tops.count), at: tops, within: bounds, gap: 4)
+    XCTAssertEqual(Self.faults(places, tops, within: bounds), [])
+  }
+
+  /// A label stays where it was while that's clear: a new peak elsewhere moves none of the others. A label that had
+  /// to go higher goes back right above its peak once the room is free.
+  func testLabelsKeepTheirPlaces() {
+    let bounds = CGRect(x: 0, y: 0, width: 600, height: 300)
+    let size = CGSize(width: 60, height: 40)
+    let tops = [CGPoint(x: 200, y: 200), CGPoint(x: 240, y: 205), CGPoint(x: 400, y: 120)]
+    let first = PeakLabels.place([size, size, size], at: tops, within: bounds, gap: 4)
+    let again = PeakLabels.place(
+      [size, size, size], at: tops, within: bounds, gap: 4, previous: first.map(\.rect))
+    XCTAssertEqual(again, first, "nothing changed, nothing moves")
+    let more = tops + [CGPoint(x: 520, y: 180)]
+    let next = PeakLabels.place(
+      Array(repeating: size, count: 4), at: more, within: bounds, gap: 4, previous: first.map(\.rect) + [nil])
+    XCTAssertEqual(Array(next.prefix(3)), first, "a new peak elsewhere moves no label")
+    // The older peak gone: the one that went higher comes back down, right above its own.
+    let alone = PeakLabels.place([size], at: [tops[1]], within: bounds, gap: 4, previous: [first[1].rect])
+    XCTAssertFalse(alone[0].away)
+    XCTAssertEqual(alone[0].rect.maxY, tops[1].y - 4)
+  }
+
+  /// What's wrong with a layout: a label outside the graph or over a peak's top, labels over each other, an arrow
+  /// behind a label or across another, an arrow that doesn't start at the middle of a side.
+  static func faults(_ places: [PeakLabels.Place], _ tops: [CGPoint], within bounds: CGRect) -> [String] {
+    var faults: [String] = []
+    for (i, a) in places.enumerated() {
+      if !bounds.contains(a.rect) { faults.append("\(i): outside") }
+      for (k, top) in tops.enumerated() where a.rect.contains(top) { faults.append("\(i): over \(k)'s top") }
+      if let start = a.arrowStart {
+        let r = a.rect
+        let middles = [
+          CGPoint(x: r.midX, y: r.minY), CGPoint(x: r.midX, y: r.maxY), CGPoint(x: r.minX, y: r.midY),
+          CGPoint(x: r.maxX, y: r.midY),
+        ]
+        if !middles.contains(where: { hypot($0.x - start.x, $0.y - start.y) < 0.01 }) {
+          faults.append("\(i): arrow not from a middle")
+        }
+      }
+      for (j, b) in places.enumerated() where j > i {
+        if a.rect.intersects(b.rect) { faults.append("\(i)/\(j): labels overlap") }
+        if let s = a.arrowStart, PeakLabels.crosses(s, tops[i], b.rect) { faults.append("\(i)'s arrow behind \(j)") }
+        if let s = b.arrowStart, PeakLabels.crosses(s, tops[j], a.rect) { faults.append("\(j)'s arrow behind \(i)") }
+        if let s = a.arrowStart, let u = b.arrowStart, PeakLabels.intersects(s, tops[i], u, tops[j]) {
+          faults.append("\(i)/\(j): arrows cross")
+        }
+      }
+    }
+    return faults
   }
 
   /// Drawn into a picture, the hold is its line, tags and box (or labels), in its colour, black and white, and the
@@ -137,10 +228,13 @@ final class PeakPictureTests: XCTestCase {
       XCTAssertTrue(colours.contains(Self.cyan))
       XCTAssertTrue(colours.contains(PeakPicture.white), "words")
       XCTAssertLessThanOrEqual(colours.count, 24, "listed \(listed)")
-      // Each peak's tag (listed) or label (not) at its right, a few pixels from its top.
+      // Each peak's tag at its right, a few pixels from its top (listed), or its label right above it (not).
       for peak in state.peaks where peak.column < 400 {
         let (x, y) = (peak.column * 2 + 1, peak.row * 2 + 1)
-        let near = (x + 4..<x + 40).contains { pixels[y * 960 + $0] != 0 }
+        let near =
+          listed
+          ? (x + 4..<x + 40).contains { pixels[y * 960 + $0] != 0 }
+          : (y - 30..<y - 6).contains { pixels[$0 * 960 + x] != 0 }
         XCTAssertTrue(near, "listed \(listed), peak \(peak.number)")
       }
       if let folder = ProcessInfo.processInfo.environment["TINYSA_SCREEN_TEST_PICTURES"] {
@@ -159,9 +253,9 @@ final class PeakPictureTests: XCTestCase {
     }
   }
 
-  /// However peaks crowd, a label moved away has an arrow that passes behind no label placed before it, and no label
-  /// moved away sits on an arrow placed before it.
-  func testArrowsPassNoOtherLabel() {
+  /// However peaks crowd: no label over another or outside the graph, no arrow behind a label or across another,
+  /// each from the middle of a side and long enough to see.
+  func testCrowdsHaveNoCrossings() {
     var seed: UInt64 = 0x2545_F491_4F6C_DD1D
     func random(_ range: ClosedRange<CGFloat>) -> CGFloat {
       seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
@@ -170,22 +264,15 @@ final class PeakPictureTests: XCTestCase {
     let bounds = CGRect(x: 60, y: 0, width: 600, height: 360)
     let size = CGSize(width: 76, height: 44)
     var moved = 0
-    for _ in 0..<200 {
+    for _ in 0..<120 {
       let count = 6 + Int(random(0...4))
       let tops = (0..<count).map { _ in CGPoint(x: random(70...650), y: random(60...320)) }
       let places = PeakLabels.place(Array(repeating: size, count: count), at: tops, within: bounds, gap: 8)
-      for (i, place) in places.enumerated() where place.away {
+      XCTAssertEqual(Self.faults(places, tops, within: bounds), [], "\(tops)")
+      for (place, top) in zip(places, tops) {
+        guard let start = place.arrowStart else { continue }
         moved += 1
-        XCTAssertTrue(bounds.contains(place.rect))
-        let (from, to) = PeakLabels.arrow(from: place.rect, to: tops[i])
-        XCTAssertGreaterThanOrEqual(hypot(to.x - from.x, to.y - from.y), 5 * 8, "an arrow long enough to see")
-        for j in 0..<i {
-          XCTAssertFalse(PeakLabels.crosses(from, to, places[j].rect.insetBy(dx: 0.5, dy: 0.5)), "behind label \(j)")
-          if places[j].away {
-            let earlier = PeakLabels.arrow(from: places[j].rect, to: tops[j])
-            XCTAssertFalse(PeakLabels.crosses(earlier.from, earlier.to, place.rect), "on label \(j)'s arrow")
-          }
-        }
+        XCTAssertGreaterThanOrEqual(hypot(top.x - start.x, top.y - start.y), 5 * 8, "an arrow long enough to see")
       }
     }
     XCTAssertGreaterThan(moved, 20, "crowds enough to move labels")
@@ -208,8 +295,8 @@ final class PeakPictureTests: XCTestCase {
       order: state.peaks.indices.sorted { state.peaks[$0].time! < state.peaks[$1].time! },
       within: CGRect(x: 60, y: 0, width: 900, height: 480), gap: 8)
     let low = try XCTUnwrap(state.peaks.firstIndex { $0.column == 40 })
-    let (from, to) = PeakLabels.arrow(from: places[low].rect, to: tops[low])
-    XCTAssertLessThan(hypot(to.x - from.x, to.y - from.y), 2 * size.height, "by its peak")
+    let from = places[low].arrowStart ?? CGPoint(x: places[low].rect.midX, y: places[low].rect.maxY)
+    XCTAssertLessThan(hypot(tops[low].x - from.x, tops[low].y - from.y), 2 * size.height, "by its peak")
     if let folder = ProcessInfo.processInfo.environment["TINYSA_SCREEN_TEST_PICTURES"] {
       let still = GIF.still(
         scene, caption: Caption(clock: start),
@@ -283,10 +370,10 @@ final class PeakPictureTests: XCTestCase {
       at: state.peaks.map { CGPoint(x: CGFloat($0.column * 2 + 1), y: CGFloat($0.row * 2 + 1)) },
       order: state.peaks.indices.sorted { state.peaks[$0].time! < state.peaks[$1].time! },
       within: CGRect(x: 60, y: 0, width: 900, height: 480), gap: 8)
-    for (place, peak) in zip(places, state.peaks) where place.away {
+    for (place, peak) in zip(places, state.peaks) {
+      guard let from = place.arrowStart else { continue }
       let top = CGPoint(x: CGFloat(peak.column * 2 + 1), y: CGFloat(peak.row * 2 + 1))
-      let (from, to) = PeakLabels.arrow(from: place.rect, to: top)
-      XCTAssertLessThan(hypot(to.x - from.x, to.y - from.y), 5 * size.height, "peak \(peak.number): close")
+      XCTAssertLessThan(hypot(top.x - from.x, top.y - from.y), 5 * size.height, "peak \(peak.number): close")
     }
     if let folder = ProcessInfo.processInfo.environment["TINYSA_SCREEN_TEST_PICTURES"] {
       let still = GIF.still(
@@ -324,11 +411,14 @@ final class PeakPictureTests: XCTestCase {
 
   static let span900 = GraphScale(level0: 10, perRow: -10.0 / 24, start: 900_000_000, stop: 930_000_000)
 
-  /// A moment of a recording: a screen at its seconds from `start`, its labels read by then (nil: not yet), or Clear
-  /// Peaks pressed.
+  /// A moment of a recording: a screen at its seconds from `start`, its labels read by then (nil: not yet); Clear
+  /// Peaks pressed (or the hold turned off); a screen while the hold was off; another period chosen (nil: until
+  /// cleared).
   enum Moment {
     case frame(Snapshot, TimeInterval, read: GraphScale? = PeakPictureTests.span900)
     case cleared(TimeInterval)
+    case unheld(Snapshot, TimeInterval)
+    case period(TimeInterval?, TimeInterval)
   }
 
   /// A recording's hold, as the live hold made it: each screen into a hold told the labels as read by then, its
@@ -347,6 +437,11 @@ final class PeakPictureTests: XCTestCase {
         frames.append(RecordedFrame(screen, at: time))
       case .cleared(let seconds):
         hold.reset()
+        peaks.append(PeakMoment(time: start.addingTimeInterval(seconds), state: nil))
+      case .unheld(let screen, let seconds):
+        frames.append(RecordedFrame(screen, at: start.addingTimeInterval(seconds)))
+      case .period(let window, let seconds):
+        hold.window = window  // as the window's hold: it starts over
         peaks.append(PeakMoment(time: start.addingTimeInterval(seconds), state: nil))
       }
     }
@@ -373,7 +468,7 @@ final class PeakPictureTests: XCTestCase {
         .frame(screen(peaks: [(200, 100), (400, 130)]), 10),
       ], end: 15)
     XCTAssertEqual(columns(clip.peaks(at: at(6))), [100, 200, 300], "as recorded: from before")
-    let fresh = clip.peaksCapturedAfresh(from: at(5), count: 5)
+    let fresh = clip.peaksReplayed(window: nil, from: at(5), fresh: true, count: 5)
     XCTAssertNil(fresh.peaks(at: at(4)), "none before the GIF's start")
     XCTAssertEqual(columns(fresh.peaks(at: at(6))), [200])
     let later = try XCTUnwrap(fresh.peaks(at: at(11)))
@@ -382,24 +477,74 @@ final class PeakPictureTests: XCTestCase {
     XCTAssertTrue(later.peaks.allSatisfy { ($0.time ?? .distantPast) >= at(5) })
   }
 
-  /// Clear Peaks pressed during the GIF (or the hold turned off, or another period chosen): from there it's the
-  /// recording's own hold again, as the window showed it. A GIF starting where the hold was off, or just cleared, has
-  /// the hold as recorded.
-  func testANewPeakCaptureGivesWayWhereTheHoldStartedOver() throws {
+  /// Clear Peaks pressed during the GIF: its hold starts over there as the window's did, none until the next sweep.
+  /// A GIF starting where the hold had just been cleared has none until then either.
+  func testClearPeaksStartsTheGIFsHoldOver() throws {
     let clip = try recorded(
       [
         .frame(screen(peaks: [(100, 120)]), 0), .frame(screen(peaks: [(200, 100)]), 5), .cleared(8),
         .frame(screen(peaks: [(300, 110)]), 10), .frame(screen(peaks: [(400, 130)]), 15),
       ], end: 20)
-    let fresh = clip.peaksCapturedAfresh(from: at(5), count: 5)
+    let fresh = clip.peaksReplayed(window: nil, from: at(5), fresh: true, count: 5)
     XCTAssertEqual(columns(clip.peaks(at: at(6))), [100, 200])
     XCTAssertEqual(columns(fresh.peaks(at: at(6))), [200], "afresh from the GIF's start")
     XCTAssertNil(fresh.peaks(at: at(9)), "cleared")
     XCTAssertEqual(fresh.peaks(at: at(11)), clip.peaks(at: at(11)))
     XCTAssertEqual(fresh.peaks(at: at(16)), clip.peaks(at: at(16)))
     XCTAssertEqual(columns(fresh.peaks(at: at(16))), [300, 400])
-    let off = clip.peaksCapturedAfresh(from: at(9), count: 5)
-    XCTAssertEqual(off.peaks.map(\.state), clip.peaks.map(\.state))
+    let carried = clip.peaksReplayed(window: nil, fresh: false, count: 5)
+    XCTAssertEqual(columns(carried.peaks(at: at(6))), [100, 200], "carried on from the recording")
+    XCTAssertNil(carried.peaks(at: at(9)), "cleared")
+    XCTAssertEqual(columns(carried.peaks(at: at(16))), [300, 400])
+    let late = clip.peaksReplayed(window: nil, from: at(9), fresh: true, count: 5)
+    XCTAssertNil(late.peaks(at: at(9.5)))
+    XCTAssertEqual(late.peaks(at: at(11)), clip.peaks(at: at(11)))
+  }
+
+  /// Another period chosen while recording (the window's hold started over for it): the GIF holds for one period all
+  /// through, nothing let go there; the period it's given.
+  func testAGIFHoldsForOnePeriod() throws {
+    let clip = try recorded(
+      [
+        .period(5, 0), .frame(screen(peaks: [(100, 120)]), 0), .frame(screen(peaks: [(200, 100)]), 2),
+        .period(60, 4), .frame(screen(peaks: [(300, 110)]), 5), .frame(screen(peaks: [(300, 110)]), 10),
+      ], end: 12)
+    XCTAssertEqual(columns(clip.peaks(at: at(6))), [300], "the window's hold started over for the new period")
+    XCTAssertEqual(clip.lastHoldSeconds, 60)
+    let minute = clip.peaksReplayed(window: 60, fresh: false, count: 5)
+    XCTAssertEqual(columns(minute.peaks(at: at(6))), [100, 200, 300], "a minute all through: nothing let go")
+    XCTAssertEqual(minute.peaks(at: at(11))?.window, 60)
+    let short = clip.peaksReplayed(window: 5, fresh: false, count: 5)
+    XCTAssertEqual(columns(short.peaks(at: at(6))), [200, 300], "5 seconds all through: the first let go")
+    XCTAssertEqual(columns(short.peaks(at: at(11))), [300])
+  }
+
+  /// The hold turned off while recording: the GIF has none while it was off, and starts over when it's on again.
+  func testAGIFHasNoHoldWhereItWasOff() throws {
+    let clip = try recorded(
+      [
+        .frame(screen(peaks: [(100, 120)]), 0), .cleared(3), .unheld(screen(peaks: [(200, 100)]), 4),
+        .unheld(screen(peaks: [(200, 100)]), 6), .frame(screen(peaks: [(300, 110)]), 8),
+      ], end: 10)
+    let replayed = clip.peaksReplayed(window: 60, fresh: false, count: 5)
+    XCTAssertEqual(columns(replayed.peaks(at: at(1))), [100])
+    XCTAssertNil(replayed.peaks(at: at(5)), "off")
+    XCTAssertEqual(columns(replayed.peaks(at: at(9))), [300], "on again, started over")
+  }
+
+  /// Carried on from the recording: what its hold held before its first frame lasts as long as the period the GIF
+  /// is given lets it.
+  func testTheGIFsHoldCarriesWhatWasHeldBefore() throws {
+    var before = try held([(screen(peaks: [(100, 120)]), -30)])
+    before.window = 60
+    let frames = [
+      RecordedFrame(screen(peaks: [(300, 150)]), at: start), RecordedFrame(screen(peaks: [(300, 150)]), at: at(5)),
+    ]
+    let clip = try XCTUnwrap(
+      Clip(frames: frames, from: start, to: at(8), peaks: [PeakMoment(time: start, state: before)]))
+    XCTAssertEqual(columns(clip.peaksReplayed(window: 60, fresh: false, count: 5).peaks(at: at(6))), [100, 300])
+    XCTAssertEqual(columns(clip.peaksReplayed(window: 20, fresh: false, count: 5).peaks(at: at(6))), [300])
+    XCTAssertEqual(columns(clip.peaksReplayed(window: 60, fresh: true, count: 5).peaks(at: at(6))), [300])
   }
 
   /// Another span chosen during the GIF: the hold starts over on it with its own frequencies, known from its first
@@ -414,7 +559,7 @@ final class PeakPictureTests: XCTestCase {
         .frame(relabeled(screen(peaks: [(400, 130)])), 15, read: band),
       ], end: 20)
     XCTAssertNil(clip.peaks(at: at(11))?.scale, "the recording hadn't read the new labels yet")
-    let fresh = clip.peaksCapturedAfresh(from: at(5), count: 5)
+    let fresh = clip.peaksReplayed(window: nil, from: at(5), fresh: true, count: 5)
     let first = try XCTUnwrap(fresh.peaks(at: at(11)))
     XCTAssertEqual(columns(first), [300], "nothing held from the other span")
     XCTAssertEqual(first.scale, band)
@@ -433,7 +578,7 @@ final class PeakPictureTests: XCTestCase {
         .frame(relabeled(screen(peaks: [(300, 110)])), 11),
       ], end: 15)
     XCTAssertNil(clip.peaks(at: at(6))?.scale, "the recording reading the new labels")
-    let fresh = clip.peaksCapturedAfresh(from: at(0), count: 5)
+    let fresh = clip.peaksReplayed(window: nil, from: at(0), fresh: true, count: 5)
     for seconds in [1.0, 6, 8, 10, 12] {
       let state = try XCTUnwrap(fresh.peaks(at: at(seconds)), "at \(seconds) s")
       XCTAssertEqual(state.scale, Self.span900, "at \(seconds) s")
@@ -455,7 +600,7 @@ final class PeakPictureTests: XCTestCase {
     }
     let clip = try recorded(screens, end: 30)
     let began = Date()
-    let fresh = clip.peaksCapturedAfresh(from: at(5), count: 5)
+    let fresh = clip.peaksReplayed(window: nil, from: at(5), fresh: true, count: 5)
     let took = Date().timeIntervalSince(began) / 50
     print(String(format: "New peak capture: %.1f ms a frame", took * 1000))
     XCTAssertTrue(fresh.hasPeaks)

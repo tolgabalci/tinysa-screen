@@ -106,9 +106,14 @@ enum Preferences {
   }
 
   /// New peak capture, as the editor last left it: a GIF's peak hold starts over where the GIF starts (none from
-  /// before it), finding as many peaks as the hold does; nil when it's off.
-  static var gifFreshPeakCount: Int? {
-    defaults.bool(forKey: Key.gifFreshPeaks) ? peakCount : nil
+  /// before it).
+  static var gifFreshPeaks: Bool { defaults.bool(forKey: Key.gifFreshPeaks) }
+
+  /// How a GIF of `clip` holds the peaks unless the editor says otherwise: each level as long as the window's hold
+  /// held it when the recording stopped (Settings' when the hold was never on), as many peaks as it finds, New peak
+  /// capture as the editor last left it.
+  static func gifHold(for clip: Clip) -> GIFHold {
+    GIFHold(seconds: clip.lastHoldSeconds ?? peakWindowSeconds, fresh: gifFreshPeaks, count: peakCount)
   }
 
   /// How GIFs show the peak hold where it was on, as the editor last left it.
@@ -153,6 +158,9 @@ enum Preferences {
     let seconds = defaults.integer(forKey: Key.peakWindow)
     return seconds > 0 ? TimeInterval(seconds) : nil
   }
+
+  /// The same in whole seconds, 0 for until cleared.
+  static var peakWindowSeconds: Int { max(defaults.integer(forKey: Key.peakWindow), 0) }
 
   static var peakCount: Int { min(max(defaults.integer(forKey: Key.peakCount), 0), 9) }
 
