@@ -59,3 +59,20 @@ final class ScreenStateTests: XCTestCase {
     XCTAssertNil(ScreenState.graph.escapeTap(on: keys))
   }
 }
+
+/// Where a touch on the frequencies under a tinySA Ultra's graph opens its keypad, as its firmware takes it: below the
+/// graph (its waterfall too), the start's side and the stop's, not the STOP/SPAN switch between them.
+final class FrequencyRowTests: XCTestCase {
+  func testTheKeypadsTouchesUnderTheGraph() throws {
+    for name in ["screen-915.png", "screen-915-big.png", "screen-2400.png"] {
+      let screen = try Fixture.screen(name)
+      let bottom = try XCTUnwrap(Graph.find(on: screen)?.bottom, name)
+      XCTAssertTrue([310, 240, 180, 90].contains(bottom), "\(name): the graph ends at \(bottom)")
+      XCTAssertTrue(FrequencyRow.opensKeypad(x: 100, y: 315, graphBottom: bottom), "\(name): START")
+      XCTAssertTrue(FrequencyRow.opensKeypad(x: 440, y: 315, graphBottom: bottom), "\(name): the stop's value")
+      XCTAssertFalse(FrequencyRow.opensKeypad(x: 380, y: 315, graphBottom: bottom), "\(name): the STOP/SPAN switch")
+      XCTAssertFalse(FrequencyRow.opensKeypad(x: 20, y: 315, graphBottom: bottom), "\(name): the left panel")
+      XCTAssertFalse(FrequencyRow.opensKeypad(x: 100, y: bottom - 20, graphBottom: bottom), "\(name): the graph")
+    }
+  }
+}

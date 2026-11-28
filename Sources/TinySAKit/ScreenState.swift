@@ -88,3 +88,17 @@ public enum ScreenState: Equatable, Sendable {
     return count > 0 && Double(light) > 0.45 * Double(count)
   }
 }
+
+/// The frequencies along the bottom of a tinySA Ultra's 480 × 320 screen, as its firmware takes touches there
+/// (`touch_lever_mode_select`): below the graph's bottom less 10 rows (the waterfall below the graph too), the start
+/// or center from column 30 (the left panel's before) to 310, the STOP/SPAN switch to 410, the stop or span from there.
+/// A first touch on the start or stop picks it, a second opens the number keypad for it.
+public enum FrequencyRow {
+  /// The graph's bottom without a waterfall.
+  public static let bottom = 310
+
+  public static func opensKeypad(x: Int, y: Int, graphBottom: Int) -> Bool {
+    guard y > graphBottom - 10, x >= 30 else { return false }
+    return x < 310 || x >= 410
+  }
+}

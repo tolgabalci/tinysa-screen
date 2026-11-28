@@ -101,6 +101,11 @@ final class FrequencyChartTests: XCTestCase {
     XCTAssertEqual(AnalyzerRange.of("tinySA ULTRA+ ZS406 · v1.4-333").model, "tinySA Ultra+ (ZS406)")
     XCTAssertGreaterThan(AnalyzerRange.of("tinySA ULTRA+ ZS407").high, AnalyzerRange.of("tinySA ULTRA+ ZS406").high - 1)
     XCTAssertEqual(AnalyzerRange.of("tinySA4").model, "tinySA Ultra")
+    // Firmware too old to name the model in `info`: its hardware version in `version` does.
+    XCTAssertEqual(AnalyzerRange.of("tinySA4_v1.4-150\nHW Version:V0.5.4 max2871").high, 7_300_000_000)
+    XCTAssertEqual(AnalyzerRange.of("tinySA4_v1.4-150 HW Version:V0.4.6").model, "tinySA Ultra+ (ZS406)")
+    XCTAssertEqual(AnalyzerRange.of("tinySA ULTRA ZS405").model, "tinySA Ultra (ZS405)")
+    XCTAssertEqual(AnalyzerRange.of("tinySA_v1.3-400").high, 960_000_000)
     XCTAssertLessThan(AnalyzerRange.of("tinySA").high, 1_000_000_000)
     XCTAssertEqual(Frequency.short(6_000_000_000), "6 GHz")
     XCTAssertEqual(Frequency.short(100_000), "100 kHz")

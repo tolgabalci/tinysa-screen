@@ -236,13 +236,24 @@ public struct AnalyzerRange: Equatable, Sendable {
     self.high = high
   }
 
-  /// The range of the analyzer that calls itself `name` ("tinySA ULTRA+ ZS406 · v1.4-333", "tinySA4_v1.4-…",
-  /// "tinySA_v1.3-…"); the tinySA Ultra's for one it doesn't know.
+  /// The range of the analyzer that calls itself `name`: its `info` line ("tinySA ULTRA+ ZS406", from firmware
+  /// v1.4-190), its `version` ("tinySA4_v1.4-333…", "HW Version:V0.4.6"), or its USB product ("tinySA4", "tinySA").
+  /// The maker's usable ranges, Ultra mode on: the ZS405 and ZS406 to 6 GHz (their levels calibrated that far; the
+  /// maker gives 5.3 and 5.4 GHz for best performance), the ZS407 to 7.3 GHz, the original tinySA to 960 MHz (its
+  /// high input from 240 MHz, its low one to 350 MHz). The firmware lets `sweep` go higher still, on harmonics. The
+  /// tinySA Ultra's for one it doesn't know.
   public static func of(_ name: String) -> AnalyzerRange {
-    let text = name.uppercased()
-    if text.contains("ZS407") { return AnalyzerRange(model: "tinySA Ultra+ (ZS407)", low: 100_000, high: 7_300_000_000) }
-    if text.contains("ZS406") { return AnalyzerRange(model: "tinySA Ultra+ (ZS406)", low: 100_000, high: 6_000_000_000) }
-    if text.contains("ULTRA") || text.contains("TINYSA4") || text.contains("ZS405") {
+    let text = name.uppercased().replacingOccurrences(of: " ", with: "")
+    if text.contains("ZS407") || text.contains("V0.5.4") {
+      return AnalyzerRange(model: "tinySA Ultra+ (ZS407)", low: 100_000, high: 7_300_000_000)
+    }
+    if text.contains("ZS406") || text.contains("V0.4.6") {
+      return AnalyzerRange(model: "tinySA Ultra+ (ZS406)", low: 100_000, high: 6_000_000_000)
+    }
+    if text.contains("ZS405") || text.contains("V0.4.5") {
+      return AnalyzerRange(model: "tinySA Ultra (ZS405)", low: 100_000, high: 6_000_000_000)
+    }
+    if text.contains("ULTRA") || text.contains("TINYSA4") {
       return AnalyzerRange(model: "tinySA Ultra", low: 100_000, high: 6_000_000_000)
     }
     if text.contains("TINYSA") { return AnalyzerRange(model: "tinySA", low: 100_000, high: 960_000_000) }
@@ -250,24 +261,6 @@ public struct AnalyzerRange: Equatable, Sendable {
   }
 }
 
-extension ChartBand {
-  /// The bands on the span picker's chart.
-  public static let all: [ChartBand] = [
-    ChartBand("AM broadcast", 530_000, 1_700_000, .broadcast, region: "Americas", uses: "AM radio stations."),
-    ChartBand("FM broadcast", 87_500_000, 108_000_000, .broadcast, region: "Worldwide", uses: "FM radio stations."),
-    ChartBand("Airband", 118_000_000, 137_000_000, .aviation, region: "Worldwide", uses: "Pilots and air traffic control, in AM."),
-    ChartBand("Marine VHF", 156_000_000, 162_025_000, .marine, region: "Worldwide", uses: "Ships, harbours and the coast guard."),
-    ChartBand("2 m amateur", 144_000_000, 148_000_000, .amateur, region: "Americas", uses: "Ham radio: repeaters, simplex, APRS."),
-    ChartBand("70 cm amateur", 420_000_000, 450_000_000, .amateur, region: "Americas", uses: "Ham radio: repeaters, satellites, ATV."),
-    ChartBand("433 MHz ISM", 433_050_000, 434_790_000, .ism, region: "Worldwide", uses: "Remotes, weather stations, sensors."),
-    ChartBand("868 MHz SRD", 863_000_000, 870_000_000, .ism, region: "Europe", uses: "LoRa, RFID, alarms and smart meters."),
-    ChartBand("915 MHz ISM", 902_000_000, 928_000_000, .ism, region: "Americas", uses: "UHF RFID readers, LoRa, smart meters."),
-    ChartBand("ADS-B", 1_085_000_000, 1_095_000_000, .aviation, region: "Worldwide", uses: "Aircraft position reports at 1090 MHz."),
-    ChartBand("GPS L1", 1_565_000_000, 1_586_000_000, .navigation, region: "Worldwide", uses: "GPS, Galileo and others at 1575.42 MHz."),
-    ChartBand("2.4 GHz ISM", 2_400_000_000, 2_483_500_000, .wifi, region: "Worldwide", uses: "Wi-Fi, Bluetooth, Zigbee, microwave ovens."),
-    ChartBand("5 GHz Wi-Fi", 5_150_000_000, 5_850_000_000, .wifi, region: "Worldwide", uses: "Wi-Fi on its 5 GHz channels."),
-  ]
-}
 
 /// The analyzer's own markers, as the Peaks menu's last choice turns them on (each following one of the highest peaks
 /// every sweep) and the app's own peaks turn them off: the two are never on together.

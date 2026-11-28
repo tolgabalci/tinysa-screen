@@ -150,8 +150,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       if released { self?.session.release(x: x, y: y) } else { self?.session.touch(x: x, y: y) }
     }
     view.onUntappable = { [weak self] in self?.untappable() }
-    // The start frequency under the graph: the span picker, not the analyzer's keypad (⌥ for the keypad all the same).
-    view.claimsPress = { [weak self] x, y in self?.isStartFrequency(x, y) ?? false }
+    // The frequencies under the graph: the span picker, not the analyzer's keypad (⌥ for the keypad all the same).
+    view.claimsPress = { [weak self] x, y in self?.opensFrequencyKeypad(x, y) ?? false }
     view.onClaimedClick = { [weak self] in self?.bands.chooseSpan(nil) }
     // What covers the analyzer's graph in each picture (its keypad, a menu), for the peak hold not to be drawn over it.
     _ = session.onFrame { [weak self] snapshot, _ in
@@ -723,14 +723,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
   }
 
-  /// Whether a tap at `x`, `y` on the analyzer's screen is on its start (or center) frequency under the graph, which
-  /// opens its keypad: the left half of the line along the bottom of a tinySA Ultra's screen, while its graph shows.
-  /// With ⌥ held, it's the analyzer's.
-  private func isStartFrequency(_ x: Int, _ y: Int) -> Bool {
+  /// Whether a tap at `x`, `y` on the analyzer's screen is on the frequencies under its graph where the analyzer
+  /// opens its number keypad (a first tap there picks the start or stop, a second opens the keypad): on a tinySA Ultra's
+  /// screen while its graph shows, below the graph (the waterfall too), left of the STOP/SPAN switch or right of it.
+  /// The switch itself stays the analyzer's, and with ⌥ held all of it is.
+  private func opensFrequencyKeypad(_ x: Int, _ y: Int) -> Bool {
     guard !NSEvent.modifierFlags.contains(.option), view.cover == .graph, status.instrument != .nanoVNA,
       let image, image.width == 480, image.height == 320
     else { return false }
-    return y >= StartFrequency.top && x < StartFrequency.right
+    let bottom = Snapshot(image).flatMap { Graph.find(on: $0)?.bottom } ?? FrequencyRow.bottom
+    return FrequencyRow.opensKeypad(x: x, y: y, graphBottom: bottom)
   }
 
   /// The hold drawn while it's on, over a spectrum (a NanoVNA's yellow trace is a measurement, not a level).
@@ -1006,11 +1008,4 @@ final class LinkButton: NSButton {
   }
 
   override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
-}
-
-/// The start (or center) frequency along the bottom of a tinySA Ultra's 480 × 320 screen, which opens its keypad when
-/// touched: the line under the graph, its left half (the right half toggles STOP and SPAN).
-enum StartFrequency {
-  static let top = 304
-  static let right = 240
 }

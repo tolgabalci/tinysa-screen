@@ -139,10 +139,12 @@ screen it touched has changed, as through a feeder the next picture may still be
 typed, and it stops at the graph, after 24 touches or after 15 s. A form menu, which ignores a touch outside it, and a
 keypad for a name are left to the analyzer's own keys.
 
-One press is the app's: on a tinySA Ultra's 480 × 320 screen showing its graph, the left half of the frequency line
-under it (from row 304 down, left of column 240), where a touch opens the number keypad for the start or center
-frequency, opens the span picker instead and sends the analyzer nothing; with ⌥ held it goes through. The right half,
-which switches STOP and SPAN, is the analyzer's as before. Each picture is read for what covers the graph
+One press is the app's (`FrequencyRow`): on a tinySA Ultra's 480 × 320 screen showing its graph, the frequencies
+under it, where the firmware (`touch_lever_mode_select`) takes a first touch to pick the start or center (columns 30
+to 309) or the stop or span (from 410), and a second to open the number keypad for it. Its row starts 10 above the
+graph's bottom (310, or 240, 180 or 90 with a waterfall, which the row then takes in). There the span picker opens
+instead and the analyzer gets nothing; with ⌥ held it goes through. Columns 310 to 409, the word STOP, switch STOP and
+SPAN on the analyzer as before. Each picture is read for what covers the graph
 (`ScreenState`): over the number keypad or another keypad the peak hold isn't drawn, and over a menu only left of it
 (the window masks its layer; a GIF's moments and a still leave those pixels as the screen has them).
 

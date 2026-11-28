@@ -28,8 +28,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - Peaks › The tinySA's Own Markers: the analyzer's markers on its highest peaks, in place of tinySA Screen's. Any
   other choice turns them off again, so the two never show together, and markers turned on at the analyzer itself
   turn the app's peaks off.
-- A click on the start frequency under the analyzer's graph opens Custom Span instead of the analyzer's number keypad
-  (⌥-click for the keypad). STOP still switches to center and span.
+- A click on the start or stop frequency under the analyzer's graph opens Custom Span instead of the analyzer's
+  number keypad (⌥-click for the keypad). The word STOP still switches the line to center and span.
 - The peak hold isn't drawn over the analyzer's keypad, whatever opened it, and only left of an open menu: in the
   window, in screenshots and in GIFs.
 - An arrow from a peak label leaves the side it can leave most squarely, never at a slant of more than 50°: the bottom

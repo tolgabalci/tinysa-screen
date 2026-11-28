@@ -111,9 +111,9 @@ keypad, the erase key then clears the whole entry). A right-click, a two-finger 
 without holding. Esc takes the analyzer back to its main screen: a number you're typing is cancelled and an open menu
 closes. Clicks go through even while the call's window is the active one.
 
-One click is the app's own: the start frequency under the graph opens **Custom Span** ([Bands](#bands)) instead of the
-analyzer's number keypad. ⌥-click it for the keypad. STOP still switches the line to center and span. Whenever a keypad
-or a menu covers the graph, the peak hold steps out of its way.
+One click is the app's own: the start or stop frequency under the graph opens **Custom Span** ([Bands](#bands))
+instead of the analyzer's number keypad. ⌥-click for the keypad. A click on the word STOP still switches the line to
+center and span. Whenever a keypad or a menu covers the graph, the peak hold steps out of its way.
 
 When no live picture can come, a note over the picture says why: no tinySA on USB, another program using it, or the
 analyzer lent to a program for a while. Quit tinySA Screen before you unplug the analyzer or hand it to another program
@@ -284,7 +284,7 @@ airband, marine VHF, the 2 m and 70 cm amateur bands, 433 MHz, 868 MHz (Europe) 
 RFID, 2.4 GHz and 5 GHz Wi-Fi, cellular 700–900 MHz, ADS-B and GPS. **Back to** returns to the span the analyzer had
 before the first band you chose.
 
-**Custom Span** (or a click on the start frequency under the analyzer's graph) shows the analyzer's whole range as a
+**Custom Span** (or a click on the start or stop frequency under the analyzer's graph) shows the analyzer's whole range as a
 chart of the bands in it, from AM radio to Wi-Fi, colored by what they're for: broadcast, aviation, marine, amateur,
 ISM and RFID, cellular, navigation, Wi-Fi, two-way radio and science. Point at a band to read what uses it. The span
 sits between two yellow handles, as in the GIF editor; drag them, and each one snaps to the edge of a band it nears
