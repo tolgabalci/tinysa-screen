@@ -18,6 +18,19 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   so does the hold turned off.
 - With New peak capture off, a GIF's hold carries on from the recording's, its peaks from before the GIF lasting as
   long as the GIF's period keeps them.
+- Band › Custom Span: any span, picked on a chart of the bands in the analyzer's range, from AM radio to Wi-Fi,
+  colored by what they're for, with what uses each one. Its yellow handles snap to the edges of bands; a band
+  clicked is taken whole; the span can be typed as a start and stop, or a center and width, in any unit. Set sweeps
+  it, and Save as Band adds it to the Band menu without closing the picker. The chart covers what the analyzer reaches,
+  by its model.
+- Band › Edit Band List: the Band menu's bands to rename, retype, pick on the chart, reorder, add, remove or reset,
+  with lines between groups. Bands saved in earlier versions come first.
+- A click on the start frequency under the analyzer's graph opens Custom Span instead of the analyzer's number keypad
+  (⌥-click for the keypad). STOP still switches to center and span.
+- The peak hold isn't drawn over the analyzer's keypad, whatever opened it, and only left of an open menu: in the
+  window, in screenshots and in GIFs.
+- An arrow from a peak label leaves the side it can leave most squarely, never at a slant of more than 50°: the bottom
+  or top for a peak below or above, the left or right side for one beside the label.
 - `tinysa-screen status` says when a stopped recording is open in the editor and not saved yet (`editing` in its
   JSON). Quitting the app saves such a recording as the editor shows it. Recordings still running, the window's Record
   among them, were already counted ("Recording now").

@@ -111,6 +111,10 @@ keypad, the erase key then clears the whole entry). A right-click, a two-finger 
 without holding. Esc takes the analyzer back to its main screen: a number you're typing is cancelled and an open menu
 closes. Clicks go through even while the call's window is the active one.
 
+One click is the app's own: the start frequency under the graph opens **Custom Span** ([Bands](#bands)) instead of the
+analyzer's number keypad. ⌥-click it for the keypad. STOP still switches the line to center and span. Whenever a keypad
+or a menu covers the graph, the peak hold steps out of its way.
+
 When no live picture can come, a note over the picture says why: no tinySA on USB, another program using it, or the
 analyzer lent to a program for a while. Quit tinySA Screen before you unplug the analyzer or hand it to another program
 by hand, since it switches the analyzer's live screen off as it quits.
@@ -133,8 +137,10 @@ by hand, since it switches the analyzer's live screen off as it quits.
 | View › Hold Peaks For | | How long the peak hold keeps each level: 10 or 30 seconds, a minute (the default), 5 minutes, or until cleared |
 | View › Enter Full Screen | ⌃⌘F | The picture as large as the screen allows |
 | Band › (a band) | | Sets the analyzer to sweep that band ([Bands](#bands)) |
+| Band › Custom Span… | | Any span, picked on a chart of the bands in the analyzer's range |
+| Band › Edit Band List… | | Your own bands, in your order, with lines between groups |
 | Window › Float on Top | | Keeps the window above other apps' windows |
-| tinySA Screen › Settings… | ⌘, | Recording, GIFs, the peak hold, saved bands, clicks and the pen |
+| tinySA Screen › Settings… | ⌘, | Recording, GIFs, the peak hold, the band list, clicks and the pen |
 
 ## Peak hold
 
@@ -271,8 +277,21 @@ save a GIF in is kept, so the next editor starts with it, and Stop & Save and �
 The **Band** menu, in the title bar and the menu bar, sets the analyzer to sweep a band in one click: FM radio,
 airband, marine VHF, the 2 m and 70 cm amateur bands, 433 MHz, 868 MHz (Europe) and 915 MHz (Americas) for LoRa and
 RFID, 2.4 GHz and 5 GHz Wi-Fi, cellular 700–900 MHz, ADS-B and GPS. **Back to** returns to the span the analyzer had
-before the first band you chose, and **Save Current Span as a Band** keeps whatever span the analyzer sweeps now at the
-top of the menu (Settings removes it).
+before the first band you chose.
+
+**Custom Span** (or a click on the start frequency under the analyzer's graph) shows the analyzer's whole range as a
+chart of the bands in it, from AM radio to Wi-Fi, colored by what they're for: broadcast, aviation, marine, amateur,
+ISM and RFID, cellular, navigation, Wi-Fi, two-way radio and science. Point at a band to read what uses it. The span
+sits between two yellow handles, as in the GIF editor; drag them, and each one snaps to the edge of a band it nears
+and lets go once you drag on past. Click a band to take it whole, or type the span: a start and stop, or a center and
+width, in hertz, kHz, MHz or GHz (`902 MHz`, `2.4G`, `433.92 MHz`). Buttons zoom in on a stretch of the range, chips
+hide or show each kind of band, and the region switch shows the Americas' bands, Europe's, or both. **Set** sweeps the
+span; **Save as Band** adds it to the Band menu under a name, and the picker stays open for the next one. The chart
+covers what your analyzer reaches, by its model: a tinySA Ultra+ goes further than a tinySA.
+
+**Edit Band List** is the Band menu laid out to change: rename a band, type its frequencies or pick them on the chart,
+add bands and lines between groups, drag them into order, remove them, or go back to the built-in bands. **Save Current
+Span as a Band** puts the span the analyzer sweeps now at the top of the list.
 
 A band sets only the span, the analyzer's start and stop. Its other settings stay as they are, and the ones it works
 out from the span (resolution bandwidth, sweep time) follow, just as when you set the span on the analyzer. Bands need

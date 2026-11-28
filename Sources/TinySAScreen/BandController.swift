@@ -1,8 +1,9 @@
 import AppKit
 import TinySAKit
 
-/// The Band menu, in the title bar and the menu bar: a click sets the analyzer's span to a band, built in or saved by
-/// the user; Back to the span it had before the first band chosen; and Save Current Span as a Band.
+/// The Band menu, in the title bar and the menu bar: a click sets the analyzer's span to a band of the user's list
+/// (the built-in bands until they change it); Back to the span it had before the first band chosen; Custom Span, the
+/// picker over a chart of the bands in the analyzer's range; Save Current Span as a Band; and Edit Band List.
 @MainActor
 final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
   private let session: Session
@@ -13,7 +14,7 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
   /// The menu bar's Band menu, and the one the title bar's overflow menu shows when the window is too narrow for it.
   private let menuBarMenu: NSMenu?
   let overflowMenu = NSMenu(title: "Band")
-  /// The saved bands the menus were last filled with: they're filled again when those change, not with every other
+  /// The band list the menus were last filled with: they're filled again when it changes, not with every other
   /// setting (the window's frame is one, saved as it moves).
   private var savedBands: Data?
   var status = Status(source: "", note: nil, controllable: false) {
@@ -43,14 +44,14 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
   /// The menus filled now, not only as they open, so they read right to VoiceOver and other assistive apps.
   @objc func refresh() {
-    savedBands = Preferences.defaults.data(forKey: Preferences.Key.savedBands)
+    savedBands = Preferences.defaults.data(forKey: Preferences.Key.bandList)
     fill(toolbarMenu)
     fill(overflowMenu)
     if let menuBarMenu { fill(menuBarMenu) }
   }
 
   @objc private func savedBandsMayHaveChanged() {
-    if Preferences.defaults.data(forKey: Preferences.Key.savedBands) != savedBands { refresh() }
+    if Preferences.defaults.data(forKey: Preferences.Key.bandList) != savedBands { refresh() }
   }
 
   /// The title bar's Band button: its menu below it, from a press (dragging to a band and letting go chooses it) or a
@@ -87,8 +88,7 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
       menu.addItem(note)
       menu.addItem(.separator())
     }
-    let saved = Preferences.savedBands
-    for (i, group) in ((saved.isEmpty ? [] : [saved]) + BandPreset.builtIn).enumerated() {
+    for (i, group) in Preferences.bandList.groups.enumerated() {
       if i > 0 { menu.addItem(.separator()) }
       for band in group { menu.addItem(item(for: band)) }
     }
@@ -98,9 +98,16 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
       back.target = self
       menu.addItem(back)
     }
+    let custom = NSMenuItem(title: "Custom Span…", action: #selector(chooseSpan(_:)), keyEquivalent: "")
+    custom.target = self
+    menu.addItem(custom)
     let save = NSMenuItem(title: "Save Current Span as a Band…", action: #selector(saveCurrentSpan(_:)), keyEquivalent: "")
     save.target = self
     menu.addItem(save)
+    menu.addItem(.separator())
+    let edit = NSMenuItem(title: "Edit Band List…", action: #selector(editBandList(_:)), keyEquivalent: "")
+    edit.target = self
+    menu.addItem(edit)
   }
 
   /// "915 MHz (Americas): LoRa, RFID   902–928 MHz", the span in grey.
@@ -127,7 +134,52 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
   }
 
   func validateMenuItem(_ item: NSMenuItem) -> Bool {
-    status.tunable && !busy
+    // The picker and the list work without the analyzer: the chart teaches, and bands can be saved for later.
+    if item.action == #selector(chooseSpan(_:)) || item.action == #selector(editBandList(_:)) { return !busy }
+    return status.tunable && !busy
+  }
+
+  // MARK: Custom Span
+
+  /// The analyzer's range by its model: as it names itself over USB, or its USB product when another program feeds
+  /// its pictures.
+  var device: AnalyzerRange {
+    if !status.source.hasPrefix("Pictures from"), !status.source.isEmpty { return AnalyzerRange.of(status.source) }
+    let product = DeviceFinder.instruments().first { $0.instrument == .tinySA }?.product ?? ""
+    return AnalyzerRange.of(product)
+  }
+
+  /// The span picker, at the span the analyzer sweeps now (read from it when it can be, else the last one set here).
+  @objc func chooseSpan(_ sender: Any?) {
+    guard status.tunable else {
+      openPicker(at: lastSpan, cantSet: unavailableReason)
+      return
+    }
+    busy = true
+    session.sweep(nil) { [weak self] result in
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.busy = false
+        switch result {
+        case let .success(change): self.openPicker(at: change.before, cantSet: nil)
+        case .failure: self.openPicker(at: self.lastSpan, cantSet: nil)
+        }
+      }
+    }
+  }
+
+  /// The last span set or read here.
+  private var lastSpan: SweepRange?
+
+  private func openPicker(at span: SweepRange?, cantSet: String?) {
+    SpanPickerWindow.show(over: window, device: device, span: span, cantSet: cantSet) { [weak self] chosen in
+      guard let self, let chosen else { return }
+      self.apply(chosen, name: nil)
+    }
+  }
+
+  @objc func editBandList(_ sender: Any?) {
+    BandListWindow.shared.show(device: device)
   }
 
   @objc private func choose(_ sender: NSMenuItem) {
@@ -154,7 +206,8 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
           } else if self.original == nil {
             self.original = change.before
           }
-          self.view.flash((name.map { "\($0): " } ?? "Back to ") + change.after.label)
+          self.lastSpan = change.after
+          self.view.flash((name.map { "\($0): " } ?? (back ? "Back to " : "Span: ")) + change.after.label)
         case let .failure(error):
           self.view.flash("The band couldn't be set: \(error)")
         }
@@ -170,7 +223,9 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         guard let self else { return }
         self.busy = false
         switch result {
-        case let .success(change): self.askName(for: change.before)
+        case let .success(change):
+          self.lastSpan = change.before
+          self.askName(for: change.before)
         case let .failure(error): self.view.flash("The span couldn't be read: \(error)")
         }
       }
@@ -181,7 +236,7 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     guard let window else { return }
     let alert = NSAlert()
     alert.messageText = "Save \(range.label) as a band"
-    alert.informativeText = "It goes at the top of the Band menu. Settings removes it."
+    alert.informativeText = "It goes at the top of the Band menu. Band › Edit Band List moves or removes it."
     let field = NSTextField(string: range.label)
     field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
     alert.accessoryView = field
@@ -191,9 +246,9 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     alert.beginSheetModal(for: window) { response in
       guard response == .alertFirstButtonReturn else { return }
       let name = field.stringValue.trimmingCharacters(in: .whitespaces)
-      var saved = Preferences.savedBands.filter { $0.name != name }
-      saved.append(BandPreset(name: name.isEmpty ? range.label : name, start: range.start, stop: range.stop))
-      Preferences.savedBands = saved
+      var list = Preferences.bandList
+      list.addAtTop(BandPreset(name: name.isEmpty ? range.label : name, start: range.start, stop: range.stop))
+      Preferences.bandList = list
       self.view.flash("Saved the band \(name.isEmpty ? range.label : name)")
     }
   }

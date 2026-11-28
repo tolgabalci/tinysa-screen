@@ -166,8 +166,11 @@ public enum GIF {
           timeZone: options.timeZone) : nil
     }
     var peaks: (state: PeakHold.State?, pixels: [UInt32]?, drawing: Int) = (nil, nil, 0)
+    // The frame's state over the graph (a keypad, a menu): how far across the hold is drawn over it.
+    var covered = (frame: -1, across: canvasWidth)
+    var drawnPeaks: (drawing: Int, across: Int, pixels: [UInt32]?) = (0, canvasWidth, nil)
     let labels = LabelMemory()  // a label stays where it was from one moment to the next, where it can
-    var shownPeaks: (pixels: [UInt32]?, drawing: Int) = (nil, 0)
+    var shownPeaks: (pixels: [UInt32]?, drawing: Int, across: Int) = (nil, 0, canvasWidth)
     for (k, event) in events.enumerated() {
       if k % 16 == 0, stop() { return nil }
       progress(Double(k) / Double(events.count))
@@ -181,6 +184,14 @@ public enum GIF {
         if state != peaks.state {
           peaks = (state, state.map { peakPicture.pixels(for: $0, memory: labels) }, peaks.drawing + 1)
         }
+        // None over a keypad, and only the graph left of a menu, as the window draws it.
+        if event.frame != covered.frame, let snapshot = frames[event.frame].snapshot() {
+          covered = (event.frame, ScreenState.of(snapshot).peaksWidth(width) * scale)
+        }
+      }
+      let across = peaks.pixels == nil ? 0 : covered.across
+      if (peaks.drawing, across) != (drawnPeaks.drawing, drawnPeaks.across) {
+        drawnPeaks = (peaks.drawing, across, Self.cut(peaks.pixels, across: across, width: canvasWidth))
       }
 
       // The rows that changed: the screen's, at the GIF's size, and the strip's under it.
@@ -197,10 +208,10 @@ public enum GIF {
           shownCaption.map { changedRows($0, strip, width: canvasWidth, height: stripHeight) } ?? 0..<stripHeight
         if let changed { rows = rows.spanning(changed.lowerBound + screenHeight..<changed.upperBound + screenHeight) }
       }
-      if peaks.drawing != shownPeaks.drawing {
+      if drawnPeaks.drawing != shownPeaks.drawing || drawnPeaks.across != shownPeaks.across {
         let none = [UInt32](repeating: 0, count: canvasWidth * screenHeight)
         if let changed = changedRows(
-          shownPeaks.pixels ?? none, peaks.pixels ?? none, width: canvasWidth, height: screenHeight)
+          shownPeaks.pixels ?? none, drawnPeaks.pixels ?? none, width: canvasWidth, height: screenHeight)
         {
           rows = rows.spanning(changed)
         }
@@ -211,7 +222,7 @@ public enum GIF {
       var own = [UInt8](repeating: 0, count: canvasWidth * rows.count)
       var i = 0
       for y in rows {
-        if y < screenHeight, let over = peaks.pixels {
+        if y < screenHeight, let over = drawnPeaks.pixels {
           let row = (y / scale) * width
           let top = y * canvasWidth
           for x in 0..<canvasWidth {
@@ -237,7 +248,7 @@ public enum GIF {
       shown = pixels
       shownFrame = event.frame
       shownCaption = strip
-      shownPeaks = (peaks.pixels, peaks.drawing)
+      shownPeaks = (drawnPeaks.pixels, drawnPeaks.drawing, drawnPeaks.across)
     }
     progress(1)
     let duration = options.playingTime(of: clip.duration)
@@ -267,16 +278,28 @@ public enum GIF {
       let row = (y / scale) * screen.width
       for x in 0..<width { pixels[y * width + x] = screen.pixels[row + x / scale] }
     }
-    if let look = options.peaks, let peaks {
+    let across = ScreenState.of(screen).peaksWidth(screen.width) * scale
+    if let look = options.peaks, let peaks, across > 0 {
       let hold = PeakPicture(
         width: width, height: screenHeight, scale: scale, look: look, locale: options.locale,
         timeZone: options.timeZone)
-      for (i, pixel) in hold.pixels(for: peaks, memory: labels).enumerated() where pixel != 0 { pixels[i] = pixel }
+      // None over a keypad, and only the graph left of a menu, as the window draws it.
+      let drawn = hold.pixels(for: peaks, memory: labels)
+      for (i, pixel) in drawn.enumerated() where pixel != 0 && i % width < across { pixels[i] = pixel }
     }
     if let words = strip?.words(caption), let colors = strip?.pixels(for: words) {
       for (i, color) in colors.enumerated() { pixels[screenHeight * width + i] = color }
     }
     return Snapshot(width: width, height: pixels.count / width, pixels: pixels)
+  }
+
+  /// The hold's pixels as far across as `across` (none at 0), `width` to a row.
+  static func cut(_ pixels: [UInt32]?, across: Int, width: Int) -> [UInt32]? {
+    guard let pixels, across > 0 else { return nil }
+    guard across < width else { return pixels }
+    var cut = pixels
+    for i in cut.indices where i % width >= across { cut[i] = 0 }
+    return cut
   }
 
   // MARK: The moments the GIF shows

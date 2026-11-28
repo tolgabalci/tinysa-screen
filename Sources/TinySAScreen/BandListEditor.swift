@@ -1,0 +1,268 @@
+import AppKit
+import SwiftUI
+import TinySAKit
+
+/// The band list as the Band menu shows it, to change (Band › Edit Band List): each band's name, start and stop typed
+/// in place or chosen on the span picker's chart; lines between groups; bands and lines added, removed, and dragged or
+/// moved up and down into order; the built-in bands back. Every change is in the Band menu at once.
+@MainActor
+final class BandListStore: ObservableObject {
+  @Published var list: BandList {
+    didSet { if list != oldValue { Preferences.bandList = list } }
+  }
+  @Published var selection = Set<UUID>()
+
+  init() { list = Preferences.bandList }
+
+  /// A new band after the selection (at the end without one), selected.
+  func addBand(_ band: BandPreset) {
+    let entry = BandList.Entry(band: band)
+    list.entries.insert(entry, at: insertionIndex)
+    selection = [entry.id]
+  }
+
+  func addSeparator() {
+    let entry = BandList.Entry.separator()
+    list.entries.insert(entry, at: insertionIndex)
+    selection = [entry.id]
+  }
+
+  private var insertionIndex: Int {
+    let selected = list.entries.indices.filter { selection.contains(list.entries[$0].id) }
+    return (selected.max() ?? list.entries.count - 1) + 1
+  }
+
+  func removeSelected() {
+    list.entries.removeAll { selection.contains($0.id) }
+    selection.removeAll()
+  }
+
+  /// The selected entries up or down one place.
+  func moveSelected(up: Bool) {
+    var entries = list.entries
+    let indices = entries.indices.filter { selection.contains(entries[$0].id) }
+    guard !indices.isEmpty else { return }
+    if up {
+      guard let first = indices.first, first > 0 else { return }
+      for i in indices { entries.swapAt(i, i - 1) }
+    } else {
+      guard let last = indices.last, last < entries.count - 1 else { return }
+      for i in indices.reversed() { entries.swapAt(i, i + 1) }
+    }
+    list.entries = entries
+  }
+
+  func move(from source: IndexSet, to destination: Int) {
+    list.entries.move(fromOffsets: source, toOffset: destination)
+  }
+
+  /// The built-in bands, as a new user starts with them.
+  func reset() {
+    list = .starting(saved: [])
+    selection.removeAll()
+  }
+
+  func update(_ id: UUID, _ change: (inout BandPreset) -> Void) {
+    guard let index = list.entries.firstIndex(where: { $0.id == id }), var band = list.entries[index].band else { return }
+    change(&band)
+    list.entries[index].band = band
+  }
+}
+
+struct BandListEditor: View {
+  @ObservedObject var store: BandListStore
+  /// The analyzer's range, for the span picker.
+  let device: () -> AnalyzerRange
+  @State private var confirmingReset = false
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Text("The Band menu's bands, in order. Type a band's name and frequencies, or pick them on the chart; drag to reorder.")
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+      List(selection: $store.selection) {
+        ForEach(store.list.entries) { entry in
+          Group {
+            if let band = entry.band {
+              BandRow(band: band, device: device) { change in store.update(entry.id, change) }
+            } else {
+              HStack(spacing: 8) {
+                Rectangle().fill(Color.secondary.opacity(0.5)).frame(height: 1)
+                Text("Separator").font(.caption).foregroundStyle(.secondary)
+                Rectangle().fill(Color.secondary.opacity(0.5)).frame(height: 1)
+              }
+              .frame(height: 22)
+            }
+          }
+          .tag(entry.id)
+        }
+        .onMove { source, destination in store.move(from: source, to: destination) }
+      }
+      .listStyle(.inset(alternatesRowBackgrounds: true))
+      .frame(minHeight: 280)
+      .onDeleteCommand { store.removeSelected() }
+      HStack(spacing: 8) {
+        Button {
+          store.addBand(BandPreset(name: "New band", start: 902_000_000, stop: 928_000_000))
+        } label: {
+          Label("Add Band", systemImage: "plus")
+        }
+        .help("Add a band after the selection: type its name and frequencies, or pick them on the chart")
+        Button {
+          store.addSeparator()
+        } label: {
+          Label("Add Separator", systemImage: "minus")
+        }
+        .help("Add a line after the selection, between groups of bands")
+        Button {
+          store.removeSelected()
+        } label: {
+          Label("Remove", systemImage: "trash")
+        }
+        .disabled(store.selection.isEmpty)
+        .help("Remove the selected bands and lines (Delete)")
+        Button {
+          store.moveSelected(up: true)
+        } label: {
+          Image(systemName: "arrow.up")
+        }
+        .disabled(store.selection.isEmpty)
+        .help("Move the selection up")
+        .accessibilityLabel("Move up")
+        Button {
+          store.moveSelected(up: false)
+        } label: {
+          Image(systemName: "arrow.down")
+        }
+        .disabled(store.selection.isEmpty)
+        .help("Move the selection down")
+        .accessibilityLabel("Move down")
+        Spacer()
+        Button("Reset to Built-in Bands…") { confirmingReset = true }
+          .help("The bands the app starts with, in place of these")
+      }
+    }
+    .padding(16)
+    .frame(minWidth: 640, minHeight: 420)
+    .alert("Reset the band list?", isPresented: $confirmingReset) {
+      Button("Reset", role: .destructive) { store.reset() }
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text("The built-in bands replace these. Bands you added or changed are gone.")
+    }
+  }
+}
+
+/// A band in the list: its name and frequencies typed in place, and a button to pick them on the chart.
+private struct BandRow: View {
+  let band: BandPreset
+  let device: () -> AnalyzerRange
+  let change: ((inout BandPreset) -> Void) -> Void
+  @State private var name = ""
+  @State private var startText = ""
+  @State private var stopText = ""
+  @State private var problem = false
+
+  var body: some View {
+    HStack(spacing: 8) {
+      TextField("Name", text: $name)
+        .textFieldStyle(.plain)
+        .onSubmit(commitName)
+        .frame(minWidth: 180)
+      TextField("Start", text: $startText)
+        .textFieldStyle(.roundedBorder)
+        .monospacedDigit()
+        .frame(width: 110)
+        .onSubmit(commitSpan)
+      Text("to").foregroundStyle(.secondary)
+      TextField("Stop", text: $stopText)
+        .textFieldStyle(.roundedBorder)
+        .monospacedDigit()
+        .frame(width: 110)
+        .onSubmit(commitSpan)
+      Button {
+        SpanPickerWindow.show(
+          over: NSApp.keyWindow, device: device(), span: band.range, cantSet: nil, purpose: .choose(band.name)
+        ) { chosen in
+          guard let chosen else { return }
+          change { $0.range = SweepRange(start: chosen.start, stop: chosen.stop) }
+        }
+      } label: {
+        Image(systemName: "chart.bar.xaxis")
+      }
+      .buttonStyle(.borderless)
+      .help("Pick this band's frequencies on the chart")
+      .accessibilityLabel("Pick on the chart")
+      if problem {
+        Image(systemName: "exclamationmark.triangle.fill")
+          .foregroundStyle(Color(nsColor: .systemOrange))
+          .help("Type frequencies like 902 MHz, 2.4 GHz or 433.92 MHz, the start below the stop")
+      }
+    }
+    .onAppear(perform: fill)
+    .onChange(of: band) { _ in fill() }
+  }
+
+  private func fill() {
+    name = band.name
+    startText = Frequency.format(band.range.start)
+    stopText = Frequency.format(band.range.stop)
+    problem = false
+  }
+
+  private func commitName() {
+    let trimmed = name.trimmingCharacters(in: .whitespaces)
+    guard !trimmed.isEmpty else {
+      name = band.name
+      return
+    }
+    change { $0.name = trimmed }
+  }
+
+  private func commitSpan() {
+    guard let start = Frequency.parse(startText), let stop = Frequency.parse(stopText), start < stop else {
+      problem = true
+      return
+    }
+    problem = false
+    change { $0.range = SweepRange(start: start, stop: stop) }
+  }
+}
+
+/// The band list's window: one, opened from the Band menu or Settings.
+@MainActor
+final class BandListWindow: NSObject, NSWindowDelegate {
+  static let shared = BandListWindow()
+  private var window: NSWindow?
+  private var store: BandListStore?
+  /// The analyzer's range, for the span picker opened from the list.
+  private var device = AnalyzerRange.of("")
+
+  func show(device: AnalyzerRange? = nil) {
+    if let device { self.device = device }
+    if let window {
+      store?.list = Preferences.bandList
+      window.makeKeyAndOrderFront(nil)
+      return
+    }
+    let store = BandListStore()
+    self.store = store
+    let host = NSHostingController(rootView: BandListEditor(store: store) { [weak self] in self?.device ?? .of("") })
+    let window = NSWindow(contentViewController: host)
+    window.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+    window.title = "Band List"
+    window.isReleasedWhenClosed = false
+    window.tabbingMode = .disallowed
+    window.setContentSize(NSSize(width: 720, height: 520))
+    window.center()
+    window.delegate = self
+    self.window = window
+    window.makeKeyAndOrderFront(nil)
+  }
+
+  func windowWillClose(_ notification: Notification) {
+    window = nil
+    store = nil
+  }
+}

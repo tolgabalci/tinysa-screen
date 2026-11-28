@@ -202,6 +202,13 @@ final class PeakPictureTests: XCTestCase {
         if !middles.contains(where: { hypot($0.x - start.x, $0.y - start.y) < 0.01 }) {
           faults.append("\(i): arrow not from a middle")
         }
+        // Square enough to the side it leaves: within 50° of straight out.
+        let normals = [CGVector(dx: 0, dy: -1), CGVector(dx: 0, dy: 1), CGVector(dx: -1, dy: 0), CGVector(dx: 1, dy: 0)]
+        if let k = middles.firstIndex(where: { hypot($0.x - start.x, $0.y - start.y) < 0.01 }) {
+          let (dx, dy) = (tops[i].x - start.x, tops[i].y - start.y)
+          let along = (dx * normals[k].dx + dy * normals[k].dy) / max(hypot(dx, dy), 1e-9)
+          if acos(min(along, 1)) > 50.5 * .pi / 180 { faults.append("\(i): arrow leans too far") }
+        }
       }
       for (j, b) in places.enumerated() where j > i {
         if a.rect.intersects(b.rect) { faults.append("\(i)/\(j): labels overlap") }

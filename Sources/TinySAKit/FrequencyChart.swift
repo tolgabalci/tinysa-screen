@@ -1,0 +1,270 @@
+import Foundation
+
+/// The arithmetic of the span picker's frequency bar: where a frequency is across it (on a logarithmic scale, as radio
+/// charts draw the spectrum, a decade the same width wherever it is), the bands drawn in lanes so overlapping ones stack,
+/// a dragged end's frequency rounded to steps that suit what's shown, and an end that snaps to the edge of a band it
+/// comes near and lets go once it's dragged well away.
+public struct FrequencyScale: Equatable, Sendable {
+  /// What the bar shows, in hertz, and its width in points.
+  public var low: Double
+  public var high: Double
+  public var width: Double
+
+  public init(low: Double, high: Double, width: Double) {
+    self.low = max(low, 1)
+    self.high = max(high, self.low * 1.000_001)
+    self.width = max(width, 1)
+  }
+
+  /// Where `hertz` is across the bar, from its left (outside 0...width when it's beyond what's shown).
+  public func x(_ hertz: Double) -> Double {
+    (log10(max(hertz, 1)) - log10(low)) / (log10(high) - log10(low)) * width
+  }
+
+  /// The frequency at `x` across the bar.
+  public func hertz(_ x: Double) -> Double {
+    pow(10, log10(low) + x / width * (log10(high) - log10(low)))
+  }
+
+  /// A dragged end's frequency rounded to a step that suits what's shown: about a thousandth of the way across, to a
+  /// 1, 2 or 5 of a power of ten (100 kHz across a few hundred megahertz, 10 kHz across a band).
+  public func rounded(_ hertz: Double) -> Int64 {
+    let across = hertz * (pow(10, (log10(high) - log10(low)) / 1000) - 1)
+    let power = pow(10, floor(log10(max(across, 1))))
+    let step = [1.0, 2, 5, 10].first { $0 * power >= across }.map { $0 * power } ?? power
+    return Int64((hertz / step).rounded() * step)
+  }
+
+  /// The ticks along the bar: each power of ten shown, and its 2 and 5 where there's room, with the frequencies as
+  /// people write them ("100 kHz", "2 MHz", "5 GHz"). Zoomed into a band, its round steps instead.
+  public func ticks(minimumGap: Double = 56) -> [(hertz: Double, x: Double)] {
+    var ticks: [(hertz: Double, x: Double)] = []
+    let decades = log10(high) - log10(low)
+    if decades > 0.6 {
+      var power = pow(10, floor(log10(low)))
+      while power <= high {
+        for multiple in [1.0, 2, 5] {
+          let hertz = multiple * power
+          guard hertz >= low, hertz <= high else { continue }
+          let x = self.x(hertz)
+          if let last = ticks.last, x - last.x < minimumGap { continue }
+          ticks.append((hertz, x))
+        }
+        power *= 10
+      }
+    } else {
+      let span = high - low
+      let rough = span / max(width / minimumGap, 1)
+      let power = pow(10, floor(log10(rough)))
+      let step = [1.0, 2, 5, 10].first { $0 * power >= rough }.map { $0 * power } ?? power
+      var hertz = (low / step).rounded(.up) * step
+      while hertz <= high {
+        let x = self.x(hertz)
+        if ticks.last.map({ x - $0.x >= minimumGap * 0.8 }) ?? true { ticks.append((hertz, x)) }
+        hertz += step
+      }
+    }
+    return ticks
+  }
+}
+
+/// A dragged end that snaps to a band's edge it comes near (within `catchDistance` points) and stays there until it's
+/// dragged further than `letGo` from it, so an edge is easy to hit and as easy to leave.
+public struct EdgeSnap: Equatable, Sendable {
+  /// The edge it's snapped to, if any.
+  public private(set) var edge: Int64?
+  public var catchDistance: Double
+  public var letGo: Double
+
+  public init(catchDistance: Double = 10, letGo: Double = 24) {
+    self.catchDistance = catchDistance
+    self.letGo = letGo
+  }
+
+  /// Where an end dragged to `x` goes: the edge it's snapped to while within `letGo` of it, else the nearest edge
+  /// within `catchDistance`, else the frequency at `x`, rounded.
+  public mutating func place(_ x: Double, edges: [Int64], on scale: FrequencyScale) -> Int64 {
+    if let held = edge, abs(scale.x(Double(held)) - x) <= letGo { return held }
+    edge = nil
+    let nearest = edges.min { abs(scale.x(Double($0)) - x) < abs(scale.x(Double($1)) - x) }
+    if let nearest, abs(scale.x(Double(nearest)) - x) <= catchDistance {
+      edge = nearest
+      return nearest
+    }
+    return scale.rounded(scale.hertz(x))
+  }
+
+  /// No edge held: the drag ended, or the end was typed.
+  public mutating func release() { edge = nil }
+}
+
+/// What a band on the chart is used for, which gives it its colour.
+public enum BandUse: String, CaseIterable, Codable, Sendable {
+  case broadcast, aviation, marine, amateur, ism, cellular, navigation, wifi, landMobile, science, other
+
+  /// Short, for a chip: "Broadcast", "ISM and RFID"…
+  public var shortName: String {
+    switch self {
+    case .broadcast: return "Broadcast"
+    case .aviation: return "Aviation"
+    case .marine: return "Marine"
+    case .amateur: return "Amateur"
+    case .ism: return "ISM and RFID"
+    case .cellular: return "Cellular"
+    case .navigation: return "Navigation"
+    case .wifi: return "Wi-Fi"
+    case .landMobile: return "Two-way radio"
+    case .science: return "Science"
+    case .other: return "Other"
+    }
+  }
+
+  /// "Broadcast", "ISM, IoT and RFID"…
+  public var name: String {
+    switch self {
+    case .broadcast: return "Broadcast"
+    case .aviation: return "Aviation"
+    case .marine: return "Marine"
+    case .amateur: return "Amateur radio"
+    case .ism: return "ISM, IoT and RFID"
+    case .cellular: return "Cellular"
+    case .navigation: return "Satellite and navigation"
+    case .wifi: return "Wi-Fi and Bluetooth"
+    case .landMobile: return "Two-way radio"
+    case .science: return "Weather and science"
+    case .other: return "Other"
+    }
+  }
+}
+
+/// A band on the chart: its name, edges, what it's for and where (Americas, Europe, worldwide), and a sentence on
+/// what uses it.
+public struct ChartBand: Equatable, Codable, Sendable, Identifiable {
+  public var name: String
+  public var start: Int64
+  public var stop: Int64
+  public var use: BandUse
+  public var region: String
+  public var uses: String
+  public var id: String { "\(name) \(start) \(stop)" }
+
+  public init(_ name: String, _ start: Int64, _ stop: Int64, _ use: BandUse, region: String = "", uses: String = "") {
+    self.name = name
+    self.start = start
+    self.stop = stop
+    self.use = use
+    self.region = region
+    self.uses = uses
+  }
+
+  /// "902–928 MHz".
+  public var label: String { Frequency.range(start, stop) }
+
+  /// The bands in lanes, top first, so that none overlaps another in its lane on `scale` (a few points apart, its
+  /// label's room counted): the widest first, each in the first lane it fits; nil for one that fits in none of
+  /// `lanes`.
+  public static func lanes(_ bands: [ChartBand], on scale: FrequencyScale, lanes: Int, gap: Double = 2) -> [Int?] {
+    var ends = [Double](repeating: -.infinity, count: max(lanes, 0))
+    var lane = [Int?](repeating: nil, count: bands.count)
+    let order = bands.indices.sorted { (bands[$0].start, -bands[$0].stop) < (bands[$1].start, -bands[$1].stop) }
+    for i in order {
+      let left = scale.x(Double(bands[i].start))
+      let right = max(scale.x(Double(bands[i].stop)), left + 3)
+      guard let free = ends.indices.first(where: { ends[$0] + gap <= left }) else { continue }
+      ends[free] = right
+      lane[i] = free
+    }
+    return lane
+  }
+}
+
+/// The Band menu's bands as the user arranges them: bands, and lines between groups of them.
+public struct BandList: Codable, Equatable, Sendable {
+  public struct Entry: Codable, Equatable, Sendable, Identifiable {
+    public var id: UUID
+    /// The band; nil for a line between groups.
+    public var band: BandPreset?
+
+    public init(id: UUID = UUID(), band: BandPreset?) {
+      self.id = id
+      self.band = band
+    }
+
+    public static func separator() -> Entry { Entry(band: nil) }
+  }
+
+  public var entries: [Entry]
+
+  public init(entries: [Entry]) { self.entries = entries }
+
+  /// The list a user starts with: the bands they saved before (from older versions, at the top), then the built-in
+  /// groups, a line between each.
+  public static func starting(saved: [BandPreset]) -> BandList {
+    var entries: [Entry] = []
+    for group in (saved.isEmpty ? [] : [saved]) + BandPreset.builtIn {
+      if !entries.isEmpty { entries.append(.separator()) }
+      entries += group.map { Entry(band: $0) }
+    }
+    return BandList(entries: entries)
+  }
+
+  /// The bands in groups, as the menu shows them: split at the lines, empty groups left out.
+  public var groups: [[BandPreset]] {
+    var groups: [[BandPreset]] = [[]]
+    for entry in entries {
+      if let band = entry.band { groups[groups.count - 1].append(band) } else { groups.append([]) }
+    }
+    return groups.filter { !$0.isEmpty }
+  }
+
+  /// A band added at the top of the list.
+  public mutating func addAtTop(_ band: BandPreset) {
+    entries.insert(Entry(band: band), at: 0)
+  }
+}
+
+/// The frequencies an analyzer sweeps, by its model, from how it names itself (its `version` and `info`).
+public struct AnalyzerRange: Equatable, Sendable {
+  /// As people call it: "tinySA Ultra+ (ZS406)".
+  public var model: String
+  public var low: Int64
+  public var high: Int64
+
+  public init(model: String, low: Int64, high: Int64) {
+    self.model = model
+    self.low = low
+    self.high = high
+  }
+
+  /// The range of the analyzer that calls itself `name` ("tinySA ULTRA+ ZS406 · v1.4-333", "tinySA4_v1.4-…",
+  /// "tinySA_v1.3-…"); the tinySA Ultra's for one it doesn't know.
+  public static func of(_ name: String) -> AnalyzerRange {
+    let text = name.uppercased()
+    if text.contains("ZS407") { return AnalyzerRange(model: "tinySA Ultra+ (ZS407)", low: 100_000, high: 7_300_000_000) }
+    if text.contains("ZS406") { return AnalyzerRange(model: "tinySA Ultra+ (ZS406)", low: 100_000, high: 6_000_000_000) }
+    if text.contains("ULTRA") || text.contains("TINYSA4") || text.contains("ZS405") {
+      return AnalyzerRange(model: "tinySA Ultra", low: 100_000, high: 6_000_000_000)
+    }
+    if text.contains("TINYSA") { return AnalyzerRange(model: "tinySA", low: 100_000, high: 960_000_000) }
+    return AnalyzerRange(model: "The tinySA", low: 100_000, high: 6_000_000_000)
+  }
+}
+
+extension ChartBand {
+  /// The bands on the span picker's chart.
+  public static let all: [ChartBand] = [
+    ChartBand("AM broadcast", 530_000, 1_700_000, .broadcast, region: "Americas", uses: "AM radio stations."),
+    ChartBand("FM broadcast", 87_500_000, 108_000_000, .broadcast, region: "Worldwide", uses: "FM radio stations."),
+    ChartBand("Airband", 118_000_000, 137_000_000, .aviation, region: "Worldwide", uses: "Pilots and air traffic control, in AM."),
+    ChartBand("Marine VHF", 156_000_000, 162_025_000, .marine, region: "Worldwide", uses: "Ships, harbours and the coast guard."),
+    ChartBand("2 m amateur", 144_000_000, 148_000_000, .amateur, region: "Americas", uses: "Ham radio: repeaters, simplex, APRS."),
+    ChartBand("70 cm amateur", 420_000_000, 450_000_000, .amateur, region: "Americas", uses: "Ham radio: repeaters, satellites, ATV."),
+    ChartBand("433 MHz ISM", 433_050_000, 434_790_000, .ism, region: "Worldwide", uses: "Remotes, weather stations, sensors."),
+    ChartBand("868 MHz SRD", 863_000_000, 870_000_000, .ism, region: "Europe", uses: "LoRa, RFID, alarms and smart meters."),
+    ChartBand("915 MHz ISM", 902_000_000, 928_000_000, .ism, region: "Americas", uses: "UHF RFID readers, LoRa, smart meters."),
+    ChartBand("ADS-B", 1_085_000_000, 1_095_000_000, .aviation, region: "Worldwide", uses: "Aircraft position reports at 1090 MHz."),
+    ChartBand("GPS L1", 1_565_000_000, 1_586_000_000, .navigation, region: "Worldwide", uses: "GPS, Galileo and others at 1575.42 MHz."),
+    ChartBand("2.4 GHz ISM", 2_400_000_000, 2_483_500_000, .wifi, region: "Worldwide", uses: "Wi-Fi, Bluetooth, Zigbee, microwave ovens."),
+    ChartBand("5 GHz Wi-Fi", 5_150_000_000, 5_850_000_000, .wifi, region: "Worldwide", uses: "Wi-Fi on its 5 GHz channels."),
+  ]
+}

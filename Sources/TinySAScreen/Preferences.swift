@@ -17,6 +17,7 @@ enum Preferences {
     static let gifPauseAtEnd = "gifPauseAtEnd"
     static let gifScale = "gifScale"
     static let savedBands = "savedBands"
+    static let bandList = "bandList"
     static let inkSeconds = "inkSeconds"
     static let floatOnTop = "floatOnTop"
     static let peakHold = "peakHold"
@@ -206,13 +207,21 @@ enum Preferences {
     }
   }
 
-  /// The bands the user saved (Band › Save Current Span as a Band), at the top of the Band menu.
+  /// The bands older versions saved (Band › Save Current Span as a Band), at the top of the band list they start.
   static var savedBands: [BandPreset] {
+    guard let data = defaults.data(forKey: Key.savedBands) else { return [] }
+    return (try? JSONDecoder().decode([BandPreset].self, from: data)) ?? []
+  }
+
+  /// The Band menu's bands, as the user arranges them (Band › Edit Band List): until they first change it, the
+  /// built-in bands, after any they saved before.
+  static var bandList: BandList {
     get {
-      guard let data = defaults.data(forKey: Key.savedBands) else { return [] }
-      return (try? JSONDecoder().decode([BandPreset].self, from: data)) ?? []
+      guard let data = defaults.data(forKey: Key.bandList), let list = try? JSONDecoder().decode(BandList.self, from: data)
+      else { return .starting(saved: savedBands) }
+      return list
     }
-    set { defaults.set(try? JSONEncoder().encode(newValue), forKey: Key.savedBands) }
+    set { defaults.set(try? JSONEncoder().encode(newValue), forKey: Key.bandList) }
   }
 }
 

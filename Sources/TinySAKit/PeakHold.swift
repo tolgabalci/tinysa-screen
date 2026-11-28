@@ -424,7 +424,8 @@ public final class PeakHold: @unchecked Sendable {
 
   /// Where the analyzer's menu begins, its buttons down the screen's right side (80 pixels of the tinySA Ultra's 480),
   /// a little to the left for their edges.
-  static func menuLeft(_ screen: Snapshot) -> Int { screen.width - screen.width / 6 - 6 }
+  public static func menuLeft(_ screen: Snapshot) -> Int { menuLeft(width: screen.width) }
+  public static func menuLeft(width: Int) -> Int { width - width / 6 - 6 }
 
   private func readLabelsIfNeeded() {
     guard readsLabels else { return }

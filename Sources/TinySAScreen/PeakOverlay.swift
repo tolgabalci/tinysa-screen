@@ -37,14 +37,24 @@ final class PeakOverlay {
     layer.zPosition = 5
   }
 
-  func show(_ state: PeakHold.State?, in rect: CGRect, scale: CGFloat, contentsScale: CGFloat) {
+  /// The hold over the picture in `rect`, `scale` points to the screen's pixel, drawn only over the screen's first
+  /// `across` pixels from its left (all of it when nil): none over the analyzer's keypad, the graph left of its menu.
+  func show(_ state: PeakHold.State?, in rect: CGRect, scale: CGFloat, contentsScale: CGFloat, across: Int? = nil) {
     self.state = state
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }
     layer.frame = layer.superlayer?.bounds ?? rect
     marks.sublayers = nil
-    guard let state, scale > 0 else {
+    if let across {
+      let mask = layer.mask ?? CALayer()
+      mask.backgroundColor = NSColor.black.cgColor
+      mask.frame = CGRect(x: 0, y: 0, width: max(0, rect.minX + CGFloat(across) * scale), height: layer.bounds.height)
+      layer.mask = mask
+    } else {
+      layer.mask = nil
+    }
+    guard let state, scale > 0, across != 0 else {
       line.path = nil
       return
     }

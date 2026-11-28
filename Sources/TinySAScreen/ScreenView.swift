@@ -42,6 +42,12 @@ final class ScreenView: NSView {
   var onTap: ((_ x: Int, _ y: Int, _ released: Bool) -> Void)?
   /// A click on the picture that can't tap the analyzer.
   var onUntappable: (() -> Void)?
+  /// Whether a press at a pixel of the analyzer's screen is the app's, not the analyzer's (its start frequency, which
+  /// would open its keypad: the span picker opens instead), and what to do when it's let go.
+  var claimsPress: ((_ x: Int, _ y: Int) -> Bool)?
+  var onClaimedClick: (() -> Void)?
+  /// A press the app took: nothing goes to the analyzer until it's let go.
+  private var claimed = false
 
   private let picture = CALayer()
   private var pictureSize = CGSize(width: 480, height: 320)
@@ -132,6 +138,14 @@ final class ScreenView: NSView {
 
   private var peakState: PeakHold.State?
 
+  /// What covers the analyzer's graph now, read from its picture: the peak hold isn't drawn over its keypad (the
+  /// hold isn't what that shows), and over a menu only left of it.
+  var cover = ScreenState.graph {
+    didSet {
+      if cover != oldValue { drawPeaks() }
+    }
+  }
+
   /// The peak hold's colour.
   var peakColor: NSColor {
     get { peaks.color }
@@ -174,7 +188,11 @@ final class ScreenView: NSView {
 
   private func drawPeaks() {
     let (rect, scale) = pictureRect
-    peaks.show(peakState, in: rect, scale: scale, contentsScale: window?.backingScaleFactor ?? 2)
+    let width = Int(pictureSize.width)
+    let across = cover.peaksWidth(width)
+    peaks.show(
+      peakState, in: rect, scale: scale, contentsScale: window?.backingScaleFactor ?? 2,
+      across: across < width ? across : nil)
   }
 
   override func viewDidChangeBackingProperties() {
@@ -446,6 +464,10 @@ final class ScreenView: NSView {
       if pictureRect.rect.contains(point) { onUntappable?() }
       return
     }
+    if claimsPress?(p.x, p.y) == true {
+      claimed = true
+      return
+    }
     if let held = touching {  // a long press still down for its half second: let go of it first
       pressID += 1
       onTap?(held.x, held.y, true)
@@ -474,6 +496,11 @@ final class ScreenView: NSView {
 
   override func mouseUp(with event: NSEvent) {
     if tool == .pen { endStroke() }
+    if claimed {
+      claimed = false
+      onClaimedClick?()
+      return
+    }
     guard let last = touching else { return }  // a touch is always released, whatever the tool now
     let p = pixel(at: event) ?? last
     let held = Date().timeIntervalSince(pressedAt)

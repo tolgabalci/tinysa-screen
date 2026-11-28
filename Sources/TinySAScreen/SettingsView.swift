@@ -24,9 +24,13 @@ struct SettingsView: View {
   @AppStorage(Preferences.Key.peakDisplay) private var peakDisplay = PeakDisplay.labels.rawValue
   @AppStorage(Preferences.Key.peakLabelColor) private var peakLabelColor = PeakColor.orange.rawValue
   @AppStorage(Preferences.Key.screenshotPeaks) private var screenshotPeaks = true
-  @AppStorage(Preferences.Key.savedBands) private var savedBandsData = Data()
+  @AppStorage(Preferences.Key.bandList) private var bandListData = Data()
 
-  private var savedBands: [BandPreset] { (try? JSONDecoder().decode([BandPreset].self, from: savedBandsData)) ?? [] }
+  /// How many bands the Band menu has (its list read again as it changes).
+  private var bandCount: Int {
+    _ = bandListData
+    return Preferences.bandList.entries.filter { $0.band != nil }.count
+  }
 
   var body: some View {
     Form {
@@ -116,28 +120,18 @@ struct SettingsView: View {
         .fixedSize(horizontal: false, vertical: true)
       }
       Section {
-        if savedBands.isEmpty {
-          Text("None yet. Band › Save Current Span as a Band adds the span the tinySA sweeps.")
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+        HStack {
+          Text("\(bandCount) bands in the Band menu")
+          Spacer()
+          Button("Edit Band List…") { BandListWindow.shared.show() }
         }
-        ForEach(savedBands) { band in
-          HStack {
-            Text(band.name)
-            Spacer()
-            Text(band.range.label).foregroundStyle(.secondary)
-            Button {
-              savedBandsData = (try? JSONEncoder().encode(savedBands.filter { $0 != band })) ?? Data()
-            } label: {
-              Image(systemName: "minus.circle")
-            }
-            .buttonStyle(.borderless)
-            .help("Remove this band")
-            .accessibilityLabel("Remove \(band.name)")
-          }
-        }
+        Text(
+          "Add, rename, reorder and remove bands, with lines between groups. Band › Custom Span picks any span on a chart of the bands in the analyzer's range, and saves it as a band."
+        )
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
       } header: {
-        Text("Your bands")
+        Text("Bands")
       }
       Section {
         Toggle("Clicks on the picture tap the tinySA", isOn: $controlEnabled)

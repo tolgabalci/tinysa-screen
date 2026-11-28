@@ -64,6 +64,13 @@ public enum Frequency {
     return "\(value) \(unit)"
   }
 
+  /// "100 kHz", "960 MHz", "6 GHz", "7.3 GHz": gigahertz from 1 GHz up, for an analyzer's range.
+  public static func short(_ hertz: Int64) -> String {
+    let unit = hertz >= 1_000_000_000 ? "GHz" : hertz >= 1_000_000 ? "MHz" : hertz >= 1_000 ? "kHz" : "Hz"
+    let (value, _) = scaled(hertz, unit)
+    return "\(value) \(unit)"
+  }
+
   /// "902–928 MHz": one unit for both ends, the stop's.
   public static func range(_ start: Int64, _ stop: Int64) -> String {
     let unit = unit(for: stop)

@@ -139,6 +139,13 @@ screen it touched has changed, as through a feeder the next picture may still be
 typed, and it stops at the graph, after 24 touches or after 15 s. A form menu, which ignores a touch outside it, and a
 keypad for a name are left to the analyzer's own keys.
 
+One press is the app's: on a tinySA Ultra's 480 × 320 screen showing its graph, the left half of the frequency line
+under it (from row 304 down, left of column 240), where a touch opens the number keypad for the start or center
+frequency, opens the span picker instead and sends the analyzer nothing; with ⌥ held it goes through. The right half,
+which switches STOP and SPAN, is the analyzer's as before. Each picture is read for what covers the graph
+(`ScreenState`): over the number keypad or another keypad the peak hold isn't drawn, and over a menu only left of it
+(the window masks its layer; a GIF's moments and a still leave those pixels as the screen has them).
+
 ## Bands
 
 A band is two commands, `sweep start <Hz>` and `sweep stop <Hz>`, sent with the live screen paused for a moment (`refresh
@@ -147,6 +154,18 @@ in the order that keeps start below stop: the analyzer takes a start above the o
 meet), and switching to a zero span resets its sweep time. The firmware's own two-number form, `sweep <start> <stop>`,
 always sets start first, so it can do that when going up in frequency. `sweep` itself makes the analyzer cut its
 current sweep short, so the app reads the span only when a band is chosen, never to keep the menu up to date.
+
+The Band menu is the user's band list (`BandList` in the defaults' `bandList`): bands and lines between groups, the
+built-in groups to start with, after any bands saved by earlier versions (`savedBands`, read once).
+
+- **The span picker** (`SpanPicker`, its arithmetic in `FrequencyChart`): the chart is logarithmic, a decade the
+  same width anywhere, as radio charts are drawn, so 100 kHz to 6 GHz fits and a 26 MHz band is still a hand's width
+  when zoomed. Its bands (`ChartBand.all`), each with what it's for and where (Americas, Europe, worldwide), go in up
+  to six lanes, the first free one in order of start, so overlapping bands stack. A dragged end snaps to the nearest
+  edge of a band shown within 10 points, holds it until dragged 24 points away, and is otherwise rounded to a step of
+  a thousandth of what the chart shows (a 1, 2 or 5). The range shown is the analyzer's by its model
+  (`AnalyzerRange`), from the name it gives over USB, or its USB product when another program feeds its pictures. Set
+  sends the span as a band does; the span read when the picker opens is the analyzer's own.
 
 ## Peak hold
 

@@ -466,9 +466,11 @@ public enum PeakLabels {
     let shortest = gap * 5
     let shift = abs(rect.midX - top.x)
     let centred = shift < 0.5
-    let start = arrow(from: rect, to: top).from
+    // Where its arrow would start, and how far off square it leaves that side (0 straight out, up to `steepest`).
+    let leaving = Self.leaving(rect, to: top)
+    let start = leaving?.from ?? arrow(from: rect, to: top).from
     let length = hypot(top.x - start.x, top.y - start.y)
-    let steepness = abs(top.y - start.y) / max(length, 1)
+    let lean = leaving?.lean ?? 1
     // Another peak's top where this label would read as its, right by it: then this one needs an arrow.
     func alone(_ zone: CGRect) -> Bool {
       for (k, other) in tops.enumerated() where k != i && zone.contains(other) { return false }
@@ -486,11 +488,11 @@ public enum PeakLabels {
       } else if centred {
         cost = Price.centredHigher + length / 2
       } else {
-        cost = Price.shiftedArrow + length * slant(steepness) + shift / 2
+        cost = Price.shiftedArrow + length * slant(lean) + shift / 2
       }
     } else if rect.minY >= top.y + gap - 0.5 {
       // Below its top: over the peak's own line, never right by it.
-      cost = Price.below + length * slant(steepness)
+      cost = Price.below + length * slant(lean)
     } else {
       // Beside it, level with its top.
       let level = top.y >= rect.minY + gap && top.y <= rect.maxY - gap
@@ -502,11 +504,12 @@ public enum PeakLabels {
       if touching {
         cost = Price.besideTouching + abs(rect.midY - top.y) / 2 + across
       } else {
-        cost = Price.besideArrow + length * (steepness < 0.5 ? 1 : 1.5)
+        cost = Price.besideArrow + length * slant(lean)
       }
     }
     if !touching {
-      guard length >= shortest else { return nil }
+      // An arrow leaving no side squarely enough (its peak under a corner) is no arrow.
+      guard leaving != nil, length >= shortest else { return nil }
       // Its arrow by no other peak's top (a twin right by its own excepted), which it would seem to point at.
       for (k, other) in tops.enumerated() where k != i && hypot(other.x - top.x, other.y - top.y) > gap * 1.5 {
         if distance(other, from: start, to: top) < gap { return nil }
@@ -516,15 +519,44 @@ public enum PeakLabels {
     return Spot(rect: rect, start: touching ? nil : start, cost: cost)
   }
 
-  /// How much more an arrow costs for each unit of its length, the less upright it is: an arrow lying along the graph
-  /// reads less clearly as pointing down at a peak.
-  static func slant(_ steepness: CGFloat) -> CGFloat {
-    steepness >= 0.85 ? 1 : steepness >= 0.6 ? 1.5 : steepness >= 0.4 ? 3 : 6
+  /// How much more an arrow costs for each unit of its length, the more it leans off square from the side it leaves
+  /// (0 straight out, 1 as far as it may): one that leans reads less clearly as pointing at its peak.
+  static func slant(_ lean: CGFloat) -> CGFloat { 1 + 2 * lean * lean }
+
+  /// The most an arrow may lean off square from the side it leaves: 50°, so one leaving the bottom never runs along
+  /// the graph, nor one leaving a side straight up or down.
+  static let steepest: CGFloat = 50 * .pi / 180
+
+  /// Where an arrow from a label to a peak's top starts: the middle of the side it leaves most squarely (out of the
+  /// label, within `steepest` of square), the bottom's or top's when that's as square as a side's; with how far off
+  /// square it leans (0 to 1). Nil when it leaves no side squarely enough (a peak by a corner).
+  static func leaving(_ rect: CGRect, to top: CGPoint) -> (from: CGPoint, lean: CGFloat)? {
+    let sides = [
+      (CGPoint(x: rect.midX, y: rect.maxY), CGVector(dx: 0, dy: 1)),
+      (CGPoint(x: rect.midX, y: rect.minY), CGVector(dx: 0, dy: -1)),
+      (CGPoint(x: rect.minX, y: rect.midY), CGVector(dx: -1, dy: 0)),
+      (CGPoint(x: rect.maxX, y: rect.midY), CGVector(dx: 1, dy: 0)),
+    ]
+    var best: (from: CGPoint, lean: CGFloat)?
+    for (from, out) in sides {
+      let (dx, dy) = (top.x - from.x, top.y - from.y)
+      let length = hypot(dx, dy)
+      guard length > 0 else { continue }
+      let along = (dx * out.dx + dy * out.dy) / length  // the cosine of its angle off square
+      guard along > 0 else { continue }  // back into the label
+      let angle = acos(min(along, 1))
+      guard angle <= steepest + 1e-9 else { continue }
+      let lean = angle / steepest
+      // The bottom's and top's (first) keep a tie: a label's arrow leaves its bottom or top where it can.
+      if lean < (best?.lean ?? .infinity) - 0.05 { best = (from, lean) }
+    }
+    return best
   }
 
-  /// The arrow from a label away from its peak, to the peak's top: from the middle of the label's bottom edge when
-  /// the label is above the peak, of its top edge when below it, of the side facing the peak when beside it.
+  /// The arrow from a label away from its peak, to the peak's top: from the middle of the side it leaves most
+  /// squarely (`leaving`), else the nearest side's middle.
   public static func arrow(from rect: CGRect, to top: CGPoint) -> (from: CGPoint, to: CGPoint) {
+    if let leaving = leaving(rect, to: top) { return (leaving.from, top) }
     if top.y >= rect.maxY { return (CGPoint(x: rect.midX, y: rect.maxY), top) }
     if top.y <= rect.minY { return (CGPoint(x: rect.midX, y: rect.minY), top) }
     return (CGPoint(x: top.x < rect.midX ? rect.minX : rect.maxX, y: rect.midY), top)

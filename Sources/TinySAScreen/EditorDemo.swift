@@ -16,6 +16,7 @@
 
     static func runIfAsked() -> Bool {
       if Showcase.editorIfAsked() { return true }
+      if SpanDemo.runIfAsked() { return true }
       let environment = ProcessInfo.processInfo.environment
       if let folder = environment["TINYSA_SCREEN_RECORD_DEMO"],
         let out = environment["TINYSA_SCREEN_EDITOR_SNAPSHOTS"]

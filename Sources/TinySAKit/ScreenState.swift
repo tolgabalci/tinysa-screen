@@ -22,6 +22,16 @@ public enum ScreenState: Equatable, Sendable {
   /// Whether the analyzer waits on a keypad, not sweeping.
   public var isKeypad: Bool { self == .numberKeypad || self == .keypad }
 
+  /// How much of the screen, from its left, the peak hold is drawn over in this state, `width` pixels wide: none over
+  /// a keypad (it covers the graph, and the hold isn't what it shows), the graph left of a menu, else all of it.
+  public func peaksWidth(_ width: Int) -> Int {
+    switch self {
+    case .graph: return width
+    case .menu: return PeakHold.menuLeft(width: width)
+    case .numberKeypad, .keypad: return 0
+    }
+  }
+
   /// Where Escape taps on the analyzer's screen in this state: the number keypad's erase key, or the graph left of a
   /// menu; nil on the graph, and on a keypad Escape can't close.
   public func escapeTap(on screen: Snapshot) -> (x: Int, y: Int)? {

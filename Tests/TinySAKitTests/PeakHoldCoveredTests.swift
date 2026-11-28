@@ -35,6 +35,40 @@ final class PeakHoldCoveredTests: XCTestCase {
     XCTAssertEqual(Array(after.rows[under...]), Array(before.rows[under...]))
   }
 
+  /// A picture (a screenshot, the editor's) draws no peak hold over the analyzer's keypad, the hold not being what
+  /// that shows, and over a menu only left of it; a GIF's moments the same.
+  func testTheHoldIsDrawnOnlyWhereTheGraphShows() throws {
+    let graph = try Fixture.screen("screen-915.png")
+    let hold = PeakHold()
+    hold.add(graph, at: start)
+    let state = try XCTUnwrap(hold.state)
+    let options = GIFOptions(scale: 2, showsDate: false, showsTime: false, peaks: PeakLook())
+    let cyan = PeakLook.Color.cyan.pixel
+    func cyanColumns(_ still: Snapshot, height: Int) -> [Int] {
+      (0..<height).flatMap { y in (0..<still.width).filter { still.pixels[y * still.width + $0] == cyan } }
+    }
+    let keypad = try Fixture.screen("screen-keypad.png")
+    let overKeypad = GIF.still(keypad, caption: Caption(clock: start), options: options, peaks: state)
+    let bare = GIF.still(keypad, caption: Caption(clock: start), options: options)
+    XCTAssertEqual(overKeypad.pixels, bare.pixels, "nothing over the keypad")
+    let menu = try Fixture.screen("screen-menu.png")
+    let overMenu = GIF.still(menu, caption: Caption(clock: start), options: options, peaks: state)
+    let columns = cyanColumns(overMenu, height: menu.height * 2)
+    XCTAssertFalse(columns.isEmpty, "the hold left of the menu")
+    XCTAssertLessThan(columns.max() ?? 0, PeakHold.menuLeft(menu) * 2, "none over the menu")
+    let frames = [
+      RecordedFrame(graph, at: start), RecordedFrame(keypad, at: start.addingTimeInterval(1)),
+      RecordedFrame(graph, at: start.addingTimeInterval(2)),
+    ]
+    let clip = try XCTUnwrap(
+      Clip(frames: frames, from: start, to: start.addingTimeInterval(3), peaks: [PeakMoment(time: start, state: state)]))
+    let gif = try DecodedGIF(try XCTUnwrap(GIF.make(clip, options: options)).data)
+    let drawn = gif.images.map { image in image.canvas.filter { $0 == GIFTests.rgb(cyan) }.count }
+    XCTAssertGreaterThan(drawn.first ?? 0, 100, "over the graph")
+    XCTAssertTrue(drawn.contains(0), "none over the keypad")
+    XCTAssertGreaterThan(drawn.last ?? 0, 100, "over the graph again")
+  }
+
   func testAKeypadIsNotTheTrace() throws {
     let hold = PeakHold()
     hold.add(try Fixture.screen("screen-915.png"), at: start)
