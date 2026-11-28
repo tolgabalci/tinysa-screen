@@ -264,6 +264,12 @@ enum CommandLineTool {
         lines.append("No seconds are kept (Settings › Recording › Keep in memory), so capture has none.")
       }
       if let recordings = reply.recordings, recordings > 0 { lines.append("Recording now: \(recordings).") }
+      if let editing = reply.editing, editing > 0 {
+        lines.append(
+          editing == 1
+            ? "A stopped recording is open in the editor, not saved yet."
+            : "\(editing) stopped recordings are open in editors, not saved yet.")
+      }
     } else {
       lines.append("tinySA Screen isn't open: record and screenshot use the analyzer from here.")
     }

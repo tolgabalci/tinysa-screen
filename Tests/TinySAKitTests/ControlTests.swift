@@ -115,6 +115,26 @@ final class ControlTests: XCTestCase {
     XCTAssertEqual(automation.handle(ControlRequest(command: "sweep")).error, "No picture: Starting…")
   }
 
+  /// The open app's status counts the recordings running, the window's Record among them, and those stopped and
+  /// waiting in the editor, which quitting the app would save as they are.
+  func testStatusCountsRecordingsAndTheEditor() throws {
+    let automation = Automation(session: Session(), isApp: true, version: "test")
+    var status = automation.handle(ControlRequest(command: "status"))
+    XCTAssertEqual(status.recordings, 0)
+    XCTAssertEqual(status.editing, 0)
+    let recording = automation.session.recorder.begin(before: 60, longest: 300)  // as the window's Record does
+    automation.editing = 2
+    status = automation.handle(ControlRequest(command: "status"))
+    XCTAssertEqual(status.recordings, 1)
+    XCTAssertEqual(status.editing, 2)
+    XCTAssertEqual(try JSONDecoder().decode(ControlReply.self, from: Data(status.line().utf8)).editing, 2)
+    _ = automation.session.recorder.end(recording)
+    automation.editing = 0
+    status = automation.handle(ControlRequest(command: "status"))
+    XCTAssertEqual(status.recordings, 0)
+    XCTAssertEqual(status.editing, 0)
+  }
+
   /// Replies are one line of JSON that reads back the same.
   func testReplyLine() throws {
     var reply = ControlReply(ok: true)

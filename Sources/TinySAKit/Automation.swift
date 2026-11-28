@@ -18,12 +18,18 @@ public final class Automation: @unchecked Sendable {
   public var onRecordingsChange: (([String]) -> Void)?
   /// How long to wait for a live picture before giving up.
   public var pictureWait: TimeInterval = 15
+  /// Recordings stopped and open in the window's editor, not saved yet: the app keeps this up to date, for status.
+  public var editing: Int {
+    get { lock.locked { editorsOpen } }
+    set { lock.locked { editorsOpen = newValue } }
+  }
   /// How long `peaks` waits for the screen's labels after its seconds, at most: long enough for the first read after
   /// a macOS update (42 s on an M2, from the start of the seconds), within the 120 s the command line gives the app.
   static let labelsWait: TimeInterval = 90
 
   private let lock = NSLock()
   private var recordingNames: [UUID: String] = [:]
+  private var editorsOpen = 0
   /// The request that has set the span for itself, until it's done: one at a time, or they'd put back each other's.
   private var spanHolder: UUID?
 
@@ -294,6 +300,7 @@ public final class Automation: @unchecked Sendable {
     reply.keptSeconds = session.recorder.keepRecent
     reply.availableSeconds = (session.recorder.recentSeconds() * 10).rounded() / 10
     reply.recordings = session.recorder.recordingCount
+    reply.editing = editing
     return reply
   }
 

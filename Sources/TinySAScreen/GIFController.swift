@@ -40,6 +40,8 @@ final class GIFController {
 
   var isRecording: Bool { recording != nil }
   var isEditing: Bool { !editors.isEmpty }
+  /// How many stopped recordings wait in editors, not saved yet.
+  var editorCount: Int { editors.count }
   /// An editor is the window in front: its ⌘S and ⌘C are its own.
   var isEditorKey: Bool { editors.contains { $0.window.isKeyWindow } }
 

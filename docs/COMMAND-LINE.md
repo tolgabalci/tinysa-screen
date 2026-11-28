@@ -34,7 +34,7 @@ its full path without the link.)
 | `screenshot --output FILE.png` | Saves the screen as it is now, at its own size (`--sharp`: twice that). |
 | `sweep [--start F --stop F]` | Says the span the analyzer sweeps, or sets it. Needs the analyzer on USB, a tinySA Ultra. |
 | `peaks [--seconds N] [--count N]` | The highest peaks of the live trace over N seconds (10 by default, at most 600), held from the screen as the app's [peak hold](../README.md#peak-hold) does: the analyzer is asked nothing, so it works on fed pictures too. Up to `--count` peaks (5; at most 9), each at least 6 dB above its valleys and the noise. It answers once the screen's labels are read, which gives the frequencies and levels: at once, as a rule, but the first time after a macOS update the Mac's text recognition prepares itself for tinySA Screen first, which takes most of a minute (minutes on a busy Mac). `peaks` waits up to 90 s after its seconds for that, and its notes say when it took longer. |
-| `status` | Says what tinySA Screen sees: whether the app is open, where its picture comes from, the seconds it keeps, the tinySAs on USB, a program feeding pictures or borrowing the analyzer. |
+| `status` | Says what tinySA Screen sees: whether the app is open, where its picture comes from, the seconds it keeps, recordings running or waiting in the editor, the tinySAs on USB, a program feeding pictures or borrowing the analyzer. |
 | `help`, `--help` | The usage. `--version`: the version. |
 
 Options for the GIFs, the same as in the app:
@@ -97,7 +97,9 @@ With `--json`, one line of JSON:
 `status --json` answers with `app` (whether the app answered), `version`, `devices` (tinySAs on USB), `feeder` and
 `borrower` (programs feeding pictures, or that borrowed the analyzer), and from the open app `source`, `picture`
 (whether a picture is coming), `usb` (whether it comes from the analyzer itself), `note` (why not, as the window says
-it), `keptSeconds`, `availableSeconds` and `recordings` (recordings running).
+it), `keptSeconds`, `availableSeconds`, `recordings` (recordings running, the window's Record among them) and
+`editing` (recordings stopped and open in the editor, not saved yet: quitting the app saves them as the editor shows
+them).
 
 ## For AI agents and scripts
 

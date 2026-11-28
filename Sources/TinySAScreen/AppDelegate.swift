@@ -66,7 +66,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     gifs = GIFController(recorder: session.recorder, window: window, view: view)
     let bandMenu = NSApp.mainMenu?.items.first { $0.submenu?.title == "Band" }?.submenu
     bands = BandController(session: session, view: view, window: window, menuBarMenu: bandMenu)
-    gifs.onChange = { [weak self] in self?.updateGIFControls() }
+    gifs.onChange = { [weak self] in
+      guard let self else { return }
+      self.updateGIFControls()
+      self.automation?.editing = self.gifs.editorCount  // for status: quitting saves what an editor shows
+    }
     gifs.onMade = { [weak self] url in self?.showLastGIF(url) }
     NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
       self?.modifiersChanged(event.modifierFlags)

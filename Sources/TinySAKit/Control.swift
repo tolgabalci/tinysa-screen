@@ -82,7 +82,10 @@ public struct ControlReply: Codable, Equatable, Sendable {
   /// Seconds the app keeps for capture, and how many it has.
   public var keptSeconds: Double?
   public var availableSeconds: Double?
+  /// Recordings running, the window's Record among them.
   public var recordings: Int?
+  /// Recordings stopped and open in the editor, not saved yet: quitting the app saves them as the editor shows them.
+  public var editing: Int?
   /// The tinySAs on USB, a program that feeds pictures, and one that borrowed the analyzer.
   public var devices: [String]?
   public var feeder: String?

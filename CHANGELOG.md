@@ -2,6 +2,12 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.4.1 (2026-11-28)
+
+- `tinysa-screen status` says when a stopped recording is open in the editor and not saved yet (`editing` in its
+  JSON). Quitting the app saves such a recording as the editor shows it. Recordings still running, the window's Record
+  among them, were already counted ("Recording now").
+
 ## 1.4.0 (2026-11-28)
 
 - Record starts before it's pressed, and Stop opens an editor. The app keeps the last minute of the screen in memory
