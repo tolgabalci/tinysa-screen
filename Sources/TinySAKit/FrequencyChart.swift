@@ -276,15 +276,18 @@ public enum AnalyzerMarkers {
       if n <= shown {
         commands += ["marker \(n) on", "marker \(n) trace 1", "marker \(n) delta off", "marker \(n) tracking on"]
       } else {
-        commands.append("marker \(n) off")
+        commands += stop(n)
       }
     }
     commands.append("marker 1 peak")
     return commands
   }
 
-  /// The commands that turn every marker off.
-  public static let off: [String] = (1...count).map { "marker \($0) off" }
+  /// The commands that turn every marker off, none of them left tracking: turning a marker off keeps its tracking,
+  /// and a marker turned on again later (at the analyzer, or by another program) would jump to a peak.
+  public static let off: [String] = (1...count).flatMap(stop)
+
+  private static func stop(_ n: Int) -> [String] { ["marker \(n) tracking off", "marker \(n) off"] }
 
   /// Whether the analyzer draws markers on its graph: their symbols, plates in a bright colour with a number on them.
   public static func shown(on screen: Snapshot) -> Bool {

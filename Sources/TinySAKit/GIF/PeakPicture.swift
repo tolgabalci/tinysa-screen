@@ -267,9 +267,13 @@ struct PeakPicture {
       let point = center(state.graph.left + i, row)
       return CGPoint(x: point.x, y: point.y)
     }
+    let others = PeakHold.unlabelled(in: state).map { peak in
+      let top = center(peak.column, peak.row)
+      return CGPoint(x: top.x, y: top.y)
+    }
     let places = PeakLabels.place(
       sizes, at: tops, order: order, within: graph, gap: CGFloat(4 * scale), trace: trace,
-      previous: memory?.previous(for: state) ?? [])
+      previous: memory?.previous(for: state) ?? [], others: others)
     memory?.remember(places, for: state)
     return (labels, tops, places, padding)
   }

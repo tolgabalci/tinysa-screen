@@ -166,6 +166,31 @@ final class PeakPictureTests: XCTestCase {
     XCTAssertEqual(Self.faults(places, tops, within: bounds), [])
   }
 
+  /// A peak at the graph's top, no room above it: its label right beside it, no arrow, while no other top is right
+  /// under that spot. With lower peaks there, too low for labels of their own, it goes where it can't be taken for
+  /// theirs (an arrow to its own, or clear of them), and never over one.
+  func testALabelBesideItsPeakIsntTakenForAnothers() {
+    let bounds = CGRect(x: 0, y: 0, width: 400, height: 300)
+    let size = CGSize(width: 60, height: 40)
+    let tops = [CGPoint(x: 200, y: 30)]
+    let alone = PeakLabels.place([size], at: tops, within: bounds, gap: 4)
+    XCTAssertFalse(alone[0].away, "right beside it")
+    XCTAssertLessThan(alone[0].rect.minY, tops[0].y, "level with its top")
+    // Lower peaks right under that spot and under the same spot on the other side.
+    let rect = alone[0].rect
+    let others = [CGPoint(x: rect.midX, y: rect.maxY + 6), CGPoint(x: 2 * tops[0].x - rect.midX, y: rect.maxY + 6)]
+    let places = PeakLabels.place([size], at: tops, within: bounds, gap: 4, others: others)
+    XCTAssertEqual(Self.faults(places, tops, within: bounds), [])
+    let place = places[0]
+    for other in others {
+      XCTAssertFalse(place.rect.insetBy(dx: -3, dy: -3).contains(other), "over another top")
+      if !place.away {
+        let under = CGRect(x: place.rect.minX, y: place.rect.maxY, width: place.rect.width, height: 14)
+        XCTAssertFalse(under.contains(other), "right over another top, read as its label")
+      }
+    }
+  }
+
   /// A label stays where it was while that's clear: a new peak elsewhere moves none of the others. A label that had
   /// to go higher goes back right above its peak once the room is free.
   func testLabelsKeepTheirPlaces() {

@@ -61,9 +61,10 @@ public enum PeakLabels {
   /// (the oldest peak's first, so a newer one gives way). `gap`: the room between a label and its peak right by it; an
   /// arrow is 5 gaps long at least, so its line shows as well as its head. `trace`: the held line's points (nil where
   /// it breaks), which labels keep off where they can. `previous`: each label's place last time, if it had one.
+  /// `others`: the line's other tops, without labels, which a label beside its peak mustn't seem to belong to.
   public static func place(
     _ sizes: [CGSize], at tops: [CGPoint], order: [Int]? = nil, within bounds: CGRect, gap: CGFloat,
-    trace: [CGPoint?] = [], previous: [CGRect?] = []
+    trace: [CGPoint?] = [], previous: [CGRect?] = [], others: [CGPoint] = []
   ) -> [Place] {
     let count = min(sizes.count, tops.count)
     var labels: [Int] = []
@@ -77,7 +78,8 @@ public enum PeakLabels {
     var kept = [Spot?](repeating: nil, count: count)
     for i in labels {
       let was = i < previous.count ? previous[i] : nil
-      (spots[i], kept[i]) = Self.spots(i, size: sizes[i], tops: tops, within: bounds, gap: gap, line: line, was: was)
+      (spots[i], kept[i]) = Self.spots(
+        i, size: sizes[i], tops: tops, within: bounds, gap: gap, line: line, was: was, others: others)
     }
     var layout = Layout(tops: tops, gap: gap, count: count)
     for group in groups(labels, tops: tops, sizes: sizes) {
@@ -369,7 +371,8 @@ public enum PeakLabels {
   /// the peak (right above it, centred, costs nothing) and how much of the held line it covers. `was`: its place
   /// last time, cheaper by what staying is worth.
   static func spots(
-    _ i: Int, size: CGSize, tops: [CGPoint], within bounds: CGRect, gap: CGFloat, line: Line, was: CGRect? = nil
+    _ i: Int, size: CGSize, tops: [CGPoint], within bounds: CGRect, gap: CGFloat, line: Line, was: CGRect? = nil,
+    others: [CGPoint] = []
   ) -> (all: [Spot], kept: Spot?) {
     let top = tops[i]
     let (width, height) = (size.width, size.height)
@@ -384,14 +387,16 @@ public enum PeakLabels {
     }
     func consider(_ rect: CGRect) {
       guard seen.insert(key(rect)).inserted else { return }
-      if let spot = Self.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line) { spots.append(spot) }
+      if let spot = Self.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others) {
+        spots.append(spot)
+      }
     }
     // Its place of last time first (its own size now), cheaper while it's clear.
     var kept: Spot?
     if let was {
       let rect = CGRect(x: was.midX - width / 2, y: was.midY - height / 2, width: width, height: height)
       seen.insert(key(rect))
-      if var spot = Self.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line) {
+      if var spot = Self.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others) {
         spot.cost -= Price.staying
         spots.append(spot)
         kept = spot
@@ -450,10 +455,12 @@ public enum PeakLabels {
     return (sorted.map(\.element), kept)
   }
 
-  /// The spot `rect` for label `i`, priced; nil where it can't go: outside the graph, over a peak's top, too far from
-  /// its peak to be its own and too near for an arrow, or its arrow by another peak's top.
+  /// The spot `rect` for label `i`, priced; nil where it can't go: outside the graph, over a peak's top (with a label
+  /// or without, `others`), too far from its peak to be its own and too near for an arrow, or its arrow by another
+  /// peak's top.
   static func spot(
-    _ rect: CGRect, for i: Int, tops: [CGPoint], within bounds: CGRect, gap: CGFloat, line: Line
+    _ rect: CGRect, for i: Int, tops: [CGPoint], within bounds: CGRect, gap: CGFloat, line: Line,
+    others: [CGPoint] = []
   ) -> Spot? {
     guard rect.minX >= bounds.minX - 1e-6, rect.maxX <= bounds.maxX + 1e-6, rect.minY >= bounds.minY - 1e-6,
       rect.maxY <= bounds.maxY + 1e-6
@@ -461,6 +468,9 @@ public enum PeakLabels {
     let clearance = max(3, gap * 0.75)
     let cleared = rect.insetBy(dx: -clearance, dy: -clearance)
     for other in tops where cleared.contains(other) { return nil }
+    // Nor over a top without a label (only a label beside its peak or below reaches down to those, lower than all the
+    // labelled ones): the line's every peak shows.
+    for other in others where cleared.contains(other) { return nil }
     let top = tops[i]
     let near = gap * 2.5
     let shortest = gap * 5
@@ -500,7 +510,11 @@ public enum PeakLabels {
       guard across >= gap - 0.5 else { return nil }
       let facing = top.x < rect.minX ? rect.minX - near - gap : rect.maxX
       let zone = CGRect(x: facing, y: rect.minY - gap, width: near + gap, height: rect.height + 2 * gap)
-      touching = level && across <= near && alone(zone)
+      // Nor a top right under it, with a label or without: its own peak off to one side, it would read as that one's.
+      let under = CGRect(x: rect.minX, y: rect.maxY, width: rect.width, height: near + gap)
+      touching =
+        level && across <= near && alone(zone) && alone(under)
+        && !others.contains { zone.contains($0) || under.contains($0) }
       if touching {
         cost = Price.besideTouching + abs(rect.midY - top.y) / 2 + across
       } else {

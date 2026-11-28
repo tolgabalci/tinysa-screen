@@ -191,6 +191,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     startControl()
     session.delegate = self
     session.start()
+    #if DEBUG
+      if let out = ProcessInfo.processInfo.environment["TINYSA_SCREEN_LIVE_CHECK"] {
+        liveCheck(out: URL(fileURLWithPath: out))
+      }
+    #endif
     if #available(macOS 14.0, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
   }
 
@@ -1009,3 +1014,148 @@ final class LinkButton: NSButton {
 
   override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
 }
+
+#if DEBUG
+  /// For checking 1.5.0's new parts on the analyzer itself, in debug builds only: with TINYSA_SCREEN_LIVE_CHECK set to
+  /// a folder, once the analyzer is on USB the app goes through them as a user would (the frequencies under the graph,
+  /// the span picker's Set, the analyzer's own markers on and off, markers turned on at the analyzer, its keypad over
+  /// the hold), says what it saw, pictures its window in each, puts the analyzer back as it was and quits.
+  extension AppDelegate {
+    func liveCheck(out: URL) {
+      var log: [String] = []
+      func say(_ line: String) {
+        log.append(line)
+        print("LIVE " + line)
+      }
+      func picture(_ name: String) {
+        guard let image = EditorDemo.picture(of: window) else { return }
+        let url = out.appendingPathComponent(name + ".png")
+        if let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) {
+          CGImageDestinationAddImage(destination, image, nil)
+          CGImageDestinationFinalize(destination)
+        }
+      }
+      func markersShown() -> Bool {
+        guard let image, let screen = Snapshot(image) else { return false }
+        return AnalyzerMarkers.shown(on: screen)
+      }
+      let peakHoldBefore = Preferences.peakHold
+      var original: SweepRange?
+      typealias Step = (seconds: TimeInterval, run: () -> Void)
+      var steps: [Step] = []
+      steps.append((0, {
+        say("connected: \(self.status.source), tunable \(self.status.tunable)")
+        Preferences.peakHold = true
+        Preferences.analyzerMarkers = false
+        self.session.sweep(nil) { result in
+          if case .success(let change) = result { DispatchQueue.main.async { original = change.before } }
+        }
+      }))
+      // The frequencies under the graph.
+      steps.append((2, {
+        let start = self.view.claimsPress?(100, 315) ?? false
+        let toggle = self.view.claimsPress?(380, 315) ?? false
+        let stop = self.view.claimsPress?(440, 315) ?? false
+        let graph = self.view.claimsPress?(200, 100) ?? false
+        say("taps: start \(start), STOP switch \(toggle), stop value \(stop), on the graph \(graph) (want true false true false)")
+        self.view.onClaimedClick?()
+      }))
+      steps.append((3, {
+        let open = SpanPickerWindow.shown != nil
+        say("span picker open after the click: \(open), at \(SpanPickerWindow.shown?.model.span.label ?? "-")")
+        if let picker = SpanPickerWindow.shown {
+          if let image = EditorDemo.picture(of: picker.window) {
+            let url = out.appendingPathComponent("1-picker.png")
+            if let d = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) {
+              CGImageDestinationAddImage(d, image, nil)
+              CGImageDestinationFinalize(d)
+            }
+          }
+          picker.model.setSpan(860_000_000, 960_000_000)
+          picker.choose()
+        }
+      }))
+      steps.append((4, {
+        self.session.sweep(nil) { result in
+          DispatchQueue.main.async {
+            if case .success(let change) = result { say("after Set: the analyzer sweeps \(change.before.label) (want 860–960 MHz)") }
+            if let original { self.session.sweep(original) { _ in } }
+          }
+        }
+      }))
+      // The analyzer's own markers, from the Peaks menu.
+      steps.append((3, {
+        let item = NSMenuItem()
+        item.tag = -2
+        self.choosePeaks(item)
+        say("own markers chosen: peak hold \(Preferences.peakHold), analyzer markers \(Preferences.analyzerMarkers)")
+      }))
+      steps.append((7, {
+        say("markers on the screen: \(markersShown()) (want true)")
+        picture("2-own-markers")
+        let item = NSMenuItem()
+        item.tag = 0
+        self.choosePeaks(item)
+        say("labels chosen: peak hold \(Preferences.peakHold), analyzer markers \(Preferences.analyzerMarkers)")
+      }))
+      steps.append((7, {
+        say("markers on the screen after labels: \(markersShown()) (want false)")
+        picture("3-labels-back")
+        // Markers turned on at the analyzer (as its own menu would), the app's peaks on.
+        self.session.send(AnalyzerMarkers.on(3)) { _ in }
+      }))
+      steps.append((8, {
+        say("markers turned on at the analyzer: peak hold \(Preferences.peakHold) (want false), analyzer markers \(Preferences.analyzerMarkers) (want true)")
+        picture("4-markers-noticed")
+        let item = NSMenuItem()
+        item.tag = 0
+        self.choosePeaks(item)
+      }))
+      // The keypad over the hold: a first tap picks START, a second opens its keypad.
+      steps.append((6, {
+        self.session.touch(x: 100, y: 315)
+        self.session.release(x: 100, y: 315)
+      }))
+      steps.append((1.5, {
+        self.session.touch(x: 100, y: 315)
+        self.session.release(x: 100, y: 315)
+      }))
+      steps.append((4, {
+        say("after two taps on START: the screen shows \(self.view.cover) (want numberKeypad), peak hold \(Preferences.peakHold)")
+        picture("5-keypad")
+        self.escape(nil)
+      }))
+      steps.append((5, {
+        say("after Esc: \(self.view.cover) (want graph)")
+        picture("6-after-escape")
+        Preferences.peakHold = peakHoldBefore
+        Preferences.analyzerMarkers = false
+        self.session.send(AnalyzerMarkers.off) { _ in }
+      }))
+      steps.append((3, {
+        try? log.joined(separator: "\n").write(to: out.appendingPathComponent("live.txt"), atomically: true, encoding: .utf8)
+        NSApp.terminate(nil)
+      }))
+      func run(_ k: Int) {
+        guard k < steps.count else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + steps[k].seconds) {
+          steps[k].run()
+          run(k + 1)
+        }
+      }
+      // Once the analyzer is on USB here.
+      func wait(_ tries: Int) {
+        if status.tunable {
+          run(0)
+        } else if tries > 0 {
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { wait(tries - 1) }
+        } else {
+          say("the analyzer never came on USB here: \(status.source) \(status.note ?? "")")
+          NSApp.terminate(nil)
+        }
+      }
+      wait(60)
+    }
+  }
+#endif
+

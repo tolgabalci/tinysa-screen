@@ -27,13 +27,16 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   with lines between groups. Bands saved in earlier versions come first.
 - Peaks › The tinySA's Own Markers: the analyzer's markers on its highest peaks, in place of tinySA Screen's. Any
   other choice turns them off again, so the two never show together, and markers turned on at the analyzer itself
-  turn the app's peaks off.
+  turn the app's peaks off. Markers the app turns off are left not tracking, so one turned on again later stays where
+  it's put.
 - A click on the start or stop frequency under the analyzer's graph opens Custom Span instead of the analyzer's
   number keypad (⌥-click for the keypad). The word STOP still switches the line to center and span.
 - The peak hold isn't drawn over the analyzer's keypad, whatever opened it, and only left of an open menu: in the
   window, in screenshots and in GIFs.
 - An arrow from a peak label leaves the side it can leave most squarely, never at a slant of more than 50°: the bottom
   or top for a peak below or above, the left or right side for one beside the label.
+- A label beside its peak without an arrow is never right over another peak, which it would read as the label of, and
+  no label covers a smaller peak's top.
 - `tinysa-screen status` says when a stopped recording is open in the editor and not saved yet (`editing` in its
   JSON). Quitting the app saves such a recording as the editor shows it. Recordings still running, the window's Record
   among them, were already counted ("Recording now").

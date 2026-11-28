@@ -49,7 +49,16 @@
           }
         ),
         (
-          "6-band-list",
+          // The README's: around the span, the band under the pointer described.
+          "6-pointed",
+          {
+            model.region = .americas
+            model.show(800e6, 1e9)
+            model.hovered = ChartBand.all.first { $0.name.hasPrefix("915 MHz ISM") }
+          }
+        ),
+        (
+          "7-band-list",
           {
             BandListWindow.shared.show(device: device)
           }
@@ -61,7 +70,8 @@
         }
         steps[k].1()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-          let window = k == steps.count - 1 ? (NSApp.windows.first { $0.title == "Band List" } ?? picker.window) : picker.window
+          let list = steps[k].0.hasSuffix("band-list")
+          let window = list ? (NSApp.windows.first { $0.title == "Band List" } ?? picker.window) : picker.window
           if let image = EditorDemo.picture(of: window) {
             let url = out.appendingPathComponent(steps[k].0 + ".png")
             if let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) {

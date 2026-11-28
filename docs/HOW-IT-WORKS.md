@@ -218,8 +218,10 @@ analyzer cut its sweep short, and a feeding program's pictures are all there is 
   100 and half the arrow's length; shifted with its peak still under it, 150; shifted further with an arrow, 200 and
   its length (four to six times that for a shallow arrow); beside the peak, 300 or 400; below it, 600. Each column of
   the held line a label covers adds 2. A label right by its peak needs no arrow unless another peak's top is right by
-  it too; an arrow is at least 5 times the gap a label keeps from its peak, so its line shows as well as its head, and
-  passes by no other peak's top. An arrow starts at the middle of the label's edge facing the peak: its bottom for a
+  it too, or, for one beside its peak, right under it: there it would read as that peak's label, labeled or not (the
+  held line's other peaks, `PeakHold.unlabelled`, the same 6 dB tall as those labeled). No label covers a peak's top,
+  labeled or not. An arrow is at least 5 times the gap a label keeps from its peak, so its line shows as well as its
+  head, and passes by no other labeled peak's top. An arrow starts at the middle of the label's edge facing the peak: its bottom for a
   label above the peak, its top for one below, the side for one beside it. Labels are placed in groups of neighbours
   (peaks closer than their labels' widths): up to four in every order, more in a few likely ones (the order given,
   oldest peak first, the tallest first, across either way), the cheapest arrangement kept, where every label stays a
@@ -245,7 +247,8 @@ analyzer cut its sweep short, and a feeding program's pictures are all there is 
   and the GIF saved do the same.
 - **The analyzer's own markers** (`AnalyzerMarkers`, the Peaks menu's last choice): markers 1 to the number of
   peaks labeled turned on, on trace 1, each tracking a peak, the rest off; the app's hold off. Any other choice sends
-  `marker n off` for all eight. Markers are told on the screen by their symbols in any trace's bright colour
+  `marker n tracking off` and `marker n off` for all eight: a marker turned off keeps its tracking otherwise, and one
+  turned on again later (at the analyzer, or by another program) would jump to a peak. Markers are told on the screen by their symbols in any trace's bright colour
   (`Graph.markerSymbols`); two pictures in a row with them, on USB here, while the app's peaks show, and those go
   off. For five seconds after the app turns them off, pictures still showing them are taken for the analyzer
   catching up. Pictures a program feeds are left alone: its markers are its own.

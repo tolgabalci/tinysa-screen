@@ -878,6 +878,9 @@ final class SpanPickerWindow: NSObject, NSWindowDelegate {
   #if DEBUG
     /// The picker open, for the demo.
     static var shown: SpanPickerWindow? { current }
+
+    /// Set, as if pressed (the live check).
+    func choose() { finish(.set(model.span)) }
   #endif
   let window: NSWindow
   let model: SpanModel

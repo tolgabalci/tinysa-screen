@@ -196,11 +196,14 @@ final class PeakHoldTests: XCTestCase {
     for name in ["screen-915.png", "screen-915-big.png", "screen-433.png", "screen-2400.png", "screen-2400-later.png"] {
       XCTAssertFalse(AnalyzerMarkers.shown(on: try Fixture.screen(name)), name)
     }
-    // On: the peaks' markers each following its peak, the rest off; off: all eight.
+    // On: the peaks' markers each following its peak, the rest off and not tracking; off: all eight, none tracking.
     let on = AnalyzerMarkers.on(5)
     XCTAssertEqual(on.filter { $0.hasSuffix(" on") && !$0.contains("tracking") }.count, 5)
-    XCTAssertEqual(on.filter { $0.hasSuffix(" off") && !$0.contains("delta") }.count, 3)
-    XCTAssertEqual(AnalyzerMarkers.off.count, 8)
+    XCTAssertEqual(on.filter { $0.hasSuffix("tracking on") }.count, 5)
+    XCTAssertEqual(on.filter { $0.hasSuffix("tracking off") }, (6...8).map { "marker \($0) tracking off" })
+    XCTAssertEqual(on.filter { $0.range(of: #"^marker \d off$"#, options: .regularExpression) != nil }.count, 3)
+    XCTAssertEqual(AnalyzerMarkers.off.filter { $0.hasSuffix("tracking off") }.count, 8)
+    XCTAssertEqual(AnalyzerMarkers.off.filter { $0.range(of: #"^marker \d off$"#, options: .regularExpression) != nil }.count, 8)
   }
 
   /// A tinySA's smaller screen (320 × 240) has the smaller symbol, without a border.
@@ -412,6 +415,23 @@ final class PeakHoldTests: XCTestCase {
     let peaks = PeakHold.peaks(in: state, count: 5)
     XCTAssertEqual(peaks.map(\.column), [33, 40])
     XCTAssertEqual(peaks.map(\.row), [40, 60])
+  }
+
+  /// The peaks past those labeled, which a label mustn't seem to belong to: none a few columns from a labeled one (the
+  /// hold keeps a peak's number while it moves a little).
+  func testUnlabelledPeaksAreTheRest() throws {
+    let graph = Graph(left: 30, right: 60, top: 0, bottom: 100, gridRows: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100])
+    var rows: [Int?] = Array(repeating: 80, count: 30)
+    rows[3] = 40
+    rows[12] = 50
+    rows[22] = 60
+    var state = PeakHold.State(graph: graph, rows: rows, scale: nil, peaks: [], since: Date(), window: nil)
+    state.peaks = Array(PeakHold.peaks(in: state, count: 1))
+    XCTAssertEqual(PeakHold.unlabelled(in: state).map(\.column), [42, 52])
+    state.peaks[0].column = 35  // labeled where it was two columns over
+    XCTAssertEqual(PeakHold.unlabelled(in: state).map(\.column), [42, 52])
+    state.peaks = []
+    XCTAssertEqual(PeakHold.unlabelled(in: state).map(\.column), [33, 42, 52])
   }
 
   /// A screen like the analyzer's: a dotted grid every 24 rows from x = 30, the noise floor at row 200, and a peak.

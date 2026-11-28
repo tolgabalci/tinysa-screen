@@ -105,9 +105,12 @@ final class PeakOverlay {
       let trace = state.rows.enumerated().map { i, row -> CGPoint? in
         row.map { CGPoint(x: (CGFloat(state.graph.left + i) + 0.5) * scale, y: (CGFloat($0) + 0.5) * scale) }
       }
+      let others = PeakHold.unlabelled(in: state).map {
+        CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale)
+      }
       let places = PeakLabels.place(
         sizes, at: tops, order: order, within: graph, gap: 4 * scale, trace: trace,
-        previous: labelMemory.previous(for: state))
+        previous: labelMemory.previous(for: state), others: others)
       labelMemory.remember(places, for: state)
       // From the picture's top-down points to the layer's.
       func layer(_ point: CGPoint) -> CGPoint { CGPoint(x: rect.minX + point.x, y: rect.maxY - point.y) }

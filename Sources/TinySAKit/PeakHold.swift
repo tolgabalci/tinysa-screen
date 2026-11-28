@@ -531,6 +531,15 @@ public final class PeakHold: @unchecked Sendable {
     return best
   }
 
+  /// The held trace's other peaks, those without labels (a few columns clear of those with): tops that a label beside its
+  /// own peak mustn't seem to belong to.
+  public static func unlabelled(in state: State) -> [Peak] {
+    let labelled = state.peaks.map(\.column)
+    return peaks(in: state, count: state.rows.count).filter { peak in
+      !labelled.contains { abs($0 - peak.column) <= 3 }
+    }
+  }
+
   /// The highest peaks of the held trace: each the highest point between the higher ground on either side, standing at
   /// least 6 dB above the lower of the two valleys around it and above the held noise (the trace's median), highest
   /// first. Before the labels are read, 6 dB is taken as six tenths of a grid division (10 dB a division, the usual).
