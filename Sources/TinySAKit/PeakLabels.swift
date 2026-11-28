@@ -558,7 +558,7 @@ public enum PeakLabels {
       guard length > 0 else { continue }
       let along = (dx * out.dx + dy * out.dy) / length  // the cosine of its angle off square
       guard along > 0 else { continue }  // back into the label
-      let angle = acos(min(along, 1))
+      let angle = CGFloat(acos(Double(min(along, 1))))
       guard angle <= steepest + 1e-9 else { continue }
       let lean = angle / steepest
       // The bottom's and top's (first) keep a tie: a label's arrow leaves its bottom or top where it can.
