@@ -18,6 +18,7 @@ enum Preferences {
     static let gifScale = "gifScale"
     static let savedBands = "savedBands"
     static let bandList = "bandList"
+    static let analyzerMarkers = "analyzerMarkers"
     static let inkSeconds = "inkSeconds"
     static let floatOnTop = "floatOnTop"
     static let peakHold = "peakHold"
@@ -154,6 +155,13 @@ enum Preferences {
     set { defaults.set(newValue, forKey: Key.peakHold) }
   }
 
+  /// The Peaks menu's last choice: the analyzer's own markers on the highest peaks, and the app's peak hold off (the
+  /// two never show together).
+  static var analyzerMarkers: Bool {
+    get { defaults.bool(forKey: Key.analyzerMarkers) }
+    set { defaults.set(newValue, forKey: Key.analyzerMarkers) }
+  }
+
   /// Seconds the peak hold keeps a level, or nil for until it is cleared.
   static var peakWindow: TimeInterval? {
     let seconds = defaults.integer(forKey: Key.peakWindow)
@@ -234,7 +242,7 @@ enum PeakDisplay: String, CaseIterable, Identifiable {
   var id: String { rawValue }
   var name: String {
     switch self {
-    case .labels: return "Labels beside the peaks"
+    case .labels: return "Labels above the peaks"
     case .box: return "A box over the graph"
     case .list: return "A list beside the screen"
     }
@@ -243,7 +251,7 @@ enum PeakDisplay: String, CaseIterable, Identifiable {
   /// As the Peaks button's menu says it.
   var menuTitle: String {
     switch self {
-    case .labels: return "Labels Beside the Peaks"
+    case .labels: return "Labels Above the Peaks"
     case .box: return "A Box over the Graph"
     case .list: return "A List Beside the Screen"
     }

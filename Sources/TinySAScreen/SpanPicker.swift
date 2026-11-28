@@ -307,7 +307,9 @@ struct SpanPicker: View {
           if shown { model.hidden.insert(use) } else { model.hidden.remove(use) }
         } label: {
           HStack(spacing: 4) {
-            Circle().fill(SpanColors.color(use)).frame(width: 9, height: 9)
+            Image(systemName: SpanColors.symbol(use))
+              .foregroundStyle(SpanColors.color(use))
+              .frame(width: 14)
             Text(use.shortName).lineLimit(1)
           }
           .fixedSize()
@@ -512,6 +514,23 @@ enum SpanColors {
     }
   }
 
+  /// The kind of use's symbol, on its chip and in its bands.
+  static func symbol(_ use: BandUse) -> String {
+    switch use {
+    case .broadcast: return "dot.radiowaves.left.and.right"
+    case .aviation: return "airplane"
+    case .marine: return "ferry"
+    case .amateur: return "antenna.radiowaves.left.and.right"
+    case .ism: return "tag"
+    case .cellular: return "cellularbars"
+    case .navigation: return "location"
+    case .wifi: return "wifi"
+    case .landMobile: return "radio"
+    case .science: return "cloud.sun"
+    case .other: return "circle"
+    }
+  }
+
   /// Black words on the light colours, white on the dark.
   static func ink(_ use: BandUse) -> Color {
     let color = nsColor(use).usingColorSpace(.sRGB) ?? .gray
@@ -689,10 +708,16 @@ struct SpanChart: View {
       if hovered {
         context.stroke(Path(roundedRect: rect.insetBy(dx: 1, dy: 1), cornerRadius: 4), with: .color(.white), lineWidth: 2)
       }
-      let words = context.resolve(Text(band.name).font(.caption.weight(.medium)).foregroundColor(SpanColors.ink(band.use)))
-      let measured = words.measure(in: CGSize(width: 1000, height: 30))
-      if measured.width + 8 <= rect.width {
+      // Its symbol and name where they fit, its symbol alone where only that does.
+      let ink = SpanColors.ink(band.use)
+      let named = (Text(Image(systemName: SpanColors.symbol(band.use))) + Text(" " + band.name))
+        .font(.caption.weight(.medium)).foregroundColor(ink)
+      let words = context.resolve(named)
+      let symbol = context.resolve(Text(Image(systemName: SpanColors.symbol(band.use))).font(.caption).foregroundColor(ink))
+      if words.measure(in: CGSize(width: 1000, height: 30)).width + 8 <= rect.width {
         context.draw(words, at: CGPoint(x: rect.midX, y: rect.midY), anchor: .center)
+      } else if symbol.measure(in: CGSize(width: 100, height: 30)).width + 6 <= rect.width {
+        context.draw(symbol, at: CGPoint(x: rect.midX, y: rect.midY), anchor: .center)
       }
     }
     // Beyond what the analyzer sweeps.

@@ -184,6 +184,25 @@ final class PeakHoldTests: XCTestCase {
     }
   }
 
+  /// The analyzer's own markers are told on its screen in any trace's colour (the Peaks menu's last choice turns
+  /// them on, and markers turned on at the analyzer turn the app's peaks off): the recorded screen's green ones, one
+  /// drawn in yellow; none on the recorded screens without.
+  func testTheAnalyzersOwnMarkersAreSeen() throws {
+    XCTAssertTrue(AnalyzerMarkers.shown(on: try Fixture.screen("screen-915-burst.png")), "green, markers 1 to 5")
+    let clean = try Fixture.screen("screen-915.png")
+    var marked = clean
+    draw(Self.ultraMarker, at: (x: 200, y: 120), on: &marked)
+    XCTAssertTrue(AnalyzerMarkers.shown(on: marked), "yellow")
+    for name in ["screen-915.png", "screen-915-big.png", "screen-433.png", "screen-2400.png", "screen-2400-later.png"] {
+      XCTAssertFalse(AnalyzerMarkers.shown(on: try Fixture.screen(name)), name)
+    }
+    // On: the peaks' markers each following its peak, the rest off; off: all eight.
+    let on = AnalyzerMarkers.on(5)
+    XCTAssertEqual(on.filter { $0.hasSuffix(" on") && !$0.contains("tracking") }.count, 5)
+    XCTAssertEqual(on.filter { $0.hasSuffix(" off") && !$0.contains("delta") }.count, 3)
+    XCTAssertEqual(AnalyzerMarkers.off.count, 8)
+  }
+
   /// A tinySA's smaller screen (320 × 240) has the smaller symbol, without a border.
   func testTinySAMarkerSymbolIsNotTheTrace() throws {
     let black = Snapshot.pixel(r: 0, g: 0, b: 0)

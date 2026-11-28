@@ -268,3 +268,43 @@ extension ChartBand {
     ChartBand("5 GHz Wi-Fi", 5_150_000_000, 5_850_000_000, .wifi, region: "Worldwide", uses: "Wi-Fi on its 5 GHz channels."),
   ]
 }
+
+/// The analyzer's own markers, as the Peaks menu's last choice turns them on (each following one of the highest peaks
+/// every sweep) and the app's own peaks turn them off: the two are never on together.
+public enum AnalyzerMarkers {
+  /// How many markers a tinySA Ultra has.
+  public static let count = 8
+
+  /// The commands that put `count` markers (1 to 8) on the highest peaks, following them every sweep.
+  public static func on(_ count: Int) -> [String] {
+    let shown = min(max(count, 1), Self.count)
+    var commands: [String] = []
+    for n in 1...Self.count {
+      if n <= shown {
+        commands += ["marker \(n) on", "marker \(n) trace 1", "marker \(n) delta off", "marker \(n) tracking on"]
+      } else {
+        commands.append("marker \(n) off")
+      }
+    }
+    commands.append("marker 1 peak")
+    return commands
+  }
+
+  /// The commands that turn every marker off.
+  public static let off: [String] = (1...count).map { "marker \($0) off" }
+
+  /// Whether the analyzer draws markers on its graph: their symbols, plates in a bright colour with a number on them.
+  public static func shown(on screen: Snapshot) -> Bool {
+    guard let graph = Graph.find(on: screen) else { return false }
+    return !graph.markerSymbols(on: screen, colour: isMarkerColour).isEmpty
+  }
+
+  /// A trace's colour, which a marker's plate takes: bright and strong (yellow, green, magenta, cyan, red…).
+  static func isMarkerColour(_ pixel: UInt32) -> Bool {
+    let (r, g, b) = Snapshot.rgb(pixel)
+    let high = max(r, g, b)
+    let low = min(r, g, b)
+    return high >= 0xC0 && Int(high) - Int(low) >= 0x60
+  }
+}
+

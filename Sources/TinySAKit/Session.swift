@@ -128,6 +128,12 @@ public final class Session {
     lock.locked { jobs.append((UUID(), .sweep(target, done))) }
   }
 
+  /// Console commands for the analyzer (its markers, say), sent one after another with the live screen paused for a
+  /// moment; `done` gets their replies, on the session's thread. Fails without the analyzer on USB, with the reason.
+  public func send(_ commands: [String], done: @escaping @Sendable (Result<[String], AnalyzerError>) -> Void) {
+    lock.locked { jobs.append((UUID(), .commands(commands, done))) }
+  }
+
   /// `sweep`, waiting for the result (not on the main thread: its delegate calls would wait too). A change that hasn't
   /// started within `timeout` (the analyzer busy with a long sweep, say) is taken back, so it never happens later
   /// unasked; one that has started is waited for.
@@ -183,10 +189,12 @@ public final class Session {
   /// Work for the analyzer itself, done between regions of the live screen.
   private enum Job {
     case sweep(SweepRange?, @Sendable (Result<SweepChange, AnalyzerError>) -> Void)
+    case commands([String], @Sendable (Result<[String], AnalyzerError>) -> Void)
 
     func fail(_ reason: String) {
       switch self {
       case let .sweep(_, done): done(.failure(.unavailable(reason)))
+      case let .commands(_, done): done(.failure(.unavailable(reason)))
       }
     }
   }
@@ -572,6 +580,7 @@ public final class Session {
       do {
         switch job {
         case let .sweep(target, done): done(.success(try changeSweep(target)))
+        case let .commands(lines, done): done(.success(try run(lines)))
         }
       } catch {
         job.fail(error is Failure ? "The tinySA didn't answer" : "\(error)")
@@ -587,6 +596,19 @@ public final class Session {
       return jobs.map(\.job)
     }
     for job in waiting { job.fail(reason) }
+  }
+
+  /// Commands sent one after another, the live screen paused meanwhile: their replies.
+  private func run(_ lines: [String]) throws -> [String] {
+    if mode == .stream { try pauseStream() }
+    var replies: [String] = []
+    for line in lines { replies.append(try command(line)) }
+    if mode == .stream {
+      try resumeStream()
+    } else {
+      changed()
+    }
+    return replies
   }
 
   /// The span before, then set to `target` and read back.

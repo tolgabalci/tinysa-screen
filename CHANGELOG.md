@@ -25,6 +25,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   by its model.
 - Band › Edit Band List: the Band menu's bands to rename, retype, pick on the chart, reorder, add, remove or reset,
   with lines between groups. Bands saved in earlier versions come first.
+- Peaks › The tinySA's Own Markers: the analyzer's markers on its highest peaks, in place of tinySA Screen's. Any
+  other choice turns them off again, so the two never show together, and markers turned on at the analyzer itself
+  turn the app's peaks off.
 - A click on the start frequency under the analyzer's graph opens Custom Span instead of the analyzer's number keypad
   (⌥-click for the keypad). STOP still switches to center and span.
 - The peak hold isn't drawn over the analyzer's keypad, whatever opened it, and only left of an open menu: in the

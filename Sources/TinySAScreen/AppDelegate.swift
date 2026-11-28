@@ -156,7 +156,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // What covers the analyzer's graph in each picture (its keypad, a menu), for the peak hold not to be drawn over it.
     _ = session.onFrame { [weak self] snapshot, _ in
       let cover = ScreenState.of(snapshot)
-      DispatchQueue.main.async { self?.view.cover = cover }
+      let markers = cover == .graph && AnalyzerMarkers.shown(on: snapshot)
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.view.cover = cover
+        if self.status.tunable { self.analyzerMarkersShown(markers) }
+      }
     }
     preferencesChanged()
     NotificationCenter.default.addObserver(
@@ -579,16 +584,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       item.tag = i
       menu.addItem(item)
     }
+    menu.addItem(.separator())
+    let own = NSMenuItem(title: "The tinySA's Own Markers", action: #selector(choosePeaks(_:)), keyEquivalent: "")
+    own.tag = Self.ownMarkers
+    own.toolTip = "The analyzer's markers on the highest peaks, as on its own screen, in place of tinySA Screen's peaks"
+    menu.addItem(own)
     return menu
   }
+
+  /// The Peaks menu's tag for the analyzer's own markers.
+  private static let ownMarkers = -2
 
   /// The Peaks button's menu below it (pressed with VoiceOver, say).
   @objc private func showPeaksMenu(_ sender: ToolbarButton) {
     sender.showMenu()
   }
 
-  /// A choice from the Peaks button's menu: the hold off, or on, its peaks shown that way.
+  /// A choice from the Peaks button's menu: the hold off, or on, its peaks shown that way; or the analyzer's own
+  /// markers on the highest peaks in its place. One goes off as the other comes on, the analyzer's markers turned off
+  /// for the app's peaks or for None.
   @objc func choosePeaks(_ sender: NSMenuItem) {
+    if sender.tag == Self.ownMarkers {
+      showOwnMarkers()
+      return
+    }
+    if Preferences.analyzerMarkers { hideOwnMarkers() }
     guard PeakDisplay.allCases.indices.contains(sender.tag) else {
       Preferences.peakHold = false
       return
@@ -597,7 +617,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     Preferences.peakHold = true
   }
 
+  /// The analyzer's markers on the highest peaks (as many as Settings labels), the app's peak hold off.
+  private func showOwnMarkers() {
+    guard status.tunable else {
+      view.flash(ownMarkersUnavailable)
+      return
+    }
+    Preferences.peakHold = false
+    Preferences.analyzerMarkers = true
+    session.send(AnalyzerMarkers.on(max(Preferences.peakCount, 1))) { [weak self] result in
+      DispatchQueue.main.async {
+        if case let .failure(error) = result { self?.view.flash("The tinySA's markers couldn't be turned on: \(error)") }
+      }
+    }
+  }
+
+  /// The analyzer's markers off: the app's peaks, or none, in their place. A moment's grace, as its next pictures may
+  /// still show them.
+  private func hideOwnMarkers() {
+    Preferences.analyzerMarkers = false
+    markersGoneBy = Date().addingTimeInterval(5)
+    guard status.tunable else { return }
+    session.send(AnalyzerMarkers.off) { [weak self] result in
+      DispatchQueue.main.async {
+        if case let .failure(error) = result { self?.view.flash("The tinySA's markers couldn't be turned off: \(error)") }
+      }
+    }
+  }
+
+  private var ownMarkersUnavailable: String {
+    status.source.hasPrefix("Pictures from")
+      ? "\(status.source.dropFirst("Pictures from ".count)) has the tinySA and sets its markers"
+      : "The tinySA's own markers need a tinySA Ultra on USB here"
+  }
+
+  /// Until when markers on the analyzer's screen are taken for ones just turned off, not ones turned on there.
+  private var markersGoneBy = Date.distantPast
+  /// Pictures in a row with the analyzer's markers on its graph.
+  private var markersSeen = 0
+
+  /// The analyzer's markers, on its screen or not (only with it on USB here, where they're the user's own: a feeding
+  /// program's are its business). Turned on at the analyzer while the app's peaks show, after two pictures with them:
+  /// the app's peaks go off, so the two never show together, and the Peaks menu takes them back.
+  private func analyzerMarkersShown(_ shown: Bool) {
+    markersSeen = shown ? markersSeen + 1 : 0
+    guard markersSeen == 2, Preferences.peakHold, !Preferences.analyzerMarkers, Date() > markersGoneBy else { return }
+    Preferences.peakHold = false
+    Preferences.analyzerMarkers = true
+    view.flash("The tinySA's own markers are on, so tinySA Screen's peaks are off. Peaks › Labels brings them back.")
+  }
+
   @objc func togglePeakHold(_ sender: Any?) {
+    if !Preferences.peakHold, Preferences.analyzerMarkers { hideOwnMarkers() }
     Preferences.peakHold.toggle()
   }
 
@@ -816,9 +887,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       item.state = Preferences.peakHold ? .on : .off
       return status.instrument != .nanoVNA
     case #selector(choosePeaks(_:)):
-      let shown = Preferences.peakHold ? PeakDisplay.allCases.firstIndex(of: Preferences.peakDisplay) ?? -1 : -1
+      let shown =
+        Preferences.analyzerMarkers
+        ? Self.ownMarkers
+        : Preferences.peakHold ? PeakDisplay.allCases.firstIndex(of: Preferences.peakDisplay) ?? -1 : -1
       item.state = item.tag == shown ? .on : .off
-      return status.instrument != .nanoVNA
+      if item.tag == Self.ownMarkers { item.toolTip = status.tunable ? nil : ownMarkersUnavailable }
+      return status.instrument != .nanoVNA && (item.tag != Self.ownMarkers || status.tunable)
     case #selector(clearPeakHold(_:)):
       return Preferences.peakHold && status.instrument != .nanoVNA
     case #selector(setPeakWindow(_:)):

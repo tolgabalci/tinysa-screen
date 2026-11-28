@@ -241,6 +241,12 @@ analyzer cut its sweep short, and a feeding program's pictures are all there is 
   start over in the GIF. Under a millisecond a frame in the app as built (420 frames in a third of a second): the
   editor replays a moment after the period or (for New peak capture) its start stops changing, and the size estimate
   and the GIF saved do the same.
+- **The analyzer's own markers** (`AnalyzerMarkers`, the Peaks menu's last choice): markers 1 to the number of
+  peaks labeled turned on, on trace 1, each tracking a peak, the rest off; the app's hold off. Any other choice sends
+  `marker n off` for all eight. Markers are told on the screen by their symbols in any trace's bright colour
+  (`Graph.markerSymbols`); two pictures in a row with them, on USB here, while the app's peaks show, and those go
+  off. For five seconds after the app turns them off, pictures still showing them are taken for the analyzer
+  catching up. Pictures a program feeds are left alone: its markers are its own.
 - **The list beside the screen** (`PeakLog`): a row a peak, matched from one hold to the next by its number and place
   (2 % of the graph's width, as the numbers are kept), its level and time brought up to date while it's held, kept
   once it's gone; a peak that comes again after it went is a new row. Its CSV file is the rows as the list shows them,
