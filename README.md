@@ -294,6 +294,8 @@ hide or show each kind of band, and the region switch shows the Americas' bands,
 span; **Save as Band** adds it to the Band menu under a name, and the picker stays open for the next one. The chart
 covers what your analyzer reaches, by its model: a tinySA Ultra+ goes further than a tinySA.
 
+![Custom Span: the chart from 800 MHz to 1 GHz, the span 902–928 MHz between yellow handles, and the 915 MHz ISM band pointed at, with what uses it](docs/images/custom-span.png)
+
 **Edit Band List** is the Band menu laid out to change: rename a band, type its frequencies or pick them on the chart,
 add bands and lines between groups, drag them into order, remove them, or go back to the built-in bands. **Save Current
 Span as a Band** puts the span the analyzer sweeps now at the top of the list.
