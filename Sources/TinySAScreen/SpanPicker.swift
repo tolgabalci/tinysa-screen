@@ -251,7 +251,7 @@ struct SpanPicker: View {
       buttons
     }
     .padding(20)
-    .frame(minWidth: 820, minHeight: 600, alignment: .topLeading)
+    .frame(minWidth: 820, alignment: .topLeading)
     .onAppear { fill() }
     .onReceive(model.$start) { _ in fill(except: field) }
     .onReceive(model.$stop) { _ in fill(except: field) }
@@ -353,7 +353,7 @@ struct SpanPicker: View {
       }
       .lineLimit(3)
       .fixedSize(horizontal: false, vertical: true)
-      .frame(minHeight: 36, alignment: .topLeading)
+      .frame(minHeight: 46, alignment: .topLeading)  // three lines, so the window keeps its height
     }
     .font(.callout)
   }
@@ -708,14 +708,16 @@ struct SpanChart: View {
       if hovered {
         context.stroke(Path(roundedRect: rect.insetBy(dx: 1, dy: 1), cornerRadius: 4), with: .color(.white), lineWidth: 2)
       }
-      // Its symbol and name where they fit, its symbol alone where only that does.
+      // Its symbol and the longest of its names that fits, else its symbol alone.
       let ink = SpanColors.ink(band.use)
-      let named = (Text(Image(systemName: SpanColors.symbol(band.use))) + Text(" " + band.name))
-        .font(.caption.weight(.medium)).foregroundColor(ink)
-      let words = context.resolve(named)
+      let fitting = band.names.lazy.map { name in
+        context.resolve(
+          (Text(Image(systemName: SpanColors.symbol(band.use))) + Text(" " + name))
+            .font(.caption.weight(.medium)).foregroundColor(ink))
+      }.first { $0.measure(in: CGSize(width: 1000, height: 30)).width + 8 <= rect.width }
       let symbol = context.resolve(Text(Image(systemName: SpanColors.symbol(band.use))).font(.caption).foregroundColor(ink))
-      if words.measure(in: CGSize(width: 1000, height: 30)).width + 8 <= rect.width {
-        context.draw(words, at: CGPoint(x: rect.midX, y: rect.midY), anchor: .center)
+      if let fitting {
+        context.draw(fitting, at: CGPoint(x: rect.midX, y: rect.midY), anchor: .center)
       } else if symbol.measure(in: CGSize(width: 100, height: 30)).width + 6 <= rect.width {
         context.draw(symbol, at: CGPoint(x: rect.midX, y: rect.midY), anchor: .center)
       }

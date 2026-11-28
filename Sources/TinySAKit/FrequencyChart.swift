@@ -160,6 +160,29 @@ public struct ChartBand: Equatable, Codable, Sendable, Identifiable {
   /// "902–928 MHz".
   public var label: String { Frequency.range(start, stop) }
 
+  /// Its name without what's in brackets ("915 MHz ISM" for "915 MHz ISM (RFID, LoRa)"), for a box too narrow for all of
+  /// it; the name itself when that's all there is.
+  public var shortName: String {
+    let short = name.replacingOccurrences(of: #"\s*\([^)]*\)"#, with: "", options: .regularExpression)
+      .trimmingCharacters(in: .whitespaces)
+    return short.isEmpty ? name : short
+  }
+
+  /// Its names for a box, longest first: the whole name, without its brackets, and without the word its symbol says
+  /// too ("850 MHz uplink" for "Cellular 850 MHz uplink (Band 5)", in a box with the cellular symbol).
+  public var names: [String] {
+    var names = [name]
+    for next in [shortName, Self.dropping(use.shortName, from: shortName)] where !names.contains(next) {
+      names.append(next)
+    }
+    return names
+  }
+
+  private static func dropping(_ word: String, from name: String) -> String {
+    guard name.hasPrefix(word + " "), name.count > word.count + 1 else { return name }
+    return String(name.dropFirst(word.count + 1))
+  }
+
   /// The bands in lanes, top first, so that none overlaps another in its lane on `scale` (a few points apart, its
   /// label's room counted): the widest first, each in the first lane it fits; nil for one that fits in none of
   /// `lanes`.

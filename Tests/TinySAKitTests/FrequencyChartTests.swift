@@ -73,7 +73,18 @@ final class FrequencyChartTests: XCTestCase {
     for band in ChartBand.all {
       XCTAssertLessThan(band.start, band.stop, band.name)
       XCTAssertFalse(band.name.isEmpty)
+      XCTAssertFalse(band.shortName.isEmpty, band.name)
     }
+    // A box too narrow for a band's whole name shows it without its brackets, then without the word its symbol says.
+    XCTAssertEqual(
+      ChartBand("915 MHz ISM (RFID, LoRa)", 902_000_000, 928_000_000, .ism).names,
+      ["915 MHz ISM (RFID, LoRa)", "915 MHz ISM"])
+    XCTAssertEqual(ChartBand("33 cm amateur", 902_000_000, 928_000_000, .amateur).names, ["33 cm amateur"])
+    XCTAssertEqual(
+      ChartBand("Cellular 850 MHz uplink (Band 5)", 824_000_000, 849_000_000, .cellular).names,
+      ["Cellular 850 MHz uplink (Band 5)", "Cellular 850 MHz uplink", "850 MHz uplink"])
+    XCTAssertEqual(ChartBand("Wi-Fi 2.4 GHz", 2_400_000_000, 2_483_500_000, .wifi).names, ["Wi-Fi 2.4 GHz", "2.4 GHz"])
+    XCTAssertEqual(ChartBand("Cellular", 824_000_000, 849_000_000, .cellular).names, ["Cellular"])
   }
 
   /// A new user's list: bands saved before at the top, then the built-in groups, a line between each; it keeps through

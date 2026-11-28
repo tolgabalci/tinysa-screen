@@ -22,7 +22,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   colored by what they're for, with what uses each one. Its yellow handles snap to the edges of bands; a band
   clicked is taken whole; the span can be typed as a start and stop, or a center and width, in any unit. Set sweeps
   it, and Save as Band adds it to the Band menu without closing the picker. The chart covers what the analyzer reaches,
-  by its model.
+  by its model. A band too narrow for its whole name shows a shorter one ("915 MHz ISM", "850 MHz uplink").
 - Band › Edit Band List: the Band menu's bands to rename, retype, pick on the chart, reorder, add, remove or reset,
   with lines between groups. Bands saved in earlier versions come first.
 - Peaks › The tinySA's Own Markers: the analyzer's markers on its highest peaks, in place of tinySA Screen's. Any
