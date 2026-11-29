@@ -703,7 +703,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// feeder that follows the window's choice may take a few seconds to turn its markers off: they count once it says
   /// it has.
   private func analyzerMarkersShown(_ shown: Bool) {
-    if status.feeder != nil, let done = status.feederMarkers, done != "off" {
+    // Waited for only so long: a feeder still saying "on" well after the grace (its word late, or lost) mustn't let
+    // both show together.
+    if status.feeder != nil, let done = status.feederMarkers, done != "off",
+      Date() < markersGoneBy.addingTimeInterval(10)
+    {
       markersSeen = 0
       return
     }
