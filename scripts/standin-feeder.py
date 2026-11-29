@@ -2,7 +2,8 @@
 it), for checking tinySA Screen's Peaks menu without an analyzer: while the window watches it feeds a recorded screen,
 with the analyzer's markers on it or not as the window's `markers` file says, and says what it did in state.json
 ("markers"). While the CLICK file exists it shows markers anyway and still says "off", as if one had been turned on by
-a click on the window's picture. It never opens a serial port, and keeps to HOME's feed folder.
+a click on the window's picture. With STANDIN_DELAY=<seconds> it follows a new choice that much later, as a real
+feeder takes a second or two. It never opens a serial port, and keeps to HOME's feed folder.
 
 With a debug build, in a folder of its own so a real feeder and its analyzer are left alone:
 
