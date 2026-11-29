@@ -77,6 +77,8 @@ public final class Session {
 
   /// The instruments on USB (others in tests, which never open the analyzer on the Mac they run on).
   var devices: @Sendable () -> [Device] = { DeviceFinder.instruments() }
+  /// The other programs with a port open (others in tests).
+  var portUsers: @Sendable (String) -> [String] = { PortUsers.of($0) }
 
   /// What the window would show besides the picture, now: readable from any thread.
   public var status: Status {
@@ -266,6 +268,9 @@ public final class Session {
   /// it hasn't. Whether the work has been done since, and until when the analyzer's screen shows here after it, so the
   /// window shows what it did before the feeder takes the analyzer back.
   private var borrowAsked: Date?
+  /// The ports of the tinySA Ultras another program had open as the analyzer was asked of its feeder: the one it has,
+  /// opened when it lends it (not another analyzer on USB).
+  private var borrowPorts: Set<String> = []
   private var borrowRan = false
   private var borrowShowUntil = Date.distantPast
   /// Since when work has waited for another program's request to go before this app asks.
@@ -390,17 +395,25 @@ public final class Session {
   }
 
   private func connect() {
-    guard let device = devices().first else {
+    let found = devices()
+    // Borrowed: the analyzer the feeder lent, its port the one it had open as it was asked; with more than one
+    // tinySA Ultra on USB and that not known, none rather than another one.
+    let ultras = found.filter(Self.isUltra)
+    let lent = borrowPorts.isEmpty ? (ultras.count == 1 ? ultras.first : nil) : ultras.first { borrowPorts.contains($0.path) }
+    guard let device = borrowAsked != nil ? lent : found.first else {
       if borrowAsked != nil {
         endBorrow()  // lent by its feeder, but gone: given back at once, before the work hears why
-        failJobs("The tinySA isn't on USB here")
+        failJobs(
+          borrowPorts.isEmpty && ultras.count > 1
+            ? "More than one tinySA Ultra is on USB, and which one \(lastFeeder?.state.name ?? "the feeding program") has can't be told: set it there"
+            : "The tinySA isn't on USB here")
         return
       }
       publish(Status(source: "", note: "Connect a tinySA by USB and switch it on.", controllable: false))
       pause(1)
       return
     }
-    let users = PortUsers.of(device.path)
+    let users = portUsers(device.path)
     if !users.isEmpty, borrowAsked != nil {
       pause(0.2)  // the feeder lending the analyzer is still letting go of it
       return
@@ -948,6 +961,10 @@ public final class Session {
         borrowAsked = now
         borrowRan = false
         queuedAt = nil
+        // The analyzer it has: the Ultra whose port it has open now (lent to this app already, the one from before).
+        if feed.state == "holding" {
+          borrowPorts = Set(devices().filter { Self.isUltra($0) && !portUsers($0.path).isEmpty }.map(\.path))
+        }
       } else if now.timeIntervalSince(queued) > Self.lendWait {
         // Another program's note on its way, or the file can't be made: tried again until the wait is up.
         queuedAt = nil
@@ -987,9 +1004,14 @@ public final class Session {
   private func hasUltra(_ now: Date) -> Bool {
     if now.timeIntervalSince(ultraChecked) >= 5 {
       ultraChecked = now
-      ultraOnUSB = devices().contains { $0.instrument == .tinySA && $0.product.lowercased() != "tinysa" }
+      ultraOnUSB = devices().contains(where: Self.isUltra)
     }
     return ultraOnUSB
+  }
+
+  /// A tinySA Ultra (the original tinySA's USB name is "tinySA", the Ultra's "tinySA4").
+  private static func isUltra(_ device: Device) -> Bool {
+    device.instrument == .tinySA && device.product.lowercased() != "tinysa"
   }
 
   /// Whether taps go to the feeder from now on. A touch it was given is released when they stop going there (the

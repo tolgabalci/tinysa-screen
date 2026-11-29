@@ -358,8 +358,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     if status.feeder != nil, status.feederMarkers == "off" { markersOffUntil = nil }  // the feeder says they're off
     self.status = status
-    // An "off" the app couldn't send (another program had the analyzer as the app's peaks were chosen).
-    sendPendingOff()
+    // An "off" the app couldn't send (another program had the analyzer as the app's peaks were chosen), not while the
+    // latest picture shows a keypad (the analyzer refuses it then).
+    sendPendingOff(keypad: view.cover.isKeypad)
     peaksButton.isEnabled = status.instrument != .nanoVNA
     clearPeaksButton.isEnabled = peaksButton.isEnabled
     if status.instrument == .nanoVNA { view.showPeaks(nil) }
@@ -698,6 +699,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     markersSeen = 0
     markersOffUntil = nil  // an "off" asked before is superseded
     markersOffPending = false
+    markersOffTries = 0
     Preferences.peakHold = false
     Preferences.analyzerMarkers = true
     FeedMarkers.want(true)
@@ -723,6 +725,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     markersRequest += 1
     markersSeen = 0
     markersOffPending = false
+    markersOffTries = 0
+    markersOffRetry = .distantPast
     Preferences.analyzerMarkers = false
     markersGoneBy = Date().addingTimeInterval(status.feeder == nil ? 5 : 15)
     FeedMarkers.want(false)
@@ -749,14 +753,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       DispatchQueue.main.async {
         guard let self else { return }
         if case let .failure(error) = result {
-          if case .unavailable = error, self.markersRequest == request, !Preferences.analyzerMarkers {
+          if case .unavailable = error, self.markersRequest == request, !Preferences.analyzerMarkers,
+            self.markersOffTries < 3
+          {
             // The analyzer wasn't there for it (lent, a keypad open on it, a feeder slow to lend): sent again once it
-            // can be, so the markers don't stay on and switch the menu back.
+            // can be, so the markers don't stay on and switch the menu back; a while later each time, three times at
+            // most (the analyzer isn't asked of its feeder over and over).
+            self.markersOffTries += 1
             self.markersOffPending = true
-            self.view.flash("The tinySA's markers go off once tinySA Screen can reach it: \(error)")
+            self.markersOffRetry = Date().addingTimeInterval(10 * Double(self.markersOffTries))
+            if self.markersOffTries == 1 {
+              self.view.flash("The tinySA's markers go off once tinySA Screen can reach it: \(error)")
+            }
           } else {
+            self.markersOffTries = 0
             self.view.flash("The tinySA's markers couldn't be turned off: \(error)")
           }
+        } else if self.markersRequest == request {
+          self.markersOffTries = 0
         }
         if self.markersRequest == request { self.markersOffUntil = nil }  // off now (or failed: markers on the screen tell)
         self.peaksChanged(self.peakHold.state)
@@ -767,11 +781,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// An "off" the app couldn't send yet: sent once it can (a status it can set the analyzer from, from a feeder that
   /// lends it, no keypad open), unless a feeder that follows the choice has the analyzer now (it turns them off itself)
   /// or the analyzer's markers were chosen again.
-  private func sendPendingOff(keypad: Bool = false) {
+  private func sendPendingOff(keypad: Bool) {
     guard markersOffPending else { return }
     if Preferences.analyzerMarkers || status.feederMarkers != nil {
       markersOffPending = false
-    } else if status.settable, status.feeder == nil || status.lends, !keypad {
+    } else if status.settable, status.feeder == nil || status.lends, !keypad, Date() >= markersOffRetry {
       markersOffPending = false
       markersGoneBy = max(markersGoneBy, Date().addingTimeInterval(status.feeder == nil ? 5 : 15))
       sendMarkersOff()
@@ -796,6 +810,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The app's peaks were chosen while another program had the analyzer: its markers are turned off once the app can
   /// (a status it can set the analyzer from), unless a feeder that follows the choice has it by then.
   private var markersOffPending = false
+  /// The "off" sent again after the analyzer wasn't there for it: how many times in a row, and not before when next.
+  private var markersOffTries = 0
+  private var markersOffRetry = Date.distantPast
   /// When the window last said why the app's peaks wait for markers it can't turn off.
   private var markersNotOursSaid = Date.distantPast
 
@@ -1395,7 +1412,7 @@ final class LinkButton: NSButton {
         borrower?.terminate()
       }))
       steps.append((8, {
-        say("back: settable \(self.status.settable) (want true), the screen shows \(self.view.cover) (want numberKeypad, still open), markers on the screen \(markersShown()) (want true, not off yet)")
+        say("back: settable \(self.status.settable) (want true), the screen shows \(self.view.cover) (want numberKeypad, still open: the off waits for it to close)")
         self.escape(nil)
       }))
       steps.append((6, {

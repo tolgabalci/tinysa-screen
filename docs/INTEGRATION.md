@@ -179,8 +179,9 @@ note to go first. Lend it as you would to anyone:
 
 1. Release a touch you were given, and close a number keypad left open (tap its erase key).
 2. Stop the live screen, say `"state": "lent", "program": "tinySA Screen"`, and close the port.
-3. tinySA Screen opens the port, retrying while you finish. It sets the span, shows the analyzer in its window for
-   about a second, closes the port and removes its note.
+3. tinySA Screen opens the port, retrying while you finish: the one you had open as it asked (with more than one
+   tinySA Ultra on USB it tells yours by that, and opens none when it can't). It sets the span, shows the analyzer in
+   its window for about a second, closes the port and removes its note.
 4. Take the analyzer back, and read its span again: keep the one it set.
 
 tinySA Screen waits up to 10 seconds for you to lend the analyzer, and gives it back within 30 seconds at most. If a

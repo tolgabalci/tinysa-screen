@@ -181,9 +181,11 @@ built-in groups to start with, after any bands saved by earlier versions (`saved
   analyzer's markers for a feeder that doesn't follow the window's choice wait in the session until it has borrowed
   the analyzer: its note `PID tinySA Screen` in `~/.tinysa-busy`, created exclusively (never over another program's,
   which goes first for up to 10 s); the feeder says `lent` to tinySA Screen; the session connects as over USB
-  (retrying the port quietly while the feeder lets go), does the work, keeps the analyzer 1.2 s so the window shows
-  what it did, lets go and removes its note. A keypad found open is said at once, and the analyzer given back. Through
-  the lend, the feeder's last word on the markers stands.
+  (retrying the port quietly while the feeder lets go) to the tinySA Ultra whose port the feeder had open as it was
+  asked (with more than one on USB and that not known, none), does the work, keeps the analyzer 1.2 s so the window
+  shows what it did, lets go and removes its note. A keypad found open is said at once, and the analyzer given back.
+  Through the lend, the feeder's last word on the markers stands. An "off" the analyzer wasn't there for is sent again
+  10, 20 and 30 s later at most, never while a keypad shows.
 
 ## Peak hold
 
@@ -263,26 +265,26 @@ analyzer cut its sweep short, and a feeding program's pictures are all there is 
   moment later with the new period) is no start over in the GIF. Under a millisecond a frame in the app as built (420
   frames in a third of a second): the editor replays a moment after the period or (for New peak capture) its start stops
   changing, and the size estimate and the GIF saved do the same.
-- **The analyzer's own markers** (`AnalyzerMarkers`, the Peaks menu's last choice): markers 1 to the number of
-  peaks labeled turned on, on trace 1, each tracking a peak, the rest off; the app's hold off. Any other choice sends
-  `marker n tracking off` and `marker n off` for all eight: a marker turned off keeps its tracking otherwise, and one
-  turned on again later (at the analyzer, or by another program) would jump to a peak. The choice goes to a feeder in
-  `markers` in the feed folder (`FeedMarkers`: `on` for these, `off` for anything else); one that follows it says
-  what it did in its state.json (`"markers"`), and then shows its own markers for `on` and keeps every marker off for
-  `off`, the app sending nothing. Markers are told on the screen by their symbols in any trace's bright colour
-  (`Graph.markerSymbols`); the app's peaks step aside from the first picture with them (`MarkersWait`, the check
-  running before the peak hold hears of the picture; on a tinySA Ultra's screen also where the app can't turn them
-  off, the window saying why once a minute at most), and after two in a row where it can, the Peaks menu says the
-  analyzer's markers are on. Another choice while the analyzer is lent to another program keeps its "off" until the app can send
-  it (`markersOffPending`). For five seconds after the app turns them off (15 through a feeder, and 10
-  from a feeder's first picture, or from a following feeder's `"on"` as it holds the analyzer again after a lend:
-  `MarkersWait.graceBegins`), pictures still showing them are taken for the analyzer catching up; a feeder that
-  follows the choice is waited for until it says `"off"` (10 s past that grace at most), and meanwhile the app's own
-  peaks aren't drawn, so the two never show together. Each picture is judged with the status it came with: a feeder's
-  status is told before its picture goes to the frame handlers, which run in the order they were added. Markers count
-  only where the app can turn them off: over USB, or from a feeder that follows the choice or lends the analyzer (one
-  that has never lent is passed over until it lends the analyzer for a span, asked of it again a minute after it
-  didn't; one that has lent before is only told to try again).
+- **The analyzer's own markers** (`AnalyzerMarkers`, the Peaks menu's last choice): markers 1 to the number of peaks
+  labeled turned on, on trace 1, each tracking a peak, the rest off; the app's hold off. Any other choice sends `marker
+  n tracking off` and `marker n off` for all eight: a marker turned off keeps its tracking otherwise, and one turned on
+  again later (at the analyzer, or by another program) would jump to a peak. The choice goes to a feeder in `markers` in
+  the feed folder (`FeedMarkers`: `on` for these, `off` for anything else); one that follows it says what it did in its
+  state.json (`"markers"`), and then shows its own markers for `on` and keeps every marker off for `off`, the app
+  sending nothing. Markers are told on the screen by their symbols in any trace's bright colour (`Graph.markerSymbols`),
+  on the graph beside the analyzer's open menu too (left of its buttons), not under a keypad; the app's peaks step aside
+  from the first picture with them (`MarkersWait`, the check running before the peak hold hears of the picture; on a
+  tinySA Ultra's screen also where the app can't turn them off, the window saying why once a minute at most), and after
+  two in a row where it can, the Peaks menu says the analyzer's markers are on. Another choice while the analyzer is
+  lent to another program keeps its "off" until the app can send it (`markersOffPending`). For five seconds after the
+  app turns them off (15 through a feeder, and 10 from a feeder's first picture, or from a following feeder's `"on"` as
+  it holds the analyzer again after a lend: `MarkersWait.graceBegins`), pictures still showing them are taken for the
+  analyzer catching up; a feeder that follows the choice is waited for until it says `"off"` (10 s past that grace at
+  most), and meanwhile the app's own peaks aren't drawn, so the two never show together. Each picture is judged with the
+  status it came with: a feeder's status is told before its picture goes to the frame handlers, which run in the order
+  they were added. Markers count only where the app can turn them off: over USB, or from a feeder that follows the
+  choice or lends the analyzer (one that has never lent is passed over until it lends the analyzer for a span, asked of
+  it again a minute after it didn't; one that has lent before is only told to try again).
 - **The list beside the screen** (`PeakLog`): a row a peak, matched from one hold to the next by its number and place
   (2 % of the graph's width, as the numbers are kept), its level and time brought up to date while it's held, kept
   once it's gone; a peak that comes again after it went is a new row. Its CSV file is the rows as the list shows them,

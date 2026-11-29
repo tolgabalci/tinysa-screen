@@ -181,6 +181,71 @@ final class IntegrationTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: Integration.borrowFile.path), "Its note gone")
   }
 
+  /// Two tinySA Ultras on USB, a feeder holding one: the borrow opens the one whose port the feeder had open as it was
+  /// asked (here neither opens, being no ports), never the other; with that not known, it opens neither and says why.
+  func testABorrowOpensTheAnalyzerItsFeederLent() throws {
+    try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)
+    let other = try otherProcess()
+    func feeder(_ state: String, _ program: String = "") throws {
+      try #"{"state": "\#(state)", "program": "\#(program)", "pid": \#(other.processIdentifier), "name": "Monitor"}"#
+        .write(to: Integration.stateFile, atomically: true, encoding: .utf8)
+    }
+    final class Ports: @unchecked Sendable {
+      let lock = NSLock()
+      var heldByFeeder: String?
+      var looked: [String] = []
+    }
+    for held in ["/nonexistent/tinysa-b", nil] {
+      try feeder("holding")
+      let ports = Ports()
+      ports.heldByFeeder = held
+      let session = Session()
+      session.devices = {
+        [
+          Device(path: "/nonexistent/tinysa-a", product: "tinySA4", serialNumber: nil),
+          Device(path: "/nonexistent/tinysa-b", product: "tinySA4", serialNumber: nil),
+        ]
+      }
+      session.portUsers = { path in
+        ports.lock.lock()
+        defer { ports.lock.unlock() }
+        ports.looked.append(path)
+        return path == ports.heldByFeeder ? ["Monitor"] : []
+      }
+      session.start()
+      let deadline = Date() + 5
+      while !session.status.borrowable, Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
+      let failed = DispatchSemaphore(value: 0)
+      let reason = ResultBox()
+      session.sweep(SweepRange(start: 860_000_000, stop: 960_000_000)) { result in
+        reason.set(result)
+        failed.signal()
+      }
+      while !OwnBorrow.asked, Date() < deadline + 5 { Thread.sleep(forTimeInterval: 0.02) }
+      XCTAssertTrue(OwnBorrow.asked)
+      ports.lock.lock()
+      ports.heldByFeeder = nil  // the feeder lets go of it as it lends it
+      ports.looked.removeAll()
+      ports.lock.unlock()
+      try feeder("lent", Integration.ownName)
+      XCTAssertEqual(failed.wait(timeout: .now() + 8), .success)
+      session.stop()
+      guard case let .failure(error) = reason.get() else { return XCTFail("\(String(describing: reason.get()))") }
+      ports.lock.lock()
+      let looked = ports.looked
+      ports.lock.unlock()
+      if held != nil {
+        XCTAssertTrue("\(error)".contains("didn't answer"), "\(error)")
+        XCTAssertTrue(looked.contains("/nonexistent/tinysa-b"), "The feeder's: \(looked)")
+        XCTAssertFalse(looked.contains("/nonexistent/tinysa-a"), "Not the other one: \(looked)")
+      } else {
+        XCTAssertTrue("\(error)".contains("which one Monitor has can't be told"), "\(error)")
+        XCTAssertTrue(looked.isEmpty, "Neither opened: \(looked)")
+      }
+      XCTAssertFalse(FileManager.default.fileExists(atPath: Integration.borrowFile.path), "Its note gone")
+    }
+  }
+
   /// A feeder that doesn't lend the analyzer (written before lending was asked of feeders): the first span waits the
   /// lending time out and says why; after that the feeder isn't offered as one that lends, and spans fail at once.
   func testAFeederThatDoesntLendIsNotAskedAgain() throws {
