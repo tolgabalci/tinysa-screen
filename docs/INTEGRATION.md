@@ -8,7 +8,7 @@ network.
 | | You want to | Your program |
 | --- | --- | --- |
 | [Borrowing](#borrowing) | use the analyzer for a while: a measurement, a script, another app | writes `~/.tinysa-busy`, uses the analyzer, removes the file |
-| [Feeding](#feeding) | keep the analyzer in your program all the time, and still show its screen | writes pictures to `~/Library/Caches/tinySA Screen/` while the window is open, and can type its clicks as taps |
+| [Feeding](#feeding) | keep the analyzer in your program all the time, and still show its screen | writes pictures to `~/Library/Caches/tinySA Screen/` while the window is open, can type its clicks as taps, lends the analyzer to tinySA Screen for a span, and can follow its choice of markers |
 | [Asking](#asking) | a GIF of the screen, the last seconds the app kept, a screenshot, what the app sees | runs `tinysa-screen record …`, or sends a line of JSON to the app's control socket |
 
 Python helpers for all three are in [integrations/python](../integrations/python): `tinysa_screen.py` (standard library
@@ -64,6 +64,7 @@ Screen's window. tinySA Screen and the program meet in one folder, `~/Library/Ca
 | `screen.png` | your program | The analyzer's screen, any size (480 × 320 for the Ultra models). |
 | `state.json` | your program | What your program is doing, with its process ID (below). |
 | `taps` | tinySA Screen | The window's clicks, when your program passes them on ([Clicks as taps](#clicks-as-taps)). |
+| `markers` | tinySA Screen | `on` or `off`: the window's choice of the analyzer's own markers ([The analyzer's markers](#the-analyzers-markers)). |
 
 Replace both files in one step: write another file in the folder, then rename it over the old one, so tinySA Screen
 never reads half of one.
@@ -82,9 +83,11 @@ never reads half of one.
 | `program` | Who has the analyzer, when `state` is `lent`. |
 | `since` | When the state began (seconds since 1970); optional. |
 | `taps` | `true` when you pass the window's clicks on to the analyzer as taps ([below](#clicks-as-taps)); optional. |
+| `markers` | `"on"` or `"off"`: what you have done with the analyzer's markers after reading `markers`, while `holding`. Leave it out if you don't follow the window's choice ([below](#the-analyzers-markers)). |
 
 While a feeder runs (its `state.json` isn't `stopped` and its process is alive), tinySA Screen shows its pictures and
-never opens the analyzer, even when the analyzer's port is free for a moment. Your program:
+never opens the analyzer, even when the analyzer's port is free for a moment, except when it borrows it from you to set
+a span ([Lending](#lending-the-analyzer-to-tinysa-screen)). Your program:
 
 1. Writes `state.json` when it starts and whenever its state changes.
 2. While `watching` is less than 3 seconds old, puts a new `screen.png` after each sweep, dated when the analyzer drew
@@ -165,6 +168,47 @@ with Feeder('Band Monitor', taps=True) as feeder:
 ```
 
 `example_feeder.py` passes them on.
+
+### Lending the analyzer to tinySA Screen
+
+tinySA Screen sets a span (the Band menu, Custom Span's Set, `tinysa-screen sweep`) by borrowing the analyzer from you
+for a few seconds, the way any program [borrows](#borrowing) it. The same goes for the analyzer's own markers, if you
+don't follow the window's choice of them ([below](#the-analyzers-markers)). It writes its note to `~/.tinysa-busy`
+("PID tinySA Screen"), created only where no other program's note stands, and waits for another running program's
+note to go first. Lend it as you would to anyone:
+
+1. Release a touch you were given, and let a number keypad left open go (its erase key).
+2. Stop the live screen, say `"state": "lent", "program": "tinySA Screen"`, and close the port.
+3. tinySA Screen opens the port, retrying while you finish. It sets the span, shows the analyzer in its window for
+   about a second, closes the port and removes its note.
+4. Take the analyzer back, and read its span again: keep the one it set.
+
+tinySA Screen waits up to 10 seconds for you to lend the analyzer, and gives it back within 30 seconds at most. If a
+keypad is open on the analyzer when it gets it, it says so and gives the analyzer back at once, as the analyzer refuses
+a span then. With tinySA Monitor on the bench a span takes about 12 seconds, from Set until the monitor holds the
+analyzer again; the window shows the new span after about 4. With the Python helpers, `feeder.lend_requested()` names
+the program that asked, and `example_feeder.py` lends.
+
+### The analyzer's markers
+
+The window shows tinySA Screen's own peaks or the analyzer's own markers, never both, and its Peaks menu says which. A
+feeder that places markers of its own can follow that choice. tinySA Screen writes it to `markers` in the folder, as the
+window opens and whenever it changes, replacing the file in one step:
+
+- `off`: the window shows its own peaks, or none. While `watching` is fresh, turn every marker off (yours, and any
+  another program left on) and place none.
+- `on`: the user chose Peaks › The tinySA's Own Markers. Show your markers as you like.
+- No file, or anything but `off`, is `on`, which is what windows from before 1.6.0 expect.
+
+Once you have done what the file says, say so in `state.json` (`"markers": "off"` or `"on"`), and only while
+`holding`. Until you've said `"off"`, tinySA Screen takes markers in your pictures for yours, on their way off. After
+that, markers in two pictures in a row were turned on at the analyzer or by a click on the window's picture: the window
+switches its menu to the tinySA's own markers, hides its own peaks, and writes `on`.
+
+A feeder without the `markers` key doesn't follow the choice. tinySA Screen then turns the analyzer's markers on or off
+itself, by borrowing the analyzer. If markers show anyway (you put yours back), its menu says the analyzer's markers are
+on. With the Python helpers, `Feeder(name, markers=True)` says you follow it, `feeder.markers_wanted()` reads the
+choice, and `feeder.markers_done(on)` says what you did. `example_feeder.py` follows it.
 
 ## Asking
 

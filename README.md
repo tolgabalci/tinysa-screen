@@ -169,9 +169,10 @@ chooses how they show, and ⌥⌘P turns it on and off:
   screen. **Save** writes the list as a CSV file for a spreadsheet.
 - **The tinySA's own markers**: the analyzer's markers on its highest peaks, with their readouts in green at the top
   of its screen, just as on the analyzer itself, and tinySA Screen's peaks off. Choosing any of the others turns the
-  analyzer's markers off again, so the two never show at once. Turn markers on at the analyzer while tinySA Screen's
-  peaks show and the app steps aside the same way; the Peaks menu brings its own back. This choice needs the analyzer
-  on USB here: a program feeding its pictures keeps its own markers.
+  analyzer's markers off again, so the two never show at once, and the menu always says which is on. Turn markers on
+  at the analyzer while tinySA Screen's peaks show and the app steps aside the same way; the Peaks menu brings its own
+  back. With a program feeding the pictures, as tinySA Monitor does on an RFID bench, the program is told the choice:
+  its markers show only when you choose these, and are all off while tinySA Screen's peaks show.
 
 ![tinySA Screen with the peak list beside the screen](docs/images/window-list.jpg)
 
@@ -288,11 +289,18 @@ before the first band you chose.
 chart of the bands in it, from AM radio to Wi-Fi, colored by what they're for: broadcast, aviation, marine, amateur,
 ISM and RFID, cellular, navigation, Wi-Fi, two-way radio and science. Point at a band to read what uses it. The span
 sits between two yellow handles, as in the GIF editor; drag them, and each one snaps to the edge of a band it nears
-and lets go once you drag on past. Click a band to take it whole, or type the span: a start and stop, or a center and
-width, in hertz, kHz, MHz or GHz (`902 MHz`, `2.4G`, `433.92 MHz`). Buttons zoom in on a stretch of the range, chips
-hide or show each kind of band, and the region switch shows the Americas' bands, Europe's, or both. **Set** sweeps the
-span; **Save as Band** adds it to the Band menu under a name, and the picker stays open for the next one. The chart
-covers what your analyzer reaches, by its model: a tinySA Ultra+ goes further than a tinySA.
+and lets go once you drag on past. Hold ⌘ or ⌥ as you drag to place a handle anywhere, without snapping. Drag between
+the handles to move the span whole, or click a band to take it. **Width** buttons make the span 1 MHz to 2 GHz wide
+around its center, in one click. Below the chart, the span's start and stop, or its center and width: drag a box left
+or right to change it (⇧ faster, ⌥ finer), or click it and type. A number alone is GHz under 10 and MHz from 10 (`2.4`
+is 2.4 GHz, `915` is 915 MHz); kHz only when you write it (`100 kHz`).
+
+The bar along the top is the analyzer's whole range, and its white box is the part the chart below shows: drag the box
+along, or click elsewhere on the bar. Pinch or scroll on the chart to zoom in and out, and drag where there's no band to
+move along. Buttons show a stretch of the range at once, chips hide or show each kind of band, and the region switch
+shows the Americas' bands, Europe's, or both. **Set Span on tinySA** sweeps the span; **Save as Band** adds it to the
+Band menu under a name, and the picker stays open for the next one (Cancel becomes Close). The chart covers what your
+analyzer reaches, by its model: a tinySA Ultra+ goes further than a tinySA.
 
 ![Custom Span: the chart from 800 MHz to 1 GHz, the span 902–928 MHz between yellow handles, and the 915 MHz ISM band pointed at, with what uses it](docs/images/custom-span.png)
 
@@ -302,7 +310,8 @@ Span as a Band** puts the span the analyzer sweeps now at the top of the list.
 
 A band sets only the span, the analyzer's start and stop. Its other settings stay as they are, and the ones it works
 out from the span (resolution bandwidth, sweep time) follow, just as when you set the span on the analyzer. Bands need
-a tinySA Ultra on USB here; when a feeding program has the analyzer, set the band there.
+a tinySA Ultra on USB here. When a program feeds its pictures (tinySA Monitor, say), tinySA Screen borrows the
+analyzer from it for the few seconds a band takes, as any program can, and the program carries on at the new span.
 
 ## Presenting
 
@@ -360,8 +369,10 @@ there are Python helpers in [integrations/python](integrations/python).
 
 - **Feeding.** A program that keeps the analyzer all day (a monitor or a logger) can show its screen in the window
   instead: while tinySA Screen is open, the program writes the screen as a PNG, plus a few words about what it's doing,
-  to a folder the app watches. tinySA Screen then shows those pictures and never touches the analyzer. Recording works
-  on fed pictures too, and clicks reach the analyzer through the program when it passes them on.
+  to a folder the app watches. tinySA Screen then shows those pictures and leaves the analyzer to it, borrowing it only
+  for the moment a band or span you choose takes. Recording works on fed pictures too, clicks reach the analyzer
+  through the program when it passes them on, and a program that follows the window's choice keeps the analyzer's
+  markers off while tinySA Screen shows its own peaks.
 - **Asking.** A program can ask the open app for a GIF, a screenshot or its status, through the
   [command line](#the-command-line) or the socket behind it.
 

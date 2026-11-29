@@ -3,7 +3,9 @@
 - borrow(name): use the tinySA while tinySA Screen is open. tinySA Screen lets go of it for the `with` block and takes
   it back afterwards.
 - Feeder(name): your program keeps the tinySA, and its screen shows in tinySA Screen's window while the window is open;
-  with taps=True the window's clicks come back to type on the analyzer as taps (pass_taps).
+  with taps=True the window's clicks come back to type on the analyzer as taps (pass_taps); lend_requested() says when
+  a program (tinySA Screen itself, to set a span) asks to borrow the analyzer; with markers=True it follows the
+  window's choice of the analyzer's own markers (markers_wanted, markers_done).
 - Console(): the tinySA's USB console for this program alone, with commands, replies and the screen as a PNG.
 - LiveScreen(console): the analyzer's screen as it is drawn while it sweeps on its own, for a picture of every sweep
   (a feeder's, say), with commands between sweeps; sweep_on(console) starts it sweeping with its traces kept.
@@ -110,11 +112,21 @@ class Feeder:
 
     With `taps=True` it also says it passes the window's clicks on, and tinySA Screen writes them for it: type them on
     the analyzer with `pass_taps(live)` (made to be `LiveScreen.picture`'s `between`), and call `release_touch(live)`
-    before you let go of the analyzer. A touch down stops the analyzer's sweep until its release."""
+    before you let go of the analyzer. A touch down stops the analyzer's sweep until its release.
 
-    def __init__(self, name: str, taps: bool = False):
+    Lend the analyzer when `lend_requested()` names a program: tinySA Screen borrows it that way to set a span or the
+    analyzer's markers. Say `state('lent', name)`, close the port, and take the analyzer back once `lend_requested()`
+    is None again.
+
+    With `markers=True` it says it follows the window's choice of the analyzer's own markers: while
+    `markers_wanted()` is False (the window shows its own peaks, or none) keep every marker off, and say so with
+    `markers_done(False)`; when it's True, the analyzer's markers are yours to show (`markers_done(True)`)."""
+
+    def __init__(self, name: str, taps: bool = False, markers: bool = False):
         self.name = name
         self.passes_taps = taps
+        self.follows_markers = markers
+        self._markers_done = None  # what it last said it did with the markers: True (on), False (off), None (nothing)
         self._read_to = None  # (inode, offset) of the taps file read so far; None before the first look
         self._down = None  # the touch handed out and not released yet: (x, y)
         self._pressed = None  # its press: (when clicked, when typed on the monotonic clock)
@@ -132,9 +144,34 @@ class Feeder:
     def watched(self) -> bool:
         """Whether tinySA Screen's window is open: worth making pictures."""
         try:
-            return time.time() - os.path.getmtime(WATCHING) < WATCHING_FOR
+            return time.time() - os.path.getmtime(os.path.join(FEED_FOLDER, 'watching')) < WATCHING_FOR
         except OSError:
             return False
+
+    def lend_requested(self) -> str | None:
+        """The name of a running program that asked to borrow the analyzer (its note in ~/.tinysa-busy: tinySA Screen
+        itself, to set a span or the analyzer's markers), or None. Lend it: say `state('lent', name)`, close the port,
+        and take the analyzer back when this is None again."""
+        found = _borrower()
+        return found[1] if found else None
+
+    def markers_wanted(self) -> bool:
+        """The window's choice of the analyzer's own markers: False while it shows its own peaks or none (keep every
+        marker off), True when it chose the analyzer's markers, or when no window is open (yours as you like)."""
+        if not self.watched():
+            return True
+        try:
+            with open(os.path.join(FEED_FOLDER, 'markers')) as fh:
+                return fh.read().strip() != 'off'
+        except OSError:
+            return True
+
+    def markers_done(self, on: bool) -> None:
+        """Says what you did with the markers after `markers_wanted()` (True: on as you like, False: every one off), in
+        state.json while holding: the window takes markers on its picture for its choice's only once you have."""
+        if self._markers_done != on:
+            self._markers_done = on
+            self.state('holding')
 
     def picture(self, png: bytes, made: float | None = None) -> None:
         """The analyzer's screen, as a PNG (LiveScreen.png() or Console.screen_png()), dated `made` (seconds since 1970)
@@ -151,6 +188,8 @@ class Feeder:
             'since': time.time(),
             'taps': self.passes_taps,
         }
+        if self.follows_markers and state == 'holding' and self._markers_done is not None:
+            body['markers'] = 'on' if self._markers_done else 'off'
         self._put('state.json', json.dumps(body).encode())
 
     def taps(self) -> list:

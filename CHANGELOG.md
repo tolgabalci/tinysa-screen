@@ -2,6 +2,33 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.6.0 (unreleased)
+
+- With a program feeding the pictures (tinySA Monitor on the RFID bench), the Band menu, Custom Span's Set and
+  `tinysa-screen sweep` work: tinySA Screen borrows the analyzer from the program for the few seconds a span takes, as
+  any program can, and the program carries on at the new span. 1.5.0 greyed them out.
+- Peaks › The tinySA's Own Markers works with a program feeding the pictures too, and the analyzer's markers and
+  tinySA Screen's peaks never show together: the program is told the window's choice and keeps every marker off while
+  tinySA Screen's peaks show. Markers on the analyzer's screen anyway switch the Peaks menu to the tinySA's own markers,
+  so it always says which is on.
+- Custom Span:
+  - Hold ⌘ or ⌥ (or Control) while dragging a handle to place it without snapping to a band's edge. A handle no
+    longer jumps by half its width as it's grabbed.
+  - Width buttons make the span 1 MHz to 2 GHz wide around its center, in one click.
+  - The start, stop, center and width boxes follow the handles as they're dragged, all four of them: the one last
+    typed in kept its old value, and so, at times, did the start. A click on the window's background ends the typing
+    in a box.
+  - Drag a box left or right to change it (⇧ faster, ⌥ finer), or click it to type.
+  - A number typed alone is GHz under 10 and MHz from 10 (`2.4` is 2.4 GHz, `915` is 915 MHz); kHz only when written.
+    The band list's boxes take numbers the same way.
+  - The scroll wheel zooms the chart, as a pinch does, and the picker says what the bar along the top and its white
+    box are, and how to zoom and move along.
+  - Set is **Set Span on tinySA**, and says when it borrows the analyzer; Cancel becomes **Close** once a band is saved.
+- For programs working alongside the app ([docs/INTEGRATION.md](docs/INTEGRATION.md)): a feeding program lends the
+  analyzer to tinySA Screen as to any program, and can follow the window's choice of the analyzer's markers (`markers`
+  in the feed folder, `"markers"` in its state.json). The Python helpers have `Feeder.lend_requested()`,
+  `Feeder(markers=True)`, `markers_wanted()` and `markers_done()`, and `example_feeder.py` lends and follows the choice.
+
 ## 1.5.0 (2026-11-28)
 
 - Peak labels sit right above their peaks, centred, the way a chart labels them. When a new peak comes up close to one

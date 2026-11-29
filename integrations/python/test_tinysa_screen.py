@@ -9,6 +9,7 @@ import select
 import shutil
 import socket
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -242,6 +243,67 @@ class FeederTests(unittest.TestCase):
                 self.assertAlmostEqual(os.path.getmtime(os.path.join(folder, 'screen.png')), 1792000000.25, places=3)
             finally:
                 tinysa_screen.FEED_FOLDER = original
+
+
+class FeederLendingAndMarkersTests(unittest.TestCase):
+    """A feeder lends the analyzer to a program that asks (tinySA Screen, to set a span) and follows the window's
+    choice of the analyzer's own markers."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.original = (tinysa_screen.FEED_FOLDER, tinysa_screen.BORROW_FILE)
+        tinysa_screen.FEED_FOLDER = self.folder
+        tinysa_screen.BORROW_FILE = os.path.join(self.folder, 'busy')
+        self.feeder = Feeder('Monitor', markers=True)
+
+    def tearDown(self):
+        tinysa_screen.FEED_FOLDER, tinysa_screen.BORROW_FILE = self.original
+        shutil.rmtree(self.folder)
+
+    def state(self):
+        with open(os.path.join(self.folder, 'state.json')) as fh:
+            return json.load(fh)
+
+    def watch(self):
+        with open(os.path.join(self.folder, 'watching'), 'w'):
+            pass
+
+    def test_a_program_that_asks_is_named(self):
+        self.assertIsNone(self.feeder.lend_requested())
+        sleeper = subprocess.Popen(['sleep', '30'])
+        self.addCleanup(sleeper.kill)
+        with open(tinysa_screen.BORROW_FILE, 'w') as fh:
+            fh.write(f'{sleeper.pid} tinySA Screen\n')
+        self.assertEqual(self.feeder.lend_requested(), 'tinySA Screen')
+        sleeper.kill()
+        sleeper.wait()
+        self.assertIsNone(self.feeder.lend_requested(), 'A program that has ended')
+
+    def test_the_windows_choice_of_markers(self):
+        self.assertTrue(self.feeder.markers_wanted(), "No window: the markers are the feeder's")
+        self.watch()
+        self.assertTrue(self.feeder.markers_wanted(), 'No choice written: on, as before')
+        with open(os.path.join(self.folder, 'markers'), 'w') as fh:
+            fh.write('off\n')
+        self.assertFalse(self.feeder.markers_wanted())
+        with open(os.path.join(self.folder, 'markers'), 'w') as fh:
+            fh.write('on\n')
+        self.assertTrue(self.feeder.markers_wanted())
+
+    def test_what_it_did_is_said_while_holding(self):
+        self.feeder.state('holding')
+        self.assertNotIn('markers', self.state(), 'Nothing done yet')
+        self.feeder.markers_done(False)
+        self.assertEqual(self.state()['markers'], 'off')
+        self.feeder.markers_done(True)
+        self.assertEqual(self.state()['markers'], 'on')
+        self.feeder.state('lent', 'tinySA Screen')
+        self.assertNotIn('markers', self.state(), 'Not at the analyzer while it lends it')
+
+    def test_a_feeder_that_doesnt_follow_says_nothing(self):
+        feeder = Feeder('Other')
+        feeder.markers_done(False)
+        self.assertNotIn('markers', self.state())
 
 
 class FeederTapsTests(unittest.TestCase):

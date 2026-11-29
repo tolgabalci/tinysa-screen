@@ -165,11 +165,25 @@ built-in groups to start with, after any bands saved by earlier versions (`saved
   when zoomed. Its bands (`ChartBand.all`), each with what it's for and where (Americas, Europe, worldwide), go in up
   to six lanes, the first free one in order of start, so overlapping bands stack. A box shows its band's symbol and
   the longest of its names that fits (`ChartBand.names`: the whole name, without its brackets, then without the word
-  the symbol says), else the symbol alone. A dragged end snaps to the nearest
-  edge of a band shown within 10 points, holds it until dragged 24 points away, and is otherwise rounded to a step of
-  a thousandth of what the chart shows (a 1, 2 or 5). The range shown is the analyzer's by its model
-  (`AnalyzerRange`), from the name it gives over USB, or its USB product when another program feeds its pictures. Set
-  sends the span as a band does; the span read when the picker opens is the analyzer's own.
+  the symbol says), else the symbol alone. A dragged end keeps the distance from the pointer it was grabbed at, snaps
+  to the nearest edge of a band shown within 10 points, holds it until dragged 24 points away, and is otherwise rounded
+  to a step of a thousandth of what the chart shows (a 1, 2 or 5); with ⌘, ⌥ or Control held (Keynote's key, and
+  Adobe's) it doesn't snap. The scroll wheel over the chart zooms around the pointer when pushed away or pulled back
+  (a notch of a mouse's wheel by a quarter, a trackpad's points by 0.6 % each, whichever way natural scrolling turns
+  them) and moves along sideways. The boxes below take a typed number alone as GHz under 10, MHz from 10 and hertz from
+  100,000 (`Frequency.parseTyped`); dragged sideways (`ScrubField`), Start, Stop and Center move as an end dragged on
+  the chart at half the pace (⌥ a tenth, ⇧ four times), and Width grows or shrinks by ten times every 250 points, to
+  two figures. A width button keeps the center, moved along to stay in range. The range shown is the analyzer's by its
+  model (`AnalyzerRange`), from the name it gives over USB, or its USB product when another program feeds its
+  pictures. Set sends the span as a band does; the span read when the picker opens is the analyzer's own over USB, or
+  what the screen's labels say while a program feeds the pictures.
+- **Borrowing from a feeder** (`OwnBorrow`): while a program feeds the pictures, a span (Set, a band, `sweep`) or the
+  analyzer's markers for a feeder that doesn't follow the window's choice wait in the session until it has borrowed
+  the analyzer: its note `PID tinySA Screen` in `~/.tinysa-busy`, created exclusively (never over another program's,
+  which goes first for up to 10 s); the feeder says `lent` to tinySA Screen; the session connects as over USB
+  (retrying the port quietly while the feeder lets go), does the work, keeps the analyzer 1.2 s so the window shows
+  what it did, lets go and removes its note. A keypad found open is said at once, and the analyzer given back. Through
+  the lend, the feeder's last word on the markers stands.
 
 ## Peak hold
 
@@ -250,10 +264,14 @@ analyzer cut its sweep short, and a feeding program's pictures are all there is 
 - **The analyzer's own markers** (`AnalyzerMarkers`, the Peaks menu's last choice): markers 1 to the number of
   peaks labeled turned on, on trace 1, each tracking a peak, the rest off; the app's hold off. Any other choice sends
   `marker n tracking off` and `marker n off` for all eight: a marker turned off keeps its tracking otherwise, and one
-  turned on again later (at the analyzer, or by another program) would jump to a peak. Markers are told on the screen by their symbols in any trace's bright colour
-  (`Graph.markerSymbols`); two pictures in a row with them, on USB here, while the app's peaks show, and those go
-  off. For five seconds after the app turns them off, pictures still showing them are taken for the analyzer
-  catching up. Pictures a program feeds are left alone: its markers are its own.
+  turned on again later (at the analyzer, or by another program) would jump to a peak. The choice goes to a feeder in
+  `markers` in the feed folder (`FeedMarkers`: `on` for these, `off` for anything else); one that follows it says
+  what it did in its state.json (`"markers"`), and then shows its own markers for `on` and keeps every marker off for
+  `off`, the app sending nothing. Markers are told on the screen by their symbols in any trace's bright colour
+  (`Graph.markerSymbols`); two pictures in a row with them, while the app's peaks show, and those go off and the Peaks
+  menu says the analyzer's markers are on. For five seconds after the app turns them off (15 through a feeder, and 10
+  from a feeder's first picture), pictures still showing them are taken for the analyzer catching up; a feeder that
+  follows the choice is waited for until it says `"off"`.
 - **The list beside the screen** (`PeakLog`): a row a peak, matched from one hold to the next by its number and place
   (2 % of the graph's width, as the numbers are kept), its level and time brought up to date while it's held, kept
   once it's gone; a peak that comes again after it went is a new row. Its CSV file is the rows as the list shows them,
