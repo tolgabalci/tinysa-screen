@@ -222,6 +222,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return
       }
       // The window alone, pictured, without the analyzer or the control socket: EditorDemo.window.
+      // A program holding the analyzer, pictured: the subtitle, the locks, Keep and Take Back (programDemo).
+      if let screen = ProcessInfo.processInfo.environment["TINYSA_SCREEN_PROGRAM_DEMO"] {
+        programDemo(screen: URL(fileURLWithPath: screen))
+        return
+      }
       if let screen = ProcessInfo.processInfo.environment["TINYSA_SCREEN_WINDOW_DEMO"] {
         EditorDemo.window(
           window, screen: URL(fileURLWithPath: screen),
@@ -468,7 +473,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   // MARK: Other programs
 
   /// Answers the command line and other programs on the control socket; the window says what they record.
-  private func startControl() {
+  private func startControl(listening: Bool = true) {
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "(built from source)"
     automation = Automation(
       session: session, isApp: true, version: version,
@@ -488,7 +493,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     // Programs' sessions: named in the subtitle; a hold locks what would reach the analyzer.
     automation.sessions.onChange = { [weak self] in
-      DispatchQueue.main.async { self?.updateSubtitle() }
+      // At once from the window's own menus (Keep, Take Back); from a program's thread, on the main one soon.
+      if Thread.isMainThread {
+        MainActor.assumeIsolated { self?.updateSubtitle() }
+      } else {
+        DispatchQueue.main.async { self?.updateSubtitle() }
+      }
     }
     // A program closing the window a program opened (`--show`): never one the person opened or has turned to since,
     // and not while a recording, the editor or another program's session would be cut short.
@@ -518,6 +528,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       }
     }
     let automation = automation!
+    guard listening else { return }  // a check of the window: no socket
     let server = ControlServer { request, isOpen, send in
       automation.handle(request, cancelled: { !isOpen() }, send: send)
     }
@@ -529,6 +540,144 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       FileHandle.standardError.write(Data("tinySA Screen: no control socket (\(error))\n".utf8))
     }
   }
+
+  #if DEBUG
+    /// A program holding the analyzer, pictured without the analyzer, the control socket or the person's focus (as the
+    /// other demos): the subtitle naming it, a click and Escape locked, Custom Span's Set locked, the View menu's items,
+    /// Keep the tinySA to Myself with a program waiting, Take Back's two steps, and the end. Each step's state printed.
+    private func programDemo(screen: URL) {
+      guard let folder = ProcessInfo.processInfo.environment["TINYSA_SCREEN_EDITOR_SNAPSHOTS"],
+        let source = CGImageSourceCreateWithURL(screen as CFURL, nil),
+        let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+      else { exit(1) }
+      let out = URL(fileURLWithPath: folder)
+      try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+      startControl(listening: false)
+      session(session, show: image)
+      window.setContentSize(NSSize(width: 960, height: 640))
+      func say(_ text: String) { print("CHECK \(text)") }
+      func save(_ name: String) {
+        // The window, and any other of the app's showing (a sheet, the span picker), each a picture of its own.
+        let others = NSApp.windows.filter { $0 !== self.window && $0.isVisible && $0.frame.width > 50 }
+        for (i, shown) in ([self.window] + others).enumerated() {
+          // Drawn from the window's own views (macOS 27 gives the window server's pictures blank): AppKit's drawing,
+          // without the title bar, and without SwiftUI's text.
+          guard let content = shown.contentView,
+            let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds)
+          else { continue }
+          content.cacheDisplay(in: content.bounds, to: bitmap)
+          let url = out.appendingPathComponent(i == 0 ? "\(name).png" : "\(name)-\(i).png")
+          try? bitmap.representation(using: .png, properties: [:])?.write(to: url)
+        }
+        say("\(name): subtitle \"\(window.subtitle)\"")
+      }
+      /// The words of the sheet over the window (an alert): its texts and buttons.
+      func sheetWords() -> String {
+        guard let sheet = window.attachedSheet, let content = sheet.contentView else { return "no sheet" }
+        var words: [String] = []
+        func look(_ view: NSView) {
+          if let button = view as? NSButton, !button.title.isEmpty {
+            words.append("[\(button.title)]")
+          } else if let field = view as? NSTextField, !field.stringValue.isEmpty {
+            words.append(field.stringValue)
+          }
+          view.subviews.forEach(look)
+        }
+        look(content)
+        return words.joined(separator: " | ")
+      }
+      func menuItem(_ action: Selector) -> String {
+        let item = NSMenuItem(title: "", action: action, keyEquivalent: "")
+        let enabled = validateMenuItem(item)
+        return "\(item.title.isEmpty ? NSStringFromSelector(action) : item.title) enabled \(enabled) state \(item.state.rawValue)"
+      }
+      var id = ""
+      let steps: [(TimeInterval, () -> Void)] = [
+        (1.0, { save("program-none") }),
+        (0.1, {
+          // From another thread, as the control socket's sessions come.
+          let automation = self.automation!
+          let opened = DispatchSemaphore(value: 0)
+          var made = ""
+          DispatchQueue.global().async {
+            made = automation.openLocalSession(name: "record.py", pid: 4242, purpose: "step 3 of 9", hold: true)
+            opened.signal()
+          }
+          opened.wait()
+          id = made
+        }),
+        (0.5, { save("program-holds") }),
+        (0.1, {
+          say("lock: \(self.programLock ?? "none")")
+          say("menu: \(menuItem(#selector(self.takeBack(_:)))); \(menuItem(#selector(self.toggleKeep(_:))))")
+          self.view.onTap?(200, 120, false)
+        }),
+        (0.3, { save("program-click-locked") }),
+        (0.1, { self.escape(nil) }),
+        (0.3, { save("program-escape-locked") }),
+        (0.1, { self.bands.chooseSpan(nil) }),
+        (2.5, { save("program-span-picker") }),
+        (0.1, {
+          for other in NSApp.windows where other !== self.window && other.isVisible { other.close() }
+          self.toggleKeep(nil)
+          // A program's change waiting meanwhile, named in the subtitle.
+          let automation = self.automation!
+          DispatchQueue.global().async {
+            var request = ControlRequest(command: "picture", sweeps: 1)
+            request.name = "logger.py"
+            request.wait = 2
+            let reply = automation.handle(request)
+            DispatchQueue.main.async { say("logger.py's wait while kept: \(reply.code ?? "ok")") }
+          }
+        }),
+        (0.8, { save("program-kept-waiting") }),
+        (2.0, {
+          say("menu while kept: \(menuItem(#selector(self.toggleKeep(_:))))")
+          self.toggleKeep(nil)
+        }),
+        (0.3, { save("program-kept-off") }),
+        (0.1, { self.takeBack(nil) }),
+        (0.8, {
+          save("program-take-back-ask")
+          say("sheet: \(sheetWords())")
+        }),
+        (0.1, {
+          if let sheet = self.window.attachedSheet { self.window.endSheet(sheet, returnCode: .alertFirstButtonReturn) }
+        }),
+        (0.3, {
+          say("events after asking: \(self.automation.events(for: id).map { "\($0.event ?? "") by \($0.by ?? "-")" })")
+          say("menu just after asking: \(menuItem(#selector(self.takeBack(_:))))")
+          self.takeBack(nil)  // within the minute: a note, no sheet
+        }),
+        (0.3, {
+          save("program-take-back-again")
+          self.automation.sessions.backdateWanted(by: 61)
+          say("menu a minute after asking: \(menuItem(#selector(self.takeBack(_:))))")
+          self.takeBack(nil)
+        }),
+        (0.8, {
+          save("program-end-hold-ask")
+          say("sheet: \(sheetWords())")
+        }),
+        (0.1, {
+          if let sheet = self.window.attachedSheet { self.window.endSheet(sheet, returnCode: .alertFirstButtonReturn) }
+        }),
+        (0.4, {
+          say("events after ending: \(self.automation.events(for: id).map { "\($0.event ?? "") \($0.note ?? "")" })")
+          say("lock after ending: \(self.programLock ?? "none")")
+          save("program-hold-ended")
+          self.automation.closeLocalSession(id)
+        }),
+        (0.4, { save("program-gone") }),
+        (0.2, { exit(0) }),
+      ]
+      var delay: TimeInterval = 0
+      for (wait, step) in steps {
+        delay += wait
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { step() }
+      }
+    }
+  #endif
 
   // MARK: Settings
 

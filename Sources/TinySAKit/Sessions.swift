@@ -189,6 +189,15 @@ public final class Sessions: @unchecked Sendable {
     }
   }
 
+  #if DEBUG
+    /// For a check of the window: the holder asked to let go `seconds` earlier than it was (End Its Hold comes a minute
+    /// after asking).
+    public func backdateWanted(by seconds: TimeInterval) {
+      guard let holder else { return }
+      _ = update(holder.id) { $0.wanted = $0.wanted?.addingTimeInterval(-seconds) }
+    }
+  #endif
+
   /// The window asks the holder to let go: a "wanted" event in its session, which lets go at its next safe point.
   @discardableResult
   public func askHolderToLetGo() -> Entry? {
