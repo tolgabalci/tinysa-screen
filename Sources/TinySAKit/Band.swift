@@ -160,6 +160,20 @@ public enum AnalyzerError: Error, Equatable, CustomStringConvertible, Sendable {
 }
 
 /// A result handed from one thread to another.
+final class SnapshotBox: @unchecked Sendable {
+  private let lock = NSLock()
+  private var value: Result<Snapshot, AnalyzerError>?
+  func set(_ result: Result<Snapshot, AnalyzerError>) { lock.locked { value = result } }
+  func get() -> Result<Snapshot, AnalyzerError>? { lock.locked { value } }
+}
+
+final class ConsoleBox: @unchecked Sendable {
+  private let lock = NSLock()
+  private var value: Result<ConsoleRun, AnalyzerError>?
+  func set(_ result: Result<ConsoleRun, AnalyzerError>) { lock.locked { value = result } }
+  func get() -> Result<ConsoleRun, AnalyzerError>? { lock.locked { value } }
+}
+
 final class ResultBox: @unchecked Sendable {
   private let lock = NSLock()
   private var value: Result<SweepChange, AnalyzerError>?

@@ -79,12 +79,66 @@ final class ControlTests: XCTestCase {
     XCTAssertNotNil(reply.error)
   }
 
+  /// Commands other programs send through tinySA Screen: the ones it doesn't pass on, how long each may take, and how
+  /// the analyzer's refusals are told from replies.
+  func testTheAnalyzersConsoleForOtherPrograms() {
+    XCTAssertNil(AnalyzerConsole.problem(with: "sweep 902000000 928000000 450"))
+    XCTAssertNil(AnalyzerConsole.problem(with: "release"), "a touch left down lifted: always passed on")
+    XCTAssertNil(AnalyzerConsole.problem(with: "touch 300 252"))
+    for withheld in ["refresh on", "capture rle", "scanraw 1 2 3", "reset", "dfu", "clearconfig 1234", "touchcal"] {
+      XCTAssertNotNil(AnalyzerConsole.problem(with: withheld), withheld)
+    }
+    XCTAssertNotNil(AnalyzerConsole.problem(with: "sweep\rreset"), "one command a line")
+    XCTAssertNotNil(AnalyzerConsole.problem(with: "   "))
+    XCTAssertEqual(AnalyzerConsole.timeout(for: "waitscan 1"), 30)
+    XCTAssertEqual(AnalyzerConsole.timeout(for: "waitscan 3"), 90)
+    XCTAssertEqual(AnalyzerConsole.timeout(for: "data 2"), 30)
+    XCTAssertEqual(AnalyzerConsole.timeout(for: "marker 1 on"), 10)
+    XCTAssertTrue(AnalyzerConsole.waitsForSweeps("waitscan 1"))
+    XCTAssertFalse(AnalyzerConsole.waitsForSweeps("sweeptime"))
+    XCTAssertEqual(AnalyzerConsole.refusal("keypad active", to: "sweeptime")?.code, .keypad)
+    XCTAssertEqual(AnalyzerConsole.refusal("usb disk mode active", to: "sweep")?.code, .refused)
+    XCTAssertEqual(AnalyzerConsole.refusal("firmware update active", to: "data 2")?.code, .refused)
+    XCTAssertEqual(AnalyzerConsole.refusal("dance?", to: "dance 1")?.code, .refused, "a command it doesn't know")
+    XCTAssertNil(AnalyzerConsole.refusal("902000000 928000000 450", to: "sweep"))
+    XCTAssertNil(AnalyzerConsole.refusal("-7.862500e+01\n-7.900000e+01", to: "data 2"))
+    XCTAssertNil(AnalyzerConsole.refusal("", to: "marker"), "no markers on: an empty reply")
+  }
+
+  /// send checks what it's given before the analyzer is asked anything; version names what this copy can do.
+  func testSendAndVersionRequests() {
+    let automation = Automation(session: Session(), isApp: false, version: "test", build: "7")
+    automation.pictureWait = 0.3
+    let none = automation.handle(ControlRequest(command: "send"))
+    XCTAssertEqual(none.code, "usage")
+    let withheld = automation.handle(ControlRequest(command: "send", lines: ["sweep", "capture rle"]))
+    XCTAssertEqual(withheld.code, "refused")
+    XCTAssertEqual(withheld.command, "capture rle")
+    XCTAssertNil(withheld.replies, "nothing sent: the whole request checked first")
+    let noAnalyzer = automation.handle(ControlRequest(command: "send", lines: ["version"]))
+    XCTAssertEqual(noAnalyzer.code, "unavailable", noAnalyzer.error ?? "")
+    let version = automation.handle(ControlRequest(command: "version"))
+    XCTAssertTrue(version.ok)
+    XCTAssertEqual(version.version, "test")
+    XCTAssertEqual(version.build, "7")
+    for feature in ["send", "send-stdin", "screenshot-bare", "escape", "picture", "codes", "times"] {
+      XCTAssertTrue(version.features?.contains(feature) == true, feature)
+    }
+    let rate = automation.handle(ControlRequest(command: "picture", sweeps: 1))
+    XCTAssertEqual(rate.sweeps, 1)
+    XCTAssertEqual(rate.every, 0)
+    XCTAssertEqual(automation.handle(ControlRequest(command: "picture", every: -1)).code, "usage")
+  }
+
   /// Requests are checked before anything is recorded, and a recording waits for a live picture.
   func testAutomationChecksRequests() throws {
     let automation = Automation(session: Session(), isApp: false, version: "test")
     automation.pictureWait = 0.3
     func error(_ request: ControlRequest) -> String? { automation.handle(request).error }
-    XCTAssertEqual(error(ControlRequest(command: "dance")), "Unknown command \"dance\": record, capture, screenshot, sweep, peaks or status")
+    XCTAssertEqual(
+      error(ControlRequest(command: "dance")),
+      "Unknown command \"dance\": record, capture, screenshot, sweep, peaks, send, escape, picture, status, version")
+    XCTAssertEqual(automation.handle(ControlRequest(command: "dance")).code, "usage")
     XCTAssertEqual(error(ControlRequest(command: "record", output: "/tmp/x.gif")), "How long to record: 1 to 300 seconds")
     XCTAssertEqual(error(ControlRequest(command: "record", seconds: 301, output: "/tmp/x.gif")), "How long to record: 1 to 300 seconds")
     XCTAssertEqual(error(ControlRequest(command: "record", seconds: 5)), "Where to save it: an output path")

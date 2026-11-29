@@ -1,0 +1,87 @@
+import Foundation
+
+/// The analyzer's console, for other programs: which commands tinySA Screen passes on (all but those that would take
+/// the console from it), how long each may take, and how the analyzer says it refused one.
+public enum AnalyzerConsole {
+  /// Commands not passed on: they'd stop or take over the console tinySA Screen keeps (its live screen, binary
+  /// replies it reads its own way), or put the analyzer out of reach (a reset, the bootloader), or erase its
+  /// calibration. `screenshot` and `escape` stand in for `capture` and for taps on a keypad.
+  public static let withheld: Set<String> = [
+    "refresh", "capture", "scanraw", "reset", "dfu", "clearconfig", "touchcal", "touchtest",
+  ]
+
+  /// Why tinySA Screen won't pass a command on, or nil when it will: one command a line, as typed at the console.
+  public static func problem(with line: String) -> String? {
+    let trimmed = line.trimmingCharacters(in: .whitespaces)
+    if trimmed.isEmpty { return "An empty command" }
+    if trimmed.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) {
+      return "One command a line, without control characters"
+    }
+    if trimmed.count > 200 { return "A command of over 200 characters" }
+    let word = trimmed.split(separator: " ").first.map { $0.lowercased() } ?? ""
+    if withheld.contains(word) {
+      switch word {
+      case "capture", "scanraw": return "\"\(word)\" isn't passed on: its reply is binary (screenshot gives the screen)"
+      case "refresh": return "\"refresh\" isn't passed on: tinySA Screen keeps the live screen itself"
+      default: return "\"\(word)\" isn't passed on: it would put the analyzer out of reach or erase its settings"
+      }
+    }
+    return nil
+  }
+
+  /// How long a command may take: `waitscan N` waits for N sweeps (long ones, a slow RBW), `data` and `frequencies`
+  /// send hundreds of lines (and wait for a sweep's end), the rest answer at once.
+  public static func timeout(for line: String) -> TimeInterval {
+    let words = line.split(separator: " ")
+    switch words.first?.lowercased() {
+    case "waitscan":
+      let sweeps = words.count > 1 ? max(1, Int(words[1]) ?? 1) : 1
+      return 30 * Double(sweeps)
+    case "data", "frequencies", "scan": return 30
+    default: return 10
+    }
+  }
+
+  /// Whether a command makes the analyzer sweep before it answers: refused while a keypad is open (it doesn't sweep
+  /// then, and the console would wait for the keypad to close).
+  public static func waitsForSweeps(_ line: String) -> Bool {
+    line.split(separator: " ").first?.lowercased() == "waitscan"
+  }
+
+  /// How the analyzer refused a command, from its reply: nil when it didn't. "keypad active" while a keypad is open
+  /// (firmware v1.4-260 on), "usb disk mode active", "firmware update active", or the command echoed back with "?"
+  /// when it doesn't know it (or its arguments).
+  public static func refusal(_ reply: String, to line: String) -> (code: ControlReply.Code, reason: String)? {
+    let lower = reply.lowercased()
+    if lower.contains("keypad active") { return (.keypad, "A keypad is open on the tinySA: it refuses \"\(line)\"") }
+    for phrase in ["usb disk mode active", "firmware update active"] where lower.contains(phrase) {
+      return (.refused, "The tinySA refuses \"\(line)\": \(phrase)")
+    }
+    let word = line.split(separator: " ").first.map(String.init) ?? line
+    let lastLine = reply.split(whereSeparator: \.isNewline).last.map(String.init) ?? reply
+    if lastLine.trimmingCharacters(in: .whitespaces) == "\(word)?" {
+      return (.refused, "The tinySA doesn't know \"\(word)\", or not with those arguments")
+    }
+    if lower.hasPrefix("usage:") { return (.refused, "The tinySA wants other arguments: \(reply)") }
+    return nil
+  }
+}
+
+/// Commands sent through tinySA Screen, as they went: each one's reply and the Mac's time before and after it, up to
+/// one the analyzer refused (or one held back for a keypad), when one was.
+public struct ConsoleRun: Sendable, Equatable {
+  public struct Sent: Sendable, Equatable {
+    public var command: String
+    public var reply: String
+    public var t0: Date
+    public var t1: Date
+  }
+  public var sent: [Sent] = []
+  /// The command that wasn't done, and why.
+  public var stopped: (index: Int, code: ControlReply.Code, reason: String)?
+
+  public static func == (a: ConsoleRun, b: ConsoleRun) -> Bool {
+    a.sent == b.sent && a.stopped?.index == b.stopped?.index && a.stopped?.code == b.stopped?.code
+      && a.stopped?.reason == b.stopped?.reason
+  }
+}

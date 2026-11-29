@@ -393,7 +393,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Answers the command line and other programs on the control socket; the window says what they record.
   private func startControl() {
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "(built from source)"
-    automation = Automation(session: session, isApp: true, version: version)
+    automation = Automation(
+      session: session, isApp: true, version: version,
+      build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
     automation.announce = { [weak self] note in
       DispatchQueue.main.async { self?.view.flash(note) }
     }

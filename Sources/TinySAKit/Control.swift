@@ -3,7 +3,7 @@ import Foundation
 /// A request to tinySA Screen: a JSON object on one line, sent to the open app's control socket
 /// (`Integration.controlSocket`) or carried out by the command line itself when the app isn't open.
 public struct ControlRequest: Codable, Equatable, Sendable {
-  /// "record", "capture", "screenshot", "sweep", "peaks" or "status".
+  /// "record", "capture", "screenshot", "sweep", "peaks", "send", "status" or "version".
   public var command: String
   /// How long to record; for capture, how many of the kept seconds (all of them when nil).
   public var seconds: Double?
@@ -23,11 +23,17 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   public var restore: Bool?
   /// For peaks: how many of the highest (5 by default, at most 9).
   public var count: Int?
+  /// For send: the analyzer's console commands, one a line, sent in order (`AnalyzerConsole`).
+  public var lines: [String]?
+  /// For picture: a picture every so many sweeps a program runs, or every so many seconds (0 and 0: never), while
+  /// there's no live screen (a program has paused the analyzer, or the command line sends commands alone).
+  public var sweeps: Int?
+  public var every: Double?
 
   public init(
     command: String, seconds: Double? = nil, output: String? = nil, scale: Int? = nil, date: Bool? = nil,
     time: Bool? = nil, name: String? = nil, start: Int64? = nil, stop: Int64? = nil, restore: Bool? = nil,
-    count: Int? = nil
+    count: Int? = nil, lines: [String]? = nil, sweeps: Int? = nil, every: Double? = nil
   ) {
     self.command = command
     self.seconds = seconds
@@ -40,6 +46,9 @@ public struct ControlRequest: Codable, Equatable, Sendable {
     self.stop = stop
     self.restore = restore
     self.count = count
+    self.lines = lines
+    self.sweeps = sweeps
+    self.every = every
   }
 }
 
@@ -47,6 +56,8 @@ public struct ControlRequest: Codable, Equatable, Sendable {
 public struct ControlReply: Codable, Equatable, Sendable {
   public var ok: Bool
   public var error: String?
+  /// Why it failed, for programs: a word that stays the same from version to version (`ControlReply.Code`).
+  public var code: String?
   /// The file written, its size, what it holds.
   public var file: String?
   public var bytes: Int?
@@ -91,18 +102,83 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public var feeder: String?
   public var borrower: String?
 
-  public init(ok: Bool, error: String? = nil) {
+  // Send
+  /// Each console command sent and the analyzer's reply, in order: up to the one refused, when one was.
+  public var replies: [CommandReply]?
+  /// The command the analyzer refused, or tinySA Screen doesn't pass on.
+  public var command: String?
+  /// When the work went to the analyzer, and when it was done: the Mac's time, seconds since 1970 (to the ms).
+  public var t0: Double?
+  public var t1: Double?
+
+  // Picture
+  /// The picture rate now (for picture), and how long the last picture took when there's no live screen, in seconds.
+  public var sweeps: Int?
+  public var every: Double?
+  public var pictureSeconds: Double?
+
+  // Version
+  /// The app's build, and what this copy can do: stable names a program can look for (`Automation.features`).
+  public var build: String?
+  public var features: [String]?
+
+  public init(ok: Bool, error: String? = nil, code: String? = nil) {
     self.ok = ok
     self.error = error
+    self.code = code
   }
 
-  public static func failure(_ message: String) -> ControlReply { ControlReply(ok: false, error: message) }
+  public static func failure(_ message: String, code: Code = .failed) -> ControlReply {
+    ControlReply(ok: false, error: message, code: code.rawValue)
+  }
+
+  /// Why a request failed, for programs.
+  public enum Code: String, Sendable, CaseIterable {
+    /// The request itself is wrong: an unknown command, a missing value (exit status 2 on the command line).
+    case usage
+    /// No analyzer to ask: none on USB, switched off, lent to another program, or a feeding program has it and
+    /// doesn't lend it.
+    case unavailable
+    /// Another program holds the analyzer (its name in the error).
+    case busy
+    /// The person at the window keeps the analyzer to themselves, or records with it: waited for as long as asked.
+    case held
+    /// A keypad is open on the analyzer: it refuses what was asked until the keypad closes.
+    case keypad
+    /// The analyzer refused the command ("usb disk mode active", an unknown command), or tinySA Screen doesn't pass it on.
+    case refused
+    /// No answer in time.
+    case timeout
+    /// The open app didn't answer (its control socket there, no reply): tinySA Screen itself, not the analyzer.
+    case unanswered
+    /// Anything else: the analyzer stopped answering, a file couldn't be written.
+    case failed
+    /// What this analyzer can't do (a span on an original tinySA, a NanoVNA's markers).
+    case unsupported
+  }
 
   /// One line of JSON.
   public func line() -> String {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
     return String(decoding: (try? encoder.encode(self)) ?? Data(#"{"ok":false}"#.utf8), as: UTF8.self)
+  }
+}
+
+/// A console command sent through tinySA Screen, and the analyzer's reply: its text as the console gives it, the echo
+/// and the prompt left out (`data 2`'s 450 levels, one a line).
+public struct CommandReply: Codable, Equatable, Sendable {
+  public var command: String
+  public var reply: String
+  /// When it went to the analyzer, and when its prompt came back: the Mac's time, seconds since 1970 (to the ms).
+  public var t0: Double?
+  public var t1: Double?
+
+  public init(command: String, reply: String, t0: Double? = nil, t1: Double? = nil) {
+    self.command = command
+    self.reply = reply
+    self.t0 = t0
+    self.t1 = t1
   }
 }
 

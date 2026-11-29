@@ -12,6 +12,8 @@ public final class Automation: @unchecked Sendable {
   /// Whether this is the open app (with its window), or the command line alone.
   public let isApp: Bool
   public let version: String
+  /// The app's build (its bundle's CFBundleVersion), for `version`; nil built from source.
+  public let build: String?
   /// Says something in the window: a recording starting or saved.
   public var announce: ((String) -> Void)?
   /// The names of the programs recording now, for the window's subtitle.
@@ -33,14 +35,20 @@ public final class Automation: @unchecked Sendable {
   /// The request that has set the span for itself, until it's done: one at a time, or they'd put back each other's.
   private var spanHolder: UUID?
 
-  public init(session: Session, isApp: Bool, version: String) {
+  public init(session: Session, isApp: Bool, version: String, build: String? = nil) {
     self.session = session
     self.isApp = isApp
     self.version = version
+    self.build = build
   }
 
   /// Carries out a request; `cancelled` is asked while it waits (the asking program went away, Control-C).
   public func handle(_ request: ControlRequest, cancelled: () -> Bool = { false }) -> ControlReply {
+    // Requests that read pictures over time want the live screen (the command line's own session is quiet for
+    // commands): on for them, as it was after.
+    let wasLive = session.live
+    if ["record", "capture", "peaks"].contains(request.command), !wasLive { session.live = true }
+    defer { if !wasLive { session.live = false } }
     switch request.command {
     case "record": return record(request, cancelled: cancelled)
     case "capture": return capture(request)
@@ -48,8 +56,165 @@ public final class Automation: @unchecked Sendable {
     case "sweep": return sweep(request, cancelled: cancelled)
     case "peaks": return peaks(request, cancelled: cancelled)
     case "status": return status()
+    case "send": return send(request, cancelled: cancelled)
+    case "escape": return escape(cancelled: cancelled)
+    case "version": return versionReply()
+    case "picture": return picture(request)
     default:
-      return .failure("Unknown command \"\(request.command)\": record, capture, screenshot, sweep, peaks or status")
+      return .failure(
+        "Unknown command \"\(request.command)\": \(Self.commands.joined(separator: ", "))", code: .usage)
+    }
+  }
+
+  /// The requests tinySA Screen takes.
+  public static let commands = [
+    "record", "capture", "screenshot", "sweep", "peaks", "send", "escape", "picture", "status", "version",
+  ]
+
+  /// What this copy can do, by names that stay the same from version to version: a program looks for the one it needs
+  /// (`version`). "send-stdin" and the like are the command line's, which carries them out through these requests.
+  public static let features = [
+    "status", "sweep", "peaks", "screenshot", "screenshot-bare", "record", "capture", "send", "send-stdin", "escape",
+    "picture", "version", "codes", "times",
+  ]
+
+  /// How often a picture is taken while there's no live screen: set with sweeps or every (either, both, or 0 and 0
+  /// for never), or just read. The reply says the rate and what the last picture cost.
+  private func picture(_ request: ControlRequest) -> ControlReply {
+    if request.sweeps != nil || request.every != nil {
+      if let sweeps = request.sweeps, sweeps < 0 { return .failure("sweeps: 0 or more", code: .usage) }
+      if let every = request.every, every < 0 { return .failure("every: 0 or more seconds", code: .usage) }
+      session.pictureRate = (request.sweeps ?? 0, request.every ?? 0)
+    }
+    var reply = ControlReply(ok: true)
+    let rate = session.pictureRate
+    reply.sweeps = rate.sweeps
+    reply.every = rate.seconds
+    reply.pictureSeconds = session.lastPictureCost.map { ($0 * 1000).rounded() / 1000 }
+    return reply
+  }
+
+  private func versionReply() -> ControlReply {
+    var reply = ControlReply(ok: true)
+    reply.app = isApp
+    reply.version = version
+    reply.build = build
+    reply.features = Self.features
+    return reply
+  }
+
+  /// Console commands from another program, sent as typed at the analyzer's console (`AnalyzerConsole`), in order:
+  /// each one's reply and times, stopping at one the analyzer refuses. Through the window when it's open, over the
+  /// analyzer's USB here otherwise (or borrowed from a program feeding pictures).
+  private func send(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
+    let lines = (request.lines ?? []).map { $0.trimmingCharacters(in: .whitespaces) }
+    guard !lines.isEmpty else { return .failure("Which commands: one or more, as typed at the tinySA's console", code: .usage) }
+    for line in lines {
+      if let problem = AnalyzerConsole.problem(with: line) {
+        var reply = ControlReply.failure(problem, code: .refused)
+        reply.command = line
+        return reply
+      }
+    }
+    if let failure = waitForPicture(cancelled: cancelled) {
+      var reply = failure
+      reply.code = ControlReply.Code.unavailable.rawValue
+      return reply
+    }
+    switch session.console(lines) {
+    case .failure(let error):
+      return .failure(error.description, code: Self.code(error))
+    case .success(let run):
+      var reply = ControlReply(ok: run.stopped == nil)
+      reply.replies = run.sent.map {
+        CommandReply(command: $0.command, reply: $0.reply, t0: Self.seconds($0.t0), t1: Self.seconds($0.t1))
+      }
+      reply.t0 = run.sent.first.map { Self.seconds($0.t0) }
+      reply.t1 = run.sent.last.map { Self.seconds($0.t1) }
+      if let stopped = run.stopped {
+        reply.error = stopped.reason
+        reply.code = stopped.code.rawValue
+        reply.command = lines[stopped.index]
+      }
+      return reply
+    }
+  }
+
+  /// The window's "back to the main screen", for programs: the analyzer's own touches, a number keypad's erase key or
+  /// beside a menu, each waited for on the next picture, until its graph shows (24 touches and 15 s at most).
+  private func escape(cancelled: () -> Bool) -> ControlReply {
+    if let failure = waitForPicture(cancelled: cancelled) {
+      var reply = failure
+      reply.code = ControlReply.Code.unavailable.rawValue
+      return reply
+    }
+    guard session.status.controllable else {
+      return .failure("Touches don't reach the tinySA now: \(session.status.note ?? "the program that has it doesn't pass them on")", code: .unavailable)
+    }
+    let started = Date()
+    let t0 = Date()
+    var touches = 0
+    while true {
+      // The screen now: over USB a capture (after the touch before), from a feeder its latest picture.
+      let screen: Snapshot
+      let time: Date
+      switch session.screenNow() {
+      case .some(.success(let now)):
+        screen = now
+        time = Date()
+      case .some(.failure(let error)):
+        return .failure(error.description, code: Self.code(error))
+      case .none:
+        guard let (latest, at) = session.recorder.latestSnapshot() else {
+          return .failure("No picture yet", code: .unavailable)
+        }
+        screen = latest
+        time = at
+      }
+      let state = ScreenState.of(screen)
+      switch state {
+      case .graph:
+        var reply = ControlReply(ok: true)
+        reply.note = touches == 0 ? "Nothing was open on the tinySA's screen" : "Back on the graph after \(touches) touches"
+        reply.t0 = Self.seconds(t0)
+        reply.t1 = Self.seconds(Date())
+        return reply
+      case .keypad:
+        return .failure("A keypad for a name is open on the tinySA: its own keys close it", code: .keypad)
+      case .numberKeypad, .menu:
+        if touches >= 24 || Date().timeIntervalSince(started) > 15 {
+          return .failure("The tinySA's screen didn't come back to its graph", code: .failed)
+        }
+        if cancelled() { return .failure("Cancelled", code: .failed) }
+        guard let (x, y) = state.escapeTap(on: screen) else { return .failure("Nothing to tap", code: .failed) }
+        session.touch(x: x, y: y)
+        session.release(x: x, y: y)
+        touches += 1
+        // The touch done and drawn: over USB the next capture comes after it (queued behind it); from a feeder, a
+        // newer picture (2.5 s at most).
+        Thread.sleep(forTimeInterval: 0.4)
+        if session.status.feeder != nil {
+          let deadline = Date().addingTimeInterval(2.5)
+          while Date() < deadline, (session.recorder.latestSnapshot()?.1 ?? .distantPast) <= time {
+            Thread.sleep(forTimeInterval: 0.05)
+          }
+        }
+      }
+    }
+  }
+
+  /// A reply's time: seconds since 1970, to the millisecond.
+  static func seconds(_ date: Date) -> Double { (date.timeIntervalSince1970 * 1000).rounded() / 1000 }
+
+  /// The code for a failure the session reports.
+  static func code(_ error: AnalyzerError) -> ControlReply.Code {
+    switch error {
+    case .unavailable(let reason):
+      if reason.contains("keypad") { return .keypad }
+      return .unavailable
+    case .failed(let reason):
+      if reason.contains("in time") || reason.contains("busy for") { return .timeout }
+      return .failed
     }
   }
 
@@ -172,8 +337,25 @@ public final class Automation: @unchecked Sendable {
     case .success(let url): output = url
     case .failure(let message): return message
     }
-    if let failure = waitForPicture(cancelled: cancelled) { return failure }
-    guard let (snapshot, time) = session.recorder.latestSnapshot() else { return .failure("No picture yet") }
+    if let failure = waitForPicture(cancelled: cancelled) {
+      var reply = failure
+      reply.code = ControlReply.Code.unavailable.rawValue
+      return reply
+    }
+    // The screen as it is after everything sent before (over USB, a capture now); from a feeder, its latest picture.
+    let snapshot: Snapshot
+    let time: Date
+    switch session.screenNow() {
+    case .some(.success(let now)):
+      snapshot = now
+      time = Date()
+    case .some(.failure(let error)):
+      return .failure(error.description, code: Self.code(error))
+    case .none:
+      guard let (latest, at) = session.recorder.latestSnapshot() else { return .failure("No picture yet", code: .unavailable) }
+      snapshot = latest
+      time = at
+    }
     let scale = request.scale == 2 ? 2 : 1
     let picture = scale == 1 ? snapshot : GIF.still(snapshot, at: time, options: GIFOptions(scale: 2, showsDate: false, showsTime: false))
     guard let png = picture.png() else { return .failure("The picture couldn't be made") }
