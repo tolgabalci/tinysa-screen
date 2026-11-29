@@ -416,7 +416,7 @@ struct SpanPicker: View {
           .help("Show the analyzer's whole range in the chart")
         ForEach(model.stretches) { stretch in
           Button(stretch.name) { model.show(stretch.low, stretch.high) }
-            .help("Show \(Frequency.range(Int64(stretch.low), Int64(stretch.high))) in the chart")
+            .help("Show \(stretch.name) in the chart")
         }
         Button("Zoom to Span") { model.zoomToSpan() }
           .help("Show the span chosen, with room either side")
@@ -584,10 +584,11 @@ struct SpanPicker: View {
         if discarding {
           discarding = false
           fill()
-          return
+          return true
         }
-        commit(which, quietly: !returnPressed)
+        return commit(which, quietly: !returnPressed)
       },
+      submit: { setSpan() },
       revert: {
         fieldProblem = nil
         fill()
@@ -635,10 +636,7 @@ struct SpanPicker: View {
       // Once a band is saved the picker has done something: Close, not Cancel.
       Button(model.saved ? "Close" : "Cancel") { done(.cancel) }
         .keyboardShortcut(.cancelAction)
-      Button(model.purpose == .sweep ? "Set Span on tinySA" : "Use Span") {
-        model.window?.makeFirstResponder(nil)  // a box typed in and not used yet: used first
-        done(.set(model.span))
-      }
+      Button(model.purpose == .sweep ? "Set Span on tinySA" : "Use Span") { setSpan() }
         .keyboardShortcut(.defaultAction)
         .modifier(DemoDefaultButton())
         .disabled(model.cantSet != nil)
@@ -646,6 +644,13 @@ struct SpanPicker: View {
           model.purpose == .sweep
             ? "Make the tinySA sweep \(model.span.label) (Return)" : "Give the band this span (Return)")
     }
+  }
+
+  /// Set Span on tinySA (Use Span for a band's frequencies), once a box typed in and not used yet is used.
+  private func setSpan() {
+    guard model.cantSet == nil else { return }
+    model.window?.makeFirstResponder(nil)
+    done(.set(model.span))
   }
 
   private var nameSheet: some View {
@@ -700,21 +705,22 @@ struct SpanPicker: View {
   }
 
   /// The box typed in, used: its frequency (a width for Width), the other end or the width kept where that makes
-  /// sense; a note when it isn't a frequency.
-  private func commit(_ which: Field, quietly: Bool = false) {
+  /// sense; a note when it isn't a frequency (false).
+  @discardableResult
+  private func commit(_ which: Field, quietly: Bool = false) -> Bool {
     let texts: [Field: String] = [.start: startText, .stop: stopText, .centre: centreText, .width: widthText]
-    guard let text = texts[which] else { return }
+    guard let text = texts[which] else { return true }
     guard let hertz = Frequency.parseTyped(text) else {
       fieldProblem = "“\(text)” isn't a frequency"
       if quietly { fill() }
-      return
+      return false
     }
     fieldProblem = nil
     // As it was: nothing to do (and no rounding to move the other end).
     let shown: [Field: Int64] = [
       .start: model.start, .stop: model.stop, .centre: (model.start + model.stop) / 2, .width: model.stop - model.start,
     ]
-    if let now = shown[which], text == Frequency.format(now) { return }
+    if let now = shown[which], text == Frequency.format(now) { return true }
     switch which {
     case .start: model.setSpan(hertz, max(model.stop, hertz + 1))
     case .stop: model.setSpan(min(model.start, hertz - 1), hertz)
@@ -727,6 +733,7 @@ struct SpanPicker: View {
       model.setWidth(hertz, pointer: false)
     }
     fill()
+    return true
   }
 }
 
@@ -845,7 +852,7 @@ struct SpanOverview: View {
           }
           .onEnded { _ in dragFrom = nil }
       )
-      .help("The analyzer's whole range: click to show a part of it below, or drag the outline along")
+      .help("The analyzer's whole range: click to show a part of it in the chart below, or drag the white box along")
     }
     .frame(height: 26)
     .accessibilityLabel("The analyzer's whole range")

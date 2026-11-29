@@ -6,11 +6,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 - With a program feeding the pictures (tinySA Monitor on the RFID bench), the Band menu, Custom Span's Set and
   `tinysa-screen sweep` work: tinySA Screen borrows the analyzer from the program for the few seconds a span takes, as
-  any program can, and the program carries on at the new span. 1.5.0 greyed them out.
+  any program can, and the program carries on at the new span. 1.5.0 refused them.
 - Peaks › The tinySA's Own Markers works with a program feeding the pictures too, and the analyzer's markers and
   tinySA Screen's peaks never show together: the program is told the window's choice and keeps every marker off while
-  tinySA Screen's peaks show; its peaks wait the second or two the program takes. Markers on the analyzer's screen
-  anyway switch the Peaks menu to the tinySA's own markers, so it always says which is on.
+  tinySA Screen's peaks show; tinySA Screen's peaks wait the second or two the program takes. Markers on the
+  analyzer's screen anyway switch the Peaks menu to the tinySA's own markers, so it says which is on. A program that
+  neither follows the choice nor lends the analyzer keeps its markers its own: the choice is grayed out then.
 - Markers turned on at the analyzer while tinySA Screen's peaks show are noticed even when they come on within seconds
   of choosing those peaks. In 1.5.0 such markers, if they stayed, were never noticed, and both showed together.
 - Custom Span:

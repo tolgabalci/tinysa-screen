@@ -315,7 +315,7 @@ public final class Automation: @unchecked Sendable {
   // MARK: Helpers
 
   /// The span a screen's labels say ("START 902.000000MHz … STOP 928.000000MHz"), or nil when they can't be read.
-  static func spanOnScreen(_ latest: (snapshot: Snapshot, time: Date)?) -> SweepRange? {
+  public static func spanOnScreen(_ latest: (snapshot: Snapshot, time: Date)?) -> SweepRange? {
     guard let latest, let graph = Graph.find(on: latest.snapshot), let scale = GraphScale.read(graph, on: latest.snapshot)
     else { return nil }
     return SweepRange(start: scale.start, stop: scale.stop)
@@ -329,7 +329,9 @@ public final class Automation: @unchecked Sendable {
     guard status.settable else {
       let why =
         status.feeder.map { feeder in
-          status.note.map { "\(feeder) can't lend the tinySA now: \($0)" } ?? "the span can be set only on a tinySA Ultra"
+          !status.lends
+            ? "\(feeder) has the tinySA and doesn't lend it: set the span there"
+            : status.note.map { "\(feeder) can't lend the tinySA now: \($0)" } ?? "the span can be set only on a tinySA Ultra"
         } ?? "the span can be set only on a tinySA Ultra on USB here"
       return .failure(.failure("The span can't be set: \(why)"))
     }

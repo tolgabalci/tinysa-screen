@@ -13,8 +13,11 @@ With a debug build, in a folder of its own so a real feeder and its analyzer are
       TINYSA_SCREEN_LIVE_FED_SKIP_SPAN=1 TINYSA_SCREEN_LIVE_FED_CLICK=$H/click .build/debug/tinysa-screen
     kill %1; defaults delete tinysa-screen
 """
+from __future__ import annotations
+
 import json
 import os
+import signal
 import sys
 import time
 
@@ -53,6 +56,7 @@ def wanted() -> bool:
         return True
 
 
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # killed: says "stopped" on its way out, as a feeder should
 images = {True: open(marked, 'rb').read(), False: open(clean, 'rb').read()}
 delay = float(os.environ.get('STANDIN_DELAY', '0'))  # seconds before it follows a new choice, as a real feeder takes
 done = None

@@ -23,10 +23,12 @@ public struct Status: Equatable, Sendable {
   /// What a feeder that follows the window's choice of the analyzer's own markers has done ("on" or "off",
   /// `FeedMarkers`); nil from one that doesn't, or with no feeder.
   public var feederMarkers: String?
+  /// False for a feeder that was asked for the analyzer and didn't lend it.
+  public var lends: Bool
 
   public init(
     source: String, note: String?, controllable: Bool, tunable: Bool = false, instrument: Instrument? = nil,
-    feeder: String? = nil, borrowable: Bool = false, feederMarkers: String? = nil
+    feeder: String? = nil, borrowable: Bool = false, feederMarkers: String? = nil, lends: Bool = true
   ) {
     self.source = source
     self.note = note
@@ -36,6 +38,7 @@ public struct Status: Equatable, Sendable {
     self.feeder = feeder
     self.borrowable = borrowable
     self.feederMarkers = feederMarkers
+    self.lends = lends
   }
 
   /// Whether a span or the analyzer's markers can be set from here: over USB, or by borrowing it from its feeder.
@@ -269,6 +272,8 @@ public final class Session {
   private var feedMarkers: String?
   /// When this app's last borrow ended.
   private var borrowEnded = Date.distantPast
+  /// The process of a feeder that was asked for the analyzer and didn't lend it: not borrowable while it feeds.
+  private var notLending: Int32?
   /// How long a feeder may take to lend the analyzer, and to have it back from tinySA Screen at the latest.
   static let lendWait: TimeInterval = 10
   static let borrowLimit: TimeInterval = 30
@@ -892,7 +897,10 @@ public final class Session {
       }
       if now.timeIntervalSince(asked) > Self.lendWait {
         endBorrow()
-        failJobs("\(name) didn't lend the tinySA within \(Int(Self.lendWait)) seconds: try again")
+        // A feeder that doesn't lend (one written before lending was asked of feeders): not offered again, so spans
+        // and the analyzer's markers say so at once rather than wait for it each time.
+        notLending = feed.pid
+        failJobs("\(name) didn't lend the tinySA within \(Int(Self.lendWait)) seconds: it doesn't lend it")
       }
       return
     }
@@ -903,6 +911,9 @@ public final class Session {
     let queued = queuedAt ?? now
     queuedAt = queued
     switch feed.state {
+    case "holding" where notLending != nil && notLending == feed.pid:
+      queuedAt = nil
+      failJobs("\(name) has the tinySA and doesn't lend it: change it there")
     // Lent to this app a moment ago and not taken back yet: asked again, it stays lent.
     case "holding" where hasUltra(now), "lent" where feed.lentToUs && hasUltra(now):
       if let other = BorrowRequest.current() {
@@ -1020,10 +1031,13 @@ public final class Session {
     // A feeder says what it did with the markers only while it holds the analyzer: through a lend to this app (a span
     // set, say) the last word stands, so the Peaks menu doesn't change meanwhile.
     if feed.state == "holding" || !feed.lentToUs { feedMarkers = feed.markers }
+    if feed.lentToUs || (notLending != nil && notLending != feed.pid) { notLending = nil }  // it lends after all, or another
+    let lends = notLending == nil
     publish(
       Status(
         source: "Pictures from \(name)", note: note, controllable: taps, feeder: name,
-        borrowable: hasUltra(Date()) && (feed.state == "holding" || feed.lentToUs), feederMarkers: feedMarkers))
+        borrowable: lends && hasUltra(Date()) && (feed.state == "holding" || feed.lentToUs), feederMarkers: feedMarkers,
+        lends: lends))
   }
 
   // MARK: Telling the window

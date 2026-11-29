@@ -6,7 +6,9 @@ next to your script, or add this folder to `PYTHONPATH`.
 - `borrow(name)`: use the tinySA for a `with` block while tinySA Screen is open.
 - `Feeder(name)`: keep the tinySA in your program and show its screen in tinySA Screen's window; with `taps=True` the
   window's clicks come back as taps, typed on the analyzer by `pass_taps(live)` (made to be `LiveScreen.picture`'s
-  `between`).
+  `between`). `lend_requested()` names a program asking to borrow the analyzer (tinySA Screen itself, to set a span):
+  lend it. With `markers=True` you follow the window's choice of the analyzer's own markers: `markers_wanted()` reads
+  it, `markers_done(on)` says what you did.
 - `Console()`: the tinySA's USB console (found by its USB name), with `cmd()` and `screen_png()`.
 - `LiveScreen(console)`: the analyzer's screen as it is drawn while it sweeps on its own, for a picture of every sweep
   (`picture()`, `png()`), with commands between sweeps (`cmd()`); `sweep_on(console)` starts the analyzer sweeping

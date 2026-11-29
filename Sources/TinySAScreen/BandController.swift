@@ -132,6 +132,7 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
   private var unavailableReason: String? {
     if status.settable { return nil }
     if let feeder = status.feeder {
+      if !status.lends { return "\(feeder) has the tinySA and doesn't lend it: set its band there" }
       return status.note.map { "\(feeder) can't lend the tinySA now: \($0)" } ?? "Bands need a tinySA Ultra"
     }
     if status.controllable { return "Bands need a tinySA Ultra" }
@@ -141,7 +142,7 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
   /// What Set does while a feeder has the analyzer, said under the picker's buttons; nil over USB.
   private var borrowNote: String? {
     guard !status.tunable, status.borrowable, let feeder = status.feeder else { return nil }
-    return "\(feeder) has the tinySA: Set borrows it for a few seconds."
+    return "\(feeder) has the tinySA: Set Span on tinySA borrows it for a few seconds."
   }
 
   func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -164,7 +165,10 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
   /// feeder has it (else the last one set here).
   @objc func chooseSpan(_ sender: Any?) {
     guard status.tunable else {
-      openPicker(at: screenSpan() ?? lastSpan, cantSet: unavailableReason)
+      spanOnScreen { [weak self] span in
+        guard let self else { return }
+        self.openPicker(at: span ?? self.lastSpan, cantSet: self.unavailableReason)
+      }
       return
     }
     busy = true
@@ -182,6 +186,28 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
   /// The last span set or read here.
   private var lastSpan: SweepRange?
+
+  /// The span the screen's labels say, while a feeder has the analyzer: the peak hold's reading when it has one, else
+  /// the latest picture's labels read now (off the main thread, 2 s at most: the Mac's first read after an update
+  /// takes longer), else nil.
+  private func spanOnScreen(_ done: @escaping (SweepRange?) -> Void) {
+    if let span = screenSpan() { return done(span) }
+    busy = true
+    let recorder = session.recorder
+    var answered = false
+    func answer(_ span: SweepRange?) {
+      guard !answered else { return }
+      answered = true
+      busy = false
+      if let span { lastSpan = span }
+      done(span)
+    }
+    DispatchQueue.global(qos: .userInitiated).async {
+      let span = Automation.spanOnScreen(recorder.latestSnapshot())
+      DispatchQueue.main.async { answer(span) }
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { answer(nil) }
+  }
 
   private func openPicker(at span: SweepRange?, cantSet: String?) {
     SpanPickerWindow.show(
@@ -233,9 +259,12 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
   /// Reads the analyzer's span and saves it under a name the user gives: from the screen's labels while a feeder has
   /// the analyzer, when they've been read.
   @objc private func saveCurrentSpan(_ sender: Any?) {
-    if !status.tunable, let span = screenSpan() {
-      lastSpan = span
-      askName(for: span)
+    if !status.tunable {
+      spanOnScreen { [weak self] span in
+        guard let self else { return }
+        if let span { return self.askName(for: span) }
+        self.view.flash("The span couldn't be read from the screen: try again once it shows")
+      }
       return
     }
     busy = true

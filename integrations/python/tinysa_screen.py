@@ -168,7 +168,8 @@ class Feeder:
 
     def markers_done(self, on: bool) -> None:
         """Says what you did with the markers after `markers_wanted()` (True: on as you like, False: every one off), in
-        state.json while holding: the window takes markers on its picture for its choice's only once you have."""
+        state.json while holding: the window counts markers in your pictures as turned on at the analyzer only once
+        you have."""
         if self._markers_done != on:
             self._markers_done = on
             self.state('holding')

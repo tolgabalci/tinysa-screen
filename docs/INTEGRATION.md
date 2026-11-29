@@ -171,13 +171,13 @@ with Feeder('Band Monitor', taps=True) as feeder:
 
 ### Lending the analyzer to tinySA Screen
 
-tinySA Screen sets a span (the Band menu, Custom Span's Set, `tinysa-screen sweep`) by borrowing the analyzer from you
+tinySA Screen sets a span (the Band menu, Custom Span's Set Span on tinySA, `tinysa-screen sweep`) by borrowing the analyzer from you
 for a few seconds, the way any program [borrows](#borrowing) it. The same goes for the analyzer's own markers, if you
 don't follow the window's choice of them ([below](#the-analyzers-markers)). It writes its note to `~/.tinysa-busy`
 ("PID tinySA Screen"), created only where no other program's note stands, and waits for another running program's
 note to go first. Lend it as you would to anyone:
 
-1. Release a touch you were given, and let a number keypad left open go (its erase key).
+1. Release a touch you were given, and close a number keypad left open (tap its erase key).
 2. Stop the live screen, say `"state": "lent", "program": "tinySA Screen"`, and close the port.
 3. tinySA Screen opens the port, retrying while you finish. It sets the span, shows the analyzer in its window for
    about a second, closes the port and removes its note.
@@ -185,7 +185,9 @@ note to go first. Lend it as you would to anyone:
 
 tinySA Screen waits up to 10 seconds for you to lend the analyzer, and gives it back within 30 seconds at most. If a
 keypad is open on the analyzer when it gets it, it says so and gives the analyzer back at once, as the analyzer refuses
-a span then. With tinySA Monitor on the bench, its pictures showed the new span 9 to 12 seconds after Set, and the
+a span then. A feeder should lend: one that doesn't is noticed the first time it doesn't, and tinySA Screen then says
+it can't set a span or the analyzer's markers. With tinySA Monitor on the bench, its pictures showed the new span 9 to
+12 seconds after Set Span on tinySA, and the
 window showed the analyzer itself for the few seconds tinySA Screen had it. With the Python helpers,
 `feeder.lend_requested()` names the program that asked, and `example_feeder.py` lends.
 
@@ -196,7 +198,7 @@ feeder that places markers of its own can follow that choice. tinySA Screen writ
 window opens and whenever it changes, replacing the file in one step:
 
 - `off`: the window shows its own peaks, or none. While `watching` is fresh, turn every marker off (yours, and any
-  another program left on) and place none.
+  that another program left on) and place none.
 - `on`: the user chose Peaks › The tinySA's Own Markers. Show your markers as you like.
 - No file, or anything but `off`, is `on`, which is what windows from before 1.6.0 expect.
 

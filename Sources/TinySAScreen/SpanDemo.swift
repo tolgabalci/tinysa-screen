@@ -234,6 +234,22 @@
             BandListWindow.shared.show(device: device)
           }
         ),
+        (
+          // Last, as it closes the picker: Return in a box with nothing new typed sets the span, as Return elsewhere.
+          "20-return-sets",
+          {
+            let start = boxes()[0]
+            picker.window.makeFirstResponder(start)
+            if let press = NSEvent.keyEvent(
+              with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+              windowNumber: picker.window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+              isARepeat: false, keyCode: 36)
+            {
+              picker.window.sendEvent(press)
+            }
+            print("Return with nothing typed: picker open \(SpanPickerWindow.shown != nil) (want false)")
+          }
+        ),
       ]
       func event(_ type: NSEvent.EventType, _ point: NSPoint, _ keys: NSEvent.ModifierFlags = []) -> NSEvent? {
         NSEvent.mouseEvent(

@@ -703,9 +703,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   private var ownMarkersUnavailable: String {
     if let feeder = status.feeder {
+      if !status.lends { return "\(feeder) has the tinySA and doesn't lend it: its markers are its own" }
       return status.note.map { "\(feeder) can't lend the tinySA now: \($0)" } ?? "The tinySA's own markers need a tinySA Ultra"
     }
-    return "The tinySA's own markers need a tinySA Ultra on USB here, or lent by the program that feeds its pictures"
+    return "The tinySA's own markers need a tinySA Ultra on USB here, or one lent by the program that feeds its pictures"
   }
 
   /// Until when markers on the analyzer's screen are taken for ones just turned off, not ones turned on there.
@@ -743,7 +744,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     Preferences.peakHold = false
     Preferences.analyzerMarkers = true
     FeedMarkers.want(true)
-    view.flash("The tinySA's own markers are on, so tinySA Screen's peaks are off. Peaks › Labels brings them back.")
+    view.flash(
+      "The tinySA's own markers are on, so tinySA Screen's peaks are off. Peaks › Labels Above the Peaks brings them back.")
   }
 
   @objc func togglePeakHold(_ sender: Any?) {
@@ -846,7 +848,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// it's on (at twice the screen's size then, so its words can be read), unless Settings leaves it out.
   private func screenshot() -> CGImage? {
     guard let image else { return nil }
-    guard Preferences.screenshotPeaks, Preferences.peakHold, status.instrument != .nanoVNA,
+    guard Preferences.screenshotPeaks, Preferences.peakHold, status.instrument != .nanoVNA, !feederMarkersStillOn,
       let state = peakHold.state, let screen = Snapshot(image)
     else { return image }
     let options = GIFOptions(scale: 2, showsDate: false, showsTime: false, peaks: Preferences.peakLook)

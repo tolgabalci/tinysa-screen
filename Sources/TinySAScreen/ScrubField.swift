@@ -12,8 +12,11 @@ struct ScrubField: NSViewRepresentable {
   var help: String
   /// The box began or ended being typed in.
   var editing: (Bool) -> Void
-  /// Return pressed, or the typing ended (Tab, a click elsewhere): `true` for Return.
-  var commit: (_ returnPressed: Bool) -> Void
+  /// Return pressed, or the typing ended (Tab, a click elsewhere): `true` for Return. False when what was typed
+  /// couldn't be used (the box keeps it, to be put right).
+  var commit: (_ returnPressed: Bool) -> Bool
+  /// Return with nothing new typed in the box: what Return does elsewhere in the window (Set).
+  var submit: () -> Void
   /// Escape: what was typed put back.
   var revert: () -> Void
   /// Dragged `dx` points from where the drag began (right is positive), with these keys held; `nil` when it ends.
@@ -84,7 +87,7 @@ struct ScrubField: NSViewRepresentable {
         reverting = false
         parent.revert()  // Escape, or nothing typed: the box as the span is
       } else {
-        parent.commit(false)
+        _ = parent.commit(false)
       }
       typed = false
       parent.editing(false)
@@ -94,8 +97,12 @@ struct ScrubField: NSViewRepresentable {
       switch selector {
       case #selector(NSResponder.insertNewline(_:)):
         parent.text = control.stringValue
-        if typed { parent.commit(true) }
-        typed = false  // used: the box follows the span again until more is typed
+        guard typed else {
+          parent.submit()  // nothing new typed: Return as elsewhere in the window
+          return true
+        }
+        // Used: the box follows the span again until more is typed. Not a frequency: kept, to be put right.
+        if parent.commit(true) { typed = false }
         textView.selectAll(nil)  // still in the box, ready for another
         return true
       case #selector(NSResponder.cancelOperation(_:)):

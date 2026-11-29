@@ -165,14 +165,15 @@ chooses how they show, and ⌥⌘P turns it on and off:
   1  11:09:21 PM  911.27 MHz  −55 dBm
   ```
 - **A list beside the screen**: every peak since the app started, a row each with its number, time, frequency and
-  level, newest at the bottom. A peak no longer held stays, greyed. Point at a row and its peak gets a ring on the
+  level, newest at the bottom. A peak no longer held stays, grayed. Point at a row and its peak gets a ring on the
   screen. **Save** writes the list as a CSV file for a spreadsheet.
 - **The tinySA's own markers**: the analyzer's markers on its highest peaks, with their readouts in green at the top
   of its screen, just as on the analyzer itself, and tinySA Screen's peaks off. Choosing any of the others turns the
   analyzer's markers off again, so the two never show at once, and the menu always says which is on. Turn markers on
   at the analyzer while tinySA Screen's peaks show and the app steps aside the same way; the Peaks menu brings its own
   back. With a program feeding the pictures, as tinySA Monitor does on an RFID bench, the program is told the choice:
-  its markers show only when you choose these, and are all off while tinySA Screen's peaks show.
+  its markers show only when you choose these, and are all off while tinySA Screen's peaks show. A program that
+  neither follows the choice nor lends the analyzer keeps its markers its own, and this choice is grayed out.
 
 ![tinySA Screen with the peak list beside the screen](docs/images/window-list.jpg)
 
