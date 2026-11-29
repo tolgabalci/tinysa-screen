@@ -86,12 +86,172 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   }
 }
 
+extension ControlRequest {
+  /// The fields a request can have: its properties' names, as its JSON spells them.
+  public static let fields: Set<String> = Set(Mirror(reflecting: ControlRequest(command: "")).children.compactMap(\.label))
+
+  /// The fields every request may carry (who asks, in which session, its ref, how long it may wait), and those each
+  /// command takes besides: any other is a mistake named in the reply, never quietly left out.
+  static let common: Set<String> = ["command", "name", "session", "ref", "wait", "pid"]
+  static let strip: Set<String> = [
+    "output", "scale", "date", "time", "speed", "fps", "minPlaying", "peaks", "elapsed", "progress", "speedIndicator",
+    "caption", "peakHold",
+  ]
+  static let takes: [String: Set<String>] = [
+    "record": strip.union(["seconds", "start", "stop", "restore"]),
+    "record-start": strip.union(["id"]),
+    "record-stop": ["id"],
+    "clear-peaks": ["id"],
+    "capture": strip.union(["seconds"]),
+    "screenshot": ["output", "scale", "peaks"],
+    "sweep": ["start", "stop"],
+    "peaks": ["seconds", "count", "follow", "events", "peakHold"],
+    "send": ["lines"],
+    "escape": [],
+    "picture": ["sweeps", "every"],
+    "session": ["hold", "purpose", "closeAtEnd"],
+    "hold": ["hold"],
+    "purpose": ["purpose"],
+    "on-end": ["lines"],
+    "close": [],
+    "status": [],
+    "version": [],
+  ]
+
+  /// A request read from its line of JSON, strictly: a field no request has (a typo, or one only a newer tinySA
+  /// Screen knows) or a value of the wrong kind is a usage failure naming the field, with the request's ref. Two
+  /// spellings programs used are taken too: "text" for purpose's words, and "fps": "full" (every frame).
+  public static func parse(_ line: String) -> Result<ControlRequest, ControlReply> {
+    let data = Data(line.trimmingCharacters(in: .whitespaces).utf8)
+    guard var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+      return .failure(
+        .failure("Not a request: send one line of JSON, such as {\"command\": \"status\"}", code: .usage))
+    }
+    let ref = object["ref"] as? String
+    func problem(_ field: String, _ message: String) -> Result<ControlRequest, ControlReply> {
+      var reply = ControlReply.failure("\(field): \(message)", code: .usage)
+      reply.field = field
+      reply.ref = ref
+      return .failure(reply)
+    }
+    if let text = object.removeValue(forKey: "text"), object["purpose"] == nil { object["purpose"] = text }
+    if object["fps"] as? String == "full" { object["fps"] = nil }
+    for key in object.keys.sorted() where !fields.contains(key) {
+      let near = fields.first { $0.lowercased() == key.lowercased() } ?? fields.sorted().first { distance($0, key) <= 2 }
+      return problem(
+        key, "no request has this field" + (near.map { " (\($0)?)" } ?? "")
+          + ": a typo, or one a newer tinySA Screen knows")
+    }
+    guard object["command"] is String else { return problem("command", "which request, as text: \"status\", say") }
+    do {
+      let clean = try JSONSerialization.data(withJSONObject: object)
+      return .success(try JSONDecoder().decode(ControlRequest.self, from: clean))
+    } catch let DecodingError.typeMismatch(type, context) {
+      let field = context.codingPath.first?.stringValue ?? "?"
+      return problem(field, "should be " + (hints[field] ?? kind(type)))
+    } catch let DecodingError.valueNotFound(type, context) {
+      let field = context.codingPath.first?.stringValue ?? "?"
+      return problem(field, "should be " + (hints[field] ?? kind(type)))
+    } catch {
+      return problem("?", "can't be read: \(error.localizedDescription)")
+    }
+  }
+
+  /// What a field wants, said better than its type does.
+  private static let hints = [
+    "fps": "a whole number from 1 to 10, or \"full\" (every frame)", "scale": "1 or 2",
+    "lines": "a list of console commands, as text", "count": "a whole number from 1 to 9",
+  ]
+
+  private static func kind(_ type: Any.Type) -> String {
+    switch type {
+    case is Bool.Type: return "true or false"
+    case is Int.Type, is Int32.Type, is Int64.Type: return "a whole number"
+    case is Double.Type: return "a number"
+    case is String.Type: return "text"
+    case is [String].Type: return "a list of text"
+    default: return "something else"
+    }
+  }
+
+  /// How many letters one would change to make the other (for "did you mean").
+  static func distance(_ a: String, _ b: String) -> Int {
+    let a = Array(a.lowercased()), b = Array(b.lowercased())
+    guard !a.isEmpty, !b.isEmpty else { return max(a.count, b.count) }
+    var row = Array(0...b.count)
+    for i in 1...a.count {
+      var previous = row[0]
+      row[0] = i
+      for j in 1...b.count {
+        let next = row[j]
+        row[j] = min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] == b[j - 1] ? 0 : 1))
+        previous = next
+      }
+    }
+    return row[b.count]
+  }
+
+  /// What's wrong with the request as asked, before anything is done: a field the command doesn't take, a value out of
+  /// range, a span half given. The same checks for the command line, the socket and every other way in: the field
+  /// named (`problem.field`) and why.
+  public func problem() -> (field: String, message: String)? {
+    let given = Set(
+      Mirror(reflecting: self).children.compactMap { child -> String? in
+        guard let label = child.label, label != "command" else { return nil }
+        let mirror = Mirror(reflecting: child.value)
+        return mirror.displayStyle == .optional && mirror.children.isEmpty ? nil : label  // nil: not given
+      })
+    if let takes = Self.takes[command] {
+      for field in given.sorted() where !Self.common.contains(field) && !takes.contains(field) {
+        return (field, "doesn't go with \(command)")
+      }
+    }
+    if let speed, !(1...20).contains(speed) { return ("speed", "1 to 20") }
+    if let fps, !(1...10).contains(fps) { return ("fps", "1 to 10, or \"full\" (every frame, as without it)") }
+    if let minPlaying, minPlaying < 0 { return ("minPlaying", "0 or more seconds") }
+    if let caption, caption != "purpose" { return ("caption", "\"purpose\"") }
+    if let peakHold, peakHold < 0 { return ("peakHold", "seconds, 0 for until cleared") }
+    if let count, !(1...9).contains(count) { return ("count", "1 to 9") }
+    if let scale, ![1, 2].contains(scale) { return ("scale", "1 or 2") }
+    if let sweeps, sweeps < 0 { return ("sweeps", "0 or more") }
+    if let every, every < 0 { return ("every", "0 or more seconds") }
+    if let wait, wait < 0 { return ("wait", "0 or more seconds") }
+    if let seconds {
+      switch command {
+      case "record" where seconds < 1: return ("seconds", "at least 1")
+      case "capture" where !(1...FrameRecorder.longestAllowed).contains(seconds):
+        return ("seconds", "1 to \(Int(FrameRecorder.longestAllowed))")
+      case "peaks" where follow == nil && !(1...600).contains(seconds):
+        return ("seconds", "1 to 600 (peaks followed: as long as asked)")
+      case "peaks" where seconds < 1: return ("seconds", "at least 1")
+      default: break
+      }
+    }
+    if (start == nil) != (stop == nil) { return (start == nil ? "start" : "stop", "a span needs both a start and a stop") }
+    if let start, let stop, !(start >= 0 && start < stop) { return ("start", "the span's start must be below its stop") }
+    if events == true, follow == nil { return ("events", "goes with follow") }
+    return nil
+  }
+
+  /// `problem()` as a reply, with the request's ref.
+  public func validate() -> ControlReply? {
+    guard let (field, message) = problem() else { return nil }
+    var reply = ControlReply.failure("\(field): \(message)", code: .usage)
+    reply.field = field
+    reply.ref = ref
+    return reply
+  }
+}
+
 /// The reply: one JSON object on one line. `ok` says whether it worked, `error` why not.
 public struct ControlReply: Codable, Equatable, Sendable {
   public var ok: Bool
   public var error: String?
-  /// Why it failed, for programs: a word that stays the same from version to version (`ControlReply.Code`).
+  /// Why it failed, for programs: a word that stays the same from version to version (`ControlReply.Code`); the
+  /// request's field that was wrong (usage); whether asking again later can work (busy, held, keypad, timeout).
   public var code: String?
+  public var field: String?
+  public var retry: Bool?
   /// The file written, its size, what it holds.
   public var file: String?
   public var bytes: Int?
@@ -227,6 +387,11 @@ public struct ControlReply: Codable, Equatable, Sendable {
     case failed
     /// What this analyzer can't do (a span on an original tinySA, a NanoVNA's markers).
     case unsupported
+    /// Given up because the asking program went away or was stopped (Control-C), or the session ended meanwhile.
+    case cancelled
+
+    /// Whether the same request can work if asked again later, as is: what a program waits and retries on.
+    public var retryable: Bool { [.busy, .held, .keypad, .timeout].contains(self) }
   }
 
   /// The session protocol's version, in each hello: a program can tell what it talks to.
@@ -239,6 +404,7 @@ public struct ControlReply: Codable, Equatable, Sendable {
     var reply = self
     let isEvent = event.map(Self.events.contains) == true
     if reply.type == nil { reply.type = isEvent ? "event" : "reply" }
+    if reply.retry == nil, !reply.ok, reply.code.flatMap(Code.init(rawValue:))?.retryable == true { reply.retry = true }
     if reply.t == nil { reply.t = (Date().timeIntervalSince1970 * 1000).rounded() / 1000 }
     if let event, isEvent {
       // An event isn't a reply: no "ok", so a program pairing replies with its requests never takes one for one.
@@ -397,9 +563,8 @@ public final class ControlServer: @unchecked Sendable {
         defer { close(client) }
         let out = ConnectionWriter(fd: client)
         let reply: ControlReply
-        if let line = ControlClient.readLine(client, timeout: 5),
-          let request = try? JSONDecoder().decode(ControlRequest.self, from: Data(line.utf8))
-        {
+        let read = ControlClient.readLine(client, timeout: 5).map(ControlRequest.parse)
+        if case .success(let request) = read {
           // An asker that closed only its sending side still waits for the reply: once that's known, it's open.
           let halfClosed = Latch()
           reply = out.keepingAlive(every: keepAlive) {
@@ -417,8 +582,10 @@ public final class ControlServer: @unchecked Sendable {
               },
               { line in out.write(line.line() + "\n") })
           }
+        } else if case .failure(let problem) = read {
+          reply = problem
         } else {
-          reply = .failure("Not a request: send one line of JSON, such as {\"command\": \"status\"}")
+          reply = .failure("Not a request: send one line of JSON, such as {\"command\": \"status\"}", code: .usage)
         }
         out.write(reply.line() + "\n")
       }

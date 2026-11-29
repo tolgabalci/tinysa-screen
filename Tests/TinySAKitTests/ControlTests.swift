@@ -92,6 +92,101 @@ final class ControlTests: XCTestCase {
     XCTAssertTrue(closed.error?.contains("closed before answering") == true, closed.error ?? "")
   }
 
+  /// Requests are read strictly: a field no request has is named (with the likely one meant), a value of the wrong
+  /// kind too, the request's ref kept; "text" is purpose's words and "fps": "full" every frame, as programs wrote them.
+  func testRequestsAreReadStrictly() throws {
+    func problem(_ line: String) -> ControlReply? {
+      if case .failure(let reply) = ControlRequest.parse(line) { return reply }
+      return nil
+    }
+    let typo = try XCTUnwrap(problem(#"{"command":"record-start","minplaying":3,"ref":"a"}"#))
+    XCTAssertEqual(typo.code, "usage")
+    XCTAssertEqual(typo.field, "minplaying")
+    XCTAssertEqual(typo.ref, "a")
+    XCTAssertTrue(typo.error?.contains("minPlaying?") == true, typo.error ?? "")
+    XCTAssertEqual(problem(#"{"command":"status","colour":"red"}"#)?.field, "colour")
+    let kind = try XCTUnwrap(problem(#"{"command":"record-start","fps":"fast","ref":"b"}"#))
+    XCTAssertEqual(kind.field, "fps")
+    XCTAssertEqual(kind.ref, "b")
+    XCTAssertTrue(kind.error?.contains("full") == true, kind.error ?? "")
+    XCTAssertEqual(problem(#"{"command":"send","lines":"version"}"#)?.field, "lines")
+    XCTAssertEqual(problem(#"{"seconds":3}"#)?.field, "command")
+    XCTAssertEqual(problem("not json")?.code, "usage")
+    XCTAssertEqual(try ControlRequest.parse(#"{"command":"purpose","text":"step 2"}"#).get().purpose, "step 2")
+    XCTAssertEqual(
+      try ControlRequest.parse(#"{"command":"purpose","text":"no","purpose":"yes"}"#).get().purpose, "yes",
+      "purpose itself wins")
+    let full = try ControlRequest.parse(#"{"command":"record-start","fps":"full","output":"/tmp/a.gif"}"#).get()
+    XCTAssertNil(full.fps, "every frame")
+    XCTAssertEqual(try ControlRequest.parse(#"  {"command":"status","ref":"r"}"#).get().ref, "r", "spaces before it")
+  }
+
+  /// The checks every way in makes before anything is done: a field the command doesn't take, a value out of range, a
+  /// span half given or upside down; the field named, the ref kept.
+  func testRequestsAreCheckedTheSameEveryWayIn() {
+    func field(_ request: ControlRequest) -> String? { request.validate()?.field }
+    XCTAssertNil(field(ControlRequest(command: "record", seconds: 30, output: "/tmp/a.gif")))
+    XCTAssertEqual(field(ControlRequest(command: "version", seconds: 3)), "seconds")
+    XCTAssertEqual(field(ControlRequest(command: "screenshot", output: "/tmp/a.png", date: false)), "date")
+    XCTAssertEqual(field(ControlRequest(command: "record", seconds: 0.5, output: "/tmp/a.gif")), "seconds")
+    XCTAssertNil(field(ControlRequest(command: "record", seconds: 9000, output: "/tmp/a.gif")), "no upper limit")
+    XCTAssertEqual(field(ControlRequest(command: "capture", seconds: 301, output: "/tmp/a.gif")), "seconds")
+    XCTAssertEqual(field(ControlRequest(command: "peaks", seconds: 900)), "seconds")
+    var follow = ControlRequest(command: "peaks", seconds: 3600)
+    follow.follow = true
+    XCTAssertNil(field(follow), "followed: as long as asked")
+    XCTAssertEqual(field(ControlRequest(command: "sweep", start: 902_000_000)), "stop")
+    XCTAssertEqual(field(ControlRequest(command: "sweep", start: 928_000_000, stop: 902_000_000)), "start")
+    var fast = ControlRequest(command: "record-start", output: "/tmp/a.gif")
+    fast.speed = 30
+    XCTAssertEqual(field(fast), "speed")
+    var events = ControlRequest(command: "peaks")
+    events.events = true
+    XCTAssertEqual(field(events), "events")
+    var common = ControlRequest(command: "status")
+    common.name = "x.py"
+    common.wait = 5
+    common.ref = "r1"
+    common.session = "s"
+    XCTAssertNil(field(common), "who asks, in which session, its ref, a wait: on any request")
+    var wrong = ControlRequest(command: "status", count: 3)
+    wrong.ref = "r2"
+    XCTAssertEqual(wrong.validate()?.ref, "r2")
+    XCTAssertEqual(
+      Set(ControlRequest.takes.keys), Set(Automation.commands), "every command says what it takes")
+  }
+
+  /// Failures a program can retry say so; a cancelled request has its own code.
+  func testRetryableFailuresSaySo() throws {
+    func object(_ reply: ControlReply) throws -> [String: Any] {
+      try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(reply.line().utf8)) as? [String: Any])
+    }
+    for code in [ControlReply.Code.busy, .held, .keypad, .timeout] {
+      XCTAssertEqual(try object(.failure("x", code: code))["retry"] as? Bool, true, code.rawValue)
+    }
+    for code in [ControlReply.Code.usage, .unavailable, .refused, .failed, .cancelled, .unanswered] {
+      XCTAssertNil(try object(.failure("x", code: code))["retry"], code.rawValue)
+    }
+    XCTAssertNil(try object(ControlReply(ok: true))["retry"])
+  }
+
+  /// The socket reads requests as strictly, and says what was wrong.
+  func testTheSocketSaysWhichFieldIsWrong() throws {
+    let path = folder.appendingPathComponent("control.sock")
+    let server = ControlServer(path: path) { _, _, _ in ControlReply(ok: true) }
+    try server.start()
+    defer { server.stop() }
+    let fd = try ControlClient.connect(path)
+    defer { close(fd) }
+    ControlClient.write(#"{"command":"status","sekonds":3,"ref":"q"}"# + "\n", to: fd)
+    let line = try XCTUnwrap(ControlClient.readLine(fd, timeout: 5))
+    let reply = try XCTUnwrap(ControlReply.decode(line))
+    XCTAssertEqual(reply.code, "usage")
+    XCTAssertEqual(reply.field, "sekonds")
+    XCTAssertEqual(reply.ref, "q")
+    XCTAssertTrue(reply.error?.contains("seconds?") == true, reply.error ?? "")
+  }
+
   /// A long request sees the asker go away.
   func testServerSeesTheAskerLeave() throws {
     let path = folder.appendingPathComponent("control.sock")
@@ -243,7 +338,8 @@ final class ControlTests: XCTestCase {
     let automation = Automation(session: Session(), isApp: false, version: "test")
     automation.pictureWait = 0.2
     XCTAssertEqual(
-      automation.handle(ControlRequest(command: "sweep", start: 5, stop: 1)).error, "The span's start must be below its stop")
+      automation.handle(ControlRequest(command: "sweep", start: 5, stop: 1)).error,
+      "start: the span's start must be below its stop")
     XCTAssertEqual(automation.handle(ControlRequest(command: "sweep")).error, "No picture: Starting…")
   }
 

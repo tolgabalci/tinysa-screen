@@ -262,6 +262,11 @@ enum CommandLineTool {
       return fail("Where to save it: --output FILE")
     }
     if request.hold == true, !(command == "send" && stdin) { return fail("--hold goes with send --stdin (a session)") }
+    // The checks every way in makes (the socket's too), named as the options are here; a session's options are its own.
+    if !stdin, let (field, message) = request.problem() {
+      let flag = flags[field] ?? field
+      return fail(message.hasPrefix("doesn't") ? "\(flag) \(message)" : "\(flag): \(message)")
+    }
     // The window opened first when asked (without the focus), so the request goes through it.
     var opened = false
     if show {
@@ -415,12 +420,12 @@ enum CommandLineTool {
       if text.isEmpty { continue }
       var request: ControlRequest
       if text.hasPrefix("{") {
-        guard let data = text.data(using: .utf8), let parsed = try? JSONDecoder().decode(ControlRequest.self, from: data)
-        else {
-          out.line(.failure("Not a request tinySA Screen reads: \(text)", code: .usage))
+        switch ControlRequest.parse(text) {
+        case .success(let parsed): request = parsed
+        case .failure(let problem):
+          out.line(problem)  // naming the field, with the request's ref
           continue
         }
-        request = parsed
         if let output = request.output { request.output = absolute(output) }
       } else {
         request = ControlRequest(command: "send", lines: [text])
@@ -465,6 +470,16 @@ enum CommandLineTool {
     }
     return 0
   }
+
+  /// The option that sets each field of a request, for the shared checks' messages.
+  static let flags: [String: String] = [
+    "seconds": "--seconds", "output": "--output", "scale": "--small or --sharp", "date": "--no-date",
+    "time": "--no-time", "name": "--name", "start": "--start", "stop": "--stop", "restore": "--keep-span",
+    "count": "--count", "lines": "the commands", "hold": "--hold", "purpose": "--purpose", "wait": "--wait",
+    "speed": "--speed", "fps": "--fps", "minPlaying": "--min-playing", "peaks": "--peaks or --no-peaks", "id": "--id",
+    "elapsed": "--no-elapsed", "progress": "--no-progress", "speedIndicator": "--no-speed", "caption": "--caption",
+    "follow": "--follow", "events": "--events", "peakHold": "--peak-hold", "closeAtEnd": "--close-after",
+  ]
 
   /// Options that take a value (the word after them is theirs, not a command).
   static let valued: Set<String> = [

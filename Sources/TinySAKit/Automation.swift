@@ -49,6 +49,8 @@ public final class Automation: @unchecked Sendable {
     _ request: ControlRequest, cancelled: () -> Bool = { false },
     send line: @escaping (ControlReply) -> Bool = { _ in true }
   ) -> ControlReply {
+    // A request asked wrongly fails before anything is done, naming the field (`ControlRequest.problem`).
+    if let problem = request.validate() { return problem }
     // A request that would change the analyzer while another program holds it, or the person keeps it, waits or is
     // refused (`admit`).
     // (A session's hold, being made or taken in one, is let in as it's taken.)
@@ -259,11 +261,11 @@ public final class Automation: @unchecked Sendable {
     // The reply first (it follows now), then its lines as events, numbered as a session's are, then peaks.ended.
     var first = ControlReply(ok: true)
     first.ref = request.ref
-    guard send(first) else { return .failure("Cancelled") }
+    guard send(first) else { return .failure("Cancelled", code: .cancelled) }
     var numbers = EventNumbers()
     let end = request.seconds.map { Date().addingTimeInterval($0) }
     while !cancelled(), end.map({ Date() < $0 }) ?? true {
-      for line in queue.take() where !send(numbers.next(line)) { return .failure("Cancelled") }
+      for line in queue.take() where !send(numbers.next(line)) { return .failure("Cancelled", code: .cancelled) }
       Thread.sleep(forTimeInterval: 0.1)
     }
     for line in queue.take() { _ = send(numbers.next(line)) }
@@ -436,7 +438,7 @@ public final class Automation: @unchecked Sendable {
         told = why
         sessions.queue(Self.waiting(request, for: why, holder: holder), for: mine)
       }
-      if cancelled() { return .failure("Cancelled", code: .failed) }
+      if cancelled() { return .failure("Cancelled", code: .cancelled) }
       Thread.sleep(forTimeInterval: 0.2)
     }
   }
@@ -752,7 +754,7 @@ public final class Automation: @unchecked Sendable {
         if touches >= 24 || Date().timeIntervalSince(started) > 15 {
           return .failure("The tinySA's screen didn't come back to its graph", code: .failed)
         }
-        if cancelled() { return .failure("Cancelled", code: .failed) }
+        if cancelled() { return .failure("Cancelled", code: .cancelled) }
         guard let (x, y) = state.escapeTap(on: screen) else { return .failure("Nothing to tap", code: .failed) }
         session.touch(x: x, y: y)
         session.release(x: x, y: y)
@@ -843,7 +845,7 @@ public final class Automation: @unchecked Sendable {
       if cancelled() {
         discard(recording)
         announce?("Recording for \(name) cancelled")
-        return .failure("Cancelled")
+        return .failure("Cancelled", code: .cancelled)
       }
       let note = session.status.note
       if note != lastNote {
@@ -1107,7 +1109,8 @@ public final class Automation: @unchecked Sendable {
   private func capture(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
     guard isApp else {
       return .failure(
-        "tinySA Screen isn't open: capture saves the seconds its window keeps. Open the app, or use record.")
+        "tinySA Screen isn't open: capture saves the seconds its window keeps. Open the app, or use record.",
+        code: .unavailable)
     }
     let output: URL
     switch Self.output(request.output) {
@@ -1273,7 +1276,7 @@ public final class Automation: @unchecked Sendable {
     while Date() < end {
       if cancelled() {
         session.removeFrameHandler(token)
-        return .failure("Cancelled")
+        return .failure("Cancelled", code: .cancelled)
       }
       Thread.sleep(forTimeInterval: min(0.1, max(0, end.timeIntervalSinceNow)))
     }
@@ -1283,7 +1286,7 @@ public final class Automation: @unchecked Sendable {
     // labels still unread are read once more from the latest frame.
     let watched = Date()
     let (held, stillReading) = hold.labelsRead(by: watched.addingTimeInterval(Self.labelsWait), cancelled: cancelled)
-    if cancelled() { return .failure("Cancelled") }
+    if cancelled() { return .failure("Cancelled", code: .cancelled) }
     guard let state = held else { return .failure("No graph on the screen: a menu over it?", code: .unavailable) }
     var reply = ControlReply(ok: true)
     reply.source = session.status.source
@@ -1410,7 +1413,7 @@ public final class Automation: @unchecked Sendable {
     let deadline = Date().addingTimeInterval(pictureWait)
     while true {
       if session.status.note == nil, session.recorder.hasSnapshot { return nil }
-      if cancelled() { return .failure("Cancelled") }
+      if cancelled() { return .failure("Cancelled", code: .cancelled) }
       if Date() > deadline {
         return .failure("No picture: \(session.status.note ?? "nothing came from the tinySA")", code: .unavailable)
       }
