@@ -6,6 +6,8 @@ import SwiftUI
 /// typed and stays in the box; Escape puts the box back as it was; Tab or a click elsewhere uses it and moves on.
 struct ScrubField: NSViewRepresentable {
   @Binding var text: String
+  /// What the box is, for VoiceOver ("Start").
+  var name: String
   var prompt: String
   var help: String
   /// The box began or ended being typed in.
@@ -30,6 +32,8 @@ struct ScrubField: NSViewRepresentable {
     field.delegate = context.coordinator
     field.placeholderString = prompt
     field.toolTip = help
+    field.setAccessibilityLabel(name)
+    field.setAccessibilityHelp(help)
     field.stringValue = text
     field.scrubbed = { dx, keys in context.coordinator.parent.scrub(dx, keys) }
     return field

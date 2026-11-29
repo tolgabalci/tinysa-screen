@@ -545,7 +545,9 @@ struct SpanPicker: View {
 
   private func frequencyField(_ text: Binding<String>, _ which: Field) -> some View {
     ScrubField(
-      text: text, prompt: "915 MHz",
+      text: text,
+      name: [Field.start: "Start", .stop: "Stop", .centre: "Center", .width: "Width"][which] ?? "",
+      prompt: "915 MHz",
       help: "Drag left or right to change it, or click to type: 915 (MHz), 2.4 (GHz), 433.92 MHz, 100 kHz. Return uses it.",
       editing: { on in
         if on {
