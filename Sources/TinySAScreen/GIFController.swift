@@ -117,8 +117,9 @@ final class GIFController {
     }
     let trim = Trim(clip, began: began, leadIn: leadIn)
     let note =
-      reachedLimit
-      ? "Recording stopped at \(TimeText.duration(longest)), the longest Settings › Recording lets it run." : nil
+      clip.ending.map { $0 + "." }
+      ?? (reachedLimit
+        ? "Recording stopped at \(TimeText.duration(longest)), the longest Settings › Recording lets it run." : nil)
     if andSave || window == nil {
       let hold = Preferences.gifHold(for: clip)
       save(clip, trim: trim, options: options(), hold: hold, note: note.map { $0 + " " } ?? "")

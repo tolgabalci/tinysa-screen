@@ -501,6 +501,28 @@ final class PeakHoldTests: XCTestCase {
     XCTAssertEqual(hold.state?.peaks.first?.column, 200)  // the list itself stays highest first
   }
 
+  /// Held the same from one sweep to the next (nothing new above it), the hold's state keeps the same arrays: a
+  /// recording of hours keeps a state for each change, not a copy of its arrays for each sweep.
+  func testAStateHeldTheSameSharesItsArrays() {
+    let hold = PeakHold(readsLabels: false)
+    let start = Date(timeIntervalSinceReferenceDate: 1000)
+    var states: [PeakHold.State] = []
+    hold.onChange = { state, _ in if let state { states.append(state) } }
+    for k in 0..<6 {
+      let peaks: [(column: Int, row: Int)] = k == 3 ? [(100, 120), (300, 90)] : [(100, 120), (300, 150)]
+      hold.add(screen(peaks: peaks), at: start.addingTimeInterval(Double(k)))
+    }
+    func buffer(_ state: PeakHold.State) -> UnsafeRawPointer? {
+      state.rows.withUnsafeBufferPointer { $0.baseAddress.map { UnsafeRawPointer($0) } }
+    }
+    XCTAssertEqual(states.count, 6)
+    XCTAssertEqual(buffer(states[1]), buffer(states[0]), "nothing new: the same rows")
+    XCTAssertEqual(buffer(states[2]), buffer(states[0]))
+    XCTAssertNotEqual(buffer(states[3]), buffer(states[2]), "a new high at 300: rows of its own")
+    XCTAssertEqual(buffer(states[5]), buffer(states[3]), "then the same again")
+    XCTAssertNotEqual(states[5].rows, states[2].rows, "the new high held")
+  }
+
   /// A peak gone frees its number, and a new one takes the lowest free.
   func testANewPeakTakesTheLowestFreeNumber() {
     let hold = PeakHold()

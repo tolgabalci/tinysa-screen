@@ -137,12 +137,24 @@ extension Clip {
 
 /// A GIF made, and what it holds.
 public struct GIFResult: Sendable {
+  /// The file's bytes: empty when it was written as it was made (`GIF.write`).
   public let data: Data
   public let width: Int
   public let height: Int
   /// Images in the file: a frame of the screen, or the time ticking on.
   public let images: Int
   public let duration: TimeInterval
+  /// The file's size.
+  public var bytes: Int
+
+  init(data: Data, width: Int, height: Int, images: Int, duration: TimeInterval, bytes: Int? = nil) {
+    self.data = data
+    self.width = width
+    self.height = height
+    self.images = images
+    self.duration = duration
+    self.bytes = bytes ?? data.count
+  }
 }
 
 /// Animated GIFs of the screen, small without losing a pixel. Every frame is the screen exactly, in its own colours (a
@@ -165,6 +177,92 @@ public enum GIF {
     _ clip: Clip, options: GIFOptions = GIFOptions(), progress: (Double) -> Void = { _ in },
     stop: () -> Bool = { false }
   ) -> GIFResult? {
+    var images: [Image] = []
+    guard let made = render(clip, options: options, progress: progress, stop: stop, each: { images.append($0) }) else {
+      return nil
+    }
+    let data = file(
+      images, palette: made.palette, width: made.width, height: made.height, duration: made.duration,
+      loops: options.loops, comment: options.comment)
+    return GIFResult(data: data, width: made.width, height: made.height, images: images.count, duration: made.duration)
+  }
+
+  /// The GIF of a clip written to `file` as it's made, an image at a time: an hours-long recording's never all in
+  /// memory (its images go to a file of their own beside it, then after the header and colours, known at the end).
+  /// The result's `data` is empty, `bytes` its size. nil without a frame, or once `stop` says to stop; a file that
+  /// can't be written throws.
+  public static func write(
+    _ clip: Clip, options: GIFOptions = GIFOptions(), to output: URL, progress: (Double) -> Void = { _ in },
+    stop: () -> Bool = { false }
+  ) throws -> GIFResult? {
+    let images = output.deletingLastPathComponent()
+      .appendingPathComponent(".\(output.lastPathComponent).\(UUID().uuidString).images")
+    guard FileManager.default.createFile(atPath: images.path, contents: nil) else {
+      throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: images.path])
+    }
+    defer { try? FileManager.default.removeItem(at: images) }
+    let sink = try FileHandle(forWritingTo: images)
+    var pending: Image?
+    var count = 0
+    var width = 0
+    var failure: Error?
+    func put(_ image: Image, next: TimeInterval) {
+      guard failure == nil else { return }
+      do { try sink.write(contentsOf: bytes(of: image, next: next, width: width)) } catch { failure = error }
+    }
+    let made = render(clip, options: options, progress: progress, stop: stop) { image in
+      if let before = pending { put(before, next: image.time) }
+      pending = image
+      count += 1
+    } started: { width = $0 }
+    guard let made else {
+      try? sink.close()
+      return nil
+    }
+    if let last = pending { put(last, next: made.duration) }
+    try sink.close()
+    if let failure { throw failure }
+    // The file: its header and colours, then the images, then its end.
+    let partial = output.deletingLastPathComponent()
+      .appendingPathComponent(".\(output.lastPathComponent).\(UUID().uuidString).gif")
+    guard FileManager.default.createFile(
+      atPath: partial.path,
+      contents: Data(header(palette: made.palette, width: made.width, height: made.height, loops: options.loops,
+        comment: options.comment)))
+    else { throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: partial.path]) }
+    do {
+      let out = try FileHandle(forWritingTo: partial)
+      try out.seekToEnd()
+      let source = try FileHandle(forReadingFrom: images)
+      while let chunk = try source.read(upToCount: 1 << 20), !chunk.isEmpty { try out.write(contentsOf: chunk) }
+      try source.close()
+      try out.write(contentsOf: Data([0x3B]))
+      try out.close()
+      if FileManager.default.fileExists(atPath: output.path) { try FileManager.default.removeItem(at: output) }
+      try FileManager.default.moveItem(at: partial, to: output)
+    } catch {
+      try? FileManager.default.removeItem(at: partial)
+      throw error
+    }
+    let size = (try? FileManager.default.attributesOfItem(atPath: output.path)[.size] as? Int) ?? 0
+    return GIFResult(
+      data: Data(), width: made.width, height: made.height, images: count, duration: made.duration, bytes: size)
+  }
+
+  /// What `render` made: the colours the images use, the size, how long it plays.
+  struct Rendered {
+    var palette: [UInt32]
+    var width: Int
+    var height: Int
+    var duration: TimeInterval
+  }
+
+  /// The GIF's images, each to `each` as it's encoded (its width to `started` first); nil without a frame, or once
+  /// `stop` says to stop.
+  static func render(
+    _ clip: Clip, options: GIFOptions, progress: (Double) -> Void, stop: () -> Bool, each: (Image) -> Void,
+    started: (Int) -> Void = { _ in }
+  ) -> Rendered? {
     guard let last = clip.frames.last else { return nil }
     let frames = clip.frames.filter { $0.width == last.width && $0.height == last.height }
     let (width, height) = (last.width, last.height)
@@ -175,9 +273,9 @@ public enum GIF {
     let canvasHeight = screenHeight + (caption?.height ?? 0)
     let events = timeline(clip, frames: frames, options: options)
     guard !events.isEmpty else { return nil }
+    started(canvasWidth)
 
     var palette = Palette()
-    var images: [Image] = []
     var lzw = LZWEncoder()
     var shown: [UInt32]?
     var shownFrame = -1
@@ -276,19 +374,17 @@ public enum GIF {
         }
       }
       if let badge { badge.cover(&own, rows: rows, width: canvasWidth) { palette.index($0) } }
-      images.append(encode(own, rows: rows, time: event.time, lzw: &lzw))
+      each(encode(own, rows: rows, time: event.time, lzw: &lzw))
       shown = pixels
       shownFrame = event.frame
       shownCaption = strip
       shownPeaks = (drawnPeaks.pixels, drawnPeaks.drawing, drawnPeaks.across)
     }
     progress(1)
+
     // As long as the clip plays, or the last picture's shortest image if that's added past it.
     let duration = max(options.playingTime(of: clip.duration), (events.last?.time ?? 0) + GIFOptions.shortest)
-    let data = file(
-      images, palette: palette.colors, width: canvasWidth, height: canvasHeight, duration: duration,
-      loops: options.loops, comment: options.comment)
-    return GIFResult(data: data, width: canvasWidth, height: canvasHeight, images: images.count, duration: duration)
+    return Rendered(palette: palette.colors, width: canvasWidth, height: canvasHeight, duration: duration)
   }
 
   /// A frame as the GIF shows it, the strip under it saying the date and time of `moment`.
@@ -441,18 +537,51 @@ public enum GIF {
     _ images: [Image], palette: [UInt32], width: Int, height: Int, duration: TimeInterval, loops: Bool = true,
     comment: String?
   ) -> Data {
+    var out = header(palette: palette, width: width, height: height, loops: loops, comment: comment)
+    for (k, image) in images.enumerated() {
+      out += bytes(of: image, next: k + 1 < images.count ? images[k + 1].time : duration, width: width)
+    }
+    out.append(0x3B)
+    return Data(out)
+  }
+
+  /// Data in sub-blocks of at most 255 bytes, then the end of them.
+  static func blocks(_ bytes: [UInt8], into out: inout [UInt8]) {
+    var at = 0
+    while at < bytes.count {
+      let n = min(255, bytes.count - at)
+      out.append(UInt8(n))
+      out += bytes[at..<(at + n)]
+      at += n
+    }
+    out.append(0)
+  }
+
+  /// An image as the file holds it, shown until `next` (its delay): kept under the next image, no transparent colour.
+  static func bytes(of image: Image, next: TimeInterval, width: Int) -> [UInt8] {
     var out: [UInt8] = []
     func le16(_ value: Int) { out += [UInt8(value & 0xFF), UInt8(value >> 8 & 0xFF)] }
-    func blocks(_ bytes: [UInt8]) {
-      var at = 0
-      while at < bytes.count {
-        let n = min(255, bytes.count - at)
-        out.append(UInt8(n))
-        out += bytes[at..<(at + n)]
-        at += n
-      }
-      out.append(0)
-    }
+    func centiseconds(_ seconds: TimeInterval) -> Int { Int((seconds * 100).rounded()) }
+    let delay = min(max(centiseconds(next) - centiseconds(image.time), 2), 65535)
+    // Graphic control: kept under the next image (disposal 1), the delay, no transparent colour.
+    out += [0x21, 0xF9, 0x04, 0x04]
+    le16(delay)
+    out += [0, 0]
+    out.append(0x2C)
+    le16(0)
+    le16(image.rows.lowerBound)
+    le16(width)
+    le16(image.rows.count)
+    out.append(0)
+    out.append(UInt8(image.codeSize))
+    blocks(image.data, into: &out)
+    return out
+  }
+
+  /// The file's start: header, colours, the loop (or none, to play once), a comment.
+  static func header(palette: [UInt32], width: Int, height: Int, loops: Bool, comment: String?) -> [UInt8] {
+    var out: [UInt8] = []
+    func le16(_ value: Int) { out += [UInt8(value & 0xFF), UInt8(value >> 8 & 0xFF)] }
     let largest = max(palette.count - 1, 1)
     var tableBits = 1
     while 1 << tableBits <= largest { tableBits += 1 }
@@ -468,27 +597,9 @@ public enum GIF {
     if loops { out += [0x21, 0xFF, 0x0B] + Array("NETSCAPE2.0".utf8) + [0x03, 0x01, 0x00, 0x00, 0x00] }  // forever
     if let comment, !comment.isEmpty {
       out += [0x21, 0xFE]
-      blocks(Array(comment.utf8))
+      blocks(Array(comment.utf8), into: &out)
     }
-    func centiseconds(_ seconds: TimeInterval) -> Int { Int((seconds * 100).rounded()) }
-    for (k, image) in images.enumerated() {
-      let next = k + 1 < images.count ? images[k + 1].time : duration
-      let delay = min(max(centiseconds(next) - centiseconds(image.time), 2), 65535)
-      // Graphic control: kept under the next image (disposal 1), the delay, no transparent colour.
-      out += [0x21, 0xF9, 0x04, 0x04]
-      le16(delay)
-      out += [0, 0]
-      out.append(0x2C)
-      le16(0)
-      le16(image.rows.lowerBound)
-      le16(width)
-      le16(image.rows.count)
-      out.append(0)
-      out.append(UInt8(image.codeSize))
-      blocks(image.data)
-    }
-    out.append(0x3B)
-    return Data(out)
+    return out
   }
 }
 

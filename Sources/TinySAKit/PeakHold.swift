@@ -413,7 +413,13 @@ public final class PeakHold: @unchecked Sendable {
         buckets.removeAll { Double(second - $0.second) >= holdWindow }
         apart.removeAll { Double(second - $0.second) >= holdWindow }
       }
-      let held = Self.highest(apartSince == nil ? buckets : apart, count: rows.count)
+      var held = Self.highest(apartSince == nil ? buckets : apart, count: rows.count)
+      // What's held the same as before: the same arrays, shared (a long recording keeps a state a change, its arrays
+      // not copied for every sweep).
+      if let before = current {
+        if held.rows == before.rows { held.rows = before.rows }
+        if held.times == before.times { held.times = before.times }
+      }
       var state = State(
         graph: graph, rows: held.rows, times: held.times, scale: scale,
         peaks: [], since: apartSince ?? heldSince ?? time, window: holdWindow,

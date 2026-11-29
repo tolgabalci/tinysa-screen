@@ -26,6 +26,33 @@ final class GIFTests: XCTestCase {
     return Clip(frames: frames, from: start, to: start.addingTimeInterval(end), arrivals: arrivals)!
   }
 
+  /// Written as it's made (a program's recording of hours), the file is the very one made in memory, byte for byte;
+  /// none is left behind when it's stopped, and nothing beside it.
+  func testAGIFWrittenAsItsMadeIsTheSame() throws {
+    var moments: [(TimeInterval, Snapshot)] = []
+    for k in 0..<40 { moments.append((Double(k) * 0.5, Self.screen(blockAt: 10 + (k * 37) % 400))) }
+    let clip = Self.clip(moments, end: 21)
+    var options = GIFOptions(speed: 4)
+    options.comment = "a comment · at 18:04:12.250: sled 2 on"
+    let made = try XCTUnwrap(GIF.make(clip, options: options))
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("gif-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent("written.gif")
+    try Data("an older file".utf8).write(to: file)
+    let written = try XCTUnwrap(try GIF.write(clip, options: options, to: file))
+    XCTAssertEqual(try Data(contentsOf: file), made.data, "the same bytes")
+    XCTAssertEqual(written.bytes, made.data.count)
+    XCTAssertTrue(written.data.isEmpty)
+    XCTAssertEqual(written.images, made.images)
+    XCTAssertEqual(written.duration, made.duration)
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["written.gif"], "nothing beside it")
+    let stopped = folder.appendingPathComponent("stopped.gif")
+    XCTAssertNil(try GIF.write(clip, options: options, to: stopped, stop: { true }))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: stopped.path))
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["written.gif"])
+  }
+
   /// A GIF no longer wanted (the editor's size, its handles moved on) stops being made.
   func testStopsWhenTold() {
     let clip = Self.clip([(0, Self.screen(blockAt: 10)), (1, Self.screen(blockAt: 50))], end: 2)

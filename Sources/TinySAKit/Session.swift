@@ -1194,6 +1194,7 @@ public final class Session {
       // The span as the analyzer said it (sweep alone), or maybe changed (the rest): known, or not any more.
       let read = line.trimmingCharacters(in: .whitespaces).lowercased() == "sweep" ? SweepRange(reply: reply) : nil
       lock.locked { lastSpan = read.map { ($0, Date()) } }
+      if line.lowercased().hasPrefix("scan") { analyzerPaused = true }  // its own sweep, the analyzer left paused
     case "status":  // the analyzer says (a `menu 1` toggled it, say)
       if reply.localizedCaseInsensitiveContains("paused") { analyzerPaused = true }
       if reply.localizedCaseInsensitiveContains("resumed") { analyzerPaused = false }
@@ -1201,7 +1202,6 @@ public final class Session {
       // The firmware pauses for it, runs its sweeps, and leaves the analyzer paused: so it's taken to be.
       analyzerPaused = true
       return max(1, Int(line.split(separator: " ").dropFirst().first ?? "1") ?? 1)
-    case "scan": analyzerPaused = true  // its own sweep, the analyzer left paused
     case "wait" where line.split(separator: " ").count == 1: analyzerPaused = true  // a sweep, then paused
     default: break
     }

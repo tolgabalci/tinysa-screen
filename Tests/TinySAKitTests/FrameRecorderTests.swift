@@ -152,6 +152,30 @@ final class FrameRecorderTests: XCTestCase {
     XCTAssertEqual(clip.frames.first?.width, 6)
   }
 
+  /// A recording running as the screen's size changes ends there, its frames kept, saying why: it isn't thrown away.
+  /// A recording begun after it has the new screen; the recording is ended once.
+  func testARecordingEndsWhereTheScreensSizeChanges() throws {
+    let recorder = FrameRecorder()
+    recorder.add(screen(1), at: at(0))
+    let id = recorder.begin(at: at(0.5), uncapped: true)
+    recorder.add(screen(2), at: at(1))
+    recorder.add(screen(3), at: at(2))
+    recorder.add(screen(4, width: 6), at: at(3))  // another analyzer
+    XCTAssertEqual(recorder.recordingCount, 0, "not recording since")
+    XCTAssertEqual(recorder.started(id), at(0.5))
+    let later = recorder.begin(at: at(3.5))
+    recorder.add(screen(5, width: 6), at: at(4))
+    let clip = try XCTUnwrap(recorder.end(id, at: at(10)))
+    XCTAssertEqual(clip.frames.map(\.time), [at(0), at(1), at(2)])
+    XCTAssertEqual(clip.frames.last?.snapshot(), screen(3))
+    XCTAssertEqual(clip.end, at(3), "to where the size changed")
+    XCTAssertTrue(clip.ending?.contains("size changed") == true)
+    XCTAssertNil(recorder.end(id), "ended once")
+    let after = try XCTUnwrap(recorder.end(later, at: at(5)))
+    XCTAssertEqual(after.frames.map(\.width), [6, 6])
+    XCTAssertNil(after.ending)
+  }
+
   /// Frames closer than 50 ms: the later replaces the earlier.
   func testCloseFramesReplaceEachOther() throws {
     let recorder = FrameRecorder()

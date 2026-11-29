@@ -137,6 +137,8 @@ public struct Clip: Sendable {
   public let peaks: [PeakMoment]
   /// Words for its strip, from moments on (a program's purpose as it changed): none unless given.
   public var notes: [ClipNote] = []
+  /// Why it ended before it was stopped (the screen's size changed: frames of two sizes don't make one GIF), or nil.
+  public var ending: String?
 
   /// How long before the start the arrivals go back: further than a GIF's moments look back.
   static let arrivalsBefore: TimeInterval = 30
@@ -345,6 +347,8 @@ public final class FrameRecorder: @unchecked Sendable {
     var longest: TimeInterval
   }
   private var recordings: [UUID: Recording] = [:]
+  /// Recordings ended by another screen's size, their clips kept for whoever ends them.
+  private var cut: [UUID: (clip: Clip?, began: Date)] = [:]
   /// Where frames go past the memory limit: made when first needed, let go with the frames in it.
   private var spill: SpillFile?
   private var inMemory = 0
@@ -372,7 +376,20 @@ public final class FrameRecorder: @unchecked Sendable {
       if keepSeconds > 0 || !recordings.isEmpty { arrivals.append(time) }
       if let latest, latest.snapshot == snapshot { return }
       if let size = frames.last.map({ ($0.width, $0.height) }), size != (snapshot.width, snapshot.height) {
-        frames.removeAll()  // another screen: frames of two sizes don't make one GIF
+        // Another screen: frames of two sizes don't make one GIF. Each recording running ends where it changed, its
+        // clip kept, with why, for whoever ends it (its frames keep what they're in).
+        let clock = DateFormatter()
+        clock.dateFormat = "HH:mm:ss"
+        for (id, recording) in recordings {
+          var clip = Clip(
+            frames: frames, from: recording.from, to: min(time, recording.began.addingTimeInterval(recording.longest)),
+            arrivals: arrivals, peaks: peakMoments)
+          clip?.ending =
+            "The screen's size changed at \(clock.string(from: time)) (another analyzer, say): the recording ended there"
+          cut[id] = (clip, recording.began)
+        }
+        recordings.removeAll()
+        frames.removeAll()
         inMemory = 0
         spill = nil
       }
@@ -422,12 +439,13 @@ public final class FrameRecorder: @unchecked Sendable {
   }
 
   /// When a recording began.
-  public func started(_ id: UUID) -> Date? { lock.locked { recordings[id]?.began } }
+  public func started(_ id: UUID) -> Date? { lock.locked { recordings[id]?.began ?? cut[id]?.began } }
 
   /// Where a recording's clip starts so far: as far before it began as it asked, or at the first frame kept, if that
   /// came later (the seconds kept hadn't been coming that long).
   public func clipStart(_ id: UUID) -> Date? {
     lock.locked {
+      if let ended = cut[id] { return ended.clip?.start }
       guard let recording = recordings[id] else { return nil }
       return max(recording.from, min(frames.first?.time ?? recording.began, recording.began))
     }
@@ -437,6 +455,7 @@ public final class FrameRecorder: @unchecked Sendable {
   /// `longest` seconds after it began; nil if no frame came.
   public func end(_ id: UUID, at time: Date = Date()) -> Clip? {
     lock.locked {
+      if let ended = cut.removeValue(forKey: id) { return ended.clip }  // ended by another screen's size
       guard let recording = recordings.removeValue(forKey: id) else { return nil }
       let end = min(time, recording.began.addingTimeInterval(recording.longest))
       let clip = Clip(frames: frames, from: recording.from, to: end, arrivals: arrivals, peaks: peakMoments)

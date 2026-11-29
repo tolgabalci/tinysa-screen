@@ -514,8 +514,12 @@ public final class Automation: @unchecked Sendable {
       self.settings = settings
     }
 
+    /// The hold's state from `time` on: only when it changed (a recording of hours notes its changes, not its sweeps).
     func noteHold(_ state: PeakHold.State?, at time: Date) {
-      lock.locked { moments.append(PeakMoment(time: max(time, moments.last?.time ?? time), state: state)) }
+      lock.locked {
+        if let last = moments.last, last.state == state { return }
+        moments.append(PeakMoment(time: max(time, moments.last?.time ?? time), state: state))
+      }
     }
 
     func notePurpose(_ text: String?, at time: Date) { lock.locked { purposes.append(ClipNote(time: time, text: text)) } }
@@ -1462,6 +1466,7 @@ public final class Automation: @unchecked Sendable {
     guard var clip = ended else { return .failure("Nothing was recorded: no picture came", code: .unavailable) }
     clip.notes = recording.notes
     var notes = notes
+    if let ending = clip.ending { notes.append(ending) }
     var look: PeakLook?
     var peaks: [PeakTally.Entry]?
     var clears: [Date] = []
@@ -1903,15 +1908,19 @@ public final class Automation: @unchecked Sendable {
     let marked = marks.map { "at \(clock.string(from: Date(timeIntervalSince1970: $0.t))): \($0.text)" }
     options.comment = ([source.isEmpty ? nil : source, "\(Self.iso(clip.start)) to \(Self.iso(clip.end))", "tinySA Screen \(version)"] + marked)
       .compactMap { $0 }.joined(separator: " · ")
-    guard let gif = GIF.make(clip, options: options) else { return .failure("The GIF couldn't be made") }
+    // Written as it's made, an image at a time: an hours-long recording's GIF is never all in memory.
+    let gif: GIFResult
     do {
-      try gif.data.write(to: output, options: .atomic)
+      guard let made = try GIF.write(clip, options: options, to: output) else {
+        return .failure("The GIF couldn't be made")
+      }
+      gif = made
     } catch {
       return .failure("Couldn't write \(output.path): \(error.localizedDescription)")
     }
     var reply = ControlReply(ok: true)
     reply.file = output.path
-    reply.bytes = gif.data.count
+    reply.bytes = gif.bytes
     reply.width = gif.width
     reply.height = gif.height
     // How long it recorded, and how long it plays, at what speed.
@@ -2033,7 +2042,10 @@ final class MomentBox: @unchecked Sendable {
   private var moments: [PeakMoment] = []
 
   func add(_ moment: PeakMoment) {
-    lock.locked { moments.append(PeakMoment(time: max(moment.time, moments.last?.time ?? moment.time), state: moment.state)) }
+    lock.locked {
+      if let last = moments.last, last.state == moment.state { return }  // the same: no change to note
+      moments.append(PeakMoment(time: max(moment.time, moments.last?.time ?? moment.time), state: moment.state))
+    }
   }
 
   var all: [PeakMoment] { lock.locked { moments } }
