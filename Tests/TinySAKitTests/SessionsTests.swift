@@ -1,0 +1,289 @@
+import XCTest
+
+@testable import TinySAKit
+
+/// Programs' sessions with tinySA Screen: who uses the analyzer and what for, holds, the person coming first, events,
+/// and the window's subtitle naming them.
+final class SessionsTests: XCTestCase {
+  var folder: URL!
+
+  override func setUpWithError() throws {
+    // A short path: a Unix socket's path holds at most 103 bytes.
+    folder = URL(fileURLWithPath: "/tmp/tss-\(getpid())-\(Int.random(in: 0..<1_000_000))")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  }
+
+  override func tearDownWithError() throws {
+    try? FileManager.default.removeItem(at: folder)
+  }
+
+  /// The registry: the holder, its end commands handed back once (none after the window ended its hold, which sent
+  /// them then), and its events.
+  func testTheRegistry() {
+    let sessions = Sessions()
+    var changes = 0
+    sessions.onChange = { changes += 1 }
+    let looker = Sessions.Entry(id: UUID(), name: "logger.py", pid: 7, purpose: nil, holds: false)
+    var holder = Sessions.Entry(id: UUID(), name: "record.py", pid: 8, purpose: "step 3 of 9", holds: true)
+    holder.onEnd = ["menu 1"]
+    sessions.add(looker)
+    sessions.add(holder)
+    XCTAssertEqual(sessions.all.map(\.name), ["logger.py", "record.py"])
+    XCTAssertEqual(sessions.holder?.name, "record.py")
+    XCTAssertEqual(sessions.holder?.holder, Holder(name: "record.py", pid: 8, purpose: "step 3 of 9"))
+    XCTAssertEqual(sessions.askHolderToLetGo()?.name, "record.py")
+    XCTAssertNotNil(sessions.holder?.wanted)
+    XCTAssertEqual(sessions.takeEvents(holder.id).map(\.event), ["wanted"])
+    XCTAssertEqual(sessions.takeEvents(holder.id), [], "taken once")
+    let ended = sessions.endHold()
+    XCTAssertEqual(ended?.holder.name, "record.py")
+    XCTAssertEqual(ended?.onEnd, ["menu 1"])
+    XCTAssertNil(sessions.holder, "the window ended it: nobody holds the analyzer")
+    XCTAssertEqual(sessions.takeEvents(holder.id).map(\.event), ["ended"])
+    XCTAssertEqual(sessions.remove(holder.id), [], "its end commands were sent when the window ended it")
+    XCTAssertEqual(sessions.remove(looker.id), [])
+    XCTAssertTrue(sessions.all.isEmpty)
+    XCTAssertGreaterThanOrEqual(changes, 5)
+  }
+
+  /// Programs waiting their turn, in the order they came, each told apart; the person's recording counted only as it
+  /// starts and stops.
+  func testWaitingInLine() {
+    let sessions = Sessions()
+    var changes = 0
+    sessions.onChange = { changes += 1 }
+    let first = sessions.startWaiting("record.py", forRecording: false)
+    let second = sessions.startWaiting("logger.py", forRecording: false)
+    XCTAssertEqual(sessions.waiting.map(\.name), ["record.py", "logger.py"])
+    XCTAssertTrue(sessions.isFirst(first))
+    XCTAssertFalse(sessions.isFirst(second))
+    sessions.waits(second, forRecording: true)
+    XCTAssertEqual(sessions.waiting.map(\.forRecording), [false, true])
+    sessions.stopWaiting(first)
+    XCTAssertTrue(sessions.isFirst(second))
+    sessions.stopWaiting(second)
+    XCTAssertTrue(sessions.waiting.isEmpty)
+    changes = 0
+    sessions.personRecordingSince = Date()
+    sessions.personRecordingSince = Date()
+    XCTAssertEqual(changes, 1, "told once as the recording starts")
+    sessions.personRecordingSince = nil
+    XCTAssertEqual(changes, 2)
+  }
+
+  /// The subtitle: who holds the analyzer and what for, who else uses it, who waits and why, then recordings.
+  func testTheSubtitleNamesThePrograms() {
+    var holder = Sessions.Entry(id: UUID(), name: "record.py", pid: 8, purpose: "step 3 of 9", holds: true)
+    let looker = Sessions.Entry(id: UUID(), name: "logger.py", pid: 7, purpose: "a day's log", holds: false)
+    XCTAssertEqual(
+      TitleBar.subtitle(recordingFor: [], using: [looker, holder], keptByPerson: false),
+      "record.py is using the tinySA: step 3 of 9")
+    XCTAssertEqual(
+      TitleBar.subtitle(recordingFor: [], using: [looker], keptByPerson: false), "logger.py (a day's log) using the tinySA")
+    holder.purpose = nil
+    XCTAssertEqual(
+      TitleBar.subtitle(recordingFor: ["an agent"], using: [holder], keptByPerson: false),
+      "record.py is using the tinySA · Recording for an agent")
+    XCTAssertEqual(TitleBar.subtitle(recordingFor: [], using: [], keptByPerson: true), "Kept to yourself: programs wait")
+    let waiter = Sessions.Waiter(name: "record.py", forRecording: false, ticket: 1)
+    let again = Sessions.Waiter(name: "record.py", forRecording: false, ticket: 2)
+    XCTAssertEqual(
+      TitleBar.subtitle(recordingFor: [], using: [], keptByPerson: true, waiting: [waiter, again]),
+      "record.py waiting (Keep the tinySA to Myself)")
+    XCTAssertEqual(
+      TitleBar.subtitle(recordingFor: [], using: [], keptByPerson: false, waiting: [waiter]),
+      "record.py waiting for your recording")
+    XCTAssertEqual(TitleBar.subtitle(recordingFor: [], using: [], keptByPerson: false), TitleBar.tagline)
+  }
+
+  /// A request that would change the analyzer: refused at once with busy (naming the holder) while another program
+  /// holds it, let through for the holder itself; waiting while the person keeps the analyzer or records (held after
+  /// its wait), but not a session made before the recording; held for good once the window ends the hold.
+  func testWhoMayChangeTheAnalyzer() throws {
+    let automation = Automation(session: Session(), isApp: true, version: "test")
+    automation.pictureWait = 0.3
+    let sessions = automation.sessions
+    let mine = Sessions.Entry(id: UUID(), name: "record.py", pid: 8, purpose: "step 3", holds: true)
+    sessions.add(mine)
+    let other = automation.handle(ControlRequest(command: "send", lines: ["version"]))
+    XCTAssertEqual(other.code, "busy")
+    XCTAssertEqual(other.holder?.name, "record.py")
+    XCTAssertEqual(other.error, "record.py (process 8) holds the tinySA: step 3")
+    var own = ControlRequest(command: "send", lines: ["version"])
+    own.session = mine.id.uuidString
+    XCTAssertEqual(automation.handle(own).code, "unavailable", "let through: no analyzer here")
+    XCTAssertTrue(automation.handle(ControlRequest(command: "status")).ok, "looking is free")
+    // Busy after its wait, if the holder still holds it then.
+    var patient = ControlRequest(command: "escape")
+    patient.wait = 0.3
+    let began = Date()
+    XCTAssertEqual(automation.handle(patient).code, "busy")
+    XCTAssertGreaterThan(Date().timeIntervalSince(began), 0.25)
+    _ = sessions.remove(mine.id)
+
+    // The person keeps it: held after the wait, the window naming who waits meanwhile.
+    sessions.keptByPerson = true
+    var kept = ControlRequest(command: "send", lines: ["version"])
+    kept.wait = 0.5
+    kept.name = "logger.py"
+    let named = expectation(description: "the waiting program named")
+    sessions.onChange = {
+      if sessions.waiting.map(\.name) == ["logger.py"], sessions.waiting.first?.forRecording == false {
+        named.fulfill()
+      }
+    }
+    let heldReply = automation.handle(kept)
+    wait(for: [named], timeout: 1)
+    sessions.onChange = nil
+    XCTAssertEqual(heldReply.code, "held")
+    XCTAssertTrue(sessions.waiting.isEmpty, "out of line once answered")
+    // Let go while it waits: it goes on.
+    var waiting = ControlRequest(command: "send", lines: ["version"])
+    waiting.wait = 5
+    DispatchQueue.global().asyncAfter(deadline: .now() + 0.4) { sessions.keptByPerson = false }
+    XCTAssertEqual(automation.handle(waiting).code, "unavailable", "went on once the person let go")
+
+    // The person records: a session made before goes on (the recording shows its work), the rest wait.
+    let before = Sessions.Entry(id: UUID(), name: "record.py", pid: 8, purpose: nil, holds: false)
+    sessions.add(before)
+    Thread.sleep(forTimeInterval: 0.01)
+    sessions.personRecordingSince = Date()
+    var going = ControlRequest(command: "send", lines: ["version"])
+    going.session = before.id.uuidString
+    XCTAssertEqual(automation.handle(going).code, "unavailable", "a session from before the recording goes on")
+    var newcomer = ControlRequest(command: "picture", sweeps: 1)
+    newcomer.wait = 0.3
+    let recordingReply = automation.handle(newcomer)
+    XCTAssertEqual(recordingReply.code, "held")
+    XCTAssertEqual(
+      recordingReply.error, "The person at tinySA Screen's window is recording: changes to the tinySA wait until it's done")
+    sessions.personRecordingSince = nil
+    XCTAssertTrue(automation.handle(ControlRequest(command: "picture", sweeps: 1)).ok)
+    _ = sessions.remove(before.id)
+
+    // A hold the window ended: held for good.
+    let ended = Sessions.Entry(id: UUID(), name: "record.py", pid: 8, purpose: nil, holds: true)
+    sessions.add(ended)
+    _ = sessions.endHold()
+    var late = ControlRequest(command: "escape")
+    late.session = ended.id.uuidString
+    XCTAssertEqual(automation.handle(late).code, "held")
+    XCTAssertNil(sessions.holder)
+  }
+
+  /// Requests waiting their turn go on in the order they came once the person lets go.
+  func testWaitersGoOnInOrder() {
+    let automation = Automation(session: Session(), isApp: true, version: "test")
+    automation.sessions.keptByPerson = true
+    let order = OrderBox()
+    let done = DispatchGroup()
+    for name in ["first", "second", "third"] {
+      done.enter()
+      DispatchQueue.global().async {
+        var request = ControlRequest(command: "picture", sweeps: 0)
+        request.name = name
+        request.wait = 10
+        _ = automation.handle(request)
+        order.append(name)
+        done.leave()
+      }
+      // Each in line before the next comes.
+      let deadline = Date().addingTimeInterval(2)
+      while automation.sessions.waiting.last?.name != name, Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
+    }
+    XCTAssertEqual(automation.sessions.waiting.map(\.name), ["first", "second", "third"])
+    automation.sessions.keptByPerson = false
+    XCTAssertEqual(done.wait(timeout: .now() + 5), .success)
+    XCTAssertEqual(order.names, ["first", "second", "third"])
+  }
+
+  /// A session over the control socket: its first line names it, the window's asking for the analyzer back and ending
+  /// the hold come as events, and it's gone from the window once the program goes.
+  func testASessionOverTheSocket() throws {
+    let path = folder.appendingPathComponent("control.sock")
+    let automation = Automation(session: Session(), isApp: true, version: "test")
+    let server = ControlServer(path: path) { request, isOpen, send in
+      automation.handle(request, cancelled: { !isOpen() }, send: send)
+    }
+    try server.start()
+    defer { server.stop() }
+    var request = ControlRequest(command: "session", name: "record.py")
+    request.hold = true
+    request.purpose = "a test run"
+    request.pid = 42
+    let events = EventBox()
+    let opened = try XCTUnwrap(try ControlClient.openSession(request, path: path, timeout: 5) { events.add($0) })
+    XCTAssertTrue(opened.first.ok, opened.first.error ?? "")
+    let id = try XCTUnwrap(opened.first.session)
+    XCTAssertEqual(opened.first.holder, Holder(name: "record.py", pid: 42, purpose: "a test run"))
+    XCTAssertEqual(automation.sessions.holder?.name, "record.py")
+    // Another program: busy, naming the holder.
+    let busy = try XCTUnwrap(
+      try ControlClient.send(ControlRequest(command: "send", lines: ["version"]), path: path, timeout: 5))
+    XCTAssertEqual(busy.code, "busy")
+    XCTAssertEqual(busy.holder?.pid, 42)
+    // Its purpose, as it changes.
+    var purpose = ControlRequest(command: "purpose")
+    purpose.session = id
+    purpose.purpose = "step 4 of 9"
+    XCTAssertEqual(try ControlClient.send(purpose, path: path, timeout: 5)?.ok, true)
+    XCTAssertEqual(automation.sessions.holder?.purpose, "step 4 of 9")
+    var onEnd = ControlRequest(command: "on-end", lines: ["capture"])
+    onEnd.session = id
+    XCTAssertEqual(try ControlClient.send(onEnd, path: path, timeout: 5)?.code, "refused", "withheld commands too")
+    onEnd.lines = ["menu 1"]
+    XCTAssertEqual(try ControlClient.send(onEnd, path: path, timeout: 5)?.ok, true)
+    // The window asks for it back, then ends the hold: events in the session.
+    automation.sessions.askHolderToLetGo()
+    XCTAssertTrue(events.wait(for: "wanted", timeout: 3))
+    XCTAssertEqual(automation.sessions.endHold()?.onEnd, ["menu 1"])
+    XCTAssertTrue(events.wait(for: "ended", timeout: 3))
+    var after = ControlRequest(command: "escape")
+    after.session = id
+    XCTAssertEqual(try ControlClient.send(after, path: path, timeout: 5)?.code, "held")
+    // The program goes: so does its session.
+    opened.connection.end()
+    let deadline = Date().addingTimeInterval(3)
+    while !automation.sessions.all.isEmpty, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+    XCTAssertTrue(automation.sessions.all.isEmpty)
+  }
+
+  /// close: nothing to close with no window; the app's answer otherwise.
+  func testClose() {
+    let automation = Automation(session: Session(), isApp: false, version: "test")
+    let none = automation.handle(ControlRequest(command: "close"))
+    XCTAssertTrue(none.ok)
+    XCTAssertNotNil(none.note)
+    automation.onClose = {
+      var reply = ControlReply(ok: true)
+      reply.closed = true
+      return reply
+    }
+    XCTAssertEqual(automation.handle(ControlRequest(command: "close")).closed, true)
+    let version = automation.handle(ControlRequest(command: "version"))
+    for feature in ["session", "hold", "purpose", "on-end", "events", "wait", "show", "close"] {
+      XCTAssertTrue(version.features?.contains(feature) == true, feature)
+    }
+  }
+}
+
+private final class OrderBox: @unchecked Sendable {
+  private let lock = NSLock()
+  private var list: [String] = []
+  func append(_ name: String) { lock.locked { list.append(name) } }
+  var names: [String] { lock.locked { list } }
+}
+
+private final class EventBox: @unchecked Sendable {
+  private let lock = NSLock()
+  private var events: [ControlReply] = []
+  func add(_ event: ControlReply) { lock.locked { events.append(event) } }
+  func wait(for name: String, timeout: TimeInterval) -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      if lock.locked({ events.contains { $0.event == name } }) { return true }
+      Thread.sleep(forTimeInterval: 0.05)
+    }
+    return false
+  }
+}

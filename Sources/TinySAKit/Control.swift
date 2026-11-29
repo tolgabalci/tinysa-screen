@@ -29,6 +29,24 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   /// there's no live screen (a program has paused the analyzer, or the command line sends commands alone).
   public var sweeps: Int?
   public var every: Double?
+  /// The session a request belongs to (`session`'s reply): what a hold lets through, the window names.
+  public var session: String?
+  /// For session: hold the analyzer (no other program changes it meanwhile); for purpose, the words; for session and
+  /// purpose, what it's for, shown in the window with the name; the asking program's process.
+  public var hold: Bool?
+  public var purpose: String?
+  public var pid: Int32?
+  /// Seconds to wait while the analyzer is held (by another program, or kept by the person at the window): a request
+  /// that would change it fails with busy or held when it's still held then; without it, it fails at once when another
+  /// program holds it, and waits as long as the person keeps it.
+  public var wait: Double?
+  /// For recordings: the playing (speed 1 to 20, frames a second, at least so many seconds), the peaks drawn, an id
+  /// for record-start and record-stop.
+  public var speed: Double?
+  public var fps: Int?
+  public var minPlaying: Double?
+  public var peaks: Bool?
+  public var id: String?
 
   public init(
     command: String, seconds: Double? = nil, output: String? = nil, scale: Int? = nil, date: Bool? = nil,
@@ -117,6 +135,21 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public var every: Double?
   public var pictureSeconds: Double?
 
+  // Sessions
+  /// The session made (session's first line), and an event in it: "wanted" (the person at the window asks for the
+  /// analyzer back), "ended" (the hold ended by the window), "gone" and "back" (the analyzer off USB and back).
+  public var session: String?
+  public var event: String?
+  /// Who holds the analyzer, when busy: the program's name and process.
+  public var holder: Holder?
+  /// Whether this request opened the window (`show`), for the program to close it after; whether `close` closed it
+  /// (not a window the person opened, or is using).
+  public var opened: Bool?
+  public var closed: Bool?
+  /// For a recording: the seconds it plays and at what speed.
+  public var playing: Double?
+  public var speed: Double?
+
   // Version
   /// The app's build, and what this copy can do: stable names a program can look for (`Automation.features`).
   public var build: String?
@@ -165,6 +198,19 @@ public struct ControlReply: Codable, Equatable, Sendable {
   }
 }
 
+/// A program holding the analyzer, as busy names it.
+public struct Holder: Codable, Equatable, Sendable {
+  public var name: String
+  public var pid: Int32?
+  public var purpose: String?
+
+  public init(name: String, pid: Int32? = nil, purpose: String? = nil) {
+    self.name = name
+    self.pid = pid
+    self.purpose = purpose
+  }
+}
+
 /// A console command sent through tinySA Screen, and the analyzer's reply: its text as the console gives it, the echo
 /// and the prompt left out (`data 2`'s 450 levels, one a line).
 public struct CommandReply: Codable, Equatable, Sendable {
@@ -193,8 +239,11 @@ public final class ControlServer: @unchecked Sendable {
     case system(String)
   }
 
-  /// Answers a request; `isOpen` says whether the asking program still waits.
-  public typealias Handler = (_ request: ControlRequest, _ isOpen: @escaping () -> Bool) -> ControlReply
+  /// Answers a request; `isOpen` says whether the asking program still waits; `send` writes a line to it before the
+  /// reply (a session's first line, and its events), false once it has gone.
+  public typealias Handler = (
+    _ request: ControlRequest, _ isOpen: @escaping () -> Bool, _ send: @escaping (ControlReply) -> Bool
+  ) -> ControlReply
 
   private let path: URL
   private let handler: Handler
@@ -271,16 +320,19 @@ public final class ControlServer: @unchecked Sendable {
         {
           // An asker that closed only its sending side still waits for the reply: once that's known, it's open.
           var halfClosed = false
-          reply = handler(request) {
-            if halfClosed { return true }
-            switch ControlClient.peer(client) {
-            case .open: return true
-            case .halfClosed:
-              halfClosed = true
-              return true
-            case .gone: return false
-            }
-          }
+          reply = handler(
+            request,
+            {
+              if halfClosed { return true }
+              switch ControlClient.peer(client) {
+              case .open: return true
+              case .halfClosed:
+                halfClosed = true
+                return true
+              case .gone: return false
+              }
+            },
+            { line in ControlClient.write(line.line() + "\n", to: client) })
         } else {
           reply = .failure("Not a request: send one line of JSON, such as {\"command\": \"status\"}")
         }
@@ -353,14 +405,54 @@ public enum ControlClient {
     return fd
   }
 
-  static func write(_ text: String, to fd: Int32) {
+  @discardableResult
+  static func write(_ text: String, to fd: Int32) -> Bool {
     var bytes = Array(text.utf8)[...]
     while !bytes.isEmpty {
       let n = bytes.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
       if n < 0, errno == EINTR { continue }
-      guard n > 0 else { return }
+      guard n > 0 else { return false }
       bytes = bytes.dropFirst(n)
     }
+    return true
+  }
+
+  /// A session with the open app (`session` request): its first line (the session made, or why not), then its events
+  /// read on a thread of their own and handed to `event` until it ends; nil when the app isn't open.
+  public static func openSession(
+    _ request: ControlRequest, path: URL = Integration.controlSocket, timeout: TimeInterval,
+    event: @escaping @Sendable (ControlReply) -> Void
+  ) throws -> (first: ControlReply, connection: SessionConnection)? {
+    signal(SIGPIPE, SIG_IGN)
+    let fd: Int32
+    do {
+      fd = try connect(path)
+    } catch {
+      return nil
+    }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    write(String(decoding: try encoder.encode(request), as: UTF8.self) + "\n", to: fd)
+    guard let line = readLine(fd, timeout: timeout), let first = try? JSONDecoder().decode(ControlReply.self, from: Data(line.utf8))
+    else {
+      close(fd)
+      return (.failure("tinySA Screen didn't answer the session request", code: .unanswered), SessionConnection(fd: -1))
+    }
+    let connection = SessionConnection(fd: fd)
+    if first.ok {
+      let thread = Thread {
+        while let line = readLine(fd, timeout: 3600 * 24) {
+          guard let reply = try? JSONDecoder().decode(ControlReply.self, from: Data(line.trimmingCharacters(in: .whitespaces).utf8))
+          else { continue }
+          event(reply)
+        }
+      }
+      thread.name = "tinySA Screen session events"
+      thread.start()
+    } else {
+      connection.end()
+    }
+    return (first, connection)
   }
 
   /// A line, up to its newline, or nil when none comes within `timeout` seconds or the other end closes first.
@@ -386,6 +478,22 @@ public enum ControlClient {
   }
 
   enum Peer { case open, halfClosed, gone }
+
+  /// The open connection of a session: ended (closed) when the program's session ends, which ends it in the app.
+  public final class SessionConnection: @unchecked Sendable {
+    private let lock = NSLock()
+    private var fd: Int32
+
+    init(fd: Int32) { self.fd = fd }
+
+    public func end() {
+      lock.lock()
+      defer { lock.unlock() }
+      guard fd >= 0 else { return }
+      close(fd)
+      fd = -1
+    }
+  }
 
   /// Whether the other end is still there. An end of file or a hang-up may be the asker having closed only its sending
   /// side (as some clients do after a request): a space written to it (harmless before the reply's JSON) tells that from

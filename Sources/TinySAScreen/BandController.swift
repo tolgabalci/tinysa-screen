@@ -30,6 +30,8 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
   /// The span the screen's labels say, when they've been read: the picker opens there while a feeder has the analyzer,
   /// rather than borrowing it just to read its span.
   var screenSpan: () -> SweepRange? = { nil }
+  /// Why the span can't be set now, though the analyzer is there: a program holds it (the window's reason to show).
+  var locked: () -> String? = { nil }
 
   init(session: Session, view: ScreenView, window: NSWindow, menuBarMenu: NSMenu?) {
     self.session = session
@@ -164,6 +166,14 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
   /// The span picker, at the span the analyzer sweeps now: read from it over USB; from the screen's labels while a
   /// feeder has it (else the last one set here).
   @objc func chooseSpan(_ sender: Any?) {
+    // A program holding the analyzer: the picker opens at the span on the screen (looking is free), Set locked.
+    if let lock = locked() {
+      spanOnScreen { [weak self] span in
+        guard let self else { return }
+        self.openPicker(at: span ?? self.lastSpan, cantSet: lock)
+      }
+      return
+    }
     guard status.tunable else {
       spanOnScreen { [weak self] span in
         guard let self else { return }
@@ -233,6 +243,7 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
   }
 
   private func apply(_ range: SweepRange, name: String?, back: Bool = false) {
+    if let lock = locked() { return view.flash(lock) }
     busy = true
     let lender = status.tunable ? nil : status.feeder
     view.flash("Setting the tinySA to \(range.label)…" + (lender.map { " (borrowed from \($0) for a moment)" } ?? ""))
@@ -259,7 +270,8 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
   /// Reads the analyzer's span and saves it under a name the user gives: from the screen's labels while a feeder has
   /// the analyzer, when they've been read.
   @objc private func saveCurrentSpan(_ sender: Any?) {
-    if !status.tunable {
+    // From the screen's labels too while a program holds the analyzer: its console is the program's.
+    if !status.tunable || locked() != nil {
       spanOnScreen { [weak self] span in
         guard let self else { return }
         if let span { return self.askName(for: span) }

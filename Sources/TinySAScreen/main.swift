@@ -79,6 +79,8 @@ func makeMenuBar() -> NSMenu {
       .separator(),
       item("Control the tinySA by Clicking", #selector(AppDelegate.toggleControl(_:)), "k"),
       item("Back to the tinySA's Main Screen", #selector(AppDelegate.escape(_:)), "\u{1b}", []),
+      item("Take the tinySA Back…", #selector(AppDelegate.takeBack(_:)), ""),
+      item("Keep the tinySA to Myself", #selector(AppDelegate.toggleKeep(_:)), ""),
       item("Pointer", #selector(AppDelegate.togglePointer(_:)), "l"),
       item("Pen", #selector(AppDelegate.togglePen(_:)), "d"),
       .separator(),

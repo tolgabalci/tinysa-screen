@@ -5,7 +5,9 @@ import TinySAKit
 /// the app open, the app does it (it has the analyzer, and the seconds it keeps); without, the command line does it
 /// alone, sharing the analyzer as the app would (borrowing and feeding included), without a window.
 enum CommandLineTool {
-  static let commands = ["record", "capture", "screenshot", "sweep", "peaks", "send", "escape", "status", "version", "help"]
+  static let commands = [
+    "record", "capture", "screenshot", "sweep", "peaks", "send", "escape", "close", "status", "version", "help",
+  ]
 
   static let usage = """
     tinySA Screen: the screen of a tinySA spectrum analyzer, live on the Mac.
@@ -28,10 +30,12 @@ enum CommandLineTool {
       tinysa-screen send COMMAND... [--json]
                                         the analyzer's console commands, as typed there ("sweep", "marker 1 on"),
                                         in order, stopping at one it refuses: each one's reply
-      tinysa-screen send --stdin [--name NAME]
+      tinysa-screen send --stdin [--name NAME] [--purpose TEXT] [--hold] [--wait S] [--show]
                                         a session: a command a line (or a request as JSON: {"command":"screenshot",
-                                        "output":"x.png"}), a line of JSON back for each, until the input ends
+                                        "output":"x.png"}), a line of JSON back for each, until the input ends; the
+                                        first line out is the session's, and events come as lines too
       tinysa-screen escape [--json]     back to the analyzer's main screen: a number keypad or a menu closed
+      tinysa-screen close [--json]      close the app's window (a program closes it only if its --show opened it)
       tinysa-screen version [--json]    the version, and what this copy can do ("features")
 
     Options:
@@ -47,6 +51,10 @@ enum CommandLineTool {
       --keep-span         record: leave the tinySA on the span afterwards
       --name NAME         who is asking, shown in the app's window while it records
       --stdin             send: commands from the standard input, one a line, until it ends
+      --hold              send --stdin: no other program changes the analyzer while the session lasts
+      --purpose TEXT      what it's for, shown in the window with the name
+      --wait S            while the analyzer is held, wait up to S seconds rather than fail (busy, held)
+      --show              open the app's window (without taking the focus) if it's closed, and do it through it
       --json              the result as one line of JSON, for programs: {"ok": true, "file": ..., "seconds": ...};
                           a failure too: {"ok": false, "error": ..., "code": "usage" | "unavailable" | "keypad" | ...}
       -h, --help          this help
@@ -107,6 +115,7 @@ enum CommandLineTool {
     var request = ControlRequest(command: command)
     var sharp = false
     var stdin = false
+    var show = false
     while !args.isEmpty {
       let arg = args.removeFirst()
       func value() -> String? { args.isEmpty ? nil : args.removeFirst() }
@@ -137,6 +146,14 @@ enum CommandLineTool {
         request.count = count
       case "--json": break  // seen above
       case "--stdin" where command == "send": stdin = true
+      case "--hold": request.hold = true
+      case "--show": show = true
+      case "--purpose":
+        guard let text = value() else { return fail("--purpose needs words") }
+        request.purpose = text
+      case "--wait":
+        guard let text = value(), let seconds = Double(text), seconds >= 0 else { return fail("--wait needs seconds") }
+        request.wait = seconds
       case "-h", "--help":
         print(usage)
         return 0
@@ -165,13 +182,30 @@ enum CommandLineTool {
     if let start = request.start, let stop = request.stop, start >= stop {
       return fail("The span's start must be below its stop")
     }
-    if !["status", "sweep", "peaks", "send", "escape", "version", "--version"].contains(command), request.output == nil {
+    if !["status", "sweep", "peaks", "send", "escape", "close", "version", "--version"].contains(command),
+      request.output == nil
+    {
       return fail("Where to save it: --output FILE")
+    }
+    if request.hold == true, !(command == "send" && stdin) { return fail("--hold goes with send --stdin (a session)") }
+    // The window opened first when asked (without the focus), so the request goes through it.
+    var opened = false
+    if show {
+      switch openWindow() {
+      case .success(let didOpen): opened = didOpen
+      case .failure(let failure):
+        if json {
+          print(ControlReply.failure(failure.message, code: .unanswered).line())
+        } else {
+          FileHandle.standardError.write(Data("tinysa-screen: \(failure.message)\n".utf8))
+        }
+        return 1
+      }
     }
     if command == "send" {
       if stdin {
         if request.lines != nil { return fail("send --stdin takes its commands from the input, not as arguments") }
-        return stdinSession(name: request.name ?? "the command line")
+        return stdinSession(request, opened: opened)
       }
       if request.lines == nil { return fail("Which commands: send COMMAND..., or send --stdin") }
     }
@@ -184,7 +218,8 @@ enum CommandLineTool {
     }
     if request.name == nil { request.name = "the command line" }
 
-    let reply = carryOut(request)
+    var reply = carryOut(request)
+    if opened { reply.opened = true }
     if json {
       print(reply.line())
     } else if reply.ok {
@@ -201,33 +236,91 @@ enum CommandLineTool {
   /// Whether `--json` was asked: failures (wrong usage too) then come as JSON on the standard output.
   nonisolated(unsafe) static var json = false
 
-  /// `send --stdin`: a request a line (a console command, or a request as JSON), a line of JSON back for each, in
-  /// order, until the input ends. Through the open app; without it, the command line's own session, kept for the whole
-  /// input (the analyzer stays connected from one line to the next), let go of when it ends or the program is stopped.
-  static func stdinSession(name: String) -> Int32 {
-    var own: (session: Session, automation: Automation)?
+  /// `send --stdin`: a session. Its first line out is the session's ({"ok": true, "session": ...}, or why not); then a
+  /// request a line (a console command, or a request as JSON), a line of JSON back for each, in order, until the input
+  /// ends, and events as lines of their own ({"event": "wanted"}, "ended", "gone", "back"). Through the open app,
+  /// named in its window, holding the analyzer with --hold; without it, the command line's own session, kept for the
+  /// whole input, let go of when it ends or the program is stopped. Its end commands (on-end) are sent as it ends.
+  static func stdinSession(_ options: ControlRequest, opened: Bool) -> Int32 {
+    let name = options.name ?? "the command line"
+    let out = Printer()
+    var opening = ControlRequest(command: "session", name: name)
+    opening.hold = options.hold
+    opening.purpose = options.purpose
+    opening.wait = options.wait
+    opening.pid = getpid()
     let interrupted = Flag()
     let ownSession = SessionBox()
+    let connection = ConnectionBox()
     let signals = [SIGINT, SIGTERM, SIGHUP].map { number -> DispatchSourceSignal in
       signal(number, SIG_IGN)
       let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
       source.setEventHandler {
         interrupted.set()
+        connection.get()?.end()  // the app ends the session (its end commands sent)
         ownSession.get()?.stop()  // the analyzer let go of properly
         exit(128 + number)
       }
       source.resume()
       return source
     }
-    while let line = readLine(strippingNewline: true) {
-      let text = line.trimmingCharacters(in: .whitespaces)
+    defer { withExtendedLifetime(signals) {} }
+
+    // The app's session, or the command line's own.
+    var sessionID: String?
+    var own: (session: Session, automation: Automation)?
+    var ownEnd: [String] = []
+    do {
+      let wait = options.hold == true ? (options.wait ?? 7 * 24 * 3600) + 60 : 30
+      if let (first, link) = try ControlClient.openSession(opening, timeout: wait, event: { out.line($0) }) {
+        var line = first
+        if opened { line.opened = true }
+        out.line(line)
+        guard first.ok else { return 1 }
+        sessionID = first.session
+        connection.set(link)
+      } else {
+        let session = Session()
+        session.live = false  // no window to show a live picture: commands straight to the console
+        session.keepsAnalyzer = options.hold == true
+        let automation = Automation(session: session, isApp: false, version: version, build: build)
+        session.start()
+        own = (session, automation)
+        ownSession.set(session)
+        var line = ControlReply(ok: true)
+        line.session = "local"
+        line.app = false
+        line.holder = Holder(name: name, pid: getpid(), purpose: options.purpose)
+        out.line(line)
+        // The analyzer going off USB and coming back, as events.
+        let watcher = Thread {
+          var connected: Bool?
+          while !interrupted.isSet {
+            let now = session.status.note == nil
+            if connected != nil, now != connected {
+              var event = ControlReply(ok: true)
+              event.event = now ? "back" : "gone"
+              event.note = now ? "The tinySA is back" : session.status.note
+              out.line(event)
+            }
+            connected = now
+            Thread.sleep(forTimeInterval: 0.1)
+          }
+        }
+        watcher.start()
+      }
+    } catch {
+      out.line(.failure("tinySA Screen's answer couldn't be read: \(error.localizedDescription)", code: .unanswered))
+      return 1
+    }
+
+    while let text = readLine(strippingNewline: true).map({ $0.trimmingCharacters(in: .whitespaces) }) {
       if text.isEmpty { continue }
       var request: ControlRequest
       if text.hasPrefix("{") {
         guard let data = text.data(using: .utf8), let parsed = try? JSONDecoder().decode(ControlRequest.self, from: data)
         else {
-          print(ControlReply.failure("Not a request tinySA Screen reads: \(text)", code: .usage).line())
-          fflush(stdout)
+          out.line(.failure("Not a request tinySA Screen reads: \(text)", code: .usage))
           continue
         }
         request = parsed
@@ -236,34 +329,66 @@ enum CommandLineTool {
         request = ControlRequest(command: "send", lines: [text])
       }
       if request.name == nil { request.name = name }
+      request.session = sessionID
+      if request.wait == nil { request.wait = options.wait }
       var reply: ControlReply
       if let mine = own {
-        reply = mine.automation.handle(request) { interrupted.isSet }
+        if request.command == "on-end" {
+          ownEnd = request.lines ?? []
+          reply = ControlReply(ok: true)
+        } else if request.command == "purpose" {
+          reply = ControlReply(ok: true)  // no window to show it
+        } else {
+          reply = mine.automation.handle(request) { interrupted.isSet }
+        }
       } else {
         do {
-          if let answer = try ControlClient.send(request, timeout: answerTime(request)) {
-            reply = answer
-          } else {
-            // No app open: this session's own, kept for the rest of the input, without a live screen (no window to
-            // show it: commands straight to the console, a picture now and then).
-            let session = Session()
-            session.live = false
-            let automation = Automation(session: session, isApp: false, version: version, build: build)
-            session.start()
-            own = (session, automation)
-            ownSession.set(session)
-            reply = automation.handle(request) { interrupted.isSet }
-          }
+          reply = try ControlClient.send(request, timeout: answerTime(request))
+            ?? .failure("tinySA Screen closed during the session", code: .unanswered)
         } catch {
           reply = .failure("tinySA Screen's answer couldn't be read: \(error.localizedDescription)", code: .unanswered)
         }
       }
-      print(reply.line())
-      fflush(stdout)
+      out.line(reply)
     }
-    own?.session.stop()
-    withExtendedLifetime(signals) {}
+    // The input's end: the session ends (in the app, its end commands sent there; here, sent now).
+    connection.get()?.end()
+    if let mine = own {
+      if !ownEnd.isEmpty { _ = mine.automation.handle(ControlRequest(command: "send", lines: ownEnd)) }
+      interrupted.set()
+      mine.session.stop()
+    }
     return 0
+  }
+
+  /// Opens the app's window if it's closed, without taking the focus (`open -g`, the app told not to come forward), and
+  /// waits for it to answer: whether it was opened here.
+  static func openWindow() -> Result<Bool, WindowFailure> {
+    if (try? ControlClient.send(ControlRequest(command: "status"), timeout: 3)) != nil { return .success(false) }
+    let launcher = Process()
+    let bundle = appBundle
+    if bundle.bundleIdentifier != nil {
+      launcher.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+      launcher.arguments = ["-g", "--env", "TINYSA_SCREEN_BACKGROUND=1", bundle.bundlePath]
+    } else {
+      // Built from source: the program itself is the app.
+      launcher.executableURL = Bundle.main.executableURL
+      launcher.arguments = []
+      var environment = ProcessInfo.processInfo.environment
+      environment["TINYSA_SCREEN_BACKGROUND"] = "1"
+      launcher.environment = environment
+    }
+    do {
+      try launcher.run()
+    } catch {
+      return .failure(WindowFailure(message: "tinySA Screen's window couldn't be opened: \(error.localizedDescription)"))
+    }
+    let deadline = Date().addingTimeInterval(20)
+    while Date() < deadline {
+      if (try? ControlClient.send(ControlRequest(command: "status"), timeout: 3)) != nil { return .success(true) }
+      Thread.sleep(forTimeInterval: 0.25)
+    }
+    return .failure(WindowFailure(message: "tinySA Screen's window didn't come up within 20 seconds"))
   }
 
   /// How long to wait for the open app's answer: the request's own time, and the analyzer's for each command.
@@ -283,6 +408,11 @@ enum CommandLineTool {
     // Commands and screenshots need no live screen here (no window): straight to the console, a capture when asked.
     session.live = !["send", "escape", "screenshot", "sweep"].contains(request.command)
     let automation = Automation(session: session, isApp: false, version: version, build: build)
+    if request.command == "close" {
+      var reply = ControlReply(ok: true)
+      reply.note = "tinySA Screen's window isn't open"
+      return reply
+    }
     guard ["record", "screenshot", "sweep", "peaks", "send", "escape"].contains(request.command) else {
       return automation.handle(request)
     }
@@ -404,7 +534,7 @@ enum CommandLineTool {
   /// The app's build, the same way; nil built from source.
   static var build: String? { appBundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String }
 
-  private static var appBundle: Bundle {
+  static var appBundle: Bundle {
     let program = Bundle.main.executableURL?.resolvingSymlinksInPath()
     let app = program?.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     return app.flatMap(Bundle.init(url:)) ?? Bundle.main
@@ -417,6 +547,38 @@ enum CommandLineTool {
       FileHandle.standardError.write(Data("tinysa-screen: \(message)\n".utf8))
     }
     return 2
+  }
+}
+
+/// Why the window couldn't be opened.
+struct WindowFailure: Error {
+  var message: String
+}
+
+/// Lines of JSON out, one at a time from any thread (replies, and a session's events as they come).
+final class Printer: @unchecked Sendable {
+  private let lock = NSLock()
+  func line(_ reply: ControlReply) {
+    lock.lock()
+    defer { lock.unlock() }
+    print(reply.line())
+    fflush(stdout)
+  }
+}
+
+/// A session's connection to the app, for a signal handler to end it.
+final class ConnectionBox: @unchecked Sendable {
+  private let lock = NSLock()
+  private var connection: ControlClient.SessionConnection?
+  func set(_ value: ControlClient.SessionConnection) {
+    lock.lock()
+    connection = value
+    lock.unlock()
+  }
+  func get() -> ControlClient.SessionConnection? {
+    lock.lock()
+    defer { lock.unlock() }
+    return connection
   }
 }
 

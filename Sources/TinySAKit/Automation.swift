@@ -20,6 +20,8 @@ public final class Automation: @unchecked Sendable {
   public var onRecordingsChange: (([String]) -> Void)?
   /// How long to wait for a live picture before giving up.
   public var pictureWait: TimeInterval = 15
+  /// Programs' sessions: who uses the analyzer and what for, and who holds it.
+  public let sessions = Sessions()
   /// Recordings stopped and open in the window's editor, not saved yet: the app keeps this up to date, for status.
   public var editing: Int {
     get { lock.locked { editorsOpen } }
@@ -43,7 +45,13 @@ public final class Automation: @unchecked Sendable {
   }
 
   /// Carries out a request; `cancelled` is asked while it waits (the asking program went away, Control-C).
-  public func handle(_ request: ControlRequest, cancelled: () -> Bool = { false }) -> ControlReply {
+  public func handle(
+    _ request: ControlRequest, cancelled: () -> Bool = { false },
+    send line: @escaping (ControlReply) -> Bool = { _ in true }
+  ) -> ControlReply {
+    // A request that would change the analyzer while another program holds it, or the person keeps it, waits or is
+    // refused (`admit`).
+    if let refusal = admit(request, cancelled: cancelled) { return refusal }
     // Requests that read pictures over time want the live screen (the command line's own session is quiet for
     // commands): on for them, as it was after.
     let wasLive = session.live
@@ -60,6 +68,16 @@ public final class Automation: @unchecked Sendable {
     case "escape": return escape(cancelled: cancelled)
     case "version": return versionReply()
     case "picture": return picture(request)
+    case "session": return openSession(request, cancelled: cancelled, send: line)
+    case "purpose": return purpose(request)
+    case "on-end": return onEnd(request)
+    case "close":
+      guard let close = onClose else {
+        var reply = ControlReply(ok: true)
+        reply.note = "tinySA Screen's window isn't open"
+        return reply
+      }
+      return close()
     default:
       return .failure(
         "Unknown command \"\(request.command)\": \(Self.commands.joined(separator: ", "))", code: .usage)
@@ -68,15 +86,148 @@ public final class Automation: @unchecked Sendable {
 
   /// The requests tinySA Screen takes.
   public static let commands = [
-    "record", "capture", "screenshot", "sweep", "peaks", "send", "escape", "picture", "status", "version",
+    "record", "capture", "screenshot", "sweep", "peaks", "send", "escape", "picture", "session", "purpose", "on-end",
+    "close", "status", "version",
   ]
 
   /// What this copy can do, by names that stay the same from version to version: a program looks for the one it needs
   /// (`version`). "send-stdin" and the like are the command line's, which carries them out through these requests.
   public static let features = [
     "status", "sweep", "peaks", "screenshot", "screenshot-bare", "record", "capture", "send", "send-stdin", "escape",
-    "picture", "version", "codes", "times",
+    "picture", "version", "codes", "times", "session", "hold", "purpose", "on-end", "events", "wait", "show", "close",
   ]
+
+  /// The window closing at a program's request (`close`): set by the app, which closes only a window a program
+  /// opened, and says no while a recording, the editor or another program would be cut short.
+  public var onClose: (() -> ControlReply)?
+
+  /// The names of the programs recording through the app now.
+  public var recordingsNow: [String] { lock.locked { recordingNames.values.sorted() } }
+
+  // MARK: Sessions
+
+  /// Whether a request would change the analyzer (or drive it): what a hold keeps from other programs.
+  static func changesAnalyzer(_ request: ControlRequest) -> Bool {
+    switch request.command {
+    case "send", "escape", "picture": return true
+    case "sweep", "record": return request.start != nil || request.stop != nil
+    default: return false
+    }
+  }
+
+  /// A request that would change the analyzer: let through, or refused, or waited with. Another program's hold makes
+  /// it fail at once with busy (or wait as long as asked); the person keeping the analyzer, or recording in the window,
+  /// makes it wait (until they let go, or as long as asked, then held), in line with the others waiting, the window
+  /// naming them. A recording doesn't hold back a session made before it began: it records what that program does. A
+  /// session the window ended gets held for good.
+  private func admit(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply? {
+    guard Self.changesAnalyzer(request) || (request.command == "session" && request.hold == true) else { return nil }
+    let mine = request.session.flatMap(UUID.init(uuidString:))
+    let entry = mine.flatMap(sessions.entry)
+    if entry?.ended == true {
+      return .failure("The person at tinySA Screen's window took the tinySA back: this session's hold is over", code: .held)
+    }
+    let deadline = request.wait.map { Date().addingTimeInterval(max(0, $0)) }
+    var place: UUID?
+    defer { if let place { sessions.stopWaiting(place) } }
+    while true {
+      let holder = sessions.holder.flatMap { $0.id == mine ? nil : $0 }
+      let kept = sessions.keptByPerson
+      let recording = sessions.personRecordingSince.map { since in entry.map { $0.opened >= since } ?? true } ?? false
+      let first = place.map(sessions.isFirst) ?? true
+      if holder == nil, !kept, !recording, first { return nil }
+      if let holder, deadline == nil || Date() > deadline! {
+        var reply = ControlReply.failure(
+          "\(holder.name)\(holder.pid.map { " (process \($0))" } ?? "") holds the tinySA"
+            + (holder.purpose.map { ": \($0)" } ?? ""), code: .busy)
+        reply.holder = holder.holder
+        return reply
+      }
+      if holder == nil, kept || recording {
+        if let deadline, Date() > deadline {
+          return .failure(
+            kept
+              ? "The person at tinySA Screen's window keeps the tinySA to themselves for now"
+              : "The person at tinySA Screen's window is recording: changes to the tinySA wait until it's done",
+            code: .held)
+        }
+        if let place {
+          sessions.waits(place, forRecording: !kept)
+        } else {
+          place = sessions.startWaiting(entry?.name ?? request.name ?? "A program", forRecording: !kept)
+        }
+      }
+      if cancelled() { return .failure("Cancelled", code: .failed) }
+      Thread.sleep(forTimeInterval: 0.2)
+    }
+  }
+
+  /// A session: the program named in the window (and what for) as long as its connection stays open, holding the
+  /// analyzer with hold. Its first line says it's made; then its events (`Sessions`), the analyzer going off USB and
+  /// coming back; when the program goes, its end commands are sent.
+  private func openSession(_ request: ControlRequest, cancelled: () -> Bool, send: (ControlReply) -> Bool) -> ControlReply {
+    let id = UUID()
+    let entry = Sessions.Entry(
+      id: id, name: request.name ?? "a program", pid: request.pid, purpose: request.purpose, holds: request.hold == true)
+    sessions.add(entry)
+    var first = ControlReply(ok: true)
+    first.session = id.uuidString
+    first.holder = entry.holder
+    first.app = isApp
+    var connected = session.status.note == nil
+    if send(first) {
+      while !cancelled() {
+        for event in sessions.takeEvents(id) where !send(event) { break }
+        let now = session.status.note == nil
+        if now != connected {
+          connected = now
+          var event = ControlReply(ok: true)
+          event.event = now ? "back" : "gone"
+          event.note = now ? "The tinySA is back" : session.status.note
+          if !send(event) { break }
+        }
+        Thread.sleep(forTimeInterval: 0.1)
+      }
+    }
+    // Ended: its end commands sent (as long as the analyzer is there for them), the window told.
+    let lines = sessions.remove(id)
+    if !lines.isEmpty, lines.allSatisfy({ AnalyzerConsole.problem(with: $0) == nil }) {
+      _ = session.console(lines)
+    }
+    var last = ControlReply(ok: true)
+    last.event = "closed"
+    return last
+  }
+
+  /// What a session is for now, as the window says it.
+  private func purpose(_ request: ControlRequest) -> ControlReply {
+    guard let id = request.session.flatMap(UUID.init(uuidString:)) else {
+      return .failure("Which session: purpose goes with the session it describes", code: .usage)
+    }
+    guard sessions.update(id, { $0.purpose = request.purpose ?? request.output }) else {
+      return .failure("No such session (it has ended)", code: .usage)
+    }
+    return ControlReply(ok: true)
+  }
+
+  /// Console commands to send when the session ends, however it ends: the analyzer put back as the program wants it.
+  private func onEnd(_ request: ControlRequest) -> ControlReply {
+    guard let id = request.session.flatMap(UUID.init(uuidString:)) else {
+      return .failure("Which session: on-end goes with the session it ends", code: .usage)
+    }
+    let lines = (request.lines ?? []).map { $0.trimmingCharacters(in: .whitespaces) }
+    for line in lines {
+      if let problem = AnalyzerConsole.problem(with: line) {
+        var reply = ControlReply.failure(problem, code: .refused)
+        reply.command = line
+        return reply
+      }
+    }
+    guard sessions.update(id, { $0.onEnd = lines }) else {
+      return .failure("No such session (it has ended)", code: .usage)
+    }
+    return ControlReply(ok: true)
+  }
 
   /// How often a picture is taken while there's no live screen: set with sweeps or every (either, both, or 0 and 0
   /// for never), or just read. The reply says the rate and what the last picture cost.

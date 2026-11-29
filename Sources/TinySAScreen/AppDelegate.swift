@@ -78,10 +78,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       guard Preferences.peakHold else { return nil }
       return self?.peakHold.state?.scale.map { SweepRange(start: $0.start, stop: $0.stop) }
     }
+    bands.locked = { [weak self] in self?.programLock }  // a program holding the analyzer: Set and bands locked
     gifs.onChange = { [weak self] in
       guard let self else { return }
       self.updateGIFControls()
       self.automation?.editing = self.gifs.editorCount  // for status: quitting saves what an editor shows
+      // The person recording: programs' changes to the analyzer wait meanwhile (but for sessions already at work).
+      if self.gifs.isRecording != (self.automation?.sessions.personRecordingSince != nil) {
+        self.automation?.sessions.personRecordingSince = self.gifs.isRecording ? Date() : nil
+      }
     }
     gifs.onMade = { [weak self] url in self?.showLastGIF(url) }
     NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
@@ -157,15 +162,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     for name in [NSWindow.didBecomeMainNotification, NSWindow.didResignMainNotification] {
       NotificationCenter.default.addObserver(self, selector: #selector(frontChanged), name: name, object: window)
     }
-    window.makeKeyAndOrderFront(nil)
+    if Self.openedInBackground {
+      window.orderFrontRegardless()  // opened by a program (--show): shown, the focus left where it is
+    } else {
+      window.makeKeyAndOrderFront(nil)
+    }
     view.onTap = { [weak self] x, y, released in
-      self?.stopEscape()  // a click takes the analyzer's screen back
-      if released { self?.session.release(x: x, y: y) } else { self?.session.touch(x: x, y: y) }
+      guard let self else { return }
+      // A program holding the analyzer: clicks don't reach it (a tap could open a menu and stall its sweeps).
+      if let lock = self.programLock {
+        if !released { self.view.flash(lock) }
+        return
+      }
+      self.stopEscape()  // a click takes the analyzer's screen back
+      if released { self.session.release(x: x, y: y) } else { self.session.touch(x: x, y: y) }
     }
     view.onUntappable = { [weak self] in self?.untappable() }
     // The frequencies under the graph: the span picker, not the analyzer's keypad (⌥ for the keypad all the same).
     view.claimsPress = { [weak self] x, y in self?.opensFrequencyKeypad(x, y) ?? false }
-    view.onClaimedClick = { [weak self] in self?.bands.chooseSpan(nil) }
+    view.onClaimedClick = { [weak self] in self?.bands.chooseSpan(nil) }  // its Set locked while a program holds
     // What covers the analyzer's graph in each picture (its keypad, a menu), for the peak hold not to be drawn over it.
     _ = session.onFrame { [weak self] snapshot, _ in
       let cover = ScreenState.of(snapshot)
@@ -228,7 +243,66 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         liveFedCheck(out: URL(fileURLWithPath: out))
       }
     #endif
-    if #available(macOS 14.0, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
+    if !Self.openedInBackground {
+      if #available(macOS 14.0, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
+    }
+  }
+
+  /// Opened by a program (`--show`, TINYSA_SCREEN_BACKGROUND set): the window shown without taking the focus.
+  static let openedInBackground = ProcessInfo.processInfo.environment["TINYSA_SCREEN_BACKGROUND"] != nil
+  /// The person turned to a window a program opened (clicked it, switched to it): a program's `close` leaves it open.
+  private var personTurnedToWindow = false
+
+  func windowDidBecomeKey(_ notification: Notification) {
+    if notification.object as? NSWindow === window, Self.openedInBackground { personTurnedToWindow = true }
+  }
+
+  /// Why the window's controls that would reach the analyzer are locked: a program holds it (its name and purpose).
+  var programLock: String? {
+    guard let holder = automation?.sessions.holder else { return nil }
+    return "Locked while \(holder.name) uses the tinySA" + (holder.purpose.map { " (\($0))" } ?? "")
+      + ": View › Take the tinySA Back… asks for it"
+  }
+
+  /// View › Take the tinySA Back…: asks the program holding the analyzer to let go (an event in its session, which lets
+  /// go at its next safe point); a minute later, if it hasn't, ends its hold. Each confirmed first.
+  @objc func takeBack(_ sender: Any?) {
+    guard let holder = automation.sessions.holder else { return }
+    let purpose = holder.purpose.map { " (\($0))" } ?? ""
+    let alert = NSAlert()
+    if let wanted = holder.wanted, Date().timeIntervalSince(wanted) >= 60 {
+      alert.messageText = "End \(holder.name)'s hold on the tinySA?"
+      alert.informativeText =
+        "It was asked to let go \(Int(Date().timeIntervalSince(wanted))) seconds ago and still holds the analyzer\(purpose). "
+        + "Ending its hold stops what it does with the analyzer; the commands it left for its end are sent now."
+      alert.addButton(withTitle: "End Its Hold")
+    } else if holder.wanted != nil {
+      view.flash("\(holder.name) was asked to let go: it does at its next safe point (or end its hold a minute after asking)")
+      return
+    } else {
+      alert.messageText = "Ask \(holder.name) to let go of the tinySA?"
+      alert.informativeText =
+        "It holds the analyzer\(purpose). It's asked to let go at its next safe point; if it hasn't within a minute, "
+        + "you can end its hold here."
+      alert.addButton(withTitle: "Ask It to Let Go")
+    }
+    alert.addButton(withTitle: "Cancel")
+    alert.beginSheetModal(for: window) { [weak self] response in
+      guard let self, response == .alertFirstButtonReturn else { return }
+      if holder.wanted == nil {
+        self.automation.sessions.askHolderToLetGo()
+      } else if let ended = self.automation.sessions.endHold(), !ended.onEnd.isEmpty {
+        // Its end commands, as its session's end would send them (checked when it left them).
+        let session = self.session
+        DispatchQueue.global(qos: .userInitiated).async { _ = session.console(ended.onEnd) }
+      }
+    }
+  }
+
+  /// View › Keep the tinySA to Myself: programs' changes to the analyzer wait while it's on (a call, the person's own
+  /// recording); what only looks at it goes on.
+  @objc func toggleKeep(_ sender: Any?) {
+    automation.sessions.keptByPerson.toggle()
   }
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -385,7 +459,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// The window's subtitle: the tagline, or who records the screen from outside while they do.
   private func updateSubtitle() {
-    window.subtitle = TitleBar.subtitle(recordingFor: otherRecordings)
+    window.subtitle = TitleBar.subtitle(
+      recordingFor: otherRecordings, using: automation?.sessions.all ?? [],
+      keptByPerson: automation?.sessions.keptByPerson ?? false, waiting: automation?.sessions.waiting ?? [])
   }
 
   // MARK: Other programs
@@ -405,8 +481,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         self?.updateSubtitle()
       }
     }
+    // Programs' sessions: named in the subtitle; a hold locks what would reach the analyzer.
+    automation.sessions.onChange = { [weak self] in
+      DispatchQueue.main.async { self?.updateSubtitle() }
+    }
+    // A program closing the window a program opened (`--show`): never one the person opened or has turned to since,
+    // and not while a recording, the editor or another program's session would be cut short.
+    automation.onClose = { [weak self] in
+      DispatchQueue.main.sync {
+        guard let self else { return ControlReply(ok: true) }
+        var reply = ControlReply(ok: true)
+        reply.closed = false
+        if !Self.openedInBackground {
+          reply.note = "The person opened tinySA Screen's window: it stays open"
+          return reply
+        }
+        if self.personTurnedToWindow {
+          reply.note = "The person is using tinySA Screen's window: it stays open"
+          return reply
+        }
+        if self.gifs.isBusy {
+          return .failure("A recording in the window, or one open in its editor, would be cut short: it stays open", code: .busy)
+        }
+        let others = self.automation.sessions.all.map(\.name) + self.automation.recordingsNow
+        if !others.isEmpty {
+          return .failure("\(others.joined(separator: ", ")) still using tinySA Screen's window: it stays open", code: .busy)
+        }
+        reply.closed = true
+        DispatchQueue.main.async { NSApp.terminate(nil) }
+        return reply
+      }
+    }
     let automation = automation!
-    let server = ControlServer { request, isOpen in automation.handle(request) { !isOpen() } }
+    let server = ControlServer { request, isOpen, send in
+      automation.handle(request, cancelled: { !isOpen() }, send: send)
+    }
     do {
       try server.start()
       control = server
@@ -671,6 +780,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// markers on the highest peaks in its place. One goes off as the other comes on, the analyzer's markers turned off
   /// for the app's peaks or for None.
   @objc func choosePeaks(_ sender: NSMenuItem) {
+    // While a program holds the analyzer, choices that would send it marker commands are locked.
+    if let lock = programLock, sender.tag == Self.ownMarkers || Preferences.analyzerMarkers {
+      return view.flash(lock)
+    }
     if sender.tag == Self.ownMarkers {
       showOwnMarkers()
       return
@@ -795,7 +908,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// lends it, no keypad open), unless a feeder that follows the choice turns them off itself or the analyzer's markers
   /// were chosen again.
   private func sendPendingOff(keypad: Bool, send: Bool = true) {
-    guard markersOffPending else { return }
+    guard markersOffPending, programLock == nil else { return }  // nothing sent to an analyzer a program holds
     // Nothing to send: the analyzer's markers chosen again, a following feeder that's yet to turn them off ("on"), one
     // that says "off" with none on the screen, or a feeder that doesn't lend the analyzer (the off can't be sent; its
     // markers then count after the grace). One that says "off" while they show won't turn them off: the app still does.
@@ -856,6 +969,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// feeder that follows the window's choice may take a few seconds to turn its markers off: they count once it says
   /// it has.
   private func analyzerMarkersShown(_ shown: Bool) {
+    // A program holding the analyzer places markers of its own: never counted against the window's choice.
+    if programLock != nil {
+      markersSeen = 0
+      return
+    }
     // Counted only while the app's peaks are what's chosen: a count from before a choice never carries over.
     guard Preferences.peakHold, !Preferences.analyzerMarkers else {
       markersSeen = 0
@@ -888,6 +1006,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   @objc func togglePeakHold(_ sender: Any?) {
+    // Turning the analyzer's markers off would reach an analyzer a program holds.
+    if !Preferences.peakHold, Preferences.analyzerMarkers, let lock = programLock { return view.flash(lock) }
     if !Preferences.peakHold, Preferences.analyzerMarkers { hideOwnMarkers() }
     Preferences.peakHold.toggle()
   }
@@ -1066,6 +1186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       setTool(.none)
       return
     }
+    if let lock = programLock { return view.flash(lock) }
     guard Preferences.controlEnabled else {
       view.flash("Clicks are off, so Escape can't reach the tinySA: View › Control the tinySA by Clicking.")
       return
@@ -1121,6 +1242,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return true
     case #selector(escape(_:)):
       return window.isKeyWindow && window.attachedSheet == nil  // elsewhere Escape does what it does there
+    case #selector(takeBack(_:)):
+      let holder = automation?.sessions.holder
+      if let holder, let wanted = holder.wanted, Date().timeIntervalSince(wanted) >= 60 {
+        item.title = "End \(holder.name)'s Hold…"
+      } else {
+        item.title = "Take the tinySA Back…"
+      }
+      return holder != nil && window.attachedSheet == nil
+    case #selector(toggleKeep(_:)):
+      item.state = automation?.sessions.keptByPerson == true ? .on : .off
+      return true
     case #selector(togglePen(_:)):
       item.state = view.tool == .pen ? .on : .off
       return true

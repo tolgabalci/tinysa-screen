@@ -82,6 +82,13 @@ public final class Session {
     set { lock.locked { wantsLive = newValue } }
   }
 
+  /// Keeps the analyzer against other programs' requests to borrow it (`~/.tinysa-busy`): the command line's own
+  /// session holding it for a program (`send --stdin --hold`), which mustn't let go in the middle of its work.
+  public var keepsAnalyzer: Bool {
+    get { lock.locked { keeping } }
+    set { lock.locked { keeping = newValue } }
+  }
+
   /// While a program has paused the analyzer (or `live` is off), how often a picture is taken after its commands (the
   /// window's picture, and a GIF's frames): every so many sweeps it runs (`waitscan`), or every so many seconds; 0 and
   /// 0, never. Every 5 s unless a program says.
@@ -331,6 +338,7 @@ public final class Session {
   private var stream: ScreenStream?
   private var mode = Mode.stream
   private var wantsLive = true
+  private var keeping = false
   private var quietPictures: (sweeps: Int, seconds: TimeInterval) = (0, 5)
   private var pictureCost: TimeInterval?
   /// Sweeps a program has run since the last picture.
@@ -456,7 +464,7 @@ public final class Session {
           failJobs("The tinySA was borrowed for too long: try again")
           continue
         }
-        if let request = BorrowRequest.current() {
+        if !keepsAnalyzer, let request = BorrowRequest.current() {
           letGo()
           failJobs("The tinySA is lent to \(request.name)")
           publish(
@@ -1071,7 +1079,7 @@ public final class Session {
     let now = Date()
     if !yieldAsked, now.timeIntervalSince(lastYieldCheck) >= 0.25 {
       lastYieldCheck = now
-      yieldAsked = BorrowRequest.current() != nil || FeedState.current().map { !lentToUs($0) } == true
+      yieldAsked = (BorrowRequest.current() != nil && !keepsAnalyzer) || FeedState.current().map { !lentToUs($0) } == true
     }
     if yieldAsked { throw Failure.interrupted }
   }

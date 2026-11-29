@@ -251,7 +251,8 @@ public enum GIF {
       shownPeaks = (drawnPeaks.pixels, drawnPeaks.drawing, drawnPeaks.across)
     }
     progress(1)
-    let duration = options.playingTime(of: clip.duration)
+    // As long as the clip plays, or the last picture's shortest image if that's added past it.
+    let duration = max(options.playingTime(of: clip.duration), (events.last?.time ?? 0) + GIFOptions.shortest)
     let data = file(
       images, palette: palette.colors, width: canvasWidth, height: canvasHeight, duration: duration,
       loops: options.loops, comment: options.comment)
@@ -340,6 +341,17 @@ public enum GIF {
         Event(
           time: instant.timeIntervalSince(clip.start) / speed, frame: onScreen(instant),
           caption: clip.caption(at: instant, window: window)))
+    }
+    // Every frame: the last picture, when it came after the last moment (a recording stopped just after it), shown too,
+    // at its own time or the shortest image after the moment before, the GIF that much longer if need be. With pictures
+    // a step of the recording apart or more, each is in the GIF then, none left out.
+    if options.framesPerSecond == nil, options.pauseAtEnd <= 0, let last = frames.last, let previous = events.last,
+      previous.frame < frames.count - 1,
+      last.time > instants[instants.count - 1], last.time <= clip.end
+    {
+      let at = max(last.time.timeIntervalSince(clip.start) / speed, previous.time + GIFOptions.shortest)
+      events.append(
+        Event(time: at, frame: frames.count - 1, caption: clip.caption(at: last.time, window: window)))
     }
     if options.pauseAtEnd > 0 {
       events.append(

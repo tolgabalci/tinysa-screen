@@ -16,4 +16,32 @@ public enum TitleBar {
   public static func subtitle(recordingFor names: [String]) -> String {
     names.isEmpty ? tagline : "Recording for \(names.joined(separator: ", "))"
   }
+
+  /// With programs' sessions too: the one holding the analyzer and what for, the others using it, the person keeping
+  /// it to themselves; then recordings for programs; else the tagline.
+  public static func subtitle(
+    recordingFor names: [String], using sessions: [Sessions.Entry], keptByPerson: Bool,
+    waiting: [Sessions.Waiter] = []
+  ) -> String {
+    var parts: [String] = []
+    if let holder = sessions.first(where: { $0.holds && !$0.ended }) {
+      parts.append("\(holder.name) is using the tinySA" + (holder.purpose.map { ": \($0)" } ?? ""))
+    } else if !sessions.isEmpty {
+      let named = sessions.map { $0.name + ($0.purpose.map { " (\($0))" } ?? "") }
+      parts.append("\(named.joined(separator: ", ")) using the tinySA")
+    }
+    // Programs waiting their turn, each named once, and what for.
+    var waiters: [String] = []
+    for waiter in waiting where !waiters.contains(waiter.name) { waiters.append(waiter.name) }
+    if !waiters.isEmpty {
+      let who = waiters.joined(separator: ", ")
+      parts.append(
+        keptByPerson
+          ? "\(who) waiting (Keep the tinySA to Myself)" : "\(who) waiting for your recording")
+    } else if keptByPerson {
+      parts.append("Kept to yourself: programs wait")
+    }
+    if !names.isEmpty { parts.append("Recording for \(names.joined(separator: ", "))") }
+    return parts.isEmpty ? tagline : parts.joined(separator: " · ")
+  }
 }

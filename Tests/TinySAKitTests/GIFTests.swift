@@ -215,6 +215,33 @@ final class GIFTests: XCTestCase {
     XCTAssertEqual(events[6].caption.clock, Self.start.addingTimeInterval(0.6))
   }
 
+  /// At 20 times, every frame: each picture taken shows in the GIF, none skipped, the last one too when the recording
+  /// stops just after it. Pictures a sweep apart: 1.35 s with a capture each, 0.73 s from the live screen, 0.4 s (a
+  /// step of the recording at 20 times).
+  func testEveryPictureShowsAtTwentyTimes() throws {
+    for gap in [1.35, 0.73, 0.4] {
+      for after in [0.05, 0.3, 0.9] {
+        let count = 30
+        let frames = (0..<count).map {
+          RecordedFrame(Self.screen(blockAt: 10 + ($0 % 20) * 20), at: Self.start.addingTimeInterval(Double($0) * gap))
+        }
+        let end = Self.start.addingTimeInterval(Double(count - 1) * gap + after)
+        let clip = try XCTUnwrap(Clip(frames: frames, from: Self.start, to: end))
+        let options = GIFOptions(speed: 20)
+        let events = GIF.timeline(clip, frames: clip.frames, options: options)
+        XCTAssertEqual(Set(events.map(\.frame)), Set(0..<count), "\(gap) s apart, stopped \(after) s after the last")
+        let times = events.map(\.time)
+        XCTAssertEqual(times, times.sorted(), "in order")
+        for (a, b) in zip(times, times.dropFirst()) { XCTAssertGreaterThanOrEqual(b - a, GIFOptions.shortest - 1e-6) }
+        // Made: an image for each picture, each shown at least the shortest time.
+        let gif = try XCTUnwrap(GIF.make(clip, options: options))
+        XCTAssertGreaterThanOrEqual(gif.images, count, "\(gap) s apart, stopped \(after) s after the last")
+        let decoded = try DecodedGIF(gif.data)
+        XCTAssertTrue(decoded.images.allSatisfy { $0.delay >= 2 }, "\(decoded.images.map(\.delay))")
+      }
+    }
+  }
+
   /// The count of seconds ticks with the clock's seconds, and says how long the GIF is; seconds no picture came in are
   /// stale; the end is the end.
   func testCaptionsCountWithTheClock() {

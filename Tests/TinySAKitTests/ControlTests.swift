@@ -19,7 +19,7 @@ final class ControlTests: XCTestCase {
   func testRequestAndReply() throws {
     let path = folder.appendingPathComponent("control.sock")
     XCTAssertNil(try ControlClient.send(ControlRequest(command: "status"), path: path, timeout: 2))
-    let server = ControlServer(path: path) { request, _ in
+    let server = ControlServer(path: path) { request, _, _ in
       var reply = ControlReply(ok: true)
       reply.source = "\(request.command) \(request.seconds ?? 0) \(request.output ?? "")"
       return reply
@@ -32,7 +32,7 @@ final class ControlTests: XCTestCase {
       try ControlClient.send(ControlRequest(command: "record", seconds: 5, output: "/x/y z.gif"), path: path, timeout: 5))
     XCTAssertEqual(reply.source, "record 5.0 /x/y z.gif")
     // A second copy of the app doesn't take the socket from the first.
-    XCTAssertThrowsError(try ControlServer(path: path) { _, _ in ControlReply(ok: true) }.start()) {
+    XCTAssertThrowsError(try ControlServer(path: path) { _, _, _ in ControlReply(ok: true) }.start()) {
       XCTAssertEqual($0 as? ControlServer.Failure, .taken)
     }
     server.stop()
@@ -44,7 +44,7 @@ final class ControlTests: XCTestCase {
   func testServerSeesTheAskerLeave() throws {
     let path = folder.appendingPathComponent("control.sock")
     let left = expectation(description: "the asker left")
-    let server = ControlServer(path: path) { _, isOpen in
+    let server = ControlServer(path: path) { _, isOpen, _ in
       let deadline = Date().addingTimeInterval(5)
       while Date() < deadline {
         if !isOpen() {
@@ -67,7 +67,7 @@ final class ControlTests: XCTestCase {
   /// Something that isn't a request gets an error, not silence.
   func testGarbageGetsAnError() throws {
     let path = folder.appendingPathComponent("control.sock")
-    let server = ControlServer(path: path) { _, _ in ControlReply(ok: true) }
+    let server = ControlServer(path: path) { _, _, _ in ControlReply(ok: true) }
     try server.start()
     defer { server.stop() }
     let fd = try ControlClient.connect(path)
@@ -137,7 +137,8 @@ final class ControlTests: XCTestCase {
     func error(_ request: ControlRequest) -> String? { automation.handle(request).error }
     XCTAssertEqual(
       error(ControlRequest(command: "dance")),
-      "Unknown command \"dance\": record, capture, screenshot, sweep, peaks, send, escape, picture, status, version")
+      "Unknown command \"dance\": record, capture, screenshot, sweep, peaks, send, escape, picture, session, purpose, "
+        + "on-end, close, status, version")
     XCTAssertEqual(automation.handle(ControlRequest(command: "dance")).code, "usage")
     XCTAssertEqual(error(ControlRequest(command: "record", output: "/tmp/x.gif")), "How long to record: 1 to 300 seconds")
     XCTAssertEqual(error(ControlRequest(command: "record", seconds: 301, output: "/tmp/x.gif")), "How long to record: 1 to 300 seconds")
