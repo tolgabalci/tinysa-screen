@@ -315,9 +315,13 @@ public enum AnalyzerMarkers {
   private static func stop(_ n: Int) -> [String] { ["marker \(n) tracking off", "marker \(n) off"] }
 
   /// Whether the analyzer draws markers on its graph: their symbols, plates in a bright colour with a number on them.
-  public static func shown(on screen: Snapshot) -> Bool {
+  /// With its menu open, those left of the menu's buttons (`PeakHold.menuLeft`): the graph shows beside the menu.
+  public static func shown(on screen: Snapshot, menuOpen: Bool = false) -> Bool {
     guard let graph = Graph.find(on: screen) else { return false }
-    return !graph.markerSymbols(on: screen, colour: isMarkerColour).isEmpty
+    let symbols = graph.markerSymbols(on: screen, colour: isMarkerColour)
+    guard menuOpen else { return !symbols.isEmpty }
+    let menu = PeakHold.menuLeft(screen)
+    return symbols.contains { $0.x < menu }
   }
 
   /// A trace's colour, which a marker's plate takes: bright and strong (yellow, green, magenta, cyan, red…).

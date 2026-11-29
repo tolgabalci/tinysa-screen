@@ -184,6 +184,20 @@ final class PeakHoldTests: XCTestCase {
     }
   }
 
+  /// With the analyzer's menu open, its markers on the graph beside the menu are seen (the app's hold is drawn there
+  /// too); a marker's shape among the menu's buttons isn't one on the graph.
+  func testMarkersBesideAnOpenMenuAreSeen() throws {
+    for name in ["screen-menu.png", "screen-menu-frequency.png", "screen-menu-speed.png"] {
+      let menu = try Fixture.screen(name)
+      XCTAssertEqual(ScreenState.of(menu), .menu, name)
+      XCTAssertTrue(AnalyzerMarkers.shown(on: menu, menuOpen: true), "\(name): markers 1 to 6 beside the menu")
+    }
+    var marked = try Fixture.screen("screen-915.png")
+    draw(Self.ultraMarker, at: (x: PeakHold.menuLeft(width: marked.width) + 20, y: 120), on: &marked)
+    XCTAssertTrue(AnalyzerMarkers.shown(on: marked), "on the graph with no menu open")
+    XCTAssertFalse(AnalyzerMarkers.shown(on: marked, menuOpen: true), "where a menu's buttons would be")
+  }
+
   /// The analyzer's own markers are told on its screen in any trace's colour (the Peaks menu's last choice turns
   /// them on, and markers turned on at the analyzer turn the app's peaks off): the recorded screen's green ones, one
   /// drawn in yellow; none on the recorded screens without.

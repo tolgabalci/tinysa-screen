@@ -73,7 +73,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let bandMenu = NSApp.mainMenu?.items.first { $0.submenu?.title == "Band" }?.submenu
     bands = BandController(session: session, view: view, window: window, menuBarMenu: bandMenu)
     // The span the screen's labels say (read by the peak hold), for the picker while a feeder has the analyzer.
-    bands.screenSpan = { [weak self] in self?.peakHold.state?.scale.map { SweepRange(start: $0.start, stop: $0.stop) } }
+    // The hold's reading of the span while it's on (off, a frame taken as it went off may have left a state behind).
+    bands.screenSpan = { [weak self] in
+      guard Preferences.peakHold else { return nil }
+      return self?.peakHold.state?.scale.map { SweepRange(start: $0.start, stop: $0.stop) }
+    }
     gifs.onChange = { [weak self] in
       guard let self else { return }
       self.updateGIFControls()
@@ -165,11 +169,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // What covers the analyzer's graph in each picture (its keypad, a menu), for the peak hold not to be drawn over it.
     _ = session.onFrame { [weak self] snapshot, _ in
       let cover = ScreenState.of(snapshot)
-      let markers = cover == .graph && AnalyzerMarkers.shown(on: snapshot)
+      // Beside the analyzer's menu too, where the graph still shows (and the app's hold is drawn); not under a keypad.
+      let markers = !cover.isKeypad && AnalyzerMarkers.shown(on: snapshot, menuOpen: cover == .menu)
       let ultra = snapshot.width == 480 && snapshot.height == 320  // where markers are told for sure
       DispatchQueue.main.async {
         guard let self else { return }
         self.view.cover = cover
+        self.sendPendingOff(keypad: cover.isKeypad)  // a keypad that kept it from the analyzer closed, say
         // The analyzer's own markers count only where the app can turn them off (a tinySA Ultra on USB, a feeder that
         // follows the window's choice or lends the analyzer): elsewhere the Peaks menu would go back and forth. The
         // app's peaks step aside while they show all the same (`markersInTheWay`), on a tinySA Ultra's screen where it
@@ -352,17 +358,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     if status.feeder != nil, status.feederMarkers == "off" { markersOffUntil = nil }  // the feeder says they're off
     self.status = status
-    // An "off" the app couldn't send (another program had the analyzer as the app's peaks were chosen): sent once it
-    // can, unless a feeder that follows the choice has the analyzer now (it turns them off itself).
-    if markersOffPending {
-      if Preferences.analyzerMarkers || status.feederMarkers != nil {
-        markersOffPending = false
-      } else if status.settable {
-        markersOffPending = false
-        markersGoneBy = max(markersGoneBy, Date().addingTimeInterval(status.feeder == nil ? 5 : 15))
-        sendMarkersOff()
-      }
-    }
+    // An "off" the app couldn't send (another program had the analyzer as the app's peaks were chosen).
+    sendPendingOff()
     peaksButton.isEnabled = status.instrument != .nanoVNA
     clearPeaksButton.isEnabled = peaksButton.isEnabled
     if status.instrument == .nanoVNA { view.showPeaks(nil) }
@@ -751,10 +748,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     session.send(AnalyzerMarkers.off) { [weak self] result in
       DispatchQueue.main.async {
         guard let self else { return }
-        if case let .failure(error) = result { self.view.flash("The tinySA's markers couldn't be turned off: \(error)") }
+        if case let .failure(error) = result {
+          if case .unavailable = error, self.markersRequest == request, !Preferences.analyzerMarkers {
+            // The analyzer wasn't there for it (lent, a keypad open on it, a feeder slow to lend): sent again once it
+            // can be, so the markers don't stay on and switch the menu back.
+            self.markersOffPending = true
+            self.view.flash("The tinySA's markers go off once tinySA Screen can reach it: \(error)")
+          } else {
+            self.view.flash("The tinySA's markers couldn't be turned off: \(error)")
+          }
+        }
         if self.markersRequest == request { self.markersOffUntil = nil }  // off now (or failed: markers on the screen tell)
         self.peaksChanged(self.peakHold.state)
       }
+    }
+  }
+
+  /// An "off" the app couldn't send yet: sent once it can (a status it can set the analyzer from, from a feeder that
+  /// lends it, no keypad open), unless a feeder that follows the choice has the analyzer now (it turns them off itself)
+  /// or the analyzer's markers were chosen again.
+  private func sendPendingOff(keypad: Bool = false) {
+    guard markersOffPending else { return }
+    if Preferences.analyzerMarkers || status.feederMarkers != nil {
+      markersOffPending = false
+    } else if status.settable, status.feeder == nil || status.lends, !keypad {
+      markersOffPending = false
+      markersGoneBy = max(markersGoneBy, Date().addingTimeInterval(status.feeder == nil ? 5 : 15))
+      sendMarkersOff()
     }
   }
 
@@ -861,6 +881,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       peakHold.window = settings.0
     }
     if on, peakFrames == nil {
+      peakHold.reset()  // nothing from before it went off (a frame it took just as it did)
       let hold = peakHold
       let session = session
       peakFrames = session.onFrame { snapshot, time in
@@ -1336,8 +1357,18 @@ final class LinkButton: NSButton {
         say("back from the other program: settable \(self.status.settable) (want true), markers on the screen \(markersShown()) (want false), analyzer markers \(Preferences.analyzerMarkers) (want false), peak hold \(Preferences.peakHold) (want true); \(overlap())")
         picture("4b-labels-after-lend")
       }))
-      // The keypad over the hold: a first tap picks START, a second opens its keypad.
+      // The analyzer's markers on again; a keypad opened on the analyzer (a first tap picks START, a second opens its
+      // keypad); Labels chosen meanwhile (its "off" waits for the keypad to close), and another program borrows the
+      // analyzer before it does: the "off" is kept, and sent once the app has the analyzer back and the keypad is
+      // closed, the menu staying on Labels.
+      steps.append((3, {
+        let item = NSMenuItem()
+        item.tag = -2
+        self.choosePeaks(item)
+        say("own markers chosen again: analyzer markers \(Preferences.analyzerMarkers) (want true)")
+      }))
       steps.append((6, {
+        say("markers on the screen: \(markersShown()) (want true)")
         self.session.touch(x: 100, y: 315)
         self.session.release(x: 100, y: 315)
       }))
@@ -1346,12 +1377,29 @@ final class LinkButton: NSButton {
         self.session.release(x: 100, y: 315)
       }))
       steps.append((4, {
-        say("after two taps on START: the screen shows \(self.view.cover) (want numberKeypad), peak hold \(Preferences.peakHold)")
+        say("after two taps on START: the screen shows \(self.view.cover) (want numberKeypad)")
         picture("5-keypad")
+        let item = NSMenuItem()
+        item.tag = 0
+        self.choosePeaks(item)
+        let sleeper = Process()
+        sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        sleeper.arguments = ["30"]
+        try? sleeper.run()
+        borrower = sleeper
+        try? "\(sleeper.processIdentifier) live check borrower\n".write(to: Integration.borrowFile, atomically: true, encoding: .utf8)
+      }))
+      steps.append((4, {
+        say("labels chosen with the keypad open, then lent: off kept \(self.markersOffPending) (want true), settable \(self.status.settable) (want false), analyzer markers \(Preferences.analyzerMarkers) (want false)")
+        try? FileManager.default.removeItem(at: Integration.borrowFile)
+        borrower?.terminate()
+      }))
+      steps.append((8, {
+        say("back: settable \(self.status.settable) (want true), the screen shows \(self.view.cover) (want numberKeypad, still open), markers on the screen \(markersShown()) (want true, not off yet)")
         self.escape(nil)
       }))
-      steps.append((5, {
-        say("after Esc: \(self.view.cover) (want graph); \(overlap())")
+      steps.append((6, {
+        say("after Esc: \(self.view.cover) (want graph), markers on the screen \(markersShown()) (want false), off kept \(self.markersOffPending) (want false), analyzer markers \(Preferences.analyzerMarkers) (want false), peak hold \(Preferences.peakHold) (want true); \(overlap())")
         picture("6-after-escape")
         Preferences.peakHold = peakHoldBefore
         Preferences.analyzerMarkers = false
