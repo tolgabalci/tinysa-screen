@@ -732,10 +732,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     FeedMarkers.want(false)
     // A feeder that follows the choice turns them off, its word waited for (`markersInTheWay`), through a borrow of the
     // analyzer too (its "off" ends the wait). One that says "off" already while markers show (turned on by a click on
-    // the picture, the choice back to these before it looked again) may not hear of it: the app turns them off too.
+    // the picture, the choice back to these before it looked again) may not hear of it: if they still show a moment
+    // later (a feeder that applies each writing of the choice has them off by then), the app turns them off itself,
+    // from a feeder that lends the analyzer.
     if status.feederMarkers != nil {
-      if status.feederMarkers == "off", markersOnScreen, status.settable {
-        sendMarkersOff()
+      if status.feederMarkers == "off", markersOnScreen, status.settable, status.lends {
+        markersOffPending = true
+        markersOffRetry = Date().addingTimeInterval(3)
         return
       }
       markersOffUntil = markersGoneBy.addingTimeInterval(MarkersWait.longest)
@@ -788,9 +791,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// were chosen again.
   private func sendPendingOff(keypad: Bool) {
     guard markersOffPending else { return }
-    // Nothing to send: the analyzer's markers chosen again, a following feeder that's yet to turn them off ("on"), or
-    // one that says "off" with none on the screen. One that says "off" while they show won't: the app still does.
-    if Preferences.analyzerMarkers || status.feederMarkers == "on" || (status.feederMarkers == "off" && !markersOnScreen) {
+    // Nothing to send: the analyzer's markers chosen again, a following feeder that's yet to turn them off ("on"), one
+    // that says "off" with none on the screen, or a feeder that doesn't lend the analyzer (the off can't be sent; its
+    // markers then count after the grace). One that says "off" while they show won't turn them off: the app still does.
+    if Preferences.analyzerMarkers || status.feederMarkers == "on" || (status.feederMarkers == "off" && !markersOnScreen)
+      || (status.feeder != nil && !status.lends)
+    {
       markersOffPending = false
     } else if status.settable, status.feeder == nil || status.lends, !keypad, Date() >= markersOffRetry {
       markersOffPending = false
@@ -1281,7 +1287,8 @@ final class LinkButton: NSButton {
       var gifTogether = 0
       var gifChecked = Date.distantPast
       func overlap() -> String {
-        let (frames, both) = self.gifOverlap(after: gifChecked)
+        let (frames, both, which) = self.gifOverlap(after: gifChecked)
+        for line in which { say("  GIF frame with peaks over markers: \(line)") }
         gifFrames += frames
         gifTogether += both
         gifChecked = Date()
@@ -1461,20 +1468,29 @@ final class LinkButton: NSButton {
 
     /// The recent frames after `checked` (the hold replayed over them as a GIF draws it), and how many of them show
     /// the analyzer's markers with the app's peaks drawn too.
-    func gifOverlap(after checked: Date) -> (frames: Int, together: Int) {
-      guard let clip = session.recorder.recent() else { return (0, 0) }
+    func gifOverlap(after checked: Date) -> (frames: Int, together: Int, which: [String]) {
+      guard let clip = session.recorder.recent() else { return (0, 0, []) }
       let window = Preferences.peakWindow
       let replayed = clip.peaksReplayed(window: window, fresh: false, count: Preferences.peakCount)
       var frames = 0
       var together = 0
-      for frame in replayed.frames where frame.time > checked {
+      var which: [String] = []
+      let clock = DateFormatter()
+      clock.dateFormat = "HH:mm:ss.SSS"
+      for (i, frame) in replayed.frames.enumerated() where frame.time > checked {
         guard let screen = frame.snapshot() else { continue }
         frames += 1
         if ScreenState.of(screen) == .graph, AnalyzerMarkers.shown(on: screen), replayed.peaks(at: frame.time) != nil {
           together += 1
+          // Which frame, and the window's notes around it (its hold's state, drawn or held back), to tell why.
+          let next = i + 1 < replayed.frames.count ? replayed.frames[i + 1].time : Date.distantFuture
+          let notes = clip.peaks.filter { $0.time > frame.time.addingTimeInterval(-2) && $0.time < min(next, frame.time + 3) }
+            .map { "\(clock.string(from: $0.time)) \($0.state == nil ? "none" : "held")\($0.hidden ? " hidden" : "")" }
+          which.append(
+            "frame \(clock.string(from: frame.time)) (next \(next == .distantFuture ? "-" : clock.string(from: next))), notes: \(notes.joined(separator: ", "))")
         }
       }
-      return (frames, together)
+      return (frames, together, which)
     }
 
     /// 1.6.0's parts with a program feeding the pictures (tinySA Monitor on the bench), in debug builds only: with
@@ -1514,6 +1530,7 @@ final class LinkButton: NSButton {
       // with the analyzer's markers, which should never be.
       var together = 0
       var looks = 0
+      var wasTogether = false
       var finished = false
       var gifFrames = 0
       var gifTogether = 0
@@ -1521,10 +1538,16 @@ final class LinkButton: NSButton {
       @MainActor func look() {
         guard !finished else { return }
         looks += 1
-        if markersShown(), !Preferences.analyzerMarkers, self.view.showsPeaks { together += 1 }
+        let both = markersShown() && !Preferences.analyzerMarkers && self.view.showsPeaks
+        if both { together += 1 }
+        if both, !wasTogether {
+          say("  peaks drawn over markers in the window: last frame's markers \(self.markersOnScreen), feeder \(self.status.feeder ?? "-") says \(self.status.feederMarkers ?? "no key"), off until \(self.markersOffUntil.map { String(format: "%+.1f s", $0.timeIntervalSinceNow) } ?? "-"), tunable \(self.status.tunable)")
+        }
+        wasTogether = both
         // GIF frames as a GIF would draw them, every 20 s (the recent frames are kept a minute or more).
         if looks % 200 == 0 {
-          let (frames, both) = self.gifOverlap(after: gifChecked)
+          let (frames, both, which) = self.gifOverlap(after: gifChecked)
+          for line in which { say("  GIF frame with peaks over markers: \(line)") }
           gifFrames += frames
           gifTogether += both
           gifChecked = Date()
@@ -1534,7 +1557,8 @@ final class LinkButton: NSButton {
       look()
       func finish() {
         finished = true
-        let (frames, both) = self.gifOverlap(after: gifChecked)
+        let (frames, both, which) = self.gifOverlap(after: gifChecked)
+        for line in which { say("  GIF frame with peaks over markers: \(line)") }
         say("peaks drawn over the analyzer's markers: in the window \(together) of \(looks) looks, in GIF frames \(gifTogether + both) of \(gifFrames + frames) (want 0)")
         try? log.joined(separator: "\n").write(to: out.appendingPathComponent("live.txt"), atomically: true, encoding: .utf8)
         NSApp.terminate(nil)
@@ -1686,7 +1710,7 @@ final class LinkButton: NSButton {
           let labels = NSMenuItem()
           labels.tag = 0
           self.choosePeaks(labels)
-          say("labels chosen again: file \(FeedMarkers.wanted ? "on" : "off"); the feeder said \(saysBefore), markers on the last picture \(shownBefore), so the app \(self.markersOffUntil != nil && saysBefore == "off" ? "turns them off itself, through a borrow" : "waits for the feeder")")
+          say("labels chosen again: file \(FeedMarkers.wanted ? "on" : "off"); the feeder said \(saysBefore), markers on the last picture \(shownBefore), so the app \(self.markersOffPending ? "turns them off itself if they still show in 3 s, through a borrow" : "waits for the feeder")")
           until(20, { self.status.feederMarkers == "off" && !markersShown() }) { took in
             say("every marker off again, marker 5 too" + (took.map { String(format: " after %.1f s", $0) } ?? " (not within 20 s)"))
             picture("9-all-off")

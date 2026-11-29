@@ -375,9 +375,9 @@ there are Python helpers in [integrations/python](integrations/python).
 - **Feeding.** A program that keeps the analyzer all day (a monitor or a logger) can show its screen in the window
   instead: while tinySA Screen is open, the program writes the screen as a PNG, plus a few words about what it's doing,
   to a folder the app watches. tinySA Screen then shows those pictures and leaves the analyzer to it, borrowing it only
-  for the moment a band or span you choose takes. Recording works on fed pictures too, clicks reach the analyzer
-  through the program when it passes them on, and a program that follows the window's choice keeps the analyzer's
-  markers off while tinySA Screen shows its own peaks.
+  for the moment a band or span you choose takes (or the analyzer's markers, when the program can't turn them off).
+  Recording works on fed pictures too, clicks reach the analyzer through the program when it passes them on, and a
+  program that follows the window's choice keeps the analyzer's markers off while tinySA Screen shows its own peaks.
 - **Asking.** A program can ask the open app for a GIF, a screenshot or its status, through the
   [command line](#the-command-line) or the socket behind it.
 

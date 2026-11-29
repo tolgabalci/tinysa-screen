@@ -173,14 +173,16 @@ with Feeder('Band Monitor', taps=True) as feeder:
 
 tinySA Screen sets a span (the Band menu, Custom Span's Set Span on tinySA, `tinysa-screen sweep`) by borrowing the analyzer from you
 for a few seconds, the way any program [borrows](#borrowing) it. The same goes for the analyzer's own markers, if you
-don't follow the window's choice of them ([below](#the-analyzers-markers)). It writes its note to `~/.tinysa-busy`
+don't follow the window's choice of them ([below](#the-analyzers-markers)), or if markers still show 3 seconds after
+the window chose its own peaks while you say `"off"`. It writes its note to `~/.tinysa-busy`
 ("PID tinySA Screen"), created only where no other program's note stands, and waits for another running program's
 note to go first. Lend it as you would to anyone:
 
 1. Release a touch you were given, and close a number keypad left open (tap its erase key).
 2. Stop the live screen, say `"state": "lent", "program": "tinySA Screen"`, and close the port.
 3. tinySA Screen opens the port, retrying while you finish: the one you had open as it asked (with more than one
-   tinySA Ultra on USB it tells yours by that, and opens none when it can't). It sets the span, shows the analyzer in
+   tinySA on USB it tells yours by that, and opens none when it can't; when yours is an original tinySA it doesn't ask
+   at all). It sets the span, shows the analyzer in
    its window for about a second, closes the port and removes its note.
 4. Take the analyzer back, and read its span again: keep the one it set.
 

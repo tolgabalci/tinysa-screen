@@ -37,9 +37,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - For programs working alongside the app ([docs/INTEGRATION.md](docs/INTEGRATION.md)): a feeding program lends the
   analyzer to tinySA Screen as to any program, and can follow the window's choice of the analyzer's markers (`markers`
   in the feed folder, `"markers"` in its state.json). The Python helpers have `Feeder.lend_requested()`,
-  `Feeder(markers=True)`, `markers_wanted()` and `markers_done()` (a feeder holding the analyzer again after a lend
-  says "on" until `markers_done()`), and `example_feeder.py` lends and follows the choice, before its first picture
-  after a lend too.
+  `Feeder(markers=True)`, `markers_wanted()`, `markers_stamp()` and `markers_done()` (a feeder holding the analyzer
+  again after a lend says "on" until `markers_done()`), and `example_feeder.py` lends and follows the choice, before
+  its first picture after a lend too and again each time the window writes it.
 
 ## 1.5.0 (2026-11-28)
 

@@ -5,7 +5,7 @@
 - Feeder(name): your program keeps the tinySA, and its screen shows in tinySA Screen's window while the window is open;
   with taps=True the window's clicks come back to type on the analyzer as taps (pass_taps); lend_requested() says when
   a program (tinySA Screen itself, to set a span) asks to borrow the analyzer; with markers=True it follows the
-  window's choice of the analyzer's own markers (markers_wanted, markers_done).
+  window's choice of the analyzer's own markers (markers_wanted, markers_stamp, markers_done).
 - Console(): the tinySA's USB console for this program alone, with commands, replies and the screen as a PNG.
 - LiveScreen(console): the analyzer's screen as it is drawn while it sweeps on its own, for a picture of every sweep
   (a feeder's, say), with commands between sweeps; sweep_on(console) starts it sweeping with its traces kept.
