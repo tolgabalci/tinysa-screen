@@ -168,7 +168,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       DispatchQueue.main.async {
         guard let self else { return }
         self.view.cover = cover
-        self.analyzerMarkersShown(markers)
+        // The analyzer's own markers count where the app can turn them off: a tinySA Ultra on USB, or a feeder's.
+        if self.status.instrument != .nanoVNA, self.status.tunable || self.status.feeder != nil {
+          self.analyzerMarkersShown(markers)
+        }
       }
     }
     preferencesChanged()
@@ -1264,7 +1267,45 @@ final class LinkButton: NSButton {
             until(20, { self.status.feeder != nil && self.status.note == nil && screenSpan() == original.label }) { took in
               say("the feeder's pictures show \(screenSpan()) again" + (took.map { String(format: " after %.1f s", $0) } ?? " (not within 20 s)"))
               picture("4-back")
-              if ProcessInfo.processInfo.environment["TINYSA_SCREEN_LIVE_FED_MARKERS"] != nil { markers() } else { finish() }
+              if ProcessInfo.processInfo.environment["TINYSA_SCREEN_LIVE_FED_CLI"] != nil { commandLine() } else { afterSpan() }
+            }
+          }
+        }
+      }
+      func afterSpan() {
+        if ProcessInfo.processInfo.environment["TINYSA_SCREEN_LIVE_FED_MARKERS"] != nil { markers() } else { finish() }
+      }
+      /// `tinysa-screen sweep` as a person would type it, through the app's control socket: there and back.
+      func commandLine() {
+        func sweep(_ range: SweepRange, then next: @escaping () -> Void) {
+          let asked = Date()
+          DispatchQueue.global().async {
+            let tool = Process()
+            tool.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+            tool.arguments = ["sweep", "--start", "\(range.start)", "--stop", "\(range.stop)"]
+            tool.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("TINYSA_SCREEN_LIVE") }
+            let pipe = Pipe()
+            tool.standardOutput = pipe
+            tool.standardError = pipe
+            try? tool.run()
+            tool.waitUntilExit()
+            let output = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            DispatchQueue.main.async {
+              say(
+                String(format: "command line sweep %@: exit %d after %.1f s: ", range.label, tool.terminationStatus, Date().timeIntervalSince(asked))
+                  + output.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " / "))
+              next()
+            }
+          }
+        }
+        sweep(SweepRange(start: 870_000_000, stop: 950_000_000)) {
+          until(20, { self.status.feeder != nil && self.status.note == nil && screenSpan() == "870–950 MHz" }) { took in
+            say("the feeder's pictures show \(screenSpan())" + (took.map { String(format: " after %.1f s", $0) } ?? " (not within 20 s)"))
+            sweep(original) {
+              until(20, { self.status.feeder != nil && self.status.note == nil && screenSpan() == original.label }) { took in
+                say("and \(screenSpan()) again" + (took.map { String(format: " after %.1f s", $0) } ?? " (not within 20 s)"))
+                afterSpan()
+              }
             }
           }
         }

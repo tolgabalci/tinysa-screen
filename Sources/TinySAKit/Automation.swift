@@ -307,14 +307,15 @@ public final class Automation: @unchecked Sendable {
   // MARK: Helpers
 
   /// The span for this request alone, while it lasts; refused when another holds it, or when the analyzer's span
-  /// can't be set from here (a feeding program has it, a NanoVNA, the original tinySA).
+  /// can't be set from here (a NanoVNA, the original tinySA, a feeding program that can't lend it now). With a feeding
+  /// program that lends it, the session borrows the analyzer for each change.
   private func takeSpan() -> Result<UUID, ControlReply> {
     let status = session.status
-    guard status.tunable else {
+    guard status.settable else {
       let why =
-        status.source.hasPrefix("Pictures from")
-        ? "\(status.source.dropFirst("Pictures from ".count)) has the tinySA: set the span there"
-        : "the span can be set only on a tinySA Ultra on USB here"
+        status.feeder.map { feeder in
+          status.note.map { "\(feeder) can't lend the tinySA now: \($0)" } ?? "\(feeder) has the tinySA and doesn't lend it"
+        } ?? "the span can be set only on a tinySA Ultra on USB here"
       return .failure(.failure("The span can't be set: \(why)"))
     }
     return lock.locked {

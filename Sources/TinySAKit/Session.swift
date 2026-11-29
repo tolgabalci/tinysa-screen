@@ -267,6 +267,8 @@ public final class Session {
   private var queuedAt: Date?
   /// What the feeder last said it did with the analyzer's markers (`FeedState.markers`).
   private var feedMarkers: String?
+  /// When this app's last borrow ended.
+  private var borrowEnded = Date.distantPast
   /// How long a feeder may take to lend the analyzer, and to have it back from tinySA Screen at the latest.
   static let lendWait: TimeInterval = 10
   static let borrowLimit: TimeInterval = 30
@@ -338,6 +340,10 @@ public final class Session {
         }
       }
       if port == nil {
+        if borrowAsked != nil, borrowRan || lock.locked({ jobs.isEmpty }) {
+          endBorrow()  // its work done, failed or taken back: nothing to borrow the analyzer for
+          continue
+        }
         if borrowAsked == nil { failJobs(lastStatus?.note ?? "No tinySA on USB") }
         connect()
       } else {
@@ -482,8 +488,14 @@ public final class Session {
       recordFrameWhenDrawn()
     } catch Failure.interrupted {
       letGo()
+      if borrowAsked != nil { endBorrow() }
     } catch {
       dropPort()
+      if borrowAsked != nil {
+        // Borrowed: the work failed (and was told so); the analyzer goes back to the feeder at once.
+        endBorrow()
+        return
+      }
       publish(Status(source: "", note: "The tinySA went away. Plug it in again, or switch it on.", controllable: false))
       pause(1)
     }
@@ -862,6 +874,10 @@ public final class Session {
   private func borrow(from feed: FeedState, now: Date) {
     let name = feed.name ?? "Another program"
     if let asked = borrowAsked {
+      if borrowRan || lock.locked({ jobs.isEmpty }) {
+        endBorrow()  // done (the feeder has the analyzer again already), or the work was taken back
+        return
+      }
       if now.timeIntervalSince(asked) > Self.lendWait {
         endBorrow()
         failJobs("\(name) didn't lend the tinySA within \(Int(Self.lendWait)) seconds: try again")
@@ -909,9 +925,15 @@ public final class Session {
   /// This app's borrow over: its request gone, so the feeder takes the analyzer back.
   private func endBorrow() {
     OwnBorrow.end()
+    if borrowAsked != nil { borrowEnded = Date() }
     borrowAsked = nil
     borrowRan = false
     borrowShowUntil = .distantPast
+  }
+
+  /// Whether this app's borrow ended within the last `seconds`: the feeder is taking the analyzer back.
+  private func justBorrowed(within seconds: TimeInterval = 15) -> Bool {
+    Date().timeIntervalSince(borrowEnded) < seconds
   }
 
   /// Whether a tinySA Ultra is on USB (its span can be set; the original tinySA has two inputs a span can't choose),
@@ -939,8 +961,10 @@ public final class Session {
 
   private func showFeed(_ feed: FeedState, taps: Bool) {
     if let (image, date) = FeedState.picture(newerThan: feedPicture) {
-      // The time spent on the keypad isn't the feeder's pace.
-      if let previous = feedPicture, !feedKeypad, date > previous, date.timeIntervalSince(previous) < 60 {
+      // The time spent on the keypad isn't the feeder's pace, nor the gap while this app borrowed the analyzer.
+      if let previous = feedPicture, !feedKeypad, date > previous, date.timeIntervalSince(previous) < 60,
+        previous > borrowEnded || borrowEnded.timeIntervalSince(previous) > 60
+      {
         let interval = date.timeIntervalSince(previous)
         feedInterval = feedInterval == 0 ? interval : 0.7 * feedInterval + 0.3 * interval
       }
@@ -963,7 +987,7 @@ public final class Session {
     let name = feed.name ?? "another program"
     let note: String?
     switch feed.state {
-    case "lent" where feed.lentToUs:
+    case "lent" where feed.lentToUs && justBorrowed():
       note = nil  // back from this app in a moment: the screen shown last stays meanwhile
     case "lent":
       note = "The tinySA is lent to \(feed.program ?? "another program"). Its screen comes back when it's done."
@@ -972,6 +996,8 @@ public final class Session {
     default:
       if let feedPicture, feedKeypad || Date().timeIntervalSince(feedPicture) < max(6, 3 * feedInterval) {
         note = nil
+      } else if justBorrowed(), (feedPicture ?? .distantPast) < borrowEnded {
+        note = nil  // the feeder holding again, its first picture since this app's borrow on its way
       } else if let feedPicture {
         note = "No new picture from \(name) since \(feedPicture.formatted(date: .omitted, time: .standard))."
       } else {

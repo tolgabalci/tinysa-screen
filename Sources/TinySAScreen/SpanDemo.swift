@@ -74,7 +74,7 @@
           {
             model.setSpan(902_000_000, 928_000_000)
             model.zoomToSpan()
-            model.scrub(.width, dx: 60, keys: [], from: model.span)
+            model.scrub(.width, dx: 60, keys: [], from: model.span, view: (model.low, model.high))
           }
         ),
         (

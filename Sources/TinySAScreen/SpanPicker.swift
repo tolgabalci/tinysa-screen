@@ -162,9 +162,13 @@ final class SpanModel: ObservableObject {
   /// A box dragged `dx` points from where its drag began (`origin`, the span then): Start or Stop moves its end, Center
   /// the span whole, at half the pace a handle moves on the chart (⌥ a tenth of that, ⇧ four times); Width grows or
   /// shrinks the span around its centre, to two figures (three with ⌥).
-  func scrub(_ field: SpanPicker.Field, dx: Double, keys: NSEvent.ModifierFlags, from origin: SweepRange) {
+  func scrub(
+    _ field: SpanPicker.Field, dx: Double, keys: NSEvent.ModifierFlags, from origin: SweepRange,
+    view: (low: Double, high: Double)
+  ) {
     let pace = keys.contains(.option) ? 0.05 : keys.contains(.shift) ? 2 : 0.5
-    let scale = scale(width: 900)
+    // The chart as it was when the drag began: it may zoom out under the drag, which mustn't speed the values up.
+    let scale = FrequencyScale(low: view.low, high: view.high, width: 900)
     func moved(_ hertz: Int64) -> Int64 { scale.rounded(scale.hertz(scale.x(Double(hertz)) + dx * pace)) }
     switch field {
     case .start:
@@ -326,8 +330,9 @@ struct SpanPicker: View {
   @State private var editing: Field?
   /// The typing in a box set aside, not used, as it ends (the pointer moved the span meanwhile).
   @State private var discarding = false
-  /// The span as a box's drag began.
+  /// The span, and what the chart showed, as a box's drag began.
   @State private var scrubOrigin: SweepRange?
+  @State private var scrubView: (low: Double, high: Double)?
 
   enum Field: Hashable { case start, stop, centre, width }
 
@@ -571,10 +576,16 @@ struct SpanPicker: View {
       scrub: { dx, keys in
         guard let dx else {
           scrubOrigin = nil
+          scrubView = nil
           return
         }
-        if scrubOrigin == nil { scrubOrigin = model.span }
-        if let origin = scrubOrigin { model.scrub(which, dx: dx, keys: keys, from: origin) }
+        if scrubOrigin == nil {
+          scrubOrigin = model.span
+          scrubView = (model.low, model.high)
+        }
+        if let origin = scrubOrigin, let view = scrubView {
+          model.scrub(which, dx: dx, keys: keys, from: origin, view: view)
+        }
       }
     )
     .frame(width: 120, height: 22)

@@ -26,9 +26,15 @@ signal.signal(signal.SIGTERM, stop)
 
 
 def markers_as_wanted(feeder, console):
-    """Every marker off while the window shows its own peaks; the analyzer's markers left as they are otherwise."""
+    """Every marker off while the window shows its own peaks; three markers on the highest peaks when it chose the
+    analyzer's own markers, each following its peak, as tinySA Screen puts them on over USB."""
     wanted = feeder.markers_wanted()
-    if not wanted:
+    if wanted:
+        for n in (1, 2, 3):
+            for command in (f'marker {n} on', f'marker {n} trace 1', f'marker {n} delta off', f'marker {n} tracking on'):
+                console.cmd(command)
+        console.cmd('marker 1 peak')
+    else:
         for n in range(1, 9):
             console.cmd(f'marker {n} tracking off')  # a marker turned on again later stays where it's put
         console.cmd('marker off')  # all eight, in one redraw

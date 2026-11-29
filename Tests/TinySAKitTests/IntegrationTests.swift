@@ -77,6 +77,17 @@ final class IntegrationTests: XCTestCase {
     XCTAssertTrue(OwnBorrow.ask(), "A request left by a program that ended is cleared")
     XCTAssertTrue(OwnBorrow.asked)
     OwnBorrow.end()
+
+    // A note being written (empty a moment, as an exclusive create leaves it) stands; one left empty for long doesn't.
+    FileManager.default.createFile(atPath: Integration.borrowFile.path, contents: Data())
+    XCTAssertFalse(OwnBorrow.ask(), "A note on its way")
+    XCTAssertEqual(try Data(contentsOf: Integration.borrowFile), Data(), "Left as it is")
+    try FileManager.default.setAttributes(
+      [.modificationDate: Date().addingTimeInterval(-10)], ofItemAtPath: Integration.borrowFile.path)
+    XCTAssertTrue(OwnBorrow.ask(), "An empty note left long ago")
+    OwnBorrow.end()
+    XCTAssertFalse(
+      FileManager.default.fileExists(atPath: Integration.borrowFile.path + ".\(getpid()).part"), "No part left over")
   }
 
   /// The window's choice of the analyzer's markers for a feeder: `on` with no file, as before the window said anything.

@@ -67,17 +67,33 @@ public enum OwnBorrow {
   public static func ask() -> Bool {
     if BorrowRequest.current() != nil { return false }
     let path = Integration.borrowFile.path
+    // Written whole in a file of its own, then linked into place: the note appears with its words in it, and only
+    // where none stands (a link, like an exclusive create, fails if one does).
+    let part = path + ".\(getpid()).part"
+    guard (try? "\(getpid()) \(Integration.ownName)\n".write(toFile: part, atomically: false, encoding: .utf8)) != nil
+    else { return false }
+    defer { unlink(part) }
     for _ in 0..<2 {
-      let fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0o644)
-      if fd >= 0 {
-        defer { close(fd) }
-        let line = "\(getpid()) \(Integration.ownName)\n"
-        return line.withCString { write(fd, $0, strlen($0)) } == strlen(line)
-      }
-      guard errno == EEXIST, BorrowRequest.current() == nil, !asked else { return asked }
+      if link(part, path) == 0 { return true }
+      guard errno == EEXIST else { return false }
+      if asked { return true }
+      guard stale(path) else { return false }
       try? FileManager.default.removeItem(atPath: path)  // left by a program that has ended
     }
     return false
+  }
+
+  /// Whether the note at `path` was left by a program that has ended; one without a process ID in it yet (being
+  /// written) counts only once it's a few seconds old.
+  static func stale(_ path: String) -> Bool {
+    let url = URL(fileURLWithPath: path)
+    if let text = try? String(contentsOf: url, encoding: .utf8),
+      let pid = text.split(whereSeparator: \.isWhitespace).first.flatMap({ Int32($0) })
+    {
+      return !isRunning(pid, wrote: url)
+    }
+    let written = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+    return Date().timeIntervalSince(written ?? .distantPast) > 3
   }
 
   /// Whether the request in the file is this process's.
