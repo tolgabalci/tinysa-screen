@@ -285,8 +285,19 @@ final class SpanModel: ObservableObject {
     return all.compactMap { stretch in
       let from = max(stretch.low, Double(device.low))
       let to = min(stretch.high, Double(device.high))
-      return to / from > 1.5 ? Stretch(name: stretch.name, low: from, high: to) : nil
+      guard to / from > 1.5 else { return nil }
+      // Named for what it shows: "3–6 GHz" on an analyzer that stops at 6 GHz, not "3–8 GHz".
+      let name = to < stretch.high ? Self.stretchName(from, to) : stretch.name
+      return Stretch(name: name, low: from, high: to)
     }
+  }
+
+  /// "3–6 GHz", "300–960 MHz", "300 MHz–1 GHz": one unit when both ends have it.
+  static func stretchName(_ low: Double, _ high: Double) -> String {
+    let a = Frequency.short(Int64(low.rounded()))
+    let b = Frequency.short(Int64(high.rounded()))
+    let (aValue, aUnit) = (a.split(separator: " ").first ?? "", a.split(separator: " ").last ?? "")
+    return aUnit == b.split(separator: " ").last ? "\(aValue)–\(b)" : "\(a)–\(b)"
   }
 
   // MARK: Saving
