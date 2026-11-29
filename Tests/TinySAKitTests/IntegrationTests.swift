@@ -435,6 +435,43 @@ final class IntegrationTests: XCTestCase {
     XCTAssertEqual(top.level, -23.2, accuracy: 0.5)
   }
 
+  /// Each live picture from a feeder goes to the frame handlers in the order they were added (the window's check for
+  /// the analyzer's markers before its peak hold), and after the status it came with: what the feeder said of its
+  /// markers is known as the picture is looked at.
+  func testAFeedersPictureGoesToEachHandlerInTurnAfterItsStatus() throws {
+    try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)
+    let other = try otherProcess()
+    try #"{"state": "holding", "pid": \#(other.processIdentifier), "name": "Monitor", "markers": "on"}"#
+      .write(to: Integration.stateFile, atomically: true, encoding: .utf8)
+    let screen = try XCTUnwrap(Bundle.module.url(forResource: "screen-915.png", withExtension: nil, subdirectory: "Fixtures"))
+    try FileManager.default.copyItem(at: screen, to: Integration.pictureFile)
+    try FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: Integration.pictureFile.path)  // live
+    let session = Session()
+    final class Calls: @unchecked Sendable {
+      let lock = NSLock()
+      var order: [Int] = []
+      var said: [String?] = []
+    }
+    let calls = Calls()
+    for index in 0..<6 {
+      _ = session.onFrame { _, _ in
+        let said = session.status.feederMarkers
+        calls.lock.lock()
+        calls.order.append(index)
+        if index == 0 { calls.said.append(said) }
+        calls.lock.unlock()
+      }
+    }
+    session.start()
+    defer { session.stop() }
+    let deadline = Date() + 5
+    while calls.lock.withLock({ calls.order.count }) < 6, Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
+    calls.lock.lock()
+    defer { calls.lock.unlock() }
+    XCTAssertEqual(Array(calls.order.prefix(6)), Array(0..<6), "In the order they were added")
+    XCTAssertEqual(calls.said.first ?? nil, "on", "The feeder's word known as its first picture is looked at")
+  }
+
   func testWatching() throws {
     FeedState.touchWatching()
     let first = try FileManager.default.attributesOfItem(atPath: Integration.watchingFile.path)[.modificationDate]

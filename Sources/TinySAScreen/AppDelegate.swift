@@ -325,10 +325,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     } else {
       gifs.notLive = nil
     }
-    // A feeder's pictures starting: its markers may still show until it has read the window's choice (`FeedMarkers`,
-    // written as the window opened), so they're taken for its own for a few seconds, not for ones turned on there.
-    if status.feeder != nil, self.status.feeder == nil {
+    // A feeder's pictures starting, or one that follows the window's choice saying "on" again (it starts over after
+    // lending the analyzer, its markers on until it reads the choice): its markers may still show until it has read
+    // the window's choice (`FeedMarkers`, written as the window opened), so they're taken for its own for a few
+    // seconds, not for ones turned on there.
+    if MarkersWait.graceBegins(
+      wasFed: self.status.feeder != nil, said: self.status.feederMarkers, fed: status.feeder != nil,
+      says: status.feederMarkers)
+    {
       markersGoneBy = max(markersGoneBy, Date().addingTimeInterval(10))  // a following feeder's "on" waited out by this
+      if let until = markersOffUntil { markersOffUntil = max(until, markersGoneBy.addingTimeInterval(10)) }
     }
     if status.feeder != nil, status.feederMarkers == "off" { markersOffUntil = nil }  // the feeder says they're off
     self.status = status
@@ -1459,9 +1465,26 @@ final class LinkButton: NSButton {
       // shows, once a second from the window's opening; nothing changed.
       if let watch = ProcessInfo.processInfo.environment["TINYSA_SCREEN_LIVE_FED_WATCH"].flatMap(Double.init) {
         let opened = Date()
+        // Every tenth of a second: the app's peaks drawn (in the window, in GIFs) over a picture with the analyzer's
+        // markers, which should never be.
+        var together = 0
+        var togetherInGIFs = 0
+        var looks = 0
+        @MainActor func look() {
+          looks += 1
+          if markersShown(), !Preferences.analyzerMarkers {
+            if self.view.showsPeaks { together += 1 }
+            if self.session.recorder.recent()?.peaks(at: Date()) != nil { togetherInGIFs += 1 }
+          }
+          if Date().timeIntervalSince(opened) < watch { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { look() } }
+        }
+        look()
         func tick() {
-          say("feeder \(self.status.feeder ?? "-") \(self.status.note == nil ? "live" : "noted"), its markers \(self.status.feederMarkers ?? "no key"), markers on the screen \(markersShown()), peak hold \(Preferences.peakHold), drawn \(self.view.showsPeaks), file \(FeedMarkers.wanted ? "on" : "off")")
-          if Date().timeIntervalSince(opened) >= watch { return finish() }
+          say("feeder \(self.status.feeder ?? "-") \(self.status.note == nil ? "live" : "noted"), its markers \(self.status.feederMarkers ?? "no key"), markers on the screen \(markersShown()), peak hold \(Preferences.peakHold), drawn \(self.view.showsPeaks), analyzer markers chosen \(Preferences.analyzerMarkers), file \(FeedMarkers.wanted ? "on" : "off")")
+          if Date().timeIntervalSince(opened) >= watch {
+            say("peaks drawn over the analyzer's markers: in the window \(together), in GIFs \(togetherInGIFs) of \(looks) looks")
+            return finish()
+          }
           DispatchQueue.main.asyncAfter(deadline: .now() + 1) { tick() }
         }
         return tick()

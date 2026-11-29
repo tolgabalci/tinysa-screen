@@ -65,12 +65,12 @@ public final class Session {
   /// returned token is passed to `removeFrameHandler`.
   public func onFrame(_ handler: @escaping @Sendable (Snapshot, Date) -> Void) -> UUID {
     let token = UUID()
-    lock.locked { frameHandlers[token] = handler }
+    lock.locked { frameHandlers.append((token, handler)) }
     return token
   }
 
   public func removeFrameHandler(_ token: UUID) {
-    lock.locked { frameHandlers[token] = nil }
+    lock.locked { frameHandlers.removeAll { $0.token == token } }
   }
 
   public init() {}
@@ -183,7 +183,8 @@ public final class Session {
 
   private let lock = NSLock()
   private var jobs: [(id: UUID, job: Job)] = []
-  private var frameHandlers: [UUID: @Sendable (Snapshot, Date) -> Void] = [:]
+  /// In the order they were added: a frame goes to each in turn, the same order every time.
+  private var frameHandlers: [(token: UUID, handler: @Sendable (Snapshot, Date) -> Void)] = []
   private var currentStatus: Status?
   private var stopping = false
   private var taps: [String] = []
@@ -572,7 +573,7 @@ public final class Session {
   /// A frame: to the recorder, and whoever else wants frames.
   private func took(_ snapshot: Snapshot, at time: Date) {
     recorder.add(snapshot, at: time)
-    for handler in lock.locked({ Array(frameHandlers.values) }) { handler(snapshot, time) }
+    for handler in lock.locked({ frameHandlers.map(\.handler) }) { handler(snapshot, time) }
   }
 
   private func sendTaps() throws {
@@ -1003,6 +1004,10 @@ public final class Session {
   }
 
   private func showFeed(_ feed: FeedState, taps: Bool) {
+    // A new picture is taken and shown after the status it came with is told (what the feeder said of its markers,
+    // whether it lends), so the picture is judged with it.
+    var taken: (snapshot: Snapshot, date: Date)?
+    var shown: CGImage?
     if let (image, date) = FeedState.picture(newerThan: feedPicture) {
       // The time spent on the keypad isn't the feeder's pace, nor the gap while this app borrowed the analyzer.
       if let previous = feedPicture, !feedKeypad, date > previous, date.timeIntervalSince(previous) < 60,
@@ -1017,15 +1022,8 @@ public final class Session {
       let live = Date().timeIntervalSince(date) < max(6, 3 * feedInterval)
       let snapshot = Snapshot(image)
       feedKeypad = live && snapshot.map { ScreenState.of($0).isKeypad } == true
-      if live, let snapshot {
-        took(snapshot, at: date)
-      }
-      if delegate != nil {
-        DispatchQueue.main.async { [weak self] in
-          guard let self else { return }
-          self.delegate?.session(self, show: image)
-        }
-      }
+      if live, let snapshot { taken = (snapshot, date) }
+      shown = image
     }
     let name = feed.name ?? "another program"
     let note: String?
@@ -1065,6 +1063,13 @@ public final class Session {
         borrowable: notLending == nil && hasUltra(Date()) && (feed.state == "holding" || feed.lentToUs),
         feederMarkers: feedMarkers,
         lends: lends))
+    if let taken { took(taken.snapshot, at: taken.date) }
+    if let shown, delegate != nil {
+      DispatchQueue.main.async { [weak self] in
+        guard let self else { return }
+        self.delegate?.session(self, show: shown)
+      }
+    }
   }
 
   // MARK: Telling the window

@@ -173,8 +173,8 @@ chooses how they show, and ⌥⌘P turns it on and off:
   at the analyzer while tinySA Screen's peaks show and the app steps aside the same way; the Peaks menu brings its own
   back. With a program feeding the pictures, as tinySA Monitor does on an RFID bench, the program is told the choice:
   its markers show only when you choose these, and are all off while tinySA Screen's peaks show. A program that
-  neither follows the choice nor lends the analyzer keeps its markers its own, and this choice is grayed out for a
-  minute once it has failed to lend.
+  neither follows the choice nor lends the analyzer keeps its markers its own: once it has failed to lend, this choice
+  is grayed out until it lends the analyzer for a span (spans are asked of it again a minute later).
 
 ![tinySA Screen with the peak list beside the screen](docs/images/window-list.jpg)
 

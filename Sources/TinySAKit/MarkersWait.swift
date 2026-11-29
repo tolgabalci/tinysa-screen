@@ -33,6 +33,13 @@ public struct MarkersWait: Equatable, Sendable {
   /// How long past the grace a following feeder's "off" is waited for at most.
   public static let longest: TimeInterval = 10
 
+  /// Whether a new status begins a grace (`goneBy` a few seconds on): a feeder's pictures starting, or a feeder that
+  /// follows the choice saying "on" again (it starts over after it lends the analyzer, to this app or another program,
+  /// its markers on until it reads the choice). `wasFed` and `said` are the status before, `fed` and `says` the new one.
+  public static func graceBegins(wasFed: Bool, said: String?, fed: Bool, says: String?) -> Bool {
+    fed && (!wasFed || (says == "on" && said != "on"))
+  }
+
   public func peaksWait(now: Date) -> Bool {
     guard !markersChosen else { return false }
     // A feeder that follows the choice: until it says its markers are off.

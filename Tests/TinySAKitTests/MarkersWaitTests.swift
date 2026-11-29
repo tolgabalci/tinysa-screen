@@ -51,6 +51,29 @@ final class MarkersWaitTests: XCTestCase {
     XCTAssertFalse(wait(fed: true, goneBy: 5, seen: 0), "none on the screen: the app's peaks at once")
   }
 
+  func testAGraceBeginsWhenAFeederStartsOrStartsOver() {
+    XCTAssertTrue(MarkersWait.graceBegins(wasFed: false, said: nil, fed: true, says: nil), "its first pictures")
+    XCTAssertTrue(MarkersWait.graceBegins(wasFed: false, said: nil, fed: true, says: "on"), "its first, following")
+    XCTAssertTrue(
+      MarkersWait.graceBegins(wasFed: true, said: nil, fed: true, says: "on"),
+      "holding again after a lend to another program (no word while lent), its markers on until it reads the choice")
+    XCTAssertTrue(
+      MarkersWait.graceBegins(wasFed: true, said: "off", fed: true, says: "on"), "holding again after a lend to the app")
+    XCTAssertFalse(MarkersWait.graceBegins(wasFed: true, said: "on", fed: true, says: "on"), "still on: no new grace")
+    XCTAssertFalse(MarkersWait.graceBegins(wasFed: true, said: "on", fed: true, says: "off"), "off")
+    XCTAssertFalse(MarkersWait.graceBegins(wasFed: true, said: nil, fed: true, says: nil), "one that says nothing")
+    XCTAssertFalse(MarkersWait.graceBegins(wasFed: true, said: "off", fed: false, says: nil), "over USB (lent to it)")
+    XCTAssertFalse(MarkersWait.graceBegins(wasFed: false, said: nil, fed: false, says: nil), "USB")
+  }
+
+  /// The monitor holding the analyzer again after lending it to another program: its markers, back on, are waited
+  /// for (the grace begun as it says "on"), however long ago its first pictures came.
+  func testAfterALendTheFollowingFeedersMarkersAreWaitedForAgain() {
+    XCTAssertFalse(wait(fed: true, says: "on", goneBy: -3_600), "the grace from its first pictures long over")
+    XCTAssertTrue(wait(fed: true, says: "on", goneBy: 10), "a grace begun again as it said on")
+    XCTAssertFalse(wait(fed: true, says: "off", goneBy: 10), "its off ends it")
+  }
+
   func testAFeederThatSaysNothingAndShowsNoneNeverWaits() {
     XCTAssertFalse(wait(fed: true, goneBy: 10, seen: 0), "its first pictures (from before 1.6.0)")
   }

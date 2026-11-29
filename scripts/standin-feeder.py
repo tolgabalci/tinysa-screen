@@ -4,8 +4,11 @@ with the analyzer's markers on it or not as the window's `markers` file says, an
 ("markers"). While the CLICK file exists it shows markers anyway and still says "off", as if one had been turned on by
 a click on the window's picture. With STANDIN_DELAY=<seconds> it follows a new choice that much later, as a real
 feeder takes a second or two. With STANDIN_FOLLOWS=0 it's a feeder from before 1.6.0: it says nothing of the markers
-and feeds the clean screen (the marked one with STANDIN_SHOWS_MARKERS=1, its markers its own). It never opens a serial
-port, and keeps to HOME's feed folder.
+and feeds the clean screen (the marked one with STANDIN_SHOWS_MARKERS=1, its markers its own). With STANDIN_LEND=<file>,
+while that file exists it lends the analyzer to another program ("lent" to record.py, no pictures); when it's gone it
+holds the analyzer again as tinySA Monitor does after a lend, starting over: it says "on", its markers showing (the
+other program left them on), until it reads the choice again STANDIN_RELOAD seconds later (2 by default). It never
+opens a serial port, and keeps to HOME's feed folder.
 
 With a debug build, in a folder of its own so a real feeder and its analyzer are left alone:
 
@@ -35,8 +38,8 @@ def put(name: str, data: bytes) -> None:
     os.rename(part, os.path.join(feed, name))
 
 
-def tell(state: str, markers: str | None) -> None:
-    body = {'state': state, 'program': '', 'pid': os.getpid(), 'name': 'Stand-in Monitor', 'since': time.time(),
+def tell(state: str, markers: str | None, program: str = '') -> None:
+    body = {'state': state, 'program': program, 'pid': os.getpid(), 'name': 'Stand-in Monitor', 'since': time.time(),
             'taps': False}
     if markers is not None:
         body['markers'] = markers
@@ -63,6 +66,9 @@ images = {True: open(marked, 'rb').read(), False: open(clean, 'rb').read()}
 delay = float(os.environ.get('STANDIN_DELAY', '0'))  # seconds before it follows a new choice, as a real feeder takes
 follows = os.environ.get('STANDIN_FOLLOWS', '1') != '0'
 own_markers = os.environ.get('STANDIN_SHOWS_MARKERS', '0') == '1'
+lend = os.environ.get('STANDIN_LEND')
+reload_after = float(os.environ.get('STANDIN_RELOAD', '2'))
+lent = False
 done = None
 changed = 0.0  # when the choice it hasn't followed yet came
 tell('holding', None)  # nothing done with the markers yet
@@ -76,6 +82,19 @@ try:
             put('screen.png', images[own_markers])
             time.sleep(0.9)
             continue
+        if lend and os.path.exists(lend):
+            if not lent:
+                lent = True
+                tell('lent', None, 'record.py')
+                print(time.strftime('%H:%M:%S'), 'lent to record.py', flush=True)
+            time.sleep(0.3)
+            continue
+        if lent:
+            # Holding again, starting over: markers on (left so by the other program) until the choice is read again.
+            lent = False
+            done, changed = True, time.time() - delay + reload_after
+            tell('holding', 'on')
+            print(time.strftime('%H:%M:%S'), 'holding again, markers on', flush=True)
         want = wanted()
         if want != done and not changed:
             changed = time.time()
