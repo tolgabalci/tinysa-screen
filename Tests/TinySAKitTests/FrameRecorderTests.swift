@@ -29,6 +29,28 @@ final class FrameRecorderTests: XCTestCase {
     XCTAssertNil(recorder.end(id), "ends once")
   }
 
+  /// Another program's recording runs as long as it's asked (past the five minutes the window's may), and frames past
+  /// the memory limit go to a file of their own, read back exactly; the memory counts only those left in it.
+  func testAProgramsRecordingIsUncappedAndSpillsToAFile() throws {
+    let recorder = FrameRecorder()
+    let id = recorder.begin(at: at(0), longest: 3600, uncapped: true)
+    recorder.add(screen(0), at: at(0))
+    let inMemory = recorder.memory
+    XCTAssertGreaterThan(inMemory, 0)
+    recorder.memoryLimit = inMemory  // the rest to the file
+    for t in 1...20 { recorder.add(screen(t), at: at(Double(t) * 60)) }
+    XCTAssertEqual(recorder.memory, inMemory, "the frames since in the file")
+    let clip = try XCTUnwrap(recorder.end(id, at: at(1250)))
+    XCTAssertEqual(clip.duration, 1250, "past the five minutes")
+    XCTAssertEqual(clip.frames.count, 21)
+    for (t, frame) in clip.frames.enumerated() { XCTAssertEqual(frame.snapshot(), screen(t), "frame \(t)") }
+    XCTAssertEqual(recorder.memory, 0, "let go when it ends")
+    // The window's are held to five minutes still.
+    let capped = recorder.begin(at: at(2000), longest: 3600)
+    recorder.add(screen(30), at: at(2000))
+    XCTAssertEqual(try XCTUnwrap(recorder.end(capped, at: at(2600))).duration, FrameRecorder.longestAllowed)
+  }
+
   /// The window's recording starts before it began: its clip has the seconds kept then, which it holds on to while it
   /// runs (the kept seconds alone would let them go), and only as many as asked.
   func testRecordingStartsBeforeItBegan() throws {

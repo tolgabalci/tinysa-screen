@@ -137,11 +137,13 @@ final class ControlTests: XCTestCase {
     func error(_ request: ControlRequest) -> String? { automation.handle(request).error }
     XCTAssertEqual(
       error(ControlRequest(command: "dance")),
-      "Unknown command \"dance\": record, capture, screenshot, sweep, peaks, send, escape, picture, session, purpose, "
-        + "on-end, close, status, version")
+      "Unknown command \"dance\": record, record-start, record-stop, capture, screenshot, sweep, peaks, send, escape, "
+        + "picture, session, purpose, on-end, close, status, version")
     XCTAssertEqual(automation.handle(ControlRequest(command: "dance")).code, "usage")
-    XCTAssertEqual(error(ControlRequest(command: "record", output: "/tmp/x.gif")), "How long to record: 1 to 300 seconds")
-    XCTAssertEqual(error(ControlRequest(command: "record", seconds: 301, output: "/tmp/x.gif")), "How long to record: 1 to 300 seconds")
+    XCTAssertEqual(error(ControlRequest(command: "record", output: "/tmp/x.gif")), "How long to record: at least 1 second")
+    XCTAssertEqual(
+      error(ControlRequest(command: "record", seconds: 3601, output: "/tmp/x.gif")), "No picture: Starting…",
+      "no limit for other programs: an hour and more")
     XCTAssertEqual(error(ControlRequest(command: "record", seconds: 5)), "Where to save it: an output path")
     XCTAssertEqual(error(ControlRequest(command: "record", seconds: 5, output: "x.gif")), "The output path must be absolute: x.gif")
     XCTAssertEqual(error(ControlRequest(command: "record", seconds: 5, output: "/nope/x.gif")), "No folder /nope")

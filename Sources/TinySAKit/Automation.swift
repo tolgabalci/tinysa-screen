@@ -59,6 +59,8 @@ public final class Automation: @unchecked Sendable {
     defer { if !wasLive { session.live = false } }
     switch request.command {
     case "record": return record(request, cancelled: cancelled)
+    case "record-start": return recordStart(request, cancelled: cancelled)
+    case "record-stop": return recordStop(request, cancelled: cancelled)
     case "capture": return capture(request)
     case "screenshot": return screenshot(request, cancelled: cancelled)
     case "sweep": return sweep(request, cancelled: cancelled)
@@ -86,8 +88,8 @@ public final class Automation: @unchecked Sendable {
 
   /// The requests tinySA Screen takes.
   public static let commands = [
-    "record", "capture", "screenshot", "sweep", "peaks", "send", "escape", "picture", "session", "purpose", "on-end",
-    "close", "status", "version",
+    "record", "record-start", "record-stop", "capture", "screenshot", "sweep", "peaks", "send", "escape", "picture",
+    "session", "purpose", "on-end", "close", "status", "version",
   ]
 
   /// What this copy can do, by names that stay the same from version to version: a program looks for the one it needs
@@ -95,6 +97,7 @@ public final class Automation: @unchecked Sendable {
   public static let features = [
     "status", "sweep", "peaks", "screenshot", "screenshot-bare", "record", "capture", "send", "send-stdin", "escape",
     "picture", "version", "codes", "times", "session", "hold", "purpose", "on-end", "events", "wait", "show", "close",
+    "record-start", "record-peaks", "screenshot-peaks", "speed", "caption-purpose", "uncapped", "strip",
   ]
 
   /// The window closing at a program's request (`close`): set by the app, which closes only a window a program
@@ -103,6 +106,71 @@ public final class Automation: @unchecked Sendable {
 
   /// The names of the programs recording through the app now.
   public var recordingsNow: [String] { lock.locked { recordingNames.values.sorted() } }
+
+  /// How programs' GIFs and screenshots hold the peaks: the window's period and count (Settings › Peak hold), drawn as
+  /// labels in the window's colours. The app and the command line set it from Settings.
+  public struct PeakSettings: Sendable {
+    public var window: TimeInterval?
+    public var count: Int
+    public var look: PeakLook
+
+    public init(window: TimeInterval?, count: Int, look: PeakLook) {
+      self.window = window
+      self.count = count
+      self.look = look
+    }
+  }
+  public var peakSettings: () -> PeakSettings = { PeakSettings(window: 60, count: 5, look: PeakLook(readouts: .labels)) }
+  /// The window's own peak hold, while it's on: a screenshot's peaks when no recording of a program holds any.
+  public var windowPeaks: (() -> PeakHold.State?)?
+
+  /// A recording a program started (`record-start`), until it stops it (`record-stop`), its session ends, or the app
+  /// quits (saved then too); or a `record` for its seconds. Its frames are kept as long as it runs; with peaks, a hold
+  /// of its own from its start, with the window's rules.
+  private final class ProgramRecording: @unchecked Sendable {
+    let id: String
+    let frames: UUID
+    let output: URL
+    let request: ControlRequest
+    let session: UUID?
+    let name: String
+    /// When it began: its frames' start, the first moment of its GIF.
+    let began: Date
+    let settings: PeakSettings
+    var hold: PeakHold?
+    var token: UUID?
+    private let lock = NSLock()
+    private var moments: [PeakMoment] = []
+    private var purposes: [ClipNote] = []
+
+    init(
+      id: String, frames: UUID, began: Date, output: URL, request: ControlRequest, session: UUID?, name: String,
+      settings: PeakSettings
+    ) {
+      self.id = id
+      self.began = began
+      self.frames = frames
+      self.output = output
+      self.request = request
+      self.session = session
+      self.name = name
+      self.settings = settings
+    }
+
+    func noteHold(_ state: PeakHold.State?, at time: Date) {
+      lock.locked { moments.append(PeakMoment(time: max(time, moments.last?.time ?? time), state: state)) }
+    }
+
+    func notePurpose(_ text: String?, at time: Date) { lock.locked { purposes.append(ClipNote(time: time, text: text)) } }
+
+    var held: [PeakMoment] { lock.locked { moments } }
+    var notes: [ClipNote] { lock.locked { purposes } }
+  }
+  private var programRecordings: [String: ProgramRecording] = [:]
+  /// Whether a program's recording turned the live screen on (the command line's own session is quiet otherwise).
+  private var madeLive = false
+  /// As long as a recording may run: for ever, near enough.
+  private static let unlimited: TimeInterval = 10 * 365 * 24 * 3600
 
   // MARK: Sessions
 
@@ -189,7 +257,13 @@ public final class Automation: @unchecked Sendable {
         Thread.sleep(forTimeInterval: 0.1)
       }
     }
-    // Ended: its end commands sent (as long as the analyzer is there for them), the window told.
+    // Ended: its recordings saved, its end commands sent (as long as the analyzer is there for them), the window told.
+    let running = lock.locked { () -> [ProgramRecording] in
+      let mine = programRecordings.values.filter { $0.session == id }
+      for recording in mine { programRecordings[recording.id] = nil }
+      return mine
+    }
+    for recording in running { _ = finish(recording) }
     let lines = sessions.remove(id)
     if !lines.isEmpty, lines.allSatisfy({ AnalyzerConsole.problem(with: $0) == nil }) {
       _ = session.console(lines)
@@ -199,13 +273,40 @@ public final class Automation: @unchecked Sendable {
     return last
   }
 
+  /// A session the command line keeps itself (no app open): registered as the app registers one, so its purpose, end
+  /// commands, recordings and hold work the same. Its id, for its requests.
+  public func openLocalSession(name: String, pid: Int32, purpose: String?, hold: Bool) -> String {
+    let entry = Sessions.Entry(id: UUID(), name: name, pid: pid, purpose: purpose, holds: hold)
+    sessions.add(entry)
+    return entry.id.uuidString
+  }
+
+  /// That session ended: its recordings saved, its end commands sent.
+  public func closeLocalSession(_ id: String) {
+    guard let mine = UUID(uuidString: id) else { return }
+    let running = lock.locked { () -> [ProgramRecording] in
+      let ours = programRecordings.values.filter { $0.session == mine }
+      for recording in ours { programRecordings[recording.id] = nil }
+      return ours
+    }
+    for recording in running { _ = finish(recording) }
+    let lines = sessions.remove(mine)
+    if !lines.isEmpty, lines.allSatisfy({ AnalyzerConsole.problem(with: $0) == nil }) { _ = session.console(lines) }
+  }
+
   /// What a session is for now, as the window says it.
   private func purpose(_ request: ControlRequest) -> ControlReply {
     guard let id = request.session.flatMap(UUID.init(uuidString:)) else {
       return .failure("Which session: purpose goes with the session it describes", code: .usage)
     }
-    guard sessions.update(id, { $0.purpose = request.purpose ?? request.output }) else {
+    let text = request.purpose ?? request.output
+    guard sessions.update(id, { $0.purpose = text }) else {
       return .failure("No such session (it has ended)", code: .usage)
+    }
+    // Its recordings that say the purpose: from now on.
+    let now = Date()
+    for recording in lock.locked({ programRecordings.values.filter { $0.session == id } }) {
+      recording.notePurpose(text, at: now)
     }
     return ControlReply(ok: true)
   }
@@ -372,14 +473,13 @@ public final class Automation: @unchecked Sendable {
   // MARK: Commands
 
   private func record(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
-    guard let seconds = request.seconds, seconds >= 1, seconds <= FrameRecorder.longestAllowed else {
-      return .failure("How long to record: 1 to \(Int(FrameRecorder.longestAllowed)) seconds")
-    }
+    guard let seconds = request.seconds, seconds >= 1 else { return .failure("How long to record: at least 1 second") }
     let output: URL
     switch Self.output(request.output) {
     case .success(let url): output = url
     case .failure(let message): return message
     }
+    if let problem = Self.playingProblem(request) { return problem }
     let target: SweepRange?
     switch Self.span(request) {
     case .success(let span): target = span
@@ -420,17 +520,13 @@ public final class Automation: @unchecked Sendable {
       lease = nil
     }
     defer { putBack() }
-    let recorder = session.recorder
-    let id = recorder.begin(longest: seconds)
-    let name = request.name ?? "another program"
-    changeRecordings { $0[id] = name }
-    announce?("Recording \(Int(seconds)) s for \(name)…")
+    let recording = begin(request, id: "record \(UUID().uuidString.prefix(8))", output: output, seconds: seconds)
+    let name = recording.name
     var lastNote: String?
-    let end = Date().addingTimeInterval(seconds)
+    let end = recording.began.addingTimeInterval(seconds)
     while Date() < end {
       if cancelled() {
-        _ = recorder.end(id)
-        changeRecordings { $0[id] = nil }
+        discard(recording)
         announce?("Recording for \(name) cancelled")
         return .failure("Cancelled")
       }
@@ -442,16 +538,177 @@ public final class Automation: @unchecked Sendable {
       }
       Thread.sleep(forTimeInterval: min(0.1, max(0, end.timeIntervalSinceNow)))
     }
-    let clip = recorder.end(id)
-    changeRecordings { $0[id] = nil }
     putBack()
-    guard let clip else { return .failure("Nothing was recorded: no picture came") }
-    var reply = save(clip, request: request, to: output)
-    if reply.ok {
-      if !notes.isEmpty { reply.notes = notes }
-      announce?("Saved \(output.lastPathComponent) for \(name)")
+    return finish(recording, at: end, notes: notes, cancelled: cancelled)
+  }
+
+  /// A recording from now until `record-stop` (or the session's end), its GIF made then: no limit on how long, and
+  /// several at once, each by its own id (given, or made). Only looks: the analyzer isn't asked anything for it.
+  private func recordStart(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
+    let output: URL
+    switch Self.output(request.output) {
+    case .success(let url): output = url
+    case .failure(let message): return message
     }
+    if let problem = Self.playingProblem(request) { return problem }
+    let id = request.id ?? String(UUID().uuidString.prefix(8)).lowercased()
+    let clash = lock.locked { programRecordings[id] != nil || programRecordings.values.contains { $0.output == output } }
+    if clash { return .failure("A recording \(id), or one to \(output.path), is running already", code: .usage) }
+    if let failure = waitForPicture(cancelled: cancelled) { return failure }
+    let recording = begin(request, id: id, output: output, seconds: nil)
+    lock.locked { programRecordings[id] = recording }
+    var reply = ControlReply(ok: true)
+    reply.id = id
+    reply.file = output.path
+    reply.start = Self.iso(recording.began)
     return reply
+  }
+
+  /// Stops a recording `record-start` began: its GIF made and saved, and what's in it.
+  private func recordStop(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
+    guard let id = request.id else { return .failure("Which recording: its id", code: .usage) }
+    guard let recording = lock.locked({ programRecordings.removeValue(forKey: id) }) else {
+      return .failure("No recording \(id) is running", code: .usage)
+    }
+    return finish(recording, cancelled: cancelled)
+  }
+
+  /// Every program's recording stopped and saved: as the app quits.
+  public func finishRecordings() {
+    let running = lock.locked { () -> [ProgramRecording] in
+      defer { programRecordings.removeAll() }
+      return Array(programRecordings.values)
+    }
+    for recording in running { _ = finish(recording) }
+  }
+
+  /// Speed, frames a second, the shortest playing and the caption checked: nil when they're right.
+  static func playingProblem(_ request: ControlRequest) -> ControlReply? {
+    if let speed = request.speed, !(1...20).contains(speed) { return .failure("speed: 1 to 20", code: .usage) }
+    if let fps = request.fps, !(1...10).contains(fps) { return .failure("fps: 1 to 10 (none for every frame)", code: .usage) }
+    if let least = request.minPlaying, least < 0 { return .failure("minPlaying: 0 or more seconds", code: .usage) }
+    if let caption = request.caption, caption != "purpose" { return .failure("caption: \"purpose\"", code: .usage) }
+    return nil
+  }
+
+  /// A recording begun: its frames kept from now on, named in the window; with peaks, its hold started.
+  private func begin(_ request: ControlRequest, id: String, output: URL, seconds: TimeInterval?) -> ProgramRecording {
+    let mine = request.session.flatMap(UUID.init(uuidString:))
+    let entry = mine.flatMap(sessions.entry)
+    let name = entry?.name ?? request.name ?? "another program"
+    // Frames want the live screen (the command line's own session is quiet for commands): on while it records.
+    lock.locked {
+      if !session.live {
+        session.live = true
+        madeLive = true
+      }
+    }
+    let now = Date()
+    let frames = session.recorder.begin(at: now, longest: seconds ?? Self.unlimited, uncapped: true)
+    let recording = ProgramRecording(
+      id: id, frames: frames, began: now, output: output, request: request, session: mine, name: name,
+      settings: peakSettings())
+    if request.caption == "purpose" { recording.notePurpose(entry?.purpose, at: recording.began) }
+    if request.peaks == true, session.status.instrument != .nanoVNA {
+      let hold = PeakHold()
+      hold.window = recording.settings.window
+      hold.peakCount = recording.settings.count
+      hold.onChange = { [weak recording] state, time in recording?.noteHold(state, at: time ?? Date()) }
+      if let (snapshot, time) = session.recorder.latestSnapshot() { hold.add(snapshot, at: max(time, recording.began)) }
+      recording.hold = hold
+      recording.token = session.onFrame { snapshot, time in hold.add(snapshot, at: time) }
+    }
+    changeRecordings { $0[frames] = name }
+    announce?(seconds.map { "Recording \(Int($0)) s for \(name)…" } ?? "Recording for \(name)…")
+    return recording
+  }
+
+  /// A recording let go without a GIF (its asker went away).
+  private func discard(_ recording: ProgramRecording) {
+    if let token = recording.token { session.removeFrameHandler(token) }
+    _ = session.recorder.end(recording.frames)
+    changeRecordings { $0[recording.frames] = nil }
+    letGoOfLive()
+  }
+
+  /// The live screen back off, if a recording turned it on and none runs now.
+  private func letGoOfLive() {
+    lock.locked {
+      if madeLive, programRecordings.isEmpty, session.recorder.recordingCount == 0 {
+        session.live = false
+        madeLive = false
+      }
+    }
+  }
+
+  /// A recording stopped: its GIF made (with its peaks held from its start as the window holds them, and its purpose
+  /// in the strip when asked) and saved; the reply says what's in it, its peaks among them.
+  private func finish(
+    _ recording: ProgramRecording, at time: Date = Date(), notes: [String] = [], cancelled: () -> Bool = { false }
+  ) -> ControlReply {
+    if let token = recording.token { session.removeFrameHandler(token) }
+    let ended = session.recorder.end(recording.frames, at: time)
+    changeRecordings { $0[recording.frames] = nil }
+    letGoOfLive()
+    guard var clip = ended else { return .failure("Nothing was recorded: no picture came") }
+    clip.notes = recording.notes
+    var notes = notes
+    var look: PeakLook?
+    var peaks: [PeakTally.Entry]?
+    if let hold = recording.hold {
+      // Its labels read (waited for, as `peaks` waits for them), then its hold made again over the whole clip with
+      // them known from the start, as the window's GIFs are: labels on every frame, the hold as fresh as the GIF.
+      let (state, stillReading) = hold.labelsRead(by: Date().addingTimeInterval(Self.labelsWait), cancelled: cancelled)
+      recording.noteHold(state, at: clip.end)
+      let held = clip.with(peaks: recording.held)
+      if held.hasPeaks {
+        clip = state?.scale == nil ? held : held.peaksReplayed(window: recording.settings.window, fresh: true, count: recording.settings.count)
+        look = recording.settings.look
+        peaks = PeakTally.of(clip)
+      }
+      if state == nil {
+        notes.append("No graph to hold peaks on: a menu over it?")
+      } else if state?.scale == nil {
+        notes.append(
+          stillReading
+            ? "The screen's labels were still being read, so the peaks have no frequencies or levels: the Mac's text "
+              + "recognition prepares itself the first time (after a macOS update, say)"
+            : "The screen's labels couldn't be read, so the peaks have no frequencies or levels")
+      }
+    }
+    // Faster as asked, but playing at least as long as asked (never slower than it happened).
+    var speed = min(max(recording.request.speed ?? 1, 1), 20)
+    if let least = recording.request.minPlaying, least > 0, clip.duration / speed < least {
+      speed = max(1, clip.duration / least)
+    }
+    var options = Self.gifOptions(recording.request, speed: speed)
+    options.peaks = look
+    var reply = save(clip, options: options, to: recording.output)
+    guard reply.ok else { return reply }
+    reply.id = recording.request.command == "record" ? nil : recording.id
+    if !notes.isEmpty { reply.notes = notes }
+    if let peaks {
+      reply.peaks = peaks.map { peak in
+        PeakReading(
+          frequency: peak.frequency, level: (peak.level * 10).rounded() / 10, number: peak.number,
+          at: Self.seconds(peak.at), first: Self.seconds(peak.first), last: Self.seconds(peak.last), held: peak.held)
+      }
+      reply.holdSeconds = recording.settings.window ?? 0
+      reply.from = "screen"
+    }
+    announce?("Saved \(recording.output.lastPathComponent) for \(recording.name)")
+    return reply
+  }
+
+  /// How a program's GIF looks and plays: everything the strip can say unless asked not to (the date, the time, how
+  /// far in, the bar, the speed), the purpose's line when asked, at `speed`, every frame unless fewer are asked for.
+  static func gifOptions(_ request: ControlRequest, speed: Double = 1) -> GIFOptions {
+    var options = GIFOptions(
+      scale: request.scale == 1 ? 1 : 2, showsDate: request.date ?? true, showsTime: request.time ?? true,
+      showsElapsed: request.elapsed ?? true, showsProgress: request.progress ?? true,
+      showsSpeed: request.speedIndicator ?? true, speed: speed, framesPerSecond: request.fps)
+    options.showsNote = request.caption == "purpose"
+    return options
   }
 
   private func capture(_ request: ControlRequest) -> ControlReply {
@@ -472,7 +729,10 @@ public final class Automation: @unchecked Sendable {
     guard let clip = recorder.recent(request.seconds), clip.duration >= 1 else {
       return .failure("Nothing to capture yet: no picture has come")
     }
-    var reply = save(clip, request: request, to: output)
+    if let problem = Self.playingProblem(request) { return problem }
+    var speed = min(max(request.speed ?? 1, 1), 20)
+    if let least = request.minPlaying, least > 0, clip.duration / speed < least { speed = max(1, clip.duration / least) }
+    var reply = save(clip, options: Self.gifOptions(request, speed: speed), to: output)
     if reply.ok {
       if let seconds = request.seconds, seconds > clip.duration + 0.5 {
         reply.notes = ["Only \(Int(clip.duration)) seconds were kept"]
@@ -508,7 +768,14 @@ public final class Automation: @unchecked Sendable {
       time = at
     }
     let scale = request.scale == 2 ? 2 : 1
-    let picture = scale == 1 ? snapshot : GIF.still(snapshot, at: time, options: GIFOptions(scale: 2, showsDate: false, showsTime: false))
+    var options = GIFOptions(scale: scale, showsDate: false, showsTime: false)
+    var held: PeakHold.State?
+    if request.peaks == true, session.status.instrument != .nanoVNA {
+      (held, options.peaks) = screenshotPeaks(request, snapshot: snapshot, at: time, cancelled: cancelled)
+    }
+    let picture =
+      scale == 1 && held == nil
+      ? snapshot : GIF.still(snapshot, caption: Caption(clock: time), options: options, peaks: held)
     guard let png = picture.png() else { return .failure("The picture couldn't be made") }
     do {
       try png.write(to: output, options: .atomic)
@@ -523,6 +790,26 @@ public final class Automation: @unchecked Sendable {
     reply.start = Self.iso(time)
     reply.source = session.status.source
     return reply
+  }
+
+  /// The peaks a screenshot shows, held as the window holds them: those of the program's own recording with peaks (its
+  /// session's latest, else any's), else the window's hold while it's on, else the screen's own peaks now. In the
+  /// window's look.
+  private func screenshotPeaks(
+    _ request: ControlRequest, snapshot: Snapshot, at time: Date, cancelled: () -> Bool
+  ) -> (PeakHold.State?, PeakLook?) {
+    let settings = peakSettings()
+    let mine = request.session.flatMap(UUID.init(uuidString:))
+    let holds = lock.locked { programRecordings.values.filter { $0.hold != nil }.sorted { $0.began < $1.began } }
+    let ours = holds.last { $0.session == mine && mine != nil } ?? holds.last
+    let wait = Date().addingTimeInterval(Self.labelsWait)
+    if let hold = ours?.hold { return (hold.labelsRead(by: wait, cancelled: cancelled).state, settings.look) }
+    if let state = windowPeaks?() { return (state, settings.look) }
+    let hold = PeakHold()
+    hold.window = settings.window
+    hold.peakCount = settings.count
+    hold.add(snapshot, at: time)
+    return (hold.labelsRead(by: wait, cancelled: cancelled).state, settings.look)
   }
 
   /// The span the analyzer sweeps, or with start and stop, sets it: the span now and, after a change, before.
@@ -716,12 +1003,8 @@ public final class Automation: @unchecked Sendable {
     }
   }
 
-  private func save(_ clip: Clip, request: ControlRequest, to output: URL) -> ControlReply {
-    // Everything the strip can say, unless asked not to: the date, the time, how far in, the bar, the speed.
-    var options = GIFOptions(
-      scale: request.scale == 1 ? 1 : 2, showsDate: request.date ?? true, showsTime: request.time ?? true,
-      showsElapsed: request.elapsed ?? true, showsProgress: request.progress ?? true,
-      showsSpeed: request.speedIndicator ?? true)
+  private func save(_ clip: Clip, options: GIFOptions, to output: URL) -> ControlReply {
+    var options = options
     let source = session.status.source
     options.comment = [source.isEmpty ? nil : source, "\(Self.iso(clip.start)) to \(Self.iso(clip.end))", "tinySA Screen \(version)"]
       .compactMap { $0 }.joined(separator: " · ")
@@ -736,7 +1019,10 @@ public final class Automation: @unchecked Sendable {
     reply.bytes = gif.data.count
     reply.width = gif.width
     reply.height = gif.height
-    reply.seconds = (gif.duration * 100).rounded() / 100
+    // How long it recorded, and how long it plays, at what speed.
+    reply.seconds = (clip.duration * 100).rounded() / 100
+    reply.playing = (gif.duration * 100).rounded() / 100
+    reply.speed = (options.playingSpeed * 100).rounded() / 100
     reply.frames = clip.frames.count
     reply.images = gif.images
     reply.start = Self.iso(clip.start)

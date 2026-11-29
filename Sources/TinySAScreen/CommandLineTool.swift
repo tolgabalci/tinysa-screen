@@ -6,7 +6,8 @@ import TinySAKit
 /// alone, sharing the analyzer as the app would (borrowing and feeding included), without a window.
 enum CommandLineTool {
   static let commands = [
-    "record", "capture", "screenshot", "sweep", "peaks", "send", "escape", "close", "status", "version", "help",
+    "record", "record-start", "record-stop", "capture", "screenshot", "sweep", "peaks", "send", "escape", "close",
+    "status", "version", "help",
   ]
 
   static let usage = """
@@ -15,11 +16,15 @@ enum CommandLineTool {
     Usage:
       tinysa-screen                     open the app
       tinysa-screen record --seconds N --output FILE.gif [options]
-                                        record the screen for N seconds (1 to 300) as an animated GIF
+                                        record the screen for N seconds (at least 1, no limit) as an animated GIF
+      tinysa-screen record-start --output FILE.gif [--id ID] [options]
+                                        start recording until record-stop (with the app open, or in a session)
+      tinysa-screen record-stop --id ID [--json]
+                                        stop it: the GIF saved, and what's in it (its peaks, with --peaks)
       tinysa-screen capture [--seconds N] --output FILE.gif [options]
                                         save the last N seconds the open app keeps (all of them without --seconds)
-      tinysa-screen screenshot --output FILE.png [--sharp] [--json]
-                                        save the screen as it is now
+      tinysa-screen screenshot --output FILE.png [--sharp] [--peaks] [--json]
+                                        save the screen as it is now (with the peaks held as the window holds them)
       tinysa-screen sweep [--start F --stop F] [--json]
                                         the span the tinySA sweeps, or set it (a tinySA Ultra on USB)
       tinysa-screen peaks [--seconds N] [--count N] [--json]
@@ -44,6 +49,13 @@ enum CommandLineTool {
       -o, --output FILE   where to save it; an existing file is replaced
       --small             the GIF at the screen's own size (480 × 320 for a tinySA Ultra); the default is twice that
       --sharp             the screenshot at twice the screen's size; the default is its own size
+      --speed N           a GIF plays N times faster than it happened (1 to 20; 1 by default)
+      --fps N             a faster GIF's frames a second at most (1 to 10); every frame by default
+      --min-playing S     a faster GIF plays at least S seconds (slower than --speed, if need be, never under 1×)
+      --peaks             the peaks held over the screen as the window holds them (its period and count in Settings),
+                          as labels; a recording's reply lists every peak it held
+      --caption purpose   a line under the screen saying the session's purpose as it changes (in a session)
+      --id ID             record-start, record-stop: which recording (record-start makes one up without it)
       --no-date           no date under the screen in the GIF
       --no-time           no time under the screen in the GIF
       --no-elapsed        no time into the GIF and its length under the screen (0:10 / 2:30)
@@ -97,6 +109,7 @@ enum CommandLineTool {
 
   /// Runs the command line: the exit status.
   static func run(_ arguments: [String]) -> Int32 {
+    Preferences.register()  // Settings' defaults, for the peaks programs ask for
     var args = Array(arguments.dropFirst())
     json = args.contains("--json")
     // The command may come after options ("--json status"): it's the first word that is one.
@@ -135,6 +148,26 @@ enum CommandLineTool {
       case "--sharp": sharp = true
       case "--no-date": request.date = false
       case "--no-time": request.time = false
+      case "--speed":
+        guard let text = value(), let speed = Double(text), (1...20).contains(speed) else {
+          return fail("--speed needs a number from 1 to 20")
+        }
+        request.speed = speed
+      case "--fps":
+        guard let text = value(), let fps = Int(text), (1...10).contains(fps) else {
+          return fail("--fps needs a number from 1 to 10")
+        }
+        request.fps = fps
+      case "--min-playing":
+        guard let text = value(), let seconds = Double(text), seconds >= 0 else { return fail("--min-playing needs seconds") }
+        request.minPlaying = seconds
+      case "--peaks": request.peaks = true
+      case "--caption":
+        guard value() == "purpose" else { return fail("--caption needs purpose") }
+        request.caption = "purpose"
+      case "--id":
+        guard let id = value(), !id.isEmpty else { return fail("--id needs a name for the recording") }
+        request.id = id
       case "--no-elapsed": request.elapsed = false
       case "--no-progress": request.progress = false
       case "--no-speed": request.speedIndicator = false
@@ -177,9 +210,12 @@ enum CommandLineTool {
     }
     if command == "screenshot" { request.scale = sharp ? 2 : 1 }
     if command == "record", request.seconds == nil { return fail("How long to record: --seconds N") }
+    if command == "record-stop", request.id == nil { return fail("Which recording: --id ID") }
     if let seconds = request.seconds {
       switch command {
-      case "record", "capture":
+      case "record":
+        guard seconds >= 1 else { return fail("--seconds: at least 1") }
+      case "capture":
         guard (1...FrameRecorder.longestAllowed).contains(seconds) else {
           return fail("--seconds: 1 to \(Int(FrameRecorder.longestAllowed))")
         }
@@ -190,7 +226,7 @@ enum CommandLineTool {
     if let start = request.start, let stop = request.stop, start >= stop {
       return fail("The span's start must be below its stop")
     }
-    if !["status", "sweep", "peaks", "send", "escape", "close", "version", "--version"].contains(command),
+    if !["status", "sweep", "peaks", "send", "escape", "close", "version", "--version", "record-stop"].contains(command),
       request.output == nil
     {
       return fail("Where to save it: --output FILE")
@@ -277,7 +313,6 @@ enum CommandLineTool {
     // The app's session, or the command line's own.
     var sessionID: String?
     var own: (session: Session, automation: Automation)?
-    var ownEnd: [String] = []
     do {
       let wait = options.hold == true ? (options.wait ?? 7 * 24 * 3600) + 60 : 30
       if let (first, link) = try ControlClient.openSession(opening, timeout: wait, event: { out.line($0) }) {
@@ -292,8 +327,12 @@ enum CommandLineTool {
         session.live = false  // no window to show a live picture: commands straight to the console
         session.keepsAnalyzer = options.hold == true
         let automation = Automation(session: session, isApp: false, version: version, build: build)
+        automation.peakSettings = { Preferences.programPeaks }
         session.start()
         own = (session, automation)
+        // A session of its own here too: its purpose for a recording's caption, its end commands, its recordings.
+        sessionID = automation.openLocalSession(
+          name: name, pid: getpid(), purpose: options.purpose, hold: options.hold == true)
         ownSession.set(session)
         var line = ControlReply(ok: true)
         line.session = "local"
@@ -341,14 +380,7 @@ enum CommandLineTool {
       if request.wait == nil { request.wait = options.wait }
       var reply: ControlReply
       if let mine = own {
-        if request.command == "on-end" {
-          ownEnd = request.lines ?? []
-          reply = ControlReply(ok: true)
-        } else if request.command == "purpose" {
-          reply = ControlReply(ok: true)  // no window to show it
-        } else {
-          reply = mine.automation.handle(request) { interrupted.isSet }
-        }
+        reply = mine.automation.handle(request) { interrupted.isSet }
       } else {
         do {
           reply = try ControlClient.send(request, timeout: answerTime(request))
@@ -362,7 +394,8 @@ enum CommandLineTool {
     // The input's end: the session ends (in the app, its end commands sent there; here, sent now).
     connection.get()?.end()
     if let mine = own {
-      if !ownEnd.isEmpty { _ = mine.automation.handle(ControlRequest(command: "send", lines: ownEnd)) }
+      // Its recordings saved, its end commands sent.
+      if let id = sessionID { mine.automation.closeLocalSession(id) }
       interrupted.set()
       mine.session.stop()
     }
@@ -402,7 +435,9 @@ enum CommandLineTool {
   /// How long to wait for the open app's answer: the request's own time, and the analyzer's for each command.
   static func answerTime(_ request: ControlRequest) -> TimeInterval {
     let commands = (request.lines ?? []).map(AnalyzerConsole.timeout(for:)).reduce(0, +)
-    return (request.seconds ?? 0) + commands + 120
+    // A recording's GIF takes a while to make when it's long, its peaks' labels too the first time.
+    let making: TimeInterval = ["record", "record-stop", "screenshot"].contains(request.command) ? 600 : 120
+    return (request.seconds ?? 0) + commands + making
   }
 
   /// The open app's answer, or the command line's own.
@@ -416,10 +451,16 @@ enum CommandLineTool {
     // Commands and screenshots need no live screen here (no window): straight to the console, a capture when asked.
     session.live = !["send", "escape", "screenshot", "sweep"].contains(request.command)
     let automation = Automation(session: session, isApp: false, version: version, build: build)
+    automation.peakSettings = { Preferences.programPeaks }
     if request.command == "close" {
       var reply = ControlReply(ok: true)
       reply.note = "tinySA Screen's window isn't open"
       return reply
+    }
+    if ["record-start", "record-stop"].contains(request.command) {
+      return .failure(
+        "\(request.command) needs tinySA Screen open (--show opens it), or a session (send --stdin): the recording "
+          + "runs on after the command ends", code: .usage)
     }
     guard ["record", "screenshot", "sweep", "peaks", "send", "escape"].contains(request.command) else {
       return automation.handle(request)
@@ -474,6 +515,8 @@ enum CommandLineTool {
       lines.append(
         "Saved \(reply.file ?? ""): \(reply.width ?? 0) × \(reply.height ?? 0)"
           + (reply.source.map { ", \($0)" } ?? ""))
+    case "record-start":
+      lines.append("Recording \(reply.id ?? "") to \(reply.file ?? ""): stop it with record-stop --id \(reply.id ?? "")")
     case "send":
       for sent in reply.replies ?? [] {
         lines.append("> \(sent.command)")
@@ -487,9 +530,25 @@ enum CommandLineTool {
     default:
       let size = ByteCountFormatter.string(fromByteCount: Int64(reply.bytes ?? 0), countStyle: .file)
       let seconds = String(format: "%.1f", reply.seconds ?? 0)
+      let faster =
+        (reply.speed ?? 1) > 1
+        ? String(format: ", playing %.1f s at %g×", reply.playing ?? 0, ((reply.speed ?? 1) * 10).rounded() / 10) : ""
       lines.append(
         "Saved \(reply.file ?? ""): \(seconds) s" + (reply.source.map { " of \($0)" } ?? "")
-          + ", \(reply.frames ?? 0) frames, \(reply.width ?? 0) × \(reply.height ?? 0), \(size)")
+          + ", \(reply.frames ?? 0) frames\(faster), \(reply.width ?? 0) × \(reply.height ?? 0), \(size)")
+      if let peaks = reply.peaks {
+        let hold = reply.holdSeconds.map { $0 > 0 ? ", each level held \(Int($0)) s" : ", held until cleared" } ?? ""
+        lines.append(peaks.isEmpty ? "No peaks held." : "Peaks held\(hold):")
+        let clock = DateFormatter()
+        clock.dateFormat = "HH:mm:ss"
+        for peak in peaks {
+          let when = { (t: Double?) in t.map { clock.string(from: Date(timeIntervalSince1970: $0)) } ?? "?" }
+          lines.append(
+            String(format: "%d  %.3f MHz  %.1f dBm", peak.number ?? 0, Double(peak.frequency) / 1e6, peak.level)
+              + " at \(when(peak.at)), held \(when(peak.first))–\(when(peak.last))"
+              + (peak.held == true ? " (still at the end)" : ""))
+        }
+      }
     }
     lines += (reply.notes ?? []).map { "Note: \($0)" }
     return lines.joined(separator: "\n")

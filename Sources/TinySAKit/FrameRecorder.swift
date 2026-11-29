@@ -1,25 +1,44 @@
 import Foundation
 
-/// A frame of a recording: the screen at a moment, packed (LZFSE) to a few tens of kilobytes.
+/// A frame of a recording: the screen at a moment, packed (LZFSE) to a few tens of kilobytes; in memory, or for a
+/// long recording, in a file of its own (`SpillFile`).
 public struct RecordedFrame: Sendable {
   public let time: Date
   public let width: Int
   public let height: Int
-  private let packed: Data
+  private let storage: Storage
+
+  private enum Storage: Sendable {
+    case memory(Data)
+    case disk(SpillFile, offset: UInt64, count: Int)
+  }
 
   init(_ snapshot: Snapshot, at time: Date) {
     self.time = time
     width = snapshot.width
     height = snapshot.height
     let bytes = snapshot.pixels.withUnsafeBufferPointer { Data(buffer: $0) }
-    packed = (try? (bytes as NSData).compressed(using: .lzfse) as Data) ?? bytes
+    storage = .memory((try? (bytes as NSData).compressed(using: .lzfse) as Data) ?? bytes)
+  }
+
+  private init(_ frame: RecordedFrame, storage: Storage) {
+    time = frame.time
+    width = frame.width
+    height = frame.height
+    self.storage = storage
   }
 
   public func snapshot() -> Snapshot? {
     let count = width * height
-    var bytes = packed
+    var bytes: Data
+    switch storage {
+    case .memory(let packed): bytes = packed
+    case .disk(let file, let offset, let size):
+      guard let packed = file.read(at: offset, count: size) else { return nil }
+      bytes = packed
+    }
     if bytes.count != count * 4 {
-      guard let unpacked = try? (packed as NSData).decompressed(using: .lzfse) as Data else { return nil }
+      guard let unpacked = try? (bytes as NSData).decompressed(using: .lzfse) as Data else { return nil }
       bytes = unpacked
     }
     guard bytes.count == count * 4 else { return nil }
@@ -27,8 +46,57 @@ public struct RecordedFrame: Sendable {
     return Snapshot(width: width, height: height, pixels: pixels)
   }
 
-  /// Bytes it takes in memory.
-  public var size: Int { packed.count }
+  /// Bytes it takes in memory: none once it's in a file.
+  public var size: Int {
+    if case .memory(let packed) = storage { return packed.count }
+    return 0
+  }
+
+  /// Its bytes are in a file (`spilled`).
+  var onDisk: Bool {
+    if case .disk = storage { return true }
+    return false
+  }
+
+  /// The same frame, its bytes moved to `file`: itself if they can't be written there (or are there already).
+  func spilled(to file: SpillFile) -> RecordedFrame {
+    guard case .memory(let packed) = storage, let offset = file.append(packed) else { return self }
+    return RecordedFrame(self, storage: .disk(file, offset: offset, count: packed.count))
+  }
+}
+
+/// A file the frames of long recordings go to, so they don't fill the memory: in the temporary folder, deleted as soon
+/// as it's opened (it's gone when the last frame in it is), written at its end and read anywhere. Safe from any thread.
+final class SpillFile: @unchecked Sendable {
+  private let fd: Int32
+  private let lock = NSLock()
+  private var end: UInt64 = 0
+
+  init?(folder: URL = FileManager.default.temporaryDirectory) {
+    let path = folder.appendingPathComponent("tinySA Screen frames \(UUID().uuidString)").path
+    fd = open(path, O_RDWR | O_CREAT | O_EXCL, 0o600)
+    guard fd >= 0 else { return nil }
+    unlink(path)
+  }
+
+  deinit { close(fd) }
+
+  /// Writes `data` at the end: where it starts, or nil (a full disk, say).
+  func append(_ data: Data) -> UInt64? {
+    lock.locked {
+      let offset = end
+      let written = data.withUnsafeBytes { pwrite(fd, $0.baseAddress, data.count, off_t(offset)) }
+      guard written == data.count else { return nil }
+      end += UInt64(data.count)
+      return offset
+    }
+  }
+
+  func read(at offset: UInt64, count: Int) -> Data? {
+    var data = Data(count: count)
+    let read = data.withUnsafeMutableBytes { pread(fd, $0.baseAddress, count, off_t(offset)) }
+    return read == count ? data : nil
+  }
 }
 
 /// The peak hold from a moment on, until the next: nil while it was off.
@@ -46,6 +114,17 @@ public struct PeakMoment: Sendable {
   }
 }
 
+/// Words a GIF's strip shows from a moment on, until the next: what a program said it was doing (its purpose).
+public struct ClipNote: Hashable, Sendable {
+  public let time: Date
+  public let text: String?
+
+  public init(time: Date, text: String?) {
+    self.time = time
+    self.text = text
+  }
+}
+
 /// A stretch of the screen, recorded: its frames in order, the first being the screen as it was at `start`.
 public struct Clip: Sendable {
   public let frames: [RecordedFrame]
@@ -56,6 +135,8 @@ public struct Clip: Sendable {
   public let arrivals: [Date]
   /// The peak hold over it: as it was at the start, then each change.
   public let peaks: [PeakMoment]
+  /// Words for its strip, from moments on (a program's purpose as it changed): none unless given.
+  public var notes: [ClipNote] = []
 
   /// How long before the start the arrivals go back: further than a GIF's moments look back.
   static let arrivalsBefore: TimeInterval = 30
@@ -83,9 +164,24 @@ public struct Clip: Sendable {
 
   /// Its last `seconds`.
   public func last(_ seconds: TimeInterval) -> Clip {
-    Clip(
-      frames: frames, from: max(start, end.addingTimeInterval(-seconds)), to: end, arrivals: arrivals, peaks: peaks)
+    var clip =
+      Clip(
+        frames: frames, from: max(start, end.addingTimeInterval(-seconds)), to: end, arrivals: arrivals, peaks: peaks)
       ?? self
+    clip.notes = notes
+    return clip
+  }
+
+  /// The clip with another peak hold over it (a program's own), its notes kept.
+  public func with(peaks moments: [PeakMoment]) -> Clip {
+    var clip = Clip(frames: frames, from: start, to: end, arrivals: arrivals, peaks: moments) ?? self
+    clip.notes = notes
+    return clip
+  }
+
+  /// The words for its strip at a moment: nil before the first, or where none were given.
+  public func note(at moment: Date) -> String? {
+    notes.last { $0.time <= moment }?.text
   }
 
   /// The peak hold as drawn at a moment of it: nil while it was off, or held back from the window then.
@@ -188,7 +284,9 @@ public struct Clip: Sendable {
         moments.append(PeakMoment(time: time, state: state, hidden: hidden))
       }
     }
-    return Clip(frames: frames, from: self.start, to: end, arrivals: arrivals, peaks: moments) ?? self
+    var clip = Clip(frames: frames, from: self.start, to: end, arrivals: arrivals, peaks: moments) ?? self
+    clip.notes = notes
+    return clip
   }
 
   /// The frame on the screen at a moment of it.
@@ -205,8 +303,11 @@ public struct Clip: Sendable {
 public final class FrameRecorder: @unchecked Sendable {
   /// The longest a recording runs unless it asks for longer: what the command line's recordings are held to.
   public static let longest: TimeInterval = 120
-  /// The longest a recording may ask to run, and the most seconds kept.
+  /// The longest a recording may ask to run, and the most seconds kept; other programs' recordings (`uncapped`) run as
+  /// long as they're asked to.
   public static let longestAllowed: TimeInterval = 300
+  /// Bytes of frames kept in memory at most: past this, new frames go to a file (`SpillFile`) until frames are let go.
+  public var memoryLimit = 256 << 20
   /// A frame within this of the one before replaces it: a new frame every 50 ms is more than a GIF can show.
   static let closest: TimeInterval = 0.05
 
@@ -227,6 +328,9 @@ public final class FrameRecorder: @unchecked Sendable {
     var longest: TimeInterval
   }
   private var recordings: [UUID: Recording] = [:]
+  /// Where frames go past the memory limit: made when first needed, let go with the frames in it.
+  private var spill: SpillFile?
+  private var inMemory = 0
 
   public init() {}
 
@@ -252,6 +356,8 @@ public final class FrameRecorder: @unchecked Sendable {
       if let latest, latest.snapshot == snapshot { return }
       if let size = frames.last.map({ ($0.width, $0.height) }), size != (snapshot.width, snapshot.height) {
         frames.removeAll()  // another screen: frames of two sizes don't make one GIF
+        inMemory = 0
+        spill = nil
       }
       latest = (snapshot, time, false)
       if keepSeconds > 0 || !recordings.isEmpty { storeLatest() }
@@ -283,14 +389,16 @@ public final class FrameRecorder: @unchecked Sendable {
   /// Begins a recording: its frames are kept, from the screen as it is now, until it ends, `longest` seconds on at
   /// most (up to `longestAllowed`). Its clip starts `before` seconds earlier, as far back as the latest seconds kept
   /// go: the window's Record takes them all, to trim later.
-  public func begin(at time: Date = Date(), before: TimeInterval = 0, longest: TimeInterval = FrameRecorder.longest)
-    -> UUID
-  {
+  public func begin(
+    at time: Date = Date(), before: TimeInterval = 0, longest: TimeInterval = FrameRecorder.longest,
+    uncapped: Bool = false
+  ) -> UUID {
     lock.locked {
       let id = UUID()
       let back = min(max(before, 0), keepSeconds)
       recordings[id] = Recording(
-        from: time.addingTimeInterval(-back), began: time, longest: min(max(longest, 1), Self.longestAllowed))
+        from: time.addingTimeInterval(-back), began: time,
+        longest: uncapped ? max(longest, 1) : min(max(longest, 1), Self.longestAllowed))
       storeLatest()
       return id
     }
@@ -338,19 +446,26 @@ public final class FrameRecorder: @unchecked Sendable {
     }
   }
 
-  /// Bytes the kept frames take.
-  public var memory: Int { lock.locked { frames.reduce(0) { $0 + $1.size } } }
+  /// Bytes the kept frames take in memory (not those in a file).
+  public var memory: Int { lock.locked { inMemory } }
 
   private func storeLatest() {
     guard let current = latest, !current.stored else { return }
-    let frame = RecordedFrame(current.snapshot, at: current.time)
+    var frame = RecordedFrame(current.snapshot, at: current.time)
+    // Past the memory limit (a long recording), into the file.
+    if inMemory + frame.size > memoryLimit {
+      if spill == nil { spill = SpillFile() }
+      if let spill { frame = frame.spilled(to: spill) }
+    }
     if let previous = frames.last, frames.count > 1,
       (0..<Self.closest).contains(current.time.timeIntervalSince(previous.time))
     {
+      inMemory -= previous.size
       frames[frames.count - 1] = frame
     } else {
       frames.append(frame)
     }
+    inMemory += frame.size
     latest?.stored = true
   }
 
@@ -364,12 +479,18 @@ public final class FrameRecorder: @unchecked Sendable {
     }
     guard let from else {
       frames.removeAll()
+      inMemory = 0
+      spill = nil  // gone with the last frame in it (a clip still made from it keeps it)
       arrivals.removeAll()
       if peakMoments.count > 1 { peakMoments.removeFirst(peakMoments.count - 1) }
       latest?.stored = false
       return
     }
-    if let i = frames.lastIndex(where: { $0.time <= from }), i > 0 { frames.removeFirst(i) }
+    if let i = frames.lastIndex(where: { $0.time <= from }), i > 0 {
+      inMemory -= frames[..<i].reduce(0) { $0 + $1.size }
+      frames.removeFirst(i)
+      if !frames.contains(where: \.onDisk) { spill = nil }  // none in the file now: a new one when needed
+    }
     let earliest = from.addingTimeInterval(-Clip.arrivalsBefore)
     if let i = arrivals.firstIndex(where: { $0 >= earliest }), i > 0 { arrivals.removeFirst(i) }
     if let i = peakMoments.lastIndex(where: { $0.time <= from }), i > 0 { peakMoments.removeFirst(i) }

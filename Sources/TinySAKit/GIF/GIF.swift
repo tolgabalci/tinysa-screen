@@ -14,6 +14,8 @@ public struct GIFOptions: Hashable, Sendable {
   /// How many times faster than it happened it plays ("20×"), when that's more than once: in the strip left of the
   /// date and time, or without a strip, in the screen's top right corner.
   public var showsSpeed: Bool
+  /// A line of its own in the strip, above the rest, for the clip's notes (a program's purpose, as it changed).
+  public var showsNote: Bool = false
   /// Played in a loop, or once.
   public var loops: Bool
   /// Seconds the last frame is held at the end; longer than a second, "END OF RECORDING" shows in red in the strip.
@@ -54,7 +56,7 @@ public struct GIFOptions: Hashable, Sendable {
   }
 
   /// The strip has something to say. The speed alone doesn't make one: it goes on the screen then.
-  public var hasCaption: Bool { showsDate || showsTime || showsElapsed || showsProgress }
+  public var hasCaption: Bool { showsDate || showsTime || showsElapsed || showsProgress || showsNote }
 
   /// The speed as the GIF says it ("20×", "2.5×", in the language's digits), nil when it isn't shown: turned off, or
   /// played as it happened.
@@ -95,13 +97,18 @@ public struct Caption: Hashable, Sendable {
   public var total: Int
   public var stale: Bool
   public var ended: Bool
+  /// The clip's note then (a program's purpose), for the strip's line of notes.
+  public var note: String?
 
-  public init(clock: Date, elapsed: Int = 0, total: Int = 0, stale: Bool = false, ended: Bool = false) {
+  public init(
+    clock: Date, elapsed: Int = 0, total: Int = 0, stale: Bool = false, ended: Bool = false, note: String? = nil
+  ) {
     self.clock = clock
     self.elapsed = elapsed
     self.total = total
     self.stale = stale
     self.ended = ended
+    self.note = note
   }
 }
 
@@ -123,7 +130,8 @@ extension Clip {
     }
     let stale = low == 0 || moment.timeIntervalSince(arrivals[low - 1]) >= window
     return Caption(
-      clock: moment, elapsed: min(second(moment) - second(start), total), total: total, stale: stale, ended: ended)
+      clock: moment, elapsed: min(second(moment) - second(start), total), total: total, stale: stale, ended: ended,
+      note: note(at: moment))
   }
 }
 

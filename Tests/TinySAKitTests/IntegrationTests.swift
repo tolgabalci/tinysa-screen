@@ -1,3 +1,4 @@
+import ImageIO
 import XCTest
 
 @testable import TinySAKit
@@ -542,6 +543,143 @@ final class IntegrationTests: XCTestCase {
     let top = try XCTUnwrap(reply.peaks?.first, "\(reply.notes ?? [])")
     XCTAssertEqual(Double(top.frequency), 902_231_000, accuracy: 60_000)
     XCTAssertEqual(top.level, -23.2, accuracy: 0.5)
+  }
+
+  /// A program's recording (record-start, record-stop) on a feeder's pictures: its GIF faster as asked but playing at
+  /// least as long as asked, the session's purpose in a line of the strip, the peaks held over the screen as the window
+  /// holds them, and every peak its hold had in the reply, read from the screen.
+  func testAProgramsRecordingWithItsPeaksAndPurpose() throws {
+    try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)
+    let other = try otherProcess()
+    try #"{"state": "holding", "pid": \#(other.processIdentifier), "name": "Monitor"}"#
+      .write(to: Integration.stateFile, atomically: true, encoding: .utf8)
+    func show(_ name: String) throws {
+      let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: nil, subdirectory: "Fixtures"))
+      let staged = Integration.feedFolder.appendingPathComponent("next.png")
+      try? FileManager.default.removeItem(at: staged)
+      try FileManager.default.copyItem(at: url, to: staged)
+      _ = try FileManager.default.replaceItemAt(Integration.pictureFile, withItemAt: staged)
+      try FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: Integration.pictureFile.path)
+    }
+    try FileManager.default.copyItem(
+      at: try XCTUnwrap(Bundle.module.url(forResource: "screen-915-burst.png", withExtension: nil, subdirectory: "Fixtures")),
+      to: Integration.pictureFile)
+    try FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: Integration.pictureFile.path)
+    let session = Session()
+    session.start()
+    defer { session.stop() }
+    let automation = Automation(session: session, isApp: false, version: "test")
+    let id = automation.openLocalSession(name: "record.py", pid: getpid(), purpose: "step 1 of 2", hold: false)
+    let output = home.appendingPathComponent("step.gif")
+    var start = ControlRequest(command: "record-start", output: output.path)
+    start.session = id
+    start.id = "steps"
+    start.peaks = true
+    start.speed = 20
+    start.minPlaying = 3
+    start.caption = "purpose"
+    let started = automation.handle(start)
+    XCTAssertTrue(started.ok, started.error ?? "")
+    XCTAssertEqual(started.id, "steps")
+    XCTAssertEqual(automation.handle(start).code, "usage", "one recording by that id at a time")
+    Thread.sleep(forTimeInterval: 1.5)
+    var purpose = ControlRequest(command: "purpose")
+    purpose.session = id
+    purpose.purpose = "step 2 of 2"
+    XCTAssertTrue(automation.handle(purpose).ok)
+    try show("screen-915.png")
+    Thread.sleep(forTimeInterval: 1.5)
+    var stop = ControlRequest(command: "record-stop")
+    stop.id = "steps"
+    let reply = automation.handle(stop)
+    XCTAssertTrue(reply.ok, reply.error ?? "")
+    XCTAssertEqual(reply.id, "steps")
+    XCTAssertEqual(reply.file, output.path)
+    XCTAssertEqual(reply.from, "screen")
+    XCTAssertEqual(reply.holdSeconds, 60)
+    // About 3 s recorded: at 20× it would play in a sixth of a second, so it plays the 3 s asked, at about 1×.
+    let seconds = try XCTUnwrap(reply.seconds)
+    XCTAssertEqual(seconds, 3, accuracy: 0.6)
+    XCTAssertEqual(try XCTUnwrap(reply.speed), max(1, seconds / 3), accuracy: 0.05)
+    // The burst's marker peak, 902.231 MHz at −23.2 dBm, held from the start.
+    let top = try XCTUnwrap(reply.peaks?.max { $0.level < $1.level }, "\(reply.notes ?? [])")
+    XCTAssertEqual(Double(top.frequency), 902_231_000, accuracy: 60_000)
+    XCTAssertEqual(top.level, -23.2, accuracy: 0.5)
+    XCTAssertNotNil(top.number)
+    XCTAssertEqual(try XCTUnwrap(top.held), true, "still held at the end (the hold keeps a minute)")
+    XCTAssertLessThanOrEqual(try XCTUnwrap(top.first), try XCTUnwrap(top.last))
+    // The strip: its usual line and the purpose's, at twice the screen's size; the purpose there from the first image.
+    let gif = try DecodedGIF(Data(contentsOf: output))
+    XCTAssertEqual(gif.width, 960)
+    XCTAssertEqual(gif.height, 2 * (320 + 32))
+    func purposeInk(_ image: DecodedGIF.Image) -> Int {
+      (640 * 960..<(640 + 32) * 960).filter { image.canvas[$0] & 0xFF > 128 }.count
+    }
+    XCTAssertGreaterThan(purposeInk(try XCTUnwrap(gif.images.first)), 50, "step 1 of 2, from the start")
+    XCTAssertGreaterThan(purposeInk(try XCTUnwrap(gif.images.last)), 50, "step 2 of 2, at the end")
+    XCTAssertEqual(automation.handle(stop).code, "usage", "stopped once")
+    automation.closeLocalSession(id)
+    if let keep = ProcessInfo.processInfo.environment["TINYSA_SCREEN_KEEP_TEST_GIFS"] {
+      try? FileManager.default.copyItem(at: output, to: URL(fileURLWithPath: keep).appendingPathComponent("step.gif"))
+    }
+  }
+
+  /// A screenshot with peaks: the screen's peaks held and labelled as the window draws them, in the hold's colour.
+  func testAScreenshotWithPeaks() throws {
+    try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)
+    let other = try otherProcess()
+    try #"{"state": "holding", "pid": \#(other.processIdentifier), "name": "Monitor"}"#
+      .write(to: Integration.stateFile, atomically: true, encoding: .utf8)
+    try FileManager.default.copyItem(
+      at: try XCTUnwrap(Bundle.module.url(forResource: "screen-915-burst.png", withExtension: nil, subdirectory: "Fixtures")),
+      to: Integration.pictureFile)
+    try FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: Integration.pictureFile.path)
+    let session = Session()
+    session.start()
+    defer { session.stop() }
+    let automation = Automation(session: session, isApp: false, version: "test")
+    func shot(_ name: String, peaks: Bool) throws -> Snapshot {
+      var request = ControlRequest(command: "screenshot", output: home.appendingPathComponent(name).path)
+      request.peaks = peaks
+      let reply = automation.handle(request)
+      XCTAssertTrue(reply.ok, reply.error ?? "")
+      let source = try XCTUnwrap(CGImageSourceCreateWithURL(home.appendingPathComponent(name) as CFURL, nil))
+      return try XCTUnwrap(Snapshot(try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))))
+    }
+    let plain = try shot("plain.png", peaks: false)
+    let held = try shot("peaks.png", peaks: true)
+    XCTAssertEqual(plain.width, held.width)
+    let cyan = held.pixels.indices.filter { i in
+      let (r, g, b) = Snapshot.rgb(held.pixels[i])
+      return held.pixels[i] != plain.pixels[i] && r < 100 && g > 180 && b > 180
+    }
+    XCTAssertGreaterThan(cyan.count, 50, "the hold's line drawn")
+  }
+
+  /// A recording a session started is saved when the session ends.
+  func testASessionsRecordingIsSavedWhenItEnds() throws {
+    try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)
+    let other = try otherProcess()
+    try #"{"state": "holding", "pid": \#(other.processIdentifier), "name": "Monitor"}"#
+      .write(to: Integration.stateFile, atomically: true, encoding: .utf8)
+    try FileManager.default.copyItem(
+      at: try XCTUnwrap(Bundle.module.url(forResource: "screen-915.png", withExtension: nil, subdirectory: "Fixtures")),
+      to: Integration.pictureFile)
+    try FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: Integration.pictureFile.path)
+    let session = Session()
+    session.start()
+    defer { session.stop() }
+    let automation = Automation(session: session, isApp: false, version: "test")
+    let id = automation.openLocalSession(name: "record.py", pid: getpid(), purpose: nil, hold: false)
+    let output = home.appendingPathComponent("left.gif")
+    var start = ControlRequest(command: "record-start", output: output.path)
+    start.session = id
+    XCTAssertTrue(automation.handle(start).ok)
+    Thread.sleep(forTimeInterval: 1)
+    XCTAssertEqual(automation.recordingsNow, ["record.py"], "named in the window while it records")
+    automation.closeLocalSession(id)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: output.path))
+    XCTAssertEqual(automation.recordingsNow, [])
   }
 
   /// Each live picture from a feeder goes to the frame handlers in the order they were added (the window's check for

@@ -51,6 +51,8 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   public var elapsed: Bool?
   public var progress: Bool?
   public var speedIndicator: Bool?
+  /// For recordings: "purpose", a line in the strip saying the session's purpose as it changes.
+  public var caption: String?
 
   public init(
     command: String, seconds: Double? = nil, output: String? = nil, scale: Int? = nil, date: Bool? = nil,
@@ -99,9 +101,15 @@ public struct ControlReply: Codable, Equatable, Sendable {
   /// The span the analyzer sweeps (after a change), and the one before a change.
   public var sweep: SweepRange?
   public var previousSweep: SweepRange?
-  /// For peaks: the highest, highest first, and how finely the screen resolves them.
+  /// For peaks: the highest, highest first, and how finely the screen resolves them. For a recording with peaks,
+  /// every peak its hold had, the hold's period (seconds, 0 for until cleared), and what the peaks were read from
+  /// ("screen": the screen's pixels and labels).
   public var peaks: [PeakReading]?
   public var resolution: Resolution?
+  public var holdSeconds: Double?
+  public var from: String?
+  /// A program's recording (record-start, record-stop).
+  public var id: String?
 
   // Status
   /// Whether the open app answered (or the command line alone).
@@ -517,10 +525,30 @@ public enum ControlClient {
   static func isOpen(_ fd: Int32) -> Bool { peer(fd) != .gone }
 }
 
-/// A peak of the held trace: its frequency in hertz and its level in dBm, as read from the screen.
+/// A peak of the held trace: its frequency in hertz and its level in dBm, as read from the screen. For a recording's
+/// peaks: its number as the window shows it, its highest level and when that came, when it came into the hold and when
+/// it was last in it, and whether it still was at the end (times in seconds since 1970, as t0 and t1).
 public struct PeakReading: Codable, Equatable, Sendable {
   public var frequency: Int64
   public var level: Double
+  public var number: Int?
+  public var at: Double?
+  public var first: Double?
+  public var last: Double?
+  public var held: Bool?
+
+  public init(
+    frequency: Int64, level: Double, number: Int? = nil, at: Double? = nil, first: Double? = nil, last: Double? = nil,
+    held: Bool? = nil
+  ) {
+    self.frequency = frequency
+    self.level = level
+    self.number = number
+    self.at = at
+    self.first = first
+    self.last = last
+    self.held = held
+  }
 }
 
 /// How finely the screen resolves frequencies and levels: one column, one row of the graph.

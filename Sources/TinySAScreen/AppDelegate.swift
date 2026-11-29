@@ -329,6 +329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   func applicationWillTerminate(_ notification: Notification) {
     control?.stop()
+    automation?.finishRecordings()  // programs' recordings saved, as the window's are
     session.stop()
     ProcessInfo.processInfo.endActivity(activity)
   }
@@ -475,6 +476,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     automation.announce = { [weak self] note in
       DispatchQueue.main.async { self?.view.flash(note) }
     }
+    // Programs' peaks as the window holds them (Settings › Peak hold), and the window's own hold for screenshots.
+    automation.peakSettings = { Preferences.programPeaks }
+    let windowHold = peakHold
+    automation.windowPeaks = { Preferences.peakHold ? windowHold.state : nil }
     automation.onRecordingsChange = { [weak self] names in
       DispatchQueue.main.async {
         self?.otherRecordings = names

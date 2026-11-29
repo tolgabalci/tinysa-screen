@@ -37,7 +37,22 @@ enum Preferences {
     static let editorHeight = "editorHeight"
   }
 
-  static let defaults = UserDefaults.standard
+  /// The app's settings: the command line run through its link to the app's program reads the app's too.
+  static let defaults: UserDefaults = {
+    if Bundle.main.bundleIdentifier == nil, let id = CommandLineTool.appBundle.bundleIdentifier,
+      let app = UserDefaults(suiteName: id)
+    {
+      return app
+    }
+    return .standard
+  }()
+
+  /// How programs' GIFs and screenshots hold the peaks: the window's period and count, as labels in its colours.
+  static var programPeaks: Automation.PeakSettings {
+    Automation.PeakSettings(
+      window: peakWindow, count: peakCount,
+      look: PeakLook(color: peakColor.gifColor, readouts: .labels, labelColor: peakLabelColor.gifColor))
+  }
 
   /// The settings' defaults: a setting never changed has its default, peaks shown as labels in the window and in GIFs
   /// among them, whatever an earlier version had.

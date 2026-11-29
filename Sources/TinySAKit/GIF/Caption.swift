@@ -38,6 +38,8 @@ struct CaptionStrip {
     var center = ""
     /// The speed ("20×"), white even through a second without a picture: it isn't a time.
     var speed = ""
+    /// The line of notes above the rest (a program's purpose), when the strip has one.
+    var note = ""
     var stale = false
     /// Pixels of the bar filled; nil without the bar.
     var filled: Int?
@@ -45,6 +47,9 @@ struct CaptionStrip {
 
   let width: Int
   let height: Int
+  /// A line's height: the strip is one, or two with a line of notes on top.
+  private let lineHeight: Int
+  private let showsNote: Bool
   private let scale: Int
   private let font: CTFont
   private let date: DateFormatter?
@@ -71,7 +76,9 @@ struct CaptionStrip {
     guard options.hasCaption else { return nil }
     self.width = width
     self.scale = scale
-    height = 16 * scale
+    lineHeight = 16 * scale
+    showsNote = options.showsNote
+    height = lineHeight * (options.showsNote ? 2 : 1)
     date = options.showsDate ? Self.dayFormatter(locale: options.locale, timeZone: options.timeZone) : nil
     if options.showsTime {
       let time = DateFormatter()
@@ -155,6 +162,7 @@ struct CaptionStrip {
       right: caption.ended && endingHidesClock ? "" : text(at: caption.clock),
       center: caption.ended ? Self.ending : "", stale: caption.stale)
     words.speed = caption.ended && endingHidesClock ? "" : speed ?? ""
+    words.note = showsNote ? caption.note ?? "" : ""
     if let bar {
       let played = caption.total > 0 ? min(max(Double(caption.elapsed) / Double(caption.total), 0), 1) : 1
       words.filled = Int((played * Double(bar.width)).rounded())
@@ -171,7 +179,7 @@ struct CaptionStrip {
   /// The strip saying `words`: its colour at each pixel, row by row from the top left.
   mutating func pixels(for words: Words) -> [UInt32] {
     if let last, last.words == words { return last.pixels }
-    var pixels = [UInt32](repeating: Self.black, count: width * height)
+    var pixels = [UInt32](repeating: Self.black, count: width * lineHeight)
     // The bar: square but for its corner pixels, the part played from the left.
     if let bar, let filled = words.filled {
       for y in bar.y..<(bar.y + bar.height) {
@@ -200,8 +208,33 @@ struct CaptionStrip {
         if level > 0 { pixels[i] = Self.blend(pixels[i], partInk.color, level) }
       }
     }
+    // The line of notes on top, from the left, as much as fits ("…" where it's cut).
+    if showsNote {
+      var line = [UInt32](repeating: Self.black, count: width * lineHeight)
+      let note = fitted(words.note, room: CGFloat(width) - 2 * margin)
+      if !note.isEmpty {
+        let coverage = draw(note, at: { _ in margin })
+        for i in coverage.indices where coverage[i] > 0 {
+          let level = (Int(coverage[i]) * top + 127) / 255
+          if level > 0 { line[i] = Self.blend(line[i], Ink.white.color, level) }
+        }
+      }
+      pixels = line + pixels
+    }
     last = (words, pixels)
     return pixels
+  }
+
+  /// `text` as much of it as fits in `room`, cut at the end with "…".
+  private func fitted(_ text: String, room: CGFloat) -> String {
+    guard !text.isEmpty, Self.measure(text, font) > room else { return text }
+    let characters = Array(text)
+    var (low, high) = (0, characters.count)
+    while low < high {
+      let middle = (low + high + 1) / 2
+      if Self.measure(String(characters[..<middle]) + "\u{2026}", font) <= room { low = middle } else { high = middle - 1 }
+    }
+    return String(characters[..<low]).trimmingCharacters(in: .whitespaces) + "\u{2026}"
   }
 
   /// The speed on the screen when there's no strip: white on a black box in the graph's top right corner, clear of the
@@ -290,6 +323,7 @@ struct CaptionStrip {
 
   /// `text` drawn on a strip of its own, from where `x` (given its width) puts it: how much of each pixel it covers.
   private func draw(_ text: String, at x: (CGFloat) -> CGFloat) -> [UInt8] {
+    let height = lineHeight
     var coverage = [UInt8](repeating: 0, count: width * height)
     coverage.withUnsafeMutableBytes { buffer in
       guard
