@@ -147,6 +147,13 @@ public final class PeakHold: @unchecked Sendable {
     lock.locked { scales[print] = scale }
   }
 
+  /// What a screen's labels say, as read (by now, after the screen moved on too), or nil.
+  public func knownScale(for screen: Snapshot) -> GraphScale? {
+    guard let graph = Graph.find(on: screen) else { return nil }
+    let print = graph.labelPrint(on: screen)
+    return lock.locked { scales[print] }
+  }
+
   /// How long a level is held: nil (the default) until the hold starts over, or the latest seconds.
   public var window: TimeInterval? {
     get { lock.locked { holdWindow } }

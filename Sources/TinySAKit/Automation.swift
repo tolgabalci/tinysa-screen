@@ -1476,7 +1476,16 @@ public final class Automation: @unchecked Sendable {
       // Its labels read (waited for, as `peaks` waits for them), then its hold made again over the whole clip with
       // them known from the start, as the window's GIFs are: labels on every frame, the hold as fresh as the GIF.
       let (state, stillReading) = hold.labelsRead(by: Date().addingTimeInterval(labelsWait), cancelled: cancelled)
-      let held = clip.with(peaks: Self.within(clip, recording.held, ending: state))
+      // Labels its hold read late, the screen having moved on (the first reading by a new process takes most of a
+      // minute): known to the replay all the same, so what was held before another layout isn't lost with it.
+      let moments = Self.within(clip, recording.held, ending: state).map { moment -> PeakMoment in
+        guard var known = moment.state, known.scale == nil, let screen = clip.frame(at: moment.time)?.snapshot(),
+          let scale = hold.knownScale(for: screen)
+        else { return moment }
+        known.scale = scale
+        return PeakMoment(time: moment.time, state: known, hidden: moment.hidden)
+      }
+      let held = clip.with(peaks: moments)
       // The clip's latest moment with its labels read: the peaks it lists have their numbers from those moments (a
       // hold cleared at the end, nothing since, still has them).
       var known: PeakHold.State?
