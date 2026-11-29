@@ -16,7 +16,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - Custom Span:
   - Hold ⌘ or ⌥ (or Control) while dragging a handle to place it without snapping to a band's edge. A handle no
     longer jumps by half its width as it's grabbed.
-  - Width buttons make the span 1 MHz to 2 GHz wide around its center, in one click.
+  - Width buttons make the span 1 MHz to 2 GHz wide around its center, in one click; the span's own width is
+    outlined in yellow.
   - The start, stop, center and width boxes follow the handles as they're dragged, all four of them: the one last
     typed in kept its old value, and so, at times, did the start. A click on the window's background ends the typing
     in a box.
