@@ -25,7 +25,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   - A number typed alone is GHz under 10 and MHz from 10 (`2.4` is 2.4 GHz, `915` is 915 MHz); kHz only when written.
     The band list's boxes take numbers the same way.
   - The scroll wheel zooms the chart, as a pinch does, and the picker says what the bar along the top and its white
-    box are, and how to zoom and move along.
+    box are, and how to zoom and move along. The zoom buttons name the stretch they show (3–6 GHz on a ZS406).
   - Set is **Set Span on tinySA**, and says when it borrows the analyzer; Cancel becomes **Close** once a band is saved.
 - For programs working alongside the app ([docs/INTEGRATION.md](docs/INTEGRATION.md)): a feeding program lends the
   analyzer to tinySA Screen as to any program, and can follow the window's choice of the analyzer's markers (`markers`
