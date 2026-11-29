@@ -52,13 +52,13 @@ final class SessionsTests: XCTestCase {
     let sessions = Sessions()
     var changes = 0
     sessions.onChange = { changes += 1 }
-    let first = sessions.startWaiting("record.py", forRecording: false)
-    let second = sessions.startWaiting("logger.py", forRecording: false)
+    let first = sessions.startWaiting("record.py", for: .person)
+    let second = sessions.startWaiting("logger.py", for: .person)
     XCTAssertEqual(sessions.waiting.map(\.name), ["record.py", "logger.py"])
     XCTAssertTrue(sessions.isFirst(first))
     XCTAssertFalse(sessions.isFirst(second))
-    sessions.waits(second, forRecording: true)
-    XCTAssertEqual(sessions.waiting.map(\.forRecording), [false, true])
+    sessions.waits(second, for: .recording)
+    XCTAssertEqual(sessions.waiting.map(\.why), [.person, .recording])
     sessions.stopWaiting(first)
     XCTAssertTrue(sessions.isFirst(second))
     sessions.stopWaiting(second)
@@ -85,14 +85,21 @@ final class SessionsTests: XCTestCase {
       TitleBar.subtitle(recordingFor: ["an agent"], using: [holder], keptByPerson: false),
       "record.py is using the tinySA · Recording for an agent")
     XCTAssertEqual(TitleBar.subtitle(recordingFor: [], using: [], keptByPerson: true), "Kept to yourself: programs wait")
-    let waiter = Sessions.Waiter(name: "record.py", forRecording: false, ticket: 1)
-    let again = Sessions.Waiter(name: "record.py", forRecording: false, ticket: 2)
+    let waiter = Sessions.Waiter(name: "record.py", why: .person, ticket: 1)
+    let again = Sessions.Waiter(name: "record.py", why: .person, ticket: 2)
     XCTAssertEqual(
       TitleBar.subtitle(recordingFor: [], using: [], keptByPerson: true, waiting: [waiter, again]),
       "record.py waiting (Keep the tinySA to Myself)")
     XCTAssertEqual(
-      TitleBar.subtitle(recordingFor: [], using: [], keptByPerson: false, waiting: [waiter]),
+      TitleBar.subtitle(
+        recordingFor: [], using: [], keptByPerson: false,
+        waiting: [Sessions.Waiter(name: "record.py", why: .recording, ticket: 1)]),
       "record.py waiting for your recording")
+    XCTAssertEqual(
+      TitleBar.subtitle(
+        recordingFor: [], using: [holder], keptByPerson: false,
+        waiting: [Sessions.Waiter(name: "logger.py", why: .holder("record.py"), ticket: 1)]),
+      "record.py is using the tinySA · logger.py waiting their turn")
     XCTAssertEqual(TitleBar.subtitle(recordingFor: [], using: [], keptByPerson: false), TitleBar.tagline)
   }
 
@@ -128,7 +135,7 @@ final class SessionsTests: XCTestCase {
     kept.name = "logger.py"
     let named = expectation(description: "the waiting program named")
     sessions.onChange = {
-      if sessions.waiting.map(\.name) == ["logger.py"], sessions.waiting.first?.forRecording == false {
+      if sessions.waiting.map(\.name) == ["logger.py"], sessions.waiting.first?.why == .person {
         named.fulfill()
       }
     }
@@ -169,6 +176,56 @@ final class SessionsTests: XCTestCase {
     late.session = ended.id.uuidString
     XCTAssertEqual(automation.handle(late).code, "held")
     XCTAssertNil(sessions.holder)
+  }
+
+  /// Two programs waiting to hold the analyzer behind a third: when it lets go, one holds it (never both), the other
+  /// waits on in line and holds it in turn.
+  func testOneHolderAtATime() {
+    let automation = Automation(session: Session(), isApp: true, version: "test")
+    final class Running: @unchecked Sendable {
+      let lock = NSLock()
+      var cancel = false
+      var first: ControlReply?
+    }
+    func open(_ name: String, wait: Double?) -> Running {
+      let running = Running()
+      var request = ControlRequest(command: "session", name: name)
+      request.hold = true
+      request.wait = wait
+      DispatchQueue.global().async {
+        let last = automation.handle(request, cancelled: { running.lock.withLock { running.cancel } }) { line in
+          running.lock.withLock { if running.first == nil { running.first = line } }
+          return true
+        }
+        running.lock.withLock { if running.first == nil { running.first = last } }
+      }
+      return running
+    }
+    func holders() -> [String] { automation.sessions.all.filter { $0.holds && !$0.ended }.map(\.name) }
+    func until(_ done: () -> Bool) { let end = Date() + 5; while !done(), Date() < end { Thread.sleep(forTimeInterval: 0.02) } }
+    let first = open("first.py", wait: nil)
+    until { holders() == ["first.py"] }
+    XCTAssertEqual(holders(), ["first.py"])
+    // Without a wait: busy at once, naming the holder.
+    let impatient = open("impatient.py", wait: nil)
+    until { impatient.lock.withLock { impatient.first != nil } }
+    XCTAssertEqual(impatient.lock.withLock { impatient.first?.code }, "busy")
+    let a = open("a.py", wait: 10)
+    until { automation.sessions.waiting.count == 1 }
+    let b = open("b.py", wait: 10)
+    until { automation.sessions.waiting.count == 2 }
+    XCTAssertEqual(automation.sessions.waiting.map(\.why), [.holder("first.py"), .holder("first.py")])
+    first.lock.withLock { first.cancel = true }
+    until { holders().count == 1 && holders() != ["first.py"] }
+    Thread.sleep(forTimeInterval: 0.5)
+    XCTAssertEqual(holders(), ["a.py"], "the first in line, alone")
+    XCTAssertEqual(automation.sessions.waiting.map(\.name), ["b.py"])
+    a.lock.withLock { a.cancel = true }
+    until { holders() == ["b.py"] }
+    XCTAssertEqual(holders(), ["b.py"], "then the next")
+    b.lock.withLock { b.cancel = true }
+    impatient.lock.withLock { impatient.cancel = true }
+    until { automation.sessions.all.isEmpty }
   }
 
   /// Requests waiting their turn go on in the order they came once the person lets go.
@@ -267,11 +324,11 @@ final class SessionsTests: XCTestCase {
 
     let automation = Automation(session: Session(), isApp: false, version: "test")
     var asked = ControlRequest(command: "version")
-    asked.id = "r1"
-    XCTAssertEqual(automation.handle(asked).id, "r1")
+    asked.ref = "r1"
+    XCTAssertEqual(automation.handle(asked).ref, "r1")
     var wrong = ControlRequest(command: "dance")
-    wrong.id = "r2"
-    XCTAssertEqual(automation.handle(wrong).id, "r2", "failures too")
+    wrong.ref = "r2"
+    XCTAssertEqual(automation.handle(wrong).ref, "r2", "failures too")
 
     let id = automation.openLocalSession(name: "record.py", pid: 1, purpose: nil, hold: false)
     var purpose = ControlRequest(command: "purpose")

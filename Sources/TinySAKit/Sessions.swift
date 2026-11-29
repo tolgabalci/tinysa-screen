@@ -26,11 +26,23 @@ public final class Sessions: @unchecked Sendable {
     public var holder: Holder { Holder(name: name, pid: pid, purpose: purpose) }
   }
 
-  /// A program's request waiting its turn: who, and for what (the person keeping the analyzer, or recording).
+  /// A program's request waiting its turn: who, and for what.
   public struct Waiter: Equatable, Sendable {
     public var name: String
-    public var forRecording: Bool
+    public var why: WaitingFor
     var ticket: Int
+  }
+
+  /// What a request waits for: the person keeping the analyzer, the person's recording, or another program's hold.
+  public enum WaitingFor: Equatable, Sendable {
+    case person
+    case recording
+    case holder(String)
+
+    public var isHolder: Bool {
+      if case .holder = self { return true }
+      return false
+    }
   }
 
   private let lock = NSLock()
@@ -77,11 +89,11 @@ public final class Sessions: @unchecked Sendable {
   public var waiting: [Waiter] { lock.locked { waiters.values.sorted { $0.ticket < $1.ticket } } }
 
   /// A request starting to wait: its place in line.
-  func startWaiting(_ name: String, forRecording: Bool) -> UUID {
+  func startWaiting(_ name: String, for why: WaitingFor) -> UUID {
     let id = UUID()
     lock.locked {
       tickets += 1
-      waiters[id] = Waiter(name: name, forRecording: forRecording, ticket: tickets)
+      waiters[id] = Waiter(name: name, why: why, ticket: tickets)
     }
     onChange?()
     return id
@@ -96,10 +108,10 @@ public final class Sessions: @unchecked Sendable {
   }
 
   /// Why a waiting request waits now (for the window to say), as it changes.
-  func waits(_ id: UUID, forRecording: Bool) {
+  func waits(_ id: UUID, for why: WaitingFor) {
     let changed = lock.locked { () -> Bool in
-      guard var waiter = waiters[id], waiter.forRecording != forRecording else { return false }
-      waiter.forRecording = forRecording
+      guard var waiter = waiters[id], waiter.why != why else { return false }
+      waiter.why = why
       waiters[id] = waiter
       return true
     }
@@ -109,6 +121,21 @@ public final class Sessions: @unchecked Sendable {
   func stopWaiting(_ id: UUID) {
     let removed = lock.locked { waiters.removeValue(forKey: id) != nil }
     if removed { onChange?() }
+  }
+
+  /// A session that holds the analyzer added, in one step with the check that no other program holds it: the holder
+  /// that does instead (the entry not added), or nil (added). Two programs let in at once never both hold it.
+  func addIfFree(_ entry: Entry) -> Entry? {
+    let other = lock.locked { () -> Entry? in
+      if entry.holds, let other = order.lazy.compactMap({ self.entries[$0] }).first(where: { $0.holds && !$0.ended }) {
+        return other
+      }
+      entries[entry.id] = entry
+      order.append(entry.id)
+      return nil
+    }
+    if other == nil { onChange?() }
+    return other
   }
 
   func add(_ entry: Entry) {
@@ -170,6 +197,7 @@ public final class Sessions: @unchecked Sendable {
       entry.wanted = entry.wanted ?? Date()
       var event = ControlReply(ok: true)
       event.event = "wanted"
+      event.by = "window"
       event.note = "The person at tinySA Screen's window asks for the tinySA back: let go of it (end the hold) at the next safe point"
       entry.events.append(event)
     }

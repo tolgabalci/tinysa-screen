@@ -30,9 +30,9 @@ public enum TitleBar {
       let named = sessions.map { $0.name + ($0.purpose.map { " (\($0))" } ?? "") }
       parts.append("\(named.joined(separator: ", ")) using the tinySA")
     }
-    // Programs waiting their turn, each named once, and what for.
+    // Programs waiting their turn, each named once, and what for: the person first.
     var waiters: [String] = []
-    for waiter in waiting where !waiters.contains(waiter.name) { waiters.append(waiter.name) }
+    for waiter in waiting where !waiter.why.isHolder && !waiters.contains(waiter.name) { waiters.append(waiter.name) }
     if !waiters.isEmpty {
       let who = waiters.joined(separator: ", ")
       parts.append(
@@ -41,6 +41,10 @@ public enum TitleBar {
     } else if keptByPerson {
       parts.append("Kept to yourself: programs wait")
     }
+    // Programs waiting for another's hold.
+    var queued: [String] = []
+    for waiter in waiting where waiter.why.isHolder && !queued.contains(waiter.name) { queued.append(waiter.name) }
+    if !queued.isEmpty { parts.append("\(queued.joined(separator: ", ")) waiting their turn") }
     if !names.isEmpty { parts.append("Recording for \(names.joined(separator: ", "))") }
     return parts.isEmpty ? tagline : parts.joined(separator: " · ")
   }

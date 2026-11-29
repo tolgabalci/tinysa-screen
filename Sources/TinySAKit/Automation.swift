@@ -51,7 +51,7 @@ public final class Automation: @unchecked Sendable {
   ) -> ControlReply {
     // A request that would change the analyzer while another program holds it, or the person keeps it, waits or is
     // refused (`admit`).
-    if let refusal = admit(request, cancelled: cancelled) { return refusal }
+    if request.command != "session", let refusal = admit(request, cancelled: cancelled) { return refusal }
     // Requests that read pictures over time want the live screen (the command line's own session is quiet for
     // commands): on for them, as it was after. Recordings and followed peaks keep it on as long as they run.
     var reply: ControlReply
@@ -62,8 +62,8 @@ public final class Automation: @unchecked Sendable {
     } else {
       reply = carryOut(request, cancelled: cancelled, send: line)
     }
-    // The request's id back in its reply, so a program pairs them by it, never by their order.
-    if reply.id == nil { reply.id = request.id }
+    // The request's ref back in its reply, so a program pairs them by it, never by their order.
+    reply.ref = request.ref
     return reply
   }
 
@@ -271,7 +271,10 @@ public final class Automation: @unchecked Sendable {
 
   /// A session's events queued since it last looked, for the command line's own sessions (the app sends them).
   public func events(for id: String) -> [ControlReply] {
-    UUID(uuidString: id).map { sessions.takeEvents($0) } ?? []
+    guard let mine = UUID(uuidString: id) else { return [] }
+    syncHold()
+    noteBorrower(for: mine)
+    return sessions.takeEvents(mine)
   }
 
   /// How programs' GIFs and screenshots hold the peaks: the window's period and count (Settings › Peak hold), drawn as
@@ -353,10 +356,12 @@ public final class Automation: @unchecked Sendable {
   /// makes it wait (until they let go, or as long as asked, then held), in line with the others waiting, the window
   /// naming them. A recording doesn't hold back a session made before it began: it records what that program does. A
   /// session the window ended gets held for good.
-  private func admit(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply? {
+  /// With `taking`, a session that holds the analyzer: taken in the same step as the check that it's free (two let in
+  /// at once never both hold it), the one that lost waiting on in line (or busy, without a wait).
+  private func admit(_ request: ControlRequest, cancelled: () -> Bool, taking: Sessions.Entry? = nil) -> ControlReply? {
     guard Self.changesAnalyzer(request) || (request.command == "session" && request.hold == true) else { return nil }
-    let mine = request.session.flatMap(UUID.init(uuidString:))
-    let entry = mine.flatMap(sessions.entry)
+    let mine = request.session.flatMap(UUID.init(uuidString:)) ?? taking?.id
+    let entry = request.session.flatMap(UUID.init(uuidString:)).flatMap(sessions.entry) ?? taking
     if entry?.ended == true {
       return .failure("The person at tinySA Screen's window took the tinySA back: this session's hold is over", code: .held)
     }
@@ -368,7 +373,14 @@ public final class Automation: @unchecked Sendable {
       let kept = sessions.keptByPerson
       let recording = sessions.personRecordingSince.map { since in entry.map { $0.opened >= since } ?? true } ?? false
       let first = place.map(sessions.isFirst) ?? true
-      if holder == nil, !kept, !recording, first { return nil }
+      if holder == nil, !kept, !recording, first {
+        guard let taking else { return nil }
+        if sessions.addIfFree(taking) == nil {
+          syncHold()
+          return nil  // it holds the analyzer now
+        }
+        continue  // another took it a moment before: in line for it
+      }
       if let holder, deadline == nil || Date() > deadline! {
         var reply = ControlReply.failure(
           "\(holder.name)\(holder.pid.map { " (process \($0))" } ?? "") holds the tinySA"
@@ -376,19 +388,19 @@ public final class Automation: @unchecked Sendable {
         reply.holder = holder.holder
         return reply
       }
-      if holder == nil, kept || recording {
-        if let deadline, Date() > deadline {
-          return .failure(
-            kept
-              ? "The person at tinySA Screen's window keeps the tinySA to themselves for now"
-              : "The person at tinySA Screen's window is recording: changes to the tinySA wait until it's done",
-            code: .held)
-        }
-        if let place {
-          sessions.waits(place, forRecording: !kept)
-        } else {
-          place = sessions.startWaiting(entry?.name ?? request.name ?? "A program", forRecording: !kept)
-        }
+      if holder == nil, kept || recording, let deadline, Date() > deadline {
+        return .failure(
+          kept
+            ? "The person at tinySA Screen's window keeps the tinySA to themselves for now"
+            : "The person at tinySA Screen's window is recording: changes to the tinySA wait until it's done",
+          code: .held)
+      }
+      // In line, for the person or for the holder: the window names who waits, and they go on in turn.
+      let why: Sessions.WaitingFor = holder.map { .holder($0.name) } ?? (kept ? .person : .recording)
+      if let place {
+        sessions.waits(place, for: why)
+      } else {
+        place = sessions.startWaiting(entry?.name ?? request.name ?? "A program", for: why)
       }
       if cancelled() { return .failure("Cancelled", code: .failed) }
       Thread.sleep(forTimeInterval: 0.2)
@@ -402,7 +414,11 @@ public final class Automation: @unchecked Sendable {
     let id = UUID()
     let entry = Sessions.Entry(
       id: id, name: request.name ?? "a program", pid: request.pid, purpose: request.purpose, holds: request.hold == true)
-    sessions.add(entry)
+    if entry.holds {
+      if let refusal = admit(request, cancelled: cancelled, taking: entry) { return refusal }
+    } else {
+      sessions.add(entry)
+    }
     var first = ControlReply(ok: true)
     first.session = id.uuidString
     first.holder = entry.holder
@@ -410,6 +426,8 @@ public final class Automation: @unchecked Sendable {
     var watch = PictureWatch()
     if send(first) {
       while !cancelled() {
+        syncHold()  // the window may have ended the hold
+        noteBorrower(for: id)
         for event in sessions.takeEvents(id) where !send(event) { break }
         if let event = watch.event(picture: session.status.note == nil, note: session.status.note), !send(event) { break }
         Thread.sleep(forTimeInterval: 0.1)
@@ -424,6 +442,7 @@ public final class Automation: @unchecked Sendable {
     for recording in running { _ = finish(recording) }
     stopFollowing(id)
     let lines = sessions.remove(id)
+    syncHold()
     if !lines.isEmpty, lines.allSatisfy({ AnalyzerConsole.problem(with: $0) == nil }) {
       _ = session.console(lines)
     }
@@ -440,7 +459,29 @@ public final class Automation: @unchecked Sendable {
   public func openLocalSession(name: String, pid: Int32, purpose: String?, hold: Bool) -> String {
     let entry = Sessions.Entry(id: UUID(), name: name, pid: pid, purpose: purpose, holds: hold)
     sessions.add(entry)
+    syncHold()
     return entry.id.uuidString
+  }
+
+  /// The analyzer kept from programs that ask to borrow it (`~/.tinysa-busy`) while a session holds it, the app's
+  /// window open or not: the borrower waits, and the holder is told it's asked for.
+  private func syncHold() {
+    session.keepsAnalyzer = sessions.holder != nil
+  }
+
+  /// Programs that asked to borrow the analyzer, told to each session holding it once each: (process, session).
+  private var borrowersTold: Set<String> = []
+
+  /// A program asking to borrow the analyzer while this session holds it: a "wanted" event, by a program, once.
+  private func noteBorrower(for id: UUID) {
+    guard let holder = sessions.holder, holder.id == id, let borrower = BorrowRequest.current() else { return }
+    let key = "\(borrower.pid) \(id)"
+    guard lock.locked({ borrowersTold.insert(key).inserted }) else { return }
+    var event = ControlReply(ok: true)
+    event.event = "wanted"
+    event.by = "program"
+    event.note = "\(borrower.name) (process \(borrower.pid)) asks to borrow the tinySA: it waits while you hold it"
+    sessions.queue(event, for: id)
   }
 
   /// That session ended: its recordings saved, its end commands sent.
@@ -454,6 +495,7 @@ public final class Automation: @unchecked Sendable {
     for recording in running { _ = finish(recording) }
     stopFollowing(mine)
     let lines = sessions.remove(mine)
+    syncHold()
     if !lines.isEmpty, lines.allSatisfy({ AnalyzerConsole.problem(with: $0) == nil }) { _ = session.console(lines) }
   }
 

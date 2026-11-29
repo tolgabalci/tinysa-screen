@@ -61,6 +61,8 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   public var peakHold: Double?
   /// For a session: the window closed as it ends, when its --show opened it.
   public var closeAtEnd: Bool?
+  /// The program's own name for the request, given back in its reply: to pair them by, never by their order.
+  public var ref: String?
 
   public init(
     command: String, seconds: Double? = nil, output: String? = nil, scale: Int? = nil, date: Bool? = nil,
@@ -120,6 +122,9 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public var id: String?
   /// When an event happened (peaks followed): seconds since 1970, to the ms.
   public var time: Double?
+  /// The request's ref, given back; who asked for the analyzer (a "wanted" event): "window" or "program".
+  public var ref: String?
+  public var by: String?
 
   // Status
   /// Whether the open app answered (or the command line alone).

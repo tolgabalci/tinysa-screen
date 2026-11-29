@@ -839,6 +839,24 @@ final class IntegrationTests: XCTestCase {
     XCTAssertTrue(PeakTally.of(lost).isEmpty)
   }
 
+  /// A program asking to borrow the analyzer (its note in ~/.tinysa-busy) while a session holds it: it waits, the app
+  /// open or not, and the holder is told, once.
+  func testABorrowerWaitsWhileASessionHolds() throws {
+    let session = Session()
+    let automation = Automation(session: session, isApp: true, version: "test")
+    let id = automation.openLocalSession(name: "record.py", pid: getpid(), purpose: nil, hold: true)
+    XCTAssertTrue(session.keepsAnalyzer, "kept from borrowers while held")
+    let borrower = try otherProcess()
+    try "\(borrower.processIdentifier) tinysa.py\n".write(to: Integration.borrowFile, atomically: true, encoding: .utf8)
+    let events = automation.events(for: id)
+    XCTAssertEqual(events.map(\.event), ["wanted"])
+    XCTAssertEqual(events.first?.by, "program")
+    XCTAssertTrue(events.first?.note?.contains("tinysa.py") == true)
+    XCTAssertEqual(automation.events(for: id), [], "once")
+    automation.closeLocalSession(id)
+    XCTAssertFalse(session.keepsAnalyzer, "let go with the hold")
+  }
+
   /// A recording a session started is saved when the session ends.
   func testASessionsRecordingIsSavedWhenItEnds() throws {
     try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)

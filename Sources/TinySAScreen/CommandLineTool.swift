@@ -81,6 +81,8 @@ enum CommandLineTool {
       --purpose TEXT      what it's for, shown in the window with the name
       --wait S            while the analyzer is held, wait up to S seconds rather than fail (busy, held)
       --show              open the app's window (without taking the focus) if it's closed, and do it through it
+      --close-after       send --stdin --show: close the window as the session ends, if this session opened it and
+                          nothing else uses it
       --json              the result as one line of JSON, for programs: {"ok": true, "file": ..., "seconds": ...};
                           a failure too: {"ok": false, "error": ..., "code": "usage" | "unavailable" | "keypad" | ...}
       -h, --help          this help
@@ -206,6 +208,7 @@ enum CommandLineTool {
       case "--stdin" where command == "send": stdin = true
       case "--hold": request.hold = true
       case "--show": show = true
+      case "--close-after": request.closeAtEnd = true
       case "--purpose":
         guard let text = value() else { return fail("--purpose needs words") }
         request.purpose = text
@@ -312,17 +315,24 @@ enum CommandLineTool {
     opening.purpose = options.purpose
     opening.wait = options.wait
     opening.pid = getpid()
-    opening.closeAtEnd = opened  // the window its --show opened, closed as it ends
+    opening.closeAtEnd = options.closeAtEnd == true && opened  // --close-after: the window its --show opened
     let interrupted = Flag()
     let ownSession = SessionBox()
     let connection = ConnectionBox()
+    let localEnd = EndBox()
     let signals = [SIGINT, SIGTERM, SIGHUP].map { number -> DispatchSourceSignal in
       signal(number, SIG_IGN)
       let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
       source.setEventHandler {
         interrupted.set()
-        connection.get()?.end()  // the app ends the session (its end commands sent)
-        ownSession.get()?.stop()  // the analyzer let go of properly
+        connection.get()?.end()  // the app ends the session (its recordings saved, its end commands sent)
+        // Here: its recordings saved and its end commands sent, 20 s at most, then the analyzer let go of properly.
+        if let ending = localEnd.get() {
+          let done = DispatchSemaphore(value: 0)
+          Thread { ending(); done.signal() }.start()
+          _ = done.wait(timeout: .now() + 20)
+        }
+        ownSession.get()?.stop()
         exit(128 + number)
       }
       source.resume()
@@ -351,8 +361,10 @@ enum CommandLineTool {
         session.start()
         own = (session, automation)
         // A session of its own here too: its purpose for a recording's caption, its end commands, its recordings.
-        sessionID = automation.openLocalSession(
+        let localID = automation.openLocalSession(
           name: name, pid: getpid(), purpose: options.purpose, hold: options.hold == true)
+        sessionID = localID
+        localEnd.set { automation.closeLocalSession(localID) }
         ownSession.set(session)
         var line = ControlReply(ok: true)
         line.session = "local"
@@ -360,12 +372,12 @@ enum CommandLineTool {
         line.holder = Holder(name: name, pid: getpid(), purpose: options.purpose)
         out.line(line)
         // The analyzer going off USB and coming back, as events.
-        let localID = sessionID
+        let watchID = sessionID
         let watcher = Thread {
           var watch = PictureWatch()
           while !interrupted.isSet {
             // Its events (peaks it follows), as the app sends a session's.
-            if let localID { for event in automation.events(for: localID) { out.line(event) } }
+            if let watchID { for event in automation.events(for: watchID) { out.line(event) } }
             if let event = watch.event(picture: session.status.note == nil, note: session.status.note) {
               out.line(event)
             }
@@ -379,7 +391,9 @@ enum CommandLineTool {
       return 1
     }
 
+    var number = 0
     while let text = readLine(strippingNewline: true).map({ $0.trimmingCharacters(in: .whitespaces) }) {
+      number += 1
       if text.isEmpty { continue }
       var request: ControlRequest
       if text.hasPrefix("{") {
@@ -392,6 +406,7 @@ enum CommandLineTool {
         if let output = request.output { request.output = absolute(output) }
       } else {
         request = ControlRequest(command: "send", lines: [text])
+        request.ref = String(number)  // a plain line's ref: its line number
       }
       if request.name == nil { request.name = name }
       request.session = sessionID
@@ -412,8 +427,8 @@ enum CommandLineTool {
     // The input's end: the session ends (in the app, its end commands sent there; here, sent now).
     connection.get()?.end()
     if let mine = own {
-      // Its recordings saved, its end commands sent.
-      if let id = sessionID { mine.automation.closeLocalSession(id) }
+      // Its recordings saved, its end commands sent (once: not again from a signal meanwhile).
+      if let ending = localEnd.take() { ending() }
       interrupted.set()
       mine.session.stop()
     }
@@ -722,6 +737,27 @@ final class Printer: @unchecked Sendable {
     print(reply.line())
     fflush(stdout)
   }
+}
+
+/// How the command line's own session ends (its recordings saved, its end commands sent), for a signal handler or the
+/// input's end, whichever comes first: taken once.
+final class EndBox: @unchecked Sendable {
+  private let lock = NSLock()
+  private var ending: (() -> Void)?
+  func set(_ value: @escaping () -> Void) {
+    lock.lock()
+    ending = value
+    lock.unlock()
+  }
+  func take() -> (() -> Void)? {
+    lock.lock()
+    defer {
+      ending = nil
+      lock.unlock()
+    }
+    return ending
+  }
+  func get() -> (() -> Void)? { take() }
 }
 
 /// A session's connection to the app, for a signal handler to end it.
