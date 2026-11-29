@@ -14,8 +14,10 @@ swift build -c release --arch arm64 --arch x86_64
 BINARY=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/tinysa-screen
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/python"
 cp "$BINARY" "$APP/Contents/MacOS/tinysa-screen"
+# The Python module comes with the app, the same version as it: `tinysa-screen version --json` says where ("python").
+cp integrations/python/tinysa_screen.py "$APP/Contents/Resources/python/"
 # The app keeps macOS 13's look on macOS 26 and later: bordered toolbar buttons, the editor's controls as they were.
 # macOS gives an app the look of the SDK it says it was built with: from 26's SDK on, Liquid Glass, and macOS 27 no
 # longer lets an app opt out (it ignores UIDesignRequiresCompatibility). So the app says macOS 13's SDK, the oldest

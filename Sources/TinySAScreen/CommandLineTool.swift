@@ -303,7 +303,10 @@ enum CommandLineTool {
     if command == "peaks", request.follow == true { return followPeaks(request) }
     var reply = carryOut(request)
     if opened { reply.opened = true }
-    if command == "version" { reply.cli = VersionInfo(version: version, build: build) }
+    if command == "version" {
+      reply.cli = VersionInfo(version: version, build: build)
+      reply.python = pythonFolder
+    }
     warnIfOtherCopy(reply)
     if json {
       print(reply.line())
@@ -890,6 +893,14 @@ enum CommandLineTool {
 
   /// The app's build, the same way; nil built from source.
   static var build: String? { appBundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String }
+
+  /// The folder of the Python module that came with the app (Contents/Resources/python); nil built from source.
+  static var pythonFolder: String? {
+    guard let folder = appBundle.resourceURL?.appendingPathComponent("python"),
+      FileManager.default.fileExists(atPath: folder.appendingPathComponent("tinysa_screen.py").path)
+    else { return nil }
+    return folder.path
+  }
 
   static var appBundle: Bundle {
     let program = Bundle.main.executableURL?.resolvingSymlinksInPath()

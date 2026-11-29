@@ -1,7 +1,21 @@
 # Python helpers
 
 `tinysa_screen.py` works alongside tinySA Screen from Python 3.9 or later on macOS (the Mac's own `python3` will do), with the standard library only. Copy it
-next to your script, or add this folder to `PYTHONPATH`.
+next to your script, or add this folder to `PYTHONPATH`. It also comes with the app, the same version as it:
+`tinysa-screen version --json` says where (`"python"`).
+
+- `Session(name, purpose=, hold=, show=, wait=)`: a session ([docs/SESSIONS.md](../../docs/SESSIONS.md)), the way to
+  work with the analyzer through tinySA Screen, with its window open or closed:
+  - `send(*commands)`: console commands, and their replies. `values(*settings)` reads settings back.
+  - `sweeps(count)`: each sweep's levels, with its times.
+  - `record_start` and `record_stop` (or `record_stop_later`, its GIF made beside the work that follows), `record`,
+    `screenshot`, `peaks`, `follow`.
+  - `take_hold` and `let_go`, `on_end`, `set_purpose`, `escape`, `status`.
+  - Failures are exceptions named by their code (`Busy`, `Held`, `Keypad`, `Refused`…; `retry` says whether to try
+    again). Events go to handlers (`on('hold.wanted', …)`) or a queue (`events()`).
+  - `Session(stand_in=True)` answers in-process like an analyzer on firmware v1.4-333 would, for your program's tests
+    with neither the app nor an analyzer (`StandIn`: set `replies[command]` to answer as given, and `emit(event)` to
+    send one).
 
 - `borrow(name)`: use the tinySA for a `with` block while tinySA Screen is open.
 - `Feeder(name)`: keep the tinySA in your program and show its screen in tinySA Screen's window; with `taps=True` the
@@ -19,6 +33,6 @@ next to your script, or add this folder to `PYTHONPATH`.
   screenshot, or say what it sees (`'status'`).
 
 `example_borrow.py`, `example_feeder.py` and `example_record.py` show them, and run as they are.
-`test_tinysa_screen.py` tests them without a tinySA: `python3 -m unittest discover -s integrations/python`. The protocols
+`test_tinysa_screen.py` and `test_session.py` test them without a tinySA: `python3 -m unittest discover -s integrations/python`. The protocols
 themselves are in [docs/INTEGRATION.md](../../docs/INTEGRATION.md) and [docs/COMMAND-LINE.md](../../docs/COMMAND-LINE.md),
 for other languages.

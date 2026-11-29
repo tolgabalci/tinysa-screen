@@ -18,17 +18,22 @@ four, example_record.py the last.
 from __future__ import annotations
 
 import collections
+import concurrent.futures
 import contextlib
 import errno
 import fcntl
+import itertools
 import json
 import os
+import queue
 import re
 import select
 import socket
 import struct
 import subprocess
+import sys
 import termios
+import threading
 import time
 import tty
 import zlib
@@ -322,6 +327,616 @@ def ask(command: str, **fields) -> dict | None:
                 raise ConnectionError('tinySA Screen closed before answering')
             reply += chunk
     return json.loads(reply)
+
+
+# Sessions: a program's work through tinySA Screen, the window open or closed
+
+
+class Error(Exception):
+    """A request tinySA Screen answered with "ok": false. `code` says why in a word that stays the same from version to
+    version (docs/SESSIONS.md); `retry` whether the same request can work if asked again later (busy, held, keypad,
+    timeout); `field` the request's field that was wrong (usage); `reply` the whole reply."""
+
+    code = 'failed'
+
+    def __init__(self, reply: dict):
+        self.reply = reply
+        self.error = reply.get('error') or self.code
+        self.field = reply.get('field')
+        self.ref = reply.get('ref')
+        self.retry = bool(reply.get('retry'))
+        super().__init__(f'[{reply.get("code") or self.code}] {self.error}')
+
+
+class Usage(Error):
+    """The request itself is wrong: an unknown command or field, a value out of range."""
+    code = 'usage'
+
+
+class Unavailable(Error):
+    """No analyzer to ask: none on USB, lent to another program, or no picture coming."""
+    code = 'unavailable'
+
+
+class Busy(Error):
+    """Another program holds the analyzer (named in reply['holder'])."""
+    code = 'busy'
+
+
+class Held(Error):
+    """The person at the window keeps the analyzer to themselves, records with it, or ended this session's hold."""
+    code = 'held'
+
+
+class Keypad(Error):
+    """A keypad is open on the analyzer: it refuses until it closes (escape() closes a number keypad)."""
+    code = 'keypad'
+
+
+class Refused(Error):
+    """The analyzer refused the command, or tinySA Screen doesn't pass it on."""
+    code = 'refused'
+
+
+class Timeout(Error):
+    """No answer in time from the analyzer."""
+    code = 'timeout'
+
+
+class Unanswered(Error):
+    """tinySA Screen itself didn't answer (gone, or silent)."""
+    code = 'unanswered'
+
+
+class Failed(Error):
+    """Anything else: the analyzer stopped answering, a file couldn't be written."""
+    code = 'failed'
+
+
+class Unsupported(Error):
+    """What this analyzer can't do (a span on an original tinySA)."""
+    code = 'unsupported'
+
+
+class Cancelled(Error):
+    """Given up: the program went away or was stopped, or the session ended meanwhile."""
+    code = 'cancelled'
+
+
+class Closed(Error):
+    """The session has ended (`closed` says how: its reason, the files it saved, its end commands sent)."""
+    code = 'closed'
+
+
+ERRORS = {kind.code: kind for kind in (Usage, Unavailable, Busy, Held, Keypad, Refused, Timeout, Unanswered, Failed,
+                                       Unsupported, Cancelled, Closed)}
+
+
+def error_for(reply: dict) -> Error:
+    """The exception for a failed reply, by its code."""
+    return ERRORS.get(reply.get('code'), Error)(reply)
+
+
+Sweep = collections.namedtuple('Sweep', 'n t0 t1 levels')
+Sweep.__doc__ = """One sweep's levels (dBm, one a point) and when it ran: t0 when it started, t1 when it was done (the Mac's
+time, seconds since 1970). n counts the sweeps this generator read."""
+
+
+def find_cli() -> str:
+    """The `tinysa-screen` command line: $TINYSA_SCREEN_CLI, the one on the PATH (Homebrew links it), the app's in
+    ~/Applications or /Applications, or the one in the app this file came in (Contents/Resources/python)."""
+    named = os.environ.get('TINYSA_SCREEN_CLI')
+    if named:
+        return named
+    for folder in os.environ.get('PATH', '').split(os.pathsep):
+        candidate = os.path.join(folder, 'tinysa-screen')
+        if os.access(candidate, os.X_OK):
+            return candidate
+    here = os.path.dirname(os.path.abspath(__file__))
+    for app in (os.path.expanduser('~/Applications/tinySA Screen.app'), '/Applications/tinySA Screen.app',
+                os.path.normpath(os.path.join(here, '..', '..'))):
+        candidate = os.path.join(app, 'Contents', 'MacOS', 'tinysa-screen') if app.endswith('.app') else \
+            os.path.join(app, 'MacOS', 'tinysa-screen')
+        if os.access(candidate, os.X_OK):
+            return candidate
+    raise FileNotFoundError('tinysa-screen not found: install tinySA Screen, or set TINYSA_SCREEN_CLI')
+
+
+def _camel(name: str) -> str:
+    head, *rest = name.split('_')
+    return head + ''.join(part.title() for part in rest)
+
+
+class Session:
+    """A program's work with the analyzer through tinySA Screen, the window open or closed: the `tinysa-screen send
+    --stdin` protocol (docs/SESSIONS.md), with requests answered by their ref, failures as exceptions (`Error` and its
+    codes), and events (hold.wanted, analyzer.gone, peak.appeared...) to handlers (`on`) or a queue (`events`).
+
+        with Session(name='survey.py', purpose='step 1 of 3', hold=True, show=True, wait=600) as s:
+            s.on('hold.wanted', lambda event: stop.set())
+            s.on_end(['menu'])
+            recording = s.record_start('/tmp/step1.gif', speed=20)
+            for sweep in s.sweeps(count=10):
+                print(sweep.t0, max(sweep.levels))
+            print(s.record_stop(recording)['peaks'])
+
+    name and purpose are shown in the window; hold keeps other programs from changing the analyzer meanwhile (waiting
+    as long as `wait` seconds for it); show opens the window (without the focus) when it's closed, close_after closes
+    it again after. stand_in=True (or a StandIn) answers in-process like an analyzer on v1.4-333 would, for tests
+    with neither the app nor an analyzer. Requests may be made from several threads at once; those that don't use the
+    analyzer's console (record_stop, capture, peaks, status) then run beside the console work."""
+
+    def __init__(self, name: str | None = None, purpose: str | None = None, hold: bool = False, show: bool = False,
+                 close_after: bool = False, wait: float | None = None, cli: str | None = None, stand_in=None):
+        self.name = name or os.path.basename(sys.argv[0] or 'python') or 'python'
+        self.purpose = purpose
+        self.hold_at_start = hold
+        self.show = show
+        self.close_after = close_after
+        self.wait = wait
+        self.cli = cli
+        self.stand_in = StandIn() if stand_in is True else stand_in
+        self.hello: dict | None = None
+        self.closed: dict | None = None
+        self._process = None
+        self._lock = threading.Lock()
+        self._pending: dict[str, concurrent.futures.Future] = {}
+        self._refs = itertools.count(1)
+        self._handlers: dict[str, list] = collections.defaultdict(list)
+        self._events: queue.Queue = queue.Queue()
+        self._first: queue.Queue = queue.Queue()
+        self._ended = threading.Event()
+
+    # Opening and closing
+
+    def __enter__(self) -> 'Session':
+        self.open()
+        return self
+
+    def __exit__(self, *_) -> None:
+        self.close()
+
+    def open(self) -> dict:
+        """Starts the session: its hello (what it talks to), or the failure that kept it from starting."""
+        if self.stand_in is not None:
+            self._write_line, lines = self.stand_in.connect(self)
+        else:
+            args = [self.cli or find_cli(), 'send', '--stdin', '--name', self.name]
+            if self.purpose:
+                args += ['--purpose', self.purpose]
+            if self.hold_at_start:
+                args.append('--hold')
+            if self.wait is not None:
+                args += ['--wait', str(self.wait)]
+            if self.show:
+                args.append('--show')
+            if self.close_after:
+                args.append('--close-after')
+            self._process = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                                             bufsize=1)
+            lines = self._process.stdout
+            self._write_line = self._write_to_process
+        threading.Thread(target=self._read, args=(lines,), name='tinySA Screen session', daemon=True).start()
+        first = self._first.get(timeout=(self.wait or 0) + 120)
+        if first is None or first.get('type') != 'hello':
+            self._ended.set()
+            raise error_for(first or {'code': 'unanswered', 'error': 'tinySA Screen ended before the session began'})
+        self.hello = first
+        return first
+
+    def close(self, timeout: float = 120) -> dict | None:
+        """Ends the session (end): its recordings saved, its end commands sent, then its session.closed (reason,
+        files, onEnd), which this returns."""
+        if self.hello is None or self._ended.is_set():
+            return self.closed
+        try:
+            self._send_line({'command': 'end', 'ref': f'end{next(self._refs)}'})
+        except (BrokenPipeError, OSError, ValueError):
+            pass
+        self._ended.wait(timeout)
+        if self._process is not None:
+            try:
+                self._process.stdin.close()
+            except (BrokenPipeError, OSError, ValueError):
+                pass
+            try:
+                self._process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self._process.kill()
+        return self.closed
+
+    @property
+    def app(self) -> bool:
+        """Whether the session goes through the open app (its window), rather than the command line's own."""
+        return bool(self.hello and self.hello.get('app'))
+
+    # Requests
+
+    def request(self, command: str, **fields) -> dict:
+        """A request (docs/SESSIONS.md), its reply once it comes; a failure raised as its `Error`. Fields are given in
+        Python's style (min_playing=3) or the protocol's (minPlaying=3)."""
+        return self.submit(command, **fields).result()
+
+    def submit(self, command: str, **fields) -> concurrent.futures.Future:
+        """A request sent now, its reply to come (a Future: `.result()` waits for it, raising its `Error`)."""
+        if self._ended.is_set():
+            raise Closed(self.closed or {'code': 'closed', 'error': 'The session has ended'})
+        ref = f'p{next(self._refs)}'
+        line = {'command': command, 'ref': ref}
+        line.update({_camel(key): value for key, value in fields.items() if value is not None})
+        future: concurrent.futures.Future = concurrent.futures.Future()
+        with self._lock:
+            self._pending[ref] = future
+        self._send_line(line)
+        return future
+
+    def send(self, *commands: str, keep_going: bool = False, wait: float | None = None) -> list:
+        """Console commands, as typed at the analyzer's console, in order: each one's reply ({'command', 'reply',
+        't0', 't1'; 'value' for a setting read back}). It stops at one the analyzer refuses, raising it (Refused,
+        Keypad...); keep_going sends every one, each refusal on its own reply ('code', 'error')."""
+        try:
+            return self.request('send', lines=list(commands), keepGoing=keep_going or None, wait=wait)['replies']
+        except Error as failure:
+            if keep_going and failure.reply.get('replies'):
+                return failure.reply['replies']
+            raise
+
+    def values(self, *settings: str) -> dict:
+        """Settings read back (rbw, sweeptime, attenuate...): what each is set to, None for one refused."""
+        return {r['command']: r.get('value') for r in self.send(*settings, keep_going=True)}
+
+    def sweeps(self, count: int | None = None, trace: int = 2):
+        """Sweeps one after another, each `waitscan 1` then `data trace` (2: the live trace, each sweep's own
+        levels), as long as asked (count) or for ever: Sweep(n, t0, t1, levels)."""
+        n = 0
+        while count is None or n < count:
+            waited, data = self.send('waitscan 1', f'data {trace}')
+            n += 1
+            yield Sweep(n, waited.get('t0'), waited.get('t1'), [float(v) for v in data['reply'].split()])
+
+    def sweep(self, start: int | None = None, stop: int | None = None) -> dict:
+        """The span (hertz): the one swept, or with start and stop, set (its 'previousSweep' too)."""
+        return self.request('sweep', start=start, stop=stop)
+
+    def screenshot(self, output: str, peaks: bool | None = None, scale: int | None = None) -> dict:
+        """The analyzer's screen as the commands before left it, as a PNG (tinySA Screen's peaks on it unless
+        peaks=False)."""
+        return self.request('screenshot', output=os.path.abspath(output), peaks=peaks, scale=scale)
+
+    def record(self, output: str, seconds: float, **options) -> dict:
+        """A GIF of the next `seconds` (speed=, fps=, min_playing=, peaks=, caption='purpose', start=/stop= for a
+        span of its own...): its file, frames, playing time and every peak it held."""
+        return self.request('record', output=os.path.abspath(output), seconds=seconds, **options)
+
+    def record_start(self, output: str, id: str | None = None, **options) -> str:
+        """A recording begun, until record_stop: its id."""
+        return self.request('record-start', output=os.path.abspath(output), id=id, **options)['id']
+
+    def record_stop(self, id: str) -> dict:
+        """The recording stopped and its GIF made: as record's reply. The commands after it needn't wait: call it
+        from another thread, or use record_stop_later."""
+        return self.request('record-stop', id=id)
+
+    def record_stop_later(self, id: str) -> concurrent.futures.Future:
+        """record_stop, its reply to come (the GIF made beside the work that follows)."""
+        return self.submit('record-stop', id=id)
+
+    def capture(self, output: str, seconds: float | None = None, **options) -> dict:
+        """A GIF of the seconds the open app keeps (all of them, or the last `seconds`)."""
+        return self.request('capture', output=os.path.abspath(output), seconds=seconds, **options)
+
+    def peaks(self, seconds: float | None = None, count: int | None = None) -> dict:
+        """The highest peaks on the screen now, or held over `seconds`."""
+        return self.request('peaks', seconds=seconds, count=count)
+
+    def follow(self, events: bool = False, count: int | None = None, peak_hold: float | None = None) -> dict:
+        """The peaks followed from now as events: peaks.changed, or with events=True peak.appeared, peak.rose and
+        peak.left, each with its key."""
+        return self.request('peaks', follow=True, events=events or None, count=count, peakHold=peak_hold)
+
+    def unfollow(self) -> dict:
+        return self.request('peaks', follow=False)
+
+    def clear_peaks(self, id: str | None = None) -> dict:
+        """The session's peaks (its recordings', those it follows) held afresh from now; or one recording's."""
+        return self.request('clear-peaks', id=id)
+
+    def picture(self, sweeps: int | None = None, every: float | None = None, live: bool | None = None) -> dict:
+        """Pictures while there's no live screen: after every so many sweeps, or seconds; live=False (holding the
+        analyzer) turns the live screen off for the hold."""
+        return self.request('picture', sweeps=sweeps, every=every, live=live)
+
+    def set_purpose(self, text: str) -> dict:
+        """What the session is for now, shown in the window (and in a recording's caption)."""
+        return self.request('purpose', purpose=text)
+
+    def on_end(self, commands: list) -> dict:
+        """Console commands sent as the session ends, however it ends: its way to put the analyzer back."""
+        return self.request('on-end', lines=list(commands))
+
+    def take_hold(self, wait: float | None = None) -> dict:
+        """The analyzer held: no other program changes it meanwhile (waiting as long as `wait` for it)."""
+        return self.request('hold', hold=True, wait=wait)
+
+    def let_go(self) -> dict:
+        """The hold let go of (when the window asks for it: hold.wanted), the session staying on."""
+        return self.request('hold', hold=False)
+
+    def escape(self) -> dict:
+        """The analyzer back to its main screen: a number keypad or a menu closed."""
+        return self.request('escape')
+
+    def status(self) -> dict:
+        return self.request('status')
+
+    def version(self) -> dict:
+        return self.request('version')
+
+    # Events
+
+    def on(self, event: str, handler) -> None:
+        """handler(event) for each event of that name ('hold.wanted', 'analyzer.gone'...; '*' for every one), on the
+        session's reading thread: keep it short, or hand the work to another thread."""
+        self._handlers[event].append(handler)
+
+    def events(self, timeout: float | None = None):
+        """The events as they come, until the session ends (or `timeout` seconds pass with none)."""
+        while True:
+            try:
+                event = self._events.get(timeout=timeout)
+            except queue.Empty:
+                return
+            if event is None:
+                return
+            yield event
+
+    # Underneath
+
+    def _send_line(self, line: dict) -> None:
+        with self._lock:
+            self._write_line(json.dumps(line) + '\n')
+
+    def _write_to_process(self, text: str) -> None:
+        self._process.stdin.write(text)
+        self._process.stdin.flush()
+
+    def _read(self, lines) -> None:
+        try:
+            for raw in lines:
+                raw = raw.strip()
+                if not raw:
+                    continue
+                line = json.loads(raw)
+                if self.hello is None and self._first.empty() and line.get('type') != 'event':
+                    self._first.put(line)
+                    continue
+                if line.get('type') == 'reply':
+                    with self._lock:
+                        future = self._pending.pop(line.get('ref'), None)
+                    if future is not None:
+                        if line.get('ok'):
+                            future.set_result(line)
+                        else:
+                            future.set_exception(error_for(line))
+                    continue
+                if line.get('event') == 'session.closed':
+                    self.closed = line
+                for handler in self._handlers.get(line.get('event'), []) + self._handlers.get('*', []):
+                    try:
+                        handler(line)
+                    except Exception:  # a handler's own trouble isn't the session's
+                        pass
+                self._events.put(line)
+        finally:
+            self._first.put(None)
+            self._ended.set()
+            gone = self.closed or {'code': 'closed', 'error': 'The session has ended'}
+            with self._lock:
+                pending, self._pending = self._pending, {}
+            for future in pending.values():
+                if not future.done():
+                    future.set_exception(Closed(gone))
+            self._events.put(None)
+
+
+class StandIn:
+    """Answers a Session in-process as tinySA Screen would with a tinySA Ultra+ on firmware v1.4-333 (its real replies
+    to the reads), for a program's tests with neither the app nor an analyzer. GIFs and PNGs are written as tiny
+    files. `replies[command] = {...}` answers a request as given (a failure, say); `emit('hold.wanted', by='window')`
+    sends an event; `data(trace)` makes a sweep's levels (noise near -80 dBm, a peak at `peak_point`)."""
+
+    REPLIES = {
+        'version': 'tinySA4_v1.4-333-g347a1df\nHW Version:V0.4.6',
+        'info': 'tinySA ULTRA+ ZS406\nVersion: tinySA4_v1.4-333-g347a1df',
+        'rbw': 'usage: rbw 0.2..850|auto\n300kHz',
+        'attenuate': 'usage: attenuate 0..31|auto\n   0',
+        'ext_gain': 'usage: ext_gain -100.0..+100.0\n-20.0',
+        'sweeptime': 'usage: sweeptime 0.003..60\n 535ms',
+        'vbat': '4259 mV',
+        'marker': '',
+        'trace': '1: dBm 10.000000000 10.000000000 \n2: dBm 10.000000000 10.000000000',
+    }
+
+    def __init__(self, start: int = 902_000_000, stop: int = 928_000_000, points: int = 450, sweep_seconds: float = 0,
+                 peak_point: int | None = 120):
+        self.start, self.stop, self.points = start, stop, points
+        self.sweep_seconds = sweep_seconds
+        self.peak_point = peak_point
+        self.paused = False
+        self.replies: dict[str, dict] = {}
+        self.sent: list[str] = []
+        self.on_end: list[str] = []
+        self.recordings: dict[str, dict] = {}
+        self._out: queue.Queue = queue.Queue()
+        self._seq = 0
+        self._session = None
+        self._lock = threading.Lock()
+
+    def connect(self, session: Session):
+        self._session = session
+        hello = {'type': 'hello', 'ok': True, 'protocol': 1, 'version': 'stand-in', 'app': False,
+                 'session': 'stand-in', 'holder': {'name': session.name, 'pid': os.getpid(),
+                                                   'purpose': session.purpose},
+                 't': round(time.time(), 3)}
+        self._out.put(json.dumps(hello))
+
+        def lines():
+            while True:
+                line = self._out.get()
+                if line is None:
+                    return
+                yield line
+        return self._take, lines()
+
+    def emit(self, event: str, **fields) -> None:
+        """An event, as the app would send it (hold.wanted, analyzer.gone...)."""
+        with self._lock:
+            self._seq += 1
+            self._out.put(json.dumps({'type': 'event', 'event': event, 'seq': self._seq, 't': round(time.time(), 3),
+                                      **fields}))
+
+    def data(self, trace: int = 2) -> list:
+        """A sweep's levels: noise near -80 dBm, and a peak of -40 dBm at peak_point."""
+        levels = [-80.0 + ((i * 7919) % 13) / 4 for i in range(self.points)]
+        if self.peak_point is not None and 0 <= self.peak_point < self.points:
+            levels[self.peak_point] = -40.0
+        return levels
+
+    def _take(self, text: str) -> None:
+        request = json.loads(text)
+        threading.Thread(target=self._answer, args=(request,), daemon=True).start()
+
+    def _reply(self, request: dict, reply: dict) -> None:
+        line = {'type': 'reply', 'ref': request.get('ref'), 't': round(time.time(), 3), **reply}
+        self._out.put(json.dumps(line))
+
+    def _answer(self, request: dict) -> None:
+        command = request.get('command')
+        if command in self.replies:
+            self._reply(request, self.replies[command])
+            return
+        now = round(time.time(), 3)
+        if command == 'end':
+            files = [r['file'] for r in self.recordings.values()]
+            for recording in list(self.recordings):
+                self._stop(recording)
+            with self._lock:
+                self._seq += 1
+                closed = {'type': 'event', 'event': 'session.closed', 'reason': 'ended', 'ref': request.get('ref'),
+                          'files': files, 'onEnd': list(self.on_end), 'seq': self._seq, 't': now}
+            self._out.put(json.dumps(closed))
+            self._out.put(None)
+            return
+        if command == 'send':
+            replies, refusal = [], None
+            for line in request.get('lines') or []:
+                self.sent.append(line)
+                t0 = round(time.time(), 3)
+                text = self._console(line)
+                one = {'command': line, 'reply': text, 't0': t0, 't1': round(time.time(), 3)}
+                if text.endswith('?'):
+                    one.update(code='refused', error=f'The tinySA doesn\'t know "{line.split()[0]}"')
+                    refusal = refusal or one
+                elif text.startswith('usage:') and '\n' in text and ' ' not in line:
+                    one['value'] = text.split('\n', 1)[1].strip()
+                replies.append(one)
+                if refusal and not request.get('keepGoing'):
+                    break
+            reply = {'ok': refusal is None, 'replies': replies}
+            if refusal:
+                reply.update(code='refused', error=refusal['error'], command=refusal['command'])
+            self._reply(request, reply)
+        elif command == 'record-start':
+            recording = request.get('id') or f'r{len(self.recordings) + 1}'
+            self.recordings[recording] = {'file': request.get('output'), 't0': now}
+            self._reply(request, {'ok': True, 'id': recording, 'file': request.get('output'), 't0': now})
+        elif command == 'record-stop':
+            if request.get('id') not in self.recordings:
+                self._reply(request, {'ok': False, 'code': 'usage', 'error': f'No recording {request.get("id")} is running'})
+                return
+            self._reply(request, self._stop(request['id']))
+        elif command == 'record':
+            time.sleep(min(float(request.get('seconds') or 0), 30))
+            self.recordings['_record'] = {'file': request.get('output'), 't0': now}
+            self._reply(request, self._stop('_record'))
+        elif command == 'screenshot':
+            with open(request['output'], 'wb') as fh:
+                fh.write(_png(1, 1, 0, b'\x00\x00'))
+            self._reply(request, {'ok': True, 'file': request['output'], 'width': 480, 'height': 320, 't0': now,
+                                  't1': now})
+        elif command == 'sweep':
+            if request.get('start') is not None:
+                before = {'start': self.start, 'stop': self.stop, 'points': self.points}
+                self.start, self.stop = request['start'], request['stop']
+                self._reply(request, {'ok': True, 'sweep': {'start': self.start, 'stop': self.stop,
+                                                            'points': self.points}, 'previousSweep': before})
+            else:
+                self._reply(request, {'ok': True, 'sweep': {'start': self.start, 'stop': self.stop,
+                                                            'points': self.points}})
+        elif command == 'peaks':
+            step = (self.stop - self.start) / max(self.points - 1, 1)
+            peaks = [] if self.peak_point is None else [{'frequency': int(self.start + self.peak_point * step),
+                                                          'level': -40.0, 'number': 1, 'key': 1}]
+            self._reply(request, {'ok': True, 'peaks': peaks, 'from': 'screen'})
+        elif command == 'on-end':
+            self.on_end = list(request.get('lines') or [])
+            self._reply(request, {'ok': True})
+        elif command == 'hold':
+            self._reply(request, {'ok': True, 'holding': bool(request.get('hold'))})
+        elif command == 'capture':
+            self._reply(request, {'ok': False, 'code': 'unavailable',
+                                  'error': 'tinySA Screen isn\'t open: capture saves the seconds its window keeps'})
+        elif command in ('purpose', 'picture', 'clear-peaks', 'escape', 'status', 'version'):
+            reply = {'ok': True}
+            if command in ('status', 'version'):
+                reply.update(app=False, version='stand-in', protocol=1)
+            self._reply(request, reply)
+        else:
+            self._reply(request, {'ok': False, 'code': 'usage', 'error': f'Unknown command "{command}"'})
+
+    def _console(self, line: str) -> str:
+        words = line.split()
+        if self.sweep_seconds and words[0] in ('waitscan', 'scan'):
+            time.sleep(self.sweep_seconds)
+        if words[0] == 'pause':
+            self.paused = True
+            return ''
+        if words[0] == 'resume':
+            self.paused = False
+            return ''
+        if words[0] == 'waitscan':
+            self.paused = True
+            return ''
+        if line == 'menu 1':
+            self.paused = not self.paused
+            return ''
+        if words[0] == 'status':
+            return 'Paused' if self.paused else 'Resumed'
+        if words[0] == 'sweep':
+            if len(words) >= 3:
+                self.start, self.stop = int(float(words[1])), int(float(words[2]))
+                return ''
+            return f'{self.start} {self.stop} {self.points}'
+        if words[0] == 'frequencies':
+            step = (self.stop - self.start) / max(self.points - 1, 1)
+            return '\n'.join(str(int(self.start + i * step)) for i in range(self.points))
+        if words[0] == 'data':
+            return '\n'.join(f'{level:.6e}' for level in self.data(int(words[1]) if len(words) > 1 else 0))
+        if line in self.REPLIES:
+            return self.REPLIES[line]
+        return f'{words[0]}?'
+
+    def _stop(self, recording: str) -> dict:
+        made = self.recordings.pop(recording)
+        with open(made['file'], 'wb') as fh:
+            fh.write(b'GIF89a\x01\x00\x01\x00\x00\x00\x00;')
+        now = round(time.time(), 3)
+        reply = {'ok': True, 'file': made['file'], 't0': made['t0'], 't1': now, 'frames': 1,
+                 'seconds': round(now - made['t0'], 2), 'peaks': [], 'from': 'screen', 'clears': []}
+        if recording != '_record':
+            reply['id'] = recording
+        return reply
+
 
 
 # The console

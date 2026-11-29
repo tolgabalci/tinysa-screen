@@ -381,6 +381,8 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public var commands: [String]?
   public var events: [String]?
   public var cli: VersionInfo?
+  /// The folder holding the Python module that came with the app (tinysa_screen.py), for a program's sys.path.
+  public var python: String?
 
   public init(ok: Bool, error: String? = nil, code: String? = nil) {
     self.ok = ok

@@ -10,6 +10,7 @@ network.
 | [Borrowing](#borrowing) | use the analyzer for a while: a measurement, a script, another app | writes `~/.tinysa-busy`, uses the analyzer, removes the file |
 | [Feeding](#feeding) | keep the analyzer in your program all the time, and still show its screen | writes pictures to `~/Library/Caches/tinySA Screen/` while the window is open, can type its clicks as taps, lends the analyzer to tinySA Screen for a span, and can follow its choice of markers |
 | [Asking](#asking) | a GIF of the screen, the last seconds the app kept, a screenshot, what the app sees | runs `tinysa-screen record …`, or sends a line of JSON to the app's control socket |
+| [Sessions](SESSIONS.md) | work with the analyzer through tinySA Screen for as long as you need it, the window open or closed: commands, sweeps, GIFs with peaks, a hold, events | runs `tinysa-screen send --stdin` (or Python's `Session`) and talks JSON lines |
 
 Python helpers for all three are in [integrations/python](../integrations/python): `tinysa_screen.py` (standard library
 only) and three examples that run as they are.

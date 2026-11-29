@@ -24,6 +24,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   with why, `analyzer.back`, `peak.appeared`, …), a number (`seq`) and a time (`t`). Requests asked with a ref that
   don't use the analyzer's console (stopping a recording, `record`, `capture`, `peaks`, `status`, `version`) run
   beside the commands after them, so making a GIF no longer holds up the analyzer's next sweep.
+  [docs/SESSIONS.md](docs/SESSIONS.md) describes the whole protocol, and Python's `Session`
+  ([integrations/python](integrations/python), also inside the app) speaks it, with a stand-in for tests that need
+  neither the app nor an analyzer.
 
 - With a program feeding the pictures (tinySA Monitor on the RFID bench), the Band menu, Custom Span's Set and
   `tinysa-screen sweep` work: tinySA Screen borrows the analyzer from the program for the few seconds a span takes, as

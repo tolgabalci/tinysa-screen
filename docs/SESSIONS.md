@@ -1,0 +1,251 @@
+# Sessions: a program working through tinySA Screen
+
+A session is how a program uses the analyzer through tinySA Screen for as long as it needs it: a test run, a survey,
+an hour of logging. The program sends requests as lines of JSON and reads back replies and events, also as lines of
+JSON. It works the same with the window open or closed:
+- **With the window open:** the session goes through the app. The window names the program and what it's doing, and
+  the person at the window comes first.
+- **With the window closed:** the command line keeps the analyzer for the session itself.
+
+The simplest way in is the command line's `send --stdin`: start it, write requests to its standard input, and read its
+standard output.
+
+```bash
+tinysa-screen send --stdin --name survey.py --purpose "step 1 of 3" --hold --show
+```
+
+From Python, [integrations/python](../integrations/python)'s `Session` does it for you. It ships with the app, and
+`tinysa-screen version --json` says where (`"python"`).
+
+```python
+import json, subprocess, sys
+folder = json.loads(subprocess.run(['tinysa-screen', 'version', '--json'], capture_output=True, text=True).stdout)['python']
+sys.path.insert(0, folder)
+from tinysa_screen import Session
+
+with Session(name='survey.py', purpose='step 1 of 3', hold=True, show=True, wait=600) as s:
+    s.on('hold.wanted', lambda event: stop_at_next_break.set())
+    s.on_end(['menu'])
+    recording = s.record_start('/tmp/step1.gif', speed=20)
+    for sweep in s.sweeps(count=100):  # waitscan 1, then data 2: each sweep's own levels
+        log(sweep.t0, sweep.t1, sweep.levels)
+    print(s.record_stop(recording)['peaks'])
+```
+
+## The lines
+
+Every line out has a `type`:
+
+| `type` | What it is |
+|---|---|
+| `hello` | The session's first line: it's made. |
+| `reply` | The answer to one request, carrying the request's `ref`. |
+| `event` | Something that happened, sent of the app's own accord. It has no `ok`, so it can't be mistaken for a reply. |
+
+Every line also says when it was sent, `t`: seconds since 1970, to the ms, by the Mac's clock. Events are numbered
+`seq`, 1, 2, 3… within the session, so a gap or a repeat shows.
+
+### The hello
+
+```json
+{"type":"hello","ok":true,"protocol":1,"version":"1.6.0","build":"153","app":true,"session":"8F2C…",
+ "holder":{"name":"survey.py","pid":48211,"purpose":"step 1 of 3"},"commands":[…],"events":[…],"features":[…]}
+```
+
+- `protocol` is this protocol's version. It changes only when a change would break a program written for it.
+- `app` says whether the session goes through the open app (true) or the command line's own (false).
+- `opened` is true when `--show` opened the window.
+- `commands`, `events` and `features` list what this copy of tinySA Screen does.
+
+When the session can't start, the first line is a reply with `ok` false instead: `busy` when another program holds the
+analyzer, say. A session opened with `--hold` waits for the hold (as long as `--wait` says) before its hello.
+
+If the open app is another copy than the command line (an update installed while it ran), the command line says so on
+its standard error: quit and reopen tinySA Screen.
+
+### Requests and replies
+
+A request is a line of JSON with a `command`. Give it a `ref`, any text you like, and its reply carries the same `ref`:
+
+```json
+{"command":"send","lines":["waitscan 1","data 2"],"ref":"s7"}
+{"type":"reply","ref":"s7","ok":true,"t":1795000123.456,"t0":1795000122.88,"t1":1795000123.45,"replies":[…]}
+```
+
+A line that isn't JSON is a console command, as typed at the analyzer's console: `waitscan 1`. Its ref is its line
+number in the input.
+
+The requests are those of the command line and the control socket (docs/COMMAND-LINE.md), plus these for sessions:
+- `purpose`: what the session is for now, shown in the window.
+- `on-end`: console commands sent when it ends, however it ends.
+- `hold`: take the hold, or let go of it.
+- `peaks` with `follow`: the peaks as events.
+- `end`: end the session.
+
+**Requests are read strictly.** A field no request has, or one the command doesn't take, is refused before anything
+is done, with `code` "usage" and the `field` named. So are a value of the wrong kind and a value out of range:
+
+```json
+{"type":"reply","ref":"r3","ok":false,"code":"usage","field":"minplaying",
+ "error":"minplaying: no request has this field (minPlaying?): a typo, or one a newer tinySA Screen knows"}
+```
+
+Two spellings are taken as well: `"text"` for `purpose`'s words, and `"fps": "full"` for every frame.
+
+**When a request fails,** `ok` is false and `code` says why, in a word that stays the same from version to version:
+
+| `code` | Why it failed |
+|---|---|
+| `usage` | The request is wrong. |
+| `unavailable` | No analyzer: not on USB, lent, or no picture coming. |
+| `busy` | Another program holds the analyzer; the holder is named in `holder`. |
+| `held` | The person keeps the analyzer, is recording, or ended your hold. |
+| `keypad` | A keypad is open on the analyzer. |
+| `refused` | The analyzer refused the command, or tinySA Screen doesn't pass it on. |
+| `timeout` | The analyzer didn't answer in time. |
+| `unanswered` | tinySA Screen itself didn't answer. |
+| `unsupported` | This analyzer can't do it. |
+| `cancelled` | The program went away, or the session ended meanwhile. |
+| `failed` | Anything else. |
+
+`busy`, `held`, `keypad` and `timeout` also say `"retry": true`: the same request can work if asked again later.
+
+### Events
+
+| Event | When |
+|---|---|
+| `hold.wanted` | The window (`by`: "window") or another program (`by`: "program") asks for the analyzer: let go at your next safe point. |
+| `hold.ended` | The person took the analyzer back: your hold is over, and your changes are refused (`held`) from now on. |
+| `hold.granted` | You took the hold (`hold` true). |
+| `request.waiting` | A request of yours waits its turn (`ref`). `for` says what for: the person (`person`), their recording (`recording`) or another program's hold (`holder`). Sent once, and again only if that changes. |
+| `person.keeps`, `person.released` | The person kept the analyzer to themselves (Keep the tinySA to Myself), or let go. |
+| `person.recording`, `person.recording-ended` | The person started or stopped recording. A session made before the recording began goes on; one made since waits. |
+| `analyzer.gone` | The picture stopped. `reason`: `usb` (unplugged, switched off), `lent`, `in-use`, `not-answering`, `feeder-quiet`, `other`. The window's words are in `note`. |
+| `analyzer.back` | The picture is back: `source`, and the span (`sweep`) when the screen's labels read within 1.5 s. |
+| `peak.appeared`, `peak.rose`, `peak.left` | A peak you follow (`peaks` with `follow` and `events`), with its `key` and the following request's `ref`. |
+| `peaks.changed` | The held peaks you follow (`follow` without `events`). |
+| `peaks.ended` | A follow with seconds is over. |
+| `session.closed` | The session's last line (see [Ending](#ending)). |
+
+## What runs in order, and what runs beside it
+
+The console work goes in order: console commands, `send`, `escape`, `sweep`, `screenshot` (its picture shows the
+screen as the commands before it left it), `picture`, `purpose`, `on-end` and `hold`.
+
+Requests that never use the analyzer's console run beside the console work when you give them a `ref`. Those are
+`record-stop`, `capture`, `peaks`, `status`, `version`, and `record` without a span of its own. Their replies come when
+they're done, matched by `ref`, and the lines after them carry on meanwhile. So making a GIF (up to a minute and a
+half when the screen's labels are read for the first time) doesn't hold up the analyzer's next sweep. Without a `ref`,
+everything is answered in order.
+
+## Holds and waiting
+
+`--hold` on the command line, or `"hold": true` in the session request, holds the analyzer for the session. No other
+program changes it meanwhile (they get `busy`, or wait as long as their `wait` says), and the window's controls that
+would reach it are locked. Inside a session:
+- `{"command":"hold","hold":false}` lets go of the hold. The session stays on.
+- `{"command":"hold","hold":true,"wait":600}` takes it back, waiting for it as any change would.
+
+**The person comes first:**
+- **Keep the tinySA to Myself** makes programs' changes wait. A request without `wait` waits as long as it's kept;
+  one with `wait` ends `held` after that long.
+- **Take the tinySA Back…** sends `hold.wanted`. A minute later the person can end the hold (`hold.ended`), and the
+  session's `on-end` commands are sent then.
+
+**Reading doesn't wait.** Requests that only look at the screen (`status`, `peaks`, `screenshot` from a fed picture)
+never wait for a hold.
+
+## Speed, batching and quiet access
+
+Through the window, each console request costs about 0.04 s (measured on a tinySA Ultra+ on firmware v1.4-333):
+- After a job, the live screen stays off for 0.4 s, in case another job follows.
+- Console commands already waiting in the input together go to the analyzer as one job, each still answered on its
+  own. Fifteen lines sent at once took 0.11 s in all.
+- A sweep and its levels (`waitscan 1` then `data 2`) take one sweep's time and a little more: 0.80 s with a 535 ms
+  sweep.
+
+**Batching.** To send several commands as one job, put them in one `send` (`"lines": [...]`), or write the plain lines
+together. `"keepGoing": true` (`--keep-going`) sends every one even when one is refused, each refusal on its own reply
+(`code`, `error`). A setting read back with the command alone (`rbw`, `sweeptime`) gives its `value` without the usage
+line:
+
+```json
+{"command":"rbw","reply":"usage: rbw 0.2..850|auto\n300kHz","value":"300kHz","t0":…,"t1":…}
+```
+
+**Quiet access.** A session holding the analyzer can turn the live screen off for its hold:
+
+```json
+{"command":"picture","live":false,"sweeps":1}
+```
+
+Then there's a picture after each of its sweeps, and no pausing of the live screen around each command. The window
+says so, and it ends with the hold.
+
+With the window closed, a new command-line process pays the USB connection (about a second). Its first reading of the
+screen's labels also takes the Mac's text recognition a while: tens of seconds the first time a new copy of the app
+reads them. A session pays both once.
+
+## Reading sweeps
+
+`waitscan 1` waits for one whole sweep, and `data 2` gives that sweep's levels (450 numbers, dBm, one a line). On the
+tinySA Ultra (v1.4-333):
+- `data 2` is trace 1, the live trace: each sweep's own levels.
+- `data 1` is trace 2: the green trace, when it holds (max hold, max decay).
+- `data 0` is trace 4.
+
+`waitscan` (like `pause`, `wait`, `scan` and a single trigger) leaves the analyzer paused. When a session that found
+the analyzer sweeping ends with it paused, tinySA Screen starts it again with its traces kept. It asks `status` and,
+on "Paused", sends `menu 1` (the top menu's PAUSE). It never sends `resume`, which would start the max holds and
+averages over.
+
+## Ending
+
+`{"command":"end"}`, or the end of the input, ends the session:
+- its recordings still running are saved;
+- the peaks it follows are let go of;
+- its `on-end` commands are sent, while it still holds the analyzer (no other program comes between);
+- a pause it left on the analyzer is undone.
+
+Its last line is then `session.closed`:
+
+```json
+{"type":"event","event":"session.closed","reason":"ended","ref":"z","files":["/tmp/step3.gif"],"onEnd":["menu"],"seq":42,"t":…}
+```
+
+`ref` is the end request's. `files` lists the recordings saved as it ended, and `onEnd` the end commands sent. Nothing
+after `end` in the input is read. The command line exits 0 once it has the line.
+
+| `reason` | How it ended | Exit status |
+|---|---|---|
+| `ended` | The program ended it, with `end` or the input's end. | 0 |
+| `gone` | The program went away without ending it. Its recordings are saved and its end commands sent all the same. | — |
+| `app-quit` | The app quit. Quitting asks the person first while programs use the tinySA. | 1, at once |
+| `app-gone` | The app went away without a word (said by the command line). | 1 |
+| `interrupted` | Control-C, or another signal. Its recordings are saved first. | 130 (128 plus the signal) |
+
+## Waiting and timeouts
+
+While the app works on a request, it writes a space every 10 s on the request's connection. Spaces are allowed before
+a line's JSON. The command line waits as long as those keep coming, so a recording of hours, or a wait for the person,
+is never cut off by a total time. Silence for a minute, or the app closing the connection first, is `unanswered`.
+
+## Python and bash
+
+**Python: a reader thread.** One thread reads the lines and hands them out, replies by `ref` and events to whoever
+wants them; requests can then be made from any thread. That's what `Session` in
+[integrations/python](../integrations/python) does. With `stand_in=True` it answers in-process like an analyzer on
+v1.4-333 would, for a program's tests with neither the app nor an analyzer.
+
+**Bash: a coprocess.**
+
+```bash
+coproc TSA { tinysa-screen send --stdin --name survey.sh --hold; }
+read -r hello <&"${TSA[0]}"                       # {"type":"hello",…}
+echo '{"command":"send","lines":["sweep"],"ref":"a"}' >&"${TSA[1]}"
+while read -r line <&"${TSA[0]}"; do             # events may come before the reply
+  case $line in *'"ref":"a"'*'"type":"reply"'*|*'"type":"reply"'*'"ref":"a"'*) echo "$line"; break ;; esac
+done
+echo '{"command":"end"}' >&"${TSA[1]}"
+while read -r line <&"${TSA[0]}"; do case $line in *session.closed*) break ;; esac; done
+```

@@ -1,0 +1,159 @@
+"""Tests of tinysa_screen.Session against its StandIn (no app, no analyzer):
+python3 -m unittest discover -s integrations/python"""
+import os
+import tempfile
+import threading
+import time
+import unittest
+
+import tinysa_screen
+from tinysa_screen import Busy, Closed, Refused, Session, StandIn, Usage
+
+
+class SessionTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+
+    def path(self, name):
+        return os.path.join(self.folder, name)
+
+    def test_a_session_begins_and_ends(self):
+        stand_in = StandIn()
+        with Session(name='test.py', purpose='step 1', stand_in=stand_in) as s:
+            self.assertEqual(s.hello['type'], 'hello')
+            self.assertEqual(s.hello['protocol'], 1)
+            self.assertEqual(s.hello['holder']['purpose'], 'step 1')
+            self.assertFalse(s.app)
+            s.on_end(['menu'])
+            recording = s.record_start(self.path('left.gif'))
+        self.assertEqual(s.closed['event'], 'session.closed')
+        self.assertEqual(s.closed['reason'], 'ended')
+        self.assertEqual(s.closed['onEnd'], ['menu'])
+        self.assertEqual(s.closed['files'], [self.path('left.gif')], 'a recording left running is saved')
+        self.assertTrue(os.path.exists(self.path('left.gif')))
+        self.assertTrue(recording)
+        with self.assertRaises(Closed):
+            s.status()
+
+    def test_console_commands_their_replies_and_values(self):
+        with Session(stand_in=True) as s:
+            replies = s.send('sweep', 'vbat')
+            self.assertEqual([r['command'] for r in replies], ['sweep', 'vbat'])
+            self.assertEqual(replies[0]['reply'], '902000000 928000000 450')
+            self.assertIsNotNone(replies[1]['t0'])
+            self.assertEqual(s.values('rbw', 'sweeptime', 'nonsense'),
+                             {'rbw': '300kHz', 'sweeptime': '535ms', 'nonsense': None})
+            with self.assertRaises(Refused) as refused:
+                s.send('vbat', 'nonsense', 'version')
+            self.assertEqual(refused.exception.code, 'refused')
+            self.assertEqual([r['command'] for r in refused.exception.reply['replies']], ['vbat', 'nonsense'],
+                             'up to the one refused')
+            kept = s.send('vbat', 'nonsense', 'version', keep_going=True)
+            self.assertEqual([r.get('code') for r in kept], [None, 'refused', None])
+
+    def test_sweeps_one_after_another(self):
+        stand_in = StandIn(peak_point=100)
+        with Session(stand_in=stand_in) as s:
+            sweeps = list(s.sweeps(count=3))
+        self.assertEqual([sweep.n for sweep in sweeps], [1, 2, 3])
+        self.assertEqual(len(sweeps[0].levels), 450)
+        self.assertEqual(max(sweeps[0].levels), -40.0)
+        self.assertEqual(sweeps[0].levels.index(-40.0), 100)
+        self.assertLessEqual(sweeps[0].t0, sweeps[0].t1)
+        self.assertEqual(stand_in.sent[:2], ['waitscan 1', 'data 2'], 'the live trace, each sweep')
+
+    def test_failures_are_exceptions_by_their_code(self):
+        stand_in = StandIn()
+        stand_in.replies['sweep'] = {'ok': False, 'code': 'busy', 'retry': True, 'error': 'other.py holds the tinySA',
+                                     'holder': {'name': 'other.py'}}
+        with Session(stand_in=stand_in) as s:
+            with self.assertRaises(Busy) as busy:
+                s.sweep(902_000_000, 928_000_000)
+            self.assertTrue(busy.exception.retry)
+            self.assertEqual(busy.exception.reply['holder']['name'], 'other.py')
+            self.assertIn('[busy]', str(busy.exception))
+            with self.assertRaises(Usage):
+                s.request('dance')
+            self.assertIsInstance(tinysa_screen.error_for({'code': 'keypad'}), tinysa_screen.Keypad)
+            self.assertIsInstance(tinysa_screen.error_for({'code': 'something new'}), tinysa_screen.Error)
+
+    def test_events_to_handlers_and_the_queue(self):
+        stand_in = StandIn()
+        wanted = threading.Event()
+        with Session(stand_in=stand_in) as s:
+            s.on('hold.wanted', lambda event: wanted.set())
+            seen = []
+            s.on('*', seen.append)
+            stand_in.emit('hold.wanted', by='window')
+            stand_in.emit('analyzer.gone', reason='usb')
+            self.assertTrue(wanted.wait(2))
+            events = s.events(timeout=2)
+            self.assertEqual(next(events)['event'], 'hold.wanted')
+            gone = next(events)
+            self.assertEqual((gone['event'], gone['reason'], gone['seq']), ('analyzer.gone', 'usb', 2))
+        self.assertEqual([e['event'] for e in seen], ['hold.wanted', 'analyzer.gone', 'session.closed'])
+
+    def test_requests_from_several_threads_are_answered_by_ref(self):
+        stand_in = StandIn(sweep_seconds=0.2)
+        with Session(stand_in=stand_in) as s:
+            recording = s.record_start(self.path('beside.gif'))
+            later = s.record_stop_later(recording)
+            swept = s.send('waitscan 1', 'data 2')  # meanwhile
+            stopped = later.result(timeout=5)
+            self.assertEqual(stopped['file'], self.path('beside.gif'))
+            self.assertEqual(len(swept), 2)
+            answers = []
+            threads = [threading.Thread(target=lambda: answers.append(s.values('rbw'))) for _ in range(5)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(5)
+            self.assertEqual(answers, [{'rbw': '300kHz'}] * 5)
+
+    def test_the_restart_the_stand_in_keeps_state(self):
+        stand_in = StandIn()
+        with Session(stand_in=stand_in) as s:
+            s.send('pause')
+            self.assertEqual(s.send('status')[0]['reply'], 'Paused')
+            s.send('menu 1')
+            self.assertEqual(s.send('status')[0]['reply'], 'Resumed')
+            s.sweep(2_400_000_000, 2_483_500_000)
+            self.assertEqual(s.sweep()['sweep']['start'], 2_400_000_000)
+            shot = s.screenshot(self.path('shot.png'))
+            self.assertTrue(os.path.exists(shot['file']))
+            gif = s.record(self.path('quick.gif'), seconds=0.1)
+            self.assertTrue(os.path.exists(gif['file']))
+            self.assertEqual(s.peaks()['peaks'][0]['level'], -40.0)
+
+    def test_find_cli(self):
+        old = os.environ.get('TINYSA_SCREEN_CLI')
+        os.environ['TINYSA_SCREEN_CLI'] = '/x/tinysa-screen'
+        try:
+            self.assertEqual(tinysa_screen.find_cli(), '/x/tinysa-screen')
+        finally:
+            if old is None:
+                del os.environ['TINYSA_SCREEN_CLI']
+            else:
+                os.environ['TINYSA_SCREEN_CLI'] = old
+
+
+@unittest.skipUnless(os.environ.get('TINYSA_SCREEN_CLI') and os.environ.get('TINYSA_SCREEN_HOME'),
+                     'set TINYSA_SCREEN_CLI (a debug build) and TINYSA_SCREEN_HOME (a stand-in feeder\'s home)')
+class RealCommandLineTests(unittest.TestCase):
+    """Through a real `tinysa-screen send --stdin` (a debug build in a home of its own, a stand-in feeder there)."""
+
+    def test_a_real_session(self):
+        with Session(name='python check') as s:
+            self.assertEqual(s.hello['type'], 'hello')
+            self.assertTrue(s.status()['ok'])
+            with self.assertRaises(Usage) as wrong:
+                s.request('status', colour='red')
+            self.assertEqual(wrong.exception.field, 'colour')
+            recording = s.record_start(os.path.join(tempfile.mkdtemp(), 'real.gif'))
+            time.sleep(1)
+            self.assertTrue(s.record_stop(recording)['ok'])
+        self.assertEqual(s.closed['reason'], 'ended')
+
+
+if __name__ == '__main__':
+    unittest.main()
