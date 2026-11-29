@@ -19,6 +19,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   level and when, and why one stopped being held. `record --seconds` has no upper limit, and a long recording keeps
   its frames on disk rather than in memory. Playing faster: `--speed`, `--fps`, `--min-playing`.
 - With every frame, a GIF shows each picture it recorded, the last one too when the recording stops just after it.
+- A program's session (`send --stdin`) says what each line is: its first is a hello (the protocol's version, the
+  app's version), each reply carries its request's `ref`, and each event its name (`hold.wanted`, `analyzer.gone`
+  with why, `analyzer.back`, `peak.appeared`, …), a number (`seq`) and a time (`t`). Requests asked with a ref that
+  don't use the analyzer's console (stopping a recording, `record`, `capture`, `peaks`, `status`, `version`) run
+  beside the commands after them, so making a GIF no longer holds up the analyzer's next sweep.
 
 - With a program feeding the pictures (tinySA Monitor on the RFID bench), the Band menu, Custom Span's Set and
   `tinysa-screen sweep` work: tinySA Screen borrows the analyzer from the program for the few seconds a span takes, as

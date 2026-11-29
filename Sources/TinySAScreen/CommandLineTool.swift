@@ -43,8 +43,10 @@ enum CommandLineTool {
                                         in order, stopping at one it refuses: each one's reply
       tinysa-screen send --stdin [--name NAME] [--purpose TEXT] [--hold] [--wait S] [--show]
                                         a session: a command a line (or a request as JSON: {"command":"screenshot",
-                                        "output":"x.png"}), a line of JSON back for each, until the input ends; the
-                                        first line out is the session's, and events come as lines too
+                                        "output":"x.png","ref":"s1"}), a line of JSON back for each, until the input
+                                        ends; the first line out is its hello, then replies ("type":"reply", with
+                                        their "ref") and events ("type":"event"); with a ref, record-stop, record,
+                                        capture, peaks, status and version run beside the console commands
       tinysa-screen escape [--json]     back to the analyzer's main screen: a number keypad or a menu closed
       tinysa-screen close [--json]      close the app's window (a program closes it only if its --show opened it)
       tinysa-screen version [--json]    the version, and what this copy can do ("features")
@@ -313,9 +315,11 @@ enum CommandLineTool {
   /// `send --stdin`: a session. Its first line out is its hello ({"type": "hello", "protocol": 1, "session": ...}), or
   /// a reply saying why there's none; then a request a line (a console command, or a request as JSON), a reply for
   /// each ({"type": "reply", "ref": ...}), and events as lines of their own ({"type": "event", "event": "hold.wanted",
-  /// "seq": 1}: hold.ended, analyzer.gone, analyzer.back, peaks followed). Through the open app, named in its window,
-  /// holding the analyzer with --hold; without it, the command line's own session, kept for the whole input, let go of
-  /// when it ends or the program is stopped. Its end commands (on-end) are sent as it ends.
+  /// "seq": 1}: hold.ended, analyzer.gone, analyzer.back, peaks followed). Requests are answered in order, except
+  /// those asked with a ref that don't use the console (`Automation.runsBeside`): their replies come when they're done. Through
+  /// the open app, named in its window, holding the analyzer with --hold; without it, the command line's own session,
+  /// kept for the whole input, let go of when it ends or the program is stopped. Its end commands (on-end) are sent as
+  /// it ends, once the replies still to come have come.
   static func stdinSession(_ options: ControlRequest, opened: Bool) -> Int32 {
     let name = options.name ?? "the command line"
     let out = Printer()
@@ -329,17 +333,24 @@ enum CommandLineTool {
     let ownSession = SessionBox()
     let connection = ConnectionBox()
     let localEnd = EndBox()
+    let beside = DispatchGroup()  // requests running beside the console work, their replies still to come
     let signals = [SIGINT, SIGTERM, SIGHUP].map { number -> DispatchSourceSignal in
       signal(number, SIG_IGN)
       let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
       source.setEventHandler {
         interrupted.set()
         connection.get()?.end()  // the app ends the session (its recordings saved, its end commands sent)
-        // Here: its recordings saved and its end commands sent, 20 s at most, then the analyzer let go of properly.
+        // Here: its recordings saved (those being stopped too) and its end commands sent, 20 s at most, then the
+        // analyzer let go of properly.
         if let ending = localEnd.get() {
           let done = DispatchSemaphore(value: 0)
-          Thread { ending(); done.signal() }.start()
-          _ = done.wait(timeout: .now() + 20)
+          let deadline = DispatchTime.now() + 20
+          Thread {
+            ending()
+            _ = beside.wait(timeout: deadline)
+            done.signal()
+          }.start()
+          _ = done.wait(timeout: deadline)
         }
         ownSession.get()?.stop()
         exit(128 + number)
@@ -418,21 +429,31 @@ enum CommandLineTool {
       if request.name == nil { request.name = name }
       request.session = sessionID
       if request.wait == nil { request.wait = options.wait }
-      var reply: ControlReply
-      if let mine = own {
-        reply = mine.automation.handle(request) { interrupted.isSet }
-      } else {
+      let asked = request
+      let answer = { () -> ControlReply in
+        if let mine = own { return mine.automation.handle(asked) { interrupted.isSet } }
         do {
-          reply = try ControlClient.send(request, timeout: answerTime(request))
+          return try ControlClient.send(asked, timeout: answerTime(asked))
             ?? .failure("tinySA Screen closed during the session", code: .unanswered)
         } catch {
-          reply = .failure("tinySA Screen's answer couldn't be read: \(error.localizedDescription)", code: .unanswered)
+          return .failure("tinySA Screen's answer couldn't be read: \(error.localizedDescription)", code: .unanswered)
         }
       }
-      out.line(reply)
+      // One that doesn't use the analyzer's console, asked with a ref, runs beside the console work: its reply comes
+      // when it's done, by its ref, the lines after it carried on with meanwhile. The rest in order.
+      if request.ref != nil, text.hasPrefix("{"), Automation.runsBeside(request) {
+        beside.enter()
+        Thread {
+          out.line(answer())
+          beside.leave()
+        }.start()
+        continue
+      }
+      out.line(answer())
     }
-    // The input's end: the session ends (in the app, its end commands sent there; here, sent now). The app gone
-    // before it (quit meanwhile): not done, so not 0.
+    // The input's end: the replies still to come, then the session ends (in the app, its end commands sent there;
+    // here, sent now). The app gone before it (quit meanwhile): not done, so not 0.
+    beside.wait()
     let appGone = connection.get()?.endedByApp == true
     connection.get()?.end()
     if appGone { return 1 }

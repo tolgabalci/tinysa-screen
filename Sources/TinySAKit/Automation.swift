@@ -127,6 +127,19 @@ public final class Automation: @unchecked Sendable {
     }
   }
 
+  /// Whether a session's request can run beside its console work (when asked with a ref): it never uses the
+  /// analyzer's console, so the commands after it needn't wait while it makes a GIF, waits for the screen's labels or
+  /// watches the peaks for a while. A recording with a span of its own sets it through the console, and a screenshot
+  /// captures the screen as the commands before it left it: both in order, with the rest.
+  public static func runsBeside(_ request: ControlRequest) -> Bool {
+    switch request.command {
+    case "record-stop", "capture", "status", "version": return true
+    case "record": return request.start == nil && request.stop == nil
+    case "peaks": return request.follow == nil
+    default: return false
+    }
+  }
+
   /// The requests tinySA Screen takes.
   public static let commands = [
     "record", "record-start", "record-stop", "clear-peaks", "capture", "screenshot", "sweep", "peaks", "send", "escape",

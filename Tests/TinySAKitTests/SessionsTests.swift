@@ -394,6 +394,24 @@ final class SessionsTests: XCTestCase {
     XCTAssertEqual(watch.event(Status(source: "", note: "Something new", controllable: false))?.reason, "other")
   }
 
+  /// Which of a session's requests run beside its console work: none that use the console (a recording's own span is
+  /// set through it, a screenshot shows the screen as the commands before it left it), nor what must stay in order.
+  func testWhatRunsBesideTheConsoleWork() {
+    for command in ["record-stop", "capture", "status", "version", "record", "peaks"] {
+      XCTAssertTrue(Automation.runsBeside(ControlRequest(command: command)), command)
+    }
+    for command in [
+      "send", "escape", "sweep", "screenshot", "picture", "record-start", "clear-peaks", "purpose", "on-end", "close",
+      "session",
+    ] {
+      XCTAssertFalse(Automation.runsBeside(ControlRequest(command: command)), command)
+    }
+    XCTAssertFalse(Automation.runsBeside(ControlRequest(command: "record", start: 902_000_000, stop: 928_000_000)))
+    var follow = ControlRequest(command: "peaks")
+    follow.follow = true
+    XCTAssertFalse(Automation.runsBeside(follow), "following starts in order")
+  }
+
   /// The app quitting: every session ended, its end commands taken once (its own end then sends nothing twice), the
   /// hold let go of.
   func testTheAppQuittingEndsEverySession() {
