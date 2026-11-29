@@ -1369,14 +1369,16 @@ final class LinkButton: NSButton {
               say("labels chosen: peak hold \(Preferences.peakHold), analyzer markers \(Preferences.analyzerMarkers), file \(FeedMarkers.wanted ? "on" : "off")")
               // Until the feeder says its markers are off, the app's peaks wait: never both at once.
               var overlap = false
+              var gifOverlap = false
               var looks = 0
               @MainActor func watchOverlap() {
                 if self.status.feederMarkers == "on" {
                   looks += 1
                   if self.view.showsPeaks { overlap = true }
+                  if self.session.recorder.recent()?.peaks(at: Date()) != nil { gifOverlap = true }
                   DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { watchOverlap() }
                 } else {
-                  say("the app's peaks held back while the feeder's markers were on: \(!overlap) (\(looks) looks)")
+                  say("the app's peaks held back while the feeder's markers were on: window \(!overlap), GIFs \(!gifOverlap) (\(looks) looks)")
                 }
               }
               watchOverlap()
@@ -1385,7 +1387,7 @@ final class LinkButton: NSButton {
                 picture("7-labels-again")
                 // Two pictures in a row more, to see the app doesn't take its peaks back off.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
-                  say("still the app's peaks: peak hold \(Preferences.peakHold) (want true), analyzer markers \(Preferences.analyzerMarkers) (want false), drawn \(self.view.showsPeaks) (want true)")
+                  say("still the app's peaks: peak hold \(Preferences.peakHold) (want true), analyzer markers \(Preferences.analyzerMarkers) (want false), drawn \(self.view.showsPeaks) (want true), in GIFs \(self.session.recorder.recent()?.peaks(at: Date()) != nil) (want true)")
                   // A marker turned on by a click on the picture, the feeder still saying "off" (a stand-in feeder
                   // shows one while this file is there): the app steps aside and says the analyzer's markers are on.
                   if ProcessInfo.processInfo.environment["TINYSA_SCREEN_LIVE_FED_TURN_ON"] != nil { return turnOn() }
