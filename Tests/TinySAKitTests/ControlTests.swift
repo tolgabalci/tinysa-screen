@@ -493,4 +493,50 @@ final class ControlTests: XCTestCase {
     read.t = nil
     XCTAssertEqual(read, reply)
   }
+
+  /// A session ended from the program's end shuts its connection, which wakes the thread reading the app's lines; that
+  /// thread closes it once done with it. So a connection made at once (given the number the session's had, were it
+  /// closed under its reader) gets its own reply, never read by the session's reader.
+  func testEndingASessionNeverReadsAnotherConnection() throws {
+    let path = folder.appendingPathComponent("control.sock")
+    let server = ControlServer(path: path) { request, connection in
+      guard request.command == "session" else {
+        var reply = ControlReply(ok: true)
+        reply.note = "for the other"
+        return reply
+      }
+      connection.send(ControlReply(ok: true))
+      while connection.isOpen() { Thread.sleep(forTimeInterval: 0.02) }
+      return ControlReply(ok: true)
+    }
+    try server.start()
+    defer { server.stop() }
+    let seen = Seen()
+    let opened = try XCTUnwrap(
+      try ControlClient.openSession(ControlRequest(command: "session", name: "x"), path: path, timeout: 5) {
+        seen.add($0)
+      })
+    XCTAssertTrue(opened.first.ok)
+    opened.connection.end()
+    for _ in 0..<5 {
+      let reply = try XCTUnwrap(try ControlClient.send(ControlRequest(command: "status"), path: path, timeout: 5))
+      XCTAssertEqual(reply.note, "for the other", "its own reply")
+    }
+    let done = DispatchSemaphore(value: 0)
+    DispatchQueue.global().async {
+      opened.connection.waitUntilEnded()
+      done.signal()
+    }
+    XCTAssertEqual(done.wait(timeout: .now() + 3), .success, "its reader woke and finished")
+    XCTAssertFalse(opened.connection.endedByApp)
+    XCTAssertFalse(opened.connection.write("status\n"), "nothing written once ended")
+    XCTAssertFalse(seen.notes.contains("for the other"))
+  }
+}
+
+private final class Seen: @unchecked Sendable {
+  private let lock = NSLock()
+  private var lines: [ControlReply] = []
+  func add(_ line: ControlReply) { lock.locked { lines.append(line) } }
+  var notes: [String] { lock.locked { lines.compactMap(\.note) } }
 }

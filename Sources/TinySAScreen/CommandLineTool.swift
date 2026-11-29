@@ -474,6 +474,7 @@ enum CommandLineTool {
     opening.wait = options.wait
     opening.pid = getpid()
     opening.closeAtEnd = options.closeAtEnd == true && opened  // --close-after: the window its --show opened
+    opening.cwd = FileManager.default.currentDirectoryPath  // a relative output in its requests is taken from here
     let interrupted = Flag()
     let ending = Flag()  // this end ends the session (end, or the input's end): the app closing it then is no surprise
     let ownSession = SessionBox()
@@ -548,13 +549,13 @@ enum CommandLineTool {
         guard first.ok else { return exitStatus(first) }
         sessionID = first.session
         connection.set(link)
-        // The app ending the session unasked (quitting), or gone: said, and not 0, the program's input or not.
+        // The session ended by the app (its program's own end on its input: 0; quitting: not 0), or the app gone:
+        // said, and not 0.
         Thread {
           link.waitUntilEnded()
           guard !ending.isSet else { return }
-          if closed.get() == nil {
-            out.line(closing("app-gone", note: "tinySA Screen went away during the session"))
-          }
+          if let last = closed.get() { exit(last.reason == "ended" ? 0 : 1) }
+          out.line(closing("app-gone", note: "tinySA Screen went away during the session"))
           exit(1)
         }.start()
       } else {
@@ -593,113 +594,47 @@ enum CommandLineTool {
       return 1
     }
 
-    var number = 0
-    var endRef: String?
     let input = InputLines()
-    while let text = input.next().map({ $0.trimmingCharacters(in: .whitespaces) }) {
-      number += 1
-      if text.isEmpty { continue }
-      // Console commands already waiting with this one (sent together) go to the analyzer as one job, each still
-      // answered on its own, by its line's number: one pause of the live screen for them all.
-      if !text.hasPrefix("{") {
-        var batch = [(text: text, number: number)]
-        while batch.count < 50, let more = input.peek()?.trimmingCharacters(in: .whitespacesAndNewlines), !more.isEmpty,
-          !more.hasPrefix("{")
-        {
-          _ = input.next()
-          number += 1
-          batch.append((more, number))
-        }
-        if batch.count > 1 {
-          var request = ControlRequest(command: "send", lines: batch.map(\.text))
-          request.keepGoing = true
-          request.name = name
-          request.session = sessionID
-          request.wait = options.wait
-          let asked = request
-          let reply: ControlReply
-          if let mine = own {
-            reply = mine.automation.handle(asked) { interrupted.isSet }
-          } else {
-            reply =
-              (try? ControlClient.send(asked, timeout: answerTime(asked)))
-              ?? .failure("tinySA Screen closed during the session", code: .unanswered)
-          }
-          for (i, line) in batch.enumerated() { out.line(reply.part(i, ref: String(line.number))) }
-          continue
-        }
-      }
-      var request: ControlRequest
-      if text.hasPrefix("{") {
-        switch ControlRequest.parse(text) {
-        case .success(let parsed): request = parsed
-        case .failure(let problem):
-          out.line(problem)  // naming the field, with the request's ref
-          continue
-        }
-        if let output = request.output { request.output = absolute(output) }
-        if request.command == "end" {  // the session's end, as the input's end would be: what follows isn't read
-          endRef = request.ref
-          break
-        }
-      } else {
-        request = ControlRequest(command: "send", lines: [text])
-        request.ref = String(number)  // a plain line's ref: its line number
-      }
-      if request.name == nil { request.name = name }
-      request.session = sessionID
-      if request.wait == nil { request.wait = options.wait }
-      let asked = request
-      let answer = { () -> ControlReply in
-        if let mine = own { return mine.automation.handle(asked) { interrupted.isSet } }
-        do {
-          return try ControlClient.send(asked, timeout: answerTime(asked))
-            ?? .failure("tinySA Screen closed during the session", code: .unanswered)
-        } catch {
-          return .failure("tinySA Screen's answer couldn't be read: \(error.localizedDescription)", code: .unanswered)
-        }
-      }
-      // One that doesn't use the analyzer's console, asked with a ref, runs beside the console work: its reply comes
-      // when it's done, by its ref, the lines after it carried on with meanwhile. The rest in order.
-      if request.ref != nil, text.hasPrefix("{"), Automation.runsBeside(request) {
-        beside.enter()
-        Thread {
-          out.line(answer())
-          beside.leave()
-        }.start()
-        continue
-      }
-      out.line(answer())
-    }
-    // The input's end, or end: the replies still to come, then the session ends: its recordings saved, its end
-    // commands sent (in the app, there), and session.closed says so. 0 once it has; the app gone before it, not 0.
-    beside.wait()
-    ending.set()
     if let mine = own {
+      // The command line's own session: its lines read and answered here, as the app reads a session's connection.
+      let finished = SessionInput.run(
+        next: { input.next() }, peek: { input.peek() },
+        prepare: { request in
+          if request.name == nil { request.name = name }
+          request.session = sessionID
+          if request.wait == nil { request.wait = options.wait }
+          if let output = request.output { request.output = absolute(output) }
+        },
+        carry: { request in mine.automation.handle(request) { interrupted.isSet } },
+        out: { out.line($0) }, beside: beside)
+      // The input's end, or end: the session ends, its recordings saved and its end commands sent, and session.closed
+      // says so.
+      ending.set()
       let (files, onEnd) = localEnd.take()?() ?? ([], [])  // once: not again from a signal meanwhile
-      out.line(closing("ended", ref: endRef, files: files, onEnd: onEnd))
+      out.line(closing("ended", ref: finished.ref, files: files, onEnd: onEnd))
       interrupted.set()
       mine.session.stop()
       return 0
     }
     guard let link = connection.get() else { return 1 }
-    var end = ControlRequest(command: "end")
-    end.session = sessionID
-    end.ref = endRef
-    end.name = name
-    let reply = (try? ControlClient.send(end, timeout: 120)) ?? nil
-    if closed.wait(reply?.ok == true ? 10 : 2) == nil {
-      // The app's line didn't come: said here, from its answer to end, or the app gone.
-      if reply?.ok == true {
-        out.line(closing("ended", ref: endRef, files: reply?.files, onEnd: reply?.onEnd))
-      } else {
-        out.line(closing("app-gone", ref: endRef, note: reply?.error ?? "tinySA Screen went away during the session"))
-        link.end()
-        return 1
-      }
+    // The program's lines go to the app as they come, those already waiting together in one write: the session's
+    // connection takes them, numbered, put together and answered there, as for a program on the control socket.
+    while let text = input.next() {
+      var chunk = text + "\n"
+      while input.peek() != nil, let more = input.next() { chunk += more + "\n" }
+      guard link.write(chunk) else { break }  // the app gone: said by its thread
+    }
+    // The input's end: the session ends as end asks, and the app's session.closed says how. 0 once it has; the app
+    // gone before it, not 0.
+    ending.set()
+    link.write("{\"command\":\"end\"}\n")
+    while closed.get() == nil, !link.hasEnded { Thread.sleep(forTimeInterval: 0.05) }
+    guard let last = closed.get() else {
+      out.line(closing("app-gone", note: "tinySA Screen went away during the session"))
+      return 1
     }
     link.end()
-    return closed.get().map { $0.reason == "ended" } ?? (reply?.ok == true) ? 0 : 1
+    return last.reason == "ended" ? 0 : 1
   }
 
   /// The option that sets each field of a request, for the shared checks' messages.

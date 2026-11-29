@@ -626,9 +626,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     let automation = automation!
     guard listening else { return }  // a check of the window: no socket
-    let server = ControlServer { request, isOpen, send in
-      automation.handle(request, cancelled: { !isOpen() }, send: send)
-    }
+    let server = ControlServer { request, connection in automation.handle(request, on: connection) }
     do {
       try server.start()
       control = server

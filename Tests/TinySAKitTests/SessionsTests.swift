@@ -679,6 +679,93 @@ final class SessionsTests: XCTestCase {
       XCTAssertTrue(version.features?.contains(feature) == true, feature)
     }
   }
+
+  /// The session protocol on the control socket itself: after its first line, a session's connection takes its
+  /// requests as `send --stdin` does. Written together with the session request, none is lost; each is answered there
+  /// by its ref (a plain line's: its number, counted from the line after the session request), plain lines written
+  /// together as one job, each answered on its own; `end` ends it, session.closed carrying its ref.
+  func testASessionsConnectionTakesItsRequests() throws {
+    let path = folder.appendingPathComponent("control.sock")
+    let automation = Automation(session: Session(), isApp: true, version: "test")
+    let server = ControlServer(path: path) { request, connection in automation.handle(request, on: connection) }
+    try server.start()
+    defer { server.stop() }
+    let lines = [
+      #"{"command":"session","name":"socket.py"}"#,
+      #"{"command":"status","ref":"s"}"#,
+      "vbat", "version",
+      #"{"command":"purpose","purpose":"step 2","ref":"p"}"#,
+      #"{"command":"status","colour":"red","ref":"bad"}"#,
+      #"{"command":"end","ref":"z"}"#,
+      "after the end: not read",
+    ]
+    let got = try Self.converse(path, writing: lines.joined(separator: "\n") + "\n")
+    XCTAssertEqual(got.first?.type, "hello")
+    var replies: [String: ControlReply] = [:]
+    for reply in got where reply.type == "reply" { replies[reply.ref ?? "?"] = reply }
+    XCTAssertEqual(Set(replies.keys), ["s", "2", "3", "p", "bad"], "each by its ref, and only those")
+    XCTAssertEqual(replies["s"]?.ok, true)
+    XCTAssertEqual(replies["s"]?.sessions?.first?.name, "socket.py", "asked in the session, as the session")
+    XCTAssertEqual(replies["2"]?.code, replies["3"]?.code, "one job: the analyzer isn't there, so both fail alike")
+    XCTAssertEqual(replies["2"]?.ok, false)
+    XCTAssertEqual(replies["p"]?.ok, true)
+    XCTAssertEqual(replies["bad"]?.code, "usage")
+    XCTAssertEqual(replies["bad"]?.field, "colour")
+    let closed = try XCTUnwrap(got.last)
+    XCTAssertEqual(closed.event, "session.closed")
+    XCTAssertEqual(closed.reason, "ended")
+    XCTAssertEqual(closed.ref, "z")
+    XCTAssertTrue(automation.sessions.all.isEmpty)
+  }
+
+  /// The input's end ends a session on the socket too: a program that closes its sending side gets session.closed
+  /// ("ended") and its replies first; one that goes away is gone.
+  func testASessionOnTheSocketEndsWithItsInput() throws {
+    let path = folder.appendingPathComponent("control.sock")
+    let automation = Automation(session: Session(), isApp: true, version: "test")
+    let server = ControlServer(path: path) { request, connection in automation.handle(request, on: connection) }
+    try server.start()
+    defer { server.stop() }
+    let got = try Self.converse(
+      path, writing: #"{"command":"session","name":"halfway.py"}"# + "\n" + #"{"command":"status","ref":"s"}"# + "\n",
+      closingSendingSide: true)
+    XCTAssertEqual(got.filter { $0.type == "reply" }.map(\.ref), ["s"])
+    XCTAssertEqual(got.last?.event, "session.closed")
+    XCTAssertEqual(got.last?.reason, "ended")
+    // Gone: its connection closed whole after its hello.
+    let fd = try ControlClient.connect(path)
+    XCTAssertTrue(ControlClient.write(#"{"command":"session","name":"gone.py"}"# + "\n", to: fd))
+    XCTAssertEqual(ControlClient.LineReader(fd: fd).next(timeout: 5).flatMap(ControlReply.decode)?.type, "hello")
+    XCTAssertEqual(automation.sessions.all.map(\.name), ["gone.py"])
+    close(fd)
+    let deadline = Date().addingTimeInterval(5)
+    while !automation.sessions.all.isEmpty, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+    XCTAssertTrue(automation.sessions.all.isEmpty, "its session ended with it")
+  }
+
+  /// A relative output in a session's request: from the program's folder (`cwd`), else the home folder.
+  func testASessionsRelativeOutputs() {
+    XCTAssertEqual(SessionInput.absolute("a.gif", from: "/tmp/work"), "/tmp/work/a.gif")
+    XCTAssertEqual(SessionInput.absolute("/x/a.gif", from: "/tmp/work"), "/x/a.gif")
+    XCTAssertEqual(SessionInput.absolute("~/a.gif", from: "/tmp/work"), NSHomeDirectory() + "/a.gif")
+    XCTAssertEqual(SessionInput.absolute("gifs/a.gif", from: nil), NSHomeDirectory() + "/gifs/a.gif")
+  }
+
+  /// Writes to the socket and reads every line back up to session.closed (or the connection's end).
+  static func converse(_ path: URL, writing text: String, closingSendingSide: Bool = false) throws -> [ControlReply] {
+    let fd = try ControlClient.connect(path)
+    defer { close(fd) }
+    XCTAssertTrue(ControlClient.write(text, to: fd))
+    if closingSendingSide { shutdown(fd, SHUT_WR) }
+    let reader = ControlClient.LineReader(fd: fd)
+    var got: [ControlReply] = []
+    while let line = reader.next(timeout: 20) {
+      guard let reply = ControlReply.decode(line) else { continue }
+      got.append(reply)
+      if reply.event == "session.closed" { break }
+    }
+    return got
+  }
 }
 
 private final class OrderBox: @unchecked Sendable {

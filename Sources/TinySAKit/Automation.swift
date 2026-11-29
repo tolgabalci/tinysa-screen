@@ -44,10 +44,23 @@ public final class Automation: @unchecked Sendable {
     self.build = build
   }
 
+  /// Carries out a request that came on a connection to the app (`ControlServer`): a session's further lines on it are
+  /// its requests, read as they come.
+  public func handle(_ request: ControlRequest, on connection: ControlConnection) -> ControlReply {
+    handle(request, cancelled: { !connection.isOpen() }, send: connection.send, connection: connection)
+  }
+
   /// Carries out a request; `cancelled` is asked while it waits (the asking program went away, Control-C).
   public func handle(
     _ request: ControlRequest, cancelled: () -> Bool = { false },
     send line: @escaping (ControlReply) -> Bool = { _ in true }
+  ) -> ControlReply {
+    handle(request, cancelled: cancelled, send: line, connection: nil)
+  }
+
+  private func handle(
+    _ request: ControlRequest, cancelled: () -> Bool, send line: @escaping (ControlReply) -> Bool,
+    connection: ControlConnection?
   ) -> ControlReply {
     // A request asked wrongly fails before anything is done, naming the field (`ControlRequest.problem`).
     if let problem = request.validate() { return problem }
@@ -61,7 +74,9 @@ public final class Automation: @unchecked Sendable {
     // Requests that read pictures over time want the live screen (the command line's own session is quiet for
     // commands): on for them, as it was after. Recordings and followed peaks keep it on as long as they run.
     var reply: ControlReply
-    if ["record", "capture", "peaks"].contains(request.command), request.follow == nil {
+    if request.command == "session" {
+      reply = openSession(request, cancelled: cancelled, send: line, connection: connection)
+    } else if ["record", "capture", "peaks"].contains(request.command), request.follow == nil {
       acquireLive()
       reply = carryOut(request, cancelled: cancelled, send: line)
       releaseLive()
@@ -114,7 +129,7 @@ public final class Automation: @unchecked Sendable {
     case "escape": return escape(cancelled: cancelled)
     case "version": return versionReply()
     case "picture": return picture(request)
-    case "session": return openSession(request, cancelled: cancelled, send: line)
+    case "session": return openSession(request, cancelled: cancelled, send: line, connection: nil)
     case "purpose": return purpose(request)
     case "hold": return hold(request, cancelled: cancelled)
     case "on-end": return onEnd(request)
@@ -647,8 +662,12 @@ public final class Automation: @unchecked Sendable {
 
   /// A session: the program named in the window (and what for) as long as its connection stays open, holding the
   /// analyzer with hold. Its first line says it's made; then its events (`Sessions`), the analyzer going off USB and
-  /// coming back; when the program goes, its end commands are sent.
-  private func openSession(_ request: ControlRequest, cancelled: () -> Bool, send: (ControlReply) -> Bool) -> ControlReply {
+  /// coming back, and the replies to the requests it writes on its connection (`listen`); when the program goes, its
+  /// end commands are sent.
+  private func openSession(
+    _ request: ControlRequest, cancelled: () -> Bool, send: @escaping (ControlReply) -> Bool,
+    connection: ControlConnection?
+  ) -> ControlReply {
     let id = UUID()
     let entry = Sessions.Entry(
       id: id, name: request.name ?? "a program", pid: request.pid, purpose: request.purpose, holds: request.hold == true)
@@ -662,6 +681,7 @@ public final class Automation: @unchecked Sendable {
     var watch = PictureWatch()
     var numbers = EventNumbers()
     if send(first) {
+      if let connection { listen(to: connection, in: id, asked: request, send: send) }
       events: while !cancelled(), sessions.entry(id)?.closing == nil {
         syncHold()  // the window may have ended the hold
         noteBorrower(for: id)
@@ -688,6 +708,46 @@ public final class Automation: @unchecked Sendable {
     last.files = files
     last.onEnd = onEnd
     return numbers.next(last)
+  }
+
+  /// A session's requests, written on its connection after the one that made it: read and answered there as the
+  /// session protocol has it (`SessionInput`), a thread of their own beside its events. `end`, or the input's end
+  /// (the program having closed its sending side), ends the session; the program gone, it's gone.
+  private func listen(
+    to connection: ControlConnection, in id: UUID, asked opening: ControlRequest,
+    send: @escaping (ControlReply) -> Bool
+  ) {
+    guard let lines = connection.lines() else { return }
+    let name = opening.name
+    let thread = Thread { [self] in
+      defer { lines.close() }
+      let over = { self.sessions.entry(id).map { $0.closing != nil } ?? true }
+      let ending = SessionInput.run(
+        next: { lines.next(cancelled: over) },
+        peek: { lines.peek() },
+        prepare: { request in
+          request.session = id.uuidString
+          if request.name == nil { request.name = name }
+          if request.wait == nil { request.wait = opening.wait }
+          if let output = request.output { request.output = SessionInput.absolute(output, from: opening.cwd) }
+        },
+        carry: { request in
+          guard !over() else {
+            var ended = ControlReply.failure("The session has ended", code: .unavailable)
+            ended.ref = request.ref
+            return ended
+          }
+          return self.handle(request, cancelled: { !connection.isOpen() || over() }, send: send)
+        },
+        out: { _ = send($0) })
+      _ = self.sessions.update(id) { entry in
+        guard entry.closing == nil else { return }
+        entry.closing = ending.asked || connection.isOpen() ? "ended" : "gone"
+        entry.closingRef = ending.ref
+      }
+    }
+    thread.name = "tinySA Screen session requests"
+    thread.start()
   }
 
   /// How a session ends, however it ends: its recordings saved (`quickly`: without waiting long for the screen's

@@ -236,7 +236,8 @@ tinysa-screen record --seconds 30 --output /tmp/band.gif --name my-script --json
 ```
 
 With the app open, the command line asks the app through its control socket, `~/Library/Caches/tinySA Screen/control.sock`
-(this user only): one line of JSON in, one line of JSON back. Recordings work on whatever the window shows, the analyzer
+(this user only): one line of JSON in, one line of JSON back. A session keeps its connection instead, its requests,
+replies and events all on it ([SESSIONS.md](SESSIONS.md#on-the-control-socket)). Recordings work on whatever the window shows, the analyzer
 over USB or a feeding program's pictures, and the window's subtitle says who is recording. Requests, replies and the rest
 are in [COMMAND-LINE.md](COMMAND-LINE.md); in Python, `ask('record', seconds=30, output='/tmp/band.gif')`.
 

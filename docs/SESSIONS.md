@@ -243,6 +243,28 @@ While the app works on a request, it writes a space every 10 s on the request's 
 a line's JSON. The command line waits as long as those keep coming, so a recording of hours, or a wait for the person,
 is never cut off by a total time. Silence for a minute, or the app closing the connection first, is `unanswered`.
 
+## On the control socket
+
+With the window open, a program can skip the command line: the same lines go straight to the app. Connect to its
+control socket, `~/Library/Caches/tinySA Screen/control.sock` (this user only), and write the session request as the
+first line:
+
+```json
+{"command":"session","name":"survey.py","purpose":"step 1 of 3","hold":true,"cwd":"/Users/me/survey"}
+```
+
+Then go on as with `send --stdin`, on the same connection:
+- The hello comes back first. Write requests after it, and read replies and events as they come.
+- A plain line's ref is its line number, counted from the line after the session request.
+- Plain lines written together go to the analyzer as one job, each answered on its own.
+- `cwd` is the folder a relative `output` is taken from (the home folder without it).
+- `{"command":"end"}`, or closing only the sending side (`shutdown`), ends the session. `session.closed` comes last,
+  then the connection closes. Closing the connection whole is going away: the session ends as `gone`.
+
+With the app open, `send --stdin` is exactly this: it pipes its standard input to the session's connection, and the
+connection's lines to its standard output. With the window closed there's no socket to connect to: use
+`send --stdin`, whose command line keeps the analyzer itself.
+
 ## Python and bash
 
 **Python: a reader thread.** One thread reads the lines and hands them out, replies by `ref` and events to whoever

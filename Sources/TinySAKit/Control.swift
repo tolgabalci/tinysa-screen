@@ -61,6 +61,9 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   public var peakHold: Double?
   /// For a session: the window closed as it ends, when its --show opened it.
   public var closeAtEnd: Bool?
+  /// For a session: the program's working folder, which a relative `output` in its requests is taken from (the home
+  /// folder without it).
+  public var cwd: String?
   /// The program's own name for the request, given back in its reply: to pair them by, never by their order.
   public var ref: String?
   /// For send: every command sent, a refusal noted on its own reply, rather than stopping at the first (read batches).
@@ -117,7 +120,7 @@ extension ControlRequest {
     "escape": [],
     "picture": ["sweeps", "every", "live"],
     "trace": ["sweeps", "seconds", "follow", "trace", "peaks", "count", "peakHold"],
-    "session": ["hold", "purpose", "closeAtEnd"],
+    "session": ["hold", "purpose", "closeAtEnd", "cwd"],
     "hold": ["hold"],
     "purpose": ["purpose"],
     "on-end": ["lines"],
@@ -613,17 +616,25 @@ public final class ControlServer: @unchecked Sendable {
   public typealias Handler = (
     _ request: ControlRequest, _ isOpen: @escaping () -> Bool, _ send: @escaping (ControlReply) -> Bool
   ) -> ControlReply
+  /// Answers a request that came on `connection`: a session's further requests are read from it (`lines`).
+  public typealias Serve = (_ request: ControlRequest, _ connection: ControlConnection) -> ControlReply
 
   private let path: URL
-  private let handler: Handler
+  private let serve: Serve
   private var listener: Int32 = -1
   /// Seconds between the spaces written while a request is worked on (`ConnectionWriter.keepingAlive`).
   private let keepAlive: TimeInterval
 
-  public init(path: URL = Integration.controlSocket, keepAlive: TimeInterval = 10, handler: @escaping Handler) {
+  public init(path: URL = Integration.controlSocket, keepAlive: TimeInterval = 10, serve: @escaping Serve) {
     self.path = path
     self.keepAlive = keepAlive
-    self.handler = handler
+    self.serve = serve
+  }
+
+  public convenience init(path: URL = Integration.controlSocket, keepAlive: TimeInterval = 10, handler: @escaping Handler) {
+    self.init(path: path, keepAlive: keepAlive) { request, connection in
+      handler(request, connection.isOpen, connection.send)
+    }
   }
 
   /// Starts answering. Writing to an asker that has gone would stop the process with SIGPIPE: the process ignores that
@@ -684,35 +695,25 @@ public final class ControlServer: @unchecked Sendable {
         close(client)  // another user's program, or one that has gone already
         continue
       }
-      let thread = Thread { [handler, keepAlive] in
+      let thread = Thread { [serve, keepAlive] in
         defer { close(client) }
         let out = ConnectionWriter(fd: client)
+        let reader = ControlClient.LineReader(fd: client)
         let reply: ControlReply
-        let read = ControlClient.readLine(client, timeout: 5).map(ControlRequest.parse)
+        var connection: ControlConnection?
+        let read = reader.next(timeout: 5).map(ControlRequest.parse)
         if case .success(let request) = read {
-          // An asker that closed only its sending side still waits for the reply: once that's known, it's open.
-          let halfClosed = Latch()
-          reply = out.keepingAlive(every: keepAlive) {
-            handler(
-              request,
-              {
-                if halfClosed.isSet { return true }
-                switch out.peer() {
-                case .open: return true
-                case .halfClosed:
-                  halfClosed.set()
-                  return true
-                case .gone: return false
-                }
-              },
-              { line in out.write(line.line() + "\n") })
-          }
+          let open = ControlConnection(fd: client, writer: out, buffered: reader.takeBuffered())
+          connection = open
+          reply = out.keepingAlive(every: keepAlive) { serve(request, open) }
         } else if case .failure(let problem) = read {
           reply = problem
         } else {
           reply = .failure("Not a request: send one line of JSON, such as {\"command\": \"status\"}", code: .usage)
         }
         out.write(reply.line() + "\n")
+        out.close()  // nothing written after the last line (a session's request answered late)
+        connection?.finish()
       }
       thread.name = "tinySA Screen request"
       thread.start()
@@ -851,7 +852,60 @@ public enum ControlClient {
     /// The other end closed (rather than the time running out).
     private(set) var closed = false
 
-    init(fd: Int32) { self.fd = fd }
+    init(fd: Int32, bytes: [UInt8] = []) {
+      self.fd = fd
+      self.bytes = bytes
+    }
+
+    /// What came after the lines taken (read with the last of them), taken from it: for another reader to go on with.
+    func takeBuffered() -> [UInt8] {
+      defer { bytes.removeAll() }
+      return bytes
+    }
+
+    /// The next line of a program's input, waited for as long as it takes, without its newline (or "\r"): nil at the
+    /// input's end (a last line without its newline counts) or once `cancelled`.
+    func nextLine(cancelled: () -> Bool) -> String? {
+      while true {
+        if let line = takeLine() { return line }
+        if closed {
+          guard !bytes.isEmpty else { return nil }
+          defer { bytes.removeAll() }
+          return String(decoding: bytes, as: UTF8.self)
+        }
+        if cancelled() { return nil }
+        fill(waiting: 0.2)
+      }
+    }
+
+    /// The next line if it's here already (read, or waiting in the connection), without taking it or waiting.
+    func peek() -> String? {
+      if bytes.firstIndex(of: UInt8(ascii: "\n")) == nil, !closed { fill(waiting: 0) }
+      guard let newline = bytes.firstIndex(of: UInt8(ascii: "\n")) else { return nil }
+      return String(decoding: bytes[..<newline], as: UTF8.self)
+    }
+
+    private func takeLine() -> String? {
+      guard let newline = bytes.firstIndex(of: UInt8(ascii: "\n")) else { return nil }
+      let line = String(decoding: bytes[..<newline], as: UTF8.self)
+      bytes.removeFirst(newline + 1)
+      return line.hasSuffix("\r") ? String(line.dropLast()) : line
+    }
+
+    /// What's in the connection, waited for up to `seconds`.
+    private func fill(waiting seconds: TimeInterval) {
+      var poller = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+      let ready = poll(&poller, 1, Int32(seconds * 1000))
+      guard ready > 0 else { return }
+      var buffer = [UInt8](repeating: 0, count: 1 << 16)
+      let n = read(fd, &buffer, buffer.count)
+      if n < 0, errno == EINTR { return }
+      guard n > 0 else {
+        closed = true
+        return
+      }
+      bytes += buffer[0..<n]
+    }
 
     /// The next line, without its newline; nil when none comes within `timeout` seconds (longer with `quiet`: each byte
     /// that comes gives it `quiet` seconds more) or the other end closes first.
@@ -896,6 +950,8 @@ public enum ControlClient {
     private var fd: Int32
     private let over = DispatchSemaphore(value: 0)
     private var appEnded = false
+    private var endedHere = false
+    private var linesOver = false
 
     init(fd: Int32) { self.fd = fd }
 
@@ -906,18 +962,40 @@ public enum ControlClient {
       return appEnded
     }
 
+    /// Ends it from this end: the connection shut, which ends the session in the app. Its reader closes it once it's
+    /// done with it (closed here, the reader could go on reading a number used again for another connection).
     public func end() {
       lock.lock()
       defer { lock.unlock() }
-      guard fd >= 0 else { return }
-      close(fd)
-      fd = -1
+      guard fd >= 0, !endedHere else { return }
+      endedHere = true
+      shutdown(fd, SHUT_RDWR)
+    }
+
+    /// Lines to the app on the session's connection (its requests); false once it has ended.
+    @discardableResult
+    public func write(_ text: String) -> Bool {
+      lock.lock()
+      defer { lock.unlock() }
+      return fd >= 0 && !endedHere && ControlClient.write(text, to: fd)
+    }
+
+    /// Whether the app's lines have ended (the session closed, the app gone).
+    public var hasEnded: Bool {
+      lock.lock()
+      defer { lock.unlock() }
+      return linesOver
     }
 
     /// The app ended it (its last line read): for one that streams until it's done (peaks followed for some seconds).
     func ended() {
       lock.lock()
-      if fd >= 0 { appEnded = true }  // still open here: the app's doing
+      if fd >= 0, !endedHere { appEnded = true }  // not ended here: the app's doing
+      linesOver = true
+      if fd >= 0 {
+        close(fd)  // its reader done with it
+        fd = -1
+      }
       lock.unlock()
       over.signal()
     }
@@ -995,13 +1073,17 @@ public struct Resolution: Codable, Equatable, Sendable {
 final class ConnectionWriter: @unchecked Sendable {
   private let fd: Int32
   private let lock = NSLock()
+  private var closed = false
 
   init(fd: Int32) { self.fd = fd }
 
   @discardableResult
-  func write(_ text: String) -> Bool { lock.locked { ControlClient.write(text, to: fd) } }
+  func write(_ text: String) -> Bool { lock.locked { !closed && ControlClient.write(text, to: fd) } }
 
-  func peer() -> ControlClient.Peer { lock.locked { ControlClient.peer(fd) } }
+  func peer() -> ControlClient.Peer { lock.locked { closed ? .gone : ControlClient.peer(fd) } }
+
+  /// The last line written: nothing more (the connection is about to close, its number to be used again).
+  func close() { lock.locked { closed = true } }
 
   /// `body`, with a space written every `seconds` meanwhile: a program waiting for the reply hears the app is still at
   /// it however long the work takes (a recording of hours, a wait for the person), and gives up only on silence.
@@ -1018,6 +1100,91 @@ final class ConnectionWriter: @unchecked Sendable {
       stopped.wait()
     }
     return body()
+  }
+}
+
+/// A program's connection to the app, as its request is answered (`ControlServer`): whether it still waits, lines to
+/// it before the reply (a session's first line, its events, its replies), and, for a session, the lines it writes
+/// after its request: its requests (`lines`).
+public final class ControlConnection: @unchecked Sendable {
+  private let fd: Int32
+  private let writer: ConnectionWriter
+  private let lock = NSLock()
+  private var buffered: [UInt8]
+  private var reading: ConnectionLines?
+  private var finished = false
+  private let halfClosed = Latch()
+
+  init(fd: Int32, writer: ConnectionWriter, buffered: [UInt8]) {
+    self.fd = fd
+    self.writer = writer
+    self.buffered = buffered
+  }
+
+  /// Whether the program still waits. One that closed only its sending side still waits for the reply: once that's
+  /// known, it's open.
+  public func isOpen() -> Bool {
+    if halfClosed.isSet { return true }
+    switch writer.peer() {
+    case .open: return true
+    case .halfClosed:
+      halfClosed.set()
+      return true
+    case .gone: return false
+    }
+  }
+
+  /// A line to the program; false once it has gone (or the reply is written).
+  @discardableResult
+  public func send(_ line: ControlReply) -> Bool { writer.write(line.line() + "\n") }
+
+  /// The lines the program writes after its request, read in turn, from a copy of the connection of their own: safe to
+  /// go on reading after the reply is written and the connection closed (they end then). Made once.
+  func lines() -> ConnectionLines? {
+    lock.locked {
+      if let reading { return reading }
+      guard !finished else { return nil }
+      let copy = dup(fd)
+      guard copy >= 0 else { return nil }
+      reading = ConnectionLines(fd: copy, bytes: buffered)
+      buffered.removeAll()
+      return reading
+    }
+  }
+
+  /// The reply written: lines being read end (the connection shut, which wakes their reader).
+  func finish() {
+    lock.locked {
+      finished = true
+      if reading != nil { shutdown(fd, SHUT_RDWR) }
+    }
+  }
+}
+
+/// A session's lines from its connection (`ControlConnection.lines`): its own copy of the connection, closed when done.
+final class ConnectionLines: @unchecked Sendable {
+  private let fd: Int32
+  private let reader: ControlClient.LineReader
+  private let lock = NSLock()
+  private var closed = false
+
+  init(fd: Int32, bytes: [UInt8]) {
+    self.fd = fd
+    reader = ControlClient.LineReader(fd: fd, bytes: bytes)
+  }
+
+  /// The next line, waited for: nil at the connection's end, or once `cancelled`.
+  func next(cancelled: () -> Bool) -> String? { reader.nextLine(cancelled: cancelled) }
+
+  /// The next line if it's here already, without taking it.
+  func peek() -> String? { reader.peek() }
+
+  func close() {
+    lock.locked {
+      guard !closed else { return }
+      closed = true
+      Darwin.close(fd)
+    }
   }
 }
 
