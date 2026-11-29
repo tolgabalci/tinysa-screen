@@ -1,9 +1,17 @@
 # Working with other programs
 
 A tinySA's USB console takes one program at a time: two programs sending commands at once would get each other's
-replies. tinySA Screen keeps the console while its window is open, and gives other programs two ways in, both a few
-lines of code in any language. The files involved are plain text and JSON in your home folder; nothing goes over the
+replies. tinySA Screen keeps the console while its window is open, and gives other programs ways in, each a few lines
+of code in any language. The files involved are plain text and JSON in your home folder; nothing goes over the
 network.
+
+**Which way in:**
+- **Sessions are how programs use the analyzer.** The window names the program, its hold keeps others out, the person
+  at the window comes first, and it cleans up after itself. Start here.
+- **Borrowing is for tools that must own the USB port themselves** (a firmware updater, another app's own driver).
+  A borrower waits while a session holds the analyzer.
+- **Feeding** gets no new features, and is considered for removal in 2.0. It's for a program that keeps the analyzer
+  all the time and still wants its screen in the window. Its one known user has moved to sessions.
 
 | | You want to | Your program |
 | --- | --- | --- |

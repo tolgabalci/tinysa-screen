@@ -27,6 +27,41 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   [docs/SESSIONS.md](docs/SESSIONS.md) describes the whole protocol, and Python's `Session`
   ([integrations/python](integrations/python), also inside the app) speaks it, with a stand-in for tests that need
   neither the app nor an analyzer.
+- With the window open, a session's reads go between the analyzer's sweeps over the live screen, the analyzer
+  sweeping on, so every sweep is in the window and its GIFs. On the RFID bench that's about 1.0 s a sweep, against
+  1.4 s pausing for each. The reads the analyzer answers between sweeps (`data`, `vbat`) are sent as a sweep's drawing
+  begins, so none cuts a sweep short, and `data 2` gives that sweep's levels whole. Settings go the paused way. A
+  session holding the analyzer can turn the live screen off for its hold instead (`picture`, a picture every N sweeps).
+- `tinysa-screen trace` streams each sweep's levels (JSON or CSV) with when it began and ended, and `missed` counts
+  any that went by unread. With `--peaks`, each sweep also has the peaks held from its levels. A session reading
+  `data 2` every sweep gets its recordings' peaks from those exact levels (`"from": "data"`).
+- `tinysa-screen mcp` is an MCP server for AI agents: status, screenshots, the span, peaks, recordings, sweeps, and
+  (when allowed) console commands and a hold, each through the app, the person first.
+- Holds a session can let go of and take back. `on-end` commands are sent however the session ends, the app quitting
+  too. Recordings left running are saved. A pause the session left is undone (`menu 1`, never `resume`, which would
+  start the max holds over). Requests waiting for the analyzer say what for, and `session.closed` says how a session
+  ended, what it saved and what it sent.
+- Every failure has a code (`usage`, `unavailable`, `busy`, `held`, `keypad`, `refused`, `timeout`, `unanswered`,
+  `failed`, `unsupported`, `cancelled`), with `retry` when trying again can work and `field` when the request was
+  wrong. Requests are read strictly, a misspelt field named. The command line's errors start with the code, and it
+  exits 3 for "try again later". A waiting program hears a space every 10 s, so it gives up only on silence.
+- `send` has `--keep-going`, a setting read back gives its `value`, and commands sent together go to the analyzer as
+  one job. Requests that don't use the console (stopping a recording, `peaks`, `status`) run beside it.
+- `tinysa-screen session -- COMMAND` runs a script in a session, the script's own calls part of it; in one,
+  `purpose`, `on-end`, `picture`, `hold` and `mark` change it. A session's connection to the app takes its
+  requests itself, as `send --stdin` does, so programs in any language can talk to the socket directly.
+- For scripts: `peaks --above L` (is the band quiet?) and `--until-above L` (wait for a signal); `wait --picture`;
+  `-o -` for the standard output, and the Save-to folder when there's no `--output`; `--dry-run`; `console`, the
+  analyzer's console in a terminal; `completions zsh`; and `help COMMAND` for each command.
+- Control-C stops a recording and saves it (`record --until-stopped` records until then). A program's recording of
+  hours writes its GIF as it's made and keeps its peak hold's changes rather than a copy a sweep. A recording running
+  as the screen's size changes (another analyzer) ends there with what it has, saying why.
+- A recording's peaks say how they were judged: why one stopped being held (`"cleared"`, `"no longer a peak"`), the
+  clears, each peak's own `key` across events and the final list, and its segment. `peaks --follow --events` gives a
+  line as a peak appears, rises or leaves.
+- `status` says who has the analyzer and who's waiting for it, what the person at the window is doing, and the span as
+  last known. `version` lists features by names that stay the same from version to version, and the Python module's
+  folder.
 
 - With a program feeding the pictures (tinySA Monitor on the RFID bench), the Band menu, Custom Span's Set and
   `tinysa-screen sweep` work: tinySA Screen borrows the analyzer from the program for the few seconds a span takes, as

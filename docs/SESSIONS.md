@@ -75,12 +75,17 @@ A request is a line of JSON with a `command`. Give it a `ref`, any text you like
 A line that isn't JSON is a console command, as typed at the analyzer's console: `waitscan 1`. Its ref is its line
 number in the input.
 
-The requests are those of the command line and the control socket (docs/COMMAND-LINE.md), plus these for sessions:
+The requests are those of the command line and the control socket ([COMMAND-LINE.md](COMMAND-LINE.md#the-control-socket)),
+`clear-peaks` and `close` among them, plus these for sessions:
 - `purpose`: what the session is for now, shown in the window.
 - `on-end`: console commands sent when it ends, however it ends.
 - `hold`: take the hold, or let go of it.
-- `peaks` with `follow`: the peaks as events.
+- `picture`: the live screen off for the hold (`live` false, a picture every `sweeps` or `every` seconds), or on again.
+- `mark`: a note (`text`) in the session's recordings running now, listed in each one's reply and its GIF's comment.
+- `peaks` with `follow`, and `trace`: the peaks, or each sweep's levels, as events.
 - `end`: end the session.
+
+The first request on a connection to the socket, `session`, makes the session ([On the control socket](#on-the-control-socket)).
 
 **Requests are read strictly.** A field no request has, or one the command doesn't take, is refused before anything
 is done, with `code` "usage" and the `field` named. So are a value of the wrong kind and a value out of range:
@@ -90,7 +95,7 @@ is done, with `code` "usage" and the `field` named. So are a value of the wrong 
  "error":"minplaying: no request has this field (minPlaying?): a typo, or one a newer tinySA Screen knows"}
 ```
 
-Two spellings are taken as well: `"text"` for `purpose`'s words, and `"fps": "full"` for every frame.
+Two spellings are taken as well: `"text"` for a `purpose` request's words, and `"fps": "full"` for every frame.
 
 **When a request fails,** `ok` is false and `code` says why, in a word that stays the same from version to version:
 
@@ -125,6 +130,8 @@ Two spellings are taken as well: `"text"` for `purpose`'s words, and `"fps": "fu
 | `peak.appeared`, `peak.rose`, `peak.left` | A peak you follow (`peaks` with `follow` and `events`), with its `key` and the following request's `ref`. |
 | `peaks.changed` | The held peaks you follow (`follow` without `events`). |
 | `peaks.ended` | A follow with seconds is over. |
+| `sweep` | A sweep of a `trace` you asked for: its `n`, `t0` and `t1`, its `levels`, and with `peaks` the peaks held from them. |
+| `sweeps.ended` | The `trace` is over: how many sweeps, and how many went by unread (`missed`). |
 | `session.closed` | The session's last line (see [Ending](#ending)). |
 
 ## What runs in order, and what runs beside it

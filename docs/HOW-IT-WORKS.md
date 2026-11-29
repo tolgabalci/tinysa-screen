@@ -148,6 +148,55 @@ SPAN on the analyzer as before. Each picture is read for what covers the graph
 (`ScreenState`): over the number keypad or another keypad the peak hold isn't drawn, and over a menu only left of it
 (the window masks its layer; a GIF's moments and a still leave those pixels as the screen has them).
 
+## Programs' commands
+
+Other programs' console commands (`send`, a session's lines) go to the analyzer through the same connection the
+window uses, one job at a time, in the order they came. Commands written together are one job, each still answered
+on its own. A job goes one of two ways.
+
+**The paused way.** `refresh off`, the commands one after another (each reply up to its prompt), then the live screen
+on again 0.4 s later unless another job came meanwhile: a program's next command usually comes within that, and then
+costs no capture. Settings always go this way: a setting redraws the screen (a span change, all of it), and its
+reply would be lost among the regions.
+
+**Over the live screen.** A job that only reads goes with the live screen on and the analyzer sweeping, so the window
+and its GIFs keep every sweep. A sweep shows as a burst of regions over the graph, milliseconds apart, then a quiet
+of half a second or so while the analyzer measures the next. Regions left of the graph (the battery, the clock) don't
+count. Commands go two ways in firmware v1.4-333 (commit 347a1df):
+- **Shell commands** (`status`, `marker`, `frequencies`, `version`) are answered at once by the shell thread, which
+  outranks the drawing. They're sent in the quiet between drawings, so their reply never lands among the regions.
+- **Sweep-thread commands** (`data`, `vbat`, a setting read back) set a flag that breaks off the sweep then running
+  after its current point. They run once the sweep returns. The levels are written point by point as they're
+  measured, so a read that cuts a sweep returns that sweep's first points with the rest of the sweep before, and a max
+  hold merges the cut points. The sweep thread runs a pending command right after a sweep, before drawing it. So these
+  are sent within 20 ms of a sweep's drawing beginning: they run before the next sweep measures anything, that one
+  breaks off at its first point (the point thrown away), and nothing is cut. A `data` gets the sweep whose drawing
+  began.
+- The shell echoes each character at once, so an echo sent during a drawing can land inside a region (its name, its
+  header, its pixels). The parser expects it there and takes it out, the region kept whole.
+- `waitscan N` isn't sent: it's done as the Nth sweep begins to be drawn, that sweep whole then.
+
+When the analyzer isn't sweeping as the live screen shows, the rest of the job goes the paused way, after `status` is
+asked. That's no sweep drawn for three sweeps' time (3 s at least, 5 s until the sweep time is known, learned afresh
+after a setting), or a drawing without end. A paused analyzer whose last sweep broke off draws nothing in its graph.
+One whose last sweep completed (after `waitscan`) redraws it without end.
+
+**Quiet access.** A session holding the analyzer can turn the live screen off for its hold (`picture`, `live` false):
+then a picture after every N sweeps it runs, or every S seconds, and no pausing of the live screen around each
+command.
+
+**Who goes first.** A request that would change the analyzer is let in only when no other program holds it and the
+person at the window isn't keeping it or recording. Otherwise it fails at once with `busy` or `held`, or waits in line
+as long as its `wait` says, the window naming who waits. A session's hold is taken in the same step as the check that
+it's free, so two programs never both hold it. Programs that only look (`status`, `peaks`, a screenshot from a fed
+picture) never wait.
+
+**Paused, then sweeping again.** `waitscan`, `wait`, `scan`, `pause` and a single trigger leave the analyzer paused.
+A session that found it sweeping (its `status` at its first console command) and leaves it paused has it sweeping
+again as it ends: `status`, and on "Paused", `menu 1` (the top menu's PAUSE, a toggle), then `status` again. A keypad
+open refuses `menu 1`, so a number keypad is closed first. It never sends `resume`, which starts the max holds,
+minimum holds and averages over.
+
 ## Bands
 
 A band is two commands, `sweep start <Hz>` and `sweep stop <Hz>`, sent with the live screen paused for a moment (`refresh

@@ -351,11 +351,18 @@ tinysa-screen screenshot --output screen.png
 tinysa-screen record -s 20 --start 2.4G --stop 2.4835G -o wifi.gif   # a given band, then the span put back
 tinysa-screen sweep --start 902M --stop 928M            # set the span (sweep alone reads it)
 tinysa-screen peaks --seconds 30 --json                 # the highest peaks over 30 seconds, read from the screen
+tinysa-screen peaks --until-above -50 --timeout 60      # wait for a signal
+tinysa-screen trace --sweeps 100 --csv > sweeps.csv     # each sweep's levels, as it's drawn
+tinysa-screen send 'marker 1 off' sweeptime             # the analyzer's own console commands
+tinysa-screen session --hold -- ./survey.sh             # a script working through tinySA Screen, holding the tinySA
 tinysa-screen status --json                             # what it sees, for programs
 ```
 
 With the app open, the app does the work and its window says who's recording; without it, the command works on its
-own and shares the analyzer the same way. Results come back as a line of text, or of JSON with `--json`.
+own and shares the analyzer the same way. Results come back as a line of text, or of JSON with `--json`, and a failure
+says its kind (`tinysa-screen: [busy] …`, exit status 3 for "try again later"). `tinysa-screen help COMMAND` gives
+each command's options and examples. For AI agents, `tinysa-screen mcp` is an MCP server
+(`claude mcp add tinysa-screen -- tinysa-screen mcp`).
 
 A GIF from the command line has everything the strip can say, and tinySA Screen's peaks held over the screen as the
 window holds them (Settings › Peak hold), unless told otherwise: `--no-date`, `--no-time`, `--no-elapsed`,
@@ -366,9 +373,10 @@ languages.
 
 ## Working with other programs
 
-A tinySA's USB console talks to one program at a time. tinySA Screen shares it in two ways, and answers programs that
-ask it for GIFs; each takes a few lines in any language. [docs/INTEGRATION.md](docs/INTEGRATION.md) has the details, and
-there are Python helpers in [integrations/python](integrations/python).
+A tinySA's USB console talks to one program at a time. tinySA Screen lets programs work through it (a session), shares
+the analyzer with tools that must own it, and answers programs that ask it for GIFs; each takes a few lines in any
+language. [docs/SESSIONS.md](docs/SESSIONS.md) and [docs/INTEGRATION.md](docs/INTEGRATION.md) have the details, and
+there are Python helpers in [integrations/python](integrations/python), Python's `Session` among them.
 
 - **Borrowing.** A script that needs the analyzer for a while writes its process ID and name to `~/.tinysa-busy`.
   tinySA Screen lets go within about half a second, says who has the analyzer, and takes it back when the file is gone.
