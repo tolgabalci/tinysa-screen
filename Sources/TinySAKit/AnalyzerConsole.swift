@@ -42,8 +42,6 @@ public enum AnalyzerConsole {
     }
   }
 
-  /// Whether a command makes the analyzer sweep before it answers: refused while a keypad is open (it doesn't sweep
-  /// then, and the console would wait for the keypad to close).
   /// Whether a command only reads (the analyzer's levels, frequencies, version): sent again, it does no harm.
   public static func onlyReads(_ line: String) -> Bool {
     let words = line.split(separator: " ")
@@ -55,9 +53,29 @@ public enum AnalyzerConsole {
     }
   }
 
+  /// Whether a command makes the analyzer sweep before it answers: refused while a keypad is open (it doesn't sweep
+  /// then, and the console would wait for the keypad to close).
   public static func waitsForSweeps(_ line: String) -> Bool {
     line.split(separator: " ").first?.lowercased() == "waitscan"
   }
+
+  /// Whether the firmware runs a command in its sweep thread (v1.4-333's CMD_WAIT_MUTEX), not its shell's. Such a
+  /// command waits for the sweep running to break off after its current point, and runs once the sweep returns: sent
+  /// while a sweep is measured, it cuts that sweep short, its first points already in the levels (written in place).
+  /// Sent while a sweep is being drawn, it runs before the next measures anything (that one breaks off at its first
+  /// point, the point thrown away, and starts again). The shell's own (status, marker, frequencies, version, info…)
+  /// answer at once and cut nothing.
+  public static func runsInTheSweepThread(_ line: String) -> Bool {
+    let word = line.split(separator: " ").first?.lowercased() ?? ""
+    return sweepThread.contains(word) || (word.count == 1 && "yivabtkespwodfuqgnzrchx".contains(word))
+  }
+
+  static let sweepThread: Set<String> = [
+    "data", "scan", "hop", "channel", "usart", "ui", "vbat", "sd_list", "sd_delete", "fwupdate", "freq", "zero",
+    "sweep", "pause", "restart", "resume", "recall", "trace", "measure", "usart_cfg", "actual_freq", "freq_corr",
+    "attenuate", "level", "sweeptime", "rbw", "mode", "spur", "avoid", "lna", "direct", "ultra", "calc", "scanraw",
+    "sd_read", "touchcal", "touchtest", "selftest", "capture", "menu",
+  ]
 
   /// How the analyzer refused a command, from its reply: nil when it didn't. "keypad active" while a keypad is open
   /// (firmware v1.4-260 on), "usb disk mode active", "firmware update active", or the command echoed back with "?"

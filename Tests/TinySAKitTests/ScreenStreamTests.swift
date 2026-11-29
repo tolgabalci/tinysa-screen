@@ -129,3 +129,42 @@ extension ScreenStreamTests {
     XCTAssertEqual(parsed.texts.joined(), "\r\n\r\n\r\n")
   }
 }
+
+extension ScreenStreamTests {
+  /// A command sent while a sweep is drawn is echoed at once by the analyzer's shell, which outranks the drawing: the
+  /// echo can land in the middle of a region, its pixels or its header. Expected, it's taken out: the region kept whole,
+  /// the echo coming as text before it, and nothing skipped. Unexpected, the region is lost as before.
+  func testAnEchoInsideARegionIsTakenOut() {
+    let pixels: [UInt8] = (0..<24).map { UInt8($0) }
+    let region = Self.bulk(x: 40, y: 10, width: 4, height: 3, pixels: pixels)
+    let echo = Array("data 2\r\n".utf8)
+    for at in [3, 9, 20, region.count - 4] {  // in its name, its header, its pixels, before its prompt
+      var damaged = region
+      damaged.insert(contentsOf: echo, at: at)
+      var stream = ScreenStream(size: .ultra)
+      stream.expectedEcho = echo
+      var got: [ScreenStream.Event] = []
+      for piece in [damaged.prefix(11), damaged.dropFirst(11)] { stream.feed(piece) { got.append($0) } }
+      stream.feed(Array("-7.9e+01\r\nch> ".utf8)) { got.append($0) }
+      let regions = got.filter { if case .bulk = $0 { return true } else { return false } }
+      XCTAssertEqual(regions, [.bulk(x: 40, y: 10, width: 4, height: 3, pixels: pixels[...])], "echo at \(at)")
+      let text = got.compactMap { event -> String? in if case let .text(text) = event { return text } else { return nil } }
+      XCTAssertEqual(text.joined(), "data 2\r\n-7.9e+01\r\nch> ", "echo at \(at)")
+      XCTAssertEqual(stream.skipped, 0, "echo at \(at)")
+      XCTAssertNil(stream.expectedEcho, "taken")
+    }
+    // Between regions it's text as ever, and expected no longer.
+    var stream = ScreenStream(size: .ultra)
+    stream.expectedEcho = echo
+    var texts: [String] = []
+    stream.feed(region + echo + region) { if case let .text(text) = $0 { texts.append(text) } }
+    XCTAssertEqual(texts, ["data 2\r\n"])
+    XCTAssertNil(stream.expectedEcho)
+    // Not expected: lost with the region.
+    var damaged = region
+    damaged.insert(contentsOf: echo, at: 20)
+    let parsed = events([damaged + region])
+    XCTAssertEqual(parsed.regions, 1)
+    XCTAssertGreaterThan(parsed.skipped, 0)
+  }
+}

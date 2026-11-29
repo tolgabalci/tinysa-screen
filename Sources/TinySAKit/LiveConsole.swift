@@ -46,6 +46,9 @@ public struct Bursts: Equatable, Sendable {
   /// When the burst being drawn now began.
   public var drawingSince: Date? { current?.start }
 
+  /// Bursts begun so far, the one being drawn among them: its number, which `count` reaches once it's over.
+  public var started: Int { count + (drawing ? 1 : 0) }
+
   /// The analyzer's settings changed (a span, a sweep time): how long a sweep takes is learned afresh.
   public mutating func settingsChanged() { intervals.removeAll() }
 

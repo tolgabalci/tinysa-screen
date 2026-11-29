@@ -202,8 +202,10 @@ averages over.
 **Over the live screen.** With the window open and the analyzer sweeping, a job that only reads goes over the live
 screen: `waitscan`, `data`, `frequencies`, `status`, `vbat`, and a setting read back with the command alone (`rbw`,
 `sweep`). The window and its GIFs then get every sweep, and `waitscan N` is answered from the sweeps drawn: nothing is
-sent, so the analyzer keeps sweeping. A job with any setting in it goes the paused way, the live screen off around it.
-A setting redraws the screen, and its reply would be lost among the drawing. So:
+sent, so the analyzer keeps sweeping. The reads the analyzer answers between sweeps (`data`, `vbat`, a setting read
+back) are sent just as a sweep's drawing begins: they run before the next sweep starts, so none cuts a sweep short,
+and `data` gives that sweep's levels whole. A job with any setting in it goes the paused way, the live screen off
+around it. A setting redraws the screen, and its reply would be lost among the drawing. So:
 - Send the settings as a job of their own, and the sweeps (`waitscan 1`, `data 2`) as others.
 - A `waitscan` in the same job as a setting is sent to the analyzer, which then stays paused, as the firmware leaves
   it. The session's later commands go the paused way too, with a picture at its rate, until the analyzer sweeps again

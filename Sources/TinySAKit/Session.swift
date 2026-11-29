@@ -1071,13 +1071,17 @@ public final class Session {
   }
 
   /// Another program's commands with the live screen on and the analyzer sweeping (unpaused), so the window, its GIFs
-  /// and the program's own get every sweep without a capture. Each is sent in the quiet just after a sweep is drawn
-  /// (the analyzer measuring the next, drawing nothing), its echo and reply read from the live screen's text. A command
-  /// that waits for the sweep (`data`, `sweep`...) runs in the analyzer's sweep thread, cutting short the sweep just
-  /// begun, so it never lands among the regions. `waitscan N` is answered from the sweeps drawn, nothing sent. A `data`
-  /// read waits for a sweep drawn since the last read (the analyzer gives its last whole sweep's levels), its times that
-  /// sweep's: t0 when it began, t1 when it ended (its drawing began). The run, and where a reply was lost (the rest
-  /// then goes the paused way), or nil.
+  /// and the program's own get every sweep without a capture, its echo and reply read from the live screen's text.
+  /// - The shell's own commands (status, marker, frequencies, version…) are sent in the quiet between sweeps' drawings:
+  ///   answered at once, their replies never among the regions.
+  /// - Those the firmware runs in its sweep thread (`data`, `vbat`, a setting read back) are sent as a sweep's drawing
+  ///   begins: they run after it, before the next sweep measures anything, so no sweep is cut short (sent while one
+  ///   measures, it would be, its first points in the levels and on the screen). Their echo may land in a region,
+  ///   taken out of it again (`ScreenStream.expectedEcho`).
+  /// - `waitscan N` is answered from the sweeps drawn, nothing sent: done as the Nth begins to be drawn, whole then.
+  /// - A `data` read gets a sweep not read before, the one whose drawing begins (the analyzer gives its levels whole),
+  ///   with that sweep's times: t0 when it began, t1 when it ended (its drawing began).
+  /// The run, and where a reply was lost (the rest then goes the paused way), or nil.
   private func runConsoleLive(_ lines: [String], keepGoing: Bool = false) throws -> (ConsoleRun, Int?) {
     guard let port, let screen else { throw Failure.noAnswer }
     var run = ConsoleRun()
@@ -1087,12 +1091,19 @@ public final class Session {
       run.refused[i] = (code, reason)
       return !keepGoing
     }
-    // The sweep drawn last is new for a read, unless it was read before.
-    var readAfter = max(bursts.count - (bursts.drawing ? 0 : 1), lastReadSweep)
+    // Sweeps by the number each burst gets as it begins (`Bursts.started`): the one drawn last, or being drawn, is new
+    // for a read unless it was read before.
+    var readAfter = max(bursts.started - 1, lastReadSweep)
     /// Not sweeping as the live screen can show: no sweep drawn for a few sweeps' time (paused some other way, on its
     /// own screen say: it draws nothing in its graph then), or drawing without end (sweeps too fast to tell apart).
     /// The rest then goes the paused way.
     func notSweeping(since start: Date) -> Bool { bursts.quiet(since: start) || bursts.endless() }
+    /// A sweep's drawing just begun, a sweep after `sweep`: a command for the sweep thread sent now runs between that
+    /// sweep and the next, cutting nothing (`AnalyzerConsole.runsInTheSweepThread`).
+    func drawingBegun(after sweep: Int) -> Bool {
+      guard bursts.drawing, bursts.started > sweep, let since = bursts.drawingSince else { return false }
+      return Date().timeIntervalSince(since) < Self.sendWithin
+    }
     for (i, line) in lines.enumerated() {
       let word = line.split(separator: " ").first?.lowercased() ?? ""
       if analyzerPaused { return (run, i) }  // said paused (its `status`): the rest the paused way
@@ -1101,47 +1112,58 @@ public final class Session {
         continue
       }
       if word == "waitscan" {
-        // N sweeps drawn from now: one being drawn ended before, so it isn't one of them.
+        // N sweeps from now, each whole once its drawing begins (one being drawn ended before it was asked).
         let count = max(1, Int(line.split(separator: " ").dropFirst().first ?? "1") ?? 1)
-        let target = bursts.count + count + (bursts.drawing ? 1 : 0)
+        let target = bursts.started + count
         let t0 = Date()
         let swept = try streamUntil(timeout: AnalyzerConsole.timeout(for: line)) {
-          bursts.count >= target || notSweeping(since: t0)
+          bursts.started >= target || notSweeping(since: t0)
         }
-        guard swept, bursts.count >= target else {
+        guard swept, bursts.started >= target else {
           // No sweep drawn: the rest the paused way, this waitscan sent there (it wasn't here), which has it sweep.
           return (run, i)
         }
-        run.sent.append(ConsoleRun.Sent(command: line, reply: "", t0: t0, t1: bursts.last?.start ?? Date()))
-        readAfter = max(bursts.count - 1, lastReadSweep)  // the sweep it waited for is new for a read
+        let ended = bursts.drawingSince ?? bursts.last?.start ?? Date()
+        run.sent.append(ConsoleRun.Sent(command: line, reply: "", t0: t0, t1: ended))
+        readAfter = max(target - 1, lastReadSweep)  // the sweep it waited for is new for a read
         continue
       }
       let reads = word == "data"
-      if reads {
-        // A sweep drawn since the last read, and drawn whole; none: the rest the paused way, this read sent there.
-        let asked = Date()
-        let drawn = try streamUntil(timeout: 30) {
-          (bursts.count > readAfter && !bursts.drawing) || notSweeping(since: asked)
+      if AnalyzerConsole.runsInTheSweepThread(line) {
+        // For the sweep thread: sent as a sweep's drawing begins (for a read, one not read yet), it runs before the next
+        // sweep measures anything, so none is cut short, and a read's levels are that sweep's, whole. None begun in
+        // time: the rest the paused way, this one sent there.
+        let after = reads ? readAfter : bursts.started - 1
+        if !drawingBegun(after: after) {
+          let begun = bursts.started
+          let asked = Date()
+          let ready = try streamUntil(timeout: 30) {
+            drawingBegun(after: max(after, begun)) || notSweeping(since: asked)
+          }
+          guard ready, drawingBegun(after: max(after, begun)) else { return (run, i) }
         }
-        guard drawn, bursts.count > readAfter, !bursts.drawing else { return (run, i) }
+        stream?.expectedEcho = Array((line + "\r\n").utf8)  // echoed at once, maybe in the middle of a region
       } else {
-        _ = try streamUntil(timeout: 2) { !bursts.drawing || bursts.endless() }  // between sweeps
+        // For the shell, answered at once: sent between sweeps' drawings, its reply not among the regions.
+        _ = try streamUntil(timeout: 2) { !bursts.drawing || bursts.endless() }
         if bursts.endless() { return (run, i) }
       }
-      let (sweep, sweepBefore, readSweep) = (bursts.last, bursts.before, bursts.count)
+      // The sweep a read gets: the one whose drawing began, from the drawing before it (its measuring began) to its own.
+      let (sweepBegan, sweepEnded, readSweep) = (bursts.last?.end, bursts.drawingSince, bursts.started)
       let t0 = Date()
       liveReply = LiveReply(command: line)
       liveAnswer = nil
       try port.write(line + "\r")
       let answered = try streamUntil(timeout: AnalyzerConsole.timeout(for: line)) { liveAnswer != nil }
+      stream?.expectedEcho = nil
       let reply = liveAnswer
       liveReply = nil
       liveAnswer = nil
       guard answered, let reply else { return (run, i) }
       var sent = ConsoleRun.Sent(command: line, reply: reply, t0: t0, t1: Date())
-      if reads, let sweep {
-        sent.t0 = sweepBefore?.end ?? t0
-        sent.t1 = sweep.start
+      if reads {
+        sent.t0 = sweepBegan ?? t0
+        sent.t1 = sweepEnded ?? t0
       }
       if reads {
         lastReadSweep = readSweep
@@ -1157,6 +1179,10 @@ public final class Session {
     }
     return (run, nil)
   }
+
+  /// How soon after a sweep's drawing begins a command for the sweep thread is sent: still within the drawing (the
+  /// next sweep not begun), however short it is.
+  static let sendWithin: TimeInterval = 0.02
 
   /// What a program's command, answered, says of the analyzer: paused or sweeping, the span known or not any more.
   /// The sweeps it waited for (`waitscan N`).
