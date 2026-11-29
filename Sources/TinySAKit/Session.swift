@@ -194,7 +194,9 @@ public final class Session {
   /// each with its own time limit, stopping at one the analyzer refuses; waiting for them (not on the main thread). Work
   /// that hasn't started within `timeout` is taken back; started, it's waited for. While a program feeds the pictures,
   /// sent by borrowing the analyzer from it.
-  public func console(_ lines: [String], timeout: TimeInterval = 30) -> Result<ConsoleRun, AnalyzerError> {
+  public func console(_ lines: [String], timeout: TimeInterval = 30, keepGoing: Bool = false)
+    -> Result<ConsoleRun, AnalyzerError>
+  {
     let finished = DispatchSemaphore(value: 0)
     let result = ConsoleBox()
     let id = UUID()
@@ -202,7 +204,7 @@ public final class Session {
       jobs.append(
         (
           id,
-          .console(lines) { outcome in
+          .console(lines, keepGoing: keepGoing) { outcome in
             result.set(outcome)
             finished.signal()
           }
@@ -305,9 +307,10 @@ public final class Session {
   private enum Job {
     case sweep(SweepRange?, @Sendable (Result<SweepChange, AnalyzerError>) -> Void)
     case commands([String], @Sendable (Result<[String], AnalyzerError>) -> Void)
-    /// Another program's commands (`console`): each its own time limit, stopping at a refusal. Not held back while a
-    /// keypad is open (a touch on its keys is how a program closes it): `waitscan` alone is.
-    case console([String], @Sendable (Result<ConsoleRun, AnalyzerError>) -> Void)
+    /// Another program's commands (`console`): each its own time limit, stopping at a refusal (or, keeping going,
+    /// each refusal noted and the rest sent). Not held back while a keypad is open (a touch on its keys is how a
+    /// program closes it): `waitscan` alone is.
+    case console([String], keepGoing: Bool, @Sendable (Result<ConsoleRun, AnalyzerError>) -> Void)
     /// The analyzer's screen as it is at this point in the work queued before (`capture rle`).
     case capture(@Sendable (Result<Snapshot, AnalyzerError>) -> Void)
 
@@ -315,7 +318,7 @@ public final class Session {
       switch self {
       case let .sweep(_, done): done(.failure(.unavailable(reason)))
       case let .commands(_, done): done(.failure(.unavailable(reason)))
-      case let .console(_, done): done(.failure(.unavailable(reason)))
+      case let .console(_, _, done): done(.failure(.unavailable(reason)))
       case let .capture(done): done(.failure(.unavailable(reason)))
       }
     }
@@ -358,8 +361,15 @@ public final class Session {
   /// Whether a program left the analyzer paused (`pause` sent, no `resume` since).
   public var paused: Bool { lock.locked { analyzerPaused } }
   private var lastPicture = Date.distantPast
-  /// Live wanted now: asked for, and the analyzer not paused by a program.
-  private var liveNow: Bool { lock.locked { wantsLive } && !analyzerPaused }
+  /// Live wanted now: asked for, and the analyzer not paused by a program, nor its holder having asked for quiet.
+  private var liveNow: Bool { lock.locked { wantsLive && !quietAsked } && !analyzerPaused }
+  private var quietAsked = false
+
+  /// The holder asked for the live screen off (`picture` live false): pictures by the rate instead, recordings too.
+  public var quiet: Bool {
+    get { lock.locked { quietAsked } }
+    set { lock.locked { quietAsked = newValue } }
+  }
   /// Bytes read and not yet used (replies before the live screen starts).
   private var pending: [UInt8] = []
   private var dirty = false
@@ -564,6 +574,9 @@ public final class Session {
       self.screen = screen
       deviceSource = [model, Self.shortVersion(version)].filter { !$0.isEmpty }.joined(separator: " · ")
       analyzerPaused = false
+      streamWorks = nil  // this connection's firmware: the live screen looked for afresh
+      streamOff = false
+      resumeAt = nil
       if liveNow {
         mode = try startStream() ? .stream : .poll
       } else {
@@ -645,12 +658,18 @@ public final class Session {
           return
         }
       }
+      // The live screen back on after a job, no other having come meanwhile.
+      if mode == .stream, streamOff, let resumeAt, Date() >= resumeAt, lock.locked({ jobs.isEmpty }) {
+        try resumeStream()
+      }
       // Live wanted again (a request needing pictures, the analyzer resumed), or not any more.
       if mode == .quiet, liveNow {
         try goLive()
       } else if mode == .stream, !liveNow {
         try pauseStream()
         mode = .quiet
+        streamOff = false
+        resumeAt = nil
       }
       switch mode {
       case .quiet:
@@ -795,7 +814,7 @@ public final class Session {
   private func checkStream() throws {
     let now = Date()
     guard now.timeIntervalSince(lastSkipCheck) >= 1, now.timeIntervalSince(lastTap) >= 0.5, touchHeld == nil,
-      let stream, let port
+      !streamOff, let stream, let port
     else { return }
     lastSkipCheck = now
     if let probeSent {
@@ -820,7 +839,8 @@ public final class Session {
   /// The live screen off, and whatever was still on its way drawn, up to the echo of `refresh off`: a clean console for
   /// commands.
   private func pauseStream() throws {
-    guard let port, let screen else { return }
+    guard let port, let screen, !streamOff else { return }
+    streamOff = true
     try port.write("refresh off\r")
     let deadline = Date() + 1
     var seen = ""
@@ -839,7 +859,25 @@ public final class Session {
     guard let screen else { return }
     try Capture.apply(capture(screen.size), to: screen)
     changed()
+    streamOff = false
+    resumeAt = nil
     if try !startStream() { mode = .poll }
+  }
+
+  /// The live screen off for jobs (`pauseStream`), and when it comes on again unless another job comes first.
+  private var streamOff = false
+  private var resumeAt: Date?
+  /// How long the live screen stays off after a job: another program's next command usually comes within it (its
+  /// reply read, the next sent), and then costs no capture and no `refresh on` before it.
+  static let holdOff: TimeInterval = 0.4
+
+  /// After a job: the live screen back on a moment later, when no other job came meanwhile (`pump`).
+  private func holdStream() throws {
+    guard liveNow else {
+      try resumeStream()
+      return
+    }
+    resumeAt = Date() + Self.holdOff
   }
 
   // MARK: Jobs
@@ -856,7 +894,7 @@ public final class Session {
         switch job {
         case let .sweep(target, done): done(.success(try changeSweep(target)))
         case let .commands(lines, done): done(.success(try run(lines)))
-        case let .console(lines, done): done(.success(try runConsole(lines)))
+        case let .console(lines, keepGoing, done): done(.success(try runConsole(lines, keepGoing: keepGoing)))
         case let .capture(done): done(.success(try captureNow()))
         }
       } catch {
@@ -881,23 +919,30 @@ public final class Session {
     var replies: [String] = []
     for line in lines { replies.append(try command(line)) }
     if mode == .stream {
-      try resumeStream()
+      try holdStream()
     } else {
       changed()
     }
     return replies
   }
 
-  /// Another program's commands, the live screen paused meanwhile: each one's reply and times, up to a refusal.
-  private func runConsole(_ lines: [String]) throws -> ConsoleRun {
+  /// Another program's commands, the live screen paused meanwhile: each one's reply and times, up to a refusal (or,
+  /// keeping going, every one sent, each refusal noted).
+  private func runConsole(_ lines: [String], keepGoing: Bool = false) throws -> ConsoleRun {
     guard let screen else { throw Failure.noAnswer }
     if mode == .stream { try pauseStream() }
     var run = ConsoleRun()
     var swept = 0
+    /// A command not done, or refused: the run stops there, unless it keeps going.
+    func refused(_ i: Int, _ code: ControlReply.Code, _ reason: String) -> Bool {
+      if run.stopped == nil, !keepGoing { run.stopped = (i, code, reason) }
+      run.refused[i] = (code, reason)
+      return !keepGoing
+    }
     for (i, line) in lines.enumerated() {
       if AnalyzerConsole.waitsForSweeps(line), ScreenState.of(screen.snapshot()).isKeypad {
-        run.stopped = (i, .keypad, "A keypad is open on the tinySA: it doesn't sweep, so \"\(line)\" isn't sent")
-        break
+        if refused(i, .keypad, "A keypad is open on the tinySA: it doesn't sweep, so \"\(line)\" isn't sent") { break }
+        continue
       }
       let t0 = Date()
       let reply: String
@@ -906,13 +951,13 @@ public final class Session {
       } catch Failure.noAnswer {
         // No prompt in time: the console found again (a return, its prompt), and the session goes on.
         try findPrompt()
-        run.stopped = (i, .timeout, "No answer to \"\(line)\" within \(Int(AnalyzerConsole.timeout(for: line))) s")
-        break
+        if refused(i, .timeout, "No answer to \"\(line)\" within \(Int(AnalyzerConsole.timeout(for: line))) s") { break }
+        continue
       }
       run.sent.append(ConsoleRun.Sent(command: line, reply: reply, t0: t0, t1: Date()))
       if let refusal = AnalyzerConsole.refusal(reply, to: line) {
-        run.stopped = (i, refusal.code, refusal.reason)
-        break
+        if refused(i, refusal.code, refusal.reason) { break }
+        continue
       }
       switch line.split(separator: " ").first?.lowercased() {
       case "pause": analyzerPaused = true
@@ -927,9 +972,11 @@ public final class Session {
     switch mode {
     case .stream:
       if liveNow {
-        try resumeStream()
+        try holdStream()
       } else {
         mode = .quiet  // paused by the program: no live screen against its endless redraw
+        streamOff = false
+        resumeAt = nil
         try takePicture()  // where it stopped
       }
     case .quiet:
@@ -977,7 +1024,9 @@ public final class Session {
     switch mode {
     case .stream:
       try pauseStream()
-      try resumeStream()  // a whole capture, then the live screen on again
+      try Capture.apply(capture(screen.size), to: screen)  // the screen as the work before left it
+      changed()
+      try holdStream()
     case .quiet:
       try takePicture()
     case .poll:
@@ -1020,15 +1069,22 @@ public final class Session {
     return range
   }
 
+  /// Whether this connection's firmware has the live screen, once known: the 0.3 s look for "refresh?" is made once.
+  private var streamWorks: Bool?
+
   /// Turns the live screen on: false on firmware without it ("refresh?").
   private func startStream() throws -> Bool {
     guard let port, let screen else { return false }
     pending.removeAll()
     try port.write("refresh on\r")
-    let reply = try readFor(0.3)
-    if String(decoding: reply, as: UTF8.self).contains("refresh?") {
-      pending.removeAll()
-      return false
+    if streamWorks != true {
+      let reply = try readFor(0.3)
+      if String(decoding: reply, as: UTF8.self).contains("refresh?") {
+        pending.removeAll()
+        streamWorks = false
+        return false
+      }
+      streamWorks = true
     }
     stream = ScreenStream(size: screen.size)
     skippedSeen = 0

@@ -38,9 +38,10 @@ enum CommandLineTool {
                                         a line each time a peak appears, rises to a new high or leaves the hold
       tinysa-screen status [--json]     what tinySA Screen sees: the analyzer, a program feeding pictures, the
                                         seconds it keeps
-      tinysa-screen send COMMAND... [--json]
+      tinysa-screen send COMMAND... [--keep-going] [--json]
                                         the analyzer's console commands, as typed there ("sweep", "marker 1 on"),
-                                        in order, stopping at one it refuses: each one's reply
+                                        in order, stopping at one it refuses (--keep-going: each sent, each
+                                        refusal on its own reply): each one's reply
       tinysa-screen send --stdin [--name NAME] [--purpose TEXT] [--hold] [--wait S] [--show]
                                         a session: a command a line (or a request as JSON: {"command":"screenshot",
                                         "output":"x.png","ref":"s1"}), a line of JSON back for each, until the input
@@ -188,6 +189,7 @@ enum CommandLineTool {
           return fail("--peak-hold needs seconds (0 for until cleared)")
         }
         request.peakHold = seconds
+      case "--keep-going": request.keepGoing = true
       case "--follow": request.follow = true
       case "--events": request.events = true
       case "--caption":
@@ -454,9 +456,40 @@ enum CommandLineTool {
 
     var number = 0
     var endRef: String?
-    while let text = readLine(strippingNewline: true).map({ $0.trimmingCharacters(in: .whitespaces) }) {
+    let input = InputLines()
+    while let text = input.next().map({ $0.trimmingCharacters(in: .whitespaces) }) {
       number += 1
       if text.isEmpty { continue }
+      // Console commands already waiting with this one (sent together) go to the analyzer as one job, each still
+      // answered on its own, by its line's number: one pause of the live screen for them all.
+      if !text.hasPrefix("{") {
+        var batch = [(text: text, number: number)]
+        while batch.count < 50, let more = input.peek()?.trimmingCharacters(in: .whitespacesAndNewlines), !more.isEmpty,
+          !more.hasPrefix("{")
+        {
+          _ = input.next()
+          number += 1
+          batch.append((more, number))
+        }
+        if batch.count > 1 {
+          var request = ControlRequest(command: "send", lines: batch.map(\.text))
+          request.keepGoing = true
+          request.name = name
+          request.session = sessionID
+          request.wait = options.wait
+          let asked = request
+          let reply: ControlReply
+          if let mine = own {
+            reply = mine.automation.handle(asked) { interrupted.isSet }
+          } else {
+            reply =
+              (try? ControlClient.send(asked, timeout: answerTime(asked)))
+              ?? .failure("tinySA Screen closed during the session", code: .unanswered)
+          }
+          for (i, line) in batch.enumerated() { out.line(reply.part(i, ref: String(line.number))) }
+          continue
+        }
+      }
       var request: ControlRequest
       if text.hasPrefix("{") {
         switch ControlRequest.parse(text) {
@@ -538,6 +571,7 @@ enum CommandLineTool {
     "speed": "--speed", "fps": "--fps", "minPlaying": "--min-playing", "peaks": "--peaks or --no-peaks", "id": "--id",
     "elapsed": "--no-elapsed", "progress": "--no-progress", "speedIndicator": "--no-speed", "caption": "--caption",
     "follow": "--follow", "events": "--events", "peakHold": "--peak-hold", "closeAtEnd": "--close-after",
+    "keepGoing": "--keep-going",
   ]
 
   /// Options that take a value (the word after them is theirs, not a command).
@@ -988,5 +1022,58 @@ final class Flag: @unchecked Sendable {
     lock.lock()
     value = true
     lock.unlock()
+  }
+}
+
+/// The standard input, a line at a time, read whole: which lines are already there (sent together) is known, so a
+/// session can send them on as one job.
+final class InputLines {
+  private var bytes: [UInt8] = []
+  private var ended = false
+
+  /// The next line, waited for; nil at the input's end (a last line without its newline counts).
+  func next() -> String? {
+    while true {
+      if let line = take() { return line }
+      if ended {
+        guard !bytes.isEmpty else { return nil }
+        defer { bytes.removeAll() }
+        return String(decoding: bytes, as: UTF8.self)
+      }
+      fill(waiting: true)
+    }
+  }
+
+  /// The next line if it's here already (read, or waiting in the pipe), without taking it or waiting.
+  func peek() -> String? {
+    if let newline = bytes.firstIndex(of: UInt8(ascii: "\n")) { return String(decoding: bytes[..<newline], as: UTF8.self) }
+    guard !ended else { return nil }
+    fill(waiting: false)
+    guard let newline = bytes.firstIndex(of: UInt8(ascii: "\n")) else { return nil }
+    return String(decoding: bytes[..<newline], as: UTF8.self)
+  }
+
+  private func take() -> String? {
+    guard let newline = bytes.firstIndex(of: UInt8(ascii: "\n")) else { return nil }
+    let line = String(decoding: bytes[..<newline], as: UTF8.self)
+    bytes.removeFirst(newline + 1)
+    return line.hasSuffix("\r") ? String(line.dropLast()) : line
+  }
+
+  /// What's in the pipe: waited for, or only what's there now.
+  private func fill(waiting: Bool) {
+    var poller = pollfd(fd: 0, events: Int16(POLLIN), revents: 0)
+    guard waiting || poll(&poller, 1, 0) > 0 else { return }
+    var buffer = [UInt8](repeating: 0, count: 1 << 16)
+    while true {
+      let n = read(0, &buffer, buffer.count)
+      if n < 0, errno == EINTR { continue }
+      if n <= 0 {
+        ended = true
+        return
+      }
+      bytes += buffer[0..<n]
+      return
+    }
   }
 }

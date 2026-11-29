@@ -578,6 +578,39 @@ final class SessionsTests: XCTestCase {
     XCTAssertTrue(automation.sessions.all.isEmpty)
   }
 
+  /// Quiet access: the session holding the analyzer turns the live screen off for its hold (pictures by its rate), the
+  /// window saying so; it ends with the hold. Nobody else can.
+  func testTheHolderTurnsTheLiveScreenOff() {
+    let session = Session()
+    let automation = Automation(session: session, isApp: true, version: "test")
+    let looker = automation.openLocalSession(name: "logger.py", pid: 1, purpose: nil, hold: false)
+    defer { automation.closeLocalSession(looker) }
+    var quiet = ControlRequest(command: "picture", sweeps: 1)
+    quiet.live = false
+    XCTAssertEqual(automation.handle(quiet).code, "usage", "not in a session")
+    quiet.session = looker
+    XCTAssertEqual(automation.handle(quiet).code, "usage", "not holding it")
+    let holder = automation.openLocalSession(name: "record.py", pid: 2, purpose: "step 1", hold: true)
+    defer { automation.closeLocalSession(holder) }
+    quiet.session = holder
+    let reply = automation.handle(quiet)
+    XCTAssertTrue(reply.ok, reply.error ?? "")
+    XCTAssertEqual(reply.live, false)
+    XCTAssertEqual(reply.sweeps, 1)
+    XCTAssertTrue(session.quiet)
+    XCTAssertTrue(
+      TitleBar.subtitle(recordingFor: [], using: automation.sessions.all, keptByPerson: false)
+        .contains("Live screen off for it"))
+    var letGo = ControlRequest(command: "hold")
+    letGo.session = holder
+    letGo.hold = false
+    XCTAssertTrue(automation.handle(letGo).ok)
+    XCTAssertFalse(session.quiet, "it ends with the hold")
+    var live = quiet
+    live.live = true
+    XCTAssertEqual(automation.handle(live).code, "usage", "no longer the holder")
+  }
+
   /// Which of a session's requests run beside its console work: none that use the console (a recording's own span is
   /// set through it, a screenshot shows the screen as the commands before it left it), nor what must stay in order.
   func testWhatRunsBesideTheConsoleWork() {

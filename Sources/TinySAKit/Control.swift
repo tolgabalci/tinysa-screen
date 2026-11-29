@@ -63,6 +63,11 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   public var closeAtEnd: Bool?
   /// The program's own name for the request, given back in its reply: to pair them by, never by their order.
   public var ref: String?
+  /// For send: every command sent, a refusal noted on its own reply, rather than stopping at the first (read batches).
+  public var keepGoing: Bool?
+  /// For picture, from the session holding the analyzer: false turns the live screen off for the hold (a picture by
+  /// `sweeps` or `every` instead: no pausing of it around each command), true back on.
+  public var live: Bool?
 
   public init(
     command: String, seconds: Double? = nil, output: String? = nil, scale: Int? = nil, date: Bool? = nil,
@@ -106,9 +111,9 @@ extension ControlRequest {
     "screenshot": ["output", "scale", "peaks"],
     "sweep": ["start", "stop"],
     "peaks": ["seconds", "count", "follow", "events", "peakHold"],
-    "send": ["lines"],
+    "send": ["lines", "keepGoing"],
     "escape": [],
-    "picture": ["sweeps", "every"],
+    "picture": ["sweeps", "every", "live"],
     "session": ["hold", "purpose", "closeAtEnd"],
     "hold": ["hold"],
     "purpose": ["purpose"],
@@ -328,7 +333,9 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public var t1: Double?
 
   // Picture
-  /// The picture rate now (for picture), and how long the last picture took when there's no live screen, in seconds.
+  /// The picture rate now (for picture), whether the live screen is on for the holder, and how long the last picture
+  /// took when there's no live screen, in seconds.
+  public var live: Bool?
   public var sweeps: Int?
   public var every: Double?
   public var pictureSeconds: Double?
@@ -396,6 +403,29 @@ public struct ControlReply: Codable, Equatable, Sendable {
 
     /// Whether the same request can work if asked again later, as is: what a program waits and retries on.
     public var retryable: Bool { [.busy, .held, .keypad, .timeout].contains(self) }
+  }
+
+  /// One command's reply out of a batch's (`send` keeping going: a reply for every command), as its own send would
+  /// have had it, with `ref`. A batch that failed as a whole fails each command alike.
+  public func part(_ i: Int, ref: String) -> ControlReply {
+    guard let replies, i < replies.count else {
+      var failed = ok ? ControlReply.failure("No reply for this command", code: .failed) : self
+      failed.replies = nil
+      failed.ref = ref
+      return failed
+    }
+    let mine = replies[i]
+    var reply = ControlReply(ok: mine.code == nil)
+    reply.ref = ref
+    reply.replies = [mine]
+    reply.t0 = mine.t0
+    reply.t1 = mine.t1
+    if let code = mine.code {
+      reply.code = code
+      reply.error = mine.error
+      reply.command = mine.command
+    }
+    return reply
   }
 
   /// The session protocol's version, in each hello: a program can tell what it talks to.
@@ -467,6 +497,11 @@ public struct CommandReply: Codable, Equatable, Sendable {
   /// When it went to the analyzer, and when its prompt came back: the Mac's time, seconds since 1970 (to the ms).
   public var t0: Double?
   public var t1: Double?
+  /// A setting read back (the command alone): what it's set to, the usage line before it left out ("300kHz" for rbw).
+  public var value: String?
+  /// Why the analyzer refused it (keepGoing: each refusal on its own reply).
+  public var code: String?
+  public var error: String?
 
   public init(command: String, reply: String, t0: Double? = nil, t1: Double? = nil) {
     self.command = command

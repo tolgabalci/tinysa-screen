@@ -576,16 +576,16 @@ public final class Automation: @unchecked Sendable {
     return (files, sent)
   }
 
-  /// The session that may have left the analyzer paused: it sent `pause` or `waitscan` (which pauses it again once its
-  /// sweeps are done), and no `resume` since. Started again as it ends, so the window isn't left with a still analyzer.
-  private var pausedBy: UUID?
+  /// Whether the analyzer swept as each session first sent it commands (its own `status`, asked then): a session that
+  /// leaves it paused (pause, waitscan, wait, scan, a single trigger, the PAUSE key) has it sweeping again as it ends;
+  /// one the person (or a program before) had paused is left so.
+  private var sweepingAtStart: [UUID: Bool] = [:]
 
   /// The analyzer sweeping again as a session that paused it ends, its traces kept: `menu 1` (the top menu's PAUSE, a
   /// toggle) only once `status` says Paused, never `resume` (which starts the max holds and averages over). A number
   /// keypad open refuses it: closed first (its erase key changes nothing). A name's keypad is left alone, and said.
   private func restartIfPaused(by id: UUID, name: String?) {
-    guard lock.locked({ pausedBy == id }) else { return }
-    lock.locked { pausedBy = nil }
+    guard lock.locked({ sweepingAtStart.removeValue(forKey: id) }) == true else { return }
     func status() -> String? {
       guard case .success(let run) = session.console(["status"]), run.stopped == nil else { return nil }
       return run.sent.first?.reply
@@ -655,7 +655,9 @@ public final class Automation: @unchecked Sendable {
   /// The analyzer kept from programs that ask to borrow it (`~/.tinysa-busy`) while a session holds it, the app's
   /// window open or not: the borrower waits, and the holder is told it's asked for.
   private func syncHold() {
-    session.keepsAnalyzer = sessions.holder != nil
+    let holder = sessions.holder
+    session.keepsAnalyzer = holder != nil
+    session.quiet = holder?.quiet == true  // a holder's quiet ends with its hold
   }
 
   /// Programs that asked to borrow the analyzer, told to each session holding it once each: (process, session).
@@ -725,13 +727,30 @@ public final class Automation: @unchecked Sendable {
   /// How often a picture is taken while there's no live screen: set with sweeps or every (either, both, or 0 and 0
   /// for never), or just read. The reply says the rate and what the last picture cost.
   private func picture(_ request: ControlRequest) -> ControlReply {
+    if let live = request.live {
+      let mine = request.session.flatMap(UUID.init(uuidString:))
+      guard let mine, let holder = sessions.holder, holder.id == mine else {
+        return .failure("live: the live screen is the holder's to turn off, in a session that holds the analyzer", code: .usage)
+      }
+      _ = sessions.update(mine) { $0.quiet = !live }
+      syncHold()
+    }
     if request.sweeps != nil || request.every != nil {
       if let sweeps = request.sweeps, sweeps < 0 { return .failure("sweeps: 0 or more", code: .usage) }
       if let every = request.every, every < 0 { return .failure("every: 0 or more seconds", code: .usage) }
       session.pictureRate = (request.sweeps ?? 0, request.every ?? 0)
     }
+    if request.live == false, let holder = sessions.holder {
+      let rate = session.pictureRate
+      let pictures =
+        rate.sweeps > 0
+        ? (rate.sweeps == 1 ? "a picture after each of its sweeps" : "a picture every \(rate.sweeps) of its sweeps")
+        : rate.seconds > 0 ? "a picture every \(rate.seconds.formatted()) s" : "no pictures"
+      announce?("Live screen off while \(holder.name) holds the tinySA: \(pictures)")
+    }
     var reply = ControlReply(ok: true)
     let rate = session.pictureRate
+    reply.live = !session.quiet
     reply.sweeps = rate.sweeps
     reply.every = rate.seconds
     reply.pictureSeconds = session.lastPictureCost.map { ($0 * 1000).rounded() / 1000 }
@@ -766,31 +785,74 @@ public final class Automation: @unchecked Sendable {
       reply.code = ControlReply.Code.unavailable.rawValue
       return reply
     }
-    switch session.console(lines) {
+    // A session's first commands: whether the analyzer sweeps as it begins, to leave it so as it ends.
+    if let mine = request.session.flatMap(UUID.init(uuidString:)), sessions.entry(mine) != nil,
+      lock.locked({ sweepingAtStart[mine] == nil })
+    {
+      let sweeping = analyzerSweeping()
+      lock.locked { sweepingAtStart[mine] = sweeping ?? false }
+    }
+    switch session.console(lines, keepGoing: request.keepGoing == true) {
     case .failure(let error):
       return .failure(error.description, code: Self.code(error))
     case .success(let run):
-      // Who may have left the analyzer paused, to start it again as that session ends.
-      for sent in run.sent {
-        switch sent.command.split(separator: " ").first?.lowercased() {
-        case "pause", "waitscan": lock.locked { pausedBy = request.session.flatMap(UUID.init(uuidString:)) }
-        case "resume": lock.locked { pausedBy = nil }
-        default: break
-        }
-      }
-      var reply = ControlReply(ok: run.stopped == nil)
-      reply.replies = run.sent.map {
-        CommandReply(command: $0.command, reply: $0.reply, t0: Self.seconds($0.t0), t1: Self.seconds($0.t1))
-      }
-      reply.t0 = run.sent.first.map { Self.seconds($0.t0) }
-      reply.t1 = run.sent.last.map { Self.seconds($0.t1) }
-      if let stopped = run.stopped {
-        reply.error = stopped.reason
-        reply.code = stopped.code.rawValue
-        reply.command = lines[stopped.index]
-      }
-      return reply
+      return Self.reply(to: lines, run: run, keepingGoing: request.keepGoing == true)
     }
+  }
+
+  /// A send's reply from its run: each command's reply and times (a setting read back with its value), up to the
+  /// refusal it stopped at; keeping going, every command in its place, one never answered (held back for a keypad,
+  /// no answer in time) listed with why. "ok" only when nothing was refused; the first refusal said on the whole.
+  public static func reply(to lines: [String], run: ConsoleRun, keepingGoing: Bool) -> ControlReply {
+    var reply = ControlReply(ok: run.stopped == nil && run.refused.isEmpty)
+    var sentAt = 0
+    reply.replies = lines.indices.compactMap { i -> CommandReply? in
+      let refusal = run.refused[i]
+      guard sentAt < run.sent.count, run.sent[sentAt].command == lines[i] else {
+        guard keepingGoing, let refusal else { return nil }
+        var held = CommandReply(command: lines[i], reply: "")
+        held.code = refusal.code.rawValue
+        held.error = refusal.reason
+        return held
+      }
+      let sent = run.sent[sentAt]
+      sentAt += 1
+      var one = CommandReply(command: sent.command, reply: sent.reply, t0: seconds(sent.t0), t1: seconds(sent.t1))
+      one.value = value(of: sent.reply, to: sent.command)
+      one.code = refusal?.code.rawValue
+      one.error = refusal?.reason
+      return one
+    }
+    reply.t0 = run.sent.first.map { seconds($0.t0) }
+    reply.t1 = run.sent.last.map { seconds($0.t1) }
+    let first = run.stopped ?? run.refused.min { $0.key < $1.key }.map { ($0.key, $0.value.code, $0.value.reason) }
+    if let first {
+      reply.error = first.2
+      reply.code = first.1.rawValue
+      reply.command = lines[first.0]
+    }
+    return reply
+  }
+
+  /// A setting read back, the command alone (`rbw`, `sweeptime`): the analyzer says its usage, then what it's set to.
+  /// That value, without the usage; nil for any other reply.
+  static func value(of reply: String, to command: String) -> String? {
+    guard !command.trimmingCharacters(in: .whitespaces).contains(" ") else { return nil }
+    let lines = reply.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+      .filter { !$0.isEmpty }
+    guard lines.count >= 2, lines[0].lowercased().hasPrefix("usage:") else { return nil }
+    return lines.dropFirst().joined(separator: "\n")
+  }
+
+  /// Whether the analyzer sweeps now, as its own `status` says ("Resumed" or "Paused"): nil when it can't be asked
+  /// here without borrowing it from a feeding program, or doesn't say.
+  private func analyzerSweeping() -> Bool? {
+    guard session.status.feeder == nil, session.status.instrument == .tinySA,
+      case .success(let run) = session.console(["status"]), run.stopped == nil, let reply = run.sent.first?.reply
+    else { return nil }
+    if reply.localizedCaseInsensitiveContains("resumed") { return true }
+    if reply.localizedCaseInsensitiveContains("paused") { return false }
+    return nil
   }
 
   /// The window's "back to the main screen", for programs: the analyzer's own touches, a number keypad's erase key or
@@ -962,6 +1024,7 @@ public final class Automation: @unchecked Sendable {
     reply.id = id
     reply.file = output.path
     reply.start = Self.iso(recording.began)
+    reply.t0 = Self.seconds(recording.began)
     return reply
   }
 
@@ -1285,6 +1348,8 @@ public final class Automation: @unchecked Sendable {
     reply.width = picture.width
     reply.height = picture.height
     reply.start = Self.iso(time)
+    reply.t0 = Self.seconds(time)  // when the picture was the screen
+    reply.t1 = Self.seconds(time)
     reply.source = session.status.source
     return reply
   }
@@ -1533,6 +1598,9 @@ public final class Automation: @unchecked Sendable {
     reply.images = gif.images
     reply.start = Self.iso(clip.start)
     reply.end = Self.iso(clip.end)
+    // The same moments as every other reply's times: seconds since 1970, to the ms.
+    reply.t0 = Self.seconds(clip.start)
+    reply.t1 = Self.seconds(clip.end)
     reply.source = source
     return reply
   }

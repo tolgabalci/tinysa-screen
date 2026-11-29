@@ -187,6 +187,61 @@ final class ControlTests: XCTestCase {
     XCTAssertTrue(reply.error?.contains("seconds?") == true, reply.error ?? "")
   }
 
+  /// A setting read back says its usage, then its value: the value given on its own. A command with arguments, a
+  /// usage alone (a refusal) and any other reply have none.
+  func testASettingReadBackHasItsValue() {
+    XCTAssertEqual(Automation.value(of: "usage: rbw 0.2..850|auto\r\n300kHz\r\n", to: "rbw"), "300kHz")
+    XCTAssertEqual(Automation.value(of: "usage: sweeptime 0.003..60\n0.535", to: "sweeptime"), "0.535")
+    XCTAssertNil(Automation.value(of: "usage: rbw 0.2..850|auto\n300kHz", to: "rbw 300"), "set, not read")
+    XCTAssertNil(Automation.value(of: "usage: rbw 0.2..850|auto", to: "rbw"), "the usage alone")
+    XCTAssertNil(Automation.value(of: "tinySA4_v1.4-333\nHW Version:V0.5.4", to: "version"))
+  }
+
+  /// Keeping going, every command has its place in the reply: answered ones with their replies, a refused one with
+  /// its code, one held back for a keypad with why; "ok" only when nothing was refused. Stopping at the first (the
+  /// default), the reply ends at it. A batch's reply splits into each command's own, as its own send would be.
+  func testKeepingGoingGivesEveryCommandItsPlace() throws {
+    let at = Date(timeIntervalSince1970: 1_795_000_000)
+    var run = ConsoleRun()
+    run.sent = [
+      ConsoleRun.Sent(command: "rbw", reply: "usage: rbw 0.2..850|auto\n300kHz", t0: at, t1: at + 0.01),
+      ConsoleRun.Sent(command: "ext_gain", reply: "ext_gain?", t0: at + 0.02, t1: at + 0.03),
+      ConsoleRun.Sent(command: "vbat", reply: "4123 mV", t0: at + 0.1, t1: at + 0.11),
+    ]
+    let lines = ["rbw", "ext_gain", "waitscan 1", "vbat"]
+    run.refused = [1: (.refused, "The tinySA doesn't know \"ext_gain\""), 2: (.keypad, "A keypad is open")]
+    let reply = Automation.reply(to: lines, run: run, keepingGoing: true)
+    XCTAssertFalse(reply.ok)
+    XCTAssertEqual(reply.code, "refused", "the first refusal on the whole")
+    XCTAssertEqual(reply.command, "ext_gain")
+    let replies = try XCTUnwrap(reply.replies)
+    XCTAssertEqual(replies.map(\.command), lines, "every command in its place")
+    XCTAssertEqual(replies[0].value, "300kHz")
+    XCTAssertNil(replies[0].code)
+    XCTAssertEqual(replies[1].code, "refused")
+    XCTAssertEqual(replies[2].code, "keypad")
+    XCTAssertEqual(replies[2].reply, "", "held back: never sent")
+    XCTAssertEqual(replies[3].reply, "4123 mV")
+
+    let parts = lines.indices.map { reply.part($0, ref: String($0 + 1)) }
+    XCTAssertEqual(parts.map(\.ok), [true, false, false, true])
+    XCTAssertEqual(parts.map(\.ref), ["1", "2", "3", "4"])
+    XCTAssertEqual(parts[1].code, "refused")
+    XCTAssertEqual(parts[3].replies?.first?.reply, "4123 mV")
+    XCTAssertEqual(parts[3].t0, Automation.seconds(at + 0.1))
+    let failed = ControlReply.failure("No analyzer", code: .unavailable).part(2, ref: "3")
+    XCTAssertEqual(failed.code, "unavailable")
+    XCTAssertEqual(failed.ref, "3")
+
+    var stopping = ConsoleRun()
+    stopping.sent = Array(run.sent.prefix(2))
+    stopping.stopped = (1, .refused, "The tinySA doesn't know \"ext_gain\"")
+    stopping.refused = [1: (.refused, "The tinySA doesn't know \"ext_gain\"")]
+    let stopped = Automation.reply(to: lines, run: stopping, keepingGoing: false)
+    XCTAssertEqual(stopped.replies?.map(\.command), ["rbw", "ext_gain"], "up to the one it stopped at")
+    XCTAssertEqual(stopped.code, "refused")
+  }
+
   /// A long request sees the asker go away.
   func testServerSeesTheAskerLeave() throws {
     let path = folder.appendingPathComponent("control.sock")

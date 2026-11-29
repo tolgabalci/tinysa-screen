@@ -92,6 +92,8 @@ public struct ConsoleRun: Sendable, Equatable {
   public var sent: [Sent] = []
   /// The command that wasn't done, and why.
   public var stopped: (index: Int, code: ControlReply.Code, reason: String)?
+  /// Each command refused (or not done), by its place: the one it stopped at, or every one when it kept going.
+  public var refused: [Int: (code: ControlReply.Code, reason: String)] = [:]
 
   public static func == (a: ConsoleRun, b: ConsoleRun) -> Bool {
     a.sent == b.sent && a.stopped?.index == b.stopped?.index && a.stopped?.code == b.stopped?.code

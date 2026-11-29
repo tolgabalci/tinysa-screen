@@ -695,6 +695,9 @@ final class IntegrationTests: XCTestCase {
     stop.id = "power"
     let reply = automation.handle(stop)
     XCTAssertTrue(reply.ok, reply.error ?? "")
+    // Its moments in seconds since 1970 too, as every other reply's.
+    XCTAssertLessThan(try XCTUnwrap(reply.t0), try XCTUnwrap(reply.t1))
+    XCTAssertEqual(try XCTUnwrap(reply.t1) - reply.t0!, try XCTUnwrap(reply.seconds), accuracy: 0.05)
     let burst = try XCTUnwrap(
       reply.peaks?.first { abs(Double($0.frequency) - 902_231_000) < 100_000 }, "\(reply.peaks ?? [])")
     XCTAssertEqual(burst.held, false, "cleared, and not seen since")

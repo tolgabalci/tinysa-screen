@@ -21,6 +21,8 @@ public final class Sessions: @unchecked Sendable {
     public var opened = Date()
     /// It cleared its peaks (`clear-peaks`) since its last recording began: the next starts empty, carrying nothing in.
     public var cleared = false
+    /// It asked for the live screen off while it holds the analyzer (`picture` live false): pictures by its rate.
+    public var quiet = false
     /// Asked to end, and why ("ended": its program said so; "app-quit"), with the ref of the request that asked: its
     /// connection ends it then (`Automation.closeSession`).
     public var closing: String?
@@ -200,6 +202,7 @@ public final class Sessions: @unchecked Sendable {
     _ = update(id) { entry in
       entry.holds = false
       entry.wanted = nil
+      entry.quiet = false  // ends with the hold
     }
   }
 
