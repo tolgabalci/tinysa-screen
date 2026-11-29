@@ -663,6 +663,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return
     }
     let peaksBefore = Preferences.peakHold
+    markersRequest += 1
+    let request = markersRequest
     markersSeen = 0
     Preferences.peakHold = false
     Preferences.analyzerMarkers = true
@@ -673,8 +675,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let self, case let .failure(error) = result else { return }
         self.view.flash("The tinySA's markers couldn't be turned on: \(error)")
         // Not on: the menu mustn't say they are, with nothing showing. The app's peaks as they were, unless another
-        // choice came meanwhile.
-        guard Preferences.analyzerMarkers else { return }
+        // choice came meanwhile (even this same one again).
+        guard self.markersRequest == request, Preferences.analyzerMarkers else { return }
         Preferences.analyzerMarkers = false
         Preferences.peakHold = peaksBefore
         FeedMarkers.want(false)
@@ -686,6 +688,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// still show them (longer through a feeder, which lends the analyzer or turns them off between its sweeps); a feeder
   /// that follows the window's choice is told, and turns every marker off.
   private func hideOwnMarkers() {
+    markersRequest += 1
     markersSeen = 0
     Preferences.analyzerMarkers = false
     markersGoneBy = Date().addingTimeInterval(status.feeder == nil ? 5 : 15)
@@ -709,6 +712,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var markersGoneBy = Date.distantPast
   /// Pictures in a row with the analyzer's markers on its graph.
   private var markersSeen = 0
+  /// Counts the choices of the analyzer's markers or not: a late answer to one that a newer choice followed is passed
+  /// over.
+  private var markersRequest = 0
 
   /// The analyzer's markers, on its screen or not. On while the app's peaks show, after two pictures with them (turned
   /// on at the analyzer, by a click on the picture, or by the program that feeds the pictures): the app's peaks go off,

@@ -48,6 +48,8 @@ struct ScrubField: NSViewRepresentable {
       if !context.coordinator.typed, editor.string != text {
         editor.string = text
         editor.selectAll(nil)
+        // Not something Edit › Undo should take back (it would leave "902 MHz MHz").
+        if let storage = (editor as? NSTextView)?.textStorage { editor.undoManager?.removeAllActions(withTarget: storage) }
       }
     } else if field.stringValue != text {
       field.stringValue = text

@@ -179,8 +179,9 @@
                 windowNumber: picker.window.windowNumber, context: nil, characters: character,
                 charactersIgnoringModifiers: character, isARepeat: false, keyCode: key)
               {
-                let taken = picker.window.performKeyEquivalent(with: press)
-                print("Typed \(text), \(key == 53 ? "Escape" : "Return") taken by the box: \(taken); span \(model.span.label), box \(editor.string), picker open \(SpanPickerWindow.shown != nil)")
+                // Through the window, as a person's keys arrive: to the box's editor, not as a shortcut.
+                picker.window.sendEvent(press)
+                print("Typed \(text), \(key == 53 ? "Escape" : "Return"): span \(model.span.label), box \(editor.string), picker open \(SpanPickerWindow.shown != nil)")
               }
             }
             type("900", then: 36)
@@ -199,6 +200,31 @@
               picker.window.makeFirstResponder(nil)
             }
             print("Width 1000 typed near the top: \(model.span.label) (want 5000–6000 MHz)")
+            }
+          }
+        ),
+        (
+          // Edit › Undo in a box after Return, once it shows the span's words again: not "902 MHz MHz".
+          "19-undo",
+          {
+            model.setSpan(902_000_000, 928_000_000)
+            let start = boxes()[0]
+            picker.window.makeFirstResponder(start)
+            guard let editor = start.currentEditor() as? NSTextView else { return print("Start has no editor") }
+            editor.selectAll(nil)
+            editor.insertText("905", replacementRange: editor.selectedRange())
+            if let press = NSEvent.keyEvent(
+              with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+              windowNumber: picker.window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+              isARepeat: false, keyCode: 36)
+            {
+              picker.window.sendEvent(press)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+              let shown = editor.string
+              editor.undoManager?.undo()
+              print("Undo after 905 ⏎: \(shown) became \(editor.string) (want no \"MHz MHz\")")
+              picker.window.makeFirstResponder(nil)
             }
           }
         ),

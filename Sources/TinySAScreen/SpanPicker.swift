@@ -614,6 +614,7 @@ struct SpanPicker: View {
     HStack(spacing: 10) {
       if model.purpose == .sweep {
         Button("Save as Band…") {
+          model.window?.makeFirstResponder(nil)  // a box typed in and not used yet: used first, as Set does
           name = model.suggestedName
           naming = true
         }
@@ -1133,7 +1134,7 @@ struct SpanChart: View {
 /// the box back) before its buttons take them as Set and Cancel, whichever way AppKit offers keys first.
 final class PickerWindow: NSWindow {
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    let keys = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function])
+    let keys = event.modifierFlags.intersection([.command, .control, .option, .shift])  // Caps Lock and fn aside
     let returnOrEscape = [36, 76, 53].contains(event.keyCode)  // Return, Enter, Escape
     // Not while an input method composes text: its Return confirms what's composed, its Escape drops it.
     if keys.isEmpty, returnOrEscape, let editor = firstResponder as? NSTextView, editor.isFieldEditor,
