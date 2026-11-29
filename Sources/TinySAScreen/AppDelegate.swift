@@ -328,10 +328,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // A feeder's pictures starting: its markers may still show until it has read the window's choice (`FeedMarkers`,
     // written as the window opened), so they're taken for its own for a few seconds, not for ones turned on there.
     if status.feeder != nil, self.status.feeder == nil {
-      markersGoneBy = max(markersGoneBy, Date().addingTimeInterval(10))
-      if !Preferences.analyzerMarkers, status.feederMarkers != "off" {
-        markersOffUntil = max(markersOffUntil ?? .distantPast, markersGoneBy.addingTimeInterval(10))
-      }
+      markersGoneBy = max(markersGoneBy, Date().addingTimeInterval(10))  // a following feeder's "on" waited out by this
     }
     if status.feeder != nil, status.feederMarkers == "off" { markersOffUntil = nil }  // the feeder says they're off
     self.status = status
@@ -696,10 +693,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     markersSeen = 0
     Preferences.analyzerMarkers = false
     markersGoneBy = Date().addingTimeInterval(status.feeder == nil ? 5 : 15)
-    // The app's peaks wait until the markers are known off: the command done, or the feeder saying so.
-    markersOffUntil = markersGoneBy.addingTimeInterval(10)
     FeedMarkers.want(false)
+    // A feeder that follows the choice turns them off, its word waited for (`feederMarkersStillOn`); the app's own
+    // command otherwise, if it can send one, and only then is it waited for.
     guard status.feederMarkers == nil, status.settable else { return }
+    markersOffUntil = markersGoneBy.addingTimeInterval(10)
     session.send(AnalyzerMarkers.off) { [weak self] result in
       DispatchQueue.main.async {
         guard let self else { return }
@@ -1462,7 +1460,7 @@ final class LinkButton: NSButton {
       if let watch = ProcessInfo.processInfo.environment["TINYSA_SCREEN_LIVE_FED_WATCH"].flatMap(Double.init) {
         let opened = Date()
         func tick() {
-          say("feeder \(self.status.feeder ?? "-") \(self.status.note == nil ? "live" : "noted"), its markers \(self.status.feederMarkers ?? "no key"), markers on the screen \(markersShown()), peak hold \(Preferences.peakHold), file \(FeedMarkers.wanted ? "on" : "off")")
+          say("feeder \(self.status.feeder ?? "-") \(self.status.note == nil ? "live" : "noted"), its markers \(self.status.feederMarkers ?? "no key"), markers on the screen \(markersShown()), peak hold \(Preferences.peakHold), drawn \(self.view.showsPeaks), file \(FeedMarkers.wanted ? "on" : "off")")
           if Date().timeIntervalSince(opened) >= watch { return finish() }
           DispatchQueue.main.asyncAfter(deadline: .now() + 1) { tick() }
         }
