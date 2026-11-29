@@ -296,8 +296,8 @@ or right to change it (⇧ faster, ⌥ finer), or click it and type. A number al
 is 2.4 GHz, `915` is 915 MHz); kHz only when you write it (`100 kHz`).
 
 The bar along the top is the analyzer's whole range, and its white box is the part the chart below shows: drag the box
-along, or click elsewhere on the bar. Pinch or scroll on the chart to zoom in and out, and drag where there's no band to
-move along. Buttons show a stretch of the range at once, chips hide or show each kind of band, and the region switch
+along, or click elsewhere on the bar. Pinch or scroll on the chart to zoom in and out, and drag outside the yellow span
+to move along. Buttons show a stretch of the range at once, chips hide or show each kind of band, and the region switch
 shows the Americas' bands, Europe's, or both. **Set Span on tinySA** sweeps the span; **Save as Band** adds it to the
 Band menu under a name, and the picker stays open for the next one (Cancel becomes Close). The chart covers what your
 analyzer reaches, by its model: a tinySA Ultra+ goes further than a tinySA.

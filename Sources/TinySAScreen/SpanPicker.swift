@@ -418,7 +418,7 @@ struct SpanPicker: View {
           .fontWeight(.medium)
           .monospacedDigit()
         Spacer(minLength: 12)
-        Text("Pinch or scroll on it to zoom in and out; drag where there's no band to move along.")
+        Text("Pinch or scroll on it to zoom in and out; drag outside the yellow span to move along.")
       }
       .font(.caption)
       .foregroundStyle(.secondary)
@@ -869,7 +869,7 @@ struct SpanChart: View {
     .frame(height: Self.height)
     .help(
       "Drag a yellow handle to move that end (it snaps to the edges of bands; hold ⌘ or ⌥ to place it anywhere), "
-        + "drag between them to move the span whole, or click a band to take it. Drag where there's no band to move "
+        + "drag between them to move the span whole, or click a band to take it. Drag outside the span to move "
         + "along; pinch or scroll to zoom")
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("Span")
