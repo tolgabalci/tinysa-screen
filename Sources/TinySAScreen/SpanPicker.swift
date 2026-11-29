@@ -1133,6 +1133,8 @@ final class SpanPickerWindow: NSObject, NSWindowDelegate {
   #if DEBUG
     /// The picker open, for the demo.
     static var shown: SpanPickerWindow? { current }
+    /// The demo pictures the picker as in front.
+    static var demoInFront = false
 
     /// Set, as if pressed (the live check).
     func choose() { finish(.set(model.span)) }
@@ -1163,7 +1165,14 @@ final class SpanPickerWindow: NSObject, NSWindowDelegate {
     model = SpanModel(device: device, span: span, cantSet: cantSet, setNote: setNote, purpose: purpose)
     self.done = done
     let box = Box()
-    let host = NSHostingController(rootView: SpanPicker(model: model) { action in box.finish?(action) })
+    #if DEBUG
+      // The demo's pictures as in front (its window can't be, behind a locked screen or another app).
+      let host = NSHostingController(
+        rootView: SpanPicker(model: model) { action in box.finish?(action) }
+          .environment(\.controlActiveState, Self.demoInFront ? .key : .active))
+    #else
+      let host = NSHostingController(rootView: SpanPicker(model: model) { action in box.finish?(action) })
+    #endif
     window = NSWindow(contentViewController: host)
     window.styleMask = [.titled, .closable, .resizable]
     if case .choose(let name) = purpose {

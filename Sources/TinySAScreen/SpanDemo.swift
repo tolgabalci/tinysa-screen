@@ -18,6 +18,7 @@
       Preferences.register()
       let device = AnalyzerRange.of(environment["TINYSA_SCREEN_SPAN_MODEL"] ?? "tinySA ULTRA+ ZS406")
       // As with tinySA Monitor feeding the pictures (TINYSA_SCREEN_SPAN_NOTE): what Set does said by the buttons.
+      SpanPickerWindow.demoInFront = true
       SpanPickerWindow.show(
         over: nil, device: device, span: SweepRange(start: 902_000_000, stop: 928_000_000), cantSet: nil,
         setNote: environment["TINYSA_SCREEN_SPAN_NOTE"]
@@ -25,6 +26,13 @@
         print("Chosen: \(span.map(\.label) ?? "nothing")")
       }
       guard let picker = SpanPickerWindow.shown else { return true }
+      EditorDemo.drawInFront(picker.window)
+      // For the README's picture (TINYSA_SCREEN_SPAN_ACTIVATE): the app in front, its window key, Set blue. Not by
+      // default: the demo leaves you where you are.
+      if environment["TINYSA_SCREEN_SPAN_ACTIVATE"] != nil {
+        if #available(macOS 14.0, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
+        picker.window.makeKeyAndOrderFront(nil)
+      }
       if let retina = NSScreen.screens.first(where: { $0.backingScaleFactor >= 2 }) {
         let frame = retina.visibleFrame
         let size = picker.window.frame.size
