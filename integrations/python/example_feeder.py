@@ -60,9 +60,11 @@ with Feeder('example_feeder.py', taps=True, markers=True) as feeder:
                         time.sleep(0.5)
                         continue
                     # The window's choice, followed between sweeps, and before the first picture after a lend: the
-                    # program it was lent to may have left markers on.
-                    if feeder.markers_wanted() != wanted:
-                        wanted = feeder.markers_wanted()
+                    # program it was lent to may have left markers on. Again each time the window writes it, the same
+                    # word or not (it can change and change back between two looks, a marker clicked on meanwhile).
+                    choice = (feeder.markers_wanted(), feeder.markers_stamp())
+                    if choice != wanted:
+                        wanted = choice
                         markers_as_wanted(feeder, live or tinysa)
                     if live is None:
                         live = LiveScreen(tinysa)  # its screen streaming in, from a capture

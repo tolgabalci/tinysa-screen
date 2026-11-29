@@ -396,16 +396,17 @@ public final class Session {
 
   private func connect() {
     let found = devices()
-    // Borrowed: the analyzer the feeder lent, its port the one it had open as it was asked; with more than one
-    // tinySA Ultra on USB and that not known, none rather than another one.
-    let ultras = found.filter(Self.isUltra)
-    let lent = borrowPorts.isEmpty ? (ultras.count == 1 ? ultras.first : nil) : ultras.first { borrowPorts.contains($0.path) }
+    // Borrowed: the analyzer the feeder lent, its port the one it had open as it was asked; with more than one tinySA
+    // on USB and that not known, none rather than another one.
+    let tinySAs = found.filter { $0.instrument == .tinySA }
+    let ultras = tinySAs.filter(Self.isUltra)
+    let lent = borrowPorts.isEmpty ? (tinySAs.count == 1 ? ultras.first : nil) : ultras.first { borrowPorts.contains($0.path) }
     guard let device = borrowAsked != nil ? lent : found.first else {
       if borrowAsked != nil {
         endBorrow()  // lent by its feeder, but gone: given back at once, before the work hears why
         failJobs(
-          borrowPorts.isEmpty && ultras.count > 1
-            ? "More than one tinySA Ultra is on USB, and which one \(lastFeeder?.state.name ?? "the feeding program") has can't be told: set it there"
+          borrowPorts.isEmpty && tinySAs.count > 1 && !ultras.isEmpty
+            ? "More than one tinySA is on USB, and which one \(lastFeeder?.state.name ?? "the feeding program") has can't be told: set it there"
             : "The tinySA isn't on USB here")
         return
       }
@@ -960,11 +961,17 @@ public final class Session {
         return
       }
       let held = feederPorts(feed)  // looked at before it's asked: it may let go of the port at once
+      if held?.original == true {
+        // The one it has open is an original tinySA (an idle Ultra beside it isn't the analyzer whose pictures show).
+        queuedAt = nil
+        failJobs("Spans and markers need a tinySA Ultra: \(name) has an original tinySA")
+        return
+      }
       if OwnBorrow.ask() {
         borrowAsked = now
         borrowRan = false
         queuedAt = nil
-        if let held { borrowPorts = held }
+        if let held { borrowPorts = held.ultras }
       } else if now.timeIntervalSince(queued) > Self.lendWait {
         // Another program's note on its way, or the file can't be made: tried again until the wait is up.
         queuedAt = nil
@@ -1021,9 +1028,13 @@ public final class Session {
   /// The analyzer a feeder holds: the tinySA Ultras whose ports another program has open, looked at before it's asked
   /// for the analyzer (it may let go of the port at once); nil while it has lent it to this app already (the ports
   /// from before stand).
-  private func feederPorts(_ feed: FeedState) -> Set<String>? {
+  private func feederPorts(_ feed: FeedState) -> (ultras: Set<String>, original: Bool)? {
     guard feed.state == "holding" else { return nil }
-    return Set(devices().filter { Self.isUltra($0) && !portUsers($0.path).isEmpty }.map(\.path))
+    let tinySAs = devices().filter { $0.instrument == .tinySA }
+    let open = Set(tinySAs.filter { !portUsers($0.path).isEmpty }.map(\.path))
+    let ultras = Set(tinySAs.filter { Self.isUltra($0) && open.contains($0.path) }.map(\.path))
+    // `original`: an original tinySA's port is the one open, no Ultra's.
+    return (ultras, ultras.isEmpty && !open.isEmpty)
   }
 
   /// A tinySA Ultra (the original tinySA's USB name is "tinySA", the Ultra's "tinySA4").

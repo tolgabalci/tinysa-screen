@@ -309,6 +309,22 @@ class FeederLendingAndMarkersTests(unittest.TestCase):
         self.feeder.markers_done(False)
         self.assertEqual(self.state()['markers'], 'off', 'Said again once applied')
 
+    def test_each_writing_of_the_choice_is_told_apart(self):
+        self.assertIsNone(self.feeder.markers_stamp(), 'No choice written')
+        path = os.path.join(self.folder, 'markers')
+
+        def write(word):  # as the window does: a new file put in place
+            part = path + '.part'
+            with open(part, 'w') as fh:
+                fh.write(word + '\n')
+            os.replace(part, path)
+
+        write('off')
+        first = self.feeder.markers_stamp()
+        write('on')
+        write('off')
+        self.assertNotEqual(self.feeder.markers_stamp(), first, 'Off again, but written since: applied again')
+
     def test_a_feeder_that_doesnt_follow_says_nothing(self):
         feeder = Feeder('Other')
         feeder.markers_done(False)

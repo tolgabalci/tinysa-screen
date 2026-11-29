@@ -204,6 +204,10 @@ window opens and whenever it changes, replacing the file in one step:
 - `on`: the user chose Peaks › The tinySA's Own Markers. Show your markers as you like.
 - No file, or anything but `off`, is `on`, which is what windows from before 1.6.0 expect.
 
+Apply it again each time the file is replaced, not only when its word changes: the choice can change and change back
+between two of your looks, with a marker turned on meanwhile (by a click on the window's picture, which switches the
+window's menu to the analyzer's markers until the user chooses tinySA Screen's peaks again).
+
 Once you have done what the file says, say so in `state.json` (`"markers": "off"` or `"on"`), and only while
 `holding`. Until you've said `"off"`, tinySA Screen takes markers in your pictures for yours, on their way off, and
 keeps its own peaks back meanwhile; the same when you say `"on"` again while the file says `off` (holding the analyzer
@@ -214,7 +218,8 @@ peaks, and writes `on`.
 A feeder without the `markers` key doesn't follow the choice. tinySA Screen then turns the analyzer's markers on or off
 itself, by borrowing the analyzer. If markers show anyway (you put yours back), its menu says the analyzer's markers are
 on. With the Python helpers, `Feeder(name, markers=True)` says you follow it, `feeder.markers_wanted()` reads the
-choice, and `feeder.markers_done(on)` says what you did. `example_feeder.py` follows it.
+choice, `feeder.markers_stamp()` changes each time the window writes it, and `feeder.markers_done(on)` says what you
+did. `example_feeder.py` follows it.
 
 ## Asking
 

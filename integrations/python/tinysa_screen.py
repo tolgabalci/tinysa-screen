@@ -166,6 +166,16 @@ class Feeder:
         except OSError:
             return True
 
+    def markers_stamp(self) -> tuple | None:
+        """Which writing of the window's choice is there (the window replaces the file each time it writes it), or None
+        without one: apply the choice again whenever this changes, not only when `markers_wanted()` does, as it can
+        change and change back between two looks (a marker turned on meanwhile, by a click on the window's picture)."""
+        try:
+            st = os.stat(os.path.join(FEED_FOLDER, 'markers'))
+        except OSError:
+            return None
+        return (st.st_ino, st.st_mtime_ns)
+
     def markers_done(self, on: bool) -> None:
         """Says what you did with the markers after `markers_wanted()` (True: on as you like, False: every one off), in
         state.json while holding: the window counts markers in your pictures as turned on at the analyzer only once

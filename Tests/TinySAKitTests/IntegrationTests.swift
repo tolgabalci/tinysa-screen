@@ -253,7 +253,12 @@ final class IntegrationTests: XCTestCase {
     let other = try otherProcess()
     try #"{"state": "holding", "pid": \#(other.processIdentifier), "name": "Monitor"}"#
       .write(to: Integration.stateFile, atomically: true, encoding: .utf8)
-    for (held, offered) in [("/nonexistent/tinysa-original", false), ("/nonexistent/tinysa-ultra", true)] {
+    // The third: the feeder opens the original's port a moment after it says it holds it (spans offered meanwhile, the
+    // port looked at every few seconds): a span asked for then still isn't borrowed from it.
+    for (held, offered, late) in [
+      ("/nonexistent/tinysa-original", false, false), ("/nonexistent/tinysa-ultra", true, false),
+      ("/nonexistent/tinysa-original", true, true),
+    ] {
       let session = Session()
       session.devices = {
         [
@@ -261,13 +266,14 @@ final class IntegrationTests: XCTestCase {
           Device(path: "/nonexistent/tinysa-ultra", product: "tinySA4", serialNumber: nil),
         ]
       }
-      session.portUsers = { $0 == held ? ["Monitor"] : [] }
+      let opened = Date() + (late ? 0.2 : 0)
+      session.portUsers = { $0 == held && Date() >= opened ? ["Monitor"] : [] }
       session.start()
       let deadline = Date() + 5
       while session.status.feeder != "Monitor", Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
       Thread.sleep(forTimeInterval: 0.3)
       XCTAssertEqual(session.status.borrowable, offered, held)
-      if !offered {
+      if held.hasSuffix("original") {
         let failed = DispatchSemaphore(value: 0)
         let reason = ResultBox()
         session.sweep(SweepRange(start: 860_000_000, stop: 960_000_000)) { result in

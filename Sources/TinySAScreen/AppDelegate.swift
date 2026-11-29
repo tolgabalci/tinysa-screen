@@ -731,8 +731,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     markersGoneBy = Date().addingTimeInterval(status.feeder == nil ? 5 : 15)
     FeedMarkers.want(false)
     // A feeder that follows the choice turns them off, its word waited for (`markersInTheWay`), through a borrow of the
-    // analyzer too (its "off" ends the wait).
+    // analyzer too (its "off" ends the wait). One that says "off" already while markers show (turned on by a click on
+    // the picture, the choice back to these before it looked again) may not hear of it: the app turns them off too.
     if status.feederMarkers != nil {
+      if status.feederMarkers == "off", markersOnScreen, status.settable {
+        sendMarkersOff()
+        return
+      }
       markersOffUntil = markersGoneBy.addingTimeInterval(MarkersWait.longest)
       return
     }
@@ -779,11 +784,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   /// An "off" the app couldn't send yet: sent once it can (a status it can set the analyzer from, from a feeder that
-  /// lends it, no keypad open), unless a feeder that follows the choice has the analyzer now (it turns them off itself)
-  /// or the analyzer's markers were chosen again.
+  /// lends it, no keypad open), unless a feeder that follows the choice turns them off itself or the analyzer's markers
+  /// were chosen again.
   private func sendPendingOff(keypad: Bool) {
     guard markersOffPending else { return }
-    if Preferences.analyzerMarkers || status.feederMarkers != nil {
+    // Nothing to send: the analyzer's markers chosen again, a following feeder that's yet to turn them off ("on"), or
+    // one that says "off" with none on the screen. One that says "off" while they show won't: the app still does.
+    if Preferences.analyzerMarkers || status.feederMarkers == "on" || (status.feederMarkers == "off" && !markersOnScreen) {
       markersOffPending = false
     } else if status.settable, status.feeder == nil || status.lends, !keypad, Date() >= markersOffRetry {
       markersOffPending = false
@@ -1674,10 +1681,12 @@ final class LinkButton: NSButton {
               + (took.map { String(format: " after %.1f s", $0) } ?? " (not within 45 s)")
               + ", peak hold \(Preferences.peakHold) (want false), file \(FeedMarkers.wanted ? "on" : "off") (want on)")
           picture("8-marker-noticed")
+          let saysBefore = self.status.feederMarkers ?? "no key"
+          let shownBefore = self.markersOnScreen
           let labels = NSMenuItem()
           labels.tag = 0
           self.choosePeaks(labels)
-          say("labels chosen again: file \(FeedMarkers.wanted ? "on" : "off")")
+          say("labels chosen again: file \(FeedMarkers.wanted ? "on" : "off"); the feeder said \(saysBefore), markers on the last picture \(shownBefore), so the app \(self.markersOffUntil != nil && saysBefore == "off" ? "turns them off itself, through a borrow" : "waits for the feeder")")
           until(20, { self.status.feederMarkers == "off" && !markersShown() }) { took in
             say("every marker off again, marker 5 too" + (took.map { String(format: " after %.1f s", $0) } ?? " (not within 20 s)"))
             picture("9-all-off")
