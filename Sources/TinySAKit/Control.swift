@@ -36,6 +36,8 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   public var hold: Bool?
   public var purpose: String?
   public var pid: Int32?
+  /// For mark: the words noted in the session's recordings now.
+  public var text: String?
   /// Seconds to wait while the analyzer is held (by another program, or kept by the person at the window): a request
   /// that would change it fails with busy or held when it's still held then; without it, it fails at once when another
   /// program holds it, and waits as long as the person keeps it.
@@ -123,6 +125,7 @@ extension ControlRequest {
     "session": ["hold", "purpose", "closeAtEnd", "cwd"],
     "hold": ["hold"],
     "purpose": ["purpose"],
+    "mark": ["text"],
     "on-end": ["lines"],
     "close": [],
     "status": [],
@@ -132,7 +135,8 @@ extension ControlRequest {
 
   /// A request read from its line of JSON, strictly: a field no request has (a typo, or one only a newer tinySA
   /// Screen knows) or a value of the wrong kind is a usage failure naming the field, with the request's ref. Two
-  /// spellings programs used are taken too: "text" for purpose's words, and "fps": "full" (every frame).
+  /// spellings programs used are taken too: "text" for purpose's words (in a purpose request), and "fps": "full"
+  /// (every frame).
   public static func parse(_ line: String) -> Result<ControlRequest, ControlReply> {
     let data = Data(line.trimmingCharacters(in: .whitespaces).utf8)
     guard var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
@@ -146,7 +150,9 @@ extension ControlRequest {
       reply.ref = ref
       return .failure(reply)
     }
-    if let text = object.removeValue(forKey: "text"), object["purpose"] == nil { object["purpose"] = text }
+    if object["command"] as? String == "purpose", object["purpose"] == nil, let text = object.removeValue(forKey: "text") {
+      object["purpose"] = text  // mark's words are its own text
+    }
     if object["fps"] as? String == "full" { object["fps"] = nil }
     for key in object.keys.sorted() where !fields.contains(key) {
       let near = fields.first { $0.lowercased() == key.lowercased() } ?? fields.sorted().first { distance($0, key) <= 2 }
@@ -299,6 +305,8 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public var from: String?
   /// When a recording's peaks were cleared (clear-peaks), each the start of a new segment.
   public var clears: [Double]?
+  /// A recording's marks (mark), in order: when (seconds since 1970) and what.
+  public var marks: [Mark]?
   /// A sweep read (trace's sweep event): its number in the stream, its levels (dBm, one a point), and how many sweeps
   /// went by unread before it (and in all, at the end).
   public var n: Int?
@@ -511,6 +519,17 @@ public struct ControlReply: Codable, Equatable, Sendable {
     "peaks.changed", "peaks.ended", "request.waiting", "hold.granted", "person.keeps", "person.released",
     "person.recording", "person.recording-ended", "sweep", "sweeps.ended", "session.closed",
   ]
+}
+
+/// A program's note in a recording (`mark`): when, and its words.
+public struct Mark: Codable, Equatable, Sendable {
+  public var t: Double
+  public var text: String
+
+  public init(t: Double, text: String) {
+    self.t = t
+    self.text = text
+  }
 }
 
 /// A version of tinySA Screen and its build (the command line's, in a version reply through the app).

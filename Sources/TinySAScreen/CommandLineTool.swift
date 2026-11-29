@@ -7,11 +7,14 @@ import TinySAKit
 enum CommandLineTool {
   static let commands = [
     "record", "record-start", "record-stop", "clear-peaks", "capture", "screenshot", "sweep", "peaks", "trace", "send",
-    "escape", "close", "status", "version", "session", "purpose", "on-end", "picture", "hold", "mcp", "help",
+    "escape", "close", "status", "version", "session", "purpose", "on-end", "picture", "hold", "mark", "wait",
+    "console", "completions", "mcp", "help",
   ]
 
   /// Commands that belong to a session (`session -- COMMAND`'s, named by TINYSA_SCREEN_SESSION): only in one.
-  static let inSessionOnly = ["purpose", "on-end", "picture", "hold"]
+  static let inSessionOnly = ["purpose", "on-end", "picture", "hold", "mark"]
+  /// The file goes to the standard output (`-o -`), the reply to the standard error.
+  nonisolated(unsafe) static var toStandardOutput = false
   /// Commands that join the session they're run in (its hold lets them in, its purpose names them); the streams
   /// (peaks --follow, trace) keep to their own connection.
   static let joinSession = [
@@ -79,6 +82,7 @@ enum CommandLineTool {
     if ["peaks", "record", "record-start", "screenshot", "send", "trace"].contains(command) { TextRecognition.warmUp() }
     if command == "mcp" { return MCPServer.run(args) }  // an MCP server for AI agents: options of its own
     if command == "session" { return sessionWrapper(args) }  // a session for a script: options, then -- COMMAND
+    if command == "completions" { return completions(args.first { !$0.hasPrefix("-") }) }
 
     var request = ControlRequest(command: command)
     var csv = false
@@ -86,7 +90,12 @@ enum CommandLineTool {
     var sharp = false
     var stdin = false
     var show = false
-    var words: [String] = []  // purpose's
+    var words: [String] = []  // purpose's, mark's
+    var dryRun = false
+    var above: Double?
+    var untilAbove: Double?
+    var timeout: Double?
+    var picture = false
     while !args.isEmpty {
       let arg = args.removeFirst()
       func value() -> String? { args.isEmpty ? nil : args.removeFirst() }
@@ -95,8 +104,25 @@ enum CommandLineTool {
         guard let text = value(), let seconds = Double(text) else { return fail("--seconds needs a number") }
         request.seconds = seconds
       case "-o", "--output":
-        guard let path = value() else { return fail("--output needs a file") }
-        request.output = absolute(path)
+        guard let path = value() else { return fail("--output needs a file (- for the standard output)") }
+        if path == "-" {
+          toStandardOutput = true
+        } else {
+          request.output = absolute(path)
+        }
+      case "--dry-run": dryRun = true
+      case "--above" where command == "peaks":
+        guard let text = value(), let level = Double(text) else { return fail("--above needs a level in dBm, such as -70") }
+        above = level
+      case "--until-above" where command == "peaks":
+        guard let text = value(), let level = Double(text) else {
+          return fail("--until-above needs a level in dBm, such as -50")
+        }
+        untilAbove = level
+      case "--timeout" where command == "peaks" || command == "wait":
+        guard let text = value(), let seconds = Double(text), seconds > 0 else { return fail("--timeout needs seconds") }
+        timeout = seconds
+      case "--picture" where command == "wait": picture = true
       case "--small": request.scale = 1
       case "--sharp": sharp = true
       case "--scale":
@@ -193,7 +219,7 @@ enum CommandLineTool {
       default:
         if command == "send" || command == "on-end", !arg.hasPrefix("--") {
           request.lines = (request.lines ?? []) + [arg]  // a command, as typed at the analyzer's console
-        } else if command == "purpose", !arg.hasPrefix("--") {
+        } else if command == "purpose" || command == "mark", !arg.hasPrefix("--") {
           words.append(arg)
         } else if request.seconds == nil, let seconds = Double(arg), ["record", "capture", "peaks"].contains(command) {
           request.seconds = seconds
@@ -210,6 +236,36 @@ enum CommandLineTool {
       return fail("A recording with a span of its own needs --seconds N")
     }
     if ["record-stop", "clear-peaks"].contains(command), request.id == nil { return fail("Which recording: --id ID") }
+    if command == "wait" {
+      guard picture else { return fail("Wait for what: wait --picture [--timeout S]") }
+      return waitForPicture(timeout: timeout ?? 30)
+    }
+    // peaks: --start and --stop name the frequencies wanted (the span stays as it is).
+    var range: ClosedRange<Int64>?
+    if command == "peaks", request.start != nil || request.stop != nil {
+      guard let low = request.start, let high = request.stop, low < high else {
+        return fail("Which frequencies: --start F --stop F, the start below the stop")
+      }
+      range = low...high
+      request.start = nil
+      request.stop = nil
+    }
+    if command == "peaks" {
+      if above != nil, untilAbove != nil { return fail("--above or --until-above, not both") }
+      if untilAbove != nil, request.follow == true { return fail("--until-above follows the peaks itself: no --follow") }
+      if timeout != nil, untilAbove == nil { return fail("--timeout goes with --until-above") }
+    }
+    // Where it's saved: --output, or the Save-to folder with a name of the moment; -o -, the standard output.
+    let kind = command == "screenshot" ? "png" : "gif"
+    if toStandardOutput {
+      guard ["record", "capture", "screenshot"].contains(command) else {
+        return fail("-o - goes with record, capture and screenshot (record-start's file is written at record-stop)")
+      }
+      request.output = FileManager.default.temporaryDirectory
+        .appendingPathComponent("tinysa-screen-\(UUID().uuidString).\(kind)").path
+    } else if request.output == nil, ["record", "record-start", "capture", "screenshot"].contains(command) {
+      request.output = SaveFolder.newFile(in: Preferences.saveFolder.place().url, for: Date(), extension: kind).path
+    }
     if let seconds = request.seconds {
       switch command {
       case "record":
@@ -226,7 +282,7 @@ enum CommandLineTool {
       return fail("The span's start must be below its stop")
     }
     if !["status", "sweep", "peaks", "trace", "send", "escape", "close", "version", "--version", "record-stop",
-      "clear-peaks"].contains(command), !inSessionOnly.contains(command),
+      "clear-peaks", "console"].contains(command), !inSessionOnly.contains(command),
       request.output == nil
     {
       return fail("Where to save it: --output FILE")
@@ -241,6 +297,9 @@ enum CommandLineTool {
       case "purpose":
         guard !words.isEmpty else { return fail("purpose needs words: tinysa-screen purpose 'step 2 of 9'") }
         request.purpose = words.joined(separator: " ")
+      case "mark":
+        guard !words.isEmpty else { return fail("mark needs words: tinysa-screen mark 'sled 2 on'") }
+        request.text = words.joined(separator: " ")
       case "on-end":
         if request.lines == nil { request.lines = [] }  // none: no end commands
       case "hold":
@@ -255,6 +314,17 @@ enum CommandLineTool {
     if !stdin, let (field, message) = request.problem() {
       let flag = flags[field] ?? field
       return fail(message.hasPrefix("doesn't") ? "\(flag) \(message)" : "\(flag): \(message)")
+    }
+    // A dry run: the request as it would go, checked, nothing sent.
+    if dryRun {
+      if stdin || command == "console" { return fail("--dry-run shows one request: not with a session") }
+      var shown = request
+      if shown.name == nil { shown.name = parentProgram() ?? "the command line" }
+      let encoder = JSONEncoder()
+      encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+      let line = String(decoding: (try? encoder.encode(shown)) ?? Data(), as: UTF8.self)
+      print(json ? "{\"dryRun\":true,\"ok\":true,\"request\":\(line)}" : "Would send: \(line)")
+      return 0
     }
     // The window opened first when asked (without the focus), so the request goes through it.
     var opened = false
@@ -292,6 +362,10 @@ enum CommandLineTool {
     }
     if request.name == nil { request.name = parentProgram() ?? "the command line" }
 
+    if command == "console" { return console(request, opened: opened) }
+    if command == "peaks", let level = untilAbove {
+      return peaksUntilAbove(request, level: level, range: range, timeout: timeout ?? 60)
+    }
     if command == "peaks", request.follow == true { return followPeaks(request) }
     // A recording on the span as it is: begun and stopped in a session of its own, so it can be stopped and saved
     // early (Control-C), or run until stopped.
@@ -301,6 +375,16 @@ enum CommandLineTool {
     if command == "trace" { return traceSweeps(request, csv: csv) }
     var reply = carryOut(request)
     if opened { reply.opened = true }
+    if command == "peaks", above != nil || range != nil {
+      reply.peaks = reply.peaks?.filter { peak in
+        (above.map { peak.level >= $0 } ?? true) && (range?.contains(peak.frequency) ?? true)
+      }
+      let only = [above.map { "at or above \($0) dBm" }, range.map {
+        String(format: "from %.3f to %.3f MHz", Double($0.lowerBound) / 1e6, Double($0.upperBound) / 1e6)
+      }].compactMap { $0 }.joined(separator: ", ")
+      reply.notes = (reply.notes ?? []) + ["Only the peaks \(only)"]
+    }
+    if toStandardOutput { return deliverFile(reply, command: command) }
     if command == "version" {
       reply.cli = VersionInfo(version: version, build: build)
       reply.python = pythonFolder
@@ -566,6 +650,7 @@ enum CommandLineTool {
     }
     end()
     if opened { reply.opened = true }
+    if toStandardOutput { return deliverFile(reply, command: "record") }
     if json {
       print(reply.line())
     } else if reply.ok {
@@ -785,6 +870,7 @@ enum CommandLineTool {
         },
         carry: { request in mine.automation.handle(request) { interrupted.isSet } },
         out: { out.line($0) }, beside: beside)
+      waitIfInterrupted(interrupted)
       // The input's end, or end: the session ends, its recordings saved and its end commands sent, and session.closed
       // says so.
       ending.set()
@@ -802,17 +888,25 @@ enum CommandLineTool {
       while input.peek() != nil, let more = input.next() { chunk += more + "\n" }
       guard link.write(chunk) else { break }  // the app gone: said by its thread
     }
+    waitIfInterrupted(interrupted)
     // The input's end: the session ends as end asks, and the app's session.closed says how. 0 once it has; the app
     // gone before it, not 0.
     ending.set()
     link.write("{\"command\":\"end\"}\n")
     while closed.get() == nil, !link.hasEnded { Thread.sleep(forTimeInterval: 0.05) }
     guard let last = closed.get() else {
+      waitIfInterrupted(interrupted)
       out.line(closing("app-gone", note: "tinySA Screen went away during the session"))
       return 1
     }
     link.end()
     return last.reason == "ended" ? 0 : 1
+  }
+
+  /// Interrupted (a signal): its handler says how the session ended, and ends the process; nothing more from here.
+  static func waitIfInterrupted(_ interrupted: Flag) {
+    guard interrupted.isSet else { return }
+    while true { Thread.sleep(forTimeInterval: 1) }
   }
 
   /// The option that sets each field of a request, for the shared checks' messages.

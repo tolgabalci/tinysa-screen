@@ -131,6 +131,7 @@ public final class Automation: @unchecked Sendable {
     case "picture": return picture(request)
     case "session": return openSession(request, cancelled: cancelled, send: line, connection: nil)
     case "purpose": return purpose(request)
+    case "mark": return mark(request)
     case "hold": return hold(request, cancelled: cancelled)
     case "on-end": return onEnd(request)
     case "end": return endSession(request, cancelled: cancelled)
@@ -168,7 +169,7 @@ public final class Automation: @unchecked Sendable {
   /// The requests tinySA Screen takes.
   public static let commands = [
     "record", "record-start", "record-stop", "clear-peaks", "capture", "screenshot", "sweep", "peaks", "send", "escape",
-    "picture", "session", "hold", "purpose", "on-end", "end", "close", "status", "version", "trace",
+    "picture", "session", "hold", "purpose", "on-end", "end", "close", "status", "version", "trace", "mark",
   ]
 
   /// What this copy can do, by names that stay the same from version to version: a program looks for the one it needs
@@ -180,7 +181,7 @@ public final class Automation: @unchecked Sendable {
     "long-recordings", "strip-options", "peaks-follow", "peak-events", "clear-peaks", "peak-hold", "hold-request",
     "session-end", "keep-alive", "request-waiting", "strict-requests", "beside-console", "keep-going",
     "setting-values", "quiet-access", "peak-keys", "person-events", "trace", "data-peaks", "live-whole-reads",
-    "session-requests", "session-wrapper",
+    "session-requests", "session-wrapper", "mark",
   ]
 
   /// The window closing at a program's request (`close`): set by the app, which closes only a window a program
@@ -497,6 +498,7 @@ public final class Automation: @unchecked Sendable {
     private let lock = NSLock()
     private var moments: [PeakMoment] = []
     private var purposes: [ClipNote] = []
+    private var noted: [Mark] = []
 
     init(
       id: String, frames: UUID, began: Date, output: URL, request: ControlRequest, session: UUID?, name: String,
@@ -517,6 +519,8 @@ public final class Automation: @unchecked Sendable {
     }
 
     func notePurpose(_ text: String?, at time: Date) { lock.locked { purposes.append(ClipNote(time: time, text: text)) } }
+    func mark(_ text: String, at time: Date) { lock.locked { noted.append(Mark(t: Automation.seconds(time), text: text)) } }
+    var marks: [Mark] { lock.locked { noted } }
 
     var held: [PeakMoment] { lock.locked { moments } }
     var notes: [ClipNote] { lock.locked { purposes } }
@@ -915,6 +919,27 @@ public final class Automation: @unchecked Sendable {
       recording.notePurpose(text, at: now)
     }
     return ControlReply(ok: true)
+  }
+
+  /// A note in the session's recordings running now: listed in each one's reply (record-stop's), and in its GIF's
+  /// comment.
+  private func mark(_ request: ControlRequest) -> ControlReply {
+    guard let id = request.session.flatMap(UUID.init(uuidString:)), sessions.entry(id) != nil else {
+      return .failure("Which session: mark notes a moment in a session's recordings", code: .usage)
+    }
+    guard let text = request.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
+      var missing = ControlReply.failure("What: mark needs words (\"text\": \"sled 2 on\")", code: .usage)
+      missing.field = "text"
+      return missing
+    }
+    let now = Date()
+    let running = lock.locked { programRecordings.values.filter { $0.session == id } }
+    for recording in running { recording.mark(text, at: now) }
+    var reply = ControlReply(ok: true)
+    reply.note =
+      running.isEmpty
+      ? "No recording of the session's is running: nothing marked" : "Marked in \(running.count) recording(s)"
+    return reply
   }
 
   /// Console commands to send when the session ends, however it ends: the analyzer put back as the program wants it.
@@ -1487,10 +1512,12 @@ public final class Automation: @unchecked Sendable {
     }
     var options = Self.gifOptions(recording.request, speed: speed)
     options.peaks = look
-    var reply = save(clip, options: options, to: recording.output)
+    let marks = recording.marks.filter { $0.t >= Self.seconds(clip.start) - 0.001 && $0.t <= Self.seconds(clip.end) + 0.001 }
+    var reply = save(clip, options: options, to: recording.output, marks: marks)
     guard reply.ok else { return reply }
     reply.id = recording.request.command == "record" ? nil : recording.id
     if !notes.isEmpty { reply.notes = notes }
+    if !marks.isEmpty { reply.marks = marks }
     if let peaks {
       reply.peaks = peaks.map { peak in
         Self.reading(peak)
@@ -1866,10 +1893,15 @@ public final class Automation: @unchecked Sendable {
     }
   }
 
-  private func save(_ clip: Clip, options: GIFOptions, to output: URL) -> ControlReply {
+  private func save(_ clip: Clip, options: GIFOptions, to output: URL, marks: [Mark] = []) -> ControlReply {
     var options = options
     let source = session.status.source
-    options.comment = [source.isEmpty ? nil : source, "\(Self.iso(clip.start)) to \(Self.iso(clip.end))", "tinySA Screen \(version)"]
+    // The program's marks after the rest, each with its moment: "at 18:04:12.250: sled 2 on".
+    let clock = DateFormatter()
+    clock.locale = Locale(identifier: "en_US_POSIX")
+    clock.dateFormat = "HH:mm:ss.SSS"
+    let marked = marks.map { "at \(clock.string(from: Date(timeIntervalSince1970: $0.t))): \($0.text)" }
+    options.comment = ([source.isEmpty ? nil : source, "\(Self.iso(clip.start)) to \(Self.iso(clip.end))", "tinySA Screen \(version)"] + marked)
       .compactMap { $0 }.joined(separator: " · ")
     guard let gif = GIF.make(clip, options: options) else { return .failure("The GIF couldn't be made") }
     do {

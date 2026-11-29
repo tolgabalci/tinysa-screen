@@ -116,6 +116,13 @@ final class ControlTests: XCTestCase {
     XCTAssertEqual(
       try ControlRequest.parse(#"{"command":"purpose","text":"no","purpose":"yes"}"#).get().purpose, "yes",
       "purpose itself wins")
+    let mark = try ControlRequest.parse(#"{"command":"mark","text":"sled 2 on"}"#).get()
+    XCTAssertEqual(mark.text, "sled 2 on", "mark's words are its own")
+    XCTAssertNil(mark.purpose)
+    XCTAssertNil(mark.problem())
+    XCTAssertEqual(
+      try ControlRequest.parse(#"{"command":"status","text":"x"}"#).get().problem()?.field, "text",
+      "no other request takes text")
     let full = try ControlRequest.parse(#"{"command":"record-start","fps":"full","output":"/tmp/a.gif"}"#).get()
     XCTAssertNil(full.fps, "every frame")
     XCTAssertEqual(try ControlRequest.parse(#"  {"command":"status","ref":"r"}"#).get().ref, "r", "spaces before it")

@@ -16,7 +16,12 @@ enum Help {
   static let options: [String: String] = [
     "--seconds": "-s, --seconds N     how long; for capture, how many of the kept seconds (all of them without it)",
     "--until-stopped": "--until-stopped     record until Control-C (or the input's end): the same as no --seconds",
-    "--output": "-o, --output FILE   where to save it (an existing file is replaced)",
+    "--output": "-o, --output FILE   where to save it (an existing file is replaced; - for the standard output; the Save-to\n                    folder, named for the moment, without it)",
+    "--dry-run": "--dry-run           check the request and show it, sending nothing",
+    "--above": "--above L           only the peaks at or above L dBm (with --start F --stop F: only those frequencies)",
+    "--until-above": "--until-above L     follow the peaks until one is at or above L dBm (from --start to --stop): that one;\n                    none within --timeout S (60), exit 3",
+    "--timeout": "--timeout S         how long to wait at most",
+    "--picture": "--picture           wait until there's a picture of the analyzer's screen (exit 3 at --timeout, 30 s)",
     "--start": "--start F --stop F  the span, in hertz or with a unit: 902M, 2.4G, 433.92MHz, 915000000",
     "--keep-span": "--keep-span         record: leave the tinySA on the span afterwards (it's put back otherwise)",
     "--scale": "--scale 1|2         a GIF or screenshot at the screen's own size (1) or twice it (2); a GIF's default is 2,\n                    a screenshot's 1 (--small is --scale 1, --sharp is --scale 2)",
@@ -59,7 +64,7 @@ enum Help {
 
   static let commands: [Command] = [
     Command(
-      name: "record", synopsis: "record [--seconds N | --until-stopped] --output FILE.gif [options]",
+      name: "record", synopsis: "record [--seconds N | --until-stopped] [--output FILE.gif | -o -] [options]",
       summary: "record the screen as an animated GIF",
       about:
         "Records the analyzer's screen for N seconds, or until Control-C: a first Control-C stops it and saves the GIF "
@@ -107,14 +112,20 @@ enum Help {
       options: ["--start", "--wait", "--json"],
       examples: ["tinysa-screen sweep --json", "tinysa-screen sweep --start 902M --stop 928M"]),
     Command(
-      name: "peaks", synopsis: "peaks [--seconds N] [--count N] [--follow [--events]] [--json]",
+      name: "peaks",
+      synopsis: "peaks [--seconds N] [--count N] [--above L | --until-above L [--timeout S]] [--start F --stop F] [--follow [--events]] [--json]",
       summary: "the highest peaks of the live trace",
       about:
         "The highest peaks held over N seconds (10), read from the screen: their frequencies and levels, and how "
         + "finely the screen resolves them. With the window closed the analyzer is asked its span and scale once. "
-        + "With --follow, the peaks as they change.",
-      options: ["--seconds", "--count", "--follow", "--events", "--peak-hold", "--json"],
-      examples: ["tinysa-screen peaks -s 30 --json", "tinysa-screen peaks --follow --events"]),
+        + "With --follow, the peaks as they change. --above keeps those at or above a level (is the band quiet?), "
+        + "--until-above waits for one, --start and --stop keep those frequencies (the span stays as it is).",
+      options: ["--seconds", "--count", "--above", "--until-above", "--timeout", "--follow", "--events", "--peak-hold",
+        "--json"],
+      examples: [
+        "tinysa-screen peaks -s 30 --json", "tinysa-screen peaks -s 10 --above -70 --json",
+        "tinysa-screen peaks --until-above -50 --start 902M --stop 928M --timeout 60", "tinysa-screen peaks --follow --events",
+      ]),
     Command(
       name: "trace", synopsis: "trace [--sweeps N | --seconds S] [--trace 2] [--peaks] [--json | --csv]",
       summary: "each sweep's levels as it's drawn",
@@ -179,6 +190,32 @@ enum Help {
         "In a session: hold takes the analyzer (no other program changes it meanwhile), waiting for it up to "
         + "--wait S; --release lets go, the session going on.",
       options: ["--release", "--wait"], examples: ["tinysa-screen hold --wait 600", "tinysa-screen hold --release"]),
+    Command(
+      name: "mark", synopsis: "mark TEXT...",
+      summary: "note a moment in the session's recordings (in one)",
+      about:
+        "In a session: each of its recordings running now notes the words and the moment: record-stop's reply lists "
+        + "them (marks), and the GIF's comment has them.",
+      options: [], examples: ["tinysa-screen mark 'sled 2 sending at 30 dBm'"]),
+    Command(
+      name: "wait", synopsis: "wait --picture [--timeout S]",
+      summary: "wait until there's a picture of the screen",
+      about:
+        "Waits until the window (or, closed, the command line itself) has a picture of the analyzer's screen: 0 then, "
+        + "3 (timeout) if none came in time.",
+      options: ["--picture", "--timeout", "--json"], examples: ["tinysa-screen wait --picture --timeout 30 && ./survey.sh"]),
+    Command(
+      name: "console", synopsis: "console [--hold] [--name NAME] [--purpose TEXT] [--show]",
+      summary: "the analyzer's console in a terminal",
+      about:
+        "Type a console command, read its reply, in a session of its own: through the window when it's open (the person "
+        + "first), over USB when it's closed. A line of JSON is a request (help json). Control-D, or Control-C, ends it.",
+      options: ["--hold", "--name", "--purpose", "--show"], examples: ["tinysa-screen console --hold"]),
+    Command(
+      name: "completions", synopsis: "completions zsh",
+      summary: "completions for zsh",
+      about: "Prints a completion script for zsh. In ~/.zshrc: eval \"$(tinysa-screen completions zsh)\"",
+      options: [], examples: ["eval \"$(tinysa-screen completions zsh)\""]),
     Command(
       name: "status", synopsis: "status [--json]",
       summary: "what tinySA Screen sees, and who has the analyzer",
