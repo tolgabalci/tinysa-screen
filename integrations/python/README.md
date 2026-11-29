@@ -10,7 +10,7 @@ next to your script, or add this folder to `PYTHONPATH`. It also comes with the 
   - `sweeps(count)`: each sweep's levels, with its times.
   - `record_start` and `record_stop` (or `record_stop_later`, its GIF made beside the work that follows), `record`,
     `screenshot`, `peaks`, `follow`.
-  - `take_hold` and `let_go`, `on_end`, `set_purpose`, `escape`, `status`.
+  - `take_hold` and `let_go`, `on_end`, `set_purpose`, `mark`, `picture`, `escape`, `status`.
   - Failures are exceptions named by their code (`Busy`, `Held`, `Keypad`, `Refused`…; `retry` says whether to try
     again). Events go to handlers (`on('hold.wanted', …)`) or a queue (`events()`).
   - `Session(stand_in=True)` answers in-process like an analyzer on firmware v1.4-333 would, for your program's tests

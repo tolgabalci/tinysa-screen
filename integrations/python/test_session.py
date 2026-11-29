@@ -161,6 +161,16 @@ class SessionTests(unittest.TestCase):
                              [(915_000_000, -35.5, 1), (920_000_000, -50.0, 2)])
             self.assertEqual(s.peaks()['peaks'][0]['frequency'], 915_000_000)
 
+    def test_marks_in_a_recording(self):
+        with Session(stand_in=True) as s:
+            recording = s.record_start(self.path('marked.gif'))
+            s.mark('sled 2 on')
+            s.mark('sled 2 off')
+            with self.assertRaises(Usage):
+                s.mark('  ')
+            stopped = s.record_stop(recording)
+        self.assertEqual([m['text'] for m in stopped['marks']], ['sled 2 on', 'sled 2 off'])
+
     def test_find_cli(self):
         old = os.environ.get('TINYSA_SCREEN_CLI')
         os.environ['TINYSA_SCREEN_CLI'] = '/x/tinysa-screen'

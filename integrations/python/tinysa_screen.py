@@ -650,6 +650,11 @@ class Session:
         """What the session is for now, shown in the window (and in a recording's caption)."""
         return self.request('purpose', purpose=text)
 
+    def mark(self, text: str) -> dict:
+        """A note at this moment in the session's recordings running now: listed in each one's record_stop reply
+        (`marks`) and in its GIF's comment."""
+        return self.request('mark', text=text)
+
     def on_end(self, commands: list) -> dict:
         """Console commands sent as the session ends, however it ends: its way to put the analyzer back."""
         return self.request('on-end', lines=list(commands))
@@ -896,7 +901,7 @@ class StandIn:
             self._reply(request, reply)
         elif command == 'record-start':
             recording = request.get('id') or f'r{len(self.recordings) + 1}'
-            self.recordings[recording] = {'file': request.get('output'), 't0': now}
+            self.recordings[recording] = {'file': request.get('output'), 't0': now, 'marks': []}
             self._reply(request, {'ok': True, 'id': recording, 'file': request.get('output'), 't0': now})
         elif command == 'record-stop':
             if request.get('id') not in self.recordings:
@@ -934,6 +939,13 @@ class StandIn:
         elif command == 'escape':
             self.keypad = False
             self._reply(request, {'ok': True, 'note': 'Back to the main screen'})
+        elif command == 'mark':
+            if not str(request.get('text') or '').strip():
+                self._reply(request, {'ok': False, 'code': 'usage', 'field': 'text', 'error': 'What: mark needs words'})
+                return
+            for made in self.recordings.values():
+                made.setdefault('marks', []).append({'t': now, 'text': request['text']})
+            self._reply(request, {'ok': True, 'note': f'Marked in {len(self.recordings)} recording(s)'})
         elif command in ('purpose', 'picture', 'clear-peaks', 'status', 'version'):
             reply = {'ok': True}
             if command in ('status', 'version'):
@@ -998,6 +1010,8 @@ class StandIn:
                  'clears': []}
         if recording != '_record':
             reply['id'] = recording
+        if made.get('marks'):
+            reply['marks'] = made['marks']
         return reply
 
 
