@@ -42,8 +42,16 @@ struct ScrubField: NSViewRepresentable {
   func updateNSView(_ field: ScrubTextField, context: Context) {
     context.coordinator.parent = self
     field.toolTip = help
-    // The box's own words while it's typed in; the model's otherwise (a drag moves it, even the box last typed in).
-    if field.currentEditor() == nil, field.stringValue != text { field.stringValue = text }
+    // The box's own words once something is typed in it; the model's otherwise, even while it has the keys (another
+    // box's value used meanwhile moves this one's).
+    if let editor = field.currentEditor() {
+      if !context.coordinator.typed, editor.string != text {
+        editor.string = text
+        editor.selectAll(nil)
+      }
+    } else if field.stringValue != text {
+      field.stringValue = text
+    }
   }
 
   func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -52,10 +60,15 @@ struct ScrubField: NSViewRepresentable {
     var parent: ScrubField
     /// Escape ends the typing without using it.
     var reverting = false
+    /// Something typed since the box took the keys: only then is there anything to use.
+    var typed = false
 
     init(_ parent: ScrubField) { self.parent = parent }
 
-    func controlTextDidBeginEditing(_ notification: Notification) { parent.editing(true) }
+    func controlTextDidBeginEditing(_ notification: Notification) {
+      typed = true  // sent with the first change typed
+      parent.editing(true)
+    }
 
     func controlTextDidChange(_ notification: Notification) {
       guard let field = notification.object as? NSTextField else { return }
@@ -64,12 +77,13 @@ struct ScrubField: NSViewRepresentable {
 
     func controlTextDidEndEditing(_ notification: Notification) {
       if let field = notification.object as? NSTextField { parent.text = field.stringValue }
-      if reverting {
+      if reverting || !typed {
         reverting = false
-        parent.revert()
+        parent.revert()  // Escape, or nothing typed: the box as the span is
       } else {
         parent.commit(false)
       }
+      typed = false
       parent.editing(false)
     }
 
@@ -77,7 +91,8 @@ struct ScrubField: NSViewRepresentable {
       switch selector {
       case #selector(NSResponder.insertNewline(_:)):
         parent.text = control.stringValue
-        parent.commit(true)
+        if typed { parent.commit(true) }
+        typed = false  // used: the box follows the span again until more is typed
         textView.selectAll(nil)  // still in the box, ready for another
         return true
       case #selector(NSResponder.cancelOperation(_:)):

@@ -168,8 +168,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       DispatchQueue.main.async {
         guard let self else { return }
         self.view.cover = cover
-        // The analyzer's own markers count where the app can turn them off: a tinySA Ultra on USB, or a feeder's.
-        if self.status.instrument != .nanoVNA, self.status.tunable || self.status.feeder != nil {
+        // The analyzer's own markers count only where the app can turn them off (a tinySA Ultra on USB, a feeder that
+        // follows the window's choice or lends the analyzer): elsewhere the Peaks menu would go back and forth.
+        if self.status.instrument != .nanoVNA, self.ownMarkersAvailable {
           self.analyzerMarkersShown(markers)
         }
       }
@@ -659,13 +660,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       view.flash(ownMarkersUnavailable)
       return
     }
+    let peaksBefore = Preferences.peakHold
+    markersSeen = 0
     Preferences.peakHold = false
     Preferences.analyzerMarkers = true
     FeedMarkers.want(true)
     guard status.feederMarkers == nil else { return }
     session.send(AnalyzerMarkers.on(max(Preferences.peakCount, 1))) { [weak self] result in
       DispatchQueue.main.async {
-        if case let .failure(error) = result { self?.view.flash("The tinySA's markers couldn't be turned on: \(error)") }
+        guard let self, case let .failure(error) = result else { return }
+        // Not on: the menu mustn't say they are, with nothing showing. The app's peaks as they were.
+        Preferences.analyzerMarkers = false
+        Preferences.peakHold = peaksBefore
+        FeedMarkers.want(false)
+        self.view.flash("The tinySA's markers couldn't be turned on: \(error)")
       }
     }
   }
@@ -674,6 +682,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// still show them (longer through a feeder, which lends the analyzer or turns them off between its sweeps); a feeder
   /// that follows the window's choice is told, and turns every marker off.
   private func hideOwnMarkers() {
+    markersSeen = 0
     Preferences.analyzerMarkers = false
     markersGoneBy = Date().addingTimeInterval(status.feeder == nil ? 5 : 15)
     FeedMarkers.want(false)
@@ -687,7 +696,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   private var ownMarkersUnavailable: String {
     if let feeder = status.feeder {
-      return status.note.map { "\(feeder) can't lend the tinySA now: \($0)" } ?? "\(feeder) has the tinySA and doesn't lend it"
+      return status.note.map { "\(feeder) can't lend the tinySA now: \($0)" } ?? "The tinySA's own markers need a tinySA Ultra"
     }
     return "The tinySA's own markers need a tinySA Ultra on USB here, or lent by the program that feeds its pictures"
   }
@@ -703,6 +712,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// feeder that follows the window's choice may take a few seconds to turn its markers off: they count once it says
   /// it has.
   private func analyzerMarkersShown(_ shown: Bool) {
+    // Counted only while the app's peaks are what's chosen: a count from before a choice never carries over.
+    guard Preferences.peakHold, !Preferences.analyzerMarkers else {
+      markersSeen = 0
+      return
+    }
     // Waited for only so long: a feeder still saying "on" well after the grace (its word late, or lost) mustn't let
     // both show together.
     if status.feeder != nil, let done = status.feederMarkers, done != "off",

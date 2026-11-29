@@ -150,6 +150,37 @@ final class IntegrationTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: Integration.borrowFile.path), "Its request taken back as it stops")
   }
 
+  /// Lent the analyzer by its feeder, the session finds it doesn't answer (here a port that isn't one): the work fails
+  /// at once, saying why, and the note goes, rather than holding the feeder lent until the time limit.
+  func testABorrowedAnalyzerThatDoesntAnswerIsGivenBackAtOnce() throws {
+    try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)
+    let other = try otherProcess()
+    func feeder(_ state: String, _ program: String = "") throws {
+      try #"{"state": "\#(state)", "program": "\#(program)", "pid": \#(other.processIdentifier), "name": "Monitor"}"#
+        .write(to: Integration.stateFile, atomically: true, encoding: .utf8)
+    }
+    try feeder("holding")
+    let session = Session()
+    session.devices = { [Device(path: "/nonexistent/tinysa-test-port", product: "tinySA4", serialNumber: nil)] }
+    session.start()
+    defer { session.stop() }
+    let deadline = Date() + 5
+    while !session.status.borrowable, Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
+    let failed = DispatchSemaphore(value: 0)
+    let reason = ResultBox()
+    session.sweep(SweepRange(start: 860_000_000, stop: 960_000_000)) { result in
+      reason.set(result)
+      failed.signal()
+    }
+    while !OwnBorrow.asked, Date() < deadline + 5 { Thread.sleep(forTimeInterval: 0.02) }
+    XCTAssertTrue(OwnBorrow.asked)
+    try feeder("lent", Integration.ownName)  // the feeder lends it
+    XCTAssertEqual(failed.wait(timeout: .now() + 8), .success, "Given up within seconds, not the 30 s limit")
+    guard case let .failure(error) = reason.get() else { return XCTFail("\(String(describing: reason.get()))") }
+    XCTAssertTrue("\(error)".contains("didn't answer"), "\(error)")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: Integration.borrowFile.path), "Its note gone")
+  }
+
   /// Without a tinySA Ultra on USB, a feeder's analyzer can't be borrowed for a span: the work fails at once, saying so.
   func testASpanNeedsATinySAUltra() throws {
     try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)

@@ -5,6 +5,17 @@ import XCTest
 /// The span picker's arithmetic: the log scale, its ticks and rounding, ends that snap to band edges and let go, the
 /// bands' lanes, the band list, and the analyzers' ranges.
 final class FrequencyChartTests: XCTestCase {
+  /// A pointer dragged far off the chart asks for absurd frequencies: rounding keeps to what an Int64 of hertz holds
+  /// rather than trapping.
+  func testRoundingFarOffTheChartDoesntTrap() {
+    let scale = FrequencyScale(low: 100_000, high: 6_000_000_000, width: 900)
+    XCTAssertLessThanOrEqual(scale.rounded(scale.hertz(5_000)), 1_000_000_000_000_000)
+    XCTAssertEqual(scale.rounded(.infinity), 0)
+    XCTAssertEqual(scale.rounded(-.infinity), 0)
+    XCTAssertEqual(scale.rounded(.nan), 0)
+    XCTAssertEqual(scale.rounded(-5), 0)
+  }
+
   /// A decade is the same width anywhere; a frequency comes back from its place.
   func testTheScaleIsLogarithmic() {
     let scale = FrequencyScale(low: 100_000, high: 10_000_000_000, width: 1000)

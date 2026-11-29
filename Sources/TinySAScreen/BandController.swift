@@ -132,7 +132,7 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
   private var unavailableReason: String? {
     if status.settable { return nil }
     if let feeder = status.feeder {
-      return status.note.map { "\(feeder) can't lend the tinySA now: \($0)" } ?? "\(feeder) has the tinySA and doesn't lend it"
+      return status.note.map { "\(feeder) can't lend the tinySA now: \($0)" } ?? "Bands need a tinySA Ultra"
     }
     if status.controllable { return "Bands need a tinySA Ultra" }
     return "Bands need the tinySA on USB here"

@@ -314,7 +314,7 @@ public final class Automation: @unchecked Sendable {
     guard status.settable else {
       let why =
         status.feeder.map { feeder in
-          status.note.map { "\(feeder) can't lend the tinySA now: \($0)" } ?? "\(feeder) has the tinySA and doesn't lend it"
+          status.note.map { "\(feeder) can't lend the tinySA now: \($0)" } ?? "the span can be set only on a tinySA Ultra"
         } ?? "the span can be set only on a tinySA Ultra on USB here"
       return .failure(.failure("The span can't be set: \(why)"))
     }

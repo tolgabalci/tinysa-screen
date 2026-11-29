@@ -324,8 +324,8 @@ public final class Session {
           feedKeypad = false
         } else if let asked = borrowAsked, now.timeIntervalSince(asked) > Self.borrowLimit {
           letGo()
-          failJobs("The tinySA was borrowed for too long: try again")
           endBorrow()
+          failJobs("The tinySA was borrowed for too long: try again")
           continue
         }
         if let request = BorrowRequest.current() {
@@ -348,8 +348,9 @@ public final class Session {
         connect()
       } else {
         pump()
-        // Borrowed for work that's done, and its screen shown here a moment: back to the feeder.
-        if borrowAsked != nil, borrowRan, lock.locked({ jobs.isEmpty }), Date() >= borrowShowUntil {
+        // Borrowed for work that's done, and its screen shown here a moment (or the work was taken back while this
+        // connected): back to the feeder.
+        if borrowAsked != nil, lock.locked({ jobs.isEmpty }), !borrowRan || Date() >= borrowShowUntil {
           letGo()
           endBorrow()
         }
@@ -373,6 +374,11 @@ public final class Session {
 
   private func connect() {
     guard let device = devices().first else {
+      if borrowAsked != nil {
+        endBorrow()  // lent by its feeder, but gone: given back at once, before the work hears why
+        failJobs("The tinySA isn't on USB here")
+        return
+      }
       publish(Status(source: "", note: "Connect a tinySA by USB and switch it on.", controllable: false))
       pause(1)
       return
@@ -419,6 +425,11 @@ public final class Session {
       pause(2)
     } catch {
       dropPort()
+      if borrowAsked != nil {
+        endBorrow()  // lent by its feeder: given back at once (before the work hears why), not tried for long
+        failJobs("The tinySA didn't answer over USB")
+        return
+      }
       publish(
         Status(
           source: device.product,
@@ -459,9 +470,10 @@ public final class Session {
           }
         } else if borrowAsked != nil {
           // Borrowed with a keypad open (the feeder couldn't cancel it): the analyzer refuses a span until it closes.
+          letGo()
+          endBorrow()  // given back first, so the work's failure finds the analyzer the feeder's again
           failJobs("A keypad is open on the tinySA: close it there (or press Escape in the window), then try again")
-          borrowRan = true
-          borrowShowUntil = Date()
+          return
         }
       }
       switch mode {
@@ -903,9 +915,10 @@ public final class Session {
         borrowAsked = now
         borrowRan = false
         queuedAt = nil
-      } else {
+      } else if now.timeIntervalSince(queued) > Self.lendWait {
+        // Another program's note on its way, or the file can't be made: tried again until the wait is up.
         queuedAt = nil
-        failJobs("tinySA Screen couldn't ask \(name) for the tinySA")
+        failJobs("tinySA Screen couldn't ask \(name) for the tinySA: try again")
       }
     case "holding":
       queuedAt = nil

@@ -29,6 +29,8 @@ public struct FrequencyScale: Equatable, Sendable {
   /// A dragged end's frequency rounded to a step that suits what's shown: about a thousandth of the way across, to a
   /// 1, 2 or 5 of a power of ten (100 kHz across a few hundred megahertz, 10 kHz across a band).
   public func rounded(_ hertz: Double) -> Int64 {
+    // A pointer dragged far off the chart can ask for any frequency: kept within what an Int64 of hertz holds.
+    let hertz = hertz.isFinite ? min(max(hertz, 0), 1e15) : 0
     let across = hertz * (pow(10, (log10(high) - log10(low)) / 1000) - 1)
     let power = pow(10, floor(log10(max(across, 1))))
     let step = [1.0, 2, 5, 10].first { $0 * power >= across }.map { $0 * power } ?? power

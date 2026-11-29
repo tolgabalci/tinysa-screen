@@ -126,6 +126,33 @@
           }
         ),
         (
+          // A box with the keys and nothing typed follows the span when another box's value is used (Stop typed and
+          // used, here set as it would be), and leaving it uses nothing.
+          "16-box-with-keys-follows",
+          {
+            model.setSpan(902_000_000, 928_000_000)
+            model.zoomToSpan()
+            let center = boxes()[2]
+            picker.window.makeFirstResponder(center)
+            model.setSpan(902_000_000, 950_000_000)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+              print("Center box with the keys shows: \(center.currentEditor()?.string ?? center.stringValue) (want 926 MHz)")
+              picker.window.makeFirstResponder(nil)
+              print("After leaving it: \(model.span.label) (want 902–950 MHz)")
+            }
+          }
+        ),
+        (
+          // Far off the window with ⇧ (it overflowed before 1.6.0's fix): the span as wide as the analyzer goes.
+          "17-box-dragged-far",
+          {
+            model.setSpan(902_000_000, 928_000_000)
+            dragBox(3, dx: 1500, keys: .shift)
+            dragBox(0, dx: 1500, keys: .shift)
+            print("Width and Start boxes dragged 1500 pt with ⇧: \(model.span.label), no crash")
+          }
+        ),
+        (
           "12-band-list",
           {
             BandListWindow.shared.show(device: device)
@@ -137,25 +164,29 @@
           with: type, location: point, modifierFlags: keys, timestamp: ProcessInfo.processInfo.systemUptime,
           windowNumber: picker.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
       }
-      /// A box dragged `dx` points from its middle: the drag and the release queued for its own event loop.
-      func dragBox(_ index: Int, dx: CGFloat) {
+      /// The four boxes, left to right: Start, Stop, Center, Width.
+      func boxes() -> [ScrubTextField] {
         var found: [ScrubTextField] = []
         func walk(_ view: NSView) {
           if let field = view as? ScrubTextField { found.append(field) }
           view.subviews.forEach(walk)
         }
         if let content = picker.window.contentView { walk(content) }
-        found.sort { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }
+        return found.sorted { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }
+      }
+      /// A box dragged `dx` points from its middle: the drag and the release queued for its own event loop.
+      func dragBox(_ index: Int, dx: CGFloat, keys: NSEvent.ModifierFlags = []) {
+        let found = boxes()
         guard found.indices.contains(index) else { return print("No box \(index): \(found.count) found") }
         let field = found[index]
         let frame = field.convert(field.bounds, to: nil)
         let start = NSPoint(x: frame.midX, y: frame.midY)
         for step in 1...4 {
-          if let drag = event(.leftMouseDragged, NSPoint(x: start.x + dx * CGFloat(step) / 4, y: start.y)) {
+          if let drag = event(.leftMouseDragged, NSPoint(x: start.x + dx * CGFloat(step) / 4, y: start.y), keys) {
             NSApp.postEvent(drag, atStart: false)
           }
         }
-        if let up = event(.leftMouseUp, NSPoint(x: start.x + dx, y: start.y)) { NSApp.postEvent(up, atStart: false) }
+        if let up = event(.leftMouseUp, NSPoint(x: start.x + dx, y: start.y), keys) { NSApp.postEvent(up, atStart: false) }
         if let down = event(.leftMouseDown, start) { field.mouseDown(with: down) }
       }
       /// The start handle grabbed in its middle and dragged `dx` points, with `keys` held.

@@ -169,7 +169,10 @@ final class SpanModel: ObservableObject {
     let pace = keys.contains(.option) ? 0.05 : keys.contains(.shift) ? 2 : 0.5
     // The chart as it was when the drag began: it may zoom out under the drag, which mustn't speed the values up.
     let scale = FrequencyScale(low: view.low, high: view.high, width: 900)
-    func moved(_ hertz: Int64) -> Int64 { scale.rounded(scale.hertz(scale.x(Double(hertz)) + dx * pace)) }
+    func moved(_ hertz: Int64) -> Int64 {
+      let to = scale.hertz(scale.x(Double(hertz)) + dx * pace)
+      return scale.rounded(min(max(to.isFinite ? to : 0, Double(device.low)), Double(device.high)))
+    }
     switch field {
     case .start:
       setSpan(min(moved(origin.start), origin.stop - 1), origin.stop)
@@ -182,7 +185,9 @@ final class SpanModel: ObservableObject {
       setSpan(from, from + wide)
     case .width:
       let factor = pow(10, dx * pace * 0.008)
-      let wide = Self.figures(Double(origin.stop - origin.start) * factor, keys.contains(.option) ? 3 : 2)
+      // Within the analyzer's range before it's a whole number of hertz (a long drag would overflow one).
+      let raw = Double(origin.stop - origin.start) * factor
+      let wide = Self.figures(raw.isFinite ? min(raw, Double(device.high - device.low)) : 1000, keys.contains(.option) ? 3 : 2)
       let bounded = min(max(wide, 1000), device.high - device.low)
       let from = min(max((origin.start + origin.stop) / 2 - bounded / 2, device.low), device.high - bounded)
       setSpan(from, from + bounded)
@@ -192,7 +197,8 @@ final class SpanModel: ObservableObject {
 
   /// `hertz` to `digits` significant figures.
   static func figures(_ hertz: Double, _ digits: Int) -> Int64 {
-    guard hertz >= 1 else { return 1 }
+    guard hertz.isFinite, hertz >= 1 else { return 1 }
+    let hertz = min(hertz, 1e15)
     let power = pow(10, floor(log10(hertz)) - Double(digits - 1))
     return Int64((hertz / power).rounded() * power)
   }
@@ -626,7 +632,10 @@ struct SpanPicker: View {
       // Once a band is saved the picker has done something: Close, not Cancel.
       Button(model.saved ? "Close" : "Cancel") { done(.cancel) }
         .keyboardShortcut(.cancelAction)
-      Button(model.purpose == .sweep ? "Set Span on tinySA" : "Use Span") { done(.set(model.span)) }
+      Button(model.purpose == .sweep ? "Set Span on tinySA" : "Use Span") {
+        model.window?.makeFirstResponder(nil)  // a box typed in and not used yet: used first
+        done(.set(model.span))
+      }
         .keyboardShortcut(.defaultAction)
         .disabled(model.cantSet != nil)
         .help(
