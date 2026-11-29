@@ -1385,6 +1385,17 @@ final class LinkButton: NSButton {
           }
         }
       }
+      // With TINYSA_SCREEN_LIVE_FED_WATCH=<seconds>: only what the feeder says of the markers, and what the screen
+      // shows, once a second from the window's opening; nothing changed.
+      if let watch = ProcessInfo.processInfo.environment["TINYSA_SCREEN_LIVE_FED_WATCH"].flatMap(Double.init) {
+        let opened = Date()
+        func tick() {
+          say("feeder \(self.status.feeder ?? "-") \(self.status.note == nil ? "live" : "noted"), its markers \(self.status.feederMarkers ?? "no key"), markers on the screen \(markersShown()), peak hold \(Preferences.peakHold), file \(FeedMarkers.wanted ? "on" : "off")")
+          if Date().timeIntervalSince(opened) >= watch { return finish() }
+          DispatchQueue.main.asyncAfter(deadline: .now() + 1) { tick() }
+        }
+        return tick()
+      }
       say("waiting for the feeder's pictures")
       // With TINYSA_SCREEN_LIVE_FED_SKIP_SPAN, the Peaks menu's part alone (a stand-in feeder, which lends nothing).
       let skipSpan = ProcessInfo.processInfo.environment["TINYSA_SCREEN_LIVE_FED_SKIP_SPAN"] != nil
