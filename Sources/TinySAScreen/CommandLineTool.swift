@@ -10,108 +10,6 @@ enum CommandLineTool {
     "escape", "close", "status", "version", "mcp", "help",
   ]
 
-  static let usage = """
-    tinySA Screen: the screen of a tinySA spectrum analyzer, live on the Mac.
-
-    Usage:
-      tinysa-screen                     open the app
-      tinysa-screen record --seconds N --output FILE.gif [options]
-                                        record the screen for N seconds (at least 1, no limit) as an animated GIF
-      tinysa-screen record-start --output FILE.gif [--id ID] [options]
-                                        start recording until record-stop (with the app open, or in a session)
-      tinysa-screen record-stop --id ID [--json]
-                                        stop it: the GIF saved, and what's in it, every peak it held among it
-      tinysa-screen clear-peaks --id ID [--json]
-                                        clear a recording's peaks now: held afresh from here (in a session, all
-                                        of the session's recordings without --id)
-      tinysa-screen capture [--seconds N] --output FILE.gif [options]
-                                        save the last N seconds the open app keeps (all of them without --seconds)
-      tinysa-screen screenshot --output FILE.png [--sharp] [--no-peaks] [--json]
-                                        save the screen as it is now, the peaks held over it as the window's
-      tinysa-screen sweep [--start F --stop F] [--json]
-                                        the span the tinySA sweeps, or set it (a tinySA Ultra on USB)
-      tinysa-screen peaks [--seconds N] [--count N] [--json]
-                                        the highest peaks of the live trace over N seconds (10), read from the
-                                        screen: the analyzer is asked nothing
-      tinysa-screen peaks --follow [--events] [--seconds N] [--json]
-                                        the peaks held as they change, until Control-C (or N seconds); with --events
-                                        a line each time a peak appears, rises to a new high or leaves the hold
-      tinysa-screen trace [--sweeps N | --seconds S] [--trace 2] [--peaks] [--json | --csv]
-                                        each sweep's levels as it's drawn (data 2: the live trace), until Control-C
-                                        or N sweeps (S seconds): with the window open, it sweeps on, every sweep in
-                                        it; --peaks adds the peaks held from the levels themselves
-      tinysa-screen status [--json]     what tinySA Screen sees: the analyzer, a program feeding pictures, the
-                                        seconds it keeps
-      tinysa-screen send COMMAND... [--keep-going] [--json]
-                                        the analyzer's console commands, as typed there ("sweep", "marker 1 on"),
-                                        in order, stopping at one it refuses (--keep-going: each sent, each
-                                        refusal on its own reply): each one's reply
-      tinysa-screen send --stdin [--name NAME] [--purpose TEXT] [--hold] [--wait S] [--show]
-                                        a session: a command a line (or a request as JSON: {"command":"screenshot",
-                                        "output":"x.png","ref":"s1"}), a line of JSON back for each, until the input
-                                        ends; the first line out is its hello, then replies ("type":"reply", with
-                                        their "ref") and events ("type":"event"); with a ref, record-stop, record,
-                                        capture, peaks, status and version run beside the console commands
-      tinysa-screen escape [--json]     back to the analyzer's main screen: a number keypad or a menu closed
-      tinysa-screen close [--json]      close the app's window (a program closes it only if its --show opened it)
-      tinysa-screen version [--json]    the version, and what this copy can do ("features")
-      tinysa-screen mcp [--read-only] [--allow-send] [--allow-hold] [--save-to DIR] [--print-config]
-                                        an MCP server for AI agents (claude mcp add tinysa-screen -- tinysa-screen
-                                        mcp): its tools work through the app, the person first
-
-    Options:
-      -s, --seconds N     how long (record, peaks), or how many of the kept seconds (capture)
-      --count N           peaks: how many (5; at most 9)
-      -o, --output FILE   where to save it; an existing file is replaced
-      --small             the GIF at the screen's own size (480 × 320 for a tinySA Ultra); the default is twice that
-      --sharp             the screenshot at twice the screen's size; the default is its own size
-      --speed N           a GIF plays N times faster than it happened (1 to 20; 1 by default)
-      --fps N             a faster GIF's frames a second at most (1 to 10); every frame by default
-      --min-playing S     a faster GIF plays at least S seconds (slower than --speed, if need be, never under 1×)
-      --no-peaks          no peaks over the screen: a GIF or screenshot has them unless told not to, held as the
-                          window holds them (its rules and count, Settings › Peak hold) and labelled; a recording's
-                          reply lists every peak it held. Its own peaks build up for the whole recording (never
-                          cleared), the window's carried in if they were showing
-      --peak-hold S       recordings: hold each level S seconds, so peaks fade (until cleared by default)
-      --caption purpose   a line under the screen saying the session's purpose as it changes (in a session)
-      --id ID             record-start, record-stop: which recording (record-start makes one up without it)
-      --no-date           no date under the screen in the GIF
-      --no-time           no time under the screen in the GIF
-      --no-elapsed        no time into the GIF and its length under the screen (0:10 / 2:30)
-      --no-progress       no bar under the screen that fills as the GIF plays
-      --no-speed          no speed on a GIF that plays faster (20×): it's left of the date, or in the screen's top
-                          right corner when nothing is under the screen
-                          (a GIF says all of these unless told not to; all five off, nothing is under the screen)
-      --start F --stop F  record: sweep this span while recording, and put the tinySA's own back afterwards;
-                          sweep: set it. Frequencies like 902M, 2.4G, 433.92MHz or 915000000
-      --keep-span         record: leave the tinySA on the span afterwards
-      --name NAME         who is asking, shown in the app's window while it records
-      --stdin             send: commands from the standard input, one a line, until it ends
-      --hold              send --stdin: no other program changes the analyzer while the session lasts
-      --purpose TEXT      what it's for, shown in the window with the name
-      --wait S            while the analyzer is held, wait up to S seconds rather than fail (busy, held)
-      --show              open the app's window (without taking the focus) if it's closed, and do it through it
-      --close-after       send --stdin --show: close the window as the session ends, if this session opened it and
-                          nothing else uses it
-      --json              the result as one line of JSON, for programs: {"ok": true, "file": ..., "seconds": ...};
-                          a failure too: {"ok": false, "error": ..., "code": "usage" | "unavailable" | "keypad" | ...}
-      -h, --help          this help
-      --version           the version
-
-    With the app open, the app records (its window says so); without, the command line uses the analyzer itself, or the
-    pictures of a program that feeds them, and lets go when done. A recording starts only from a live picture: when
-    none comes within 15 seconds it fails with the reason. Exit status: 0 done, 1 failed, 2 wrong usage.
-
-    Examples:
-      tinysa-screen record -s 30 -o ~/Desktop/band.gif
-      tinysa-screen record -s 20 --start 2.4G --stop 2.4835G -o wifi.gif
-      tinysa-screen capture -s 15 -o last15.gif --json
-      tinysa-screen peaks -s 30 --json
-      tinysa-screen screenshot -o screen.png
-
-    More: https://github.com/tolgabalci/tinysa-screen/blob/main/docs/COMMAND-LINE.md
-    """
-
   /// Whether the arguments ask for the command line rather than the app: anything but the arguments macOS (or Xcode)
   /// gives an app it opens, "-psn_…", and "-NS…" or "-Apple…" with a value.
   static func isAsked(_ arguments: [String]) -> Bool {
@@ -149,7 +47,13 @@ enum CommandLineTool {
       return fail("Which command: \(commands.filter { $0 != "help" }.joined(separator: ", ")) (tinysa-screen --help)")
     }
     if ["help", "-h", "--help"].contains(command) {
-      print(usage)
+      // help COMMAND (or json): its page; alone, the overview.
+      if let topic = args.first, !topic.hasPrefix("-") {
+        guard let page = Help.page(topic) else { return fail("No help for \"\(topic)\": tinysa-screen --help lists the commands") }
+        print(page)
+      } else {
+        print(Help.overview)
+      }
       return 0
     }
     if command == "--version", !json {
@@ -263,7 +167,7 @@ enum CommandLineTool {
         guard let text = value(), let seconds = Double(text), seconds >= 0 else { return fail("--wait needs seconds") }
         request.wait = seconds
       case "-h", "--help":
-        print(usage)
+        print(Help.page(command) ?? Help.overview)
         return 0
       default:
         if command == "send", !arg.hasPrefix("--") {
