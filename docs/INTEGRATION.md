@@ -178,7 +178,9 @@ the window chose its own peaks while you say `"off"`. It writes its note to `~/.
 ("PID tinySA Screen"), created only where no other program's note stands, and waits for another running program's
 note to go first. Lend it as you would to anyone:
 
-1. Release a touch you were given, and close a number keypad left open (tap its erase key).
+1. Release a touch you were given, and close a number keypad you know is open (tap its erase key): the analyzer
+   refuses a span while one is. tinySA Screen finds one you didn't close and says so (`example_feeder.py` leaves that
+   to it).
 2. Stop the live screen, say `"state": "lent", "program": "tinySA Screen"`, and close the port.
 3. tinySA Screen opens the port, retrying while you finish: the one you had open as it asked (with more than one
    tinySA on USB it tells yours by that, and opens none when it can't; when yours is an original tinySA it doesn't ask

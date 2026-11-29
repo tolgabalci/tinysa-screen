@@ -797,7 +797,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // Nothing to send: the analyzer's markers chosen again, a following feeder that's yet to turn them off ("on"), one
     // that says "off" with none on the screen, or a feeder that doesn't lend the analyzer (the off can't be sent; its
     // markers then count after the grace). One that says "off" while they show won't turn them off: the app still does.
-    if Preferences.analyzerMarkers || status.feederMarkers == "on" || (status.feederMarkers == "off" && !markersOnScreen)
+    if Preferences.analyzerMarkers || status.feederMarkers == "on"
+      || (status.feederMarkers == "off" && !markersOnScreen && view.cover == .graph)  // none, on the whole graph
       || (status.feeder != nil && !status.lends)
     {
       markersOffPending = false
