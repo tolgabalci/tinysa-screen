@@ -310,6 +310,8 @@ public final class Session {
         let current = FeedState.current()
         if let current { lastFeeder = (current, now) }
         let feed = current ?? recentFeeder(now)
+        // Seen lending to this app: one that lends, even if it takes the analyzer back before it's next looked at.
+        if let feed, lentToUs(feed), let pid = feed.pid { lenders.insert(pid) }
         if let feed, !lentToUs(feed) {
           letGo()
           borrow(from: feed, now: now)

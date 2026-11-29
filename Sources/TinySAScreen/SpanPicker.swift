@@ -424,7 +424,9 @@ struct SpanPicker: View {
           .help("Show the analyzer's whole range in the chart")
         ForEach(model.stretches) { stretch in
           Button(stretch.name) { model.show(stretch.low, stretch.high) }
-            .help(stretch.name.hasPrefix("Below") ? "Show everything \(stretch.name.lowercased()) in the chart" : "Show \(stretch.name) in the chart")
+            .help(
+              stretch.name.hasPrefix("Below")
+                ? "Show everything below \(Frequency.short(Int64(stretch.high))) in the chart" : "Show \(stretch.name) in the chart")
         }
         Button("Zoom to Span") { model.zoomToSpan() }
           .help("Show the span chosen, with room either side")

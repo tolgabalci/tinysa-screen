@@ -817,8 +817,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// The hold drawn while it's on, over a spectrum (a NanoVNA's yellow trace is a measurement, not a level).
   private func peaksChanged(_ state: PeakHold.State?, at moment: Date? = nil) {
-    // For GIFs to draw it as the window does: not while a feeder's markers are still going.
-    if let moment { session.recorder.notePeaks(feederMarkersStillOn ? nil : state, at: moment) }
+    // For GIFs to draw it as the window does: not while a feeder's markers are still going, the hold holding on.
+    if let moment { session.recorder.notePeaks(state, at: moment, hidden: feederMarkersStillOn) }
     let shown = Preferences.peakHold && status.instrument != .nanoVNA && !feederMarkersStillOn ? state : nil
     view.showPeaks(shown)
     peakList.update(shown)

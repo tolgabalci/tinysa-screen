@@ -37,6 +37,36 @@ final class PeakHoldCoveredTests: XCTestCase {
 
   /// A picture (a screenshot, the editor's) draws no peak hold over the analyzer's keypad, the hold not being what
   /// that shows, and over a menu only left of it; a GIF's moments the same.
+  /// Peaks the window held back (a feeding program's markers still going off) aren't drawn in a GIF, but its hold holds
+  /// on through them: the GIF doesn't start its hold over there, as it would after Clear Peaks.
+  func testPeaksHeldBackAreHiddenNotCleared() throws {
+    let screen = try Fixture.screen("screen-915.png")
+    let hold = PeakHold()
+    hold.add(screen, at: start)
+    let state = try XCTUnwrap(hold.state)
+    let frames = (0..<4).map { RecordedFrame(screen, at: start.addingTimeInterval(Double($0))) }
+    func clip(_ middle: PeakMoment) throws -> Clip {
+      try XCTUnwrap(
+        Clip(
+          frames: frames, from: start, to: start.addingTimeInterval(3.5),
+          peaks: [PeakMoment(time: start, state: state), middle, PeakMoment(time: start.addingTimeInterval(2), state: state)]))
+    }
+    let held = try clip(PeakMoment(time: start.addingTimeInterval(1), state: state, hidden: true))
+    XCTAssertNotNil(held.peaks(at: start.addingTimeInterval(0.5)))
+    XCTAssertNil(held.peaks(at: start.addingTimeInterval(1.5)), "held back: not drawn")
+    XCTAssertNotNil(held.peaks(at: start.addingTimeInterval(2.5)))
+    let replayed = held.peaksReplayed(window: nil, fresh: false, count: 5)
+    XCTAssertNil(replayed.peaks(at: start.addingTimeInterval(1.5)), "still not drawn")
+    let before = try XCTUnwrap(replayed.peaks(at: start.addingTimeInterval(0.5)))
+    let after = try XCTUnwrap(replayed.peaks(at: start.addingTimeInterval(2.5)))
+    XCTAssertEqual(after.since, before.since, "held on through it, not started over")
+    // As Clear Peaks pressed there would be, for the difference.
+    let cleared = try clip(PeakMoment(time: start.addingTimeInterval(1), state: nil)).peaksReplayed(
+      window: nil, fresh: false, count: 5)
+    let afterClear = try XCTUnwrap(cleared.peaks(at: start.addingTimeInterval(2.5)))
+    XCTAssertGreaterThan(afterClear.since, before.since, "Clear Peaks starts it over")
+  }
+
   func testTheHoldIsDrawnOnlyWhereTheGraphShows() throws {
     let graph = try Fixture.screen("screen-915.png")
     let hold = PeakHold()

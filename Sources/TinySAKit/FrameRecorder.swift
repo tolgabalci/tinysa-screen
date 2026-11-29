@@ -35,10 +35,14 @@ public struct RecordedFrame: Sendable {
 public struct PeakMoment: Sendable {
   public let time: Date
   public let state: PeakHold.State?
+  /// The window held its peaks back then (a feeding program's markers still going off): the hold held on, but nothing
+  /// was drawn, nor is in a GIF.
+  public let hidden: Bool
 
-  public init(time: Date, state: PeakHold.State?) {
+  public init(time: Date, state: PeakHold.State?, hidden: Bool = false) {
     self.time = time
     self.state = state
+    self.hidden = hidden
   }
 }
 
@@ -84,15 +88,21 @@ public struct Clip: Sendable {
       ?? self
   }
 
-  /// The peak hold at a moment of it: nil while it was off.
+  /// The peak hold as drawn at a moment of it: nil while it was off, or held back from the window then.
   public func peaks(at moment: Date) -> PeakHold.State? {
+    guard let held = held(at: moment), !held.hidden else { return nil }
+    return held.state
+  }
+
+  /// What the recording's hold had at a moment, drawn or held back.
+  func held(at moment: Date) -> PeakMoment? {
     var low = 0
     var high = peaks.count
     while low < high {
       let middle = (low + high) / 2
       if peaks[middle].time <= moment { low = middle + 1 } else { high = middle }
     }
-    return low == 0 ? nil : peaks[low - 1].state
+    return low == 0 ? nil : peaks[low - 1]
   }
 
   /// The peak hold was on at some time of it, for a GIF to draw.
@@ -143,7 +153,7 @@ public struct Clip: Sendable {
       guard let scale, scale != before, let screen = frame(at: moment.time)?.snapshot() else { continue }
       hold.know(scale, for: screen)
     }
-    if !fresh, let then = peaks(at: from) { hold.seed(then) }
+    if !fresh, let then = held(at: from)?.state { hold.seed(then) }  // held back from the window or not
     var moments = [PeakMoment(time: self.start, state: nil)]
     var stop = stops.startIndex
     var off: Date?  // the hold off, or just cleared, until then
@@ -170,7 +180,11 @@ public struct Clip: Sendable {
       while after < peaks.endIndex, peaks[after].time < next { after += 1 }
       hold.add(screen, at: time, labels: after > peaks.startIndex ? peaks[after - 1].state?.scale : nil)
       let state = hold.state
-      if moments.last?.state != state { moments.append(PeakMoment(time: time, state: state)) }
+      // Held back from the window then: the GIF's hold holds on all the same, its peaks not drawn.
+      let hidden = held(at: time)?.hidden ?? false
+      if moments.last?.state != state || moments.last?.hidden != hidden {
+        moments.append(PeakMoment(time: time, state: state, hidden: hidden))
+      }
     }
     return Clip(frames: frames, from: self.start, to: end, arrivals: arrivals, peaks: moments) ?? self
   }
@@ -244,10 +258,11 @@ public final class FrameRecorder: @unchecked Sendable {
   }
 
   /// The peak hold as it is from `time` on (nil: off), for GIFs to draw it as the window does.
-  public func notePeaks(_ state: PeakHold.State?, at time: Date) {
+  /// `hidden`: the window held them back (a feeding program's markers still going off), the hold holding on.
+  public func notePeaks(_ state: PeakHold.State?, at time: Date, hidden: Bool = false) {
     lock.locked {
-      if let last = peakMoments.last, last.state == state { return }
-      peakMoments.append(PeakMoment(time: max(time, peakMoments.last?.time ?? time), state: state))
+      if let last = peakMoments.last, last.state == state, last.hidden == hidden { return }
+      peakMoments.append(PeakMoment(time: max(time, peakMoments.last?.time ?? time), state: state, hidden: hidden))
       prune(now: time)
     }
   }
