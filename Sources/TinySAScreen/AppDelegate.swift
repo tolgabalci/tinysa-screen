@@ -97,10 +97,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       + "beside the screen; or none (⌥⌘P turns it on and off)"
     setUpToolbarButton(clearPeaksButton, "Clear Peaks", symbol: "eraser", action: #selector(clearPeakHold(_:)))
     clearPeaksButton.toolTip = "Start the peak hold over, from the next sweep (⌥⌘⌫)"
-    let recorder = session.recorder
     peakHold.onChange = { [weak self] state in
-      recorder.notePeaks(state, at: Date())  // for GIFs to draw it as the window does
-      DispatchQueue.main.async { self?.peaksChanged(state) }
+      let moment = Date()  // when the hold had it: GIFs draw it from then
+      DispatchQueue.main.async { self?.peaksChanged(state, at: moment) }
     }
     for button in [pointerButton, penButton] {
       button.setButtonType(.pushOnPushOff)
@@ -817,7 +816,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   /// The hold drawn while it's on, over a spectrum (a NanoVNA's yellow trace is a measurement, not a level).
-  private func peaksChanged(_ state: PeakHold.State?) {
+  private func peaksChanged(_ state: PeakHold.State?, at moment: Date? = nil) {
+    // For GIFs to draw it as the window does: not while a feeder's markers are still going.
+    if let moment { session.recorder.notePeaks(feederMarkersStillOn ? nil : state, at: moment) }
     let shown = Preferences.peakHold && status.instrument != .nanoVNA && !feederMarkersStillOn ? state : nil
     view.showPeaks(shown)
     peakList.update(shown)

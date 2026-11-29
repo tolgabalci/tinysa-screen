@@ -322,6 +322,9 @@ final class SpanModel: ObservableObject {
   }
 
   #if DEBUG
+    /// Set Span on tinySA as if clicked (the demo): the view's own action.
+    var pressSet: (() -> Void)?
+
     /// As if a band had been saved, without touching the band list (the demo).
     func pretendSaved(_ name: String) {
       note = "Saved “\(name)” to the Band menu"
@@ -370,7 +373,12 @@ struct SpanPicker: View {
     .frame(minWidth: 820, alignment: .topLeading)
     // A click on the window's background ends the typing in a box (and uses it).
     .background(Color.clear.contentShape(Rectangle()).onTapGesture { model.window?.makeFirstResponder(nil) })
-    .onAppear { fill() }
+    .onAppear {
+      fill()
+      #if DEBUG
+        model.pressSet = { setSpan() }
+      #endif
+    }
     // After the change (a publisher would tell before it, the model still holding the old span).
     .onChange(of: model.start) { _ in fill(except: editing) }
     .onChange(of: model.stop) { _ in fill(except: editing) }
@@ -416,7 +424,7 @@ struct SpanPicker: View {
           .help("Show the analyzer's whole range in the chart")
         ForEach(model.stretches) { stretch in
           Button(stretch.name) { model.show(stretch.low, stretch.high) }
-            .help("Show \(stretch.name) in the chart")
+            .help(stretch.name.hasPrefix("Below") ? "Show everything \(stretch.name.lowercased()) in the chart" : "Show \(stretch.name) in the chart")
         }
         Button("Zoom to Span") { model.zoomToSpan() }
           .help("Show the span chosen, with room either side")
@@ -615,6 +623,7 @@ struct SpanPicker: View {
     HStack(spacing: 10) {
       if model.purpose == .sweep {
         Button("Save as Band…") {
+          guard typedIsUsable() else { return }
           model.window?.makeFirstResponder(nil)  // a box typed in and not used yet: used first, as Set does
           name = model.suggestedName
           naming = true
@@ -646,11 +655,20 @@ struct SpanPicker: View {
     }
   }
 
-  /// Set Span on tinySA (Use Span for a band's frequencies), once a box typed in and not used yet is used.
+  /// Set Span on tinySA (Use Span for a band's frequencies), once a box typed in and not used yet is used; not while
+  /// it holds what isn't a frequency (said under the boxes, the box left as typed to put right).
   private func setSpan() {
-    guard model.cantSet == nil else { return }
+    guard model.cantSet == nil, typedIsUsable() else { return }
     model.window?.makeFirstResponder(nil)
     done(.set(model.span))
+  }
+
+  /// Whether the box being typed in, if any, holds a frequency; if not, says so.
+  private func typedIsUsable() -> Bool {
+    let texts: [Field: String] = [.start: startText, .stop: stopText, .centre: centreText, .width: widthText]
+    guard let field = editing, let text = texts[field], Frequency.parseTyped(text) == nil else { return true }
+    fieldProblem = "“\(text)” isn't a frequency"
+    return false
   }
 
   private var nameSheet: some View {
@@ -1183,6 +1201,9 @@ final class SpanPickerWindow: NSObject, NSWindowDelegate {
 
     /// Set, as if pressed (the live check).
     func choose() { finish(.set(model.span)) }
+
+    /// Set Span on tinySA as if clicked, through the view's own action (the demo).
+    static func pressSet() { current?.model.pressSet?() }
   #endif
   let window: NSWindow
   let model: SpanModel

@@ -272,8 +272,11 @@ public final class Session {
   private var feedMarkers: String?
   /// When this app's last borrow ended.
   private var borrowEnded = Date.distantPast
-  /// The process of a feeder that was asked for the analyzer and didn't lend it: not borrowable while it feeds.
+  /// The process of a feeder that was asked for the analyzer and didn't lend it: not borrowable while it feeds, for a
+  /// minute (it may lend once it's restarted on newer code); and the processes seen lending it to this app.
   private var notLending: Int32?
+  private var notLendingSince = Date.distantPast
+  private var lenders: Set<Int32> = []
   /// How long a feeder may take to lend the analyzer, and to have it back from tinySA Screen at the latest.
   static let lendWait: TimeInterval = 10
   static let borrowLimit: TimeInterval = 30
@@ -477,7 +480,8 @@ public final class Session {
           // Borrowed with a keypad open (the feeder couldn't cancel it): the analyzer refuses a span until it closes.
           letGo()
           endBorrow()  // given back first, so the work's failure finds the analyzer the feeder's again
-          failJobs("A keypad is open on the tinySA: close it there (or press Escape in the window), then try again")
+          let hint = lastFeeder?.state.taps == true ? " (or press Escape in the window)" : ""
+          failJobs("A keypad is open on the tinySA: close it there\(hint), then try again")
           return
         }
       }
@@ -897,10 +901,16 @@ public final class Session {
       }
       if now.timeIntervalSince(asked) > Self.lendWait {
         endBorrow()
-        // A feeder that doesn't lend (one written before lending was asked of feeders): not offered again, so spans
-        // and the analyzer's markers say so at once rather than wait for it each time.
-        notLending = feed.pid
-        failJobs("\(name) didn't lend the tinySA within \(Int(Self.lendWait)) seconds: it doesn't lend it")
+        // A feeder that has never lent (one written before lending was asked of feeders): not asked again for a
+        // while, so spans and the analyzer's markers say so at once rather than wait for it each time. One that has
+        // lent before was only slow this time.
+        if let pid = feed.pid, !lenders.contains(pid) {
+          notLending = pid
+          notLendingSince = now
+          failJobs("\(name) didn't lend the tinySA within \(Int(Self.lendWait)) seconds: it doesn't lend it")
+        } else {
+          failJobs("\(name) didn't lend the tinySA within \(Int(Self.lendWait)) seconds: try again")
+        }
       }
       return
     }
@@ -1031,7 +1041,11 @@ public final class Session {
     // A feeder says what it did with the markers only while it holds the analyzer: through a lend to this app (a span
     // set, say) the last word stands, so the Peaks menu doesn't change meanwhile.
     if feed.state == "holding" || !feed.lentToUs { feedMarkers = feed.markers }
-    if feed.lentToUs || (notLending != nil && notLending != feed.pid) { notLending = nil }  // it lends after all, or another
+    if feed.lentToUs, let pid = feed.pid { lenders.insert(pid) }
+    // It lends after all, another program feeds, or a minute has gone by: asked again next time.
+    if feed.lentToUs || (notLending != nil && notLending != feed.pid) || Date().timeIntervalSince(notLendingSince) > 60 {
+      notLending = nil
+    }
     let lends = notLending == nil
     publish(
       Status(

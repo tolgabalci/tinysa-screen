@@ -235,6 +235,21 @@
           }
         ),
         (
+          // Set Span on tinySA with "abc" typed in a box: refused, the picker open, the problem said.
+          "21-set-refuses",
+          {
+            let stop = boxes()[1]
+            picker.window.makeFirstResponder(stop)
+            if let editor = stop.currentEditor() as? NSTextView {
+              editor.selectAll(nil)
+              editor.insertText("abc", replacementRange: editor.selectedRange())
+            }
+            SpanPickerWindow.pressSet()
+            print("Set with abc typed: picker open \(SpanPickerWindow.shown != nil) (want true)")
+            picker.window.makeFirstResponder(nil)
+          }
+        ),
+        (
           // Last, as it closes the picker: Return in a box with nothing new typed sets the span, as Return elsewhere.
           "20-return-sets",
           {

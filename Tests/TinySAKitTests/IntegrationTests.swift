@@ -210,6 +210,38 @@ final class IntegrationTests: XCTestCase {
     XCTAssertLessThan(Date().timeIntervalSince(again), 2, "Not waited for again")
   }
 
+  /// A feeder that has lent the analyzer before and is slow once (the lending time running out) is still one that
+  /// lends: the work says to try again, and the next span asks it again.
+  func testAFeederThatLentBeforeIsntTakenForOneThatDoesnt() throws {
+    try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)
+    let other = try otherProcess()
+    func feeder(_ state: String, _ program: String = "") throws {
+      try #"{"state": "\#(state)", "program": "\#(program)", "pid": \#(other.processIdentifier), "name": "Monitor"}"#
+        .write(to: Integration.stateFile, atomically: true, encoding: .utf8)
+    }
+    try feeder("holding")
+    let session = Session()
+    session.devices = { [Device(path: "/nonexistent/tinysa-test-port", product: "tinySA4", serialNumber: nil)] }
+    session.start()
+    defer { session.stop() }
+    let deadline = Date() + 5
+    while !session.status.borrowable, Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
+    // It lends once (the analyzer here doesn't answer, so the work fails at once, but the feeder has lent).
+    let lent = DispatchSemaphore(value: 0)
+    session.sweep(SweepRange(start: 860_000_000, stop: 960_000_000)) { _ in lent.signal() }
+    while !OwnBorrow.asked, Date() < deadline + 5 { Thread.sleep(forTimeInterval: 0.02) }
+    try feeder("lent", Integration.ownName)
+    XCTAssertEqual(lent.wait(timeout: .now() + 8), .success)
+    try feeder("holding")
+    // Then it's slow: the lending time runs out.
+    let slow = session.sweep(SweepRange(start: 860_000_000, stop: 960_000_000), timeout: 20)
+    guard case let .failure(error) = slow else { return XCTFail("\(slow)") }
+    XCTAssertTrue("\(error)".contains("try again"), "\(error)")
+    Thread.sleep(forTimeInterval: 0.5)
+    XCTAssertTrue(session.status.lends, "Still one that lends")
+    XCTAssertTrue(session.status.borrowable)
+  }
+
   /// Without a tinySA Ultra on USB, a feeder's analyzer can't be borrowed for a span: the work fails at once, saying so.
   func testASpanNeedsATinySAUltra() throws {
     try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)
