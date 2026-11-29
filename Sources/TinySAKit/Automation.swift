@@ -208,6 +208,14 @@ public final class Automation: @unchecked Sendable {
       }
     }
     defer { giveBackSpan(lease) }
+    // Only asked what the span is while a program feeds the pictures: its screen's labels say it, without borrowing
+    // the analyzer from the program (a borrow if they can't be read).
+    if target == nil, session.status.feeder != nil, let span = Self.spanOnScreen(session.recorder.latestSnapshot()) {
+      var reply = ControlReply(ok: true)
+      reply.source = session.status.source
+      reply.sweep = span
+      return reply
+    }
     switch session.sweep(target) {
     case .failure(let error): return .failure(error.description)
     case .success(let change):
@@ -305,6 +313,13 @@ public final class Automation: @unchecked Sendable {
   }
 
   // MARK: Helpers
+
+  /// The span a screen's labels say ("START 902.000000MHz … STOP 928.000000MHz"), or nil when they can't be read.
+  static func spanOnScreen(_ latest: (snapshot: Snapshot, time: Date)?) -> SweepRange? {
+    guard let latest, let graph = Graph.find(on: latest.snapshot), let scale = GraphScale.read(graph, on: latest.snapshot)
+    else { return nil }
+    return SweepRange(start: scale.start, stop: scale.stop)
+  }
 
   /// The span for this request alone, while it lasts; refused when another holds it, or when the analyzer's span
   /// can't be set from here (a NanoVNA, the original tinySA, a feeding program that can't lend it now). With a feeding

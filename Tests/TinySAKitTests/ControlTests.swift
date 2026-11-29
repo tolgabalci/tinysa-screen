@@ -115,6 +115,14 @@ final class ControlTests: XCTestCase {
     XCTAssertEqual(automation.handle(ControlRequest(command: "sweep")).error, "No picture: Starting…")
   }
 
+  /// `sweep` without a span, while a program feeds the pictures, answers from the screen's labels, borrowing nothing.
+  func testTheSpanOnAFedScreenIsReadFromItsLabels() throws {
+    let screen = try Fixture.screen("screen-915.png")
+    XCTAssertEqual(
+      Automation.spanOnScreen((screen, Date())), SweepRange(start: 902_000_000, stop: 928_000_000))
+    XCTAssertNil(Automation.spanOnScreen(nil))
+  }
+
   /// The open app's status counts the recordings running, the window's Record among them, and those stopped and
   /// waiting in the editor, which quitting the app would save as they are.
   func testStatusCountsRecordingsAndTheEditor() throws {
