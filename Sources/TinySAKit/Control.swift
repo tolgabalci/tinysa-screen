@@ -51,7 +51,7 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   public var elapsed: Bool?
   public var progress: Bool?
   public var speedIndicator: Bool?
-  /// For recordings: "purpose", a line in the strip saying the session's purpose as it changes.
+  /// For recordings: a line in the strip: "purpose", the session's purpose as it changes; any other words, those.
   public var caption: String?
   /// For peaks: followed, a line each time they change (`follow`), or one a peak appearing, rising or leaving the hold
   /// (`events` too); in a session, as its events until it asks to stop (follow false) or ends.
@@ -218,7 +218,9 @@ extension ControlRequest {
     if let speed, !(1...20).contains(speed) { return ("speed", "1 to 20") }
     if let fps, !(1...10).contains(fps) { return ("fps", "1 to 10, or \"full\" (every frame, as without it)") }
     if let minPlaying, minPlaying < 0 { return ("minPlaying", "0 or more seconds") }
-    if let caption, caption != "purpose" { return ("caption", "\"purpose\"") }
+    if let caption, caption.trimmingCharacters(in: .whitespaces).isEmpty {
+      return ("caption", "words for the line under the screen, or \"purpose\" (the session's, as it changes)")
+    }
     if let peakHold, peakHold < 0 { return ("peakHold", "seconds, 0 for until cleared") }
     if let count, !(1...9).contains(count) { return ("count", "1 to 9") }
     if let scale, ![1, 2].contains(scale) { return ("scale", "1 or 2") }

@@ -146,7 +146,7 @@ enum CommandLineTool {
     if let at = commandIndex(args) {
       command = args.remove(at: at)
     } else {
-      return fail("Which command: \(Automation.commands.joined(separator: ", ")) (tinysa-screen --help)")
+      return fail("Which command: \(commands.filter { $0 != "help" }.joined(separator: ", ")) (tinysa-screen --help)")
     }
     if ["help", "-h", "--help"].contains(command) {
       print(usage)
@@ -179,6 +179,10 @@ enum CommandLineTool {
         request.output = absolute(path)
       case "--small": request.scale = 1
       case "--sharp": sharp = true
+      case "--scale":
+        guard let text = value(), let scale = Int(text), [1, 2].contains(scale) else { return fail("--scale needs 1 or 2") }
+        request.scale = scale
+        sharp = scale == 2
       case "--no-date": request.date = false
       case "--no-time": request.time = false
       case "--speed":
@@ -187,10 +191,10 @@ enum CommandLineTool {
         }
         request.speed = speed
       case "--fps":
-        guard let text = value(), let fps = Int(text), (1...10).contains(fps) else {
-          return fail("--fps needs a number from 1 to 10")
+        guard let text = value(), text == "full" || Int(text).map({ (1...10).contains($0) }) == true else {
+          return fail("--fps needs a number from 1 to 10, or full (every frame, as without it)")
         }
-        request.fps = fps
+        request.fps = Int(text)
       case "--min-playing":
         guard let text = value(), let seconds = Double(text), seconds >= 0 else { return fail("--min-playing needs seconds") }
         request.minPlaying = seconds
@@ -205,14 +209,23 @@ enum CommandLineTool {
       case "--follow": request.follow = true
       case "--events": request.events = true
       case "--caption":
-        guard value() == "purpose" else { return fail("--caption needs purpose") }
-        request.caption = "purpose"
+        guard let text = value(), !text.trimmingCharacters(in: .whitespaces).isEmpty else {
+          return fail("--caption needs words for the line under the screen (--caption-purpose: the session's purpose)")
+        }
+        request.caption = text
+      case "--caption-purpose": request.caption = "purpose"
       case "--id":
         guard let id = value(), !id.isEmpty else { return fail("--id needs a name for the recording") }
         request.id = id
       case "--no-elapsed": request.elapsed = false
       case "--no-progress": request.progress = false
-      case "--no-speed": request.speedIndicator = false
+      case "--no-speed-label", "--no-speed": request.speedIndicator = false
+      case "--no-strip":
+        request.date = false
+        request.time = false
+        request.elapsed = false
+        request.progress = false
+        request.speedIndicator = false
       case "--name":
         guard let name = value() else { return fail("--name needs a name") }
         request.name = name
@@ -311,6 +324,11 @@ enum CommandLineTool {
         return stdinSession(request, opened: opened)
       }
       if request.lines == nil { return fail("Which commands: send COMMAND..., or send --stdin") }
+      // A word that can't be a command alone ("1", "on"): its command's arguments, given unquoted.
+      if let stray = (request.lines ?? []).first(where: Self.isArgumentAlone) {
+        return fail(
+          "\"\(stray)\" isn't a command: quote each command with its arguments, as in send 'marker 1 on' 'sweep'")
+      }
     }
     if command == "peaks", request.follow != true, let seconds = request.seconds, !(1...600).contains(seconds) {
       return fail("--seconds: 1 to 600 (peaks --follow runs as long as asked)")
@@ -319,7 +337,7 @@ enum CommandLineTool {
     if (request.start != nil || request.restore != nil), !["record", "sweep"].contains(command) {
       return fail("--start, --stop and --keep-span go with record and sweep")
     }
-    if request.name == nil { request.name = "the command line" }
+    if request.name == nil { request.name = parentProgram() ?? "the command line" }
 
     if command == "peaks", request.follow == true { return followPeaks(request) }
     if command == "trace" { return traceSweeps(request, csv: csv) }
@@ -338,9 +356,9 @@ enum CommandLineTool {
       if request.command == "send", let replies = reply.replies, !replies.isEmpty {
         print(describe(reply, command: "send"))  // the ones before the refusal
       }
-      FileHandle.standardError.write(Data("tinysa-screen: \(reply.error ?? "failed")\n".utf8))
+      complain(reply)
     }
-    return reply.ok ? 0 : (reply.code == ControlReply.Code.usage.rawValue ? 2 : 1)
+    return exitStatus(reply)
   }
 
   /// The open app another copy than this command line (an update installed while it ran): said on the standard
@@ -351,6 +369,62 @@ enum CommandLineTool {
         app: VersionInfo(version: appVersion, build: reply.build), cli: VersionInfo(version: version, build: build))
     else { return }
     FileHandle.standardError.write(Data("tinysa-screen: \(warning)\n".utf8))
+  }
+
+  /// A console command's argument on its own (a number, on, off, auto): not a command.
+  static func isArgumentAlone(_ line: String) -> Bool {
+    let word = line.trimmingCharacters(in: .whitespaces).lowercased()
+    return Double(word) != nil || ["on", "off", "auto", "all"].contains(word)
+  }
+
+  /// The program that ran this command, as the window names it: a script's own name when an interpreter or a shell
+  /// ran it (survey.py, not python3), else the program's.
+  static func parentProgram() -> String? {
+    var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, getppid()]
+    var size = 0
+    guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return nil }
+    var buffer = [UInt8](repeating: 0, count: size)
+    guard sysctl(&mib, 3, &buffer, &size, nil, 0) == 0 else { return nil }
+    let count = buffer.withUnsafeBytes { $0.load(as: Int32.self) }
+    // After the count: the executable's path, padding, then the arguments, each ending in a 0.
+    var words: [String] = []
+    var i = 4
+    while i < size, buffer[i] != 0 { i += 1 }  // the executable's path
+    while i < size, buffer[i] == 0 { i += 1 }
+    while i < size, words.count < Int(count) {
+      let start = i
+      while i < size, buffer[i] != 0 { i += 1 }
+      words.append(String(decoding: buffer[start..<i], as: UTF8.self))
+      i += 1
+    }
+    guard var first = words.first.map({ ($0 as NSString).lastPathComponent }), !first.isEmpty else { return nil }
+    if first.hasPrefix("-") { first.removeFirst() }  // a login shell's "-zsh"
+    let interpreters = ["python", "ruby", "node", "perl", "bash", "zsh", "sh", "osascript", "swift"]
+    let lower = first.lowercased()
+    guard interpreters.contains(where: { lower == $0 || lower.hasPrefix($0) && lower.dropFirst($0.count).allSatisfy { "0123456789.".contains($0) } })
+    else { return first }
+    // A script it runs: its name (`-m module`: the module's); code given with -c: the interpreter's.
+    let arguments = Array(words.dropFirst())
+    if arguments.contains("-c") { return first }
+    if let m = arguments.firstIndex(of: "-m"), m + 1 < arguments.count { return arguments[m + 1] }
+    guard let script = arguments.first(where: { !$0.hasPrefix("-") }) else { return first }
+    return (script as NSString).lastPathComponent
+  }
+
+  /// The exit status for a reply: 0 when it worked, 2 when it was asked wrongly, 3 when asking again later can work
+  /// (busy, held, keypad, timeout), else 1.
+  static func exitStatus(_ reply: ControlReply) -> Int32 {
+    if reply.ok { return 0 }
+    switch reply.code.flatMap(ControlReply.Code.init(rawValue:)) {
+    case .usage: return 2
+    case let code? where code.retryable: return 3
+    default: return 1
+    }
+  }
+
+  /// A failure as words on the standard error, its code first ("[busy] record.py holds the tinySA").
+  static func complain(_ reply: ControlReply) {
+    FileHandle.standardError.write(Data("tinysa-screen: [\(reply.code ?? "failed")] \(reply.error ?? "failed")\n".utf8))
   }
 
   /// Whether `--json` was asked: failures (wrong usage too) then come as JSON on the standard output.
@@ -365,7 +439,7 @@ enum CommandLineTool {
   /// kept for the whole input, let go of when it ends or the program is stopped. Its end commands (on-end) are sent as
   /// it ends, once the replies still to come have come.
   static func stdinSession(_ options: ControlRequest, opened: Bool) -> Int32 {
-    let name = options.name ?? "the command line"
+    let name = options.name ?? parentProgram() ?? "the command line"
     let out = Printer()
     var opening = ControlRequest(command: "session", name: name)
     opening.hold = options.hold
@@ -444,7 +518,7 @@ enum CommandLineTool {
         if opened { line.opened = true }
         warnIfOtherCopy(first)
         out.line(line)
-        guard first.ok else { return 1 }
+        guard first.ok else { return exitStatus(first) }
         sessionID = first.session
         connection.set(link)
         // The app ending the session unasked (quitting), or gone: said, and not 0, the program's input or not.
@@ -615,7 +689,7 @@ enum CommandLineTool {
   /// Options that take a value (the word after them is theirs, not a command).
   static let valued: Set<String> = [
     "-s", "--seconds", "-o", "--output", "--name", "--start", "--stop", "--count", "--purpose", "--wait", "--speed",
-    "--fps", "--min-playing", "--caption", "--id", "--peak-hold", "--sweeps", "--trace",
+    "--fps", "--min-playing", "--caption", "--id", "--peak-hold", "--sweeps", "--trace", "--scale",
   ]
 
   /// Where the command is among the arguments: the first that isn't an option or an option's value (-h, --help and
@@ -740,14 +814,14 @@ enum CommandLineTool {
         FileHandle.standardError.write(
           Data("tinysa-screen: \(line.n ?? 0) sweeps, \(line.missed ?? 0) missed\(why)\n".utf8))
       } else if !line.ok {
-        FileHandle.standardError.write(Data("tinysa-screen: \(line.error ?? "failed")\n".utf8))
+        complain(line)
       }
       fflush(stdout)
     }
     do {
       if let (first, link) = try ControlClient.openSession(request, timeout: 30, event: say) {
         if !first.ok || json { say(first) }
-        guard first.ok else { return 1 }
+        guard first.ok else { return exitStatus(first) }
         connection.set(link)
         link.waitUntilEnded()
         return ended.get()?.code == nil ? 0 : 1
@@ -772,7 +846,7 @@ enum CommandLineTool {
 
   /// A followed peaks' line as words: nil for one that says nothing new.
   static func followText(_ line: ControlReply) -> String? {
-    guard line.ok else { return "tinySA Screen: \(line.error ?? "failed")" }
+    guard line.ok else { return "tinysa-screen: [\(line.code ?? "failed")] \(line.error ?? "failed")" }
     let clock = DateFormatter()
     clock.dateFormat = "HH:mm:ss"
     let when = line.t.map { clock.string(from: Date(timeIntervalSince1970: $0)) } ?? clock.string(from: Date())
@@ -1015,7 +1089,7 @@ enum CommandLineTool {
     if json {
       print(ControlReply.failure(message, code: .usage).line())
     } else {
-      FileHandle.standardError.write(Data("tinysa-screen: \(message)\n".utf8))
+      FileHandle.standardError.write(Data("tinysa-screen: [usage] \(message)\n".utf8))
     }
     return 2
   }

@@ -582,6 +582,7 @@ final class IntegrationTests: XCTestCase {
     Thread.sleep(forTimeInterval: 1.5)
     var stop = ControlRequest(command: "record-stop")
     stop.id = "steps"
+    stop.session = id  // a session's recording, stopped in it
     let reply = automation.handle(stop)
     XCTAssertTrue(reply.ok, reply.error ?? "")
     XCTAssertEqual(reply.id, "steps")
@@ -693,6 +694,7 @@ final class IntegrationTests: XCTestCase {
     Thread.sleep(forTimeInterval: 1.5)
     var stop = ControlRequest(command: "record-stop")
     stop.id = "power"
+    stop.session = id
     let reply = automation.handle(stop)
     XCTAssertTrue(reply.ok, reply.error ?? "")
     // Its moments in seconds since 1970 too, as every other reply's.
@@ -745,6 +747,7 @@ final class IntegrationTests: XCTestCase {
       Thread.sleep(forTimeInterval: 1.5)
       var stop = ControlRequest(command: "record-stop")
       stop.id = name
+      stop.session = id
       let reply = automation.handle(stop)
       let peak = try XCTUnwrap(reply.peaks?.first { abs(Double($0.frequency) - 902_231_000) < 100_000 }, name)
       return try XCTUnwrap(peak.at)
@@ -895,6 +898,46 @@ final class IntegrationTests: XCTestCase {
     XCTAssertEqual(automation.events(for: id), [], "once")
     automation.closeLocalSession(id)
     XCTAssertFalse(session.keepsAnalyzer, "let go with the hold")
+  }
+
+  /// A recording's id belongs to its session: another program may use the same id for its own, and can't stop or clear
+  /// one that isn't its. A caption of its own words is the line under the screen.
+  func testRecordingIdsAreEachSessionsOwn() throws {
+    let session = try feeding("screen-915.png")
+    defer { session.stop() }
+    let automation = Automation(session: session, isApp: false, version: "test")
+    let a = automation.openLocalSession(name: "a.py", pid: getpid(), purpose: nil, hold: false)
+    defer { automation.closeLocalSession(a) }
+    let b = automation.openLocalSession(name: "b.py", pid: getpid(), purpose: nil, hold: false)
+    defer { automation.closeLocalSession(b) }
+    func start(_ session: String, _ file: String, caption: String? = nil) -> ControlReply {
+      var request = ControlRequest(command: "record-start", output: home.appendingPathComponent(file).path)
+      request.session = session
+      request.id = "r"
+      request.caption = caption
+      return automation.handle(request)
+    }
+    XCTAssertTrue(start(a, "a.gif").ok)
+    let theirs = start(b, "b.gif", caption: "Step 2: 915 MHz")
+    XCTAssertTrue(theirs.ok, theirs.error ?? "")
+    XCTAssertEqual(start(a, "a2.gif").code, "usage", "its own id twice")
+    Thread.sleep(forTimeInterval: 1)
+    var stop = ControlRequest(command: "record-stop")
+    stop.id = "r"
+    XCTAssertEqual(automation.handle(stop).code, "usage", "no session: not either's")
+    stop.session = b
+    let stopped = automation.handle(stop)
+    XCTAssertTrue(stopped.ok, stopped.error ?? "")
+    XCTAssertEqual(stopped.file, home.appendingPathComponent("b.gif").path, "b's, not a's")
+    XCTAssertEqual(automation.recordingsNow, ["a.py"])
+    var clear = ControlRequest(command: "clear-peaks")
+    clear.session = b
+    clear.id = "r"
+    XCTAssertEqual(automation.handle(clear).code, "usage", "a's isn't b's to clear")
+    XCTAssertNil(ControlRequest(command: "record-start", output: "/tmp/x.gif").validate())
+    var empty = ControlRequest(command: "record-start", output: "/tmp/x.gif")
+    empty.caption = "  "
+    XCTAssertEqual(empty.validate()?.field, "caption")
   }
 
   /// A recording a session started is saved when the session ends.

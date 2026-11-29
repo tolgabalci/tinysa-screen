@@ -504,7 +504,13 @@ public final class Automation: @unchecked Sendable {
 
     var held: [PeakMoment] { lock.locked { moments } }
     var notes: [ClipNote] { lock.locked { purposes } }
+
+    /// Its id within its session's (or among those of no session): another program's recording of the same id is
+    /// another recording, which this one's program can't stop or clear.
+    var key: String { Self.key(session, id) }
+    static func key(_ session: UUID?, _ id: String) -> String { "\(session?.uuidString ?? "-")/\(id)" }
   }
+  /// Programs' recordings running, by their session's key and id (`ProgramRecording.key`).
   private var programRecordings: [String: ProgramRecording] = [:]
   /// As long as a recording may run: for ever, near enough.
   private static let unlimited: TimeInterval = 10 * 365 * 24 * 3600
@@ -692,7 +698,7 @@ public final class Automation: @unchecked Sendable {
   public func closeSession(_ id: UUID, quickly: Bool) -> (files: [String], onEnd: [String]) {
     let running = lock.locked { () -> [ProgramRecording] in
       let mine = programRecordings.values.filter { $0.session == id }
-      for recording in mine { programRecordings[recording.id] = nil }
+      for recording in mine { programRecordings[recording.key] = nil }
       return mine
     }
     var files: [String] = []
@@ -840,9 +846,11 @@ public final class Automation: @unchecked Sendable {
     guard sessions.update(id, { $0.purpose = text }) else {
       return .failure("No such session (it has ended)", code: .usage)
     }
-    // Its recordings that say the purpose: from now on.
+    // Its recordings that say the purpose: from now on (one with a caption of its own keeps it).
     let now = Date()
-    for recording in lock.locked({ programRecordings.values.filter { $0.session == id } }) {
+    for recording in lock.locked({
+      programRecordings.values.filter { $0.session == id && $0.request.caption == "purpose" }
+    }) {
       recording.notePurpose(text, at: now)
     }
     return ControlReply(ok: true)
@@ -1160,11 +1168,14 @@ public final class Automation: @unchecked Sendable {
     }
     if let problem = Self.playingProblem(request) { return problem }
     let id = request.id ?? String(UUID().uuidString.prefix(8)).lowercased()
-    let clash = lock.locked { programRecordings[id] != nil || programRecordings.values.contains { $0.output == output } }
+    let scope = request.session.flatMap(UUID.init(uuidString:))
+    let clash = lock.locked {
+      programRecordings[ProgramRecording.key(scope, id)] != nil || programRecordings.values.contains { $0.output == output }
+    }
     if clash { return .failure("A recording \(id), or one to \(output.path), is running already", code: .usage) }
     if let failure = waitForPicture(cancelled: cancelled) { return failure }
     let recording = begin(request, id: id, output: output, seconds: nil)
-    lock.locked { programRecordings[id] = recording }
+    lock.locked { programRecordings[recording.key] = recording }
     var reply = ControlReply(ok: true)
     reply.id = id
     reply.file = output.path
@@ -1176,8 +1187,9 @@ public final class Automation: @unchecked Sendable {
   /// Stops a recording `record-start` began: its GIF made and saved, and what's in it.
   private func recordStop(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
     guard let id = request.id else { return .failure("Which recording: its id", code: .usage) }
-    guard let recording = lock.locked({ programRecordings.removeValue(forKey: id) }) else {
-      return .failure("No recording \(id) is running", code: .usage)
+    let key = ProgramRecording.key(request.session.flatMap(UUID.init(uuidString:)), id)
+    guard let recording = lock.locked({ programRecordings.removeValue(forKey: key) }) else {
+      return .failure("No recording \(id) is running in this session", code: .usage)
     }
     return finish(recording, cancelled: cancelled)
   }
@@ -1282,7 +1294,7 @@ public final class Automation: @unchecked Sendable {
     if request.id == nil, let mine { _ = sessions.update(mine) { $0.cleared = true } }
     let recordings = lock.locked {
       programRecordings.values.filter { recording in
-        recording.hold != nil && (request.id.map { recording.id == $0 } ?? (mine != nil && recording.session == mine))
+        recording.hold != nil && recording.session == mine && (request.id.map { recording.id == $0 } ?? (mine != nil))
       }
     }
     let followed = mine.flatMap { id in lock.locked { following[id] } }
@@ -1302,7 +1314,6 @@ public final class Automation: @unchecked Sendable {
     if let speed = request.speed, !(1...20).contains(speed) { return .failure("speed: 1 to 20", code: .usage) }
     if let fps = request.fps, !(1...10).contains(fps) { return .failure("fps: 1 to 10 (none for every frame)", code: .usage) }
     if let least = request.minPlaying, least < 0 { return .failure("minPlaying: 0 or more seconds", code: .usage) }
-    if let caption = request.caption, caption != "purpose" { return .failure("caption: \"purpose\"", code: .usage) }
     if let hold = request.peakHold, hold < 0 { return .failure("peakHold: seconds, 0 for until cleared", code: .usage) }
     return nil
   }
@@ -1320,7 +1331,10 @@ public final class Automation: @unchecked Sendable {
     let recording = ProgramRecording(
       id: id, frames: frames, began: now, output: output, request: request, session: mine, name: name,
       settings: peakSettings())
-    if request.caption == "purpose" { recording.notePurpose(entry?.purpose, at: recording.began) }
+    // The line under the screen: the session's purpose as it changes, or the caption's own words.
+    if let caption = request.caption {
+      recording.notePurpose(caption == "purpose" ? entry?.purpose : caption, at: recording.began)
+    }
     if request.peaks ?? true, session.status.instrument != .nanoVNA {
       let hold = PeakHold()
       hold.window = Self.holdWindow(request)
@@ -1437,7 +1451,7 @@ public final class Automation: @unchecked Sendable {
       scale: request.scale == 1 ? 1 : 2, showsDate: request.date ?? true, showsTime: request.time ?? true,
       showsElapsed: request.elapsed ?? true, showsProgress: request.progress ?? true,
       showsSpeed: request.speedIndicator ?? true, speed: speed, framesPerSecond: request.fps)
-    options.showsNote = request.caption == "purpose"
+    options.showsNote = request.caption != nil
     return options
   }
 
