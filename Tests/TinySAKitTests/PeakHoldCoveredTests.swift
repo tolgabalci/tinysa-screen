@@ -45,8 +45,8 @@ final class PeakHoldCoveredTests: XCTestCase {
     hold.add(screen, at: start)
     let state = try XCTUnwrap(hold.state)
     let frames = (0..<4).map { RecordedFrame(screen, at: start.addingTimeInterval(Double($0))) }
-    // Noted a moment after each frame, as the app notes them (once the hold has taken the frame, then on the main
-    // thread): the frame at 1 s held back, the one at 2 s drawn again.
+    // Noted a moment after each frame (the app notes a frame's change at the frame's own time; a little later holds
+    // as well): the frame at 1 s held back, the one at 2 s drawn again.
     let late = 0.025
     func clip(_ middle: PeakMoment) throws -> Clip {
       try XCTUnwrap(
@@ -75,6 +75,35 @@ final class PeakHoldCoveredTests: XCTestCase {
     // Started over from the frame at 2 s, the one the window started over on (its note made just after it).
     let afterClear = try XCTUnwrap(cleared.peaks(at: start.addingTimeInterval(2.5)))
     XCTAssertGreaterThan(afterClear.since, before.since, "Clear Peaks starts it over")
+  }
+
+  /// A fast feeder's pictures, 0.3 s apart, each dated when the analyzer drew it and noted by the app later than the
+  /// next one's date: noted at their own frames' times, the frame the window held back (markers on it) is the one a
+  /// GIF leaves bare, not the one after it.
+  func testAFastFeedersHeldBackFrameIsTheOneAGIFLeavesBare() throws {
+    let screen = try Fixture.screen("screen-915.png")
+    let hold = PeakHold(readsLabels: false)
+    hold.add(screen, at: start)
+    let state = try XCTUnwrap(hold.state)
+    let frames = (0..<4).map { RecordedFrame(screen, at: start.addingTimeInterval(0.3 * Double($0))) }
+    func replayed(late: TimeInterval) throws -> Clip {
+      try XCTUnwrap(
+        Clip(
+          frames: frames, from: start, to: start.addingTimeInterval(1.1),
+          peaks: [
+            PeakMoment(time: start.addingTimeInterval(late), state: state),
+            PeakMoment(time: start.addingTimeInterval(0.3 + late), state: state, hidden: true),
+            PeakMoment(time: start.addingTimeInterval(0.6 + late), state: state),
+          ])
+      ).peaksReplayed(window: nil, fresh: false, count: 5)
+    }
+    let atFrames = try replayed(late: 0)
+    XCTAssertNotNil(atFrames.peaks(at: start), "the frame at 0 s drawn")
+    XCTAssertNil(atFrames.peaks(at: start.addingTimeInterval(0.3)), "the frame at 0.3 s held back, as in the window")
+    XCTAssertNotNil(atFrames.peaks(at: start.addingTimeInterval(0.6)), "the frame at 0.6 s drawn again")
+    // Noted when the app had them, 0.35 s on (after the next picture's date): one frame late, the held-back frame drawn.
+    let late = try replayed(late: 0.35)
+    XCTAssertNotNil(late.peaks(at: start.addingTimeInterval(0.3)), "why notes go by their frames' times")
   }
 
   func testTheHoldIsDrawnOnlyWhereTheGraphShows() throws {

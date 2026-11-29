@@ -97,8 +97,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       + "beside the screen; or none (⌥⌘P turns it on and off)"
     setUpToolbarButton(clearPeaksButton, "Clear Peaks", symbol: "eraser", action: #selector(clearPeakHold(_:)))
     clearPeaksButton.toolTip = "Start the peak hold over, from the next sweep (⌥⌘⌫)"
-    peakHold.onChange = { [weak self] state in
-      let moment = Date()  // when the hold had it: GIFs draw it from then
+    peakHold.onChange = { [weak self] state, frame in
+      // When the hold had it: GIFs draw it from then. A frame's own time when a frame changed it (a feeder's picture
+      // is dated when the analyzer drew it, before the app has it), so the GIF has it from that frame, not the next.
+      let moment = frame ?? Date()
       DispatchQueue.main.async { self?.peaksChanged(state, at: moment) }
     }
     for button in [pointerButton, penButton] {

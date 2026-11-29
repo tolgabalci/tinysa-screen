@@ -71,8 +71,10 @@ public final class PeakHold: @unchecked Sendable {
   /// The size of the readouts' box, in the screen's pixels, for `peakCount` peaks.
   public static func readoutSize(peaks: Int) -> (width: Int, height: Int) { (128, 10 + 8 * (peaks + 1)) }
 
-  /// Called with each new state (or nil when reset), on the thread that added the frame or read the labels.
-  public var onChange: ((State?) -> Void)?
+  /// Called with each new state (or nil when reset), on the thread that added the frame or read the labels: with the
+  /// frame's own time when a frame changed it (for GIFs, which go by their frames' times, to have it from that frame
+  /// on), nil when labels read later or a start over did.
+  public var onChange: ((State?, Date?) -> Void)?
 
   private let lock = NSLock()
   private var holdWindow: TimeInterval?
@@ -154,7 +156,7 @@ public final class PeakHold: @unchecked Sendable {
         startOver()
       }
       note("Hold period now \(newValue.map { "\(Int($0)) s" } ?? "until cleared"): starting over")
-      onChange?(nil)
+      onChange?(nil, nil)
     }
   }
 
@@ -195,7 +197,7 @@ public final class PeakHold: @unchecked Sendable {
   public func reset() {
     lock.locked { startOver() }
     note("Cleared (Clear Peaks, or the hold turned off): starting over")
-    onChange?(nil)
+    onChange?(nil, nil)
   }
 
   /// Nothing held; the labels read again from the next frame (their fingerprint forgotten, the spans read kept).
@@ -418,7 +420,7 @@ public final class PeakHold: @unchecked Sendable {
       current = state
       return state
     }
-    onChange?(state)
+    onChange?(state, time)
     readLabelsIfNeeded()
   }
 
@@ -433,7 +435,7 @@ public final class PeakHold: @unchecked Sendable {
     readingQueue.async { [weak self] in
       let scale = GraphScale.read(job.graph, on: job.screen)
       guard let self else { return }
-      if let changed = self.lock.locked({ self.finishRead(job, scale) }) { self.onChange?(changed) }
+      if let changed = self.lock.locked({ self.finishRead(job, scale) }) { self.onChange?(changed, nil) }
       self.readLabelsIfNeeded()
     }
   }
@@ -452,7 +454,7 @@ public final class PeakHold: @unchecked Sendable {
       }
       if let job {
         let scale = GraphScale.read(job.graph, on: job.screen)
-        if let changed = lock.locked({ finishRead(job, scale) }) { onChange?(changed) }
+        if let changed = lock.locked({ finishRead(job, scale) }) { onChange?(changed, nil) }
         continue
       }
       guard waiting else { return (state, false) }

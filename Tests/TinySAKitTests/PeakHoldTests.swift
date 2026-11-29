@@ -361,12 +361,24 @@ final class PeakHoldTests: XCTestCase {
     }
   }
 
+  /// A frame's change comes with the frame's own time (GIFs go by their frames' times, a feeder's picture dated when
+  /// the analyzer drew it), a start over with none.
+  func testAFramesChangeComesWithItsTime() throws {
+    let hold = PeakHold(readsLabels: false)
+    var times: [Date?] = []
+    hold.onChange = { _, time in times.append(time) }
+    let at = Date(timeIntervalSinceReferenceDate: 5_000)
+    hold.add(try Fixture.screen("screen-915.png"), at: at)
+    hold.reset()
+    XCTAssertEqual(times, [at, nil])
+  }
+
   /// The hold keeps the highest point of each column, finds the peaks, and gives them frequencies and levels once
   /// the labels are read: the same, to the screen's resolution, as the analyzer's own marker on that peak.
   func testHoldsPeaks() throws {
     let hold = PeakHold()
     let read = expectation(description: "labels read")
-    hold.onChange = { state in
+    hold.onChange = { state, _ in
       if state?.scale != nil { read.fulfill() }
     }
     let screen = try Fixture.screen("screen-915-burst.png")
@@ -523,7 +535,7 @@ final class PeakHoldTests: XCTestCase {
   func testReadoutsComeBackAfterStartingOver() throws {
     let hold = PeakHold()
     let read = expectation(description: "labels read")
-    hold.onChange = { state in
+    hold.onChange = { state, _ in
       if state?.scale != nil { read.fulfill() }
     }
     let screen = try Fixture.screen("screen-915-burst.png")
@@ -601,14 +613,14 @@ final class PeakHoldTests: XCTestCase {
     let hold = PeakHold()
     var read = expectation(description: "902–928 MHz read")
     read.assertForOverFulfill = false
-    hold.onChange = { state in
+    hold.onChange = { state, _ in
       if state?.scale?.start == 902_000_000 { read.fulfill() }
     }
     hold.add(band915, at: Date())
     wait(for: [read], timeout: labelsRead)
     read = expectation(description: "2.4 GHz read")
     read.assertForOverFulfill = false
-    hold.onChange = { state in
+    hold.onChange = { state, _ in
       if state?.scale?.start == 2_400_000_000 { read.fulfill() }
     }
     let changed = Date()
@@ -645,7 +657,7 @@ final class PeakHoldTests: XCTestCase {
     let hold = PeakHold()
     let read = expectation(description: "labels read")
     read.assertForOverFulfill = false
-    hold.onChange = { state in
+    hold.onChange = { state, _ in
       if state?.scale != nil { read.fulfill() }
     }
     let started = Date()

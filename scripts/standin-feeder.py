@@ -7,8 +7,9 @@ feeder takes a second or two. With STANDIN_FOLLOWS=0 it's a feeder from before 1
 and feeds the clean screen (the marked one with STANDIN_SHOWS_MARKERS=1 or while CLICK exists, its markers its own). With STANDIN_LEND=<file>,
 while that file exists it lends the analyzer to another program ("lent" to record.py, no pictures); when it's gone it
 holds the analyzer again as tinySA Monitor does after a lend, starting over: it says "on", its markers showing (the
-other program left them on), until it reads the choice again STANDIN_RELOAD seconds later (2 by default). It never
-opens a serial port, and keeps to HOME's feed folder.
+other program left them on), until it reads the choice again STANDIN_RELOAD seconds later (2 by default). A picture
+every STANDIN_INTERVAL seconds (0.9 by default), each dated STANDIN_LAG seconds before it's written (0 by default), as a
+fast feeder's are dated when the analyzer drew them. It never opens a serial port, and keeps to HOME's feed folder.
 
 With a debug build, in a folder of its own so a real feeder and its analyzer are left alone:
 
@@ -31,10 +32,13 @@ feed = os.path.join(home, 'Library', 'Caches', 'tinySA Screen')
 os.makedirs(feed, exist_ok=True)
 
 
-def put(name: str, data: bytes) -> None:
+def put(name: str, data: bytes, lag: float = 0) -> None:
     part = os.path.join(feed, f'.{name}.{os.getpid()}.part')
     with open(part, 'wb') as fh:
         fh.write(data)
+    if lag:
+        drawn = time.time() - lag
+        os.utime(part, (drawn, drawn))
     os.rename(part, os.path.join(feed, name))
 
 
@@ -68,6 +72,8 @@ follows = os.environ.get('STANDIN_FOLLOWS', '1') != '0'
 own_markers = os.environ.get('STANDIN_SHOWS_MARKERS', '0') == '1'
 lend = os.environ.get('STANDIN_LEND')
 reload_after = float(os.environ.get('STANDIN_RELOAD', '2'))
+interval = float(os.environ.get('STANDIN_INTERVAL', '0.9'))
+picture_lag = float(os.environ.get('STANDIN_LAG', '0'))
 lent = False
 done = None
 changed = 0.0  # when the choice it hasn't followed yet came
@@ -79,8 +85,8 @@ try:
             time.sleep(0.3)
             continue
         if not follows:
-            put('screen.png', images[own_markers or os.path.exists(click)])
-            time.sleep(0.9)
+            put('screen.png', images[own_markers or os.path.exists(click)], picture_lag)
+            time.sleep(interval)
             continue
         if lend and os.path.exists(lend):
             if not lent:
@@ -102,7 +108,7 @@ try:
             done, changed = want, 0.0
             tell('holding', 'on' if want else 'off')
             print(time.strftime('%H:%M:%S'), 'markers', 'on' if want else 'off', flush=True)
-        put('screen.png', images[bool(done) or os.path.exists(click)])
-        time.sleep(0.9)
+        put('screen.png', images[bool(done) or os.path.exists(click)], picture_lag)
+        time.sleep(interval)
 finally:
     tell('stopped', None)
