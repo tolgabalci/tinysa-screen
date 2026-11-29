@@ -805,6 +805,40 @@ final class IntegrationTests: XCTestCase {
     XCTAssertTrue(automation.handle(stopFollowing).ok)
   }
 
+  /// Labels read only after a recording ended (a program's first read of them takes a while): its peaks still have
+  /// their frequencies and levels, from its first frame.
+  func testLabelsReadAfterTheRecordingEndedStillCount() throws {
+    let url = try XCTUnwrap(Bundle.module.url(forResource: "screen-915-burst.png", withExtension: nil, subdirectory: "Fixtures"))
+    let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
+    let screen = try XCTUnwrap(Snapshot(try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))))
+    let start = Date().addingTimeInterval(-60)
+    let recorder = FrameRecorder()
+    let id = recorder.begin(at: start, longest: 60, uncapped: true)
+    let live = PeakHold(readsLabels: false)  // no labels while it records
+    var moments: [PeakMoment] = []
+    for i in 0..<5 {
+      let time = start.addingTimeInterval(Double(i))
+      recorder.add(screen, at: time)
+      live.add(screen, at: time)
+      moments.append(PeakMoment(time: time, state: live.state))
+    }
+    let clip = try XCTUnwrap(recorder.end(id, at: start.addingTimeInterval(5)))
+    // The labels read later, as the recording stops.
+    let reader = PeakHold()
+    reader.add(screen, at: Date())
+    let read = reader.labelsRead(by: Date().addingTimeInterval(90)).state
+    XCTAssertNotNil(read?.scale)
+    moments.append(PeakMoment(time: Date(), state: read))
+    let held = clip.with(peaks: Automation.within(clip, moments, ending: read))
+    let replayed = held.peaksReplayed(window: nil, fresh: true, count: 9)
+    XCTAssertTrue(replayed.peaks.allSatisfy { $0.state == nil || $0.state?.scale != nil }, "known from the first frame")
+    let peak = try XCTUnwrap(PeakTally.of(replayed).first)
+    XCTAssertEqual(Double(peak.frequency), 902_231_000, accuracy: 60_000)
+    // Without bringing the late labels into the clip, nothing would be known.
+    let lost = clip.with(peaks: moments).peaksReplayed(window: nil, fresh: true, count: 9)
+    XCTAssertTrue(PeakTally.of(lost).isEmpty)
+  }
+
   /// A recording a session started is saved when the session ends.
   func testASessionsRecordingIsSavedWhenItEnds() throws {
     try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)

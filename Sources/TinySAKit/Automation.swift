@@ -760,8 +760,7 @@ public final class Automation: @unchecked Sendable {
       if let snapshot = frame.snapshot() { hold.add(snapshot, at: max(frame.time, clip.start)) }
     }
     let (state, stillReading) = hold.labelsRead(by: Date().addingTimeInterval(Self.labelsWait), cancelled: cancelled)
-    moments.add(PeakMoment(time: clip.end, state: state))
-    let held = clip.with(peaks: moments.all)
+    let held = clip.with(peaks: Self.within(clip, moments.all, ending: state))
     guard held.hasPeaks, state != nil else { return (clip, nil, nil, ["No graph to hold peaks on: a menu over it?"]) }
     guard state?.scale != nil else {
       return (
@@ -775,6 +774,14 @@ public final class Automation: @unchecked Sendable {
     }
     let replayed = held.peaksReplayed(window: window, fresh: true, count: settings.count)
     return (replayed, PeakTally.of(replayed), settings.look, [])
+  }
+
+  /// A hold's moments for a clip, ending with its state once its labels are read: those after the clip's end (the
+  /// labels read only after it, the first time a program reads them, say) dated at its end, so the clip keeps them and
+  /// knows its frequencies and levels from them.
+  static func within(_ clip: Clip, _ moments: [PeakMoment], ending state: PeakHold.State?) -> [PeakMoment] {
+    moments.map { PeakMoment(time: min($0.time, clip.end), state: $0.state, hidden: $0.hidden) }
+      + [PeakMoment(time: clip.end, state: state)]
   }
 
   /// How long a program's peaks hold each level: until cleared, unless it asks for a period.
@@ -874,8 +881,7 @@ public final class Automation: @unchecked Sendable {
       // Its labels read (waited for, as `peaks` waits for them), then its hold made again over the whole clip with
       // them known from the start, as the window's GIFs are: labels on every frame, the hold as fresh as the GIF.
       let (state, stillReading) = hold.labelsRead(by: Date().addingTimeInterval(Self.labelsWait), cancelled: cancelled)
-      recording.noteHold(state, at: clip.end)
-      let held = clip.with(peaks: recording.held)
+      let held = clip.with(peaks: Self.within(clip, recording.held, ending: state))
       if held.hasPeaks {
         clip =
           state?.scale == nil
