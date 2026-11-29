@@ -553,14 +553,6 @@ final class IntegrationTests: XCTestCase {
     let other = try otherProcess()
     try #"{"state": "holding", "pid": \#(other.processIdentifier), "name": "Monitor"}"#
       .write(to: Integration.stateFile, atomically: true, encoding: .utf8)
-    func show(_ name: String) throws {
-      let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: nil, subdirectory: "Fixtures"))
-      let staged = Integration.feedFolder.appendingPathComponent("next.png")
-      try? FileManager.default.removeItem(at: staged)
-      try FileManager.default.copyItem(at: url, to: staged)
-      _ = try FileManager.default.replaceItemAt(Integration.pictureFile, withItemAt: staged)
-      try FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: Integration.pictureFile.path)
-    }
     try FileManager.default.copyItem(
       at: try XCTUnwrap(Bundle.module.url(forResource: "screen-915-burst.png", withExtension: nil, subdirectory: "Fixtures")),
       to: Integration.pictureFile)
@@ -573,8 +565,7 @@ final class IntegrationTests: XCTestCase {
     let output = home.appendingPathComponent("step.gif")
     var start = ControlRequest(command: "record-start", output: output.path)
     start.session = id
-    start.id = "steps"
-    start.peaks = true
+    start.id = "steps"  // peaks on unless asked not to
     start.speed = 20
     start.minPlaying = 3
     start.caption = "purpose"
@@ -596,7 +587,7 @@ final class IntegrationTests: XCTestCase {
     XCTAssertEqual(reply.id, "steps")
     XCTAssertEqual(reply.file, output.path)
     XCTAssertEqual(reply.from, "screen")
-    XCTAssertEqual(reply.holdSeconds, 60)
+    XCTAssertEqual(reply.holdSeconds, 0, "held until cleared")
     // About 3 s recorded: at 20× it would play in a sixth of a second, so it plays the 3 s asked, at about 1×.
     let seconds = try XCTUnwrap(reply.seconds)
     XCTAssertEqual(seconds, 3, accuracy: 0.6)
@@ -654,6 +645,164 @@ final class IntegrationTests: XCTestCase {
       return held.pixels[i] != plain.pixels[i] && r < 100 && g > 180 && b > 180
     }
     XCTAssertGreaterThan(cyan.count, 50, "the hold's line drawn")
+  }
+
+  /// A feeder showing `name` now, as its next picture: put in place in one step, already dated now (as a feeder writes
+  /// it), so the session never sees it with the fixture's old date.
+  private func show(_ name: String) throws {
+    let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: nil, subdirectory: "Fixtures"))
+    let staged = Integration.feedFolder.appendingPathComponent("next.png")
+    try? FileManager.default.removeItem(at: staged)
+    try FileManager.default.copyItem(at: url, to: staged)
+    try FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: staged.path)
+    // rename(2), as a feeder puts its picture: FileManager's replace keeps the old file's dates.
+    XCTAssertEqual(rename(staged.path, Integration.pictureFile.path), 0)
+  }
+
+  /// A feeder holding the analyzer, showing `name`: a session on its pictures, never on USB.
+  private func feeding(_ name: String) throws -> Session {
+    try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)
+    let other = try otherProcess()
+    try #"{"state": "holding", "pid": \#(other.processIdentifier), "name": "Monitor"}"#
+      .write(to: Integration.stateFile, atomically: true, encoding: .utf8)
+    try show(name)
+    let session = Session()
+    session.start()
+    return session
+  }
+
+  /// Peaks cleared in the middle of a recording (clear-peaks): held afresh from there in the GIF, the peak held before
+  /// still in the reply's list, no longer held, last held when it was cleared.
+  func testClearingARecordingsPeaks() throws {
+    let session = try feeding("screen-915-burst.png")
+    defer { session.stop() }
+    let automation = Automation(session: session, isApp: false, version: "test")
+    let id = automation.openLocalSession(name: "record.py", pid: getpid(), purpose: nil, hold: false)
+    defer { automation.closeLocalSession(id) }
+    var start = ControlRequest(command: "record-start", output: home.appendingPathComponent("cleared.gif").path)
+    start.session = id
+    start.id = "power"
+    XCTAssertTrue(automation.handle(start).ok)
+    Thread.sleep(forTimeInterval: 1.5)
+    try show("screen-915.png")
+    Thread.sleep(forTimeInterval: 0.5)
+    var clear = ControlRequest(command: "clear-peaks")
+    clear.session = id
+    let cleared = automation.handle(clear)
+    XCTAssertTrue(cleared.ok, cleared.error ?? "")
+    Thread.sleep(forTimeInterval: 1.5)
+    var stop = ControlRequest(command: "record-stop")
+    stop.id = "power"
+    let reply = automation.handle(stop)
+    XCTAssertTrue(reply.ok, reply.error ?? "")
+    let burst = try XCTUnwrap(
+      reply.peaks?.first { abs(Double($0.frequency) - 902_231_000) < 100_000 }, "\(reply.peaks ?? [])")
+    XCTAssertEqual(burst.held, false, "cleared, and not seen since")
+    XCTAssertEqual(try XCTUnwrap(burst.last), try XCTUnwrap(cleared.time), accuracy: 0.5, "last held as it was cleared")
+    var unknown = clear
+    unknown.id = "nope"
+    XCTAssertEqual(automation.handle(unknown).code, "usage")
+    XCTAssertEqual(automation.handle(ControlRequest(command: "clear-peaks")).code, "usage", "which peaks")
+  }
+
+  /// A recording begun while the window holds peaks carries them in (as the window held them, from when they came);
+  /// after the session clears its peaks (as a program does before each recording, to start it clean), the next carries
+  /// in none, the window's own hold left as it is.
+  func testTheWindowsPeaksAreCarriedInUnlessCleared() throws {
+    let session = try feeding("screen-915-burst.png")
+    defer { session.stop() }
+    let automation = Automation(session: session, isApp: false, version: "test")
+    var screen: Snapshot?
+    let deadline = Date().addingTimeInterval(5)
+    while screen == nil, Date() < deadline {
+      screen = session.recorder.latestSnapshot()?.snapshot
+      Thread.sleep(forTimeInterval: 0.1)
+    }
+    // The window's hold had the burst's peak ten seconds ago.
+    let windowHold = PeakHold()
+    let then = Date().addingTimeInterval(-10)
+    windowHold.add(try XCTUnwrap(screen), at: then)
+    XCTAssertNotNil(windowHold.labelsRead(by: Date().addingTimeInterval(90)).state?.scale)
+    automation.windowPeaks = { windowHold.state }
+    let id = automation.openLocalSession(name: "record.py", pid: getpid(), purpose: nil, hold: false)
+    defer { automation.closeLocalSession(id) }
+    /// When the burst's peak came, as the recording's list says.
+    func burstCame(_ name: String) throws -> Double {
+      var start = ControlRequest(command: "record-start", output: home.appendingPathComponent(name).path)
+      start.session = id
+      start.id = name
+      XCTAssertTrue(automation.handle(start).ok)
+      Thread.sleep(forTimeInterval: 1.5)
+      var stop = ControlRequest(command: "record-stop")
+      stop.id = name
+      let reply = automation.handle(stop)
+      let peak = try XCTUnwrap(reply.peaks?.first { abs(Double($0.frequency) - 902_231_000) < 100_000 }, name)
+      return try XCTUnwrap(peak.at)
+    }
+    XCTAssertEqual(try burstCame("carried.gif"), then.timeIntervalSince1970, accuracy: 0.5, "the window's, carried in")
+    var clear = ControlRequest(command: "clear-peaks")
+    clear.session = id
+    XCTAssertTrue(automation.handle(clear).ok, "nothing recording: the next one starts clean")
+    XCTAssertGreaterThan(try burstCame("clean.gif"), then.timeIntervalSince1970 + 5, "its own, seen again")
+    XCTAssertEqual(try burstCame("again.gif"), then.timeIntervalSince1970, accuracy: 0.5, "only the next one is clean")
+    XCTAssertNotNil(windowHold.state?.peaks.first, "the window's own hold left as it is")
+  }
+
+  /// Peaks followed with events, alone and in a session: a peak appearing, then leaving the hold once its period is
+  /// over, with times; in a session, as its events. (A new hold reads the screen's labels first: a peak is told of once
+  /// they're read, which takes a while on a busy Mac, so the burst goes only after it's been told of.)
+  func testFollowingPeaks() throws {
+    let session = try feeding("screen-915-burst.png")
+    defer { session.stop() }
+    let automation = Automation(session: session, isApp: false, version: "test")
+    let burst = { (line: ControlReply) in line.peaks?.contains { abs(Double($0.frequency) - 902_231_000) < 100_000 } == true }
+    let lines = LineQueue()
+    let switched = Flag()
+    let gone = Flag()
+    var follow = ControlRequest(command: "peaks", seconds: 20)
+    follow.follow = true
+    follow.events = true
+    follow.peakHold = 1
+    let last = automation.handle(follow, cancelled: { gone.isSet }) { line in
+      lines.add([line])
+      if line.event == "appeared", burst(line), !switched.isSet {
+        switched.set()
+        try? self.show("screen-915.png")
+      }
+      if line.event == "left", burst(line) { gone.set() }
+      return true
+    }
+    let seen = lines.take()
+    XCTAssertEqual(seen.first?.event, "following")
+    let appeared = try XCTUnwrap(seen.first { $0.event == "appeared" && burst($0) }, "\(seen.map { $0.event ?? "" })")
+    let left = try XCTUnwrap(seen.first { $0.event == "left" && burst($0) }, "\(seen.map { $0.event ?? "" })")
+    XCTAssertLessThan(try XCTUnwrap(appeared.time), try XCTUnwrap(left.time))
+    XCTAssertTrue(last.ok || last.error == "Cancelled", last.error ?? "")
+
+    // In a session: its events.
+    try show("screen-915-burst.png")
+    let id = automation.openLocalSession(name: "watch.py", pid: getpid(), purpose: nil, hold: false)
+    defer { automation.closeLocalSession(id) }
+    var mine = follow
+    mine.seconds = nil
+    mine.session = id
+    XCTAssertEqual(automation.handle(mine).event, "following")
+    var events: [ControlReply] = []
+    func waitFor(_ kind: String) -> Bool {
+      let deadline = Date().addingTimeInterval(20)
+      while Date() < deadline {
+        events += automation.events(for: id)
+        if events.contains(where: { $0.event == kind && burst($0) }) { return true }
+        Thread.sleep(forTimeInterval: 0.1)
+      }
+      return false
+    }
+    XCTAssertTrue(waitFor("appeared"), "\(events.map { $0.event ?? "" })")
+    try show("screen-915.png")
+    XCTAssertTrue(waitFor("left"), "\(events.map { $0.event ?? "" })")
+    var stopFollowing = mine
+    stopFollowing.follow = false
+    XCTAssertTrue(automation.handle(stopFollowing).ok)
   }
 
   /// A recording a session started is saved when the session ends.
@@ -733,4 +882,11 @@ final class IntegrationTests: XCTestCase {
     XCTAssertEqual(ScreenSize.of(version: "tinySA4_v1.4-252"), .ultra)
     XCTAssertEqual(ScreenSize.of(version: "tinySA_v1.4-199"), .basic)
   }
+}
+
+private final class Flag: @unchecked Sendable {
+  private let lock = NSLock()
+  private var value = false
+  var isSet: Bool { lock.withLock { value } }
+  func set() { lock.withLock { value = true } }
 }

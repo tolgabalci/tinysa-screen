@@ -6,8 +6,8 @@ import TinySAKit
 /// alone, sharing the analyzer as the app would (borrowing and feeding included), without a window.
 enum CommandLineTool {
   static let commands = [
-    "record", "record-start", "record-stop", "capture", "screenshot", "sweep", "peaks", "send", "escape", "close",
-    "status", "version", "help",
+    "record", "record-start", "record-stop", "clear-peaks", "capture", "screenshot", "sweep", "peaks", "send", "escape",
+    "close", "status", "version", "help",
   ]
 
   static let usage = """
@@ -20,16 +20,22 @@ enum CommandLineTool {
       tinysa-screen record-start --output FILE.gif [--id ID] [options]
                                         start recording until record-stop (with the app open, or in a session)
       tinysa-screen record-stop --id ID [--json]
-                                        stop it: the GIF saved, and what's in it (its peaks, with --peaks)
+                                        stop it: the GIF saved, and what's in it, every peak it held among it
+      tinysa-screen clear-peaks --id ID [--json]
+                                        clear a recording's peaks now: held afresh from here (in a session, all
+                                        of the session's recordings without --id)
       tinysa-screen capture [--seconds N] --output FILE.gif [options]
                                         save the last N seconds the open app keeps (all of them without --seconds)
-      tinysa-screen screenshot --output FILE.png [--sharp] [--peaks] [--json]
-                                        save the screen as it is now (with the peaks held as the window holds them)
+      tinysa-screen screenshot --output FILE.png [--sharp] [--no-peaks] [--json]
+                                        save the screen as it is now, the peaks held over it as the window's
       tinysa-screen sweep [--start F --stop F] [--json]
                                         the span the tinySA sweeps, or set it (a tinySA Ultra on USB)
       tinysa-screen peaks [--seconds N] [--count N] [--json]
                                         the highest peaks of the live trace over N seconds (10), read from the
                                         screen: the analyzer is asked nothing
+      tinysa-screen peaks --follow [--events] [--seconds N] [--json]
+                                        the peaks held as they change, until Control-C (or N seconds); with --events
+                                        a line each time a peak appears, rises to a new high or leaves the hold
       tinysa-screen status [--json]     what tinySA Screen sees: the analyzer, a program feeding pictures, the
                                         seconds it keeps
       tinysa-screen send COMMAND... [--json]
@@ -52,8 +58,11 @@ enum CommandLineTool {
       --speed N           a GIF plays N times faster than it happened (1 to 20; 1 by default)
       --fps N             a faster GIF's frames a second at most (1 to 10); every frame by default
       --min-playing S     a faster GIF plays at least S seconds (slower than --speed, if need be, never under 1×)
-      --peaks             the peaks held over the screen as the window holds them (its period and count in Settings),
-                          as labels; a recording's reply lists every peak it held
+      --no-peaks          no peaks over the screen: a GIF or screenshot has them unless told not to, held as the
+                          window holds them (its rules and count, Settings › Peak hold) and labelled; a recording's
+                          reply lists every peak it held. Its own peaks build up for the whole recording (never
+                          cleared), the window's carried in if they were showing
+      --peak-hold S       recordings: hold each level S seconds, so peaks fade (until cleared by default)
       --caption purpose   a line under the screen saying the session's purpose as it changes (in a session)
       --id ID             record-start, record-stop: which recording (record-start makes one up without it)
       --no-date           no date under the screen in the GIF
@@ -162,6 +171,14 @@ enum CommandLineTool {
         guard let text = value(), let seconds = Double(text), seconds >= 0 else { return fail("--min-playing needs seconds") }
         request.minPlaying = seconds
       case "--peaks": request.peaks = true
+      case "--no-peaks": request.peaks = false
+      case "--peak-hold":
+        guard let text = value(), let seconds = Double(text), seconds >= 0 else {
+          return fail("--peak-hold needs seconds (0 for until cleared)")
+        }
+        request.peakHold = seconds
+      case "--follow": request.follow = true
+      case "--events": request.events = true
       case "--caption":
         guard value() == "purpose" else { return fail("--caption needs purpose") }
         request.caption = "purpose"
@@ -210,7 +227,7 @@ enum CommandLineTool {
     }
     if command == "screenshot" { request.scale = sharp ? 2 : 1 }
     if command == "record", request.seconds == nil { return fail("How long to record: --seconds N") }
-    if command == "record-stop", request.id == nil { return fail("Which recording: --id ID") }
+    if ["record-stop", "clear-peaks"].contains(command), request.id == nil { return fail("Which recording: --id ID") }
     if let seconds = request.seconds {
       switch command {
       case "record":
@@ -226,7 +243,8 @@ enum CommandLineTool {
     if let start = request.start, let stop = request.stop, start >= stop {
       return fail("The span's start must be below its stop")
     }
-    if !["status", "sweep", "peaks", "send", "escape", "close", "version", "--version", "record-stop"].contains(command),
+    if !["status", "sweep", "peaks", "send", "escape", "close", "version", "--version", "record-stop", "clear-peaks"]
+      .contains(command),
       request.output == nil
     {
       return fail("Where to save it: --output FILE")
@@ -262,6 +280,7 @@ enum CommandLineTool {
     }
     if request.name == nil { request.name = "the command line" }
 
+    if command == "peaks", request.follow == true { return followPeaks(request) }
     var reply = carryOut(request)
     if opened { reply.opened = true }
     if json {
@@ -340,9 +359,12 @@ enum CommandLineTool {
         line.holder = Holder(name: name, pid: getpid(), purpose: options.purpose)
         out.line(line)
         // The analyzer going off USB and coming back, as events.
+        let localID = sessionID
         let watcher = Thread {
           var connected: Bool?
           while !interrupted.isSet {
+            // Its events (peaks it follows), as the app sends a session's.
+            if let localID { for event in automation.events(for: localID) { out.line(event) } }
             let now = session.status.note == nil
             if connected != nil, now != connected {
               var event = ControlReply(ok: true)
@@ -402,6 +424,79 @@ enum CommandLineTool {
     return 0
   }
 
+  /// `peaks --follow`: the lines as they come, from the open app or the command line's own session, until the seconds
+  /// are over or Control-C.
+  static func followPeaks(_ request: ControlRequest) -> Int32 {
+    let interrupted = Flag()
+    let connection = ConnectionBox()
+    let ownSession = SessionBox()
+    let signals = [SIGINT, SIGTERM, SIGHUP].map { number -> DispatchSourceSignal in
+      signal(number, SIG_IGN)
+      let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+      source.setEventHandler {
+        interrupted.set()
+        connection.get()?.end()
+        if ownSession.get() == nil { exit(0) }  // the app's: done
+      }
+      source.resume()
+      return source
+    }
+    defer { withExtendedLifetime(signals) {} }
+    let say: @Sendable (ControlReply) -> Void = { line in
+      if json {
+        print(line.line())
+      } else if let text = followText(line) {
+        print(text)
+      }
+      fflush(stdout)
+    }
+    do {
+      if let (first, link) = try ControlClient.openSession(request, timeout: 30, event: say) {
+        say(first)
+        guard first.ok else { return 1 }
+        connection.set(link)
+        link.waitUntilEnded()
+        return 0
+      }
+    } catch {
+      say(.failure("tinySA Screen's answer couldn't be read: \(error.localizedDescription)", code: .unanswered))
+      return 1
+    }
+    let session = Session()
+    let automation = Automation(session: session, isApp: false, version: version, build: build)
+    automation.peakSettings = { Preferences.programPeaks }
+    ownSession.set(session)
+    session.start()
+    let last = automation.handle(request, cancelled: { interrupted.isSet }) { line in
+      say(line)
+      return true
+    }
+    session.stop()
+    say(last)
+    return last.ok ? 0 : 1
+  }
+
+  /// A followed peaks' line as words: nil for one that says nothing new.
+  static func followText(_ line: ControlReply) -> String? {
+    guard line.ok else { return "tinySA Screen: \(line.error ?? "failed")" }
+    let clock = DateFormatter()
+    clock.dateFormat = "HH:mm:ss"
+    let when = line.time.map { clock.string(from: Date(timeIntervalSince1970: $0)) } ?? clock.string(from: Date())
+    func peak(_ peak: PeakReading) -> String {
+      String(format: "%d  %.3f MHz  %.1f dBm", peak.number ?? 0, Double(peak.frequency) / 1e6, peak.level)
+    }
+    switch line.event {
+    case "following": return "Following the peaks (Control-C to stop)…"
+    case "end": return nil
+    case "peaks":
+      let peaks = line.peaks ?? []
+      return peaks.isEmpty ? "\(when)  none held" : "\(when)  " + peaks.map(peak).joined(separator: "   ")
+    case let kind?:
+      return line.peaks.map { "\(when)  \(kind.padding(toLength: 8, withPad: " ", startingAt: 0))  " + $0.map(peak).joined() }
+    case nil: return nil
+    }
+  }
+
   /// Opens the app's window if it's closed, without taking the focus (`open -g`, the app told not to come forward), and
   /// waits for it to answer: whether it was opened here.
   static func openWindow() -> Result<Bool, WindowFailure> {
@@ -457,7 +552,7 @@ enum CommandLineTool {
       reply.note = "tinySA Screen's window isn't open"
       return reply
     }
-    if ["record-start", "record-stop"].contains(request.command) {
+    if ["record-start", "record-stop", "clear-peaks"].contains(request.command) {
       return .failure(
         "\(request.command) needs tinySA Screen open (--show opens it), or a session (send --stdin): the recording "
           + "runs on after the command ends", code: .usage)

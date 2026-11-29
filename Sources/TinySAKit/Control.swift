@@ -53,6 +53,12 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   public var speedIndicator: Bool?
   /// For recordings: "purpose", a line in the strip saying the session's purpose as it changes.
   public var caption: String?
+  /// For peaks: followed, a line each time they change (`follow`), or one a peak appearing, rising or leaving the hold
+  /// (`events` too); in a session, as its events until it asks to stop (follow false) or ends.
+  public var follow: Bool?
+  public var events: Bool?
+  /// How long a program's peaks hold each level, in seconds: until cleared (`clear-peaks`) unless given (0 too).
+  public var peakHold: Double?
 
   public init(
     command: String, seconds: Double? = nil, output: String? = nil, scale: Int? = nil, date: Bool? = nil,
@@ -110,6 +116,8 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public var from: String?
   /// A program's recording (record-start, record-stop).
   public var id: String?
+  /// When an event happened (peaks followed): seconds since 1970, to the ms.
+  public var time: Double?
 
   // Status
   /// Whether the open app answered (or the command line alone).
@@ -458,11 +466,13 @@ public enum ControlClient {
           else { continue }
           event(reply)
         }
+        connection.ended()
       }
       thread.name = "tinySA Screen session events"
       thread.start()
     } else {
       connection.end()
+      connection.ended()
     }
     return (first, connection)
   }
@@ -495,6 +505,7 @@ public enum ControlClient {
   public final class SessionConnection: @unchecked Sendable {
     private let lock = NSLock()
     private var fd: Int32
+    private let over = DispatchSemaphore(value: 0)
 
     init(fd: Int32) { self.fd = fd }
 
@@ -504,6 +515,15 @@ public enum ControlClient {
       guard fd >= 0 else { return }
       close(fd)
       fd = -1
+    }
+
+    /// The app ended it (its last line read): for one that streams until it's done (peaks followed for some seconds).
+    func ended() { over.signal() }
+
+    /// Waits until the app ends it.
+    public func waitUntilEnded() {
+      over.wait()
+      over.signal()
     }
   }
 

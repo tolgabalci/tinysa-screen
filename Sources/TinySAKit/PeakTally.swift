@@ -18,32 +18,53 @@ public struct PeakTally: Sendable {
     public var held: Bool
   }
 
+  /// A peak coming into the hold, rising to a new high there, or leaving it.
+  public struct Event: Equatable, Sendable {
+    public enum Kind: String, Sendable {
+      case appeared, rose, left
+    }
+    public var kind: Kind
+    public var peak: Entry
+    public var time: Date
+  }
+
   private var log = PeakLog()
   private var rows: [Int: Entry] = [:]
 
   public init() {}
 
-  /// The hold as it is from `time` on (nil: off, or held back).
-  public mutating func add(_ state: PeakHold.State?, at time: Date) {
+  /// The hold as it is from `time` on (nil: off, or held back): what happened to the peaks then.
+  @discardableResult
+  public mutating func add(_ state: PeakHold.State?, at time: Date) -> [Event] {
     log.update(with: state)
+    var events: [Event] = []
     for entry in log.entries {
       if var row = rows[entry.id] {
+        let was = row.held
         if entry.held || row.held { row.last = time }  // in the hold until now (it leaves now, or stays)
         if entry.level > row.level {
           row.level = entry.level
           row.at = entry.time
           row.frequency = entry.frequency
+          if entry.held { events.append(Event(kind: .rose, peak: row, time: time)) }
         }
         row.number = entry.number
         row.held = entry.held
         rows[entry.id] = row
+        if was, !entry.held { events.append(Event(kind: .left, peak: row, time: time)) }
       } else if entry.held {
-        rows[entry.id] = Entry(
+        let row = Entry(
           number: entry.number, frequency: entry.frequency, level: entry.level, at: entry.time, first: time,
           last: time, held: true)
+        rows[entry.id] = row
+        events.append(Event(kind: .appeared, peak: row, time: time))
       }
     }
+    return events
   }
+
+  /// The peaks held now.
+  public var held: [Entry] { entries.filter(\.held) }
 
   /// Those still in the hold at `end` were in it until then.
   public mutating func end(at end: Date) {

@@ -19,6 +19,8 @@ public final class Sessions: @unchecked Sendable {
     public var ended = false
     /// When it was made: a recording the person starts later doesn't hold it back (it shows what the program does).
     public var opened = Date()
+    /// It cleared its peaks (`clear-peaks`) since its last recording began: the next starts empty, carrying nothing in.
+    public var cleared = false
     var events: [ControlReply] = []
 
     public var holder: Holder { Holder(name: name, pid: pid, purpose: purpose) }
@@ -142,6 +144,11 @@ public final class Sessions: @unchecked Sendable {
   }
 
   func entry(_ id: UUID) -> Entry? { lock.locked { entries[id] } }
+
+  /// An event for a session, sent on its connection (peaks it follows, say).
+  func queue(_ event: ControlReply, for id: UUID) {
+    lock.locked { entries[id]?.events.append(event) }
+  }
 
   /// Events queued for a session, taken.
   func takeEvents(_ id: UUID) -> [ControlReply] {
