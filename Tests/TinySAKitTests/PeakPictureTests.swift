@@ -443,11 +443,12 @@ final class PeakPictureTests: XCTestCase {
 
   static let span900 = GraphScale(level0: 10, perRow: -10.0 / 24, start: 900_000_000, stop: 930_000_000)
 
-  /// A moment of a recording: a screen at its seconds from `start`, its labels read by then (nil: not yet); Clear
-  /// Peaks pressed (or the hold turned off); a screen while the hold was off; another period chosen (nil: until
-  /// cleared).
+  /// A moment of a recording: a screen at its seconds from `start`, its labels read by then (nil: not yet); the screen
+  /// again, unchanged (held, but no frame kept: like the one before); Clear Peaks pressed (or the hold turned off); a
+  /// screen while the hold was off; another period chosen (nil: until cleared).
   enum Moment {
     case frame(Snapshot, TimeInterval, read: GraphScale? = PeakPictureTests.span900)
+    case same(TimeInterval)
     case cleared(TimeInterval)
     case unheld(Snapshot, TimeInterval)
     case period(TimeInterval?, TimeInterval)
@@ -467,6 +468,11 @@ final class PeakPictureTests: XCTestCase {
         hold.add(screen, at: time)
         peaks.append(PeakMoment(time: time, state: hold.state))
         frames.append(RecordedFrame(screen, at: time))
+      case .same(let seconds):
+        let time = start.addingTimeInterval(seconds)
+        let screen = try XCTUnwrap(frames.last?.snapshot())
+        hold.add(screen, at: time)
+        peaks.append(PeakMoment(time: time, state: hold.state))
       case .cleared(let seconds):
         hold.reset()
         peaks.append(PeakMoment(time: start.addingTimeInterval(seconds), state: nil))
@@ -531,6 +537,30 @@ final class PeakPictureTests: XCTestCase {
     let late = clip.peaksReplayed(window: nil, from: at(9), fresh: true, count: 5)
     XCTAssertNil(late.peaks(at: at(9.5)))
     XCTAssertEqual(late.peaks(at: at(11)), clip.peaks(at: at(11)))
+  }
+
+  /// Clear Peaks with the screen unchanged after it (an analyzer paused, a picture fed again the same): no frame came,
+  /// but the hold started over all the same, and held the screen again from its next sweep, not only from the next
+  /// frame. Cleared between frames, and after the last.
+  func testClearPeaksWithTheScreenUnchanged() throws {
+    let clip = try recorded(
+      [
+        .frame(screen(peaks: [(100, 120)]), 0), .frame(screen(peaks: [(200, 100)]), 2), .cleared(3), .same(4),
+        .frame(screen(peaks: [(300, 110)]), 8), .cleared(9), .same(10),
+      ], end: 12)
+    let carried = clip.peaksReplayed(window: nil, fresh: false, count: 5)
+    let fresh = clip.peaksReplayed(window: nil, from: at(1), fresh: true, count: 5)
+    for (replayed, what) in [(carried, "carried"), (fresh, "fresh")] {
+      XCTAssertEqual(columns(replayed.peaks(at: at(2.5))), [100, 200], what)
+      XCTAssertNil(replayed.peaks(at: at(3.5)), "cleared, \(what)")
+      XCTAssertEqual(columns(replayed.peaks(at: at(5))), [200], "held again from the next sweep, \(what)")
+      XCTAssertEqual(columns(replayed.peaks(at: at(8.5))), [200, 300], what)
+      XCTAssertNil(replayed.peaks(at: at(9.5)), "cleared after the last frame, \(what)")
+      XCTAssertEqual(columns(replayed.peaks(at: at(11))), [300], "and held again, \(what)")
+    }
+    for seconds in [5.0, 8.5, 11] {
+      XCTAssertEqual(carried.peaks(at: at(seconds)), clip.peaks(at: at(seconds)), "as the recording's hold, at \(seconds) s")
+    }
   }
 
   /// Another period chosen while recording (the window's hold started over for it): the GIF holds for one period all

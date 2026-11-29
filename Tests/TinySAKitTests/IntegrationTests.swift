@@ -6,6 +6,14 @@ import XCTest
 final class IntegrationTests: XCTestCase {
   private var home: URL!
   private var saved: URL!
+  /// The screen a test's feeder shows (`show`), sent again every 0.4 s once `feeding` has started it, as a feeder sends
+  /// a picture each sweep: a picture stays live, and a hold has frames after it.
+  private let showing = Locked("")
+  /// Held while a picture is put, so the feeder never puts the screen before a switch after it.
+  private let putting = NSLock()
+  private let feederStops = Flag()
+  private let feederStopped = DispatchSemaphore(value: 0)
+  private var feederRuns = false
 
   override func setUpWithError() throws {
     saved = Integration.home
@@ -15,6 +23,9 @@ final class IntegrationTests: XCTestCase {
   }
 
   override func tearDownWithError() throws {
+    // The feeder stopped first, so it never writes anywhere once the test's home is gone.
+    feederStops.set()
+    if feederRuns { _ = feederStopped.wait(timeout: .now() + 5) }
     Integration.home = saved
     try? FileManager.default.removeItem(at: home)
   }
@@ -549,16 +560,7 @@ final class IntegrationTests: XCTestCase {
   /// least as long as asked, the session's purpose in a line of the strip, the peaks held over the screen as the window
   /// holds them, and every peak its hold had in the reply, read from the screen.
   func testAProgramsRecordingWithItsPeaksAndPurpose() throws {
-    try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)
-    let other = try otherProcess()
-    try #"{"state": "holding", "pid": \#(other.processIdentifier), "name": "Monitor"}"#
-      .write(to: Integration.stateFile, atomically: true, encoding: .utf8)
-    try FileManager.default.copyItem(
-      at: try XCTUnwrap(Bundle.module.url(forResource: "screen-915-burst.png", withExtension: nil, subdirectory: "Fixtures")),
-      to: Integration.pictureFile)
-    try FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: Integration.pictureFile.path)
-    let session = Session()
-    session.start()
+    let session = try feeding("screen-915-burst.png")
     defer { session.stop() }
     let automation = Automation(session: session, isApp: false, version: "test")
     let id = automation.openLocalSession(name: "record.py", pid: getpid(), purpose: "step 1 of 2", hold: false)
@@ -651,13 +653,38 @@ final class IntegrationTests: XCTestCase {
   /// A feeder showing `name` now, as its next picture: put in place in one step, already dated now (as a feeder writes
   /// it), so the session never sees it with the fixture's old date.
   private func show(_ name: String) throws {
+    putting.lock()
+    defer { putting.unlock() }
+    showing.value = name
+    XCTAssertTrue(try Self.put(name, in: Integration.feedFolder))
+  }
+
+  /// A fixture put in the feed folder as the picture, dated now, staged under a name of its own (a feeder thread and
+  /// the test never share one).
+  private static func put(_ name: String, in folder: URL) throws -> Bool {
     let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: nil, subdirectory: "Fixtures"))
-    let staged = Integration.feedFolder.appendingPathComponent("next.png")
-    try? FileManager.default.removeItem(at: staged)
+    let staged = folder.appendingPathComponent("next-\(UUID().uuidString).png")
     try FileManager.default.copyItem(at: url, to: staged)
     try FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: staged.path)
     // rename(2), as a feeder puts its picture: FileManager's replace keeps the old file's dates.
-    XCTAssertEqual(rename(staged.path, Integration.pictureFile.path), 0)
+    return rename(staged.path, folder.appendingPathComponent("screen.png").path) == 0
+  }
+
+  /// The feeder sending its screen again every 0.4 s, in this test's folder only, until the test ends.
+  private func keepFeeding() {
+    guard !feederRuns else { return }
+    feederRuns = true
+    let folder = Integration.feedFolder
+    let (showing, putting, stops, stopped) = (showing, putting, feederStops, feederStopped)
+    Thread {
+      while !stops.isSet {
+        Thread.sleep(forTimeInterval: 0.4)
+        putting.lock()
+        if !stops.isSet { _ = try? Self.put(showing.value, in: folder) }
+        putting.unlock()
+      }
+      stopped.signal()
+    }.start()
   }
 
   /// A feeder holding the analyzer, showing `name`: a session on its pictures, never on USB.
@@ -667,6 +694,7 @@ final class IntegrationTests: XCTestCase {
     try #"{"state": "holding", "pid": \#(other.processIdentifier), "name": "Monitor"}"#
       .write(to: Integration.stateFile, atomically: true, encoding: .utf8)
     try show(name)
+    keepFeeding()
     let session = Session()
     session.start()
     return session
@@ -769,16 +797,6 @@ final class IntegrationTests: XCTestCase {
   func testFollowingPeaks() throws {
     let session = try feeding("screen-915-burst.png")
     defer { session.stop() }
-    let showing = Locked("screen-915-burst.png")
-    let feeding = Flag()
-    let feeder = Thread {
-      while !feeding.isSet {
-        Thread.sleep(forTimeInterval: 0.4)
-        try? self.show(showing.value)
-      }
-    }
-    feeder.start()
-    defer { feeding.set() }
     let automation = Automation(session: session, isApp: false, version: "test")
     let burst = { (line: ControlReply) in line.peaks?.contains { abs(Double($0.frequency) - 902_231_000) < 100_000 } == true }
     let lines = LineQueue()
@@ -794,7 +812,7 @@ final class IntegrationTests: XCTestCase {
       lines.add([line])
       if line.event == "peak.appeared", burst(line), !switched.isSet {
         switched.set()
-        showing.value = "screen-915.png"
+        self.showing.value = "screen-915.png"
       }
       if line.event == "peak.left", burst(line) { gone.set() }
       return true

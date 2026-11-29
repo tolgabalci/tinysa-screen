@@ -257,21 +257,37 @@ public struct Clip: Sendable {
       off = stops[stop].until > from ? stops[stop].until : nil
       stop += 1
     }
+    // The next stop: started over then, nothing held until the recording's hold had its next state, and from then the
+    // screen as it was then, when that came before `limit` (the next frame, or the end). A screen that didn't change
+    // brings no frame of its own, so the frame before is the one held again.
+    func clear(before limit: Date) {
+      hold.reset()
+      moments.append(PeakMoment(time: stops[stop].at, state: nil))
+      let until = stops[stop].until
+      stop += 1
+      off = until
+      guard until < limit, stop == stops.endIndex || stops[stop].at > until, let screen = frame(at: until)?.snapshot()
+      else { return }
+      off = nil
+      let noted = held(at: until)
+      hold.add(screen, at: until, labels: noted?.state?.scale)
+      let state = hold.state
+      let hidden = noted?.hidden ?? false
+      if moments.last?.state != state || moments.last?.hidden != hidden {
+        moments.append(PeakMoment(time: until, state: state, hidden: hidden))
+      }
+    }
     let first = frames.lastIndex { $0.time <= from } ?? frames.startIndex
     var after = peaks.startIndex  // past the recording's hold as it was just after the frame
     for i in first..<frames.endIndex {
-      let time = max(frames[i].time, from)
-      while stop < stops.endIndex, stops[stop].at <= time {
-        hold.reset()
-        moments.append(PeakMoment(time: stops[stop].at, state: nil))
-        off = stops[stop].until
-        stop += 1
-      }
+      var time = max(frames[i].time, from)
+      while stop < stops.endIndex, stops[stop].at <= time { clear(before: time) }
       let next = i + 1 < frames.endIndex ? frames[i + 1].time : .distantFuture
-      // Held again from the frame whose note (made just after it) came before the next frame, as the window had it.
+      // Held again from the frame on the screen when the recording's hold had its next state, from then.
       if let until = off {
-        guard next > until else { continue }
+        guard min(next, end) > until else { continue }
         off = nil
+        time = max(time, until)
       }
       guard let screen = frames[i].snapshot() else { continue }
       while after < peaks.endIndex, peaks[after].time < next { after += 1 }
@@ -284,6 +300,7 @@ public struct Clip: Sendable {
         moments.append(PeakMoment(time: time, state: state, hidden: hidden))
       }
     }
+    while stop < stops.endIndex, stops[stop].at <= end { clear(before: end) }
     var clip = Clip(frames: frames, from: self.start, to: end, arrivals: arrivals, peaks: moments) ?? self
     clip.notes = notes
     return clip
