@@ -444,18 +444,18 @@ public final class Session {
     do {
       try sendTaps()
       // A band waits while a keypad is open on the analyzer: its `sweep` would wait for a sweep, the console with it.
-      let keypad = ScreenState.of(screen.snapshot()).isKeypad
-      if keypad, borrowAsked != nil, !lock.locked({ jobs.isEmpty }) {
-        // Borrowed with a keypad open (the feeder couldn't cancel it): the analyzer refuses a span until it closes.
-        failJobs("A keypad is open on the tinySA: close it there (or press Escape in the window), then try again")
-        borrowRan = true
-        borrowShowUntil = Date()
-      }
-      if touchHeld == nil, !lock.locked({ jobs.isEmpty }), !keypad {
-        try runJobs()
-        if borrowAsked != nil {
+      if touchHeld == nil, !lock.locked({ jobs.isEmpty }) {
+        if !ScreenState.of(screen.snapshot()).isKeypad {
+          try runJobs()
+          if borrowAsked != nil {
+            borrowRan = true
+            borrowShowUntil = Date() + 1.2  // a sweep or two drawn after it, here, before the feeder has it back
+          }
+        } else if borrowAsked != nil {
+          // Borrowed with a keypad open (the feeder couldn't cancel it): the analyzer refuses a span until it closes.
+          failJobs("A keypad is open on the tinySA: close it there (or press Escape in the window), then try again")
           borrowRan = true
-          borrowShowUntil = Date() + 1.2  // a sweep or two drawn after it, here, before the feeder has it back
+          borrowShowUntil = Date()
         }
       }
       switch mode {
