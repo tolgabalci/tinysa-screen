@@ -726,7 +726,8 @@ public enum ControlClient {
   /// most, for a quick look). Ignores SIGPIPE from now on, like the server: an app that quits mid-request makes the
   /// write fail instead of stopping this process.
   public static func send(
-    _ request: ControlRequest, path: URL = Integration.controlSocket, timeout: TimeInterval, quiet: TimeInterval? = 60
+    _ request: ControlRequest, path: URL = Integration.controlSocket, timeout: TimeInterval, quiet: TimeInterval? = 60,
+    cancelled: @escaping () -> Bool = { false }
   ) throws -> ControlReply? {
     signal(SIGPIPE, SIG_IGN)
     let timeout = min(max(timeout.isFinite ? timeout : 0, 1), 7 * 24 * 3600)
@@ -742,7 +743,8 @@ public enum ControlClient {
     let body = String(decoding: try encoder.encode(request), as: UTF8.self)
     write(body + "\n", to: fd)
     let reader = LineReader(fd: fd)
-    guard let line = reader.next(timeout: timeout, quiet: quiet) else {
+    guard let line = reader.next(timeout: timeout, quiet: quiet, cancelled: cancelled) else {
+      if cancelled() { return .failure("Cancelled", code: .cancelled) }  // the connection closed: the app gives it up
       if reader.closed { return .failure("tinySA Screen closed before answering", code: .unanswered) }
       return .failure(
         "tinySA Screen didn't answer: nothing from it for \(Int(min(timeout, quiet ?? timeout))) seconds",
@@ -851,7 +853,7 @@ public enum ControlClient {
 
     /// The next line, without its newline; nil when none comes within `timeout` seconds (longer with `quiet`: each byte
     /// that comes gives it `quiet` seconds more) or the other end closes first.
-    func next(timeout: TimeInterval, quiet: TimeInterval? = nil) -> String? {
+    func next(timeout: TimeInterval, quiet: TimeInterval? = nil, cancelled: () -> Bool = { false }) -> String? {
       var buffer = [UInt8](repeating: 0, count: 1 << 16)
       var deadline = Date().addingTimeInterval(timeout)
       while true {
@@ -861,7 +863,7 @@ public enum ControlClient {
           return line
         }
         let left = deadline.timeIntervalSinceNow
-        guard left > 0, bytes.count < Self.longest else { return nil }
+        guard left > 0, bytes.count < Self.longest, !cancelled() else { return nil }
         var poller = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
         let ready = poll(&poller, 1, Int32(min(left, 1) * 1000))
         if ready < 0, errno != EINTR { return nil }

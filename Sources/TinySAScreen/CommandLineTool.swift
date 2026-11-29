@@ -7,7 +7,7 @@ import TinySAKit
 enum CommandLineTool {
   static let commands = [
     "record", "record-start", "record-stop", "clear-peaks", "capture", "screenshot", "sweep", "peaks", "trace", "send",
-    "escape", "close", "status", "version", "help",
+    "escape", "close", "status", "version", "mcp", "help",
   ]
 
   static let usage = """
@@ -55,6 +55,9 @@ enum CommandLineTool {
       tinysa-screen escape [--json]     back to the analyzer's main screen: a number keypad or a menu closed
       tinysa-screen close [--json]      close the app's window (a program closes it only if its --show opened it)
       tinysa-screen version [--json]    the version, and what this copy can do ("features")
+      tinysa-screen mcp [--read-only] [--allow-send] [--allow-hold] [--save-to DIR] [--print-config]
+                                        an MCP server for AI agents (claude mcp add tinysa-screen -- tinysa-screen
+                                        mcp): its tools work through the app, the person first
 
     Options:
       -s, --seconds N     how long (record, peaks), or how many of the kept seconds (capture)
@@ -154,6 +157,7 @@ enum CommandLineTool {
     }
     if command == "--version" { command = "version" }
     guard commands.contains(command) else { return fail("Unknown command \"\(command)\" (tinysa-screen --help)") }
+    if command == "mcp" { return MCPServer.run(args) }  // an MCP server for AI agents: options of its own
 
     var request = ControlRequest(command: command)
     var csv = false
