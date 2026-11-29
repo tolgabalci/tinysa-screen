@@ -1036,7 +1036,14 @@ enum CommandLineTool {
   /// The open app's answer, or the command line's own.
   static func carryOut(_ request: ControlRequest) -> ControlReply {
     do {
-      if let reply = try ControlClient.send(request, timeout: answerTime(request)) { return reply }
+      if let reply = try ControlClient.send(request, timeout: answerTime(request)) {
+        // The app quitting as it answered (a program's window closing, say): its failure isn't the analyzer's. Once
+        // it's gone, asked here instead.
+        let quitting =
+          !reply.ok && reply.code != ControlReply.Code.usage.rawValue
+          && (try? ControlClient.send(ControlRequest(command: "status"), timeout: 1, quiet: nil)) == nil
+        if !quitting { return reply }
+      }
     } catch {
       return .failure("tinySA Screen's answer couldn't be read: \(error.localizedDescription)", code: .unanswered)
     }

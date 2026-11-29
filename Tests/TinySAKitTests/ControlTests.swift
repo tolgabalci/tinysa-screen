@@ -320,6 +320,16 @@ final class ControlTests: XCTestCase {
     XCTAssertEqual(AnalyzerConsole.timeout(for: "marker 1 on"), 10)
     XCTAssertTrue(AnalyzerConsole.waitsForSweeps("waitscan 1"))
     XCTAssertFalse(AnalyzerConsole.waitsForSweeps("sweeptime"))
+    // Over the live screen, only commands that read: a setting redraws the screen, its reply lost among the regions.
+    let reads = ["data 2", "frequencies", "status", "vbat", "version", "info", "sweep", "rbw", "attenuate", "ext_gain"]
+    for read in reads + ["sweeptime", "marker", "trace", "leveloffset", "correction"] {
+      XCTAssertTrue(AnalyzerConsole.onlyReads(read), read)
+    }
+    let settings = [
+      "sweep 902000000 928000000 450", "rbw auto", "attenuate 0", "ext_gain -20", "sweeptime 0.1", "marker 1 off",
+      "trace dBm", "menu 1", "pause", "resume", "waitscan 1", "calc 2 maxd", "touch 10 10",
+    ]
+    for setting in settings { XCTAssertFalse(AnalyzerConsole.onlyReads(setting), setting) }
     XCTAssertEqual(AnalyzerConsole.refusal("keypad active", to: "sweeptime")?.code, .keypad)
     XCTAssertEqual(AnalyzerConsole.refusal("usb disk mode active", to: "sweep")?.code, .refused)
     XCTAssertEqual(AnalyzerConsole.refusal("firmware update active", to: "data 2")?.code, .refused)

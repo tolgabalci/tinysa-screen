@@ -973,7 +973,12 @@ public final class Session {
     guard let screen else { throw Failure.noAnswer }
     var run = ConsoleRun()
     var from = 0
-    if mode == .stream, liveNow {
+    // Over the live screen only commands that read (and waitscan, answered from the sweeps drawn): a setting makes
+    // the analyzer redraw (a span change: all of it), its prompt lost among the regions, so a job with one goes the
+    // paused way, the live screen paused around it.
+    let reads = lines.allSatisfy { AnalyzerConsole.onlyReads($0) || AnalyzerConsole.waitsForSweeps($0) }
+    if mode == .quiet, liveNow, reads { try goLive() }  // the live screen back first, for its sweeps to be watched
+    if mode == .stream, liveNow, reads {
       if streamOff { try resumeStream() }  // held off after a job the paused way: sweeps are watched on it
       let (live, rest) = try runConsoleLive(lines, keepGoing: keepGoing)
       run = live
@@ -986,11 +991,14 @@ public final class Session {
         }
         return run
       }
-      // A reply lost among the regions: the rest the paused way, a command that only reads sent again, another not
-      // (it was sent: told so, not done twice).
+      // A reply lost among the regions, or the analyzer not sweeping as the live screen shows it: the rest the paused
+      // way, a command that only reads sent again, another not (it was sent: told so, not done twice). Whether it
+      // sweeps asked first (a paused analyzer redraws its graph without end): paused, the session's next commands go
+      // the paused way at once.
       try pauseStream()
       try findPrompt()
-      if !AnalyzerConsole.onlyReads(lines[rest]) {
+      if let status = try? command("status", timeout: 2) { _ = noted("status", status) }
+      if !AnalyzerConsole.onlyReads(lines[rest]), !AnalyzerConsole.waitsForSweeps(lines[rest]) {
         run.stopped = (
           rest, .unanswered,
           "\"\(lines[rest])\" was sent, but its reply was lost in the live screen: what it did isn't known"
@@ -1080,34 +1088,38 @@ public final class Session {
     }
     // The sweep drawn last is new for a read, unless it was read before.
     var readAfter = max(bursts.count - (bursts.drawing ? 0 : 1), lastReadSweep)
+    /// Drawing without end: the analyzer isn't sweeping as the live screen can show (paused some other way, on its
+    /// own screen say, or sweeping too fast to tell its sweeps apart). The rest then goes the paused way.
+    func endless() -> Bool { bursts.drawingSince.map { Date().timeIntervalSince($0) > Self.endlessDrawing } ?? false }
     for (i, line) in lines.enumerated() {
       let word = line.split(separator: " ").first?.lowercased() ?? ""
+      if analyzerPaused { return (run, i) }  // said paused (its `status`): the rest the paused way
       if AnalyzerConsole.waitsForSweeps(line), ScreenState.of(screen.snapshot()).isKeypad {
         if refused(i, .keypad, "A keypad is open on the tinySA: it doesn't sweep, so \"\(line)\" isn't sent") { break }
         continue
       }
-      if word == "waitscan", !analyzerPaused {
+      if word == "waitscan" {
         // N sweeps drawn from now: one being drawn ended before, so it isn't one of them.
         let count = max(1, Int(line.split(separator: " ").dropFirst().first ?? "1") ?? 1)
         let target = bursts.count + count + (bursts.drawing ? 1 : 0)
         let t0 = Date()
-        guard try streamUntil(timeout: AnalyzerConsole.timeout(for: line), { bursts.count >= target }) else {
-          if refused(i, .timeout, "No sweep drawn within \(Int(AnalyzerConsole.timeout(for: line))) s") { break }
-          continue
+        let swept = try streamUntil(timeout: AnalyzerConsole.timeout(for: line)) { bursts.count >= target || endless() }
+        guard swept, bursts.count >= target else {
+          // No sweep drawn: the rest the paused way, this waitscan sent there (it wasn't here), which has it sweep.
+          return (run, i)
         }
         run.sent.append(ConsoleRun.Sent(command: line, reply: "", t0: t0, t1: bursts.last?.start ?? Date()))
         readAfter = max(bursts.count - 1, lastReadSweep)  // the sweep it waited for is new for a read
         continue
       }
-      let reads = word == "data" && !analyzerPaused
+      let reads = word == "data"
       if reads {
-        // A sweep drawn since the last read, and drawn whole.
-        guard try streamUntil(timeout: 30, { bursts.count > readAfter && !bursts.drawing }) else {
-          if refused(i, .timeout, "No sweep drawn within 30 s, so \"\(line)\" isn't sent") { break }
-          continue
-        }
+        // A sweep drawn since the last read, and drawn whole; none: the rest the paused way, this read sent there.
+        let drawn = try streamUntil(timeout: 30) { (bursts.count > readAfter && !bursts.drawing) || endless() }
+        guard drawn, bursts.count > readAfter, !bursts.drawing else { return (run, i) }
       } else {
-        _ = try streamUntil(timeout: 2) { !bursts.drawing }  // between sweeps
+        _ = try streamUntil(timeout: 2) { !bursts.drawing || endless() }  // between sweeps
+        if endless() { return (run, i) }
       }
       let (sweep, sweepBefore, readSweep) = (bursts.last, bursts.before, bursts.count)
       let t0 = Date()
@@ -1139,6 +1151,10 @@ public final class Session {
     return (run, nil)
   }
 
+  /// A burst drawn for longer than this is no sweep (`Bursts.drawingSince`): a sweep's drawing takes a fraction of a
+  /// second, a big waterfall's scroll with it.
+  static let endlessDrawing: TimeInterval = 3
+
   /// What a program's command, answered, says of the analyzer: paused or sweeping, the span known or not any more.
   /// The sweeps it waited for (`waitscan N`).
   private func noted(_ line: String, _ reply: String) -> Int {
@@ -1152,7 +1168,12 @@ public final class Session {
     case "status":  // the analyzer says (a `menu 1` toggled it, say)
       if reply.localizedCaseInsensitiveContains("paused") { analyzerPaused = true }
       if reply.localizedCaseInsensitiveContains("resumed") { analyzerPaused = false }
-    case "waitscan": return max(1, Int(line.split(separator: " ").dropFirst().first ?? "1") ?? 1)
+    case "waitscan":
+      // The firmware pauses for it, runs its sweeps, and leaves the analyzer paused: so it's taken to be.
+      analyzerPaused = true
+      return max(1, Int(line.split(separator: " ").dropFirst().first ?? "1") ?? 1)
+    case "scan": analyzerPaused = true  // its own sweep, the analyzer left paused
+    case "wait" where line.split(separator: " ").count == 1: analyzerPaused = true  // a sweep, then paused
     default: break
     }
     return 0

@@ -41,6 +41,10 @@ public struct Bursts: Equatable, Sendable {
   /// A burst being drawn now.
   public var drawing: Bool { current != nil }
 
+  /// When the burst being drawn now began. One drawn for seconds is no sweep: a paused analyzer redraws its graph
+  /// without end, and a very fast one's sweeps run together.
+  public var drawingSince: Date? { current?.start }
+
   private mutating func close() {
     guard let burst = current else { return }
     before = last

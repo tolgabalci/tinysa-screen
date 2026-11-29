@@ -48,8 +48,9 @@ public enum AnalyzerConsole {
   public static func onlyReads(_ line: String) -> Bool {
     let words = line.split(separator: " ")
     switch words.first?.lowercased() {
-    case "data", "frequencies", "version", "info", "vbat": return true
-    case "sweep", "marker", "trace", "leveloffset", "correction": return words.count == 1
+    case "data", "frequencies", "version", "info", "vbat", "status": return true
+    case "sweep", "marker", "trace", "leveloffset", "correction", "rbw", "attenuate", "ext_gain", "sweeptime":
+      return words.count == 1
     default: return false
     }
   }
