@@ -132,6 +132,9 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public var ref: String?
   public var by: String?
   public var reason: String?
+  /// What a request waits for (request.waiting): "person" (keeping the analyzer), "recording" (the person's), "holder"
+  /// (another program's hold, named in `holder`).
+  public var `for`: String?
 
   // Status
   /// Whether the open app answered (or the command line alone).
@@ -266,7 +269,7 @@ public struct ControlReply: Codable, Equatable, Sendable {
   /// The events a session or a stream sends of its own accord, not in reply to a request.
   public static let events: Set<String> = [
     "hold.wanted", "hold.ended", "analyzer.gone", "analyzer.back", "peak.appeared", "peak.rose", "peak.left",
-    "peaks.changed", "peaks.ended", "session.closed",
+    "peaks.changed", "peaks.ended", "request.waiting", "session.closed",
   ]
 }
 
@@ -320,9 +323,12 @@ public final class ControlServer: @unchecked Sendable {
   private let path: URL
   private let handler: Handler
   private var listener: Int32 = -1
+  /// Seconds between the spaces written while a request is worked on (`ConnectionWriter.keepingAlive`).
+  private let keepAlive: TimeInterval
 
-  public init(path: URL = Integration.controlSocket, handler: @escaping Handler) {
+  public init(path: URL = Integration.controlSocket, keepAlive: TimeInterval = 10, handler: @escaping Handler) {
     self.path = path
+    self.keepAlive = keepAlive
     self.handler = handler
   }
 
@@ -384,31 +390,34 @@ public final class ControlServer: @unchecked Sendable {
         close(client)  // another user's program, or one that has gone already
         continue
       }
-      let thread = Thread { [handler] in
+      let thread = Thread { [handler, keepAlive] in
         defer { close(client) }
+        let out = ConnectionWriter(fd: client)
         let reply: ControlReply
         if let line = ControlClient.readLine(client, timeout: 5),
           let request = try? JSONDecoder().decode(ControlRequest.self, from: Data(line.utf8))
         {
           // An asker that closed only its sending side still waits for the reply: once that's known, it's open.
-          var halfClosed = false
-          reply = handler(
-            request,
-            {
-              if halfClosed { return true }
-              switch ControlClient.peer(client) {
-              case .open: return true
-              case .halfClosed:
-                halfClosed = true
-                return true
-              case .gone: return false
-              }
-            },
-            { line in ControlClient.write(line.line() + "\n", to: client) })
+          let halfClosed = Latch()
+          reply = out.keepingAlive(every: keepAlive) {
+            handler(
+              request,
+              {
+                if halfClosed.isSet { return true }
+                switch out.peer() {
+                case .open: return true
+                case .halfClosed:
+                  halfClosed.set()
+                  return true
+                case .gone: return false
+                }
+              },
+              { line in out.write(line.line() + "\n") })
+          }
         } else {
           reply = .failure("Not a request: send one line of JSON, such as {\"command\": \"status\"}")
         }
-        ControlClient.write(reply.line() + "\n", to: client)
+        out.write(reply.line() + "\n")
       }
       thread.name = "tinySA Screen request"
       thread.start()
@@ -418,13 +427,15 @@ public final class ControlServer: @unchecked Sendable {
 
 /// The asking end: sends a request to the open app and waits for its reply.
 public enum ControlClient {
-  /// The app's reply, or nil when the app isn't open (nothing answers at the socket). Ignores SIGPIPE from now on, like
-  /// the server: an app that quits mid-request makes the write fail instead of stopping this process.
-  public static func send(_ request: ControlRequest, path: URL = Integration.controlSocket, timeout: TimeInterval)
-    throws -> ControlReply?
-  {
+  /// The app's reply, or nil when the app isn't open (nothing answers at the socket). It waits `timeout` seconds, and
+  /// longer while the app is still at it: the app writes a space every 10 s while it works on a request, and each
+  /// byte gives it `quiet` seconds more (an app from before 1.6.0 writes none: `timeout` it is; nil: `timeout` at
+  /// most, for a quick look). Ignores SIGPIPE from now on, like the server: an app that quits mid-request makes the
+  /// write fail instead of stopping this process.
+  public static func send(
+    _ request: ControlRequest, path: URL = Integration.controlSocket, timeout: TimeInterval, quiet: TimeInterval? = 60
+  ) throws -> ControlReply? {
     signal(SIGPIPE, SIG_IGN)
-    // As long as asked (a recording of hours, a long wait for the analyzer): only a week's at most.
     let timeout = min(max(timeout.isFinite ? timeout : 0, 1), 7 * 24 * 3600)
     let fd: Int32
     do {
@@ -437,14 +448,14 @@ public enum ControlClient {
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
     let body = String(decoding: try encoder.encode(request), as: UTF8.self)
     write(body + "\n", to: fd)
-    let started = Date()
-    guard let line = readLine(fd, timeout: timeout) else {
-      if Date().timeIntervalSince(started) < timeout - 1 {
-        return .failure("tinySA Screen closed before answering", code: .unanswered)
-      }
-      return .failure("tinySA Screen didn't answer within \(Int(timeout)) seconds")
+    let reader = LineReader(fd: fd)
+    guard let line = reader.next(timeout: timeout, quiet: quiet) else {
+      if reader.closed { return .failure("tinySA Screen closed before answering", code: .unanswered) }
+      return .failure(
+        "tinySA Screen didn't answer: nothing from it for \(Int(min(timeout, quiet ?? timeout))) seconds",
+        code: .unanswered)
     }
-    return try JSONDecoder().decode(ControlReply.self, from: Data(line.utf8))
+    return try JSONDecoder().decode(ControlReply.self, from: Data(line.trimmingCharacters(in: .whitespaces).utf8))
   }
 
   static func address(_ path: URL) throws -> sockaddr_un {
@@ -509,7 +520,8 @@ public enum ControlClient {
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
     write(String(decoding: try encoder.encode(request), as: UTF8.self) + "\n", to: fd)
     let reader = LineReader(fd: fd)
-    guard let line = reader.next(timeout: timeout), let first = try? JSONDecoder().decode(ControlReply.self, from: Data(line.utf8))
+    guard let line = reader.next(timeout: timeout, quiet: 60),
+      let first = try? JSONDecoder().decode(ControlReply.self, from: Data(line.trimmingCharacters(in: .whitespaces).utf8))
     else {
       close(fd)
       return (.failure("tinySA Screen didn't answer the session request", code: .unanswered), SessionConnection(fd: -1))
@@ -539,13 +551,16 @@ public enum ControlClient {
     private var bytes: [UInt8] = []
     /// The longest line taken: a reply with a long recording's peaks, or a sweep's levels, fits well within it.
     static let longest = 64 << 20
+    /// The other end closed (rather than the time running out).
+    private(set) var closed = false
 
     init(fd: Int32) { self.fd = fd }
 
-    /// The next line, without its newline; nil when none comes within `timeout` seconds or the other end closes first.
-    func next(timeout: TimeInterval) -> String? {
+    /// The next line, without its newline; nil when none comes within `timeout` seconds (longer with `quiet`: each byte
+    /// that comes gives it `quiet` seconds more) or the other end closes first.
+    func next(timeout: TimeInterval, quiet: TimeInterval? = nil) -> String? {
       var buffer = [UInt8](repeating: 0, count: 1 << 16)
-      let deadline = Date().addingTimeInterval(timeout)
+      var deadline = Date().addingTimeInterval(timeout)
       while true {
         if let newline = bytes.firstIndex(of: UInt8(ascii: "\n")) {
           let line = String(decoding: bytes[..<newline], as: UTF8.self)
@@ -560,8 +575,12 @@ public enum ControlClient {
         guard ready > 0 else { continue }
         let n = read(fd, &buffer, buffer.count)
         if n < 0, errno == EINTR { continue }
-        guard n > 0 else { return nil }
+        guard n > 0 else {
+          closed = true
+          return nil
+        }
         bytes += buffer[0..<n]
+        if let quiet { deadline = max(deadline, Date().addingTimeInterval(quiet)) }
       }
     }
   }
@@ -668,4 +687,43 @@ public struct PeakReading: Codable, Equatable, Sendable {
 public struct Resolution: Codable, Equatable, Sendable {
   public var hertz: Int64
   public var decibels: Double
+}
+
+/// A connection's writing end in the app: lines, the spaces that say it's still at a request, and the space that tells
+/// a half-closed asker from one that has gone, one at a time, so a space never lands inside a line.
+final class ConnectionWriter: @unchecked Sendable {
+  private let fd: Int32
+  private let lock = NSLock()
+
+  init(fd: Int32) { self.fd = fd }
+
+  @discardableResult
+  func write(_ text: String) -> Bool { lock.locked { ControlClient.write(text, to: fd) } }
+
+  func peer() -> ControlClient.Peer { lock.locked { ControlClient.peer(fd) } }
+
+  /// `body`, with a space written every `seconds` meanwhile: a program waiting for the reply hears the app is still at
+  /// it however long the work takes (a recording of hours, a wait for the person), and gives up only on silence.
+  /// Spaces are allowed before a line's JSON.
+  func keepingAlive<T>(every seconds: TimeInterval, _ body: () -> T) -> T {
+    let stop = DispatchSemaphore(value: 0)
+    let stopped = DispatchSemaphore(value: 0)
+    Thread { [self] in
+      while stop.wait(timeout: .now() + seconds) == .timedOut { write(" ") }
+      stopped.signal()
+    }.start()
+    defer {
+      stop.signal()
+      stopped.wait()
+    }
+    return body()
+  }
+}
+
+/// A switch set once, read from any thread.
+final class Latch: @unchecked Sendable {
+  private let lock = NSLock()
+  private var on = false
+  var isSet: Bool { lock.locked { on } }
+  func set() { lock.locked { on = true } }
 }

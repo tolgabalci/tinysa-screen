@@ -566,7 +566,7 @@ enum CommandLineTool {
   /// Opens the app's window if it's closed, without taking the focus (`open -g`, the app told not to come forward), and
   /// waits for it to answer: whether it was opened here.
   static func openWindow() -> Result<Bool, WindowFailure> {
-    if (try? ControlClient.send(ControlRequest(command: "status"), timeout: 3)) != nil { return .success(false) }
+    if (try? ControlClient.send(ControlRequest(command: "status"), timeout: 3, quiet: nil)) != nil { return .success(false) }
     let launcher = Process()
     let bundle = appBundle
     if bundle.bundleIdentifier != nil {
@@ -592,13 +592,15 @@ enum CommandLineTool {
     }
     let deadline = Date().addingTimeInterval(20)
     while Date() < deadline {
-      if (try? ControlClient.send(ControlRequest(command: "status"), timeout: 3)) != nil { return .success(true) }
+      if (try? ControlClient.send(ControlRequest(command: "status"), timeout: 3, quiet: nil)) != nil { return .success(true) }
       Thread.sleep(forTimeInterval: 0.25)
     }
     return .failure(WindowFailure(message: "tinySA Screen's window didn't come up within 20 seconds"))
   }
 
   /// How long to wait for the open app's answer: the request's own time, and the analyzer's for each command.
+  /// How long to wait for the app's answer before its first byte: an app from 1.6.0 on writes a space every 10 s while
+  /// it works, each giving it a minute more, so this matters only with an older app, which writes none.
   static func answerTime(_ request: ControlRequest) -> TimeInterval {
     let commands = (request.lines ?? []).map(AnalyzerConsole.timeout(for:)).reduce(0, +)
     // A recording's GIF takes a while to make when it's long, its peaks' labels too the first time; a wait for the

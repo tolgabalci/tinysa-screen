@@ -40,6 +40,58 @@ final class ControlTests: XCTestCase {
     XCTAssertNil(try ControlClient.send(ControlRequest(command: "status"), path: path, timeout: 2))
   }
 
+  /// A request worked on longer than the asker would wait: the app's spaces meanwhile say it's still at it, so the
+  /// asker waits on; silence for as long as it allows is the app not answering (unanswered), and so is the app
+  /// closing the connection first.
+  func testAKeepAliveCarriesALongRequest() throws {
+    let path = folder.appendingPathComponent("control.sock")
+    let server = ControlServer(path: path, keepAlive: 0.2) { request, _, _ in
+      Thread.sleep(forTimeInterval: request.seconds ?? 0)
+      return ControlReply(ok: true)
+    }
+    try server.start()
+    defer { server.stop() }
+    let long = try XCTUnwrap(
+      try ControlClient.send(ControlRequest(command: "status", seconds: 2), path: path, timeout: 0.6, quiet: 0.6))
+    XCTAssertTrue(long.ok, long.error ?? "")
+    let quick = try XCTUnwrap(
+      try ControlClient.send(ControlRequest(command: "status", seconds: 2), path: path, timeout: 0.6, quiet: nil))
+    XCTAssertEqual(quick.code, "unanswered", "a quick look waits no longer than asked")
+    server.stop()
+
+    let silent = folder.appendingPathComponent("silent.sock")
+    let quiet = ControlServer(path: silent, keepAlive: 100) { _, _, _ in
+      Thread.sleep(forTimeInterval: 2)
+      return ControlReply(ok: true)
+    }
+    try quiet.start()
+    defer { quiet.stop() }
+    let started = Date()
+    let unanswered = try XCTUnwrap(
+      try ControlClient.send(ControlRequest(command: "status"), path: silent, timeout: 0.5, quiet: 0.5))
+    XCTAssertEqual(unanswered.code, "unanswered")
+    XCTAssertLessThan(Date().timeIntervalSince(started), 1.5)
+    XCTAssertTrue(unanswered.error?.contains("nothing from it") == true, unanswered.error ?? "")
+
+    // Closed without a reply.
+    let closing = folder.appendingPathComponent("closing.sock")
+    let listener = socket(AF_UNIX, SOCK_STREAM, 0)
+    var address = try ControlClient.address(closing)
+    _ = withUnsafePointer(to: &address) {
+      $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(listener, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+    }
+    Darwin.listen(listener, 1)
+    defer { close(listener) }
+    DispatchQueue.global().async {
+      let client = accept(listener, nil, nil)
+      _ = ControlClient.readLine(client, timeout: 2)
+      close(client)
+    }
+    let closed = try XCTUnwrap(try ControlClient.send(ControlRequest(command: "status"), path: closing, timeout: 5))
+    XCTAssertEqual(closed.code, "unanswered")
+    XCTAssertTrue(closed.error?.contains("closed before answering") == true, closed.error ?? "")
+  }
+
   /// A long request sees the asker go away.
   func testServerSeesTheAskerLeave() throws {
     let path = folder.appendingPathComponent("control.sock")

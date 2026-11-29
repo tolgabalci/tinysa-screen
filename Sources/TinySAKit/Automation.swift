@@ -51,7 +51,10 @@ public final class Automation: @unchecked Sendable {
   ) -> ControlReply {
     // A request that would change the analyzer while another program holds it, or the person keeps it, waits or is
     // refused (`admit`).
-    if request.command != "session", let refusal = admit(request, cancelled: cancelled) { return refusal }
+    if request.command != "session", var refusal = admit(request, cancelled: cancelled) {
+      refusal.ref = request.ref
+      return refusal
+    }
     // Requests that read pictures over time want the live screen (the command line's own session is quiet for
     // commands): on for them, as it was after. Recordings and followed peaks keep it on as long as they run.
     var reply: ControlReply
@@ -388,6 +391,7 @@ public final class Automation: @unchecked Sendable {
     }
     let deadline = request.wait.map { Date().addingTimeInterval(max(0, $0)) }
     var place: UUID?
+    var told: Sessions.WaitingFor?
     defer { if let place { sessions.stopWaiting(place) } }
     while true {
       let holder = sessions.holder.flatMap { $0.id == mine ? nil : $0 }
@@ -423,9 +427,35 @@ public final class Automation: @unchecked Sendable {
       } else {
         place = sessions.startWaiting(entry?.name ?? request.name ?? "A program", for: why)
       }
+      // A session's program told what its request waits for, once (again only when that changes).
+      if why != told, taking == nil, let mine, sessions.entry(mine) != nil {
+        told = why
+        sessions.queue(Self.waiting(request, for: why, holder: holder), for: mine)
+      }
       if cancelled() { return .failure("Cancelled", code: .failed) }
       Thread.sleep(forTimeInterval: 0.2)
     }
+  }
+
+  /// The event saying what a session's request waits for: the person keeping the analyzer, their recording, or
+  /// another program's hold.
+  static func waiting(_ request: ControlRequest, for why: Sessions.WaitingFor, holder: Sessions.Entry?) -> ControlReply {
+    var event = ControlReply(ok: true)
+    event.event = "request.waiting"
+    event.ref = request.ref
+    switch why {
+    case .person:
+      event.`for` = "person"
+      event.note = "Waiting: the person at tinySA Screen's window keeps the tinySA to themselves for now"
+    case .recording:
+      event.`for` = "recording"
+      event.note = "Waiting: the person at tinySA Screen's window is recording; changes to the tinySA wait until it's done"
+    case .holder(let name):
+      event.`for` = "holder"
+      event.holder = holder?.holder
+      event.note = "Waiting: \(name) holds the tinySA"
+    }
+    return event
   }
 
   /// A session: the program named in the window (and what for) as long as its connection stays open, holding the

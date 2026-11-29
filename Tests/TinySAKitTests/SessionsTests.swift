@@ -394,6 +394,40 @@ final class SessionsTests: XCTestCase {
     XCTAssertEqual(watch.event(Status(source: "", note: "Something new", controllable: false))?.reason, "other")
   }
 
+  /// A session's request that waits says what for, once, with its ref: the person keeping the analyzer, or another
+  /// program's hold (named); the reply still says how it ended (held, busy).
+  func testASessionsWaitingRequestSaysWhatFor() throws {
+    let automation = Automation(session: Session(), isApp: true, version: "test")
+    let id = automation.openLocalSession(name: "record.py", pid: 1, purpose: nil, hold: false)
+    defer { automation.closeLocalSession(id) }
+    automation.sessions.keptByPerson = true
+    var request = ControlRequest(command: "picture", sweeps: 0)
+    request.session = id
+    request.wait = 0.6
+    request.ref = "w1"
+    let reply = automation.handle(request)
+    XCTAssertEqual(reply.code, "held")
+    XCTAssertEqual(reply.ref, "w1")
+    let events = automation.events(for: id)
+    XCTAssertEqual(events.map(\.event), ["request.waiting"], "once")
+    XCTAssertEqual(events.first?.ref, "w1")
+    XCTAssertEqual(events.first?.`for`, "person")
+    XCTAssertNotNil(events.first?.t)
+    automation.sessions.keptByPerson = false
+
+    let holder = automation.openLocalSession(name: "other.py", pid: 2, purpose: "its test", hold: true)
+    defer { automation.closeLocalSession(holder) }
+    request.ref = "w2"
+    XCTAssertEqual(automation.handle(request).code, "busy")
+    let more = automation.events(for: id)
+    XCTAssertEqual(more.map(\.`for`), ["holder"])
+    XCTAssertEqual(more.first?.ref, "w2")
+    XCTAssertEqual(more.first?.holder?.name, "other.py")
+    request.wait = nil
+    XCTAssertEqual(automation.handle(request).code, "busy", "without a wait: busy at once")
+    XCTAssertEqual(automation.events(for: id), [], "and no waiting said")
+  }
+
   /// Which of a session's requests run beside its console work: none that use the console (a recording's own span is
   /// set through it, a screenshot shows the screen as the commands before it left it), nor what must stay in order.
   func testWhatRunsBesideTheConsoleWork() {
