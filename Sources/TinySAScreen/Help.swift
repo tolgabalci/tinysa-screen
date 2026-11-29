@@ -45,6 +45,11 @@ enum Help {
     "--close-after": "--close-after       with --show: close the window as the session ends, if this one opened it",
     "--name": "--name NAME         who's asking, shown in the window (the program that ran this, without it)",
     "--json": "--json              the result as a line of JSON, for programs (a failure too, with its code)",
+    "--live": "--live, --quiet     the live screen on, or off for the session's hold (a picture by the rate instead)",
+    "--picture-sweeps": "--sweeps N          with --quiet: a picture every N sweeps the session runs",
+    "--every": "--every S           with --quiet: a picture every S seconds too",
+    "--release": "--release           let go of the hold (hold alone takes it back, waiting as --wait says)",
+    "--session-close-after": "--close-after       close the window as the session ends, if it opened it",
   ]
 
   static let gif = [
@@ -132,6 +137,48 @@ enum Help {
         "tinysa-screen send rbw sweeptime --keep-going --json",
         "printf 'waitscan 1\\ndata 2\\n' | tinysa-screen send --stdin --hold",
       ]),
+    Command(
+      name: "session", synopsis: "session [--name NAME] [--purpose TEXT] [--hold] [--wait S] [--close-after] -- COMMAND...",
+      summary: "a session for a script and everything it runs",
+      about:
+        "Opens a session through the app (its window opened without the focus if it's closed), runs COMMAND with "
+        + "TINYSA_SCREEN_SESSION set, and ends the session when it ends: its recordings saved, its end commands sent. "
+        + "The command's own tinysa-screen calls are the session's: its hold lets them in, and purpose, on-end, "
+        + "picture and hold change it. SIGTERM and SIGHUP are passed on; Control-C reaches the command itself. The "
+        + "exit status is the command's.",
+      options: ["--name", "--purpose", "--hold", "--wait", "--session-close-after"],
+      examples: [
+        "tinysa-screen session --hold --name bench --purpose 'survey' -- ./survey.sh",
+        "tinysa-screen session --hold -- python3 record.py --sleds 2",
+      ]),
+    Command(
+      name: "purpose", synopsis: "purpose TEXT...",
+      summary: "say what the session is doing now (in one)",
+      about: "In a session (session -- COMMAND): the window shows it with the session's name, and a GIF's strip can too.",
+      options: [], examples: ["tinysa-screen purpose 'step 2 of 9: sled 2 sending'"]),
+    Command(
+      name: "on-end", synopsis: "on-end [COMMAND...]",
+      summary: "console commands sent as the session ends (in one)",
+      about:
+        "In a session: the commands are sent as it ends, while it still holds the analyzer, however it ends (none: "
+        + "none sent). Quote each command with its arguments.",
+      options: [], examples: ["tinysa-screen on-end 'marker 1 off' 'menu'"]),
+    Command(
+      name: "picture", synopsis: "picture [--live | --quiet [--sweeps N] [--every S]]",
+      summary: "the live screen on or off for the session's hold (in one)",
+      about:
+        "In a session holding the analyzer: --quiet turns the live screen off for the hold, a picture after every N "
+        + "sweeps it runs (or S seconds) instead, and no pause around each command; --live turns it on again. The "
+        + "window says so, and it ends with the hold.",
+      options: ["--live", "--picture-sweeps", "--every"],
+      examples: ["tinysa-screen picture --quiet --sweeps 1", "tinysa-screen picture --live"]),
+    Command(
+      name: "hold", synopsis: "hold [--release] [--wait S]",
+      summary: "take the analyzer for the session, or let go (in one)",
+      about:
+        "In a session: hold takes the analyzer (no other program changes it meanwhile), waiting for it up to "
+        + "--wait S; --release lets go, the session going on.",
+      options: ["--release", "--wait"], examples: ["tinysa-screen hold --wait 600", "tinysa-screen hold --release"]),
     Command(
       name: "status", synopsis: "status [--json]",
       summary: "what tinySA Screen sees, and who has the analyzer",

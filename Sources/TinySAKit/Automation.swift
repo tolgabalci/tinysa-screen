@@ -179,7 +179,8 @@ public final class Automation: @unchecked Sendable {
     "show", "close", "record-start", "record-peaks", "screenshot-peaks", "speed", "caption-purpose",
     "long-recordings", "strip-options", "peaks-follow", "peak-events", "clear-peaks", "peak-hold", "hold-request",
     "session-end", "keep-alive", "request-waiting", "strict-requests", "beside-console", "keep-going",
-    "setting-values", "quiet-access", "peak-keys", "person-events", "trace", "data-peaks",
+    "setting-values", "quiet-access", "peak-keys", "person-events", "trace", "data-peaks", "live-whole-reads",
+    "session-requests", "session-wrapper",
   ]
 
   /// The window closing at a program's request (`close`): set by the app, which closes only a window a program

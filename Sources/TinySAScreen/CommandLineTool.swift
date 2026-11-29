@@ -7,8 +7,21 @@ import TinySAKit
 enum CommandLineTool {
   static let commands = [
     "record", "record-start", "record-stop", "clear-peaks", "capture", "screenshot", "sweep", "peaks", "trace", "send",
-    "escape", "close", "status", "version", "mcp", "help",
+    "escape", "close", "status", "version", "session", "purpose", "on-end", "picture", "hold", "mcp", "help",
   ]
+
+  /// Commands that belong to a session (`session -- COMMAND`'s, named by TINYSA_SCREEN_SESSION): only in one.
+  static let inSessionOnly = ["purpose", "on-end", "picture", "hold"]
+  /// Commands that join the session they're run in (its hold lets them in, its purpose names them); the streams
+  /// (peaks --follow, trace) keep to their own connection.
+  static let joinSession = [
+    "send", "record-start", "record-stop", "clear-peaks", "capture", "screenshot", "sweep", "escape", "peaks", "status",
+  ] + inSessionOnly
+
+  /// The session this command was run in (`session -- COMMAND` sets it for its command and everything it runs).
+  static var sessionFromEnvironment: String? {
+    ProcessInfo.processInfo.environment["TINYSA_SCREEN_SESSION"].flatMap { $0.isEmpty ? nil : $0 }
+  }
 
   /// Whether the arguments ask for the command line rather than the app: anything but the arguments macOS (or Xcode)
   /// gives an app it opens, "-psn_…", and "-NS…" or "-Apple…" with a value.
@@ -65,6 +78,7 @@ enum CommandLineTool {
     // The Mac's text recognition made ready meanwhile, for what may read the screen's labels here.
     if ["peaks", "record", "record-start", "screenshot", "send", "trace"].contains(command) { TextRecognition.warmUp() }
     if command == "mcp" { return MCPServer.run(args) }  // an MCP server for AI agents: options of its own
+    if command == "session" { return sessionWrapper(args) }  // a session for a script: options, then -- COMMAND
 
     var request = ControlRequest(command: command)
     var csv = false
@@ -72,6 +86,7 @@ enum CommandLineTool {
     var sharp = false
     var stdin = false
     var show = false
+    var words: [String] = []  // purpose's
     while !args.isEmpty {
       let arg = args.removeFirst()
       func value() -> String? { args.isEmpty ? nil : args.removeFirst() }
@@ -148,7 +163,13 @@ enum CommandLineTool {
         request.count = count
       case "--json": break  // seen above
       case "--csv" where command == "trace": csv = true
-      case "--sweeps" where command == "trace":
+      case "--live" where command == "picture": request.live = true
+      case "--quiet" where command == "picture": request.live = false
+      case "--every" where command == "picture":
+        guard let text = value(), let seconds = Double(text), seconds >= 0 else { return fail("--every needs seconds") }
+        request.every = seconds
+      case "--release" where command == "hold": request.hold = false
+      case "--sweeps" where command == "trace" || command == "picture":
         guard let text = value(), let sweeps = Int(text), sweeps >= 1 else { return fail("--sweeps needs a number, 1 or more") }
         request.sweeps = sweeps
       case "--trace" where command == "trace":
@@ -170,8 +191,10 @@ enum CommandLineTool {
         print(Help.page(command) ?? Help.overview)
         return 0
       default:
-        if command == "send", !arg.hasPrefix("--") {
+        if command == "send" || command == "on-end", !arg.hasPrefix("--") {
           request.lines = (request.lines ?? []) + [arg]  // a command, as typed at the analyzer's console
+        } else if command == "purpose", !arg.hasPrefix("--") {
+          words.append(arg)
         } else if request.seconds == nil, let seconds = Double(arg), ["record", "capture", "peaks"].contains(command) {
           request.seconds = seconds
         } else {
@@ -203,12 +226,31 @@ enum CommandLineTool {
       return fail("The span's start must be below its stop")
     }
     if !["status", "sweep", "peaks", "trace", "send", "escape", "close", "version", "--version", "record-stop",
-      "clear-peaks"].contains(command),
+      "clear-peaks"].contains(command), !inSessionOnly.contains(command),
       request.output == nil
     {
       return fail("Where to save it: --output FILE")
     }
     if request.hold == true, !(command == "send" && stdin) { return fail("--hold goes with send --stdin (a session)") }
+    // A session's own commands: in the session they were run in, its hold, purpose, end commands and pictures.
+    if inSessionOnly.contains(command) {
+      guard sessionFromEnvironment != nil else {
+        return fail("\(command) works in a session: run the script under tinysa-screen session [options] -- SCRIPT")
+      }
+      switch command {
+      case "purpose":
+        guard !words.isEmpty else { return fail("purpose needs words: tinysa-screen purpose 'step 2 of 9'") }
+        request.purpose = words.joined(separator: " ")
+      case "on-end":
+        if request.lines == nil { request.lines = [] }  // none: no end commands
+      case "hold":
+        if request.hold == nil { request.hold = true }
+      default: break
+      }
+    }
+    if request.session == nil, joinSession.contains(command), request.follow != true {
+      request.session = sessionFromEnvironment
+    }
     // The checks every way in makes (the socket's too), named as the options are here; a session's options are its own.
     if !stdin, let (field, message) = request.problem() {
       let flag = flags[field] ?? field
@@ -287,6 +329,135 @@ enum CommandLineTool {
     FileHandle.standardError.write(Data("tinysa-screen: \(warning)\n".utf8))
   }
 
+  /// `session [options] -- COMMAND ARGS...`: a session for a script and all it runs, through the app (its window opened
+  /// if it's closed, without the focus: the script's calls reach the analyzer through it). The command runs with
+  /// TINYSA_SCREEN_SESSION set, so its own tinysa-screen calls are the session's: its hold lets them in, its purpose
+  /// names them, and `purpose`, `on-end`, `picture` and `hold` change it. SIGTERM and SIGHUP are passed on (Control-C
+  /// reaches the command itself, in the same process group). When the command ends the session ends, its recordings
+  /// saved and its end commands sent; the command's exit status (128 + a signal's number).
+  static func sessionWrapper(_ arguments: [String]) -> Int32 {
+    var args = arguments
+    var child: [String] = []
+    if let dashes = args.firstIndex(of: "--") {
+      child = Array(args[(dashes + 1)...])
+      args = Array(args[..<dashes])
+    }
+    var options = ControlRequest(command: "session")
+    var closeAfter = false
+    while !args.isEmpty {
+      let arg = args.removeFirst()
+      func value() -> String? { args.isEmpty ? nil : args.removeFirst() }
+      switch arg {
+      case "--name":
+        guard let name = value() else { return fail("--name needs a name") }
+        options.name = name
+      case "--purpose":
+        guard let text = value(), !text.trimmingCharacters(in: .whitespaces).isEmpty else {
+          return fail("--purpose needs words")
+        }
+        options.purpose = text
+      case "--hold": options.hold = true
+      case "--wait":
+        guard let text = value(), let seconds = Double(text), seconds >= 0 else { return fail("--wait needs seconds") }
+        options.wait = seconds
+      case "--show": break  // always: the script's calls go through the window
+      case "--close-after": closeAfter = true
+      case "--json": break
+      case "-h", "--help":
+        print(Help.page("session") ?? Help.overview)
+        return 0
+      default: return fail("Unknown option \"\(arg)\" (tinysa-screen help session)")
+      }
+    }
+    guard !child.isEmpty else { return fail("Which command: tinysa-screen session [options] -- COMMAND ARGS...") }
+    var opened = false
+    switch openWindow() {
+    case .success(let didOpen): opened = didOpen
+    case .failure(let failure):
+      FileHandle.standardError.write(Data("tinysa-screen: [unanswered] \(failure.message)\n".utf8))
+      return 1
+    }
+    var opening = options
+    opening.name = options.name ?? URL(fileURLWithPath: child[0]).lastPathComponent
+    opening.pid = getpid()
+    opening.cwd = FileManager.default.currentDirectoryPath
+    opening.closeAtEnd = closeAfter && opened
+    let closed = ClosedBox()
+    let said: @Sendable (ControlReply) -> Void = { line in
+      if line.event == "session.closed" { closed.set(line) }
+      if let note = wrapperNote(line) { FileHandle.standardError.write(Data("tinysa-screen: \(note)\n".utf8)) }
+    }
+    let wait = options.hold == true ? (options.wait ?? 7 * 24 * 3600) + 60 : 30
+    let link: ControlClient.SessionConnection
+    do {
+      guard let (first, connection) = try ControlClient.openSession(opening, timeout: wait, event: said) else {
+        return fail("tinySA Screen isn't open, and its window couldn't be opened")
+      }
+      warnIfOtherCopy(first)
+      guard first.ok, let id = first.session else {
+        complain(first)
+        return exitStatus(first)
+      }
+      link = connection
+      setenv("TINYSA_SCREEN_SESSION", id, 1)
+    } catch {
+      return fail("tinySA Screen's answer couldn't be read: \(error.localizedDescription)")
+    }
+    // The command, its input and output this process's; the session's for its tinysa-screen calls.
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    process.arguments = child
+    let ended = DispatchSemaphore(value: 0)
+    process.terminationHandler = { _ in ended.signal() }
+    signal(SIGINT, SIG_IGN)  // Control-C reaches the command (the same process group): the session ends with it
+    let passed = [SIGTERM, SIGHUP].map { number -> DispatchSourceSignal in
+      signal(number, SIG_IGN)
+      let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+      source.setEventHandler { if process.isRunning { kill(process.processIdentifier, number) } }
+      source.resume()
+      return source
+    }
+    defer { withExtendedLifetime(passed) {} }
+    do {
+      try process.run()
+    } catch {
+      link.write("{\"command\":\"end\"}\n")
+      _ = waitForClosing(closed, link)
+      link.end()
+      return fail("\(child[0]) couldn't be run: \(error.localizedDescription)")
+    }
+    ended.wait()
+    let status =
+      process.terminationReason == .uncaughtSignal ? 128 + process.terminationStatus : process.terminationStatus
+    // The command ended: the session ends, its recordings saved, its end commands sent.
+    link.write("{\"command\":\"end\"}\n")
+    let last = waitForClosing(closed, link)
+    link.end()
+    if last == nil {
+      FileHandle.standardError.write(Data("tinysa-screen: tinySA Screen went away during the session\n".utf8))
+    }
+    return status
+  }
+
+  /// The session's last line, once it came (nil: the app went away first).
+  static func waitForClosing(_ closed: ClosedBox, _ link: ControlClient.SessionConnection) -> ControlReply? {
+    while closed.get() == nil, !link.hasEnded { Thread.sleep(forTimeInterval: 0.05) }
+    return closed.get()
+  }
+
+  /// What a session's event says to the person running the script, on the standard error (nil: nothing to say).
+  static func wrapperNote(_ line: ControlReply) -> String? {
+    switch line.event {
+    case "hold.wanted": return "the person at the window asks for the tinySA back"
+    case "hold.ended": return "the hold was ended at the window: the script's changes now wait for the person"
+    case "analyzer.gone": return "the tinySA went away" + (line.reason.map { " (\($0))" } ?? "")
+    case "analyzer.back": return "the tinySA is back"
+    case "session.closed" where line.reason != "ended":
+      return "the session ended: \(line.reason ?? "?")" + (line.note.map { ", \($0)" } ?? "")
+    default: return nil
+    }
+  }
+
   /// `record` on the span as it is: record-start in a session of its own, then record-stop once its seconds are over,
   /// or at the first Control-C (or SIGTERM, or the input's end when it's a pipe or a terminal): the GIF saved either
   /// way, the reply saying where it stopped. A second Control-C quits at once. Without seconds, until stopped.
@@ -307,12 +478,18 @@ enum CommandLineTool {
     let name = request.name ?? parentProgram() ?? "the command line"
     var opening = ControlRequest(command: "session", name: name)
     opening.pid = getpid()
-    // The session: the open app's, or the command line's own.
+    // The session: the one this was run in (session -- COMMAND), the open app's, or the command line's own.
     var sessionID: String?
     var link: ControlClient.SessionConnection?
     var own: (session: Session, automation: Automation)?
+    var joined = false  // the session it was run in: it goes on after
     do {
-      if let (first, connection) = try ControlClient.openSession(opening, timeout: 30, event: { _ in }) {
+      if let running = sessionFromEnvironment,
+        (try? ControlClient.send(ControlRequest(command: "status"), timeout: 3, quiet: nil)) != nil
+      {
+        sessionID = running
+        joined = true
+      } else if let (first, connection) = try ControlClient.openSession(opening, timeout: 30, event: { _ in }) {
         guard first.ok else {
           json ? print(first.line()) : complain(first)
           return exitStatus(first)
@@ -342,6 +519,7 @@ enum CommandLineTool {
         ?? .failure("tinySA Screen closed meanwhile", code: .unanswered)
     }
     func end() {
+      guard !joined else { return }
       if let own, let sessionID {
         own.automation.closeLocalSession(sessionID, quickly: true)
         own.session.stop()
@@ -356,7 +534,7 @@ enum CommandLineTool {
     start.command = "record-start"
     start.seconds = nil
     start.restore = nil
-    start.id = "record"
+    start.id = joined ? "record-\(getpid())" : "record"  // in a session shared with others, one of its own
     let begun = ask(start)
     guard begun.ok else {
       end()
@@ -963,6 +1141,14 @@ enum CommandLineTool {
       }
     case "escape":
       lines.append(reply.note ?? "Back on the tinySA's main screen.")
+    case "purpose":
+      lines.append(reply.note ?? "The window says what the session is doing.")
+    case "on-end":
+      lines.append(reply.note ?? "Commands for the session's end set.")
+    case "picture":
+      lines.append(reply.note ?? "Pictures as asked.")
+    case "hold":
+      lines.append(reply.note ?? (reply.holding == true ? "The session holds the tinySA." : "The session let go of the tinySA."))
     case "version":
       lines.append("tinySA Screen \(reply.version ?? version)" + (reply.build.map { " (build \($0))" } ?? ""))
       lines.append("Features: " + (reply.features ?? []).joined(separator: ", "))

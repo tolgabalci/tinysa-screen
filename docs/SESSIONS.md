@@ -245,6 +245,25 @@ While the app works on a request, it writes a space every 10 s on the request's 
 a line's JSON. The command line waits as long as those keep coming, so a recording of hours, or a wait for the person,
 is never cut off by a total time. Silence for a minute, or the app closing the connection first, is `unanswered`.
 
+## From a shell script
+
+`session -- COMMAND` runs a script in a session, and everything the script runs:
+
+```bash
+tinysa-screen session --hold --name survey.sh --purpose "survey of 902–928 MHz" -- ./survey.sh
+```
+
+- The window is opened first if it's closed (without the focus): the script's calls reach the analyzer through it.
+- The script runs with `TINYSA_SCREEN_SESSION` set. Its own `tinysa-screen` calls (`send`, `sweep`, `record`,
+  `record-start`, `screenshot`, `peaks`…) are then the session's: its hold lets them in, and the window names it.
+- Inside it, `tinysa-screen purpose TEXT`, `on-end COMMAND...`, `picture --quiet --sweeps 1` (or `--live`) and
+  `hold --release` (or `hold` to take it back) change the session. Outside a session they're usage errors.
+- `peaks --follow` and `trace` keep to their own connection, their lines on their own output.
+- SIGTERM and SIGHUP are passed on to the script; Control-C reaches it directly (the same process group).
+- When the script ends, so does the session: its recordings saved, its end commands sent. The exit status is the
+  script's. Events that matter to the person running it (`hold.wanted`, `hold.ended`, the analyzer going and coming
+  back) are said on the standard error.
+
 ## On the control socket
 
 With the window open, a program can skip the command line: the same lines go straight to the app. Connect to its
