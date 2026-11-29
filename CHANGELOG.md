@@ -15,7 +15,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   of choosing those peaks. In 1.5.0 such markers, if they stayed, were never noticed, and both showed together.
 - Custom Span:
   - Hold ⌘ or ⌥ (or Control) while dragging a handle to place it without snapping to a band's edge. A handle no
-    longer jumps by half its width as it's grabbed.
+    longer jumps by half its width as it's grabbed, and one dragged far off the window no longer crashes the app.
   - Width buttons make the span 1 MHz to 2 GHz wide around its center, in one click; the span's own width is
     outlined in yellow.
   - The start, stop, center and width boxes follow the handles as they're dragged, all four of them: the one last
