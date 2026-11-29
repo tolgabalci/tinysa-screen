@@ -485,14 +485,16 @@ public final class Automation: @unchecked Sendable {
   }
 
   /// That session ended: its recordings saved, its end commands sent.
-  public func closeLocalSession(_ id: String) {
+  /// `quickly` (a signal ending it): its recordings saved without waiting long for the screen's labels (a new
+  /// process's first read takes a while), so they're saved, and its end commands sent, before it has to go.
+  public func closeLocalSession(_ id: String, quickly: Bool = false) {
     guard let mine = UUID(uuidString: id) else { return }
     let running = lock.locked { () -> [ProgramRecording] in
       let ours = programRecordings.values.filter { $0.session == mine }
       for recording in ours { programRecordings[recording.id] = nil }
       return ours
     }
-    for recording in running { _ = finish(recording) }
+    for recording in running { _ = finish(recording, labelsWait: quickly ? 3 : Self.labelsWait) }
     stopFollowing(mine)
     let lines = sessions.remove(mine)
     syncHold()
@@ -916,7 +918,8 @@ public final class Automation: @unchecked Sendable {
   /// A recording stopped: its GIF made (with its peaks held from its start as the window holds them, and its purpose
   /// in the strip when asked) and saved; the reply says what's in it, its peaks among them.
   private func finish(
-    _ recording: ProgramRecording, at time: Date = Date(), notes: [String] = [], cancelled: () -> Bool = { false }
+    _ recording: ProgramRecording, at time: Date = Date(), notes: [String] = [], labelsWait: TimeInterval = labelsWait,
+    cancelled: () -> Bool = { false }
   ) -> ControlReply {
     if let token = recording.token { session.removeFrameHandler(token) }
     let ended = session.recorder.end(recording.frames, at: time)
@@ -930,7 +933,7 @@ public final class Automation: @unchecked Sendable {
     if let hold = recording.hold {
       // Its labels read (waited for, as `peaks` waits for them), then its hold made again over the whole clip with
       // them known from the start, as the window's GIFs are: labels on every frame, the hold as fresh as the GIF.
-      let (state, stillReading) = hold.labelsRead(by: Date().addingTimeInterval(Self.labelsWait), cancelled: cancelled)
+      let (state, stillReading) = hold.labelsRead(by: Date().addingTimeInterval(labelsWait), cancelled: cancelled)
       let held = clip.with(peaks: Self.within(clip, recording.held, ending: state))
       if held.hasPeaks {
         clip =

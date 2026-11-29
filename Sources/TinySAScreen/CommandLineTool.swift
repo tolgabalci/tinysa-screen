@@ -120,6 +120,12 @@ enum CommandLineTool {
 
   /// Runs the command line: the exit status.
   static func run(_ arguments: [String]) -> Int32 {
+    #if DEBUG
+      // A check's own folder for the integration files (a stand-in feeder's, the socket), as the debug app takes it.
+      if let home = ProcessInfo.processInfo.environment["TINYSA_SCREEN_HOME"] {
+        Integration.useHome(URL(fileURLWithPath: home))
+      }
+    #endif
     Preferences.register()  // Settings' defaults, for the peaks programs ask for
     var args = Array(arguments.dropFirst())
     json = args.contains("--json")
@@ -259,7 +265,8 @@ enum CommandLineTool {
       switch openWindow() {
       case .success(let didOpen): opened = didOpen
       case .failure(let failure):
-        if json {
+        // A session's output is JSON lines (a program reads them), --json or not.
+        if json || stdin {
           print(ControlReply.failure(failure.message, code: .unanswered).line())
         } else {
           FileHandle.standardError.write(Data("tinysa-screen: \(failure.message)\n".utf8))
@@ -364,7 +371,7 @@ enum CommandLineTool {
         let localID = automation.openLocalSession(
           name: name, pid: getpid(), purpose: options.purpose, hold: options.hold == true)
         sessionID = localID
-        localEnd.set { automation.closeLocalSession(localID) }
+        localEnd.set { automation.closeLocalSession(localID, quickly: interrupted.isSet) }
         ownSession.set(session)
         var line = ControlReply(ok: true)
         line.session = "local"
@@ -524,6 +531,11 @@ enum CommandLineTool {
       var environment = ProcessInfo.processInfo.environment
       environment["TINYSA_SCREEN_BACKGROUND"] = "1"
       launcher.environment = environment
+      // Not on this command's input and output: a program reading its lines mustn't get the app's, nor wait for the
+      // app to end before its output does.
+      launcher.standardInput = FileHandle.nullDevice
+      launcher.standardOutput = FileHandle.nullDevice
+      launcher.standardError = FileHandle.nullDevice
     }
     do {
       try launcher.run()
