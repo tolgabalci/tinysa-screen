@@ -843,17 +843,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// them off within a second or two): the app's peaks wait, so the two never show together. Not for long (a feeder
   /// whose word is late or lost), the same bound as for counting markers on the screen.
   private var feederMarkersStillOn: Bool {
-    guard !Preferences.analyzerMarkers else { return false }
-    // A feeder that follows the choice: until it says its markers are off. Otherwise (over USB, or a feeder lending
-    // the analyzer for the app's own command, the app's status then the USB's): until that command is done. Either
-    // way not for long, should the word be late or lost.
-    if status.feeder != nil, let said = status.feederMarkers {
-      return said != "off" && Date() < (markersOffUntil ?? markersGoneBy.addingTimeInterval(10))
-    }
-    if let until = markersOffUntil, Date() < until { return true }
-    // A feeder that says nothing of the markers but lends the analyzer: while its markers show, within the grace before
-    // the menu takes them for the analyzer's own.
-    return status.feeder != nil && status.feederMarkers == nil && markersSeen > 0 && Date() < markersGoneBy
+    MarkersWait(
+      markersChosen: Preferences.analyzerMarkers, fed: status.feeder != nil, feederSays: status.feederMarkers,
+      offUntil: markersOffUntil, goneBy: markersGoneBy, markersSeen: markersSeen
+    ).peaksWait(now: Date())
   }
 
   /// Until when the app's peaks wait for the analyzer's markers asked off (nil once they're known off).
