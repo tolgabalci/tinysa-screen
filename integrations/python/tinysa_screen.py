@@ -741,9 +741,31 @@ class Session:
 
 class StandIn:
     """Answers a Session in-process as tinySA Screen would with a tinySA Ultra+ on firmware v1.4-333 (its real replies
-    to the reads), for a program's tests with neither the app nor an analyzer. GIFs and PNGs are written as tiny
-    files. `replies[command] = {...}` answers a request as given (a failure, say); `emit('hold.wanted', by='window')`
-    sends an event; `data(trace)` makes a sweep's levels (noise near -80 dBm, a peak at `peak_point`)."""
+    to the reads; the settings it takes answered with nothing, as the firmware does; "word?" for a command it doesn't
+    know), for a program's tests with neither the app nor an analyzer. GIFs and PNGs are written as tiny files.
+
+    To shape a test:
+    - `replies[command] = {...}` answers a request as given (a failure, say);
+    - `emit('hold.wanted', by='window')` sends an event;
+    - `keypad = True`: a keypad open on the analyzer: console commands are refused ("keypad active", code
+      'keypad') but for those that only read its state (status, version, info, vbat); escape() closes it;
+    - `go(reason='usb')` and `come_back()`: the analyzer off USB (requests that need it fail 'unavailable', and
+      analyzer.gone / analyzer.back are sent);
+    - `peaks = [{'frequency': 915_000_000, 'level': -40.0}, ...]`: the peaks recordings and `peaks` give;
+    - `data(trace)` makes a sweep's levels (noise near -80 dBm, a peak at `peak_point`)."""
+
+    #: Console commands the firmware takes (v1.4-333): with values they set, alone most read or act; anything else
+    #: answers "word?".
+    KNOWN = {
+        'version', 'info', 'help', 'sweep', 'frequencies', 'data', 'scan', 'scanraw', 'hop', 'rbw', 'attenuate',
+        'ext_gain', 'sweeptime', 'leveloffset', 'correction', 'marker', 'trace', 'calc', 'vbat', 'status', 'pause',
+        'resume', 'waitscan', 'wait', 'menu', 'touch', 'release', 'refresh', 'capture', 'time', 'save', 'recall',
+        'spur', 'lna', 'avg', 'mode', 'freq', 'level', 'output', 'if', 'trigger', 'threads', 'deviceid', 'remark',
+        'color', 'levelchange', 'modulation', 'ui', 'agc', 'lna2', 'direct', 'ultra', 'zero', 'repeat', 'actual_freq',
+        'selftest', 'saveconfig', 'clearconfig', 'sd_list', 'sd_read', 'sd_delete', 'reset', 'dfu',
+    }
+    #: What a keypad open on the analyzer doesn't stop.
+    UNDER_KEYPAD = {'status', 'version', 'info', 'vbat', 'help', 'threads'}
 
     REPLIES = {
         'version': 'tinySA4_v1.4-333-g347a1df\nHW Version:V0.4.6',
@@ -763,6 +785,9 @@ class StandIn:
         self.sweep_seconds = sweep_seconds
         self.peak_point = peak_point
         self.paused = False
+        self.keypad = False
+        self.gone: str | None = None
+        self.peaks: list | None = None
         self.replies: dict[str, dict] = {}
         self.sent: list[str] = []
         self.on_end: list[str] = []
@@ -795,6 +820,16 @@ class StandIn:
             self._out.put(json.dumps({'type': 'event', 'event': event, 'seq': self._seq, 't': round(time.time(), 3),
                                       **fields}))
 
+    def go(self, reason: str = 'usb', note: str = 'The tinySA went away. Plug it in again, or switch it on.') -> None:
+        """The analyzer off USB (or lent, in use...): requests that need it fail 'unavailable' until come_back()."""
+        self.gone = note
+        self.emit('analyzer.gone', reason=reason, note=note)
+
+    def come_back(self, source: str = 'tinySA ULTRA+ ZS406 · v1.4-333') -> None:
+        self.gone = None
+        self.emit('analyzer.back', note='The tinySA is back', source=source,
+                  sweep={'start': self.start, 'stop': self.stop, 'points': self.points})
+
     def data(self, trace: int = 2) -> list:
         """A sweep's levels: noise near -80 dBm, and a peak of -40 dBm at peak_point."""
         levels = [-80.0 + ((i * 7919) % 13) / 4 for i in range(self.points)]
@@ -815,6 +850,10 @@ class StandIn:
         if command in self.replies:
             self._reply(request, self.replies[command])
             return
+        needs = {'send', 'sweep', 'screenshot', 'record', 'record-start', 'peaks', 'trace', 'escape', 'capture'}
+        if self.gone and command in needs:
+            self._reply(request, {'ok': False, 'code': 'unavailable', 'error': f'No picture: {self.gone}'})
+            return
         now = round(time.time(), 3)
         if command == 'end':
             files = [r['file'] for r in self.recordings.values()]
@@ -834,7 +873,10 @@ class StandIn:
                 t0 = round(time.time(), 3)
                 text = self._console(line)
                 one = {'command': line, 'reply': text, 't0': t0, 't1': round(time.time(), 3)}
-                if text.endswith('?'):
+                if text == 'keypad active':
+                    one.update(code='keypad', error=f'A keypad is open on the tinySA: it refuses "{line}"')
+                    refusal = refusal or one
+                elif text.endswith('?'):
                     one.update(code='refused', error=f'The tinySA doesn\'t know "{line.split()[0]}"')
                     refusal = refusal or one
                 elif text.startswith('usage:') and '\n' in text and ' ' not in line:
@@ -844,7 +886,9 @@ class StandIn:
                     break
             reply = {'ok': refusal is None, 'replies': replies}
             if refusal:
-                reply.update(code='refused', error=refusal['error'], command=refusal['command'])
+                reply.update(code=refusal['code'], error=refusal['error'], command=refusal['command'])
+                if refusal['code'] == 'keypad':
+                    reply['retry'] = True
             self._reply(request, reply)
         elif command == 'record-start':
             recording = request.get('id') or f'r{len(self.recordings) + 1}'
@@ -874,10 +918,7 @@ class StandIn:
                 self._reply(request, {'ok': True, 'sweep': {'start': self.start, 'stop': self.stop,
                                                             'points': self.points}})
         elif command == 'peaks':
-            step = (self.stop - self.start) / max(self.points - 1, 1)
-            peaks = [] if self.peak_point is None else [{'frequency': int(self.start + self.peak_point * step),
-                                                          'level': -40.0, 'number': 1, 'key': 1}]
-            self._reply(request, {'ok': True, 'peaks': peaks, 'from': 'screen'})
+            self._reply(request, {'ok': True, 'peaks': self._peaks(), 'from': 'screen', 'labels': 'read'})
         elif command == 'on-end':
             self.on_end = list(request.get('lines') or [])
             self._reply(request, {'ok': True})
@@ -886,7 +927,10 @@ class StandIn:
         elif command == 'capture':
             self._reply(request, {'ok': False, 'code': 'unavailable',
                                   'error': 'tinySA Screen isn\'t open: capture saves the seconds its window keeps'})
-        elif command in ('purpose', 'picture', 'clear-peaks', 'escape', 'status', 'version'):
+        elif command == 'escape':
+            self.keypad = False
+            self._reply(request, {'ok': True, 'note': 'Back to the main screen'})
+        elif command in ('purpose', 'picture', 'clear-peaks', 'status', 'version'):
             reply = {'ok': True}
             if command in ('status', 'version'):
                 reply.update(app=False, version='stand-in', protocol=1)
@@ -894,8 +938,20 @@ class StandIn:
         else:
             self._reply(request, {'ok': False, 'code': 'usage', 'error': f'Unknown command "{command}"'})
 
+    def _peaks(self) -> list:
+        if self.peaks is not None:
+            return [{'number': i + 1, 'key': i + 1, **peak} for i, peak in enumerate(self.peaks)]
+        if self.peak_point is None:
+            return []
+        step = (self.stop - self.start) / max(self.points - 1, 1)
+        return [{'frequency': int(self.start + self.peak_point * step), 'level': -40.0, 'number': 1, 'key': 1}]
+
     def _console(self, line: str) -> str:
         words = line.split()
+        if not words:
+            return ''
+        if self.keypad and words[0] not in self.UNDER_KEYPAD:
+            return 'keypad active'
         if self.sweep_seconds and words[0] in ('waitscan', 'scan'):
             time.sleep(self.sweep_seconds)
         if words[0] == 'pause':
@@ -924,6 +980,8 @@ class StandIn:
             return '\n'.join(f'{level:.6e}' for level in self.data(int(words[1]) if len(words) > 1 else 0))
         if line in self.REPLIES:
             return self.REPLIES[line]
+        if words[0] in self.KNOWN:
+            return ''  # a setting taken, or a command done: the firmware answers with just its prompt
         return f'{words[0]}?'
 
     def _stop(self, recording: str) -> dict:
@@ -932,7 +990,8 @@ class StandIn:
             fh.write(b'GIF89a\x01\x00\x01\x00\x00\x00\x00;')
         now = round(time.time(), 3)
         reply = {'ok': True, 'file': made['file'], 't0': made['t0'], 't1': now, 'frames': 1,
-                 'seconds': round(now - made['t0'], 2), 'peaks': [], 'from': 'screen', 'clears': []}
+                 'seconds': round(now - made['t0'], 2), 'peaks': self._peaks(), 'from': 'screen', 'labels': 'read',
+                 'clears': []}
         if recording != '_record':
             reply['id'] = recording
         return reply

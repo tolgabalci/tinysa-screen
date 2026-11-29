@@ -125,6 +125,42 @@ class SessionTests(unittest.TestCase):
             self.assertTrue(os.path.exists(gif['file']))
             self.assertEqual(s.peaks()['peaks'][0]['level'], -40.0)
 
+    def test_the_stand_in_takes_what_the_firmware_takes(self):
+        bench_setup = ['menu', 'trace dBm', 'trace reflevel auto', 'trace scale 10', 'sweep 902000000 928000000 450',
+                       'ext_gain -20', 'attenuate 0', 'rbw auto', 'trace 1 view on', 'calc 1 off', 'trace 2 view on',
+                       'trace 2 freeze off', 'calc 2 off', 'calc 2 maxd', 'marker 1 off', 'menu 6 3', 'save 0']
+        with Session(stand_in=True) as s:
+            replies = s.send(*bench_setup)
+            self.assertEqual([r['reply'] for r in replies], [''] * len(bench_setup), 'each taken: just the prompt')
+            with self.assertRaises(Refused):
+                s.send('nonsense 1')
+
+    def test_a_keypad_and_the_analyzer_going(self):
+        stand_in = StandIn()
+        with Session(stand_in=stand_in) as s:
+            stand_in.keypad = True
+            self.assertEqual(s.send('status')[0]['reply'], 'Resumed', 'status answers under a keypad')
+            with self.assertRaises(tinysa_screen.Keypad) as keypad:
+                s.send('data 2')
+            self.assertTrue(keypad.exception.retry)
+            s.escape()
+            self.assertEqual(len(s.send('data 2')[0]['reply'].split()), 450, 'escape closed it')
+            stand_in.go(reason='lent', note='The tinySA is lent to tinysa.py.')
+            with self.assertRaises(tinysa_screen.Unavailable):
+                s.send('vbat')
+            stand_in.come_back()
+            self.assertTrue(s.send('vbat'))
+            events = [e['event'] for e in s.events(timeout=1)]
+            self.assertEqual(events[:2], ['analyzer.gone', 'analyzer.back'])
+        stand_in = StandIn()
+        stand_in.peaks = [{'frequency': 915_000_000, 'level': -35.5}, {'frequency': 920_000_000, 'level': -50.0}]
+        with Session(stand_in=stand_in) as s:
+            recording = s.record_start(self.path('peaks.gif'))
+            stopped = s.record_stop(recording)
+            self.assertEqual([(p['frequency'], p['level'], p['number']) for p in stopped['peaks']],
+                             [(915_000_000, -35.5, 1), (920_000_000, -50.0, 2)])
+            self.assertEqual(s.peaks()['peaks'][0]['frequency'], 915_000_000)
+
     def test_find_cli(self):
         old = os.environ.get('TINYSA_SCREEN_CLI')
         os.environ['TINYSA_SCREEN_CLI'] = '/x/tinysa-screen'
