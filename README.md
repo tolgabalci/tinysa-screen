@@ -235,7 +235,8 @@ yellow handles:
 - **Under the screen**: the date, the time to the second, the time into the GIF ("0:10 / 2:30") and a progress bar,
   each one optional.
 - **Playing**: loop or play once, a pause at the end (3 seconds unless you change it), and a speed from 1× to 20×:
-  a minute at 10× plays in 6 seconds. Above 1×, **Frames a second** can bring the frame rate down for a smaller file.
+  a minute at 10× plays in 6 seconds. Above 1×, **Frames a second** can bring the frame rate down for a smaller file,
+  and **Show the speed** puts it on the GIF ("20×"), so whoever watches knows it's sped up.
 - **Resolution**: Sharp (twice the screen, every pixel a crisp 2 × 2 square) or Small, and the estimated GIF size in
   large type: green under 2 MB, orange to 10 MB, red past that.
 - **Copy** (⌘C) puts the GIF on the clipboard to paste into a chat or an email; **Save** (Return) writes it, as `tinySA
@@ -261,6 +262,8 @@ What's in a GIF:
 - **A strip under the screen**: on the right the day, date and time ("SAT, Nov 28, 2026   10:15:32 PM", as your Mac's
   language writes them); on the left a bar that fills as the GIF plays, with "0:10 / 2:30" in it. Through a second when
   no picture came from the analyzer, the times tick on in pink. Through the pause at the end, "END OF RECORDING" in red.
+  A GIF that plays faster than it happened says how much, "20×", left of the date; with nothing under the screen, in
+  the graph's top right corner, clear of the analyzer's level labels.
 - **Small files**: only the rows of the screen that changed are stored, and a screen that keeps still costs nothing. A
   minute of a busy band takes about 550 KB at the sharp size; with the analyzer's waterfall on, which changes every
   sweep, 3 to 6 MB.
@@ -341,7 +344,8 @@ ln -s "/Applications/tinySA Screen.app/Contents/MacOS/tinysa-screen" /usr/local/
 ```
 
 ```bash
-tinysa-screen record --seconds 30 --output band.gif     # record 30 seconds from now
+tinysa-screen record --seconds 30 --output band.gif     # record 30 seconds from now (as long as you like)
+tinysa-screen record -s 600 --speed 20 -o hour.gif      # ten minutes that play in 30 seconds, "20×" on them
 tinysa-screen capture --seconds 15 --output last.gif    # the last 15 seconds the open app kept
 tinysa-screen screenshot --output screen.png
 tinysa-screen record -s 20 --start 2.4G --stop 2.4835G -o wifi.gif   # a given band, then the span put back
@@ -352,6 +356,11 @@ tinysa-screen status --json                             # what it sees, for prog
 
 With the app open, the app does the work and its window says who's recording; without it, the command works on its
 own and shares the analyzer the same way. Results come back as a line of text, or of JSON with `--json`.
+
+A GIF from the command line has everything the strip can say, and tinySA Screen's peaks held over the screen as the
+window holds them (Settings › Peak hold), unless told otherwise: `--no-date`, `--no-time`, `--no-elapsed`,
+`--no-progress`, `--no-speed` and `--no-peaks` turn each off. A recording's peaks build up for the whole recording,
+none fading, unless `--peak-hold S` says how long each level stays; the reply lists every peak it held.
 [docs/COMMAND-LINE.md](docs/COMMAND-LINE.md) has every command and option, and the socket the app answers on, for other
 languages.
 
@@ -380,6 +389,13 @@ there are Python helpers in [integrations/python](integrations/python).
   program that follows the window's choice keeps the analyzer's markers off while tinySA Screen shows its own peaks.
 - **Asking.** A program can ask the open app for a GIF, a screenshot or its status, through the
   [command line](#the-command-line) or the socket behind it.
+- **Working through tinySA Screen.** A program can use the analyzer through tinySA Screen rather than take it over:
+  its console commands, its pictures and GIFs, with the window open or closed. The window shows what it does and names
+  it in the title bar with what it's doing ("record.py is using the tinySA: step 3 of 9"). While it holds the
+  analyzer, the window's controls that would disturb it are locked, each saying why: clicks on the picture, Escape,
+  the Band menu, Custom Span's Set. You still come first: **View › Keep the tinySA to Myself** makes programs wait
+  until you let go (the title bar names who's waiting), and **View › Take the tinySA Back…** asks the program to let
+  go, and a minute later can end its hold.
 
 ## How it works
 

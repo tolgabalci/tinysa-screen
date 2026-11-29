@@ -4,6 +4,22 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ## 1.6.0 (unreleased)
 
+- A GIF that plays faster than it happened says so: "20×" under the screen, left of the date (clear of the bar and of
+  END OF RECORDING), or, with nothing under the screen, in the graph's top right corner. **Show the speed** in the
+  editor (and Settings) turns it off; it's on unless you do.
+- Programs can work through tinySA Screen instead of taking the analyzer over, with the window open or closed. The
+  window names the program and what it's doing in the title bar; while it holds the analyzer, the controls that would
+  disturb it (clicks on the picture, Escape, the Band menu, Custom Span's Set, the analyzer's own markers) are locked,
+  each saying why. You still come first: **View › Keep the tinySA to Myself** makes programs wait until you let go,
+  naming who waits, and **View › Take the tinySA Back…** asks a program to let go, and a minute later can end its hold.
+- GIFs from the command line and other programs have everything the strip can say unless told otherwise (`--no-date`,
+  `--no-time`, and new `--no-elapsed`, `--no-progress`, `--no-speed`), and tinySA Screen's peaks held over the screen
+  as the window holds them (`--no-peaks` turns them off). A program's recording builds its peaks up for the whole
+  recording (`--peak-hold S` makes them fade), and its reply lists every peak it held, with when it came, its highest
+  level and when, and why one stopped being held. `record --seconds` has no upper limit, and a long recording keeps
+  its frames on disk rather than in memory. Playing faster: `--speed`, `--fps`, `--min-playing`.
+- With every frame, a GIF shows each picture it recorded, the last one too when the recording stops just after it.
+
 - With a program feeding the pictures (tinySA Monitor on the RFID bench), the Band menu, Custom Span's Set and
   `tinysa-screen sweep` work: tinySA Screen borrows the analyzer from the program for the few seconds a span takes, as
   any program can, and the program carries on at the new span. 1.5.0 refused them.
