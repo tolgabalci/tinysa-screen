@@ -185,9 +185,9 @@ note to go first. Lend it as you would to anyone:
 
 tinySA Screen waits up to 10 seconds for you to lend the analyzer, and gives it back within 30 seconds at most. If a
 keypad is open on the analyzer when it gets it, it says so and gives the analyzer back at once, as the analyzer refuses
-a span then. With tinySA Monitor on the bench a span takes about 12 seconds, from Set until the monitor holds the
-analyzer again; the window shows the new span after about 4. With the Python helpers, `feeder.lend_requested()` names
-the program that asked, and `example_feeder.py` lends.
+a span then. With tinySA Monitor on the bench, its pictures showed the new span 9 to 12 seconds after Set, and the
+window showed the analyzer itself for the few seconds tinySA Screen had it. With the Python helpers,
+`feeder.lend_requested()` names the program that asked, and `example_feeder.py` lends.
 
 ### The analyzer's markers
 
