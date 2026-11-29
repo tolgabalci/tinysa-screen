@@ -317,6 +317,10 @@ enum Help {
     {"command":"end"}, or the input's end, ends it: session.closed says how ("ended", "app-quit"…), the files it saved
     and the end commands it sent.
 
+    The same lines on the control socket (~/Library/Caches/tinySA Screen/control.sock), the app open: write
+    {"command":"session",…} first, then the requests, on the one connection. From a shell script:
+    tinysa-screen session [--hold] -- SCRIPT runs it in a session, its own tinysa-screen calls the session's.
+
     From Python: Session in the module whose folder `tinysa-screen version --json` names ("python").
     """
 
