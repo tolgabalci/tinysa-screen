@@ -999,12 +999,21 @@ public final class Session {
     Date().timeIntervalSince(borrowEnded) < seconds
   }
 
-  /// Whether a tinySA Ultra is on USB (its span can be set; the original tinySA has two inputs a span can't choose),
-  /// looked at every few seconds.
+  /// Whether a tinySA Ultra is on USB (its span can be set; the original tinySA has two inputs a span can't choose), and
+  /// with an original one there too, the one the feeder has open: looked at every few seconds.
   private func hasUltra(_ now: Date) -> Bool {
     if now.timeIntervalSince(ultraChecked) >= 5 {
       ultraChecked = now
-      ultraOnUSB = devices().contains(where: Self.isUltra)
+      let tinySAs = devices().filter { $0.instrument == .tinySA }
+      let ultras = tinySAs.filter(Self.isUltra)
+      if ultras.isEmpty || ultras.count == tinySAs.count {
+        ultraOnUSB = !ultras.isEmpty  // none, or only Ultras: whichever the feeder has is one
+      } else {
+        // An original tinySA on USB too: the feeder's is an Ultra unless the original is the one open (an idle Ultra
+        // beside it isn't the feeder's, nor a span set there the one it shows). Neither seen open: as before.
+        let open = Set(tinySAs.filter { !portUsers($0.path).isEmpty }.map(\.path))
+        ultraOnUSB = ultras.contains { open.contains($0.path) } || !tinySAs.contains { open.contains($0.path) }
+      }
     }
     return ultraOnUSB
   }

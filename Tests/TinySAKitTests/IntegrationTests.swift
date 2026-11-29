@@ -246,6 +246,43 @@ final class IntegrationTests: XCTestCase {
     }
   }
 
+  /// An original tinySA fed by the feeder and an idle tinySA Ultra beside it: spans aren't offered, and one asked for
+  /// fails at once (the Ultra isn't the analyzer whose pictures show); the feeder holding the Ultra, they are.
+  func testAnIdleUltraBesideTheFeedersOriginalTinySAIsntBorrowed() throws {
+    try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)
+    let other = try otherProcess()
+    try #"{"state": "holding", "pid": \#(other.processIdentifier), "name": "Monitor"}"#
+      .write(to: Integration.stateFile, atomically: true, encoding: .utf8)
+    for (held, offered) in [("/nonexistent/tinysa-original", false), ("/nonexistent/tinysa-ultra", true)] {
+      let session = Session()
+      session.devices = {
+        [
+          Device(path: "/nonexistent/tinysa-original", product: "tinySA", serialNumber: nil),
+          Device(path: "/nonexistent/tinysa-ultra", product: "tinySA4", serialNumber: nil),
+        ]
+      }
+      session.portUsers = { $0 == held ? ["Monitor"] : [] }
+      session.start()
+      let deadline = Date() + 5
+      while session.status.feeder != "Monitor", Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
+      Thread.sleep(forTimeInterval: 0.3)
+      XCTAssertEqual(session.status.borrowable, offered, held)
+      if !offered {
+        let failed = DispatchSemaphore(value: 0)
+        let reason = ResultBox()
+        session.sweep(SweepRange(start: 860_000_000, stop: 960_000_000)) { result in
+          reason.set(result)
+          failed.signal()
+        }
+        XCTAssertEqual(failed.wait(timeout: .now() + 3), .success, "At once")
+        guard case let .failure(error) = reason.get() else { return XCTFail("\(String(describing: reason.get()))") }
+        XCTAssertTrue("\(error)".contains("need a tinySA Ultra"), "\(error)")
+        XCTAssertFalse(OwnBorrow.asked, "Not asked of the feeder")
+      }
+      session.stop()
+    }
+  }
+
   /// A feeder that doesn't lend the analyzer (written before lending was asked of feeders): the first span waits the
   /// lending time out and says why; after that the feeder isn't offered as one that lends, and spans fail at once.
   func testAFeederThatDoesntLendIsNotAskedAgain() throws {

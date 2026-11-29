@@ -182,7 +182,8 @@ built-in groups to start with, after any bands saved by earlier versions (`saved
   the analyzer: its note `PID tinySA Screen` in `~/.tinysa-busy`, created exclusively (never over another program's,
   which goes first for up to 10 s); the feeder says `lent` to tinySA Screen; the session connects as over USB
   (retrying the port quietly while the feeder lets go) to the tinySA Ultra whose port the feeder had open as it was
-  asked (with more than one on USB and that not known, none), does the work, keeps the analyzer 1.2 s so the window
+  asked (with more than one on USB and that not known, none; with an original tinySA on USB too, spans aren't offered
+  while the original is the one it has open), does the work, keeps the analyzer 1.2 s so the window
   shows what it did, lets go and removes its note. A keypad found open is said at once, and the analyzer given back.
   Through the lend, the feeder's last word on the markers stands. An "off" the analyzer wasn't there for is sent again
   10, 20 and 30 s later at most, never while a keypad shows.
