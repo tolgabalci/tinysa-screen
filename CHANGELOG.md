@@ -21,7 +21,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   - The start, stop, center and width boxes follow the handles as they're dragged, all four of them: the one last
     typed in kept its old value, and so, at times, did the start. A click on the window's background ends the typing
     in a box.
-  - Drag a box left or right to change it (⇧ faster, ⌥ finer), or click it to type.
+  - Drag a box left or right to change it (⇧ faster, ⌥ finer), or click it to type: Return uses what's typed and
+    stays in the box, Escape puts it back, and Return with no box being typed in sets the span.
   - A number typed alone is GHz under 10 and MHz from 10 (`2.4` is 2.4 GHz, `915` is 915 MHz); kHz only when written.
     The band list's boxes take numbers the same way.
   - The scroll wheel zooms the chart, as a pinch does, and the picker says what the bar along the top and its white

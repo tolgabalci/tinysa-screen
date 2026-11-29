@@ -1135,7 +1135,10 @@ final class PickerWindow: NSWindow {
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     let keys = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function])
     let returnOrEscape = [36, 76, 53].contains(event.keyCode)  // Return, Enter, Escape
-    if keys.isEmpty, returnOrEscape, let editor = firstResponder as? NSTextView, editor.isFieldEditor {
+    // Not while an input method composes text: its Return confirms what's composed, its Escape drops it.
+    if keys.isEmpty, returnOrEscape, let editor = firstResponder as? NSTextView, editor.isFieldEditor,
+      !editor.hasMarkedText()
+    {
       editor.doCommand(by: event.keyCode == 53 ? #selector(NSResponder.cancelOperation(_:)) : #selector(NSResponder.insertNewline(_:)))
       return true
     }
