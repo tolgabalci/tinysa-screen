@@ -64,6 +64,25 @@ final class ControlTests: XCTestCase {
     wait(for: [left], timeout: 3)
   }
 
+  /// Lines that come together in one read are each read, none lost: a session's events written at once (several
+  /// peaks appearing in one frame, gone then back).
+  func testLinesThatComeTogetherAreEachRead() throws {
+    var ends: [Int32] = [0, 0]
+    XCTAssertEqual(pipe(&ends), 0)
+    defer { close(ends[0]); close(ends[1]) }
+    let together = #"{"event":"appeared"}"# + "\n" + #"{"event":"appeared"}"# + "\n" + #"{"event":"gone"}"# + "\n"
+    XCTAssertTrue(ControlClient.write(together, to: ends[1]))
+    let reader = ControlClient.LineReader(fd: ends[0])
+    XCTAssertEqual(reader.next(timeout: 1), #"{"event":"appeared"}"#)
+    XCTAssertEqual(reader.next(timeout: 1), #"{"event":"appeared"}"#)
+    XCTAssertEqual(reader.next(timeout: 1), #"{"event":"gone"}"#)
+    XCTAssertNil(reader.next(timeout: 0.2), "nothing more")
+    // A line in pieces is waited for whole.
+    XCTAssertTrue(ControlClient.write(#"{"event":"#, to: ends[1]))
+    DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { _ = ControlClient.write(#""back"}"# + "\n", to: ends[1]) }
+    XCTAssertEqual(reader.next(timeout: 2), #"{"event":"back"}"#)
+  }
+
   /// Something that isn't a request gets an error, not silence.
   func testGarbageGetsAnError() throws {
     let path = folder.appendingPathComponent("control.sock")

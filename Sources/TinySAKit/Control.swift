@@ -484,7 +484,8 @@ public enum ControlClient {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
     write(String(decoding: try encoder.encode(request), as: UTF8.self) + "\n", to: fd)
-    guard let line = readLine(fd, timeout: timeout), let first = try? JSONDecoder().decode(ControlReply.self, from: Data(line.utf8))
+    let reader = LineReader(fd: fd)
+    guard let line = reader.next(timeout: timeout), let first = try? JSONDecoder().decode(ControlReply.self, from: Data(line.utf8))
     else {
       close(fd)
       return (.failure("tinySA Screen didn't answer the session request", code: .unanswered), SessionConnection(fd: -1))
@@ -492,7 +493,7 @@ public enum ControlClient {
     let connection = SessionConnection(fd: fd)
     if first.ok {
       let thread = Thread {
-        while let line = readLine(fd, timeout: 3600 * 24) {
+        while let line = reader.next(timeout: 3600 * 24) {
           guard let reply = ControlReply.decode(line) else { continue }
           event(reply)
         }
@@ -507,26 +508,44 @@ public enum ControlClient {
     return (first, connection)
   }
 
-  /// A line, up to its newline, or nil when none comes within `timeout` seconds or the other end closes first.
-  static func readLine(_ fd: Int32, timeout: TimeInterval) -> String? {
-    var bytes: [UInt8] = []
-    var buffer = [UInt8](repeating: 0, count: 4096)
-    let deadline = Date().addingTimeInterval(timeout)
-    while true {
-      if let newline = bytes.firstIndex(of: UInt8(ascii: "\n")) {
-        return String(decoding: bytes[..<newline], as: UTF8.self)
+  /// Lines from a connection, one after another: what came after a line in the same read is kept for the next (two
+  /// events written together are two lines, neither lost).
+  final class LineReader: @unchecked Sendable {
+    private let fd: Int32
+    private var bytes: [UInt8] = []
+    /// The longest line taken: a reply with a long recording's peaks, or a sweep's levels, fits well within it.
+    static let longest = 64 << 20
+
+    init(fd: Int32) { self.fd = fd }
+
+    /// The next line, without its newline; nil when none comes within `timeout` seconds or the other end closes first.
+    func next(timeout: TimeInterval) -> String? {
+      var buffer = [UInt8](repeating: 0, count: 1 << 16)
+      let deadline = Date().addingTimeInterval(timeout)
+      while true {
+        if let newline = bytes.firstIndex(of: UInt8(ascii: "\n")) {
+          let line = String(decoding: bytes[..<newline], as: UTF8.self)
+          bytes.removeFirst(newline + 1)
+          return line
+        }
+        let left = deadline.timeIntervalSinceNow
+        guard left > 0, bytes.count < Self.longest else { return nil }
+        var poller = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+        let ready = poll(&poller, 1, Int32(min(left, 1) * 1000))
+        if ready < 0, errno != EINTR { return nil }
+        guard ready > 0 else { continue }
+        let n = read(fd, &buffer, buffer.count)
+        if n < 0, errno == EINTR { continue }
+        guard n > 0 else { return nil }
+        bytes += buffer[0..<n]
       }
-      let left = deadline.timeIntervalSinceNow
-      guard left > 0, bytes.count < 1 << 20 else { return nil }
-      var poller = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-      let ready = poll(&poller, 1, Int32(min(left, 1) * 1000))
-      if ready < 0, errno != EINTR { return nil }
-      guard ready > 0 else { continue }
-      let n = read(fd, &buffer, buffer.count)
-      if n < 0, errno == EINTR { continue }
-      guard n > 0 else { return nil }
-      bytes += buffer[0..<n]
     }
+  }
+
+  /// A line, up to its newline, or nil when none comes within `timeout` seconds or the other end closes first. One
+  /// line a connection (a request, or a reply): a session's lines go through a `LineReader`.
+  static func readLine(_ fd: Int32, timeout: TimeInterval) -> String? {
+    LineReader(fd: fd).next(timeout: timeout)
   }
 
   enum Peer { case open, halfClosed, gone }
