@@ -506,8 +506,10 @@ struct SpanPicker: View {
         let now = model.stop - model.start == width
         Button(Frequency.short(width)) { model.setWidth(width) }
           .buttonStyle(.bordered)
-          .tint(now ? TrimStrip.yellow : nil)
+          // The span's width now, outlined in the span's yellow (a tint doesn't show on these buttons).
+          .overlay(RoundedRectangle(cornerRadius: 5).stroke(TrimStrip.yellow, lineWidth: now ? 2 : 0))
           .help("Make the span \(Frequency.short(width)) wide, around its center")
+          .accessibilityValue(now ? "The span's width now" : "")
       }
       Text("around its center").font(.caption).foregroundStyle(.secondary)
       Spacer(minLength: 0)
