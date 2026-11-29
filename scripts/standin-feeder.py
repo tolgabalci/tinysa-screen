@@ -4,7 +4,8 @@ with the analyzer's markers on it or not as the window's `markers` file says, an
 ("markers"). While the CLICK file exists it shows markers anyway and still says "off", as if one had been turned on by
 a click on the window's picture. With STANDIN_DELAY=<seconds> it follows a new choice that much later, as a real
 feeder takes a second or two. With STANDIN_FOLLOWS=0 it's a feeder from before 1.6.0: it says nothing of the markers
-and feeds the clean screen. It never opens a serial port, and keeps to HOME's feed folder.
+and feeds the clean screen (the marked one with STANDIN_SHOWS_MARKERS=1, its markers its own). It never opens a serial
+port, and keeps to HOME's feed folder.
 
 With a debug build, in a folder of its own so a real feeder and its analyzer are left alone:
 
@@ -61,6 +62,7 @@ signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # killed: says "stopped" 
 images = {True: open(marked, 'rb').read(), False: open(clean, 'rb').read()}
 delay = float(os.environ.get('STANDIN_DELAY', '0'))  # seconds before it follows a new choice, as a real feeder takes
 follows = os.environ.get('STANDIN_FOLLOWS', '1') != '0'
+own_markers = os.environ.get('STANDIN_SHOWS_MARKERS', '0') == '1'
 done = None
 changed = 0.0  # when the choice it hasn't followed yet came
 tell('holding', None)  # nothing done with the markers yet
@@ -71,7 +73,7 @@ try:
             time.sleep(0.3)
             continue
         if not follows:
-            put('screen.png', images[False])
+            put('screen.png', images[own_markers])
             time.sleep(0.9)
             continue
         want = wanted()

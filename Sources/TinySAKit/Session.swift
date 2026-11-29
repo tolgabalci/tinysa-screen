@@ -23,7 +23,8 @@ public struct Status: Equatable, Sendable {
   /// What a feeder that follows the window's choice of the analyzer's own markers has done ("on" or "off",
   /// `FeedMarkers`); nil from one that doesn't, or with no feeder.
   public var feederMarkers: String?
-  /// False for a feeder that was asked for the analyzer and didn't lend it.
+  /// False for a feeder that was asked for the analyzer and didn't lend it, and hasn't been seen lending since: its
+  /// markers are its own (`borrowable` comes back after a minute, for spans to be tried again).
   public var lends: Bool
 
   public init(
@@ -277,6 +278,8 @@ public final class Session {
   private var notLending: Int32?
   private var notLendingSince = Date.distantPast
   private var lenders: Set<Int32> = []
+  /// Processes that were asked for the analyzer, didn't lend it and haven't been seen lending since.
+  private var refused: Set<Int32> = []
   /// How long a feeder may take to lend the analyzer, and to have it back from tinySA Screen at the latest.
   static let lendWait: TimeInterval = 10
   static let borrowLimit: TimeInterval = 30
@@ -311,7 +314,10 @@ public final class Session {
         if let current { lastFeeder = (current, now) }
         let feed = current ?? recentFeeder(now)
         // Seen lending to this app: one that lends, even if it takes the analyzer back before it's next looked at.
-        if let feed, lentToUs(feed), let pid = feed.pid { lenders.insert(pid) }
+        if let feed, lentToUs(feed), let pid = feed.pid {
+          lenders.insert(pid)
+          refused.remove(pid)
+        }
         if let feed, !lentToUs(feed) {
           letGo()
           borrow(from: feed, now: now)
@@ -909,6 +915,7 @@ public final class Session {
         if let pid = feed.pid, !lenders.contains(pid) {
           notLending = pid
           notLendingSince = now
+          refused.insert(pid)
           failJobs("\(name) didn't lend the tinySA within \(Int(Self.lendWait)) seconds: it doesn't lend it")
         } else {
           failJobs("\(name) didn't lend the tinySA within \(Int(Self.lendWait)) seconds: try again")
@@ -1043,16 +1050,20 @@ public final class Session {
     // A feeder says what it did with the markers only while it holds the analyzer: through a lend to this app (a span
     // set, say) the last word stands, so the Peaks menu doesn't change meanwhile.
     if feed.state == "holding" || !feed.lentToUs { feedMarkers = feed.markers }
-    if feed.lentToUs, let pid = feed.pid { lenders.insert(pid) }
+    if feed.lentToUs, let pid = feed.pid {
+      lenders.insert(pid)
+      refused.remove(pid)
+    }
     // It lends after all, another program feeds, or a minute has gone by: asked again next time.
     if feed.lentToUs || (notLending != nil && notLending != feed.pid) || Date().timeIntervalSince(notLendingSince) > 60 {
       notLending = nil
     }
-    let lends = notLending == nil
+    let lends = !(feed.pid.map { refused.contains($0) } ?? false)
     publish(
       Status(
         source: "Pictures from \(name)", note: note, controllable: taps, feeder: name,
-        borrowable: lends && hasUltra(Date()) && (feed.state == "holding" || feed.lentToUs), feederMarkers: feedMarkers,
+        borrowable: notLending == nil && hasUltra(Date()) && (feed.state == "holding" || feed.lentToUs),
+        feederMarkers: feedMarkers,
         lends: lends))
   }
 

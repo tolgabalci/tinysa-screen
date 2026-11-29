@@ -652,7 +652,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// Whether the analyzer's own markers can be had from here: turned on over USB, by the feeder that follows the
   /// window's choice (`FeedMarkers`), or by borrowing the analyzer from its feeder.
-  private var ownMarkersAvailable: Bool { status.tunable || status.feederMarkers != nil || status.borrowable }
+  private var ownMarkersAvailable: Bool {
+    status.tunable || status.feederMarkers != nil || (status.borrowable && status.lends)
+  }
 
   /// The analyzer's markers on the highest peaks (as many as Settings labels), the app's peak hold off. Over USB, or
   /// from a feeder that lends the analyzer, the app turns them on; a feeder that follows the window's choice is told,
@@ -666,6 +668,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     markersRequest += 1
     let request = markersRequest
     markersSeen = 0
+    markersOffUntil = nil  // an "off" asked before is superseded
     Preferences.peakHold = false
     Preferences.analyzerMarkers = true
     FeedMarkers.want(true)
@@ -694,8 +697,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     Preferences.analyzerMarkers = false
     markersGoneBy = Date().addingTimeInterval(status.feeder == nil ? 5 : 15)
     FeedMarkers.want(false)
-    // A feeder that follows the choice turns them off, its word waited for (`feederMarkersStillOn`); the app's own
-    // command otherwise, if it can send one, and only then is it waited for.
+    // A feeder that follows the choice turns them off, its word waited for (`feederMarkersStillOn`), through a borrow
+    // of the analyzer too (its "off" ends the wait); the app's own command otherwise, if it can send one, and only
+    // then is it waited for.
+    if status.feederMarkers != nil { markersOffUntil = markersGoneBy.addingTimeInterval(10) }
     guard status.feederMarkers == nil, status.settable else { return }
     markersOffUntil = markersGoneBy.addingTimeInterval(10)
     session.send(AnalyzerMarkers.off) { [weak self] result in
@@ -845,8 +850,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if status.feeder != nil, let said = status.feederMarkers {
       return said != "off" && Date() < (markersOffUntil ?? markersGoneBy.addingTimeInterval(10))
     }
-    if let until = markersOffUntil { return Date() < until }
-    return false
+    if let until = markersOffUntil, Date() < until { return true }
+    // A feeder that says nothing of the markers but lends the analyzer: while its markers show, within the grace before
+    // the menu takes them for the analyzer's own.
+    return status.feeder != nil && status.feederMarkers == nil && markersSeen > 0 && Date() < markersGoneBy
   }
 
   /// Until when the app's peaks wait for the analyzer's markers asked off (nil once they're known off).
