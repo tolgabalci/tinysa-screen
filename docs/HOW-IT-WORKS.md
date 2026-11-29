@@ -271,7 +271,8 @@ analyzer cut its sweep short, and a feeding program's pictures are all there is 
   (`Graph.markerSymbols`); two pictures in a row with them, while the app's peaks show, and those go off and the Peaks
   menu says the analyzer's markers are on. For five seconds after the app turns them off (15 through a feeder, and 10
   from a feeder's first picture), pictures still showing them are taken for the analyzer catching up; a feeder that
-  follows the choice is waited for until it says `"off"`.
+  follows the choice is waited for until it says `"off"` (10 s past that grace at most), and meanwhile the app's own
+  peaks aren't drawn, so the two never show together.
 - **The list beside the screen** (`PeakLog`): a row a peak, matched from one hold to the next by its number and place
   (2 % of the graph's width, as the numbers are kept), its level and time brought up to date while it's held, kept
   once it's gone; a peak that comes again after it went is a new row. Its CSV file is the rows as the list shows them,

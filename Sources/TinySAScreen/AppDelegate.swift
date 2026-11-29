@@ -792,9 +792,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// The hold drawn while it's on, over a spectrum (a NanoVNA's yellow trace is a measurement, not a level).
   private func peaksChanged(_ state: PeakHold.State?) {
-    let shown = Preferences.peakHold && status.instrument != .nanoVNA ? state : nil
+    let shown = Preferences.peakHold && status.instrument != .nanoVNA && !feederMarkersStillOn ? state : nil
     view.showPeaks(shown)
     peakList.update(shown)
+  }
+
+  /// A feeder that follows the window's choice still has its markers on after the window asked for none (it turns
+  /// them off within a second or two): the app's peaks wait, so the two never show together. Not for long (a feeder
+  /// whose word is late or lost), the same bound as for counting markers on the screen.
+  private var feederMarkersStillOn: Bool {
+    status.feeder != nil && status.feederMarkers == "on" && !Preferences.analyzerMarkers
+      && Date() < markersGoneBy.addingTimeInterval(10)
   }
 
   @objc func toggleFloatOnTop(_ sender: Any?) {
@@ -1332,12 +1340,25 @@ final class LinkButton: NSButton {
               labels.tag = 0
               self.choosePeaks(labels)
               say("labels chosen: peak hold \(Preferences.peakHold), analyzer markers \(Preferences.analyzerMarkers), file \(FeedMarkers.wanted ? "on" : "off")")
+              // Until the feeder says its markers are off, the app's peaks wait: never both at once.
+              var overlap = false
+              var looks = 0
+              @MainActor func watchOverlap() {
+                if self.status.feederMarkers == "on" {
+                  looks += 1
+                  if self.view.showsPeaks { overlap = true }
+                  DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { watchOverlap() }
+                } else {
+                  say("the app's peaks held back while the feeder's markers were on: \(!overlap) (\(looks) looks)")
+                }
+              }
+              watchOverlap()
               until(15, { self.status.feederMarkers == "off" && !markersShown() }) { took in
                 say("markers gone again" + (took.map { String(format: " after %.1f s", $0) } ?? " (not within 15 s)"))
                 picture("7-labels-again")
                 // Two pictures in a row more, to see the app doesn't take its peaks back off.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
-                  say("still the app's peaks: peak hold \(Preferences.peakHold) (want true), analyzer markers \(Preferences.analyzerMarkers) (want false)")
+                  say("still the app's peaks: peak hold \(Preferences.peakHold) (want true), analyzer markers \(Preferences.analyzerMarkers) (want false), drawn \(self.view.showsPeaks) (want true)")
                   // A marker turned on by a click on the picture, the feeder still saying "off" (a stand-in feeder
                   // shows one while this file is there): the app steps aside and says the analyzer's markers are on.
                   if ProcessInfo.processInfo.environment["TINYSA_SCREEN_LIVE_FED_TURN_ON"] != nil { return turnOn() }

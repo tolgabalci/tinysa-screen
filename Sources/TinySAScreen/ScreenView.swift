@@ -137,6 +137,10 @@ final class ScreenView: NSView {
   }
 
   private var peakState: PeakHold.State?
+  #if DEBUG
+    /// Whether the peak hold is shown (the live check).
+    var showsPeaks: Bool { peakState != nil }
+  #endif
 
   /// What covers the analyzer's graph now, read from its picture: the peak hold isn't drawn over its keypad (the
   /// hold isn't what that shows), and over a menu only left of it.

@@ -53,7 +53,9 @@ def wanted() -> bool:
 
 
 images = {True: open(marked, 'rb').read(), False: open(clean, 'rb').read()}
+delay = float(os.environ.get('STANDIN_DELAY', '0'))  # seconds before it follows a new choice, as a real feeder takes
 done = None
+changed = 0.0  # when the choice it hasn't followed yet came
 tell('holding', None)  # nothing done with the markers yet
 deadline = time.time() + 600
 try:
@@ -62,11 +64,13 @@ try:
             time.sleep(0.3)
             continue
         want = wanted()
-        if want != done:
-            done = want
+        if want != done and not changed:
+            changed = time.time()
+        if want != done and time.time() - changed >= delay:
+            done, changed = want, 0.0
             tell('holding', 'on' if want else 'off')
             print(time.strftime('%H:%M:%S'), 'markers', 'on' if want else 'off', flush=True)
-        put('screen.png', images[want or os.path.exists(click)])
+        put('screen.png', images[bool(done) or os.path.exists(click)])
         time.sleep(0.9)
 finally:
     tell('stopped', None)
