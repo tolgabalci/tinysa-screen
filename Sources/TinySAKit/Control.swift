@@ -47,6 +47,10 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   public var minPlaying: Double?
   public var peaks: Bool?
   public var id: String?
+  /// For recordings: the strip's other parts (as date and time), and the speed ("20×"): each shown unless false.
+  public var elapsed: Bool?
+  public var progress: Bool?
+  public var speedIndicator: Bool?
 
   public init(
     command: String, seconds: Double? = nil, output: String? = nil, scale: Int? = nil, date: Bool? = nil,

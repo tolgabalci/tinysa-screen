@@ -192,6 +192,100 @@ final class GIFTests: XCTestCase {
     }
   }
 
+  /// The speed, when it plays faster: "20×" in the language's digits, left of the date and time (and clear of the bar
+  /// and of "END OF RECORDING", stepping aside with the date where the screen is too narrow), at the strip's right
+  /// without them, and in the screen's top right corner without a strip; nothing at its own speed or turned off.
+  func testTheSpeedShowsWhenItPlaysFaster() throws {
+    XCTAssertEqual(GIFOptions(showsSpeed: true, speed: 20).speedMark, "20\u{00D7}")
+    XCTAssertEqual(GIFOptions(showsSpeed: true, speed: 2.5, locale: Locale(identifier: "de_DE")).speedMark, "2,5\u{00D7}")
+    XCTAssertEqual(GIFOptions(showsSpeed: true, speed: 1.67, locale: Locale(identifier: "en_US")).speedMark, "1.7\u{00D7}")
+    XCTAssertNil(GIFOptions(showsSpeed: true, speed: 1).speedMark)
+    XCTAssertNil(GIFOptions(showsSpeed: true, speed: 1.02).speedMark, "1× as it's written")
+    XCTAssertNil(GIFOptions(speed: 20).speedMark, "off unless asked for (the app and the command line ask)")
+
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+    let wide = try XCTUnwrap(
+      calendar.date(from: DateComponents(year: 2026, month: 9, day: 30, hour: 22, minute: 58, second: 58)))
+    for (width, clockAtTheEnd) in [(480, true), (320, false)] {
+      for scale in [1, 2] {
+        var options = GIFOptions(
+          scale: scale, showsElapsed: true, showsProgress: true, showsSpeed: true, pauseAtEnd: 3, speed: 20)
+        options.locale = Locale(identifier: "en_US")
+        options.timeZone = calendar.timeZone
+        let name = "\(width) wide at \(scale)×"
+        var strip = try XCTUnwrap(CaptionStrip(width: width * scale, scale: scale, options: options))
+        func columns(_ words: CaptionStrip.Words) -> (first: Int, last: Int) {
+          let pixels = strip.pixels(for: words)
+          let drawn = pixels.indices.filter { pixels[$0] != CaptionStrip.black }.map { $0 % (width * scale) }
+          return (drawn.min() ?? .max, drawn.max() ?? .min)
+        }
+        let playing = strip.words(Caption(clock: wide, elapsed: 30, total: 30))
+        let end = strip.words(Caption(clock: wide, elapsed: 30, total: 30, ended: true))
+        XCTAssertEqual(playing.speed, "20\u{00D7}", name)
+        XCTAssertEqual(end.speed.isEmpty, !clockAtTheEnd, "\(name): steps aside with the date")
+        let speed = columns(CaptionStrip.Words(speed: playing.speed))
+        let clock = columns(CaptionStrip.Words(right: playing.right))
+        let bar = columns(CaptionStrip.Words(left: playing.left, filled: playing.filled))
+        let ending = columns(CaptionStrip.Words(center: end.center))
+        XCTAssertLessThan(speed.last, clock.first, "\(name): the speed left of the date")
+        XCTAssertGreaterThan(clock.first - speed.last, 6 * scale, "\(name): apart as the date is from the time")
+        XCTAssertLessThan(bar.last, speed.first, "\(name): the bar left of the speed")
+        if clockAtTheEnd { XCTAssertLessThan(ending.last, speed.first, "\(name): the end left of the speed") }
+        // Pink through a second without a picture: the time, never the speed.
+        let stale = strip.pixels(for: CaptionStrip.Words(speed: playing.speed, stale: true))
+        XCTAssertFalse(stale.contains { pixel in
+          let (r, g, b) = Snapshot.rgb(pixel)
+          return Int(r) > Int(g) + 40 && Int(r) > Int(b) + 30
+        }, name)
+      }
+    }
+    // Without the date and time: at the strip's right.
+    var onlyCount = try XCTUnwrap(
+      CaptionStrip(
+        width: 480, scale: 1,
+        options: GIFOptions(showsDate: false, showsTime: false, showsElapsed: true, showsSpeed: true, speed: 20)))
+    let words = onlyCount.words(Caption(clock: wide, elapsed: 3, total: 9))
+    let pixels = onlyCount.pixels(for: CaptionStrip.Words(speed: words.speed))
+    let drawn = pixels.indices.filter { pixels[$0] != CaptionStrip.black }.map { $0 % 480 }
+    XCTAssertGreaterThan(drawn.min() ?? 0, 400, "at the right")
+    XCTAssertLessThanOrEqual(drawn.max() ?? 480, 480 - 6)
+
+    // No strip: in the graph's top right corner, left of the level labels (the test screen has no graph: 36 pixels in
+    // from the screen's right), over the screen; nothing at 1×.
+    let screen = Self.screen(blockAt: 10)
+    for scale in [1, 2] {
+      let bare = GIFOptions(scale: scale, showsDate: false, showsTime: false, showsSpeed: true, speed: 20)
+      let still = GIF.still(screen, caption: Caption(clock: wide), options: bare)
+      XCTAssertEqual(still.height, 320 * scale, "no strip")
+      let changed = still.pixels.indices.filter { i in
+        let (x, y) = (i % still.width, i / still.width)
+        return still.pixels[i] != screen.pixels[(y / scale) * 480 + x / scale]
+      }
+      XCTAssertFalse(changed.isEmpty, "the speed drawn")
+      XCTAssertGreaterThan(changed.map { $0 % still.width }.min() ?? 0, still.width - 80 * scale, "at the right")
+      XCTAssertLessThanOrEqual(changed.map { $0 % still.width }.max() ?? .max, still.width - 36 * scale, "left of the labels")
+      XCTAssertLessThan(changed.map { $0 / still.width }.max() ?? .max, 20 * scale, "at the top")
+      var plain = bare
+      plain.speed = 1
+      let big = (0..<(320 * scale)).flatMap { y in (0..<(480 * scale)).map { x in screen.pixels[(y / scale) * 480 + x / scale] } }
+      XCTAssertEqual(GIF.still(screen, caption: Caption(clock: wide), options: plain).pixels, big)
+      // In a GIF too, through every image.
+      let clip = Self.clip([(0, screen), (2, Self.screen(blockAt: 300))], end: 4)
+      let gif = try XCTUnwrap(GIF.make(clip, options: bare))
+      let decoded = try DecodedGIF(gif.data)
+      for image in decoded.images {
+        let white = image.canvas.indices.filter { i in
+          let (x, y) = (i % decoded.width, i / decoded.width)
+          let (r, g, b) = (image.canvas[i] & 0xFF, image.canvas[i] >> 8 & 0xFF, image.canvas[i] >> 16 & 0xFF)
+          return x > decoded.width - 80 * scale && x < decoded.width - 36 * scale && y < 20 * scale && r > 128 && g > 128
+            && b > 128
+        }
+        XCTAssertFalse(white.isEmpty, "the speed in the corner of each image")
+      }
+    }
+  }
+
   /// Moments a tenth of a second of playing apart, on tenths of the clock: each the frame on the screen then, and the
   /// clock's seconds on a moment.
   func testTimelineIsOnTenthsOfTheClock() {

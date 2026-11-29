@@ -21,6 +21,7 @@ struct RecordingEditor: View {
   @AppStorage(Preferences.Key.gifShowsTime) private var showsTime = true
   @AppStorage(Preferences.Key.gifShowsElapsed) private var showsElapsed = true
   @AppStorage(Preferences.Key.gifShowsProgress) private var showsProgress = true
+  @AppStorage(Preferences.Key.gifShowsSpeed) private var showsSpeed = true
   @AppStorage(Preferences.Key.gifScale) private var scale = 2
   @AppStorage(Preferences.Key.gifLoops) private var loops = true
   @AppStorage(Preferences.Key.gifPauseAtEnd) private var pauseAtEnd = 3
@@ -45,7 +46,7 @@ struct RecordingEditor: View {
   private var options: GIFOptions {
     GIFOptions(
       scale: scale, showsDate: showsDate, showsTime: showsTime, showsElapsed: showsElapsed,
-      showsProgress: showsProgress, loops: loops,
+      showsProgress: showsProgress, showsSpeed: showsSpeed, loops: loops,
       pauseAtEnd: TimeInterval(min(max(pauseAtEnd, 0), 10)), speed: model.speed,
       framesPerSecond: model.effectiveFramesPerSecond,
       peaks: model.clip.hasPeaks ? Preferences.gifPeakLook(GIFPeaks(rawValue: gifPeaks) ?? .labels) : nil)
@@ -305,6 +306,10 @@ struct RecordingEditor: View {
         Text("Plays in \(TimeText.duration(options.playingTime(of: model.trim.duration)))")
           .font(.callout)
           .foregroundStyle(.secondary)
+        Toggle("Show the speed (\(Int(max(model.speed, 2)))×)", isOn: $showsSpeed)
+          .help(
+            "When it plays faster than it happened: left of the date under the screen, or in the screen's top right "
+              + "corner when nothing is under it")
       }
       .help("How many times faster than it happened the GIF plays: a minute at 10× plays in 6 seconds")
       group("Frames a second") {

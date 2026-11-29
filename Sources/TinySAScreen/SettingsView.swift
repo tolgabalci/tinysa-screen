@@ -13,6 +13,7 @@ struct SettingsView: View {
   @AppStorage(Preferences.Key.gifShowsTime) private var showsTime = true
   @AppStorage(Preferences.Key.gifShowsElapsed) private var showsElapsed = true
   @AppStorage(Preferences.Key.gifShowsProgress) private var showsProgress = true
+  @AppStorage(Preferences.Key.gifShowsSpeed) private var showsSpeed = true
   @AppStorage(Preferences.Key.gifScale) private var scale = 2
   @AppStorage(Preferences.Key.gifLoops) private var loops = true
   @AppStorage(Preferences.Key.gifPauseAtEnd) private var pauseAtEnd = 3
@@ -40,6 +41,7 @@ struct SettingsView: View {
         Toggle("Time under the screen, to the second", isOn: $showsTime)
         Toggle("Time into the GIF and its length under the screen (0:10 / 2:30)", isOn: $showsElapsed)
         Toggle("A bar under the screen that fills as the GIF plays", isOn: $showsProgress)
+        Toggle("The speed when a GIF plays faster (20×), left of the date or in the screen's corner", isOn: $showsSpeed)
         Picker("Resolution", selection: $scale) {
           Text("Sharp: twice the screen's size").tag(2)
           Text("Small: the screen's own size").tag(1)

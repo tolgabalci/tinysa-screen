@@ -11,6 +11,9 @@ public struct GIFOptions: Hashable, Sendable {
   public var showsTime: Bool
   public var showsElapsed: Bool
   public var showsProgress: Bool
+  /// How many times faster than it happened it plays ("20×"), when that's more than once: in the strip left of the
+  /// date and time, or without a strip, in the screen's top right corner.
+  public var showsSpeed: Bool
   /// Played in a loop, or once.
   public var loops: Bool
   /// Seconds the last frame is held at the end; longer than a second, "END OF RECORDING" shows in red in the strip.
@@ -30,7 +33,7 @@ public struct GIFOptions: Hashable, Sendable {
 
   public init(
     scale: Int = 1, showsDate: Bool = true, showsTime: Bool = true, showsElapsed: Bool = false,
-    showsProgress: Bool = false, loops: Bool = true,
+    showsProgress: Bool = false, showsSpeed: Bool = false, loops: Bool = true,
     pauseAtEnd: TimeInterval = 0, speed: Double = 1, framesPerSecond: Int? = nil, peaks: PeakLook? = nil,
     locale: Locale = .current, timeZone: TimeZone = .current, comment: String? = nil
   ) {
@@ -39,6 +42,7 @@ public struct GIFOptions: Hashable, Sendable {
     self.showsTime = showsTime
     self.showsElapsed = showsElapsed
     self.showsProgress = showsProgress
+    self.showsSpeed = showsSpeed
     self.loops = loops
     self.pauseAtEnd = pauseAtEnd
     self.speed = speed
@@ -49,8 +53,20 @@ public struct GIFOptions: Hashable, Sendable {
     self.comment = comment
   }
 
-  /// The strip has something to say.
+  /// The strip has something to say. The speed alone doesn't make one: it goes on the screen then.
   public var hasCaption: Bool { showsDate || showsTime || showsElapsed || showsProgress }
+
+  /// The speed as the GIF says it ("20×", "2.5×", in the language's digits), nil when it isn't shown: turned off, or
+  /// played as it happened.
+  public var speedMark: String? {
+    let speed = (playingSpeed * 10).rounded() / 10
+    guard showsSpeed, speed != 1 else { return nil }
+    let formatter = NumberFormatter()
+    formatter.locale = locale
+    formatter.minimumFractionDigits = 0
+    formatter.maximumFractionDigits = 1
+    return (formatter.string(from: NSNumber(value: speed)) ?? String(speed)) + "\u{00D7}"
+  }
 
   /// Seconds of playing between two of its moments, and the recording's seconds between them: for every frame, a tenth
   /// of a second of the recording, or a fiftieth of a second of playing when it plays faster than five times; with
@@ -171,6 +187,13 @@ public enum GIF {
     var drawnPeaks: (drawing: Int, across: Int, pixels: [UInt32]?) = (0, canvasWidth, nil)
     let labels = LabelMemory()  // a label stays where it was from one moment to the next, where it can
     var shownPeaks: (pixels: [UInt32]?, drawing: Int, across: Int) = (nil, 0, canvasWidth)
+    // Without a strip, the speed in the screen's top right corner, over everything.
+    let corner = CaptionStrip.badgeCorner(on: frames.last?.snapshot())
+    let badge =
+      caption == nil
+      ? options.speedMark.map {
+        CaptionStrip.badge($0, scale: scale, width: canvasWidth, right: corner.right * scale, top: corner.top * scale)
+      } : nil
     for (k, event) in events.enumerated() {
       if k % 16 == 0, stop() { return nil }
       progress(Double(k) / Double(events.count))
@@ -244,6 +267,7 @@ public enum GIF {
           }
         }
       }
+      if let badge { badge.cover(&own, rows: rows, width: canvasWidth) { palette.index($0) } }
       images.append(encode(own, rows: rows, time: event.time, lzw: &lzw))
       shown = pixels
       shownFrame = event.frame
@@ -290,6 +314,11 @@ public enum GIF {
     }
     if let words = strip?.words(caption), let colors = strip?.pixels(for: words) {
       for (i, color) in colors.enumerated() { pixels[screenHeight * width + i] = color }
+    }
+    if strip == nil, let mark = options.speedMark {
+      let corner = CaptionStrip.badgeCorner(on: screen)
+      CaptionStrip.badge(mark, scale: scale, width: width, right: corner.right * scale, top: corner.top * scale)
+        .cover(&pixels, rows: 0..<screenHeight, width: width) { $0 }
     }
     return Snapshot(width: width, height: pixels.count / width, pixels: pixels)
   }

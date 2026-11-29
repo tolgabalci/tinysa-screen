@@ -46,6 +46,11 @@ enum CommandLineTool {
       --sharp             the screenshot at twice the screen's size; the default is its own size
       --no-date           no date under the screen in the GIF
       --no-time           no time under the screen in the GIF
+      --no-elapsed        no time into the GIF and its length under the screen (0:10 / 2:30)
+      --no-progress       no bar under the screen that fills as the GIF plays
+      --no-speed          no speed on a GIF that plays faster (20×): it's left of the date, or in the screen's top
+                          right corner when nothing is under the screen
+                          (a GIF says all of these unless told not to; all five off, nothing is under the screen)
       --start F --stop F  record: sweep this span while recording, and put the tinySA's own back afterwards;
                           sweep: set it. Frequencies like 902M, 2.4G, 433.92MHz or 915000000
       --keep-span         record: leave the tinySA on the span afterwards
@@ -130,6 +135,9 @@ enum CommandLineTool {
       case "--sharp": sharp = true
       case "--no-date": request.date = false
       case "--no-time": request.time = false
+      case "--no-elapsed": request.elapsed = false
+      case "--no-progress": request.progress = false
+      case "--no-speed": request.speedIndicator = false
       case "--name":
         guard let name = value() else { return fail("--name needs a name") }
         request.name = name

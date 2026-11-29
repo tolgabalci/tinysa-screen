@@ -717,8 +717,11 @@ public final class Automation: @unchecked Sendable {
   }
 
   private func save(_ clip: Clip, request: ControlRequest, to output: URL) -> ControlReply {
+    // Everything the strip can say, unless asked not to: the date, the time, how far in, the bar, the speed.
     var options = GIFOptions(
-      scale: request.scale == 1 ? 1 : 2, showsDate: request.date ?? true, showsTime: request.time ?? true)
+      scale: request.scale == 1 ? 1 : 2, showsDate: request.date ?? true, showsTime: request.time ?? true,
+      showsElapsed: request.elapsed ?? true, showsProgress: request.progress ?? true,
+      showsSpeed: request.speedIndicator ?? true)
     let source = session.status.source
     options.comment = [source.isEmpty ? nil : source, "\(Self.iso(clip.start)) to \(Self.iso(clip.end))", "tinySA Screen \(version)"]
       .compactMap { $0 }.joined(separator: " · ")

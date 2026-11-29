@@ -5,9 +5,10 @@ import Foundation
 /// The strip under the screen in a GIF: at its bottom right the date and time of each moment, as the Mac's language
 /// writes them, the day of the week first ("FRI, Nov 27, 2026") and the time to the second so it ticks as the GIF
 /// plays; at its bottom left how far into the recording the moment is, of how long it is ("0:10 / 2:30"), in a bar that
-/// fills as the GIF plays. White on black like the analyzer's own text, smoothed in a few levels; pink through a second
-/// no picture came in, and "END OF RECORDING" in red in the middle through the pause at the end. Its colours are few
-/// (the bar's square, the text's levels over what it's on), so they fit the GIF's 256 with the screen's.
+/// fills as the GIF plays; left of the date and time, how much faster than it happened the GIF plays ("20×"). White on
+/// black like the analyzer's own text, smoothed in a few levels; pink through a second no picture came in, and "END OF
+/// RECORDING" in red in the middle through the pause at the end. Its colours are few (the bar's square, the text's
+/// levels over what it's on), so they fit the GIF's 256 with the screen's.
 struct CaptionStrip {
   /// Shades of text over what it's on, from none to all.
   static let levels = 8
@@ -35,6 +36,8 @@ struct CaptionStrip {
     var left = ""
     var right = ""
     var center = ""
+    /// The speed ("20×"), white even through a second without a picture: it isn't a time.
+    var speed = ""
     var stale = false
     /// Pixels of the bar filled; nil without the bar.
     var filled: Int?
@@ -47,6 +50,10 @@ struct CaptionStrip {
   private let date: DateFormatter?
   private let time: DateFormatter?
   private let showsElapsed: Bool
+  /// The speed, and where it starts: left of the date and time as wide as they can be (so it never moves as they
+  /// tick), at the right without them.
+  private let speed: String?
+  private let speedX: CGFloat
   /// The bar's place: from the left margin, as wide as leaves room for "END OF RECORDING".
   private let bar: (x: Int, y: Int, width: Int, height: Int)?
   /// Where "END OF RECORDING" starts: in the middle, or left of there as far as the date and time may reach.
@@ -89,8 +96,16 @@ struct CaptionStrip {
     // The left needs room for the count ("0:10 / 2:30", its digits one width), and the bar around it.
     let count = showsElapsed ? Self.measure("0:00 / 0:00", font) : 0
     let left = options.showsProgress ? max(CGFloat(24 * scale), count + 2 * gap) : count
+    let mark = options.speedMark
+    speed = mark
+    var group = clock
+    if let mark {
+      // The speed and the date and time as one group at the right, as far apart as the date is from the time.
+      group += Self.measure(mark, font).rounded(.up) + (clock > 0 ? Self.measure("   ", font) : 0)
+    }
+    speedX = CGFloat(width) - margin - group
     let middle = (CGFloat(width) - ending) / 2
-    let beside = clock > 0 ? min(middle, CGFloat(width) - margin - clock - gap - ending) : middle
+    let beside = group > 0 ? min(middle, CGFloat(width) - margin - group - gap - ending) : middle
     endingHidesClock = beside - gap - margin < left
     endingX = endingHidesClock ? middle : beside
     if options.showsProgress {
@@ -139,6 +154,7 @@ struct CaptionStrip {
       left: showsElapsed ? "\(Self.duration(caption.elapsed)) / \(Self.duration(caption.total))" : "",
       right: caption.ended && endingHidesClock ? "" : text(at: caption.clock),
       center: caption.ended ? Self.ending : "", stale: caption.stale)
+    words.speed = caption.ended && endingHidesClock ? "" : speed ?? ""
     if let bar {
       let played = caption.total > 0 ? min(max(Double(caption.elapsed) / Double(caption.total), 0), 1) : 1
       words.filled = Int((played * Double(bar.width)).rounded())
@@ -174,6 +190,7 @@ struct CaptionStrip {
       (words.left, ink, left),
       (words.right, ink, { [width] textWidth in CGFloat(width) - margin - textWidth }),
       (words.center, .red, { [endingX] _ in endingX }),
+      (words.speed, .white, { [speedX] _ in speedX }),
     ]
     let top = Self.levels - 1
     for (text, partInk, x) in parts where !text.isEmpty {
@@ -185,6 +202,67 @@ struct CaptionStrip {
     }
     last = (words, pixels)
     return pixels
+  }
+
+  /// The speed on the screen when there's no strip: white on a black box in the graph's top right corner, clear of the
+  /// analyzer's level labels at its right, over the screen and its peaks; its text as the strip's.
+  struct Badge {
+    var x: Int
+    var y: Int
+    var width: Int
+    var height: Int
+    var pixels: [UInt32]
+
+    /// The badge over `rows` of a picture `width` across, each colour as `color` makes it (a palette's index, say).
+    func cover<T>(_ picture: inout [T], rows: Range<Int>, width canvas: Int, color: (UInt32) -> T) {
+      let (first, end) = (max(rows.lowerBound, y), min(rows.upperBound, y + height))
+      guard first < end else { return }  // rows below it
+      for row in first..<end {
+        let from = (row - rows.lowerBound) * canvas + x
+        let own = (row - y) * width
+        for i in 0..<width { picture[from + i] = color(pixels[own + i]) }
+      }
+    }
+  }
+
+  /// The badge for `text`, its top right corner at `right`, `top` (the picture's pixels, `canvas` across).
+  static func badge(_ text: String, scale: Int, width canvas: Int, right: Int, top: Int) -> Badge {
+    let base = CTFontCreateUIFontForLanguage(.system, CGFloat(11 * scale), nil)!
+    let descriptor = CTFontDescriptorCreateCopyWithFeature(
+      CTFontCopyFontDescriptor(base), kNumberSpacingType as CFNumber, kMonospacedNumbersSelector as CFNumber)
+    let font = CTFontCreateWithFontDescriptor(descriptor, CGFloat(11 * scale), nil)
+    let pad = 4 * scale
+    let width = min(Int(measure(text, font).rounded(.up)) + 2 * pad, canvas)
+    let height = 15 * scale
+    var coverage = [UInt8](repeating: 0, count: width * height)
+    coverage.withUnsafeMutableBytes { buffer in
+      guard
+        let context = CGContext(
+          data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+      else { return }
+      context.setShouldAntialias(true)
+      context.setShouldSmoothFonts(false)
+      context.setFillColor(gray: 1, alpha: 1)
+      context.textPosition = CGPoint(x: CGFloat(pad), y: ((CGFloat(height) - CTFontGetCapHeight(font)) / 2).rounded())
+      CTLineDraw(line(text, font), context)
+    }
+    let most = levels - 1
+    var pixels = [UInt32](repeating: black, count: width * height)
+    for i in coverage.indices {
+      let level = (Int(coverage[i]) * most + 127) / 255
+      if level > 0 { pixels[i] = blend(black, Ink.white.color, level) }
+    }
+    return Badge(x: min(max(right - width, 0), canvas - width), y: max(top, 0), width: width, height: height, pixels: pixels)
+  }
+
+  /// Where the badge goes on a screen (its top right corner, in the screen's own pixels): in the graph's top right
+  /// corner, left of the level labels, as the peak hold's box keeps clear of them; the screen's top right without a
+  /// graph to be seen.
+  static func badgeCorner(on screen: Snapshot?) -> (right: Int, top: Int) {
+    let width = screen?.width ?? 480
+    guard let screen, let graph = Graph.find(on: screen) else { return (width - 36, 2) }
+    return (graph.right - 36, graph.top + 2)
   }
 
   /// `ink` over `under`, `level` levels of the way.

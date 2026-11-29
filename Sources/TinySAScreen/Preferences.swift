@@ -13,6 +13,7 @@ enum Preferences {
     static let gifShowsTime = "gifShowsTime"
     static let gifShowsElapsed = "gifShowsElapsed"
     static let gifShowsProgress = "gifShowsProgress"
+    static let gifShowsSpeed = "gifShowsSpeed"
     static let gifLoops = "gifLoops"
     static let gifPauseAtEnd = "gifPauseAtEnd"
     static let gifScale = "gifScale"
@@ -51,6 +52,7 @@ enum Preferences {
       Key.gifShowsTime: true,
       Key.gifShowsElapsed: true,
       Key.gifShowsProgress: true,
+      Key.gifShowsSpeed: true,
       Key.gifLoops: true,
       Key.gifPauseAtEnd: 3,
       Key.gifScale: 2,
@@ -93,6 +95,7 @@ enum Preferences {
   static var gifShowsTime: Bool { defaults.bool(forKey: Key.gifShowsTime) }
   static var gifShowsElapsed: Bool { defaults.bool(forKey: Key.gifShowsElapsed) }
   static var gifShowsProgress: Bool { defaults.bool(forKey: Key.gifShowsProgress) }
+  static var gifShowsSpeed: Bool { defaults.bool(forKey: Key.gifShowsSpeed) }
   static var gifScale: Int { defaults.integer(forKey: Key.gifScale) == 1 ? 1 : 2 }
   static var gifLoops: Bool { defaults.bool(forKey: Key.gifLoops) }
   /// Seconds the last frame is held, 0 to 10.
@@ -103,8 +106,8 @@ enum Preferences {
   static var gifOptions: GIFOptions {
     GIFOptions(
       scale: gifScale, showsDate: gifShowsDate, showsTime: gifShowsTime, showsElapsed: gifShowsElapsed,
-      showsProgress: gifShowsProgress, loops: gifLoops, pauseAtEnd: TimeInterval(gifPauseAtEnd),
-      peaks: gifPeakLook(gifPeaks))
+      showsProgress: gifShowsProgress, showsSpeed: gifShowsSpeed, loops: gifLoops,
+      pauseAtEnd: TimeInterval(gifPauseAtEnd), peaks: gifPeakLook(gifPeaks))
   }
 
   /// New peak capture, as the editor last left it: a GIF's peak hold starts over where the GIF starts (none from
