@@ -164,6 +164,7 @@ enum CommandLineTool {
 
     var request = ControlRequest(command: command)
     var csv = false
+    var untilStopped = false
     var sharp = false
     var stdin = false
     var show = false
@@ -206,6 +207,7 @@ enum CommandLineTool {
         }
         request.peakHold = seconds
       case "--keep-going": request.keepGoing = true
+      case "--until-stopped" where command == "record": untilStopped = true
       case "--follow": request.follow = true
       case "--events": request.events = true
       case "--caption":
@@ -274,7 +276,12 @@ enum CommandLineTool {
       }
     }
     if command == "screenshot" { request.scale = sharp ? 2 : 1 }
-    if command == "record", request.seconds == nil { return fail("How long to record: --seconds N") }
+    if command == "record", untilStopped, request.seconds != nil {
+      return fail("--until-stopped records until Control-C: no --seconds with it")
+    }
+    if command == "record", request.seconds == nil, request.start != nil || request.stop != nil {
+      return fail("A recording with a span of its own needs --seconds N")
+    }
     if ["record-stop", "clear-peaks"].contains(command), request.id == nil { return fail("Which recording: --id ID") }
     if let seconds = request.seconds {
       switch command {
@@ -340,6 +347,11 @@ enum CommandLineTool {
     if request.name == nil { request.name = parentProgram() ?? "the command line" }
 
     if command == "peaks", request.follow == true { return followPeaks(request) }
+    // A recording on the span as it is: begun and stopped in a session of its own, so it can be stopped and saved
+    // early (Control-C), or run until stopped.
+    if command == "record", request.start == nil, request.stop == nil {
+      return recordUntilStopped(request, opened: opened)
+    }
     if command == "trace" { return traceSweeps(request, csv: csv) }
     var reply = carryOut(request)
     if opened { reply.opened = true }
@@ -369,6 +381,117 @@ enum CommandLineTool {
         app: VersionInfo(version: appVersion, build: reply.build), cli: VersionInfo(version: version, build: build))
     else { return }
     FileHandle.standardError.write(Data("tinysa-screen: \(warning)\n".utf8))
+  }
+
+  /// `record` on the span as it is: record-start in a session of its own, then record-stop once its seconds are over,
+  /// or at the first Control-C (or SIGTERM, or the input's end when it's a pipe or a terminal): the GIF saved either
+  /// way, the reply saying where it stopped. A second Control-C quits at once. Without seconds, until stopped.
+  static func recordUntilStopped(_ request: ControlRequest, opened: Bool) -> Int32 {
+    let stop = Flag()
+    let signals = [SIGINT, SIGTERM, SIGHUP].map { number -> DispatchSourceSignal in
+      signal(number, SIG_IGN)
+      let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+      source.setEventHandler {
+        if stop.isSet { exit(128 + number) }  // a second: at once
+        stop.set()
+        FileHandle.standardError.write(Data("tinysa-screen: stopping and saving (Control-C again to quit at once)\n".utf8))
+      }
+      source.resume()
+      return source
+    }
+    defer { withExtendedLifetime(signals) {} }
+    let name = request.name ?? parentProgram() ?? "the command line"
+    var opening = ControlRequest(command: "session", name: name)
+    opening.pid = getpid()
+    // The session: the open app's, or the command line's own.
+    var sessionID: String?
+    var link: ControlClient.SessionConnection?
+    var own: (session: Session, automation: Automation)?
+    do {
+      if let (first, connection) = try ControlClient.openSession(opening, timeout: 30, event: { _ in }) {
+        guard first.ok else {
+          json ? print(first.line()) : complain(first)
+          return exitStatus(first)
+        }
+        warnIfOtherCopy(first)
+        sessionID = first.session
+        link = connection
+      } else {
+        let session = Session()
+        let automation = Automation(session: session, isApp: false, version: version, build: build)
+        automation.peakSettings = { Preferences.programPeaks }
+        session.start()
+        own = (session, automation)
+        sessionID = automation.openLocalSession(name: name, pid: getpid(), purpose: nil, hold: false)
+      }
+    } catch {
+      let failure = ControlReply.failure("tinySA Screen's answer couldn't be read: \(error.localizedDescription)", code: .unanswered)
+      json ? print(failure.line()) : complain(failure)
+      return 1
+    }
+    func ask(_ request: ControlRequest) -> ControlReply {
+      var request = request
+      request.session = sessionID
+      request.name = name
+      if let own { return own.automation.handle(request) }
+      return (try? ControlClient.send(request, timeout: answerTime(request)))
+        ?? .failure("tinySA Screen closed meanwhile", code: .unanswered)
+    }
+    func end() {
+      if let own, let sessionID {
+        own.automation.closeLocalSession(sessionID, quickly: true)
+        own.session.stop()
+      } else if let sessionID {
+        var end = ControlRequest(command: "end")
+        end.session = sessionID
+        _ = try? ControlClient.send(end, timeout: 60)
+        link?.end()
+      }
+    }
+    var start = request
+    start.command = "record-start"
+    start.seconds = nil
+    start.restore = nil
+    start.id = "record"
+    let begun = ask(start)
+    guard begun.ok else {
+      end()
+      json ? print(begun.line()) : complain(begun)
+      return exitStatus(begun)
+    }
+    let began = Date()
+    // The input's end stops it too, when there is input to end (a pipe, a terminal: not /dev/null).
+    var info = stat()
+    if fstat(0, &info) == 0, isatty(0) != 0 || (info.st_mode & S_IFMT) == S_IFIFO {
+      Thread {
+        while readLine() != nil {}
+        stop.set()
+      }.start()
+    }
+    if request.seconds == nil, !json {
+      FileHandle.standardError.write(Data("tinysa-screen: recording until Control-C\n".utf8))
+    }
+    while !stop.isSet, request.seconds.map({ Date().timeIntervalSince(began) < $0 }) ?? true {
+      Thread.sleep(forTimeInterval: 0.05)
+    }
+    var stopping = ControlRequest(command: "record-stop")
+    stopping.id = begun.id
+    var reply = ask(stopping)
+    let elapsed = (Date().timeIntervalSince(began) * 10).rounded() / 10
+    if stop.isSet, reply.ok {
+      reply.notes = (reply.notes ?? [])
+        + ["Stopped at \(elapsed) s" + (request.seconds.map { ", before the \(Int($0)) s asked" } ?? "")]
+    }
+    end()
+    if opened { reply.opened = true }
+    if json {
+      print(reply.line())
+    } else if reply.ok {
+      print(describe(reply, command: "record"))
+    } else {
+      complain(reply)
+    }
+    return exitStatus(reply)
   }
 
   /// A console command's argument on its own (a number, on, off, auto): not a command.
