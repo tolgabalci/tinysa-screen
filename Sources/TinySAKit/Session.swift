@@ -8,6 +8,10 @@ public struct Status: Equatable, Sendable {
   public var source: String
   /// Why no live picture comes, shown over the picture; nil while it is live.
   public var note: String?
+  /// The note's cause in a word a program can act on (a session's analyzer.gone): "usb" (unplugged, switched off),
+  /// "lent" (to another program), "in-use" (another program has its port), "not-answering", "feeder-quiet" (the
+  /// feeding program's pictures stopped); nil while live, or when starting.
+  public var why: String?
   /// Whether clicks reach the analyzer as taps (live over USB).
   public var controllable: Bool
   /// Whether the analyzer's span can be set from here (live over USB, a tinySA Ultra: the original tinySA has two
@@ -28,11 +32,13 @@ public struct Status: Equatable, Sendable {
   public var lends: Bool
 
   public init(
-    source: String, note: String?, controllable: Bool, tunable: Bool = false, instrument: Instrument? = nil,
-    feeder: String? = nil, borrowable: Bool = false, feederMarkers: String? = nil, lends: Bool = true
+    source: String, note: String?, why: String? = nil, controllable: Bool, tunable: Bool = false,
+    instrument: Instrument? = nil, feeder: String? = nil, borrowable: Bool = false, feederMarkers: String? = nil,
+    lends: Bool = true
   ) {
     self.source = source
     self.note = note
+    self.why = note == nil ? nil : why
     self.controllable = controllable
     self.tunable = tunable
     self.instrument = instrument
@@ -104,6 +110,10 @@ public final class Session {
   var devices: @Sendable () -> [Device] = { DeviceFinder.instruments() }
   /// The other programs with a port open (others in tests).
   var portUsers: @Sendable (String) -> [String] = { PortUsers.of($0) }
+
+  /// When the latest picture came (the recorder's latest frame keeps its first time while the screen stays the same).
+  public var pictureCame: Date? { lock.locked { pictureCameAt } }
+  private var pictureCameAt: Date?
 
   /// What the window would show besides the picture, now: readable from any thread.
   public var status: Status {
@@ -470,7 +480,7 @@ public final class Session {
           publish(
             Status(
               source: deviceSource, note: "The tinySA is lent to \(request.name). Its screen comes back when it's done.",
-              controllable: false))
+              why: "lent", controllable: false))
           pause(0.5)
           continue
         }
@@ -524,7 +534,7 @@ public final class Session {
             : "The tinySA isn't on USB here")
         return
       }
-      publish(Status(source: "", note: "Connect a tinySA by USB and switch it on.", controllable: false))
+      publish(Status(source: "", note: "Connect a tinySA by USB and switch it on.", why: "usb", controllable: false))
       pause(1)
       return
     }
@@ -587,7 +597,7 @@ public final class Session {
         Status(
           source: device.product,
           note: "The tinySA doesn't answer over USB. Switch it off and on, or plug its cable in again.",
-          controllable: false))
+          why: "not-answering", controllable: false))
       pause(2)
     }
   }
@@ -596,7 +606,7 @@ public final class Session {
     let who = names.map { "another program (\($0))" } ?? "another program"
     return Status(
       source: "", note: "The tinySA is in use by \(who). Its screen shows here once that program lets go of it.",
-      controllable: false)
+      why: "in-use", controllable: false)
   }
 
   /// "v1.4-252" from "tinySA4_v1.4-252-g2b4aa51"; "v1.2.52" from a NanoVNA's "1.2.52".
@@ -674,7 +684,8 @@ public final class Session {
         endBorrow()
         return
       }
-      publish(Status(source: "", note: "The tinySA went away. Plug it in again, or switch it on.", controllable: false))
+      publish(
+        Status(source: "", note: "The tinySA went away. Plug it in again, or switch it on.", why: "usb", controllable: false))
       pause(1)
     }
   }
@@ -720,6 +731,7 @@ public final class Session {
 
   /// A frame: to the recorder, and whoever else wants frames.
   private func took(_ snapshot: Snapshot, at time: Date) {
+    lock.locked { pictureCameAt = time }
     recorder.add(snapshot, at: time)
     for handler in lock.locked({ frameHandlers.map(\.handler) }) { handler(snapshot, time) }
   }
@@ -1333,13 +1345,16 @@ public final class Session {
     }
     let name = feed.name ?? "another program"
     let note: String?
+    var why = "feeder-quiet"
     switch feed.state {
     case "lent" where feed.lentToUs && justBorrowed():
       note = nil  // back from this app in a moment: the screen shown last stays meanwhile
     case "lent":
       note = "The tinySA is lent to \(feed.program ?? "another program"). Its screen comes back when it's done."
+      why = "lent"
     case "waiting":
       note = "Waiting for the tinySA: switched off, or its USB cable out."
+      why = "usb"
     default:
       if let feedPicture, feedKeypad || Date().timeIntervalSince(feedPicture) < max(6, 3 * feedInterval) {
         note = nil
@@ -1365,7 +1380,7 @@ public final class Session {
     let lends = !(feed.pid.map { refused.contains($0) } ?? false)
     publish(
       Status(
-        source: "Pictures from \(name)", note: note, controllable: taps, feeder: name,
+        source: "Pictures from \(name)", note: note, why: why, controllable: taps, feeder: name,
         borrowable: notLending == nil && hasUltra(Date()) && (feed.state == "holding" || feed.lentToUs),
         feederMarkers: feedMarkers,
         lends: lends))

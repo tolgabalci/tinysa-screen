@@ -70,17 +70,20 @@ final class ControlTests: XCTestCase {
     var ends: [Int32] = [0, 0]
     XCTAssertEqual(pipe(&ends), 0)
     defer { close(ends[0]); close(ends[1]) }
-    let together = #"{"event":"appeared"}"# + "\n" + #"{"event":"appeared"}"# + "\n" + #"{"event":"gone"}"# + "\n"
+    let together =
+      #"{"event":"peak.appeared"}"# + "\n" + #"{"event":"peak.appeared"}"# + "\n" + #"{"event":"analyzer.gone"}"# + "\n"
     XCTAssertTrue(ControlClient.write(together, to: ends[1]))
     let reader = ControlClient.LineReader(fd: ends[0])
-    XCTAssertEqual(reader.next(timeout: 1), #"{"event":"appeared"}"#)
-    XCTAssertEqual(reader.next(timeout: 1), #"{"event":"appeared"}"#)
-    XCTAssertEqual(reader.next(timeout: 1), #"{"event":"gone"}"#)
+    XCTAssertEqual(reader.next(timeout: 1), #"{"event":"peak.appeared"}"#)
+    XCTAssertEqual(reader.next(timeout: 1), #"{"event":"peak.appeared"}"#)
+    XCTAssertEqual(reader.next(timeout: 1), #"{"event":"analyzer.gone"}"#)
     XCTAssertNil(reader.next(timeout: 0.2), "nothing more")
     // A line in pieces is waited for whole.
     XCTAssertTrue(ControlClient.write(#"{"event":"#, to: ends[1]))
-    DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { _ = ControlClient.write(#""back"}"# + "\n", to: ends[1]) }
-    XCTAssertEqual(reader.next(timeout: 2), #"{"event":"back"}"#)
+    DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) {
+      _ = ControlClient.write(#""analyzer.back"}"# + "\n", to: ends[1])
+    }
+    XCTAssertEqual(reader.next(timeout: 2), #"{"event":"analyzer.back"}"#)
   }
 
   /// Something that isn't a request gets an error, not silence.
@@ -140,6 +143,7 @@ final class ControlTests: XCTestCase {
     XCTAssertTrue(version.ok)
     XCTAssertEqual(version.version, "test")
     XCTAssertEqual(version.build, "7")
+    XCTAssertEqual(version.`protocol`, ControlReply.protocolVersion)
     for feature in ["send", "send-stdin", "screenshot-bare", "escape", "picture", "codes", "times"] {
       XCTAssertTrue(version.features?.contains(feature) == true, feature)
     }
@@ -219,7 +223,7 @@ final class ControlTests: XCTestCase {
     XCTAssertEqual(status.editing, 0)
   }
 
-  /// Replies are one line of JSON that reads back the same.
+  /// Replies are one line of JSON that reads back the same, saying what it is and when.
   func testReplyLine() throws {
     var reply = ControlReply(ok: true)
     reply.file = "/Users/me/a b.gif"
@@ -227,6 +231,11 @@ final class ControlTests: XCTestCase {
     let line = reply.line()
     XCTAssertFalse(line.contains("\n"))
     XCTAssertTrue(line.contains(#""file":"/Users/me/a b.gif""#))
-    XCTAssertEqual(try JSONDecoder().decode(ControlReply.self, from: Data(line.utf8)), reply)
+    var read = try JSONDecoder().decode(ControlReply.self, from: Data(line.utf8))
+    XCTAssertEqual(read.type, "reply")
+    XCTAssertEqual(try XCTUnwrap(read.t), Date().timeIntervalSince1970, accuracy: 5)
+    read.type = nil
+    read.t = nil
+    XCTAssertEqual(read, reply)
   }
 }

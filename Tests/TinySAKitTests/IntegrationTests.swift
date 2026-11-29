@@ -698,7 +698,7 @@ final class IntegrationTests: XCTestCase {
     let burst = try XCTUnwrap(
       reply.peaks?.first { abs(Double($0.frequency) - 902_231_000) < 100_000 }, "\(reply.peaks ?? [])")
     XCTAssertEqual(burst.held, false, "cleared, and not seen since")
-    XCTAssertEqual(try XCTUnwrap(burst.last), try XCTUnwrap(cleared.time), accuracy: 0.5, "last held as it was cleared")
+    XCTAssertEqual(try XCTUnwrap(burst.last), try XCTUnwrap(cleared.t), accuracy: 0.5, "last held as it was cleared")
     var unknown = clear
     unknown.id = "nope"
     XCTAssertEqual(automation.handle(unknown).code, "usage")
@@ -763,21 +763,32 @@ final class IntegrationTests: XCTestCase {
     follow.follow = true
     follow.events = true
     follow.peakHold = 1
+    follow.ref = "f1"
+    let asked = Date().timeIntervalSince1970 - 0.001
     let last = automation.handle(follow, cancelled: { gone.isSet }) { line in
       lines.add([line])
-      if line.event == "appeared", burst(line), !switched.isSet {
+      if line.event == "peak.appeared", burst(line), !switched.isSet {
         switched.set()
         try? self.show("screen-915.png")
       }
-      if line.event == "left", burst(line) { gone.set() }
+      if line.event == "peak.left", burst(line) { gone.set() }
       return true
     }
     let seen = lines.take()
-    XCTAssertEqual(seen.first?.event, "following")
-    let appeared = try XCTUnwrap(seen.first { $0.event == "appeared" && burst($0) }, "\(seen.map { $0.event ?? "" })")
-    let left = try XCTUnwrap(seen.first { $0.event == "left" && burst($0) }, "\(seen.map { $0.event ?? "" })")
-    XCTAssertLessThan(try XCTUnwrap(appeared.time), try XCTUnwrap(left.time))
+    // The reply first (it follows now), then its events: each with the request's ref, numbered from 1.
+    XCTAssertNil(seen.first?.event, "the reply")
+    XCTAssertEqual(seen.first?.ref, "f1")
+    XCTAssertEqual(seen.dropFirst().map(\.seq), Array(1..<seen.count).map { Optional($0) })
+    XCTAssertTrue(seen.dropFirst().allSatisfy { $0.ref == "f1" && $0.t != nil })
+    XCTAssertTrue(seen.dropFirst().allSatisfy { ($0.t ?? 0) >= asked }, "nothing dated before it was asked")
+    let appeared = try XCTUnwrap(seen.first { $0.event == "peak.appeared" && burst($0) }, "\(seen.map { $0.event ?? "" })")
+    let left = try XCTUnwrap(seen.first { $0.event == "peak.left" && burst($0) }, "\(seen.map { $0.event ?? "" })")
+    XCTAssertLessThan(try XCTUnwrap(appeared.t), try XCTUnwrap(left.t))
     XCTAssertTrue(last.ok || last.error == "Cancelled", last.error ?? "")
+    if last.ok {
+      XCTAssertEqual(last.event, "peaks.ended")
+      XCTAssertEqual(last.seq, seen.count, "numbered after the last of its lines")
+    }
 
     // In a session: its events.
     try show("screen-915-burst.png")
@@ -786,7 +797,11 @@ final class IntegrationTests: XCTestCase {
     var mine = follow
     mine.seconds = nil
     mine.session = id
-    XCTAssertEqual(automation.handle(mine).event, "following")
+    mine.ref = "f2"
+    let following = automation.handle(mine)
+    XCTAssertTrue(following.ok, following.error ?? "")
+    XCTAssertNil(following.event, "a reply")
+    XCTAssertEqual(following.ref, "f2")
     var events: [ControlReply] = []
     func waitFor(_ kind: String) -> Bool {
       let deadline = Date().addingTimeInterval(20)
@@ -797,9 +812,10 @@ final class IntegrationTests: XCTestCase {
       }
       return false
     }
-    XCTAssertTrue(waitFor("appeared"), "\(events.map { $0.event ?? "" })")
+    XCTAssertTrue(waitFor("peak.appeared"), "\(events.map { $0.event ?? "" })")
     try show("screen-915.png")
-    XCTAssertTrue(waitFor("left"), "\(events.map { $0.event ?? "" })")
+    XCTAssertTrue(waitFor("peak.left"), "\(events.map { $0.event ?? "" })")
+    XCTAssertTrue(events.allSatisfy { $0.ref == "f2" }, "the events it started carry its ref")
     var stopFollowing = mine
     stopFollowing.follow = false
     XCTAssertTrue(automation.handle(stopFollowing).ok)
@@ -849,7 +865,8 @@ final class IntegrationTests: XCTestCase {
     let borrower = try otherProcess()
     try "\(borrower.processIdentifier) tinysa.py\n".write(to: Integration.borrowFile, atomically: true, encoding: .utf8)
     let events = automation.events(for: id)
-    XCTAssertEqual(events.map(\.event), ["wanted"])
+    XCTAssertEqual(events.map(\.event), ["hold.wanted"])
+    XCTAssertNotNil(events.first?.t)
     XCTAssertEqual(events.first?.by, "program")
     XCTAssertTrue(events.first?.note?.contains("tinysa.py") == true)
     XCTAssertEqual(automation.events(for: id), [], "once")

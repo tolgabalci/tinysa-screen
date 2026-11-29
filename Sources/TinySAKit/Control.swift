@@ -120,11 +120,18 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public var from: String?
   /// A program's recording (record-start, record-stop).
   public var id: String?
-  /// When an event happened (peaks followed): seconds since 1970, to the ms.
-  public var time: Double?
-  /// The request's ref, given back; who asked for the analyzer (a "wanted" event): "window" or "program".
+  /// What the line is: "hello" (a session's first), "reply" (to a request: its ref given back) or "event" (sent of the
+  /// app's own accord, numbered by `seq` within the session, never with "ok"). Each says when, `t`: seconds since 1970,
+  /// to the ms.
+  public var type: String?
+  public var `protocol`: Int?
+  public var seq: Int?
+  public var t: Double?
+  /// The request's ref, given back (an event a request started carries its ref too); who asked for the analyzer
+  /// (hold.wanted): "window" or "program"; why an event came (analyzer.gone, session.closed).
   public var ref: String?
   public var by: String?
+  public var reason: String?
 
   // Status
   /// Whether the open app answered (or the command line alone).
@@ -163,8 +170,8 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public var pictureSeconds: Double?
 
   // Sessions
-  /// The session made (session's first line), and an event in it: "wanted" (the person at the window asks for the
-  /// analyzer back), "ended" (the hold ended by the window), "gone" and "back" (the analyzer off USB and back).
+  /// The session made (its hello), and an event (`ControlReply.events`): hold.wanted, hold.ended, analyzer.gone,
+  /// analyzer.back, peak.appeared, peak.rose, peak.left, peaks.changed, session.closed.
   public var session: String?
   public var event: String?
   /// Who holds the analyzer, when busy: the program's name and process.
@@ -217,12 +224,18 @@ public struct ControlReply: Codable, Equatable, Sendable {
     case unsupported
   }
 
-  /// One line of JSON.
+  /// The session protocol's version, in each hello: a program can tell what it talks to.
+  public static let protocolVersion = 1
+
+  /// One line of JSON: its type set (an event's, a hello's, else a reply's), its time when it has none.
   public func line() -> String {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
     var reply = self
-    if let event, Self.unasked.contains(event) {
+    let isEvent = event.map(Self.events.contains) == true
+    if reply.type == nil { reply.type = isEvent ? "event" : "reply" }
+    if reply.t == nil { reply.t = (Date().timeIntervalSince1970 * 1000).rounded() / 1000 }
+    if let event, isEvent {
       // An event isn't a reply: no "ok", so a program pairing replies with its requests never takes one for one.
       reply.ok = true
       guard let data = try? encoder.encode(reply),
@@ -241,8 +254,8 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public static func decode(_ line: String) -> ControlReply? {
     let data = Data(line.trimmingCharacters(in: .whitespaces).utf8)
     if let reply = try? JSONDecoder().decode(ControlReply.self, from: data) { return reply }
-    guard var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], object["event"] != nil,
-      object["ok"] == nil
+    guard var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+      object["event"] != nil || object["type"] as? String == "event", object["ok"] == nil
     else { return nil }
     object["ok"] = true
     return (try? JSONSerialization.data(withJSONObject: object)).flatMap {
@@ -251,7 +264,10 @@ public struct ControlReply: Codable, Equatable, Sendable {
   }
 
   /// The events a session or a stream sends of its own accord, not in reply to a request.
-  public static let unasked: Set<String> = ["wanted", "ended", "gone", "back", "appeared", "rose", "left", "peaks"]
+  public static let events: Set<String> = [
+    "hold.wanted", "hold.ended", "analyzer.gone", "analyzer.back", "peak.appeared", "peak.rose", "peak.left",
+    "peaks.changed", "peaks.ended", "session.closed",
+  ]
 }
 
 /// A program holding the analyzer, as busy names it.

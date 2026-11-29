@@ -310,11 +310,12 @@ enum CommandLineTool {
   /// Whether `--json` was asked: failures (wrong usage too) then come as JSON on the standard output.
   nonisolated(unsafe) static var json = false
 
-  /// `send --stdin`: a session. Its first line out is the session's ({"ok": true, "session": ...}, or why not); then a
-  /// request a line (a console command, or a request as JSON), a line of JSON back for each, in order, until the input
-  /// ends, and events as lines of their own ({"event": "wanted"}, "ended", "gone", "back"). Through the open app,
-  /// named in its window, holding the analyzer with --hold; without it, the command line's own session, kept for the
-  /// whole input, let go of when it ends or the program is stopped. Its end commands (on-end) are sent as it ends.
+  /// `send --stdin`: a session. Its first line out is its hello ({"type": "hello", "protocol": 1, "session": ...}), or
+  /// a reply saying why there's none; then a request a line (a console command, or a request as JSON), a reply for
+  /// each ({"type": "reply", "ref": ...}), and events as lines of their own ({"type": "event", "event": "hold.wanted",
+  /// "seq": 1}: hold.ended, analyzer.gone, analyzer.back, peaks followed). Through the open app, named in its window,
+  /// holding the analyzer with --hold; without it, the command line's own session, kept for the whole input, let go of
+  /// when it ends or the program is stopped. Its end commands (on-end) are sent as it ends.
   static func stdinSession(_ options: ControlRequest, opened: Bool) -> Int32 {
     let name = options.name ?? "the command line"
     let out = Printer()
@@ -374,20 +375,18 @@ enum CommandLineTool {
         sessionID = localID
         localEnd.set { automation.closeLocalSession(localID, quickly: interrupted.isSet) }
         ownSession.set(session)
-        var line = ControlReply(ok: true)
-        line.session = "local"
-        line.app = false
+        var line = automation.hello(session: "local")
         line.holder = Holder(name: name, pid: getpid(), purpose: options.purpose)
         out.line(line)
-        // The analyzer going off USB and coming back, as events.
+        // Its events (peaks it follows), and the analyzer going off USB and coming back, numbered as the app's are.
         let watchID = sessionID
         let watcher = Thread {
           var watch = PictureWatch()
+          var numbers = EventNumbers()
           while !interrupted.isSet {
-            // Its events (peaks it follows), as the app sends a session's.
-            if let watchID { for event in automation.events(for: watchID) { out.line(event) } }
-            if let event = watch.event(picture: session.status.note == nil, note: session.status.note) {
-              out.line(event)
+            if let watchID { for event in automation.events(for: watchID) { out.line(numbers.next(event)) } }
+            if let event = watch.event(session.status, newest: session.pictureCame, span: { automation.spanOnScreenNow() }) {
+              out.line(numbers.next(event))
             }
             Thread.sleep(forTimeInterval: 0.1)
           }
@@ -490,8 +489,10 @@ enum CommandLineTool {
     let say: @Sendable (ControlReply) -> Void = { line in
       if json {
         print(line.line())
-      } else if let text = followText(line) {
-        print(text)
+      } else if let text = line.ok && line.event == nil
+        ? "Following the peaks (Control-C to stop)…" : followText(line)
+      {
+        print(text)  // the reply first: it follows now
       }
       fflush(stdout)
     }
@@ -526,19 +527,18 @@ enum CommandLineTool {
     guard line.ok else { return "tinySA Screen: \(line.error ?? "failed")" }
     let clock = DateFormatter()
     clock.dateFormat = "HH:mm:ss"
-    let when = line.time.map { clock.string(from: Date(timeIntervalSince1970: $0)) } ?? clock.string(from: Date())
+    let when = line.t.map { clock.string(from: Date(timeIntervalSince1970: $0)) } ?? clock.string(from: Date())
     func peak(_ peak: PeakReading) -> String {
       String(format: "%d  %.3f MHz  %.1f dBm", peak.number ?? 0, Double(peak.frequency) / 1e6, peak.level)
     }
     switch line.event {
-    case "following": return "Following the peaks (Control-C to stop)…"
-    case "end": return nil
-    case "peaks":
+    case "peaks.changed":
       let peaks = line.peaks ?? []
       return peaks.isEmpty ? "\(when)  none held" : "\(when)  " + peaks.map(peak).joined(separator: "   ")
-    case let kind?:
+    case let name? where name.hasPrefix("peak."):
+      let kind = String(name.dropFirst("peak.".count))
       return line.peaks.map { "\(when)  \(kind.padding(toLength: 8, withPad: " ", startingAt: 0))  " + $0.map(peak).joined() }
-    case nil: return nil
+    default: return nil  // peaks.ended, and nothing new
     }
   }
 

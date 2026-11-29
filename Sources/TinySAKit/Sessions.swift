@@ -187,7 +187,10 @@ public final class Sessions: @unchecked Sendable {
   func entry(_ id: UUID) -> Entry? { lock.locked { entries[id] } }
 
   /// An event for a session, sent on its connection (peaks it follows, say).
+  /// An event for a session to send, dated now unless it says when it happened.
   func queue(_ event: ControlReply, for id: UUID) {
+    var event = event
+    if event.t == nil { event.t = Automation.seconds(Date()) }
     lock.locked { entries[id]?.events.append(event) }
   }
 
@@ -219,7 +222,8 @@ public final class Sessions: @unchecked Sendable {
     _ = update(holder.id) { entry in
       entry.wanted = entry.wanted ?? Date()
       var event = ControlReply(ok: true)
-      event.event = "wanted"
+      event.event = "hold.wanted"
+      event.t = Automation.seconds(Date())
       event.by = "window"
       event.note = "The person at tinySA Screen's window asks for the tinySA back: let go of it (end the hold) at the next safe point"
       entry.events.append(event)
@@ -236,7 +240,8 @@ public final class Sessions: @unchecked Sendable {
       entry.ended = true
       lines = entry.onEnd
       var event = ControlReply(ok: true)
-      event.event = "ended"
+      event.event = "hold.ended"
+      event.t = Automation.seconds(Date())
       event.note = "The person at tinySA Screen's window took the tinySA back: the hold is over"
       entry.events.append(event)
     }

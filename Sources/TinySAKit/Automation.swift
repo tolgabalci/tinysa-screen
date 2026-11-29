@@ -158,9 +158,13 @@ public final class Automation: @unchecked Sendable {
     private var tally = PeakTally()
     private var lastHeld: [PeakTally.Entry]?
 
-    init(hold: PeakHold, events: Bool) {
+    /// The ref of the request that started it: on each of its lines.
+    let ref: String?
+
+    init(hold: PeakHold, events: Bool, ref: String?) {
       self.hold = hold
       self.events = events
+      self.ref = ref
     }
 
     /// The lines for the hold as it is from `time` on: a peak's each (appeared, rose, left) with events, else the held
@@ -171,8 +175,9 @@ public final class Automation: @unchecked Sendable {
         if events {
           return happened.map { event in
             var line = ControlReply(ok: true)
-            line.event = event.kind.rawValue
-            line.time = Automation.seconds(event.time)
+            line.event = "peak.\(event.kind.rawValue)"
+            line.t = Automation.seconds(event.time)
+            line.ref = ref
             line.peaks = [Automation.reading(event.peak)]
             return line
           }
@@ -181,8 +186,9 @@ public final class Automation: @unchecked Sendable {
         guard held != lastHeld else { return [] }
         lastHeld = held
         var line = ControlReply(ok: true)
-        line.event = "peaks"
-        line.time = Automation.seconds(time)
+        line.event = "peaks.changed"
+        line.t = Automation.seconds(time)
+        line.ref = ref
         line.peaks = held.map(Automation.reading)
         return [line]
       }
@@ -214,47 +220,49 @@ public final class Automation: @unchecked Sendable {
     let hold = PeakHold()
     hold.window = request.peakHold.map { $0 > 0 ? $0 : nil } ?? settings.window  // the window's period, so peaks leave
     hold.peakCount = request.count.map { min(max($0, 1), 9) } ?? settings.count
-    let followed = Following(hold: hold, events: request.events == true)
+    let followed = Following(hold: hold, events: request.events == true, ref: request.ref)
     if let mine {
       stopFollowing(mine)
       hold.onChange = { [weak self] state, time in
         for line in followed.lines(state, at: time ?? Date()) { self?.sessions.queue(line, for: mine) }
       }
       acquireLive()  // until it stops following
-      followed.token = feed(hold)
+      followed.token = feed(hold, from: Date())
       lock.locked { following[mine] = followed }
-      var reply = ControlReply(ok: true)
-      reply.event = "following"
-      return reply
+      return ControlReply(ok: true)  // its lines come as the session's events
     }
     // Alone: the lines sent from here, in order, as they come.
     acquireLive()
     defer { releaseLive() }
     let queue = LineQueue()
     hold.onChange = { state, time in queue.add(followed.lines(state, at: time ?? Date())) }
-    let token = feed(hold)
+    let token = feed(hold, from: Date())
     defer { session.removeFrameHandler(token) }
+    // The reply first (it follows now), then its lines as events, numbered as a session's are, then peaks.ended.
     var first = ControlReply(ok: true)
-    first.event = "following"
+    first.ref = request.ref
     guard send(first) else { return .failure("Cancelled") }
+    var numbers = EventNumbers()
     let end = request.seconds.map { Date().addingTimeInterval($0) }
     while !cancelled(), end.map({ Date() < $0 }) ?? true {
-      for line in queue.take() where !send(line) { return .failure("Cancelled") }
+      for line in queue.take() where !send(numbers.next(line)) { return .failure("Cancelled") }
       Thread.sleep(forTimeInterval: 0.1)
     }
-    for line in queue.take() { _ = send(line) }
+    for line in queue.take() { _ = send(numbers.next(line)) }
     var last = ControlReply(ok: true)
-    last.event = "end"
-    last.time = Self.seconds(Date())
-    return last
+    last.event = "peaks.ended"
+    last.ref = request.ref
+    return numbers.next(last)
   }
 
   /// Feeds a hold the screen as it is now, then every frame after it, in order and none missed: the frames asked for
-  /// first, then the latest picture unless a newer frame came meanwhile (dated `from` at the earliest). The frames'
-  /// token, to stop.
+  /// first, then the latest picture unless a newer frame came meanwhile (each dated `from` at the earliest: the screen
+  /// as it was when asked counts from then). The frames' token, to stop.
   private func feed(_ hold: PeakHold, from start: Date? = nil) -> UUID {
     let order = FrameOrder()
-    let token = session.onFrame { snapshot, time in order.next(time) { hold.add(snapshot, at: time) } }
+    let token = session.onFrame { snapshot, time in
+      order.next(time) { hold.add(snapshot, at: max(time, start ?? time)) }
+    }
     if let (snapshot, time) = session.recorder.latestSnapshot() {
       order.next(time) { hold.add(snapshot, at: max(time, start ?? time)) }
     }
@@ -419,17 +427,20 @@ public final class Automation: @unchecked Sendable {
     } else {
       sessions.add(entry)
     }
-    var first = ControlReply(ok: true)
-    first.session = id.uuidString
+    var first = hello(session: id.uuidString)
     first.holder = entry.holder
-    first.app = isApp
     var watch = PictureWatch()
+    var numbers = EventNumbers()
     if send(first) {
-      while !cancelled() {
+      events: while !cancelled() {
         syncHold()  // the window may have ended the hold
         noteBorrower(for: id)
-        for event in sessions.takeEvents(id) where !send(event) { break }
-        if let event = watch.event(picture: session.status.note == nil, note: session.status.note), !send(event) { break }
+        for event in sessions.takeEvents(id) where !send(numbers.next(event)) { break events }
+        if let event = watch.event(session.status, newest: session.pictureCame, span: { self.spanOnScreenNow() }),
+          !send(numbers.next(event))
+        {
+          break
+        }
         Thread.sleep(forTimeInterval: 0.1)
       }
     }
@@ -450,8 +461,21 @@ public final class Automation: @unchecked Sendable {
     // while another program uses it).
     if request.closeAtEnd == true, sessions.all.isEmpty, recordingsNow.isEmpty { _ = onClose?() }
     var last = ControlReply(ok: true)
-    last.event = "closed"
-    return last
+    last.event = "session.closed"
+    last.reason = "ended"
+    return numbers.next(last)
+  }
+
+  /// A session's first line: what it talks to (the protocol's version, the app's), and the session made.
+  public func hello(session: String) -> ControlReply {
+    var line = ControlReply(ok: true)
+    line.type = "hello"
+    line.`protocol` = ControlReply.protocolVersion
+    line.version = version
+    line.build = build
+    line.app = isApp
+    line.session = session
+    return line
   }
 
   /// A session the command line keeps itself (no app open): registered as the app registers one, so its purpose, end
@@ -472,13 +496,13 @@ public final class Automation: @unchecked Sendable {
   /// Programs that asked to borrow the analyzer, told to each session holding it once each: (process, session).
   private var borrowersTold: Set<String> = []
 
-  /// A program asking to borrow the analyzer while this session holds it: a "wanted" event, by a program, once.
+  /// A program asking to borrow the analyzer while this session holds it: a hold.wanted event, by a program, once.
   private func noteBorrower(for id: UUID) {
     guard let holder = sessions.holder, holder.id == id, let borrower = BorrowRequest.current() else { return }
     let key = "\(borrower.pid) \(id)"
     guard lock.locked({ borrowersTold.insert(key).inserted }) else { return }
     var event = ControlReply(ok: true)
-    event.event = "wanted"
+    event.event = "hold.wanted"
     event.by = "program"
     event.note = "\(borrower.name) (process \(borrower.pid)) asks to borrow the tinySA: it waits while you hold it"
     sessions.queue(event, for: id)
@@ -560,6 +584,7 @@ public final class Automation: @unchecked Sendable {
     reply.app = isApp
     reply.version = version
     reply.build = build
+    reply.`protocol` = ControlReply.protocolVersion
     reply.features = Self.features
     return reply
   }
@@ -872,7 +897,7 @@ public final class Automation: @unchecked Sendable {
     for recording in recordings { recording.hold?.reset() }
     followed?.hold.reset()
     var reply = ControlReply(ok: true)
-    reply.time = Self.seconds(Date())
+    reply.t = Self.seconds(Date())
     return reply
   }
 
@@ -1234,6 +1259,15 @@ public final class Automation: @unchecked Sendable {
   // MARK: Helpers
 
   /// The span a screen's labels say ("START 902.000000MHz … STOP 928.000000MHz"), or nil when they can't be read.
+  /// The span on the screen now (its labels read): for analyzer.back, so given up after `budget` seconds (a new
+  /// process's first read can take long) rather than hold up the session's other events.
+  public func spanOnScreenNow(budget: TimeInterval = 1.5) -> SweepRange? {
+    guard let latest = session.recorder.latestSnapshot() else { return nil }
+    let read = SpanRead()
+    Thread { read.finish(Self.spanOnScreen(latest)) }.start()
+    return read.wait(until: Date().addingTimeInterval(budget))
+  }
+
   public static func spanOnScreen(_ latest: (snapshot: Snapshot, time: Date)?) -> SweepRange? {
     guard let latest, let graph = Graph.find(on: latest.snapshot), let scale = GraphScale.read(graph, on: latest.snapshot)
     else { return nil }
@@ -1379,25 +1413,37 @@ extension ControlReply: Error {}
 public struct PictureWatch: Sendable {
   private var seen = false
   private var gone = false
+  /// When the picture stopped: analyzer.back waits for a picture after it.
+  public private(set) var goneSince: Date?
 
   public init() {}
 
-  /// The event for the picture as it is now (coming, or not and why), if there is one.
-  public mutating func event(picture: Bool, note: String?) -> ControlReply? {
-    if picture {
+  /// The event for the picture as it is now, if there is one: analyzer.gone with why it stopped (`Status.why`) and the
+  /// note the window shows; analyzer.back, once a picture came after it went (`newest`, when the latest came: a
+  /// feeder's last picture from before can make the window look live a moment early), with where the picture comes
+  /// from and the span (`span`, asked only then).
+  public mutating func event(
+    _ status: Status, newest: Date? = nil, span: () -> SweepRange? = { nil }
+  ) -> ControlReply? {
+    if status.note == nil {
       seen = true
       guard gone else { return nil }
+      if let goneSince, let newest, newest <= goneSince { return nil }
       gone = false
       var event = ControlReply(ok: true)
-      event.event = "back"
+      event.event = "analyzer.back"
       event.note = "The tinySA is back"
+      event.source = status.source.isEmpty ? nil : status.source
+      event.sweep = span()
       return event
     }
     guard seen, !gone else { return nil }
     gone = true
+    goneSince = Date()
     var event = ControlReply(ok: true)
-    event.event = "gone"
-    event.note = note
+    event.event = "analyzer.gone"
+    event.note = status.note
+    event.reason = status.why ?? "other"
     return event
   }
 }
@@ -1444,5 +1490,36 @@ final class LineQueue: @unchecked Sendable {
       defer { lines.removeAll() }
       return lines
     }
+  }
+}
+
+/// A session's events numbered as they go out (`seq`, from 1): a program sees one missed, or out of order.
+public struct EventNumbers: Sendable {
+  private var last = 0
+
+  public init() {}
+
+  public mutating func next(_ event: ControlReply) -> ControlReply {
+    var event = event
+    last += 1
+    event.seq = last
+    return event
+  }
+}
+
+/// A span read on a thread of its own, waited for until a deadline.
+final class SpanRead: @unchecked Sendable {
+  private let lock = NSLock()
+  private var span: SweepRange?
+  private let done = DispatchSemaphore(value: 0)
+
+  func finish(_ span: SweepRange?) {
+    lock.locked { self.span = span }
+    done.signal()
+  }
+
+  func wait(until deadline: Date) -> SweepRange? {
+    guard done.wait(timeout: .now() + max(deadline.timeIntervalSinceNow, 0)) == .success else { return nil }
+    return lock.locked { span }
   }
 }

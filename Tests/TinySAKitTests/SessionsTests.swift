@@ -33,13 +33,16 @@ final class SessionsTests: XCTestCase {
     XCTAssertEqual(sessions.holder?.holder, Holder(name: "record.py", pid: 8, purpose: "step 3 of 9"))
     XCTAssertEqual(sessions.askHolderToLetGo()?.name, "record.py")
     XCTAssertNotNil(sessions.holder?.wanted)
-    XCTAssertEqual(sessions.takeEvents(holder.id).map(\.event), ["wanted"])
+    let wanted = sessions.takeEvents(holder.id)
+    XCTAssertEqual(wanted.map(\.event), ["hold.wanted"])
+    XCTAssertEqual(wanted.first?.by, "window")
+    XCTAssertEqual(try XCTUnwrap(wanted.first?.t), Date().timeIntervalSince1970, accuracy: 5, "dated as it happened")
     XCTAssertEqual(sessions.takeEvents(holder.id), [], "taken once")
     let ended = sessions.endHold()
     XCTAssertEqual(ended?.holder.name, "record.py")
     XCTAssertEqual(ended?.onEnd, ["menu 1"])
     XCTAssertNil(sessions.holder, "the window ended it: nobody holds the analyzer")
-    XCTAssertEqual(sessions.takeEvents(holder.id).map(\.event), ["ended"])
+    XCTAssertEqual(sessions.takeEvents(holder.id).map(\.event), ["hold.ended"])
     XCTAssertEqual(sessions.remove(holder.id), [], "its end commands were sent when the window ended it")
     XCTAssertEqual(sessions.remove(looker.id), [])
     XCTAssertTrue(sessions.all.isEmpty)
@@ -271,6 +274,12 @@ final class SessionsTests: XCTestCase {
     let events = EventBox()
     let opened = try XCTUnwrap(try ControlClient.openSession(request, path: path, timeout: 5) { events.add($0) })
     XCTAssertTrue(opened.first.ok, opened.first.error ?? "")
+    // Its hello: what it talks to.
+    XCTAssertEqual(opened.first.type, "hello")
+    XCTAssertEqual(opened.first.`protocol`, ControlReply.protocolVersion)
+    XCTAssertEqual(opened.first.version, "test")
+    XCTAssertEqual(opened.first.app, true)
+    XCTAssertNotNil(opened.first.t)
     let id = try XCTUnwrap(opened.first.session)
     XCTAssertEqual(opened.first.holder, Holder(name: "record.py", pid: 42, purpose: "a test run"))
     XCTAssertEqual(automation.sessions.holder?.name, "record.py")
@@ -292,9 +301,13 @@ final class SessionsTests: XCTestCase {
     XCTAssertEqual(try ControlClient.send(onEnd, path: path, timeout: 5)?.ok, true)
     // The window asks for it back, then ends the hold: events in the session.
     automation.sessions.askHolderToLetGo()
-    XCTAssertTrue(events.wait(for: "wanted", timeout: 3))
+    XCTAssertTrue(events.wait(for: "hold.wanted", timeout: 3))
     XCTAssertEqual(automation.sessions.endHold()?.onEnd, ["menu 1"])
-    XCTAssertTrue(events.wait(for: "ended", timeout: 3))
+    XCTAssertTrue(events.wait(for: "hold.ended", timeout: 3))
+    // Events as events: typed, numbered in order from 1, dated, with no "ok" on the wire.
+    XCTAssertEqual(events.all.map(\.type), ["event", "event"])
+    XCTAssertEqual(events.all.map(\.seq), [1, 2])
+    XCTAssertTrue(events.all.allSatisfy { $0.t != nil })
     var after = ControlRequest(command: "escape")
     after.session = id
     XCTAssertEqual(try ControlClient.send(after, path: path, timeout: 5)?.code, "held")
@@ -307,20 +320,36 @@ final class SessionsTests: XCTestCase {
 
   /// From a program's trial: a setting read back (its usage, then its value) is a reply, the usage alone a refusal;
   /// events carry no "ok" (a program pairing replies by order mustn't take one for a reply), replies do, with the
-  /// request's id; a purpose needs words; the analyzer is back only after it was gone, never as a session opens.
-  func testWhatAProgramsTrialFound() {
+  /// request's ref; each line says what it is (`type`) and when (`t`); a purpose needs words; the analyzer is back
+  /// only after it was gone, never as a session opens, and gone says why.
+  func testWhatAProgramsTrialFound() throws {
     XCTAssertNil(AnalyzerConsole.refusal("usage: rbw 0.2..850|auto\n300kHz", to: "rbw"), "rbw read back")
     XCTAssertNil(AnalyzerConsole.refusal("usage: sweeptime 0.003..60\r\n0.535", to: "sweeptime"))
     XCTAssertEqual(AnalyzerConsole.refusal("usage: rbw 0.2..850|auto", to: "rbw 9999")?.code, .refused)
     XCTAssertEqual(AnalyzerConsole.refusal("keypad active", to: "sweeptime")?.code, .keypad)
 
+    func object(_ line: ControlReply) throws -> [String: Any] {
+      try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(line.line().utf8)) as? [String: Any])
+    }
     var event = ControlReply(ok: true)
-    event.event = "back"
+    event.event = "analyzer.back"
     event.note = "The tinySA is back"
-    XCTAssertEqual(event.line(), #"{"event":"back","note":"The tinySA is back"}"#)
-    var following = ControlReply(ok: true)
-    following.event = "following"
-    XCTAssertTrue(following.line().contains(#""ok":true"#), "a reply, not an event")
+    event.seq = 3
+    let sent = try object(event)
+    XCTAssertNil(sent["ok"], "an event isn't a reply")
+    XCTAssertEqual(sent["type"] as? String, "event")
+    XCTAssertEqual(sent["seq"] as? Int, 3)
+    XCTAssertEqual(try XCTUnwrap(sent["t"] as? Double), Date().timeIntervalSince1970, accuracy: 5)
+    XCTAssertEqual(ControlReply.decode(event.line())?.event, "analyzer.back", "read back without its ok")
+    var reply = ControlReply(ok: true)
+    reply.ref = "s7"
+    let answered = try object(reply)
+    XCTAssertEqual(answered["type"] as? String, "reply")
+    XCTAssertEqual(answered["ok"] as? Bool, true)
+    XCTAssertEqual(answered["ref"] as? String, "s7")
+    var dated = ControlReply(ok: true)
+    dated.t = 1_795_000_123.456
+    XCTAssertEqual(try object(dated)["t"] as? Double, 1_795_000_123.456, "a line's own time kept")
 
     let automation = Automation(session: Session(), isApp: false, version: "test")
     var asked = ControlRequest(command: "version")
@@ -341,12 +370,28 @@ final class SessionsTests: XCTestCase {
     automation.closeLocalSession(id)
 
     var watch = PictureWatch()
-    XCTAssertNil(watch.event(picture: false, note: "Starting…"), "no picture yet as it opens: not gone")
-    XCTAssertNil(watch.event(picture: true, note: nil), "the first picture: not back")
-    XCTAssertEqual(watch.event(picture: false, note: "The tinySA went away")?.event, "gone")
-    XCTAssertNil(watch.event(picture: false, note: "The tinySA went away"), "once")
-    XCTAssertEqual(watch.event(picture: true, note: nil)?.event, "back")
-    XCTAssertNil(watch.event(picture: true, note: nil))
+    let live = Status(source: "tinySA ULTRA+ ZS406 · v1.4-252", note: nil, why: "usb", controllable: true)
+    XCTAssertNil(live.why, "no why while live")
+    let away = Status(source: "", note: "The tinySA went away. Plug it in again, or switch it on.", why: "usb", controllable: false)
+    XCTAssertNil(watch.event(Status(source: "", note: "Starting…", controllable: false)), "no picture yet: not gone")
+    XCTAssertNil(watch.event(live), "the first picture: not back")
+    let gone = try XCTUnwrap(watch.event(away))
+    XCTAssertEqual(gone.event, "analyzer.gone")
+    XCTAssertEqual(gone.reason, "usb")
+    XCTAssertEqual(gone.note, away.note)
+    XCTAssertNil(watch.event(away), "once")
+    XCTAssertNil(watch.event(live, newest: Date().addingTimeInterval(-10)), "live again, but no picture since: not yet")
+    let back = try XCTUnwrap(watch.event(live, newest: Date().addingTimeInterval(1)) {
+      SweepRange(start: 902_000_000, stop: 928_000_000)
+    })
+    XCTAssertEqual(back.event, "analyzer.back")
+    XCTAssertEqual(back.source, live.source)
+    XCTAssertEqual(back.sweep, SweepRange(start: 902_000_000, stop: 928_000_000))
+    XCTAssertNil(watch.event(live))
+    let lent = Status(source: "", note: "The tinySA is lent to tinysa.py.", why: "lent", controllable: false)
+    XCTAssertEqual(watch.event(lent)?.reason, "lent")
+    XCTAssertNotNil(watch.event(live))
+    XCTAssertEqual(watch.event(Status(source: "", note: "Something new", controllable: false))?.reason, "other")
   }
 
   /// The app quitting: every session ended, its end commands taken once (its own end then sends nothing twice), the
@@ -412,6 +457,7 @@ private final class EventBox: @unchecked Sendable {
   private let lock = NSLock()
   private var events: [ControlReply] = []
   func add(_ event: ControlReply) { lock.locked { events.append(event) } }
+  var all: [ControlReply] { lock.locked { events } }
   func wait(for name: String, timeout: TimeInterval) -> Bool {
     let deadline = Date().addingTimeInterval(timeout)
     while Date() < deadline {
