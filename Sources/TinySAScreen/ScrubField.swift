@@ -72,6 +72,7 @@ struct ScrubField: NSViewRepresentable {
 
     func controlTextDidChange(_ notification: Notification) {
       guard let field = notification.object as? NSTextField else { return }
+      typed = true  // typed again after Return, in the same editing session, counts too
       parent.text = field.stringValue
     }
 

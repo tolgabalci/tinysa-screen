@@ -161,6 +161,48 @@
           }
         ),
         (
+          // Typed as a person types: Start 900 ⏎, then 910 ⏎ in the same box, then 777 ⎋; a 1 GHz width typed near the
+          // top of the range. The picker stays open: Return and Escape go to the box, not to Set and Cancel.
+          "18-typed",
+          {
+            model.setSpan(902_000_000, 928_000_000)
+            model.zoomToSpan()
+            let start = boxes()[0]
+            picker.window.makeFirstResponder(start)
+            @MainActor func type(_ text: String, then key: UInt16) {
+              guard let editor = start.currentEditor() as? NSTextView else { return print("Start has no editor") }
+              editor.selectAll(nil)
+              editor.insertText(text, replacementRange: editor.selectedRange())
+              let character = key == 53 ? "\u{1b}" : "\r"
+              if let press = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: picker.window.windowNumber, context: nil, characters: character,
+                charactersIgnoringModifiers: character, isARepeat: false, keyCode: key)
+              {
+                let taken = picker.window.performKeyEquivalent(with: press)
+                print("Typed \(text), \(key == 53 ? "Escape" : "Return") taken by the box: \(taken); span \(model.span.label), box \(editor.string), picker open \(SpanPickerWindow.shown != nil)")
+              }
+            }
+            type("900", then: 36)
+            type("910", then: 36)
+            type("777", then: 53)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+              print("After Escape: span \(model.span.label) (want 910–928 MHz), box \(start.stringValue) (want 910 MHz)")
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            model.setSpan(5_800_000_000, 5_900_000_000)
+            let width = boxes()[3]
+            picker.window.makeFirstResponder(width)
+            if let editor = width.currentEditor() as? NSTextView {
+              editor.selectAll(nil)
+              editor.insertText("1000", replacementRange: editor.selectedRange())
+              picker.window.makeFirstResponder(nil)
+            }
+            print("Width 1000 typed near the top: \(model.span.label) (want 5000–6000 MHz)")
+            }
+          }
+        ),
+        (
           "12-band-list",
           {
             BandListWindow.shared.show(device: device)

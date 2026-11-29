@@ -151,12 +151,13 @@ final class SpanModel: ObservableObject {
   }
 
   /// The span `width` wide around its centre (moved along to stay in the analyzer's range), the chart showing it.
-  func setWidth(_ width: Int64) {
+  /// `pointer`: chosen with the pointer (a width button), which sets typing in a box aside; typed, it doesn't.
+  func setWidth(_ width: Int64, pointer: Bool = true) {
     let wide = min(max(width, 1), device.high - device.low)
     let from = min(max((start + stop) / 2 - wide / 2, device.low), device.high - wide)
     setSpan(from, from + wide)
     zoomToSpan()
-    pointerMoved()
+    if pointer { pointerMoved() }
   }
 
   /// A box dragged `dx` points from where its drag began (`origin`, the span then): Start or Stop moves its end, Center
@@ -171,7 +172,8 @@ final class SpanModel: ObservableObject {
     let scale = FrequencyScale(low: view.low, high: view.high, width: 900)
     func moved(_ hertz: Int64) -> Int64 {
       let to = scale.hertz(scale.x(Double(hertz)) + dx * pace)
-      return scale.rounded(min(max(to.isFinite ? to : 0, Double(device.low)), Double(device.high)))
+      let finite = to.isFinite ? to : dx > 0 ? Double(device.high) : Double(device.low)
+      return scale.rounded(min(max(finite, Double(device.low)), Double(device.high)))
     }
     switch field {
     case .start:
@@ -715,11 +717,12 @@ struct SpanPicker: View {
     case .start: model.setSpan(hertz, max(model.stop, hertz + 1))
     case .stop: model.setSpan(min(model.start, hertz - 1), hertz)
     case .centre:
-      let half = (model.stop - model.start) / 2
-      model.setSpan(hertz - half, hertz + half)
+      // The width kept: moved along to stay in the analyzer's range, as a width button does.
+      let wide = model.stop - model.start
+      let from = min(max(hertz - wide / 2, model.device.low), model.device.high - wide)
+      model.setSpan(from, from + wide)
     case .width:
-      let centre = (model.start + model.stop) / 2
-      model.setSpan(centre - hertz / 2, centre + hertz / 2)
+      model.setWidth(hertz, pointer: false)
     }
     fill()
   }
@@ -1126,6 +1129,20 @@ struct SpanChart: View {
   }
 }
 
+/// The picker's window: Return and Escape go to a box being typed in (Return uses what's typed and stays, Escape puts
+/// the box back) before its buttons take them as Set and Cancel, whichever way AppKit offers keys first.
+final class PickerWindow: NSWindow {
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    let keys = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function])
+    let returnOrEscape = [36, 76, 53].contains(event.keyCode)  // Return, Enter, Escape
+    if keys.isEmpty, returnOrEscape, let editor = firstResponder as? NSTextView, editor.isFieldEditor {
+      editor.doCommand(by: event.keyCode == 53 ? #selector(NSResponder.cancelOperation(_:)) : #selector(NSResponder.insertNewline(_:)))
+      return true
+    }
+    return super.performKeyEquivalent(with: event)
+  }
+}
+
 /// The span picker's window: one at a time, over the app's window.
 @MainActor
 final class SpanPickerWindow: NSObject, NSWindowDelegate {
@@ -1167,13 +1184,15 @@ final class SpanPickerWindow: NSObject, NSWindowDelegate {
     let box = Box()
     #if DEBUG
       // The demo's pictures as in front (its window can't be, behind a locked screen or another app).
-      let host = NSHostingController(
-        rootView: SpanPicker(model: model) { action in box.finish?(action) }
-          .environment(\.controlActiveState, Self.demoInFront ? .key : .active))
+      let picker = SpanPicker(model: model) { action in box.finish?(action) }
+      let host: NSViewController =
+        Self.demoInFront
+        ? NSHostingController(rootView: AnyView(picker.environment(\.controlActiveState, .key)))
+        : NSHostingController(rootView: AnyView(picker))
     #else
       let host = NSHostingController(rootView: SpanPicker(model: model) { action in box.finish?(action) })
     #endif
-    window = NSWindow(contentViewController: host)
+    window = PickerWindow(contentViewController: host)
     window.styleMask = [.titled, .closable, .resizable]
     if case .choose(let name) = purpose {
       window.title = "Frequencies for “\(name)”"

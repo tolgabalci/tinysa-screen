@@ -172,6 +172,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // follows the window's choice or lends the analyzer): elsewhere the Peaks menu would go back and forth.
         if self.status.instrument != .nanoVNA, self.ownMarkersAvailable {
           self.analyzerMarkersShown(markers)
+        } else {
+          self.markersSeen = 0
         }
       }
     }
@@ -669,11 +671,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     session.send(AnalyzerMarkers.on(max(Preferences.peakCount, 1))) { [weak self] result in
       DispatchQueue.main.async {
         guard let self, case let .failure(error) = result else { return }
-        // Not on: the menu mustn't say they are, with nothing showing. The app's peaks as they were.
+        self.view.flash("The tinySA's markers couldn't be turned on: \(error)")
+        // Not on: the menu mustn't say they are, with nothing showing. The app's peaks as they were, unless another
+        // choice came meanwhile.
+        guard Preferences.analyzerMarkers else { return }
         Preferences.analyzerMarkers = false
         Preferences.peakHold = peaksBefore
         FeedMarkers.want(false)
-        self.view.flash("The tinySA's markers couldn't be turned on: \(error)")
       }
     }
   }
