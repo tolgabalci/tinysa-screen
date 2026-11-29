@@ -640,6 +640,7 @@ struct SpanPicker: View {
         done(.set(model.span))
       }
         .keyboardShortcut(.defaultAction)
+        .modifier(DemoDefaultButton())
         .disabled(model.cantSet != nil)
         .help(
           model.purpose == .sweep
@@ -726,6 +727,22 @@ struct SpanPicker: View {
       model.setWidth(hertz, pointer: false)
     }
     fill()
+  }
+}
+
+/// The default button as it's drawn in front, for the demo's pictures (a window that can't be key draws it grey);
+/// nothing otherwise.
+struct DemoDefaultButton: ViewModifier {
+  func body(content: Content) -> some View {
+    #if DEBUG
+      if SpanPickerWindow.demoInFront {
+        content.buttonStyle(.borderedProminent)
+      } else {
+        content
+      }
+    #else
+      content
+    #endif
   }
 }
 
