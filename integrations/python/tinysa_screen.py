@@ -752,7 +752,11 @@ class StandIn:
     - `go(reason='usb')` and `come_back()`: the analyzer off USB (requests that need it fail 'unavailable', and
       analyzer.gone / analyzer.back are sent);
     - `peaks = [{'frequency': 915_000_000, 'level': -40.0}, ...]`: the peaks recordings and `peaks` give;
-    - `data(trace)` makes a sweep's levels (noise near -80 dBm, a peak at `peak_point`)."""
+    - `data(trace)` makes a sweep's levels (noise near -80 dBm, a peak at `peak_point`);
+    - `sent`: the console commands it was sent, in order.
+
+    Its parts named with an underscore are its own and change between versions: a test shouldn't override or call
+    them."""
 
     #: Console commands the firmware takes (v1.4-333): with values they set, alone most read or act; anything else
     #: answers "word?".

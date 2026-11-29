@@ -208,8 +208,9 @@ A setting redraws the screen, and its reply would be lost among the drawing. So:
 - A `waitscan` in the same job as a setting is sent to the analyzer, which then stays paused, as the firmware leaves
   it. The session's later commands go the paused way too, with a picture at its rate, until the analyzer sweeps again
   (`status` says "Resumed": after `menu 1`, say).
-- If the analyzer isn't sweeping as the live screen shows (paused on its own screen, say, it redraws its graph without
-  end), the session asks `status` within about 3 s, and the rest of the job goes the paused way.
+- If the analyzer isn't sweeping as the live screen shows (paused on its own screen, say: its graph then stays
+  still), the session asks `status` once three sweeps' time has gone by with none drawn (3 s at least), and the rest
+  of the job goes the paused way.
 
 ## Ending
 
@@ -247,7 +248,9 @@ is never cut off by a total time. Silence for a minute, or the app closing the c
 **Python: a reader thread.** One thread reads the lines and hands them out, replies by `ref` and events to whoever
 wants them; requests can then be made from any thread. That's what `Session` in
 [integrations/python](../integrations/python) does. With `stand_in=True` it answers in-process like an analyzer on
-v1.4-333 would, for a program's tests with neither the app nor an analyzer.
+v1.4-333 would, for a program's tests with neither the app nor an analyzer. Shape a test with the stand-in's public
+parts (`replies`, `emit`, `keypad`, `go` and `come_back`, `peaks`, `data`, `sent`). Its parts named with an
+underscore are its own, and change between versions: don't override or call them.
 
 **Bash: a coprocess.**
 

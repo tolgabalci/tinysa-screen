@@ -977,6 +977,7 @@ public final class Session {
     // the analyzer redraw (a span change: all of it), its prompt lost among the regions, so a job with one goes the
     // paused way, the live screen paused around it.
     let reads = lines.allSatisfy { AnalyzerConsole.onlyReads($0) || AnalyzerConsole.waitsForSweeps($0) }
+    if !reads { bursts.settingsChanged() }  // a sweep's time learned afresh: a setting may change it
     if mode == .quiet, liveNow, reads { try goLive() }  // the live screen back first, for its sweeps to be watched
     if mode == .stream, liveNow, reads {
       if streamOff { try resumeStream() }  // held off after a job the paused way: sweeps are watched on it
@@ -1088,9 +1089,10 @@ public final class Session {
     }
     // The sweep drawn last is new for a read, unless it was read before.
     var readAfter = max(bursts.count - (bursts.drawing ? 0 : 1), lastReadSweep)
-    /// Drawing without end: the analyzer isn't sweeping as the live screen can show (paused some other way, on its
-    /// own screen say, or sweeping too fast to tell its sweeps apart). The rest then goes the paused way.
-    func endless() -> Bool { bursts.drawingSince.map { Date().timeIntervalSince($0) > Self.endlessDrawing } ?? false }
+    /// Not sweeping as the live screen can show: no sweep drawn for a few sweeps' time (paused some other way, on its
+    /// own screen say: it draws nothing in its graph then), or drawing without end (sweeps too fast to tell apart).
+    /// The rest then goes the paused way.
+    func notSweeping(since start: Date) -> Bool { bursts.quiet(since: start) || bursts.endless() }
     for (i, line) in lines.enumerated() {
       let word = line.split(separator: " ").first?.lowercased() ?? ""
       if analyzerPaused { return (run, i) }  // said paused (its `status`): the rest the paused way
@@ -1103,7 +1105,9 @@ public final class Session {
         let count = max(1, Int(line.split(separator: " ").dropFirst().first ?? "1") ?? 1)
         let target = bursts.count + count + (bursts.drawing ? 1 : 0)
         let t0 = Date()
-        let swept = try streamUntil(timeout: AnalyzerConsole.timeout(for: line)) { bursts.count >= target || endless() }
+        let swept = try streamUntil(timeout: AnalyzerConsole.timeout(for: line)) {
+          bursts.count >= target || notSweeping(since: t0)
+        }
         guard swept, bursts.count >= target else {
           // No sweep drawn: the rest the paused way, this waitscan sent there (it wasn't here), which has it sweep.
           return (run, i)
@@ -1115,11 +1119,14 @@ public final class Session {
       let reads = word == "data"
       if reads {
         // A sweep drawn since the last read, and drawn whole; none: the rest the paused way, this read sent there.
-        let drawn = try streamUntil(timeout: 30) { (bursts.count > readAfter && !bursts.drawing) || endless() }
+        let asked = Date()
+        let drawn = try streamUntil(timeout: 30) {
+          (bursts.count > readAfter && !bursts.drawing) || notSweeping(since: asked)
+        }
         guard drawn, bursts.count > readAfter, !bursts.drawing else { return (run, i) }
       } else {
-        _ = try streamUntil(timeout: 2) { !bursts.drawing || endless() }  // between sweeps
-        if endless() { return (run, i) }
+        _ = try streamUntil(timeout: 2) { !bursts.drawing || bursts.endless() }  // between sweeps
+        if bursts.endless() { return (run, i) }
       }
       let (sweep, sweepBefore, readSweep) = (bursts.last, bursts.before, bursts.count)
       let t0 = Date()
@@ -1150,10 +1157,6 @@ public final class Session {
     }
     return (run, nil)
   }
-
-  /// A burst drawn for longer than this is no sweep (`Bursts.drawingSince`): a sweep's drawing takes a fraction of a
-  /// second, a big waterfall's scroll with it.
-  static let endlessDrawing: TimeInterval = 3
 
   /// What a program's command, answered, says of the analyzer: paused or sweeping, the span known or not any more.
   /// The sweeps it waited for (`waitscan N`).
@@ -1260,6 +1263,7 @@ public final class Session {
     let before = try readSweep()
     var after = before
     if let target, !target.matches(before) {
+      bursts.settingsChanged()
       for line in target.commands(from: before) { _ = try command(line) }
       after = try readSweep()
     }

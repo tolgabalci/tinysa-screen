@@ -9,7 +9,7 @@ final class LiveConsoleTests: XCTestCase {
   func at(_ seconds: TimeInterval) -> Date { start.addingTimeInterval(seconds) }
 
   /// A sweep is a burst of regions milliseconds apart, over once none has come for a tenth of a second. A burst going
-  /// on for seconds (a paused analyzer redraws its graph without end) is no sweep, and says since when it's drawn.
+  /// on for seconds is no sweep (sweeps too fast to tell apart), and says since when it's drawn.
   func testSweepsAsBurstsAndADrawingWithoutEnd() throws {
     var bursts = Bursts()
     for k in 0..<5 { bursts.region(at: at(Double(k) * 0.01)) }
@@ -34,7 +34,43 @@ final class LiveConsoleTests: XCTestCase {
     XCTAssertEqual(bursts.count, 2, "no sweep drawn")
     let since = try XCTUnwrap(bursts.drawingSince)
     XCTAssertEqual(since, at(1))
-    XCTAssertGreaterThan(at(5).timeIntervalSince(since), Session.endlessDrawing, "taken for no sweep")
+    XCTAssertTrue(bursts.endless(now: at(5)), "taken for no sweep")
+    XCTAssertFalse(bursts.endless(now: at(3.5)))
+  }
+
+  /// How long a sweep takes, as drawn: the shortest time from one to the next, one with the live screen off between
+  /// them longer. No sweep drawn for three sweeps' time (3 s at least) is an analyzer not sweeping, waiting from when
+  /// it was asked; 5 s before how long a sweep takes is known.
+  func testAnAnalyzerNotSweepingIsTold() {
+    var bursts = Bursts()
+    func sweep(at seconds: TimeInterval) {
+      bursts.region(at: at(seconds))
+      bursts.region(at: at(seconds + 0.03))
+      bursts.tick(at(seconds + 0.2))
+    }
+    XCTAssertNil(bursts.sweepTime)
+    XCTAssertFalse(bursts.quiet(since: at(0), now: at(4.9)), "not known yet: 5 s")
+    XCTAssertTrue(bursts.quiet(since: at(0), now: at(5.1)))
+    sweep(at: 0)
+    sweep(at: 1)
+    sweep(at: 9)  // the live screen off between (a job the paused way)
+    sweep(at: 10)
+    XCTAssertEqual(bursts.sweepTime ?? 0, 1, accuracy: 0.001)
+    XCTAssertFalse(bursts.quiet(since: at(10.5), now: at(12)), "a sweep's time: still sweeping")
+    XCTAssertFalse(bursts.quiet(since: at(10.5), now: at(13.4)), "3 s from the last sweep drawn, at least")
+    XCTAssertTrue(bursts.quiet(since: at(10.5), now: at(13.6)))
+    XCTAssertFalse(bursts.quiet(since: at(20), now: at(22)), "from when it was asked, not from long before")
+    XCTAssertTrue(bursts.quiet(since: at(20), now: at(23.1)))
+    bursts.region(at: at(23))
+    XCTAssertFalse(bursts.quiet(since: at(20), now: at(23.05)), "drawing: not quiet")
+    for k in 0..<4 { sweep(at: 30 + Double(k) * 4) }  // slower sweeps now: 4 s each
+    XCTAssertEqual(bursts.sweepTime ?? 0, 4, accuracy: 0.001)
+    XCTAssertFalse(bursts.quiet(since: at(43), now: at(54.9)), "three of them: 12 s")
+    XCTAssertTrue(bursts.quiet(since: at(43), now: at(55.1)))
+    bursts.settingsChanged()  // another span, say: how long a sweep takes learned afresh
+    XCTAssertNil(bursts.sweepTime)
+    XCTAssertFalse(bursts.quiet(since: at(60), now: at(64.9)))
+    XCTAssertTrue(bursts.quiet(since: at(60), now: at(65.1)))
   }
 
   /// A reply from the live screen's text: what came before its echo passed over (a tap's echo, a prompt left over),

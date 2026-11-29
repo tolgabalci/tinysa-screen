@@ -15,7 +15,8 @@ next to your script, or add this folder to `PYTHONPATH`. It also comes with the 
     again). Events go to handlers (`on('hold.wanted', …)`) or a queue (`events()`).
   - `Session(stand_in=True)` answers in-process like an analyzer on firmware v1.4-333 would, for your program's tests
     with neither the app nor an analyzer (`StandIn`: set `replies[command]` to answer as given, and `emit(event)` to
-    send one).
+    send one; `keypad`, `go()` and `come_back()`, `peaks`). Its parts named with an underscore are its own, and change
+    between versions: don't override or call them.
 
 - `borrow(name)`: use the tinySA for a `with` block while tinySA Screen is open.
 - `Feeder(name)`: keep the tinySA in your program and show its screen in tinySA Screen's window; with `taps=True` the
