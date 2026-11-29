@@ -107,6 +107,7 @@ public final class Automation: @unchecked Sendable {
     case "screenshot": return screenshot(request, cancelled: cancelled)
     case "sweep": return sweep(request, cancelled: cancelled)
     case "peaks" where request.follow != nil: return follow(request, cancelled: cancelled, send: line)
+    case "trace": return trace(request, cancelled: cancelled, send: line)
     case "peaks": return peaks(request, cancelled: cancelled)
     case "status": return status()
     case "send": return send(request, cancelled: cancelled)
@@ -152,7 +153,7 @@ public final class Automation: @unchecked Sendable {
   /// The requests tinySA Screen takes.
   public static let commands = [
     "record", "record-start", "record-stop", "clear-peaks", "capture", "screenshot", "sweep", "peaks", "send", "escape",
-    "picture", "session", "hold", "purpose", "on-end", "end", "close", "status", "version",
+    "picture", "session", "hold", "purpose", "on-end", "end", "close", "status", "version", "trace",
   ]
 
   /// What this copy can do, by names that stay the same from version to version: a program looks for the one it needs
@@ -163,7 +164,7 @@ public final class Automation: @unchecked Sendable {
     "show", "close", "record-start", "record-peaks", "screenshot-peaks", "speed", "caption-purpose",
     "long-recordings", "strip-options", "peaks-follow", "peak-events", "clear-peaks", "peak-hold", "hold-request",
     "session-end", "keep-alive", "request-waiting", "strict-requests", "beside-console", "keep-going",
-    "setting-values", "quiet-access", "peak-keys", "person-events",
+    "setting-values", "quiet-access", "peak-keys", "person-events", "trace", "data-peaks",
   ]
 
   /// The window closing at a program's request (`close`): set by the app, which closes only a window a program
@@ -294,6 +295,139 @@ public final class Automation: @unchecked Sendable {
       order.next(time) { hold.add(snapshot, at: max(time, start ?? time)) }
     }
     return token
+  }
+
+  /// Sweeps streamed (`trace`): each sweep's levels as a sweep event, read the moment it's drawn (over the live
+  /// screen while the analyzer sweeps: the window and its GIFs keep every sweep), or by `waitscan 1` then `data`
+  /// while it's paused; with peaks, the held peaks of the levels themselves on each ("from": "data"). In a session, as
+  /// its events until it asks to stop (follow false), the sweeps or seconds are over, or it ends; alone, the lines on
+  /// this connection. sweeps.ended says how many, and how many went by unread ("missed": never dropped silently).
+  private func trace(_ request: ControlRequest, cancelled: () -> Bool, send: (ControlReply) -> Bool) -> ControlReply {
+    let mine = request.session.flatMap(UUID.init(uuidString:)).flatMap { sessions.entry($0) == nil ? nil : $0 }
+    if request.follow == false {
+      guard let mine else { return .failure("follow false stops a session's sweeps: in a session", code: .usage) }
+      lock.locked { tracing[mine]?.stopped = true }
+      return ControlReply(ok: true)
+    }
+    if let failure = waitForPicture(cancelled: cancelled) { return failure }
+    guard session.status.instrument == .tinySA else {
+      return .failure("Sweeps are read from a tinySA", code: .unsupported)
+    }
+    let stream = Tracing(request: request, settings: peakSettings())
+    if let mine {
+      lock.locked {
+        tracing[mine]?.stopped = true
+        tracing[mine] = stream
+      }
+      Thread { [weak self] in
+        guard let self else { return }
+        let ended = { self.sessions.entry(mine).map { $0.closing != nil } ?? true }
+        let last = self.runTrace(stream, cancelled: { stream.stopped || ended() }) {
+          self.sessions.queue($0, for: mine)
+          return true
+        }
+        self.sessions.queue(last, for: mine)
+        self.lock.locked { if self.tracing[mine] === stream { self.tracing[mine] = nil } }
+      }.start()
+      return ControlReply(ok: true)  // its sweeps come as the session's events
+    }
+    var first = ControlReply(ok: true)
+    first.ref = request.ref
+    guard send(first) else { return .failure("Cancelled", code: .cancelled) }
+    var numbers = EventNumbers()
+    var last = runTrace(stream, cancelled: cancelled) { send(numbers.next($0)) }
+    last = numbers.next(last)
+    return last
+  }
+
+  /// A sweep stream's state: what it asked for, its count, its peaks held from the levels.
+  private final class Tracing: @unchecked Sendable {
+    let request: ControlRequest
+    var stopped = false
+    var hold: LevelHold?
+    let count: Int
+
+    init(request: ControlRequest, settings: PeakSettings) {
+      self.request = request
+      count = request.count.map { min(max($0, 1), 9) } ?? settings.count
+      if request.peaks == true {
+        hold = LevelHold(window: request.peakHold.map { $0 > 0 ? $0 : nil } ?? settings.window)
+      }
+    }
+  }
+
+  private var tracing: [UUID: Tracing] = [:]
+
+  /// The sweeps read and sent as events until the stream's end (its sweeps, its seconds) or `cancelled`: the
+  /// sweeps.ended line to finish with.
+  private func runTrace(_ stream: Tracing, cancelled: () -> Bool, send: (ControlReply) -> Bool) -> ControlReply {
+    let request = stream.request
+    let array = request.trace ?? 2
+    let end = request.seconds.map { Date().addingTimeInterval($0) }
+    var n = 0
+    var missed = 0
+    var lastSweep: Int?
+    var span = session.spanRead?.span
+    var problem: ControlReply?
+    while !cancelled(), request.sweeps.map({ n < $0 }) ?? true, end.map({ Date() < $0 }) ?? true {
+      if span == nil, case .success(let run) = session.console(["sweep"]), let reply = run.sent.first?.reply {
+        span = SweepRange(reply: reply)
+      }
+      switch session.console(["waitscan 1", "data \(array)"]) {
+      case .failure(let error):
+        problem = .failure(error.description, code: Self.code(error))
+      case .success(let run):
+        guard run.stopped == nil, run.sent.count == 2, let levels = LevelHold.levels(run.sent[1].reply) else {
+          problem = .failure(
+            run.stopped?.reason ?? "The tinySA's sweep couldn't be read", code: run.stopped?.code ?? .failed)
+          break
+        }
+        n += 1
+        let read = run.sent[1]
+        if let sweep = read.sweep {
+          if let lastSweep, sweep > lastSweep + 1 { missed += sweep - lastSweep - 1 }
+          lastSweep = sweep
+        }
+        if let known = session.spanRead?.span { span = known }  // a span the program set meanwhile, read back
+        var line = ControlReply(ok: true)
+        line.event = "sweep"
+        line.ref = request.ref
+        line.n = n
+        // The sweep's start and the moment it was done: over the live screen the read's (the sweep it read),
+        // paused the wait's (the sweep it ran).
+        let timing = read.sweep != nil ? read : run.sent[0]
+        line.t0 = Self.seconds(timing.t0)
+        line.t1 = Self.seconds(timing.t1)
+        line.sweep = span.map { SweepRange(start: $0.start, stop: $0.stop, points: levels.count) }
+        line.levels = levels
+        line.missed = missed
+        if var hold = stream.hold {
+          hold.span = line.sweep
+          hold.add(levels, at: timing.t1)
+          stream.hold = hold
+          line.peaks = hold.peaks(count: stream.count).enumerated().map { rank, peak in
+            var reading = PeakReading(frequency: peak.frequency ?? 0, level: (peak.level * 10).rounded() / 10)
+            reading.number = rank + 1
+            reading.at = Self.seconds(peak.at)
+            return reading
+          }
+          line.from = "data"
+        }
+        if !send(line) { return .failure("Cancelled", code: .cancelled) }
+      }
+      if problem != nil { break }
+    }
+    if let problem, n == 0 { return problem }
+    var last = ControlReply(ok: true)
+    last.event = "sweeps.ended"
+    last.ref = request.ref
+    last.n = n
+    last.missed = missed
+    if let problem {
+      last.note = problem.error
+      last.code = problem.code
+    }
+    return last
   }
 
   /// A session's peaks no longer followed.
@@ -567,6 +701,7 @@ public final class Automation: @unchecked Sendable {
       if reply.ok, let file = reply.file { files.append(file) }
     }
     stopFollowing(id)
+    lock.locked { tracing.removeValue(forKey: id)?.stopped = true }
     let entry = sessions.entry(id)
     let lines = entry.map { $0.ended ? [] : $0.onEnd } ?? []  // ended by the window: sent then already
     var sent: [String] = []

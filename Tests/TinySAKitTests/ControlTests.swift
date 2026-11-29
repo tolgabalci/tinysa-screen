@@ -371,8 +371,8 @@ final class ControlTests: XCTestCase {
     func error(_ request: ControlRequest) -> String? { automation.handle(request).error }
     XCTAssertEqual(
       error(ControlRequest(command: "dance")),
-      "Unknown command \"dance\": record, record-start, record-stop, clear-peaks, capture, screenshot, sweep, peaks, "
-        + "send, escape, picture, session, hold, purpose, on-end, end, close, status, version")
+      "Unknown command \"dance\": " + Automation.commands.joined(separator: ", "))
+    XCTAssertTrue(Automation.commands.starts(with: ["record", "record-start", "record-stop"]))
     XCTAssertEqual(automation.handle(ControlRequest(command: "dance")).code, "usage")
     XCTAssertEqual(error(ControlRequest(command: "record", output: "/tmp/x.gif")), "How long to record: at least 1 second")
     XCTAssertEqual(

@@ -374,6 +374,16 @@ public final class Session {
   private var analyzerPaused = false
   /// Whether a program left the analyzer paused (`pause` sent, no `resume` since).
   public var paused: Bool { lock.locked { analyzerPaused } }
+  /// The sweeps the live screen shows, for programs' commands sent between them (`runConsoleLive`), and where the graph
+  /// begins: regions left of it (the status column's battery and clock) aren't sweeps.
+  private var bursts = Bursts()
+  private var graphLeft = 0
+  /// The sweep (`bursts.count` then) a program's `data` read last: the next waits for a newer one, so no sweep is read
+  /// twice, nor counted twice.
+  private var lastReadSweep = -1
+  /// A command's reply being read from the live screen's text, and the reply once it's whole.
+  private var liveReply: LiveReply?
+  private var liveAnswer: String?
   private var lastPicture = Date.distantPast
   /// Live wanted now: asked for, and the analyzer not paused by a program, nor its holder having asked for quiet.
   private var liveNow: Bool { lock.locked { wantsLive && !quietAsked } && !analyzerPaused }
@@ -699,6 +709,7 @@ public final class Session {
           lastData = Date()
           draw(bytes)
         }
+        bursts.tick(Date())
         try checkStream()
       case .poll:
         if instrument == .tinySA, touchHeld == nil, !ScreenState.of(screen.snapshot()).isKeypad {
@@ -734,6 +745,11 @@ public final class Session {
     guard let screen else { return }
     stream?.feed(bytes) { event in
       if case let .text(text) = event {
+        // A program's command sent over the live screen: its reply.
+        if var reply = liveReply, liveAnswer == nil {
+          liveAnswer = reply.add(text)
+          liveReply = reply
+        }
         // The echo of a `refresh on` sent to a quiet stream: the console answers.
         recentText = String((recentText + text).suffix(64))
         if probeSent != nil, recentText.contains("refresh on") {
@@ -741,6 +757,11 @@ public final class Session {
           recentText = ""
         }
         return
+      }
+      switch event {
+      case let .fill(x, _, width, _, _), let .bulk(x, _, width, _, _):
+        if x + width > graphLeft { bursts.region(at: Date()) }  // the graph's: a sweep drawn
+      case .text: break
       }
       screen.apply(event)
       changed()
@@ -945,12 +966,42 @@ public final class Session {
     return replies
   }
 
-  /// Another program's commands, the live screen paused meanwhile: each one's reply and times, up to a refusal (or,
-  /// keeping going, every one sent, each refusal noted).
+  /// Another program's commands: over the live screen while the analyzer sweeps (`runConsoleLive`), else the live
+  /// screen paused meanwhile: each one's reply and times, up to a refusal (or, keeping going, every one sent, each
+  /// refusal noted).
   private func runConsole(_ lines: [String], keepGoing: Bool = false) throws -> ConsoleRun {
     guard let screen else { throw Failure.noAnswer }
-    if mode == .stream { try pauseStream() }
     var run = ConsoleRun()
+    var from = 0
+    if mode == .stream, liveNow {
+      if streamOff { try resumeStream() }  // held off after a job the paused way: sweeps are watched on it
+      let (live, rest) = try runConsoleLive(lines, keepGoing: keepGoing)
+      run = live
+      guard let rest else {
+        // Done, the analyzer sweeping on; or paused by the program now: no live screen against its endless redraw.
+        if !liveNow {
+          try pauseStream()
+          mode = .quiet
+          try takePicture()
+        }
+        return run
+      }
+      // A reply lost among the regions: the rest the paused way, a command that only reads sent again, another not
+      // (it was sent: told so, not done twice).
+      try pauseStream()
+      try findPrompt()
+      if !AnalyzerConsole.onlyReads(lines[rest]) {
+        run.stopped = (
+          rest, .unanswered,
+          "\"\(lines[rest])\" was sent, but its reply was lost in the live screen: what it did isn't known"
+        )
+        try resumeStream()
+        return run
+      }
+      from = rest
+    } else if mode == .stream {
+      try pauseStream()
+    }
     var swept = 0
     /// A command not done, or refused: the run stops there, unless it keeps going.
     func refused(_ i: Int, _ code: ControlReply.Code, _ reason: String) -> Bool {
@@ -958,7 +1009,7 @@ public final class Session {
       run.refused[i] = (code, reason)
       return !keepGoing
     }
-    for (i, line) in lines.enumerated() {
+    for (i, line) in lines.enumerated() where i >= from {
       if AnalyzerConsole.waitsForSweeps(line), ScreenState.of(screen.snapshot()).isKeypad {
         if refused(i, .keypad, "A keypad is open on the tinySA: it doesn't sweep, so \"\(line)\" isn't sent") { break }
         continue
@@ -978,19 +1029,15 @@ public final class Session {
         if refused(i, refusal.code, refusal.reason) { break }
         continue
       }
-      switch line.split(separator: " ").first?.lowercased() {
-      case "pause": analyzerPaused = true
-      case "resume": analyzerPaused = false
-      case "sweep", "frequencies", "scan", "span", "center", "start", "stop", "points":
-        // The span as the analyzer said it (sweep alone), or maybe changed (the rest): known, or not any more.
-        let read = line.trimmingCharacters(in: .whitespaces).lowercased() == "sweep" ? SweepRange(reply: reply) : nil
-        lock.locked { lastSpan = read.map { ($0, Date()) } }
-      case "status":  // the analyzer says (a `menu 1` toggled it, say)
-        if reply.localizedCaseInsensitiveContains("paused") { analyzerPaused = true }
-        if reply.localizedCaseInsensitiveContains("resumed") { analyzerPaused = false }
-      case "waitscan": swept += max(1, Int(line.split(separator: " ").dropFirst().first ?? "1") ?? 1)
-      default: break
+      swept += noted(line, reply)
+    }
+    if from > 0, mode == .stream {
+      // Back from a lost reply: the rest sent, the live screen on again.
+      if liveNow { try resumeStream() } else {
+        mode = .quiet
+        try takePicture()
       }
+      return run
     }
     switch mode {
     case .stream:
@@ -1012,6 +1059,123 @@ public final class Session {
       changed()
     }
     return run
+  }
+
+  /// Another program's commands with the live screen on and the analyzer sweeping (unpaused), so the window, its GIFs
+  /// and the program's own get every sweep without a capture. Each is sent in the quiet just after a sweep is drawn
+  /// (the analyzer measuring the next, drawing nothing), its echo and reply read from the live screen's text. A command
+  /// that waits for the sweep (`data`, `sweep`...) runs in the analyzer's sweep thread, cutting short the sweep just
+  /// begun, so it never lands among the regions. `waitscan N` is answered from the sweeps drawn, nothing sent. A `data`
+  /// read waits for a sweep drawn since the last read (the analyzer gives its last whole sweep's levels), its times that
+  /// sweep's: t0 when it began, t1 when it ended (its drawing began). The run, and where a reply was lost (the rest
+  /// then goes the paused way), or nil.
+  private func runConsoleLive(_ lines: [String], keepGoing: Bool = false) throws -> (ConsoleRun, Int?) {
+    guard let port, let screen else { throw Failure.noAnswer }
+    var run = ConsoleRun()
+    /// A command not done, or refused: the run stops there, unless it keeps going.
+    func refused(_ i: Int, _ code: ControlReply.Code, _ reason: String) -> Bool {
+      if run.stopped == nil, !keepGoing { run.stopped = (i, code, reason) }
+      run.refused[i] = (code, reason)
+      return !keepGoing
+    }
+    // The sweep drawn last is new for a read, unless it was read before.
+    var readAfter = max(bursts.count - (bursts.drawing ? 0 : 1), lastReadSweep)
+    for (i, line) in lines.enumerated() {
+      let word = line.split(separator: " ").first?.lowercased() ?? ""
+      if AnalyzerConsole.waitsForSweeps(line), ScreenState.of(screen.snapshot()).isKeypad {
+        if refused(i, .keypad, "A keypad is open on the tinySA: it doesn't sweep, so \"\(line)\" isn't sent") { break }
+        continue
+      }
+      if word == "waitscan", !analyzerPaused {
+        // N sweeps drawn from now: one being drawn ended before, so it isn't one of them.
+        let count = max(1, Int(line.split(separator: " ").dropFirst().first ?? "1") ?? 1)
+        let target = bursts.count + count + (bursts.drawing ? 1 : 0)
+        let t0 = Date()
+        guard try streamUntil(timeout: AnalyzerConsole.timeout(for: line), { bursts.count >= target }) else {
+          if refused(i, .timeout, "No sweep drawn within \(Int(AnalyzerConsole.timeout(for: line))) s") { break }
+          continue
+        }
+        run.sent.append(ConsoleRun.Sent(command: line, reply: "", t0: t0, t1: bursts.last?.start ?? Date()))
+        readAfter = max(bursts.count - 1, lastReadSweep)  // the sweep it waited for is new for a read
+        continue
+      }
+      let reads = word == "data" && !analyzerPaused
+      if reads {
+        // A sweep drawn since the last read, and drawn whole.
+        guard try streamUntil(timeout: 30, { bursts.count > readAfter && !bursts.drawing }) else {
+          if refused(i, .timeout, "No sweep drawn within 30 s, so \"\(line)\" isn't sent") { break }
+          continue
+        }
+      } else {
+        _ = try streamUntil(timeout: 2) { !bursts.drawing }  // between sweeps
+      }
+      let (sweep, sweepBefore, readSweep) = (bursts.last, bursts.before, bursts.count)
+      let t0 = Date()
+      liveReply = LiveReply(command: line)
+      liveAnswer = nil
+      try port.write(line + "\r")
+      let answered = try streamUntil(timeout: AnalyzerConsole.timeout(for: line)) { liveAnswer != nil }
+      let reply = liveAnswer
+      liveReply = nil
+      liveAnswer = nil
+      guard answered, let reply else { return (run, i) }
+      var sent = ConsoleRun.Sent(command: line, reply: reply, t0: t0, t1: Date())
+      if reads, let sweep {
+        sent.t0 = sweepBefore?.end ?? t0
+        sent.t1 = sweep.start
+      }
+      if reads {
+        lastReadSweep = readSweep
+        readAfter = readSweep
+        sent.sweep = readSweep
+      }
+      run.sent.append(sent)
+      if let refusal = AnalyzerConsole.refusal(reply, to: line) {
+        if refused(i, refusal.code, refusal.reason) { break }
+        continue
+      }
+      _ = noted(line, reply)
+    }
+    return (run, nil)
+  }
+
+  /// What a program's command, answered, says of the analyzer: paused or sweeping, the span known or not any more.
+  /// The sweeps it waited for (`waitscan N`).
+  private func noted(_ line: String, _ reply: String) -> Int {
+    switch line.split(separator: " ").first?.lowercased() {
+    case "pause": analyzerPaused = true
+    case "resume": analyzerPaused = false
+    case "sweep", "frequencies", "scan", "span", "center", "start", "stop", "points":
+      // The span as the analyzer said it (sweep alone), or maybe changed (the rest): known, or not any more.
+      let read = line.trimmingCharacters(in: .whitespaces).lowercased() == "sweep" ? SweepRange(reply: reply) : nil
+      lock.locked { lastSpan = read.map { ($0, Date()) } }
+    case "status":  // the analyzer says (a `menu 1` toggled it, say)
+      if reply.localizedCaseInsensitiveContains("paused") { analyzerPaused = true }
+      if reply.localizedCaseInsensitiveContains("resumed") { analyzerPaused = false }
+    case "waitscan": return max(1, Int(line.split(separator: " ").dropFirst().first ?? "1") ?? 1)
+    default: break
+    }
+    return 0
+  }
+
+  /// The live screen read (drawn, its frames taken, the window told) until `done` says so; false when `timeout` came
+  /// first.
+  private func streamUntil(timeout: TimeInterval, _ done: () -> Bool) throws -> Bool {
+    guard let port else { throw Failure.noAnswer }
+    let deadline = Date().addingTimeInterval(timeout)
+    while true {
+      bursts.tick(Date())
+      if done() { return true }
+      if Date() >= deadline { return false }
+      try checkYield()
+      let bytes = try port.read(timeout: 0.01)
+      if !bytes.isEmpty {
+        lastData = Date()
+        draw(bytes)
+      }
+      if dirty, Date().timeIntervalSince(lastFrame) >= 1.0 / 25 { publishFrame() }
+      recordFrameWhenDrawn()
+    }
   }
 
   /// The live screen on again from quiet: a whole capture first (`resumeStream`).
@@ -1111,6 +1275,9 @@ public final class Session {
       streamWorks = true
     }
     stream = ScreenStream(size: screen.size)
+    bursts = Bursts()
+    lastReadSweep = -1
+    graphLeft = Graph.find(on: screen.snapshot())?.left ?? screen.size.width / 8
     skippedSeen = 0
     lastData = Date()
     probeSent = nil

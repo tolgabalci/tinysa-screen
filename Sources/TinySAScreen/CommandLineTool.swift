@@ -6,8 +6,8 @@ import TinySAKit
 /// alone, sharing the analyzer as the app would (borrowing and feeding included), without a window.
 enum CommandLineTool {
   static let commands = [
-    "record", "record-start", "record-stop", "clear-peaks", "capture", "screenshot", "sweep", "peaks", "send", "escape",
-    "close", "status", "version", "help",
+    "record", "record-start", "record-stop", "clear-peaks", "capture", "screenshot", "sweep", "peaks", "trace", "send",
+    "escape", "close", "status", "version", "help",
   ]
 
   static let usage = """
@@ -36,6 +36,10 @@ enum CommandLineTool {
       tinysa-screen peaks --follow [--events] [--seconds N] [--json]
                                         the peaks held as they change, until Control-C (or N seconds); with --events
                                         a line each time a peak appears, rises to a new high or leaves the hold
+      tinysa-screen trace [--sweeps N | --seconds S] [--trace 2] [--peaks] [--json | --csv]
+                                        each sweep's levels as it's drawn (data 2: the live trace), until Control-C
+                                        or N sweeps (S seconds): with the window open, it sweeps on, every sweep in
+                                        it; --peaks adds the peaks held from the levels themselves
       tinysa-screen status [--json]     what tinySA Screen sees: the analyzer, a program feeding pictures, the
                                         seconds it keeps
       tinysa-screen send COMMAND... [--keep-going] [--json]
@@ -152,6 +156,7 @@ enum CommandLineTool {
     guard commands.contains(command) else { return fail("Unknown command \"\(command)\" (tinysa-screen --help)") }
 
     var request = ControlRequest(command: command)
+    var csv = false
     var sharp = false
     var stdin = false
     var show = false
@@ -216,6 +221,15 @@ enum CommandLineTool {
         }
         request.count = count
       case "--json": break  // seen above
+      case "--csv" where command == "trace": csv = true
+      case "--sweeps" where command == "trace":
+        guard let text = value(), let sweeps = Int(text), sweeps >= 1 else { return fail("--sweeps needs a number, 1 or more") }
+        request.sweeps = sweeps
+      case "--trace" where command == "trace":
+        guard let text = value(), let trace = Int(text), (0...2).contains(trace) else {
+          return fail("--trace needs 0, 1 or 2 (data 2: the live trace)")
+        }
+        request.trace = trace
       case "--stdin" where command == "send": stdin = true
       case "--hold": request.hold = true
       case "--show": show = true
@@ -250,15 +264,15 @@ enum CommandLineTool {
         guard (1...FrameRecorder.longestAllowed).contains(seconds) else {
           return fail("--seconds: 1 to \(Int(FrameRecorder.longestAllowed))")
         }
-      case "peaks": break  // checked below
-      default: return fail("--seconds goes with record, capture and peaks")
+      case "peaks", "trace": break  // checked below, and by the shared checks
+      default: return fail("--seconds goes with record, capture, peaks and trace")
       }
     }
     if let start = request.start, let stop = request.stop, start >= stop {
       return fail("The span's start must be below its stop")
     }
-    if !["status", "sweep", "peaks", "send", "escape", "close", "version", "--version", "record-stop", "clear-peaks"]
-      .contains(command),
+    if !["status", "sweep", "peaks", "trace", "send", "escape", "close", "version", "--version", "record-stop",
+      "clear-peaks"].contains(command),
       request.output == nil
     {
       return fail("Where to save it: --output FILE")
@@ -301,6 +315,7 @@ enum CommandLineTool {
     if request.name == nil { request.name = "the command line" }
 
     if command == "peaks", request.follow == true { return followPeaks(request) }
+    if command == "trace" { return traceSweeps(request, csv: csv) }
     var reply = carryOut(request)
     if opened { reply.opened = true }
     if command == "version" {
@@ -593,7 +608,7 @@ enum CommandLineTool {
   /// Options that take a value (the word after them is theirs, not a command).
   static let valued: Set<String> = [
     "-s", "--seconds", "-o", "--output", "--name", "--start", "--stop", "--count", "--purpose", "--wait", "--speed",
-    "--fps", "--min-playing", "--caption", "--id", "--peak-hold",
+    "--fps", "--min-playing", "--caption", "--id", "--peak-hold", "--sweeps", "--trace",
   ]
 
   /// Where the command is among the arguments: the first that isn't an option or an option's value (-h, --help and
@@ -665,6 +680,87 @@ enum CommandLineTool {
     session.stop()
     say(last)
     return last.ok ? 0 : 1
+  }
+
+  /// `trace`: each sweep's levels as a line (text, JSON or CSV), from the open app or the command line's own session,
+  /// until the sweeps or seconds are over or Control-C. Not 0 when the stream couldn't start or stopped on a problem.
+  static func traceSweeps(_ request: ControlRequest, csv: Bool) -> Int32 {
+    let interrupted = Flag()
+    let connection = ConnectionBox()
+    let ownSession = SessionBox()
+    let signals = [SIGINT, SIGTERM, SIGHUP].map { number -> DispatchSourceSignal in
+      signal(number, SIG_IGN)
+      let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+      source.setEventHandler {
+        interrupted.set()
+        connection.get()?.end()
+        if ownSession.get() == nil { exit(0) }  // the app's: done
+      }
+      source.resume()
+      return source
+    }
+    defer { withExtendedLifetime(signals) {} }
+    let clock = DateFormatter()
+    clock.dateFormat = "HH:mm:ss.SSS"
+    let ended = ClosedBox()
+    let say: @Sendable (ControlReply) -> Void = { line in
+      if line.event == "sweeps.ended" { ended.set(line) }
+      if json {
+        print(line.line())
+      } else if line.event == "sweep", let levels = line.levels {
+        if csv {
+          print(([String(line.n ?? 0), String(line.t0 ?? 0), String(line.t1 ?? 0)] + levels.map { String($0) })
+            .joined(separator: ","))
+        } else {
+          let top = levels.indices.max { levels[$0] < levels[$1] } ?? 0
+          let hertz = line.sweep.map { s in
+            s.start + Int64(Double(s.stop - s.start) * Double(top) / Double(max(levels.count - 1, 1)))
+          }
+          let at = line.t1.map { clock.string(from: Date(timeIntervalSince1970: $0)) } ?? ""
+          var words = "\(line.n ?? 0)  \(at)  highest \(String(format: "%.1f", levels[top])) dBm"
+          if let hertz { words += String(format: " at %.3f MHz", Double(hertz) / 1e6) }
+          if let peaks = line.peaks, !peaks.isEmpty {
+            words +=
+              "   peaks: "
+              + peaks.map { String(format: "%.3f MHz %.1f dBm", Double($0.frequency) / 1e6, $0.level) }
+              .joined(separator: ", ")
+          }
+          if let missed = line.missed, missed > 0 { words += "   (\(missed) missed so far)" }
+          print(words)
+        }
+      } else if line.event == "sweeps.ended" {
+        let why = line.note.map { ": \($0)" } ?? ""
+        FileHandle.standardError.write(
+          Data("tinysa-screen: \(line.n ?? 0) sweeps, \(line.missed ?? 0) missed\(why)\n".utf8))
+      } else if !line.ok {
+        FileHandle.standardError.write(Data("tinysa-screen: \(line.error ?? "failed")\n".utf8))
+      }
+      fflush(stdout)
+    }
+    do {
+      if let (first, link) = try ControlClient.openSession(request, timeout: 30, event: say) {
+        if !first.ok || json { say(first) }
+        guard first.ok else { return 1 }
+        connection.set(link)
+        link.waitUntilEnded()
+        return ended.get()?.code == nil ? 0 : 1
+      }
+    } catch {
+      say(.failure("tinySA Screen's answer couldn't be read: \(error.localizedDescription)", code: .unanswered))
+      return 1
+    }
+    let session = Session()
+    let automation = Automation(session: session, isApp: false, version: version, build: build)
+    automation.peakSettings = { Preferences.programPeaks }
+    ownSession.set(session)
+    session.start()
+    let last = automation.handle(request, cancelled: { interrupted.isSet }) { line in
+      if json || !line.ok || line.event != nil { say(line) }
+      return true
+    }
+    session.stop()
+    say(last)
+    return last.ok && last.code == nil ? 0 : 1
   }
 
   /// A followed peaks' line as words: nil for one that says nothing new.

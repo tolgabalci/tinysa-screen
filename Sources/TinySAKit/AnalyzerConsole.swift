@@ -88,6 +88,17 @@ public struct ConsoleRun: Sendable, Equatable {
     public var reply: String
     public var t0: Date
     public var t1: Date
+    /// For a `data` read over the live screen: which sweep it read, counting those the screen showed (a gap in them
+    /// is sweeps gone by unread).
+    public var sweep: Int?
+
+    public init(command: String, reply: String, t0: Date, t1: Date, sweep: Int? = nil) {
+      self.command = command
+      self.reply = reply
+      self.t0 = t0
+      self.t1 = t1
+      self.sweep = sweep
+    }
   }
   public var sent: [Sent] = []
   /// The command that wasn't done, and why.

@@ -65,6 +65,8 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   public var ref: String?
   /// For send: every command sent, a refusal noted on its own reply, rather than stopping at the first (read batches).
   public var keepGoing: Bool?
+  /// For trace: which of the analyzer's arrays to read each sweep (`data N`: 2, the live trace, by default).
+  public var trace: Int?
   /// For picture, from the session holding the analyzer: false turns the live screen off for the hold (a picture by
   /// `sweeps` or `every` instead: no pausing of it around each command), true back on.
   public var live: Bool?
@@ -114,6 +116,7 @@ extension ControlRequest {
     "send": ["lines", "keepGoing"],
     "escape": [],
     "picture": ["sweeps", "every", "live"],
+    "trace": ["sweeps", "seconds", "follow", "trace", "peaks", "count", "peakHold"],
     "session": ["hold", "purpose", "closeAtEnd"],
     "hold": ["hold"],
     "purpose": ["purpose"],
@@ -230,8 +233,13 @@ extension ControlRequest {
       case "peaks" where follow == nil && !(1...600).contains(seconds):
         return ("seconds", "1 to 600 (peaks followed: as long as asked)")
       case "peaks" where seconds < 1: return ("seconds", "at least 1")
+      case "trace" where seconds <= 0: return ("seconds", "more than 0")
       default: break
       }
+    }
+    if command == "trace" {
+      if let sweeps, sweeps < 1 { return ("sweeps", "1 or more") }
+      if let trace, !(0...2).contains(trace) { return ("trace", "0, 1 or 2 (data 2: the live trace)") }
     }
     if (start == nil) != (stop == nil) { return (start == nil ? "start" : "stop", "a span needs both a start and a stop") }
     if let start, let stop, !(start >= 0 && start < stop) { return ("start", "the span's start must be below its stop") }
@@ -286,6 +294,11 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public var from: String?
   /// When a recording's peaks were cleared (clear-peaks), each the start of a new segment.
   public var clears: [Double]?
+  /// A sweep read (trace's sweep event): its number in the stream, its levels (dBm, one a point), and how many sweeps
+  /// went by unread before it (and in all, at the end).
+  public var n: Int?
+  public var levels: [Double]?
+  public var missed: Int?
   /// A program's recording (record-start, record-stop).
   public var id: String?
   /// What the line is: "hello" (a session's first), "reply" (to a request: its ref given back) or "event" (sent of the
@@ -491,7 +504,7 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public static let events: Set<String> = [
     "hold.wanted", "hold.ended", "analyzer.gone", "analyzer.back", "peak.appeared", "peak.rose", "peak.left",
     "peaks.changed", "peaks.ended", "request.waiting", "hold.granted", "person.keeps", "person.released",
-    "person.recording", "person.recording-ended", "session.closed",
+    "person.recording", "person.recording-ended", "sweep", "sweeps.ended", "session.closed",
   ]
 }
 
