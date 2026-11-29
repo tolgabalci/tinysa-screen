@@ -19,6 +19,11 @@ import ImageIO
 public enum Integration {
   /// The home folder the files are in (another one in tests).
   public internal(set) static var home = FileManager.default.homeDirectoryForCurrentUser
+  #if DEBUG
+    /// Another home folder for the files, for a debug build's checks with a stand-in feeder (TINYSA_SCREEN_HOME), which
+    /// leave the real feeder and its analyzer alone.
+    public static func useHome(_ folder: URL) { home = folder }
+  #endif
   /// Borrowing: "PID name" of the program that asked for the analyzer.
   public static var borrowFile: URL { home.appendingPathComponent(".tinysa-busy") }
   /// Feeding: the folder with `watching`, `screen.png` and `state.json`.

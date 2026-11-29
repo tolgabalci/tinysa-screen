@@ -60,6 +60,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var keptSeconds = -1
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    #if DEBUG
+      // Before anything writes there: a check's own folder for the integration files, a stand-in feeder's.
+      if let home = ProcessInfo.processInfo.environment["TINYSA_SCREEN_HOME"] {
+        Integration.useHome(URL(fileURLWithPath: home))
+      }
+    #endif
     Preferences.register()
     NSWindow.allowsAutomaticWindowTabbing = false  // one window: no tab bar items in the menus
     // The toolbar asks for its buttons as soon as it is set: they come first.
@@ -699,7 +705,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return
     }
     markersSeen = shown ? markersSeen + 1 : 0
-    guard markersSeen == 2, Preferences.peakHold, !Preferences.analyzerMarkers, Date() > markersGoneBy else { return }
+    // Two pictures or more: markers that came during the grace and stayed count once it's over. A feeder that follows
+    // the window's choice and says its markers are off needs no grace: any seen now are new.
+    let graceOver = Date() > markersGoneBy || (status.feeder != nil && status.feederMarkers == "off")
+    guard markersSeen >= 2, Preferences.peakHold, !Preferences.analyzerMarkers, graceOver else { return }
     Preferences.peakHold = false
     Preferences.analyzerMarkers = true
     FeedMarkers.want(true)
@@ -1271,8 +1280,8 @@ final class LinkButton: NSButton {
           say("own markers chosen: peak hold \(Preferences.peakHold), analyzer markers \(Preferences.analyzerMarkers), file \(FeedMarkers.wanted ? "on" : "off")")
           until(15, { self.status.feederMarkers == "on" }) { took in
             say("feeder says markers on" + (took.map { String(format: " after %.1f s", $0) } ?? " (not within 15 s)"))
-            until(10, { markersShown() }) { took in
-              say("its markers on the screen: \(markersShown())" + (took.map { String(format: " (%.1f s)", $0) } ?? " (none within 10 s: no peaks to mark?)"))
+            until(40, { markersShown() }) { took in
+              say("its markers on the screen: \(markersShown())" + (took.map { String(format: " (%.1f s)", $0) } ?? " (none within 40 s: no peaks to mark?)"))
               picture("6-own-markers")
               let labels = NSMenuItem()
               labels.tag = 0
@@ -1284,15 +1293,61 @@ final class LinkButton: NSButton {
                 // Two pictures in a row more, to see the app doesn't take its peaks back off.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
                   say("still the app's peaks: peak hold \(Preferences.peakHold) (want true), analyzer markers \(Preferences.analyzerMarkers) (want false)")
-                  finish()
+                  // A marker turned on by a click on the picture, the feeder still saying "off" (a stand-in feeder
+                  // shows one while this file is there): the app steps aside and says the analyzer's markers are on.
+                  if ProcessInfo.processInfo.environment["TINYSA_SCREEN_LIVE_FED_TURN_ON"] != nil { return turnOn() }
+                  guard let click = ProcessInfo.processInfo.environment["TINYSA_SCREEN_LIVE_FED_CLICK"] else { return finish() }
+                  FileManager.default.createFile(atPath: click, contents: Data())
+                  until(30, { Preferences.analyzerMarkers }) { took in
+                    say(
+                      "a marker turned on there: the menu on the analyzer's markers \(Preferences.analyzerMarkers)"
+                        + (took.map { String(format: " after %.1f s", $0) } ?? " (not within 30 s)")
+                        + ", peak hold \(Preferences.peakHold) (want false), file \(FeedMarkers.wanted ? "on" : "off") (want on)")
+                    picture("8-marker-noticed")
+                    try? FileManager.default.removeItem(atPath: click)
+                    finish()
+                  }
                 }
               }
             }
           }
         }
       }
+      /// A marker turned on at the analyzer while the app's peaks show (marker 5, through a borrow): the app steps
+      /// aside; then the app's peaks chosen again turn every marker off, that one too.
+      func turnOn() {
+        say("turning marker 5 on at the analyzer, borrowed from the feeder")
+        session.send(["marker 5 on"]) { result in
+          DispatchQueue.main.async { say("marker 5 on: \(result)") }
+        }
+        until(45, { Preferences.analyzerMarkers }) { took in
+          say(
+            "the menu on the analyzer's markers \(Preferences.analyzerMarkers)"
+              + (took.map { String(format: " after %.1f s", $0) } ?? " (not within 45 s)")
+              + ", peak hold \(Preferences.peakHold) (want false), file \(FeedMarkers.wanted ? "on" : "off") (want on)")
+          picture("8-marker-noticed")
+          let labels = NSMenuItem()
+          labels.tag = 0
+          self.choosePeaks(labels)
+          say("labels chosen again: file \(FeedMarkers.wanted ? "on" : "off")")
+          until(20, { self.status.feederMarkers == "off" && !markersShown() }) { took in
+            say("every marker off again, marker 5 too" + (took.map { String(format: " after %.1f s", $0) } ?? " (not within 20 s)"))
+            picture("9-all-off")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+              say("still the app's peaks: peak hold \(Preferences.peakHold) (want true), analyzer markers \(Preferences.analyzerMarkers) (want false)")
+              finish()
+            }
+          }
+        }
+      }
       say("waiting for the feeder's pictures")
-      until(60, { self.status.feeder != nil && self.status.borrowable && self.status.note == nil && screenSpan() != "-" }) { took in
+      // With TINYSA_SCREEN_LIVE_FED_SKIP_SPAN, the Peaks menu's part alone (a stand-in feeder, which lends nothing).
+      let skipSpan = ProcessInfo.processInfo.environment["TINYSA_SCREEN_LIVE_FED_SKIP_SPAN"] != nil
+      until(90, { self.status.feeder != nil && self.status.note == nil && (skipSpan || (self.status.borrowable && screenSpan() != "-")) }) { took in
+        if took != nil, skipSpan {
+          say("fed by \(self.status.feeder ?? "-"), markers \(self.status.feederMarkers ?? "no key"); the span part skipped")
+          return markers()
+        }
         guard took != nil else {
           say("no feeder that lends: \(self.status.source) \(self.status.note ?? "") borrowable \(self.status.borrowable)")
           return finish()
