@@ -72,7 +72,8 @@ final class PeakHoldCoveredTests: XCTestCase {
     // As Clear Peaks pressed there would be, for the difference.
     let cleared = try clip(PeakMoment(time: start.addingTimeInterval(1 + late), state: nil)).peaksReplayed(
       window: nil, fresh: false, count: 5)
-    let afterClear = try XCTUnwrap(cleared.peaks(at: start.addingTimeInterval(3.5)))  // its first frame after the stop
+    // Started over from the frame at 2 s, the one the window started over on (its note made just after it).
+    let afterClear = try XCTUnwrap(cleared.peaks(at: start.addingTimeInterval(2.5)))
     XCTAssertGreaterThan(afterClear.since, before.since, "Clear Peaks starts it over")
   }
 

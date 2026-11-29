@@ -171,12 +171,13 @@ public struct Clip: Sendable {
         off = stops[stop].until
         stop += 1
       }
+      let next = i + 1 < frames.endIndex ? frames[i + 1].time : .distantFuture
+      // Held again from the frame whose note (made just after it) came before the next frame, as the window had it.
       if let until = off {
-        guard time >= until else { continue }
+        guard next > until else { continue }
         off = nil
       }
       guard let screen = frames[i].snapshot() else { continue }
-      let next = i + 1 < frames.endIndex ? frames[i + 1].time : .distantFuture
       while after < peaks.endIndex, peaks[after].time < next { after += 1 }
       hold.add(screen, at: time, labels: after > peaks.startIndex ? peaks[after - 1].state?.scale : nil)
       let state = hold.state

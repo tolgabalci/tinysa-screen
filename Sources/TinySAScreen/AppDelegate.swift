@@ -329,7 +329,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // written as the window opened), so they're taken for its own for a few seconds, not for ones turned on there.
     if status.feeder != nil, self.status.feeder == nil {
       markersGoneBy = max(markersGoneBy, Date().addingTimeInterval(10))
+      if !Preferences.analyzerMarkers, status.feederMarkers != "off" {
+        markersOffUntil = max(markersOffUntil ?? .distantPast, markersGoneBy.addingTimeInterval(10))
+      }
     }
+    if status.feeder != nil, status.feederMarkers == "off" { markersOffUntil = nil }  // the feeder says they're off
     self.status = status
     peaksButton.isEnabled = status.instrument != .nanoVNA
     clearPeaksButton.isEnabled = peaksButton.isEnabled
@@ -688,14 +692,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// that follows the window's choice is told, and turns every marker off.
   private func hideOwnMarkers() {
     markersRequest += 1
+    let request = markersRequest
     markersSeen = 0
     Preferences.analyzerMarkers = false
     markersGoneBy = Date().addingTimeInterval(status.feeder == nil ? 5 : 15)
+    // The app's peaks wait until the markers are known off: the command done, or the feeder saying so.
+    markersOffUntil = markersGoneBy.addingTimeInterval(10)
     FeedMarkers.want(false)
     guard status.feederMarkers == nil, status.settable else { return }
     session.send(AnalyzerMarkers.off) { [weak self] result in
       DispatchQueue.main.async {
-        if case let .failure(error) = result { self?.view.flash("The tinySA's markers couldn't be turned off: \(error)") }
+        guard let self else { return }
+        if case let .failure(error) = result { self.view.flash("The tinySA's markers couldn't be turned off: \(error)") }
+        if self.markersRequest == request { self.markersOffUntil = nil }  // off now (or failed: markers on the screen tell)
+        self.peaksChanged(self.peakHold.state)
       }
     }
   }
@@ -830,9 +840,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// them off within a second or two): the app's peaks wait, so the two never show together. Not for long (a feeder
   /// whose word is late or lost), the same bound as for counting markers on the screen.
   private var feederMarkersStillOn: Bool {
-    status.feeder != nil && status.feederMarkers == "on" && !Preferences.analyzerMarkers
-      && Date() < markersGoneBy.addingTimeInterval(10)
+    guard !Preferences.analyzerMarkers else { return false }
+    // A feeder that follows the choice: until it says its markers are off. Otherwise (over USB, or a feeder lending
+    // the analyzer for the app's own command, the app's status then the USB's): until that command is done. Either
+    // way not for long, should the word be late or lost.
+    if status.feeder != nil, let said = status.feederMarkers {
+      return said != "off" && Date() < (markersOffUntil ?? markersGoneBy.addingTimeInterval(10))
+    }
+    if let until = markersOffUntil { return Date() < until }
+    return false
   }
+
+  /// Until when the app's peaks wait for the analyzer's markers asked off (nil once they're known off).
+  private var markersOffUntil: Date?
 
   @objc func toggleFloatOnTop(_ sender: Any?) {
     Preferences.floatOnTop.toggle()
