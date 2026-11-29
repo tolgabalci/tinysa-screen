@@ -175,13 +175,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       DispatchQueue.main.async {
         guard let self else { return }
         self.view.cover = cover
-        self.sendPendingOff(keypad: cover.isKeypad)  // a keypad that kept it from the analyzer closed, say
         // The analyzer's own markers count only where the app can turn them off (a tinySA Ultra on USB, a feeder that
         // follows the window's choice or lends the analyzer): elsewhere the Peaks menu would go back and forth. The
         // app's peaks step aside while they show all the same (`markersInTheWay`), on a tinySA Ultra's screen where it
         // can't turn them off; this runs before the peak hold hears of the same picture.
         let counts = self.status.instrument != .nanoVNA && self.ownMarkersAvailable
         self.markersOnScreen = markers && self.status.instrument != .nanoVNA && (counts || ultra)
+        // An "off" still to send, judged with this picture (a keypad that kept it from the analyzer closed, say; the
+        // markers gone already, a feeder having turned them off).
+        self.sendPendingOff(keypad: cover.isKeypad)
         if self.markersOnScreen, !counts { self.markersNotOurs() }
         if counts {
           self.analyzerMarkersShown(markers)
@@ -359,8 +361,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if status.feeder != nil, status.feederMarkers == "off" { markersOffUntil = nil }  // the feeder says they're off
     self.status = status
     // An "off" the app couldn't send (another program had the analyzer as the app's peaks were chosen), not while the
-    // latest picture shows a keypad (the analyzer refuses it then).
-    sendPendingOff(keypad: view.cover.isKeypad)
+    // latest picture shows a keypad (the analyzer refuses it then). From a feeder, sent with its next picture (judged
+    // with it), only dropped here.
+    sendPendingOff(keypad: view.cover.isKeypad, send: status.feeder == nil)
     peaksButton.isEnabled = status.instrument != .nanoVNA
     clearPeaksButton.isEnabled = peaksButton.isEnabled
     if status.instrument == .nanoVNA { view.showPeaks(nil) }
@@ -762,7 +765,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let self else { return }
         if case let .failure(error) = result {
           if case .unavailable = error, self.markersRequest == request, !Preferences.analyzerMarkers,
-            self.markersOffTries < 3
+            self.markersOffTries < 3, self.status.feeder == nil || self.status.lends
           {
             // The analyzer wasn't there for it (lent, a keypad open on it, a feeder slow to lend): sent again once it
             // can be, so the markers don't stay on and switch the menu back; a while later each time, three times at
@@ -789,7 +792,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// An "off" the app couldn't send yet: sent once it can (a status it can set the analyzer from, from a feeder that
   /// lends it, no keypad open), unless a feeder that follows the choice turns them off itself or the analyzer's markers
   /// were chosen again.
-  private func sendPendingOff(keypad: Bool) {
+  private func sendPendingOff(keypad: Bool, send: Bool = true) {
     guard markersOffPending else { return }
     // Nothing to send: the analyzer's markers chosen again, a following feeder that's yet to turn them off ("on"), one
     // that says "off" with none on the screen, or a feeder that doesn't lend the analyzer (the off can't be sent; its
@@ -798,7 +801,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       || (status.feeder != nil && !status.lends)
     {
       markersOffPending = false
-    } else if status.settable, status.feeder == nil || status.lends, !keypad, Date() >= markersOffRetry {
+    } else if send, status.settable, status.feeder == nil || status.lends, !keypad, Date() >= markersOffRetry {
       markersOffPending = false
       markersGoneBy = max(markersGoneBy, Date().addingTimeInterval(status.feeder == nil ? 5 : 15))
       sendMarkersOff()

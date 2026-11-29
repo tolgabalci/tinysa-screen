@@ -307,6 +307,7 @@ final class IntegrationTests: XCTestCase {
     let first = session.sweep(SweepRange(start: 860_000_000, stop: 960_000_000), timeout: 20)
     guard case let .failure(error) = first else { return XCTFail("\(first)") }
     XCTAssertTrue("\(error)".contains("doesn't lend"), "\(error)")
+    XCTAssertFalse(session.status.lends, "Known not to lend as the work hears why (the window doesn't offer to retry)")
     XCTAssertGreaterThan(Date().timeIntervalSince(started), Session.lendWait - 1)
     XCTAssertFalse(FileManager.default.fileExists(atPath: Integration.borrowFile.path), "Its note gone")
     let settled = Date() + 2

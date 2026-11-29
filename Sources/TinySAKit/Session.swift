@@ -933,6 +933,12 @@ public final class Session {
           notLending = pid
           notLendingSince = now
           refused.insert(pid)
+          // Told before the work hears why, so the window knows the feeder doesn't lend as it does.
+          if var status = lastStatus, status.feeder != nil {
+            status.lends = false
+            status.borrowable = false
+            publish(status)
+          }
           failJobs("\(name) didn't lend the tinySA within \(Int(Self.lendWait)) seconds: it doesn't lend it")
         } else {
           failJobs("\(name) didn't lend the tinySA within \(Int(Self.lendWait)) seconds: try again")
