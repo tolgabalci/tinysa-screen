@@ -45,25 +45,34 @@ final class PeakHoldCoveredTests: XCTestCase {
     hold.add(screen, at: start)
     let state = try XCTUnwrap(hold.state)
     let frames = (0..<4).map { RecordedFrame(screen, at: start.addingTimeInterval(Double($0))) }
+    // Noted a moment after each frame, as the app notes them (once the hold has taken the frame, then on the main
+    // thread): the frame at 1 s held back, the one at 2 s drawn again.
+    let late = 0.025
     func clip(_ middle: PeakMoment) throws -> Clip {
       try XCTUnwrap(
         Clip(
           frames: frames, from: start, to: start.addingTimeInterval(3.5),
-          peaks: [PeakMoment(time: start, state: state), middle, PeakMoment(time: start.addingTimeInterval(2), state: state)]))
+          peaks: [
+            PeakMoment(time: start.addingTimeInterval(late), state: state), middle,
+            PeakMoment(time: start.addingTimeInterval(2 + late), state: state),
+          ]))
     }
-    let held = try clip(PeakMoment(time: start.addingTimeInterval(1), state: state, hidden: true))
+    let held = try clip(PeakMoment(time: start.addingTimeInterval(1 + late), state: state, hidden: true))
     XCTAssertNotNil(held.peaks(at: start.addingTimeInterval(0.5)))
     XCTAssertNil(held.peaks(at: start.addingTimeInterval(1.5)), "held back: not drawn")
     XCTAssertNotNil(held.peaks(at: start.addingTimeInterval(2.5)))
     let replayed = held.peaksReplayed(window: nil, fresh: false, count: 5)
+    XCTAssertNotNil(replayed.peaks(at: start.addingTimeInterval(0.5)), "the frame at 0 s drawn")
+    XCTAssertNil(replayed.peaks(at: start.addingTimeInterval(1)), "the frame at 1 s, as the window had it: held back")
     XCTAssertNil(replayed.peaks(at: start.addingTimeInterval(1.5)), "still not drawn")
+    XCTAssertNotNil(replayed.peaks(at: start.addingTimeInterval(2)), "the frame at 2 s drawn again, as in the window")
     let before = try XCTUnwrap(replayed.peaks(at: start.addingTimeInterval(0.5)))
     let after = try XCTUnwrap(replayed.peaks(at: start.addingTimeInterval(2.5)))
     XCTAssertEqual(after.since, before.since, "held on through it, not started over")
     // As Clear Peaks pressed there would be, for the difference.
-    let cleared = try clip(PeakMoment(time: start.addingTimeInterval(1), state: nil)).peaksReplayed(
+    let cleared = try clip(PeakMoment(time: start.addingTimeInterval(1 + late), state: nil)).peaksReplayed(
       window: nil, fresh: false, count: 5)
-    let afterClear = try XCTUnwrap(cleared.peaks(at: start.addingTimeInterval(2.5)))
+    let afterClear = try XCTUnwrap(cleared.peaks(at: start.addingTimeInterval(3.5)))  // its first frame after the stop
     XCTAssertGreaterThan(afterClear.since, before.since, "Clear Peaks starts it over")
   }
 

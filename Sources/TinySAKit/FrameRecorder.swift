@@ -180,8 +180,9 @@ public struct Clip: Sendable {
       while after < peaks.endIndex, peaks[after].time < next { after += 1 }
       hold.add(screen, at: time, labels: after > peaks.startIndex ? peaks[after - 1].state?.scale : nil)
       let state = hold.state
-      // Held back from the window then: the GIF's hold holds on all the same, its peaks not drawn.
-      let hidden = held(at: time)?.hidden ?? false
+      // Held back from the window then (as noted just after this frame, as its labels are): the GIF's hold holds on
+      // all the same, its peaks not drawn.
+      let hidden = after > peaks.startIndex && peaks[after - 1].hidden
       if moments.last?.state != state || moments.last?.hidden != hidden {
         moments.append(PeakMoment(time: time, state: state, hidden: hidden))
       }

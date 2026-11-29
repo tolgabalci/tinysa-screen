@@ -821,7 +821,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if let moment { session.recorder.notePeaks(state, at: moment, hidden: feederMarkersStillOn) }
     let shown = Preferences.peakHold && status.instrument != .nanoVNA && !feederMarkersStillOn ? state : nil
     view.showPeaks(shown)
-    peakList.update(shown)
+    // The list keeps its rows while the peaks are only held back (the hold holding on): not greyed as gone, nor added
+    // again after.
+    if state == nil || !feederMarkersStillOn { peakList.update(shown) }
   }
 
   /// A feeder that follows the window's choice still has its markers on after the window asked for none (it turns
