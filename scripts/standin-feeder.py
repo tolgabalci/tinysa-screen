@@ -4,7 +4,7 @@ with the analyzer's markers on it or not as the window's `markers` file says, an
 ("markers"). While the CLICK file exists it shows markers anyway and still says "off", as if one had been turned on by
 a click on the window's picture. With STANDIN_DELAY=<seconds> it follows a new choice that much later, as a real
 feeder takes a second or two. With STANDIN_FOLLOWS=0 it's a feeder from before 1.6.0: it says nothing of the markers
-and feeds the clean screen (the marked one with STANDIN_SHOWS_MARKERS=1, its markers its own). With STANDIN_LEND=<file>,
+and feeds the clean screen (the marked one with STANDIN_SHOWS_MARKERS=1 or while CLICK exists, its markers its own). With STANDIN_LEND=<file>,
 while that file exists it lends the analyzer to another program ("lent" to record.py, no pictures); when it's gone it
 holds the analyzer again as tinySA Monitor does after a lend, starting over: it says "on", its markers showing (the
 other program left them on), until it reads the choice again STANDIN_RELOAD seconds later (2 by default). It never
@@ -79,7 +79,7 @@ try:
             time.sleep(0.3)
             continue
         if not follows:
-            put('screen.png', images[own_markers])
+            put('screen.png', images[own_markers or os.path.exists(click)])
             time.sleep(0.9)
             continue
         if lend and os.path.exists(lend):

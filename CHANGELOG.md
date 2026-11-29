@@ -12,7 +12,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   tinySA Screen's peaks show; tinySA Screen's peaks wait the second or two the program takes. Markers on the
   analyzer's screen anyway switch the Peaks menu to the tinySA's own markers, so it says which is on. A program that
   neither follows the choice nor lends the analyzer keeps its markers its own: once it has failed to lend, the choice
-  is grayed out until it lends the analyzer for a span (spans are asked of it again a minute later).
+  is grayed out until it lends the analyzer for a span (spans are asked of it again a minute later), and tinySA
+  Screen's peaks wait while its markers show (the window says why).
 - Markers turned on at the analyzer while tinySA Screen's peaks show (or by a click on the picture) are noticed even
   when they come on within seconds of choosing those peaks, and tinySA Screen's peaks step aside from the first picture
   that shows them. In 1.5.0 they showed together for two pictures, and such markers, if they stayed, were never noticed.

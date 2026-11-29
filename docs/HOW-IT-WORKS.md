@@ -269,8 +269,9 @@ analyzer cut its sweep short, and a feeding program's pictures are all there is 
   what it did in its state.json (`"markers"`), and then shows its own markers for `on` and keeps every marker off for
   `off`, the app sending nothing. Markers are told on the screen by their symbols in any trace's bright colour
   (`Graph.markerSymbols`); the app's peaks step aside from the first picture with them (`MarkersWait`, the check
-  running before the peak hold hears of the picture), and after two in a row the Peaks menu says the analyzer's
-  markers are on. Another choice while the analyzer is lent to another program keeps its "off" until the app can send
+  running before the peak hold hears of the picture; on a tinySA Ultra's screen also where the app can't turn them
+  off, the window saying why once a minute at most), and after two in a row where it can, the Peaks menu says the
+  analyzer's markers are on. Another choice while the analyzer is lent to another program keeps its "off" until the app can send
   it (`markersOffPending`). For five seconds after the app turns them off (15 through a feeder, and 10
   from a feeder's first picture, or from a following feeder's `"on"` as it holds the analyzer again after a lend:
   `MarkersWait.graceBegins`), pictures still showing them are taken for the analyzer catching up; a feeder that

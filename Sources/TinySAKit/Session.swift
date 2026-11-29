@@ -425,11 +425,13 @@ public final class Session {
       deviceSource = [model, Self.shortVersion(version)].filter { !$0.isEmpty }.joined(separator: " · ")
       mode = try startStream() ? .stream : .poll
       publishFrame()
-      recordFrame()
+      // Told before the first frame goes to the frame handlers, which judge it with the status it came with (the
+      // window's check for the analyzer's markers, say: not with "lent to another program" from before).
       publish(
         Status(
           source: deviceSource, note: nil, controllable: true, tunable: instrument == .tinySA && size == .ultra,
           instrument: instrument))
+      recordFrame()
     } catch Failure.interrupted {
       letGo()
     } catch SerialPort.Failure.busy {
