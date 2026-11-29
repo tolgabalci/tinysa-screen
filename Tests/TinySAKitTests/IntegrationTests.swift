@@ -699,8 +699,12 @@ final class IntegrationTests: XCTestCase {
     XCTAssertLessThan(try XCTUnwrap(reply.t0), try XCTUnwrap(reply.t1))
     XCTAssertEqual(try XCTUnwrap(reply.t1) - reply.t0!, try XCTUnwrap(reply.seconds), accuracy: 0.05)
     let burst = try XCTUnwrap(
-      reply.peaks?.first { abs(Double($0.frequency) - 902_231_000) < 100_000 }, "\(reply.peaks ?? [])")
+      reply.peaks?.first { abs(Double($0.frequency) - 902_231_000) < 100_000 },
+      "\(reply.peaks ?? []) labels \(reply.labels ?? "?") notes \(reply.notes ?? [])")
     XCTAssertEqual(burst.held, false, "cleared, and not seen since")
+    XCTAssertEqual(reply.labels, "read")
+    XCTAssertEqual(reply.from, "screen")
+    XCTAssertNotNil(reply.resolution, "how finely, as a peaks reply says")
     XCTAssertEqual(try XCTUnwrap(burst.last), try XCTUnwrap(cleared.t), accuracy: 0.5, "last held as it was cleared")
     XCTAssertEqual(try XCTUnwrap(reply.clears?.first), try XCTUnwrap(cleared.t), accuracy: 0.5, "the clear's time")
     XCTAssertEqual(Set(reply.peaks?.compactMap(\.key) ?? []).count, reply.peaks?.count, "each peak its own key")

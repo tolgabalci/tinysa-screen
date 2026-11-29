@@ -383,6 +383,10 @@ public final class PeakHold: @unchecked Sendable {
       if print != labels {
         labels = print
         retry = (time.addingTimeInterval(2), 2)
+        // Read before, by this process or another (on disk): known at once.
+        if scales[print] == nil, readsLabels, LabelCache.enabled, let known = LabelCache.shared.scale(for: print) {
+          scales[print] = known
+        }
         if scales[print] == nil { unread = frame }
       } else if scales[print] == nil, !reading, unread == nil, time >= retry.at {
         retry = (time.addingTimeInterval(min(2 * retry.after, 30)), min(2 * retry.after, 30))
@@ -483,6 +487,7 @@ public final class PeakHold: @unchecked Sendable {
     }
     if scales.count > 32 { scales.removeAll() }
     scales[job.print] = scale
+    if LabelCache.enabled { LabelCache.shared.store(scale, for: job.print) }  // for later processes too
     // Labels that changed again meanwhile are read next.
     guard var state = current, state.graph == job.graph, job.print == labels else { return nil }
     settle(scale, at: Date(), graph: job.graph)

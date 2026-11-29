@@ -205,7 +205,17 @@ public struct Graph: Equatable, Sendable {
   /// top levels at the right edge (light grey; traces seldom reach that high, and a trace across a label hides some of
   /// its pixels), with the grid's rows.
   public func labelPrint(on screen: Snapshot) -> Int {
-    var hasher = Hasher()
+    // FNV-1a, the same in every process and run (Swift's Hasher isn't): a key for labels read before, on disk too
+    // (`LabelCache`).
+    var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+    func combine(_ value: Int) {
+      var v = UInt64(bitPattern: Int64(value))
+      for _ in 0..<8 {
+        hash ^= v & 0xFF
+        hash = hash &* 0x100_0000_01b3
+        v >>= 8
+      }
+    }
     let regions = labelRegions(screen)
     let span = regions[1]
     let levels = regions[0]
@@ -213,12 +223,12 @@ public struct Graph: Equatable, Sendable {
     for (rows, region) in [(max(span.minY, screen.height - 9)..<span.maxY, span), (levels.minY..<twoLevels, levels)] {
       for y in rows {
         for x in region.minX..<region.maxX where Self.isLabel(screen.pixels[y * screen.width + x]) {
-          hasher.combine(x &* 31 &+ y)
+          combine(x &* 31 &+ y)
         }
       }
     }
-    hasher.combine(gridRows)
-    return hasher.finalize()
+    gridRows.forEach(combine)
+    return Int(bitPattern: UInt(hash))
   }
 
   /// A label's pixel: white (the span) or light grey (the levels), not the darker grid or a trace's colour.
@@ -441,7 +451,39 @@ public struct GraphScale: Equatable, Sendable {
 /// macOS 15 read "MHz" as "642" or "6H2", and one smoothing-free try read "433" as "438"). The reading on macOS 27
 /// gets more wrong, in ways the readers of the labels take back: an O with a diacritic ("-5Ö"), a comma for a point
 /// ("2„0MHz/"), and level labels read upside down ("09-" for "−60").
+/// The Mac's text recognition, which reads the screen's labels.
+public enum TextRecognition {
+  /// Made ready now, on a thread of its own, so the first labels read later aren't the slow first (tens of seconds
+  /// for a new copy of the app, the first time). Once a process.
+  public static func warmUp() { LabelReader.warmUp() }
+}
+
 enum LabelReader {
+  static func warmUp() {
+    let first = warmed.locked { () -> Bool in
+      defer { warmed.value = true }
+      return !warmed.value
+    }
+    guard first else { return }
+    Thread {
+      let width = 64
+      let height = 32
+      var grey = [UInt8](repeating: 255, count: width * height)
+      for y in 10..<22 { for x in 20..<24 { grey[y * width + x] = 0 } }  // a stroke: something to look at
+      guard let provider = CGDataProvider(data: Data(grey) as CFData),
+        let image = CGImage(
+          width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width,
+          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: 0), provider: provider,
+          decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+      else { return }
+      let request = VNRecognizeTextRequest()
+      request.recognitionLevel = .accurate
+      request.usesLanguageCorrection = false
+      try? VNImageRequestHandler(cgImage: image).perform([request])
+    }.start()
+  }
+  private static let warmed = LockedValue(false)
+
   /// Letters that look alike, as the screen's font has them: Cyrillic capitals for Latin ones, "$" for "S", "−" for
   /// "-", a comma for a point (the screen has no commas).
   static let lookAlikes: [Character: Character] = [

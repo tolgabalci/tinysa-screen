@@ -1207,6 +1207,23 @@ public final class Automation: @unchecked Sendable {
     for recording in running { _ = finish(recording) }
   }
 
+  /// With the window closed and the analyzer on USB here: the screen's scale from what it says of itself (its span,
+  /// its trace's reference level and dB a division), so peaks have their numbers at once rather than after the Mac's
+  /// text recognition (slow the first time in a new process). Kept with the labels read before (`LabelCache`); once a
+  /// span. A feeding program's pictures are read from their labels: its analyzer isn't asked.
+  func learnScale() {
+    guard !isApp, LabelCache.enabled, session.status.feeder == nil, session.status.instrument == .tinySA,
+      let (snapshot, _) = session.recorder.latestSnapshot(), let graph = Graph.find(on: snapshot)
+    else { return }
+    let print = graph.labelPrint(on: snapshot)
+    guard LabelCache.shared.scale(for: print) == nil,
+      case .success(let run) = session.console(["sweep", "trace"]), run.stopped == nil, run.sent.count == 2,
+      let span = SweepRange(reply: run.sent[0].reply),
+      let scale = GraphScale.from(sweep: span, trace: run.sent[1].reply, graph: graph)
+    else { return }
+    LabelCache.shared.store(scale, for: print)
+  }
+
   /// A clip's peaks held over it as a program's recording holds them: the window's hold carried in from its start where
   /// the window's was on, else a hold made over its frames now, its labels read (as `peaks` waits for them). The clip
   /// with them, every peak held, the look to draw them in, and what to say of them.
@@ -1292,6 +1309,7 @@ public final class Automation: @unchecked Sendable {
 
   /// A recording begun: its frames kept from now on, named in the window; with peaks, its hold started.
   private func begin(_ request: ControlRequest, id: String, output: URL, seconds: TimeInterval?) -> ProgramRecording {
+    if request.peaks ?? true { learnScale() }
     let mine = request.session.flatMap(UUID.init(uuidString:))
     let entry = mine.flatMap(sessions.entry)
     let name = entry?.name ?? request.name ?? "another program"
@@ -1347,11 +1365,16 @@ public final class Automation: @unchecked Sendable {
     var look: PeakLook?
     var peaks: [PeakTally.Entry]?
     var clears: [Date] = []
+    var labels: String?
+    var resolution: Resolution?
     if let hold = recording.hold {
       // Its labels read (waited for, as `peaks` waits for them), then its hold made again over the whole clip with
       // them known from the start, as the window's GIFs are: labels on every frame, the hold as fresh as the GIF.
       let (state, stillReading) = hold.labelsRead(by: Date().addingTimeInterval(labelsWait), cancelled: cancelled)
       let held = clip.with(peaks: Self.within(clip, recording.held, ending: state))
+      // The clip's latest moment with its labels read: the peaks it lists have their numbers from those moments (a
+      // hold cleared at the end, nothing since, still has them).
+      var known: PeakHold.State?
       if held.hasPeaks {
         clip =
           state?.scale == nil
@@ -1359,17 +1382,27 @@ public final class Automation: @unchecked Sendable {
           : held.peaksReplayed(window: Self.holdWindow(recording.request), fresh: false, count: recording.settings.count)
         look = recording.settings.look
         let tally = PeakTally.tally(of: clip)
-        peaks = tally.entries
         clears = tally.clears
+        known = clip.peaks.last { $0.state?.scale != nil }?.state
+        if let known, let scale = known.scale {
+          peaks = tally.entries
+          resolution = Resolution(
+            hertz: (scale.stop - scale.start) / Int64(max(known.graph.right - known.graph.left - 1, 1)),
+            decibels: (abs(scale.perRow) * 100).rounded() / 100)
+        }
       }
-      if state == nil {
-        notes.append("No graph to hold peaks on: a menu over it?")
-      } else if state?.scale == nil {
-        notes.append(
-          stillReading
-            ? "The screen's labels were still being read, so the peaks have no frequencies or levels: the Mac's text "
-              + "recognition prepares itself the first time (after a macOS update, say)"
-            : "The screen's labels couldn't be read, so the peaks have no frequencies or levels")
+      // With the labels never read, no peaks are given: unknown, not none.
+      labels = known != nil ? "read" : stillReading ? "reading" : "unreadable"
+      if known == nil {
+        if !held.hasPeaks {
+          notes.append("No graph to hold peaks on: a menu over it?")
+        } else {
+          notes.append(
+            stillReading
+              ? "The screen's labels were still being read, so the peaks have no frequencies or levels: the Mac's "
+                + "text recognition prepares itself the first time (after a macOS update, say)"
+              : "The screen's labels couldn't be read, so the peaks have no frequencies or levels")
+        }
       }
     }
     // Faster as asked, but playing at least as long as asked (never slower than it happened).
@@ -1390,7 +1423,9 @@ public final class Automation: @unchecked Sendable {
       reply.holdSeconds = Self.holdWindow(recording.request) ?? 0
       reply.from = "screen"
       reply.clears = clears.map(Self.seconds)
+      reply.resolution = resolution
     }
+    reply.labels = labels
     announce?("Saved \(recording.output.lastPathComponent) for \(recording.name)")
     return reply
   }
@@ -1509,6 +1544,7 @@ public final class Automation: @unchecked Sendable {
   private func screenshotPeaks(
     _ request: ControlRequest, snapshot: Snapshot, at time: Date, cancelled: () -> Bool
   ) -> (PeakHold.State?, PeakLook?) {
+    learnScale()
     let settings = peakSettings()
     let mine = request.session.flatMap(UUID.init(uuidString:))
     let holds = lock.locked { programRecordings.values.filter { $0.hold != nil }.sorted { $0.began < $1.began } }
@@ -1570,6 +1606,7 @@ public final class Automation: @unchecked Sendable {
     guard seconds >= 1, seconds <= 600 else { return .failure("How long to watch: 1 to 600 seconds", code: .usage) }
     if let failure = waitForPicture(cancelled: cancelled) { return failure }
     guard session.status.instrument != .nanoVNA else { return .failure("Peaks are for a tinySA's spectrum", code: .unsupported) }
+    learnScale()
     let hold = PeakHold()
     hold.peakCount = min(max(request.count ?? 5, 1), 9)
     // The screen as it is now first (a slow sweep may not finish within the seconds asked), then every frame.
@@ -1601,9 +1638,11 @@ public final class Automation: @unchecked Sendable {
             + "update, say), which can take minutes on a busy Mac. More seconds give it the time."
           : "The screen's labels couldn't be read, so frequencies and levels are unknown: a menu over them?"
       ]
-      reply.peaks = []
+      reply.labels = stillReading ? "reading" : "unreadable"  // no peaks given: unknown, not none
       return reply
     }
+    reply.labels = "read"
+    reply.from = "screen"
     let late = Date().timeIntervalSince(watched)
     if late >= 5 {
       reply.notes = [

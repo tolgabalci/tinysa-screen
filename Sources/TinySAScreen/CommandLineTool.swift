@@ -137,6 +137,7 @@ enum CommandLineTool {
       }
     #endif
     Preferences.register()  // Settings' defaults, for the peaks programs ask for
+    LabelCache.enabled = true  // labels read before, by the app or an earlier command, known at once
     var args = Array(arguments.dropFirst())
     json = args.contains("--json")
     // The command may come after options ("--json status"): the first word that isn't an option or an option's value
@@ -157,6 +158,8 @@ enum CommandLineTool {
     }
     if command == "--version" { command = "version" }
     guard commands.contains(command) else { return fail("Unknown command \"\(command)\" (tinysa-screen --help)") }
+    // The Mac's text recognition made ready meanwhile, for what may read the screen's labels here.
+    if ["peaks", "record", "record-start", "screenshot", "send", "trace"].contains(command) { TextRecognition.warmUp() }
     if command == "mcp" { return MCPServer.run(args) }  // an MCP server for AI agents: options of its own
 
     var request = ControlRequest(command: command)

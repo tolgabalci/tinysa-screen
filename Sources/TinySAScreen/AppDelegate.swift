@@ -207,6 +207,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
       }
     }
+    LabelCache.enabled = true  // labels read before, by an earlier run or a command, known at once
+    TextRecognition.warmUp()
     preferencesChanged()
     NotificationCenter.default.addObserver(
       self, selector: #selector(preferencesChanged), name: UserDefaults.didChangeNotification, object: nil)
