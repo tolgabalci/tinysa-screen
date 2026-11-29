@@ -44,6 +44,16 @@ public enum AnalyzerConsole {
 
   /// Whether a command makes the analyzer sweep before it answers: refused while a keypad is open (it doesn't sweep
   /// then, and the console would wait for the keypad to close).
+  /// Whether a command only reads (the analyzer's levels, frequencies, version): sent again, it does no harm.
+  public static func onlyReads(_ line: String) -> Bool {
+    let words = line.split(separator: " ")
+    switch words.first?.lowercased() {
+    case "data", "frequencies", "version", "info", "vbat": return true
+    case "sweep", "marker", "trace", "leveloffset", "correction": return words.count == 1
+    default: return false
+    }
+  }
+
   public static func waitsForSweeps(_ line: String) -> Bool {
     line.split(separator: " ").first?.lowercased() == "waitscan"
   }
@@ -62,7 +72,10 @@ public enum AnalyzerConsole {
     if lastLine.trimmingCharacters(in: .whitespaces) == "\(word)?" {
       return (.refused, "The tinySA doesn't know \"\(word)\", or not with those arguments")
     }
-    if lower.hasPrefix("usage:") { return (.refused, "The tinySA wants other arguments: \(reply)") }
+    // A setting read back (`rbw`, `sweeptime` without a value) says its usage, then its value: a reply. The usage line
+    // alone is a refusal.
+    let lines = reply.split(whereSeparator: \.isNewline).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+    if lines.count == 1, lower.hasPrefix("usage:") { return (.refused, "The tinySA wants other arguments: \(reply)") }
     return nil
   }
 }

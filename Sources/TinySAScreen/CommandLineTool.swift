@@ -312,6 +312,7 @@ enum CommandLineTool {
     opening.purpose = options.purpose
     opening.wait = options.wait
     opening.pid = getpid()
+    opening.closeAtEnd = opened  // the window its --show opened, closed as it ends
     let interrupted = Flag()
     let ownSession = SessionBox()
     let connection = ConnectionBox()
@@ -361,18 +362,13 @@ enum CommandLineTool {
         // The analyzer going off USB and coming back, as events.
         let localID = sessionID
         let watcher = Thread {
-          var connected: Bool?
+          var watch = PictureWatch()
           while !interrupted.isSet {
             // Its events (peaks it follows), as the app sends a session's.
             if let localID { for event in automation.events(for: localID) { out.line(event) } }
-            let now = session.status.note == nil
-            if connected != nil, now != connected {
-              var event = ControlReply(ok: true)
-              event.event = now ? "back" : "gone"
-              event.note = now ? "The tinySA is back" : session.status.note
+            if let event = watch.event(picture: session.status.note == nil, note: session.status.note) {
               out.line(event)
             }
-            connected = now
             Thread.sleep(forTimeInterval: 0.1)
           }
         }

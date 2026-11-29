@@ -248,6 +248,50 @@ final class SessionsTests: XCTestCase {
     XCTAssertTrue(automation.sessions.all.isEmpty)
   }
 
+  /// From a program's trial: a setting read back (its usage, then its value) is a reply, the usage alone a refusal;
+  /// events carry no "ok" (a program pairing replies by order mustn't take one for a reply), replies do, with the
+  /// request's id; a purpose needs words; the analyzer is back only after it was gone, never as a session opens.
+  func testWhatAProgramsTrialFound() {
+    XCTAssertNil(AnalyzerConsole.refusal("usage: rbw 0.2..850|auto\n300kHz", to: "rbw"), "rbw read back")
+    XCTAssertNil(AnalyzerConsole.refusal("usage: sweeptime 0.003..60\r\n0.535", to: "sweeptime"))
+    XCTAssertEqual(AnalyzerConsole.refusal("usage: rbw 0.2..850|auto", to: "rbw 9999")?.code, .refused)
+    XCTAssertEqual(AnalyzerConsole.refusal("keypad active", to: "sweeptime")?.code, .keypad)
+
+    var event = ControlReply(ok: true)
+    event.event = "back"
+    event.note = "The tinySA is back"
+    XCTAssertEqual(event.line(), #"{"event":"back","note":"The tinySA is back"}"#)
+    var following = ControlReply(ok: true)
+    following.event = "following"
+    XCTAssertTrue(following.line().contains(#""ok":true"#), "a reply, not an event")
+
+    let automation = Automation(session: Session(), isApp: false, version: "test")
+    var asked = ControlRequest(command: "version")
+    asked.id = "r1"
+    XCTAssertEqual(automation.handle(asked).id, "r1")
+    var wrong = ControlRequest(command: "dance")
+    wrong.id = "r2"
+    XCTAssertEqual(automation.handle(wrong).id, "r2", "failures too")
+
+    let id = automation.openLocalSession(name: "record.py", pid: 1, purpose: nil, hold: false)
+    var purpose = ControlRequest(command: "purpose")
+    purpose.session = id
+    XCTAssertEqual(automation.handle(purpose).code, "usage")
+    purpose.purpose = "  "
+    XCTAssertEqual(automation.handle(purpose).code, "usage")
+    purpose.purpose = "step 2 of 9"
+    XCTAssertTrue(automation.handle(purpose).ok)
+    automation.closeLocalSession(id)
+
+    var watch = PictureWatch()
+    XCTAssertNil(watch.event(picture: false, note: "Starting…"), "no picture yet as it opens: not gone")
+    XCTAssertNil(watch.event(picture: true, note: nil), "the first picture: not back")
+    XCTAssertEqual(watch.event(picture: false, note: "The tinySA went away")?.event, "gone")
+    XCTAssertNil(watch.event(picture: false, note: "The tinySA went away"), "once")
+    XCTAssertEqual(watch.event(picture: true, note: nil)?.event, "back")
+    XCTAssertNil(watch.event(picture: true, note: nil))
+  }
+
   /// close: nothing to close with no window; the app's answer otherwise.
   func testClose() {
     let automation = Automation(session: Session(), isApp: false, version: "test")

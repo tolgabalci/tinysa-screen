@@ -54,12 +54,17 @@ public final class Automation: @unchecked Sendable {
     if let refusal = admit(request, cancelled: cancelled) { return refusal }
     // Requests that read pictures over time want the live screen (the command line's own session is quiet for
     // commands): on for them, as it was after. Recordings and followed peaks keep it on as long as they run.
+    var reply: ControlReply
     if ["record", "capture", "peaks"].contains(request.command), request.follow == nil {
       acquireLive()
-      defer { releaseLive() }
-      return carryOut(request, cancelled: cancelled, send: line)
+      reply = carryOut(request, cancelled: cancelled, send: line)
+      releaseLive()
+    } else {
+      reply = carryOut(request, cancelled: cancelled, send: line)
     }
-    return carryOut(request, cancelled: cancelled, send: line)
+    // The request's id back in its reply, so a program pairs them by it, never by their order.
+    if reply.id == nil { reply.id = request.id }
+    return reply
   }
 
   /// The live screen wanted (pictures over time), by how many: on while any want it, then as it was.
@@ -109,6 +114,11 @@ public final class Automation: @unchecked Sendable {
         var reply = ControlReply(ok: true)
         reply.note = "tinySA Screen's window isn't open"
         return reply
+      }
+      // A session that has just ended (its program gone a moment ago) is let go of first.
+      let deadline = Date().addingTimeInterval(2)
+      while !(sessions.all.isEmpty && recordingsNow.isEmpty), Date() < deadline, !cancelled() {
+        Thread.sleep(forTimeInterval: 0.05)
       }
       return close()
     default:
@@ -184,7 +194,7 @@ public final class Automation: @unchecked Sendable {
   static func reading(_ peak: PeakTally.Entry) -> PeakReading {
     PeakReading(
       frequency: peak.frequency, level: (peak.level * 10).rounded() / 10, number: peak.number, at: seconds(peak.at),
-      first: seconds(peak.first), last: seconds(peak.last), held: peak.held)
+      first: seconds(peak.first), last: seconds(peak.last), held: peak.held, segment: peak.segment, why: peak.why?.rawValue)
   }
 
   /// The peaks followed: in a session, its events from now on (until it asks to stop, follow false, or ends); alone, the
@@ -397,18 +407,11 @@ public final class Automation: @unchecked Sendable {
     first.session = id.uuidString
     first.holder = entry.holder
     first.app = isApp
-    var connected = session.status.note == nil
+    var watch = PictureWatch()
     if send(first) {
       while !cancelled() {
         for event in sessions.takeEvents(id) where !send(event) { break }
-        let now = session.status.note == nil
-        if now != connected {
-          connected = now
-          var event = ControlReply(ok: true)
-          event.event = now ? "back" : "gone"
-          event.note = now ? "The tinySA is back" : session.status.note
-          if !send(event) { break }
-        }
+        if let event = watch.event(picture: session.status.note == nil, note: session.status.note), !send(event) { break }
         Thread.sleep(forTimeInterval: 0.1)
       }
     }
@@ -424,6 +427,9 @@ public final class Automation: @unchecked Sendable {
     if !lines.isEmpty, lines.allSatisfy({ AnalyzerConsole.problem(with: $0) == nil }) {
       _ = session.console(lines)
     }
+    // The window its program's --show opened, closed as it ends (as close would, so not one the person turned to, nor
+    // while another program uses it).
+    if request.closeAtEnd == true, sessions.all.isEmpty, recordingsNow.isEmpty { _ = onClose?() }
     var last = ControlReply(ok: true)
     last.event = "closed"
     return last
@@ -456,7 +462,9 @@ public final class Automation: @unchecked Sendable {
     guard let id = request.session.flatMap(UUID.init(uuidString:)) else {
       return .failure("Which session: purpose goes with the session it describes", code: .usage)
     }
-    let text = request.purpose ?? request.output
+    guard let text = request.purpose ?? request.output, !text.trimmingCharacters(in: .whitespaces).isEmpty else {
+      return .failure("What for: purpose needs words (\"purpose\": \"step 2 of 9\")", code: .usage)
+    }
     guard sessions.update(id, { $0.purpose = text }) else {
       return .failure("No such session (it has ended)", code: .usage)
     }
@@ -913,9 +921,7 @@ public final class Automation: @unchecked Sendable {
     if !notes.isEmpty { reply.notes = notes }
     if let peaks {
       reply.peaks = peaks.map { peak in
-        PeakReading(
-          frequency: peak.frequency, level: (peak.level * 10).rounded() / 10, number: peak.number,
-          at: Self.seconds(peak.at), first: Self.seconds(peak.first), last: Self.seconds(peak.last), held: peak.held)
+        Self.reading(peak)
       }
       reply.holdSeconds = Self.holdWindow(recording.request) ?? 0
       reply.from = "screen"
@@ -1306,6 +1312,34 @@ public final class Automation: @unchecked Sendable {
 }
 
 extension ControlReply: Error {}
+
+/// The analyzer going off USB and coming back, as a session's events: "gone" only once it has been there (a window just
+/// opened has no picture yet: that's not gone), "back" only after "gone".
+public struct PictureWatch: Sendable {
+  private var seen = false
+  private var gone = false
+
+  public init() {}
+
+  /// The event for the picture as it is now (coming, or not and why), if there is one.
+  public mutating func event(picture: Bool, note: String?) -> ControlReply? {
+    if picture {
+      seen = true
+      guard gone else { return nil }
+      gone = false
+      var event = ControlReply(ok: true)
+      event.event = "back"
+      event.note = "The tinySA is back"
+      return event
+    }
+    guard seen, !gone else { return nil }
+    gone = true
+    var event = ControlReply(ok: true)
+    event.event = "gone"
+    event.note = note
+    return event
+  }
+}
 
 /// Frames given in order, each once: one no newer than the last given is passed over.
 final class FrameOrder: @unchecked Sendable {

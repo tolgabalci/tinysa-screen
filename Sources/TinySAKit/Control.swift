@@ -59,6 +59,8 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   public var events: Bool?
   /// How long a program's peaks hold each level, in seconds: until cleared (`clear-peaks`) unless given (0 too).
   public var peakHold: Double?
+  /// For a session: the window closed as it ends, when its --show opened it.
+  public var closeAtEnd: Bool?
 
   public init(
     command: String, seconds: Double? = nil, output: String? = nil, scale: Int? = nil, date: Bool? = nil,
@@ -214,8 +216,37 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public func line() -> String {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-    return String(decoding: (try? encoder.encode(self)) ?? Data(#"{"ok":false}"#.utf8), as: UTF8.self)
+    var reply = self
+    if let event, Self.unasked.contains(event) {
+      // An event isn't a reply: no "ok", so a program pairing replies with its requests never takes one for one.
+      reply.ok = true
+      guard let data = try? encoder.encode(reply),
+        var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+      else { return #"{"event":"\#(event)"}"# }
+      object["ok"] = nil
+      let options: JSONSerialization.WritingOptions = [.sortedKeys, .withoutEscapingSlashes]
+      return (try? JSONSerialization.data(withJSONObject: object, options: options)).map {
+        String(decoding: $0, as: UTF8.self)
+      } ?? #"{"event":"\#(event)"}"#
+    }
+    return String(decoding: (try? encoder.encode(reply)) ?? Data(#"{"ok":false}"#.utf8), as: UTF8.self)
   }
+
+  /// A line read back: a reply, or an event (which has no "ok").
+  public static func decode(_ line: String) -> ControlReply? {
+    let data = Data(line.trimmingCharacters(in: .whitespaces).utf8)
+    if let reply = try? JSONDecoder().decode(ControlReply.self, from: data) { return reply }
+    guard var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], object["event"] != nil,
+      object["ok"] == nil
+    else { return nil }
+    object["ok"] = true
+    return (try? JSONSerialization.data(withJSONObject: object)).flatMap {
+      try? JSONDecoder().decode(ControlReply.self, from: $0)
+    }
+  }
+
+  /// The events a session or a stream sends of its own accord, not in reply to a request.
+  public static let unasked: Set<String> = ["wanted", "ended", "gone", "back", "appeared", "rose", "left", "peaks"]
 }
 
 /// A program holding the analyzer, as busy names it.
@@ -462,8 +493,7 @@ public enum ControlClient {
     if first.ok {
       let thread = Thread {
         while let line = readLine(fd, timeout: 3600 * 24) {
-          guard let reply = try? JSONDecoder().decode(ControlReply.self, from: Data(line.trimmingCharacters(in: .whitespaces).utf8))
-          else { continue }
+          guard let reply = ControlReply.decode(line) else { continue }
           event(reply)
         }
         connection.ended()
@@ -556,10 +586,15 @@ public struct PeakReading: Codable, Equatable, Sendable {
   public var first: Double?
   public var last: Double?
   public var held: Bool?
+  /// How many times the peaks were cleared before it came (clear-peaks): its number is unique within its segment.
+  public var segment: Int?
+  /// Why it's no longer held: "cleared", or "no longer a peak" (the rules, as the held noise or a neighbour rose round
+  /// a borderline one; with a hold period, its level faded).
+  public var why: String?
 
   public init(
     frequency: Int64, level: Double, number: Int? = nil, at: Double? = nil, first: Double? = nil, last: Double? = nil,
-    held: Bool? = nil
+    held: Bool? = nil, segment: Int? = nil, why: String? = nil
   ) {
     self.frequency = frequency
     self.level = level
@@ -568,6 +603,8 @@ public struct PeakReading: Codable, Equatable, Sendable {
     self.first = first
     self.last = last
     self.held = held
+    self.segment = segment
+    self.why = why
   }
 }
 

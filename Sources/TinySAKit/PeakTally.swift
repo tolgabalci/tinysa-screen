@@ -12,10 +12,23 @@ public struct PeakTally: Sendable {
     public var level: Double
     /// When its highest level came.
     public var at: Date
-    /// When it came into the hold, and when it was last in it (the end, while it still is).
+    /// When it came into the hold, and when it was last in it (the end, while it still is). A peak carried in from the
+    /// window's hold came before the recording: then when its highest level came.
     public var first: Date
     public var last: Date
     public var held: Bool
+    /// How many times the hold was cleared before it came: its number is the one its label shows, unique among the
+    /// peaks of its segment.
+    public var segment = 0
+    /// Why it's no longer held: the hold cleared (Clear Peaks, clear-peaks), or no longer a peak by the rules (the held
+    /// noise, or a neighbour, risen round it as the hold learned more; with a hold period, its level faded); nil while
+    /// it's held.
+    public var why: Why?
+
+    public enum Why: String, Sendable {
+      case cleared
+      case noLongerAPeak = "no longer a peak"
+    }
   }
 
   /// A peak coming into the hold, rising to a new high there, or leaving it.
@@ -30,12 +43,21 @@ public struct PeakTally: Sendable {
 
   private var log = PeakLog()
   private var rows: [Int: Entry] = [:]
+  private var segment = 0
+  /// The hold had something since it was last cleared (a clear before anything was held isn't a new segment).
+  private var heldSince = false
 
   public init() {}
 
   /// The hold as it is from `time` on (nil: off, or held back): what happened to the peaks then.
   @discardableResult
   public mutating func add(_ state: PeakHold.State?, at time: Date) -> [Event] {
+    if state == nil, heldSince {
+      segment += 1
+      heldSince = false
+    } else if state != nil, !rows.isEmpty || !(state?.peaks.isEmpty ?? true) {
+      heldSince = true
+    }
     log.update(with: state)
     var events: [Event] = []
     for entry in log.entries {
@@ -50,12 +72,14 @@ public struct PeakTally: Sendable {
         }
         row.number = entry.number
         row.held = entry.held
+        if was, !entry.held { row.why = state == nil ? .cleared : .noLongerAPeak }
+        if entry.held { row.why = nil }
         rows[entry.id] = row
         if was, !entry.held { events.append(Event(kind: .left, peak: row, time: time)) }
       } else if entry.held {
         let row = Entry(
-          number: entry.number, frequency: entry.frequency, level: entry.level, at: entry.time, first: time,
-          last: time, held: true)
+          number: entry.number, frequency: entry.frequency, level: entry.level, at: entry.time,
+          first: min(time, entry.time), last: time, held: true, segment: segment)
         rows[entry.id] = row
         events.append(Event(kind: .appeared, peak: row, time: time))
       }
