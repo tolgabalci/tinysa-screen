@@ -59,12 +59,14 @@ with Feeder('example_feeder.py', taps=True, markers=True) as feeder:
                             live = None
                         time.sleep(0.5)
                         continue
+                    # The window's choice, followed between sweeps, and before the first picture after a lend: the
+                    # program it was lent to may have left markers on.
+                    if feeder.markers_wanted() != wanted:
+                        wanted = feeder.markers_wanted()
+                        markers_as_wanted(feeder, live or tinysa)
                     if live is None:
                         live = LiveScreen(tinysa)  # its screen streaming in, from a capture
                         feeder.picture(live.png(), live.drawn)
-                    if feeder.markers_wanted() != wanted:  # the window's choice, followed between sweeps
-                        wanted = feeder.markers_wanted()
-                        markers_as_wanted(feeder, live)
                     # The window's clicks are typed while the analyzer draws nothing; a touch down stops its sweep.
                     if not live.picture(timeout=5, between=lambda: feeder.pass_taps(live)):
                         print('No sweep drawn in 5 s: paused on the analyzer?')

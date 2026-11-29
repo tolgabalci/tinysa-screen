@@ -268,14 +268,18 @@ analyzer cut its sweep short, and a feeding program's pictures are all there is 
   `markers` in the feed folder (`FeedMarkers`: `on` for these, `off` for anything else); one that follows it says
   what it did in its state.json (`"markers"`), and then shows its own markers for `on` and keeps every marker off for
   `off`, the app sending nothing. Markers are told on the screen by their symbols in any trace's bright colour
-  (`Graph.markerSymbols`); two pictures in a row with them, while the app's peaks show, and those go off and the Peaks
-  menu says the analyzer's markers are on. For five seconds after the app turns them off (15 through a feeder, and 10
-  from a feeder's first picture), pictures still showing them are taken for the analyzer catching up; a feeder that
+  (`Graph.markerSymbols`); the app's peaks step aside from the first picture with them (`MarkersWait`, the check
+  running before the peak hold hears of the picture), and after two in a row the Peaks menu says the analyzer's
+  markers are on. Another choice while the analyzer is lent to another program keeps its "off" until the app can send
+  it (`markersOffPending`). For five seconds after the app turns them off (15 through a feeder, and 10
+  from a feeder's first picture, or from a following feeder's `"on"` as it holds the analyzer again after a lend:
+  `MarkersWait.graceBegins`), pictures still showing them are taken for the analyzer catching up; a feeder that
   follows the choice is waited for until it says `"off"` (10 s past that grace at most), and meanwhile the app's own
-  peaks aren't drawn, so the two never show together. Markers count only where the app can turn them off: over USB, or
-  from a feeder that follows the choice or lends the analyzer (one that has never lent is passed over until it lends
-  the analyzer for a span, asked of it again a minute after it didn't; one that has lent before is only told to try
-  again).
+  peaks aren't drawn, so the two never show together. Each picture is judged with the status it came with: a feeder's
+  status is told before its picture goes to the frame handlers, which run in the order they were added. Markers count
+  only where the app can turn them off: over USB, or from a feeder that follows the choice or lends the analyzer (one
+  that has never lent is passed over until it lends the analyzer for a span, asked of it again a minute after it
+  didn't; one that has lent before is only told to try again).
 - **The list beside the screen** (`PeakLog`): a row a peak, matched from one hold to the next by its number and place
   (2 % of the graph's width, as the numbers are kept), its level and time brought up to date while it's held, kept
   once it's gone; a peak that comes again after it went is a new row. Its CSV file is the rows as the list shows them,

@@ -13,8 +13,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   analyzer's screen anyway switch the Peaks menu to the tinySA's own markers, so it says which is on. A program that
   neither follows the choice nor lends the analyzer keeps its markers its own: once it has failed to lend, the choice
   is grayed out until it lends the analyzer for a span (spans are asked of it again a minute later).
-- Markers turned on at the analyzer while tinySA Screen's peaks show are noticed even when they come on within seconds
-  of choosing those peaks. In 1.5.0 such markers, if they stayed, were never noticed, and both showed together.
+- Markers turned on at the analyzer while tinySA Screen's peaks show (or by a click on the picture) are noticed even
+  when they come on within seconds of choosing those peaks, and tinySA Screen's peaks step aside from the first picture
+  that shows them. In 1.5.0 they showed together for two pictures, and such markers, if they stayed, were never noticed.
+- Another choice in the Peaks menu while a program has borrowed the analyzer turns the analyzer's markers off once
+  tinySA Screen has it back. 1.5.0 left them on, and its menu went back to the tinySA's own markers.
 - Custom Span:
   - Hold ⌘ or ⌥ (or Control) while dragging a handle to place it without snapping to a band's edge. A handle no
     longer jumps by half its width as it's grabbed, and one dragged far off the window no longer crashes the app.
@@ -33,7 +36,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - For programs working alongside the app ([docs/INTEGRATION.md](docs/INTEGRATION.md)): a feeding program lends the
   analyzer to tinySA Screen as to any program, and can follow the window's choice of the analyzer's markers (`markers`
   in the feed folder, `"markers"` in its state.json). The Python helpers have `Feeder.lend_requested()`,
-  `Feeder(markers=True)`, `markers_wanted()` and `markers_done()`, and `example_feeder.py` lends and follows the choice.
+  `Feeder(markers=True)`, `markers_wanted()` and `markers_done()` (a feeder holding the analyzer again after a lend
+  says "on" until `markers_done()`), and `example_feeder.py` lends and follows the choice, before its first picture
+  after a lend too.
 
 ## 1.5.0 (2026-11-28)
 

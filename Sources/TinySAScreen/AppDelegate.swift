@@ -168,8 +168,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let self else { return }
         self.view.cover = cover
         // The analyzer's own markers count only where the app can turn them off (a tinySA Ultra on USB, a feeder that
-        // follows the window's choice or lends the analyzer): elsewhere the Peaks menu would go back and forth.
-        if self.status.instrument != .nanoVNA, self.ownMarkersAvailable {
+        // follows the window's choice or lends the analyzer): elsewhere the Peaks menu would go back and forth. Where
+        // they count, the app's peaks step aside while they show (`markersInTheWay`); this runs before the peak hold
+        // hears of the same picture.
+        let counts = self.status.instrument != .nanoVNA && self.ownMarkersAvailable
+        self.markersOnScreen = counts && markers
+        if counts {
           self.analyzerMarkersShown(markers)
         } else {
           self.markersSeen = 0
@@ -334,10 +338,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       says: status.feederMarkers)
     {
       markersGoneBy = max(markersGoneBy, Date().addingTimeInterval(10))  // a following feeder's "on" waited out by this
-      if let until = markersOffUntil { markersOffUntil = max(until, markersGoneBy.addingTimeInterval(10)) }
+      // Its "on" while the window wants the markers off: waited for until it says "off", through a borrow of the
+      // analyzer too (the status is the analyzer's own then, over USB, the feeder's word not known).
+      if status.feederMarkers == "on", !Preferences.analyzerMarkers {
+        markersOffUntil = max(markersOffUntil ?? .distantPast, markersGoneBy.addingTimeInterval(MarkersWait.longest))
+      } else if let until = markersOffUntil {
+        markersOffUntil = max(until, markersGoneBy.addingTimeInterval(MarkersWait.longest))
+      }
     }
     if status.feeder != nil, status.feederMarkers == "off" { markersOffUntil = nil }  // the feeder says they're off
     self.status = status
+    // An "off" the app couldn't send (another program had the analyzer as the app's peaks were chosen): sent once it
+    // can, unless a feeder that follows the choice has the analyzer now (it turns them off itself).
+    if markersOffPending {
+      if Preferences.analyzerMarkers || status.feederMarkers != nil {
+        markersOffPending = false
+      } else if status.settable {
+        markersOffPending = false
+        markersGoneBy = max(markersGoneBy, Date().addingTimeInterval(status.feeder == nil ? 5 : 15))
+        sendMarkersOff()
+      }
+    }
     peaksButton.isEnabled = status.instrument != .nanoVNA
     clearPeaksButton.isEnabled = peaksButton.isEnabled
     if status.instrument == .nanoVNA { view.showPeaks(nil) }
@@ -675,6 +696,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let request = markersRequest
     markersSeen = 0
     markersOffUntil = nil  // an "off" asked before is superseded
+    markersOffPending = false
     Preferences.peakHold = false
     Preferences.analyzerMarkers = true
     FeedMarkers.want(true)
@@ -698,17 +720,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// that follows the window's choice is told, and turns every marker off.
   private func hideOwnMarkers() {
     markersRequest += 1
-    let request = markersRequest
     markersSeen = 0
+    markersOffPending = false
     Preferences.analyzerMarkers = false
     markersGoneBy = Date().addingTimeInterval(status.feeder == nil ? 5 : 15)
     FeedMarkers.want(false)
-    // A feeder that follows the choice turns them off, its word waited for (`feederMarkersStillOn`), through a borrow
-    // of the analyzer too (its "off" ends the wait); the app's own command otherwise, if it can send one, and only
-    // then is it waited for.
-    if status.feederMarkers != nil { markersOffUntil = markersGoneBy.addingTimeInterval(10) }
-    guard status.feederMarkers == nil, status.settable else { return }
-    markersOffUntil = markersGoneBy.addingTimeInterval(10)
+    // A feeder that follows the choice turns them off, its word waited for (`markersInTheWay`), through a borrow of the
+    // analyzer too (its "off" ends the wait).
+    if status.feederMarkers != nil {
+      markersOffUntil = markersGoneBy.addingTimeInterval(MarkersWait.longest)
+      return
+    }
+    // The app's own command otherwise, waited for; sent once it can be, if another program has the analyzer now.
+    guard status.settable else {
+      markersOffPending = true
+      return
+    }
+    sendMarkersOff()
+  }
+
+  /// The app's own command turning the analyzer's markers off (over USB, or through a borrow from a feeder that lends
+  /// it), its peaks waiting until it's done.
+  private func sendMarkersOff() {
+    let request = markersRequest
+    markersOffUntil = markersGoneBy.addingTimeInterval(MarkersWait.longest)
     session.send(AnalyzerMarkers.off) { [weak self] result in
       DispatchQueue.main.async {
         guard let self else { return }
@@ -731,6 +766,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var markersGoneBy = Date.distantPast
   /// Pictures in a row with the analyzer's markers on its graph.
   private var markersSeen = 0
+  /// The latest picture shows the analyzer's markers on its graph, where they count (`ownMarkersAvailable`).
+  private var markersOnScreen = false
+  /// The app's peaks were chosen while another program had the analyzer: its markers are turned off once the app can
+  /// (a status it can set the analyzer from), unless a feeder that follows the choice has it by then.
+  private var markersOffPending = false
   /// Counts the choices of the analyzer's markers or not: a late answer to one that a newer choice followed is passed
   /// over.
   private var markersRequest = 0
@@ -743,6 +783,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func analyzerMarkersShown(_ shown: Bool) {
     // Counted only while the app's peaks are what's chosen: a count from before a choice never carries over.
     guard Preferences.peakHold, !Preferences.analyzerMarkers else {
+      markersSeen = 0
+      return
+    }
+    // Markers the app waits for to go off (its own command, a following feeder's "off", through a borrow too) aren't
+    // new ones.
+    if let until = markersOffUntil, Date() < until {
       markersSeen = 0
       return
     }
@@ -836,22 +882,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// The hold drawn while it's on, over a spectrum (a NanoVNA's yellow trace is a measurement, not a level).
   private func peaksChanged(_ state: PeakHold.State?, at moment: Date? = nil) {
-    // For GIFs to draw it as the window does: not while a feeder's markers are still going, the hold holding on.
-    if let moment { session.recorder.notePeaks(state, at: moment, hidden: feederMarkersStillOn) }
-    let shown = Preferences.peakHold && status.instrument != .nanoVNA && !feederMarkersStillOn ? state : nil
+    // For GIFs to draw it as the window does: not while the analyzer's markers show or are going, the hold holding on.
+    if let moment { session.recorder.notePeaks(state, at: moment, hidden: markersInTheWay) }
+    let shown = Preferences.peakHold && status.instrument != .nanoVNA && !markersInTheWay ? state : nil
     view.showPeaks(shown)
     // The list keeps its rows while the peaks are only held back (the hold holding on): not greyed as gone, nor added
     // again after.
-    if state == nil || !feederMarkersStillOn { peakList.update(shown) }
+    if state == nil || !markersInTheWay { peakList.update(shown) }
   }
 
-  /// A feeder that follows the window's choice still has its markers on after the window asked for none (it turns
-  /// them off within a second or two): the app's peaks wait, so the two never show together. Not for long (a feeder
-  /// whose word is late or lost), the same bound as for counting markers on the screen.
-  private var feederMarkersStillOn: Bool {
+  /// The analyzer's markers on the latest picture, or asked off and not known off yet (a feeder that follows the
+  /// window's choice turns them off within a second or two): the app's peaks wait, so the two never show together.
+  /// Not for long with none on the screen (a word late or lost), the same bound as for counting markers.
+  private var markersInTheWay: Bool {
     MarkersWait(
-      markersChosen: Preferences.analyzerMarkers, fed: status.feeder != nil, feederSays: status.feederMarkers,
-      offUntil: markersOffUntil, goneBy: markersGoneBy, markersSeen: markersSeen
+      markersChosen: Preferences.analyzerMarkers, markersShown: markersOnScreen, fed: status.feeder != nil,
+      feederSays: status.feederMarkers, offUntil: markersOffUntil, goneBy: markersGoneBy
     ).peaksWait(now: Date())
   }
 
@@ -875,7 +921,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// it's on (at twice the screen's size then, so its words can be read), unless Settings leaves it out.
   private func screenshot() -> CGImage? {
     guard let image else { return nil }
-    guard Preferences.screenshotPeaks, Preferences.peakHold, status.instrument != .nanoVNA, !feederMarkersStillOn,
+    guard Preferences.screenshotPeaks, Preferences.peakHold, status.instrument != .nanoVNA, !markersInTheWay,
       let state = peakHold.state, let screen = Snapshot(image)
     else { return image }
     let options = GIFOptions(scale: 2, showsDate: false, showsTime: false, peaks: Preferences.peakLook)
@@ -1150,12 +1196,28 @@ final class LinkButton: NSButton {
         guard let image, let screen = Snapshot(image) else { return false }
         return AnalyzerMarkers.shown(on: screen)
       }
+      // Every tenth of a second: the app's peaks drawn (in the window, in GIFs) over a picture with the analyzer's
+      // markers, which should never be for more than the moment before a frame is taken (over USB the window shows the
+      // screen as it's drawn, a frame once a sweep is).
+      var together = 0
+      var togetherInGIFs = 0
+      var looks = 0
+      @MainActor func look() {
+        looks += 1
+        if markersShown(), !Preferences.analyzerMarkers {
+          if self.view.showsPeaks { together += 1 }
+          if self.session.recorder.recent()?.peaks(at: Date()) != nil { togetherInGIFs += 1 }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { look() }
+      }
+      func overlap() -> String { "peaks drawn over markers so far: window \(together), GIFs \(togetherInGIFs) of \(looks) looks" }
       let peakHoldBefore = Preferences.peakHold
       var original: SweepRange?
       typealias Step = (seconds: TimeInterval, run: () -> Void)
       var steps: [Step] = []
       steps.append((0, {
         say("connected: \(self.status.source), tunable \(self.status.tunable)")
+        look()
         Preferences.peakHold = true
         Preferences.analyzerMarkers = false
         self.session.sweep(nil) { result in
@@ -1210,17 +1272,38 @@ final class LinkButton: NSButton {
         say("labels chosen: peak hold \(Preferences.peakHold), analyzer markers \(Preferences.analyzerMarkers)")
       }))
       steps.append((7, {
-        say("markers on the screen after labels: \(markersShown()) (want false)")
+        say("markers on the screen after labels: \(markersShown()) (want false); \(overlap())")
         picture("3-labels-back")
         // Markers turned on at the analyzer (as its own menu would), the app's peaks on.
         self.session.send(AnalyzerMarkers.on(3)) { _ in }
       }))
+      // Another program borrows the analyzer while its markers show (its note in ~/.tinysa-busy, a process running
+      // meanwhile), and Labels is chosen then: the markers go off once the app has the analyzer back.
+      var borrower: Process?
       steps.append((8, {
-        say("markers turned on at the analyzer: peak hold \(Preferences.peakHold) (want false), analyzer markers \(Preferences.analyzerMarkers) (want true)")
+        say("markers turned on at the analyzer: peak hold \(Preferences.peakHold) (want false), analyzer markers \(Preferences.analyzerMarkers) (want true); \(overlap())")
         picture("4-markers-noticed")
+        let sleeper = Process()
+        sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        sleeper.arguments = ["30"]
+        try? sleeper.run()
+        borrower = sleeper
+        try? "\(sleeper.processIdentifier) live check borrower\n".write(to: Integration.borrowFile, atomically: true, encoding: .utf8)
+      }))
+      steps.append((4, {
+        say("lent to another program: settable \(self.status.settable) (want false), \(self.status.source), \(self.status.note ?? "no note")")
         let item = NSMenuItem()
         item.tag = 0
         self.choosePeaks(item)
+        say("labels chosen while it's lent: peak hold \(Preferences.peakHold) (want true), analyzer markers \(Preferences.analyzerMarkers) (want false)")
+      }))
+      steps.append((2, {
+        try? FileManager.default.removeItem(at: Integration.borrowFile)
+        borrower?.terminate()
+      }))
+      steps.append((10, {
+        say("back from the other program: settable \(self.status.settable) (want true), markers on the screen \(markersShown()) (want false), analyzer markers \(Preferences.analyzerMarkers) (want false), peak hold \(Preferences.peakHold) (want true); \(overlap())")
+        picture("4b-labels-after-lend")
       }))
       // The keypad over the hold: a first tap picks START, a second opens its keypad.
       steps.append((6, {
@@ -1237,7 +1320,7 @@ final class LinkButton: NSButton {
         self.escape(nil)
       }))
       steps.append((5, {
-        say("after Esc: \(self.view.cover) (want graph)")
+        say("after Esc: \(self.view.cover) (want graph); \(overlap())")
         picture("6-after-escape")
         Preferences.peakHold = peakHoldBefore
         Preferences.analyzerMarkers = false
@@ -1301,7 +1384,25 @@ final class LinkButton: NSButton {
         else { return "-" }
         return SweepRange(start: scale.start, stop: scale.stop).label
       }
+      // Every tenth of a second through the whole check: the app's peaks drawn (in the window, in GIFs) over a picture
+      // with the analyzer's markers, which should never be.
+      var together = 0
+      var togetherInGIFs = 0
+      var looks = 0
+      var finished = false
+      @MainActor func look() {
+        guard !finished else { return }
+        looks += 1
+        if markersShown(), !Preferences.analyzerMarkers {
+          if self.view.showsPeaks { together += 1 }
+          if self.session.recorder.recent()?.peaks(at: Date()) != nil { togetherInGIFs += 1 }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { look() }
+      }
+      look()
       func finish() {
+        finished = true
+        say("peaks drawn over the analyzer's markers: in the window \(together), in GIFs \(togetherInGIFs) of \(looks) looks (want 0)")
         try? log.joined(separator: "\n").write(to: out.appendingPathComponent("live.txt"), atomically: true, encoding: .utf8)
         NSApp.terminate(nil)
       }
@@ -1465,26 +1566,9 @@ final class LinkButton: NSButton {
       // shows, once a second from the window's opening; nothing changed.
       if let watch = ProcessInfo.processInfo.environment["TINYSA_SCREEN_LIVE_FED_WATCH"].flatMap(Double.init) {
         let opened = Date()
-        // Every tenth of a second: the app's peaks drawn (in the window, in GIFs) over a picture with the analyzer's
-        // markers, which should never be.
-        var together = 0
-        var togetherInGIFs = 0
-        var looks = 0
-        @MainActor func look() {
-          looks += 1
-          if markersShown(), !Preferences.analyzerMarkers {
-            if self.view.showsPeaks { together += 1 }
-            if self.session.recorder.recent()?.peaks(at: Date()) != nil { togetherInGIFs += 1 }
-          }
-          if Date().timeIntervalSince(opened) < watch { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { look() } }
-        }
-        look()
         func tick() {
           say("feeder \(self.status.feeder ?? "-") \(self.status.note == nil ? "live" : "noted"), its markers \(self.status.feederMarkers ?? "no key"), markers on the screen \(markersShown()), peak hold \(Preferences.peakHold), drawn \(self.view.showsPeaks), analyzer markers chosen \(Preferences.analyzerMarkers), file \(FeedMarkers.wanted ? "on" : "off")")
-          if Date().timeIntervalSince(opened) >= watch {
-            say("peaks drawn over the analyzer's markers: in the window \(together), in GIFs \(togetherInGIFs) of \(looks) looks")
-            return finish()
-          }
+          if Date().timeIntervalSince(opened) >= watch { return finish() }
           DispatchQueue.main.asyncAfter(deadline: .now() + 1) { tick() }
         }
         return tick()

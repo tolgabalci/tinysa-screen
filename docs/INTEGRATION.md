@@ -185,12 +185,12 @@ note to go first. Lend it as you would to anyone:
 
 tinySA Screen waits up to 10 seconds for you to lend the analyzer, and gives it back within 30 seconds at most. If a
 keypad is open on the analyzer when it gets it, it says so and gives the analyzer back at once, as the analyzer refuses
-a span then. A feeder should lend: one that has never lent is noticed the first time it doesn't. For a minute
-tinySA Screen then says at once that it can't set a span, and its Peaks menu grays out the tinySA's own markers until
-you lend it the analyzer (for a span, after that minute); one that has lent before is only told to try again. With tinySA Monitor on the bench, its pictures showed the new span 9 to
-12 seconds after Set Span on tinySA, and the
-window showed the analyzer itself for the few seconds tinySA Screen had it. With the Python helpers,
-`feeder.lend_requested()` names the program that asked, and `example_feeder.py` lends.
+a span then. A feeder should lend: one that has never lent is noticed the first time it doesn't. For a minute tinySA
+Screen then says at once that it can't set a span, and its Peaks menu grays out the tinySA's own markers until you lend
+it the analyzer (for a span, after that minute); one that has lent before is only told to try again. With tinySA Monitor
+on the bench, its pictures showed the new span 9 to 12 seconds after Set Span on tinySA, and the window showed the
+analyzer itself for the few seconds tinySA Screen had it. With the Python helpers, `feeder.lend_requested()` names the
+program that asked, and `example_feeder.py` lends.
 
 ### The analyzer's markers
 
@@ -204,9 +204,11 @@ window opens and whenever it changes, replacing the file in one step:
 - No file, or anything but `off`, is `on`, which is what windows from before 1.6.0 expect.
 
 Once you have done what the file says, say so in `state.json` (`"markers": "off"` or `"on"`), and only while
-`holding`. Until you've said `"off"`, tinySA Screen takes markers in your pictures for yours, on their way off. After
-that, markers in two pictures in a row were turned on at the analyzer or by a click on the window's picture: the window
-switches its menu to the tinySA's own markers, hides its own peaks, and writes `on`.
+`holding`. Until you've said `"off"`, tinySA Screen takes markers in your pictures for yours, on their way off, and
+keeps its own peaks back meanwhile; the same when you say `"on"` again while the file says `off` (holding the analyzer
+again after a lend, before you've read the file). After that, markers in two pictures in a row were turned on at the
+analyzer or by a click on the window's picture: the window switches its menu to the tinySA's own markers, hides its own
+peaks, and writes `on`.
 
 A feeder without the `markers` key doesn't follow the choice. tinySA Screen then turns the analyzer's markers on or off
 itself, by borrowing the analyzer. If markers show anyway (you put yours back), its menu says the analyzer's markers are

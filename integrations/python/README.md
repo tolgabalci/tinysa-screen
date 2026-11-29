@@ -8,7 +8,8 @@ next to your script, or add this folder to `PYTHONPATH`.
   window's clicks come back as taps, typed on the analyzer by `pass_taps(live)` (made to be `LiveScreen.picture`'s
   `between`). `lend_requested()` names a program asking to borrow the analyzer (tinySA Screen itself, to set a span):
   lend it. With `markers=True` you follow the window's choice of the analyzer's own markers: `markers_wanted()` reads
-  it, `markers_done(on)` says what you did.
+  it, `markers_done(on)` says what you did (again each time you hold the analyzer after a lend, before its first
+  picture: until then the feeder says "on").
 - `Console()`: the tinySA's USB console (found by its USB name), with `cmd()` and `screen_png()`.
 - `LiveScreen(console)`: the analyzer's screen as it is drawn while it sweeps on its own, for a picture of every sweep
   (`picture()`, `png()`), with commands between sweeps (`cmd()`); `sweep_on(console)` starts the analyzer sweeping

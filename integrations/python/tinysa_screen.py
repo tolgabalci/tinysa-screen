@@ -169,7 +169,7 @@ class Feeder:
     def markers_done(self, on: bool) -> None:
         """Says what you did with the markers after `markers_wanted()` (True: on as you like, False: every one off), in
         state.json while holding: the window counts markers in your pictures as turned on at the analyzer only once
-        you have."""
+        you have. Call it again each time you hold the analyzer again (after a lend), before its first picture."""
         if self._markers_done != on:
             self._markers_done = on
             self.state('holding')
@@ -180,7 +180,11 @@ class Feeder:
         self._put('screen.png', png, made)
 
     def state(self, state: str, program: str = '') -> None:
-        """'holding', 'lent' (to `program`), 'waiting' (for the analyzer) or 'stopped'."""
+        """'holding', 'lent' (to `program`), 'waiting' (for the analyzer) or 'stopped'. Holding it again after any
+        other, a feeder that follows the window's choice says "on" until `markers_done` again: the program it lent the
+        analyzer to may have left markers on, and the window waits for your "off" before it shows its own peaks."""
+        if self.follows_markers and state != 'holding' and self._markers_done is not None:
+            self._markers_done = True
         body = {
             'state': state,
             'program': program,

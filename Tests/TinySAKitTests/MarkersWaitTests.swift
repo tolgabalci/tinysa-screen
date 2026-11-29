@@ -2,31 +2,40 @@ import XCTest
 
 @testable import TinySAKit
 
-/// When the app's peaks wait for the analyzer's markers going off, in each kind of set-up: never shown together with
-/// them, never held back for long.
+/// When the app's peaks wait for the analyzer's markers on the screen or going off, in each kind of set-up: never
+/// shown together with them, never held back for long with none to see.
 final class MarkersWaitTests: XCTestCase {
   let now = Date(timeIntervalSinceReferenceDate: 10_000)
 
   private func wait(
-    markersChosen: Bool = false, fed: Bool, says: String? = nil, offUntil: TimeInterval? = nil, goneBy: TimeInterval = 0,
-    seen: Int = 0
+    markersChosen: Bool = false, shown: Bool = false, fed: Bool, says: String? = nil, offUntil: TimeInterval? = nil,
+    goneBy: TimeInterval = 0
   ) -> Bool {
     MarkersWait(
-      markersChosen: markersChosen, fed: fed, feederSays: says, offUntil: offUntil.map { now.addingTimeInterval($0) },
-      goneBy: now.addingTimeInterval(goneBy), markersSeen: seen
+      markersChosen: markersChosen, markersShown: shown, fed: fed, feederSays: says,
+      offUntil: offUntil.map { now.addingTimeInterval($0) }, goneBy: now.addingTimeInterval(goneBy)
     ).peaksWait(now: now)
   }
 
   func testTheAnalyzersMarkersChosenNothingWaits() {
-    XCTAssertFalse(wait(markersChosen: true, fed: true, says: "on", offUntil: 10, goneBy: 10, seen: 5))
+    XCTAssertFalse(wait(markersChosen: true, shown: true, fed: true, says: "on", offUntil: 10, goneBy: 10))
     XCTAssertFalse(wait(markersChosen: true, fed: false, offUntil: 10))
+  }
+
+  /// Markers turned on at the analyzer, by a click on the window's picture, or left on by another program: the app's
+  /// peaks step aside from the first picture that shows them, in every set-up, whatever the grace.
+  func testMarkersOnTheScreenPutThePeaksAsideAtOnce() {
+    XCTAssertTrue(wait(shown: true, fed: false, goneBy: -60), "over USB")
+    XCTAssertTrue(wait(shown: true, fed: true, says: "off", goneBy: -60), "a following feeder that turned its own off")
+    XCTAssertTrue(wait(shown: true, fed: true, goneBy: -60), "a feeder that lends the analyzer")
+    XCTAssertFalse(wait(shown: false, fed: true, says: "off", goneBy: -60), "gone: the peaks at once")
   }
 
   func testOverUSBTheAppsOwnCommandIsWaitedFor() {
     XCTAssertTrue(wait(fed: false, offUntil: 5), "Labels chosen, the markers' off command on its way")
     XCTAssertFalse(wait(fed: false, offUntil: nil), "done")
     XCTAssertFalse(wait(fed: false, offUntil: -1), "not for long")
-    XCTAssertFalse(wait(fed: false, goneBy: 5, seen: 3), "markers on the screen over USB: the menu's grace, no wait")
+    XCTAssertFalse(wait(fed: false, goneBy: 5), "nothing on the screen, nothing asked off")
   }
 
   func testAFeederThatFollowsTheChoiceIsWaitedForUntilItSaysOff() {
@@ -39,16 +48,17 @@ final class MarkersWaitTests: XCTestCase {
   }
 
   func testThroughALendTheFollowingFeedersOffIsWaitedFor() {
-    // The analyzer lent to the app: its status is the USB one, the feeder's word kept as a bound set as Labels was
-    // chosen.
+    // The analyzer lent to the app: its status is the USB one, the feeder's word kept as a bound, set as Labels was
+    // chosen or as the feeder said "on" while the window wanted the markers off.
     XCTAssertTrue(wait(fed: false, offUntil: 20), "lent, its markers asked off")
     XCTAssertFalse(wait(fed: false, offUntil: nil), "its off came")
+    XCTAssertFalse(wait(fed: false, offUntil: -1), "not for long")
   }
 
   func testAFeederThatSaysNothingButShowsItsMarkers() {
-    XCTAssertTrue(wait(fed: true, goneBy: 5, seen: 1), "its markers on the screen, within the grace")
-    XCTAssertFalse(wait(fed: true, goneBy: -1, seen: 4), "after the grace the menu takes them for the analyzer's")
-    XCTAssertFalse(wait(fed: true, goneBy: 5, seen: 0), "none on the screen: the app's peaks at once")
+    XCTAssertTrue(wait(shown: true, fed: true, goneBy: 5), "its markers on the screen, within the grace")
+    XCTAssertTrue(wait(shown: true, fed: true, goneBy: -1), "after it too: the menu takes them for the analyzer's")
+    XCTAssertFalse(wait(fed: true, goneBy: 5), "none on the screen: the app's peaks at once")
   }
 
   func testAGraceBeginsWhenAFeederStartsOrStartsOver() {
@@ -75,6 +85,6 @@ final class MarkersWaitTests: XCTestCase {
   }
 
   func testAFeederThatSaysNothingAndShowsNoneNeverWaits() {
-    XCTAssertFalse(wait(fed: true, goneBy: 10, seen: 0), "its first pictures (from before 1.6.0)")
+    XCTAssertFalse(wait(fed: true, goneBy: 10), "its first pictures (from before 1.6.0)")
   }
 }

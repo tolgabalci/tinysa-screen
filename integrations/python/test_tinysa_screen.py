@@ -300,6 +300,15 @@ class FeederLendingAndMarkersTests(unittest.TestCase):
         self.feeder.state('lent', 'tinySA Screen')
         self.assertNotIn('markers', self.state(), 'Not at the analyzer while it lends it')
 
+    def test_holding_again_after_a_lend_it_says_on_until_done(self):
+        self.feeder.state('holding')
+        self.feeder.markers_done(False)
+        self.feeder.state('lent', 'record.py')
+        self.feeder.state('holding')
+        self.assertEqual(self.state()['markers'], 'on', 'The other program may have left markers on')
+        self.feeder.markers_done(False)
+        self.assertEqual(self.state()['markers'], 'off', 'Said again once applied')
+
     def test_a_feeder_that_doesnt_follow_says_nothing(self):
         feeder = Feeder('Other')
         feeder.markers_done(False)
