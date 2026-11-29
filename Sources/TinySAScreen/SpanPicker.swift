@@ -1165,7 +1165,8 @@ final class SpanPickerWindow: NSObject, NSWindowDelegate {
       guard let self, event.window === self.window, let content = self.window.contentView else { return event }
       // The chart's frame is from the window's top left; the event's point from its bottom left. Pushed away is
       // zooming in, whichever way the Mac's natural scrolling turns the numbers.
-      let point = CGPoint(x: event.locationInWindow.x, y: content.bounds.height - event.locationInWindow.y)
+      let inside = content.convert(event.locationInWindow, from: nil)
+      let point = CGPoint(x: inside.x, y: content.isFlipped ? inside.y : content.bounds.height - inside.y)
       let dy = Double(event.isDirectionInvertedFromDevice ? -event.scrollingDeltaY : event.scrollingDeltaY)
       let used = self.scroll(
         at: point, dx: Double(event.scrollingDeltaX), dy: dy, lines: !event.hasPreciseScrollingDeltas)
