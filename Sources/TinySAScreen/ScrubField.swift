@@ -112,6 +112,8 @@ final class ScrubTextField: NSTextField {
     }
     let start = event.locationInWindow
     var dragging = false
+    // The left-right arrow while dragging, put back however the drag ends.
+    defer { if dragging { NSCursor.pop() } }
     while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
       let dx = Double(next.locationInWindow.x - start.x)
       if next.type == .leftMouseUp {
@@ -128,12 +130,6 @@ final class ScrubTextField: NSTextField {
       }
       if dragging { scrubbed?(dx, next.modifierFlags) }
     }
-    if dragging { NSCursor.pop() }
-  }
-
-  override func mouseUp(with event: NSEvent) {
-    NSCursor.pop()
-    super.mouseUp(with: event)
   }
 
   override func becomeFirstResponder() -> Bool {
