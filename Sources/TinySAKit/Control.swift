@@ -183,6 +183,8 @@ public struct ControlReply: Codable, Equatable, Sendable {
   /// (not a window the person opened, or is using).
   public var opened: Bool?
   public var closed: Bool?
+  /// Whether the session holds the analyzer now (`hold`).
+  public var holding: Bool?
   /// For a recording: the seconds it plays and at what speed.
   public var playing: Double?
   public var speed: Double?
@@ -269,7 +271,8 @@ public struct ControlReply: Codable, Equatable, Sendable {
   /// The events a session or a stream sends of its own accord, not in reply to a request.
   public static let events: Set<String> = [
     "hold.wanted", "hold.ended", "analyzer.gone", "analyzer.back", "peak.appeared", "peak.rose", "peak.left",
-    "peaks.changed", "peaks.ended", "request.waiting", "session.closed",
+    "peaks.changed", "peaks.ended", "request.waiting", "hold.granted", "person.keeps", "person.released",
+    "person.recording", "person.recording-ended", "session.closed",
   ]
 }
 

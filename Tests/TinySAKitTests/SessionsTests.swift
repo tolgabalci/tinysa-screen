@@ -408,8 +408,8 @@ final class SessionsTests: XCTestCase {
     let reply = automation.handle(request)
     XCTAssertEqual(reply.code, "held")
     XCTAssertEqual(reply.ref, "w1")
-    let events = automation.events(for: id)
-    XCTAssertEqual(events.map(\.event), ["request.waiting"], "once")
+    let events = automation.events(for: id).filter { $0.event == "request.waiting" }
+    XCTAssertEqual(events.count, 1, "once")
     XCTAssertEqual(events.first?.ref, "w1")
     XCTAssertEqual(events.first?.`for`, "person")
     XCTAssertNotNil(events.first?.t)
@@ -419,13 +419,106 @@ final class SessionsTests: XCTestCase {
     defer { automation.closeLocalSession(holder) }
     request.ref = "w2"
     XCTAssertEqual(automation.handle(request).code, "busy")
-    let more = automation.events(for: id)
+    let more = automation.events(for: id).filter { $0.event == "request.waiting" }
     XCTAssertEqual(more.map(\.`for`), ["holder"])
     XCTAssertEqual(more.first?.ref, "w2")
     XCTAssertEqual(more.first?.holder?.name, "other.py")
     request.wait = nil
     XCTAssertEqual(automation.handle(request).code, "busy", "without a wait: busy at once")
-    XCTAssertEqual(automation.events(for: id), [], "and no waiting said")
+    XCTAssertEqual(automation.events(for: id).filter { $0.event == "request.waiting" }, [], "and no waiting said")
+  }
+
+  /// A session lets go of its hold and takes it back, staying on: other programs' changes go through meanwhile and
+  /// wait (or are busy) once it holds again; taking it is said by the reply and a hold.granted event with its ref;
+  /// taking it while another holds it waits as asked; a session whose hold the window ended can't take it back.
+  func testASessionLetsGoOfTheHoldAndTakesItBack() throws {
+    let automation = Automation(session: Session(), isApp: true, version: "test")
+    let id = automation.openLocalSession(name: "record.py", pid: 1, purpose: nil, hold: true)
+    defer { automation.closeLocalSession(id) }
+    let other = automation.openLocalSession(name: "other.py", pid: 2, purpose: nil, hold: false)
+    defer { automation.closeLocalSession(other) }
+    var change = ControlRequest(command: "picture", sweeps: 0)
+    change.session = other
+    XCTAssertEqual(automation.handle(change).code, "busy")
+
+    var letGo = ControlRequest(command: "hold")
+    letGo.session = id
+    letGo.hold = false
+    let released = automation.handle(letGo)
+    XCTAssertTrue(released.ok, released.error ?? "")
+    XCTAssertEqual(released.holding, false)
+    XCTAssertNil(automation.sessions.holder)
+    XCTAssertEqual(automation.sessions.all.count, 2, "still on")
+    XCTAssertTrue(automation.handle(change).ok, "another program's change goes through now")
+
+    var take = letGo
+    take.hold = true
+    take.ref = "h1"
+    let taken = automation.handle(take)
+    XCTAssertTrue(taken.ok, taken.error ?? "")
+    XCTAssertEqual(taken.holding, true)
+    XCTAssertEqual(taken.ref, "h1")
+    XCTAssertEqual(automation.sessions.holder?.name, "record.py")
+    XCTAssertEqual(automation.events(for: id).filter { $0.event == "hold.granted" }.map(\.ref), ["h1"])
+    XCTAssertEqual(automation.handle(change).code, "busy", "held again")
+    XCTAssertTrue(automation.handle(take).holding == true, "taking it again: it holds it")
+    XCTAssertEqual(automation.events(for: id).filter { $0.event == "hold.granted" }, [], "granted once")
+
+    // Let go again; the other takes it; taking it back waits as asked, then busy.
+    _ = automation.handle(letGo)
+    var otherTakes = ControlRequest(command: "hold")
+    otherTakes.session = other
+    otherTakes.hold = true
+    XCTAssertEqual(automation.handle(otherTakes).holding, true)
+    take.wait = 0.5
+    take.ref = "h2"
+    let refused = automation.handle(take)
+    XCTAssertEqual(refused.code, "busy")
+    XCTAssertEqual(refused.ref, "h2")
+    XCTAssertEqual(automation.events(for: id).filter { $0.event == "request.waiting" }.map(\.`for`), ["holder"])
+    var otherLetsGo = otherTakes
+    otherLetsGo.hold = false
+    _ = automation.handle(otherLetsGo)
+
+    // Not in a session; no hold said.
+    XCTAssertEqual(automation.handle(ControlRequest(command: "hold")).code, "usage")
+    var vague = ControlRequest(command: "hold")
+    vague.session = id
+    XCTAssertEqual(automation.handle(vague).code, "usage")
+
+    // Ended by the window: not taken back.
+    take.wait = nil
+    XCTAssertEqual(automation.handle(take).holding, true)
+    automation.sessions.endHold()
+    XCTAssertEqual(automation.handle(take).code, "held")
+  }
+
+  /// Every session hears the person keep the analyzer and let go, and start and stop recording (once each change),
+  /// told whether its own changes wait meanwhile.
+  func testEverySessionHearsThePerson() {
+    let automation = Automation(session: Session(), isApp: true, version: "test")
+    let first = automation.openLocalSession(name: "record.py", pid: 1, purpose: nil, hold: true)
+    defer { automation.closeLocalSession(first) }
+    let sessions = automation.sessions
+    sessions.keptByPerson = true
+    sessions.keptByPerson = true
+    XCTAssertEqual(automation.events(for: first).map(\.event), ["person.keeps"], "once")
+    sessions.keptByPerson = false
+    XCTAssertEqual(automation.events(for: first).map(\.event), ["person.released"])
+    Thread.sleep(forTimeInterval: 0.01)
+    sessions.personRecordingSince = Date()
+    let recording = automation.events(for: first)
+    XCTAssertEqual(recording.map(\.event), ["person.recording"])
+    XCTAssertTrue(recording.first?.note?.contains("goes on") == true, "made before it: its work is recorded")
+    let later = automation.openLocalSession(name: "logger.py", pid: 2, purpose: nil, hold: false)
+    defer { automation.closeLocalSession(later) }
+    sessions.personRecordingSince = nil
+    XCTAssertEqual(automation.events(for: first).map(\.event), ["person.recording-ended"])
+    XCTAssertEqual(automation.events(for: later).map(\.event), ["person.recording-ended"])
+    sessions.personRecordingSince = Date().addingTimeInterval(-3600)  // as if it began before both were made
+    XCTAssertTrue(automation.events(for: later).first?.note?.contains("wait") == true, "made since: its changes wait")
+    XCTAssertTrue(automation.events(for: first).allSatisfy { $0.t != nil })
+    sessions.personRecordingSince = nil
   }
 
   /// Which of a session's requests run beside its console work: none that use the console (a recording's own span is

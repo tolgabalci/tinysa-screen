@@ -64,24 +64,68 @@ public final class Sessions: @unchecked Sendable {
   public var holder: Entry? { lock.locked { order.lazy.compactMap { self.entries[$0] }.first { $0.holds && !$0.ended } } }
 
   /// The person at the window keeps the analyzer to themselves: programs' changes wait (Keep the tinySA to Myself).
+  /// Each session is told as it changes: person.keeps, person.released.
   public var keptByPerson: Bool {
     get { lock.locked { personKeeps } }
     set {
-      lock.locked { personKeeps = newValue }
+      lock.locked {
+        guard personKeeps != newValue else { return }
+        personKeeps = newValue
+        broadcast { _ in
+          var event = ControlReply(ok: true)
+          event.event = newValue ? "person.keeps" : "person.released"
+          event.note =
+            newValue
+            ? "The person at tinySA Screen's window keeps the tinySA to themselves for now: changes to it wait"
+            : "The person at tinySA Screen's window let go of the tinySA: changes to it go through again"
+          return event
+        }
+      }
       onChange?()
     }
   }
 
   /// Since when the person has been recording in the window (nil when they aren't): programs' changes to the analyzer
   /// wait meanwhile, but for sessions made before it began, whose work it records.
+  /// Each session is told as it starts and ends: person.recording (saying whether that session's changes wait),
+  /// person.recording-ended.
   public var personRecordingSince: Date? {
     get { lock.locked { recordingSince } }
     set {
       let changed = lock.locked { () -> Bool in
         defer { recordingSince = newValue }
-        return (recordingSince == nil) != (newValue == nil)
+        let changed = (recordingSince == nil) != (newValue == nil)
+        if changed {
+          broadcast { entry in
+            var event = ControlReply(ok: true)
+            if let newValue {
+              event.event = "person.recording"
+              event.note =
+                entry.opened < newValue
+                ? "The person at tinySA Screen's window is recording, this session's work too: it goes on"
+                : "The person at tinySA Screen's window is recording: changes to the tinySA wait until it's done"
+            } else {
+              event.event = "person.recording-ended"
+              event.note = "The person at tinySA Screen's window stopped recording"
+            }
+            return event
+          }
+        }
+        return changed
       }
       if changed { onChange?() }
+    }
+  }
+
+  /// An event for every session, made for each (the lock held).
+  private func broadcast(_ event: (Entry) -> ControlReply) {
+    let now = Automation.seconds(Date())
+    for id in order {
+      guard var entry = entries[id] else { continue }
+      var line = event(entry)
+      line.t = now
+      entry.events.append(line)
+      entries[id] = entry
     }
   }
 
@@ -123,19 +167,36 @@ public final class Sessions: @unchecked Sendable {
     if removed { onChange?() }
   }
 
-  /// A session that holds the analyzer added, in one step with the check that no other program holds it: the holder
-  /// that does instead (the entry not added), or nil (added). Two programs let in at once never both hold it.
+  /// A session that holds the analyzer added (or one there already taking the hold: `hold` true), in one step with the
+  /// check that no other program holds it: the holder that does instead (nothing changed), or nil (it holds it now).
+  /// Two programs let in at once never both hold it.
   func addIfFree(_ entry: Entry) -> Entry? {
     let other = lock.locked { () -> Entry? in
-      if entry.holds, let other = order.lazy.compactMap({ self.entries[$0] }).first(where: { $0.holds && !$0.ended }) {
+      if entry.holds,
+        let other = order.lazy.compactMap({ self.entries[$0] }).first(where: { $0.holds && !$0.ended && $0.id != entry.id })
+      {
         return other
       }
-      entries[entry.id] = entry
-      order.append(entry.id)
+      if var there = entries[entry.id] {
+        there.holds = true
+        entries[entry.id] = there
+      } else {
+        entries[entry.id] = entry
+        order.append(entry.id)
+      }
       return nil
     }
     if other == nil { onChange?() }
     return other
+  }
+
+  /// A session lets go of the hold, staying on (`hold` false): others may change the analyzer again, and the
+  /// window's asking it to let go is done with.
+  func letGo(_ id: UUID) {
+    _ = update(id) { entry in
+      entry.holds = false
+      entry.wanted = nil
+    }
   }
 
   func add(_ entry: Entry) {
@@ -186,8 +247,8 @@ public final class Sessions: @unchecked Sendable {
 
   func entry(_ id: UUID) -> Entry? { lock.locked { entries[id] } }
 
-  /// An event for a session, sent on its connection (peaks it follows, say).
-  /// An event for a session to send, dated now unless it says when it happened.
+  /// An event for a session to send on its connection (peaks it follows, say), dated now unless it says when it
+  /// happened.
   func queue(_ event: ControlReply, for id: UUID) {
     var event = event
     if event.t == nil { event.t = Automation.seconds(Date()) }

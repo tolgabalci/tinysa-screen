@@ -51,7 +51,8 @@ public final class Automation: @unchecked Sendable {
   ) -> ControlReply {
     // A request that would change the analyzer while another program holds it, or the person keeps it, waits or is
     // refused (`admit`).
-    if request.command != "session", var refusal = admit(request, cancelled: cancelled) {
+    // (A session's hold, being made or taken in one, is let in as it's taken.)
+    if !["session", "hold"].contains(request.command), var refusal = admit(request, cancelled: cancelled) {
       refusal.ref = request.ref
       return refusal
     }
@@ -111,6 +112,7 @@ public final class Automation: @unchecked Sendable {
     case "picture": return picture(request)
     case "session": return openSession(request, cancelled: cancelled, send: line)
     case "purpose": return purpose(request)
+    case "hold": return hold(request, cancelled: cancelled)
     case "on-end": return onEnd(request)
     case "close":
       guard let close = onClose else {
@@ -146,7 +148,7 @@ public final class Automation: @unchecked Sendable {
   /// The requests tinySA Screen takes.
   public static let commands = [
     "record", "record-start", "record-stop", "clear-peaks", "capture", "screenshot", "sweep", "peaks", "send", "escape",
-    "picture", "session", "purpose", "on-end", "close", "status", "version",
+    "picture", "session", "hold", "purpose", "on-end", "close", "status", "version",
   ]
 
   /// What this copy can do, by names that stay the same from version to version: a program looks for the one it needs
@@ -155,7 +157,7 @@ public final class Automation: @unchecked Sendable {
     "status", "sweep", "peaks", "screenshot", "screenshot-bare", "record", "capture", "send", "send-stdin", "escape",
     "picture", "version", "codes", "times", "session", "hold", "purpose", "on-end", "events", "wait", "show", "close",
     "record-start", "record-peaks", "screenshot-peaks", "speed", "caption-purpose", "uncapped", "strip", "peaks-follow",
-    "peak-events", "clear-peaks", "peak-hold",
+    "peak-events", "clear-peaks", "peak-hold", "hold-request",
   ]
 
   /// The window closing at a program's request (`close`): set by the app, which closes only a window a program
@@ -383,7 +385,8 @@ public final class Automation: @unchecked Sendable {
   /// With `taking`, a session that holds the analyzer: taken in the same step as the check that it's free (two let in
   /// at once never both hold it), the one that lost waiting on in line (or busy, without a wait).
   private func admit(_ request: ControlRequest, cancelled: () -> Bool, taking: Sessions.Entry? = nil) -> ControlReply? {
-    guard Self.changesAnalyzer(request) || (request.command == "session" && request.hold == true) else { return nil }
+    guard Self.changesAnalyzer(request) || (["session", "hold"].contains(request.command) && request.hold == true)
+    else { return nil }
     let mine = request.session.flatMap(UUID.init(uuidString:)) ?? taking?.id
     let entry = request.session.flatMap(UUID.init(uuidString:)).flatMap(sessions.entry) ?? taking
     if entry?.ended == true {
@@ -427,14 +430,49 @@ public final class Automation: @unchecked Sendable {
       } else {
         place = sessions.startWaiting(entry?.name ?? request.name ?? "A program", for: why)
       }
-      // A session's program told what its request waits for, once (again only when that changes).
-      if why != told, taking == nil, let mine, sessions.entry(mine) != nil {
+      // A session's program told what its request waits for, once (again only when that changes); a session being
+      // made has no events yet.
+      if why != told, let mine, sessions.entry(mine) != nil {
         told = why
         sessions.queue(Self.waiting(request, for: why, holder: holder), for: mine)
       }
       if cancelled() { return .failure("Cancelled", code: .failed) }
       Thread.sleep(forTimeInterval: 0.2)
     }
+  }
+
+  /// A session takes the hold (`hold` true: waiting, as any change would, as long as asked) or lets go of it (false),
+  /// staying on either way. Taking it is said by the reply and a hold.granted event; a session whose hold the window
+  /// ended can't take it again.
+  private func hold(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
+    guard let mine = request.session.flatMap(UUID.init(uuidString:)), var entry = sessions.entry(mine) else {
+      return .failure("hold takes or lets go of the analyzer for a session: send it in one", code: .usage)
+    }
+    guard let wanted = request.hold else {
+      return .failure("hold: true to take the analyzer, false to let go of it", code: .usage)
+    }
+    var reply = ControlReply(ok: true)
+    if !wanted {
+      if entry.holds {
+        sessions.letGo(mine)
+        syncHold()
+      }
+      reply.holding = false
+      reply.holder = sessions.holder?.holder
+      return reply
+    }
+    if !(entry.holds && !entry.ended) {
+      entry.holds = true
+      if let refusal = admit(request, cancelled: cancelled, taking: entry) { return refusal }
+      var granted = ControlReply(ok: true)
+      granted.event = "hold.granted"
+      granted.ref = request.ref
+      granted.note = "This session holds the tinySA: no other program changes it meanwhile"
+      sessions.queue(granted, for: mine)
+    }
+    reply.holding = true
+    reply.holder = entry.holder
+    return reply
   }
 
   /// The event saying what a session's request waits for: the person keeping the analyzer, their recording, or
