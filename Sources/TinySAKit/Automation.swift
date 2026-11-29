@@ -68,8 +68,9 @@ public final class Automation: @unchecked Sendable {
     } else {
       reply = carryOut(request, cancelled: cancelled, send: line)
     }
-    // The request's ref back in its reply, so a program pairs them by it, never by their order.
-    reply.ref = request.ref
+    // The request's ref back in its reply, so a program pairs them by it, never by their order (a session's last line
+    // carries the ref of the end that asked for it).
+    if reply.ref == nil { reply.ref = request.ref }
     return reply
   }
 
@@ -116,6 +117,7 @@ public final class Automation: @unchecked Sendable {
     case "purpose": return purpose(request)
     case "hold": return hold(request, cancelled: cancelled)
     case "on-end": return onEnd(request)
+    case "end": return endSession(request, cancelled: cancelled)
     case "close":
       guard let close = onClose else {
         var reply = ControlReply(ok: true)
@@ -150,7 +152,7 @@ public final class Automation: @unchecked Sendable {
   /// The requests tinySA Screen takes.
   public static let commands = [
     "record", "record-start", "record-stop", "clear-peaks", "capture", "screenshot", "sweep", "peaks", "send", "escape",
-    "picture", "session", "hold", "purpose", "on-end", "close", "status", "version",
+    "picture", "session", "hold", "purpose", "on-end", "end", "close", "status", "version",
   ]
 
   /// What this copy can do, by names that stay the same from version to version: a program looks for the one it needs
@@ -159,7 +161,7 @@ public final class Automation: @unchecked Sendable {
     "status", "sweep", "peaks", "screenshot", "screenshot-bare", "record", "capture", "send", "send-stdin", "escape",
     "picture", "version", "codes", "times", "session", "hold", "purpose", "on-end", "events", "wait", "show", "close",
     "record-start", "record-peaks", "screenshot-peaks", "speed", "caption-purpose", "uncapped", "strip", "peaks-follow",
-    "peak-events", "clear-peaks", "peak-hold", "hold-request",
+    "peak-events", "clear-peaks", "peak-hold", "hold-request", "session-end",
   ]
 
   /// The window closing at a program's request (`close`): set by the app, which closes only a window a program
@@ -515,7 +517,7 @@ public final class Automation: @unchecked Sendable {
     var watch = PictureWatch()
     var numbers = EventNumbers()
     if send(first) {
-      events: while !cancelled() {
+      events: while !cancelled(), sessions.entry(id)?.closing == nil {
         syncHold()  // the window may have ended the hold
         noteBorrower(for: id)
         for event in sessions.takeEvents(id) where !send(numbers.next(event)) { break events }
@@ -527,26 +529,102 @@ public final class Automation: @unchecked Sendable {
         Thread.sleep(forTimeInterval: 0.1)
       }
     }
-    // Ended: its recordings saved, its end commands sent (as long as the analyzer is there for them), the window told.
+    // Ended, however it ended: its program asked (end), went away, or the app is quitting.
+    let asked = sessions.entry(id)
+    let reason = asked?.closing ?? "gone"
+    let (files, onEnd) = closeSession(id, quickly: reason == "app-quit")
+    // The window its program's --show opened, closed as it ends (as close would, so not one the person turned to, nor
+    // while another program uses it).
+    if request.closeAtEnd == true, reason != "app-quit", sessions.all.isEmpty, recordingsNow.isEmpty { _ = onClose?() }
+    var last = ControlReply(ok: true)
+    last.event = "session.closed"
+    last.reason = reason
+    last.ref = asked?.closingRef
+    last.files = files
+    last.onEnd = onEnd
+    return numbers.next(last)
+  }
+
+  /// How a session ends, however it ends: its recordings saved (`quickly`: without waiting long for the screen's
+  /// labels), the peaks it follows let go of, its end commands sent while it still holds the analyzer (no other program
+  /// comes between), a pause it left on the analyzer resumed, then it leaves the list. The files saved and the end
+  /// commands sent.
+  @discardableResult
+  public func closeSession(_ id: UUID, quickly: Bool) -> (files: [String], onEnd: [String]) {
     let running = lock.locked { () -> [ProgramRecording] in
       let mine = programRecordings.values.filter { $0.session == id }
       for recording in mine { programRecordings[recording.id] = nil }
       return mine
     }
-    for recording in running { _ = finish(recording) }
-    stopFollowing(id)
-    let lines = sessions.remove(id)
-    syncHold()
-    if !lines.isEmpty, lines.allSatisfy({ AnalyzerConsole.problem(with: $0) == nil }) {
-      _ = session.console(lines)
+    var files: [String] = []
+    for recording in running {
+      let reply = finish(recording, labelsWait: quickly ? 3 : Self.labelsWait)
+      if reply.ok, let file = reply.file { files.append(file) }
     }
-    // The window its program's --show opened, closed as it ends (as close would, so not one the person turned to, nor
-    // while another program uses it).
-    if request.closeAtEnd == true, sessions.all.isEmpty, recordingsNow.isEmpty { _ = onClose?() }
-    var last = ControlReply(ok: true)
-    last.event = "session.closed"
-    last.reason = "ended"
-    return numbers.next(last)
+    stopFollowing(id)
+    let entry = sessions.entry(id)
+    let lines = entry.map { $0.ended ? [] : $0.onEnd } ?? []  // ended by the window: sent then already
+    var sent: [String] = []
+    if !lines.isEmpty, lines.allSatisfy({ AnalyzerConsole.problem(with: $0) == nil }),
+      case .success(let run) = session.console(lines)
+    {
+      sent = run.sent.map(\.command)
+    }
+    restartIfPaused(by: id, name: entry?.name)
+    _ = sessions.remove(id)
+    syncHold()
+    return (files, sent)
+  }
+
+  /// The session that may have left the analyzer paused: it sent `pause` or `waitscan` (which pauses it again once its
+  /// sweeps are done), and no `resume` since. Started again as it ends, so the window isn't left with a still analyzer.
+  private var pausedBy: UUID?
+
+  /// The analyzer sweeping again as a session that paused it ends, its traces kept: `menu 1` (the top menu's PAUSE, a
+  /// toggle) only once `status` says Paused, never `resume` (which starts the max holds and averages over). A number
+  /// keypad open refuses it: closed first (its erase key changes nothing). A name's keypad is left alone, and said.
+  private func restartIfPaused(by id: UUID, name: String?) {
+    guard lock.locked({ pausedBy == id }) else { return }
+    lock.locked { pausedBy = nil }
+    func status() -> String? {
+      guard case .success(let run) = session.console(["status"]), run.stopped == nil else { return nil }
+      return run.sent.first?.reply
+    }
+    guard let before = status(), before.localizedCaseInsensitiveContains("paused") else { return }
+    var pressed = session.console(["menu 1"])
+    if case .success(let run) = pressed, run.stopped?.code == .keypad {
+      _ = escape(cancelled: { false })
+      pressed = session.console(["menu 1"])
+    }
+    let who = name ?? "A program"
+    if status()?.localizedCaseInsensitiveContains("resumed") == true {
+      announce?("\(who) left the tinySA paused: sweeping again, its traces kept")
+    } else {
+      announce?("\(who) left the tinySA paused, and it couldn't be started again: a keypad open on it?")
+    }
+  }
+
+  /// A session asks to end (`end`): its connection ends it (`closeSession`) and says session.closed, with this
+  /// request's ref; the reply comes once it has. The command line's own session (no connection) ends here.
+  private func endSession(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
+    guard let mine = request.session.flatMap(UUID.init(uuidString:)), sessions.entry(mine) != nil else {
+      return .failure("end ends a session: send it in one (it may have ended already)", code: .usage)
+    }
+    _ = sessions.update(mine) { entry in
+      if entry.closing == nil {
+        entry.closing = "ended"
+        entry.closingRef = request.ref
+      }
+    }
+    var reply = ControlReply(ok: true)
+    if lock.locked({ localSessions.contains(mine) }) {
+      let (files, onEnd) = closeLocalSession(mine.uuidString)
+      reply.files = files
+      reply.onEnd = onEnd
+      return reply
+    }
+    while sessions.entry(mine) != nil, !cancelled() { Thread.sleep(forTimeInterval: 0.05) }
+    return reply
   }
 
   /// A session's first line: what it talks to (the protocol's version, the app's), and the session made.
@@ -566,9 +644,13 @@ public final class Automation: @unchecked Sendable {
   public func openLocalSession(name: String, pid: Int32, purpose: String?, hold: Bool) -> String {
     let entry = Sessions.Entry(id: UUID(), name: name, pid: pid, purpose: purpose, holds: hold)
     sessions.add(entry)
+    lock.locked { _ = localSessions.insert(entry.id) }
     syncHold()
     return entry.id.uuidString
   }
+
+  /// Sessions this process keeps for itself (the command line's own): no connection to end them.
+  private var localSessions: Set<UUID> = []
 
   /// The analyzer kept from programs that ask to borrow it (`~/.tinysa-busy`) while a session holds it, the app's
   /// window open or not: the borrower waits, and the holder is told it's asked for.
@@ -594,18 +676,12 @@ public final class Automation: @unchecked Sendable {
   /// That session ended: its recordings saved, its end commands sent.
   /// `quickly` (a signal ending it): its recordings saved without waiting long for the screen's labels (a new
   /// process's first read takes a while), so they're saved, and its end commands sent, before it has to go.
-  public func closeLocalSession(_ id: String, quickly: Bool = false) {
-    guard let mine = UUID(uuidString: id) else { return }
-    let running = lock.locked { () -> [ProgramRecording] in
-      let ours = programRecordings.values.filter { $0.session == mine }
-      for recording in ours { programRecordings[recording.id] = nil }
-      return ours
-    }
-    for recording in running { _ = finish(recording, labelsWait: quickly ? 3 : Self.labelsWait) }
-    stopFollowing(mine)
-    let lines = sessions.remove(mine)
-    syncHold()
-    if !lines.isEmpty, lines.allSatisfy({ AnalyzerConsole.problem(with: $0) == nil }) { _ = session.console(lines) }
+  @discardableResult
+  public func closeLocalSession(_ id: String, quickly: Bool = false) -> (files: [String], onEnd: [String]) {
+    guard let mine = UUID(uuidString: id) else { return ([], []) }
+    let closed = closeSession(mine, quickly: quickly)
+    lock.locked { _ = localSessions.remove(mine) }
+    return closed
   }
 
   /// What a session is for now, as the window says it.
@@ -613,7 +689,7 @@ public final class Automation: @unchecked Sendable {
     guard let id = request.session.flatMap(UUID.init(uuidString:)) else {
       return .failure("Which session: purpose goes with the session it describes", code: .usage)
     }
-    guard let text = request.purpose ?? request.output, !text.trimmingCharacters(in: .whitespaces).isEmpty else {
+    guard let text = request.purpose, !text.trimmingCharacters(in: .whitespaces).isEmpty else {
       return .failure("What for: purpose needs words (\"purpose\": \"step 2 of 9\")", code: .usage)
     }
     guard sessions.update(id, { $0.purpose = text }) else {
@@ -694,6 +770,14 @@ public final class Automation: @unchecked Sendable {
     case .failure(let error):
       return .failure(error.description, code: Self.code(error))
     case .success(let run):
+      // Who may have left the analyzer paused, to start it again as that session ends.
+      for sent in run.sent {
+        switch sent.command.split(separator: " ").first?.lowercased() {
+        case "pause", "waitscan": lock.locked { pausedBy = request.session.flatMap(UUID.init(uuidString:)) }
+        case "resume": lock.locked { pausedBy = nil }
+        default: break
+        }
+      }
       var reply = ControlReply(ok: run.stopped == nil)
       reply.replies = run.sent.map {
         CommandReply(command: $0.command, reply: $0.reply, t0: Self.seconds($0.t0), t1: Self.seconds($0.t1))
@@ -892,8 +976,12 @@ public final class Automation: @unchecked Sendable {
 
   /// Every program's session ended as the app quits: the commands each left for its end sent (as its own end would
   /// send them), `within` seconds in all at most, so a program's analyzer is put back as it asked.
-  public func endSessions(within seconds: TimeInterval) {
+  public func endSessions(within seconds: TimeInterval, reason: String = "app-quit") {
     let deadline = Date().addingTimeInterval(seconds)
+    // Each told to end: its connection ends it (recordings saved, end commands sent) and says session.closed.
+    for entry in sessions.all { _ = sessions.update(entry.id) { $0.closing = $0.closing ?? reason } }
+    while !sessions.all.isEmpty, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+    // Any still there (no connection: the command line's own, or stuck): taken out, their end commands sent.
     for lines in sessions.removeAll() where !lines.isEmpty {
       let left = deadline.timeIntervalSinceNow
       guard left > 0.5, lines.allSatisfy({ AnalyzerConsole.problem(with: $0) == nil }) else { continue }

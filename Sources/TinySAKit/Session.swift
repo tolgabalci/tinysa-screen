@@ -355,6 +355,8 @@ public final class Session {
   private var sweepsSincePicture = 0
   /// A program sent `pause` (and not `resume` since): the analyzer sweeps only when a program asks.
   private var analyzerPaused = false
+  /// Whether a program left the analyzer paused (`pause` sent, no `resume` since).
+  public var paused: Bool { lock.locked { analyzerPaused } }
   private var lastPicture = Date.distantPast
   /// Live wanted now: asked for, and the analyzer not paused by a program.
   private var liveNow: Bool { lock.locked { wantsLive } && !analyzerPaused }
@@ -915,6 +917,9 @@ public final class Session {
       switch line.split(separator: " ").first?.lowercased() {
       case "pause": analyzerPaused = true
       case "resume": analyzerPaused = false
+      case "status":  // the analyzer says (a `menu 1` toggled it, say)
+        if reply.localizedCaseInsensitiveContains("paused") { analyzerPaused = true }
+        if reply.localizedCaseInsensitiveContains("resumed") { analyzerPaused = false }
       case "waitscan": swept += max(1, Int(line.split(separator: " ").dropFirst().first ?? "1") ?? 1)
       default: break
       }
@@ -1142,18 +1147,23 @@ public final class Session {
         }
       }
     case .poll:
-      if instrument == .tinySA {  // its sweeping, paused by waitscan, back on
-        try? port.write("resume\r")
-        _ = try? readFor(0.3)
-      }
+      if instrument == .tinySA { restartIfPaused() }  // its sweeping, paused by waitscan, back on
     case .quiet:
-      if analyzerPaused {  // left paused by a program: sweeping on its own again for whoever has it next
-        try? port.write("resume\r")
-        _ = try? readFor(0.3)
-        analyzerPaused = false
-      }
+      if analyzerPaused { restartIfPaused() }  // left paused by a program: sweeping again for whoever has it next
     }
     dropPort()
+  }
+
+  /// A paused tinySA sweeping again with its traces kept: `menu 1` (the top menu's PAUSE, a toggle; it closes a menu
+  /// first, and a keypad refuses it) only once `status` says Paused. `resume` would start the max holds, minimum
+  /// holds and averages over.
+  private func restartIfPaused() {
+    guard let status = try? command("status", timeout: 2), status.localizedCaseInsensitiveContains("paused") else {
+      analyzerPaused = false
+      return
+    }
+    _ = try? command("menu 1", timeout: 3)
+    analyzerPaused = (try? command("status", timeout: 2))?.localizedCaseInsensitiveContains("paused") ?? true
   }
 
   private func dropPort() {

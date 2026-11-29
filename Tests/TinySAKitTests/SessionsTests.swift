@@ -521,6 +521,63 @@ final class SessionsTests: XCTestCase {
     sessions.personRecordingSince = nil
   }
 
+  /// A session ends by asking (end): its connection's last line is session.closed, with the end's ref and why, then
+  /// the app closes it; the end's reply comes once it has, and the session is gone. A program that goes away ends its
+  /// session too. The app quitting ends each one, saying "app-quit".
+  func testASessionEndsByAskingAndAsTheAppQuits() throws {
+    let path = folder.appendingPathComponent("control.sock")
+    let automation = Automation(session: Session(), isApp: true, version: "test")
+    let server = ControlServer(path: path) { request, isOpen, send in
+      automation.handle(request, cancelled: { !isOpen() }, send: send)
+    }
+    try server.start()
+    defer { server.stop() }
+    func open(_ name: String, _ events: EventBox) throws -> (id: String, connection: ControlClient.SessionConnection) {
+      let opened = try XCTUnwrap(
+        try ControlClient.openSession(ControlRequest(command: "session", name: name), path: path, timeout: 5) {
+          events.add($0)
+        })
+      return (try XCTUnwrap(opened.first.session), opened.connection)
+    }
+    let events = EventBox()
+    let first = try open("a.py", events)
+    var end = ControlRequest(command: "end")
+    end.session = first.id
+    end.ref = "e1"
+    let reply = try XCTUnwrap(try ControlClient.send(end, path: path, timeout: 10))
+    XCTAssertTrue(reply.ok, reply.error ?? "")
+    XCTAssertTrue(events.wait(for: "session.closed", timeout: 3))
+    let closed = try XCTUnwrap(events.all.last)
+    XCTAssertEqual(closed.reason, "ended")
+    XCTAssertEqual(closed.ref, "e1")
+    XCTAssertEqual(closed.files, [])
+    XCTAssertEqual(closed.onEnd, [])
+    first.connection.waitUntilEnded()
+    XCTAssertTrue(first.connection.endedByApp, "the app closed it, after its last line")
+    XCTAssertTrue(automation.sessions.all.isEmpty)
+    XCTAssertEqual(try ControlClient.send(end, path: path, timeout: 5)?.code, "usage", "ended already")
+
+    // Gone without asking: ended all the same.
+    let quiet = EventBox()
+    let second = try open("b.py", quiet)
+    XCTAssertEqual(automation.sessions.all.count, 1)
+    second.connection.end()
+    var deadline = Date().addingTimeInterval(3)
+    while !automation.sessions.all.isEmpty, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+    XCTAssertTrue(automation.sessions.all.isEmpty)
+
+    // The app quitting.
+    let told = EventBox()
+    let third = try open("c.py", told)
+    automation.endSessions(within: 3)
+    XCTAssertTrue(told.wait(for: "session.closed", timeout: 3))
+    XCTAssertEqual(told.all.last?.reason, "app-quit")
+    deadline = Date().addingTimeInterval(3)
+    while !third.connection.endedByApp, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+    XCTAssertTrue(third.connection.endedByApp)
+    XCTAssertTrue(automation.sessions.all.isEmpty)
+  }
+
   /// Which of a session's requests run beside its console work: none that use the console (a recording's own span is
   /// set through it, a screenshot shows the screen as the commands before it left it), nor what must stay in order.
   func testWhatRunsBesideTheConsoleWork() {

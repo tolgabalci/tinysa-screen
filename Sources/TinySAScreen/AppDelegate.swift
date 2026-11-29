@@ -247,6 +247,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       if let out = ProcessInfo.processInfo.environment["TINYSA_SCREEN_LIVE_FED_CHECK"] {
         liveFedCheck(out: URL(fileURLWithPath: out))
       }
+      if let folder = ProcessInfo.processInfo.environment["TINYSA_SCREEN_QUIT_CHECK"] {
+        quitCheck(URL(fileURLWithPath: folder))
+      }
     #endif
     if !Self.openedInBackground {
       if #available(macOS 14.0, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
@@ -317,10 +320,98 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if notification.object as? NSWindow === window { NSApp.terminate(nil) }
   }
 
+  /// Quitting was agreed to (asked about a program's session, or a program closed the window): not asked again.
+  private var quitAgreed = false
+
+  /// Closing the window quits the app: while programs use the tinySA through it, asked first.
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    guard sender === window, !quitAgreed, let question = quitQuestion() else { return true }
+    question.beginSheetModal(for: window) { [weak self] response in
+      guard let self, response == .alertFirstButtonReturn else { return }
+      self.quitAgreed = true
+      self.window.close()
+    }
+    return false
+  }
+
+  #if DEBUG
+    /// For a check of quitting during a program's session, without the person: once `folder`/quit appears, the app is
+    /// asked to quit; the question it shows is written to `folder`/question.txt (none: "no question") and answered
+    /// Quit, as the person would.
+    /// Timers in the common modes, as the person's ⌘Q and click are events: quitting asked from a main-queue block would
+    /// hold that queue through AppKit's wait for the answer.
+    private func quitCheck(_ folder: URL) {
+      let trigger = folder.appendingPathComponent("quit")
+      func every(_ seconds: TimeInterval, _ body: @escaping @MainActor (Timer) -> Void) {
+        let timer = Timer(timeInterval: seconds, repeats: true) { timer in MainActor.assumeIsolated { body(timer) } }
+        RunLoop.main.add(timer, forMode: .common)
+      }
+      every(0.2) { [weak self] timer in
+        guard let self, FileManager.default.fileExists(atPath: trigger.path) else { return }
+        timer.invalidate()
+        NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
+        every(1) { [weak self] answer in
+          answer.invalidate()
+          guard let self else { return }
+          let said = self.shownQuestion.map { "\($0.messageText)\n\($0.informativeText)" } ?? "no question"
+          try? said.write(to: folder.appendingPathComponent("question.txt"), atomically: true, encoding: .utf8)
+          if let sheet = self.window.attachedSheet { self.window.endSheet(sheet, returnCode: .alertFirstButtonReturn) }
+        }
+      }
+    }
+  #endif
+
+  /// The question shown now, for a check of it.
+  private var shownQuestion: NSAlert?
+
+  /// What to ask before quitting while programs use the tinySA through the app: nil when none does.
+  private func quitQuestion() -> NSAlert? {
+    let using = automation?.sessions.all ?? []
+    guard !using.isEmpty else { return nil }
+    let alert = NSAlert()
+    let names = using.map(\.name)
+    let first = using[0]
+    alert.messageText =
+      names.count == 1
+      ? "\(first.name) is using the tinySA" + (first.purpose.map { ": \($0)" } ?? "")
+      : "\(names.dropLast().joined(separator: ", ")) and \(names.last!) are using the tinySA"
+    alert.informativeText =
+      "Quitting tinySA Screen ends \(names.count == 1 ? "its session" : "their sessions"): recordings are saved and the "
+      + "commands left for the end are sent, but what \(names.count == 1 ? "it does" : "they do") through the window "
+      + "stops. Quit anyway?"
+    alert.addButton(withTitle: "Quit")
+    alert.addButton(withTitle: "Cancel")
+    shownQuestion = alert
+    return alert
+  }
+
   /// A recording in progress is stopped and saved (and the GIF the editor shows saved), and GIFs being made are
-  /// written, before the app quits (at most 15 seconds).
+  /// written, before the app quits (at most 15 seconds). While programs use the tinySA through it, asked first.
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    if !quitAgreed, let question = quitQuestion(), window.isVisible {
+      question.beginSheetModal(for: window) { [weak self] response in
+        guard let self else { return }
+        guard response == .alertFirstButtonReturn else {
+          NSApp.reply(toApplicationShouldTerminate: false)
+          return
+        }
+        self.quitAgreed = true
+        self.finishThenQuit()
+      }
+      return .terminateLater
+    }
+    quitAgreed = true
     guard let gifs, gifs.isBusy else { return .terminateNow }
+    finishThenQuit()
+    return .terminateLater
+  }
+
+  /// The window's recording saved (and GIFs being made written), 15 s at most, then the quitting goes on.
+  private func finishThenQuit() {
+    guard let gifs, gifs.isBusy else {
+      NSApp.reply(toApplicationShouldTerminate: true)
+      return
+    }
     var answered = false
     let answer = {
       guard !answered else { return }
@@ -329,13 +420,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     gifs.finish(then: answer)
     DispatchQueue.main.asyncAfter(deadline: .now() + 15) { MainActor.assumeIsolated { answer() } }
-    return .terminateLater
   }
 
   func applicationWillTerminate(_ notification: Notification) {
     control?.stop()
-    automation?.finishRecordings()  // programs' recordings saved, as the window's are
-    automation?.endSessions(within: 5)  // and their end commands sent, as their own ends would
+    // Each program's session told (session.closed, "app-quit") and ended by its connection: its recordings saved, its
+    // end commands sent, as its own end would (20 s at most, for long GIFs); then any recording left.
+    automation?.endSessions(within: 20, reason: "app-quit")
+    automation?.finishRecordings()
     session.stop()
     ProcessInfo.processInfo.endActivity(activity)
   }
@@ -524,7 +616,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
           return .failure("\(others.joined(separator: ", ")) still using tinySA Screen's window: it stays open", code: .busy)
         }
         reply.closed = true
-        DispatchQueue.main.async { NSApp.terminate(nil) }
+        self.quitAgreed = true  // the program asked: nothing to ask the person
+        // A moment first, for this reply (and a session's last line) to reach the program.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { NSApp.terminate(nil) }
         return reply
       }
     }

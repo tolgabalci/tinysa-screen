@@ -308,7 +308,7 @@ final class ControlTests: XCTestCase {
     XCTAssertEqual(
       error(ControlRequest(command: "dance")),
       "Unknown command \"dance\": record, record-start, record-stop, clear-peaks, capture, screenshot, sweep, peaks, "
-        + "send, escape, picture, session, hold, purpose, on-end, close, status, version")
+        + "send, escape, picture, session, hold, purpose, on-end, end, close, status, version")
     XCTAssertEqual(automation.handle(ControlRequest(command: "dance")).code, "usage")
     XCTAssertEqual(error(ControlRequest(command: "record", output: "/tmp/x.gif")), "How long to record: at least 1 second")
     XCTAssertEqual(

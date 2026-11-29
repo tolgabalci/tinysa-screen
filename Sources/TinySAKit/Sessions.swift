@@ -21,6 +21,10 @@ public final class Sessions: @unchecked Sendable {
     public var opened = Date()
     /// It cleared its peaks (`clear-peaks`) since its last recording began: the next starts empty, carrying nothing in.
     public var cleared = false
+    /// Asked to end, and why ("ended": its program said so; "app-quit"), with the ref of the request that asked: its
+    /// connection ends it then (`Automation.closeSession`).
+    public var closing: String?
+    public var closingRef: String?
     var events: [ControlReply] = []
 
     public var holder: Holder { Holder(name: name, pid: pid, purpose: purpose) }

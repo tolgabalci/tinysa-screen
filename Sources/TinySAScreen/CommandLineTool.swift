@@ -335,28 +335,53 @@ enum CommandLineTool {
     opening.pid = getpid()
     opening.closeAtEnd = options.closeAtEnd == true && opened  // --close-after: the window its --show opened
     let interrupted = Flag()
+    let ending = Flag()  // this end ends the session (end, or the input's end): the app closing it then is no surprise
     let ownSession = SessionBox()
     let connection = ConnectionBox()
     let localEnd = EndBox()
+    let numbering = Numbering()
+    let closed = ClosedBox()
     let beside = DispatchGroup()  // requests running beside the console work, their replies still to come
+    /// The session's last line, when this end must say it (the app's own didn't come, or there is no app).
+    func closing(_ reason: String, ref: String? = nil, files: [String]? = nil, onEnd: [String]? = nil, note: String? = nil)
+      -> ControlReply
+    {
+      var line = ControlReply(ok: true)
+      line.event = "session.closed"
+      line.reason = reason
+      line.ref = ref
+      line.files = files
+      line.onEnd = onEnd
+      line.note = note
+      return numbering.next(line)
+    }
     let signals = [SIGINT, SIGTERM, SIGHUP].map { number -> DispatchSourceSignal in
       signal(number, SIG_IGN)
       let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
       source.setEventHandler {
         interrupted.set()
+        ending.set()
         connection.get()?.end()  // the app ends the session (its recordings saved, its end commands sent)
         // Here: its recordings saved (those being stopped too) and its end commands sent, 20 s at most, then the
         // analyzer let go of properly.
-        if let ending = localEnd.get() {
+        var ended: (files: [String], onEnd: [String])?
+        if let close = localEnd.get() {
           let done = DispatchSemaphore(value: 0)
           let deadline = DispatchTime.now() + 20
+          let result = ClosedBox()
           Thread {
-            ending()
+            let (files, onEnd) = close()
             _ = beside.wait(timeout: deadline)
+            var line = ControlReply(ok: true)
+            line.files = files
+            line.onEnd = onEnd
+            result.set(line)
             done.signal()
           }.start()
           _ = done.wait(timeout: deadline)
+          ended = result.get().map { ($0.files ?? [], $0.onEnd ?? []) }
         }
+        out.line(closing("interrupted", files: ended?.files, onEnd: ended?.onEnd, note: "Stopped by a signal"))
         ownSession.get()?.stop()
         exit(128 + number)
       }
@@ -370,13 +395,27 @@ enum CommandLineTool {
     var own: (session: Session, automation: Automation)?
     do {
       let wait = options.hold == true ? (options.wait ?? 7 * 24 * 3600) + 60 : 30
-      if let (first, link) = try ControlClient.openSession(opening, timeout: wait, event: { out.line($0) }) {
+      let printed: @Sendable (ControlReply) -> Void = { event in
+        numbering.saw(event.seq)
+        out.line(event)
+        if event.event == "session.closed" { closed.set(event) }
+      }
+      if let (first, link) = try ControlClient.openSession(opening, timeout: wait, event: printed) {
         var line = first
         if opened { line.opened = true }
         out.line(line)
         guard first.ok else { return 1 }
         sessionID = first.session
         connection.set(link)
+        // The app ending the session unasked (quitting), or gone: said, and not 0, the program's input or not.
+        Thread {
+          link.waitUntilEnded()
+          guard !ending.isSet else { return }
+          if closed.get() == nil {
+            out.line(closing("app-gone", note: "tinySA Screen went away during the session"))
+          }
+          exit(1)
+        }.start()
       } else {
         let session = Session()
         session.live = false  // no window to show a live picture: commands straight to the console
@@ -389,7 +428,7 @@ enum CommandLineTool {
         let localID = automation.openLocalSession(
           name: name, pid: getpid(), purpose: options.purpose, hold: options.hold == true)
         sessionID = localID
-        localEnd.set { automation.closeLocalSession(localID, quickly: interrupted.isSet) }
+        localEnd.set { automation.closeLocalSession(localID, quickly: interrupted.isSet) }  // the files and end commands
         ownSession.set(session)
         var line = automation.hello(session: "local")
         line.holder = Holder(name: name, pid: getpid(), purpose: options.purpose)
@@ -398,11 +437,10 @@ enum CommandLineTool {
         let watchID = sessionID
         let watcher = Thread {
           var watch = PictureWatch()
-          var numbers = EventNumbers()
-          while !interrupted.isSet {
-            if let watchID { for event in automation.events(for: watchID) { out.line(numbers.next(event)) } }
+          while !interrupted.isSet, !ending.isSet {
+            if let watchID { for event in automation.events(for: watchID) { out.line(numbering.next(event)) } }
             if let event = watch.event(session.status, newest: session.pictureCame, span: { automation.spanOnScreenNow() }) {
-              out.line(numbers.next(event))
+              out.line(numbering.next(event))
             }
             Thread.sleep(forTimeInterval: 0.1)
           }
@@ -415,6 +453,7 @@ enum CommandLineTool {
     }
 
     var number = 0
+    var endRef: String?
     while let text = readLine(strippingNewline: true).map({ $0.trimmingCharacters(in: .whitespaces) }) {
       number += 1
       if text.isEmpty { continue }
@@ -427,6 +466,10 @@ enum CommandLineTool {
           continue
         }
         if let output = request.output { request.output = absolute(output) }
+        if request.command == "end" {  // the session's end, as the input's end would be: what follows isn't read
+          endRef = request.ref
+          break
+        }
       } else {
         request = ControlRequest(command: "send", lines: [text])
         request.ref = String(number)  // a plain line's ref: its line number
@@ -456,19 +499,35 @@ enum CommandLineTool {
       }
       out.line(answer())
     }
-    // The input's end: the replies still to come, then the session ends (in the app, its end commands sent there;
-    // here, sent now). The app gone before it (quit meanwhile): not done, so not 0.
+    // The input's end, or end: the replies still to come, then the session ends: its recordings saved, its end
+    // commands sent (in the app, there), and session.closed says so. 0 once it has; the app gone before it, not 0.
     beside.wait()
-    let appGone = connection.get()?.endedByApp == true
-    connection.get()?.end()
-    if appGone { return 1 }
+    ending.set()
     if let mine = own {
-      // Its recordings saved, its end commands sent (once: not again from a signal meanwhile).
-      if let ending = localEnd.take() { ending() }
+      let (files, onEnd) = localEnd.take()?() ?? ([], [])  // once: not again from a signal meanwhile
+      out.line(closing("ended", ref: endRef, files: files, onEnd: onEnd))
       interrupted.set()
       mine.session.stop()
+      return 0
     }
-    return 0
+    guard let link = connection.get() else { return 1 }
+    var end = ControlRequest(command: "end")
+    end.session = sessionID
+    end.ref = endRef
+    end.name = name
+    let reply = (try? ControlClient.send(end, timeout: 120)) ?? nil
+    if closed.wait(reply?.ok == true ? 10 : 2) == nil {
+      // The app's line didn't come: said here, from its answer to end, or the app gone.
+      if reply?.ok == true {
+        out.line(closing("ended", ref: endRef, files: reply?.files, onEnd: reply?.onEnd))
+      } else {
+        out.line(closing("app-gone", ref: endRef, note: reply?.error ?? "tinySA Screen went away during the session"))
+        link.end()
+        return 1
+      }
+    }
+    link.end()
+    return closed.get().map { $0.reason == "ended" } ?? (reply?.ok == true) ? 0 : 1
   }
 
   /// The option that sets each field of a request, for the shared checks' messages.
@@ -820,14 +879,15 @@ final class Printer: @unchecked Sendable {
 /// How the command line's own session ends (its recordings saved, its end commands sent), for a signal handler or the
 /// input's end, whichever comes first: taken once.
 final class EndBox: @unchecked Sendable {
+  typealias Ending = () -> (files: [String], onEnd: [String])
   private let lock = NSLock()
-  private var ending: (() -> Void)?
-  func set(_ value: @escaping () -> Void) {
+  private var ending: Ending?
+  func set(_ value: @escaping Ending) {
     lock.lock()
     ending = value
     lock.unlock()
   }
-  func take() -> (() -> Void)? {
+  func take() -> Ending? {
     lock.lock()
     defer {
       ending = nil
@@ -835,7 +895,52 @@ final class EndBox: @unchecked Sendable {
     }
     return ending
   }
-  func get() -> (() -> Void)? { take() }
+  func get() -> Ending? { take() }
+}
+
+/// A session's events numbered as they're printed, from more than one thread: the command line's own session's, and
+/// a line it adds to the app's (after the app's last).
+final class Numbering: @unchecked Sendable {
+  private let lock = NSLock()
+  private var last = 0
+  func next(_ event: ControlReply) -> ControlReply {
+    lock.lock()
+    defer { lock.unlock() }
+    var event = event
+    last += 1
+    event.seq = last
+    return event
+  }
+  /// An event the app numbered.
+  func saw(_ seq: Int?) {
+    lock.lock()
+    defer { lock.unlock() }
+    if let seq { last = max(last, seq) }
+  }
+}
+
+/// The session.closed line the app sent, once it has.
+final class ClosedBox: @unchecked Sendable {
+  private let lock = NSLock()
+  private var line: ControlReply?
+  private let came = DispatchSemaphore(value: 0)
+  func set(_ value: ControlReply) {
+    lock.lock()
+    line = value
+    lock.unlock()
+    came.signal()
+  }
+  func get() -> ControlReply? {
+    lock.lock()
+    defer { lock.unlock() }
+    return line
+  }
+  /// The line, waited for as long as `seconds`.
+  func wait(_ seconds: TimeInterval) -> ControlReply? {
+    if let line = get() { return line }
+    _ = came.wait(timeout: .now() + seconds)
+    return get()
+  }
 }
 
 /// A session's connection to the app, for a signal handler to end it.

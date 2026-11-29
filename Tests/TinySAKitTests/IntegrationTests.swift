@@ -895,8 +895,9 @@ final class IntegrationTests: XCTestCase {
     XCTAssertTrue(automation.handle(start).ok)
     Thread.sleep(forTimeInterval: 1)
     XCTAssertEqual(automation.recordingsNow, ["record.py"], "named in the window while it records")
-    automation.closeLocalSession(id)
+    let closed = automation.closeLocalSession(id)
     XCTAssertTrue(FileManager.default.fileExists(atPath: output.path))
+    XCTAssertEqual(closed.files, [output.path], "what its session.closed says it saved")
     XCTAssertEqual(automation.recordingsNow, [])
   }
 

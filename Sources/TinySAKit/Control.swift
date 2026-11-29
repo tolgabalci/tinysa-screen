@@ -116,6 +116,7 @@ extension ControlRequest {
     "close": [],
     "status": [],
     "version": [],
+    "end": [],
   ]
 
   /// A request read from its line of JSON, strictly: a field no request has (a typo, or one only a newer tinySA
@@ -345,6 +346,9 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public var closed: Bool?
   /// Whether the session holds the analyzer now (`hold`).
   public var holding: Bool?
+  /// As a session ended (session.closed): the recordings it saved, and its end commands sent.
+  public var files: [String]?
+  public var onEnd: [String]?
   /// For a recording: the seconds it plays and at what speed.
   public var playing: Double?
   public var speed: Double?
