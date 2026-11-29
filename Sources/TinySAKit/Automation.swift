@@ -159,9 +159,11 @@ public final class Automation: @unchecked Sendable {
   /// (`version`). "send-stdin" and the like are the command line's, which carries them out through these requests.
   public static let features = [
     "status", "sweep", "peaks", "screenshot", "screenshot-bare", "record", "capture", "send", "send-stdin", "escape",
-    "picture", "version", "codes", "times", "session", "hold", "purpose", "on-end", "events", "wait", "show", "close",
-    "record-start", "record-peaks", "screenshot-peaks", "speed", "caption-purpose", "uncapped", "strip", "peaks-follow",
-    "peak-events", "clear-peaks", "peak-hold", "hold-request", "session-end",
+    "picture", "version", "error-codes", "command-times", "session", "hold", "purpose", "on-end", "events", "wait",
+    "show", "close", "record-start", "record-peaks", "screenshot-peaks", "speed", "caption-purpose",
+    "long-recordings", "strip-options", "peaks-follow", "peak-events", "clear-peaks", "peak-hold", "hold-request",
+    "session-end", "keep-alive", "request-waiting", "strict-requests", "beside-console", "keep-going",
+    "setting-values", "quiet-access", "peak-keys", "person-events",
   ]
 
   /// The window closing at a program's request (`close`): set by the app, which closes only a window a program
@@ -639,6 +641,9 @@ public final class Automation: @unchecked Sendable {
     line.build = build
     line.app = isApp
     line.session = session
+    line.features = Self.features
+    line.commands = Self.commands
+    line.events = ControlReply.events.sorted()
     return line
   }
 
@@ -767,6 +772,8 @@ public final class Automation: @unchecked Sendable {
     reply.build = build
     reply.`protocol` = ControlReply.protocolVersion
     reply.features = Self.features
+    reply.commands = Self.commands
+    reply.events = ControlReply.events.sorted()
     return reply
   }
 
@@ -1485,7 +1492,36 @@ public final class Automation: @unchecked Sendable {
     var reply = ControlReply(ok: true)
     reply.app = isApp
     reply.version = version
-    reply.devices = DeviceFinder.instruments().map { "\($0.product) at \($0.path)" }
+    reply.`protocol` = ControlReply.protocolVersion
+    let instruments = DeviceFinder.instruments()
+    reply.devices = instruments.map { "\($0.product) at \($0.path)" }
+    reply.analyzers = instruments.map { AnalyzerOnUSB(product: $0.product, path: $0.path) }
+    // Who has it, and what's known of it: never asked of the analyzer for this.
+    if let analyzer = session.analyzer {
+      reply.analyzer = AnalyzerStatus(
+        model: analyzer.model, firmware: analyzer.firmware, port: analyzer.port, paused: session.paused)
+    }
+    if let read = session.spanRead {
+      reply.span = SpanStatus(
+        start: read.span.start, stop: read.span.stop, points: read.span.points, from: "sweep", t: Self.seconds(read.at))
+    } else if let latest = session.recorder.latestSnapshot(), let held = windowPeaks?(), let scale = held.scale {
+      reply.span = SpanStatus(start: scale.start, stop: scale.stop, points: nil, from: "labels", t: Self.seconds(latest.time))
+    }
+    let all = sessions.all
+    reply.sessions = all.map(\.holder)
+    reply.holder = sessions.holder?.holder
+    reply.waiting = sessions.waiting.map { waiter in
+      let why: String
+      switch waiter.why {
+      case .person: why = "person"
+      case .recording: why = "recording"
+      case .holder: why = "holder"
+      }
+      return WaitingStatus(name: waiter.name, for: why)
+    }
+    reply.personKeeps = sessions.keptByPerson
+    reply.personRecording = sessions.personRecordingSince != nil
+    if let held = windowPeaks?() { reply.labels = held.scale == nil ? "reading" : "read" }
     if let feed = FeedState.current() { reply.feeder = "\(feed.name ?? "a program") (\(feed.state))" }
     if let borrow = BorrowRequest.current() { reply.borrower = "\(borrow.name) (process \(borrow.pid))" }
     guard isApp else { return reply }

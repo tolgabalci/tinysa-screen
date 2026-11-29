@@ -115,6 +115,20 @@ public final class Session {
   public var pictureCame: Date? { lock.locked { pictureCameAt } }
   private var pictureCameAt: Date?
 
+  /// The analyzer on USB here, as it said when connected: its model, firmware and port (nil while none is).
+  public struct Analyzer: Equatable, Sendable {
+    public var model: String
+    public var firmware: String
+    public var port: String
+  }
+  public var analyzer: Analyzer? { lock.locked { connected } }
+  private var connected: Analyzer?
+
+  /// The span the analyzer last said it sweeps (`sweep`, asked by tinySA Screen or a program), and when: nil once it may
+  /// have changed since (a span set through the console) or the analyzer went.
+  public var spanRead: (span: SweepRange, at: Date)? { lock.locked { lastSpan } }
+  private var lastSpan: (span: SweepRange, at: Date)?
+
   /// What the window would show besides the picture, now: readable from any thread.
   public var status: Status {
     lock.locked { currentStatus } ?? Status(source: "", note: "Starting…", controllable: false)
@@ -573,6 +587,11 @@ public final class Session {
       try Capture.apply(capture(size), to: screen)
       self.screen = screen
       deviceSource = [model, Self.shortVersion(version)].filter { !$0.isEmpty }.joined(separator: " · ")
+      let facts = Analyzer(model: model, firmware: Self.shortVersion(version), port: device.path)
+      lock.locked {
+        connected = facts
+        lastSpan = nil
+      }
       analyzerPaused = false
       streamWorks = nil  // this connection's firmware: the live screen looked for afresh
       streamOff = false
@@ -962,6 +981,10 @@ public final class Session {
       switch line.split(separator: " ").first?.lowercased() {
       case "pause": analyzerPaused = true
       case "resume": analyzerPaused = false
+      case "sweep", "frequencies", "scan", "span", "center", "start", "stop", "points":
+        // The span as the analyzer said it (sweep alone), or maybe changed (the rest): known, or not any more.
+        let read = line.trimmingCharacters(in: .whitespaces).lowercased() == "sweep" ? SweepRange(reply: reply) : nil
+        lock.locked { lastSpan = read.map { ($0, Date()) } }
       case "status":  // the analyzer says (a `menu 1` toggled it, say)
         if reply.localizedCaseInsensitiveContains("paused") { analyzerPaused = true }
         if reply.localizedCaseInsensitiveContains("resumed") { analyzerPaused = false }
@@ -1066,6 +1089,7 @@ public final class Session {
   private func readSweep() throws -> SweepRange {
     let reply = try command("sweep")
     guard let range = SweepRange(reply: reply) else { throw Failure.unexpected("sweep: \(reply)") }
+    lock.locked { lastSpan = (range, Date()) }
     return range
   }
 
@@ -1225,6 +1249,10 @@ public final class Session {
   private func dropPort() {
     port?.close()
     port = nil
+    lock.locked {
+      connected = nil
+      lastSpan = nil
+    }
     stream = nil
     screen = nil
     pending.removeAll()

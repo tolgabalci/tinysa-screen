@@ -303,6 +303,8 @@ enum CommandLineTool {
     if command == "peaks", request.follow == true { return followPeaks(request) }
     var reply = carryOut(request)
     if opened { reply.opened = true }
+    if command == "version" { reply.cli = VersionInfo(version: version, build: build) }
+    warnIfOtherCopy(reply)
     if json {
       print(reply.line())
     } else if reply.ok {
@@ -314,6 +316,16 @@ enum CommandLineTool {
       FileHandle.standardError.write(Data("tinysa-screen: \(reply.error ?? "failed")\n".utf8))
     }
     return reply.ok ? 0 : (reply.code == ControlReply.Code.usage.rawValue ? 2 : 1)
+  }
+
+  /// The open app another copy than this command line (an update installed while it ran): said on the standard
+  /// error, the reply's version and build being the app's.
+  static func warnIfOtherCopy(_ reply: ControlReply) {
+    guard reply.app == true, let appVersion = reply.version,
+      let warning = VersionInfo.mismatch(
+        app: VersionInfo(version: appVersion, build: reply.build), cli: VersionInfo(version: version, build: build))
+    else { return }
+    FileHandle.standardError.write(Data("tinysa-screen: \(warning)\n".utf8))
   }
 
   /// Whether `--json` was asked: failures (wrong usage too) then come as JSON on the standard output.
@@ -405,6 +417,7 @@ enum CommandLineTool {
       if let (first, link) = try ControlClient.openSession(opening, timeout: wait, event: printed) {
         var line = first
         if opened { line.opened = true }
+        warnIfOtherCopy(first)
         out.line(line)
         guard first.ok else { return 1 }
         sessionID = first.session

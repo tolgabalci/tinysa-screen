@@ -324,6 +324,17 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public var devices: [String]?
   public var feeder: String?
   public var borrower: String?
+  /// Who has the analyzer, for status: the one connected here (model, firmware, port, whether a program left it
+  /// paused), the span as last known (never asked anew), the programs' sessions (the holder in `holder`) and those
+  /// waiting, the person keeping it or recording, whether the screen's labels are read, the instruments on USB.
+  public var analyzer: AnalyzerStatus?
+  public var span: SpanStatus?
+  public var sessions: [Holder]?
+  public var waiting: [WaitingStatus]?
+  public var personKeeps: Bool?
+  public var personRecording: Bool?
+  public var labels: String?
+  public var analyzers: [AnalyzerOnUSB]?
 
   // Send
   /// Each console command sent and the analyzer's reply, in order: up to the one refused, when one was.
@@ -363,9 +374,13 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public var speed: Double?
 
   // Version
-  /// The app's build, and what this copy can do: stable names a program can look for (`Automation.features`).
+  /// The app's build, and what this copy can do: stable names a program can look for (`Automation.features`), the
+  /// requests it takes and the events it sends; the command line's own version, beside the app's it asked.
   public var build: String?
   public var features: [String]?
+  public var commands: [String]?
+  public var events: [String]?
+  public var cli: VersionInfo?
 
   public init(ok: Bool, error: String? = nil, code: String? = nil) {
     self.ok = ok
@@ -476,6 +491,58 @@ public struct ControlReply: Codable, Equatable, Sendable {
     "peaks.changed", "peaks.ended", "request.waiting", "hold.granted", "person.keeps", "person.released",
     "person.recording", "person.recording-ended", "session.closed",
   ]
+}
+
+/// A version of tinySA Screen and its build (the command line's, in a version reply through the app).
+public struct VersionInfo: Codable, Equatable, Sendable {
+  public var version: String
+  public var build: String?
+
+  public init(version: String, build: String?) {
+    self.version = version
+    self.build = build
+  }
+
+  /// What to say when the open app and the command line asking it are different copies (an update installed while
+  /// the app ran): nil when they're the same, or either is a build from source (no build number).
+  public static func mismatch(app: VersionInfo, cli: VersionInfo) -> String? {
+    guard let appBuild = app.build, let cliBuild = cli.build, appBuild != cliBuild || app.version != cli.version else {
+      return nil
+    }
+    return "tinySA Screen \(app.version) (build \(appBuild)) is open; this command line is \(cli.version) (build "
+      + "\(cliBuild)): quit and reopen tinySA Screen to use the same one"
+  }
+}
+
+/// The analyzer connected here (status).
+public struct AnalyzerStatus: Codable, Equatable, Sendable {
+  public var model: String
+  public var firmware: String
+  public var port: String
+  /// A program left it paused (`pause`, or `status` said so): it sweeps only when asked.
+  public var paused: Bool
+}
+
+/// The span as last known (status): where it came from ("sweep": the analyzer said so; "labels": read off its
+/// screen), and when.
+public struct SpanStatus: Codable, Equatable, Sendable {
+  public var start: Int64
+  public var stop: Int64
+  public var points: Int?
+  public var from: String
+  public var t: Double?
+}
+
+/// A program's request waiting its turn (status): who, and for what ("person", "recording", "holder").
+public struct WaitingStatus: Codable, Equatable, Sendable {
+  public var name: String
+  public var `for`: String
+}
+
+/// An instrument on USB here (status).
+public struct AnalyzerOnUSB: Codable, Equatable, Sendable {
+  public var product: String
+  public var path: String
 }
 
 /// A program holding the analyzer, as busy names it.

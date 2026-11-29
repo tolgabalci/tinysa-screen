@@ -756,10 +756,22 @@ final class IntegrationTests: XCTestCase {
 
   /// Peaks followed with events, alone and in a session: a peak appearing, then leaving the hold once its period is
   /// over, with times; in a session, as its events. (A new hold reads the screen's labels first: a peak is told of once
-  /// they're read, which takes a while on a busy Mac, so the burst goes only after it's been told of.)
+  /// they're read, which takes a while on a busy Mac, so the burst goes only after it's been told of.) The screen shown
+  /// again every 0.4 s, as a feeder sends a picture each sweep: a peak leaves its hold only with a frame its period
+  /// after it.
   func testFollowingPeaks() throws {
     let session = try feeding("screen-915-burst.png")
     defer { session.stop() }
+    let showing = Locked("screen-915-burst.png")
+    let feeding = Flag()
+    let feeder = Thread {
+      while !feeding.isSet {
+        Thread.sleep(forTimeInterval: 0.4)
+        try? self.show(showing.value)
+      }
+    }
+    feeder.start()
+    defer { feeding.set() }
     let automation = Automation(session: session, isApp: false, version: "test")
     let burst = { (line: ControlReply) in line.peaks?.contains { abs(Double($0.frequency) - 902_231_000) < 100_000 } == true }
     let lines = LineQueue()
@@ -775,7 +787,7 @@ final class IntegrationTests: XCTestCase {
       lines.add([line])
       if line.event == "peak.appeared", burst(line), !switched.isSet {
         switched.set()
-        try? self.show("screen-915.png")
+        showing.value = "screen-915.png"
       }
       if line.event == "peak.left", burst(line) { gone.set() }
       return true
@@ -797,6 +809,7 @@ final class IntegrationTests: XCTestCase {
     }
 
     // In a session: its events.
+    showing.value = "screen-915-burst.png"
     try show("screen-915-burst.png")
     let id = automation.openLocalSession(name: "watch.py", pid: getpid(), purpose: nil, hold: false)
     defer { automation.closeLocalSession(id) }
@@ -819,7 +832,7 @@ final class IntegrationTests: XCTestCase {
       return false
     }
     XCTAssertTrue(waitFor("peak.appeared"), "\(events.map { $0.event ?? "" })")
-    try show("screen-915.png")
+    showing.value = "screen-915.png"
     XCTAssertTrue(waitFor("peak.left"), "\(events.map { $0.event ?? "" })")
     XCTAssertTrue(events.allSatisfy { $0.ref == "f2" }, "the events it started carry its ref")
     var stopFollowing = mine
@@ -965,4 +978,15 @@ private final class Flag: @unchecked Sendable {
   private var value = false
   var isSet: Bool { lock.withLock { value } }
   func set() { lock.withLock { value = true } }
+}
+
+/// A value read and written from more than one thread.
+final class Locked<Value>: @unchecked Sendable {
+  private let lock = NSLock()
+  private var stored: Value
+  init(_ value: Value) { stored = value }
+  var value: Value {
+    get { lock.locked { stored } }
+    set { lock.locked { stored = newValue } }
+  }
 }

@@ -346,7 +346,16 @@ final class ControlTests: XCTestCase {
     XCTAssertEqual(version.version, "test")
     XCTAssertEqual(version.build, "7")
     XCTAssertEqual(version.`protocol`, ControlReply.protocolVersion)
-    for feature in ["send", "send-stdin", "screenshot-bare", "escape", "picture", "codes", "times"] {
+    XCTAssertEqual(version.commands, Automation.commands)
+    XCTAssertEqual(version.events?.contains("session.closed"), true)
+    // The open app another copy than the command line: said; the same, or a build from source, not.
+    XCTAssertNotNil(
+      VersionInfo.mismatch(app: VersionInfo(version: "1.6.0", build: "144"), cli: VersionInfo(version: "1.6.0", build: "150")))
+    XCTAssertNil(
+      VersionInfo.mismatch(app: VersionInfo(version: "1.6.0", build: "150"), cli: VersionInfo(version: "1.6.0", build: "150")))
+    XCTAssertNil(
+      VersionInfo.mismatch(app: VersionInfo(version: "1.6.0", build: "150"), cli: VersionInfo(version: "(built from source)", build: nil)))
+    for feature in ["send", "send-stdin", "screenshot-bare", "escape", "picture", "error-codes", "command-times"] {
       XCTAssertTrue(version.features?.contains(feature) == true, feature)
     }
     let rate = automation.handle(ControlRequest(command: "picture", sweeps: 1))
@@ -424,6 +433,39 @@ final class ControlTests: XCTestCase {
     status = automation.handle(ControlRequest(command: "status"))
     XCTAssertEqual(status.recordings, 0)
     XCTAssertEqual(status.editing, 0)
+  }
+
+  /// Status says who has the analyzer: the sessions and the one holding it, who waits and for what, the person keeping
+  /// it or recording; nothing of an analyzer or a span it doesn't know (none on USB here, never a sweep asked for it).
+  func testStatusSaysWhoHasTheAnalyzer() throws {
+    let automation = Automation(session: Session(), isApp: true, version: "test")
+    let holder = automation.openLocalSession(name: "record.py", pid: 7, purpose: "step 2", hold: true)
+    defer { automation.closeLocalSession(holder) }
+    let other = automation.openLocalSession(name: "logger.py", pid: 8, purpose: nil, hold: false)
+    defer { automation.closeLocalSession(other) }
+    automation.sessions.keptByPerson = true
+    let waiting = DispatchSemaphore(value: 0)
+    DispatchQueue.global().async {
+      var change = ControlRequest(command: "picture", sweeps: 0)
+      change.session = other
+      change.wait = 1
+      _ = automation.handle(change)
+      waiting.signal()
+    }
+    let deadline = Date().addingTimeInterval(2)
+    while automation.sessions.waiting.isEmpty, Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
+    let status = automation.handle(ControlRequest(command: "status"))
+    XCTAssertEqual(status.`protocol`, ControlReply.protocolVersion)
+    XCTAssertEqual(status.holder?.name, "record.py")
+    XCTAssertEqual(status.sessions?.map(\.name), ["record.py", "logger.py"])
+    XCTAssertEqual(status.waiting?.first?.name, "logger.py")
+    XCTAssertEqual(status.personKeeps, true)
+    XCTAssertEqual(status.personRecording, false)
+    XCTAssertNil(status.analyzer, "none connected here")
+    XCTAssertNil(status.span, "not known, and not asked for")
+    XCTAssertNotNil(status.analyzers)
+    automation.sessions.keptByPerson = false
+    XCTAssertEqual(waiting.wait(timeout: .now() + 5), .success)
   }
 
   /// Replies are one line of JSON that reads back the same, saying what it is and when.
