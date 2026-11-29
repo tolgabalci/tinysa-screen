@@ -842,9 +842,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       markersSeen = 0
       return
     }
-    // Markers the app waits for to go off (its own command, a following feeder's "off", through a borrow too) aren't
-    // new ones.
-    if let until = markersOffUntil, Date() < until {
+    // Markers the app waits for to go off (its own command, a following feeder's "off", through a borrow too), or still
+    // means to turn off (an "off" to be sent again), aren't new ones.
+    if markersOffPending || markersOffUntil.map({ Date() < $0 }) == true {
       markersSeen = 0
       return
     }
@@ -1406,17 +1406,22 @@ final class LinkButton: NSButton {
         borrower = sleeper
         try? "\(sleeper.processIdentifier) live check borrower\n".write(to: Integration.borrowFile, atomically: true, encoding: .utf8)
       }))
-      steps.append((4, {
+      steps.append((3, {
         say("labels chosen with the keypad open, then lent: off kept \(self.markersOffPending) (want true), settable \(self.status.settable) (want false), analyzer markers \(Preferences.analyzerMarkers) (want false)")
         try? FileManager.default.removeItem(at: Integration.borrowFile)
         borrower?.terminate()
       }))
-      steps.append((8, {
-        say("back: settable \(self.status.settable) (want true), the screen shows \(self.view.cover) (want numberKeypad, still open: the off waits for it to close)")
+      steps.append((3, {
+        say("back: settable \(self.status.settable) (want true), the screen shows \(self.view.cover) (want numberKeypad, still open)")
         self.escape(nil)
       }))
-      steps.append((6, {
-        say("after Esc: \(self.view.cover) (want graph), markers on the screen \(markersShown()) (want false), off kept \(self.markersOffPending) (want false), analyzer markers \(Preferences.analyzerMarkers) (want false), peak hold \(Preferences.peakHold) (want true); \(overlap())")
+      // Closed before the "off" is sent again (10 s after it failed), the grace since Labels over: the markers still
+      // on don't switch the menu back.
+      steps.append((3, {
+        say("keypad closed, the off not sent again yet: the screen shows \(self.view.cover) (want graph), markers on the screen \(markersShown()) (want true), analyzer markers \(Preferences.analyzerMarkers) (want false: not switched back)")
+      }))
+      steps.append((8, {
+        say("after the off sent again: markers on the screen \(markersShown()) (want false), off kept \(self.markersOffPending) (want false), analyzer markers \(Preferences.analyzerMarkers) (want false), peak hold \(Preferences.peakHold) (want true); \(overlap())")
         picture("6-after-escape")
         Preferences.peakHold = peakHoldBefore
         Preferences.analyzerMarkers = false

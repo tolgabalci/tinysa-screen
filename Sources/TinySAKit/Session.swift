@@ -957,14 +957,14 @@ public final class Session {
           queuedAt = nil
           failJobs("The tinySA is lent to \(other.name): try again when it's back")
         }
-      } else if OwnBorrow.ask() {
+        return
+      }
+      let held = feederPorts(feed)  // looked at before it's asked: it may let go of the port at once
+      if OwnBorrow.ask() {
         borrowAsked = now
         borrowRan = false
         queuedAt = nil
-        // The analyzer it has: the Ultra whose port it has open now (lent to this app already, the one from before).
-        if feed.state == "holding" {
-          borrowPorts = Set(devices().filter { Self.isUltra($0) && !portUsers($0.path).isEmpty }.map(\.path))
-        }
+        if let held { borrowPorts = held }
       } else if now.timeIntervalSince(queued) > Self.lendWait {
         // Another program's note on its way, or the file can't be made: tried again until the wait is up.
         queuedAt = nil
@@ -1007,6 +1007,14 @@ public final class Session {
       ultraOnUSB = devices().contains(where: Self.isUltra)
     }
     return ultraOnUSB
+  }
+
+  /// The analyzer a feeder holds: the tinySA Ultras whose ports another program has open, looked at before it's asked
+  /// for the analyzer (it may let go of the port at once); nil while it has lent it to this app already (the ports
+  /// from before stand).
+  private func feederPorts(_ feed: FeedState) -> Set<String>? {
+    guard feed.state == "holding" else { return nil }
+    return Set(devices().filter { Self.isUltra($0) && !portUsers($0.path).isEmpty }.map(\.path))
   }
 
   /// A tinySA Ultra (the original tinySA's USB name is "tinySA", the Ultra's "tinySA4").
