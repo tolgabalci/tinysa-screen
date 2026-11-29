@@ -1,0 +1,2 @@
+usage: rbw 0.2..850|auto
+300kHz

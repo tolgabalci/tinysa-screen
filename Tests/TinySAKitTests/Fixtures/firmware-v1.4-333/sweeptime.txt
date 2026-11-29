@@ -1,0 +1,2 @@
+usage: sweeptime 0.003..60
+ 535ms

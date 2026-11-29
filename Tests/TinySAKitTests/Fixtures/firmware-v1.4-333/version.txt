@@ -1,0 +1,2 @@
+tinySA4_v1.4-333-g347a1df
+HW Version:V0.4.6

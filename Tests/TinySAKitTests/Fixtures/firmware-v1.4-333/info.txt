@@ -1,0 +1,11 @@
+tinySA ULTRA+ ZS406
+2019-2026 Copyright @Erik Kaashoek
+2016-2020 Copyright @edy555
+SW licensed under GPL. See: https://github.com/erikkaashoek/tinySA
+Version: tinySA4_v1.4-333-g347a1df
+Build Time: Nov 18 2026 - 09:40:17
+Kernel: 4.0.0
+Compiler: GCC 11.3.1 20220712
+Architecture: ARMv7E-M Core Variant: Cortex-M4F
+Port Info: Advanced kernel mode
+Platform: STM32F303xC Analog & DSP

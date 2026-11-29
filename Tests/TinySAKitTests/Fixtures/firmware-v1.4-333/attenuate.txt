@@ -1,0 +1,2 @@
+usage: attenuate 0..31|auto
+   0
