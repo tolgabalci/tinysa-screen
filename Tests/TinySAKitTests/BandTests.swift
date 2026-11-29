@@ -54,6 +54,26 @@ final class BandTests: XCTestCase {
     XCTAssertNil(Frequency.parse(""))
   }
 
+  /// Typed in a box, a number alone is gigahertz under 10, megahertz from 10, hertz from 100,000; a unit as written.
+  func testGuessesTheUnitOfATypedNumber() {
+    XCTAssertEqual(Frequency.parseTyped("2.4"), 2_400_000_000)
+    XCTAssertEqual(Frequency.parseTyped("0.5"), 500_000_000)
+    XCTAssertEqual(Frequency.parseTyped("9.99"), 9_990_000_000)
+    XCTAssertEqual(Frequency.parseTyped("10"), 10_000_000)
+    XCTAssertEqual(Frequency.parseTyped(" 915 "), 915_000_000)
+    XCTAssertEqual(Frequency.parseTyped("433.92"), 433_920_000)
+    XCTAssertEqual(Frequency.parseTyped("5800"), 5_800_000_000)
+    XCTAssertEqual(Frequency.parseTyped("915000000"), 915_000_000)
+    XCTAssertEqual(Frequency.parseTyped("100 kHz"), 100_000)
+    XCTAssertEqual(Frequency.parseTyped("100k"), 100_000)
+    XCTAssertEqual(Frequency.parseTyped("2.4 GHz"), 2_400_000_000)
+    XCTAssertEqual(Frequency.parseTyped("915M"), 915_000_000)
+    XCTAssertEqual(Frequency.parseTyped("5 Hz"), 5)
+    XCTAssertNil(Frequency.parseTyped("-2"))
+    XCTAssertNil(Frequency.parseTyped("fast"))
+    XCTAssertNil(Frequency.parseTyped(""))
+  }
+
   func testFormatsFrequencies() {
     XCTAssertEqual(Frequency.format(902_000_000), "902 MHz")
     XCTAssertEqual(Frequency.format(2_483_500_000), "2483.5 MHz")

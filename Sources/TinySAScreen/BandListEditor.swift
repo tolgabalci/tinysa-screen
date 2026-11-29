@@ -197,7 +197,7 @@ private struct BandRow: View {
       if problem {
         Image(systemName: "exclamationmark.triangle.fill")
           .foregroundStyle(Color(nsColor: .systemOrange))
-          .help("Type frequencies like 902 MHz, 2.4 GHz or 433.92 MHz, the start below the stop")
+          .help("Type frequencies like 902 MHz, 2.4 GHz or 433.92 MHz, the start below the stop. A number alone under 10 is GHz, from 10 MHz")
       }
     }
     .onAppear(perform: fill)
@@ -221,7 +221,7 @@ private struct BandRow: View {
   }
 
   private func commitSpan() {
-    guard let start = Frequency.parse(startText), let stop = Frequency.parse(stopText), start < stop else {
+    guard let start = Frequency.parseTyped(startText), let stop = Frequency.parseTyped(stopText), start < stop else {
       problem = true
       return
     }

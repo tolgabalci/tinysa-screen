@@ -12,7 +12,10 @@ import ImageIO
 ///   pictures: while `watching` in the feed folder is less than three seconds old (the app touches it every second
 ///   while open), it puts the screen in `screen.png` there, and what it is doing in `state.json`. A feeder whose process
 ///   runs comes first: the app shows its pictures and leaves the analyzer to it. One that says it passes taps on
-///   (`"taps": true`) gets the window's clicks in `taps` there (`FeedTaps`) and types them on the analyzer.
+///   (`"taps": true`) gets the window's clicks in `taps` there (`FeedTaps`) and types them on the analyzer. To set a
+///   span or the analyzer's markers meanwhile, the app borrows the analyzer from it for a moment, as any program does
+///   (`OwnBorrow`); and a feeder that follows the window's choice of the analyzer's own markers (`"markers"`) reads it
+///   from `markers` there (`FeedMarkers`).
 public enum Integration {
   /// The home folder the files are in (another one in tests).
   public internal(set) static var home = FileManager.default.homeDirectoryForCurrentUser
@@ -24,6 +27,10 @@ public enum Integration {
   public static var pictureFile: URL { feedFolder.appendingPathComponent("screen.png") }
   public static var stateFile: URL { feedFolder.appendingPathComponent("state.json") }
   public static var tapsFile: URL { feedFolder.appendingPathComponent("taps") }
+  /// Feeding: the window's choice of the analyzer's own markers, `on` or `off` (`FeedMarkers`).
+  public static var markersFile: URL { feedFolder.appendingPathComponent("markers") }
+  /// The name tinySA Screen borrows the analyzer under (`OwnBorrow`), which a feeder says it lent it to.
+  public static let ownName = "tinySA Screen"
   /// Asking: the open app's control socket, for recordings, captures, screenshots and its status (docs/INTEGRATION.md).
   public static var controlSocket: URL { feedFolder.appendingPathComponent("control.sock") }
 }
@@ -42,6 +49,62 @@ public struct BorrowRequest: Equatable, Sendable {
     else { return nil }
     let name = parts.count > 1 ? String(parts[1]) : "process \(pid)"
     return BorrowRequest(pid: pid, name: name)
+  }
+}
+
+/// tinySA Screen borrowing the analyzer from the program that feeds its pictures, for a moment (a span to set, markers to
+/// turn on or off), the way any program borrows it: its line in `~/.tinysa-busy` ("PID tinySA Screen"), the feeder
+/// lets go and says it lent the analyzer to tinySA Screen, and the line goes once the work is done.
+public enum OwnBorrow {
+  /// Asks for the analyzer: false when another program's request stands (it goes first: wait for it to go) or the file
+  /// can't be made. The file is made only where none stands (created exclusively, never renamed over another's), and a
+  /// request left by a program that has ended is cleared first.
+  public static func ask() -> Bool {
+    if BorrowRequest.current() != nil { return false }
+    let path = Integration.borrowFile.path
+    for _ in 0..<2 {
+      let fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0o644)
+      if fd >= 0 {
+        defer { close(fd) }
+        let line = "\(getpid()) \(Integration.ownName)\n"
+        return line.withCString { write(fd, $0, strlen($0)) } == strlen(line)
+      }
+      guard errno == EEXIST, BorrowRequest.current() == nil, !asked else { return asked }
+      try? FileManager.default.removeItem(atPath: path)  // left by a program that has ended
+    }
+    return false
+  }
+
+  /// Whether the request in the file is this process's.
+  public static var asked: Bool {
+    guard let text = try? String(contentsOf: Integration.borrowFile, encoding: .utf8) else { return false }
+    return text.split(whereSeparator: \.isWhitespace).first.flatMap { Int32($0) } == getpid()
+  }
+
+  /// Done: the request removed, if it is still this process's.
+  public static func end() {
+    if asked { try? FileManager.default.removeItem(at: Integration.borrowFile) }
+  }
+}
+
+/// The window's choice of the analyzer's own markers, for a feeder that follows it (`markers` in the feed folder): `on`
+/// when Peaks › The tinySA's Own Markers is chosen, `off` while the window shows its own peaks or none, so the two
+/// never show together. A feeder that follows it says what it has done in its state.json (`"markers": "on"` or
+/// `"off"`); one that doesn't leaves the analyzer's markers as they are. No file is `on`: a feeder's markers as they
+/// were before the window said anything.
+public enum FeedMarkers {
+  /// Says it, replacing the file in one step (a feeder never reads half of it), when it changed.
+  public static func want(_ on: Bool) {
+    let word = on ? "on" : "off"
+    if wanted == on, FileManager.default.fileExists(atPath: Integration.markersFile.path) { return }
+    try? FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)
+    try? (word + "\n").write(to: Integration.markersFile, atomically: true, encoding: .utf8)
+  }
+
+  /// What the window last said: true for `on`, and with no file.
+  public static var wanted: Bool {
+    guard let text = try? String(contentsOf: Integration.markersFile, encoding: .utf8) else { return true }
+    return text.trimmingCharacters(in: .whitespacesAndNewlines) != "off"
   }
 }
 
@@ -76,6 +139,12 @@ public struct FeedState: Decodable, Equatable, Sendable {
   public let name: String?
   /// Whether it passes the window's clicks on to the analyzer as taps (`FeedTaps`).
   public let taps: Bool?
+  /// What a feeder that follows the window's choice of the analyzer's own markers (`FeedMarkers`) has done: "on" (its
+  /// markers, or the analyzer's, as it likes) or "off" (every marker off); nil from one that doesn't follow it.
+  public let markers: String?
+
+  /// Lent to tinySA Screen itself (`OwnBorrow`).
+  public var lentToUs: Bool { state == "lent" && program == Integration.ownName }
 
   /// The feeder, when one runs: its state says so and its process is alive.
   public static func current() -> FeedState? {

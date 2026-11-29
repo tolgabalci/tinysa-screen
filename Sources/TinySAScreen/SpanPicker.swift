@@ -5,9 +5,11 @@ import TinySAKit
 /// The span picker (Band › Custom Span…, or a click on the start frequency under the analyzer's graph): the analyzer's
 /// whole range as a chart of the bands in it, coloured by what they're for, the span framed in yellow between two
 /// handles as the GIF editor frames a GIF. A handle dragged near a band's edge snaps to it (and lets go when dragged on
-/// well past it); a band clicked is chosen whole; the span typed, its start and stop or its centre and width, moves the
-/// handles. Above the chart the whole range, the part the chart shows outlined; buttons zoom in on a stretch, and the
-/// bands for another region or kind of use can be shown or hidden. Set sweeps the span; Save as Band adds it to the Band
+/// well past it; ⌘, ⌥ or Control held, it doesn't snap); a band clicked is chosen whole; a width chosen keeps the
+/// centre; the span typed or dragged in its boxes, its start and stop or its centre and width, moves the handles.
+/// Above the chart the whole range, the part the chart shows outlined; buttons, a pinch or the scroll wheel zoom the
+/// chart, and the bands for another region or kind of use can be shown or hidden. Set Span on tinySA sweeps the span
+/// (borrowing the analyzer from the program that feeds its pictures, if one does); Save as Band adds it to the Band
 /// menu and leaves the picker open for another.
 @MainActor
 final class SpanModel: ObservableObject {
@@ -60,8 +62,18 @@ final class SpanModel: ObservableObject {
 
   let device: AnalyzerRange
   let purpose: Purpose
-  /// Why Set can't set the analyzer now (it's fed by another program, say), or nil.
+  /// Why Set can't set the analyzer now (no tinySA Ultra here, say), or nil.
   let cantSet: String?
+  /// What Set does when it borrows the analyzer from the program that feeds its pictures, said by the buttons; nil over
+  /// USB.
+  let setNote: String?
+  /// A band saved here: Cancel becomes Close, as the picker has done something.
+  @Published private(set) var saved = false
+  /// Counts the changes the pointer made (a drag on the chart, a band clicked, a width chosen, a box dragged): the
+  /// boxes follow them, the one being typed in too, its typing set aside.
+  @Published private(set) var pointerEdits = 0
+  /// Where the chart is in the window (from its top left), for the scroll wheel.
+  var chartFrame = CGRect.zero
   @Published private(set) var start: Int64
   @Published private(set) var stop: Int64
   /// What the chart shows, in hertz.
@@ -76,10 +88,11 @@ final class SpanModel: ObservableObject {
   var stopSnap = EdgeSnap()
   weak var window: NSWindow?
 
-  init(device: AnalyzerRange, span: SweepRange?, cantSet: String?, purpose: Purpose = .sweep) {
+  init(device: AnalyzerRange, span: SweepRange?, cantSet: String?, setNote: String? = nil, purpose: Purpose = .sweep) {
     self.device = device
     self.purpose = purpose
     self.cantSet = purpose == .sweep ? cantSet : nil
+    self.setNote = purpose == .sweep ? setNote : nil
     let first = span ?? SweepRange(start: 902_000_000, stop: 928_000_000)
     let from = min(max(first.start, device.low), device.high - 1)
     start = from
@@ -124,6 +137,72 @@ final class SpanModel: ObservableObject {
     startSnap.release()
     stopSnap.release()
     if Double(self.start) < low || Double(self.stop) > high { zoomToSpan() }
+  }
+
+  /// The pointer changed the span: the boxes follow, and a note about a band saved goes.
+  func pointerMoved() {
+    pointerEdits += 1
+    note = nil
+  }
+
+  /// The widths offered in one click, those the analyzer's range holds.
+  var widths: [Int64] {
+    [1, 5, 10, 20, 50, 100, 200, 500, 1000, 2000].map { Int64($0) * 1_000_000 }.filter { $0 < device.high - device.low }
+  }
+
+  /// The span `width` wide around its centre (moved along to stay in the analyzer's range), the chart showing it.
+  func setWidth(_ width: Int64) {
+    let wide = min(max(width, 1), device.high - device.low)
+    let from = min(max((start + stop) / 2 - wide / 2, device.low), device.high - wide)
+    setSpan(from, from + wide)
+    zoomToSpan()
+    pointerMoved()
+  }
+
+  /// A box dragged `dx` points from where its drag began (`origin`, the span then): Start or Stop moves its end, Center
+  /// the span whole, at half the pace a handle moves on the chart (⌥ a tenth of that, ⇧ four times); Width grows or
+  /// shrinks the span around its centre, to two figures (three with ⌥).
+  func scrub(_ field: SpanPicker.Field, dx: Double, keys: NSEvent.ModifierFlags, from origin: SweepRange) {
+    let pace = keys.contains(.option) ? 0.05 : keys.contains(.shift) ? 2 : 0.5
+    let scale = scale(width: 900)
+    func moved(_ hertz: Int64) -> Int64 { scale.rounded(scale.hertz(scale.x(Double(hertz)) + dx * pace)) }
+    switch field {
+    case .start:
+      setSpan(min(moved(origin.start), origin.stop - 1), origin.stop)
+    case .stop:
+      setSpan(origin.start, max(moved(origin.stop), origin.start + 1))
+    case .centre:
+      let centre = (origin.start + origin.stop) / 2
+      let wide = origin.stop - origin.start
+      let from = min(max(moved(centre) - wide / 2, device.low), device.high - wide)
+      setSpan(from, from + wide)
+    case .width:
+      let factor = pow(10, dx * pace * 0.008)
+      let wide = Self.figures(Double(origin.stop - origin.start) * factor, keys.contains(.option) ? 3 : 2)
+      let bounded = min(max(wide, 1000), device.high - device.low)
+      let from = min(max((origin.start + origin.stop) / 2 - bounded / 2, device.low), device.high - bounded)
+      setSpan(from, from + bounded)
+    }
+    pointerMoved()
+  }
+
+  /// `hertz` to `digits` significant figures.
+  static func figures(_ hertz: Double, _ digits: Int) -> Int64 {
+    guard hertz >= 1 else { return 1 }
+    let power = pow(10, floor(log10(hertz)) - Double(digits - 1))
+    return Int64((hertz / power).rounded() * power)
+  }
+
+  /// The scroll wheel over the chart, `x` points across it (`width` wide): pushed away it zooms in around the
+  /// frequency there, pulled back out; sideways it moves the chart along. `lines` for a mouse's wheel, which counts in
+  /// notches, not points.
+  func scrolled(dx: Double, dy: Double, lines: Bool, at x: Double, width: Double) {
+    let scale = scale(width: width)
+    if abs(dy) >= abs(dx), dy != 0 {
+      zoom(by: pow(lines ? 1.25 : 1.006, dy), around: scale.hertz(min(max(x, 0), width)))
+    } else if dx != 0 {
+      pan(by: -dx * (lines ? 10 : 1) / width * log10(high / low))
+    }
   }
 
   /// The span moved whole by `factor` (on the chart's log scale), its width kept, within the analyzer's range.
@@ -216,7 +295,16 @@ final class SpanModel: ObservableObject {
     list.addAtTop(band)
     Preferences.bandList = list
     note = "Saved “\(band.name)” to the Band menu"
+    saved = true
   }
+
+  #if DEBUG
+    /// As if a band had been saved, without touching the band list (the demo).
+    func pretendSaved(_ name: String) {
+      note = "Saved “\(name)” to the Band menu"
+      saved = true
+    }
+  #endif
 
   /// A name for the span: the band it is exactly, or its frequencies.
   var suggestedName: String {
@@ -234,27 +322,35 @@ struct SpanPicker: View {
   @State private var centreText = ""
   @State private var widthText = ""
   @State private var fieldProblem: String?
-  @FocusState private var field: Field?
-  /// The field typed in last, used when another takes the keys.
-  @State private var lastField: Field?
+  /// The box being typed in, if any.
+  @State private var editing: Field?
+  /// The typing in a box set aside, not used, as it ends (the pointer moved the span meanwhile).
+  @State private var discarding = false
+  /// The span as a box's drag began.
+  @State private var scrubOrigin: SweepRange?
 
   enum Field: Hashable { case start, stop, centre, width }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       header
-      SpanOverview(model: model)
+      overview
       controls
-      SpanChart(model: model)
+      chart
       about
+      widths
       fields
       buttons
     }
     .padding(20)
     .frame(minWidth: 820, alignment: .topLeading)
+    // A click on the window's background ends the typing in a box (and uses it).
+    .background(Color.clear.contentShape(Rectangle()).onTapGesture { model.window?.makeFirstResponder(nil) })
     .onAppear { fill() }
-    .onReceive(model.$start) { _ in fill(except: field) }
-    .onReceive(model.$stop) { _ in fill(except: field) }
+    // After the change (a publisher would tell before it, the model still holding the old span).
+    .onChange(of: model.start) { _ in fill(except: editing) }
+    .onChange(of: model.stop) { _ in fill(except: editing) }
+    .onChange(of: model.pointerEdits) { _ in stopTyping() }
     .sheet(isPresented: $naming) { nameSheet }
   }
 
@@ -265,22 +361,38 @@ struct SpanPicker: View {
       Text("\(model.device.model): \(Frequency.short(model.device.low)) to \(Frequency.short(model.device.high))")
         .font(.headline)
       Text(
-        "Drag the yellow ends to choose the span, or click a band to take it whole. Ends snap to a band's edges as "
-          + "they near them. Or type the span below.")
+        "Choose the span the tinySA sweeps: drag the yellow handles at its ends, drag between them to move it, or "
+          + "click a band to take it whole. The handles snap to the edges of bands; hold ⌘ or ⌥ as you drag to "
+          + "place one anywhere.")
         .font(.callout)
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
     }
   }
 
+  /// The whole range, with what it is and what the white box on it means.
+  private var overview: some View {
+    VStack(alignment: .leading, spacing: 3) {
+      HStack {
+        Text("The whole range").fontWeight(.medium)
+        Spacer(minLength: 12)
+        Text("The white box is the part shown in the chart below: drag it along, or click elsewhere on the bar.")
+      }
+      .font(.caption)
+      .foregroundStyle(.secondary)
+      SpanOverview(model: model)
+    }
+  }
+
   private var controls: some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack(spacing: 10) {
+        Text("Show").font(.callout).foregroundStyle(.secondary)
         Button("All") { model.showAll() }
-          .help("Show the analyzer's whole range")
+          .help("Show the analyzer's whole range in the chart")
         ForEach(model.stretches) { stretch in
           Button(stretch.name) { model.show(stretch.low, stretch.high) }
-            .help("Show \(Frequency.range(Int64(stretch.low), Int64(stretch.high)))")
+            .help("Show \(Frequency.range(Int64(stretch.low), Int64(stretch.high))) in the chart")
         }
         Button("Zoom to Span") { model.zoomToSpan() }
           .help("Show the span chosen, with room either side")
@@ -295,6 +407,22 @@ struct SpanPicker: View {
       }
       .controlSize(.small)
       uses
+    }
+  }
+
+  /// The chart, with what it shows and how to zoom it.
+  private var chart: some View {
+    VStack(alignment: .leading, spacing: 3) {
+      HStack {
+        Text("The chart: \(Frequency.short(SpanModel.figures(model.low, 3))) to \(Frequency.short(SpanModel.figures(model.high, 3)))")
+          .fontWeight(.medium)
+          .monospacedDigit()
+        Spacer(minLength: 12)
+        Text("Pinch or scroll on it to zoom in and out; drag where there's no band to move along.")
+      }
+      .font(.caption)
+      .foregroundStyle(.secondary)
+      SpanChart(model: model)
     }
   }
 
@@ -370,36 +498,82 @@ struct SpanPicker: View {
     return "In it: " + names.joined(separator: ", ") + more
   }
 
-  private var fields: some View {
-    HStack(alignment: .firstTextBaseline, spacing: 8) {
-      Text("Start")
-      frequencyField($startText, .start)
-      Text("Stop")
-      frequencyField($stopText, .stop)
-      Text("or Center").padding(.leading, 10)
-      frequencyField($centreText, .centre)
-      Text("Width")
-      frequencyField($widthText, .width)
-      if let fieldProblem {
-        Text(fieldProblem)
-          .foregroundStyle(Color(nsColor: .systemRed))
-          .font(.callout)
+  /// Widths to choose in one click, around the span's centre.
+  private var widths: some View {
+    HStack(spacing: 6) {
+      Text("Width").font(.callout).foregroundStyle(.secondary)
+      ForEach(model.widths, id: \.self) { width in
+        let now = model.stop - model.start == width
+        Button(Frequency.short(width)) { model.setWidth(width) }
+          .buttonStyle(.bordered)
+          .tint(now ? TrimStrip.yellow : nil)
+          .help("Make the span \(Frequency.short(width)) wide, around its center")
       }
+      Text("around its center").font(.caption).foregroundStyle(.secondary)
+      Spacer(minLength: 0)
     }
-    .onChange(of: field) { now in
-      if let was = lastField, was != now { commit(was, quietly: true) }
-      lastField = now
+    .controlSize(.small)
+  }
+
+  private var fields: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      HStack(alignment: .firstTextBaseline, spacing: 8) {
+        Text("Start")
+        frequencyField($startText, .start)
+        Text("Stop")
+        frequencyField($stopText, .stop)
+        Text("or Center").padding(.leading, 10)
+        frequencyField($centreText, .centre)
+        Text("Width")
+        frequencyField($widthText, .width)
+        if let fieldProblem {
+          Text(fieldProblem)
+            .foregroundStyle(Color(nsColor: .systemRed))
+            .font(.callout)
+        }
+      }
+      Text(
+        "Drag a box left or right to change it (⇧ faster, ⌥ finer), or click it to type: a number alone under 10 is "
+          + "GHz (2.4), from 10 MHz (915); “100 kHz” as written.")
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
     }
   }
 
   private func frequencyField(_ text: Binding<String>, _ which: Field) -> some View {
-    TextField("", text: text, prompt: Text("902 MHz"))
-      .textFieldStyle(.roundedBorder)
-      .monospacedDigit()
-      .frame(width: 120)
-      .focused($field, equals: which)
-      .onSubmit { commit(which) }
-      .help("Type a frequency: 902 MHz, 902M, 2.4 GHz, 433.92 MHz, 100 kHz, or hertz. Return to use it.")
+    ScrubField(
+      text: text, prompt: "915 MHz",
+      help: "Drag left or right to change it, or click to type: 915 (MHz), 2.4 (GHz), 433.92 MHz, 100 kHz. Return uses it.",
+      editing: { on in
+        if on {
+          editing = which
+        } else if editing == which {
+          editing = nil
+        }
+      },
+      commit: { returnPressed in
+        if discarding {
+          discarding = false
+          fill()
+          return
+        }
+        commit(which, quietly: !returnPressed)
+      },
+      revert: {
+        fieldProblem = nil
+        fill()
+      },
+      scrub: { dx, keys in
+        guard let dx else {
+          scrubOrigin = nil
+          return
+        }
+        if scrubOrigin == nil { scrubOrigin = model.span }
+        if let origin = scrubOrigin { model.scrub(which, dx: dx, keys: keys, from: origin) }
+      }
+    )
+    .frame(width: 120, height: 22)
   }
 
   private var buttons: some View {
@@ -412,18 +586,26 @@ struct SpanPicker: View {
         .help("Add this span to the Band menu, under a name; the picker stays open for another")
       }
       if let cantSet = model.cantSet {
-        Text(cantSet)
+        Label(cantSet, systemImage: "exclamationmark.triangle.fill")
+          .font(.callout)
+          .foregroundStyle(Color(nsColor: .systemOrange))
+          .lineLimit(2)
+      } else if let setNote = model.setNote {
+        Text(setNote)
           .font(.callout)
           .foregroundStyle(.secondary)
           .lineLimit(2)
       }
       Spacer(minLength: 12)
-      Button("Cancel") { done(.cancel) }
+      // Once a band is saved the picker has done something: Close, not Cancel.
+      Button(model.saved ? "Close" : "Cancel") { done(.cancel) }
         .keyboardShortcut(.cancelAction)
-      Button(model.purpose == .sweep ? "Set" : "Use Span") { done(.set(model.span)) }
+      Button(model.purpose == .sweep ? "Set Span on tinySA" : "Use Span") { done(.set(model.span)) }
         .keyboardShortcut(.defaultAction)
         .disabled(model.cantSet != nil)
-        .help(model.purpose == .sweep ? "Sweep this span on the tinySA (Return)" : "Give the band this span (Return)")
+        .help(
+          model.purpose == .sweep
+            ? "Make the tinySA sweep \(model.span.label) (Return)" : "Give the band this span (Return)")
     }
   }
 
@@ -464,14 +646,28 @@ struct SpanPicker: View {
     if editing != .width { widthText = Frequency.format(stop - start) }
   }
 
-  /// The field typed in, used: its frequency (a width for Width), the other end or the width kept where that makes
+  /// The pointer moved the span (a drag on the chart, a band, a width, a box dragged): the typing in a box, if any, is
+  /// set aside, and every box shows the span as it is.
+  private func stopTyping() {
+    // A box with the keys (typed in or not: its text is the field editor's until it lets go).
+    if let window = model.window, window.firstResponder is NSText {
+      discarding = true
+      window.makeFirstResponder(nil)
+      discarding = false
+    }
+    editing = nil
+    fieldProblem = nil
+    fill()
+  }
+
+  /// The box typed in, used: its frequency (a width for Width), the other end or the width kept where that makes
   /// sense; a note when it isn't a frequency.
   private func commit(_ which: Field, quietly: Bool = false) {
     let texts: [Field: String] = [.start: startText, .stop: stopText, .centre: centreText, .width: widthText]
     guard let text = texts[which] else { return }
-    guard let hertz = Frequency.parse(text) else {
-      if !quietly { fieldProblem = "“\(text)” isn't a frequency" }
-      fill()
+    guard let hertz = Frequency.parseTyped(text) else {
+      fieldProblem = "“\(text)” isn't a frequency"
+      if quietly { fill() }
       return
     }
     fieldProblem = nil
@@ -490,7 +686,7 @@ struct SpanPicker: View {
       let centre = (model.start + model.stop) / 2
       model.setSpan(centre - hertz / 2, centre + hertz / 2)
     }
-    if !quietly { fill() }
+    fill()
   }
 }
 
@@ -613,8 +809,15 @@ struct SpanChart: View {
     var origin: SweepRange
     var view: (low: Double, high: Double)
     var x: Double
+    /// How far from its end a handle was grabbed: the end keeps that distance from the pointer, so it doesn't jump.
+    var grab: Double = 0
     var moved = false
   }
+
+  #if DEBUG
+    /// Keys held, for the demo's drags (its events don't reach NSApp.currentEvent).
+    static var demoKeys: NSEvent.ModifierFlags = []
+  #endif
 
   static let lanes = 6
   static let laneHeight: CGFloat = 30
@@ -635,6 +838,8 @@ struct SpanChart: View {
         }
         frame(scale: scale)
       }
+      .onAppear { model.chartFrame = geometry.frame(in: .global) }
+      .onChange(of: geometry.frame(in: .global)) { model.chartFrame = $0 }
       .contentShape(Rectangle())
       .gesture(
         DragGesture(minimumDistance: 0)
@@ -663,8 +868,9 @@ struct SpanChart: View {
     }
     .frame(height: Self.height)
     .help(
-      "Drag a yellow end to move it (it snaps to the edges of bands it nears), drag the span to move it whole, or "
-        + "click a band to take it. Drag elsewhere to move along; pinch to zoom")
+      "Drag a yellow handle to move that end (it snaps to the edges of bands; hold ⌘ or ⌥ to place it anywhere), "
+        + "drag between them to move the span whole, or click a band to take it. Drag where there's no band to move "
+        + "along; pinch or scroll to zoom")
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("Span")
     .accessibilityValue(model.span.label)
@@ -832,18 +1038,29 @@ struct SpanChart: View {
       } else {
         part = .pan
       }
-      drag = Drag(part: part, origin: model.span, view: (model.low, model.high), x: down)
+      let grab = part == .start ? down - start : part == .stop ? down - stop : 0
+      drag = Drag(part: part, origin: model.span, view: (model.low, model.high), x: down, grab: grab)
       model.note = nil
+      if part != .pan { model.pointerMoved() }  // typing in a box set aside: the pointer has the span now
     }
     guard var current = drag else { return }
     if abs(x - current.x) > 2 { current.moved = true }
     drag = current
+    // ⌘ (as in Keynote and Pages), ⌥ or Control (as in Adobe's apps) held: no snapping, the end goes where it's dragged.
+    var keys = NSEvent.modifierFlags.union(NSApp.currentEvent?.modifierFlags ?? [])
+    #if DEBUG
+      keys.formUnion(Self.demoKeys)
+    #endif
+    let free = !keys.intersection([.command, .option, .control]).isEmpty
+    let end = x - current.grab
     switch current.part {
     case .start:
-      let hertz = model.startSnap.place(x, edges: edges(bands), on: scale)
+      if free { model.startSnap.release() }
+      let hertz = free ? scale.rounded(scale.hertz(end)) : model.startSnap.place(end, edges: edges(bands), on: scale)
       model.setStart(hertz)
     case .stop:
-      let hertz = model.stopSnap.place(x, edges: edges(bands), on: scale)
+      if free { model.stopSnap.release() }
+      let hertz = free ? scale.rounded(scale.hertz(end)) : model.stopSnap.place(end, edges: edges(bands), on: scale)
       model.setStop(hertz)
     case .span:
       guard current.moved else { return }
@@ -869,6 +1086,7 @@ struct SpanChart: View {
     guard let current = drag, !current.moved, current.part == .band || current.part == .span else { return }
     if let band = band(at: value.startLocation, scale: scale, bands: bands, lanes: lanes) {
       model.setSpan(band.start, band.stop)
+      model.pointerMoved()
     }
   }
 }
@@ -887,23 +1105,27 @@ final class SpanPickerWindow: NSObject, NSWindowDelegate {
   let window: NSWindow
   let model: SpanModel
   private let done: (SweepRange?) -> Void
+  /// The scroll wheel watched while the picker is open: over the chart it zooms or moves along.
+  private var scrollWatch: Any?
 
   /// Opens the picker over `parent` for `device`, at `span`; `done` gets the span chosen with Set (nil for Cancel).
+  /// `setNote` says what Set does (borrowing the analyzer from the program that feeds its pictures).
   static func show(
-    over parent: NSWindow?, device: AnalyzerRange, span: SweepRange?, cantSet: String?,
+    over parent: NSWindow?, device: AnalyzerRange, span: SweepRange?, cantSet: String?, setNote: String? = nil,
     purpose: SpanModel.Purpose = .sweep, done: @escaping (SweepRange?) -> Void
   ) {
     current?.window.close()
-    let picker = SpanPickerWindow(device: device, span: span, cantSet: cantSet, purpose: purpose, done: done)
+    let picker = SpanPickerWindow(
+      device: device, span: span, cantSet: cantSet, setNote: setNote, purpose: purpose, done: done)
     current = picker
     picker.show(over: parent)
   }
 
   private init(
-    device: AnalyzerRange, span: SweepRange?, cantSet: String?, purpose: SpanModel.Purpose,
+    device: AnalyzerRange, span: SweepRange?, cantSet: String?, setNote: String?, purpose: SpanModel.Purpose,
     done: @escaping (SweepRange?) -> Void
   ) {
-    model = SpanModel(device: device, span: span, cantSet: cantSet, purpose: purpose)
+    model = SpanModel(device: device, span: span, cantSet: cantSet, setNote: setNote, purpose: purpose)
     self.done = done
     let box = Box()
     let host = NSHostingController(rootView: SpanPicker(model: model) { action in box.finish?(action) })
@@ -937,6 +1159,29 @@ final class SpanPickerWindow: NSObject, NSWindowDelegate {
       window.center()
     }
     window.makeKeyAndOrderFront(nil)
+    // No box takes the keys as it opens: the handles and the chart come first, and a click on a box types in it.
+    DispatchQueue.main.async { [weak window] in window?.makeFirstResponder(nil) }
+    scrollWatch = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+      guard let self, event.window === self.window, let content = self.window.contentView else { return event }
+      // The chart's frame is from the window's top left; the event's point from its bottom left. Pushed away is
+      // zooming in, whichever way the Mac's natural scrolling turns the numbers.
+      let point = CGPoint(x: event.locationInWindow.x, y: content.bounds.height - event.locationInWindow.y)
+      let dy = Double(event.isDirectionInvertedFromDevice ? -event.scrollingDeltaY : event.scrollingDeltaY)
+      let used = self.scroll(
+        at: point, dx: Double(event.scrollingDeltaX), dy: dy, lines: !event.hasPreciseScrollingDeltas)
+      return used ? nil : event
+    }
+  }
+
+  /// The scroll wheel at `point` (from the window's top left): over the chart it zooms or moves along. True when it
+  /// was over the chart.
+  func scroll(at point: CGPoint, dx: Double, dy: Double, lines: Bool) -> Bool {
+    let chart = model.chartFrame
+    guard chart.contains(point) else { return false }
+    model.scrolled(
+      dx: dx, dy: dy, lines: lines, at: Double(point.x - chart.minX - TrimStrip.handle),
+      width: Double(chart.width - 2 * TrimStrip.handle))
+    return true
   }
 
   private func finish(_ action: SpanModel.Action) {
@@ -948,6 +1193,8 @@ final class SpanPickerWindow: NSObject, NSWindowDelegate {
   }
 
   func windowWillClose(_ notification: Notification) {
+    if let scrollWatch { NSEvent.removeMonitor(scrollWatch) }
+    scrollWatch = nil
     if Self.current === self { Self.current = nil }
   }
 }

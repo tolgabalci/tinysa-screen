@@ -17,10 +17,16 @@ public struct Status: Equatable, Sendable {
   public var instrument: Instrument?
   /// The program feeding the pictures, by name; nil when they come from the analyzer on USB (or none come).
   public var feeder: String?
+  /// Whether the feeding program holds a tinySA Ultra and can lend it for a moment: a span or the analyzer's markers
+  /// set from here borrow it (`OwnBorrow`), as tinySA Monitor lends it to any program that asks.
+  public var borrowable: Bool
+  /// What a feeder that follows the window's choice of the analyzer's own markers has done ("on" or "off",
+  /// `FeedMarkers`); nil from one that doesn't, or with no feeder.
+  public var feederMarkers: String?
 
   public init(
     source: String, note: String?, controllable: Bool, tunable: Bool = false, instrument: Instrument? = nil,
-    feeder: String? = nil
+    feeder: String? = nil, borrowable: Bool = false, feederMarkers: String? = nil
   ) {
     self.source = source
     self.note = note
@@ -28,7 +34,12 @@ public struct Status: Equatable, Sendable {
     self.tunable = tunable
     self.instrument = instrument
     self.feeder = feeder
+    self.borrowable = borrowable
+    self.feederMarkers = feederMarkers
   }
+
+  /// Whether a span or the analyzer's markers can be set from here: over USB, or by borrowing it from its feeder.
+  public var settable: Bool { tunable || borrowable }
 }
 
 /// Told on the main thread.
@@ -59,6 +70,9 @@ public final class Session {
   }
 
   public init() {}
+
+  /// The instruments on USB (others in tests, which never open the analyzer on the Mac they run on).
+  var devices: @Sendable () -> [Device] = { DeviceFinder.instruments() }
 
   /// What the window would show besides the picture, now: readable from any thread.
   public var status: Status {
@@ -122,14 +136,15 @@ public final class Session {
   }
 
   /// The span the analyzer sweeps, and with a `target` the span it is set to: the span before and after. Done on the
-  /// session's thread with the live screen paused for a moment; `done` is called there. Fails without the analyzer on
-  /// USB (a feeding program has it, say), with the reason.
+  /// session's thread with the live screen paused for a moment; `done` is called there. While a program feeds the
+  /// pictures, done by borrowing the analyzer from it for a moment. Fails without the analyzer (with the reason).
   public func sweep(_ target: SweepRange?, done: @escaping @Sendable (Result<SweepChange, AnalyzerError>) -> Void) {
     lock.locked { jobs.append((UUID(), .sweep(target, done))) }
   }
 
   /// Console commands for the analyzer (its markers, say), sent one after another with the live screen paused for a
-  /// moment; `done` gets their replies, on the session's thread. Fails without the analyzer on USB, with the reason.
+  /// moment; `done` gets their replies, on the session's thread. While a program feeds the pictures, sent by borrowing
+  /// the analyzer from it for a moment. Fails without the analyzer, with the reason.
   public func send(_ commands: [String], done: @escaping @Sendable (Result<[String], AnalyzerError>) -> Void) {
     lock.locked { jobs.append((UUID(), .commands(commands, done))) }
   }
@@ -242,6 +257,22 @@ public final class Session {
   private var lastData = Date.distantPast
   /// The last feeder seen, and when: a moment's unreadable state.json doesn't end its turn.
   private var lastFeeder: (state: FeedState, seen: Date)?
+  /// When tinySA Screen asked the feeder for the analyzer (`OwnBorrow`), for work waiting (a span, markers); nil when
+  /// it hasn't. Whether the work has been done since, and until when the analyzer's screen shows here after it, so the
+  /// window shows what it did before the feeder takes the analyzer back.
+  private var borrowAsked: Date?
+  private var borrowRan = false
+  private var borrowShowUntil = Date.distantPast
+  /// Since when work has waited for another program's request to go before this app asks.
+  private var queuedAt: Date?
+  /// What the feeder last said it did with the analyzer's markers (`FeedState.markers`).
+  private var feedMarkers: String?
+  /// How long a feeder may take to lend the analyzer, and to have it back from tinySA Screen at the latest.
+  static let lendWait: TimeInterval = 10
+  static let borrowLimit: TimeInterval = 30
+  /// Whether a tinySA Ultra is on USB (a feeder's analyzer can have its span set), and when that was last looked at.
+  private var ultraOnUSB = false
+  private var ultraChecked = Date.distantPast
   private var lastYieldCheck = Date.distantPast
   private var yieldAsked = false
   /// When `refresh on` went out to a quiet stream, until its echo comes back; and the latest text between regions.
@@ -262,14 +293,16 @@ public final class Session {
         FeedState.touchWatching()
         lastWatching = now
       }
-      // A feeding program comes first, then one that asked to borrow the analyzer.
+      // A feeding program comes first (unless it has lent the analyzer to this app), then one that asked to borrow
+      // the analyzer.
       if port == nil || now.timeIntervalSince(lastChecks) >= 0.25 {
         lastChecks = now
         let current = FeedState.current()
         if let current { lastFeeder = (current, now) }
-        if let feed = current ?? recentFeeder(now) {
+        let feed = current ?? recentFeeder(now)
+        if let feed, !lentToUs(feed) {
           letGo()
-          failJobs("\(feed.name ?? "Another program") has the tinySA and feeds its pictures: change it there")
+          borrow(from: feed, now: now)
           let passing = feed.state == "holding" && feed.taps == true
           passTaps(passing)
           lock.locked { taps.removeAll() }  // clicked as the feeder came: never typed later, on a port
@@ -280,10 +313,19 @@ public final class Session {
           continue
         }
         passTaps(false)
-        lastFeeder = nil
-        feedPicture = nil
-        feedInterval = 0
-        feedKeypad = false
+        if feed == nil {
+          // No feeder (it stopped, even while lending): the analyzer is this app's again, borrowed or not.
+          if borrowAsked != nil { endBorrow() }
+          lastFeeder = nil
+          feedPicture = nil
+          feedInterval = 0
+          feedKeypad = false
+        } else if let asked = borrowAsked, now.timeIntervalSince(asked) > Self.borrowLimit {
+          letGo()
+          failJobs("The tinySA was borrowed for too long: try again")
+          endBorrow()
+          continue
+        }
         if let request = BorrowRequest.current() {
           letGo()
           failJobs("The tinySA is lent to \(request.name)")
@@ -296,15 +338,21 @@ public final class Session {
         }
       }
       if port == nil {
-        failJobs(lastStatus?.note ?? "No tinySA on USB")
+        if borrowAsked == nil { failJobs(lastStatus?.note ?? "No tinySA on USB") }
         connect()
       } else {
         pump()
+        // Borrowed for work that's done, and its screen shown here a moment: back to the feeder.
+        if borrowAsked != nil, borrowRan, lock.locked({ jobs.isEmpty }), Date() >= borrowShowUntil {
+          letGo()
+          endBorrow()
+        }
       }
     }
     failJobs("tinySA Screen is quitting")
     passTaps(false)
     letGo()
+    endBorrow()
     FeedState.stopWatching()
     finished.signal()
   }
@@ -318,12 +366,16 @@ public final class Session {
   }
 
   private func connect() {
-    guard let device = DeviceFinder.instruments().first else {
+    guard let device = devices().first else {
       publish(Status(source: "", note: "Connect a tinySA by USB and switch it on.", controllable: false))
       pause(1)
       return
     }
     let users = PortUsers.of(device.path)
+    if !users.isEmpty, borrowAsked != nil {
+      pause(0.2)  // the feeder lending the analyzer is still letting go of it
+      return
+    }
     if !users.isEmpty {
       publish(inUse(by: users.joined(separator: ", ")))
       pause(2)
@@ -353,6 +405,10 @@ public final class Session {
       letGo()
     } catch SerialPort.Failure.busy {
       dropPort()
+      if borrowAsked != nil {
+        pause(0.2)
+        return
+      }
       publish(inUse(by: nil))
       pause(2)
     } catch {
@@ -388,7 +444,20 @@ public final class Session {
     do {
       try sendTaps()
       // A band waits while a keypad is open on the analyzer: its `sweep` would wait for a sweep, the console with it.
-      if touchHeld == nil, !lock.locked({ jobs.isEmpty }), !ScreenState.of(screen.snapshot()).isKeypad { try runJobs() }
+      let keypad = ScreenState.of(screen.snapshot()).isKeypad
+      if keypad, borrowAsked != nil, !lock.locked({ jobs.isEmpty }) {
+        // Borrowed with a keypad open (the feeder couldn't cancel it): the analyzer refuses a span until it closes.
+        failJobs("A keypad is open on the tinySA: close it there (or press Escape in the window), then try again")
+        borrowRan = true
+        borrowShowUntil = Date()
+      }
+      if touchHeld == nil, !lock.locked({ jobs.isEmpty }), !keypad {
+        try runJobs()
+        if borrowAsked != nil {
+          borrowRan = true
+          borrowShowUntil = Date() + 1.2  // a sweep or two drawn after it, here, before the feeder has it back
+        }
+      }
       switch mode {
       case .stream:
         let bytes = try port.read(timeout: 0.03)
@@ -710,7 +779,7 @@ public final class Session {
     let now = Date()
     if !yieldAsked, now.timeIntervalSince(lastYieldCheck) >= 0.25 {
       lastYieldCheck = now
-      yieldAsked = BorrowRequest.current() != nil || FeedState.current() != nil
+      yieldAsked = BorrowRequest.current() != nil || FeedState.current().map { !lentToUs($0) } == true
     }
     if yieldAsked { throw Failure.interrupted }
   }
@@ -785,6 +854,76 @@ public final class Session {
 
   // MARK: Feeding
 
+  /// Whether `feed` has lent the analyzer to this app, which asked for it.
+  private func lentToUs(_ feed: FeedState) -> Bool { borrowAsked != nil && feed.lentToUs }
+
+  /// While a feeder has the analyzer: work waiting for it (a span, markers) asks to borrow it, as any program does, and
+  /// waits for the feeder to lend it; work that can't be done that way is given up, with why.
+  private func borrow(from feed: FeedState, now: Date) {
+    let name = feed.name ?? "Another program"
+    if let asked = borrowAsked {
+      if now.timeIntervalSince(asked) > Self.lendWait {
+        endBorrow()
+        failJobs("\(name) didn't lend the tinySA within \(Int(Self.lendWait)) seconds: try again")
+      }
+      return
+    }
+    guard !lock.locked({ jobs.isEmpty }) else {
+      queuedAt = nil
+      return
+    }
+    let queued = queuedAt ?? now
+    queuedAt = queued
+    switch feed.state {
+    // Lent to this app a moment ago and not taken back yet: asked again, it stays lent.
+    case "holding" where hasUltra(now), "lent" where feed.lentToUs && hasUltra(now):
+      if let other = BorrowRequest.current() {
+        // Another program's request stands (a recording handing the analyzer over, say): it goes first.
+        if now.timeIntervalSince(queued) > Self.lendWait {
+          queuedAt = nil
+          failJobs("The tinySA is lent to \(other.name): try again when it's back")
+        }
+      } else if OwnBorrow.ask() {
+        borrowAsked = now
+        borrowRan = false
+        queuedAt = nil
+      } else {
+        queuedAt = nil
+        failJobs("tinySA Screen couldn't ask \(name) for the tinySA")
+      }
+    case "holding":
+      queuedAt = nil
+      failJobs("Spans and markers need a tinySA Ultra")
+    case "lent":
+      queuedAt = nil
+      failJobs("\(name) has lent the tinySA to \(feed.program ?? "another program"): try again when it's back")
+    case "waiting":
+      queuedAt = nil
+      failJobs("\(name) is waiting for the tinySA: switched off, or its USB cable out")
+    default:
+      queuedAt = nil
+      failJobs("\(name) has the tinySA")
+    }
+  }
+
+  /// This app's borrow over: its request gone, so the feeder takes the analyzer back.
+  private func endBorrow() {
+    OwnBorrow.end()
+    borrowAsked = nil
+    borrowRan = false
+    borrowShowUntil = .distantPast
+  }
+
+  /// Whether a tinySA Ultra is on USB (its span can be set; the original tinySA has two inputs a span can't choose),
+  /// looked at every few seconds.
+  private func hasUltra(_ now: Date) -> Bool {
+    if now.timeIntervalSince(ultraChecked) >= 5 {
+      ultraChecked = now
+      ultraOnUSB = devices().contains { $0.instrument == .tinySA && $0.product.lowercased() != "tinysa" }
+    }
+    return ultraOnUSB
+  }
+
   /// Whether taps go to the feeder from now on. A touch it was given is released when they stop going there (the
   /// analyzer waits for the release, its sweep stopped).
   private func passTaps(_ on: Bool) {
@@ -824,6 +963,8 @@ public final class Session {
     let name = feed.name ?? "another program"
     let note: String?
     switch feed.state {
+    case "lent" where feed.lentToUs:
+      note = nil  // back from this app in a moment: the screen shown last stays meanwhile
     case "lent":
       note = "The tinySA is lent to \(feed.program ?? "another program"). Its screen comes back when it's done."
     case "waiting":
@@ -837,7 +978,13 @@ public final class Session {
         note = "Waiting for a picture from \(name)…"
       }
     }
-    publish(Status(source: "Pictures from \(name)", note: note, controllable: taps, feeder: name))
+    // A feeder says what it did with the markers only while it holds the analyzer: through a lend to this app (a span
+    // set, say) the last word stands, so the Peaks menu doesn't change meanwhile.
+    if feed.state == "holding" || !feed.lentToUs { feedMarkers = feed.markers }
+    publish(
+      Status(
+        source: "Pictures from \(name)", note: note, controllable: taps, feeder: name,
+        borrowable: hasUltra(Date()) && (feed.state == "holding" || feed.lentToUs), feederMarkers: feedMarkers))
   }
 
   // MARK: Telling the window

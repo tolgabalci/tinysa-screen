@@ -66,6 +66,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     gifs = GIFController(recorder: session.recorder, window: window, view: view)
     let bandMenu = NSApp.mainMenu?.items.first { $0.submenu?.title == "Band" }?.submenu
     bands = BandController(session: session, view: view, window: window, menuBarMenu: bandMenu)
+    // The span the screen's labels say (read by the peak hold), for the picker while a feeder has the analyzer.
+    bands.screenSpan = { [weak self] in self?.peakHold.state?.scale.map { SweepRange(start: $0.start, stop: $0.stop) } }
     gifs.onChange = { [weak self] in
       guard let self else { return }
       self.updateGIFControls()
@@ -160,7 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       DispatchQueue.main.async {
         guard let self else { return }
         self.view.cover = cover
-        if self.status.tunable { self.analyzerMarkersShown(markers) }
+        self.analyzerMarkersShown(markers)
       }
     }
     preferencesChanged()
@@ -194,6 +196,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     #if DEBUG
       if let out = ProcessInfo.processInfo.environment["TINYSA_SCREEN_LIVE_CHECK"] {
         liveCheck(out: URL(fileURLWithPath: out))
+      }
+      if let out = ProcessInfo.processInfo.environment["TINYSA_SCREEN_LIVE_FED_CHECK"] {
+        liveFedCheck(out: URL(fileURLWithPath: out))
       }
     #endif
     if #available(macOS 14.0, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
@@ -309,6 +314,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     } else {
       gifs.notLive = nil
     }
+    // A feeder's pictures starting: its markers may still show until it has read the window's choice (`FeedMarkers`,
+    // written as the window opened), so they're taken for its own for a few seconds, not for ones turned on there.
+    if status.feeder != nil, self.status.feeder == nil {
+      markersGoneBy = max(markersGoneBy, Date().addingTimeInterval(10))
+    }
     self.status = status
     peaksButton.isEnabled = status.instrument != .nanoVNA
     clearPeaksButton.isEnabled = peaksButton.isEnabled
@@ -367,6 +377,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     view.controllable = status.controllable && Preferences.controlEnabled
     view.inkSeconds = TimeInterval(Preferences.inkSeconds)
     updatePeakHold()
+    // For a feeder that follows it: the analyzer's markers only when they're chosen, so they never show with the
+    // app's peaks (written when it changes).
+    FeedMarkers.want(Preferences.analyzerMarkers)
     let kept = Preferences.keptSeconds
     guard kept != keptSeconds else { return }
     keptSeconds = kept
@@ -592,13 +605,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     menu.addItem(.separator())
     let own = NSMenuItem(title: "The tinySA's Own Markers", action: #selector(choosePeaks(_:)), keyEquivalent: "")
     own.tag = Self.ownMarkers
-    own.toolTip = "The analyzer's markers on the highest peaks, as on its own screen, in place of tinySA Screen's peaks"
+    own.toolTip = Self.ownMarkersTip
     menu.addItem(own)
     return menu
   }
 
   /// The Peaks menu's tag for the analyzer's own markers.
   private static let ownMarkers = -2
+  private static let ownMarkersTip =
+    "The analyzer's markers on the highest peaks, as on its own screen, in place of tinySA Screen's peaks"
+  private var ownMarkersTip: String { Self.ownMarkersTip }
 
   /// The Peaks button's menu below it (pressed with VoiceOver, say).
   @objc private func showPeaksMenu(_ sender: ToolbarButton) {
@@ -622,14 +638,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     Preferences.peakHold = true
   }
 
-  /// The analyzer's markers on the highest peaks (as many as Settings labels), the app's peak hold off.
+  /// Whether the analyzer's own markers can be had from here: turned on over USB, by the feeder that follows the
+  /// window's choice (`FeedMarkers`), or by borrowing the analyzer from its feeder.
+  private var ownMarkersAvailable: Bool { status.tunable || status.feederMarkers != nil || status.borrowable }
+
+  /// The analyzer's markers on the highest peaks (as many as Settings labels), the app's peak hold off. Over USB, or
+  /// from a feeder that lends the analyzer, the app turns them on; a feeder that follows the window's choice is told,
+  /// and shows its own.
   private func showOwnMarkers() {
-    guard status.tunable else {
+    guard ownMarkersAvailable else {
       view.flash(ownMarkersUnavailable)
       return
     }
     Preferences.peakHold = false
     Preferences.analyzerMarkers = true
+    FeedMarkers.want(true)
+    guard status.feederMarkers == nil else { return }
     session.send(AnalyzerMarkers.on(max(Preferences.peakCount, 1))) { [weak self] result in
       DispatchQueue.main.async {
         if case let .failure(error) = result { self?.view.flash("The tinySA's markers couldn't be turned on: \(error)") }
@@ -638,11 +662,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   /// The analyzer's markers off: the app's peaks, or none, in their place. A moment's grace, as its next pictures may
-  /// still show them.
+  /// still show them (longer through a feeder, which lends the analyzer or turns them off between its sweeps); a feeder
+  /// that follows the window's choice is told, and turns every marker off.
   private func hideOwnMarkers() {
     Preferences.analyzerMarkers = false
-    markersGoneBy = Date().addingTimeInterval(5)
-    guard status.tunable else { return }
+    markersGoneBy = Date().addingTimeInterval(status.feeder == nil ? 5 : 15)
+    FeedMarkers.want(false)
+    guard status.feederMarkers == nil, status.settable else { return }
     session.send(AnalyzerMarkers.off) { [weak self] result in
       DispatchQueue.main.async {
         if case let .failure(error) = result { self?.view.flash("The tinySA's markers couldn't be turned off: \(error)") }
@@ -651,9 +677,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   private var ownMarkersUnavailable: String {
-    status.source.hasPrefix("Pictures from")
-      ? "\(status.source.dropFirst("Pictures from ".count)) has the tinySA and sets its markers"
-      : "The tinySA's own markers need a tinySA Ultra on USB here"
+    if let feeder = status.feeder {
+      return status.note.map { "\(feeder) can't lend the tinySA now: \($0)" } ?? "\(feeder) has the tinySA and doesn't lend it"
+    }
+    return "The tinySA's own markers need a tinySA Ultra on USB here, or lent by the program that feeds its pictures"
   }
 
   /// Until when markers on the analyzer's screen are taken for ones just turned off, not ones turned on there.
@@ -661,14 +688,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Pictures in a row with the analyzer's markers on its graph.
   private var markersSeen = 0
 
-  /// The analyzer's markers, on its screen or not (only with it on USB here, where they're the user's own: a feeding
-  /// program's are its business). Turned on at the analyzer while the app's peaks show, after two pictures with them:
-  /// the app's peaks go off, so the two never show together, and the Peaks menu takes them back.
+  /// The analyzer's markers, on its screen or not. On while the app's peaks show, after two pictures with them (turned
+  /// on at the analyzer, by a click on the picture, or by the program that feeds the pictures): the app's peaks go off,
+  /// so the two never show together, the Peaks menu says the analyzer's markers are on, and it takes them back. A
+  /// feeder that follows the window's choice may take a few seconds to turn its markers off: they count once it says
+  /// it has.
   private func analyzerMarkersShown(_ shown: Bool) {
+    if status.feeder != nil, let done = status.feederMarkers, done != "off" {
+      markersSeen = 0
+      return
+    }
     markersSeen = shown ? markersSeen + 1 : 0
     guard markersSeen == 2, Preferences.peakHold, !Preferences.analyzerMarkers, Date() > markersGoneBy else { return }
     Preferences.peakHold = false
     Preferences.analyzerMarkers = true
+    FeedMarkers.want(true)
     view.flash("The tinySA's own markers are on, so tinySA Screen's peaks are off. Peaks › Labels brings them back.")
   }
 
@@ -899,8 +933,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         ? Self.ownMarkers
         : Preferences.peakHold ? PeakDisplay.allCases.firstIndex(of: Preferences.peakDisplay) ?? -1 : -1
       item.state = item.tag == shown ? .on : .off
-      if item.tag == Self.ownMarkers { item.toolTip = status.tunable ? nil : ownMarkersUnavailable }
-      return status.instrument != .nanoVNA && (item.tag != Self.ownMarkers || status.tunable)
+      if item.tag == Self.ownMarkers { item.toolTip = ownMarkersAvailable ? ownMarkersTip : ownMarkersUnavailable }
+      return status.instrument != .nanoVNA && (item.tag != Self.ownMarkers || ownMarkersAvailable)
     case #selector(clearPeakHold(_:)):
       return Preferences.peakHold && status.instrument != .nanoVNA
     case #selector(setPeakWindow(_:)):
@@ -1155,6 +1189,150 @@ final class LinkButton: NSButton {
         }
       }
       wait(60)
+    }
+
+    /// 1.6.0's parts with a program feeding the pictures (tinySA Monitor on the bench), in debug builds only: with
+    /// TINYSA_SCREEN_LIVE_FED_CHECK set to a folder, once the feeder's pictures come the app opens the span picker as a
+    /// user would, sets a span with it (borrowing the analyzer from the feeder), sees it on the feeder's next
+    /// pictures, sets the span back, and with TINYSA_SCREEN_LIVE_FED_MARKERS set goes through the Peaks menu's two
+    /// sides with a feeder that follows the window's choice of markers. It says what it saw and how long each took,
+    /// pictures the window, and quits.
+    func liveFedCheck(out: URL) {
+      var log: [String] = []
+      let began = Date()
+      func say(_ line: String) {
+        let stamped = String(format: "%6.1f s  ", Date().timeIntervalSince(began)) + line
+        log.append(stamped)
+        print("LIVE " + stamped)
+      }
+      func picture(_ name: String, _ window: NSWindow? = nil) {
+        guard let image = EditorDemo.picture(of: window ?? self.window) else { return }
+        let url = out.appendingPathComponent(name + ".png")
+        if let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) {
+          CGImageDestinationAddImage(destination, image, nil)
+          CGImageDestinationFinalize(destination)
+        }
+      }
+      func markersShown() -> Bool {
+        guard let image, let screen = Snapshot(image) else { return false }
+        return AnalyzerMarkers.shown(on: screen)
+      }
+      // The span the latest picture's labels say, read from it now (the peak hold reads them only now and then).
+      func screenSpan() -> String {
+        guard let image, let screen = Snapshot(image), let graph = Graph.find(on: screen),
+          let scale = GraphScale.read(graph, on: screen)
+        else { return "-" }
+        return SweepRange(start: scale.start, stop: scale.stop).label
+      }
+      func finish() {
+        try? log.joined(separator: "\n").write(to: out.appendingPathComponent("live.txt"), atomically: true, encoding: .utf8)
+        NSApp.terminate(nil)
+      }
+      /// Waits (checking every half second, up to `seconds`) for `done`, then goes on with how long it took, or nil.
+      func until(_ seconds: TimeInterval, _ done: @escaping () -> Bool, then next: @escaping (TimeInterval?) -> Void) {
+        let start = Date()
+        func look() {
+          if done() { return next(Date().timeIntervalSince(start)) }
+          if Date().timeIntervalSince(start) > seconds { return next(nil) }
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { look() }
+        }
+        look()
+      }
+      Preferences.peakHold = true
+      Preferences.analyzerMarkers = false
+      let target = SweepRange(start: 860_000_000, stop: 960_000_000)
+      var original = SweepRange(start: 902_000_000, stop: 928_000_000)
+      func setBack() {
+        let asked = Date()
+        say("setting the span back to \(original.label), borrowed")
+        session.sweep(original) { result in
+          DispatchQueue.main.async {
+            switch result {
+            case let .success(change):
+              say(String(format: "set back: %@ after %.1f s", change.after.label, Date().timeIntervalSince(asked)))
+            case let .failure(error): say("couldn't set it back: \(error)")
+            }
+            until(20, { self.status.feeder != nil && self.status.note == nil && screenSpan() == original.label }) { took in
+              say("the feeder's pictures show \(screenSpan()) again" + (took.map { String(format: " after %.1f s", $0) } ?? " (not within 20 s)"))
+              picture("4-back")
+              if ProcessInfo.processInfo.environment["TINYSA_SCREEN_LIVE_FED_MARKERS"] != nil { markers() } else { finish() }
+            }
+          }
+        }
+      }
+      func markers() {
+        say("feeder's markers: \(status.feederMarkers ?? "no key") (want off, as the window shows its peaks)")
+        until(10, { self.status.feederMarkers == "off" && !markersShown() }) { took in
+          say("markers off on the screen: \(!markersShown())" + (took.map { String(format: " (%.1f s)", $0) } ?? " (not within 10 s)"))
+          picture("5-labels-no-markers")
+          let item = NSMenuItem()
+          item.tag = -2
+          self.choosePeaks(item)
+          say("own markers chosen: peak hold \(Preferences.peakHold), analyzer markers \(Preferences.analyzerMarkers), file \(FeedMarkers.wanted ? "on" : "off")")
+          until(15, { self.status.feederMarkers == "on" }) { took in
+            say("feeder says markers on" + (took.map { String(format: " after %.1f s", $0) } ?? " (not within 15 s)"))
+            until(10, { markersShown() }) { took in
+              say("its markers on the screen: \(markersShown())" + (took.map { String(format: " (%.1f s)", $0) } ?? " (none within 10 s: no peaks to mark?)"))
+              picture("6-own-markers")
+              let labels = NSMenuItem()
+              labels.tag = 0
+              self.choosePeaks(labels)
+              say("labels chosen: peak hold \(Preferences.peakHold), analyzer markers \(Preferences.analyzerMarkers), file \(FeedMarkers.wanted ? "on" : "off")")
+              until(15, { self.status.feederMarkers == "off" && !markersShown() }) { took in
+                say("markers gone again" + (took.map { String(format: " after %.1f s", $0) } ?? " (not within 15 s)"))
+                picture("7-labels-again")
+                // Two pictures in a row more, to see the app doesn't take its peaks back off.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                  say("still the app's peaks: peak hold \(Preferences.peakHold) (want true), analyzer markers \(Preferences.analyzerMarkers) (want false)")
+                  finish()
+                }
+              }
+            }
+          }
+        }
+      }
+      say("waiting for the feeder's pictures")
+      until(60, { self.status.feeder != nil && self.status.borrowable && self.status.note == nil && screenSpan() != "-" }) { took in
+        guard took != nil else {
+          say("no feeder that lends: \(self.status.source) \(self.status.note ?? "") borrowable \(self.status.borrowable)")
+          return finish()
+        }
+        if let image = self.image, let screen = Snapshot(image), let graph = Graph.find(on: screen),
+          let read = GraphScale.read(graph, on: screen)
+        {
+          original = SweepRange(start: read.start, stop: read.stop)
+        }
+        say("fed by \(self.status.feeder ?? "-"), borrowable \(self.status.borrowable), markers \(self.status.feederMarkers ?? "no key"), the screen at \(original.label)")
+        self.bands.chooseSpan(nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+          guard let picker = SpanPickerWindow.shown else {
+            say("the picker didn't open")
+            return finish()
+          }
+          say("picker open at \(picker.model.span.label), Set enabled \(picker.model.cantSet == nil), note: \(picker.model.setNote ?? "-")")
+          picture("1-picker", picker.window)
+          picker.model.setSpan(target.start, target.stop)
+          let asked = Date()
+          picker.choose()
+          say("Set pressed for \(target.label)")
+          var sawLent = false
+          until(25, {
+            if self.status.feeder == nil { sawLent = true }  // on USB here: the analyzer lent to this app
+            return self.status.feeder != nil && self.status.note == nil && screenSpan() == target.label
+          }) { took in
+            say(
+              "the feeder's pictures show \(screenSpan())"
+                + (took.map { String(format: " %.1f s after Set", $0) } ?? " (not \(target.label) within 25 s)")
+                + ", the analyzer on USB here meanwhile: \(sawLent)")
+            _ = asked
+            picture("2-after-set")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+              picture("3-fed-again")
+              setBack()
+            }
+          }
+        }
+      }
     }
   }
 #endif

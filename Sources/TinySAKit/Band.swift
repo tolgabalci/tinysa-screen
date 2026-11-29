@@ -57,6 +57,19 @@ public enum Frequency {
     return Int64(hertz)
   }
 
+  /// A frequency typed in a box, where a number alone is read as people type one: under 10 in gigahertz ("2.4" is
+  /// 2.4 GHz), from 10 in megahertz ("915" is 915 MHz), from 100,000 in hertz ("915000000"). With a unit ("100 kHz",
+  /// "433.92M", "2.4 GHz", "915000000 Hz") as it says; kilohertz only when written. Nil if it isn't one.
+  public static func parseTyped(_ text: String) -> Int64? {
+    let body = text.trimmingCharacters(in: .whitespaces)
+    guard let value = Double(body), value.isFinite else { return parse(text) }
+    guard value >= 0 else { return nil }
+    let factor = value < 10 ? 1e9 : value < 100_000 ? 1e6 : 1
+    let hertz = (value * factor).rounded()
+    guard hertz < 1e12 else { return nil }
+    return Int64(hertz)
+  }
+
   /// "902 MHz", "2483.5 MHz", "100 kHz": megahertz from 1 MHz up (as bands are written, below 10 GHz), without trailing
   /// zeros.
   public static func format(_ hertz: Int64) -> String {

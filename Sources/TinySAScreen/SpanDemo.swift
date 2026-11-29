@@ -17,8 +17,10 @@
       app.setActivationPolicy(.regular)
       Preferences.register()
       let device = AnalyzerRange.of(environment["TINYSA_SCREEN_SPAN_MODEL"] ?? "tinySA ULTRA+ ZS406")
+      // As with tinySA Monitor feeding the pictures (TINYSA_SCREEN_SPAN_NOTE): what Set does said by the buttons.
       SpanPickerWindow.show(
-        over: nil, device: device, span: SweepRange(start: 902_000_000, stop: 928_000_000), cantSet: nil
+        over: nil, device: device, span: SweepRange(start: 902_000_000, stop: 928_000_000), cantSet: nil,
+        setNote: environment["TINYSA_SCREEN_SPAN_NOTE"]
       ) { span in
         print("Chosen: \(span.map(\.label) ?? "nothing")")
       }
@@ -58,12 +60,122 @@
           }
         ),
         (
-          "7-band-list",
+          // A width chosen in one click: 100 MHz around 915 MHz, the chart showing it.
+          "8-width-100",
+          {
+            model.hovered = nil
+            model.setSpan(902_000_000, 928_000_000)
+            model.setWidth(100_000_000)
+          }
+        ),
+        (
+          // The Width box dragged 60 points to the right: wider, to two figures.
+          "9-width-dragged",
+          {
+            model.setSpan(902_000_000, 928_000_000)
+            model.zoomToSpan()
+            model.scrub(.width, dx: 60, keys: [], from: model.span)
+          }
+        ),
+        (
+          // The scroll wheel over the chart's middle: two notches away zoom in there.
+          "10-scrolled-in",
+          {
+            model.setSpan(902_000_000, 928_000_000)
+            model.showAll()
+            let chart = model.chartFrame
+            _ = picker.scroll(at: CGPoint(x: chart.midX, y: chart.midY), dx: 0, dy: 2, lines: true)
+          }
+        ),
+        (
+          // After Save as Band: Close in place of Cancel, the note beside the span.
+          "11-saved",
+          {
+            model.zoomToSpan()
+            model.pretendSaved("RFID 902–928")
+          }
+        ),
+        (
+          // The Width box dragged 40 points right with the pointer, as a person would.
+          "13-box-dragged",
+          {
+            model.setSpan(902_000_000, 928_000_000)
+            model.zoomToSpan()
+            dragBox(3, dx: 40)
+            print("Width box dragged 40 pt: \(model.span.label)")
+          }
+        ),
+        (
+          // The start handle dragged 6 points left: it stays on the band's edge at 902 MHz, snapped.
+          "14-handle-snaps",
+          {
+            model.setSpan(902_000_000, 928_000_000)
+            model.zoomToSpan()
+            dragHandle(dx: -6, keys: [])
+            print("Start handle dragged 6 pt left: \(model.span.label) (want 902–928 MHz, snapped)")
+          }
+        ),
+        (
+          // The same with ⌥ held: no snapping, the end goes where it's dragged.
+          "15-handle-free",
+          {
+            model.setSpan(902_000_000, 928_000_000)
+            model.zoomToSpan()
+            dragHandle(dx: -6, keys: .option)
+            print("Start handle ⌥-dragged 6 pt left: \(model.span.label) (want a start below 902 MHz)")
+          }
+        ),
+        (
+          "12-band-list",
           {
             BandListWindow.shared.show(device: device)
           }
         ),
       ]
+      func event(_ type: NSEvent.EventType, _ point: NSPoint, _ keys: NSEvent.ModifierFlags = []) -> NSEvent? {
+        NSEvent.mouseEvent(
+          with: type, location: point, modifierFlags: keys, timestamp: ProcessInfo.processInfo.systemUptime,
+          windowNumber: picker.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+      }
+      /// A box dragged `dx` points from its middle: the drag and the release queued for its own event loop.
+      func dragBox(_ index: Int, dx: CGFloat) {
+        var found: [ScrubTextField] = []
+        func walk(_ view: NSView) {
+          if let field = view as? ScrubTextField { found.append(field) }
+          view.subviews.forEach(walk)
+        }
+        if let content = picker.window.contentView { walk(content) }
+        found.sort { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }
+        guard found.indices.contains(index) else { return print("No box \(index): \(found.count) found") }
+        let field = found[index]
+        let frame = field.convert(field.bounds, to: nil)
+        let start = NSPoint(x: frame.midX, y: frame.midY)
+        for step in 1...4 {
+          if let drag = event(.leftMouseDragged, NSPoint(x: start.x + dx * CGFloat(step) / 4, y: start.y)) {
+            NSApp.postEvent(drag, atStart: false)
+          }
+        }
+        if let up = event(.leftMouseUp, NSPoint(x: start.x + dx, y: start.y)) { NSApp.postEvent(up, atStart: false) }
+        if let down = event(.leftMouseDown, start) { field.mouseDown(with: down) }
+      }
+      /// The start handle grabbed in its middle and dragged `dx` points, with `keys` held.
+      func dragHandle(dx: CGFloat, keys: NSEvent.ModifierFlags) {
+        guard let content = picker.window.contentView else { return }
+        let chart = model.chartFrame
+        let scale = model.scale(width: Double(chart.width - 2 * TrimStrip.handle))
+        let x = chart.minX + CGFloat(scale.x(Double(model.start))) + TrimStrip.handle / 2
+        let point = NSPoint(x: x, y: content.bounds.height - (chart.minY + 60))
+        SpanChart.demoKeys = keys
+        defer { SpanChart.demoKeys = [] }
+        let pressed = content.hitTest(content.convert(point, from: nil))
+        if let down = event(.leftMouseDown, point, keys) { pressed?.mouseDown(with: down) }
+        for step in 1...4 {
+          if let drag = event(.leftMouseDragged, NSPoint(x: point.x + dx * CGFloat(step) / 4, y: point.y), keys) {
+            pressed?.mouseDragged(with: drag)
+          }
+        }
+        if let up = event(.leftMouseUp, NSPoint(x: point.x + dx, y: point.y), keys) { pressed?.mouseUp(with: up) }
+      }
       func step(_ k: Int) {
         guard k < steps.count else {
           exit(0)

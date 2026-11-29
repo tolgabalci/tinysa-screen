@@ -56,6 +56,106 @@ final class IntegrationTests: XCTestCase {
     XCTAssertNil(FeedState.current(), "No process to check")
   }
 
+  /// tinySA Screen's own request to borrow the analyzer: made only where none stands, cleared only if it's its own.
+  func testOwnBorrow() throws {
+    XCTAssertTrue(OwnBorrow.ask())
+    XCTAssertTrue(OwnBorrow.asked)
+    XCTAssertEqual(try String(contentsOf: Integration.borrowFile, encoding: .utf8), "\(getpid()) tinySA Screen\n")
+    XCTAssertTrue(OwnBorrow.ask(), "Asked already")
+    OwnBorrow.end()
+    XCTAssertFalse(FileManager.default.fileExists(atPath: Integration.borrowFile.path))
+
+    let other = try otherProcess()
+    try "\(other.processIdentifier) record.py\n".write(to: Integration.borrowFile, atomically: true, encoding: .utf8)
+    XCTAssertFalse(OwnBorrow.ask(), "Another running program's request goes first")
+    OwnBorrow.end()
+    XCTAssertEqual(
+      try String(contentsOf: Integration.borrowFile, encoding: .utf8), "\(other.processIdentifier) record.py\n",
+      "Never removed or written over")
+    other.terminate()
+    other.waitUntilExit()
+    XCTAssertTrue(OwnBorrow.ask(), "A request left by a program that ended is cleared")
+    XCTAssertTrue(OwnBorrow.asked)
+    OwnBorrow.end()
+  }
+
+  /// The window's choice of the analyzer's markers for a feeder: `on` with no file, as before the window said anything.
+  func testFeedMarkers() throws {
+    XCTAssertTrue(FeedMarkers.wanted)
+    FeedMarkers.want(false)
+    XCTAssertEqual(try String(contentsOf: Integration.markersFile, encoding: .utf8), "off\n")
+    XCTAssertFalse(FeedMarkers.wanted)
+    FeedMarkers.want(true)
+    XCTAssertEqual(try String(contentsOf: Integration.markersFile, encoding: .utf8), "on\n")
+    XCTAssertTrue(FeedMarkers.wanted)
+  }
+
+  func testAFeederSaysWhatItDidWithTheMarkers() throws {
+    try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)
+    let other = try otherProcess()
+    func state(_ json: String) throws { try json.write(to: Integration.stateFile, atomically: true, encoding: .utf8) }
+    try state(#"{"state": "holding", "pid": \#(other.processIdentifier), "name": "Monitor", "markers": "off"}"#)
+    XCTAssertEqual(FeedState.current()?.markers, "off")
+    try state(#"{"state": "holding", "pid": \#(other.processIdentifier), "name": "Monitor"}"#)
+    XCTAssertNil(FeedState.current()?.markers, "A feeder that doesn't follow the window's choice")
+    try state(#"{"state": "lent", "program": "tinySA Screen", "pid": \#(other.processIdentifier)}"#)
+    XCTAssertEqual(FeedState.current()?.lentToUs, true)
+    try state(#"{"state": "lent", "program": "record.py", "pid": \#(other.processIdentifier)}"#)
+    XCTAssertEqual(FeedState.current()?.lentToUs, false)
+  }
+
+  /// A span asked for while a feeder holds a tinySA Ultra: the session asks the feeder for the analyzer with its own
+  /// request, and takes the request back as it stops. Another program's request goes first.
+  func testASpanBorrowsTheAnalyzerFromItsFeeder() throws {
+    try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)
+    let other = try otherProcess()
+    try #"{"state": "holding", "pid": \#(other.processIdentifier), "name": "Monitor"}"#
+      .write(to: Integration.stateFile, atomically: true, encoding: .utf8)
+    func wait(for condition: () -> Bool) {
+      let deadline = Date() + 5
+      while !condition(), Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
+    }
+    let session = Session()
+    session.devices = { [Device(path: "/dev/null-tinysa", product: "tinySA4", serialNumber: nil)] }
+    session.start()
+    defer { session.stop() }
+    wait { session.status.feeder == "Monitor" && session.status.borrowable }
+    XCTAssertTrue(session.status.borrowable, "A feeder with a tinySA Ultra on USB lends it")
+    XCTAssertTrue(session.status.settable)
+
+    // Another program's request stands: the span waits for it, not written over.
+    let recorder = try otherProcess()
+    try "\(recorder.processIdentifier) record.py\n".write(to: Integration.borrowFile, atomically: true, encoding: .utf8)
+    session.sweep(SweepRange(start: 860_000_000, stop: 960_000_000)) { _ in }
+    Thread.sleep(forTimeInterval: 0.6)
+    XCTAssertEqual(
+      try String(contentsOf: Integration.borrowFile, encoding: .utf8), "\(recorder.processIdentifier) record.py\n")
+
+    // Once it's gone, the session asks for the analyzer itself.
+    try FileManager.default.removeItem(at: Integration.borrowFile)
+    wait { OwnBorrow.asked }
+    XCTAssertTrue(OwnBorrow.asked, "tinySA Screen's request: \((try? String(contentsOf: Integration.borrowFile, encoding: .utf8)) ?? "none")")
+    session.stop()
+    XCTAssertFalse(FileManager.default.fileExists(atPath: Integration.borrowFile.path), "Its request taken back as it stops")
+  }
+
+  /// Without a tinySA Ultra on USB, a feeder's analyzer can't be borrowed for a span: the work fails at once, saying so.
+  func testASpanNeedsATinySAUltra() throws {
+    try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)
+    let other = try otherProcess()
+    try #"{"state": "holding", "pid": \#(other.processIdentifier), "name": "Monitor"}"#
+      .write(to: Integration.stateFile, atomically: true, encoding: .utf8)
+    let session = Session()
+    session.devices = { [] }
+    session.start()
+    defer { session.stop() }
+    let result = session.sweep(SweepRange(start: 860_000_000, stop: 960_000_000), timeout: 5)
+    guard case let .failure(error) = result else { return XCTFail("Set without a tinySA Ultra: \(result)") }
+    XCTAssertTrue("\(error)".contains("tinySA Ultra"), "\(error)")
+    XCTAssertFalse(session.status.borrowable)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: Integration.borrowFile.path))
+  }
+
   func testFeederThatPassesTapsOn() throws {
     try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)
     let other = try otherProcess()

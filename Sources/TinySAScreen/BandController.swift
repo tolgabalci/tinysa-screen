@@ -27,6 +27,9 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     didSet { refresh() }
   }
   private var busy = false
+  /// The span the screen's labels say, when they've been read: the picker opens there while a feeder has the analyzer,
+  /// rather than borrowing it just to read its span.
+  var screenSpan: () -> SweepRange? = { nil }
 
   init(session: Session, view: ScreenView, window: NSWindow, menuBarMenu: NSMenu?) {
     self.session = session
@@ -127,16 +130,24 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
   /// Why bands can't be chosen now, or nil.
   private var unavailableReason: String? {
-    if status.tunable { return nil }
-    if status.source.hasPrefix("Pictures from") { return "\(status.source.dropFirst("Pictures from ".count)) has the tinySA: set its band there" }
+    if status.settable { return nil }
+    if let feeder = status.feeder {
+      return status.note.map { "\(feeder) can't lend the tinySA now: \($0)" } ?? "\(feeder) has the tinySA and doesn't lend it"
+    }
     if status.controllable { return "Bands need a tinySA Ultra" }
     return "Bands need the tinySA on USB here"
+  }
+
+  /// What Set does while a feeder has the analyzer, said under the picker's buttons; nil over USB.
+  private var borrowNote: String? {
+    guard !status.tunable, status.borrowable, let feeder = status.feeder else { return nil }
+    return "\(feeder) has the tinySA: Set borrows it for a few seconds."
   }
 
   func validateMenuItem(_ item: NSMenuItem) -> Bool {
     // The picker and the list work without the analyzer: the chart teaches, and bands can be saved for later.
     if item.action == #selector(chooseSpan(_:)) || item.action == #selector(editBandList(_:)) { return !busy }
-    return status.tunable && !busy
+    return status.settable && !busy
   }
 
   // MARK: Custom Span
@@ -149,10 +160,11 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     return AnalyzerRange.of(product)
   }
 
-  /// The span picker, at the span the analyzer sweeps now (read from it when it can be, else the last one set here).
+  /// The span picker, at the span the analyzer sweeps now: read from it over USB; from the screen's labels while a
+  /// feeder has it (else the last one set here).
   @objc func chooseSpan(_ sender: Any?) {
     guard status.tunable else {
-      openPicker(at: lastSpan, cantSet: unavailableReason)
+      openPicker(at: screenSpan() ?? lastSpan, cantSet: unavailableReason)
       return
     }
     busy = true
@@ -172,7 +184,9 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
   private var lastSpan: SweepRange?
 
   private func openPicker(at span: SweepRange?, cantSet: String?) {
-    SpanPickerWindow.show(over: window, device: device, span: span, cantSet: cantSet) { [weak self] chosen in
+    SpanPickerWindow.show(
+      over: window, device: device, span: span, cantSet: cantSet, setNote: cantSet == nil ? borrowNote : nil
+    ) { [weak self] chosen in
       guard let self, let chosen else { return }
       self.apply(chosen, name: nil)
     }
@@ -194,7 +208,8 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
   private func apply(_ range: SweepRange, name: String?, back: Bool = false) {
     busy = true
-    view.flash("Setting the tinySA to \(range.label)…")
+    let lender = status.tunable ? nil : status.feeder
+    view.flash("Setting the tinySA to \(range.label)…" + (lender.map { " (borrowed from \($0) for a moment)" } ?? ""))
     session.sweep(range) { [weak self] result in
       DispatchQueue.main.async {
         guard let self else { return }
@@ -215,8 +230,14 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     }
   }
 
-  /// Reads the analyzer's span and saves it under a name the user gives.
+  /// Reads the analyzer's span and saves it under a name the user gives: from the screen's labels while a feeder has
+  /// the analyzer, when they've been read.
   @objc private func saveCurrentSpan(_ sender: Any?) {
+    if !status.tunable, let span = screenSpan() {
+      lastSpan = span
+      askName(for: span)
+      return
+    }
     busy = true
     session.sweep(nil) { [weak self] result in
       DispatchQueue.main.async {
