@@ -408,7 +408,8 @@ public enum ControlClient {
     throws -> ControlReply?
   {
     signal(SIGPIPE, SIG_IGN)
-    let timeout = min(max(timeout.isFinite ? timeout : 0, 1), 7200)
+    // As long as asked (a recording of hours, a long wait for the analyzer): only a week's at most.
+    let timeout = min(max(timeout.isFinite ? timeout : 0, 1), 7 * 24 * 3600)
     let fd: Int32
     do {
       fd = try connect(path)
@@ -422,7 +423,9 @@ public enum ControlClient {
     write(body + "\n", to: fd)
     let started = Date()
     guard let line = readLine(fd, timeout: timeout) else {
-      if Date().timeIntervalSince(started) < timeout - 1 { return .failure("tinySA Screen closed before answering") }
+      if Date().timeIntervalSince(started) < timeout - 1 {
+        return .failure("tinySA Screen closed before answering", code: .unanswered)
+      }
       return .failure("tinySA Screen didn't answer within \(Int(timeout)) seconds")
     }
     return try JSONDecoder().decode(ControlReply.self, from: Data(line.utf8))
@@ -560,8 +563,16 @@ public enum ControlClient {
     private let lock = NSLock()
     private var fd: Int32
     private let over = DispatchSemaphore(value: 0)
+    private var appEnded = false
 
     init(fd: Int32) { self.fd = fd }
+
+    /// The app ended it (quit, say), not this end.
+    public var endedByApp: Bool {
+      lock.lock()
+      defer { lock.unlock() }
+      return appEnded
+    }
 
     public func end() {
       lock.lock()
@@ -572,7 +583,12 @@ public enum ControlClient {
     }
 
     /// The app ended it (its last line read): for one that streams until it's done (peaks followed for some seconds).
-    func ended() { over.signal() }
+    func ended() {
+      lock.lock()
+      if fd >= 0 { appEnded = true }  // still open here: the app's doing
+      lock.unlock()
+      over.signal()
+    }
 
     /// Waits until the app ends it.
     public func waitUntilEnded() {

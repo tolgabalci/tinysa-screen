@@ -349,6 +349,39 @@ final class SessionsTests: XCTestCase {
     XCTAssertNil(watch.event(picture: true, note: nil))
   }
 
+  /// The app quitting: every session ended, its end commands taken once (its own end then sends nothing twice), the
+  /// hold let go of.
+  func testTheAppQuittingEndsEverySession() {
+    let session = Session()
+    let automation = Automation(session: session, isApp: true, version: "test")
+    let holder = automation.openLocalSession(name: "record.py", pid: 1, purpose: nil, hold: true)
+    _ = automation.openLocalSession(name: "logger.py", pid: 2, purpose: nil, hold: false)
+    var onEnd = ControlRequest(command: "on-end", lines: ["resume"])
+    onEnd.session = holder
+    XCTAssertTrue(automation.handle(onEnd).ok)
+    XCTAssertTrue(session.keepsAnalyzer)
+    let began = Date()
+    automation.endSessions(within: 1)
+    XCTAssertLessThan(Date().timeIntervalSince(began), 3, "within its time, the analyzer away")
+    XCTAssertTrue(automation.sessions.all.isEmpty)
+    XCTAssertFalse(session.keepsAnalyzer)
+  }
+
+  /// Failures say what kind they are with the codes there are: wrong requests usage, a missing picture or nothing to
+  /// capture unavailable.
+  func testFailuresHaveTheirCodes() {
+    let automation = Automation(session: Session(), isApp: true, version: "test")
+    automation.pictureWait = 0.2
+    XCTAssertEqual(automation.handle(ControlRequest(command: "record", output: "/tmp/x.gif")).code, "usage")
+    XCTAssertEqual(automation.handle(ControlRequest(command: "record", seconds: 5, output: "x.gif")).code, "usage")
+    XCTAssertEqual(automation.handle(ControlRequest(command: "record", seconds: 5, output: "/nope/x.gif")).code, "usage")
+    XCTAssertEqual(automation.handle(ControlRequest(command: "record", seconds: 5, output: "/tmp/x.gif")).code, "unavailable")
+    XCTAssertEqual(automation.handle(ControlRequest(command: "peaks", seconds: 1)).code, "unavailable")
+    XCTAssertEqual(automation.handle(ControlRequest(command: "peaks", seconds: 9999)).code, "usage")
+    XCTAssertEqual(automation.handle(ControlRequest(command: "capture", output: "/tmp/x.gif")).code, "unavailable")
+    XCTAssertEqual(automation.handle(ControlRequest(command: "sweep", start: 928_000_000, stop: 902_000_000)).code, "usage")
+  }
+
   /// close: nothing to close with no window; the app's answer otherwise.
   func testClose() {
     let automation = Automation(session: Session(), isApp: false, version: "test")

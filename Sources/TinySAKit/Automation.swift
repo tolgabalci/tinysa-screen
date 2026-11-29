@@ -209,7 +209,7 @@ public final class Automation: @unchecked Sendable {
     }
     if let seconds = request.seconds, seconds < 1 { return .failure("How long to follow: at least 1 second", code: .usage) }
     if let failure = waitForPicture(cancelled: cancelled) { return failure }
-    guard session.status.instrument != .nanoVNA else { return .failure("Peaks are for a tinySA's spectrum") }
+    guard session.status.instrument != .nanoVNA else { return .failure("Peaks are for a tinySA's spectrum", code: .unsupported) }
     let settings = peakSettings()
     let hold = PeakHold()
     hold.window = request.peakHold.map { $0 > 0 ? $0 : nil } ?? settings.window  // the window's period, so peaks leave
@@ -682,7 +682,7 @@ public final class Automation: @unchecked Sendable {
   // MARK: Commands
 
   private func record(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
-    guard let seconds = request.seconds, seconds >= 1 else { return .failure("How long to record: at least 1 second") }
+    guard let seconds = request.seconds, seconds >= 1 else { return .failure("How long to record: at least 1 second", code: .usage) }
     let output: URL
     switch Self.output(request.output) {
     case .success(let url): output = url
@@ -707,7 +707,7 @@ public final class Automation: @unchecked Sendable {
       switch session.sweep(target) {
       case .failure(let error):
         giveBackSpan(lease)
-        return .failure("The span couldn't be set: \(error)")
+        return .failure("The span couldn't be set: \(error)", code: Self.code(error))
       case .success(let change):
         if request.restore ?? true, !change.before.matches(change.after) { restore = change.before }
         notes.append("Swept \(change.after.label)")
@@ -780,6 +780,18 @@ public final class Automation: @unchecked Sendable {
       return .failure("No recording \(id) is running", code: .usage)
     }
     return finish(recording, cancelled: cancelled)
+  }
+
+  /// Every program's session ended as the app quits: the commands each left for its end sent (as its own end would
+  /// send them), `within` seconds in all at most, so a program's analyzer is put back as it asked.
+  public func endSessions(within seconds: TimeInterval) {
+    let deadline = Date().addingTimeInterval(seconds)
+    for lines in sessions.removeAll() where !lines.isEmpty {
+      let left = deadline.timeIntervalSinceNow
+      guard left > 0.5, lines.allSatisfy({ AnalyzerConsole.problem(with: $0) == nil }) else { continue }
+      _ = session.console(lines, timeout: left)
+    }
+    syncHold()
   }
 
   /// Every program's recording stopped and saved: as the app quits.
@@ -925,7 +937,7 @@ public final class Automation: @unchecked Sendable {
     let ended = session.recorder.end(recording.frames, at: time)
     changeRecordings { $0[recording.frames] = nil }
     releaseLive()
-    guard var clip = ended else { return .failure("Nothing was recorded: no picture came") }
+    guard var clip = ended else { return .failure("Nothing was recorded: no picture came", code: .unavailable) }
     clip.notes = recording.notes
     var notes = notes
     var look: PeakLook?
@@ -998,11 +1010,12 @@ public final class Automation: @unchecked Sendable {
     }
     let recorder = session.recorder
     guard recorder.keepRecent > 0 else {
-      return .failure("tinySA Screen keeps no seconds: choose how many in its Settings › Recording › Keep in memory")
+      return .failure(
+        "tinySA Screen keeps no seconds: choose how many in its Settings › Recording › Keep in memory", code: .unavailable)
     }
-    if let seconds = request.seconds, seconds < 1 { return .failure("How many seconds: at least 1") }
+    if let seconds = request.seconds, seconds < 1 { return .failure("How many seconds: at least 1", code: .usage) }
     guard var clip = recorder.recent(request.seconds), clip.duration >= 1 else {
-      return .failure("Nothing to capture yet: no picture has come")
+      return .failure("Nothing to capture yet: no picture has come", code: .unavailable)
     }
     if let problem = Self.playingProblem(request) { return problem }
     var speed = min(max(request.speed ?? 1, 1), 20)
@@ -1124,7 +1137,7 @@ public final class Automation: @unchecked Sendable {
       return reply
     }
     switch session.sweep(target) {
-    case .failure(let error): return .failure(error.description)
+    case .failure(let error): return .failure(error.description, code: Self.code(error))
     case .success(let change):
       var reply = ControlReply(ok: true)
       reply.source = session.status.source
@@ -1143,9 +1156,9 @@ public final class Automation: @unchecked Sendable {
   /// does: without asking the analyzer anything, so it works on fed pictures too.
   private func peaks(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
     let seconds = request.seconds ?? 10
-    guard seconds >= 1, seconds <= 600 else { return .failure("How long to watch: 1 to 600 seconds") }
+    guard seconds >= 1, seconds <= 600 else { return .failure("How long to watch: 1 to 600 seconds", code: .usage) }
     if let failure = waitForPicture(cancelled: cancelled) { return failure }
-    guard session.status.instrument != .nanoVNA else { return .failure("Peaks are for a tinySA's spectrum") }
+    guard session.status.instrument != .nanoVNA else { return .failure("Peaks are for a tinySA's spectrum", code: .unsupported) }
     let hold = PeakHold()
     hold.peakCount = min(max(request.count ?? 5, 1), 9)
     // The screen as it is now first (a slow sweep may not finish within the seconds asked), then every frame.
@@ -1165,7 +1178,7 @@ public final class Automation: @unchecked Sendable {
     let watched = Date()
     let (held, stillReading) = hold.labelsRead(by: watched.addingTimeInterval(Self.labelsWait), cancelled: cancelled)
     if cancelled() { return .failure("Cancelled") }
-    guard let state = held else { return .failure("No graph on the screen: a menu over it?") }
+    guard let state = held else { return .failure("No graph on the screen: a menu over it?", code: .unavailable) }
     var reply = ControlReply(ok: true)
     reply.source = session.status.source
     reply.seconds = seconds
@@ -1239,11 +1252,12 @@ public final class Automation: @unchecked Sendable {
             ? "\(feeder) has the tinySA and doesn't lend it: set the span there"
             : status.note.map { "\(feeder) can't lend the tinySA now: \($0)" } ?? "the span can be set only on a tinySA Ultra"
         } ?? "the span can be set only on a tinySA Ultra on USB here"
-      return .failure(.failure("The span can't be set: \(why)"))
+      return .failure(.failure("The span can't be set: \(why)", code: why.contains("only on") ? .unsupported : .unavailable))
     }
     return lock.locked {
       guard spanHolder == nil else {
-        return .failure(.failure("Another request has set the span for its recording: try again when it's done"))
+        return .failure(
+          .failure("Another request has set the span for its recording: try again when it's done", code: .busy))
       }
       let token = UUID()
       spanHolder = token
@@ -1261,8 +1275,8 @@ public final class Automation: @unchecked Sendable {
     switch (request.start, request.stop) {
     case (nil, nil): return .success(nil)
     case let (start?, stop?) where start >= 0 && start < stop: return .success(SweepRange(start: start, stop: stop))
-    case (_?, _?): return .failure(.failure("The span's start must be below its stop"))
-    default: return .failure(.failure("A span needs both a start and a stop"))
+    case (_?, _?): return .failure(.failure("The span's start must be below its stop", code: .usage))
+    default: return .failure(.failure("A span needs both a start and a stop", code: .usage))
     }
   }
 
@@ -1283,7 +1297,7 @@ public final class Automation: @unchecked Sendable {
       if session.status.note == nil, session.recorder.hasSnapshot { return nil }
       if cancelled() { return .failure("Cancelled") }
       if Date() > deadline {
-        return .failure("No picture: \(session.status.note ?? "nothing came from the tinySA")")
+        return .failure("No picture: \(session.status.note ?? "nothing came from the tinySA")", code: .unavailable)
       }
       Thread.sleep(forTimeInterval: 0.1)
     }
@@ -1327,17 +1341,19 @@ public final class Automation: @unchecked Sendable {
 
   /// The output path: absolute, in a folder that exists, not a folder itself.
   static func output(_ path: String?) -> Result<URL, ControlReply> {
-    guard let path, !path.isEmpty else { return .failure(.failure("Where to save it: an output path")) }
+    guard let path, !path.isEmpty else { return .failure(.failure("Where to save it: an output path", code: .usage)) }
     let expanded = (path as NSString).expandingTildeInPath
-    guard expanded.hasPrefix("/") else { return .failure(.failure("The output path must be absolute: \(path)")) }
+    guard expanded.hasPrefix("/") else {
+      return .failure(.failure("The output path must be absolute: \(path)", code: .usage))
+    }
     let url = URL(fileURLWithPath: expanded).standardizedFileURL
     var isFolder: ObjCBool = false
     if FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder), isFolder.boolValue {
-      return .failure(.failure("\(url.path) is a folder: give a file name"))
+      return .failure(.failure("\(url.path) is a folder: give a file name", code: .usage))
     }
     let folder = url.deletingLastPathComponent().path
     guard FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder), isFolder.boolValue else {
-      return .failure(.failure("No folder \(folder)"))
+      return .failure(.failure("No folder \(folder)", code: .usage))
     }
     return .success(url)
   }

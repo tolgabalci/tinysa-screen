@@ -335,6 +335,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   func applicationWillTerminate(_ notification: Notification) {
     control?.stop()
     automation?.finishRecordings()  // programs' recordings saved, as the window's are
+    automation?.endSessions(within: 5)  // and their end commands sent, as their own ends would
     session.stop()
     ProcessInfo.processInfo.endActivity(activity)
   }

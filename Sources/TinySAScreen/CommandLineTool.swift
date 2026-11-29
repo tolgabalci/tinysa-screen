@@ -129,9 +129,10 @@ enum CommandLineTool {
     Preferences.register()  // Settings' defaults, for the peaks programs ask for
     var args = Array(arguments.dropFirst())
     json = args.contains("--json")
-    // The command may come after options ("--json status"): it's the first word that is one.
+    // The command may come after options ("--json status"): the first word that isn't an option or an option's value
+    // (`--name status record` records, for a program called status).
     var command: String
-    if let at = args.firstIndex(where: { commands.contains($0) || ["-h", "--help", "--version"].contains($0) }) {
+    if let at = commandIndex(args) {
       command = args.remove(at: at)
     } else {
       return fail("Which command: \(Automation.commands.joined(separator: ", ")) (tinysa-screen --help)")
@@ -281,8 +282,8 @@ enum CommandLineTool {
       }
       if request.lines == nil { return fail("Which commands: send COMMAND..., or send --stdin") }
     }
-    if command == "peaks", let seconds = request.seconds, !(1...600).contains(seconds) {
-      return fail("--seconds: 1 to 600")
+    if command == "peaks", request.follow != true, let seconds = request.seconds, !(1...600).contains(seconds) {
+      return fail("--seconds: 1 to 600 (peaks --follow runs as long as asked)")
     }
     if (request.start == nil) != (request.stop == nil) { return fail("A span needs both --start and --stop") }
     if (request.start != nil || request.restore != nil), !["record", "sweep"].contains(command) {
@@ -431,8 +432,11 @@ enum CommandLineTool {
       }
       out.line(reply)
     }
-    // The input's end: the session ends (in the app, its end commands sent there; here, sent now).
+    // The input's end: the session ends (in the app, its end commands sent there; here, sent now). The app gone
+    // before it (quit meanwhile): not done, so not 0.
+    let appGone = connection.get()?.endedByApp == true
     connection.get()?.end()
+    if appGone { return 1 }
     if let mine = own {
       // Its recordings saved, its end commands sent (once: not again from a signal meanwhile).
       if let ending = localEnd.take() { ending() }
@@ -440,6 +444,29 @@ enum CommandLineTool {
       mine.session.stop()
     }
     return 0
+  }
+
+  /// Options that take a value (the word after them is theirs, not a command).
+  static let valued: Set<String> = [
+    "-s", "--seconds", "-o", "--output", "--name", "--start", "--stop", "--count", "--purpose", "--wait", "--speed",
+    "--fps", "--min-playing", "--caption", "--id", "--peak-hold",
+  ]
+
+  /// Where the command is among the arguments: the first that isn't an option or an option's value (-h, --help and
+  /// --version count as commands).
+  static func commandIndex(_ args: [String]) -> Int? {
+    var i = 0
+    while i < args.count {
+      let arg = args[i]
+      if commands.contains(arg) || ["-h", "--help", "--version"].contains(arg) { return i }
+      if valued.contains(arg) {
+        i += 2
+        continue
+      }
+      if !arg.hasPrefix("-") { return i }  // a word that's no command: told so as an unknown one
+      i += 1
+    }
+    return nil
   }
 
   /// `peaks --follow`: the lines as they come, from the open app or the command line's own session, until the seconds
@@ -553,9 +580,10 @@ enum CommandLineTool {
   /// How long to wait for the open app's answer: the request's own time, and the analyzer's for each command.
   static func answerTime(_ request: ControlRequest) -> TimeInterval {
     let commands = (request.lines ?? []).map(AnalyzerConsole.timeout(for:)).reduce(0, +)
-    // A recording's GIF takes a while to make when it's long, its peaks' labels too the first time.
-    let making: TimeInterval = ["record", "record-stop", "screenshot"].contains(request.command) ? 600 : 120
-    return (request.seconds ?? 0) + commands + making
+    // A recording's GIF takes a while to make when it's long, its peaks' labels too the first time; a wait for the
+    // analyzer (--wait) as long as asked.
+    let making: TimeInterval = ["record", "record-stop", "screenshot", "capture"].contains(request.command) ? 600 : 120
+    return (request.seconds ?? 0) + commands + making + (request.wait ?? 0)
   }
 
   /// The open app's answer, or the command line's own.

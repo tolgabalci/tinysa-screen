@@ -146,6 +146,20 @@ public final class Sessions: @unchecked Sendable {
     onChange?()
   }
 
+  /// Takes every session out (the app quitting): each one's end commands, for the caller to send, in the order they
+  /// came. Their own ends then find them gone and send nothing twice.
+  func removeAll() -> [[String]] {
+    let lines = lock.locked { () -> [[String]] in
+      defer {
+        entries.removeAll()
+        order.removeAll()
+      }
+      return order.compactMap { entries[$0] }.map { $0.ended ? [] : $0.onEnd }
+    }
+    onChange?()
+    return lines
+  }
+
   /// Takes a session out: its end commands, for the caller to send.
   func remove(_ id: UUID) -> [String] {
     let lines = lock.locked { () -> [String] in
