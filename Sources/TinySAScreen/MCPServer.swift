@@ -365,6 +365,11 @@ final class MCPServer: @unchecked Sendable {
         name: "set_purpose", title: "Say what it's for",
         description: "What this session is doing, shown in tinySA Screen's window (and in a GIF's caption when asked).",
         properties: ["text": Self.string("A few words: \"step 2 of 5: 915 MHz\".")], required: ["text"]),
+      Tool(
+        name: "mark", title: "Mark the moment",
+        description: "Notes the moment in this session's recordings running now (record_start's): record_stop's "
+          + "result lists the marks, and the GIF's comment has them.",
+        properties: ["text": Self.string("What happened: \"tag 2 in the field\".")], required: ["text"]),
     ]
     if !limits.readOnly {
       list += [
@@ -573,6 +578,12 @@ final class MCPServer: @unchecked Sendable {
       let reply = ask(request, cancelled: cancelled)
       guard reply.ok else { return failed(reply) }
       return result(reply, text: "The window now says what this session is doing")
+    case "mark":
+      var request = ControlRequest(command: "mark")
+      request.text = arguments["text"] as? String
+      let reply = ask(request, cancelled: cancelled)
+      guard reply.ok else { return failed(reply) }
+      return result(reply, text: reply.note ?? "Marked")
     case "escape":
       let reply = ask(ControlRequest(command: "escape"), cancelled: cancelled)
       guard reply.ok else { return failed(reply) }

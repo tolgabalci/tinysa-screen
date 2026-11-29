@@ -283,7 +283,7 @@ claude mcp add tinysa-screen -- tinysa-screen mcp            # or: tinysa-screen
 
 - **Tools:** `status`, `screenshot` (the PNG with the reply), `get_span` and `set_span`, `peaks`, `record` (a GIF and a
   still from it), `record_start` and `record_stop` (with stills along it), `capture_last`, `clear_peaks`,
-  `set_purpose`, `escape` and `read_sweeps`. With `--allow-send`, `send` takes console commands from a list of safe
+  `set_purpose`, `mark`, `escape` and `read_sweeps`. With `--allow-send`, `send` takes console commands from a list of safe
   ones; with `--allow-hold`, `hold` holds the analyzer (let go after 10 minutes at most). `--read-only` offers only
   the tools that change nothing.
 - **Files** go to its own folder, `--save-to DIR` (`~/Pictures/tinySA Screen MCP`), each with a new name.
