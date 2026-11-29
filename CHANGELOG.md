@@ -11,6 +11,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   tinySA Screen's peaks never show together: the program is told the window's choice and keeps every marker off while
   tinySA Screen's peaks show. Markers on the analyzer's screen anyway switch the Peaks menu to the tinySA's own markers,
   so it always says which is on.
+- Markers turned on at the analyzer while tinySA Screen's peaks show are noticed even when they come on within seconds
+  of choosing those peaks. In 1.5.0 such markers, if they stayed, were never noticed, and both showed together.
 - Custom Span:
   - Hold ⌘ or ⌥ (or Control) while dragging a handle to place it without snapping to a band's edge. A handle no
     longer jumps by half its width as it's grabbed.
