@@ -702,6 +702,9 @@ final class IntegrationTests: XCTestCase {
       reply.peaks?.first { abs(Double($0.frequency) - 902_231_000) < 100_000 }, "\(reply.peaks ?? [])")
     XCTAssertEqual(burst.held, false, "cleared, and not seen since")
     XCTAssertEqual(try XCTUnwrap(burst.last), try XCTUnwrap(cleared.t), accuracy: 0.5, "last held as it was cleared")
+    XCTAssertEqual(try XCTUnwrap(reply.clears?.first), try XCTUnwrap(cleared.t), accuracy: 0.5, "the clear's time")
+    XCTAssertEqual(Set(reply.peaks?.compactMap(\.key) ?? []).count, reply.peaks?.count, "each peak its own key")
+    XCTAssertEqual(try XCTUnwrap(burst.since), try XCTUnwrap(reply.t0), accuracy: 0.5, "held from the start")
     var unknown = clear
     unknown.id = "nope"
     XCTAssertEqual(automation.handle(unknown).code, "usage")

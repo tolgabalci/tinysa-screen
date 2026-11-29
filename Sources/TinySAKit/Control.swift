@@ -284,6 +284,8 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public var resolution: Resolution?
   public var holdSeconds: Double?
   public var from: String?
+  /// When a recording's peaks were cleared (clear-peaks), each the start of a new segment.
+  public var clears: [Double]?
   /// A program's recording (record-start, record-stop).
   public var id: String?
   /// What the line is: "hello" (a session's first), "reply" (to a request: its ref given back) or "event" (sent of the
@@ -870,8 +872,12 @@ public struct PeakReading: Codable, Equatable, Sendable {
   public var first: Double?
   public var last: Double?
   public var held: Bool?
-  /// How many times the peaks were cleared before it came (clear-peaks): its number is unique within its segment.
+  /// How many times the peaks were cleared before it came (clear-peaks): its number is unique within its segment,
+  /// which began `since` (the recording's start, or the clear before it).
   public var segment: Int?
+  public var since: Double?
+  /// Its own name in the reply or the stream, the same in every event about it and in the list at the end.
+  public var key: Int?
   /// Why it's no longer held: "cleared", or "no longer a peak" (the rules, as the held noise or a neighbour rose round
   /// a borderline one; with a hold period, its level faded).
   public var why: String?

@@ -220,9 +220,12 @@ public final class Automation: @unchecked Sendable {
 
   /// A peak as a reply gives it: its level to a tenth of a dB, its times in seconds since 1970.
   static func reading(_ peak: PeakTally.Entry) -> PeakReading {
-    PeakReading(
+    var reading = PeakReading(
       frequency: peak.frequency, level: (peak.level * 10).rounded() / 10, number: peak.number, at: seconds(peak.at),
       first: seconds(peak.first), last: seconds(peak.last), held: peak.held, segment: peak.segment, why: peak.why?.rawValue)
+    reading.key = peak.key
+    reading.since = peak.since == .distantPast ? nil : seconds(peak.since)
+    return reading
   }
 
   /// The peaks followed: in a session, its events from now on (until it asks to stop, follow false, or ends); alone, the
@@ -1201,6 +1204,7 @@ public final class Automation: @unchecked Sendable {
     var notes = notes
     var look: PeakLook?
     var peaks: [PeakTally.Entry]?
+    var clears: [Date] = []
     if let hold = recording.hold {
       // Its labels read (waited for, as `peaks` waits for them), then its hold made again over the whole clip with
       // them known from the start, as the window's GIFs are: labels on every frame, the hold as fresh as the GIF.
@@ -1212,7 +1216,9 @@ public final class Automation: @unchecked Sendable {
           ? held
           : held.peaksReplayed(window: Self.holdWindow(recording.request), fresh: false, count: recording.settings.count)
         look = recording.settings.look
-        peaks = PeakTally.of(clip)
+        let tally = PeakTally.tally(of: clip)
+        peaks = tally.entries
+        clears = tally.clears
       }
       if state == nil {
         notes.append("No graph to hold peaks on: a menu over it?")
@@ -1241,6 +1247,7 @@ public final class Automation: @unchecked Sendable {
       }
       reply.holdSeconds = Self.holdWindow(recording.request) ?? 0
       reply.from = "screen"
+      reply.clears = clears.map(Self.seconds)
     }
     announce?("Saved \(recording.output.lastPathComponent) for \(recording.name)")
     return reply

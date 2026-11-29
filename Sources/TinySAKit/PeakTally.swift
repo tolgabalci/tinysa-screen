@@ -5,6 +5,9 @@ import Foundation
 /// the hold and when it was last in it, and its highest level and when that came.
 public struct PeakTally: Sendable {
   public struct Entry: Equatable, Sendable {
+    /// Its own name in this tally, the same in every event about it and in the list at the end (the window's numbers
+    /// come again after a clear; this never does).
+    public var key = 0
     /// Its number as the window shows it (the latest it had).
     public var number: Int
     /// Its frequency when it was highest.
@@ -18,8 +21,9 @@ public struct PeakTally: Sendable {
     public var last: Date
     public var held: Bool
     /// How many times the hold was cleared before it came: its number is the one its label shows, unique among the
-    /// peaks of its segment.
+    /// peaks of its segment; and when that segment's hold began (the tally's start, or the clear before it).
     public var segment = 0
+    public var since = Date.distantPast
     /// Why it's no longer held: the hold cleared (Clear Peaks, clear-peaks), or no longer a peak by the rules (the held
     /// noise, or a neighbour, risen round it as the hold learned more; with a hold period, its level faded); nil while
     /// it's held.
@@ -46,15 +50,20 @@ public struct PeakTally: Sendable {
   private var segment = 0
   /// The hold had something since it was last cleared (a clear before anything was held isn't a new segment).
   private var heldSince = false
+  /// When the hold began, and when it was cleared since (each a new segment's start).
+  private var began: Date?
+  public private(set) var clears: [Date] = []
 
   public init() {}
 
   /// The hold as it is from `time` on (nil: off, or held back): what happened to the peaks then.
   @discardableResult
   public mutating func add(_ state: PeakHold.State?, at time: Date) -> [Event] {
+    if began == nil { began = time }
     if state == nil, heldSince {
       segment += 1
       heldSince = false
+      clears.append(time)
     } else if state != nil, !rows.isEmpty || !(state?.peaks.isEmpty ?? true) {
       heldSince = true
     }
@@ -78,8 +87,8 @@ public struct PeakTally: Sendable {
         if was, !entry.held { events.append(Event(kind: .left, peak: row, time: time)) }
       } else if entry.held {
         let row = Entry(
-          number: entry.number, frequency: entry.frequency, level: entry.level, at: entry.time,
-          first: min(time, entry.time), last: time, held: true, segment: segment)
+          key: entry.id, number: entry.number, frequency: entry.frequency, level: entry.level, at: entry.time,
+          first: min(time, entry.time), last: time, held: true, segment: segment, since: clears.last ?? began ?? time)
         rows[entry.id] = row
         events.append(Event(kind: .appeared, peak: row, time: time))
       }
@@ -99,12 +108,15 @@ public struct PeakTally: Sendable {
   public var entries: [Entry] { rows.keys.sorted().compactMap { rows[$0] } }
 
   /// A clip's peaks, as its hold had them through it.
-  public static func of(_ clip: Clip) -> [Entry] {
+  public static func of(_ clip: Clip) -> [Entry] { tally(of: clip).entries }
+
+  /// A clip's hold through it: its peaks, and when it was cleared.
+  public static func tally(of clip: Clip) -> PeakTally {
     var tally = PeakTally()
     for moment in clip.peaks where moment.time <= clip.end {
       tally.add(moment.hidden ? nil : moment.state, at: max(moment.time, clip.start))
     }
     tally.end(at: clip.end)
-    return tally.entries
+    return tally
   }
 }

@@ -35,6 +35,13 @@ final class PeakTallyTests: XCTestCase {
     XCTAssertNil(rows[1].why)
     XCTAssertTrue(rows[1].held)
     XCTAssertEqual(rows[1].last, then.addingTimeInterval(20))
+    // Each its own key (the numbers come again after a clear), the same as in its events; each segment's start, and
+    // the clears.
+    XCTAssertNotEqual(rows[0].key, rows[1].key)
+    XCTAssertEqual(appeared.first?.peak.key, rows[0].key)
+    XCTAssertEqual(rows[0].since, then.addingTimeInterval(10), "the hold's start")
+    XCTAssertEqual(rows[1].since, then.addingTimeInterval(12), "the clear before it")
+    XCTAssertEqual(tally.clears, [then.addingTimeInterval(12)])
     // A clear before anything was held starts no segment.
     var fresh = PeakTally()
     fresh.add(nil, at: then)
