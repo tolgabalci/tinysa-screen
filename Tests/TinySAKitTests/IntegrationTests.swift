@@ -510,17 +510,19 @@ final class IntegrationTests: XCTestCase {
     let other = try otherProcess()
     try #"{"state": "holding", "pid": \#(other.processIdentifier), "name": "Monitor"}"#
       .write(to: Integration.stateFile, atomically: true, encoding: .utf8)
-    /// A fixture as the feeder's picture, put 3 s ago (live when the session sees it: under the 6 s a picture stays
-    /// new); returns when it is 7 s old.
-    func picture(_ name: String) throws -> Date {
+    /// A fixture as the feeder's picture, put `ago` seconds ago (live when the session sees it: under the 6 s a picture
+    /// stays new); returns when it is 7 s old.
+    func picture(_ name: String, ago: TimeInterval = 3) throws -> Date {
       let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: nil, subdirectory: "Fixtures"))
       try? FileManager.default.removeItem(at: Integration.pictureFile)
       try FileManager.default.copyItem(at: url, to: Integration.pictureFile)
-      let put = Date() - 3
+      let put = Date() - ago
       try FileManager.default.setAttributes([.modificationDate: put], ofItemAtPath: Integration.pictureFile.path)
       return put + 7
     }
-    let keypadStale = try picture("screen-keypad.png")
+    // Put now, so that it's live when the session first reads it, however slow a busy Mac makes that: taken as the
+    // keypad then, the time on it never the feeder's pace.
+    let keypadStale = try picture("screen-keypad.png", ago: 0)
     let session = Session()
     session.start()
     defer { session.stop() }
