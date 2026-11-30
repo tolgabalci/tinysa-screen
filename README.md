@@ -5,43 +5,44 @@
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-blue)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-**The big screen your tinySA deserves**
+tinySA Screen is a Mac app that shows your [tinySA](https://tinysa.org)'s screen in a window, live over USB and pixel
+for pixel, at twice the analyzer's size or up to full screen. A click on the picture is a tap on the analyzer's touch
+screen.
 
-Your [tinySA](https://tinysa.org) has a 4-inch screen. Your Mac has a much bigger one.
-
-tinySA Screen shows the analyzer's display in a window on your Mac, live and sharp at any size, and you can use your
-mouse on the tinySA's screen: open a menu, change the span or drag a marker. The peak hold labels every signal as it
-shows up, with its time, frequency and level. Press Record and the burst you just saw is already in the GIF, ready to
-trim and paste into a chat. In a Teams, Zoom or Meet call, share the window and everyone sees the band as you do.
+The app runs its own peak hold, without touching the analyzer's settings, and labels the highest peaks with their
+frequency, level and the time each came in. Screenshots and GIFs are exact copies of the analyzer's screen, with those
+labels on top. The last minute is always kept in memory, so the burst that made you press Record is already in the GIF.
+Scripts and AI agents (over MCP) can use the analyzer through tinySA Screen instead of taking over its USB port, and
+the window stays live while they work.
 
 ![tinySA Screen on a Mac: a tinySA Ultra+ on the 902–928 MHz band while an RFID reader runs an inventory, the peak hold labeling each burst with its time, frequency and level](docs/images/hero.gif)
 
-_A tinySA Ultra+ on the 902–928 MHz band as an RFID reader starts an inventory, at twice the speed. The peak hold (cyan)
-catches each hop and labels the highest peaks with the time, the frequency and the level, while the waterfall underneath
-fills with the bursts. The title bar holds the pointer and pen, Peaks, Clear Peaks, Band, Record and the link to the
-last recording._
+_A tinySA Ultra+ on the 902–928 MHz band as an RFID reader starts an inventory, played at twice the speed. The peak hold
+(cyan) catches each hop and labels the highest peaks, while the waterfall underneath fills with the bursts. The title
+bar holds the pointer and pen, Peaks, Clear Peaks, Band, Record and the link to the last recording._
 
 ## What it does
 
-- **Live and sharp.** Every sweep, menu and line of the waterfall shows up a moment after the analyzer draws it, pixel
-  for pixel, at twice the analyzer's size or bigger, up to full screen.
-- **Mouse control.** Click to tap the analyzer's screen, or hold the button to keep touching (to drag a marker). A
-  right-click is a long press, and Esc backs out to the main screen. It works while you're in a call's window too.
-- **Peaks you can read.** The peak hold runs on the Mac and leaves the analyzer's own settings alone. Each peak gets a
-  label right above it: when it came in, its frequency and its level. Where peaks crowd together, a label goes up with
-  an arrow straight down to its peak, and the arrows never cross. One click switches to a box instead, or to a list
-  beside the screen that you can save for a spreadsheet.
-- **GIFs that start before you press Record.** The app always keeps the last minute. Trim the GIF in the editor and play
-  it up to 20 times faster, then save it or copy it straight into a chat. The peaks come along with the date and time,
-  and the peak hold can start fresh at the GIF's first frame.
-- **Bands in one click.** FM radio, 433, 868 and 915 MHz, 2.4 GHz Wi-Fi, cellular and more, or a span you saved.
-- **A red pointer and a pen.** Everyone on a call sees both, and the pen's strokes fade by themselves.
-- **Scriptable.** A command line for scripts, test benches and AI agents, with or without the app open.
+- **The mouse** works like a finger on the analyzer's screen: hold the button to keep touching (to drag a marker),
+  right-click for a long press, and press Esc to back out to the main screen. Clicks go through even while a call's
+  window is in front.
+- **Peaks**, in the title bar, chooses how the peaks show. Each label sits right above its peak, and where peaks crowd
+  together a label goes higher, with an arrow straight down to its peak; the arrows never cross. Instead of labels it
+  can show a box over the graph, or a list beside the screen that you can save for a spreadsheet.
+- **Record** (⌘R) makes a GIF that starts 5 seconds before you pressed it, with the rest of the last minute there to
+  drag back to. Trim it in the editor and play it up to 20 times faster, then save it or copy it straight into a chat.
+  The peaks come along with the date and time, and the hold can start fresh at the GIF's first frame.
+- **Band** sets the span in one click: FM radio, 433, 868 and 915 MHz, 2.4 GHz Wi-Fi, cellular and more, or a span you
+  saved. **Custom Span** picks any span on a chart of the bands.
+- **Pointer** and **Pen** are for calls: share the window in Teams, Zoom or Meet and everyone sees the red dot and what
+  you draw. The pen's strokes fade by themselves.
+- **The command line** (`tinysa-screen`) records GIFs, takes screenshots, sets the span and reads the peaks, with or
+  without the app open. `tinysa-screen mcp` is an MCP server for AI agents.
 
 ![A GIF made by tinySA Screen: the 902–928 MHz band during an RFID inventory, its peaks labeled, the date and time ticking under the screen](docs/images/gif-915mhz-inventory.gif)
 
-_The GIF tinySA Screen made of those same 12 seconds: every frame exactly as the analyzer drew it, the peaks labeled as
-they came in, and the date and time ticking under the screen. Under 1 MB._
+_The GIF tinySA Screen made of those same 12 seconds, under 1 MB. Each frame is the screen exactly as the analyzer drew
+it, with the peaks labeled as they came in and the date and time ticking underneath._
 
 ## What it looks like
 
@@ -148,14 +149,14 @@ by hand, since it switches the analyzer's live screen off as it quits.
 frequency, as a cyan line over the picture, and points out the highest peaks with when each one came in. Its menu
 chooses how they show, and ⌥⌘P turns it on and off:
 
-- **Labels above the peaks** (the default): the time, the frequency to the nearest megahertz and the level, right
-  above each peak and centred on it: "11:09:21 / 911 MHz / −58 dBm". When a new peak comes up close to one that's
-  labeled, its label goes higher, still centred, with an arrow straight down from the middle of the label. A label
-  only moves aside, a little at first, then beside or below its peak, when there's no room above. Every arrow starts
-  at the middle of a label's edge, and no arrow crosses another or runs behind a label. Labels stay put from one sweep
-  to the next: one moves only to make room for a new peak, or to go back right above its own when there's room again.
-  They keep off the held line where they can, and they're edged in orange so they're never mistaken for it (Settings ›
-  Peak hold › Labels and arrows chooses another colour).
+- **Labels above the peaks** (the default): the time, the frequency to the nearest megahertz and the level, right above
+  each peak and centred on it: "11:09:21 / 911 MHz / −58 dBm". When a new peak comes up close to one that's labeled, its
+  label goes higher, still centred, with an arrow straight down from the middle of the label. A label only moves aside,
+  a little at first, then beside or below its peak, when there's no room above. An arrow always starts at the middle of
+  a label's edge, and no arrow crosses another or runs behind a label. Labels stay put from one sweep to the next: one
+  moves only to make room for a new peak, or to go back right above its own when there's room again. They keep off the
+  held line where they can, and they're edged in orange so they're never mistaken for it (Settings › Peak hold › Labels
+  and arrows chooses another colour).
 - **A box over the graph**, which finds itself an empty spot: the hold's period, then each peak by its number on the
   screen, in the order they came in:
 
@@ -172,12 +173,11 @@ chooses how they show, and ⌥⌘P turns it on and off:
   analyzer's markers off again, so the two never show at once, and the menu always says which is on. Turn markers on at
   the analyzer while tinySA Screen's peaks show and the app steps aside the same way: its peaks go from the first
   picture with the markers, and the menu says the analyzer's are on; the Peaks menu brings its own back. Choose another
-  while a program borrows the analyzer, and the markers go off once tinySA Screen has it back. With a program feeding
-  the pictures, as tinySA Monitor does on an RFID bench, the program is told the choice: its markers show only when you
-  choose these, and are all off while tinySA Screen's peaks show. A program that neither follows the choice nor lends
-  the analyzer keeps its markers its own: once it has failed to lend, this choice is grayed out until it lends the
-  analyzer for a span (spans are asked of it again a minute later), and tinySA Screen's peaks wait while its markers
-  show.
+  while a program borrows the analyzer, and the markers go off once tinySA Screen has it back. A program feeding the
+  pictures is told the choice: its markers show only when you choose these, and are all off while tinySA Screen's peaks
+  show. A program that neither follows the choice nor lends the analyzer keeps its markers its own: once it has failed
+  to lend, this choice is grayed out until it lends the analyzer for a span (spans are asked of it again a minute
+  later), and tinySA Screen's peaks wait while its markers show.
 
 ![tinySA Screen with the peak list beside the screen](docs/images/window-list.jpg)
 
@@ -210,10 +210,10 @@ peaks to scripts ([The command line](#the-command-line)).
 
 ## Recording GIFs
 
-**Record** in the title bar (⌘R) makes an animated GIF of the analyzer's screen, to send after a call, put in a report
-or paste into a chat. tinySA Screen keeps the last minute of the screen in memory all the time, so the GIF starts 5
-seconds before you pressed Record, and the whole minute is there if what you wanted came earlier. While it records, the
-button turns into **Stop** with the GIF's length so far.
+**Record** in the title bar (⌘R) makes an animated GIF of the analyzer's screen, to paste into a chat or put in a
+report. tinySA Screen keeps the last minute of the screen in memory all the time, so the GIF starts 5 seconds before
+you pressed Record, and the whole minute is there if what you wanted came earlier. While it records, the button turns
+into **Stop** with the GIF's length so far.
 
 **Stop** opens the editor in a window of its own, with the whole recording on a filmstrip and the GIF between two
 yellow handles:
@@ -318,8 +318,8 @@ Span as a Band** puts the span the analyzer sweeps now at the top of the list.
 
 A band sets only the span, the analyzer's start and stop. Its other settings stay as they are, and the ones it works
 out from the span (resolution bandwidth, sweep time) follow, just as when you set the span on the analyzer. Bands need
-a tinySA Ultra on USB here. When a program feeds its pictures (tinySA Monitor, say), tinySA Screen borrows the
-analyzer from it for the few seconds a band takes, as any program can, and the program carries on at the new span.
+a tinySA Ultra on USB here. When a program feeds its pictures, tinySA Screen borrows the analyzer from it for the few
+seconds a band takes, as any program can, and the program carries on at the new span.
 
 ## Presenting
 
@@ -336,7 +336,7 @@ you share your whole screen.
 
 ## The command line
 
-The app is also a command-line tool, for scripts, test benches and AI agents. Homebrew puts it on your `PATH`;
+The app is also a command-line tool, for scripts, automated tests and AI agents. Homebrew puts it on your `PATH`;
 otherwise link it once:
 
 ```bash
