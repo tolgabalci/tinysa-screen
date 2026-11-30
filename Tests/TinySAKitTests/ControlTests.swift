@@ -337,6 +337,13 @@ final class ControlTests: XCTestCase {
       "trace dBm", "menu 1", "pause", "resume", "waitscan 1", "calc 2 maxd", "touch 10 10",
     ]
     for setting in settings { XCTAssertFalse(AnalyzerConsole.onlyReads(setting), setting) }
+    // A span set is read back after it (`sweep`): the analyzer's own idea of it.
+    for set in ["sweep 902000000 928000000 450", "sweep start 900M", "scan 902M 928M 450", "span 26M"] {
+      XCTAssertTrue(AnalyzerConsole.setsSpan(set), set)
+    }
+    for other in ["sweep", "frequencies", "data 2", "sweeptime 0.1", "marker 1 off", "status"] {
+      XCTAssertFalse(AnalyzerConsole.setsSpan(other), other)
+    }
     XCTAssertEqual(AnalyzerConsole.refusal("keypad active", to: "sweeptime")?.code, .keypad)
     XCTAssertEqual(AnalyzerConsole.refusal("usb disk mode active", to: "sweep")?.code, .refused)
     XCTAssertEqual(AnalyzerConsole.refusal("firmware update active", to: "data 2")?.code, .refused)

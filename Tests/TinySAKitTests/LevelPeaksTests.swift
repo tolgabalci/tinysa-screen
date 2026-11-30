@@ -110,3 +110,25 @@ final class LevelPeaksTests: XCTestCase {
     XCTAssertEqual(PeakHold.numbers(for: [300], keeping: [(1, 200)], width: 450), [1], "too far: the lowest free")
   }
 }
+
+extension LevelPeaksTests {
+  /// `peaks` over seconds while every sweep's `data 2` was read: the peaks held at the end from the levels, highest
+  /// first, as many as asked, exact.
+  func testAPeaksReplyFromTheReads() {
+    var read = LevelPeaks(window: nil, count: 3)
+    let start = Date(timeIntervalSince1970: 1_000)
+    read.add(sweep([100: -40.25, 300: -55.5]), at: start, span: span)
+    read.add(sweep([100: -38.5, 200: -60.75]), at: start + 1, span: span)
+    let reply = Automation.peaks(from: read, span: span, points: 450, count: 2, seconds: 4, source: "tinySA ULTRA+")
+    XCTAssertTrue(reply.ok)
+    XCTAssertEqual(reply.from, "data")
+    XCTAssertEqual(reply.seconds, 4)
+    XCTAssertEqual(reply.sweep, SweepRange(start: 902_000_000, stop: 928_000_000, points: 450))
+    XCTAssertEqual(reply.resolution, Resolution(hertz: 57_906, decibels: 0.01))
+    XCTAssertEqual(
+      reply.peaks?.map { [Double($0.frequency), $0.level] },
+      [[Double(902_000_000 + (26_000_000 * 100 + 224) / 449), -38.5],
+       [Double(902_000_000 + (26_000_000 * 300 + 224) / 449), -55.5]],
+      "the two highest held, exact")
+  }
+}

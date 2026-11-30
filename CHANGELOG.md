@@ -27,16 +27,17 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   [docs/SESSIONS.md](docs/SESSIONS.md) describes the whole protocol, and Python's `Session`
   ([integrations/python](integrations/python), also inside the app) speaks it, with a stand-in for tests that need
   neither the app nor an analyzer.
-- With the window open, a session's reads go between the analyzer's sweeps over the live screen, the analyzer
-  sweeping on, so every sweep is in the window and its GIFs. On the RFID bench that's about 1.0 s a sweep, against
-  1.4 s pausing for each. The reads the analyzer answers between sweeps (`data`, `vbat`) are sent as a sweep's drawing
-  begins, so none cuts a sweep short, and `data 2` gives that sweep's levels whole, its `t0` and `t1` (on the
-  `waitscan` before it too) when that sweep began and ended. Settings go the paused way. A session holding the
-  analyzer can turn the live screen off for its hold instead (`picture`, a picture every N sweeps).
+- With the window open, a session's reads go between the analyzer's sweeps over the live screen, the analyzer sweeping
+  on, so every sweep is in the window and its GIFs. On a tinySA Ultra sweeping 902–928 MHz with its waterfall on, that's
+  a read about every 1.0 s, against 1.4 s pausing for each. The reads the analyzer answers between sweeps (`data`,
+  `vbat`) are sent as a sweep's drawing begins, so none cuts a sweep short, and `data 2` gives that sweep's levels
+  whole, its `t0` and `t1` (on the `waitscan` before it too) when that sweep began and ended. Settings go the paused
+  way. A session holding the analyzer can turn the live screen off for its hold instead (`picture`, a picture every N
+  sweeps).
 - `tinysa-screen trace` streams each sweep's levels (JSON or CSV) with when it began and ended, and `missed` counts
   any that went by unread. With `--peaks`, each sweep also has the peaks held from its levels. A recording while every
-  sweep's `data 2` is read lists its peaks from those exact levels (`"from": "data"`): frequencies to a sweep point,
-  levels to 0.01 dB.
+  sweep's `data 2` is read lists its peaks from those exact levels (`"from": "data"`), and so does `peaks`:
+  frequencies to a sweep point, levels to 0.01 dB.
 - `tinysa-screen mcp` is an MCP server for AI agents: status, screenshots, the span, peaks, recordings, sweeps, and
   (when allowed) console commands and a hold, each through the app, the person first.
 - Holds a session can let go of and take back. `on-end` commands are sent however the session ends, the app quitting
@@ -67,9 +68,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - For contributors: `scripts/live-check.py` checks reads over the live screen with no analyzer and no window, on a
   stand-in for the tinySA Ultra's firmware (`scripts/standin-analyzer.py`). Tests never put a window on the screen.
 
-- With a program feeding the pictures (tinySA Monitor on the RFID bench), the Band menu, Custom Span's Set and
-  `tinysa-screen sweep` work: tinySA Screen borrows the analyzer from the program for the few seconds a span takes, as
-  any program can, and the program carries on at the new span. 1.5.0 refused them.
+- With a program feeding the pictures, the Band menu, Custom Span's Set and `tinysa-screen sweep` work: tinySA Screen
+  borrows the analyzer from the program for the few seconds a span takes, as any program can, and the program carries
+  on at the new span. 1.5.0 refused them.
 - Peaks › The tinySA's Own Markers works with a program feeding the pictures too, and the analyzer's markers and
   tinySA Screen's peaks never show together: the program is told the window's choice and keeps every marker off while
   tinySA Screen's peaks show; tinySA Screen's peaks wait the second or two the program takes. Markers on the

@@ -306,7 +306,10 @@ public enum GIF {
       if k % 16 == 0, stop() { return nil }
       progress(Double(k) / Double(events.count))
       var pixels = shown
-      if event.frame != shownFrame, let snapshot = frames[event.frame].snapshot() { pixels = snapshot.pixels }
+      // Each frame unpacked in a pool of its own: a GIF of a night's thousands of frames never holds them all.
+      if event.frame != shownFrame, let snapshot = autoreleasepool(invoking: { frames[event.frame].snapshot() }) {
+        pixels = snapshot.pixels
+      }
       guard let pixels else { continue }
       var strip: [UInt32]?
       if let words = caption?.words(event.caption) { strip = caption?.pixels(for: words) }
@@ -316,7 +319,9 @@ public enum GIF {
           peaks = (state, state.map { peakPicture.pixels(for: $0, memory: labels) }, peaks.drawing + 1)
         }
         // None over a keypad, and only the graph left of a menu, as the window draws it.
-        if event.frame != covered.frame, let snapshot = frames[event.frame].snapshot() {
+        if event.frame != covered.frame,
+          let snapshot = autoreleasepool(invoking: { frames[event.frame].snapshot() })
+        {
           covered = (event.frame, ScreenState.of(snapshot).peaksWidth(width) * scale)
         }
       }

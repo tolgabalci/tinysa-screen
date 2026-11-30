@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// What other programs can ask of tinySA Screen (the command line, AI agents, scripts): record a GIF for some seconds,
 /// capture the seconds the app keeps, save a screenshot, or say what it sees. The same for the open app (asked through
@@ -189,7 +190,7 @@ public final class Automation: @unchecked Sendable {
     "long-recordings", "strip-options", "peaks-follow", "peak-events", "clear-peaks", "peak-hold", "hold-request",
     "session-end", "keep-alive", "request-waiting", "strict-requests", "beside-console", "keep-going",
     "setting-values", "quiet-access", "peak-keys", "person-events", "trace", "data-peaks", "live-whole-reads",
-    "session-requests", "session-wrapper", "mark",
+    "session-requests", "session-wrapper", "mark", "live-reads-unechoed",
   ]
 
   /// The window closing at a program's request (`close`): set by the app, which closes only a window a program
@@ -1785,20 +1786,49 @@ public final class Automation: @unchecked Sendable {
     guard seconds >= 1, seconds <= 600 else { return .failure("How long to watch: 1 to 600 seconds", code: .usage) }
     if let failure = waitForPicture(cancelled: cancelled) { return failure }
     guard session.status.instrument != .nanoVNA else { return .failure("Peaks are for a tinySA's spectrum", code: .unsupported) }
-    learnScale()
+    let asked = Date()
+    // The labels' scale learned first, for the screen's peaks (`sweep` and `trace` asked), unless a program reads every
+    // sweep's levels now: those give the peaks, and asking the analyzer meanwhile would take sweeps from its reads.
+    if !session.levelsReadEverySweep { learnScale() }
     let hold = PeakHold()
     hold.peakCount = min(max(request.count ?? 5, 1), 9)
-    // The screen as it is now first (a slow sweep may not finish within the seconds asked), then every frame.
+    // The screen as it is now first (a slow sweep may not finish within the seconds asked), then every frame; and the
+    // levels programs read meanwhile (`data 2`): when every sweep is read, the peaks come from those, exact.
     let token = feed(hold)
+    let levels = LevelsWatch(count: hold.peakCount)
+    let sweepsAtStart = session.sweepsSeen
+    let levelsToken = session.onLevels { read, time, span in levels.add(read, at: time, span: span) }
     let end = Date().addingTimeInterval(seconds)
     while Date() < end {
       if cancelled() {
         session.removeFrameHandler(token)
+        session.removeLevelsHandler(levelsToken)
         return .failure("Cancelled", code: .cancelled)
       }
       Thread.sleep(forTimeInterval: min(0.1, max(0, end.timeIntervalSinceNow)))
     }
     session.removeFrameHandler(token)
+    session.removeLevelsHandler(levelsToken)
+    let read = levels.current
+    let sweeps = session.sweepsSeen - sweepsAtStart
+    let everySweep = read.reads >= 2 && read.reads + 2 >= sweeps
+    Self.log.notice(
+      "peaks over \(seconds, privacy: .public) s (\(Date().timeIntervalSince(asked), privacy: .public) s in all): \(read.reads, privacy: .public) reads, \(sweeps, privacy: .public) sweeps seen: from the \(everySweep ? "reads" : "screen", privacy: .public)"
+    )
+    if everySweep, let points = read.points {
+      // The span the reads were of, or asked now (`sweep`), the seconds over, unless a program reads every sweep (the
+      // span then comes from the screen's labels, below: asking would take a sweep from its reads).
+      var span = read.span ?? session.spanRead?.span
+      if span == nil, !session.levelsReadEverySweep, case .success(let run) = session.console(["sweep"]),
+        run.stopped == nil, let reply = run.sent.first?.reply
+      {
+        span = SweepRange(reply: reply)
+      }
+      if let span, span.points.map({ $0 == points }) ?? true {
+        return Self.peaks(from: read, span: span, points: points, count: hold.peakCount, seconds: seconds,
+          source: session.status.source)
+      }
+    }
     // The labels are read in the background as the frames come: a read still under way is waited for (the first one
     // after a macOS update takes most of a minute, and one given up would leave the next run to start it over), and
     // labels still unread are read once more from the latest frame.
@@ -1820,6 +1850,14 @@ public final class Automation: @unchecked Sendable {
       reply.labels = stillReading ? "reading" : "unreadable"  // no peaks given: unknown, not none
       return reply
     }
+    // Every sweep read, the span from the screen's labels (none read back): the peaks from the reads all the same.
+    if everySweep, let points = read.points {
+      var fromData = Self.peaks(
+        from: read, span: SweepRange(start: scale.start, stop: scale.stop, points: points), points: points,
+        count: hold.peakCount, seconds: seconds, source: session.status.source)
+      fromData.labels = "read"
+      return fromData
+    }
     reply.labels = "read"
     reply.from = "screen"
     let late = Date().timeIntervalSince(watched)
@@ -1838,6 +1876,40 @@ public final class Automation: @unchecked Sendable {
       return PeakReading(frequency: frequency, level: (level * 10).rounded() / 10)
     }
     return reply
+  }
+
+  /// A `peaks` reply from the levels programs read over its seconds, every sweep: the peaks held at the end, highest
+  /// first, their frequencies the span's points, their levels to a hundredth of a dB.
+  static func peaks(
+    from read: LevelPeaks, span: SweepRange, points: Int, count: Int, seconds: TimeInterval, source: String
+  ) -> ControlReply {
+    var reply = ControlReply(ok: true)
+    reply.source = source
+    reply.seconds = seconds
+    reply.from = "data"
+    reply.sweep = SweepRange(start: span.start, stop: span.stop, points: points)
+    reply.resolution = LevelPeaks.resolution(of: span, points: points)
+    let held = read.tally(span: span, end: Date()).entries.filter(\.held).sorted { $0.level > $1.level }.prefix(count)
+    reply.peaks = held.map { PeakReading(frequency: $0.frequency, level: ($0.level * 100).rounded() / 100) }
+    return reply
+  }
+
+  private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "live console")
+
+  /// The levels programs read while a request watches (`peaks`), for its peaks from them.
+  private final class LevelsWatch: @unchecked Sendable {
+    private let lock = NSLock()
+    private var peaks: LevelPeaks
+
+    init(count: Int) {
+      peaks = LevelPeaks(window: nil, count: count)
+    }
+
+    func add(_ levels: [Double], at time: Date, span: SweepRange?) {
+      lock.locked { peaks.add(levels, at: time, span: span) }
+    }
+
+    var current: LevelPeaks { lock.locked { peaks } }
   }
 
   private func status() -> ControlReply {

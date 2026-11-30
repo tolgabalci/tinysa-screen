@@ -95,6 +95,8 @@ public final class Session {
   /// The sweeps the analyzer has made since the session began, as far as can be told: those drawn on the live screen,
   /// and those programs' waitscans ran with it off.
   public var sweepsSeen: Int { lock.locked { sweepCount } }
+  /// Whether a program reads every sweep's levels now (`data 2`): one of the latest two sweeps seen read.
+  public var levelsReadEverySweep: Bool { lock.locked { levelsHeardAt.map { sweepCount - $0 <= 2 } ?? false } }
 
   public init() {}
 
@@ -315,6 +317,8 @@ public final class Session {
   private var frameHandlers: [(token: UUID, handler: @Sendable (Snapshot, Date) -> Void)] = []
   private var levelsHandlers: [(token: UUID, handler: @Sendable ([Double], Date, SweepRange?) -> Void)] = []
   private var sweepCount = 0
+  /// `sweepCount` as the latest `data 2` was heard.
+  private var levelsHeardAt: Int?
   private var currentStatus: Status?
   private var stopping = false
   private var taps: [String] = []
@@ -409,9 +413,22 @@ public final class Session {
   /// drawing before ended) and ended (its own drawing began).
   private var sendAtDrawing: (line: String, after: Int)?
   private var sentWith: (sweep: Int, began: Date?, ended: Date?)?
-  /// When the live screen was last started (`refresh on`, a whole capture just before it): a sweep began then, the
-  /// capture having broken off the one under way, so a sweep with no drawing seen before it began then.
+  /// When the sweep under way as the live screen was last started began: as the whole capture just before `refresh
+  /// on` ended. The analyzer runs a capture in its sweep thread, breaking off the sweep it was making, and sweeps
+  /// afresh once the capture is sent (on the bench the first drawing came 0.57 s after `refresh on`, a whole sweep's
+  /// measuring). A sweep with no drawing seen before it began then.
   private var streamStartedAt: Date?
+  /// When the latest capture's last byte came.
+  private var captureEnded: Date?
+  /// The first drawing after the live screen started, which no read goes with and whose size says nothing: the tail
+  /// of a drawing under way, or what the analyzer redraws as the live screen comes on (88 bytes, 30 ms after `refresh
+  /// on`, on the bench), never a sweep's whole drawing for sure. A read sent with it went before any new sweep, or cut
+  /// the next one (3 of 19 GIF starts, build 180). Counted as a sweep, and its end taken for the next sweep's start,
+  /// only when it's as big as a sweep's drawing.
+  private var partialBurst: Int?
+  /// Bytes of the smallest drawing taken for a sweep's: a sweep redraws its trace's part of the graph (167 KB with the
+  /// waterfall on the bench), far more than the bit the analyzer redraws as the live screen comes on.
+  static let sweepDrawingBytes = 1_000
   /// Before a few drawings have been seen: bytes behind a drawing's first region past which it may be over.
   static let staleBytes = 16 << 10
   #if DEBUG
@@ -509,84 +526,90 @@ public final class Session {
 
   private func run() {
     FeedTaps.startOver()  // taps clicked before this run are no one's to type
-    while !isStopping {
-      let now = Date()
-      if now.timeIntervalSince(lastWatching) >= 1 {
-        FeedState.touchWatching()
-        lastWatching = now
-      }
-      // A feeding program comes first (unless it has lent the analyzer to this app), then one that asked to borrow
-      // the analyzer.
-      if port == nil || now.timeIntervalSince(lastChecks) >= 0.25 {
-        lastChecks = now
-        let current = FeedState.current()
-        if let current { lastFeeder = (current, now) }
-        let feed = current ?? recentFeeder(now)
-        // Seen lending to this app: one that lends, even if it takes the analyzer back before it's next looked at.
-        if let feed, lentToUs(feed), let pid = feed.pid {
-          lenders.insert(pid)
-          refused.remove(pid)
-        }
-        if let feed, !lentToUs(feed) {
-          letGo()
-          borrow(from: feed, now: now)
-          let passing = feed.state == "holding" && feed.taps == true
-          passTaps(passing)
-          lock.locked { taps.removeAll() }  // clicked as the feeder came: never typed later, on a port
-          showFeed(feed, taps: passing)
-          // Ten times a second: a feeder may put two pictures a moment apart (a sweep's, then the same screen with
-          // PAUSED), and each is a frame.
-          pause(0.1)
-          continue
-        }
-        passTaps(false)
-        if feed == nil {
-          // No feeder (it stopped, even while lending): the analyzer is this app's again, borrowed or not.
-          if borrowAsked != nil { endBorrow() }
-          lastFeeder = nil
-          feedPicture = nil
-          feedInterval = 0
-          feedKeypad = false
-        } else if let asked = borrowAsked, now.timeIntervalSince(asked) > Self.borrowLimit {
-          letGo()
-          endBorrow()
-          failJobs("The tinySA was borrowed for too long: try again")
-          continue
-        }
-        if !keepsAnalyzer, let request = BorrowRequest.current() {
-          letGo()
-          failJobs("The tinySA is lent to \(request.name)")
-          publish(
-            Status(
-              source: deviceSource, note: "The tinySA is lent to \(request.name). Its screen comes back when it's done.",
-              why: "lent", controllable: false))
-          pause(0.5)
-          continue
-        }
-      }
-      if port == nil {
-        if borrowAsked != nil, borrowRan || lock.locked({ jobs.isEmpty }) {
-          endBorrow()  // its work done, failed or taken back: nothing to borrow the analyzer for
-          continue
-        }
-        if borrowAsked == nil { failJobs(lastStatus?.note ?? "No tinySA on USB") }
-        connect()
-      } else {
-        pump()
-        // Borrowed for work that's done, and its screen shown here a moment (or the work was taken back while this
-        // connected): back to the feeder.
-        if borrowAsked != nil, lock.locked({ jobs.isEmpty }), !borrowRan || Date() >= borrowShowUntil {
-          letGo()
-          endBorrow()
-        }
-      }
-    }
+    // Each turn in a pool of its own: this thread runs as long as the app, and what Foundation lends a turn (frames
+    // packed, text read off the screen, files written) is let go of at its end rather than piling up for hours.
+    while !isStopping { autoreleasepool { turn() } }
     failJobs("tinySA Screen is quitting")
     passTaps(false)
     letGo()
     endBorrow()
     FeedState.stopWatching()
     finished.signal()
+  }
+
+  /// One turn of the session's loop: a feeding program or a borrower looked at, then the analyzer connected, or its
+  /// screen and jobs seen to (`pump`).
+  private func turn() {
+    let now = Date()
+    if now.timeIntervalSince(lastWatching) >= 1 {
+      FeedState.touchWatching()
+      lastWatching = now
+    }
+    // A feeding program comes first (unless it has lent the analyzer to this app), then one that asked to borrow
+    // the analyzer.
+    if port == nil || now.timeIntervalSince(lastChecks) >= 0.25 {
+      lastChecks = now
+      let current = FeedState.current()
+      if let current { lastFeeder = (current, now) }
+      let feed = current ?? recentFeeder(now)
+      // Seen lending to this app: one that lends, even if it takes the analyzer back before it's next looked at.
+      if let feed, lentToUs(feed), let pid = feed.pid {
+        lenders.insert(pid)
+        refused.remove(pid)
+      }
+      if let feed, !lentToUs(feed) {
+        letGo()
+        borrow(from: feed, now: now)
+        let passing = feed.state == "holding" && feed.taps == true
+        passTaps(passing)
+        lock.locked { taps.removeAll() }  // clicked as the feeder came: never typed later, on a port
+        showFeed(feed, taps: passing)
+        // Ten times a second: a feeder may put two pictures a moment apart (a sweep's, then the same screen with
+        // PAUSED), and each is a frame.
+        pause(0.1)
+        return
+      }
+      passTaps(false)
+      if feed == nil {
+        // No feeder (it stopped, even while lending): the analyzer is this app's again, borrowed or not.
+        if borrowAsked != nil { endBorrow() }
+        lastFeeder = nil
+        feedPicture = nil
+        feedInterval = 0
+        feedKeypad = false
+      } else if let asked = borrowAsked, now.timeIntervalSince(asked) > Self.borrowLimit {
+        letGo()
+        endBorrow()
+        failJobs("The tinySA was borrowed for too long: try again")
+        return
+      }
+      if !keepsAnalyzer, let request = BorrowRequest.current() {
+        letGo()
+        failJobs("The tinySA is lent to \(request.name)")
+        publish(
+          Status(
+            source: deviceSource, note: "The tinySA is lent to \(request.name). Its screen comes back when it's done.",
+            why: "lent", controllable: false))
+        pause(0.5)
+        return
+      }
+    }
+    if port == nil {
+      if borrowAsked != nil, borrowRan || lock.locked({ jobs.isEmpty }) {
+        endBorrow()  // its work done, failed or taken back: nothing to borrow the analyzer for
+        return
+      }
+      if borrowAsked == nil { failJobs(lastStatus?.note ?? "No tinySA on USB") }
+      connect()
+    } else {
+      pump()
+      // Borrowed for work that's done, and its screen shown here a moment (or the work was taken back while this
+      // connected): back to the feeder.
+      if borrowAsked != nil, lock.locked({ jobs.isEmpty }), !borrowRan || Date() >= borrowShowUntil {
+        letGo()
+        endBorrow()
+      }
+    }
   }
 
   /// The feeder seen within the last 1.5 s, while its state.json can't be read (a feeder writing it in place).
@@ -807,14 +830,21 @@ public final class Session {
         if x + width > graphLeft {
           let (ended, before) = (bursts.last, bursts.started)
           bursts.region(at: Date())  // the graph's: a sweep drawn
+          // The drawing before this one the live screen's first, too small for a sweep's: not a sweep's end.
+          var afterRedraw = false
           if bursts.started > before {
-            lock.locked { sweepCount += 1 }
-            if burstBytes > 0 { burstSizes = Array((burstSizes + [burstBytes]).suffix(4)) }
+            afterRedraw = before == partialBurst && burstBytes < Self.sweepDrawingBytes
+            // A sweep counted as its drawing begins; the live screen's first once its size says it was a sweep's.
+            let sweeps = (bursts.started != partialBurst ? 1 : 0) + (before == partialBurst && !afterRedraw ? 1 : 0)
+            if sweeps > 0 { lock.locked { sweepCount += sweeps } }
+            if burstBytes > 0, before != partialBurst { burstSizes = Array((burstSizes + [burstBytes]).suffix(4)) }
             burstBytes = 0
           }
           burstBytes += Self.headerBytes + Self.promptBytes + Self.pixelBytes(event)
           // The first region of a drawing after the one wanted, the drawing still going on: sent now.
-          if let pending = sendAtDrawing, bursts.started > before, bursts.started > pending.after, let port {
+          if let pending = sendAtDrawing, bursts.started > before, bursts.started > pending.after,
+            bursts.started != partialBurst, let port
+          {
             let behind = unparsed + port.waiting()
             if inTime(behind: behind) {
               sendAtDrawing = nil
@@ -823,15 +853,15 @@ public final class Session {
               liveAnswer = nil
               if (try? port.write(pending.line + "\r")) != nil {
                 // The sweep it goes with began as the drawing before ended, or when the live screen started, if
-                // that came later (no drawing seen since).
-                let drawingBefore = bursts.last?.end ?? ended?.end
+                // that came later (no drawing seen since) or the drawing before wasn't a sweep's.
+                let drawingBefore = afterRedraw ? nil : bursts.last?.end ?? ended?.end
                 let began = [drawingBefore, streamStartedAt].compactMap { $0 }.max()
                 sentWith = (bursts.started, began, bursts.drawingSince)
               }
             } else if !lateLogged {
               lateLogged = true
               Self.log.notice(
-                "\(pending.line, privacy: .public) waits for the next drawing: \(behind) bytes behind this one's first region, drawings of \(self.burstSizes.min() ?? 0) bytes"
+                "\(pending.line, privacy: .public) waits for the next drawing: \(behind) bytes behind this one's first region, drawings of \(self.typicalDrawing ?? 0) bytes"
               )
             }
           }
@@ -854,14 +884,22 @@ public final class Session {
   }
 
   /// Whether a read sent now, at a drawing's first region with `behind` bytes of the stream not parsed yet, reaches
-  /// the analyzer while it still draws: the latest drawings say how much is to come (the smallest of four, less this
-  /// region and what's behind it), with room for the read to get there; before they're known, under 16 KB behind.
+  /// the analyzer while it still draws: the latest drawings say how much is to come (the median of four, so a small
+  /// redraw among them doesn't hold reads back; less this region and what's behind it), with room for the read to get
+  /// there; before they're known, under 16 KB behind.
   private func inTime(behind: Int) -> Bool {
     #if DEBUG
       if let test = Self.staleBytesForTests { return chunkBytes + (port?.waiting() ?? 0) < test }
     #endif
-    guard let smallest = burstSizes.min() else { return behind < Self.staleBytes }
-    return smallest - burstBytes - behind > 2048 + smallest / 20
+    guard let typical = typicalDrawing else { return behind < Self.staleBytes }
+    return typical - burstBytes - behind > 2048 + typical / 20
+  }
+
+  /// The latest drawings' size: the median of four, so a small redraw among them doesn't count for much.
+  private var typicalDrawing: Int? {
+    guard !burstSizes.isEmpty else { return nil }
+    let sorted = burstSizes.sorted()
+    return (sorted[(sorted.count - 1) / 2] + sorted[sorted.count / 2]) / 2
   }
 
   /// How long a read sent with a drawing waits for its reply: a few sweeps' time (its drawing over, the reply sent).
@@ -1157,6 +1195,9 @@ public final class Session {
       if ran > 0 { lock.locked { sweepCount += ran } }  // run with the live screen off: none drawn to count
       heard(sent)
     }
+    // A span the program set (`sweep` with frequencies, `span`, `center`…) read back at once, while the job goes the
+    // paused way: reads to come have their frequencies (`peaks`, a recording's) without the analyzer asked between them.
+    if lock.locked({ lastSpan == nil }), lines.contains(where: AnalyzerConsole.setsSpan) { _ = try? readSweep() }
     if from > 0, mode == .stream {
       // Back from a lost reply: the rest sent, the live screen on again.
       if liveNow { try resumeStream() } else {
@@ -1387,7 +1428,10 @@ public final class Session {
   /// when the analyzer said it.
   private func heard(_ sent: ConsoleRun.Sent) {
     guard sent.command.split(separator: " ").map({ $0.lowercased() }) == ["data", "2"] else { return }
-    let handlers = lock.locked { levelsHandlers.map(\.handler) }
+    let handlers = lock.locked { () -> [@Sendable ([Double], Date, SweepRange?) -> Void] in
+      levelsHeardAt = sweepCount
+      return levelsHandlers.map(\.handler)
+    }
     guard !handlers.isEmpty, let levels = LevelHold.levels(sent.reply), levels.count > 1 else { return }
     let span = lock.locked { lastSpan?.span }
     for handler in handlers { handler(levels, sent.t1, span) }
@@ -1427,13 +1471,16 @@ public final class Session {
       if done() { return true }
       if Date() >= deadline { return false }
       try checkYield()
-      let bytes = try port.read(timeout: 0.01)
-      if !bytes.isEmpty {
-        lastData = Date()
-        draw(bytes)
+      // A pool a pass: a job reading the live screen runs a while within one turn of the loop.
+      try autoreleasepool {
+        let bytes = try port.read(timeout: 0.01)
+        if !bytes.isEmpty {
+          lastData = Date()
+          draw(bytes)
+        }
+        if dirty, Date().timeIntervalSince(lastFrame) >= 1.0 / 25 { publishFrame() }
+        recordFrameWhenDrawn()
       }
-      if dirty, Date().timeIntervalSince(lastFrame) >= 1.0 / 25 { publishFrame() }
-      recordFrameWhenDrawn()
     }
   }
 
@@ -1526,7 +1573,8 @@ public final class Session {
     guard let port, let screen else { return false }
     pending.removeAll()
     drawingsChanged()
-    streamStartedAt = Date()
+    let now = Date()
+    streamStartedAt = captureEnded.flatMap { now.timeIntervalSince($0) < 2 ? $0 : nil } ?? now
     try port.write("refresh on\r")
     if streamWorks != true {
       let reply = try readFor(0.3)
@@ -1539,6 +1587,7 @@ public final class Session {
     }
     stream = ScreenStream(size: screen.size)
     bursts = Bursts()
+    partialBurst = bursts.started + 1  // the first drawing from now on (the count starts over here)
     lastReadSweep = -1
     graphLeft = Graph.find(on: screen.snapshot())?.left ?? screen.size.width / 8
     skippedSeen = 0
@@ -1582,6 +1631,7 @@ public final class Session {
       try checkYield()
       pending += try port.read(timeout: 0.1)
     }
+    captureEnded = Date()
     let data = Data(pending[echo.count..<(echo.count + length!)])
     pending.removeAll()
     return data

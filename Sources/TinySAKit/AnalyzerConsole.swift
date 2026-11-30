@@ -53,6 +53,17 @@ public enum AnalyzerConsole {
     }
   }
 
+  /// Whether a command sets the span (`sweep` with frequencies, `span`, `center`, `start`, `stop`, `points`, `scan`):
+  /// after it the span is what the analyzer made of it, read back with `sweep`.
+  public static func setsSpan(_ line: String) -> Bool {
+    let words = line.split(separator: " ")
+    switch words.first?.lowercased() {
+    case "sweep": return words.count > 1
+    case "scan", "span", "center", "start", "stop", "points": return words.count > 1
+    default: return false
+    }
+  }
+
   /// Whether a command makes the analyzer sweep before it answers: refused while a keypad is open (it doesn't sweep
   /// then, and the console would wait for the keypad to close).
   public static func waitsForSweeps(_ line: String) -> Bool {

@@ -12,9 +12,13 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
 - Commands for the sweep thread (data, vbat, a setting read back, capture, pause, menu…) run only when a sweep returns:
   sent while it measures, they break it off (a cut, logged, its first points in `data`'s levels, as measured[] is
   written in place); sent while it's drawn, they run after the drawing, the next sweep measuring nothing before (no
-  cut).
+  cut). Either way the next sweep measures once the command's reply is sent, at --rate (the firmware runs the command
+  to its end in its sweep thread, its reply written over USB: on the bench the first drawing after a capture came a
+  whole sweep's measuring later), however slowly the program reads it.
 - Paused after a completed sweep (waitscan) with the live screen on, it redraws without end; paused in the middle of
   one (pause, menu 1, PAUSE on its own screen), it draws nothing.
+- As the live screen comes on (`refresh on`), a few regions of its graph are redrawn 30 ms later (88 bytes, no sweep's
+  drawing), after every other `refresh on` (--redraw); turned on in the middle of a drawing, the rest of it comes.
 - `data 2` gives each point of sweep n the level -(50 + n % 40) but two peaks, the same every sweep (point 100 at
   -20.25 dBm, point 300 at -35.5): a whole sweep has one level besides them, a cut one two.
 - Each sweep draws the next part of the recorded screen, then a small square in its graph coloured by the sweep's
@@ -27,6 +31,7 @@ It closes its own end of the device once it's set up (so no program but the one 
 port's path to PORT_FILE, and logs a JSON line for each command it took, each cut and each sweep to LOG.
 
     python3 -I scripts/standin-analyzer.py PORT_FILE LOG [--measure 0.5] [--rate 150000] [--stale-every 0]
+        [--redraw alternate]
 """
 from __future__ import annotations
 
@@ -81,6 +86,9 @@ def main() -> None:
     parser.add_argument('--stale-every', type=int, default=0)
     parser.add_argument('--echo', choices=('dropped', 'whole', 'pieces'), default='dropped')
     parser.add_argument('--shred-echo', action='store_true', help='--echo pieces')
+    parser.add_argument('--redraw', choices=('every', 'alternate', 'never'), default='alternate',
+                        help='the small redraw as the live screen comes on: after every `refresh on`, every other one '
+                             '(the default: the bench showed it after some and not others), or never')
     args = parser.parse_args()
 
     recorded = zlib.decompress(open(os.path.join(fixtures, 'stream.bin.deflate'), 'rb').read(), -15)
@@ -117,11 +125,13 @@ def main() -> None:
         log.write(json.dumps({'t': round(time.time(), 4), **fields}) + '\n')
 
     now = time.time()
-    state = {'stream': False, 'paused': False, 'completed': False, 'sweep': 0, 'mode': 'measuring',
+    state = {'stream': False, 'paused': False, 'completed': False, 'sweep': 0, 'mode': 'measuring', 'drawing_now': b'',
+             'quiet_until': 0.0,
              'until': now + args.measure, 'measure_from': now, 'draw': b'', 'drawn_from': None, 'pending': [],
              'waitscan': 0, 'levels_from': None}
     out = bytearray()
     line = bytearray()
+    later: list = []  # (when, bytes): output due a moment from now
     shredded = bytearray()  # echoed characters waiting for the drawing's next piece (--shred-echo)
 
     def write(data: bytes) -> None:
@@ -209,7 +219,24 @@ def main() -> None:
         if word in SHELL:
             note(command=text, thread='shell', mode=state['mode'], sweep=state['sweep'])
             if word == 'refresh':
-                state['stream'] = text.split()[1:2] == ['on']
+                on = text.split()[1:2] == ['on']
+                if on and not state['stream']:
+                    state['refreshes'] = state.get('refreshes', 0) + 1
+                if on and not state['stream'] and (args.redraw == 'every' or args.redraw == 'alternate'
+                                                   and state['refreshes'] % 2 == 1):
+                    # As the live screen comes on, a small region of the graph redrawn at once (88 bytes, 30 ms after
+                    # `refresh on`, on the bench, after 3 of 19 GIF starts): not a sweep's drawing.
+                    later.append((now + 0.03, fill(220, 60, 0x1234) * 4))
+                if on and not state['stream'] and state['mode'] == 'drawing' and not state['draw']:
+                    # Turned on in the middle of a drawing: the regions it hasn't drawn yet come (whole ones).
+                    drawing = state['drawing_now']
+                    done = (now - state['drawn_from']) / max(state['quiet_until'] - state['drawn_from'], 1e-3)
+                    at = int(len(drawing) * min(max(done, 0), 1))
+                    starts = [x for x in (drawing.find(b'bulk\r\n', at), drawing.find(b'fill\r\n', at)) if x >= 0]
+                    if starts:
+                        state['draw'] = drawing[min(starts):]
+                        note(event='tail', bytes=len(drawing) - min(starts))
+                state['stream'] = on
                 write(b'ch> ')
             elif word == 'status':
                 write(('Paused' if state['paused'] else 'Resumed').encode() + b'\r\nch> ')
@@ -235,10 +262,11 @@ def main() -> None:
             k = int(measured * POINTS)
             note(event='cut', command=text, sweep=state['sweep'] + 1, points=k, stream=state['stream'])
             state['levels_from'] = (k, state['sweep'] + 1) if k > 0 else None
+            sent = len(out)
             run_sweep_thread(text)
             state['levels_from'] = None
             if state['mode'] == 'measuring':
-                measure(now)  # started over
+                measure(now + (len(out) - sent) / args.rate)  # started over once its reply is sent
         else:
             state['pending'].append(text)  # run when the drawing's done, before the next sweep measures
             note(command=text, thread='sweep', mode='drawing', sweep=state['sweep'])
@@ -283,6 +311,8 @@ def main() -> None:
                     line.append(byte)
                     echo(bytes([byte]))  # echoed at once, wherever the stream is
         now = time.time()
+        while later and later[0][0] <= now and state['stream'] and not state['draw']:  # never inside a region
+            write(later.pop(0)[1])
         # The sweep: measuring, then drawn.
         sweeping = not state['paused'] or state['waitscan'] > 0
         if sweeping and state['mode'] == 'measuring' and now >= state['until']:
@@ -290,7 +320,10 @@ def main() -> None:
             state['mode'] = 'drawing'
             state['drawn_from'] = now
             drawing = drawings[state['sweep'] % len(drawings)] + fill(300, 120, state['sweep'] * 2654435761)
+            state['drawing_now'] = drawing
             state['draw'] = drawing if state['stream'] else b''
+            # With the live screen off it still takes its time, drawn on its own screen.
+            state['quiet_until'] = now + len(drawing) / args.rate
             stale = args.stale_every > 0 and state['sweep'] % args.stale_every == 0
             if stale and state['draw'] and not out:
                 # As a reader that fell behind finds it: its first region with a buffer's worth behind it, at once.
@@ -315,9 +348,10 @@ def main() -> None:
             if shredded and not state['draw']:
                 write(bytes(shredded))  # the drawing over: the rest of the echo at once
                 shredded.clear()
-            if not state['draw'] and not out:  # its last byte taken: the drawing's over
+            if not state['draw'] and not out and (state['stream'] or now >= state['quiet_until']):  # it's over
                 if state['mode'] == 'drawing':
                     note(event='drawn', n=state['sweep'], drawn_to=round(now, 4))
+                sent = len(out)
                 for text in state['pending']:
                     note(command=text, thread='sweep', mode='after-drawing', sweep=state['sweep'])
                     run_sweep_thread(text)
@@ -328,7 +362,7 @@ def main() -> None:
                     else:
                         state['mode'] = 'idle'
                 else:
-                    measure(now)  # sweeping, or a waitscan's sweeps to come
+                    measure(now + (len(out) - sent) / args.rate)  # sweeping, or a waitscan's sweeps to come
         elif state['mode'] == 'idle' and (not state['paused'] or state['waitscan'] > 0):
             measure(now)
         last = now

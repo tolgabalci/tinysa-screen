@@ -156,6 +156,15 @@ def whole(levels: list[float]) -> bool:
         and all(levels[i] == v for i, v in PEAKS.items())
 
 
+def longest_equal_run(a: list[float], b: list[float] | None) -> int:
+    """The longest run of points two sweeps share, level for level."""
+    run = best = 0
+    for x, y in zip(a, b or []):
+        run = run + 1 if x == y else 0
+        best = max(best, run)
+    return best
+
+
 def frequency(point: int) -> int:
     start, stop, points = SPAN
     return start + ((stop - start) * point + (points - 1) // 2) // (points - 1)
@@ -247,6 +256,8 @@ def main() -> None:
     parser.add_argument('--echo', choices=('dropped', 'whole', 'pieces'), default='dropped',
                         help='what the stand-in does with an echo while it draws (dropped: as firmware v1.4-333 does)')
     parser.add_argument('--shred-echo', action='store_true', help='--echo pieces')
+    parser.add_argument('--gif-starts', type=int, default=30,
+                        help='the RFID recorder\'s GIF start (the quiet bracket) this many times, each with reads')
     parser.add_argument('--drawing', type=int, default=165_000,
                         help='bytes a sweep\'s drawing (the bench\'s, with the waterfall: about 165 KB)')
     parser.add_argument('--rate', type=int, default=600_000, help='bytes a second (the bench\'s USB: about 600 KB)')
@@ -325,9 +336,31 @@ def run(args, folder: str) -> None:
     gif = os.path.join(folder, 'reads.gif')
     recording = s.record_start(gif, id='g')  # its frames taken meanwhile, on the session's own thread
     since = time.time()
+    # `peaks` asked beside the reads (it doesn't use the console): every sweep read, its peaks from the reads.
+    beside: dict = {}
+
+    def ask_peaks():
+        time.sleep(3)
+        asked = time.time()
+        try:
+            beside['reply'] = s.peaks(seconds=4)
+        except tinysa_screen.Error as failure:
+            beside['error'] = str(failure)
+        beside['took'] = time.time() - asked
+
+    asker = threading.Thread(target=ask_peaks)
+    asker.start()
     reads = read_pairs(s, args.reads, sweep, 'bench order')
+    made = s.record_stop(recording)  # as the bench script stops it: right after its reads
+    asker.join(30)
+    peaks = beside.get('reply') or {}
+    listed = sorted((p['frequency'], p['level']) for p in peaks.get('peaks') or [])
+    wanted = sorted((frequency(point), level) for point, level in PEAKS.items())
+    check('peaks asked beside the reads: from the reads, exact', peaks.get('from') == 'data' and listed == wanted,
+          f'{beside.get("error", "")} from {peaks.get("from")}: {listed}')
+    check('peaks asked beside the reads: answered in its 4 s and 2 sweeps', beside.get('took', 99) < 4 + 2 * sweep,
+          f'{beside.get("took", 99):.1f} s')
     judge_reads(a, reads, since, {1}, 'bench order')
-    made = s.record_stop(recording)
     with open(gif, 'rb') as fh:
         head = fh.read(6)
     check('a recording meanwhile: its GIF made, a frame a sweep',
@@ -360,6 +393,49 @@ def run(args, folder: str) -> None:
     stopped = s.record_stop(long_id)
     check('the long recording through it all saved', bool(stopped.get('file')) and os.path.getsize(stopped['file']) > 0,
           json.dumps({k: stopped.get(k) for k in ('frames', 'seconds', 'from')}))
+
+    # 1c. The RFID recorder's GIF start again and again, as a night runs it, each followed by reads, and a screenshot
+    # between reads now and then: the first read after the live screen comes back each time is a new whole sweep,
+    # timed as a full one, and repeats no run of 20 points of the sweep before.
+    first_reads = []
+    previous = None
+    for start in range(args.gif_starts):
+        s.picture(live=False)
+        s.send('calc 2 off')
+        bracket = s.send('waitscan 1', 'data 2')
+        previous = [float(v) for v in bracket[1]['reply'].split()]
+        s.send('calc 2 maxh')
+        if s.send('status')[0]['reply'].strip() == 'Paused':
+            s.send('menu 1')
+        s.send('status')
+        s.picture(live=True)
+        s.clear_peaks()
+        gif = s.record_start(os.path.join(folder, f'start{start}.gif'), id=f's{start}')
+        for k in range(3):
+            if k == 1 and start % 5 == 4:  # a screenshot between reads: the live screen paused and back
+                s.screenshot(os.path.join(folder, f'shot{start}.png'))
+                previous_is = 'the read before the screenshot'
+            asked = time.time()
+            waited, data = s.send('waitscan 1', 'data 2')
+            levels = [float(v) for v in data['reply'].split()]
+            run = longest_equal_run(levels, previous)
+            first = k == 0 or (k == 1 and start % 5 == 4)
+            if first:
+                first_reads.append({'start': start, 'after': 'the bracket' if k == 0 else 'a screenshot',
+                                    'sweep': round(data['t1'] - data['t0'], 3), 'run': run,
+                                    'whole': whole(levels), 'took': round(time.time() - asked, 3)})
+            previous = levels
+        s.record_stop(gif)
+    shortest = min(r['sweep'] for r in first_reads)
+    longest_run = max(r['run'] for r in first_reads)
+    check(f'{len(first_reads)} first reads after the live screen came back: each a full sweep (0.35 s or more)',
+          shortest >= 0.35, json.dumps([r for r in first_reads if r['sweep'] < 0.35][:3]))
+    check('none repeats a run of 20 points of the sweep before', longest_run < 20,
+          json.dumps([r for r in first_reads if r['run'] >= 20][:3]))
+    check('every one whole', all(r['whole'] for r in first_reads))
+    say(f'{len(first_reads)} first reads (after {args.gif_starts} GIF starts, {args.gif_starts // 5} screenshots): '
+        f'their sweeps {shortest:.3f} to {max(r["sweep"] for r in first_reads):.3f} s, the longest equal run '
+        f'{longest_run}, the jobs {min(r["took"] for r in first_reads):.2f} to {max(r["took"] for r in first_reads):.2f} s')
 
     # 2. Other jobs over the live screen.
     since = time.time()

@@ -1,6 +1,6 @@
 # The command line
 
-tinySA Screen's app is also a command-line tool, for scripts, test benches and AI agents. It records the analyzer's
+tinySA Screen's app is also a command-line tool, for scripts, automated tests and AI agents. It records the analyzer's
 screen as an animated GIF, saves the seconds the open app keeps, saves a screenshot, reads and sets the span, finds the
 peaks, streams each sweep's levels, sends the analyzer's own console commands, and runs whole sessions for programs.
 
@@ -14,7 +14,7 @@ tinysa-screen sweep --start 902M --stop 928M
 tinysa-screen peaks -s 10 --above -70 --json                       # is the band quiet?
 tinysa-screen trace --sweeps 100 --csv > sweeps.csv
 tinysa-screen send 'marker 1 off' sweeptime --keep-going
-tinysa-screen session --hold --name bench -- ./survey.sh           # a script in a session
+tinysa-screen session --hold --name survey -- ./survey.sh          # a script in a session
 tinysa-screen status
 ```
 
@@ -119,8 +119,9 @@ and its notes say when it took longer. With the window closed, the analyzer is a
 
 `from` says where the levels came from: `"screen"` (read from the picture), or `"data"`, the analyzer's own levels.
 A recording's peaks come from the levels when every sweep's `data 2` was read while it ran, by its session or another
-(a session reading `waitscan 1` and `data 2` in a loop): their frequencies are exact to a sweep point and their levels
-to a hundredth of a dB, and the GIF's labels are still the screen's. `trace --peaks` gives them from the levels too.
+(a session reading `waitscan 1` and `data 2` in a loop), and so do `peaks`' over its seconds: their frequencies are
+exact to a sweep point and their levels to a hundredth of a dB, and the GIF's labels are still the screen's.
+`trace --peaks` gives them from the levels too.
 `clears` lists when the peaks were cleared, and `resolution` how finely they resolve frequencies and levels (a column
 and a row of the graph; with `"data"`, a sweep point and 0.01 dB).
 
@@ -315,7 +316,8 @@ version, so a program looks for the one it needs rather than a version number. 1
 `keep-alive`, `request-waiting`, `strict-requests`, `beside-console`, `keep-going`, `setting-values`, `quiet-access`,
 `peak-keys`, `person-events`, `trace`, `data-peaks`, `live-whole-reads` (reads over the live screen that cut no
 sweep), `session-requests` (a session's connection takes its requests), `session-wrapper` (`session -- COMMAND`),
-`mark`.
+`mark`, `live-reads-unechoed` (a read over the live screen takes its reply without the echo the analyzer drops while
+it draws, and the first read after the live screen comes back, after a screenshot say, is of a new whole sweep).
 
 ## The control socket
 
