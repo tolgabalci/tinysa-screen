@@ -37,7 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The link to the latest GIF, right of Record, once there is one.
   private let lastGIFLink = LastGIFLink()
   private var lastGIFButton: LinkButton { lastGIFLink.button }
-  private var lastGIF: URL?
+  private var lastGIFState = LastGIFState()
   private let pointerButton = ToolbarButton()
   private let penButton = ToolbarButton()
   private let peaksButton = ToolbarButton()
@@ -130,6 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       }
     }
     gifs.onMade = { [weak self] url in self?.showLastGIF(url) }
+    gifs.onMaking = { [weak self] what in self?.makingChanged(what) }
     NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
       self?.modifiersChanged(event.modifierFlags)
       return event
@@ -979,25 +980,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     ToolbarLook.redraw(window.toolbar)
   }
 
-  /// The link to the GIF just made, right of Record, pulsing for a few seconds to show where it is.
+  /// A GIF just made: the link to it, right of Record, pulsing for a few seconds to show where it is (with more GIFs
+  /// still in the making, once they're written too).
   private func showLastGIF(_ url: URL) {
-    lastGIF = url
-    lastGIFButton.setLink("Last recording")
-    lastGIFButton.toolTip = "Open \(url.lastPathComponent), the GIF made last"
-    lastGIFButton.setAccessibilityLabel("Open the last recording")
-    if let toolbar = window.toolbar, !toolbar.items.contains(where: { $0.itemIdentifier == .lastGIF }) {
+    showLastGIFState(pulsing: lastGIFState.made(url))
+  }
+
+  /// A GIF in the making, to save or copy (`what`: "Saving…", "Copying…"), or none any more (nil).
+  private func makingChanged(_ what: String?) {
+    showLastGIFState(pulsing: lastGIFState.making(what))
+  }
+
+  /// The link's place as `LastGIFState` has it: nothing, the GIF in the making's words (not a link), or the link.
+  private func showLastGIFState(pulsing: Bool) {
+    switch lastGIFState.shown {
+    case .none:
+      showLastGIFItem(false)
+    case .busy(let what):
+      lastGIFButton.setBusy(what)
+      lastGIFButton.toolTip = "The GIF is being made: its link comes once it's written"
+      lastGIFButton.setAccessibilityLabel(what)
+      showLastGIFItem(true)
+    case .link(let url):
+      lastGIFButton.setLink("Last recording")
+      lastGIFButton.toolTip = "Open \(url.lastPathComponent), the GIF made last"
+      lastGIFButton.setAccessibilityLabel("Open the last recording")
+      showLastGIFItem(true)
+      // Once the toolbar has put the link in its place.
+      if pulsing { DispatchQueue.main.async { [weak self] in self?.lastGIFLink.drawAttention() } }
+    }
+  }
+
+  /// The link's place in the toolbar, right of Record (a gap between), put in or taken out.
+  private func showLastGIFItem(_ shown: Bool) {
+    guard let toolbar = window.toolbar else { return }
+    let at = toolbar.items.firstIndex { $0.itemIdentifier == .lastGIF }
+    if shown, at == nil {
       let record = toolbar.items.firstIndex { $0.itemIdentifier == .record } ?? toolbar.items.count - 1
       toolbar.insertItem(withItemIdentifier: NSToolbarItem.Identifier.gaps[4], at: record + 1)
       toolbar.insertItem(withItemIdentifier: .lastGIF, at: record + 2)
+    } else if !shown, let at {
+      toolbar.removeItem(at: at)
+      if at > 0, toolbar.items[at - 1].itemIdentifier == NSToolbarItem.Identifier.gaps[4] {
+        toolbar.removeItem(at: at - 1)
+      }
     }
-    // Once the toolbar has put the link in its place.
-    DispatchQueue.main.async { [weak self] in self?.lastGIFLink.drawAttention() }
   }
 
   /// Opens the latest GIF where it plays: in the app the Mac opens GIFs with, or in the browser when that app shows a
   /// GIF still (Preview, an image editor) or no app opens GIFs (`GIFViewer`).
   @objc func openLastGIF(_ sender: Any?) {
-    guard let url = lastGIF else { return }
+    guard case .link(let url) = lastGIFState.shown else { return }
     guard FileManager.default.fileExists(atPath: url.path) else {
       view.flash("The recording isn't there anymore: \(url.lastPathComponent)")
       return
@@ -1573,6 +1606,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return gifs.canRecord
     case #selector(actualSize(_:)), #selector(doubleSize(_:)), #selector(tripleSize(_:)):
       return !window.styleMask.contains(.fullScreen)
+    case #selector(openLastGIF(_:)):
+      if case .link = lastGIFState.shown { return true }
+      return false  // none yet, or the one before while a GIF is being written
     default:
       return true
     }
@@ -1595,6 +1631,46 @@ extension NSToolbarItem.Identifier {
 
 /// The link to the last GIF in the toolbar, with a glow behind it that pulses for a few seconds when a GIF is saved,
 /// to show where to find it.
+/// What the toolbar's link to the last GIF shows: nothing before the first GIF, the words of a GIF in the making
+/// ("Saving…", "Copying…") while one is (a link then would open the GIF before it), and once every GIF in the making is
+/// written, the link to the latest; one that failed leaves it as it was.
+struct LastGIFState: Equatable {
+  enum Shown: Equatable {
+    case none
+    case busy(String)
+    case link(URL)
+  }
+
+  private(set) var last: URL?
+  private var making: String?
+  private var madeMeanwhile = false
+
+  var shown: Shown { making.map(Shown.busy) ?? last.map(Shown.link) ?? .none }
+
+  /// A GIF began to be made (`what`), or none is in the making any more (nil). Whether the link pulses now: one was
+  /// written meanwhile.
+  mutating func making(_ what: String?) -> Bool {
+    if let what {
+      making = what
+      return false
+    }
+    guard making != nil else { return false }
+    making = nil
+    defer { madeMeanwhile = false }
+    return madeMeanwhile
+  }
+
+  /// A GIF written: the link's from now, or once the rest in the making are written too. Whether it pulses now.
+  mutating func made(_ url: URL) -> Bool {
+    last = url
+    guard making == nil else {
+      madeMeanwhile = true
+      return false
+    }
+    return true
+  }
+}
+
 final class LastGIFLink: NSView {
   let button = LinkButton()
   private let glow = NSView()
@@ -1663,12 +1739,25 @@ final class LinkButton: NSButton {
   required init?(coder: NSCoder) { fatalError("not from a nib") }
 
   func setLink(_ title: String) {
+    isEnabled = true
     attributedTitle = NSAttributedString(
       string: title,
       attributes: [.foregroundColor: NSColor.linkColor, .font: NSFont.systemFont(ofSize: ToolbarLook.textSize)])
+    window?.invalidateCursorRects(for: self)
   }
 
-  override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+  /// Not a link for now: `text` in the secondary color, nothing done on a click, no pointing hand.
+  func setBusy(_ text: String) {
+    isEnabled = false
+    attributedTitle = NSAttributedString(
+      string: text,
+      attributes: [
+        .foregroundColor: NSColor.secondaryLabelColor, .font: NSFont.systemFont(ofSize: ToolbarLook.textSize),
+      ])
+    window?.invalidateCursorRects(for: self)
+  }
+
+  override func resetCursorRects() { if isEnabled { addCursorRect(bounds, cursor: .pointingHand) } }
 }
 
 #if DEBUG

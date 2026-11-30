@@ -22,6 +22,9 @@ final class GIFController {
   var onChange: (() -> Void)?
   /// A GIF written (saved, or copied as a file): its file, for the toolbar's link to it.
   var onMade: ((URL) -> Void)?
+  /// A GIF began to be made to save or copy ("Saving…", "Copying…"), or none is in the making any more (nil): for the
+  /// toolbar, whose link to the last GIF would open the one before it meanwhile.
+  var onMaking: ((String?) -> Void)?
 
   /// The recording running: the recorder's, how long it may run, and how far before Record its GIF starts.
   private var recording: (id: UUID, longest: TimeInterval, leadIn: TimeInterval)?
@@ -231,6 +234,7 @@ final class GIFController {
   private func saved() {
     saving -= 1
     guard saving == 0 else { return }
+    onMaking?(nil)
     let waiting = whenSaved
     whenSaved.removeAll()
     for done in waiting { done() }
@@ -252,6 +256,7 @@ final class GIFController {
 
   private func save(_ clip: Clip, trim: Trim, options: GIFOptions, hold: GIFHold, note: String = "") {
     view.flash(note + "Making the GIF…")
+    onMaking?("Saving…")
     let start = clip.part(trim).start
     make(clip, trim: trim, options: options, hold: hold) { [weak self] result in
       guard let self else { return }
@@ -274,6 +279,7 @@ final class GIFController {
   /// that take images.
   private func copy(_ clip: Clip, trim: Trim, options: GIFOptions, hold: GIFHold) {
     view.flash("Making the GIF…")
+    onMaking?("Copying…")
     let start = clip.part(trim).start
     make(clip, trim: trim, options: options, hold: hold) { [weak self] result in
       guard let self else { return }
