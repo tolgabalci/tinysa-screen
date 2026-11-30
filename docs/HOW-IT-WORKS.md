@@ -169,9 +169,13 @@ count. Commands go two ways in firmware v1.4-333 (commit 347a1df):
   after its current point. They run once the sweep returns. The levels are written point by point as they're
   measured, so a read that cuts a sweep returns that sweep's first points with the rest of the sweep before, and a max
   hold merges the cut points. The sweep thread runs a pending command right after a sweep, before drawing it. So these
-  are sent within 20 ms of a sweep's drawing beginning: they run before the next sweep measures anything, that one
-  breaks off at its first point (the point thrown away), and nothing is cut. A `data` gets the sweep whose drawing
-  began.
+  are sent the moment a sweep's drawing begins, from the parsing of its first region: they run before the next sweep
+  measures anything, that one breaks off at its first point (the point thrown away), and nothing is cut. A `data`
+  gets the sweep whose drawing began. With 16 KB or more of the stream waiting behind that region (the Mac behind on
+  it, so the drawing may be over), the read goes with the next drawing instead.
+- `waitscan 1` then `data 2` in one job: the read goes with the drawing of the sweep waited for, and both replies'
+  `t0` and `t1` are that sweep's own, from when it began (the drawing before it ended) to when it ended (its drawing
+  began). When the read went with a later drawing, the times are that sweep's.
 - The shell echoes each character at once, so an echo sent during a drawing can land inside a region (its name, its
   header, its pixels). The parser expects it there and takes it out, the region kept whole.
 - `waitscan N` isn't sent: it's done as the Nth sweep begins to be drawn, that sweep whole then.

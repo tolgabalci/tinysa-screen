@@ -36,6 +36,13 @@ public enum DeviceFinder {
   /// The tinySAs on USB, then the NanoVNAs, by the product name of the USB device behind each serial port, so other USB
   /// serial devices are never opened (a NanoVNA has the tinySA's vendor and product IDs).
   public static func instruments() -> [Device] {
+    #if DEBUG
+      // A stand-in analyzer on a pseudo-terminal (scripts/standin-analyzer.py), for checks of the live screen with no
+      // tinySA: no other port is looked at then.
+      if let path = ProcessInfo.processInfo.environment["TINYSA_SCREEN_STANDIN_PORT"], !path.isEmpty {
+        return [Device(path: path, product: "tinySA4", serialNumber: "stand-in")]
+      }
+    #endif
     let found = serialPorts().filter { Instrument(product: $0.product) != nil }
     return found.filter { $0.instrument == .tinySA } + found.filter { $0.instrument == .nanoVNA }
   }
@@ -152,6 +159,13 @@ public final class SerialPort {
 
   /// Where reads land before they are copied out (the stream comes at about 150 KB a second).
   private var scratch = [UInt8](repeating: 0, count: 1 << 16)
+
+  /// Bytes that came in and wait to be read.
+  public func waiting() -> Int {
+    var count: Int32 = 0
+    let fionread: UInt = 0x4004_667F  // FIONREAD, _IOR('f', 127, int): a macro Swift doesn't see
+    return withUnsafeMutablePointer(to: &count) { ioctl(fd, fionread, $0) } == 0 ? Int(count) : 0
+  }
 
   /// Drops what came in and wasn't read.
   public func discardInput() {

@@ -117,9 +117,12 @@ and its notes say when it took longer. With the window closed, the analyzer is a
 - `segment`, the clears before it, and `since`, when its segment began;
 - `key`, its own name, the same in every event about it and in the list at the end.
 
-`from` says where the levels came from: `"screen"` (read from the picture), or `"data"` (a session's own `data 2`
-reads, its exact levels). `clears` lists when the peaks were cleared, and `resolution` how finely the screen resolves
-frequencies and levels (a column and a row of the graph).
+`from` says where the levels came from: `"screen"` (read from the picture), or `"data"`, the analyzer's own levels.
+A recording's peaks come from the levels when every sweep's `data 2` was read while it ran, by its session or another
+(a session reading `waitscan 1` and `data 2` in a loop): their frequencies are exact to a sweep point and their levels
+to a hundredth of a dB, and the GIF's labels are still the screen's. `trace --peaks` gives them from the levels too.
+`clears` lists when the peaks were cleared, and `resolution` how finely they resolve frequencies and levels (a column
+and a row of the graph; with `"data"`, a sweep point and 0.01 dB).
 
 ## Sweeps
 

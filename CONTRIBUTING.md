@@ -30,6 +30,20 @@ scripts/install.sh          # the same, put in ~/Applications
 The tests run on recordings from a tinySA Ultra+ (`Tests/TinySAKitTests/Fixtures`), so they need no analyzer. Changes
 to how the app talks to the analyzer should also be tried on one; say in the pull request which model and firmware.
 
+**Tests never put a window on the screen.** Whoever runs them may be using the Mac, or an analyzer the tests mustn't
+touch. The checks of the live screen run window-less. A debug build's command line keeps the session itself, with no
+app, no window and no Dock icon (`TINYSA_SCREEN_LIVE_CLI=1`). It opens a stand-in analyzer on a pseudo-terminal in
+place of USB (`TINYSA_SCREEN_STANDIN_PORT`), and looks at no other port then. The stand-in
+(`scripts/standin-analyzer.py`) behaves as a tinySA Ultra's firmware v1.4-333 does: a sweep thread and a shell thread,
+reads that cut a sweep while it measures, and its live screen. Both switches exist in debug builds only.
+
+```bash
+swift build
+python3 -I scripts/live-check.py   # reads over the live screen: whole sweeps, none cut, their times, a pause handed over
+```
+
+It stops at once if its session doesn't connect to the stand-in, and leaves nothing running.
+
 ## Layout
 
 - `Sources/TinySAKit`: everything about the tinySA. `DeviceFinder`, `SerialPort`: finding and opening it (and a

@@ -1,0 +1,324 @@
+"""A stand-in for a tinySA Ultra (firmware v1.4-333) on a pseudo-terminal, for checks of the live screen with no
+analyzer and no window: a debug build's command line opens it in place of USB when TINYSA_SCREEN_STANDIN_PORT names its
+port (scripts/live-check.py). It behaves as the firmware's source says (commit 347a1df):
+- Sweeping, it measures for --measure seconds (nothing drawn), then draws the sweep: a burst of real regions from a
+  recorded live screen (Tests/TinySAKitTests/Fixtures/stream.bin.deflate), at up to --rate bytes a second (the
+  analyzer's USB gives about 150 KB a second). As over USB, a reader that falls behind holds the drawing up: it's over
+  once its last byte is taken.
+- The shell echoes each character at once, and answers its own commands (status, marker, frequencies, version, info,
+  waitscan…) at once, in the middle of a drawing too: their bytes can land inside a region.
+- Commands for the sweep thread (data, vbat, a setting read back, capture, pause, menu…) run only when a sweep returns:
+  sent while it measures, they break it off (a cut, logged, its first points in `data`'s levels, as measured[] is
+  written in place); sent while it's drawn, they run after the drawing, the next sweep measuring nothing before (no
+  cut).
+- Paused after a completed sweep (waitscan) with the live screen on, it redraws without end; paused in the middle of
+  one (pause, menu 1, PAUSE on its own screen), it draws nothing.
+- `data 2` gives each point of sweep n the level -(50 + n % 40) but two peaks, the same every sweep (point 100 at
+  -20.25 dBm, point 300 at -35.5): a whole sweep has one level besides them, a cut one two.
+- Each sweep draws the next part of the recorded screen, then a small square in its graph coloured by the sweep's
+  number, so the screen changes every sweep (a GIF frame each).
+- SIGUSR1 presses PAUSE on its own screen (a pause the program doesn't know about), and again to sweep.
+- --stale-every N: every Nth sweep's drawing begins with a small region and a pseudo-terminal's worth of the drawing
+  behind it at once (1 KB), as a reader that fell behind finds a drawing; with TINYSA_SCREEN_STALE_BYTES lowered, a
+  debug build takes that drawing for too late to send a read with.
+It closes its own end of the device once it's set up (so no program but the one checked has it open), writes the
+port's path to PORT_FILE, and logs a JSON line for each command it took, each cut and each sweep to LOG.
+
+    python3 -I scripts/standin-analyzer.py PORT_FILE LOG [--measure 0.5] [--rate 150000] [--stale-every 0]
+"""
+from __future__ import annotations
+
+import argparse
+import errno
+import json
+import os
+import select
+import signal
+import struct
+import time
+import tty
+import zlib
+
+here = os.path.dirname(os.path.abspath(__file__))
+fixtures = os.path.join(here, '..', 'Tests', 'TinySAKitTests', 'Fixtures')
+SHELL = {'status', 'marker', 'frequencies', 'version', 'info', 'waitscan', 'wait', 'touch', 'release', 'refresh',
+         'ext_gain', 'leveloffset', 'correction', 'help', 'threads', 'deviceid', 'text', 'remark', 'trigger'}
+POINTS = 450
+PEAKS = {100: -20.25, 300: -35.5}  # the same every sweep, at exact levels
+PTY_BUFFER = 1022  # what a macOS pseudo-terminal holds before a writer waits
+
+
+def regions(stream: bytes) -> list[tuple[int, int, bytes]]:
+    """The stream's regions, each whole (header, pixels, the prompt after), in order: (x, width, bytes)."""
+    out, at = [], 0
+    while True:
+        b = stream.find(b'bulk\r\n', at)
+        f = stream.find(b'fill\r\n', at)
+        starts = [x for x in (b, f) if x >= 0]
+        if not starts:
+            return out
+        start = min(starts)
+        x, y, w, h = (int.from_bytes(stream[start + 6 + 2 * k:start + 8 + 2 * k], 'little', signed=True)
+                      for k in range(4))
+        body = 2 if stream[start] == ord('f') else w * h * 2
+        end = start + 14 + body
+        if w > 0 and h > 0 and stream[end:end + 4] == b'ch> ':
+            out.append((x, w, stream[start:end + 4]))
+            at = end + 4
+        else:
+            at = start + 1
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument('port_file')
+    parser.add_argument('log')
+    parser.add_argument('--measure', type=float, default=0.5)
+    parser.add_argument('--rate', type=float, default=150_000)
+    parser.add_argument('--burst', type=int, default=30_000, help='bytes a sweep draws')
+    parser.add_argument('--stale-every', type=int, default=0)
+    args = parser.parse_args()
+
+    recorded = zlib.decompress(open(os.path.join(fixtures, 'stream.bin.deflate'), 'rb').read(), -15)
+    graph = [r for x, w, r in regions(recorded) if x + w > 60 and len(r) > 64]
+    drawings, burst, total = [], [], 0
+    for region in graph:  # each sweep's drawing: the recording's next part, in turn
+        burst.append(region)
+        total += len(region)
+        if total >= args.burst:
+            drawings.append(b''.join(burst))
+            burst, total = [], 0
+            if len(drawings) == 8:
+                break
+    if not drawings:
+        drawings.append(b''.join(burst))
+    def fill(x: int, y: int, colour: int) -> bytes:
+        """A small region of the graph: a 4-pixel square of one colour."""
+        return b'fill\r\n' + struct.pack('<hhhhH', x, y, 4, 4, colour & 0xFFFF) + b'ch> '
+
+    small = fill(200, 100, 0)  # for a drawing that comes in too late to begin with
+    capture = open(os.path.join(fixtures, 'capture-rle.bin'), 'rb').read()
+    replies = {name: open(os.path.join(fixtures, 'firmware-v1.4-333', name + '.txt'), 'rb').read().decode()
+               for name in ('version', 'info', 'trace', 'sweeptime', 'rbw', 'attenuate', 'ext_gain', 'vbat',
+                            'frequencies', 'marker')}
+
+    master, slave = os.openpty()
+    tty.setraw(slave)
+    path = os.ttyname(slave)
+    os.close(slave)  # only the program checked has the device open: none "in use by another program"
+    os.set_blocking(master, False)
+    log = open(args.log, 'a', buffering=1)
+
+    def note(**fields):
+        log.write(json.dumps({'t': round(time.time(), 4), **fields}) + '\n')
+
+    now = time.time()
+    state = {'stream': False, 'paused': False, 'completed': False, 'sweep': 0, 'mode': 'measuring',
+             'until': now + args.measure, 'measure_from': now, 'draw': b'', 'drawn_from': None, 'pending': [],
+             'waitscan': 0, 'levels_from': None}
+    out = bytearray()
+    line = bytearray()
+
+    def write(data: bytes) -> None:
+        out.extend(data)
+
+    def level(sweep: int) -> str:
+        return f'{-(50 + sweep % 40):.6e}'
+
+    def data_reply() -> str:
+        cut = state['levels_from']  # (points measured of the next sweep, its number) when a sweep was cut
+        n = state['sweep']
+        levels = [level(n)] * POINTS
+        if cut:
+            k, nxt = cut
+            levels = [level(nxt)] * k + [level(n)] * (POINTS - k)
+        for point, peak in PEAKS.items():
+            levels[point] = f'{peak:.6e}'
+        return '\r\n'.join(levels)
+
+    def measure(at: float) -> None:
+        state['mode'], state['until'], state['measure_from'] = 'measuring', at + args.measure, at
+
+    def pause_now(why: str) -> None:
+        """Paused in the middle of a sweep (pause, menu 1, PAUSE on the screen): broken off, nothing drawn after."""
+        state['paused'], state['completed'] = True, False
+        if state['mode'] == 'measuring':
+            state['mode'] = 'idle'
+        note(event='paused', by=why, sweep=state['sweep'])
+
+    def sweep_again(why: str) -> None:
+        state['paused'], state['completed'] = False, False
+        if state['mode'] == 'idle':
+            measure(time.time())  # a drawing under way is finished first
+        note(event='sweeping', by=why, sweep=state['sweep'])
+
+    def run_sweep_thread(text: str) -> None:
+        words = text.split()
+        word = words[0].lower()
+        reply = ''
+        if word == 'data':
+            reply = data_reply()
+        elif word == 'vbat':
+            reply = replies['vbat'].strip()
+        elif word == 'sweep' and len(words) == 1:
+            reply = '902000000 928000000 450'
+        elif word == 'trace' and len(words) == 1:
+            reply = replies['trace'].strip()
+        elif word in ('rbw', 'attenuate', 'sweeptime') and len(words) == 1:
+            reply = replies[word].strip()
+        elif word == 'pause':
+            pause_now('pause')
+        elif word == 'resume':
+            sweep_again('resume')
+        elif word == 'menu':
+            if words[1:2] == ['1']:  # the top menu's PAUSE
+                if state['paused']:
+                    sweep_again('menu 1')
+                else:
+                    pause_now('menu 1')
+        elif word == 'capture':
+            write(capture + b'ch> ')
+            return
+        write((reply + '\r\n' if reply else '').encode() + b'ch> ')
+
+    def take(text: str) -> None:
+        if not text.strip():
+            write(b'ch> ')
+            return
+        word = text.split()[0].lower()
+        now = time.time()
+        if word in SHELL:
+            note(command=text, thread='shell', mode=state['mode'], sweep=state['sweep'])
+            if word == 'refresh':
+                state['stream'] = text.split()[1:2] == ['on']
+                write(b'ch> ')
+            elif word == 'status':
+                write(('Paused' if state['paused'] else 'Resumed').encode() + b'\r\nch> ')
+            elif word in ('waitscan', 'wait'):
+                n = int(text.split()[1]) if len(text.split()) > 1 else 1
+                state['waitscan'] = n  # fresh sweeps from now (pause_sweep, resume_once), then paused: the prompt after
+                state['completed'] = False
+                if state['mode'] in ('idle', 'measuring'):
+                    measure(now)  # a drawing under way is finished first
+                return
+            elif word in replies and len(text.split()) == 1:
+                write(replies[word].strip().encode() + b'\r\nch> ')
+            else:
+                write(b'ch> ')
+            return
+        # The sweep thread's: at once while paused; while measuring, the sweep cut; while drawing, after it.
+        sweeping = not state['paused'] or state['waitscan'] > 0
+        if not sweeping or state['mode'] in ('idle', 'redrawing'):
+            note(command=text, thread='sweep', mode='paused', sweep=state['sweep'])
+            run_sweep_thread(text)
+        elif state['mode'] == 'measuring':
+            measured = min(1.0, (now - state['measure_from']) / args.measure)
+            k = int(measured * POINTS)
+            note(event='cut', command=text, sweep=state['sweep'] + 1, points=k, stream=state['stream'])
+            state['levels_from'] = (k, state['sweep'] + 1) if k > 0 else None
+            run_sweep_thread(text)
+            state['levels_from'] = None
+            if state['mode'] == 'measuring':
+                measure(now)  # started over
+        else:
+            state['pending'].append(text)  # run when the drawing's done, before the next sweep measures
+            note(command=text, thread='sweep', mode='drawing', sweep=state['sweep'])
+
+    def press_pause(*_):
+        state['signal'] = True
+
+    signal.signal(signal.SIGUSR1, press_pause)
+    with open(args.port_file + '.tmp', 'w') as fh:
+        fh.write(path)
+    os.replace(args.port_file + '.tmp', args.port_file)
+    note(event='ready', port=path, measure=args.measure, rate=args.rate, drawings=[len(d) for d in drawings],
+         stale_every=args.stale_every)
+
+    last = time.time()
+    while True:
+        try:
+            ready, _, _ = select.select([master], [], [], 0.002)
+        except InterruptedError:
+            ready = []
+        if state.pop('signal', False):
+            if state['paused']:
+                sweep_again('its screen')
+            else:
+                pause_now('its screen')
+        if ready:
+            try:
+                data = os.read(master, 4096)
+            except BlockingIOError:
+                data = b''
+            except OSError:
+                data = None
+            if not data:
+                time.sleep(0.005)  # nobody has the device open: nothing comes
+            for byte in data or b'':
+                if byte == 0x0D:
+                    write(b'\r\n')
+                    text = line.decode(errors='replace')
+                    line.clear()
+                    take(text)
+                elif byte >= 0x20:
+                    line.append(byte)
+                    write(bytes([byte]))  # echoed at once, wherever the stream is
+        now = time.time()
+        # The sweep: measuring, then drawn.
+        sweeping = not state['paused'] or state['waitscan'] > 0
+        if sweeping and state['mode'] == 'measuring' and now >= state['until']:
+            state['sweep'] += 1
+            state['mode'] = 'drawing'
+            state['drawn_from'] = now
+            drawing = drawings[state['sweep'] % len(drawings)] + fill(300, 120, state['sweep'] * 2654435761)
+            state['draw'] = drawing if state['stream'] else b''
+            stale = args.stale_every > 0 and state['sweep'] % args.stale_every == 0
+            if stale and state['draw'] and not out:
+                # As a reader that fell behind finds it: its first region with a buffer's worth behind it, at once.
+                block = small + state['draw']
+                write(block[:PTY_BUFFER])
+                state['draw'] = block[PTY_BUFFER:]
+            note(event='sweep', n=state['sweep'], measured_from=round(state['measure_from'], 4),
+                 drawn_from=round(now, 4), stale=stale)
+            if state['waitscan'] > 0:
+                state['waitscan'] -= 1
+                if state['waitscan'] == 0:
+                    state['paused'], state['completed'] = True, True
+                    write(b'ch> ')  # waitscan's prompt, as the shell polls (drawing or not)
+        if state['mode'] in ('drawing', 'redrawing'):
+            budget = int((now - last) * args.rate)
+            if state['draw'] and budget > 0 and len(out) < PTY_BUFFER:
+                chunk, state['draw'] = state['draw'][:budget], state['draw'][budget:]
+                write(chunk)
+            if not state['draw'] and not out:  # its last byte taken: the drawing's over
+                if state['mode'] == 'drawing':
+                    note(event='drawn', n=state['sweep'], drawn_to=round(now, 4))
+                for text in state['pending']:
+                    note(command=text, thread='sweep', mode='after-drawing', sweep=state['sweep'])
+                    run_sweep_thread(text)
+                state['pending'] = []
+                if state['paused'] and state['waitscan'] == 0:
+                    if state['completed'] and state['stream']:
+                        state['mode'], state['draw'] = 'redrawing', drawings[state['sweep'] % len(drawings)]  # no end
+                    else:
+                        state['mode'] = 'idle'
+                else:
+                    measure(now)  # sweeping, or a waitscan's sweeps to come
+        elif state['mode'] == 'idle' and (not state['paused'] or state['waitscan'] > 0):
+            measure(now)
+        last = now
+        while out:
+            try:
+                n = os.write(master, bytes(out[:4096]))
+            except BlockingIOError:
+                break
+            except OSError as error:
+                if error.errno != errno.EIO:
+                    raise
+                out.clear()  # nobody has the device open: what it sends goes nowhere
+                break
+            del out[:n]
+
+
+if __name__ == '__main__':
+    main()

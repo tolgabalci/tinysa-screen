@@ -860,6 +860,11 @@ enum CommandLineTool {
       } else {
         let session = Session()
         session.live = false  // no window to show a live picture: commands straight to the console
+        #if DEBUG
+          // Checks of the live screen with no window on the screen (scripts/standin-analyzer.py): this session takes
+          // the live screen as the window's would. No app, no window, no Dock icon.
+          if ProcessInfo.processInfo.environment["TINYSA_SCREEN_LIVE_CLI"] == "1" { session.live = true }
+        #endif
         session.keepsAnalyzer = options.hold == true
         let automation = Automation(session: session, isApp: false, version: version, build: build)
         automation.peakSettings = { Preferences.programPeaks }

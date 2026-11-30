@@ -79,6 +79,22 @@ public final class Session {
     lock.locked { frameHandlers.removeAll { $0.token == token } }
   }
 
+  /// Calls `handler` with each sweep's levels a program read (`data 2`: the live trace), when that sweep was done, and
+  /// the span when the analyzer said it, on the session's thread, until the token is passed to `removeLevelsHandler`.
+  public func onLevels(_ handler: @escaping @Sendable ([Double], Date, SweepRange?) -> Void) -> UUID {
+    let token = UUID()
+    lock.locked { levelsHandlers.append((token, handler)) }
+    return token
+  }
+
+  public func removeLevelsHandler(_ token: UUID) {
+    lock.locked { levelsHandlers.removeAll { $0.token == token } }
+  }
+
+  /// The sweeps the analyzer has made since the session began, as far as can be told: those drawn on the live screen,
+  /// and those programs' waitscans ran with it off.
+  public var sweepsSeen: Int { lock.locked { sweepCount } }
+
   public init() {}
 
   /// Whether pictures are wanted live (the analyzer's live screen), or only now and then: off for the command line
@@ -296,6 +312,8 @@ public final class Session {
   private var jobs: [(id: UUID, job: Job)] = []
   /// In the order they were added: a frame goes to each in turn, the same order every time.
   private var frameHandlers: [(token: UUID, handler: @Sendable (Snapshot, Date) -> Void)] = []
+  private var levelsHandlers: [(token: UUID, handler: @Sendable ([Double], Date, SweepRange?) -> Void)] = []
+  private var sweepCount = 0
   private var currentStatus: Status?
   private var stopping = false
   private var taps: [String] = []
@@ -384,6 +402,23 @@ public final class Session {
   /// A command's reply being read from the live screen's text, and the reply once it's whole.
   private var liveReply: LiveReply?
   private var liveAnswer: String?
+  /// A command for the analyzer's sweep thread waiting to go the moment a sweep's drawing begins, one after `after`:
+  /// sent from the parsing itself, at that drawing's first region (`draw`), while the drawing goes on, so it runs
+  /// between that sweep and the next, cutting neither. Then the sweep it went with: its number, when it began (the
+  /// drawing before ended) and ended (its own drawing began).
+  private var sendAtDrawing: (line: String, after: Int)?
+  private var sentWith: (sweep: Int, began: Date?, ended: Date?)?
+  /// Bytes read with a drawing's first region, or waiting behind them, past which it's too old to send with: the
+  /// drawing may be over (the stream comes at about 150 KB a second; a sweep's drawing takes a good part of a second).
+  static let staleBytes: Int = {
+    #if DEBUG
+      // Checks with the stand-in analyzer, whose pseudo-terminal holds only 1 KB: lower, so a drawing can come in too
+      // late to send with (scripts/standin-analyzer.py --stale-every).
+      if let bytes = ProcessInfo.processInfo.environment["TINYSA_SCREEN_STALE_BYTES"].flatMap(Int.init) { return bytes }
+    #endif
+    return 16 << 10
+  }()
+  private var chunkBytes = 0
   private var lastPicture = Date.distantPast
   /// Live wanted now: asked for, and the analyzer not paused by a program, nor its holder having asked for quiet.
   private var liveNow: Bool { lock.locked { wantsLive && !quietAsked } && !analyzerPaused }
@@ -743,6 +778,7 @@ public final class Session {
 
   private func draw<Bytes: Sequence>(_ bytes: Bytes) where Bytes.Element == UInt8 {
     guard let screen else { return }
+    chunkBytes = bytes.underestimatedCount
     stream?.feed(bytes) { event in
       if case let .text(text) = event {
         // A program's command sent over the live screen: its reply.
@@ -760,7 +796,20 @@ public final class Session {
       }
       switch event {
       case let .fill(x, _, width, _, _), let .bulk(x, _, width, _, _):
-        if x + width > graphLeft { bursts.region(at: Date()) }  // the graph's: a sweep drawn
+        if x + width > graphLeft {
+          let (ended, before) = (bursts.last, bursts.started)
+          bursts.region(at: Date())  // the graph's: a sweep drawn
+          if bursts.started > before { lock.locked { sweepCount += 1 } }
+          // The first region of a drawing after the one wanted, fresh: the whole drawing still to come.
+          if let pending = sendAtDrawing, bursts.started > before, bursts.started > pending.after,
+            chunkBytes + (port?.waiting() ?? 0) < Self.staleBytes, let port
+          {
+            sendAtDrawing = nil
+            if (try? port.write(pending.line + "\r")) != nil {
+              sentWith = (bursts.started, bursts.last?.end ?? ended?.end, bursts.drawingSince)
+            }
+          }
+        }
       case .text: break
       }
       screen.apply(event)
@@ -1033,12 +1082,16 @@ public final class Session {
         if refused(i, .timeout, "No answer to \"\(line)\" within \(Int(AnalyzerConsole.timeout(for: line))) s") { break }
         continue
       }
-      run.sent.append(ConsoleRun.Sent(command: line, reply: reply, t0: t0, t1: Date()))
+      let sent = ConsoleRun.Sent(command: line, reply: reply, t0: t0, t1: Date())
+      run.sent.append(sent)
       if let refusal = AnalyzerConsole.refusal(reply, to: line) {
         if refused(i, refusal.code, refusal.reason) { break }
         continue
       }
-      swept += noted(line, reply)
+      let ran = noted(line, reply)
+      swept += ran
+      if ran > 0 { lock.locked { sweepCount += ran } }  // run with the live screen off: none drawn to count
+      heard(sent)
     }
     if from > 0, mode == .stream {
       // Back from a lost reply: the rest sent, the live screen on again.
@@ -1094,24 +1147,48 @@ public final class Session {
     // Sweeps by the number each burst gets as it begins (`Bursts.started`): the one drawn last, or being drawn, is new
     // for a read unless it was read before.
     var readAfter = max(bursts.started - 1, lastReadSweep)
-    /// A sweep's drawing just begun, a sweep after `sweep`: a command for the sweep thread sent now runs between that
-    /// sweep and the next, cutting nothing (`AnalyzerConsole.runsInTheSweepThread`).
-    func drawingBegun(after sweep: Int) -> Bool {
-      guard bursts.drawing, bursts.started > sweep, let since = bursts.drawingSince else { return false }
-      return Date().timeIntervalSince(since) < Self.sendWithin
+    /// A command for the sweep thread made ready to go at the first region of a drawing after sweep `after`, sent from
+    /// the parsing (`draw`): its reply and echo looked for from then.
+    func arm(_ line: String, after: Int) {
+      liveReply = LiveReply(command: line)
+      liveAnswer = nil
+      stream?.expectedEcho = Array((line + "\r\n").utf8)  // echoed at once, maybe in the middle of a region
+      sentWith = nil
+      sendAtDrawing = (line, after)
     }
+    func disarm() {
+      sendAtDrawing = nil
+      sentWith = nil
+      liveReply = nil
+      liveAnswer = nil
+      stream?.expectedEcho = nil
+    }
+    // However the job ends (a lost reply, the analyzer gone): nothing left to go with a drawing after it.
+    defer { disarm() }
+    /// The line armed ahead (sent with the sweep a waitscan waits for), by its index; and that waitscan's reply (its
+    /// place in the run) and how many sweeps it waited for, its times then the read's sweep's (`Sweep`'s t0 and t1 in
+    /// the Python client), the read having gone with a later one when the drawing it waited for came in too late.
+    var armedAhead: Int?
+    var waitedFor: (sent: Int, count: Int)?
     /// Whether the analyzer sweeps, as its `status` says (the shell's own, answered at once, cutting nothing), asked
     /// over the live screen in the quiet between drawings: nil when the answer was lost.
     func sweepsNow() throws -> Bool? {
       _ = try streamUntil(timeout: 2) { !bursts.drawing || bursts.endless() }
       guard !bursts.drawing else { return nil }
+      // A command armed meanwhile (not sent: nothing drawn) set aside for it, then made ready again.
+      let armed = (sendAtDrawing, liveReply, stream?.expectedEcho)
+      sendAtDrawing = nil
+      defer {
+        sendAtDrawing = armed.0
+        liveReply = armed.1
+        liveAnswer = nil
+        stream?.expectedEcho = armed.2
+      }
       liveReply = LiveReply(command: "status")
       liveAnswer = nil
       try port.write("status\r")
       let answered = try streamUntil(timeout: 3) { liveAnswer != nil }
       let reply = liveAnswer
-      liveReply = nil
-      liveAnswer = nil
       guard answered, let reply else { return nil }
       _ = noted("status", reply)
       if reply.localizedCaseInsensitiveContains("paused") { return false }
@@ -1145,55 +1222,68 @@ public final class Session {
         let count = max(1, Int(line.split(separator: " ").dropFirst().first ?? "1") ?? 1)
         let target = bursts.started + count
         let t0 = Date()
+        // A read after it goes with the sweep it waits for, at the first region of its drawing.
+        if i + 1 < lines.count, AnalyzerConsole.runsInTheSweepThread(lines[i + 1]),
+          !AnalyzerConsole.waitsForSweeps(lines[i + 1])
+        {
+          arm(lines[i + 1], after: target - 1)
+          armedAhead = i + 1
+        }
         guard try waitSweeping(timeout: AnalyzerConsole.timeout(for: line), since: t0, { bursts.started >= target })
         else {
           // No sweep drawn: the rest the paused way, this waitscan sent there (it wasn't here), which has it sweep.
+          if armedAhead != nil, sentWith == nil { disarm() }
+          if sentWith != nil { return (run, i + 1) }  // the read went: its reply lost, it's read again the paused way
           return (run, i)
         }
         let ended = bursts.drawingSince ?? bursts.last?.start ?? Date()
         run.sent.append(ConsoleRun.Sent(command: line, reply: "", t0: t0, t1: ended))
+        waitedFor = armedAhead == nil ? nil : (run.sent.count - 1, count)
         readAfter = max(target - 1, lastReadSweep)  // the sweep it waited for is new for a read
         continue
       }
       let reads = word == "data"
+      let t0 = Date()
+      var with: (sweep: Int, began: Date?, ended: Date?)?
+      let waited = armedAhead == i ? waitedFor : nil
+      waitedFor = nil
       if AnalyzerConsole.runsInTheSweepThread(line) {
-        // For the sweep thread: sent as a sweep's drawing begins (for a read, one not read yet), it runs before the next
-        // sweep measures anything, so none is cut short, and a read's levels are that sweep's, whole. None begun in
-        // time: the rest the paused way, this one sent there.
-        let after = reads ? readAfter : bursts.started - 1
-        if !drawingBegun(after: after) {
-          let begun = bursts.started
-          guard try waitSweeping(timeout: 30, since: Date(), { drawingBegun(after: max(after, begun)) }) else {
-            return (run, i)
-          }
+        // For the sweep thread: sent from the parsing as a sweep's drawing begins (for a read, one not read yet), it
+        // runs before the next sweep measures anything, so none is cut short, and a read's levels are that sweep's,
+        // whole. None begun in time: the rest the paused way, this one sent there.
+        if armedAhead != i { arm(line, after: reads ? readAfter : bursts.started - 1) }
+        armedAhead = nil
+        guard try waitSweeping(timeout: 30, since: t0, { sentWith != nil }) else {
+          disarm()
+          return (run, i)
         }
-        stream?.expectedEcho = Array((line + "\r\n").utf8)  // echoed at once, maybe in the middle of a region
+        with = sentWith
       } else {
         // For the shell, answered at once: sent between sweeps' drawings, its reply not among the regions.
         _ = try streamUntil(timeout: 2) { !bursts.drawing || bursts.endless() }
         if bursts.endless() { return (run, i) }
+        liveReply = LiveReply(command: line)
+        liveAnswer = nil
+        try port.write(line + "\r")
       }
-      // The sweep a read gets: the one whose drawing began, from the drawing before it (its measuring began) to its own.
-      let (sweepBegan, sweepEnded, readSweep) = (bursts.last?.end, bursts.drawingSince, bursts.started)
-      let t0 = Date()
-      liveReply = LiveReply(command: line)
-      liveAnswer = nil
-      try port.write(line + "\r")
       let answered = try streamUntil(timeout: AnalyzerConsole.timeout(for: line)) { liveAnswer != nil }
-      stream?.expectedEcho = nil
       let reply = liveAnswer
-      liveReply = nil
-      liveAnswer = nil
+      disarm()
       guard answered, let reply else { return (run, i) }
       var sent = ConsoleRun.Sent(command: line, reply: reply, t0: t0, t1: Date())
-      if reads {
-        sent.t0 = sweepBegan ?? t0
-        sent.t1 = sweepEnded ?? t0
-      }
-      if reads {
-        lastReadSweep = readSweep
-        readAfter = readSweep
-        sent.sweep = readSweep
+      // A read gets the sweep it went with: from the drawing before it (its measuring began) to its own.
+      if reads, let with {
+        sent.t0 = with.began ?? t0
+        sent.t1 = with.ended ?? t0
+        lastReadSweep = with.sweep
+        readAfter = with.sweep
+        sent.sweep = with.sweep
+        // The waitscan before it, which this read went with: its sweep ended as this one did, and with one sweep
+        // waited for, it's this one, from its start.
+        if let waited, run.sent.indices.contains(waited.sent) {
+          run.sent[waited.sent].t1 = sent.t1
+          if waited.count == 1 { run.sent[waited.sent].t0 = sent.t0 }
+        }
       }
       run.sent.append(sent)
       if let refusal = AnalyzerConsole.refusal(reply, to: line) {
@@ -1201,13 +1291,21 @@ public final class Session {
         continue
       }
       _ = noted(line, reply)
+      heard(sent)
     }
     return (run, nil)
   }
 
-  /// How soon after a sweep's drawing begins a command for the sweep thread is sent: still within the drawing (the
-  /// next sweep not begun), however short it is.
-  static let sendWithin: TimeInterval = 0.02
+  /// A program's read of the live trace's levels (`data 2`), to those who want each sweep's (`onLevels`): when the
+  /// sweep was done (its own end over the live screen; the reply's the paused way, the sweep just run), and the span
+  /// when the analyzer said it.
+  private func heard(_ sent: ConsoleRun.Sent) {
+    guard sent.command.split(separator: " ").map({ $0.lowercased() }) == ["data", "2"] else { return }
+    let handlers = lock.locked { levelsHandlers.map(\.handler) }
+    guard !handlers.isEmpty, let levels = LevelHold.levels(sent.reply), levels.count > 1 else { return }
+    let span = lock.locked { lastSpan?.span }
+    for handler in handlers { handler(levels, sent.t1, span) }
+  }
 
   /// What a program's command, answered, says of the analyzer: paused or sweeping, the span known or not any more.
   /// The sweeps it waited for (`waitscan N`).
