@@ -1629,8 +1629,6 @@ extension NSToolbarItem.Identifier {
   static let gaps = (1...6).map { NSToolbarItem.Identifier("gap\($0)") }
 }
 
-/// The link to the last GIF in the toolbar, with a glow behind it that pulses for a few seconds when a GIF is saved,
-/// to show where to find it.
 /// What the toolbar's link to the last GIF shows: nothing before the first GIF, the words of a GIF in the making
 /// ("Saving…", "Copying…") while one is (a link then would open the GIF before it), and once every GIF in the making is
 /// written, the link to the latest; one that failed leaves it as it was.
@@ -1671,6 +1669,8 @@ struct LastGIFState: Equatable {
   }
 }
 
+/// The link to the last GIF in the toolbar, with a glow behind it that pulses for a few seconds when a GIF is saved,
+/// to show where to find it.
 final class LastGIFLink: NSView {
   let button = LinkButton()
   private let glow = NSView()
