@@ -43,7 +43,8 @@ eval "$(tinysa-screen completions zsh)"
   command (the raw screen).
 - `sweep` means the span: `tinysa-screen sweep` reads or sets the start and stop, as the analyzer's `sweep` command
   does. It doesn't run a sweep.
-- `--small` is `--scale 1`, the analyzer's own size; `--sharp` is `--scale 2`, twice it.
+- `--actual` is `--scale 1`, the analyzer's own size; `--large` is `--scale 2`, twice it (as the editor and Settings
+  name them; `--small` and `--sharp` still work).
 - `send` takes several commands at once, and they go as one job: quicker than a `send` for each, and nothing else
   goes to the analyzer between them.
 - Without a hold, another program's commands can come between two of yours (two `send`s, say). For steps that must
@@ -101,7 +102,7 @@ The same choices as the app's editor. The strip under the screen shows each of i
 
 | Option | |
 | --- | --- |
-| `--scale 1\|2` | At the screen's own size (480 × 320 for a tinySA Ultra), or twice that, every pixel kept sharp (a GIF's default). `--small` is `--scale 1`; for a screenshot, `--sharp` is `--scale 2`. |
+| `--scale 1\|2` | At the screen's own size (480 × 320 for a tinySA Ultra), or twice that, every pixel kept sharp (a GIF's default). `--actual` is `--scale 1`; for a screenshot, `--large` is `--scale 2` (`--small` and `--sharp` still work). |
 | `--speed N` | Plays N times faster than it happened (1 to 20). It says so on the GIF ("20×", left of the date). |
 | `--fps N\|full` | A faster GIF's frames a second at most (1 to 10); `full`, or without it, every frame (every picture that came). |
 | `--min-playing S` | Plays at least S seconds: slower than `--speed` if need be, never under 1×. |

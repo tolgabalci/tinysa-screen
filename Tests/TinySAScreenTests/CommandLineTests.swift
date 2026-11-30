@@ -40,7 +40,8 @@ final class CommandLineTests: XCTestCase {
     }
   }
 
-  /// --sharp is --scale 2: a GIF's or a screenshot's size, a usage failure where there's no picture to size.
+  /// --large is --scale 2 (as the editor names it; --sharp too): a GIF's or a screenshot's size, a usage failure
+  /// where there's no picture to size.
   func testSharpGoesOnlyWithPictures() {
     func run(_ words: String...) -> Int32 { CommandLineTool.run(["tinysa-screen"] + words + ["--dry-run"]) }
     XCTAssertEqual(run("screenshot", "--sharp", "-o", output + ".png"), 0)
@@ -48,6 +49,21 @@ final class CommandLineTests: XCTestCase {
     XCTAssertEqual(run("peaks", "--sharp"), 2)
     XCTAssertEqual(run("send", "vbat", "--sharp"), 2)
     XCTAssertEqual(run("peaks", "--small"), 2)
+    XCTAssertEqual(run("screenshot", "--large", "-o", output + ".png"), 0)
+    XCTAssertEqual(run("record", "-s", "5", "--actual", "-o", output + ".gif"), 0, "a GIF at the screen's own size")
+    XCTAssertEqual(run("peaks", "--large"), 2)
+    XCTAssertEqual(run("peaks", "--actual"), 2)
+  }
+
+  /// The new names ask for the same sizes as the older ones.
+  func testLargeAndActualAreTheSizesSharpAndSmallWere() {
+    for (new, old) in [("--large", "--sharp"), ("--actual", "--small")] {
+      let a = printed(["screenshot", new, "-o", output + ".png", "--dry-run"])
+      let b = printed(["screenshot", old, "-o", output + ".png", "--dry-run"])
+      XCTAssertEqual(a.status, 0, new)
+      XCTAssertTrue(a.text.contains("\"scale\""), "\(new): \(a.text)")
+      XCTAssertEqual(a.text, b.text, "\(new) asks what \(old) does")
+    }
   }
 
   /// What a run prints on the standard output (a dry run's request), and its exit status.

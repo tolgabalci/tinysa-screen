@@ -152,11 +152,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   `--no-time`, and new `--no-elapsed`, `--no-progress`, `--no-speed-label`, or `--no-strip` for none of it), and tinySA
   Screen's peaks held over the screen as the window holds them (`--no-peaks` turns them off). A line under the screen
   says your words (`--caption TEXT`), or the session's purpose as it changes (`--caption-purpose`). `--scale 1|2` sets
-  the size (`--small` is 1, `--sharp` 2). A program's recording builds its peaks up for the whole recording
-  (`--peak-hold S` makes them fade), and its reply lists every peak it held, with when it came, its highest level and
-  when, and why one stopped being held. `record --seconds` has no upper limit, and past 256 MB of frames in memory a
-  long recording keeps the rest in a temporary file. Playing faster: `--speed`, `--fps` (`full`: every frame),
-  `--min-playing`.
+  the size (`--actual` is 1 and `--large` 2, as the editor names them; `--small` and `--sharp` still work). A program's
+  recording builds its peaks up for the whole recording (`--peak-hold S` makes them fade), and its reply lists every
+  peak it held, with when it came, its highest level and when, and why one stopped being held. `record --seconds` has no
+  upper limit, and past 256 MB of frames in memory a long recording keeps the rest in a temporary file. Playing faster:
+  `--speed`, `--fps` (`full`: every frame), `--min-playing`.
 - Control-C stops a recording and saves it, one with a span of its own too, the span put back (`record --until-stopped`
   records until then). Through the open app a second Control-C quits at once, the app still saving the GIF; with the
   window closed a second saves it at once without waiting for the screen's labels, and a third quits. A program's

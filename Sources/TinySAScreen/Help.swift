@@ -30,7 +30,7 @@ enum Help {
     "--picture": "--picture           wait until there's a picture of the analyzer's screen (exit 3 at --timeout, 30 s)",
     "--start": "--start F --stop F  the span, in hertz or with a unit: 902M, 2.4G, 433.92MHz, 915000000",
     "--keep-span": "--keep-span         record: leave the tinySA on the span afterwards (it's put back otherwise)",
-    "--scale": "--scale 1|2         a GIF or screenshot at the screen's own size (1) or twice it (2); a GIF's default is 2,\n                    a screenshot's 1 (--small is --scale 1, --sharp is --scale 2)",
+    "--scale": "--scale 1|2         a GIF or screenshot at the screen's own size (1) or twice it (2); a GIF's default is 2,\n                    a screenshot's 1 (--actual is --scale 1, --large is --scale 2)",
     "--speed": "--speed N           play N times faster than it happened (\(ControlRequest.Ranges.said(ControlRequest.Ranges.speed)))",
     "--fps": "--fps N|full        a faster GIF's frames a second at most (\(ControlRequest.Ranges.said(ControlRequest.Ranges.fps))); full, or without it, every frame",
     "--min-playing": "--min-playing S     play at least S seconds (slower than --speed if need be, never under 1×)",

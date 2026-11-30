@@ -116,8 +116,9 @@ enum CommandLineTool {
         timeout = seconds
       case "--picture" where command == "wait": picture = true
       // A GIF's or a screenshot's size: where it doesn't go (peaks, send), the shared checks say so.
-      case "--small": request.scale = 1
-      case "--sharp": request.scale = 2
+      // As the editor and Settings name them (--small and --sharp, their older names, too).
+      case "--actual", "--small": request.scale = 1
+      case "--large", "--sharp": request.scale = 2
       case "--scale":
         guard let text = value(), let scale = Int(text), [1, 2].contains(scale) else { return fail("--scale needs 1 or 2") }
         request.scale = scale
@@ -963,7 +964,7 @@ enum CommandLineTool {
 
   /// The option that sets each field of a request, for the shared checks' messages.
   static let flags: [String: String] = [
-    "seconds": "--seconds", "output": "--output", "scale": "--scale (--small, --sharp)", "date": "--no-date",
+    "seconds": "--seconds", "output": "--output", "scale": "--scale (--actual, --large)", "date": "--no-date",
     "time": "--no-time", "name": "--name", "start": "--start", "stop": "--stop", "restore": "--keep-span",
     "count": "--count", "lines": "the commands", "hold": "--hold", "purpose": "--purpose", "wait": "--wait",
     "speed": "--speed", "fps": "--fps", "minPlaying": "--min-playing", "peaks": "--peaks or --no-peaks", "id": "--id",
