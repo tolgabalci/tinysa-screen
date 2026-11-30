@@ -241,11 +241,11 @@ yellow handles:
 - **Peaks**: None, Labels or Box, where the hold was on while recording. **New peak capture at the start**, on unless
   you uncheck it, starts the hold over at the GIF's first frame, as if you'd pressed Clear Peaks right then, so people
   watching see only the peaks that came in during the GIF. Unchecked, the hold carries on from the recording.
-- **Peak hold time**: how long the GIF's peak hold keeps each level, from 10 seconds to until cleared, as in Settings.
-  It starts at the period the window had when you stopped, and the whole GIF uses it, even if you changed the period
-  while recording. Clear Peaks pressed while recording still starts the GIF's hold over at that moment. The hold counts
-  the recording's time, the clock under the screen, so a GIF that plays faster shows each peak for less: at 20×, a
-  30-second hold lasts 1.5 seconds on screen, as the note under it says.
+- **Peak hold time**: how long the GIF's peak hold keeps each level: 1 to 5 minutes, a minute apart, or the entire
+  recording. It starts at the period the window had when you stopped (1 minute when that was shorter, the entire
+  recording for Until cleared), and the whole GIF uses it, even if you changed the period while recording. Clear Peaks
+  pressed while recording still starts the GIF's hold over at that moment. The hold counts the recording's time, the
+  clock under the screen, so a GIF that plays faster shows each peak for less: at 20×, a minute lasts 3 seconds.
 - **Labels under the screen**: the date, the time (to the second), the time into the GIF ("0:10 / 2:30") and a
   progress bar, each one optional.
 - **Playing**: loop or play once, and a pause at the end (3 seconds unless you change it).

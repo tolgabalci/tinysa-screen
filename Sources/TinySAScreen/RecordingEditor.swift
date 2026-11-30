@@ -394,26 +394,17 @@ struct RecordingEditor: View {
             set: { model.holdSeconds = GIFHold.choices[min(max(Int($0.rounded()), 0), GIFHold.choices.count - 1)] }),
           in: 0...Double(GIFHold.choices.count - 1), step: 1
         )
-        .accessibilityValue(SettingsView.holding(model.holdSeconds))
+        .accessibilityValue(GIFHold.spoken(model.holdSeconds))
         Text(GIFHold.name(model.holdSeconds))
           .monospacedDigit()
-          .frame(width: 92, alignment: .trailing)
-      }
-      Text(holdNote)
-        .font(.callout)  // as Speed's "Plays in"
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
-      if let shown = Self.holdOnScreen(seconds: model.holdSeconds, speed: model.speed) {
-        Text(shown)
-          .font(.callout)
-          .foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true)
+          .frame(width: 100, alignment: .trailing)  // "Entire recording" is 97 points
       }
     }
     .disabled(!model.clip.hasPeaks || gifPeaks == GIFPeaks.none.rawValue)
     .help(
-      "How long the GIF's peak hold keeps each level, as in Settings: one period for the whole GIF, even where it "
-        + "was changed while recording. It starts as the window's was when the recording stopped.")
+      "How long the GIF's peak hold keeps each level, by the recording's clock: a minute to five, or the entire "
+        + "recording. One period for the whole GIF, even where it was changed while recording; it starts at the "
+        + "window's when the recording stopped, a minute where that was shorter.")
     group("Labels under the screen") {
       HStack(spacing: 16) {
         Toggle("Date", isOn: $showsDate)
@@ -593,28 +584,6 @@ struct RecordingEditor: View {
   /// The picture's hold made again when the GIF's start (for New peak capture), the period or the choices change.
   private var holdKey: String {
     "\(model.trim.start.timeIntervalSinceReferenceDate) \(model.hold.hashValue) \(options.peaks != nil)"
-  }
-
-  /// Under the slider: the period the recording ended with, or that this is another.
-  private var holdNote: String {
-    guard let ended = model.clip.lastHoldSeconds else { return "The peak hold was off while recording" }
-    return ended == model.holdSeconds
-      ? "The whole GIF, as when you stopped" : "The whole GIF (\(GIFHold.name(ended).lowercased()) when you stopped)"
-  }
-
-  /// How long a peak stays on screen as the GIF plays faster than it happened: the hold counts the recording's time,
-  /// the GIF's own clock ("At 20×, a peak stays 1.5 s on screen"). Nil at 1×, or held until cleared.
-  static func holdOnScreen(seconds: Int, speed: Double) -> String? {
-    guard seconds > 0, speed > 1 else { return nil }
-    let shown = Double(seconds) / speed
-    let time: String
-    if shown >= 60 {
-      time = TimeText.duration(shown)
-    } else {
-      let tenths = (shown * 10).rounded() / 10
-      time = (tenths == tenths.rounded() ? "\(Int(tenths))" : String(format: "%.1f", tenths)) + " s"
-    }
-    return "At \(Int(speed.rounded()))×, a peak stays \(time) on screen"
   }
 
   private func size(_ scale: Int) -> String {
@@ -1014,8 +983,9 @@ final class TrimModel: ObservableObject {
   /// the window opens without the room neither takes.
   var pictureArea = (CGSize.zero, CGSize.zero)
   var sideHeight: CGFloat = 0
-  /// How long the GIF's peak hold keeps each level, in seconds (0: until cleared): as long as the window's did when
-  /// the recording stopped, unless changed here; this GIF's own, one period all through.
+  /// How long the GIF's peak hold keeps each level, in seconds (0: the entire recording): the GIF's choice nearest the
+  /// window's period when the recording stopped (`GIFHold.choice`), unless changed here; this GIF's own, one period all
+  /// through.
   @Published var holdSeconds: Int
 
   /// How the GIF holds the peaks: this period, New peak capture as the editor last left it.
@@ -1093,7 +1063,7 @@ final class TrimModel: ObservableObject {
     self.clip = clip
     self.began = began
     self.trim = trim
-    holdSeconds = clip.lastHoldSeconds ?? Preferences.peakWindowSeconds
+    holdSeconds = GIFHold.choice(for: clip.lastHoldSeconds ?? Preferences.peakWindowSeconds)
     playhead = trim.start
     let place = saveFolder.place()
     let shown = place.missing != nil ? saveFolder.path.map { URL(fileURLWithPath: $0) } ?? place.url : place.url

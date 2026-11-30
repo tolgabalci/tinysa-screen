@@ -130,11 +130,12 @@ enum Preferences {
   /// before it).
   static var gifFreshPeaks: Bool { defaults.bool(forKey: Key.gifFreshPeaks) }
 
-  /// How a GIF of `clip` holds the peaks unless the editor says otherwise: each level as long as the window's hold
-  /// held it when the recording stopped (Settings' when the hold was never on), as many peaks as it finds, New peak
-  /// capture as the editor last left it.
+  /// How a GIF of `clip` holds the peaks unless the editor says otherwise: each level as long as the GIF's choice
+  /// nearest the window's hold when the recording stopped (Settings' when the hold was never on; a minute where that
+  /// was shorter), as many peaks as it finds, New peak capture as the editor last left it.
   static func gifHold(for clip: Clip) -> GIFHold {
-    GIFHold(seconds: clip.lastHoldSeconds ?? peakWindowSeconds, fresh: gifFreshPeaks, count: peakCount)
+    let seconds = GIFHold.choice(for: clip.lastHoldSeconds ?? peakWindowSeconds)
+    return GIFHold(seconds: seconds, fresh: gifFreshPeaks, count: peakCount)
   }
 
   /// How GIFs show the peak hold where it was on, as the editor last left it.

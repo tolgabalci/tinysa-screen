@@ -63,15 +63,23 @@ final class LastGIFStateTests: XCTestCase {
   }
 }
 
-/// The editor's note under Peak hold time: the hold counts the recording's time, so a GIF played faster shows each peak
-/// that many times shorter.
-final class HoldOnScreenTests: XCTestCase {
-  func testTheNoteSaysHowLongAPeakStaysOnScreen() {
-    XCTAssertEqual(RecordingEditor.holdOnScreen(seconds: 30, speed: 20), "At 20×, a peak stays 1.5 s on screen")
-    XCTAssertEqual(RecordingEditor.holdOnScreen(seconds: 10, speed: 20), "At 20×, a peak stays 0.5 s on screen")
-    XCTAssertEqual(RecordingEditor.holdOnScreen(seconds: 60, speed: 2), "At 2×, a peak stays 30 s on screen")
-    XCTAssertEqual(RecordingEditor.holdOnScreen(seconds: 300, speed: 3), "At 3×, a peak stays 1:40 on screen")
-    XCTAssertNil(RecordingEditor.holdOnScreen(seconds: 30, speed: 1), "at 1× the hold is as long on screen")
-    XCTAssertNil(RecordingEditor.holdOnScreen(seconds: 0, speed: 20), "until cleared: no time to say")
+/// A GIF's peak hold: a minute to five or the entire recording, starting at the window's period where it's one of them.
+final class GIFHoldTests: XCTestCase {
+  func testTheChoicesAndTheirNames() {
+    XCTAssertEqual(GIFHold.choices, [60, 120, 180, 240, 300, 0])
+    XCTAssertEqual(GIFHold.choices.map(GIFHold.name), ["1 min", "2 min", "3 min", "4 min", "5 min", "Entire recording"])
+    XCTAssertEqual(GIFHold.spoken(60), "1 minute")
+    XCTAssertEqual(GIFHold.spoken(240), "4 minutes")
+    XCTAssertEqual(GIFHold.spoken(0), "Entire recording")
+  }
+
+  func testAGIFStartsAtTheChoiceNearestTheWindowsPeriod() {
+    XCTAssertEqual(GIFHold.choice(for: 10), 60, "the window's 10 seconds: a minute")
+    XCTAssertEqual(GIFHold.choice(for: 30), 60)
+    XCTAssertEqual(GIFHold.choice(for: 60), 60)
+    XCTAssertEqual(GIFHold.choice(for: 90), 120)
+    XCTAssertEqual(GIFHold.choice(for: 300), 300)
+    XCTAssertEqual(GIFHold.choice(for: 0), 0, "until cleared: the entire recording")
+    XCTAssertEqual(GIFHold.choice(for: 600), 0, "longer than any: the entire recording")
   }
 }

@@ -16,8 +16,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   Date and Time on one line.
 - After Save (or Copy) in the editor, the toolbar says "Saving…" (or "Copying…") where its **Last recording** link is,
   until the GIF is written: the link opened the GIF before it meanwhile.
-- Under **Peak hold time**, for a GIF that plays faster than it happened, how long a peak stays on screen: the hold
-  counts the recording's time, the GIF's own clock, so at 20× a 30-second hold shows each peak for 1.5 seconds.
+- The editor's **Peak hold time** offers 1 to 5 minutes, a minute apart, or **Entire recording** (it offered 10
+  seconds to until cleared, as Settings does for the window). It starts at the window's period when you stopped, 1
+  minute where that was shorter, and GIFs that Stop & Save makes hold the same way. No notes under it any more.
 
 ### For programs and scripts
 

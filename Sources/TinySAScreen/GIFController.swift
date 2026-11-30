@@ -352,17 +352,35 @@ struct GIFHold: Hashable, Sendable {
     clip.peaksReplayed(window: window, from: trim.start, fresh: fresh, count: count).part(trim)
   }
 
-  /// The periods a GIF's hold can have, as Settings offers them, the longest last: 10 s, 30 s, 1 min, 5 min, until
-  /// cleared.
-  static let choices = Preferences.peakWindows.filter { $0 > 0 }.sorted() + [0]
+  /// The periods a GIF's hold can have, the longest last: a minute to five, a minute apart, and the entire recording
+  /// (0, held as until cleared: Clear Peaks pressed while recording starts it over there still). Not the window's
+  /// shorter ones, which flash past in a GIF played faster.
+  static let choices = [60, 120, 180, 240, 300, 0]
 
-  /// "10 s", "1 min", "Until cleared".
+  /// "1 min", "5 min", "Entire recording".
   static func name(_ seconds: Int) -> String {
     switch seconds {
-    case 0: return "Until cleared"
+    case 0: return "Entire recording"
     case ..<60: return "\(seconds) s"
     default: return "\(seconds / 60) min"
     }
+  }
+
+  /// As VoiceOver says it: "1 minute", "5 minutes", "Entire recording".
+  static func spoken(_ seconds: Int) -> String {
+    switch seconds {
+    case 0: return "Entire recording"
+    case 60: return "1 minute"
+    default: return seconds < 60 ? "\(seconds) seconds" : "\(seconds / 60) minutes"
+    }
+  }
+
+  /// The choice a GIF's hold starts at for a hold of `seconds` (the window's when the recording stopped): itself where
+  /// it's one, else the next longer (a minute for the window's 10 or 30 seconds); the entire recording for a hold
+  /// until cleared, or one longer than any.
+  static func choice(for seconds: Int) -> Int {
+    guard seconds > 0 else { return 0 }
+    return choices.first { $0 >= seconds } ?? 0
   }
 }
 
