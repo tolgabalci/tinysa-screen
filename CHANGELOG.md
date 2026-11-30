@@ -18,7 +18,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   until the GIF is written: the link opened the GIF before it meanwhile.
 - The editor's **Peak hold time** offers 1 to 5 minutes, a minute apart, or **Entire recording** (it offered 10
   seconds to until cleared, as Settings does for the window). It starts at the window's period when you stopped, 1
-  minute where that was shorter, and GIFs that Stop & Save makes hold the same way. No notes under it any more.
+  minute where that was shorter, and GIFs that Stop & Save makes hold the same way. Neither it nor Frames a second has
+  a note under it any more: what Frames a second's said is in its tooltip.
 
 ### For programs and scripts
 

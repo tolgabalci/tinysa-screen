@@ -343,19 +343,12 @@ struct RecordingEditor: View {
           .monospacedDigit()
           .frame(width: 34, alignment: .trailing)
       }
-      Text(
-        model.speed <= 1
-          ? "Set Speed above 1× to choose fewer frames"
-          : model.framesPerSecond == nil
-            ? "Every frame: smoothest, largest file" : "Fewer frames: smaller file, less smooth")
-        .font(.callout)  // as Speed's "Plays in"
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
     }
     .disabled(model.speed <= 1)
     .help(
-      "Full shows every frame of the recording. Fewer, each the screen as it was then, make a smaller file: at 10×, "
-        + "1 a second shows every tenth second of the recording")
+      (model.speed <= 1 ? "Set Speed above 1× to choose fewer frames. " : "")
+        + "Full shows every frame of the recording: smoothest, largest file. Fewer, each the screen as it was then, "
+        + "make a smaller file: at 10×, 1 a second shows every tenth second of the recording")
   }
 
   private var resolution: some View {
