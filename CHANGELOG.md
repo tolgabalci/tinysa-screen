@@ -4,117 +4,18 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ## 1.6.0 (unreleased)
 
+### In the window
+
 - A GIF that plays faster than it happened says so: "20×" under the screen, left of the date (clear of the bar and of
   END OF RECORDING), or, with nothing under the screen, in the graph's top right corner. **Show the speed** in the
   editor (and Settings) turns it off; it's on unless you do.
+- A GIF played faster with every frame (Frames a second at Full, `--fps full`) shows each picture that came, the last
+  one too when the recording stops just after it.
 - Programs can work through tinySA Screen instead of taking the analyzer over, with the window open or closed. The
   window names the program and what it's doing in the title bar; while it holds the analyzer, the controls that would
   disturb it (clicks on the picture, Escape, the Band menu, Custom Span's Set, the analyzer's own markers) are locked,
   each saying why. You still come first: **View › Keep the tinySA to Myself** makes programs wait until you let go,
   naming who waits, and **View › Take the tinySA Back…** asks a program to let go, and a minute later can end its hold.
-- GIFs from the command line and other programs have everything the strip can say unless told otherwise (`--no-date`,
-  `--no-time`, and new `--no-elapsed`, `--no-progress`, `--no-speed-label`, or `--no-strip` for none of it), and tinySA
-  Screen's peaks held over the screen as the window holds them (`--no-peaks` turns them off). A line under the screen
-  says your words (`--caption TEXT`), or the session's purpose as it changes (`--caption-purpose`). `--scale 1|2` sets
-  the size (`--small` is 1, `--sharp` 2). A program's recording builds its peaks up for the whole recording
-  (`--peak-hold S` makes them fade), and its reply lists every peak it held, with when it came, its highest level and
-  when, and why one stopped being held. `record --seconds` has no upper limit, and past 256 MB of frames in memory a
-  long recording keeps the rest in a temporary file. Playing faster: `--speed`, `--fps` (`full`: every frame),
-  `--min-playing`.
-- With every frame, a GIF shows each picture it recorded, the last one too when the recording stops just after it.
-- A program's session (`send --stdin`) says what each line is: its first is a hello (the protocol's version, the app's
-  and the command line's versions, who holds the analyzer), each reply carries its request's `ref`, and each event its
-  name (`hold.wanted`, `analyzer.gone` with why, `analyzer.back`, `peak.appeared`, …), a number (`seq`) and a time
-  (`t`). Requests asked with a ref that don't use the analyzer's console (stopping a recording, `record`, `capture`,
-  `peaks`, `status`, `version`) run beside the commands after them, so making a GIF no longer holds up the analyzer's
-  next sweep; a screenshot takes its picture in order and waits for the screen's labels beside them.
-  [docs/SESSIONS.md](docs/SESSIONS.md) describes the whole protocol, and Python's `Session`
-  ([integrations/python](integrations/python), also inside the app) speaks it, with a stand-in for tests that need
-  neither the app nor an analyzer.
-- With the window open, a session's reads go between the analyzer's sweeps over the live screen, the analyzer sweeping
-  on, so every sweep is in the window and its GIFs. On a tinySA Ultra sweeping 902–928 MHz with its waterfall on, that's
-  a read about every 1.0 s, against 1.4 s pausing for each. The reads the analyzer answers between sweeps (`data`,
-  `vbat`) are sent as a sweep's drawing begins, so none cuts a sweep short, and `data 2` gives that sweep's levels
-  whole, its `t0` and `t1` (on the `waitscan` before it too) when that sweep began and ended. Settings go the paused
-  way. A session holding the analyzer can turn the live screen off for its hold instead (`picture`, a picture every N
-  sweeps).
-- `tinysa-screen trace` streams each sweep's levels (JSON or CSV) with when it began and ended, and `missed` counts
-  any that went by unread. With `--peaks`, each sweep also has the peaks held from its levels. A recording while every
-  sweep's `data 2` is read lists its peaks from those exact levels (`"from": "data"`), and so does `peaks`:
-  frequencies to a sweep point, levels to 0.01 dB. A stream that fails before its first sweep ends with
-  `sweeps.ended` all the same, saying why (`code`). A session's program that doesn't take its sweeps in time loses
-  the oldest only past ten minutes' worth, and is told (`sweeps.dropped`).
-- `send`'s replies to `data`, `frequencies` and `scan` list their numbers (`values`), and a screenshot's reply has
-  the span it shows.
-- Captures go as a sweep's drawing begins, so they run between two sweeps: the one that brings the live screen back
-  after a holder's quiet bracket (with the first drawing that's a sweep's own, the live screen on first) and a
-  screenshot's (with the next drawing). Before, such a capture broke off the sweep under way, its first points going
-  into a max hold no read returned. With the live screen off for a holder, a picture comes after each of its sweeps, as
-  the sweep ends; one each so many seconds only when asked (`every`), since that breaks off the sweep under way.
-- The first read after a holder's quiet bracket reads the first sweep after the `menu 1` that resumed the analyzer.
-  Before, when the live screen came back after the analyzer's redraw as it resumed, that sweep's drawing was taken for
-  one that might not be a sweep's, and the read went with the next: one sweep after the bracket, its max hold among
-  it, went unread at most GIF starts. A read asked while that sweep is still being drawn (the program slow, the Mac
-  busy) gets it when there's time left to send it with the drawing (feature `first-sweep-read`).
-- A recording's and `peaks`' peaks come from the reads only when each sweep they show was read, counted sweep by
-  sweep. Otherwise they're the screen's, and `unread` says how many weren't read (feature `data-peaks-exact`). A
-  sweep's times are when its regions came, not when a busy Mac parsed them, and a sweep's drawing the Mac paused
-  reading in the middle is still one drawing, not two sweeps.
-- Reading the analyzer keeps up on a busy Mac, with the window out of sight. While the app holds the analyzer it tells
-  the Mac not to slow it down: with its window behind others, the display asleep or the screen locked, macOS held the
-  app's threads at a low priority from 30 s after it started, and with other work keeping the Mac busy the reading
-  fell behind (feature `no-app-nap`). The reading itself is lighter: a command's echo (which the analyzer's shell
-  drops while it draws) is looked for only where a region's name isn't whole, and the work on each picture (packing it
-  for GIFs and the last minute kept, the window's peak hold) is done beside the reading, in order. Held up all the
-  same, it reads all that's waiting before it parses it, and takes each sweep's drawing from where the analyzer begins
-  one, so sweeps that come back to back are counted one by one, and `unread` stays exact. A recording's and
-  `capture`'s replies count pictures let go when the Mac is far behind (`framesLetGo`, feature `frames-let-go`). A
-  read's reply that isn't numbers alone (text from among the screen's regions) is read again, never given as levels.
-- `tinysa-screen mcp` is an MCP server for AI agents: status, screenshots, the span, peaks, recordings, sweeps, and
-  (when allowed) console commands and a hold, each through the app, the person first. A change waits 30 s at most
-  while the person keeps the analyzer, then fails (`held`); a hold is let go at once when the person asks for the
-  analyzer back between calls; the app isn't opened again once the person quit it. Each call goes to the Mac's log.
-  [docs/MCP.md](docs/MCP.md) has its tools, options and rules.
-- Holds a session can let go of and take back. `on-end` commands are sent however the session ends, the app quitting
-  too; quitting the app, or closing its window, while programs use the tinySA asks you first. Recordings left running
-  are saved. A pause the session left is undone (`menu 1`, never `resume`, which would start the max holds over).
-  Requests waiting for the analyzer say what for, and go on in the order they came; `session.closed` says how a session
-  ended, what it saved and what it sent. A recording's id is its session's own: another program can't stop or clear it.
-  `--show --close-after` closes the window again as the session ends, when it opened it.
-- A failure always has a code (`usage`, `unavailable`, `busy`, `held`, `keypad`, `refused`, `timeout`, `unanswered`,
-  `failed`, `unsupported`, `cancelled`), with `retry` when trying again can work and `field` when the request was wrong.
-  Requests are read strictly, a misspelt field named. The command line's errors start with the code, and it exits 3 for
-  "try again later". A waiting program hears a space every 10 s, so it gives up only on silence.
-- `send` has `--keep-going`, a setting read back gives its `value` (a value the analyzer can't take is `refused`), and
-  commands sent together go to the analyzer as one job. Requests that don't use the console (stopping a recording,
-  `peaks`, `status`) run beside it.
-- `tinysa-screen session -- COMMAND` runs a script in a session, the script's own calls part of it; in one,
-  `purpose`, `on-end`, `picture`, `hold` and `mark` change it. A session's connection to the app takes its
-  requests itself, as `send --stdin` does, so programs in any language can talk to the socket directly.
-- For scripts: `peaks --above L` (is the band quiet?) and `--until-above L` (wait for a signal); `wait --picture`;
-  `-o -` for the standard output, and the Save-to folder when there's no `--output`; `--dry-run`; `console`, the
-  analyzer's console in a terminal; `completions zsh`; `help COMMAND` for each command, and `help json` for the session
-  protocol. A command's `--name` is the program that ran it unless given (a script's own name, not its interpreter's).
-- Control-C stops a recording and saves it, one with a span of its own too, the span put back (`record --until-stopped`
-  records until then). Through the open app a second Control-C quits at once, the app still saving the GIF; with the
-  window closed a second saves it at once without waiting for the screen's labels, and a third quits. A program's
-  recording of hours writes its GIF as it's made, and keeps its peak hold's state only when it changes: seldom on a
-  quiet band held until cleared, but most sweeps with a fading hold (`--peak-hold`) or a busy band. A recording running
-  as the screen's size changes (another analyzer) ends there with what it has, saying why.
-- A recording's peaks say how they were judged: why one stopped being held (`"cleared"`, `"no longer a peak"`), the
-  clears, each peak's own `key` across events and the final list, and its segment. Replies with peaks say how the
-  screen's labels read (`labels`), and while they're unread give no peaks from the screen at all, rather than an empty
-  list (peaks from the analyzer's own levels need no labels). `peaks --follow --events` gives a line as a peak appears,
-  rises or leaves.
-- `status` says who has the analyzer and who's waiting for it, what the person at the window is doing, and the span as
-  last known. `version` lists features by names that stay the same from version to version, the Python module's folder,
-  and the command line's own version (`cli`). When the open app is another copy than the command line (an update
-  installed while it ran), any command says so, once.
-- For contributors: `scripts/live-check.py` checks reads over the live screen with no analyzer and no window, on a
-  stand-in for the tinySA Ultra's firmware (`scripts/standin-analyzer.py`), and `scripts/mcp-check.py` checks the MCP
-  server the same way, through a debug build's own session behind the control socket. Tests never put a window on the
-  screen.
-
 - With a program feeding the pictures, the Band menu, Custom Span's Set and `tinysa-screen sweep` work: tinySA Screen
   borrows the analyzer from the program for the few seconds a span takes, as any program can, and the program carries
   on at the new span. 1.5.0 refused them.
@@ -145,12 +46,118 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   - The scroll wheel zooms the chart, as a pinch does, and the picker says what the bar along the top and its white
     box are, and how to zoom and move along. The zoom buttons name the stretch they show (3–6 GHz on a ZS406).
   - Set is **Set Span on tinySA**, and says when it borrows the analyzer; Cancel becomes **Close** once a band is saved.
+
+### For programs and scripts
+
+- `tinysa-screen mcp` is an MCP server for AI agents: status, screenshots, the span, peaks, recordings, sweeps, and
+  (when allowed) console commands and a hold, each through the app, the person first. A change waits 30 s at most
+  while the person keeps the analyzer, then fails (`held`); a hold is let go at once when the person asks for the
+  analyzer back between calls; the app isn't opened again once the person quit it. Each call goes to the Mac's log.
+  [docs/MCP.md](docs/MCP.md) has its tools, options and rules.
+- A program's session (`send --stdin`) says what each line is: its first is a hello (the protocol's version, the app's
+  and the command line's versions, who holds the analyzer), each reply carries its request's `ref`, and each event its
+  name (`hold.wanted`, `analyzer.gone` with why, `analyzer.back`, `peak.appeared`, …), a number (`seq`) and a time
+  (`t`). Requests asked with a ref that don't use the analyzer's console (stopping a recording, `record`, `capture`,
+  `peaks`, `status`, `version`) run beside the commands after them, so making a GIF no longer holds up the analyzer's
+  next sweep; a screenshot takes its picture in order and waits for the screen's labels beside them.
+  [docs/SESSIONS.md](docs/SESSIONS.md) describes the whole protocol, and Python's `Session`
+  ([integrations/python](integrations/python), also inside the app) speaks it, with a stand-in for tests that need
+  neither the app nor an analyzer.
+- `tinysa-screen session -- COMMAND` runs a script in a session, the script's own calls part of it; in one,
+  `purpose`, `on-end`, `picture`, `hold` and `mark` change it. A session's connection to the app takes its
+  requests itself, as `send --stdin` does, so programs in any language can talk to the socket directly.
+- Holds a session can let go of and take back. `on-end` commands are sent however the session ends, the app quitting
+  too; quitting the app, or closing its window, while programs use the tinySA asks you first. Recordings left running
+  are saved. A pause the session left is undone (`menu 1`, never `resume`, which would start the max holds over).
+  Requests waiting for the analyzer say what for, and go on in the order they came; `session.closed` says how a session
+  ended, what it saved and what it sent. A recording's id is its session's own: another program can't stop or clear it.
+  `--show --close-after` closes the window again as the session ends, when it opened it.
+- With the window open, a session's reads go between the analyzer's sweeps over the live screen, the analyzer sweeping
+  on, so every sweep is in the window and its GIFs. On a tinySA Ultra sweeping 902–928 MHz with its waterfall on, that's
+  a read about every 1.0 s, against 1.4 s pausing for each. The reads the analyzer answers between sweeps (`data`,
+  `vbat`) are sent as a sweep's drawing begins, so none cuts a sweep short, and `data 2` gives that sweep's levels
+  whole, its `t0` and `t1` (on the `waitscan` before it too) when that sweep began and ended. Settings go the paused
+  way. A session holding the analyzer can turn the live screen off for its hold instead (`picture`, a picture every N
+  sweeps).
+- `tinysa-screen trace` streams each sweep's levels (JSON or CSV) with when it began and ended, and `missed` counts
+  any that went by unread. With `--peaks`, each sweep also has the peaks held from its levels. A recording while every
+  sweep's `data 2` is read lists its peaks from those exact levels (`"from": "data"`), and so does `peaks`:
+  frequencies to a sweep point, levels to 0.01 dB. A stream that fails before its first sweep ends with
+  `sweeps.ended` all the same, saying why (`code`). A session's program that doesn't take its sweeps in time loses
+  the oldest only past ten minutes' worth, and is told (`sweeps.dropped`).
+- `send`'s replies to `data`, `frequencies` and `scan` list their numbers (`values`), and a screenshot's reply has
+  the span it shows.
+- `send` has `--keep-going`, a setting read back gives its `value` (a value the analyzer can't take is `refused`), and
+  commands sent together go to the analyzer as one job. Requests that don't use the console (stopping a recording,
+  `peaks`, `status`) run beside it.
+- Captures go as a sweep's drawing begins, so they run between two sweeps: the one that brings the live screen back
+  after a hold with it off (with the first drawing that's a sweep's own, the live screen on first) and a
+  screenshot's (with the next drawing). Before, such a capture broke off the sweep under way, its first points going
+  into a max hold no read returned. With the live screen off for a holder, a picture comes after each of its sweeps, as
+  the sweep ends; one each so many seconds only when asked (`every`), since that breaks off the sweep under way.
+- The first read after a hold with the live screen off reads the first sweep after the `menu 1` that resumed the
+  analyzer. Before, when the live screen came back after the analyzer's redraw as it resumed, that sweep's drawing was
+  taken for one that might not be a sweep's, and the read went with the next: one sweep after the hold, its max hold
+  among it, went unread at most GIF starts. A read asked while that sweep is still being drawn (the program slow, the
+  Mac busy) gets it when there's time left to send it with the drawing (feature `first-sweep-read`).
+- A recording's and `peaks`' peaks come from the reads only when each sweep they show was read, counted sweep by
+  sweep. Otherwise they're the screen's, and `unread` says how many weren't read (feature `data-peaks-exact`). A
+  sweep's times are when its regions came, not when a busy Mac parsed them, and a sweep's drawing the Mac paused
+  reading in the middle is still one drawing, not two sweeps.
+- Reading the analyzer keeps up on a busy Mac, with the window out of sight. While the app holds the analyzer it tells
+  the Mac not to slow it down: with its window behind others, the display asleep or the screen locked, macOS held the
+  app's threads at a low priority from 30 s after it started, and with other work keeping the Mac busy the reading
+  fell behind (feature `no-app-nap`). The reading itself is lighter: a command's echo (which the analyzer's shell
+  drops while it draws) is looked for only where a region's name isn't whole, and the work on each picture (packing it
+  for GIFs and the last minute kept, the window's peak hold) is done beside the reading, in order. Held up all the
+  same, it reads all that's waiting before it parses it, and takes each sweep's drawing from where the analyzer begins
+  one, so sweeps that come back to back are counted one by one, and `unread` stays exact. A recording's and
+  `capture`'s replies count pictures let go when the Mac is far behind (`framesLetGo`, feature `frames-let-go`). A
+  read's reply that isn't numbers alone (text from among the screen's regions) is read again, never given as levels.
+- GIFs from the command line and other programs have everything the strip can say unless told otherwise (`--no-date`,
+  `--no-time`, and new `--no-elapsed`, `--no-progress`, `--no-speed-label`, or `--no-strip` for none of it), and tinySA
+  Screen's peaks held over the screen as the window holds them (`--no-peaks` turns them off). A line under the screen
+  says your words (`--caption TEXT`), or the session's purpose as it changes (`--caption-purpose`). `--scale 1|2` sets
+  the size (`--small` is 1, `--sharp` 2). A program's recording builds its peaks up for the whole recording
+  (`--peak-hold S` makes them fade), and its reply lists every peak it held, with when it came, its highest level and
+  when, and why one stopped being held. `record --seconds` has no upper limit, and past 256 MB of frames in memory a
+  long recording keeps the rest in a temporary file. Playing faster: `--speed`, `--fps` (`full`: every frame),
+  `--min-playing`.
+- Control-C stops a recording and saves it, one with a span of its own too, the span put back (`record --until-stopped`
+  records until then). Through the open app a second Control-C quits at once, the app still saving the GIF; with the
+  window closed a second saves it at once without waiting for the screen's labels, and a third quits. A program's
+  recording of hours writes its GIF as it's made, and keeps its peak hold's state only when it changes: seldom on a
+  quiet band held until cleared, but most sweeps with a fading hold (`--peak-hold`) or a busy band. A recording running
+  as the screen's size changes (another analyzer) ends there with what it has, saying why.
+- A recording's peaks say how they were judged: why one stopped being held (`"cleared"`, `"no longer a peak"`), the
+  clears, each peak's own `key` across events and the final list, and its segment. Replies with peaks say how the
+  screen's labels read (`labels`), and while they're unread give no peaks from the screen at all, rather than an empty
+  list (peaks from the analyzer's own levels need no labels). `peaks --follow --events` gives a line as a peak appears,
+  rises or leaves.
+- For scripts: `peaks --above L` (is the band quiet?) and `--until-above L` (wait for a signal); `wait --picture`;
+  `-o -` for the standard output, and the Save-to folder when there's no `--output`; `--dry-run`; `console`, the
+  analyzer's console in a terminal; `completions zsh`; `help COMMAND` for each command, and `help json` for the session
+  protocol. A command's `--name` is the program that ran it unless given (a script's own name, not its interpreter's).
+- A failure always has a code (`usage`, `unavailable`, `busy`, `held`, `keypad`, `refused`, `timeout`, `unanswered`,
+  `failed`, `unsupported`, `cancelled`), with `retry` when trying again can work and `field` when the request was wrong.
+  Requests are read strictly, a misspelt field named. The command line's errors start with the code, and it exits 3 for
+  "try again later". A waiting program hears a space every 10 s, so it gives up only on silence.
+- `status` says who has the analyzer and who's waiting for it, what the person at the window is doing, and the span as
+  last known. `version` lists features by names that stay the same from version to version, the Python module's folder,
+  and the command line's own version (`cli`). When the open app is another copy than the command line (an update
+  installed while it ran), any command says so, once.
 - For programs working alongside the app ([docs/INTEGRATION.md](docs/INTEGRATION.md)): a feeding program lends the
   analyzer to tinySA Screen as to any program, and can follow the window's choice of the analyzer's markers (`markers`
   in the feed folder, `"markers"` in its state.json). The Python helpers have `Feeder.lend_requested()`,
   `Feeder(markers=True)`, `markers_wanted()`, `markers_stamp()` and `markers_done()` (a feeder holding the analyzer
   again after a lend says "on" until `markers_done()`), and `example_feeder.py` lends and follows the choice, before
   its first picture after a lend too and again each time the window writes it.
+
+### For contributors
+
+- `scripts/live-check.py` checks reads over the live screen with no analyzer and no window, on a stand-in for the tinySA
+  Ultra's firmware (`scripts/standin-analyzer.py`), and `scripts/mcp-check.py` checks the MCP server the same way,
+  through a debug build's own session behind the control socket. Tests never put a window on the screen.
 
 ## 1.5.0 (2026-11-28)
 

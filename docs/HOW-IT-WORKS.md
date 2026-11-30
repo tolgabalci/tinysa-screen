@@ -176,15 +176,15 @@ costs no capture. Settings always go this way: a setting redraws the screen (a s
 reply would be lost among the regions.
 
 **Over the live screen.** A job that only reads goes with the live screen on and the analyzer sweeping, so the window
-and its GIFs keep every sweep. A sweep shows as a burst of regions over the graph, milliseconds apart, then a quiet
-of half a second or so while the analyzer measures the next. Regions left of the graph (the battery, the clock) don't
+and its GIFs keep every sweep. A sweep shows as a burst of regions over the graph, milliseconds apart, then a quiet of
+half a second or so while the analyzer measures the next. Regions left of the graph (the battery, the clock) don't
 count. A tinySA draws each sweep from the graph's first cell (on a tinySA Ultra the cell at (30, 0), in 186 of 186
-drawings on the bench), and a new sweep can't begin before it has been measured: so when the regions pause for 0.1 s
-or more but less than 0.9 of a measuring (as the last four gaps between drawings say), and the next region isn't that
-first cell, it's the same drawing still; after a longer pause too (5 s at most), while the drawing is under three
-quarters of a whole one (the first sweep after the live screen came back against its own whole size). That's the Mac held up reading the stream (busy), the analyzer waiting on USB
-meanwhile: under 8 busy loops the pauses inside a drawing were up to 0.48 s. Commands go two ways in firmware
-v1.4-333 (commit 347a1df):
+drawings logged), and a new sweep can't begin before it has been measured: so when the regions pause for 0.1 s or more
+but less than 0.9 of a measuring (as the last four gaps between drawings say), and the next region isn't that first
+cell, it's the same drawing still; after a longer pause too (5 s at most), while the drawing is under three quarters of
+a whole one (the first sweep after the live screen came back against its own whole size). That's the Mac held up reading
+the stream (busy), the analyzer waiting on USB meanwhile: under 8 busy loops the pauses inside a drawing were up to
+0.48 s. Commands go two ways in firmware v1.4-333 (commit 347a1df):
 - **Shell commands** (`status`, `marker`, `frequencies`, `version`) are answered at once by the shell thread, which
   outranks the drawing. They're sent in the quiet between drawings, so their reply never comes among the regions.
 - **Sweep-thread commands** (`data`, `vbat`, a setting read back) set a flag that breaks off the sweep then running
@@ -222,15 +222,15 @@ v1.4-333 (commit 347a1df):
   once after `refresh on`, and not from the graph's first cell, where a drawing seen from its start begins), only its
   rest is seen: a read's `t1` is when it began, worked out from the bytes of it not seen at the fastest rate a recent
   drawing came (with the live screen off, nothing held it up) and how big that first drawing was the last time it was
-  seen whole, but not before a measuring after the sweep began; its `t0` a measuring before that. One that
-  begins sooner is what the analyzer redraws as it resumes: on a tinySA Ultra with firmware v1.4-333 and the waterfall
-  on, the rest of the waterfall (25 to 36 KB) came 6 to 9 ms after a `refresh on` sent during it, and the first sweep's
-  own drawing (the whole graph, 287 KB) 0.75 to 0.86 s after `menu 1`, 0.6 s measured. That redraw isn't counted as a
-  sweep, and the next sweep began as it ended. Otherwise the first drawing carries no read or capture, and its size
-  isn't counted among the drawings': it can be the rest of a drawing under way. Under 1 KB, it isn't counted as a sweep
-  and its end isn't taken for a sweep's start. The measuring time is learned afresh after a setting that may change it
-  (a span other than the one set already, RBW, a sweep time, a menu other than `menu 1`). With no drawing in time (the analyzer paused), a capture goes
-  the paused way: there's no sweep under way to cut then.
+  seen whole, but not before a measuring after the sweep began; its `t0` a measuring before that. One that begins sooner
+  is what the analyzer redraws as it resumes: on a tinySA Ultra with firmware v1.4-333 and the waterfall on, the rest of
+  the waterfall (25 to 36 KB) came 6 to 9 ms after a `refresh on` sent during it, and the first sweep's own drawing (the
+  whole graph, 287 KB) 0.75 to 0.86 s after `menu 1`, 0.6 s measured. That redraw isn't counted as a sweep, and the next
+  sweep began as it ended. Otherwise the first drawing carries no read or capture, and its size isn't counted among the
+  drawings': it can be the rest of a drawing under way. Under 1 KB, it isn't counted as a sweep and its end isn't taken
+  for a sweep's start. The measuring time is learned afresh after a setting that may change it (a span other than the
+  one set already, RBW, a sweep time, a menu other than `menu 1`). With no drawing in time (the analyzer paused), a
+  capture goes the paused way: there's no sweep under way to cut then.
 - With the live screen off for a holder (`picture`), a picture comes after each sweep the holder runs, as that sweep
   ends (the analyzer paused then). A picture each so many seconds, asked for with `every`, breaks off the sweep under
   way when the analyzer sweeps: with no live screen, a sweep's end can't be waited for. Connecting takes one capture
@@ -280,12 +280,13 @@ no call runs ([MCP.md](MCP.md)).
 
 ## Bands
 
-A band is two commands, `sweep start <Hz>` and `sweep stop <Hz>`, sent with the live screen paused for a moment (`refresh
-off`, the commands, a whole capture, `refresh on`), and `sweep` before and after to read the span. They go one at a time
-in the order that keeps start below stop: the analyzer takes a start above the old stop as a zero span (start and stop
-meet), and switching to a zero span resets its sweep time. The firmware's own two-number form, `sweep <start> <stop>`,
-always sets start first, so it can do that when going up in frequency. `sweep` itself makes the analyzer cut its
-current sweep short, so the app reads the span only when a band is chosen, never to keep the menu up to date.
+A band is two commands, `sweep start <Hz>` and `sweep stop <Hz>`, sent with the live screen paused for a moment
+(`refresh off`, the commands, a whole capture, `refresh on`), and `sweep` before and after to read the span. They go one
+at a time in the order that keeps start below stop: the analyzer takes a start above the old stop as a zero span (start
+and stop meet), and switching to a zero span resets its sweep time. The firmware's own two-number form,
+`sweep <start> <stop>`, always sets start first, so it can do that when going up in frequency. `sweep` itself makes the
+analyzer cut its current sweep short, so the app reads the span only when a band is chosen, never to keep the menu up to
+date.
 
 The Band menu is the user's band list (`BandList` in the defaults' `bandList`): bands and lines between groups, the
 built-in groups to start with, after any bands saved by earlier versions (`savedBands`, read once).
@@ -363,25 +364,25 @@ analyzer cut its sweep short, and a feeding program's pictures are all there is 
   The recorder keeps the hold's changes with the frames (and always the latest, so a recording knows it from its start),
   and each moment of a GIF draws the hold as it was then.
 - **Where labels go** (`PeakLabels`, the same for the window and for pictures): each label's spots around its peak are
-  priced once. Right above its top and centred on it costs nothing; centred higher with an arrow straight down costs
-  100 and half the arrow's length; shifted with its peak still under it, 150; shifted further with an arrow, 200 and
-  its length (four to six times that for a shallow arrow); beside the peak, 300 or 400; below it, 600. Each column of
-  the held line a label covers adds 2. A label right by its peak needs no arrow unless another peak's top is right by
-  it too, or, for one beside its peak, right under it: there it would read as that peak's label, labeled or not (the
-  held line's other peaks, `PeakHold.unlabelled`, the same 6 dB tall as those labeled). No label covers a peak's top,
-  labeled or not. An arrow is at least 5 times the gap a label keeps from its peak, so its line shows as well as its
-  head, and passes by no other labeled peak's top. An arrow starts at the middle of the label's edge facing the peak: its bottom for a
-  label above the peak, its top for one below, the side for one beside it. Labels are placed in groups of neighbours
-  (peaks closer than their labels' widths): up to four in every order, more in a few likely ones (the order given,
-  oldest peak first, the tallest first, across either way), the cheapest arrangement kept, where every label stays a
-  margin clear of the others and of their arrows, and no arrow crosses another or passes behind a label. Pairs of
-  neighbours are then tried together (twin peaks do better side by side, each with a short arrow). A crowd that still
+  priced once. Right above its top and centred on it costs nothing; centred higher with an arrow straight down costs 100
+  and half the arrow's length; shifted with its peak still under it, 150; shifted further with an arrow, 200 and its
+  length (four to six times that for a shallow arrow); beside the peak, 300 or 400; below it, 600. Each column of the
+  held line a label covers adds 2. A label right by its peak needs no arrow unless another peak's top is right by it
+  too, or, for one beside its peak, right under it: there it would read as that peak's label, labeled or not (the held
+  line's other peaks, `PeakHold.unlabelled`, the same 6 dB tall as those labeled). No label covers a peak's top, labeled
+  or not. An arrow is at least 5 times the gap a label keeps from its peak, so its line shows as well as its head, and
+  passes by no other labeled peak's top. An arrow starts at the middle of the label's edge facing the peak: its bottom
+  for a label above the peak, its top for one below, the side for one beside it. Labels are placed in groups of
+  neighbours (peaks closer than their labels' widths): up to four in every order, more in a few likely ones (the order
+  given, oldest peak first, the tallest first, across either way), the cheapest arrangement kept, where every label
+  stays a margin clear of the others and of their arrows, and no arrow crosses another or passes behind a label. Pairs
+  of neighbours are then tried together (twin peaks do better side by side, each with a short arrow). A crowd that still
   leaves a label without a clear spot is settled by moving it where it blocks the fewest others and moving those next;
-  failing that, its labels go in a row in the order of their peaks across, where no two arrows can cross. Last
-  frame's places (`LabelMemory`, by peak number while the peak is within three columns of where it was) are tried
-  first and priced 80 lower, so a label stays put unless a new peak needs the room or a clearly better spot opens up.
-  About 7 ms a frame in the app as built, 20 at most in a busy RFID inventory. The labels' edges and the arrows are in
-  a colour of their own, orange unless chosen otherwise, so neither is taken for the held line.
+  failing that, its labels go in a row in the order of their peaks across, where no two arrows can cross. Last frame's
+  places (`LabelMemory`, by peak number while the peak is within three columns of where it was) are tried first and
+  priced 80 lower, so a label stays put unless a new peak needs the room or a clearly better spot opens up. About 7 ms a
+  frame in the app as built, 20 at most in a busy RFID inventory. The labels' edges and the arrows are in a colour of
+  their own, orange unless chosen otherwise, so neither is taken for the held line.
 - **A GIF's hold** (`Clip.peaksReplayed`): the recording's frames replayed through a hold of their own, with one period
   for the whole GIF (the editor's Hold each level: the window's when the recording stopped, unless changed). With New
   peak capture, it starts empty at the GIF's first frame, the frame showing then taken as coming in then; without, it
@@ -426,9 +427,10 @@ analyzer cut its sweep short, and a feeding program's pictures are all there is 
 ## The app's look
 
 The app keeps macOS 13's look on macOS 26 and later: macOS draws an app the way of the SDK it says it was built with,
-Liquid Glass from 26's on, and from macOS 27 an app built with a newer SDK can't opt out (`UIDesignRequiresCompatibility`
-is ignored). So `scripts/build-app.sh` writes macOS 13's SDK, the oldest macOS the app runs on, into the app
-(`vtool -set-build-version`), and stops if either architecture says otherwise. Builds said so until 1.4.0 by accident:
+Liquid Glass from 26's on, and from macOS 27 an app built with a newer SDK can't opt out
+(`UIDesignRequiresCompatibility` is ignored). So `scripts/build-app.sh` writes macOS 13's SDK, the oldest macOS the app
+runs on, into the app (`vtool -set-build-version`), and stops if either architecture says otherwise. Builds said so
+until 1.4.0 by accident:
 SwiftPM's build engine links without naming the SDK, and clang then writes the deployment target as the SDK's version.
 
 That look leaves a bordered toolbar button's words grey with the window in front too, whatever colour they're given,

@@ -139,15 +139,14 @@ first (without the focus), and through it the text recognition is ready and labe
 - `segment`, the clears before it, and `since`, when its segment began;
 - `key`, its own name, the same in every event about it and in the list at the end.
 
-`from` says where the levels came from: `"screen"` (read from the picture), or `"data"`, the analyzer's own levels.
-A recording's peaks come from the levels when each sweep it shows (each sweep drawn after it began and by its end) had
-its `data 2` read, by its session or another (a session reading `waitscan 1` and `data 2` in a loop), and so do
-`peaks`' over its seconds: their frequencies are exact to a sweep point and their levels to a hundredth of a dB, and
-the GIF's labels are still the screen's. When sweeps were read but not each one, `unread` says how many it shows that
-weren't, and its peaks are the screen's (a note says so too); with each one read, `unread` is 0.
-`trace --peaks` gives them from the levels too.
-`clears` lists when the peaks were cleared, and `resolution` how finely they resolve frequencies and levels (a column
-and a row of the graph; with `"data"`, a sweep point and 0.01 dB).
+`from` says where the levels came from: `"screen"` (read from the picture), or `"data"`, the analyzer's own levels. A
+recording's peaks come from the levels when each sweep it shows (each sweep drawn after it began and by its end) had its
+`data 2` read, by its session or another (a session reading `waitscan 1` and `data 2` in a loop), and so do `peaks`'
+over its seconds: their frequencies are exact to a sweep point and their levels to a hundredth of a dB, and the GIF's
+labels are still the screen's. When sweeps were read but not each one, `unread` says how many it shows that weren't, and
+its peaks are the screen's (a note says so too); with each one read, `unread` is 0. `trace --peaks` gives them from the
+levels too. `clears` lists when the peaks were cleared, and `resolution` how finely they resolve frequencies and levels
+(a column and a row of the graph; with `"data"`, a sweep point and 0.01 dB).
 
 ## Sweeps
 
@@ -403,7 +402,7 @@ version, so a program looks for the one it needs rather than a version number. W
 | `send-values` | `send`'s replies to `data`, `frequencies` and `scan` list their numbers (`values`; `columns` for `scan`) |
 | `sweeps-dropped` | sweeps a session's program doesn't take in time are dropped only past ten minutes' worth, and said (`sweeps.dropped`) |
 | `record-stop-line` | a `record` stops early when the line `stop` comes on its connection: its GIF saved, its span put back, its reply saying where it stopped |
-| `first-sweep-read` | after a holder's quiet bracket, the first read over the live screen reads the first sweep after the `menu 1` that resumed the analyzer, also when asked while that sweep is drawn |
+| `first-sweep-read` | after a hold with the live screen off, the first read over the live screen reads the first sweep after the `menu 1` that resumed the analyzer, also when asked while that sweep is drawn |
 | `data-peaks-exact` | a recording's and `peaks`' peaks come from the reads only when each sweep they show was read; `unread` says how many weren't |
 | `frames-let-go` | a recording's and `capture`'s replies count the pictures let go over their seconds (`framesLetGo`), the Mac far behind |
 | `no-app-nap` | while the app holds the analyzer, the Mac doesn't slow it down when its window can't be seen (behind others, the display asleep, the screen locked) |

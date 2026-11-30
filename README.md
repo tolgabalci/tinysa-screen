@@ -131,6 +131,8 @@ by hand, since it switches the analyzer's live screen off as it quits.
 | View › Actual Size, Double Size, Triple Size | ⌘1, ⌘2, ⌘3 | The window at one, two or three of the Mac's points per analyzer pixel |
 | View › Control the tinySA by Clicking | ⌘K | Clicks become taps on the analyzer (on by default) |
 | View › Back to the tinySA's Main Screen | Esc | Closes what's open on the analyzer's screen |
+| View › Take the tinySA Back… | | Asks the program working through tinySA Screen to let go of the analyzer, and a minute later can end its hold ([Working with other programs](#working-with-other-programs)) |
+| View › Keep the tinySA to Myself | | Programs' changes to the analyzer wait until you turn it off; what only looks at it goes on |
 | View › Pointer | ⌘L | A red dot follows the mouse over the picture ([Presenting](#presenting)) |
 | View › Pen | ⌘D | Draw on the picture; strokes fade after a few seconds |
 | View › Peak Hold | ⌥⌘P | The peak hold over the picture ([Peak hold](#peak-hold)) |
@@ -293,15 +295,15 @@ airband, marine VHF, the 2 m and 70 cm amateur bands, 433 MHz, 868 MHz (Europe) 
 RFID, 2.4 GHz and 5 GHz Wi-Fi, cellular 700–900 MHz, ADS-B and GPS. **Back to** returns to the span the analyzer had
 before the first band you chose.
 
-**Custom Span** (or a click on the start or stop frequency under the analyzer's graph) shows the analyzer's whole range as a
-chart of the bands in it, from AM radio to Wi-Fi, colored by what they're for: broadcast, aviation, marine, amateur,
-ISM and RFID, cellular, navigation, Wi-Fi, two-way radio and science. Point at a band to read what uses it. The span
-sits between two yellow handles, as in the GIF editor; drag them, and each one snaps to the edge of a band it nears
+**Custom Span** (or a click on the start or stop frequency under the analyzer's graph) shows the analyzer's whole range
+as a chart of the bands in it, from AM radio to Wi-Fi, colored by what they're for: broadcast, aviation, marine,
+amateur, ISM and RFID, cellular, navigation, Wi-Fi, two-way radio and science. Point at a band to read what uses it. The
+span sits between two yellow handles, as in the GIF editor; drag them, and each one snaps to the edge of a band it nears
 and lets go once you drag on past. Hold ⌘ or ⌥ as you drag to place a handle anywhere, without snapping. Drag between
 the handles to move the span whole, or click a band to take it. **Width** buttons make the span 1 MHz to 2 GHz wide
-around its center, in one click. Below the chart, the span's start and stop, or its center and width: drag a box left
-or right to change it (⇧ faster, ⌥ finer), or click it and type. A number alone is GHz under 10 and MHz from 10 (`2.4`
-is 2.4 GHz, `915` is 915 MHz); kHz only when you write it (`100 kHz`).
+around its center, in one click. Below the chart, the span's start and stop, or its center and width: drag a box left or
+right to change it (⇧ faster, ⌥ finer), or click it and type. A number alone is GHz under 10 and MHz from 10 (`2.4` is
+2.4 GHz, `915` is 915 MHz); kHz only when you write it (`100 kHz`).
 
 The bar along the top is the analyzer's whole range, and its white box is the part the chart below shows: drag the box
 along, or click elsewhere on the bar. Pinch or scroll on the chart to zoom in and out, and drag outside the yellow span

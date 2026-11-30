@@ -241,13 +241,13 @@ averages over.
 screen: `waitscan`, `data`, `frequencies`, `status`, `vbat`, and a setting read back with the command alone (`rbw`,
 `sweep`). The window and its GIFs then get every sweep, and `waitscan N` is answered from the sweeps drawn: nothing is
 sent, so the analyzer keeps sweeping. The reads the analyzer answers between sweeps (`data`, `vbat`, a setting read
-back) are sent just as a sweep's drawing begins: they run before the next sweep starts, so none cuts a sweep short,
-and `data` gives that sweep's levels whole. In `waitscan 1` then `data 2`, both replies' `t0` and `t1` are the sweep
-read: when it began and when it ended (Python's `Sweep` has them). Asked while the first sweep since the live screen
-came back is still being drawn, the read gets that sweep when there's time left to send it with its drawing, the next
-one otherwise. A read the Mac was too far behind on the stream to send with a drawing goes with the next one, with that
-sweep's times. A job with any setting in it goes the paused
-way, the live screen off around it. A setting redraws the screen, and its reply would be lost among the drawing. So:
+back) are sent just as a sweep's drawing begins: they run before the next sweep starts, so none cuts a sweep short, and
+`data` gives that sweep's levels whole. In `waitscan 1` then `data 2`, both replies' `t0` and `t1` are the sweep read:
+when it began and when it ended (Python's `Sweep` has them). Asked while the first sweep since the live screen came back
+is still being drawn, the read gets that sweep when there's time left to send it with its drawing, the next one
+otherwise. A read the Mac was too far behind on the stream to send with a drawing goes with the next one, with that
+sweep's times. A job with any setting in it goes the paused way, the live screen off around it. A setting redraws the
+screen, and its reply would be lost among the drawing. So:
 - Send the settings as a job of their own, and the sweeps (`waitscan 1`, `data 2`) as others.
 - A `waitscan` in the same job as a setting is sent to the analyzer, which then stays paused, as the firmware leaves
   it. The session's later commands go the paused way too, with a picture at its rate, until the analyzer sweeps again
@@ -276,7 +276,7 @@ after `end` in the input is read. The command line exits 0 once it has the line.
 | `reason` | How it ended | Exit status |
 |---|---|---|
 | `ended` | The program ended it, with `end` or the input's end. | 0 |
-| `gone` | The program went away without ending it. Its recordings are saved and its end commands sent all the same. | — |
+| `gone` | The program went away without ending it. Its recordings are saved and its end commands sent all the same. | None |
 | `app-quit` | The app quit. Quitting asks the person first while programs use the tinySA. | 1, at once |
 | `app-gone` | The app went away without a word (said by the command line). | 1 |
 | `interrupted` | Control-C, or another signal. Its recordings are saved first. | 130 (128 plus the signal) |

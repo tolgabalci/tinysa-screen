@@ -56,10 +56,10 @@ A program that needs the analyzer writes one line to `~/.tinysa-busy`: its proce
 ```
 
 Within half a second (a second or two if it was just connecting) tinySA Screen releases any tap in progress, turns the
-analyzer's live screen off, closes its USB port and says in its window who has the analyzer. Open the port once it is free (opening fails with "Resource busy" until then: try again every
-few tenths of a second). When you're done, close the port and remove the file: tinySA Screen takes the analyzer back
-within half a second. If your program ends without removing the file, tinySA Screen notices that the process is gone
-and takes the analyzer back anyway.
+analyzer's live screen off, closes its USB port and says in its window who has the analyzer. Open the port once it is
+free (opening fails with "Resource busy" until then: try again every few tenths of a second). When you're done, close
+the port and remove the file: tinySA Screen takes the analyzer back within half a second. If your program ends without
+removing the file, tinySA Screen notices that the process is gone and takes the analyzer back anyway.
 
 ```python
 from tinysa_screen import borrow
@@ -204,21 +204,20 @@ with Feeder('Band Monitor', taps=True) as feeder:
 
 ### Lending the analyzer to tinySA Screen
 
-tinySA Screen sets a span (the Band menu, Custom Span's Set Span on tinySA, `tinysa-screen sweep`) by borrowing the analyzer from you
-for a few seconds, the way any program [borrows](#borrowing) it. The same goes for the analyzer's own markers, if you
-don't follow the window's choice of them ([below](#the-analyzers-markers)), or if markers still show 3 seconds after
-the window chose its own peaks while you say `"off"`. It writes its note to `~/.tinysa-busy`
-("PID tinySA Screen"), created only where no other program's note stands, and waits for another running program's
-note to go first. Lend it as you would to anyone:
+tinySA Screen sets a span (the Band menu, Custom Span's Set Span on tinySA, `tinysa-screen sweep`) by borrowing the
+analyzer from you for a few seconds, the way any program [borrows](#borrowing) it. The same goes for the analyzer's own
+markers, if you don't follow the window's choice of them ([below](#the-analyzers-markers)), or if markers still show
+3 seconds after the window chose its own peaks while you say `"off"`. It writes its note to `~/.tinysa-busy` ("PID
+tinySA Screen"), created only where no other program's note stands, and waits for another running program's note to go
+first. Lend it as you would to anyone:
 
 1. Release a touch you were given, and close a number keypad you know is open (tap its erase key): the analyzer
    refuses a span while one is. tinySA Screen finds one you didn't close and says so (`example_feeder.py` leaves that
    to it).
 2. Stop the live screen, say `"state": "lent", "program": "tinySA Screen"`, and close the port.
-3. tinySA Screen opens the port, retrying while you finish: the one you had open as it asked (with more than one
-   tinySA on USB it tells yours by that, and opens none when it can't; when yours is an original tinySA it doesn't ask
-   at all). It sets the span, shows the analyzer in
-   its window for about a second, closes the port and removes its note.
+3. tinySA Screen opens the port, retrying while you finish: the one you had open as it asked (with more than one tinySA
+   on USB it tells yours by that, and opens none when it can't; when yours is an original tinySA it doesn't ask at all).
+   It sets the span, shows the analyzer in its window for about a second, closes the port and removes its note.
 4. Take the analyzer back, and read its span again: keep the one it set.
 
 tinySA Screen waits up to 10 seconds for you to lend the analyzer, and gives it back within 30 seconds at most. If a
@@ -267,12 +266,13 @@ it in one command, with the app open or not:
 tinysa-screen record --seconds 30 --output /tmp/band.gif --name my-script --json
 ```
 
-With the app open, the command line asks the app through its control socket, `~/Library/Caches/tinySA Screen/control.sock`
-(this user only): one line of JSON in, one line of JSON back. A session keeps its connection instead, its requests,
-replies and events all on it ([SESSIONS.md](SESSIONS.md#on-the-control-socket)). Recordings work on whatever the window shows, the analyzer
-over USB or a feeding program's pictures, and the window's subtitle says who is recording. Requests, replies and the rest
-are in [COMMAND-LINE.md](COMMAND-LINE.md); in Python, `ask('record', seconds=30, output='/tmp/band.gif')`; in Swift,
-the package's `TinySAKit` library (`ControlClient`).
+With the app open, the command line asks the app through its control socket,
+`~/Library/Caches/tinySA Screen/control.sock` (this user only): one line of JSON in, one line of JSON back. A session
+keeps its connection instead, its requests, replies and events all on it
+([SESSIONS.md](SESSIONS.md#on-the-control-socket)). Recordings work on whatever the window shows, the analyzer over USB
+or a feeding program's pictures, and the window's subtitle says who is recording. Requests, replies and the rest are in
+[COMMAND-LINE.md](COMMAND-LINE.md); in Python, `ask('record', seconds=30, output='/tmp/band.gif')`; in Swift, the
+package's `TinySAKit` library (`ControlClient`).
 
 ## Which program has the analyzer
 
