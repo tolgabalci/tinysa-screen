@@ -86,8 +86,12 @@ struct RecordingEditor: View {
       GeometryReader { area in
         Group {
           if arrangement == .below {
+            // The picture's room only as tall as the picture, so that the choices come right under it.
+            let rows = CGFloat(screen.height + captionRows)
+            let fit = min(area.size.width / CGFloat(screen.width), (area.size.height - belowHeight - 20) / rows)
             VStack(alignment: .leading, spacing: 20) {
               preview
+                .frame(height: max(rows * Self.crisp(max(fit, 0), displayScale: displayScale), 1))
               below
                 .fixedSize(horizontal: false, vertical: true)
                 .background(
@@ -96,6 +100,7 @@ struct RecordingEditor: View {
                       .onAppear { belowHeight = block.size.height }
                       .onChange(of: block.size.height) { belowHeight = $0 }
                   })
+              Spacer(minLength: 0)
             }
           } else {
             HStack(alignment: .top, spacing: 20) {
@@ -193,19 +198,22 @@ struct RecordingEditor: View {
   /// The choices put where the picture is largest, in the room for both.
   private func arrange(_ area: CGSize) {
     let pixels = CGSize(width: screen.width, height: screen.height + captionRows)
-    let wanted = Self.arrangement(for: area, screen: pixels, below: belowHeight)
+    let wanted = Self.arrangement(
+      for: area, screen: pixels, below: belowHeight, largest: 4 / max(displayScale, 1))
     if wanted != arrangement { arrangement = wanted }
   }
 
   /// Where the choices go in `area` (the room for the picture and them) for a screen of `screen` pixels, its strip
-  /// included, with the choices `below` tall under the picture: under it where that shows the picture a twentieth
-  /// larger or more than beside it (a window taller than it's wide); else beside it, in two columns where those don't
-  /// make the picture smaller than one does.
-  static func arrangement(for area: CGSize, screen: CGSize, below: CGFloat) -> Arrangement {
+  /// included, with the choices `below` tall under the picture and the picture at most `largest` points a pixel: under
+  /// it where that shows the picture a twentieth larger or more than beside it (a window taller than it's wide); else
+  /// beside it, in two columns where those don't make the picture smaller than one does.
+  static func arrangement(
+    for area: CGSize, screen: CGSize, below: CGFloat, largest: CGFloat = .infinity
+  ) -> Arrangement {
     guard screen.width > 0, screen.height > 0 else { return .beside }
     let byHeight = area.height / screen.height
-    let beside = min((area.width - Self.side - 20) / screen.width, byHeight)
-    let under = min(area.width / screen.width, (area.height - below - 20) / screen.height)
+    let beside = min((area.width - Self.side - 20) / screen.width, byHeight, largest)
+    let under = min(area.width / screen.width, (area.height - below - 20) / screen.height, largest)
     if under > beside * 1.05 { return .below }
     return (area.width - Self.wideSide - 20) / screen.width >= byHeight ? .besideInTwo : .beside
   }

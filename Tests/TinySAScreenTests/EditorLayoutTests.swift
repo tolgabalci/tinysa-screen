@@ -31,6 +31,16 @@ final class EditorLayoutTests: XCTestCase {
     XCTAssertEqual(RecordingEditor.arrangement(for: CGSize(width: 1133, height: 1150), screen: .zero, below: 260), .beside)
   }
 
+  func testNotUnderWhereThePictureIsAsLargeAsItGoesEitherWay() {
+    // On a Retina display the picture is two points a pixel at most.
+    XCTAssertEqual(
+      RecordingEditor.arrangement(for: CGSize(width: 1133, height: 1150), screen: ultra, below: 260, largest: 2), .below,
+      "1.8 beside, 2 under")
+    XCTAssertEqual(
+      RecordingEditor.arrangement(for: CGSize(width: 2000, height: 2000), screen: ultra, below: 260, largest: 2), .beside,
+      "2 either way")
+  }
+
   func testTheHeaderSaysHowToTrimInEditorsWords() {
     let words = RecordingEditor.howToTrim
     for term in ["yellow handles", "trim", "playhead", "In or Out point", "←", "→"] {
