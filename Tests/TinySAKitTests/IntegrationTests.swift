@@ -984,7 +984,11 @@ final class IntegrationTests: XCTestCase {
     let first = try XCTUnwrap(events.first { $0.event == "peaks.changed" })
     XCTAssertEqual(first.labels, "reading")
     XCTAssertNil(first.peaks, "unknown, not none")
-    XCTAssertTrue(events.allSatisfy { $0.peaks != nil || $0.labels == "reading" || $0.event == "peaks.ended" })
+    // Before the labels are read, each says why there are no peaks: still reading them, or not able to.
+    XCTAssertTrue(
+      events.allSatisfy {
+        $0.peaks != nil || $0.labels == "reading" || $0.labels == "unreadable" || $0.event == "peaks.ended"
+      }, "\(events.map { ($0.event ?? "", $0.labels ?? "", $0.peaks?.count ?? -1) })")
     Thread.sleep(forTimeInterval: 1)
     XCTAssertEqual(automation.events(for: id).filter { $0.ref == "f" }, [], "followed no more")
   }
