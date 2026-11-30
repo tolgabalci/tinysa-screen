@@ -176,13 +176,24 @@ count. Commands go two ways in firmware v1.4-333 (commit 347a1df):
 - `waitscan 1` then `data 2` in one job: the read goes with the drawing of the sweep waited for, and both replies'
   `t0` and `t1` are that sweep's own, from when it began (the drawing before it ended) to when it ended (its drawing
   began). When the read went with a later drawing, the times are that sweep's.
-- When the live screen comes back (after a screenshot, a job the paused way, a hold with it off), a whole capture comes
-  first and `refresh on` right after it. The analyzer runs the capture in its sweep thread, breaking off the sweep under
-  way, and sweeps afresh once the capture is sent: the first sweep's drawing came 0.57 s after `refresh on`, a whole
-  sweep's measuring. That sweep began as the capture ended. The first drawing after `refresh on` carries no read, and
-  its size isn't counted among the drawings': it can be the rest of a drawing under way, or a few regions of the graph
-  the analyzer redraws as the live screen comes on (88 bytes, 30 ms after `refresh on`), which aren't a sweep's. Under
-  1 KB, it isn't counted as a sweep and its end isn't taken for a sweep's start.
+- A whole capture (`capture rle`) goes the same way, as a sweep's drawing begins. The analyzer runs it in its sweep
+  thread: sent while a sweep is measured, it would break that sweep off, the sweep's first points already in the traces
+  (a max hold's among them) and in no read. Sent as a drawing begins, it runs after that drawing, before the next
+  sweep measures anything, and its whole screen comes in the stream after the drawing's regions (found by its header),
+  then its prompt. A screenshot's capture goes with the next drawing.
+- When the live screen comes back (after a job the paused way, a hold with it off), `refresh on` goes first, and the
+  capture that makes the copy whole again goes with the second drawing; until it comes, the copy is the screen as last
+  seen with what's drawn since. The first drawing after `refresh on` carries no read or capture, and its size isn't
+  counted among the drawings': it can be the rest of a drawing under way, or a few regions of the graph the analyzer
+  redraws as the live screen comes on (88 bytes, 30 ms after `refresh on`), which aren't a sweep's. Under 1 KB, it isn't
+  counted as a sweep and its end isn't taken for a sweep's start. The sweep under way when the live screen came back
+  began as the last command of the sweep thread ended (a resume, a read or a setting the paused way): on a tinySA Ultra
+  the first drawing after such a command came a whole sweep's measuring later, 0.57 s. With no drawing in time (the
+  analyzer paused), a capture goes the paused way: there's no sweep under way to cut then.
+- With the live screen off for a holder (`picture`), a picture comes after each sweep the holder runs, as that sweep
+  ends (the analyzer paused then). A picture each so many seconds, asked for with `every`, breaks off the sweep under
+  way when the analyzer sweeps: with no live screen, a sweep's end can't be waited for. Connecting takes one capture
+  before the live screen comes on (there's no picture yet), which breaks off the sweep then under way.
 - The shell echoes each character at once, but not while its USB output is full of a drawing: on a tinySA Ultra with
   firmware v1.4-333, a read sent as a drawing began came back with no echo at all, its reply once the drawing was over
   (0.27 s and 165 KB of a drawing with the waterfall later), then the prompt. So the reply is the text from the moment

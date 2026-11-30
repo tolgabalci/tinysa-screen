@@ -6,7 +6,7 @@ import Foundation
 /// width × height of them for `bulk`, high byte first) and the prompt "ch> ".
 ///
 /// `feed` takes the bytes as they come, in pieces of any size, and hands out each region and each run of text between
-/// them. A header that doesn't fit the screen, or a region not followed by the prompt (a command's echo can land inside
+/// them, and a whole screen a capture sent over the live screen gives (`expectsCapture`). A header that doesn't fit the screen, or a region not followed by the prompt (a command's echo can land inside
 /// one), is skipped: the analyzer redraws that part of its screen soon enough.
 public struct ScreenStream {
   public enum Event: Equatable {
@@ -14,6 +14,9 @@ public struct ScreenStream {
     case bulk(x: Int, y: Int, width: Int, height: Int, pixels: ArraySlice<UInt8>)
     /// Echoes, replies and prompts between regions.
     case text(String)
+    /// The whole screen (`capture rle`, packed) a capture sent as a drawing began gives after that drawing's regions,
+    /// its prompt taken with it (`expectsCapture`).
+    case capture([UInt8])
   }
 
   public let size: ScreenSize
@@ -33,6 +36,9 @@ public struct ScreenStream {
   /// The shell's prompt expected among the regions: a reply read over the live screen, its prompt still to come (the
   /// shell prints it, perhaps in the middle of a region).
   public var expectsPrompt = false
+  /// A capture expected among the regions (`capture rle` sent as a drawing began: it runs after the drawing): its
+  /// whole screen, found by its header where a region or text would be, comes as one event, then this is false again.
+  public var expectsCapture = false
   /// Regions put back whole by taking pieces of an echo, or a prompt, out of them (for a session's log).
   public private(set) var piecesTaken = 0
   /// An echo taken out of a region, and where it was: it comes as text when the stream gets there.
@@ -70,6 +76,13 @@ public struct ScreenStream {
       return .text(echo.text)
     }
     while start < buffer.count {
+      if expectsCapture {
+        switch takeCapture() {
+        case let .event(event): return event
+        case .waiting: return nil
+        case .none: break
+        }
+      }
       switch echoInName() {
       case .taken: continue
       case .waiting: return nil
@@ -156,6 +169,29 @@ public struct ScreenStream {
       return .bulk(x: x, y: y, width: width, height: height, pixels: body)
     }
     return nil
+  }
+
+  private enum CaptureTaken {
+    case event(Event)
+    case waiting
+    case none
+  }
+
+  /// The expected capture's whole screen, if it starts before the next region: the text before it first, then the
+  /// capture once all of it (and its prompt) has come.
+  private mutating func takeCapture() -> CaptureTaken {
+    let header = Capture.header(for: size)
+    let region = findHeader(from: start) ?? buffer.count
+    guard let at = buffer[start..<region].firstRange(of: header)?.lowerBound else { return .none }
+    if at > start { return .event(text(upTo: at)) }  // an echo, a prompt before it
+    guard let length = Capture.length(of: buffer[at...], size: size) else { return .waiting }
+    guard buffer.count >= at + length + Self.prompt.count else { return .waiting }
+    let body = Array(buffer[at..<(at + length)])
+    start = at + length
+    if buffer[start..<(start + Self.prompt.count)].elementsEqual(Self.prompt) { start += Self.prompt.count }
+    expectsCapture = false
+    resynchronizing = false
+    return .event(.capture(body))
   }
 
   private func int16(at i: Int) -> Int {
@@ -423,11 +459,13 @@ public struct ScreenStream {
     resynchronizing = true
   }
 
-  /// How many bytes at the end could be the start of a header ("fill\r\n", "bulk\r\n"), to wait for the rest.
+  /// How many bytes at the end could be the start of a header ("fill\r\n", "bulk\r\n", or an expected capture's),
+  /// to wait for the rest.
   private func headerPrefixTail() -> Int {
-    for length in stride(from: min(Self.fill.count - 1, buffer.count - start), through: 1, by: -1) {
+    let capture = expectsCapture ? Capture.header(for: size) : []
+    for length in stride(from: min(max(Self.fill.count, capture.count) - 1, buffer.count - start), through: 1, by: -1) {
       let tail = buffer[(buffer.count - length)...]
-      if Self.fill.starts(with: tail) || Self.bulk.starts(with: tail) { return length }
+      if Self.fill.starts(with: tail) || Self.bulk.starts(with: tail) || capture.starts(with: tail) { return length }
     }
     return 0
   }
@@ -439,6 +477,7 @@ extension Framebuffer {
     switch event {
     case let .fill(x, y, width, height, color): fill(x: x, y: y, width: width, height: height, color: color)
     case let .bulk(x, y, width, height, pixels): bulk(x: x, y: y, width: width, height: height, pixels: pixels)
+    case let .capture(bytes): try? Capture.apply(Data(bytes), to: self)
     case .text: break
     }
   }

@@ -42,6 +42,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   the oldest only past ten minutes' worth, and is told (`sweeps.dropped`).
 - `send`'s replies to `data`, `frequencies` and `scan` list their numbers (`values`), and a screenshot's reply has
   the span it shows.
+- Captures go as a sweep's drawing begins, so they run between two sweeps: the one that brings the live screen back
+  after a holder's quiet bracket (with its second drawing, the live screen on first) and a screenshot's (with the next
+  drawing). Before, such a capture broke off the sweep under way, its first points going into a max hold no read
+  returned. With the live screen off for a holder, a picture comes after each of its sweeps, as the sweep ends; one
+  each so many seconds only when asked (`every`), since that breaks off the sweep under way.
 - `tinysa-screen mcp` is an MCP server for AI agents: status, screenshots, the span, peaks, recordings, sweeps, and
   (when allowed) console commands and a hold, each through the app, the person first. A change waits 30 s at most
   while the person keeps the analyzer, then fails (`held`); a hold is let go at once when the person asks for the

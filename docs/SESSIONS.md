@@ -80,7 +80,10 @@ The requests are those of the command line and the control socket ([COMMAND-LINE
 - `purpose`: what the session is for now, shown in the window.
 - `on-end`: console commands sent when it ends, however it ends.
 - `hold`: take the hold, or let go of it.
-- `picture`: the live screen off for the hold (`live` false, a picture every `sweeps` or `every` seconds), or on again.
+- `picture`: the live screen off for the hold (`live` false), or on again. With it off, a picture comes after each
+  sweep the session runs (`sweeps` says how many), taken as that sweep ends, the analyzer paused. A picture every
+  `every` seconds, while the analyzer sweeps, breaks off the sweep under way (with no live screen, a sweep's end can't
+  be waited for), so it's only taken when asked.
 - `mark`: a note (`text`) in the session's recordings running now, listed in each one's reply and its GIF's comment.
 - `peaks` with `follow`, and `trace`: the peaks, or each sweep's levels, as events.
 - `end`: end the session.

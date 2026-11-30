@@ -203,12 +203,9 @@ def judge_reads(standin: StandIn, reads: list[dict], since: float, step: set[int
     kept = [r for r in reads if whole(r['levels'])]
     check(f'{label}: every data 2 a whole sweep of 450 points', len(kept) == len(reads),
           f'{len(reads) - len(kept)} of {len(reads)} mixed or short')
-    # The capture that brings the live screen back after the quiet bracket cuts the sweep under way, which no read
-    # returns: the screen's whole picture, the `refresh on` right after it. Every other cut is a read's.
-    entries = standin.entries(since)
-    starts = [e['t'] for e in entries if e.get('command') == 'refresh on']
-    cuts = [e for e in entries if e.get('event') == 'cut'
-            and not (e['command'] == 'capture rle' and any(0 <= t - e['t'] < 1 for t in starts))]
+    # No sweep cut, by a read or by a capture (the one bringing the live screen back included): each goes as a drawing
+    # begins and runs between two sweeps.
+    cuts = [e for e in standin.entries(since) if e.get('event') == 'cut']
     check(f'{label}: no sweep cut', not cuts, json.dumps(cuts[:3]))
     sweeps = standin.sweeps()
     numbers, timing = [], []
@@ -399,6 +396,7 @@ def run(args, folder: str) -> None:
     # timed as a full one, and repeats no run of 20 points of the sweep before.
     first_reads = []
     previous = None
+    phase = time.time()
     for start in range(args.gif_starts):
         s.picture(live=False)
         s.send('calc 2 off')
@@ -423,7 +421,8 @@ def run(args, folder: str) -> None:
             if first:
                 first_reads.append({'start': start, 'after': 'the bracket' if k == 0 else 'a screenshot',
                                     'sweep': round(data['t1'] - data['t0'], 3), 'run': run,
-                                    'whole': whole(levels), 'took': round(time.time() - asked, 3)})
+                                    'whole': whole(levels), 'took': round(time.time() - asked, 3),
+                                    't0': data['t0'], 't1': data['t1'], 'level': levels[0]})
             previous = levels
         s.record_stop(gif)
     shortest = min(r['sweep'] for r in first_reads)
@@ -433,6 +432,36 @@ def run(args, folder: str) -> None:
     check('none repeats a run of 20 points of the sweep before', longest_run < 20,
           json.dumps([r for r in first_reads if r['run'] >= 20][:3]))
     check('every one whole', all(r['whole'] for r in first_reads))
+    # Each one timed as the stand-in measured it: t0 its sweep's start, t1 its drawing's.
+    sweeps = a.sweeps()
+    offs = []
+    for r in first_reads:
+        n = -int(round(r['level'])) - 50
+        logged = [k for k in sweeps if k % 40 == n % 40 and abs(sweeps[k]['drawn_from'] - r['t1']) < 0.3]
+        if len(logged) == 1:
+            offs.append((r['t0'] - sweeps[logged[0]]['measured_from'], r['t1'] - sweeps[logged[0]]['drawn_from'], r))
+    check(f'{len(offs)} of {len(first_reads)} first reads matched to their sweeps: t0 within 0.12 s, t1 within 0.05 s',
+          len(offs) == len(first_reads) and all(abs(a0) < 0.12 and abs(a1) < 0.05 for a0, a1, _ in offs),
+          json.dumps([(round(a0, 3), round(a1, 3), r['after']) for a0, a1, r in offs
+                      if abs(a0) >= 0.12 or abs(a1) >= 0.05][:5]))
+    if offs:
+        say(f'first reads\' t0 off by {min(o[0] for o in offs):+.3f} to {max(o[0] for o in offs):+.3f} s, t1 by '
+            f'{min(o[1] for o in offs):+.3f} to {max(o[1] for o in offs):+.3f} s')
+    # Each capture (the live screen's restart, a screenshot) went as a drawing began, to run after it: none inside a
+    # sweep, so no sweep cut (a capture's first points of a sweep would sit in a max hold no read returns).
+    entries = a.entries(phase)
+    # As each capture came: during a drawing (run after it), the analyzer paused (nothing to cut), or measuring (a cut).
+    arrived = [e for e in entries if e.get('command') == 'capture rle'
+               and (e.get('mode') in ('drawing', 'paused') or e.get('event') == 'cut')]
+    inside = [e for e in arrived if e.get('event') == 'cut']
+    check(f'{len(arrived)} captures in the GIF starts and screenshots, none inside a sweep',
+          len(arrived) >= args.gif_starts + args.gif_starts // 5 and not inside,
+          json.dumps(inside[:3]) if inside else f'{len(arrived)} captures for {args.gif_starts} starts')
+    # The holder's own settings, sent the paused way while the analyzer sweeps, start the sweep over as any setting does.
+    others = [e for e in entries if e.get('event') == 'cut' and e.get('command') != 'capture rle']
+    say(f'the captures came: {sum(e.get("mode") == "drawing" for e in arrived)} during a drawing, '
+        f'{sum(e.get("mode") == "paused" for e in arrived)} with the analyzer paused, {len(inside)} inside a sweep; '
+        f'the holder\'s own commands broke off {len(others)} ({", ".join(sorted({e["command"] for e in others}))})')
     say(f'{len(first_reads)} first reads (after {args.gif_starts} GIF starts, {args.gif_starts // 5} screenshots): '
         f'their sweeps {shortest:.3f} to {max(r["sweep"] for r in first_reads):.3f} s, the longest equal run '
         f'{longest_run}, the jobs {min(r["took"] for r in first_reads):.2f} to {max(r["took"] for r in first_reads):.2f} s')

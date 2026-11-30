@@ -267,7 +267,7 @@ extension ScreenStreamTests {
         regions.append(
           Array("fill\r\n".utf8) + Self.le16(x, y, width, height) + [UInt8(color >> 8), UInt8(color & 0xFF)]
             + Array("ch> ".utf8))
-      case .text: break
+      case .text, .capture: break
       }
     }
     var bytes: [UInt8] = []
@@ -334,5 +334,55 @@ extension ScreenStreamTests {
     XCTAssertEqual(got.text, "data 2\r\n-7.9e+01\r\nch> ")
     XCTAssertGreaterThan(got.skipped, 0)
     XCTAssertNil(got.left)
+  }
+}
+
+extension ScreenStreamTests {
+  /// A capture sent as a drawing began comes after the drawing's regions: its whole screen as one event (found by its
+  /// header), its prompt taken with it, the text after it (a read's reply) as text.
+  func testACaptureAfterADrawingComesWhole() throws {
+    let capture = [UInt8](try Fixture.data("capture-rle.bin"))
+    let region = Self.bulk(x: 100, y: 50, width: 2, height: 1, pixels: [1, 2, 3, 4])
+    let after = Array("data 2\r\n-5.0e+01\r\nch> ".utf8)
+    let bytes = region + region + capture + Array("ch> ".utf8) + after
+    for size in [bytes.count, 1, 7, 4096] {  // in one piece, a byte at a time, in pieces that cut its header
+      var stream = ScreenStream(size: .ultra)
+      stream.expectsCapture = true
+      var regions = 0
+      var captures: [[UInt8]] = []
+      var text = ""
+      var at = 0
+      while at < bytes.count {
+        stream.feed(bytes[at..<min(at + size, bytes.count)]) { event in
+          switch event {
+          case .fill, .bulk: regions += 1
+          case let .capture(body): captures.append(body)
+          case let .text(piece): text += piece
+          }
+        }
+        at += size
+      }
+      XCTAssertEqual(regions, 2, "pieces of \(size)")
+      XCTAssertEqual(captures, [capture], "pieces of \(size): the capture whole, once")
+      XCTAssertEqual(text, String(decoding: after, as: UTF8.self), "pieces of \(size): its prompt not in the text")
+      XCTAssertFalse(stream.expectsCapture, "taken: not looked for any more")
+      XCTAssertEqual(stream.skipped, 0)
+    }
+  }
+
+  /// Not expected, a capture's bytes are no region: nothing of them drawn. Expected, it draws the whole screen.
+  func testACaptureOnlyWhenExpected() throws {
+    let capture = [UInt8](try Fixture.data("capture-rle.bin"))
+    var stream = ScreenStream(size: .ultra)
+    var captures = 0
+    stream.feed(capture + Array("ch> ".utf8)) { event in if case .capture = event { captures += 1 } }
+    XCTAssertEqual(captures, 0)
+    let screen = Framebuffer(size: .ultra)
+    var expecting = ScreenStream(size: .ultra)
+    expecting.expectsCapture = true
+    expecting.feed(capture + Array("ch> ".utf8)) { screen.apply($0) }
+    let whole = Framebuffer(size: .ultra)
+    try Capture.apply(Data(capture), to: whole)
+    XCTAssertEqual(screen.snapshot().pixels, whole.snapshot().pixels, "drawn as the capture itself")
   }
 }

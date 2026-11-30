@@ -389,7 +389,10 @@ public final class Session {
   private var mode = Mode.stream
   private var wantsLive = true
   private var keeping = false
-  private var quietPictures: (sweeps: Int, seconds: TimeInterval) = (0, 5)
+  /// With the live screen off: a picture after each sweep a program runs unless told otherwise, taken as its sweep
+  /// ends (the analyzer paused then: nothing to cut). One every so many seconds, while the analyzer sweeps, breaks off
+  /// the sweep under way (with no live screen, a sweep's end can't be waited for): only when a program asks for it.
+  private var quietPictures: (sweeps: Int, seconds: TimeInterval) = (1, 0)
   private var pictureCost: TimeInterval?
   /// Sweeps a program has run since the last picture.
   private var sweepsSincePicture = 0
@@ -420,6 +423,16 @@ public final class Session {
   private var streamStartedAt: Date?
   /// When the latest capture's last byte came.
   private var captureEnded: Date?
+  /// When the analyzer last started a sweep afresh as a command of the sweep thread ended (a resume, a read the paused
+  /// way, a setting): the sweep under way as the live screen comes on began then, if no capture came since.
+  private var sweepRestartedAt: Date?
+  /// A capture waiting to go as a drawing after `after` begins, as reads go: it runs after that drawing, before the
+  /// next sweep measures anything, so it cuts no sweep (one sent while a sweep is measured breaks it off, its first
+  /// points already in the traces, a max hold's among them). Whether the latest one sent has come.
+  private var captureAtDrawing: Int?
+  private var captureCame = false
+  /// How long a sweep took, as last learned (kept as the live screen starts over, its drawings learned afresh).
+  private var knownSweepTime: TimeInterval?
   /// The first drawing after the live screen started, which no read goes with and whose size says nothing: the tail
   /// of a drawing under way, or what the analyzer redraws as the live screen comes on (88 bytes, 30 ms after `refresh
   /// on`, on the bench), never a sweep's whole drawing for sure. A read sent with it went before any new sweep, or cut
@@ -841,31 +854,48 @@ public final class Session {
             burstBytes = 0
           }
           burstBytes += Self.headerBytes + Self.promptBytes + Self.pixelBytes(event)
-          // The first region of a drawing after the one wanted, the drawing still going on: sent now.
-          if let pending = sendAtDrawing, bursts.started > before, bursts.started > pending.after,
-            bursts.started != partialBurst, let port
-          {
+          // The first region of a drawing after the one wanted, the drawing still going on: what's due to go with it
+          // sent now (a capture, a read: both together, the capture first), to run after this drawing.
+          let capture = captureAtDrawing.map { bursts.started > $0 } ?? false
+          let read = sendAtDrawing.map { bursts.started > $0.after } ?? false
+          if capture || read, bursts.started > before, bursts.started != partialBurst, let port {
             let behind = unparsed + port.waiting()
             if inTime(behind: behind) {
-              sendAtDrawing = nil
-              // Its reply is the text from now on: maybe without its echo (`LiveReply`), never with earlier text.
-              liveReply = LiveReply(command: pending.line, echoOptional: true)
-              liveAnswer = nil
-              if (try? port.write(pending.line + "\r")) != nil {
-                // The sweep it goes with began as the drawing before ended, or when the live screen started, if
-                // that came later (no drawing seen since) or the drawing before wasn't a sweep's.
+              var lines: [String] = []
+              if capture {
+                captureAtDrawing = nil  // (the stream looks for its screen since it was armed: `armCapture`)
+                captureCame = false
+                lines.append("capture rle")
+              }
+              let pending = read ? sendAtDrawing : nil
+              if let pending {
+                sendAtDrawing = nil
+                // Its reply is the text from now on: maybe without its echo (`LiveReply`), never with earlier text;
+                // after a capture sent with it, the text after the capture's screen.
+                liveReply = LiveReply(command: pending.line, echoOptional: true)
+                liveAnswer = nil
+                lines.append(pending.line)
+              }
+              if (try? port.write(lines.map { $0 + "\r" }.joined())) != nil, pending != nil {
+                // The sweep it goes with began as the drawing before ended (or a capture sent with that drawing did),
+                // or when the live screen started, if that came later (no drawing seen since) or the drawing before
+                // wasn't a sweep's.
                 let drawingBefore = afterRedraw ? nil : bursts.last?.end ?? ended?.end
-                let began = [drawingBefore, streamStartedAt].compactMap { $0 }.max()
+                let began = [drawingBefore, streamStartedAt, captureEnded].compactMap { $0 }.max()
                 sentWith = (bursts.started, began, bursts.drawingSince)
               }
             } else if !lateLogged {
               lateLogged = true
               Self.log.notice(
-                "\(pending.line, privacy: .public) waits for the next drawing: \(behind) bytes behind this one's first region, drawings of \(self.typicalDrawing ?? 0) bytes"
+                "\(read ? self.sendAtDrawing?.line ?? "" : "capture rle", privacy: .public) waits for the next drawing: \(behind) bytes behind this one's first region, drawings of \(self.typicalDrawing ?? 0) bytes"
               )
             }
           }
         }
+      case .capture:
+        // The whole screen, after its drawing: the next sweep began as it ended.
+        captureCame = true
+        captureEnded = Date()
       case .text: break
       }
       screen.apply(event)
@@ -879,7 +909,7 @@ public final class Session {
     switch event {
     case .fill: return 2
     case let .bulk(_, _, width, height, _): return width * height * 2
-    case .text: return 0
+    case .text, .capture: return 0
     }
   }
 
@@ -1042,14 +1072,27 @@ public final class Session {
     pending.removeAll()
   }
 
-  /// A whole capture onto the copy (the analyzer drew meanwhile), then the live screen on again.
+  /// The live screen on again (the analyzer drew meanwhile, unseen), then a whole capture onto the copy, sent as the
+  /// live screen's second drawing begins: it runs between two sweeps and cuts neither. Until it comes, the copy is the
+  /// screen as last seen, with what's drawn since.
   private func resumeStream() throws {
-    guard let screen else { return }
-    try Capture.apply(capture(screen.size), to: screen)
-    changed()
+    guard screen != nil else { return }
     streamOff = false
     resumeAt = nil
-    if try !startStream() { mode = .poll }
+    if try !startStream() {
+      mode = .poll
+      return
+    }
+    armCapture(after: partialBurst ?? 1)  // with the drawing after the live screen's first
+  }
+
+  /// A capture made ready to go as a drawing after `after` begins: the stream looks for its whole screen from now on,
+  /// and for its echo (unless a read's is the one looked for). Never from the parsing itself (the stream is busy then).
+  private func armCapture(after: Int) {
+    captureAtDrawing = after
+    captureCame = false
+    stream?.expectsCapture = true
+    if sendAtDrawing == nil { stream?.expectedEcho = Array("capture rle\r\n".utf8) }
   }
 
   /// The live screen off for jobs (`pauseStream`), and when it comes on again unless another job comes first.
@@ -1139,7 +1182,7 @@ public final class Session {
         if !liveNow {
           try pauseStream()
           mode = .quiet
-          try takePicture()
+          try pictureIfPaused()
         }
         return run
       }
@@ -1194,6 +1237,14 @@ public final class Session {
       swept += ran
       if ran > 0 { lock.locked { sweepCount += ran } }  // run with the live screen off: none drawn to count
       heard(sent)
+      // With the live screen off, a picture due after so many of a program's sweeps: now, the analyzer paused as its
+      // sweep ended (a later one, the job going on to sweep again, would break off a sweep).
+      if ran > 0, mode == .quiet, analyzerPaused {
+        sweepsSincePicture += ran
+        swept = 0
+        let rate = pictureRate
+        if rate.sweeps > 0, sweepsSincePicture >= rate.sweeps { try takePicture() }
+      }
     }
     // A span the program set (`sweep` with frequencies, `span`, `center`…) read back at once, while the job goes the
     // paused way: reads to come have their frequencies (`peaks`, a recording's) without the analyzer asked between them.
@@ -1202,7 +1253,7 @@ public final class Session {
       // Back from a lost reply: the rest sent, the live screen on again.
       if liveNow { try resumeStream() } else {
         mode = .quiet
-        try takePicture()
+        try pictureIfPaused()
       }
       return run
     }
@@ -1214,7 +1265,7 @@ public final class Session {
         mode = .quiet  // paused by the program: no live screen against its endless redraw
         streamOff = false
         resumeAt = nil
-        try takePicture()  // where it stopped
+        try pictureIfPaused()  // where it stopped
       }
     case .quiet:
       if liveNow {
@@ -1499,6 +1550,12 @@ public final class Session {
     if bySweeps || byTime { try takePicture() }
   }
 
+  /// Into quiet: a picture of where it stopped when the analyzer is paused (nothing to cut). Sweeping, a capture would
+  /// break off the sweep under way, and the copy is the live screen as it came a moment ago: kept as it is.
+  private func pictureIfPaused() throws {
+    if analyzerPaused { try takePicture() }
+  }
+
   /// A whole capture onto the copy, as a frame: the window's picture (and a GIF's) when there's no live screen.
   private func takePicture() throws {
     guard let screen else { return }
@@ -1516,10 +1573,24 @@ public final class Session {
     guard let screen else { throw Failure.noAnswer }
     switch mode {
     case .stream:
-      try pauseStream()
-      try Capture.apply(capture(screen.size), to: screen)  // the screen as the work before left it
-      changed()
-      try holdStream()
+      // The screen as the work before left it: captured as the next drawing begins, so it runs between two sweeps
+      // (the live screen off first, the capture going with its second drawing after it comes on again).
+      if streamOff {
+        try resumeStream()
+      } else {
+        armCapture(after: bursts.started)
+      }
+      // Two drawings at most (the live screen's first one is no capture's), and the capture's own bytes.
+      let came = try streamUntil(timeout: 2 * Self.replyWait(bursts.sweepTime ?? knownSweepTime) + 2) { captureCame }
+      if !came {
+        // No drawing in time (the analyzer paused, a keypad open: no sweep under way to cut): the paused way.
+        captureAtDrawing = nil
+        stream?.expectsCapture = false
+        try pauseStream()
+        try Capture.apply(capture(screen.size), to: screen)
+        changed()
+        try holdStream()
+      }
     case .quiet:
       try takePicture()
     case .poll:
@@ -1574,7 +1645,8 @@ public final class Session {
     pending.removeAll()
     drawingsChanged()
     let now = Date()
-    streamStartedAt = captureEnded.flatMap { now.timeIntervalSince($0) < 2 ? $0 : nil } ?? now
+    streamStartedAt = [captureEnded, sweepRestartedAt].compactMap { $0 }.filter { now.timeIntervalSince($0) < 2 }.max()
+      ?? now
     try port.write("refresh on\r")
     if streamWorks != true {
       let reply = try readFor(0.3)
@@ -1586,8 +1658,10 @@ public final class Session {
       streamWorks = true
     }
     stream = ScreenStream(size: screen.size)
+    knownSweepTime = bursts.sweepTime ?? knownSweepTime
     bursts = Bursts()
     partialBurst = bursts.started + 1  // the first drawing from now on (the count starts over here)
+    captureAtDrawing = nil  // one due goes with this stream's drawings, armed afresh
     lastReadSweep = -1
     graphLeft = Graph.find(on: screen.snapshot())?.left ?? screen.size.width / 8
     skippedSeen = 0
@@ -1606,6 +1680,8 @@ public final class Session {
     pending.removeAll()
     try port.write(line + "\r")
     let end = try readUntil(Self.prompt, timeout: timeout)
+    // A sweep-thread command breaks off the sweep under way, and the analyzer sweeps afresh once it's done.
+    if AnalyzerConsole.runsInTheSweepThread(line) { sweepRestartedAt = Date() }
     var reply = String(decoding: pending[0..<(end - Self.prompt.count)], as: UTF8.self)
     pending.removeFirst(end)
     if reply.hasPrefix(line) { reply = String(reply.dropFirst(line.count)) }

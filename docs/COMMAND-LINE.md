@@ -194,7 +194,7 @@ the whole protocol. From the command line:
 | --- | --- |
 | `purpose TEXT` | What it's doing now, in the window beside its name (and in a GIF's strip with `--caption-purpose`). |
 | `on-end [COMMAND...]` | Console commands sent as the session ends, while it still holds the analyzer, however it ends. None: none sent. |
-| `picture --quiet [--sweeps N] [--every S]` | Turns the live screen off for its hold: a picture every N sweeps it runs (or S seconds) instead, and no pause around each command. `picture --live` turns it on again. It ends with the hold. |
+| `picture --quiet [--sweeps N] [--every S]` | Turns the live screen off for its hold: a picture after each sweep it runs (or each N), and no pause around each command. `--every S` adds one each S seconds, which breaks off the sweep under way while the analyzer sweeps. `picture --live` turns it on again. It ends with the hold. |
 | `hold [--release] [--wait S]` | Takes the analyzer for the session, waiting up to S seconds for it; `--release` lets go, the session going on. |
 | `mark TEXT` | Notes the moment in the session's recordings running now: `record-stop`'s reply lists the marks, and the GIF's comment has them. |
 
