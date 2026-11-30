@@ -395,19 +395,19 @@ analyzer cut its sweep short, and a feeding program's pictures are all there is 
   peak can sit level with its top, and one at the graph's top finds room by it.
 - **A GIF's hold** (`Clip.peaksReplayed`): the recording's frames replayed through a hold of their own, with one period
   for the whole GIF (the editor's Peak hold time: a minute to five, or the entire recording; the window's when the
-  recording stopped, a minute where that was shorter, unless changed). With New peak capture, it starts empty at the
-  GIF's first frame, the frame showing then taken as coming in then; without, it starts from the hold the recording had
-  at its start (`PeakHold.seed`: each column's level kept from when it came in, so the period lets go of it on time) and
-  carries on. Each frame's labels say what the window's hold had read them to say just after it (they aren't read
-  again), and a span it read only after a moment is known from its first frame: a span chosen during the GIF has its
-  frequencies at once, and nothing of the span before is held over. The window's hold notes a frame's state at the
-  frame's own time (a feeder's picture is dated when the analyzer drew it, before the app has it), so the frame the
-  window held its peaks back on (the analyzer's markers on it) is the one the GIF leaves bare, however soon the next one
-  came. Clear Peaks pressed while recording starts the GIF's hold over there, and while the hold was off it has none;
-  another period chosen while recording (the window's hold started over, its next state a moment later with the new
-  period) is no start over in the GIF. Under a millisecond a frame in the app as built (420 frames in a third of a
-  second): the editor replays a moment after the period or (for New peak capture) its start stops changing, and the size
-  estimate and the GIF saved do the same.
+  recording stopped, a minute where that was shorter and the entire recording where it was longer, unless changed). With
+  New peak capture, it starts empty at the GIF's first frame, the frame showing then taken as coming in then; without,
+  it starts from the hold the recording had at its start (`PeakHold.seed`: each column's level kept from when it came
+  in, so the period lets go of it on time) and carries on. Each frame's labels say what the window's hold had read them
+  to say just after it (they aren't read again), and a span it read only after a moment is known from its first frame: a
+  span chosen during the GIF has its frequencies at once, and nothing of the span before is held over. The window's hold
+  notes a frame's state at the frame's own time (a feeder's picture is dated when the analyzer drew it, before the app
+  has it), so the frame the window held its peaks back on (the analyzer's markers on it) is the one the GIF leaves bare,
+  however soon the next one came. Clear Peaks pressed while recording starts the GIF's hold over there, and while the
+  hold was off it has none; another period chosen while recording (the window's hold started over, its next state a
+  moment later with the new period) is no start over in the GIF. Under a millisecond a frame in the app as built (420
+  frames in a third of a second): the editor replays a moment after the period or (for New peak capture) its start stops
+  changing, and the size estimate and the GIF saved do the same.
 - **The analyzer's own markers** (`AnalyzerMarkers`, the Peaks menu's last choice): markers 1 to the number of peaks
   labeled turned on, on trace 1, each tracking a peak, the rest off; the app's hold off. Any other choice sends `marker
   n tracking off` and `marker n off` for all eight: a marker turned off keeps its tracking otherwise, and one turned on

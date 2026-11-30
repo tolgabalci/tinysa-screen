@@ -483,7 +483,8 @@ struct RecordingEditor: View {
     .help(
       "How long the GIF's peak hold keeps each level, by the recording's clock: a minute to five, or the entire "
         + "recording. One period for the whole GIF, even where it was changed while recording; it starts at the "
-        + "window's when the recording stopped, a minute where that was shorter.")
+        + "window's when the recording stopped, a minute where that was shorter and the entire recording where it "
+        + "was longer.")
   }
 
   /// The labels in the strip under the screen, and how the GIF plays.

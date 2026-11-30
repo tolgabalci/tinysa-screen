@@ -549,6 +549,17 @@ final class PeakHoldTests: XCTestCase {
     XCTAssertEqual(numbers(hold), [400: 1, 300: 2])
   }
 
+  /// A day's hold keeps its rows in few buckets, 144 seconds each, not one a second (86,400 of a graph's rows each).
+  func testADaysHoldKeepsFewBuckets() {
+    let start = Date(timeIntervalSinceReferenceDate: 1_000_000)
+    let hold = PeakHold()
+    hold.window = 24 * 3600
+    hold.add(screen(peakAt: 100, row: 50), at: start)
+    for step in 1...360 { hold.add(screen(peakAt: 300, row: 120), at: start.addingTimeInterval(Double(step * 10))) }
+    XCTAssertLessThanOrEqual(hold.bucketCount, 3600 / 144 + 2, "an hour of sweeps")
+    XCTAssertEqual(hold.state?.peaks.map(\.column), [100, 300], "the first peak held all the hour")
+  }
+
   /// With a window, a level is held only that long; without one, until the hold starts over.
   func testWindowForgets() throws {
     let start = Date(timeIntervalSinceReferenceDate: 1000)

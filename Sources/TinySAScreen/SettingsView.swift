@@ -220,24 +220,25 @@ struct SettingsView: View {
     return seconds == 60 ? "1 minute" : "\(seconds / 60) minutes"
   }
 
-  /// "Until cleared", "For 10 seconds", "For 1 minute"…
+  /// Peak hold time's choices: "Until Cleared", "10 seconds", "1 minute", "2 hours"…
   static func holding(_ seconds: Int) -> String {
-    switch seconds {
-    case 0: return "Until cleared"
-    case ..<60: return "For \(seconds) seconds"
-    case 60: return "For 1 minute"
-    default: return "For \(seconds / 60) minutes"
-    }
+    guard seconds > 0 else { return "Until Cleared" }
+    let (count, unit) = Self.holdingUnit(seconds)
+    return count == 1 ? "1 \(unit)" : "\(count) \(unit)s"
   }
 
-  /// The same as menu items (View › Hold Peaks For): "Until Cleared", "10 Seconds", "1 Minute"…
+  /// The same as menu items (View › Hold Peaks For): "Until Cleared", "10 Seconds", "1 Minute", "2 Hours"…
   static func holdingTitle(_ seconds: Int) -> String {
-    switch seconds {
-    case 0: return "Until Cleared"
-    case ..<60: return "\(seconds) Seconds"
-    case 60: return "1 Minute"
-    default: return "\(seconds / 60) Minutes"
-    }
+    guard seconds > 0 else { return "Until Cleared" }
+    let (count, unit) = Self.holdingUnit(seconds)
+    return count == 1 ? "1 \(unit.capitalized)" : "\(count) \(unit.capitalized)s"
+  }
+
+  /// A period in its largest whole unit: (2, "hour") for 7200 seconds, (90, "second") for 90.
+  private static func holdingUnit(_ seconds: Int) -> (Int, String) {
+    if seconds % 3600 == 0 { return (seconds / 3600, "hour") }
+    if seconds % 60 == 0 { return (seconds / 60, "minute") }
+    return (seconds, "second")
   }
 }
 

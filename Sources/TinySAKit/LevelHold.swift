@@ -11,8 +11,12 @@ public struct LevelHold: Sendable {
   public var span: SweepRange?
   private var held: [Double] = []
   private var heldAt: [Date] = []
-  /// Each second's highest levels, when they fade (`window`).
+  /// Each second's highest levels, or each stretch of seconds' for a long period (`HoldBuckets`), when they fade
+  /// (`window`).
   private var seconds: [(second: Int, levels: [Double], at: [Date])] = []
+
+  /// How many buckets the levels are in (for tests: a long period's stay few).
+  var bucketCount: Int { seconds.count }
 
   public init(window: TimeInterval? = nil, span: SweepRange? = nil) {
     self.window = window
@@ -25,7 +29,8 @@ public struct LevelHold: Sendable {
     if !held.isEmpty, held.count != levels.count { clear() }
     if let window {
       let second = Int(time.timeIntervalSinceReferenceDate.rounded(.down))
-      if let last = seconds.last, last.second == second {
+      let key = HoldBuckets.key(time, window: window)
+      if let last = seconds.last, last.second == key {
         var merged = last
         for i in levels.indices where levels[i] > merged.levels[i] {
           merged.levels[i] = levels[i]
@@ -33,7 +38,7 @@ public struct LevelHold: Sendable {
         }
         seconds[seconds.count - 1] = merged
       } else {
-        seconds.append((second, levels, Array(repeating: time, count: levels.count)))
+        seconds.append((key, levels, Array(repeating: time, count: levels.count)))
       }
       seconds.removeAll { Double(second - $0.second) >= window }
       held = seconds[0].levels

@@ -83,3 +83,27 @@ final class GIFHoldTests: XCTestCase {
     XCTAssertEqual(GIFHold.choice(for: 600), 0, "longer than any: the entire recording")
   }
 }
+
+/// The window's peak hold: until cleared, or 10 seconds to 24 hours.
+final class WindowHoldTests: XCTestCase {
+  func testTheChoicesAndTheirNames() {
+    XCTAssertEqual(
+      Preferences.peakWindows.map(SettingsView.holding),
+      [
+        "Until Cleared", "10 seconds", "30 seconds", "1 minute", "2 minutes", "3 minutes", "5 minutes", "10 minutes",
+        "15 minutes", "30 minutes", "1 hour", "2 hours", "4 hours", "8 hours", "12 hours", "24 hours",
+      ])
+    XCTAssertEqual(SettingsView.holdingTitle(0), "Until Cleared")
+    XCTAssertEqual(SettingsView.holdingTitle(10), "10 Seconds")
+    XCTAssertEqual(SettingsView.holdingTitle(60), "1 Minute")
+    XCTAssertEqual(SettingsView.holdingTitle(3600), "1 Hour")
+    XCTAssertEqual(SettingsView.holdingTitle(7200), "2 Hours")
+    XCTAssertTrue(Preferences.peakWindows.contains(60), "the default")
+  }
+
+  func testAGIFOfALongHoldHoldsTheEntireRecording() {
+    XCTAssertEqual(GIFHold.choice(for: 600), 0)
+    XCTAssertEqual(GIFHold.choice(for: 24 * 3600), 0)
+    XCTAssertEqual(GIFHold.choice(for: 120), 120)
+  }
+}

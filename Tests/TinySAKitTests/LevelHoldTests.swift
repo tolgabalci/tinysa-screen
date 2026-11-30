@@ -56,6 +56,35 @@ final class LevelHoldTests: XCTestCase {
     XCTAssertEqual(resized.levels.count, 290)
   }
 
+  /// A long period keeps its levels in few buckets (a day's in buckets of 144 seconds, not one a second) and still lets
+  /// each go once its period is over, up to a bucket early.
+  func testALongPeriodKeepsFewBuckets() {
+    let start = Date(timeIntervalSinceReferenceDate: 1_000_000)
+    var day = LevelHold(window: 24 * 3600)
+    day.add(sweep([100: -40]), at: start)
+    for step in 1...360 { day.add(sweep(), at: start.addingTimeInterval(Double(step * 10))) }
+    XCTAssertLessThanOrEqual(day.bucketCount, 3600 / 144 + 2, "an hour of sweeps")
+    XCTAssertEqual(day.peaks(count: 9).map(\.point), [100], "held all the hour")
+    day.add(sweep(), at: start.addingTimeInterval(24 * 3600 - 145))
+    XCTAssertEqual(day.peaks(count: 9).map(\.point), [100], "held until a bucket before its day is over")
+    day.add(sweep(), at: start.addingTimeInterval(24 * 3600 + 1))
+    XCTAssertEqual(day.peaks(count: 9).map(\.point), [], "gone once it is")
+  }
+
+  /// A bucket is a second for a period up to 10 minutes, a stretch of seconds for a longer one: 600 buckets at most.
+  func testBucketsForLongPeriods() {
+    XCTAssertEqual(HoldBuckets.seconds(window: 10), 1)
+    XCTAssertEqual(HoldBuckets.seconds(window: 600), 1)
+    XCTAssertEqual(HoldBuckets.seconds(window: 900), 2)
+    XCTAssertEqual(HoldBuckets.seconds(window: 3600), 6)
+    XCTAssertEqual(HoldBuckets.seconds(window: 24 * 3600), 144)
+    XCTAssertEqual(HoldBuckets.seconds(window: .infinity), 1_666_667, "no crash on a period too long to count")
+    XCTAssertEqual(HoldBuckets.seconds(window: .nan), 1)
+    let moment = Date(timeIntervalSinceReferenceDate: 1_000_000.7)
+    XCTAssertEqual(HoldBuckets.key(moment, window: 60), 1_000_000, "its second")
+    XCTAssertEqual(HoldBuckets.key(moment, window: 24 * 3600), 999_936, "its stretch's first second")
+  }
+
   func testADataReplyReadsAsLevels() throws {
     XCTAssertEqual(LevelHold.levels("-7.937500e+01\n-8.012500e+01\n-4.000000e+01\n"), [-79.375, -80.125, -40])
     XCTAssertNil(LevelHold.levels("data?"))

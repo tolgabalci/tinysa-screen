@@ -67,12 +67,17 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - Resolution's sizes are **Large** and **Actual** (they were Sharp and Small), in the editor and in Settings, and **Hold
   each level** is **Peak hold time** in both. In the editor, **On the screen** is **Peaks**, its None, Labels and Box on
   a line of their own, and **Under the screen** is **Labels**, with Date and Time on one line.
+- The window's peak hold can keep each level from 10 seconds to 24 hours (10 and 30 seconds; 1, 2, 3, 5, 10, 15 and 30
+  minutes; 1, 2, 4, 8, 12 and 24 hours), or until cleared, in Settings › Peak hold time and View › Hold Peaks For; it
+  offered 10 seconds to 5 minutes. A long period's hold keeps its levels in stretches of seconds rather than a second at
+  a time (a day's in stretches of 2.4 minutes), so it takes a few megabytes, not a gigabyte, and lets a level go at most
+  one stretch before its period is over. So does a program's recording with a long `--peak-hold`.
 - After Save (or Copy) in the editor, the toolbar says "Saving…" (or "Copying…") where its **Last recording** link is,
   until the GIF is written: the link opened the GIF before it meanwhile.
-- The editor's **Peak hold time** offers 1 to 5 minutes, a minute apart, or **Entire recording** (it offered 10
-  seconds to until cleared, as Settings does for the window). It starts at the window's period when you stopped, 1
-  minute where that was shorter, and GIFs that Stop & Save makes hold the same way. Neither it nor Frames a second has
-  a note under it any more: what Frames a second's said is in its tooltip.
+- The editor's **Peak hold time** offers 1 to 5 minutes, a minute apart, or **Entire recording** (it offered 10 seconds
+  to until cleared, as Settings did for the window). It starts at the window's period when you stopped, 1 minute where
+  that was shorter and Entire recording where it was longer, and GIFs that Stop & Save makes hold the same way. Neither
+  it nor Frames a second has a note under it any more: what Frames a second's said is in its tooltip.
 
 ### For programs and scripts
 

@@ -199,8 +199,11 @@ enum Preferences {
 
   static var peakCount: Int { min(max(defaults.integer(forKey: Key.peakCount), 0), 9) }
 
-  /// How long the peak hold can keep a level, in seconds (0: until cleared), for the menu and Settings.
-  static let peakWindows = [0, 10, 30, 60, 300]
+  /// How long the peak hold can keep a level, in seconds (0: until cleared), for the menu and Settings: 10 seconds to
+  /// 24 hours.
+  static let peakWindows = [
+    0, 10, 30, 60, 120, 180, 300, 600, 900, 1800, 3600, 2 * 3600, 4 * 3600, 8 * 3600, 12 * 3600, 24 * 3600,
+  ]
 
   /// The peak hold's colour.
   static var peakColor: PeakColor { PeakColor(rawValue: defaults.string(forKey: Key.peakColor) ?? "") ?? .cyan }

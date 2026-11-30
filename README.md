@@ -139,7 +139,7 @@ by hand, since it switches the analyzer's live screen off as it quits.
 | View › Pen | ⌘D | Draw on the picture; strokes fade after a few seconds |
 | View › Peak Hold | ⌥⌘P | The peak hold over the picture ([Peak hold](#peak-hold)) |
 | View › Clear Peak Hold | ⌥⌘⌫ | Starts the peak hold over (also Clear Peaks, beside Peaks in the title bar) |
-| View › Hold Peaks For | | How long the peak hold keeps each level: 10 or 30 seconds, a minute (the default), 5 minutes, or until cleared |
+| View › Hold Peaks For | | How long the peak hold keeps each level: 10 seconds to 24 hours (a minute unless you change it), or until cleared |
 | View › Enter Full Screen | ⌃⌘F | The picture as large as the screen allows |
 | Band › (a band) | | Sets the analyzer to sweep that band ([Bands](#bands)) |
 | Band › Custom Span… | | Any span, picked on a chart of the bands in the analyzer's range |
@@ -201,7 +201,8 @@ number while it's held, the way an analyzer's markers stay on their peaks: a hig
 the others, and a new peak takes the lowest number free. The analyzer's menus and keypads aren't taken for the trace.
 
 - **How long**: each level stays a minute after the trace last reached it, then goes, the way a monitoring hold keeps
-  the last minute. **View › Hold Peaks For** (or Settings) makes that 10 or 30 seconds, 5 minutes, or until cleared.
+  the last minute. **View › Hold Peaks For** (or Settings › Peak hold time) makes that anything from 10 seconds to 24
+  hours, or until cleared.
 - **Its colour**: cyan, the one colour none of the analyzer's own traces use (they're yellow, green, red and magenta),
   so the held line never passes for one of them. Settings › Peak hold › Color chooses another.
 - **When the levels change**, by hand or by the analyzer's automatic reference level as strong signals come and go,
@@ -247,9 +248,10 @@ yellow handles:
   watching see only the peaks that came in during the GIF. Unchecked, the hold carries on from the recording.
 - **Peak hold time**: how long the GIF's peak hold keeps each level: 1 to 5 minutes, a minute apart, or the entire
   recording. It starts at the period the window had when you stopped (1 minute when that was shorter, the entire
-  recording for Until cleared), and the whole GIF uses it, even if you changed the period while recording. Clear Peaks
-  pressed while recording still starts the GIF's hold over at that moment. The hold counts the recording's time, the
-  clock under the screen, so a GIF that plays faster shows each peak for less: at 20×, a minute lasts 3 seconds.
+  recording when it was longer or Until Cleared), and the whole GIF uses it, even if you changed the period while
+  recording. Clear Peaks pressed while recording still starts the GIF's hold over at that moment. The hold counts the
+  recording's time, the clock under the screen, so a GIF that plays faster shows each peak for less: at 20×, a minute
+  lasts 3 seconds.
 - **Labels**, in a strip under the screen: the date, the time (to the second), the time into the GIF ("0:10 / 2:30")
   and a progress bar, each one optional.
 - **Playing**: loop or play once, and a pause at the end (3 seconds unless you change it).

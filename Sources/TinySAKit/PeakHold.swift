@@ -175,6 +175,9 @@ public final class PeakHold: @unchecked Sendable {
 
   public var state: State? { lock.locked { current } }
 
+  /// How many buckets the held rows are in (for tests: a long period's stay few).
+  var bucketCount: Int { lock.locked { buckets.count } }
+
   /// Whether the screen's labels are being read, or wait to be (a frame whose labels aren't read yet): false for a hold
   /// that reads none, and once a read of the labels shown has failed (a menu over them, say), until they're tried
   /// again from a later frame.
@@ -191,7 +194,7 @@ public final class PeakHold: @unchecked Sendable {
       for i in state.rows.indices {
         guard let row = state.rows[i] else { continue }
         let time = i < state.times.count ? state.times[i] ?? state.since : state.since
-        let key = holdWindow == nil ? 0 : Int(time.timeIntervalSinceReferenceDate.rounded(.down))
+        let key = holdWindow.map { HoldBuckets.key(time, window: $0) } ?? 0
         var bucket = seconds[key] ?? Bucket(second: key, rows: none, times: Array(repeating: nil, count: count))
         bucket.rows[i] = row
         bucket.times[i] = time
@@ -328,9 +331,10 @@ public final class PeakHold: @unchecked Sendable {
     return numbers.map { $0 ?? 0 }
   }
 
-  /// `rows`, which came in at `time`, into the bucket for its second (one bucket for the whole hold without a window).
+  /// `rows`, which came in at `time`, into the bucket for its second, or its stretch of seconds for a long period
+  /// (`HoldBuckets`); one bucket for the whole hold without a window.
   private static func add(_ rows: [Int?], at time: Date, window: TimeInterval?, to set: inout [Bucket]) {
-    let key = window == nil ? 0 : Int(time.timeIntervalSinceReferenceDate.rounded(.down))
+    let key = window.map { HoldBuckets.key(time, window: $0) } ?? 0
     if set.last?.second != key || set.last?.rows.count != rows.count {
       let none = [Int?](repeating: nil, count: rows.count)
       set.append(Bucket(second: key, rows: none, times: Array(repeating: nil, count: rows.count)))
@@ -635,5 +639,28 @@ public final class PeakHold: @unchecked Sendable {
       found.append(peak)
     }
     return Array(found.sorted { $0.row < $1.row }.prefix(count))
+  }
+}
+
+/// How a hold that lets each level go after `window` seconds keeps its levels: in a bucket for each second, or for a
+/// long period in a bucket for each stretch of seconds, so that it has 600 at most. A day's hold has buckets of 144
+/// seconds, a few megabytes, where a bucket a second took more than a gigabyte for the screen's hold and each sweep
+/// went through all 86,400. A level is let go up to a bucket's seconds before its period is over: 2.4 minutes of a
+/// day's.
+enum HoldBuckets {
+  static let most = 600
+
+  /// The seconds a bucket covers: one up to 10 minutes; longer for a longer period (a non-number as one second, any
+  /// period beyond 10^9 seconds as that).
+  static func seconds(window: TimeInterval) -> Int {
+    guard !window.isNaN else { return 1 }
+    return max(1, Int((min(window, 1e9) / Double(most)).rounded(.up)))
+  }
+
+  /// The bucket of a level that came in at `time`: the first second of its bucket's stretch.
+  static func key(_ time: Date, window: TimeInterval) -> Int {
+    let second = Int(time.timeIntervalSinceReferenceDate.rounded(.down))
+    let width = seconds(window: window)
+    return second - ((second % width) + width) % width
   }
 }

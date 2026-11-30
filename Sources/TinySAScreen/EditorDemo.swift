@@ -38,9 +38,14 @@
         backing: .buffered, defer: false)
       window.title = "Editor demo"
       window.center()
-      // On a Retina screen, if there is one, for sharp pictures.
-      if let retina = NSScreen.screens.first(where: { $0.backingScaleFactor >= 2 }) {
-        let frame = retina.visibleFrame
+      // On a Retina screen, if there is one, for sharp pictures; with TINYSA_SCREEN_EDITOR_SCREEN=tallest, on the
+      // tallest screen, for a tall window's poses.
+      let tallest = environment["TINYSA_SCREEN_EDITOR_SCREEN"] == "tallest"
+      if let screen = tallest
+        ? NSScreen.screens.max(by: { $0.visibleFrame.height < $1.visibleFrame.height })
+        : NSScreen.screens.first(where: { $0.backingScaleFactor >= 2 })
+      {
+        let frame = screen.visibleFrame
         window.setFrameOrigin(NSPoint(x: frame.midX - window.frame.width / 2, y: frame.midY - window.frame.height / 2))
       }
       window.makeKeyAndOrderFront(nil)
