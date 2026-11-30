@@ -61,4 +61,13 @@ final class InstrumentTests: XCTestCase {
     XCTAssertEqual(Programs.parent(of: sleeper.processIdentifier), getpid())
     XCTAssertEqual(Programs.name(sleeper.processIdentifier), "sleep")
   }
+
+  /// Tests never open an analyzer on the Mac they run on: a tinySA on its USB is in someone else's use (a bench's),
+  /// so in a test the instruments on USB are none, unless a stand-in's port is named. Listing them reads the IOKit
+  /// registry only; no port is opened.
+  func testNoAnalyzerOnUSBInTests() throws {
+    try XCTSkipIf(ProcessInfo.processInfo.environment["TINYSA_SCREEN_STANDIN_PORT"] != nil, "a stand-in is named")
+    XCTAssertEqual(DeviceFinder.instruments().map(\.path), [])
+    XCTAssertEqual(DeviceFinder.tinySAs().map(\.path), [])
+  }
 }

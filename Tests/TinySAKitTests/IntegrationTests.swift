@@ -30,11 +30,13 @@ final class IntegrationTests: XCTestCase {
     try? FileManager.default.removeItem(at: home)
   }
 
-  /// A process that runs while the test does, other than the test's own.
+  /// A process that runs while the test does, other than the test's own: ended with the test, however long that takes
+  /// (a feeder named in the state file counts only while its process runs; one that ended half way, on a busy Mac,
+  /// left the session to look for the analyzer on USB).
   private func otherProcess() throws -> Process {
     let sleeper = Process()
     sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep")
-    sleeper.arguments = ["30"]
+    sleeper.arguments = ["3600"]
     try sleeper.run()
     addTeardownBlock { sleeper.terminate() }
     return sleeper
@@ -734,7 +736,9 @@ final class IntegrationTests: XCTestCase {
     feederRuns = true
     let folder = Integration.feedFolder
     let (showing, putting, stops, stopped) = (showing, putting, feederStops, feederStopped)
-    Thread {
+    // As a feeder program of its own would, not starved by the test's own work on a busy Mac (GitHub's runner): a
+    // picture older than 6 s is no longer live, and the session says no new picture came.
+    let feeder = Thread {
       while !stops.isSet {
         Thread.sleep(forTimeInterval: 0.4)
         putting.lock()
@@ -742,7 +746,9 @@ final class IntegrationTests: XCTestCase {
         putting.unlock()
       }
       stopped.signal()
-    }.start()
+    }
+    feeder.qualityOfService = .userInteractive
+    feeder.start()
   }
 
   /// A feeder holding the analyzer, showing `name`: a session on its pictures, never on USB.
@@ -862,13 +868,22 @@ final class IntegrationTests: XCTestCase {
       var start = ControlRequest(command: "record-start", output: home.appendingPathComponent(name).path)
       start.session = id
       start.id = name
-      XCTAssertTrue(automation.handle(start).ok)
+      let started = automation.handle(start)
+      XCTAssertTrue(started.ok, "\(name): \(started.error ?? "")")
       Thread.sleep(forTimeInterval: 1.5)
       var stop = ControlRequest(command: "record-stop")
       stop.id = name
       stop.session = id
       let reply = automation.handle(stop)
-      let peak = try XCTUnwrap(reply.peaks?.first { abs(Double($0.frequency) - 902_231_000) < 100_000 }, name)
+      if let keep = ProcessInfo.processInfo.environment["TINYSA_SCREEN_KEEP_TEST_GIFS"] {
+        try? FileManager.default.copyItem(
+          at: home.appendingPathComponent(name), to: URL(fileURLWithPath: keep).appendingPathComponent(name))
+      }
+      let peak = try XCTUnwrap(
+        reply.peaks?.first { abs(Double($0.frequency) - 902_231_000) < 100_000 },
+        "\(name): \(reply.error ?? "") \(reply.notes ?? []) labels \(reply.labels ?? "?") peaks "
+          + "\((reply.peaks ?? []).map { "\($0.frequency) \($0.level) at \($0.at.map { $0 - then.timeIntervalSince1970 } ?? -1)" }) "
+          + "seconds \(reply.seconds ?? -1)")
       return try XCTUnwrap(peak.at)
     }
     XCTAssertEqual(try burstCame("carried.gif"), then.timeIntervalSince1970, accuracy: 0.5, "the window's, carried in")
@@ -893,7 +908,9 @@ final class IntegrationTests: XCTestCase {
     let lines = LineQueue()
     let switched = Flag()
     let gone = Flag()
-    var follow = ControlRequest(command: "peaks", seconds: 20)
+    // Seconds enough for a slow Mac to read the labels first (GitHub's runner took most of 20 once); it ends as soon as
+    // the burst has left.
+    var follow = ControlRequest(command: "peaks", seconds: 90)
     follow.follow = true
     follow.events = true
     follow.peakHold = 1
@@ -939,7 +956,8 @@ final class IntegrationTests: XCTestCase {
     XCTAssertEqual(following.ref, "f2")
     var events: [ControlReply] = []
     func waitFor(_ kind: String) -> Bool {
-      let deadline = Date().addingTimeInterval(20)
+      // Long enough for a slow Mac's first reading of the labels; done as soon as it comes.
+      let deadline = Date().addingTimeInterval(60)
       while Date() < deadline {
         events += automation.events(for: id)
         if events.contains(where: { $0.event == kind && burst($0) }) { return true }

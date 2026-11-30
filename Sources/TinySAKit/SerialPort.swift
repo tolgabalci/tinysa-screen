@@ -42,6 +42,9 @@ public enum DeviceFinder {
       if let path = ProcessInfo.processInfo.environment["TINYSA_SCREEN_STANDIN_PORT"], !path.isEmpty {
         return [Device(path: path, product: "tinySA4", serialNumber: "stand-in")]
       }
+      // Tests never open an analyzer on the Mac they run on: one on its USB is in someone else's use. A session in a
+      // test whose fed pictures stop (its feeder gone) finds none, rather than taking the real one.
+      if inTests { return [] }
     #endif
     let found = serialPorts().filter { Instrument(product: $0.product) != nil }
     return found.filter { $0.instrument == .tinySA } + found.filter { $0.instrument == .nanoVNA }
@@ -49,6 +52,11 @@ public enum DeviceFinder {
 
   /// The tinySAs on USB.
   public static func tinySAs() -> [Device] { instruments().filter { $0.instrument == .tinySA } }
+
+  #if DEBUG
+    /// Whether this process runs tests (XCTest loaded): it then opens no analyzer but a stand-in.
+    static let inTests = NSClassFromString("XCTestCase") != nil
+  #endif
 
   private static func serialPorts() -> [Device] {
     let matching = IOServiceMatching(kIOSerialBSDServiceValue) as NSMutableDictionary

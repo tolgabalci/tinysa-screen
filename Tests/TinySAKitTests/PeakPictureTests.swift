@@ -729,7 +729,10 @@ final class PeakPictureTests: XCTestCase {
     let took = Date().timeIntervalSince(began) / 50
     print(String(format: "New peak capture: %.1f ms a frame", took * 1000))
     XCTAssertTrue(fresh.hasPeaks)
-    XCTAssertLessThan(took, 0.25)
+    // On GitHub's shared runner, whose speed varies (once 2.5 times slower than its usual), a looser bound: still well
+    // short of what a replay gone wrong would take.
+    let shared = ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
+    XCTAssertLessThan(took, shared ? 1.0 : 0.25)
   }
 
   /// The recorder keeps the hold as it was when nothing recorded, so a recording knows it from its start.
