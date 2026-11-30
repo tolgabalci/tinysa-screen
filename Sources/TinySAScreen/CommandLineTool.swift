@@ -1190,7 +1190,8 @@ enum CommandLineTool {
     }
     switch line.event {
     case "peaks.changed":
-      let peaks = line.peaks ?? []
+      // No peaks: unknown while the screen's labels are read, not none held.
+      guard let peaks = line.peaks else { return "\(when)  reading the screen's labels…" }
       return peaks.isEmpty ? "\(when)  none held" : "\(when)  " + peaks.map(peak).joined(separator: "   ")
     case let name? where name.hasPrefix("peak."):
       let kind = String(name.dropFirst("peak.".count))

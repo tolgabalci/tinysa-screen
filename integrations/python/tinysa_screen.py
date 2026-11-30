@@ -629,10 +629,13 @@ class Session:
         """The highest peaks on the screen now, or held over `seconds`."""
         return self.request('peaks', seconds=seconds, count=count)
 
-    def follow(self, events: bool = False, count: int | None = None, peak_hold: float | None = None) -> dict:
-        """The peaks followed from now as events: peaks.changed, or with events=True peak.appeared, peak.rose and
-        peak.left, each with its key."""
-        return self.request('peaks', follow=True, events=events or None, count=count, peakHold=peak_hold)
+    def follow(self, events: bool = False, count: int | None = None, peak_hold: float | None = None,
+               seconds: float | None = None) -> dict:
+        """The peaks followed from now as events: peaks.changed (no 'peaks' in it while the screen's labels are still
+        being read: they're unknown until then), or with events=True peak.appeared, peak.rose and peak.left, each with
+        its key. With seconds, until they're over: then peaks.ended."""
+        return self.request('peaks', follow=True, events=events or None, count=count, peakHold=peak_hold,
+                            seconds=seconds)
 
     def unfollow(self) -> dict:
         return self.request('peaks', follow=False)

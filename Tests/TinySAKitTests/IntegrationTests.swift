@@ -745,6 +745,39 @@ final class IntegrationTests: XCTestCase {
     XCTAssertEqual(automation.handle(ControlRequest(command: "clear-peaks")).code, "usage", "which peaks")
   }
 
+  /// `capture`'s peaks, as a recording's reply gives them: every peak held over the seconds kept, how finely they
+  /// resolve, the clears, and how the labels read; while the labels are unread (the window's hold not having read them
+  /// for those seconds), no peaks at all, unknown rather than none, and the labels "reading".
+  func testACapturesPeaksSayWhetherTheyreKnown() throws {
+    let session = try feeding("screen-915-burst.png")
+    defer { session.stop() }
+    session.recorder.keepRecent = 10  // as the window keeps them (Settings › Recording)
+    let automation = Automation(session: session, isApp: false, version: "test")
+    let deadline = Date().addingTimeInterval(10)
+    while session.recorder.recentSeconds() < 1.5, Date() < deadline { Thread.sleep(forTimeInterval: 0.1) }
+    let reply = automation.handle(ControlRequest(command: "capture", output: home.appendingPathComponent("c.gif").path))
+    XCTAssertTrue(reply.ok, reply.error ?? "")
+    XCTAssertEqual(reply.labels, "read", "\(reply.notes ?? [])")
+    XCTAssertEqual(reply.from, "screen")
+    XCTAssertNotNil(reply.resolution)
+    XCTAssertEqual(reply.clears, [])
+    let top = try XCTUnwrap(reply.peaks?.max { $0.level < $1.level })
+    XCTAssertEqual(Double(top.frequency), 902_231_000, accuracy: 60_000)
+
+    // The window's hold on over those seconds, its labels unread.
+    let unread = PeakHold(readsLabels: false)
+    unread.add(try XCTUnwrap(session.recorder.latestSnapshot()?.snapshot), at: Date())
+    XCTAssertNil(unread.state?.scale)
+    session.recorder.notePeaks(unread.state, at: Date().addingTimeInterval(-1))
+    let again = ControlRequest(command: "capture", output: home.appendingPathComponent("u.gif").path)
+    let unknown = automation.handle(again)
+    XCTAssertTrue(unknown.ok, unknown.error ?? "")
+    XCTAssertNil(unknown.peaks, "unknown, not none")
+    XCTAssertEqual(unknown.labels, "reading")
+    XCTAssertNil(unknown.resolution)
+    XCTAssertEqual(unknown.notes?.count, 1, "\(unknown.notes ?? [])")
+  }
+
   /// A recording begun while the window holds peaks carries them in (as the window held them, from when they came);
   /// after the session clears its peaks (as a program does before each recording, to start it clean), the next carries
   /// in none, the window's own hold left as it is.
@@ -863,6 +896,39 @@ final class IntegrationTests: XCTestCase {
     var stopFollowing = mine
     stopFollowing.follow = false
     XCTAssertTrue(automation.handle(stopFollowing).ok)
+  }
+
+  /// A session's peaks followed for some seconds: over then, said by peaks.ended with the follow's ref, and nothing
+  /// after it. While the screen's labels are first read, the first peaks.changed says so (labels "reading", no peaks),
+  /// never that none are held.
+  func testASessionsFollowEndsWithItsSeconds() throws {
+    let session = try feeding("screen-915-burst.png")
+    defer { session.stop() }
+    let automation = Automation(session: session, isApp: false, version: "test")
+    let id = automation.openLocalSession(name: "watch.py", pid: getpid(), purpose: nil, hold: false)
+    defer { automation.closeLocalSession(id) }
+    var follow = ControlRequest(command: "peaks", seconds: 2)
+    follow.follow = true
+    follow.session = id
+    follow.ref = "f"
+    let asked = Date()
+    let reply = automation.handle(follow)
+    XCTAssertTrue(reply.ok, reply.error ?? "")
+    var events: [ControlReply] = []
+    let deadline = Date().addingTimeInterval(20)
+    while !events.contains(where: { $0.event == "peaks.ended" }), Date() < deadline {
+      events += automation.events(for: id)
+      Thread.sleep(forTimeInterval: 0.1)
+    }
+    let ended = try XCTUnwrap(events.first { $0.event == "peaks.ended" }, "\(events.map { $0.event ?? "" })")
+    XCTAssertEqual(ended.ref, "f")
+    XCTAssertEqual(try XCTUnwrap(ended.t), asked.timeIntervalSince1970 + 2, accuracy: 1, "at its seconds' end")
+    let first = try XCTUnwrap(events.first { $0.event == "peaks.changed" })
+    XCTAssertEqual(first.labels, "reading")
+    XCTAssertNil(first.peaks, "unknown, not none")
+    XCTAssertTrue(events.allSatisfy { $0.peaks != nil || $0.labels == "reading" || $0.event == "peaks.ended" })
+    Thread.sleep(forTimeInterval: 1)
+    XCTAssertEqual(automation.events(for: id).filter { $0.ref == "f" }, [], "followed no more")
   }
 
   /// Labels read only after a recording ended (a program's first read of them takes a while): its peaks still have

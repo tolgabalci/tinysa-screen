@@ -208,6 +208,7 @@ public final class Automation: @unchecked Sendable {
     private let lock = NSLock()
     private var tally = PeakTally()
     private var lastHeld: [PeakTally.Entry]?
+    private var saidReading = false
 
     /// The ref of the request that started it: on each of its lines.
     let ref: String?
@@ -219,7 +220,8 @@ public final class Automation: @unchecked Sendable {
     }
 
     /// The lines for the hold as it is from `time` on: a peak's each (appeared, rose, left) with events, else the held
-    /// peaks whenever they change.
+    /// peaks whenever they change. Until the screen's labels are first read, the peaks are unknown: peaks.changed says
+    /// so once (its labels "reading", no peaks), never that none are held.
     func lines(_ state: PeakHold.State?, at time: Date) -> [ControlReply] {
       lock.locked {
         let happened = tally.add(state, at: time)
@@ -233,14 +235,21 @@ public final class Automation: @unchecked Sendable {
             return line
           }
         }
-        let held = tally.held
-        guard held != lastHeld else { return [] }
-        lastHeld = held
         var line = ControlReply(ok: true)
         line.event = "peaks.changed"
         line.t = Automation.seconds(time)
         line.ref = ref
+        if lastHeld == nil, let state, state.scale == nil {
+          guard !saidReading else { return [] }
+          saidReading = true
+          line.labels = "reading"
+          return [line]
+        }
+        let held = tally.held
+        guard held != lastHeld else { return [] }
+        lastHeld = held
         line.peaks = held.map { Automation.reading($0) }
+        if state?.scale != nil { line.labels = "read" }
         return [line]
       }
     }
@@ -260,9 +269,9 @@ public final class Automation: @unchecked Sendable {
     return reading
   }
 
-  /// The peaks followed: in a session, its events from now on (until it asks to stop, follow false, or ends); alone, the
-  /// lines on this connection until its seconds are over (none: until it goes away). A hold as the window's (Settings'
-  /// period and count, or the count asked for), from now.
+  /// The peaks followed: in a session, its events from now on (until its seconds are over, then peaks.ended; until it
+  /// asks to stop, follow false, or ends); alone, the lines on this connection until its seconds are over (none: until
+  /// it goes away). A hold as the window's (Settings' period and count, or the count asked for), from now.
   private func follow(_ request: ControlRequest, cancelled: () -> Bool, send: (ControlReply) -> Bool) -> ControlReply {
     let mine = request.session.flatMap(UUID.init(uuidString:)).flatMap { sessions.entry($0) == nil ? nil : $0 }
     if request.follow == false {
@@ -273,6 +282,9 @@ public final class Automation: @unchecked Sendable {
     if let seconds = request.seconds, seconds < 1 { return .failure("How long to follow: at least 1 second", code: .usage) }
     if let failure = waitForPicture(cancelled: cancelled) { return failure }
     guard session.status.instrument != .nanoVNA else { return .failure("Peaks are for a tinySA's spectrum", code: .unsupported) }
+    // The labels' scale learned first, as `peaks` does (with the window closed, the analyzer asked its span and scale
+    // once), unless a program reads every sweep's levels now: asking would take sweeps from its reads.
+    if !session.levelsReadEverySweep { learnScale() }
     let settings = peakSettings()
     let hold = PeakHold()
     hold.window = request.peakHold.map { $0 > 0 ? $0 : nil } ?? settings.window  // the window's period, so peaks leave
@@ -286,6 +298,16 @@ public final class Automation: @unchecked Sendable {
       acquireLive()  // until it stops following
       followed.token = feed(hold, from: Date())
       lock.locked { following[mine] = followed }
+      // With seconds: over then, and said (peaks.ended, with its ref), unless it was stopped or followed afresh first.
+      if let seconds = request.seconds {
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { [weak self] in
+          guard let self, self.stopFollowing(mine, only: followed) else { return }
+          var ended = ControlReply(ok: true)
+          ended.event = "peaks.ended"
+          ended.ref = request.ref
+          self.sessions.queue(ended, for: mine)
+        }
+      }
       return ControlReply(ok: true)  // its lines come as the session's events
     }
     // Alone: the lines sent from here, in order, as they come.
@@ -472,12 +494,18 @@ public final class Automation: @unchecked Sendable {
     return last
   }
 
-  /// A session's peaks no longer followed.
-  private func stopFollowing(_ id: UUID) {
-    guard let followed = lock.locked({ following.removeValue(forKey: id) }) else { return }
+  /// A session's peaks no longer followed (`only`: if they're still the ones it began); whether they were.
+  @discardableResult
+  private func stopFollowing(_ id: UUID, only: Following? = nil) -> Bool {
+    let stopped = lock.locked { () -> Following? in
+      guard let followed = following[id], only.map({ $0 === followed }) ?? true else { return nil }
+      return following.removeValue(forKey: id)
+    }
+    guard let followed = stopped else { return false }
     if let token = followed.token { session.removeFrameHandler(token) }
     followed.hold.onChange = nil
     releaseLive()
+    return true
   }
 
   /// A session's events queued since it last looked, for the command line's own sessions (the app sends them).
@@ -1414,41 +1442,71 @@ public final class Automation: @unchecked Sendable {
     LabelCache.shared.store(scale, for: print)
   }
 
+  /// A clip's peaks, for its GIF and its reply: the clip with them, the look to draw them in, and, as a recording's
+  /// reply gives them, every peak held, when they were cleared and how finely they resolve; with the labels unread, no
+  /// peaks (unknown, not none). How the labels read ("read", "reading", "unreadable"), and what to say of them.
+  struct HeldPeaks {
+    var clip: Clip
+    var look: PeakLook?
+    var peaks: [PeakTally.Entry]?
+    var clears: [Date] = []
+    var resolution: Resolution?
+    var labels: String?
+    var notes: [String] = []
+  }
+
   /// A clip's peaks held over it as a program's recording holds them: the window's hold carried in from its start where
-  /// the window's was on, else a hold made over its frames now, its labels read (as `peaks` waits for them). The clip
-  /// with them, every peak held, the look to draw them in, and what to say of them.
-  private func peaksOver(
-    _ clip: Clip, request: ControlRequest, cancelled: () -> Bool
-  ) -> (Clip, [PeakTally.Entry]?, PeakLook?, [String]) {
+  /// the window's was on, else a hold made over its frames now, its labels read (as `peaks` waits for them).
+  private func peaksOver(_ clip: Clip, request: ControlRequest, cancelled: () -> Bool) -> HeldPeaks {
     let settings = peakSettings()
     let window = Self.holdWindow(request)
+    var held: Clip
+    var stillReading: Bool
     if clip.hasPeaks {
-      let held = clip.peaksReplayed(window: window, fresh: false, count: settings.count)
-      return (held, PeakTally.of(held), settings.look, [])
+      held = clip.peaksReplayed(window: window, fresh: false, count: settings.count)
+      stillReading = true  // its labels unread then: the window reads them as they come
+    } else {
+      let hold = PeakHold()
+      hold.window = window
+      hold.peakCount = settings.count
+      let moments = MomentBox()
+      hold.onChange = { state, time in moments.add(PeakMoment(time: time ?? Date(), state: state)) }
+      for frame in clip.frames {
+        if let snapshot = frame.snapshot() { hold.add(snapshot, at: max(frame.time, clip.start)) }
+      }
+      let (state, reading) = hold.labelsRead(by: Date().addingTimeInterval(Self.labelsWait), cancelled: cancelled)
+      stillReading = reading
+      held = clip.with(peaks: Self.within(clip, moments.all, ending: state))
+      guard held.hasPeaks, state != nil else {
+        return HeldPeaks(
+          clip: clip, labels: reading ? "reading" : "unreadable", notes: ["No graph to hold peaks on: a menu over it?"])
+      }
+      if state?.scale != nil { held = held.peaksReplayed(window: window, fresh: true, count: settings.count) }
     }
-    let hold = PeakHold()
-    hold.window = window
-    hold.peakCount = settings.count
-    let moments = MomentBox()
-    hold.onChange = { state, time in moments.add(PeakMoment(time: time ?? Date(), state: state)) }
-    for frame in clip.frames {
-      if let snapshot = frame.snapshot() { hold.add(snapshot, at: max(frame.time, clip.start)) }
-    }
-    let (state, stillReading) = hold.labelsRead(by: Date().addingTimeInterval(Self.labelsWait), cancelled: cancelled)
-    let held = clip.with(peaks: Self.within(clip, moments.all, ending: state))
-    guard held.hasPeaks, state != nil else { return (clip, nil, nil, ["No graph to hold peaks on: a menu over it?"]) }
-    guard state?.scale != nil else {
-      return (
-        held, PeakTally.of(held), settings.look,
-        [
+    // The clip's latest moment with its labels read: the peaks have their numbers from those moments.
+    guard let known = held.peaks.last(where: { $0.state?.scale != nil })?.state,
+      let resolution = Self.resolution(of: known)
+    else {
+      return HeldPeaks(
+        clip: held, look: settings.look, labels: stillReading ? "reading" : "unreadable",
+        notes: [
           stillReading
             ? "The screen's labels were still being read, so the peaks have no frequencies or levels"
             : "The screen's labels couldn't be read, so the peaks have no frequencies or levels"
-        ]
-      )
+        ])
     }
-    let replayed = held.peaksReplayed(window: window, fresh: true, count: settings.count)
-    return (replayed, PeakTally.of(replayed), settings.look, [])
+    let tally = PeakTally.tally(of: held)
+    return HeldPeaks(
+      clip: held, look: settings.look, peaks: tally.entries, clears: tally.clears, resolution: resolution,
+      labels: "read")
+  }
+
+  /// How finely a hold's screen resolves frequencies and levels, from its labels: a column and a row of its graph.
+  static func resolution(of state: PeakHold.State) -> Resolution? {
+    guard let scale = state.scale else { return nil }
+    return Resolution(
+      hertz: (scale.stop - scale.start) / Int64(max(state.graph.right - state.graph.left - 1, 1)),
+      decibels: (abs(scale.perRow) * 100).rounded() / 100)
   }
 
   /// A hold's moments for a clip, ending with its state once its labels are read: those after the clip's end (the
@@ -1604,11 +1662,9 @@ public final class Automation: @unchecked Sendable {
         let tally = PeakTally.tally(of: clip)
         clears = tally.clears
         known = clip.peaks.last { $0.state?.scale != nil }?.state
-        if let known, let scale = known.scale {
+        if let known, let resolved = Self.resolution(of: known) {
           peaks = tally.entries
-          resolution = Resolution(
-            hertz: (scale.stop - scale.start) / Int64(max(known.graph.right - known.graph.left - 1, 1)),
-            decibels: (abs(scale.perRow) * 100).rounded() / 100)
+          resolution = resolved
         }
       }
       // Every sweep's levels read meanwhile by a program (`data 2`, a session reading every sweep): its peaks from
@@ -1700,18 +1756,26 @@ public final class Automation: @unchecked Sendable {
     var speed = min(max(request.speed ?? 1, 1), 20)
     if let least = request.minPlaying, least > 0, clip.duration / speed < least { speed = max(1, clip.duration / least) }
     var options = Self.gifOptions(request, speed: speed)
-    var said: [String] = []
-    var peaks: [PeakTally.Entry]?
+    var held: HeldPeaks?
     if request.peaks ?? true, session.status.instrument != .nanoVNA {
-      (clip, peaks, options.peaks, said) = peaksOver(clip, request: request, cancelled: cancelled)
+      let over = peaksOver(clip, request: request, cancelled: cancelled)
+      clip = over.clip
+      options.peaks = over.look
+      held = over
     }
     var reply = save(clip, options: options, to: output)
-    if reply.ok, let peaks {
-      reply.peaks = peaks.map { Self.reading($0) }
-      reply.holdSeconds = Self.holdWindow(request) ?? 0
-      reply.from = "screen"
+    // Its peaks as a recording's reply gives them: none while the labels are unread (unknown, not none).
+    if reply.ok, let held {
+      if let peaks = held.peaks {
+        reply.peaks = peaks.map { Self.reading($0) }
+        reply.holdSeconds = Self.holdWindow(request) ?? 0
+        reply.from = "screen"
+        reply.clears = held.clears.map(Self.seconds)
+        reply.resolution = held.resolution
+      }
+      reply.labels = held.labels
+      if !held.notes.isEmpty { reply.notes = held.notes }
     }
-    if reply.ok, !said.isEmpty { reply.notes = said }
     if reply.ok {
       if let seconds = request.seconds, seconds > clip.duration + 0.5 {
         reply.notes = (reply.notes ?? []) + ["Only \(Int(clip.duration)) seconds were kept"]
@@ -1925,9 +1989,7 @@ public final class Automation: @unchecked Sendable {
       ]
     }
     reply.sweep = SweepRange(start: scale.start, stop: scale.stop)
-    reply.resolution = Resolution(
-      hertz: (scale.stop - scale.start) / Int64(max(state.graph.right - state.graph.left - 1, 1)),
-      decibels: (abs(scale.perRow) * 100).rounded() / 100)
+    reply.resolution = Self.resolution(of: state)
     reply.peaks = state.peaks.compactMap { peak in
       guard let frequency = peak.frequency, let level = peak.level else { return nil }
       return PeakReading(frequency: frequency, level: (level * 10).rounded() / 10)

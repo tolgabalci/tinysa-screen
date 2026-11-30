@@ -123,6 +123,11 @@ Two spellings are taken as well: `"text"` for a `purpose` request's words, and `
 
 `busy`, `held`, `keypad` and `timeout` also say `"retry": true`: the same request can work if asked again later.
 
+**Peaks and the screen's labels.** The peaks' frequencies and levels come from the screen's labels, read by the Mac's
+text recognition. Replies with peaks (`peaks`, `record`, `record-stop`, `capture`) say how the labels read, as
+`labels`: `"read"`, `"reading"` (the text recognition still at them) or `"unreadable"` (a menu over them, say). Until
+they're read there's no `peaks` at all: the peaks are unknown, which isn't the same as none (`"peaks": []`).
+
 ### Events
 
 | Event | When |
@@ -136,8 +141,8 @@ Two spellings are taken as well: `"text"` for a `purpose` request's words, and `
 | `analyzer.gone` | The picture stopped. `reason`: `usb` (unplugged, switched off), `lent`, `in-use`, `not-answering`, `feeder-quiet`, `other`. The window's words are in `note`. |
 | `analyzer.back` | The picture is back: `source`, and the span (`sweep`) when the screen's labels read within 1.5 s. |
 | `peak.appeared`, `peak.rose`, `peak.left` | A peak you follow (`peaks` with `follow` and `events`), with its `key` and the following request's `ref`. |
-| `peaks.changed` | The held peaks you follow (`follow` without `events`). |
-| `peaks.ended` | A follow with seconds is over. |
+| `peaks.changed` | The held peaks you follow (`follow` without `events`). While the screen's labels are first read, the first says `"labels": "reading"` and has no `peaks`, as they're unknown until then. |
+| `peaks.ended` | A follow with `seconds` is over: nothing more comes of it. |
 | `sweep` | A sweep of a `trace` you asked for: its `n`, `t0` and `t1`, its `levels`, and with `peaks` the peaks held from them. |
 | `sweeps.ended` | The `trace` is over: how many sweeps, and how many went by unread (`missed`); with `code` and `note` when it failed before its first sweep. |
 | `sweeps.dropped` | The program didn't take its sweeps in time (ten minutes' worth waiting): the oldest dropped, how many in `dropped`, the latest kept. |

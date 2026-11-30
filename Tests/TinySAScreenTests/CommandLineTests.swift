@@ -9,6 +9,11 @@ import XCTest
 final class CommandLineTests: XCTestCase {
   private let output = FileManager.default.temporaryDirectory.appendingPathComponent("tinysa-screen-cli-test").path
 
+  override func tearDown() {
+    LabelCache.enabled = false  // `run` turns it on, as the command line does: tests leave the user's cache alone
+    super.tearDown()
+  }
+
   /// The command is the first word that isn't an option or an option's value, whichever option it follows.
   func testTheCommandIsTheFirstWordThatIsntAnOptionsValue() {
     XCTAssertEqual(CommandLineTool.commandIndex(["--timeout", "30", "wait", "--picture"]), 2)
