@@ -160,6 +160,31 @@ final class SweepAccountingTests: XCTestCase {
     XCTAssertEqual(unnoted.held, [10], "held before the clear")
   }
 
+  /// The first sweep's drawing held up inside (the Mac busy, or the analyzer waiting on USB): the pause closed the
+  /// drawing and its end was noted then, before the recording began; the rest opened it again and it ended after.
+  /// Its levels come before its end is noted anew: they wait for the next sweep's, by when it is, and are held. Build
+  /// 214 dropped them on the first end: `unread: 1` and the screen's peaks, for a sweep that was read.
+  func testTheFirstSweepIsDecidedOnItsLastEnd() {
+    let began = Date(timeIntervalSinceReferenceDate: 1000)
+    func at(_ seconds: TimeInterval) -> Date { began.addingTimeInterval(seconds) }
+    func peak(at point: Int, _ level: Double) -> [Double] { (0..<450).map { $0 == point ? level : -90 } }
+    var shown = ShownLevels(first: 10, began: began, window: nil, count: 5)
+    // Its end as the pause closed it: 0.05 s before the recording began.
+    shown.heard(peak(at: 100, -30), done: at(-0.2), span: nil, sweep: 10, firstEnded: at(-0.05))
+    XCTAssertTrue(shown.held.isEmpty, "waits for anything later")
+    // The next sweep's levels: its end noted anew by then, 0.12 s after the recording began.
+    shown.heard(peak(at: 200, -50), done: at(0.6), span: nil, sweep: 11, firstEnded: at(0.12))
+    XCTAssertEqual(shown.held, [10, 11])
+    XCTAssertEqual(shown.finish(shown: [10, 11]), [], "none it shows unread")
+
+    // Stopped before anything later came: the session's count at the end decides.
+    var short = ShownLevels(first: 10, began: began, window: nil, count: 5)
+    short.heard(peak(at: 100, -30), done: at(-0.2), span: nil, sweep: 10, firstEnded: at(-0.05))
+    short.stop()
+    XCTAssertEqual(short.finish(shown: [10]), [])
+    XCTAssertEqual(short.held, [10])
+  }
+
   /// A sweep it shows whose levels came only after it stopped waiting for reads on their way (the session held up over
   /// 2 s) is unread, though the session marks it read when its reply comes. Build 213 asked the session which sweeps
   /// were read once its labels were read (up to 90 s later), so it said `unread: 0` and `from: "data"` without that

@@ -131,18 +131,20 @@ struct ShownLevels: Sendable {
 
   /// The levels waiting, in order. A sweep counted after it began is one it shows: its drawing began after it began,
   /// and its levels come once that drawing is over, so before it stopped. The first one is when its drawing ended
-  /// after it began: known once that end is noted (a moment after the drawing's last region), or taken so if anything
-  /// later comes first (a drawing not over by then was being drawn as it began). Once stopped, `finish` decides.
+  /// after it began, as noted once anything later comes (the next sweep's levels, a clear): a drawing the Mac paused
+  /// reading inside is closed by the pause and opened again by its rest, and its end is noted anew as it's over, before
+  /// the next drawing begins. Its end not noted even then, it was being drawn as it began. Once stopped, `finish`
+  /// decides.
   private mutating func settle(firstEnded: Date?, later: Bool) {
     while let heard = waiting.first, !stopped {
       if heard.sweep > first {
         hold(heard)
+      } else if waiting.count == 1, !later {
+        return  // the first waits for anything later
       } else if let ended = firstEnded {
         if ended > began { hold(heard) }
-      } else if waiting.count > 1 || later {
-        hold(heard)
       } else {
-        return
+        hold(heard)
       }
       waiting.removeFirst()
     }
