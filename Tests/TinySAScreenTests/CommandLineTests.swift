@@ -50,6 +50,32 @@ final class CommandLineTests: XCTestCase {
     XCTAssertEqual(run("peaks", "--small"), 2)
   }
 
+  /// What a run prints on the standard output (a dry run's request), and its exit status.
+  private func printed(_ words: [String]) -> (status: Int32, text: String) {
+    let pipe = Pipe()
+    fflush(stdout)
+    let saved = dup(STDOUT_FILENO)
+    dup2(pipe.fileHandleForWriting.fileDescriptor, STDOUT_FILENO)
+    let status = CommandLineTool.run(["tinysa-screen"] + words)
+    fflush(stdout)
+    dup2(saved, STDOUT_FILENO)
+    close(saved)
+    try? pipe.fileHandleForWriting.close()
+    return (status, String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+  }
+
+  /// A script's calls in a session (`session -- COMMAND`) are the session's, a recording with a span of its own too: its
+  /// hold lets them in.
+  func testARecordWithASpanJoinsTheSessionItsRunIn() {
+    setenv("TINYSA_SCREEN_SESSION", "8F2C-test", 1)
+    defer { unsetenv("TINYSA_SCREEN_SESSION") }
+    let shown = printed([
+      "record", "-s", "5", "--start", "902M", "--stop", "928M", "-o", output + ".gif", "--dry-run", "--json",
+    ])
+    XCTAssertEqual(shown.status, 0)
+    XCTAssertTrue(shown.text.contains(#""session":"8F2C-test""#), shown.text)
+  }
+
   /// A word that can't be a command alone ("1", "off") is a command's arguments given unquoted: refused for on-end as
   /// for send.
   func testEndCommandsAreQuotedAsSendsAre() {

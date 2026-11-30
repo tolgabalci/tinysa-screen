@@ -16,9 +16,11 @@ enum CommandLineTool {
   /// The file goes to the standard output (`-o -`), the reply to the standard error.
   nonisolated(unsafe) static var toStandardOutput = false
   /// Commands that join the session they're run in (its hold lets them in, its purpose names them); the streams
-  /// (peaks --follow, trace) keep to their own connection.
+  /// (peaks --follow, trace) keep to their own connection. A recording on the span as it is joins it its own way
+  /// (`recordUntilStopped`), one with a span of its own as its request.
   static let joinSession = [
-    "send", "record-start", "record-stop", "clear-peaks", "capture", "screenshot", "sweep", "escape", "peaks", "status",
+    "send", "record", "record-start", "record-stop", "clear-peaks", "capture", "screenshot", "sweep", "escape", "peaks",
+    "status",
   ] + inSessionOnly
 
   /// The session this command was run in (`session -- COMMAND` sets it for its command and everything it runs).
