@@ -312,11 +312,15 @@ final class SessionsTests: XCTestCase {
     let id = try XCTUnwrap(opened.first.session)
     XCTAssertEqual(opened.first.holder, Holder(name: "record.py", pid: 42, purpose: "a test run"))
     XCTAssertEqual(automation.sessions.holder?.name, "record.py")
-    // Another program: busy, naming the holder.
+    // Another program: busy, naming the holder; a session it makes is told in its hello who holds the analyzer.
     let busy = try XCTUnwrap(
       try ControlClient.send(ControlRequest(command: "send", lines: ["version"]), path: path, timeout: 5))
     XCTAssertEqual(busy.code, "busy")
     XCTAssertEqual(busy.holder?.pid, 42)
+    let another = ControlRequest(command: "session", name: "logger.py")
+    let looker = try XCTUnwrap(try ControlClient.openSession(another, path: path, timeout: 5) { _ in })
+    XCTAssertEqual(looker.first.holder?.name, "record.py", "the holder, not itself")
+    looker.connection.end()
     // Its purpose, as it changes.
     var purpose = ControlRequest(command: "purpose")
     purpose.session = id
@@ -345,6 +349,19 @@ final class SessionsTests: XCTestCase {
     let deadline = Date().addingTimeInterval(3)
     while !automation.sessions.all.isEmpty, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
     XCTAssertTrue(automation.sessions.all.isEmpty)
+  }
+
+  /// A session's hello says who holds the analyzer as it begins, as `holder` does everywhere: the session itself when
+  /// it holds it, another program, or nobody (no holder given).
+  func testTheHelloNamesWhoHoldsTheAnalyzer() {
+    let automation = Automation(session: Session(), isApp: true, version: "test")
+    let looker = automation.openLocalSession(name: "logger.py", pid: 6, purpose: nil, hold: false)
+    defer { automation.closeLocalSession(looker) }
+    XCTAssertNil(automation.hello(session: looker).holder, "nobody holds it")
+    let holder = automation.openLocalSession(name: "record.py", pid: 7, purpose: "step 1", hold: true)
+    defer { automation.closeLocalSession(holder) }
+    XCTAssertEqual(automation.hello(session: holder).holder, Holder(name: "record.py", pid: 7, purpose: "step 1"))
+    XCTAssertEqual(automation.hello(session: looker).holder?.name, "record.py", "another program's hold")
   }
 
   /// From a program's trial: a setting read back (its usage, then its value) is a reply, the usage alone a refusal;

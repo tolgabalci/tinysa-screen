@@ -393,7 +393,6 @@ enum CommandLineTool {
       reply.cli = VersionInfo(version: version, build: build)
       reply.python = pythonFolder
     }
-    warnIfOtherCopy(reply)
     if json {
       print(reply.line())
     } else if reply.ok {
@@ -408,14 +407,28 @@ enum CommandLineTool {
   }
 
   /// The open app another copy than this command line (an update installed while it ran): said on the standard
-  /// error, the reply's version and build being the app's.
+  /// error, once a run, as soon as the command line has the app's answer. Its version and build come from a reply that
+  /// has them (a hello, status, version), or else from asking it (`version`, answered without the analyzer).
   static func warnIfOtherCopy(_ reply: ControlReply) {
-    guard reply.app == true, let appVersion = reply.version,
+    guard !appVersionKnown else { return }
+    var answer = reply
+    if answer.app != true || answer.version == nil {
+      guard let asked = try? ControlClient.send(ControlRequest(command: "version"), timeout: 3, quiet: nil) else {
+        return
+      }
+      answer = asked
+    }
+    guard answer.app == true, let appVersion = answer.version else { return }
+    appVersionKnown = true
+    guard
       let warning = VersionInfo.mismatch(
-        app: VersionInfo(version: appVersion, build: reply.build), cli: VersionInfo(version: version, build: build))
+        app: VersionInfo(version: appVersion, build: answer.build), cli: VersionInfo(version: version, build: build))
     else { return }
     FileHandle.standardError.write(Data("tinysa-screen: \(warning)\n".utf8))
   }
+
+  /// Whether this run has the open app's version already (and has said if it's another copy).
+  nonisolated(unsafe) static var appVersionKnown = false
 
   /// `session [options] -- COMMAND ARGS...`: a session for a script and all it runs, through the app (its window opened
   /// if it's closed, without the focus: the script's calls reach the analyzer through it). The command runs with
@@ -604,8 +617,9 @@ enum CommandLineTool {
     var joined = false  // the session it was run in: it goes on after
     do {
       if let running = sessionFromEnvironment,
-        (try? ControlClient.send(ControlRequest(command: "status"), timeout: 3, quiet: nil)) != nil
+        let status = try? ControlClient.send(ControlRequest(command: "status"), timeout: 3, quiet: nil)
       {
+        warnIfOtherCopy(status)
         sessionID = running
         joined = true
       } else if let (first, connection) = try ControlClient.openSession(opening, timeout: 30, event: { _ in }) {
@@ -843,6 +857,7 @@ enum CommandLineTool {
       if let (first, link) = try ControlClient.openSession(opening, timeout: wait, event: printed) {
         var line = first
         if opened { line.opened = true }
+        if first.type == "hello" { line.cli = VersionInfo(version: version, build: build) }  // beside the app's
         warnIfOtherCopy(first)
         out.line(line)
         guard first.ok else { return exitStatus(first) }
@@ -878,7 +893,7 @@ enum CommandLineTool {
         localEnd.set { automation.closeLocalSession(localID, quickly: interrupted.isSet) }  // the files and end commands
         ownSession.set(session)
         var line = automation.hello(session: "local")
-        line.holder = Holder(name: name, pid: getpid(), purpose: options.purpose)
+        line.cli = VersionInfo(version: version, build: build)
         out.line(line)
         // Its events (peaks it follows), and the analyzer going off USB and coming back, numbered as the app's are.
         let watchID = sessionID
@@ -1057,6 +1072,7 @@ enum CommandLineTool {
     }
     do {
       if let (first, link) = try ControlClient.openSession(request, timeout: 30, event: say) {
+        warnIfOtherCopy(first)
         say(first)
         guard first.ok else { return 1 }
         connection.set(link)
@@ -1138,6 +1154,7 @@ enum CommandLineTool {
     }
     do {
       if let (first, link) = try ControlClient.openSession(request, timeout: 30, event: say) {
+        warnIfOtherCopy(first)
         if !first.ok || json { say(first) }
         guard first.ok else { return exitStatus(first) }
         connection.set(link)
@@ -1243,7 +1260,10 @@ enum CommandLineTool {
         let quitting =
           !reply.ok && reply.code != ControlReply.Code.usage.rawValue
           && (try? ControlClient.send(ControlRequest(command: "status"), timeout: 1, quiet: nil)) == nil
-        if !quitting { return reply }
+        if !quitting {
+          warnIfOtherCopy(reply)
+          return reply
+        }
       }
     } catch {
       return .failure("tinySA Screen's answer couldn't be read: \(error.localizedDescription)", code: .unanswered)

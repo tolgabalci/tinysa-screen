@@ -405,7 +405,8 @@ public struct ControlReply: Codable, Equatable, Sendable {
   /// analyzer.back, peak.appeared, peak.rose, peak.left, peaks.changed, session.closed.
   public var session: String?
   public var event: String?
-  /// Who holds the analyzer, when busy: the program's name and process.
+  /// Who holds the analyzer (busy, status, hold, request.waiting, a session's hello): the program's name, process and
+  /// purpose.
   public var holder: Holder?
   /// Whether this request opened the window (`show`), for the program to close it after; whether `close` closed it
   /// (not a window the person opened, or is using).
@@ -422,7 +423,8 @@ public struct ControlReply: Codable, Equatable, Sendable {
 
   // Version
   /// The app's build, and what this copy can do: stable names a program can look for (`Automation.features`), the
-  /// requests it takes and the events it sends; the command line's own version, beside the app's it asked.
+  /// requests it takes and the events it sends; the command line's own version, beside the app's it asked (in a
+  /// version reply, and in the hello of a session `send --stdin` runs).
   public var build: String?
   public var features: [String]?
   public var commands: [String]?

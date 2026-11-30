@@ -78,7 +78,7 @@ eval "$(tinysa-screen completions zsh)"
 | `console` | The analyzer's console in a terminal: type a command, read its reply, in a session of its own. |
 | `status` | What tinySA Screen sees: the app, the picture and where it comes from, the analyzer and its span, the programs using it and waiting, the person at the window, the seconds kept. |
 | `close` | Closes the window a program's `--show` opened: never one the person opened or is using. |
-| `version` | The version and build, the protocol, the requests and events, the [features](#feature-names), and the Python module's folder. |
+| `version` | The version and build (the app's, when it's open, and the command line's own as `cli`), the protocol, the requests and events, the [features](#feature-names), and the Python module's folder. |
 | `mcp` | An MCP server for AI agents. See [For AI agents](#for-ai-agents). |
 | `completions zsh` | A completion script for zsh. |
 | `help [COMMAND \| json]` | The overview, a command's page, or the session protocol. |
@@ -299,6 +299,11 @@ it), `waiting` (requests waiting for it, and what for), `personKeeps` and `perso
 window), `feeder` and `borrower`, and from the open app `source`, `picture`, `usb`, `note` (why there's no picture),
 `keptSeconds`, `availableSeconds`, `recordings` and `editing` (recordings stopped and open in the editor, not saved
 yet: quitting the app saves them as the editor shows them).
+
+`version --json` answers with `version` and `build` (the app's when it's open), `cli` (the command line's own),
+`protocol`, `commands`, `events`, `features` and `python`. When the open app is another copy than the command line
+(an update installed while the app ran), any command says so on the standard error, once: quit and reopen tinySA
+Screen.
 
 ## For AI agents
 

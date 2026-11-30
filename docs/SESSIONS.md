@@ -49,11 +49,16 @@ Every line also says when it was sent, `t`: seconds since 1970, to the ms, by th
 
 ```json
 {"type":"hello","ok":true,"protocol":1,"version":"1.6.0","build":"153","app":true,"session":"8F2C…",
- "holder":{"name":"survey.py","pid":48211,"purpose":"step 1 of 3"},"commands":[…],"events":[…],"features":[…]}
+ "cli":{"version":"1.6.0","build":"153"},"holder":{"name":"survey.py","pid":48211,"purpose":"step 1 of 3"},
+ "commands":[…],"events":[…],"features":[…]}
 ```
 
 - `protocol` is this protocol's version. It changes only when a change would break a program written for it.
 - `app` says whether the session goes through the open app (true) or the command line's own (false).
+- `version` and `build` are the app's, or with the window closed the command line's. In a session `send --stdin`
+  runs, `cli` is the command line's own version and build beside them (a session made on the control socket has none).
+- `holder` is who holds the analyzer as the session begins, as everywhere: the session itself with `--hold`, another
+  program, or nobody (then there's no `holder`).
 - `opened` is true when `--show` opened the window.
 - `commands`, `events` and `features` list what this copy of tinySA Screen does.
 
@@ -61,7 +66,7 @@ When the session can't start, the first line is a reply with `ok` false instead:
 analyzer, say. A session opened with `--hold` waits for the hold (as long as `--wait` says) before its hello.
 
 If the open app is another copy than the command line (an update installed while it ran), the command line says so on
-its standard error: quit and reopen tinySA Screen.
+its standard error, once: quit and reopen tinySA Screen. Any command does, as soon as it has the app's answer.
 
 ### Requests and replies
 

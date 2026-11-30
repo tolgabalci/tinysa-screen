@@ -730,8 +730,7 @@ public final class Automation: @unchecked Sendable {
     } else {
       sessions.add(entry)
     }
-    var first = hello(session: id.uuidString)
-    first.holder = entry.holder
+    let first = hello(session: id.uuidString)
     var watch = PictureWatch()
     var numbers = EventNumbers()
     if send(first) {
@@ -899,7 +898,8 @@ public final class Automation: @unchecked Sendable {
     return reply
   }
 
-  /// A session's first line: what it talks to (the protocol's version, the app's), and the session made.
+  /// A session's first line: what it talks to (the protocol's version, the app's), the session made, and who holds the
+  /// analyzer as it begins (`holder`, as everywhere: this session with its hold, another program's, or none).
   public func hello(session: String) -> ControlReply {
     var line = ControlReply(ok: true)
     line.type = "hello"
@@ -908,6 +908,7 @@ public final class Automation: @unchecked Sendable {
     line.build = build
     line.app = isApp
     line.session = session
+    line.holder = sessions.holder?.holder
     line.features = Self.features
     line.commands = Self.commands
     line.events = ControlReply.events.sorted()

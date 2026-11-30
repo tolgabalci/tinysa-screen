@@ -14,6 +14,7 @@ extension CommandLineTool {
       while Date() < deadline {
         if let status = try? ControlClient.send(asked, timeout: 3, quiet: nil) {
           last = status
+          warnIfOtherCopy(status)
           if status.picture == true { return said(status, "A picture of the screen is there.") }
         }
         Thread.sleep(forTimeInterval: 0.25)
@@ -63,6 +64,7 @@ extension CommandLineTool {
     let deadline = Date().addingTimeInterval(timeout)
     do {
       if let (first, link) = try ControlClient.openSession(follow, timeout: 30, event: { check($0) }) {
+        warnIfOtherCopy(first)
         guard first.ok else {
           json ? print(first.line()) : complain(first)
           return exitStatus(first)

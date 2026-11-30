@@ -809,9 +809,9 @@ class StandIn:
     def connect(self, session: Session):
         self._session = session
         hello = {'type': 'hello', 'ok': True, 'protocol': 1, 'version': 'stand-in', 'app': False,
-                 'session': 'stand-in', 'holder': {'name': session.name, 'pid': os.getpid(),
-                                                   'purpose': session.purpose},
-                 't': round(time.time(), 3)}
+                 'session': 'stand-in', 't': round(time.time(), 3)}
+        if session.hold_at_start:  # who holds the analyzer as it begins: this session, with its hold
+            hello['holder'] = {'name': session.name, 'pid': os.getpid(), 'purpose': session.purpose}
         self._out.put(json.dumps(hello))
 
         def lines():

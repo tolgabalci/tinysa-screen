@@ -22,7 +22,7 @@ class SessionTests(unittest.TestCase):
         with Session(name='test.py', purpose='step 1', stand_in=stand_in) as s:
             self.assertEqual(s.hello['type'], 'hello')
             self.assertEqual(s.hello['protocol'], 1)
-            self.assertEqual(s.hello['holder']['purpose'], 'step 1')
+            self.assertNotIn('holder', s.hello, 'nobody holds the analyzer')
             self.assertFalse(s.app)
             s.on_end(['menu'])
             recording = s.record_start(self.path('left.gif'))
@@ -34,6 +34,8 @@ class SessionTests(unittest.TestCase):
         self.assertTrue(recording)
         with self.assertRaises(Closed):
             s.status()
+        with Session(name='test.py', purpose='step 2', hold=True, stand_in=StandIn()) as held:
+            self.assertEqual(held.hello['holder']['purpose'], 'step 2', 'this session holds it')
 
     def test_console_commands_their_replies_and_values(self):
         with Session(stand_in=True) as s:
