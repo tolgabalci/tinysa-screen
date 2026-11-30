@@ -12,6 +12,32 @@ final class FrameRecorderTests: XCTestCase {
 
   func at(_ seconds: TimeInterval) -> Date { zero.addingTimeInterval(seconds) }
 
+  /// A frame unpacked lets go of Foundation's unpacked bytes at once, not when the caller's pool drains: a recording's
+  /// end replays its peaks over every frame in one loop (`Clip.peaksReplayed`), and before this a 30-minute recording
+  /// at 20× took the Mac 630 MB more as it ended. Four hundred frames of a tinySA Ultra's screen (600 KB each
+  /// unpacked), unpacked in one loop, leave the process's memory where it was, within tens of megabytes.
+  func testUnpackingFramesInOneLoopHoldsNoneOfThem() throws {
+    let pixels = (0..<(480 * 320)).map { UInt32(($0 * 2_654_435_761) % 7_919) }
+    let frame = RecordedFrame(Snapshot(width: 480, height: 320, pixels: pixels), at: zero)
+    XCTAssertEqual(frame.snapshot()?.pixels, pixels, "packed, and unpacked whole")
+    func footprint() -> Int {
+      var info = task_vm_info_data_t()
+      var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+      let result = withUnsafeMutablePointer(to: &info) {
+        $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+          task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+        }
+      }
+      return result == KERN_SUCCESS ? Int(info.phys_footprint) : 0
+    }
+    let before = footprint()
+    var unpacked = 0
+    for _ in 0..<400 { unpacked += frame.snapshot()?.pixels.count ?? 0 }
+    let grown = footprint() - before
+    XCTAssertEqual(unpacked, 400 * 480 * 320)
+    XCTAssertLessThan(grown, 60 << 20, "\(grown >> 20) MB more after unpacking 400 frames in one loop")
+  }
+
   /// A recording keeps the screen as it was when it began, and every frame after, until it ends.
   func testRecordingKeepsFramesFromItsStart() throws {
     let recorder = FrameRecorder()

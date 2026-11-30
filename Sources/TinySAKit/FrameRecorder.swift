@@ -38,7 +38,12 @@ public struct RecordedFrame: Sendable {
       bytes = packed
     }
     if bytes.count != count * 4 {
-      guard let unpacked = try? (bytes as NSData).decompressed(using: .lzfse) as Data else { return nil }
+      // In a pool of its own: Foundation's unpacked bytes are let go of here, not when the caller's pool drains. A
+      // recording's end replays its peaks over every frame in one loop (`peaksReplayed`), and a 30-minute recording's
+      // took the Mac 630 MB more as it ended, its frames' unpacked bytes all still held.
+      guard
+        let unpacked = autoreleasepool(invoking: { try? (bytes as NSData).decompressed(using: .lzfse) as Data })
+      else { return nil }
       bytes = unpacked
     }
     guard bytes.count == count * 4 else { return nil }

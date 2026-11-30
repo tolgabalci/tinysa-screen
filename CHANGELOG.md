@@ -141,8 +141,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   records until then). Through the open app a second Control-C quits at once, the app still saving the GIF; with the
   window closed a second saves it at once without waiting for the screen's labels, and a third quits. A program's
   recording of hours writes its GIF as it's made, and keeps its peak hold's state only when it changes: seldom on a
-  quiet band held until cleared, but most sweeps with a fading hold (`--peak-hold`) or a busy band. A recording running
-  as the screen's size changes (another analyzer) ends there with what it has, saying why.
+  quiet band held until cleared, but most sweeps with a fading hold (`--peak-hold`) or a busy band. Its end holds no
+  more of it unpacked than a frame at a time (a 30-minute recording at 20× took 630 MB more as it ended). A recording
+  running as the screen's size changes (another analyzer) ends there with what it has, saying why.
 - A recording's peaks say how they were judged: why one stopped being held (`"cleared"`, `"no longer a peak"`), the
   clears, each peak's own `key` across events and the final list, and its segment. Replies with peaks say how the
   screen's labels read (`labels`), and while they're unread give no peaks from the screen at all, rather than an empty
