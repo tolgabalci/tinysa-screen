@@ -295,6 +295,7 @@ With `--json`, one line of JSON, the same as the control socket's reply:
 | `source` | Where the picture came from: the analyzer and its firmware, or the feeding program. |
 | `notes` | What a viewer should know: the span it swept, the picture stopping and coming back, with times. |
 | `peaks`, `from`, `clears`, `holdSeconds`, `resolution`, `unread` | The peaks it held, and how ([Peaks](#peaks)). |
+| `framesLetGo` | Pictures a recording or `capture` let go over its seconds, the Mac far behind (40 waiting to be stored): its GIF skips them. 0 when none. |
 | `labels` | How the screen's labels read, which give the peaks' frequencies and levels: `"read"`, `"reading"` (the Mac's text recognition still at them) or `"unreadable"` (a menu over them, say). Until they're read there's no `peaks` from the screen at all: the peaks are unknown, which isn't the same as none (`"peaks": []`). Peaks from the analyzer's own levels (`"from": "data"`) need no labels: a recording's are given while its `labels` are still `"reading"`. |
 | `marks` | A recording's marks: when (`t`) and what (`text`). |
 | `sweep`, `previousSweep` | The span now, and before a change: `{"start": 902000000, "stop": 928000000, "points": 450}` (hertz). |
@@ -404,6 +405,8 @@ version, so a program looks for the one it needs rather than a version number. W
 | `record-stop-line` | a `record` stops early when the line `stop` comes on its connection: its GIF saved, its span put back, its reply saying where it stopped |
 | `first-sweep-read` | after a holder's quiet bracket, the first read over the live screen reads the first sweep after the `menu 1` that resumed the analyzer, also when asked while that sweep is drawn |
 | `data-peaks-exact` | a recording's and `peaks`' peaks come from the reads only when each sweep they show was read; `unread` says how many weren't |
+| `frames-let-go` | a recording's and `capture`'s replies count the pictures let go over their seconds (`framesLetGo`), the Mac far behind |
+| `no-app-nap` | while the app holds the analyzer, the Mac doesn't slow it down when its window can't be seen (behind others, the display asleep, the screen locked) |
 
 ## The control socket
 

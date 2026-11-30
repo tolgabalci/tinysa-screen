@@ -12,6 +12,9 @@ public struct Bursts: Equatable, Sendable {
   public struct Burst: Equatable, Sendable {
     public var start: Date
     public var end: Date
+    /// Begun with no pause after the one before (the two read back to back): the time from that one's start to this
+    /// one's isn't a sweep's.
+    public var backToBack = false
   }
 
   /// Bursts drawn whole so far, the latest of them, and the one before it.
@@ -55,6 +58,18 @@ public struct Bursts: Equatable, Sendable {
     current = burst
   }
 
+  /// As `region(at:continuing:)`, and `opens`: the region is where a sweep's drawing begins (the graph's first cell),
+  /// so a new burst begins with it even with no pause before it. Drawings the Mac kept for a reader held up (its USB
+  /// driver's buffer) come back to back, read at once: by time alone, two sweeps would be taken for one.
+  public mutating func region(at time: Date, continuing: Bool, opens: Bool) {
+    if opens, let burst = current, time.timeIntervalSince(burst.end) < Self.gap {
+      close()
+      current = Burst(start: time, end: time, backToBack: true)
+      return
+    }
+    region(at: time, continuing: continuing)
+  }
+
   /// Time going by: a burst with no region for `gap` is over.
   public mutating func tick(_ now: Date) {
     if let burst = current, now.timeIntervalSince(burst.end) >= Self.gap { close() }
@@ -94,7 +109,7 @@ public struct Bursts: Equatable, Sendable {
 
   private mutating func close() {
     guard let burst = current else { return }
-    if let last {
+    if let last, !burst.backToBack {
       intervals.append(burst.start.timeIntervalSince(last.start))
       if intervals.count > 4 { intervals.removeFirst() }
     }

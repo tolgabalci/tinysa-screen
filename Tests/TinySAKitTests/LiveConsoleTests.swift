@@ -69,6 +69,37 @@ final class LiveConsoleTests: XCTestCase {
     XCTAssertEqual(bursts.drawingSince, at(1.9))
   }
 
+  /// Sweeps the Mac's USB driver kept for a reader held up come back to back, read at once: a region at the graph's
+  /// first cell (where each sweep's drawing begins) begins a new drawing with no pause before it, and the time between
+  /// them, which isn't a sweep's, isn't learned. Not at the first cell, the drawing goes on as before.
+  func testTheFirstCellBeginsADrawingWithNoPauseBeforeIt() {
+    var bursts = Bursts()
+    bursts.region(at: at(0), continuing: false, opens: true)
+    bursts.region(at: at(0.02), continuing: false, opens: false)
+    bursts.tick(at(0.2))
+    bursts.region(at: at(0.8), continuing: false, opens: true)  // the next sweep, after its measuring: as ever
+    bursts.region(at: at(0.82), continuing: false, opens: false)
+    bursts.tick(at(1.0))
+    XCTAssertEqual(bursts.count, 2)
+    XCTAssertEqual(bursts.sweepTime ?? 0, 0.8, accuracy: 0.001)
+    bursts.region(at: at(1.6), continuing: false, opens: true)
+    bursts.region(at: at(1.61), continuing: false, opens: false)
+    bursts.region(at: at(1.612), continuing: false, opens: true)  // read back to back: another sweep's drawing
+    XCTAssertEqual(bursts.started, 4, "a drawing of its own")
+    XCTAssertEqual(bursts.count, 3, "the one before over")
+    XCTAssertEqual(bursts.last, Bursts.Burst(start: at(1.6), end: at(1.61)))
+    XCTAssertEqual(bursts.drawingSince, at(1.612))
+    bursts.region(at: at(1.613), continuing: false, opens: false)
+    XCTAssertEqual(bursts.started, 4, "the rest of it")
+    bursts.region(at: at(1.614), continuing: false, opens: true)
+    XCTAssertEqual(bursts.started, 5)
+    bursts.tick(at(1.8))
+    XCTAssertEqual(bursts.count, 5)
+    XCTAssertEqual(
+      bursts.sweepTime ?? 0, 0.8, accuracy: 0.001,
+      "the time before the first of them learned; none between those read back to back")
+  }
+
   /// How long a sweep takes, as drawn: the shortest time from one to the next, one with the live screen off between
   /// them longer. No sweep drawn for three sweeps' time (3 s at least) is an analyzer not sweeping, waiting from when
   /// it was asked; 5 s before how long a sweep takes is known.

@@ -120,6 +120,78 @@ class StandIn:
         return None
 
 
+stalled = False  # the session stopped now and then (--session-stalls): sweeps it misses are unread, and said
+
+
+def unread_truth(standin: 'StandIn', t0: float, t1: float, edge: float = 0.15) -> tuple[int, int]:
+    """The sweeps a GIF from t0 to t1 shows that no `data 2` returned, as the stand-in logged them: drawn with the live
+    screen on at its start or end, its drawing over within the GIF. At least and at most: one ending within `edge` of
+    either end may be counted either way."""
+    log = standin.entries()
+    changes = sorted((e['t'], e['command'] == 'refresh on') for e in log
+                     if e.get('command') in ('refresh on', 'refresh off'))
+
+    def live(t: float) -> bool:
+        on = False
+        for when, state in changes:
+            if when > t:
+                break
+            on = state
+        return on
+
+    drawn = {e['n']: e['drawn_from'] for e in log if e.get('event') == 'sweep'}
+    ended = {e['n']: e['drawn_to'] for e in log if e.get('event') == 'drawn'}
+    read = {e['sweep'] for e in log if e.get('command') == 'data 2' and e.get('mode') in ('after-drawing', 'paused')}
+
+    def count(lo: float, hi: float) -> int:
+        return sum(1 for n, end in ended.items()
+                   if lo < end <= hi and (live(end) or live(drawn.get(n, end))) and n not in read)
+    return count(t0 + edge, t1 - edge), count(t0 - edge, t1 + edge)
+
+
+def check_unread_exact(label: str, standin: 'StandIn', reply: dict) -> None:
+    """A GIF's `unread` as the stand-in had it (its peaks from the reads exactly when none): with the session stopped now
+    and then (--session-stalls), a sweep drawn while it was stopped, its read not on its way, is unread, and said."""
+    unread = reply.get('unread') or 0
+    lo, hi = unread_truth(standin, reply.get('t0') or 0, reply.get('t1') or 0)
+    check(f'{label}: unread {unread}, as the stand-in had it ({lo} to {hi}), peaks from {reply.get("from")}',
+          lo <= unread <= hi and (reply.get('from') == 'data') == (unread == 0),
+          json.dumps({k: reply.get(k) for k in ('from', 'unread', 't0', 't1')}))
+
+
+class SessionStalls:
+    """The session's process stopped (SIGSTOP) for each of `seconds` in turn, every `period` seconds, then let go on
+    (SIGCONT): a reading thread the Mac doesn't run a while, the stand-in drawing on meanwhile (its --usb-buffer)."""
+
+    def __init__(self, pid: int, seconds: list[float], period: float):
+        self.pid, self.seconds, self.period = pid, seconds, period
+        self.done: list[float] = []
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        if seconds:
+            self._thread.start()
+
+    def _run(self) -> None:
+        k = 0
+        while not self._stop.wait(self.period):
+            length = self.seconds[k % len(self.seconds)]
+            k += 1
+            try:
+                os.kill(self.pid, signal.SIGSTOP)
+                try:
+                    time.sleep(length)
+                finally:
+                    os.kill(self.pid, signal.SIGCONT)
+            except ProcessLookupError:
+                return
+            self.done.append(length)
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread.is_alive():
+            self._thread.join(5)
+
+
 def open_session(standin: StandIn, home: str, hold: bool = False, **env: str) -> tinysa_screen.Session:
     os.environ.update({'TINYSA_SCREEN_HOME': home, 'TINYSA_SCREEN_STANDIN_PORT': standin.path,
                        'TINYSA_SCREEN_LIVE_CLI': '1', 'TINYSA_SCREEN_CLI': binary, **env})
@@ -267,6 +339,14 @@ def main() -> None:
     parser.add_argument('--sync-frames', action='store_true',
                         help='frames handled on the thread reading the analyzer, as before the frames queue '
                              '(TINYSA_SCREEN_SYNC_FRAMES): to show what the queue saves under load')
+    parser.add_argument('--usb-buffer', type=int, default=0,
+                        help='bytes the stand-in\'s "USB driver" keeps while the session doesn\'t read (the bench\'s kept '
+                             '331 KB and more): its sweeps then come back to back')
+    parser.add_argument('--session-stalls', default='',
+                        help='the session process stopped now and then (SIGSTOP), as a reading thread the Mac doesn\'t '
+                             'run, for these seconds in turn (0.15,0.25,0.35), every --stall-period seconds, through the '
+                             'reads and GIF starts')
+    parser.add_argument('--stall-period', type=float, default=2.0)
     parser.add_argument('--stall-every', type=int, default=0,
                         help='the stand-in holds up every Nth sweep\'s drawing half way, 0.2, 0.3 or 0.45 s in turn (as '
                              'the analyzer waits on USB while the Mac doesn\'t read): each must stay one drawing')
@@ -330,7 +410,7 @@ def run(args, folder: str) -> None:
     os.makedirs(os.path.join(folder, 'a'))
     a = StandIn(os.path.join(folder, 'a'), '--echo', 'pieces' if args.shred_echo else args.echo,
                 '--whole-sweeps', '--rate', str(args.rate), '--resume-redraw', args.resume_redraw,
-                '--stall-every', str(args.stall_every))
+                '--stall-every', str(args.stall_every), '--usb-buffer', str(args.usb_buffer))
     work = {**({'TINYSA_SCREEN_WINDOW_WORK': '1'} if args.window_work else {}),
             **({'TINYSA_SCREEN_SYNC_FRAMES': '1'} if args.sync_frames else {})}
     s = open_session(a, os.path.join(folder, 'home-a'), hold=True, **work,
@@ -338,6 +418,9 @@ def run(args, folder: str) -> None:
     os.environ.pop('TINYSA_SCREEN_BYTE_LOG', None)
     time.sleep(2.5)  # a few sweeps drawn: how long one takes known
     sweep = sweep_time(a)
+    stalls = SessionStalls(s._process.pid, [float(x) for x in args.session_stalls.split(',') if x], args.stall_period)
+    global stalled
+    stalled = bool(stalls.seconds)
     long_gif = os.path.join(folder, 'long.gif')
     long_id = s.record_start(long_gif, id='long', speed=20)
     found = state(s)
@@ -366,7 +449,9 @@ def run(args, folder: str) -> None:
 
     asker = threading.Thread(target=ask_peaks)
     asker.start()
-    reads = read_pairs(s, args.reads, sweep, 'bench order', standin=a)
+    # The session stopped now and then (--session-stalls): a read asked while it was stopped goes with the next sweep
+    # it can, a sweep later, the one between unread (each GIF's count is checked against the stand-in's).
+    reads = read_pairs(s, args.reads, sweep, 'bench order', late=2 if stalled else 1, standin=a)
     made = s.record_stop(recording)  # as the bench script stops it: right after its reads
     asker.join(30)
     peaks = beside.get('reply') or {}
@@ -376,7 +461,7 @@ def run(args, folder: str) -> None:
           f'{beside.get("error", "")} from {peaks.get("from")}: {listed}')
     check('peaks asked beside the reads: answered in its 4 s and 2 sweeps', beside.get('took', 99) < 4 + 2 * sweep,
           f'{beside.get("took", 99):.1f} s')
-    judge_reads(a, reads, since, {1}, 'bench order')
+    judge_reads(a, reads, since, {1, 2} if stalled else {1}, 'bench order')
     with open(gif, 'rb') as fh:
         head = fh.read(6)
     check('a recording meanwhile: its GIF made, a frame a sweep',
@@ -384,11 +469,15 @@ def run(args, folder: str) -> None:
           json.dumps({k: made.get(k) for k in ('frames', 'seconds', 'from', 'labels')}))
     listed = sorted((p['frequency'], p['level']) for p in made.get('peaks') or [])
     wanted = sorted((frequency(point), level) for point, level in PEAKS.items())
-    check('its peaks from the reads, exact (from: data), each sweep it shows read',
-          made.get('from') == 'data' and listed == wanted and made.get('unread') == 0,
-          f'from {made.get("from")}, unread {made.get("unread")}: {listed} against {wanted}')
-    check('its resolution a point and a hundredth of a dB', made.get('resolution') == {
-        'hertz': (SPAN[1] - SPAN[0]) // (SPAN[2] - 1), 'decibels': 0.01}, str(made.get('resolution')))
+    check_unread_exact('the recording meanwhile', a, made)
+    if not stalled:
+        check('its peaks from the reads, exact (from: data), each sweep it shows read',
+              made.get('from') == 'data' and listed == wanted and made.get('unread') == 0,
+              f'from {made.get("from")}, unread {made.get("unread")}: {listed} against {wanted}')
+    if made.get('from') == 'data':
+        check('its peaks exact, its resolution a point and a hundredth of a dB', listed == wanted and made.get(
+            'resolution') == {'hertz': (SPAN[1] - SPAN[0]) // (SPAN[2] - 1), 'decibels': 0.01},
+            f'{listed} against {wanted}, {made.get("resolution")}')
     say(f'recording: {made.get("frames")} frames, {made.get("seconds")} s, peaks from {made.get("from")}: {listed}, '
         f'labels {made.get("labels")}')
 
@@ -403,14 +492,17 @@ def run(args, folder: str) -> None:
     s.clear_peaks()
     second = s.record_start(os.path.join(folder, 'recorder.gif'), id='r')
     since = time.time()
-    reads = read_pairs(s, 20, sweep, 'recorder order', standin=a)
-    judge_reads(a, reads, since, {1}, 'recorder order')
+    reads = read_pairs(s, 20, sweep, 'recorder order', late=2 if stalled else 1, standin=a)
+    judge_reads(a, reads, since, {1, 2} if stalled else {1}, 'recorder order')
     made = s.record_stop(second)
-    check('recorder order: its peaks from the reads, each sweep it shows read', made.get('from') == 'data'
-          and made.get('unread') == 0, f'from {made.get("from")}, unread {made.get("unread")}')
+    check_unread_exact('recorder order', a, made)
+    if not stalled:
+        check('recorder order: its peaks from the reads, each sweep it shows read', made.get('from') == 'data'
+              and made.get('unread') == 0, f'from {made.get("from")}, unread {made.get("unread")}')
     stopped = s.record_stop(long_id)
     check('the long recording through it all saved', bool(stopped.get('file')) and os.path.getsize(stopped['file']) > 0,
           json.dumps({k: stopped.get(k) for k in ('frames', 'seconds', 'from')}))
+    check_unread_exact('the long recording', a, stopped)
 
     # 1c. The RFID recorder's GIF start again and again, as a night runs it, each followed by reads, and a screenshot
     # between reads now and then: the first read after the live screen comes back each time is a new whole sweep,
@@ -456,17 +548,22 @@ def run(args, folder: str) -> None:
             previous = levels
         stopped = s.record_stop(gif)
         gif_replies.append({'start': start, 'from': stopped.get('from'), 'unread': stopped.get('unread'),
-                            'shot': start % 5 == 4})
+                            'shot': start % 5 == 4, 'reply': stopped})
     # Each GIF's peaks from the reads, each sweep it shows read; with a screenshot between its reads, the sweep whose
     # drawing the screenshot's capture went with is unread (the read after it goes a sweep later): the screen's then.
     plain = [g for g in gif_replies if not g['shot']]
     shot = [g for g in gif_replies if g['shot']]
-    check(f'{len(plain)} GIFs without a screenshot: peaks from the reads, no sweep they show unread',
-          all(g['from'] == 'data' and g['unread'] == 0 for g in plain),
-          json.dumps([g for g in plain if g['from'] != 'data' or g['unread'] != 0][:5]))
-    check(f'{len(shot)} GIFs with a screenshot: the sweep its capture went with unread, peaks the screen\'s',
-          all(g['from'] == 'screen' and g['unread'] == 1 for g in shot),
-          json.dumps([g for g in shot if g['from'] != 'screen' or g['unread'] != 1][:5]))
+    for g in gif_replies:
+        check_unread_exact(f'GIF start {g["start"] + 1}' + (' (a screenshot)' if g['shot'] else ''), a, g['reply'])
+    if not stalled:
+        check(f'{len(plain)} GIFs without a screenshot: peaks from the reads, no sweep they show unread',
+              all(g['from'] == 'data' and g['unread'] == 0 for g in plain),
+              json.dumps([{k: g[k] for k in ('start', 'from', 'unread')} for g in plain
+                          if g['from'] != 'data' or g['unread'] != 0][:5]))
+        check(f'{len(shot)} GIFs with a screenshot: the sweep its capture went with unread, peaks the screen\'s',
+              all(g['from'] == 'screen' and g['unread'] == 1 for g in shot),
+              json.dumps([{k: g[k] for k in ('start', 'from', 'unread')} for g in shot
+                          if g['from'] != 'screen' or g['unread'] != 1][:5]))
     shortest = min(r['sweep'] for r in first_reads)
     longest_run = max(r['run'] for r in first_reads)
     check(f'{len(first_reads)} first reads after the live screen came back: each a full sweep (0.35 s or more)',
@@ -514,10 +611,13 @@ def run(args, folder: str) -> None:
             unread.append({'start': r['start'], 'read': n % 40, 'first sweep': first_sweep['n'],
                            'drawn': round(first_sweep['drawn_from'] - resumed['t'], 3),
                            'read drawn': round(r['t1'] - resumed['t'], 3), 'tail': tail})
+    # With the session stopped now and then, a first sweep drawn while it was stopped can't be read: its GIF says so
+    # (checked above, against the stand-in); each first read is still a whole sweep, matched and timed.
     check(f'each first read after a GIF start reads the first sweep after menu 1 (the live screen back during the '
           f'redraw as it resumed {kinds["during the redraw"]} times, during that sweep\'s drawing '
-          f'{kinds["during its drawing"]}, after it {kinds["after it"]})',
-          not unread and kinds['during the redraw'] and kinds['during its drawing'] and kinds['after it'],
+          f'{kinds["during its drawing"]}, after it {kinds["after it"]})'
+          + (f': {len(unread)} missed while the session was stopped, counted unread' if stalled else ''),
+          (stalled or not unread) and kinds['during the redraw'] and kinds['during its drawing'] and kinds['after it'],
           json.dumps(unread[:5]) if unread else json.dumps(kinds))
     # Each capture (the live screen's restart, a screenshot) went as a drawing began, to run after it: none inside a
     # sweep, so no sweep cut (a capture's first points of a sweep would sit in a max hold no read returns).
@@ -551,6 +651,11 @@ def run(args, folder: str) -> None:
         say(f'the session behind the stream: reads came {statistics.median(into):.3f} s into their drawings (median), '
             f'{into[-1]:.3f} s at most; drawings took {statistics.median(stretch):.2f} times their bytes\' time '
             f'(median), {stretch[-1]:.2f} at most')
+
+    stalls.stop()
+    if stalls.done:
+        say(f'the session stopped {len(stalls.done)} times ({min(stalls.done):.2f} to {max(stalls.done):.2f} s) through '
+            f'the reads and GIF starts')
 
     # 2. Other jobs over the live screen.
     since = time.time()
@@ -620,7 +725,7 @@ def run(args, folder: str) -> None:
     # 5. Drawings that come in too late to send with (every other one): each read goes with the next, the waitscan's
     # times following it.
     os.makedirs(os.path.join(folder, 'b'))
-    b = StandIn(os.path.join(folder, 'b'), '--stale-every', '2')
+    b = StandIn(os.path.join(folder, 'b'), '--stale-every', '2', '--whole-sweeps')  # 150 KB/s: the 800-byte test
     s = open_session(b, os.path.join(folder, 'home-b'), TINYSA_SCREEN_STALE_BYTES='800')
     time.sleep(2.5)
     since = time.time()

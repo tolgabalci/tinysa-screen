@@ -1,5 +1,6 @@
 import AppKit
 import ImageIO
+import OSLog
 import SwiftUI
 import TinySAKit
 import UniformTypeIdentifiers
@@ -59,6 +60,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var peakSettings: (TimeInterval?, Int)?
   private var keptSeconds = -1
 
+  private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "window")
+
+  /// The window seen or covered, the app shown or not, active or not, the display asleep or not, the screen locked or
+  /// not: in the Mac's log.
+  private func noteVisibility() {
+    let seen = window.occlusionState.contains(.visible)
+    let shown = NSApp.occlusionState.contains(.visible)
+    let asleep = CGDisplayIsAsleep(CGMainDisplayID()) != 0
+    let locked = (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false
+    Self.log.notice(
+      "the window \(seen ? "can be seen" : "is covered or off", privacy: .public), the app \(shown ? "shown" : "hidden", privacy: .public), \(NSApp.isActive ? "active" : "not active", privacy: .public); the display \(asleep ? "asleep" : "awake", privacy: .public), the screen \(locked ? "locked" : "unlocked", privacy: .public)"
+    )
+  }
+
   func applicationDidFinishLaunching(_ notification: Notification) {
     #if DEBUG
       // Before anything writes there: a check's own folder for the integration files, a stand-in feeder's.
@@ -68,6 +83,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     #endif
     Preferences.register()
     NSWindow.allowsAutomaticWindowTabbing = false  // one window: no tab bar items in the menus
+    // Whether the window can be seen, as the app starts and as that changes (the Mac's log): a window covered by others,
+    // or behind a display asleep or a locked screen, is one the Mac may slow the app down for (App Nap).
+    for (name, object) in [
+      (NSWindow.didChangeOcclusionStateNotification, window as AnyObject),
+      (NSApplication.didChangeOcclusionStateNotification, NSApp as AnyObject),
+      (NSApplication.didBecomeActiveNotification, NSApp as AnyObject),
+      (NSApplication.didResignActiveNotification, NSApp as AnyObject),
+    ] {
+      NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.noteVisibility() }
+      }
+    }
+    for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification] {
+      NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.noteVisibility() }
+      }
+    }
+    for name in ["com.apple.screenIsLocked", "com.apple.screenIsUnlocked"] {
+      DistributedNotificationCenter.default().addObserver(
+        forName: Notification.Name(name), object: nil, queue: .main
+      ) { [weak self] _ in
+        MainActor.assumeIsolated { self?.noteVisibility() }
+      }
+    }
+    DispatchQueue.main.async { [weak self] in self?.noteVisibility() }  // as it starts, its window set up
     // The toolbar asks for its buttons as soon as it is set: they come first.
     gifs = GIFController(recorder: session.recorder, window: window, view: view)
     gifs.drainFrames = { [session] in session.drainFrames() }

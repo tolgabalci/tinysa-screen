@@ -166,6 +166,24 @@ public final class SerialPort {
     return Array(scratch[0..<n])
   }
 
+  /// What's come, waited for `timeout` at most, and then all else already waiting, read at once up to `limit` bytes:
+  /// the Mac's USB driver keeps far more for a reader held up than the port's own queue (a kilobyte) shows, so only
+  /// what was read tells how far behind the stream the reader is. Read on while each read comes back full (the queue
+  /// refilled as fast as it's read, more waiting), 1 ms each at most; a short one means caught up.
+  public func readAll(timeout: TimeInterval, limit: Int = 1 << 20) throws -> [UInt8] {
+    var got = try read(timeout: timeout)
+    var last = got.count
+    while last >= Self.fullRead, got.count < limit {
+      let more = try read(timeout: 0.001)
+      last = more.count
+      got += more
+    }
+    return got
+  }
+
+  /// A read this long or longer: the port's queue was full (it holds about a kilobyte), more likely waiting.
+  static let fullRead = 900
+
   /// Where reads land before they are copied out (the stream comes at about 150 KB a second).
   private var scratch = [UInt8](repeating: 0, count: 1 << 16)
 

@@ -26,9 +26,9 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
 - SIGUSR1 presses PAUSE on its own screen (a pause the program doesn't know about), and again to sweep. SIGUSR2 opens a
   keypad on its screen, and again closes it: meanwhile it answers the sweep thread's commands (capture aside) with
   "keypad active", as the firmware does.
-- --stale-every N: every Nth sweep's drawing begins with a small region and a pseudo-terminal's worth of the drawing
-  behind it at once (1 KB), as a reader that fell behind finds a drawing; with TINYSA_SCREEN_STALE_BYTES lowered, a
-  debug build takes that drawing for too late to send a read with.
+- --stale-every N: every Nth sweep's drawing comes 4 KB at once, its first regions with more behind them, as a reader
+  that fell behind finds a drawing (from the graph's first cell, as each sweep's); with TINYSA_SCREEN_STALE_BYTES
+  lowered, a debug build takes that drawing for too late to send a read with.
 It closes its own end of the device once it's set up (so no program but the one checked has it open), writes the
 port's path to PORT_FILE, and logs a JSON line for each command it took, each cut and each sweep to LOG.
 
@@ -55,6 +55,7 @@ SHELL = {'status', 'marker', 'frequencies', 'version', 'info', 'waitscan', 'wait
 POINTS = 450
 PEAKS = {100: -20.25, 300: -35.5}  # the same every sweep, at exact levels
 PTY_BUFFER = 1022  # what a macOS pseudo-terminal holds before a writer waits
+STALE_BLOCK = 4 << 10  # a drawing that comes in too late: this much of it at once
 CREDIT = 4 * PTY_BUFFER  # what a drawing may send late, once the reader makes room (7 ms at 600 KB/s)
 
 
@@ -90,6 +91,10 @@ def main() -> None:
                         help='every Nth sweep, its drawing held up half way (as when the Mac stops reading a while and '
                              'the analyzer waits on USB): for the --stalls seconds, in turn')
     parser.add_argument('--stalls', default='0.2,0.3,0.45')
+    parser.add_argument('--usb-buffer', type=int, default=0,
+                        help='bytes the Mac\'s USB driver keeps for a reader that stops reading a while (the bench\'s '
+                             'kept 331 KB and more): up to that, it draws on at its rate, its sweeps waiting there to be '
+                             'read back to back; 0, it waits on the reader as soon as the pseudo-terminal is full')
     parser.add_argument('--whole-sweeps', action='store_true',
                         help='each sweep drawn as the recording\'s own, from the graph\'s first cell (30, 0) as the '
                              'analyzer does (146 to 184 KB), instead of --burst bytes of it')
@@ -136,7 +141,6 @@ def main() -> None:
         """A small region of the graph: a 4-pixel square of one colour."""
         return b'fill\r\n' + struct.pack('<hhhhH', x, y, 4, 4, colour & 0xFFFF) + b'ch> '
 
-    small = fill(200, 100, 0)  # for a drawing that comes in too late to begin with
     capture = open(os.path.join(fixtures, 'capture-rle.bin'), 'rb').read()
     replies = {name: open(os.path.join(fixtures, 'firmware-v1.4-333', name + '.txt'), 'rb').read().decode()
                for name in ('version', 'info', 'trace', 'sweeptime', 'rbw', 'attenuate', 'ext_gain', 'vbat',
@@ -393,10 +397,10 @@ def main() -> None:
             state['quiet_until'] = now + len(drawing) / args.rate
             stale = args.stale_every > 0 and state['sweep'] % args.stale_every == 0
             if stale and state['draw'] and not out:
-                # As a reader that fell behind finds it: its first region with a buffer's worth behind it, at once.
-                block = small + state['draw']
-                write(block[:PTY_BUFFER])
-                state['draw'] = block[PTY_BUFFER:]
+                # As a reader that fell behind finds it: its first regions with more behind them, at once (4 KB; the
+                # rest comes as the reader makes room). It begins at the graph's first cell, as each sweep's does.
+                write(state['draw'][:STALE_BLOCK])
+                state['draw'] = state['draw'][STALE_BLOCK:]
             note(event='sweep', n=state['sweep'], measured_from=round(state['measure_from'], 4),
                  drawn_from=round(now, 4), stale=stale, bytes=len(drawing))
             state.pop('stall_at', None)
@@ -426,7 +430,7 @@ def main() -> None:
                     budget = 0
                 else:
                     del state['stall_at'], state['stalled_until']
-            if state['draw'] and budget > 0 and len(out) < PTY_BUFFER:
+            if state['draw'] and budget > 0 and len(out) < max(PTY_BUFFER, args.usb_buffer):
                 chunk, state['draw'] = state['draw'][:budget], state['draw'][budget:]
                 write(chunk)
                 budget -= len(chunk)
@@ -437,7 +441,8 @@ def main() -> None:
             if shredded and not state['draw']:
                 write(bytes(shredded))  # the drawing over: the rest of the echo at once
                 shredded.clear()
-            if not state['draw'] and not out and (state['stream'] or now >= state['quiet_until']):  # it's over
+            # Over once all of it has gone to USB: on the wire, or kept by the Mac's driver for the reader.
+            if not state['draw'] and len(out) <= args.usb_buffer and (state['stream'] or now >= state['quiet_until']):
                 if state['mode'] == 'drawing':
                     note(event='drawn', n=state['sweep'], drawn_to=round(now, 4))
                 sent = len(out)

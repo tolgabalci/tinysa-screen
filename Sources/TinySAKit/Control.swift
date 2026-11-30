@@ -325,6 +325,9 @@ public struct ControlReply: Codable, Equatable, Sendable {
   /// Of the sweeps a recording shows (its frames), or `peaks` saw over its seconds, those no program's `data 2` read:
   /// its peaks come from the reads only when that's none. Given when some were read.
   public var unread: Int?
+  /// Frames a recording or a capture let go over its seconds (the Mac far behind, 40 waiting to be stored): its GIF
+  /// skips those pictures. 0 when none.
+  public var framesLetGo: Int?
   /// When a recording's peaks were cleared (clear-peaks), each the start of a new segment.
   public var clears: [Double]?
   /// A recording's marks (mark), in order: when (seconds since 1970) and what.

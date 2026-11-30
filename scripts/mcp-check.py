@@ -130,7 +130,7 @@ def ok(result: dict) -> bool:
 def start_host(folder: str, env: dict) -> tuple[subprocess.Popen, lc.StandIn]:
     """The stand-in analyzer, and a debug build's own session behind the control socket, connected to it, live."""
     os.makedirs(folder, exist_ok=True)
-    standin = lc.StandIn(folder, '--burst', '60000', '--rate', '600000')
+    standin = lc.StandIn(folder, '--whole-sweeps', '--rate', '600000')
     env['TINYSA_SCREEN_STANDIN_PORT'] = standin.path
     began = time.time()
     host = subprocess.Popen([lc.binary, 'debug-host'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,

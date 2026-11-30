@@ -60,12 +60,16 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   sweep. Otherwise they're the screen's, and `unread` says how many weren't read (feature `data-peaks-exact`). A
   sweep's times are when its regions came, not when a busy Mac parsed them, and a sweep's drawing the Mac paused
   reading in the middle is still one drawing, not two sweeps.
-- Reading the analyzer keeps up on a busy Mac. A command's echo (which the analyzer's shell drops while it draws) is
-  looked for only where a region's name isn't whole, rather than through all the bytes not parsed yet before each
-  region, and the work on each picture (packing it for GIFs and the last minute kept, the window's peak hold) is done
-  beside the reading, in order. Under eight busy loops these had held the analyzer up for a second and more, waiting
-  on USB, so its sweeps' drawings stretched and reads went a sweep late. A read's reply that isn't numbers alone (text
-  from among the screen's regions) is read again, never given as levels.
+- Reading the analyzer keeps up on a busy Mac, with the window out of sight. While the app holds the analyzer it tells
+  the Mac not to slow it down: with its window behind others, the display asleep or the screen locked, macOS held the
+  app's threads at a low priority from 30 s after it started, and with other work keeping the Mac busy the reading
+  fell behind (feature `no-app-nap`). The reading itself is lighter: a command's echo (which the analyzer's shell
+  drops while it draws) is looked for only where a region's name isn't whole, and the work on each picture (packing it
+  for GIFs and the last minute kept, the window's peak hold) is done beside the reading, in order. Held up all the
+  same, it reads all that's waiting before it parses it, and takes each sweep's drawing from where the analyzer begins
+  one, so sweeps that come back to back are counted one by one, and `unread` stays exact. A recording's and
+  `capture`'s replies count pictures let go when the Mac is far behind (`framesLetGo`, feature `frames-let-go`). A
+  read's reply that isn't numbers alone (text from among the screen's regions) is read again, never given as levels.
 - `tinysa-screen mcp` is an MCP server for AI agents: status, screenshots, the span, peaks, recordings, sweeps, and
   (when allowed) console commands and a hold, each through the app, the person first. A change waits 30 s at most
   while the person keeps the analyzer, then fails (`held`); a hold is let go at once when the person asks for the

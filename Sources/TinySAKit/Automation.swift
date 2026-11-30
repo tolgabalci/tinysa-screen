@@ -219,7 +219,7 @@ public final class Automation: @unchecked Sendable {
     "session-end", "keep-alive", "request-waiting", "strict-requests", "beside-console", "keep-going",
     "setting-values", "quiet-access", "peak-keys", "person-events", "trace", "data-peaks", "live-whole-reads",
     "session-requests", "session-wrapper", "mark", "live-reads-unechoed", "send-values", "sweeps-dropped",
-    "record-stop-line", "first-sweep-read", "data-peaks-exact",
+    "record-stop-line", "first-sweep-read", "data-peaks-exact", "frames-let-go", "no-app-nap",
   ]
 
   /// The window closing at a program's request (`close`): set by the app, which closes only a window a program
@@ -1705,6 +1705,11 @@ public final class Automation: @unchecked Sendable {
     clip.notes = recording.notes
     var notes = notes
     if let ending = clip.ending { notes.append(ending) }
+    let letGo = session.framesLetGo(from: clip.start, to: clip.end)
+    if letGo > 0 { notes.append("\(letGo) pictures were let go, the Mac far behind: the GIF skips them") }
+    Self.log.notice(
+      "\(recording.output.lastPathComponent, privacy: .public): \(letGo) frames let go; the frames queue \(self.session.framesQueueDeepest) deep at most so far"
+    )
     var look: PeakLook?
     var peaks: [PeakTally.Entry]?
     var clears: [Date] = []
@@ -1764,8 +1769,10 @@ public final class Automation: @unchecked Sendable {
             "\(shown.unread) of the \(shown.seen) sweeps it shows weren't read (data 2), so its peaks are the screen's")
         }
       }
+      let unreadSweeps = session.sweepsUnread(endedAfter: clip.start, by: clip.end).unread
+        .map { "#\($0.sweep) at \(String(format: "%.3f", $0.ended.timeIntervalSince1970))" }.joined(separator: ", ")
       Self.log.notice(
-        "\(recording.output.lastPathComponent, privacy: .public): \(recording.levels?.reads ?? 0) sweeps read, \(sweeps) counted, \(shown.seen) shown, \(shown.unread) of them unread: its peaks from \(fromData ? "the reads" : "the screen", privacy: .public)"
+        "\(recording.output.lastPathComponent, privacy: .public): \(recording.levels?.reads ?? 0) sweeps read, \(sweeps) counted, \(shown.seen) shown, \(shown.unread) of them unread\(unreadSweeps.isEmpty ? "" : " (\(unreadSweeps))", privacy: .public): its peaks from \(fromData ? "the reads" : "the screen", privacy: .public)"
       )
       // With the labels never read, no peaks are given: unknown, not none.
       labels = known != nil ? "read" : stillReading ? "reading" : "unreadable"
@@ -1805,6 +1812,7 @@ public final class Automation: @unchecked Sendable {
     }
     reply.unread = unread
     reply.labels = labels
+    reply.framesLetGo = letGo
     announce?("Saved \(recording.output.lastPathComponent) for \(recording.name)")
     return reply
   }
@@ -1870,6 +1878,9 @@ public final class Automation: @unchecked Sendable {
       if let seconds = request.seconds, seconds > clip.duration + 0.5 {
         reply.notes = (reply.notes ?? []) + ["Only \(Int(clip.duration)) seconds were kept"]
       }
+      let letGo = session.framesLetGo(from: clip.start, to: clip.end)
+      reply.framesLetGo = letGo
+      if letGo > 0 { reply.notes = (reply.notes ?? []) + ["\(letGo) pictures were let go, the Mac far behind: the GIF skips them"] }
       announce?("Saved \(output.lastPathComponent) for \(request.name ?? "another program")")
     }
     return reply
