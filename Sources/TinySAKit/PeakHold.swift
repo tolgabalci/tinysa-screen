@@ -175,6 +175,11 @@ public final class PeakHold: @unchecked Sendable {
 
   public var state: State? { lock.locked { current } }
 
+  /// Whether the screen's labels are being read, or wait to be (a frame whose labels aren't read yet): false for a hold
+  /// that reads none, and once a read of the labels shown has failed (a menu over them, say), until they're tried
+  /// again from a later frame.
+  public var readingLabels: Bool { lock.locked { readsLabels && (reading || unread != nil) } }
+
   /// Starts from `state`, as a hold had it (a recording's at its start): each column's highest row held from when it
   /// came in, so the period lets go of it on time, the peaks keeping their numbers.
   public func seed(_ state: State) {

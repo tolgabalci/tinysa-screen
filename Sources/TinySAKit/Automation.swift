@@ -237,7 +237,8 @@ public final class Automation: @unchecked Sendable {
     private let lock = NSLock()
     private var tally = PeakTally()
     private var lastHeld: [PeakTally.Entry]?
-    private var saidReading = false
+    /// How the labels were last said to read while none had been: "reading" or "unreadable".
+    private var saidLabels: String?
     /// Stopped: no line of it comes after its last.
     private var stopped = false
 
@@ -273,8 +274,8 @@ public final class Automation: @unchecked Sendable {
     }
 
     /// A peak's each (appeared, rose, left) with events, else the held peaks whenever they change. Until the screen's
-    /// labels are first read, the peaks are unknown: peaks.changed says so once (its labels "reading", no peaks), never
-    /// that none are held. Under the lock.
+    /// labels are first read, the peaks are unknown: peaks.changed says so (its labels "reading", or "unreadable" while
+    /// they can't be read, no peaks) as that changes, never that none are held. Under the lock.
     private func heldLines(_ state: PeakHold.State?, at time: Date) -> [ControlReply] {
       let happened = tally.add(state, at: time)
       if events {
@@ -292,9 +293,10 @@ public final class Automation: @unchecked Sendable {
       line.t = Automation.seconds(time)
       line.ref = ref
       if lastHeld == nil, let state, state.scale == nil {
-        guard !saidReading else { return [] }
-        saidReading = true
-        line.labels = "reading"
+        let labels = hold.readingLabels ? "reading" : "unreadable"
+        guard labels != saidLabels else { return [] }
+        saidLabels = labels
+        line.labels = labels
         return [line]
       }
       let held = tally.held

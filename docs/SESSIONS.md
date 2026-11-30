@@ -35,7 +35,7 @@ with Session(name='survey.py', purpose='step 1 of 3', hold=True, show=True, wait
 
 ## The lines
 
-Every line out has a `type`:
+Each line out has a `type`:
 
 | `type` | What it is |
 |---|---|
@@ -43,8 +43,8 @@ Every line out has a `type`:
 | `reply` | The answer to one request, carrying the request's `ref`. |
 | `event` | Something that happened, sent of the app's own accord. It has no `ok`, so it can't be mistaken for a reply. |
 
-Every line also says when it was sent, `t`: seconds since 1970, to the ms, by the Mac's clock. Events are numbered
-`seq`, 1, 2, 3… within the session, so a gap or a repeat shows.
+Each line also says when it was sent, `t`: seconds since 1970, to the ms, by the Mac's clock. Events are numbered `seq`,
+1, 2, 3… within the session, so a gap or a repeat shows.
 
 ### The hello
 
@@ -125,9 +125,11 @@ Two spellings are taken as well: `"text"` for a `purpose` request's words, and `
 `busy`, `held`, `keypad` and `timeout` also say `"retry": true`: the same request can work if asked again later.
 
 **Peaks and the screen's labels.** The peaks' frequencies and levels come from the screen's labels, read by the Mac's
-text recognition. Replies with peaks (`peaks`, `record`, `record-stop`, `capture`) say how the labels read, as
-`labels`: `"read"`, `"reading"` (the text recognition still at them) or `"unreadable"` (a menu over them, say). Until
-they're read there's no `peaks` at all: the peaks are unknown, which isn't the same as none (`"peaks": []`).
+text recognition. Replies with peaks (`peaks`, `record`, `record-stop`, `capture`) say how the labels read, as `labels`:
+`"read"`, `"reading"` (the text recognition still at them) or `"unreadable"` (a menu over them, say). Until they're read
+there's no `peaks` from the screen at all: the peaks are unknown, which isn't the same as none (`"peaks": []`). Peaks
+from the analyzer's own levels (`"from": "data"`, when each sweep's levels are read) need no labels: a recording's are
+given while its `labels` are still `"reading"`.
 
 ### Events
 
@@ -142,7 +144,7 @@ they're read there's no `peaks` at all: the peaks are unknown, which isn't the s
 | `analyzer.gone` | The picture stopped. `reason`: `usb` (unplugged, switched off), `lent`, `in-use`, `not-answering`, `feeder-quiet`, `other`. The window's words are in `note`. |
 | `analyzer.back` | The picture is back: `source`, and the span (`sweep`) when the screen's labels read within 1.5 s. |
 | `peak.appeared`, `peak.rose`, `peak.left` | A peak you follow (`peaks` with `follow` and `events`), with its `key` and the following request's `ref`. |
-| `peaks.changed` | The held peaks you follow (`follow` without `events`). While the screen's labels are first read, the first says `"labels": "reading"` and has no `peaks`, as they're unknown until then. |
+| `peaks.changed` | The held peaks you follow (`follow` without `events`). Until the screen's labels are first read it has no `peaks`, as they're unknown, and says `"labels": "reading"`, or `"unreadable"` while they can't be read (a menu over them, say), each time that changes. |
 | `peaks.ended` | A follow with `seconds` is over: nothing more comes of it. |
 | `sweep` | A sweep of a `trace` you asked for: its `n`, `t0` and `t1`, its `levels`, and with `peaks` the peaks held from them. |
 | `sweeps.ended` | The `trace` is over: how many sweeps, and how many went by unread (`missed`); with `code` and `note` when it failed before its first sweep. |

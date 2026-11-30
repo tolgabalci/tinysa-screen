@@ -10,8 +10,8 @@ network.
   at the window comes first, and it cleans up after itself. Start here.
 - **Borrowing is for tools that must own the USB port themselves** (a firmware updater, another app's own driver).
   A borrower waits while a session holds the analyzer.
-- **Feeding** gets no new features, and is considered for removal in 2.0. It's for a program that keeps the analyzer
-  all the time and still wants its screen in the window. Its one known user has moved to sessions.
+- **Feeding** is for a program that keeps the analyzer all the time and still wants its screen in the window. For
+  anything new, use a session.
 - **MCP** is for AI agents: a server that gives an agent tools within limits you set, each tool a request in the
   server's one session.
 

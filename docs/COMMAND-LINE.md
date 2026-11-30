@@ -97,7 +97,7 @@ Frequencies are written as `902M`, `2.4G`, `433.92MHz`, `100k` or `915000000` (h
 
 ### Options for GIFs
 
-The same choices as the app's editor. Every part of the strip under the screen is on unless turned off.
+The same choices as the app's editor. The strip under the screen shows each of its parts unless that part is turned off.
 
 | Option | |
 | --- | --- |
@@ -127,7 +127,7 @@ first (without the focus), and through it the text recognition is ready and labe
 | `--above L` | Only the peaks at or above L dBm. Is the band quiet? `peaks -s 10 --above -70 --json`, and no peaks. |
 | `--until-above L [--timeout S]` | Follows the peaks until one is at or above L dBm: that one, and exit 0. None within S seconds (60): exit 3, `[timeout]`. |
 | `--start F --stop F` | With `--above` or `--until-above`: only these frequencies (the span stays as it is). |
-| `--follow [--events]` | The peaks as they change, a line each time, until Control-C (or `--seconds`). With `--events`: a line each time a peak appears, rises or leaves. While the screen's labels are first read, the first line says so, without peaks. |
+| `--follow [--events]` | The peaks as they change, a line each time, until Control-C (or `--seconds`). With `--events`: a line each time a peak appears, rises or leaves. Until the screen's labels are first read, its lines say so (or that they can't be read), without peaks. |
 
 **How a held peak is judged.** A recording's reply lists every peak it held, each with:
 - `number`, as the window shows it;
@@ -293,7 +293,7 @@ With `--json`, one line of JSON, the same as the control socket's reply:
 | `source` | Where the picture came from: the analyzer and its firmware, or the feeding program. |
 | `notes` | What a viewer should know: the span it swept, the picture stopping and coming back, with times. |
 | `peaks`, `from`, `clears`, `holdSeconds`, `resolution` | The peaks it held, and how ([Peaks](#peaks)). |
-| `labels` | How the screen's labels read, which give the peaks' frequencies and levels: `"read"`, `"reading"` (the Mac's text recognition still at them) or `"unreadable"` (a menu over them, say). Until they're read there's no `peaks` at all: the peaks are unknown, which isn't the same as none (`"peaks": []`). |
+| `labels` | How the screen's labels read, which give the peaks' frequencies and levels: `"read"`, `"reading"` (the Mac's text recognition still at them) or `"unreadable"` (a menu over them, say). Until they're read there's no `peaks` from the screen at all: the peaks are unknown, which isn't the same as none (`"peaks": []`). Peaks from the analyzer's own levels (`"from": "data"`) need no labels: a recording's are given while its `labels` are still `"reading"`. |
 | `marks` | A recording's marks: when (`t`) and what (`text`). |
 | `sweep`, `previousSweep` | The span now, and before a change: `{"start": 902000000, "stop": 928000000, "points": 450}` (hertz). |
 | `replies` | For `send`: each command, its reply, `value` for a setting read back, `values` for `data`, `frequencies` and `scan`, and its `t0` and `t1`. |
@@ -416,8 +416,8 @@ socket means the app isn't open. A client that closes its sending side after the
 ```
 
 Requests are read strictly: a field no request has, or one a command doesn't take, is a `usage` failure naming the
-`field`, never quietly left out. Every request may carry `name` (who asks), `ref` (given back in its reply),
-`session` (the session it's in), `wait` (seconds to wait while the analyzer is held) and `pid`. Besides those:
+`field`, never quietly left out. Any request may carry `name` (who asks), `ref` (given back in its reply), `session`
+(the session it's in), `wait` (seconds to wait while the analyzer is held) and `pid`. Besides those:
 
 | Command | Takes |
 | --- | --- |

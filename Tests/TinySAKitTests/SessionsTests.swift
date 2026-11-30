@@ -757,6 +757,21 @@ final class SessionsTests: XCTestCase {
     XCTAssertEqual(queued, ["peaks.ended"], "its last line last, nothing after it")
   }
 
+  /// While the screen's labels are unknown, a follow says whether they're being read or can't be, as that changes: a
+  /// hold whose labels aren't read and none is under way (as after a read that failed) says "unreadable", no peaks.
+  func testAFollowSaysWhenItsLabelsCantBeRead() throws {
+    let hold = PeakHold(readsLabels: false)
+    hold.add(try Fixture.screen("screen-915.png"), at: Date())
+    XCTAssertNil(hold.state?.scale)
+    XCTAssertFalse(hold.readingLabels)
+    let followed = Automation.Following(hold: hold, events: false, ref: "f")
+    var lines: [ControlReply] = []
+    followed.deliver(hold.state, at: Date()) { lines.append($0) }
+    followed.deliver(hold.state, at: Date()) { lines.append($0) }
+    XCTAssertEqual(lines.map(\.labels), ["unreadable"], "said once, as it doesn't change")
+    XCTAssertNil(lines.first?.peaks, "unknown, so none given")
+  }
+
   /// Which of a session's requests run beside its console work: none that use the console (a recording's own span is
   /// set through it, a screenshot shows the screen as the commands before it left it), nor what must stay in order.
   func testWhatRunsBesideTheConsoleWork() {

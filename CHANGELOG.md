@@ -62,10 +62,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   Requests waiting for the analyzer say what for, and go on in the order they came; `session.closed` says how a session
   ended, what it saved and what it sent. A recording's id is its session's own: another program can't stop or clear it.
   `--show --close-after` closes the window again as the session ends, when it opened it.
-- Every failure has a code (`usage`, `unavailable`, `busy`, `held`, `keypad`, `refused`, `timeout`, `unanswered`,
-  `failed`, `unsupported`, `cancelled`), with `retry` when trying again can work and `field` when the request was
-  wrong. Requests are read strictly, a misspelt field named. The command line's errors start with the code, and it
-  exits 3 for "try again later". A waiting program hears a space every 10 s, so it gives up only on silence.
+- A failure always has a code (`usage`, `unavailable`, `busy`, `held`, `keypad`, `refused`, `timeout`, `unanswered`,
+  `failed`, `unsupported`, `cancelled`), with `retry` when trying again can work and `field` when the request was wrong.
+  Requests are read strictly, a misspelt field named. The command line's errors start with the code, and it exits 3 for
+  "try again later". A waiting program hears a space every 10 s, so it gives up only on silence.
 - `send` has `--keep-going`, a setting read back gives its `value` (a value the analyzer can't take is `refused`), and
   commands sent together go to the analyzer as one job. Requests that don't use the console (stopping a recording,
   `peaks`, `status`) run beside it.
@@ -84,8 +84,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   as the screen's size changes (another analyzer) ends there with what it has, saying why.
 - A recording's peaks say how they were judged: why one stopped being held (`"cleared"`, `"no longer a peak"`), the
   clears, each peak's own `key` across events and the final list, and its segment. Replies with peaks say how the
-  screen's labels read (`labels`), and while they're unread give no peaks at all, rather than an empty list.
-  `peaks --follow --events` gives a line as a peak appears, rises or leaves.
+  screen's labels read (`labels`), and while they're unread give no peaks from the screen at all, rather than an empty
+  list (peaks from the analyzer's own levels need no labels). `peaks --follow --events` gives a line as a peak appears,
+  rises or leaves.
 - `status` says who has the analyzer and who's waiting for it, what the person at the window is doing, and the span as
   last known. `version` lists features by names that stay the same from version to version, the Python module's folder,
   and the command line's own version (`cli`). When the open app is another copy than the command line (an update
