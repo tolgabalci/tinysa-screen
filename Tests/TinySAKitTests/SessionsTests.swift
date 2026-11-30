@@ -260,6 +260,64 @@ final class SessionsTests: XCTestCase {
     until { automation.sessions.all.isEmpty }
   }
 
+  /// A request that has just come waits behind those already waiting: as a hold is let go, the first in line takes the
+  /// analyzer, not one that came after it (with no place in line yet, that one once counted as first). One that nothing
+  /// holds back still goes on past a request a recording holds back.
+  func testARequestJustComeWaitsItsTurn() {
+    let automation = Automation(session: Session(), isApp: true, version: "test")
+    let holder = automation.openLocalSession(name: "first.py", pid: 1, purpose: nil, hold: true)
+    let waiter = automation.openLocalSession(name: "waiter.py", pid: 2, purpose: nil, hold: false)
+    let late = automation.openLocalSession(name: "late.py", pid: 3, purpose: nil, hold: false)
+    defer { for id in [holder, waiter, late] { automation.closeLocalSession(id) } }
+    func take(_ session: String, wait: Double) -> ControlRequest {
+      var request = ControlRequest(command: "hold")
+      request.session = session
+      request.hold = true
+      request.wait = wait
+      return request
+    }
+    let waited = DispatchSemaphore(value: 0)
+    DispatchQueue.global().async {
+      _ = automation.handle(take(waiter, wait: 10))
+      waited.signal()
+    }
+    let deadline = Date().addingTimeInterval(5)
+    while automation.sessions.waiting.isEmpty, Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
+    XCTAssertEqual(automation.sessions.waiting.map(\.name), ["waiter.py"])
+    // The hold let go, and at once another program asks for it.
+    var letGo = ControlRequest(command: "hold")
+    letGo.session = holder
+    letGo.hold = false
+    XCTAssertTrue(automation.handle(letGo).ok)
+    XCTAssertEqual(automation.handle(take(late, wait: 1)).code, "busy", "in line after the one waiting before it")
+    XCTAssertEqual(automation.sessions.holder?.name, "waiter.py", "the first in line holds it")
+    XCTAssertEqual(waited.wait(timeout: .now() + 5), .success)
+
+    // A recording holds back a session made since, not one made before it began.
+    var released = letGo
+    released.session = waiter
+    XCTAssertTrue(automation.handle(released).ok)
+    automation.sessions.personRecordingSince = Date()
+    let since = automation.openLocalSession(name: "since.py", pid: 4, purpose: nil, hold: false)
+    defer { automation.closeLocalSession(since) }
+    let held = DispatchSemaphore(value: 0)
+    DispatchQueue.global().async {
+      var change = ControlRequest(command: "picture", sweeps: 0)
+      change.session = since
+      change.wait = 1
+      _ = automation.handle(change)
+      held.signal()
+    }
+    while automation.sessions.waiting.isEmpty, Date() < deadline + 5 { Thread.sleep(forTimeInterval: 0.01) }
+    var before = ControlRequest(command: "picture", sweeps: 0)
+    before.session = late
+    let began = Date()
+    XCTAssertTrue(automation.handle(before).ok, "made before the recording: it goes on")
+    XCTAssertLessThan(Date().timeIntervalSince(began), 0.5, "past the one the recording holds back")
+    XCTAssertEqual(held.wait(timeout: .now() + 5), .success)
+    automation.sessions.personRecordingSince = nil
+  }
+
   /// Requests waiting their turn go on in the order they came once the person lets go.
   func testWaitersGoOnInOrder() {
     let automation = Automation(session: Session(), isApp: true, version: "test")

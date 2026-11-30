@@ -618,7 +618,8 @@ public final class Automation: @unchecked Sendable {
       let holder = sessions.holder.flatMap { $0.id == mine ? nil : $0 }
       let kept = sessions.keptByPerson
       let recording = sessions.personRecordingSince.map { since in entry.map { $0.opened >= since } ?? true } ?? false
-      let first = place.map(sessions.isFirst) ?? true
+      // In turn: a request just come (no place in line yet) goes after those already waiting that could go now too.
+      let first = sessions.isFirst(place)
       if holder == nil, !kept, !recording, first {
         guard let taking else { return nil }
         if sessions.addIfFree(taking) == nil {
@@ -641,16 +642,21 @@ public final class Automation: @unchecked Sendable {
             : "The person at tinySA Screen's window is recording: changes to the tinySA wait until it's done",
           code: .held)
       }
-      // In line, for the person or for the holder: the window names who waits, and they go on in turn.
-      let why: Sessions.WaitingFor = holder.map { .holder($0.name) } ?? (kept ? .person : .recording)
+      // In line, for the holder, the person or their recording, or (nothing holding it back) behind the requests that
+      // came first, for what they wait for: the window names who waits, and they go on in turn.
+      let held = holder != nil || kept || recording
+      let why: Sessions.WaitingFor =
+        holder.map { .holder($0.name) }
+        ?? (kept ? .person : recording ? .recording : sessions.waiting.first?.why ?? .person)
       if let place {
-        sessions.waits(place, for: why)
+        if held { sessions.waits(place, for: why) }
       } else {
-        place = sessions.startWaiting(entry?.name ?? request.name ?? "A program", for: why)
+        place = sessions.startWaiting(
+          entry?.name ?? request.name ?? "A program", for: why, session: entry?.id, opened: entry?.opened)
       }
       // A session's program told what its request waits for, once (again only when that changes); a session being
-      // made has no events yet.
-      if why != told, let mine, sessions.entry(mine) != nil {
+      // made has no events yet. A moment in line behind others isn't said.
+      if held, why != told, let mine, sessions.entry(mine) != nil {
         told = why
         sessions.queue(Self.waiting(request, for: why, holder: holder), for: mine)
       }

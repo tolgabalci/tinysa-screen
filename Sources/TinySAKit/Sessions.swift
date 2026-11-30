@@ -32,11 +32,14 @@ public final class Sessions: @unchecked Sendable {
     public var holder: Holder { Holder(name: name, pid: pid, purpose: purpose) }
   }
 
-  /// A program's request waiting its turn: who, and for what.
+  /// A program's request waiting its turn: who, and for what; the session it's in and when that was made (a recording
+  /// the person began after doesn't hold it back), for whether it could go now.
   public struct Waiter: Equatable, Sendable {
     public var name: String
     public var why: WaitingFor
     var ticket: Int
+    var session: UUID? = nil
+    var opened: Date? = nil
   }
 
   /// What a request waits for: the person keeping the analyzer, the person's recording, or another program's hold.
@@ -138,23 +141,40 @@ public final class Sessions: @unchecked Sendable {
   /// The programs waiting their turn now, first first.
   public var waiting: [Waiter] { lock.locked { waiters.values.sorted { $0.ticket < $1.ticket } } }
 
-  /// A request starting to wait: its place in line.
-  func startWaiting(_ name: String, for why: WaitingFor) -> UUID {
+  /// A request starting to wait: its place in line. `session` and `opened`: the session it's in, and when that was made.
+  func startWaiting(_ name: String, for why: WaitingFor, session: UUID? = nil, opened: Date? = nil) -> UUID {
     let id = UUID()
     lock.locked {
       tickets += 1
-      waiters[id] = Waiter(name: name, why: why, ticket: tickets)
+      waiters[id] = Waiter(name: name, why: why, ticket: tickets, session: session, opened: opened)
     }
     onChange?()
     return id
   }
 
-  /// Whether a waiting request is first in line (none waiting before it).
-  func isFirst(_ id: UUID) -> Bool {
+  /// Whether a request is first in line: no request waiting before it (for one with no place in line yet, none waiting
+  /// at all) could go now too. So a request that has just come never takes a freed analyzer ahead of those already
+  /// waiting for it, while one that nothing holds back goes on past those still held back (by another program's hold,
+  /// or a recording begun before their sessions were made).
+  func isFirst(_ id: UUID?) -> Bool {
     lock.locked {
-      guard let mine = waiters[id] else { return true }
-      return !waiters.values.contains { $0.ticket < mine.ticket }
+      let mine = id.flatMap { waiters[$0] }
+      if id != nil, mine == nil { return true }  // out of line already
+      return !waiters.values.contains { other in (mine.map { other.ticket < $0.ticket } ?? true) && free(for: other) }
     }
+  }
+
+  /// Whether nothing holds a waiting request back now: no hold but its own session's, the person not keeping the
+  /// analyzer, and no recording of theirs begun before its session was made (or for a request in none). Under the lock.
+  private func free(for waiter: Waiter) -> Bool {
+    if let holder = order.lazy.compactMap({ self.entries[$0] }).first(where: { $0.holds && !$0.ended }),
+      holder.id != waiter.session
+    {
+      return false
+    }
+    if personKeeps { return false }
+    if let since = recordingSince, waiter.opened.map({ $0 >= since }) ?? true { return false }
+    return true
   }
 
   /// Why a waiting request waits now (for the window to say), as it changes.

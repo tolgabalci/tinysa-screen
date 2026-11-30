@@ -162,6 +162,9 @@ would reach it are locked. Inside a session:
 - `{"command":"hold","hold":false}` lets go of the hold. The session stays on.
 - `{"command":"hold","hold":true,"wait":600}` takes it back, waiting for it as any change would.
 
+Requests that wait go on in the order they came. One that comes just as the analyzer is let go waits behind those
+already waiting for it.
+
 Without a hold, another program's commands can come between two of yours: a setting it changes between your setting
 and your read, say. The commands of one `send` always go together, so a short sequence can go as one request; for
 steps that must follow one another over a while, hold the analyzer.
