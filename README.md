@@ -5,6 +5,8 @@
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-blue)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
+**The big screen your tinySA deserves**
+
 tinySA Screen is a Mac app that shows your [tinySA](https://tinysa.org)'s screen in a window, live over USB and pixel
 for pixel, at twice the analyzer's size or up to full screen. A click on the picture is a tap on the analyzer's touch
 screen.
