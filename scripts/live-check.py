@@ -400,9 +400,9 @@ def main() -> None:
                              'streamed after others)')
     parser.add_argument('--binary', help='another debug build of tinysa-screen (an optimized one, say)')
     parser.add_argument('--byte-log', help='the first session logs every byte to this file (TINYSA_SCREEN_BYTE_LOG)')
-    parser.add_argument('--no-review-cases', action='store_true', help='leave out the code review\'s four cases')
-    parser.add_argument('--only-review-cases', action='store_true', help='the code review\'s four cases alone')
-    parser.add_argument('--review-case', type=int, choices=(1, 2, 3, 4), help='of the four, this one alone')
+    parser.add_argument('--no-review-cases', action='store_true', help='leave out the code reviews\' five cases')
+    parser.add_argument('--only-review-cases', action='store_true', help='the code reviews\' five cases alone')
+    parser.add_argument('--review-case', type=int, choices=(1, 2, 3, 4, 5), help='of the five, this one alone')
     args = parser.parse_args()
     global binary
     if args.binary:
@@ -798,7 +798,7 @@ def run(args, folder: str) -> None:
 
 
 def review_cases(args, folder: str) -> None:
-    """The four cases a code review of 1.6.0's reading found (2026-11-30), each on a stand-in of its own, where build 207
+    """The cases code reviews of 1.6.0's reading found (2026-11-30), each on a stand-in of its own. In four, build 207
     said what the data didn't bear out: a recording's `unread` and `from`, and a read's times, against the stand-in's
     own log.
     1. The measuring time halves mid-run with no program's setting (the person sets a wider RBW at the analyzer): 207
@@ -809,7 +809,10 @@ def review_cases(args, folder: str) -> None:
        sweeps as read, their levels never reaching the recording.
     4. A keypad over the graph as the live screen starts (at connect, and at a restart after a hold), then the session
        stopped 1.4 s three times, two drawings coming back to back: 207 lost the graph's left edge, so the second
-       drawing's first cell didn't begin a sweep, and two sweeps counted as one."""
+       drawing's first cell didn't begin a sweep, and two sweeps counted as one.
+    And one a second review found (of builds 211 and 212):
+    5. A recording started while a sweep is drawn, a session reading every sweep: 213 counted that sweep read but
+       dropped its levels, so a peak only it had was missing from a list `from: "data"` that said nothing was."""
     rate = str(args.rate)
     holds_up = b'TINYSA_SCREEN_HOLD_UP' in open(binary, 'rb').read()
     # A session takes what `open_session` set in this process's environment: none of the phases' before these.
@@ -829,6 +832,8 @@ def review_cases(args, folder: str) -> None:
         case_3(args, folder, rate)
     if wanted(4):
         case_4(args, folder, rate)
+    if wanted(5):
+        case_5(args, folder, rate)
 
 
 def case_1(args, folder: str, rate: str) -> None:
@@ -976,6 +981,106 @@ def case_4(args, folder: str, rate: str) -> None:
         check(f'case 4, {where}: reads answered meanwhile', len(answered) >= 5
               and not any(isinstance(a, Exception) for a in answered), str(len(answered)))
     s.close()
+
+
+def case_5(args, folder: str, rate: str) -> None:
+    """A recording started while a sweep is drawn, by one program while another reads every sweep (an agent's `record`
+    beside a program's reads), through a debug build's own session behind the control socket (`debug-host`, as the app
+    is): that sweep is one its GIF shows, so its levels are among those its peaks come from. Here that sweep alone has
+    a peak, which must be in the list. (A program's own `record-start` waits for its read on its way, which ends as a
+    drawing does: it never begins in the middle of one.)"""
+    n, point, level = 10, 200, -12.5
+    # In /tmp: the control socket sits in the home's Library/Caches/tinySA Screen, and a Unix socket's path can't pass
+    # 104 bytes (the system's temporary folder is too deep).
+    place = tempfile.mkdtemp(prefix='tsa-r5-', dir='/tmp')
+    r5 = StandIn(place, '--whole-sweeps', '--rate', rate, '--peak-in-sweep', f'{n}:{point}:{level}')
+    names = ('TINYSA_SCREEN_HOME', 'TINYSA_SCREEN_SESSION', 'TINYSA_SCREEN_BACKGROUND', 'TINYSA_SCREEN_LIVE_CLI',
+             'TINYSA_SCREEN_CLI', 'TINYSA_SCREEN_STANDIN_PORT')
+    saved = {name: os.environ.pop(name, None) for name in names}
+    # The programs' too, as the MCP check's: a command line that ran its own session would open the stand-in, which the
+    # host has, never USB.
+    os.environ.update(TINYSA_SCREEN_HOME=os.path.join(place, 'home'), TINYSA_SCREEN_STANDIN_PORT=r5.path)
+    opened = time.time()
+    host = subprocess.Popen([binary, 'debug-host'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, env=dict(os.environ), text=True)
+    running.append(host)
+    try:
+        if host.stdout.readline().strip() != 'ready' or not r5.wait_for(
+                lambda e: e.get('command') == 'refresh on', 10, since=opened):
+            check('case 5: the debug host live on the stand-in', False)
+            return
+        # Two programs through it, as through the app.
+        reader = tinysa_screen.Session(name='reader', cli=binary)
+        recorder = tinysa_screen.Session(name='recorder', cli=binary)
+        sessions.extend((reader, recorder))
+        for s in (reader, recorder):
+            s.open()
+        names_there = {holder.get('name') for holder in reader.status().get('sessions') or []}
+        if not check('case 5: both programs through the debug host', {'reader', 'recorder'} <= names_there,
+                     str(sorted(names_there))):
+            return
+        # The labels' scale learned first: a recording's start asks the analyzer `sweep` and `trace` once for a screen
+        # it can't read yet, which would start this one a sweep or two later, behind the reads.
+        recorder.record_stop(recorder.record_start(os.path.join(folder, 'first.gif'), id='first'))
+        stop = threading.Event()
+        answered = []
+
+        def read() -> None:
+            while not stop.is_set():
+                try:
+                    answered.append(reader.send('waitscan 1', 'data 2'))
+                except Exception as error:
+                    answered.append(error)
+                    return
+
+        thread = threading.Thread(target=read, daemon=True)
+        thread.start()
+        # As sweep n's drawing begins (the stand-in's log, read as it's written), the recording starts: n being drawn.
+        deadline, drawing = time.time() + 60, None
+        while drawing is None and time.time() < deadline:
+            drawing = next((e for e in r5.entries() if e.get('event') == 'sweep' and e.get('n') == n), None)
+            if drawing is None:
+                time.sleep(0.005)
+        if drawing is None:
+            check(f'case 5: the stand-in drew sweep {n}', False)
+        else:
+            asked = time.time()
+            gif = recorder.record_start(os.path.join(folder, 'middle.gif'), id='middle')
+            time.sleep(3 * sweep_time(r5))
+            made = recorder.record_stop(gif)
+            ended = {e['n']: e['drawn_to'] for e in r5.entries() if e.get('event') == 'drawn'}
+            began = made.get('t0') or 0
+            check(f'case 5: the recording began while sweep {n} was drawn',
+                  drawing['drawn_from'] < began < ended.get(n, 0),
+                  f'drawn {drawing["drawn_from"]:.3f} to {ended.get(n, 0):.3f}; asked '
+                  f'{asked - drawing["drawn_from"]:.3f} s into it, begun {began - asked:.3f} s after')
+            check_unread_exact('case 5, begun mid-drawing: its GIF', r5, made)
+            peaks = made.get('peaks') or []
+            check(f'case 5: the peak only sweep {n} had ({frequency(point) / 1e6:.3f} MHz, {level} dBm) in its list '
+                  f'from the reads',
+                  made.get('from') == 'data' and any(abs(p.get('level', 0) - level) < 0.005
+                                                     and abs(p.get('frequency', 0) - frequency(point)) <= 70_000
+                                                     for p in peaks),
+                  json.dumps({'from': made.get('from'), 'unread': made.get('unread'),
+                              'peaks': [(p.get('frequency'), p.get('level')) for p in peaks]}))
+        stop.set()
+        thread.join(30)
+        check('case 5: reads answered meanwhile', len(answered) >= 4
+              and not any(isinstance(a, Exception) for a in answered), str(len(answered)))
+        for s in (reader, recorder):
+            s.close()
+    finally:
+        host.stdin.close()
+        try:
+            host.wait(40)
+        except subprocess.TimeoutExpired:
+            host.kill()
+        for name in ('TINYSA_SCREEN_HOME', 'TINYSA_SCREEN_STANDIN_PORT'):
+            os.environ.pop(name, None)
+        os.environ.update({name: value for name, value in saved.items() if value is not None})
+        if not problems:
+            shutil.rmtree(place, ignore_errors=True)  # kept, with the stand-in's log, when anything failed
+
 
 if __name__ == '__main__':
     main()

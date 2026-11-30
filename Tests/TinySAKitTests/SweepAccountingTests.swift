@@ -69,7 +69,7 @@ final class SweepAccountingTests: XCTestCase {
     session.readsInFlight = [0]
     let seen = Locked<[String]>([])
     // Called on this thread, within `heard`, the session's lock not held.
-    let token = session.onLevels { levels, _, _ in
+    let token = session.onLevels { levels, _, _, _ in
       let state = (session.readsInFlight.contains(0), session.sweepsRead.contains(0))
       seen.value.append("levels \(levels.count): on its way \(state.0), read \(state.1)")
     }
@@ -116,5 +116,114 @@ final class SweepAccountingTests: XCTestCase {
     XCTAssertEqual(Session.graphLeft(found: nil, last: 31, width: 480, tinySA: true), 31, "as found before")
     XCTAssertEqual(Session.graphLeft(found: 30, last: 45, width: 480, tinySA: true), 30, "as found now")
     XCTAssertEqual(Session.graphLeft(found: nil, last: nil, width: 480, tinySA: false), 60, "not a tinySA")
+  }
+
+  /// A recording holds the levels of each sweep it shows, the one being drawn as it began among them: that sweep's
+  /// read went with its drawing, so its levels are of a sweep done before the recording began, but the GIF shows its
+  /// trace drawn. A sweep over before it began isn't its, nor one whose drawing ended after it stopped. Build 213
+  /// dropped the first one's levels yet counted it read: `from: "data"` without the levels of a sweep it showed.
+  func testARecordingHoldsTheLevelsOfEachSweepItShows() {
+    let began = Date(timeIntervalSinceReferenceDate: 1000)
+    func peak(at point: Int, _ level: Double) -> [Double] { (0..<450).map { $0 == point ? level : -90 } }
+    func at(_ seconds: TimeInterval) -> Date { began.addingTimeInterval(seconds) }
+    let span = SweepRange(start: 900_000_000, stop: 930_000_000, points: 450)
+
+    // Sweep 10 being drawn as it began (begun 0.2 s before), its end not noted yet as its levels come.
+    var shown = ShownLevels(first: 10, began: began, window: nil, count: 5)
+    shown.heard(peak(at: 100, -30), done: at(-0.2), span: span, sweep: 10, firstEnded: nil)
+    XCTAssertTrue(shown.held.isEmpty, "waits for its drawing's end to be noted")
+    shown.heard(peak(at: 200, -50), done: at(0.6), span: span, sweep: 11, firstEnded: at(0.25))
+    shown.heard(peak(at: 300, -60), done: at(1.4), span: span, sweep: 12, firstEnded: at(0.25))
+    XCTAssertEqual(shown.held, [10, 11, 12])
+    // Stopped as sweep 13 was drawn: its levels come during the wait for reads on their way, but it isn't one it shows.
+    shown.stop()
+    shown.heard(peak(at: 400, -20), done: at(2.2), span: span, sweep: 13, firstEnded: at(0.25))
+    XCTAssertEqual(shown.finish(shown: [10, 11, 12]), [], "none it shows unread")
+    XCTAssertEqual(shown.held, [10, 11, 12])
+    let levels = shown.peaks.tally(span: span, end: at(2)).entries.map(\.level)
+    XCTAssertTrue(levels.contains(-30), "the first sweep's peak, the strongest it showed: \(levels)")
+    XCTAssertFalse(levels.contains(-20), "not the peak of a sweep drawn after it stopped: \(levels)")
+
+    // Sweep 10 over just before it began (its end noted a moment later): not one it shows.
+    var over = ShownLevels(first: 10, began: began, window: nil, count: 5)
+    over.heard(peak(at: 100, -30), done: at(-0.6), span: span, sweep: 10, firstEnded: nil)
+    over.heard(peak(at: 200, -50), done: at(0.3), span: span, sweep: 11, firstEnded: at(-0.05))
+    over.heard(peak(at: 9, -40), done: at(0.4), span: span, sweep: 9, firstEnded: at(-0.05))
+    XCTAssertEqual(over.held, [11], "nor sweep 9, over before it")
+    XCTAssertEqual(over.finish(shown: [11]), [])
+    XCTAssertFalse(over.peaks.tally(span: span, end: at(2)).entries.map(\.level).contains(-30))
+
+    // Sweep 10's end still not noted when anything later comes: being drawn as it began, so its.
+    var unnoted = ShownLevels(first: 10, began: began, window: nil, count: 5)
+    unnoted.heard(peak(at: 100, -30), done: at(-0.2), span: span, sweep: 10, firstEnded: nil)
+    unnoted.clear(at: at(0.05), firstEnded: nil)
+    XCTAssertEqual(unnoted.held, [10], "held before the clear")
+  }
+
+  /// A sweep it shows whose levels came only after it stopped waiting for reads on their way (the session held up over
+  /// 2 s) is unread, though the session marks it read when its reply comes. Build 213 asked the session which sweeps
+  /// were read once its labels were read (up to 90 s later), so it said `unread: 0` and `from: "data"` without that
+  /// sweep's levels.
+  func testASweepWhoseLevelsCameTooLateIsUnread() {
+    let began = Date(timeIntervalSinceReferenceDate: 1000)
+    let flat = [Double](repeating: -80, count: 450)
+    var shown = ShownLevels(first: 0, began: began, window: nil, count: 5)
+    shown.heard(flat, done: began.addingTimeInterval(0.8), span: nil, sweep: 1, firstEnded: nil)
+    shown.heard(flat, done: began.addingTimeInterval(1.6), span: nil, sweep: 2, firstEnded: nil)
+    shown.stop()
+    // Sweep 3's reply came once the wait was over, the levels handler gone: never heard here.
+    XCTAssertEqual(shown.finish(shown: [1, 2, 3]), [3])
+    // The session marks it read all the same: the recording's count is its own.
+    let session = Session()
+    session.sweepEnds = [
+      1: began.addingTimeInterval(0.8), 2: began.addingTimeInterval(1.6), 3: began.addingTimeInterval(2.4),
+    ]
+    session.sweepsRead = [1, 2, 3]
+    XCTAssertEqual(session.sweepsShown(endedAfter: began, by: began.addingTimeInterval(3)), [1, 2, 3])
+    XCTAssertEqual(session.sweepEnded(3), began.addingTimeInterval(2.4))
+    XCTAssertEqual(
+      session.sweeps(endedAfter: began, by: began.addingTimeInterval(3)).unread, 0,
+      "the session's count, which build 213's recordings asked, has it read")
+  }
+
+  /// The levels handed on say which sweep they are: the one the read went with, as `sweepsSeen` counts them (the
+  /// latest the paused way, none seen yet here).
+  func testTheLevelsHandedOnSayWhichSweep() {
+    let session = Session()
+    let seen = Locked<[Int]>([])
+    let token = session.onLevels { _, _, _, sweep in seen.value.append(sweep) }
+    defer { session.removeLevelsHandler(token) }
+    let levels = (0..<450).map { _ in "-7.500000e+01" }.joined(separator: "\r\n")
+    session.heard(ConsoleRun.Sent(command: "data 2", reply: levels, t0: Date(), t1: Date()))
+    XCTAssertEqual(seen.value, [0])
+  }
+
+  /// No measuring is learned from the gap after a drawing the Mac paused reading inside: its last regions were parsed
+  /// late, so the gap is short. Build 211 learned it, and two such within four sweeps lowered the measuring that tells
+  /// a pause inside a drawing from a new sweep, so a later pause could split a drawing in two (`unread` one too many).
+  func testNoMeasuringIsLearnedAfterADrawingPausedInside() {
+    XCTAssertTrue(Session.learnsMeasure(gap: 0.45, backToBack: false, fellBehind: false, paused: false))
+    XCTAssertFalse(Session.learnsMeasure(gap: 0.3, backToBack: false, fellBehind: false, paused: true), "paused inside")
+    XCTAssertFalse(Session.learnsMeasure(gap: 0.45, backToBack: true, fellBehind: false, paused: false), "back to back")
+    XCTAssertFalse(Session.learnsMeasure(gap: 0.45, backToBack: false, fellBehind: true, paused: false), "behind")
+    XCTAssertFalse(Session.learnsMeasure(gap: 0.05, backToBack: false, fellBehind: false, paused: false), "no gap")
+    XCTAssertFalse(Session.learnsMeasure(gap: 6, backToBack: false, fellBehind: false, paused: false), "no sweep's")
+  }
+
+  /// A recording of hours counts each sweep it shows: while it runs, the session keeps every sweep's end from its
+  /// first on, and only the latest 2,000 or so otherwise. Build 213 kept the latest 2,000 whatever ran, so a recording
+  /// past 2,500 sweeps counted only its latest 2,000, an unread sweep before them forgotten.
+  func testARecordingOfHoursKeepsEachSweepsEnd() {
+    let start = Date(timeIntervalSinceReferenceDate: 1000)
+    var ends = Dictionary(uniqueKeysWithValues: (1...6_000).map { ($0, start.addingTimeInterval(Double($0))) })
+    var read = Set(1...6_000)
+    Session.prune(ends: &ends, read: &read, count: 6_000, keptFrom: 1_000)
+    XCTAssertEqual(ends.count, 6_000, "the recording's, from sweep 1,000 on, and those before it as they were")
+    Session.prune(ends: &ends, read: &read, count: 6_000, keptFrom: nil)
+    XCTAssertEqual(ends.keys.min(), 4_001, "the recording over: the latest 2,000")
+    XCTAssertEqual(read.min(), 4_001)
+    var few = Dictionary(uniqueKeysWithValues: (1...2_400).map { ($0, start) })
+    Session.prune(ends: &few, read: &read, count: 2_400, keptFrom: nil)
+    XCTAssertEqual(few.count, 2_400, "up to 2,500 kept as they are")
   }
 }

@@ -89,9 +89,12 @@ public final class Session {
     frames.sync {}
   }
 
-  /// Calls `handler` with each sweep's levels a program read (`data 2`: the live trace), when that sweep was done, and
-  /// the span when the analyzer said it, on the session's thread, until the token is passed to `removeLevelsHandler`.
-  public func onLevels(_ handler: @escaping @Sendable ([Double], Date, SweepRange?) -> Void) -> UUID {
+  /// Calls `handler` with each sweep's levels a program read (`data 2`: the live trace), when that sweep was done, the
+  /// span when the analyzer said it, and which sweep it was (as `sweepsSeen` counts them), on the session's thread and
+  /// without the session's lock, until the token is passed to `removeLevelsHandler`.
+  public func onLevels(
+    _ handler: @escaping @Sendable (_ levels: [Double], _ done: Date, _ span: SweepRange?, _ sweep: Int) -> Void
+  ) -> UUID {
     let token = UUID()
     lock.locked { levelsHandlers.append((token, handler)) }
     return token
@@ -117,6 +120,26 @@ public final class Session {
   /// As `sweeps(endedAfter:by:)`: how many, and those not read, each with when it ended (for the Mac's log).
   public func sweepsUnread(endedAfter from: Date, by to: Date) -> (seen: Int, unread: [(sweep: Int, ended: Date)]) {
     lock.locked { Self.unread(ends: sweepEnds, read: sweepsRead, endedAfter: from, by: to) }
+  }
+
+  /// The sweeps whose drawing ended after `from` and by `to`, in order: those a recording of those moments shows.
+  public func sweepsShown(endedAfter from: Date, by to: Date) -> [Int] {
+    lock.locked { sweepEnds.filter { $0.value > from && $0.value <= to }.keys.sorted() }
+  }
+
+  /// When a sweep's drawing ended, once that's noted (a moment after its last region, or as the next one begins).
+  public func sweepEnded(_ sweep: Int) -> Date? { lock.locked { sweepEnds[sweep] } }
+
+  /// Keeps each sweep's end from `sweep` on, however many come, until the token is passed to `releaseSweepEnds`: a
+  /// recording of hours counts every sweep it shows. Otherwise the latest 2,000 or so are kept.
+  public func keepSweepEnds(from sweep: Int) -> UUID {
+    let token = UUID()
+    lock.locked { sweepEndsKept[token] = sweep }
+    return token
+  }
+
+  public func releaseSweepEnds(_ token: UUID) {
+    lock.locked { _ = sweepEndsKept.removeValue(forKey: token) }
   }
 
   /// The sweeps among `ends` that ended after `from` and by `to`, and those of them not `read`: a sweep is read once
@@ -381,13 +404,15 @@ public final class Session {
   private var jobs: [(id: UUID, job: Job)] = []
   /// In the order they were added: a frame goes to each in turn, the same order every time.
   private var frameHandlers: [(token: UUID, handler: @Sendable (Snapshot, Date) -> Void)] = []
-  private var levelsHandlers: [(token: UUID, handler: @Sendable ([Double], Date, SweepRange?) -> Void)] = []
+  private var levelsHandlers: [(token: UUID, handler: @Sendable ([Double], Date, SweepRange?, Int) -> Void)] = []
   private var sweepCount = 0
   /// `sweepCount` as the latest `data 2` was heard.
   private var levelsHeardAt: Int?
   /// Each sweep counted (its number, `sweepCount` as it was counted): when its drawing ended (its frame taken from
-  /// then on), and those a program's `data 2` read. The latest 2,000.
+  /// then on), and those a program's `data 2` read. The latest 2,000, and all from the earliest a recording keeps.
   var sweepEnds: [Int: Date] = [:]  // internal for SweepAccountingTests, which set it before a session starts
+  /// The sweeps whose ends recordings running keep (`keepSweepEnds`), from each one's first.
+  private var sweepEndsKept: [UUID: Int] = [:]
   var sweepsRead = Set<Int>()  // internal for SweepAccountingTests, which set it before a session starts
   /// The sweeps a `data 2` was sent with, its reply not come yet (it comes once the drawing is over).
   var readsInFlight = Set<Int>()  // internal for SweepAccountingTests, which set it before a session starts
@@ -1036,11 +1061,12 @@ public final class Session {
           }
           if bursts.started > before {
             // How long sweeps measure: from a sweep's drawing's end to the next one's start (none with a capture
-            // between them, which the next sweep waits for; none read back to back or behind, whose times say
-            // nothing of it).
+            // between them, which the next sweep waits for; none read back to back, behind or after a pause inside
+            // the drawing, whose times say nothing of it).
             if let last = bursts.last, last.end > (captureEnded ?? .distantPast), before != partialBurst,
-              now.timeIntervalSince(last.end) < 5, now.timeIntervalSince(last.end) >= Bursts.gap, !backToBack,
-              !drawingFellBehind
+              Self.learnsMeasure(
+                gap: now.timeIntervalSince(last.end), backToBack: backToBack, fellBehind: drawingFellBehind,
+                paused: drawingPaused)
             {
               measureGaps = Array((measureGaps + [now.timeIntervalSince(last.end)]).suffix(4))
             }
@@ -1217,6 +1243,24 @@ public final class Session {
     gap < 0.5 * measure && behind > fellBehindBytes
   }
 
+  /// Whether the time from a drawing's end to the next one's start says how long sweeps measure. Not when the next was
+  /// read back to back with it or the Mac read either behind the stream: the gap is then the Mac's. Not after a drawing
+  /// whose reading the Mac paused inside: its last regions were parsed late, so its end is late and the gap short,
+  /// and learned it would lower the measuring, which tells a pause inside a drawing from a new sweep. Not a gap of 5 s
+  /// or more, which is no sweep's.
+  static func learnsMeasure(gap: TimeInterval, backToBack: Bool, fellBehind: Bool, paused: Bool) -> Bool {
+    gap >= Bursts.gap && gap < 5 && !backToBack && !fellBehind && !paused
+  }
+
+  /// Sweeps' ends and reads kept as the sweeps go by (`count` counted so far): the latest 2,000 or so, and all from
+  /// `keptFrom` on while a recording keeps them (it counts each sweep it shows, however long it runs).
+  static func prune(ends: inout [Int: Date], read: inout Set<Int>, count: Int, keptFrom: Int?) {
+    guard ends.count > 2_500 + max(0, count - (keptFrom ?? count)) else { return }
+    let oldest = min(count - 2_000, (keptFrom ?? .max) - 1)
+    ends = ends.filter { $0.key > oldest }
+    read = read.filter { $0 > oldest }
+  }
+
   /// The graph's left edge for a live screen starting over the picture as last seen: where its grid was `found`; with
   /// the grid hidden (a keypad, a menu over it), the edge found `last` on this connection; else the tinySA's own (its
   /// firmware draws the graph from x = 30 on both models); else an eighth of the screen.
@@ -1240,11 +1284,7 @@ public final class Session {
     guard let last = bursts.last, let sweep = drawingSweeps[bursts.count] else { return }
     lock.locked {
       sweepEnds[sweep] = last.end
-      if sweepEnds.count > 2_500 {
-        let oldest = sweepCount - 2_000
-        sweepEnds = sweepEnds.filter { $0.key > oldest }
-        sweepsRead = sweepsRead.filter { $0 > oldest }
-      }
+      Self.prune(ends: &sweepEnds, read: &sweepsRead, count: sweepCount, keptFrom: sweepEndsKept.values.min())
     }
   }
 
@@ -2016,7 +2056,7 @@ public final class Session {
       sent.reply,
       handOn: { levels in
         let (handlers, span) = lock.locked { (levelsHandlers.map(\.handler), lastSpan?.span) }
-        for handler in handlers { handler(levels, sent.t1, span) }
+        for handler in handlers { handler(levels, sent.t1, span, sweep) }
       },
       mark: { read in
         lock.locked {

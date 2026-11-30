@@ -140,11 +140,13 @@ first (without the focus), and through it the text recognition is ready and labe
 - `key`, its own name, the same in every event about it and in the list at the end.
 
 `from` says where the levels came from: `"screen"` (read from the picture), or `"data"`, the analyzer's own levels. A
-recording's peaks come from the levels when each sweep it shows (each sweep drawn after it began and by its end) had its
-`data 2` read, by its session or another (a session reading `waitscan 1` and `data 2` in a loop), and so do `peaks`'
+recording's peaks come from the levels when each sweep it shows (each sweep whose drawing ended after it began and by
+its end, the one being drawn as it began among them) had its `data 2` read, by its session or another (a session reading
+`waitscan 1` and `data 2` in a loop), and so do `peaks`'
 over its seconds: their frequencies are exact to a sweep point and their levels to a hundredth of a dB, and the GIF's
 labels are still the screen's. A sweep counts as read once its levels reached the recording: one whose read is still on
-its way as the recording ends (its reply lost and sent again, say) is waited for 2 s at most, then counted unread. When
+its way as the recording ends (its reply lost and sent again, say) is waited for 2 s at most, then counted unread, its
+levels left out if they come later. A recording of hours counts every sweep it shows. When
 sweeps were read but not each one, `unread` says how many it shows that weren't, and its peaks are the screen's (a note
 says so too); with each one read, `unread` is 0. `trace --peaks` gives them from the levels too. `clears` lists when the
 peaks were cleared, and `resolution` how finely they resolve frequencies and levels (a column and a row of the graph;
@@ -408,7 +410,7 @@ version, so a program looks for the one it needs rather than a version number. W
 | `data-peaks-exact` | a recording's and `peaks`' peaks come from the reads only when each sweep they show was read; `unread` says how many weren't |
 | `frames-let-go` | a recording's and `capture`'s replies count the pictures let go over their seconds (`framesLetGo`), the Mac far behind |
 | `no-app-nap` | while the app holds the analyzer, the Mac doesn't slow it down when its window can't be seen (behind others, the display asleep, the screen locked) |
-| `unread-exact` | a recording's and `peaks`' `unread` and `from` hold through a Mac held up in the middle of a drawing, a read lost or answered with what isn't levels and sent again, a measuring the analyzer makes faster without a program's setting, and a keypad or menu over the graph as the live screen starts: a sweep counts as read only once its levels were handed on |
+| `unread-exact` | a recording's and `peaks`' `unread` and `from` hold through a Mac held up in the middle of a drawing, a read lost or answered with what isn't levels and sent again, a measuring the analyzer makes faster without a program's setting, a keypad or menu over the graph as the live screen starts, a recording started while a sweep is drawn, and a recording of hours: a sweep counts as read only once its levels reached the recording |
 
 ## The control socket
 

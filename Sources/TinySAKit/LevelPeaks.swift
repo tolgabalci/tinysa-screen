@@ -75,3 +75,81 @@ public struct LevelPeaks: Sendable {
     Resolution(hertz: (span.stop - span.start) / Int64(max((span.points ?? points) - 1, 1)), decibels: 0.01)
   }
 }
+
+/// A recording's levels from the reads (`data 2`) of the sweeps it shows: those whose drawing ended after it began
+/// and by its end (`Session.sweepsShown`), the one being drawn as it began among them, any over before it began not.
+/// A sweep it shows counts as read only once its levels are here, so its peaks from the levels are those of exactly
+/// the sweeps it shows, and a sweep it shows whose levels didn't come in time (or at all) is unread.
+struct ShownLevels: Sendable {
+  private(set) var peaks: LevelPeaks
+  /// The sweeps whose levels it holds.
+  private(set) var held = Set<Int>()
+  /// The sweep counted before it began (`Session.sweepsSeen`): the one being drawn as it began, or one over already.
+  let first: Int
+  let began: Date
+  private var stopped = false
+  private var waiting: [Heard] = []
+
+  struct Heard: Sendable {
+    let sweep: Int
+    let levels: [Double]
+    let done: Date
+    let span: SweepRange?
+  }
+
+  init(first: Int, began: Date, window: TimeInterval?, count: Int) {
+    self.first = first
+    self.began = began
+    peaks = LevelPeaks(window: window, count: count)
+  }
+
+  /// A sweep's levels, read (`done`: when it was done). `firstEnded`: when the first sweep's drawing ended, if that's
+  /// noted yet.
+  mutating func heard(_ levels: [Double], done: Date, span: SweepRange?, sweep: Int, firstEnded: Date?) {
+    guard sweep >= first else { return }  // over before it began
+    waiting.append(Heard(sweep: sweep, levels: levels, done: done, span: span))
+    settle(firstEnded: firstEnded, later: false)
+  }
+
+  /// Its peaks cleared at `time` (`clear-peaks`): the levels heard before it held first.
+  mutating func clear(at time: Date, firstEnded: Date?) {
+    settle(firstEnded: firstEnded, later: true)
+    peaks.clear(at: time)
+  }
+
+  /// Stopped: levels that come from now on (reads on their way) wait for `finish` to say whether it shows their sweep.
+  mutating func stop() { stopped = true }
+
+  /// Done: the levels still waiting held where it shows their sweep (`shown`: the sweeps it shows, as the session
+  /// counted them at its end, in order). The sweeps it shows whose levels it doesn't hold: unread.
+  mutating func finish(shown: [Int]) -> [Int] {
+    let showing = Set(shown)
+    for heard in waiting where showing.contains(heard.sweep) { hold(heard) }
+    waiting = []
+    return shown.filter { !held.contains($0) }
+  }
+
+  /// The levels waiting, in order. A sweep counted after it began is one it shows: its drawing began after it began,
+  /// and its levels come once that drawing is over, so before it stopped. The first one is when its drawing ended
+  /// after it began: known once that end is noted (a moment after the drawing's last region), or taken so if anything
+  /// later comes first (a drawing not over by then was being drawn as it began). Once stopped, `finish` decides.
+  private mutating func settle(firstEnded: Date?, later: Bool) {
+    while let heard = waiting.first, !stopped {
+      if heard.sweep > first {
+        hold(heard)
+      } else if let ended = firstEnded {
+        if ended > began { hold(heard) }
+      } else if waiting.count > 1 || later {
+        hold(heard)
+      } else {
+        return
+      }
+      waiting.removeFirst()
+    }
+  }
+
+  private mutating func hold(_ heard: Heard) {
+    peaks.add(heard.levels, at: heard.done, span: heard.span)
+    held.insert(heard.sweep)
+  }
+}

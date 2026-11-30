@@ -633,25 +633,37 @@ public final class Automation: @unchecked Sendable {
     func mark(_ text: String, at time: Date) { lock.locked { noted.append(Mark(t: Automation.seconds(time), text: text)) } }
     var marks: [Mark] { lock.locked { noted } }
 
-    /// The levels programs read meanwhile (`data 2`), for its peaks from them when every sweep was read (`"from":
-    /// "data"`), and the session's sweeps when it began, to tell.
-    private var levelPeaks: LevelPeaks?
+    /// The levels programs read meanwhile (`data 2`) of the sweeps it shows, for its peaks from them when it holds
+    /// every one's (`"from": "data"`), and the session's sweeps when it began, to tell.
+    private var shownLevels: ShownLevels?
     var levelsToken: UUID?
+    /// The session keeps the end of each sweep from its first on while it runs (`keepSweepEnds`).
+    var sweepEndsKept: UUID?
     var sweepsAtStart = 0
 
-    func startLevels(window: TimeInterval?, count: Int) {
-      lock.locked { levelPeaks = LevelPeaks(window: window, count: count) }
+    func startLevels(first: Int, window: TimeInterval?, count: Int) {
+      lock.locked { shownLevels = ShownLevels(first: first, began: began, window: window, count: count) }
     }
 
-    /// A sweep's levels, read: one done before the recording began isn't its.
-    func heard(_ levels: [Double], at time: Date, span: SweepRange?) {
-      guard time >= began else { return }
-      lock.locked { levelPeaks?.add(levels, at: time, span: span) }
+    /// The first sweep: the one being drawn as it began, or one over already.
+    var firstSweep: Int? { lock.locked { shownLevels?.first } }
+
+    /// A sweep's levels, read (`done`: when it was done; `firstEnded`: when the first sweep's drawing ended, if known).
+    func heard(_ levels: [Double], done: Date, span: SweepRange?, sweep: Int, firstEnded: Date?) {
+      lock.locked { shownLevels?.heard(levels, done: done, span: span, sweep: sweep, firstEnded: firstEnded) }
     }
 
-    func clearLevels(at time: Date) { lock.locked { levelPeaks?.clear(at: time) } }
+    func clearLevels(at time: Date, firstEnded: Date?) {
+      lock.locked { shownLevels?.clear(at: time, firstEnded: firstEnded) }
+    }
 
-    var levels: LevelPeaks? { lock.locked { levelPeaks } }
+    /// Stopped: levels coming now are held only if it shows their sweep, as `finishLevels` says.
+    func stopLevels() { lock.locked { shownLevels?.stop() } }
+
+    /// The sweeps it shows (in order) whose levels it doesn't hold; nil without levels kept.
+    func finishLevels(shown: [Int]) -> [Int]? { lock.locked { shownLevels?.finish(shown: shown) } }
+
+    var levels: LevelPeaks? { lock.locked { shownLevels?.peaks } }
 
     var held: [PeakMoment] { lock.locked { moments } }
     var notes: [ClipNote] { lock.locked { purposes } }
@@ -1616,7 +1628,7 @@ public final class Automation: @unchecked Sendable {
     }
     for recording in recordings {
       recording.hold?.reset()
-      recording.clearLevels(at: Date())
+      recording.clearLevels(at: Date(), firstEnded: recording.firstSweep.flatMap(session.sweepEnded))
     }
     followed?.hold.reset()
     var reply = ControlReply(ok: true)
@@ -1641,16 +1653,31 @@ public final class Automation: @unchecked Sendable {
     let name = entry?.name ?? request.name ?? "another program"
     // Frames want the live screen (the command line's own session is quiet for commands): on while it records.
     acquireLive()
+    // The sweep counted before it begins: the one being drawn as it begins is this one or a later one.
+    let first = session.sweepsSeen
     let now = Date()
     let frames = session.recorder.begin(at: now, longest: seconds ?? Self.unlimited, uncapped: true)
     let recording = ProgramRecording(
       id: id, frames: frames, began: now, output: output, request: request, session: mine, name: name,
       settings: peakSettings())
+    let holdsPeaks = (request.peaks ?? true) && session.status.instrument != .nanoVNA
+    if holdsPeaks {
+      // Each sweep's levels a program reads meanwhile, of the sweeps it shows (the one being drawn as it began among
+      // them): its peaks from them, exact, when it holds every one's. Heard from as soon as it began.
+      recording.sweepsAtStart = first
+      recording.startLevels(first: first, window: Self.holdWindow(request), count: recording.settings.count)
+      recording.sweepEndsKept = session.keepSweepEnds(from: first)
+      let session = self.session
+      recording.levelsToken = session.onLevels { [weak recording] levels, done, span, sweep in
+        guard let recording, let first = recording.firstSweep else { return }
+        recording.heard(levels, done: done, span: span, sweep: sweep, firstEnded: session.sweepEnded(first))
+      }
+    }
     // The line under the screen: the session's purpose as it changes, or the caption's own words.
     if let caption = request.caption {
       recording.notePurpose(caption == "purpose" ? entry?.purpose : caption, at: recording.began)
     }
-    if request.peaks ?? true, session.status.instrument != .nanoVNA {
+    if holdsPeaks {
       let hold = PeakHold()
       hold.window = Self.holdWindow(request)
       hold.peakCount = recording.settings.count
@@ -1663,12 +1690,6 @@ public final class Automation: @unchecked Sendable {
       hold.onChange = { [weak recording] state, time in recording?.noteHold(state, at: time ?? Date()) }
       recording.hold = hold
       recording.token = feed(hold, from: recording.began)
-      // Each sweep's levels a program reads meanwhile: its peaks from them, exact, when every sweep is read.
-      recording.startLevels(window: hold.window, count: recording.settings.count)
-      recording.sweepsAtStart = session.sweepsSeen
-      recording.levelsToken = session.onLevels { [weak recording] levels, time, span in
-        recording?.heard(levels, at: time, span: span)
-      }
     }
     if let mine { _ = sessions.update(mine) { $0.cleared = false } }
     changeRecordings { $0[frames] = name }
@@ -1680,6 +1701,7 @@ public final class Automation: @unchecked Sendable {
   private func discard(_ recording: ProgramRecording) {
     if let token = recording.token { session.removeFrameHandler(token) }
     if let token = recording.levelsToken { session.removeLevelsHandler(token) }
+    if let kept = recording.sweepEndsKept { session.releaseSweepEnds(kept) }
     session.drainFrames()
     _ = session.recorder.end(recording.frames)
     changeRecordings { $0[recording.frames] = nil }
@@ -1693,9 +1715,12 @@ public final class Automation: @unchecked Sendable {
     cancelled: () -> Bool = { false }
   ) -> ControlReply {
     if let token = recording.token { session.removeFrameHandler(token) }
-    // A read on its way of a sweep it shows (its drawing held up a moment) comes in before its levels are taken.
+    // A read on its way of a sweep it shows (its drawing held up a moment) comes in before its levels are taken; one
+    // that comes later is too late, its sweep unread. Levels that come now are held where it shows their sweep.
+    recording.stopLevels()
     if recording.levelsToken != nil { session.waitForReadsInFlight() }
     if let token = recording.levelsToken { session.removeLevelsHandler(token) }
+    defer { if let kept = recording.sweepEndsKept { session.releaseSweepEnds(kept) } }
     let sweeps = session.sweepsSeen - recording.sweepsAtStart
     session.drainFrames()  // each frame taken by its end in its clip
     let ended = session.recorder.end(recording.frames, at: time)
@@ -1748,11 +1773,13 @@ public final class Automation: @unchecked Sendable {
           resolution = resolved
         }
       }
-      // Each sweep it shows (drawn by its end, after its start) read meanwhile by a program (`data 2`, a session
-      // reading every sweep): its peaks from those, their frequencies and levels exact. The GIF's labels stay the
-      // screen's. One sweep it shows unread, and its peaks are the screen's, saying how many weren't read.
-      let shown = session.sweeps(endedAfter: clip.start, by: clip.end)
-      if let levels = recording.levels, levels.reads >= 2, shown.unread == 0, let points = levels.points,
+      // Each sweep it shows (drawn by its end, after its start: the one being drawn as it began among them) read
+      // meanwhile by a program (`data 2`, a session reading every sweep), its levels held: its peaks from those, their
+      // frequencies and levels exact. The GIF's labels stay the screen's. One sweep it shows without its levels (not
+      // read, or read too late), and its peaks are the screen's, saying how many weren't read.
+      let shown = session.sweepsShown(endedAfter: clip.start, by: clip.end)
+      let unheld = recording.finishLevels(shown: shown) ?? shown
+      if let levels = recording.levels, levels.reads >= 2, unheld.isEmpty, let points = levels.points,
         let span = levels.span ?? session.spanRead?.span
           ?? known?.scale.map({ SweepRange(start: $0.start, stop: $0.stop, points: points) })
       {
@@ -1763,16 +1790,18 @@ public final class Automation: @unchecked Sendable {
         fromData = true
       }
       if let levels = recording.levels, levels.reads > 0 {
-        unread = shown.unread
-        if shown.unread > 0 {
+        unread = unheld.count
+        if !unheld.isEmpty {
           notes.append(
-            "\(shown.unread) of the \(shown.seen) sweeps it shows weren't read (data 2), so its peaks are the screen's")
+            "\(unheld.count) of the \(shown.count) sweeps it shows weren't read (data 2), so its peaks are the "
+              + "screen's")
         }
       }
-      let unreadSweeps = session.sweepsUnread(endedAfter: clip.start, by: clip.end).unread
-        .map { "#\($0.sweep) at \(String(format: "%.3f", $0.ended.timeIntervalSince1970))" }.joined(separator: ", ")
+      let unreadSweeps = unheld.map { sweep in
+        "#\(sweep) at \(session.sweepEnded(sweep).map { String(format: "%.3f", $0.timeIntervalSince1970) } ?? "?")"
+      }.joined(separator: ", ")
       Self.log.notice(
-        "\(recording.output.lastPathComponent, privacy: .public): \(recording.levels?.reads ?? 0) sweeps read, \(sweeps) counted, \(shown.seen) shown, \(shown.unread) of them unread\(unreadSweeps.isEmpty ? "" : " (\(unreadSweeps))", privacy: .public): its peaks from \(fromData ? "the reads" : "the screen", privacy: .public)"
+        "\(recording.output.lastPathComponent, privacy: .public): \(recording.levels?.reads ?? 0) sweeps read, \(sweeps) counted, \(shown.count) shown, \(unheld.count) of them unread\(unreadSweeps.isEmpty ? "" : " (\(unreadSweeps))", privacy: .public): its peaks from \(fromData ? "the reads" : "the screen", privacy: .public)"
       )
       // With the labels never read, no peaks are given: unknown, not none.
       labels = known != nil ? "read" : stillReading ? "reading" : "unreadable"
@@ -2115,7 +2144,7 @@ public final class Automation: @unchecked Sendable {
     let token = feed(hold)
     let levels = LevelsWatch(count: hold.peakCount)
     let sweepsAtStart = session.sweepsSeen
-    let levelsToken = session.onLevels { read, time, span in levels.add(read, at: time, span: span) }
+    let levelsToken = session.onLevels { read, done, span, _ in levels.add(read, at: done, span: span) }
     let began = Date()
     let end = began.addingTimeInterval(seconds)
     while Date() < end {

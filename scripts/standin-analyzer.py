@@ -31,6 +31,7 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
   lowered, a debug build takes that drawing for too late to send a read with.
 - --measure-change N:SECONDS: from sweep N on it measures SECONDS, as when the person sets another RBW at the analyzer
   (no program's setting says so).
+- --peak-in-sweep N:POINT:LEVEL: sweep N's levels have a peak no other sweep has, at POINT and LEVEL dBm.
 - --lose-replies K,...: the Kth `data 2` it takes (counting from 1) gets no reply at all, as one lost among the regions;
   --junk-replies K,...: one that isn't numbers. Each is logged with its mode, `lost` or `junk`: no level of that sweep
   reached the program.
@@ -116,6 +117,8 @@ def main() -> None:
     parser.add_argument('--lose-replies', default='', help='K,...: the Kth `data 2` gets no reply')
     parser.add_argument('--junk-replies', default='', help='K,...: the Kth `data 2` gets a reply that isn\'t numbers')
     parser.add_argument('--keypad', action='store_true', help='a keypad open at its start (SIGUSR2 closes it)')
+    parser.add_argument('--peak-in-sweep', default='',
+                        help='N:POINT:LEVEL: sweep N\'s levels (`data 2`) have a peak of their own at POINT, LEVEL dBm')
     parser.add_argument('--redraw', choices=('every', 'alternate', 'never'), default='alternate',
                         help='the small redraw as the live screen comes on: after every `refresh on`, every other one '
                              '(the default: the bench showed it after some and not others), or never')
@@ -162,6 +165,7 @@ def main() -> None:
     change = [float(x) for x in args.measure_change.split(':')] if args.measure_change else None
     lose = {int(x) for x in args.lose_replies.split(',') if x}
     junk = {int(x) for x in args.junk_replies.split(',') if x}
+    own_peak = [float(x) for x in args.peak_in_sweep.split(':')] if args.peak_in_sweep else None
     replies = {name: open(os.path.join(fixtures, 'firmware-v1.4-333', name + '.txt'), 'rb').read().decode()
                for name in ('version', 'info', 'trace', 'sweeptime', 'rbw', 'attenuate', 'ext_gain', 'vbat',
                             'frequencies', 'marker')}
@@ -216,6 +220,8 @@ def main() -> None:
             levels = [level(nxt)] * k + [level(n)] * (POINTS - k)
         for point, peak in PEAKS.items():
             levels[point] = f'{peak:.6e}'
+        if own_peak and n == int(own_peak[0]) and not cut:
+            levels[int(own_peak[1])] = f'{own_peak[2]:.6e}'  # that sweep's alone
         return '\r\n'.join(levels)
 
     def measuring() -> float:
