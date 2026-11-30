@@ -43,8 +43,8 @@ struct SettingsView: View {
         Toggle("A bar under the screen that fills as the GIF plays", isOn: $showsProgress)
         Toggle("The speed when a GIF plays faster (20×), left of the date or in the screen's corner", isOn: $showsSpeed)
         Picker("Resolution", selection: $scale) {
-          Text("Sharp: twice the screen's size").tag(2)
-          Text("Small: the screen's own size").tag(1)
+          Text("Large: twice the screen's size").tag(2)
+          Text("Actual: the screen's own size").tag(1)
         }
         Toggle("Loop", isOn: $loops)
         Stepper(value: $pauseAtEnd, in: 0...10) {
@@ -66,7 +66,7 @@ struct SettingsView: View {
           .fixedSize(horizontal: false, vertical: true)
       }
       Section {
-        Picker("Hold each level", selection: $peakWindow) {
+        Picker("Peak hold time", selection: $peakWindow) {
           ForEach(Preferences.peakWindows, id: \.self) { seconds in
             Text(Self.holding(seconds)).tag(seconds)
           }

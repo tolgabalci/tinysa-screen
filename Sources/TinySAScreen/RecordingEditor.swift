@@ -7,8 +7,9 @@ import UniformTypeIdentifiers
 /// with the part the GIF keeps between two yellow handles. It starts as Stop & Save would save it (from the lead-in set
 /// in Settings before Record, to Stop); a handle dragged back takes in more of the seconds before, either one dragged
 /// in trims. The picture shows the frame at the playhead as the GIF will, strip and all, as large as the window lets
-/// it, and follows a handle while it moves; Play plays the part kept in a loop, as the GIF will. Beside it: the
-/// date and time under the screen, the size, and the folder the GIF is saved in, kept for the next.
+/// it, and follows a handle while it moves; Play plays the part kept in a loop, as the GIF will. Beside it: the GIF's
+/// choices, two columns of them where the window is wide enough; above them its estimated size, always in view; below,
+/// the folder the GIF is saved in, kept for the next.
 struct RecordingEditor: View {
   enum Action { case save, copy }
 
@@ -31,10 +32,14 @@ struct RecordingEditor: View {
   @StateObject private var estimate = SizeEstimate()
   @FocusState private var typingFolder: Bool
   @State private var folderDropping = false
+  /// The choices in two columns: the window wide enough for them beside the picture at the size its height allows.
+  @State private var wide = false
   @Environment(\.displayScale) private var displayScale
 
   /// The column beside the picture, the window's smallest content, and what isn't the picture in its size.
   static let side: CGFloat = 250
+  /// The column as two, side by side (each wide enough for Resolution's two sizes on a line).
+  static let wideSide: CGFloat = 2 * 280 + 20
   static let smallest = CGSize(width: 760, height: 540)
   static let aroundPicture = CGSize(width: 20 + 20 + side + 20, height: 262)
 
@@ -55,18 +60,23 @@ struct RecordingEditor: View {
   /// The strip's rows under the screen, at the screen's own size.
   private var captionRows: Int { options.hasCaption ? 16 : 0 }
 
+  private var sideWidth: CGFloat { wide ? Self.wideSide : Self.side }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
       header
-      HStack(alignment: .top, spacing: 20) {
-        preview
-        ScrollView(.vertical) {
-          side
-            .background(GeometryReader { area in Color.clear.onAppear { model.sideHeight = area.size.height } })
+      GeometryReader { area in
+        HStack(alignment: .top, spacing: 20) {
+          preview
+          ScrollView(.vertical) {
+            side
+              .background(GeometryReader { column in Color.clear.onAppear { model.sideHeight = column.size.height } })
+          }
+          .frame(width: sideWidth)
         }
-        .frame(width: Self.side)
+        .onAppear { wide = roomForTwoColumns(area.size) }
+        .onChange(of: area.size) { wide = roomForTwoColumns($0) }
       }
-      .frame(maxHeight: .infinity)
       VStack(spacing: 8) {
         TrimStrip(model: model)
         transport
@@ -97,17 +107,56 @@ struct RecordingEditor: View {
     }
   }
 
+  /// Why it stopped and how to trim at the left; at the right, above the choices, the GIF's estimated size.
   private var header: some View {
-    VStack(alignment: .leading, spacing: 4) {
-      if let note {
-        Text(note)
+    HStack(alignment: .center, spacing: 20) {
+      VStack(alignment: .leading, spacing: 4) {
+        if let note {
+          Text(note)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        Text(hint)
+          .foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
       }
-      Text(hint)
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
+      .font(.callout)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      sizeEstimate
+        .frame(width: sideWidth, alignment: .leading)
     }
-    .font(.callout)
+  }
+
+  /// The GIF's estimated size in large type, "Estimated GIF size" beside it: green under 2 MB, orange from 2 MB, red
+  /// from 10 MB. Above the choices rather than among them, it stays in view however far they're scrolled.
+  private var sizeEstimate: some View {
+    HStack(alignment: .center, spacing: 10) {
+      Group {
+        if let bytes = estimate.bytes {
+          Text(GIFController.size(bytes))
+            .font(.system(size: 30, weight: .semibold, design: .rounded))
+            .foregroundStyle(Self.sizeColor(bytes))
+            .help("Green under 2 MB; orange from 2 MB; red from 10 MB, more than many chats and sites take")
+        } else {
+          ProgressView()
+            .controlSize(.small)
+            .frame(height: 36)
+        }
+      }
+      .fixedSize()
+      Text("Estimated\nGIF size")
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .fixedSize()
+    }
+    .accessibilityElement(children: .combine)
+  }
+
+  /// Whether the choices fit as two columns beside the picture without making it smaller: the picture as large as
+  /// the area's height lets it be, its width to spare.
+  private func roomForTwoColumns(_ area: CGSize) -> Bool {
+    let byHeight = area.height / CGFloat(screen.height + captionRows)
+    let byWidth = (area.width - Self.wideSide - 20) / CGFloat(screen.width)
+    return byWidth >= byHeight
   }
 
   private var hint: String {
@@ -229,136 +278,190 @@ struct RecordingEditor: View {
 
   // MARK: Beside the picture
 
+  /// The GIF's choices: first Resolution, Speed and Frames a second, which weigh most on its size (shown above them),
+  /// then what it shows and how it plays. Where the window is wide enough, the two sets side by side, and choices that
+  /// fit on a line put on one.
   private var side: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      group("On the screen") {
-        Picker("Peaks", selection: $gifPeaks) {
-          ForEach(GIFPeaks.allCases) { peaks in Text(peaks.name).tag(peaks.rawValue) }
+    Group {
+      if wide {
+        let column = (Self.wideSide - 20 - 4) / 2
+        HStack(alignment: .top, spacing: 20) {
+          VStack(alignment: .leading, spacing: 14) { making }
+            .frame(width: column, alignment: .leading)
+          VStack(alignment: .leading, spacing: 14) { showing }
+            .frame(width: column, alignment: .leading)
         }
-        .pickerStyle(.segmented)
-        .disabled(!model.clip.hasPeaks)
-        .help(
-          model.clip.hasPeaks
-            ? "The peak hold over the screen where it was on while recording: each peak labeled beside it, or in a box"
-            : "Peak Hold was off while this was recorded")
-        Toggle("New peak capture at the start", isOn: $freshPeaks)
-          .disabled(!model.clip.hasPeaks || gifPeaks == GIFPeaks.none.rawValue)
-          .help(
-            "The peak hold starts over where the GIF starts, as if Clear Peaks were pressed there: only the peaks "
-              + "caught while the GIF plays, none from before it. Off, the hold carries on from the recording.")
-      }
-      group("Hold each level") {
-        HStack(spacing: 8) {
-          Slider(
-            value: Binding(
-              get: { Double(GIFHold.choices.firstIndex(of: model.holdSeconds) ?? 0) },
-              set: { model.holdSeconds = GIFHold.choices[min(max(Int($0.rounded()), 0), GIFHold.choices.count - 1)] }),
-            in: 0...Double(GIFHold.choices.count - 1), step: 1
-          )
-          .accessibilityValue(SettingsView.holding(model.holdSeconds))
-          Text(GIFHold.name(model.holdSeconds))
-            .monospacedDigit()
-            .frame(width: 92, alignment: .trailing)
-        }
-        Text(holdNote)
-          .font(.callout)  // as Speed's "Plays in"
-          .foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true)
-      }
-      .disabled(!model.clip.hasPeaks || gifPeaks == GIFPeaks.none.rawValue)
-      .help(
-        "How long the GIF's peak hold keeps each level, as in Settings: one period for the whole GIF, even where it "
-          + "was changed while recording. It starts as the window's was when the recording stopped.")
-      group("Under the screen") {
-        Toggle("The date", isOn: $showsDate)
-        Toggle("The time, to the second", isOn: $showsTime)
-        Toggle("Elapsed and total time", isOn: $showsElapsed)
-          .help("How far into the GIF, of how long it is, at the strip's left: 0:10 / 2:30")
-        Toggle("Progress bar", isOn: $showsProgress)
-          .help("A bar at the strip's left that fills as the GIF plays, a second at a time, the time in it")
-      }
-      group("Playing") {
-        Toggle("Loop", isOn: $loops)
-          .help("Loop the GIF; off, it plays once and stays at its end")
-        Stepper(value: $pauseAtEnd, in: 0...10) {
-          Text("Pause at the end: \(pauseAtEnd == 0 ? "none" : "\(pauseAtEnd) s")")
-            .monospacedDigit()
-        }
-        .help("Hold the last frame this long; longer than a second, \"END OF RECORDING\" shows under the screen")
-        .accessibilityValue(pauseAtEnd == 0 ? "None" : "\(pauseAtEnd) seconds")
-      }
-      group("Resolution") {
-        Picker("Resolution", selection: $scale) {
-          Text(size(2)).tag(2)
-          Text(size(1)).tag(1)
-        }
-        .pickerStyle(.radioGroup)
-        .labelsHidden()
-      }
-      group("Speed") {
-        HStack(spacing: 8) {
-          Slider(value: Binding(get: { model.speed }, set: { model.speed = $0.rounded() }), in: 1...20)
-            .accessibilityValue("\(Int(model.speed)) times")
-          Text("\(Int(model.speed))×")
-            .monospacedDigit()
-            .frame(width: 30, alignment: .trailing)
-        }
-        Text("Plays in \(TimeText.duration(options.playingTime(of: model.trim.duration)))")
-          .font(.callout)
-          .foregroundStyle(.secondary)
-        Toggle("Show the speed (\(Int(max(model.speed, 2)))×)", isOn: $showsSpeed)
-          .help(
-            "When it plays faster than it happened: left of the date under the screen, or in the screen's top right "
-              + "corner when nothing is under it")
-      }
-      .help("How many times faster than it happened the GIF plays: a minute at 10× plays in 6 seconds")
-      group("Frames a second") {
-        HStack(spacing: 8) {
-          // 1 to 10, then Full: every frame.
-          Slider(
-            value: Binding(
-              get: { Double(model.framesPerSecond ?? 11) },
-              set: { value in
-                let frames = Int(value.rounded())
-                model.framesPerSecond = frames > 10 ? nil : frames
-              }),
-            in: 1...11
-          )
-          .accessibilityValue(model.framesPerSecond.map { "\($0) a second" } ?? "Every frame")
-          Text(model.framesPerSecond.map { "\($0)" } ?? "Full")
-            .monospacedDigit()
-            .frame(width: 34, alignment: .trailing)
-        }
-        Text(
-          model.speed <= 1
-            ? "Set Speed above 1× to choose fewer frames"
-            : model.framesPerSecond == nil
-              ? "Every frame: smoothest, largest file" : "Fewer frames: smaller file, less smooth")
-          .font(.callout)  // as Speed's "Plays in"
-          .foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true)
-      }
-      .disabled(model.speed <= 1)
-      .help(
-        "Full shows every frame of the recording. Fewer, each the screen as it was then, make a smaller file: at 10×, "
-          + "1 a second shows every tenth second of the recording")
-      VStack(alignment: .leading, spacing: 2) {
-        Text("Estimated GIF size")
-          .foregroundStyle(.secondary)
-        if let bytes = estimate.bytes {
-          Text(GIFController.size(bytes))
-            .font(.system(size: 30, weight: .semibold, design: .rounded))
-            .foregroundStyle(Self.sizeColor(bytes))
-            .help("Green under 2 MB; orange from 2 MB; red from 10 MB, more than many chats and sites take")
-        } else {
-          ProgressView()
-            .controlSize(.small)
-            .frame(height: 36)
+      } else {
+        VStack(alignment: .leading, spacing: 14) {
+          making
+          showing
         }
       }
-      .accessibilityElement(children: .combine)
     }
     .padding(.trailing, 4)
+  }
+
+  @ViewBuilder private var making: some View {
+    group("Resolution") {
+      ViewThatFits(in: .horizontal) {
+        resolution
+          .horizontalRadioGroupLayout()
+        resolution
+      }
+    }
+    group("Speed") {
+      HStack(spacing: 8) {
+        Slider(value: Binding(get: { model.speed }, set: { model.speed = $0.rounded() }), in: 1...20)
+          .accessibilityValue("\(Int(model.speed)) times")
+        Text("\(Int(model.speed))×")
+          .monospacedDigit()
+          .frame(width: 30, alignment: .trailing)
+      }
+      Text("Plays in \(TimeText.duration(options.playingTime(of: model.trim.duration)))")
+        .font(.callout)
+        .foregroundStyle(.secondary)
+      Toggle("Show the speed (\(Int(max(model.speed, 2)))×)", isOn: $showsSpeed)
+        .help(
+          "When it plays faster than it happened: left of the date under the screen, or in the screen's top right "
+            + "corner when nothing is under it")
+    }
+    .help("How many times faster than it happened the GIF plays: a minute at 10× plays in 6 seconds")
+    group("Frames a second") {
+      HStack(spacing: 8) {
+        // 1 to 10, then Full: every frame.
+        Slider(
+          value: Binding(
+            get: { Double(model.framesPerSecond ?? 11) },
+            set: { value in
+              let frames = Int(value.rounded())
+              model.framesPerSecond = frames > 10 ? nil : frames
+            }),
+          in: 1...11
+        )
+        .accessibilityValue(model.framesPerSecond.map { "\($0) a second" } ?? "Every frame")
+        Text(model.framesPerSecond.map { "\($0)" } ?? "Full")
+          .monospacedDigit()
+          .frame(width: 34, alignment: .trailing)
+      }
+      Text(
+        model.speed <= 1
+          ? "Set Speed above 1× to choose fewer frames"
+          : model.framesPerSecond == nil
+            ? "Every frame: smoothest, largest file" : "Fewer frames: smaller file, less smooth")
+        .font(.callout)  // as Speed's "Plays in"
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    .disabled(model.speed <= 1)
+    .help(
+      "Full shows every frame of the recording. Fewer, each the screen as it was then, make a smaller file: at 10×, "
+        + "1 a second shows every tenth second of the recording")
+  }
+
+  private var resolution: some View {
+    Picker("Resolution", selection: $scale) {
+      Text(size(2)).tag(2)
+      Text(size(1)).tag(1)
+    }
+    .pickerStyle(.radioGroup)
+    .labelsHidden()
+    .help("Large draws each of the screen's pixels as a 2 × 2 square, so the GIF isn't blurred where it's shown "
+      + "larger; Actual is the screen's own size, a smaller file")
+  }
+
+  @ViewBuilder private var showing: some View {
+    group("On the screen") {
+      Picker("Peaks", selection: $gifPeaks) {
+        ForEach(GIFPeaks.allCases) { peaks in Text(peaks.name).tag(peaks.rawValue) }
+      }
+      .pickerStyle(.segmented)
+      .disabled(!model.clip.hasPeaks)
+      .help(
+        model.clip.hasPeaks
+          ? "The peak hold over the screen where it was on while recording: each peak labeled beside it, or in a box"
+          : "Peak Hold was off while this was recorded")
+      Toggle("New peak capture at the start", isOn: $freshPeaks)
+        .disabled(!model.clip.hasPeaks || gifPeaks == GIFPeaks.none.rawValue)
+        .help(
+          "The peak hold starts over where the GIF starts, as if Clear Peaks were pressed there: only the peaks "
+            + "caught while the GIF plays, none from before it. Off, the hold carries on from the recording.")
+    }
+    group("Peak hold time") {
+      HStack(spacing: 8) {
+        Slider(
+          value: Binding(
+            get: { Double(GIFHold.choices.firstIndex(of: model.holdSeconds) ?? 0) },
+            set: { model.holdSeconds = GIFHold.choices[min(max(Int($0.rounded()), 0), GIFHold.choices.count - 1)] }),
+          in: 0...Double(GIFHold.choices.count - 1), step: 1
+        )
+        .accessibilityValue(SettingsView.holding(model.holdSeconds))
+        Text(GIFHold.name(model.holdSeconds))
+          .monospacedDigit()
+          .frame(width: 92, alignment: .trailing)
+      }
+      Text(holdNote)
+        .font(.callout)  // as Speed's "Plays in"
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    .disabled(!model.clip.hasPeaks || gifPeaks == GIFPeaks.none.rawValue)
+    .help(
+      "How long the GIF's peak hold keeps each level, as in Settings: one period for the whole GIF, even where it "
+        + "was changed while recording. It starts as the window's was when the recording stopped.")
+    group("Labels under the screen") {
+      HStack(spacing: 16) {
+        Toggle("Date", isOn: $showsDate)
+          .help("The day and the date, at the strip's right")
+        Toggle("Time", isOn: $showsTime)
+          .help("The time of day, to the second, ticking as the GIF plays")
+      }
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 16) {
+          elapsed
+          progress
+        }
+        VStack(alignment: .leading, spacing: 5) {
+          elapsed
+          progress
+        }
+      }
+    }
+    group("Playing") {
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 16) {
+          loop
+          pause
+        }
+        VStack(alignment: .leading, spacing: 5) {
+          loop
+          pause
+        }
+      }
+    }
+  }
+
+  private var elapsed: some View {
+    Toggle("Elapsed and total time", isOn: $showsElapsed)
+      .help("How far into the GIF, of how long it is, at the strip's left: 0:10 / 2:30")
+  }
+
+  private var progress: some View {
+    Toggle("Progress bar", isOn: $showsProgress)
+      .help("A bar at the strip's left that fills as the GIF plays, a second at a time, the time in it")
+  }
+
+  private var loop: some View {
+    Toggle("Loop", isOn: $loops)
+      .help("Loop the GIF; off, it plays once and stays at its end")
+  }
+
+  private var pause: some View {
+    Stepper(value: $pauseAtEnd, in: 0...10) {
+      Text("Pause at the end: \(pauseAtEnd == 0 ? "none" : "\(pauseAtEnd) s")")
+        .monospacedDigit()
+    }
+    .help("Hold the last frame this long; longer than a second, \"END OF RECORDING\" shows under the screen")
+    .accessibilityValue(pauseAtEnd == 0 ? "None" : "\(pauseAtEnd) seconds")
   }
 
   private func group<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
@@ -494,7 +597,7 @@ struct RecordingEditor: View {
   }
 
   private func size(_ scale: Int) -> String {
-    let name = scale == 1 ? "Small" : "Sharp"
+    let name = scale == 1 ? "Actual" : "Large"
     return "\(name), \(screen.width * scale) × \(screen.height * scale + captionRows * scale)"
   }
 }

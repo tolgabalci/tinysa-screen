@@ -232,19 +232,22 @@ yellow handles:
 - **Play** (Space, or a click on the picture) plays the GIF in a loop, as it will play.
 - **The keys are QuickTime Player's**: ← and → step a frame (⇧ for a second), ⌥← and ⌥→ go to the GIF's start and end,
   I and O set the start or end at the playhead, and ⌘Z undoes.
+- **The estimated GIF size**, at the top right above the GIF's choices, in large type: green under 2 MB, orange to
+  10 MB, red past that. It stays in view however far the choices are scrolled.
+- **Resolution**: Large (twice the screen, every pixel a 2 × 2 square, so the GIF isn't blurred where it's shown
+  larger) or Actual (the screen's own size, a smaller file).
+- **Speed**: from 1× to 20×, a minute at 10× playing in 6 seconds. **Show the speed** puts it on the GIF ("20×"), so
+  whoever watches knows it's sped up. Above 1×, **Frames a second** can bring the frame rate down for a smaller file.
 - **Peaks**: None, Labels or Box, where the hold was on while recording. **New peak capture at the start**, on unless
   you uncheck it, starts the hold over at the GIF's first frame, as if you'd pressed Clear Peaks right then, so people
   watching see only the peaks that came in during the GIF. Unchecked, the hold carries on from the recording.
-- **Hold each level**: how long the GIF's peak hold keeps each level, from 10 seconds to until cleared, as in Settings.
+- **Peak hold time**: how long the GIF's peak hold keeps each level, from 10 seconds to until cleared, as in Settings.
   It starts at the period the window had when you stopped, and the whole GIF uses it, even if you changed the period
   while recording. Clear Peaks pressed while recording still starts the GIF's hold over at that moment.
-- **Under the screen**: the date, the time to the second, the time into the GIF ("0:10 / 2:30") and a progress bar,
-  each one optional.
-- **Playing**: loop or play once, a pause at the end (3 seconds unless you change it), and a speed from 1× to 20×:
-  a minute at 10× plays in 6 seconds. Above 1×, **Frames a second** can bring the frame rate down for a smaller file,
-  and **Show the speed** puts it on the GIF ("20×"), so whoever watches knows it's sped up.
-- **Resolution**: Sharp (twice the screen, every pixel a crisp 2 × 2 square) or Small, and the estimated GIF size in
-  large type: green under 2 MB, orange to 10 MB, red past that.
+- **Labels under the screen**: the date, the time (to the second), the time into the GIF ("0:10 / 2:30") and a
+  progress bar, each one optional.
+- **Playing**: loop or play once, and a pause at the end (3 seconds unless you change it).
+- In a wide window the choices take two columns, and those that fit share a line, so there's less to scroll.
 - **Copy** (⌘C) puts the GIF on the clipboard to paste into a chat or an email; **Save** (Return) writes it, as `tinySA
   <date> at <time>.gif`, to the folder in **Save to**; **Cancel** (Esc) asks before it throws the recording away.
 

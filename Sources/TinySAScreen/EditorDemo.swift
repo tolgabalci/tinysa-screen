@@ -53,7 +53,9 @@
       editor.show(over: window)
       let screen = window.screen?.visibleFrame.size ?? .zero
       print("Editor \(editor.window.contentLayoutRect.size) on a screen of \(screen)")
-      if let out = environment["TINYSA_SCREEN_EDITOR_SNAPSHOTS"] {
+      if let sizes = environment["TINYSA_SCREEN_EDITOR_POSES"], let out = environment["TINYSA_SCREEN_EDITOR_POSES_OUT"] {
+        posed(editor.window, sizes: sizes, to: URL(fileURLWithPath: out))  // in the background: nothing taken
+      } else if let out = environment["TINYSA_SCREEN_EDITOR_SNAPSHOTS"] {
         snapshots(of: editor.window, model: model, to: URL(fileURLWithPath: out))  // in the background: nothing taken
       } else if #available(macOS 14.0, *) {
         app.activate()
@@ -62,6 +64,34 @@
       }
       app.run()
       return true
+    }
+
+    /// TINYSA_SCREEN_EDITOR_POSES="1270x930,1500x760" with TINYSA_SCREEN_EDITOR_POSES_OUT (a folder): the editor at each
+    /// content size in turn ("-" for the size it opened at), never brought to the front, a screenshot of its window each
+    /// (`screencapture`: what the window server shows, SwiftUI's controls and text included, which the app's own
+    /// pictures of its windows lack on macOS 27), then quits.
+    private static func posed(_ window: NSWindow, sizes: String, to out: URL) {
+      let wanted = sizes.split(separator: ",").map { size -> NSSize? in
+        let parts = size.split(separator: "x").compactMap { Double($0) }
+        return parts.count == 2 ? NSSize(width: parts[0], height: parts[1]) : nil
+      }
+      try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+      func pose(_ i: Int) {
+        guard i < wanted.count else { exit(0) }
+        if let size = wanted[i] { window.setContentSize(size) }
+        // Laid out, the estimate made and the picture drawn before it's taken.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+          let file = out.appendingPathComponent("editor-\(i + 1).png")
+          let shot = Process()
+          shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+          shot.arguments = ["-x", "-o", "-l\(window.windowNumber)", file.path]
+          try? shot.run()
+          shot.waitUntilExit()
+          print("Pose \(i + 1): content \(window.contentLayoutRect.size), \(file.path)")
+          pose(i + 1)
+        }
+      }
+      pose(0)
     }
 
     /// Record as the window does it, on screens fed live, a frame each half second, GIFs saved to `out` (Settings
