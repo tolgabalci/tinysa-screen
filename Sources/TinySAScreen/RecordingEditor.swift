@@ -8,8 +8,8 @@ import UniformTypeIdentifiers
 /// in Settings before Record, to Stop); a handle dragged back takes in more of the seconds before, either one dragged
 /// in trims. The picture shows the frame at the playhead as the GIF will, strip and all, as large as the window lets
 /// it, and follows a handle while it moves; Play plays the part kept in a loop, as the GIF will. Beside it: the GIF's
-/// choices, two columns of them where the window is wide enough; above them its estimated size, always in view; below,
-/// the folder the GIF is saved in, kept for the next.
+/// choices, two columns of them where the window is wide enough, or under it where the window is tall; at the top right
+/// its estimated size, always in view; at the bottom, the folder the GIF is saved in, kept for the next.
 struct RecordingEditor: View {
   enum Action { case save, copy }
 
@@ -32,14 +32,20 @@ struct RecordingEditor: View {
   @StateObject private var estimate = SizeEstimate()
   @FocusState private var typingFolder: Bool
   @State private var folderDropping = false
-  /// The choices in two columns: the window wide enough for them beside the picture at the size its height allows.
-  @State private var wide = false
+  /// Where the choices go: beside the picture, or under it.
+  @State private var arrangement = Arrangement.beside
+  /// The choices' height under the picture as last laid out there, and a guess before.
+  @State private var belowHeight: CGFloat = 260
   @Environment(\.displayScale) private var displayScale
 
   /// The column beside the picture, the window's smallest content, and what isn't the picture in its size.
   static let side: CGFloat = 250
   /// The column as two, side by side (each wide enough for Resolution's two sizes on a line).
   static let wideSide: CGFloat = 2 * 280 + 20
+  /// Each of those two columns (less the scroller's margin), and each column under the picture.
+  static let columnWidth: CGFloat = (wideSide - 20 - 4) / 2
+  /// The room between one group of choices and the next: more than within a group, so that each reads as its own.
+  static let groupSpacing: CGFloat = 22
   static let smallest = CGSize(width: 760, height: 540)
   static let aroundPicture = CGSize(width: 20 + 20 + side + 20, height: 262)
 
@@ -60,22 +66,53 @@ struct RecordingEditor: View {
   /// The strip's rows under the screen, at the screen's own size.
   private var captionRows: Int { options.hasCaption ? 16 : 0 }
 
-  private var sideWidth: CGFloat { wide ? Self.wideSide : Self.side }
+  /// The column beside the picture, one or two wide; and the estimated size's room above it (above the picture's
+  /// right where the choices are under it).
+  private var sideWidth: CGFloat { arrangement == .besideInTwo ? Self.wideSide : Self.side }
+
+  /// Where the choices go.
+  enum Arrangement: Equatable {
+    /// Beside the picture, in a column.
+    case beside
+    /// Beside it, in two columns.
+    case besideInTwo
+    /// Under it, in columns side by side.
+    case below
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
       header
       GeometryReader { area in
-        HStack(alignment: .top, spacing: 20) {
-          preview
-          ScrollView(.vertical) {
-            side
-              .background(GeometryReader { column in Color.clear.onAppear { model.sideHeight = column.size.height } })
+        Group {
+          if arrangement == .below {
+            VStack(alignment: .leading, spacing: 20) {
+              preview
+              below
+                .fixedSize(horizontal: false, vertical: true)
+                .background(
+                  GeometryReader { block in
+                    Color.clear
+                      .onAppear { belowHeight = block.size.height }
+                      .onChange(of: block.size.height) { belowHeight = $0 }
+                  })
+            }
+          } else {
+            HStack(alignment: .top, spacing: 20) {
+              preview
+              ScrollView(.vertical) {
+                side
+                  .background(
+                    GeometryReader { column in Color.clear.onAppear { model.sideHeight = column.size.height } })
+              }
+              .frame(width: sideWidth)
+            }
           }
-          .frame(width: sideWidth)
         }
-        .onAppear { wide = roomForTwoColumns(area.size) }
-        .onChange(of: area.size) { wide = roomForTwoColumns($0) }
+        .onAppear { arrange(area.size) }
+        .onChange(of: area.size) { arrange($0) }
+        .onChange(of: belowHeight) { _ in arrange(area.size) }
+        .onChange(of: captionRows) { _ in arrange(area.size) }
       }
       VStack(spacing: 8) {
         TrimStrip(model: model)
@@ -107,17 +144,19 @@ struct RecordingEditor: View {
     }
   }
 
-  /// Why it stopped and how to trim at the left; at the right, above the choices, the GIF's estimated size.
+  /// At the left, how to trim, and under it in gray why the recording stopped (where it stopped by itself) and how far
+  /// before Record it goes: two lines across from the estimated size's two, more where the window is narrow. At the
+  /// right, above the choices, the GIF's estimated size.
   private var header: some View {
     HStack(alignment: .center, spacing: 20) {
       VStack(alignment: .leading, spacing: 4) {
-        if let note {
-          Text(note)
+        Text(Self.howToTrim)
+          .fixedSize(horizontal: false, vertical: true)
+        if let about = Self.about(note: note, before: model.began.timeIntervalSince(model.clip.start)) {
+          Text(about)
+            .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
         }
-        Text(hint)
-          .foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true)
       }
       .font(.callout)
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -151,18 +190,38 @@ struct RecordingEditor: View {
     .accessibilityElement(children: .combine)
   }
 
-  /// Whether the choices fit as two columns beside the picture without making it smaller: the picture as large as
-  /// the area's height lets it be, its width to spare.
-  private func roomForTwoColumns(_ area: CGSize) -> Bool {
-    let byHeight = area.height / CGFloat(screen.height + captionRows)
-    let byWidth = (area.width - Self.wideSide - 20) / CGFloat(screen.width)
-    return byWidth >= byHeight
+  /// The choices put where the picture is largest, in the room for both.
+  private func arrange(_ area: CGSize) {
+    let pixels = CGSize(width: screen.width, height: screen.height + captionRows)
+    let wanted = Self.arrangement(for: area, screen: pixels, below: belowHeight)
+    if wanted != arrangement { arrangement = wanted }
   }
 
-  private var hint: String {
-    let more = model.trim.start.timeIntervalSince(model.clip.start)
-    return "Drag the yellow ends to choose the GIF's part, or press I or O at the playhead."
-      + (more >= 1 ? " Its start can go back \(TimeText.spoken(more)) more." : "")
+  /// Where the choices go in `area` (the room for the picture and them) for a screen of `screen` pixels, its strip
+  /// included, with the choices `below` tall under the picture: under it where that shows the picture a twentieth
+  /// larger or more than beside it (a window taller than it's wide); else beside it, in two columns where those don't
+  /// make the picture smaller than one does.
+  static func arrangement(for area: CGSize, screen: CGSize, below: CGFloat) -> Arrangement {
+    guard screen.width > 0, screen.height > 0 else { return .beside }
+    let byHeight = area.height / screen.height
+    let beside = min((area.width - Self.side - 20) / screen.width, byHeight)
+    let under = min(area.width / screen.width, (area.height - below - 20) / screen.height)
+    if under > beside * 1.05 { return .below }
+    return (area.width - Self.wideSide - 20) / screen.width >= byHeight ? .besideInTwo : .beside
+  }
+
+  /// How to trim, in the words video editors use: QuickTime Player's yellow handles, and the In and Out points that
+  /// I and O set in Final Cut Pro and Premiere Pro.
+  static let howToTrim =
+    "Drag the yellow handles to trim, or use ← and → to move the playhead and press I or O to set the In or Out "
+    + "point."
+
+  /// Why the recording stopped, where it stopped by itself, and how far before Record it goes (`before` seconds),
+  /// whatever the trim; nil for neither.
+  static func about(note: String?, before: TimeInterval) -> String? {
+    let back = before >= 1 ? "You can set the In point up to \(TimeText.spoken(before)) before you pressed Record." : nil
+    let words = [note, back].compactMap { $0 }
+    return words.isEmpty ? nil : words.joined(separator: " ")
   }
 
   // MARK: The picture
@@ -278,27 +337,52 @@ struct RecordingEditor: View {
 
   // MARK: Beside the picture
 
-  /// The GIF's choices: first Resolution, Speed and Frames a second, which weigh most on its size (shown above them),
-  /// then what it shows and how it plays. Where the window is wide enough, the two sets side by side, and choices that
-  /// fit on a line put on one.
+  /// The GIF's choices beside the picture: first Resolution, Speed and Frames a second, which weigh most on its size
+  /// (shown above them), then the peaks, the labels and how it plays. Where the window is wide enough, two columns,
+  /// and choices that fit on a line put on one.
   private var side: some View {
     Group {
-      if wide {
-        let column = (Self.wideSide - 20 - 4) / 2
+      if arrangement == .besideInTwo {
         HStack(alignment: .top, spacing: 20) {
-          VStack(alignment: .leading, spacing: 14) { making }
-            .frame(width: column, alignment: .leading)
-          VStack(alignment: .leading, spacing: 14) { showing }
-            .frame(width: column, alignment: .leading)
+          column { making }
+          column {
+            peaks
+            labelsAndPlaying
+          }
         }
       } else {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Self.groupSpacing) {
           making
-          showing
+          peaks
+          labelsAndPlaying
         }
       }
     }
     .padding(.trailing, 4)
+  }
+
+  /// The choices under the picture, where the window is tall: in three columns where they fit (Resolution, Speed and
+  /// Frames a second; the peaks; the labels and playing), else two.
+  private var below: some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(alignment: .top, spacing: 20) {
+        column { making }
+        column { peaks }
+        column { labelsAndPlaying }
+      }
+      HStack(alignment: .top, spacing: 20) {
+        column { making }
+        column {
+          peaks
+          labelsAndPlaying
+        }
+      }
+    }
+  }
+
+  private func column<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    VStack(alignment: .leading, spacing: Self.groupSpacing) { content() }
+      .frame(width: Self.columnWidth, alignment: .leading)
   }
 
   @ViewBuilder private var making: some View {
@@ -362,12 +446,14 @@ struct RecordingEditor: View {
       + "larger; Actual is the screen's own size, a smaller file")
   }
 
-  @ViewBuilder private var showing: some View {
-    group("On the screen") {
+  /// The peaks over the screen, and how long the GIF holds each level.
+  @ViewBuilder private var peaks: some View {
+    group("Peaks") {
       Picker("Peaks", selection: $gifPeaks) {
         ForEach(GIFPeaks.allCases) { peaks in Text(peaks.name).tag(peaks.rawValue) }
       }
       .pickerStyle(.segmented)
+      .labelsHidden()
       .disabled(!model.clip.hasPeaks)
       .help(
         model.clip.hasPeaks
@@ -398,7 +484,11 @@ struct RecordingEditor: View {
       "How long the GIF's peak hold keeps each level, by the recording's clock: a minute to five, or the entire "
         + "recording. One period for the whole GIF, even where it was changed while recording; it starts at the "
         + "window's when the recording stopped, a minute where that was shorter.")
-    group("Labels under the screen") {
+  }
+
+  /// The labels in the strip under the screen, and how the GIF plays.
+  @ViewBuilder private var labelsAndPlaying: some View {
+    group("Labels") {
       HStack(spacing: 16) {
         Toggle("Date", isOn: $showsDate)
           .help("The day and the date, at the strip's right")
@@ -565,10 +655,30 @@ struct RecordingEditor: View {
     done(.save)
   }
 
-  private var estimateKey: String {
-    let start = model.trim.start.timeIntervalSinceReferenceDate
-    let end = model.trim.end.timeIntervalSinceReferenceDate
-    return "\(start) \(end) \(options.hashValue) \(model.hold.hashValue)"
+  private var estimateKey: SizeKey { SizeKey(start: model.trim.start, end: model.trim.end, options: options) }
+
+  /// What the estimated size is measured again for: the part kept, the resolution, the speed and frames a second,
+  /// whether there's a strip under the screen, and how the peaks are drawn. Not the peak hold time or New peak capture,
+  /// a label more or less in a strip that stays, the speed shown, Loop or the pause at the end: they change the size a
+  /// little at most, and measuring again (the spinner) would say otherwise.
+  struct SizeKey: Equatable {
+    let start: Date
+    let end: Date
+    let scale: Int
+    let speed: Double
+    let framesPerSecond: Int?
+    let strip: Bool
+    let peaks: PeakLook?
+
+    init(start: Date, end: Date, options: GIFOptions) {
+      self.start = start
+      self.end = end
+      scale = options.scale
+      speed = options.speed
+      framesPerSecond = options.framesPerSecond
+      strip = options.hasCaption
+      peaks = options.peaks
+    }
   }
 
   /// New peak capture asked for, where there's a peak hold to capture.
@@ -635,8 +745,8 @@ final class EditorWindow: NSObject, NSWindowDelegate {
     place(size)
     if remembered == nil {
       // Laid out, the window is made the size that gives the picture its own: room for it and the column beside it,
-      // no more (the hint is shorter in a wider window, and the column can be taller than the picture). Twice, as the
-      // hint can wrap the first time.
+      // no more (the header takes fewer lines in a wider window, and the column can be taller than the picture). Twice,
+      // as the header can wrap the first time.
       for _ in 0..<2 {
         window.contentView?.layoutSubtreeIfNeeded()
         let area = model.pictureArea.0

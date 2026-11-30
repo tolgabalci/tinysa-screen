@@ -52,14 +52,21 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   - The scroll wheel zooms the chart, as a pinch does, and the picker says what the bar along the top and its white
     box are, and how to zoom and move along. The zoom buttons name the stretch they show (3–6 GHz on a ZS406).
   - Set is **Set Span on tinySA**, and says when it borrows the analyzer; Cancel becomes **Close** once a band is saved.
+- The GIF editor's top says how to trim in the words video editors use: drag the yellow handles, or move the playhead
+  with ← and → and press I or O to set the In or Out point. The line under it, in gray, says how far before Record the
+  recording goes, and stays the same as you trim (it said how much further back the start could go, which changed with
+  every drag).
 - The GIF editor shows the estimated GIF size at its top right, above its choices, in large type with "Estimated GIF
   size" beside it, so it stays in view however far the choices are scrolled. Resolution, Speed and Frames a second come
-  first, as they weigh most on the size.
+  first, as they weigh most on the size. It's worked out again only for a choice that changes the size noticeably (the
+  trim, Resolution, Speed, Frames a second, the peaks shown or not, the strip under the screen there or not), not for
+  the peak hold time, New peak capture, Loop, the pause at the end, or a label more or less in a strip that stays.
 - In a wide editor window the choices take two columns, and those that fit share a line (the two resolutions, for one),
-  so there's less to scroll.
+  so there's less to scroll. In a tall one they go under the picture, in columns, so the picture can take the window's
+  width. The groups of choices have more room between them.
 - Resolution's sizes are **Large** and **Actual** (they were Sharp and Small), in the editor and in Settings, and **Hold
-  each level** is **Peak hold time** in both. The editor's **Under the screen** is **Labels under the screen**, with
-  Date and Time on one line.
+  each level** is **Peak hold time** in both. In the editor, **On the screen** is **Peaks**, its None, Labels and Box on
+  a line of their own, and **Under the screen** is **Labels**, with Date and Time on one line.
 - After Save (or Copy) in the editor, the toolbar says "Saving…" (or "Copying…") where its **Last recording** link is,
   until the GIF is written: the link opened the GIF before it meanwhile.
 - The editor's **Peak hold time** offers 1 to 5 minutes, a minute apart, or **Entire recording** (it offered 10
