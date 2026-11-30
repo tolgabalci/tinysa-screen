@@ -2,6 +2,46 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.6.1 (unreleased)
+
+### In the window
+
+- The GIF editor shows the estimated GIF size at its top right, above its choices, in large type with "Estimated GIF
+  size" beside it, so it stays in view however far the choices are scrolled. Resolution, Speed and Frames a second come
+  first, as they weigh most on the size.
+- In a wide editor window the choices take two columns, and those that fit share a line (the two resolutions, for one),
+  so there's less to scroll.
+- Resolution's sizes are **Large** and **Actual** (they were Sharp and Small), in the editor and in Settings, and **Hold
+  each level** is **Peak hold time** in both. The editor's **Under the screen** is **Labels under the screen**, with
+  Date and Time on one line.
+- After Save (or Copy) in the editor, the toolbar says "Saving…" (or "Copying…") where its **Last recording** link is,
+  until the GIF is written: the link opened the GIF before it meanwhile.
+
+### For programs and scripts
+
+- A program reading every sweep while the Mac holds tinySA Screen up for a moment, the analyzer drawing on meanwhile,
+  gets whole sweeps, each with its own number and times. A read could go with a sweep that was over already and reach
+  the analyzer during the next one: it then cut that sweep, giving a mix of two sweeps' levels as one sweep's, or read
+  it under the number and times of the sweep before.
+- A command for the analyzer's shell over the live screen (`status`, `version`, a setting read back) goes while the
+  next sweep is measured. Sent just as the analyzer began drawing, it lost its reply and waited out its whole timeout
+  (10 s for `status`), the commands behind it too.
+- A recording begun while the Mac was held up inside a sweep's drawing keeps that sweep's levels when a `clear-peaks`
+  comes just then: its peaks from the reads stay exact, where it could say `unread: 1` for a sweep that was read.
+- A recording takes the levels programs read from the moment it begins, none missed in between.
+- A recording that begins just as its session closes is let go (`cancelled`, nothing recorded) rather than left running
+  until the app quits.
+- After a `record` with a span of its own, a read of the span put back is never taken for one of its sweeps.
+- The MCP server's `peaks` tool says what `unread` means.
+
+### For contributors
+
+- `scripts/live-check.py` has two more review cases: the session stopped while the stand-in's USB driver hands on what it
+  kept slowly (`--hide-backlog`), and the reading thread held up between deciding to send a read and writing it
+  (`TINYSA_SCREEN_LATE_SEND`, debug builds). The keypad picture's test allows for a slow first reading of the feed.
+- The editor demo (debug builds) can set the editor to given sizes and screenshot its window
+  (`TINYSA_SCREEN_EDITOR_POSES`). It opens a window: never in a test.
+
 ## 1.6.0 (2026-11-30)
 
 ### In the window
