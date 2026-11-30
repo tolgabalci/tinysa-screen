@@ -320,7 +320,8 @@ def read_pairs(s: tinysa_screen.Session, count: int, sweep: float | None = None,
     return reads
 
 
-def judge_reads(standin: StandIn, reads: list[dict], since: float, step: set[int], label: str) -> None:
+def judge_reads(standin: StandIn, reads: list[dict], since: float, step: set[int], label: str,
+                t0_within: float = 0.12, t1_within: float = 0.05) -> None:
     kept = [r for r in reads if whole(r['levels'])]
     check(f'{label}: every data 2 a whole sweep of 450 points', len(kept) == len(reads),
           f'{len(reads) - len(kept)} of {len(reads)} mixed or short')
@@ -338,7 +339,7 @@ def judge_reads(standin: StandIn, reads: list[dict], since: float, step: set[int
             sweep = sweeps[logged[0]]
             timing.append((r['waited']['t0'] - sweep['measured_from'], r['waited']['t1'] - sweep['drawn_from'],
                            r['data']['t0'] - r['waited']['t0'], r['data']['t1'] - r['waited']['t1']))
-            if abs(timing[-1][0]) > 0.12 or abs(timing[-1][1]) > 0.05:
+            if abs(timing[-1][0]) > t0_within or abs(timing[-1][1]) > t1_within:
                 before = sweeps.get(logged[0] - 1, {})
                 say(f'{label}: read {len(numbers)} off: t0 {r["waited"]["t0"]:.3f} t1 {r["waited"]["t1"]:.3f}; sweep '
                     f'{logged[0]} measured from {sweep["measured_from"]:.3f}, drawn from {sweep["drawn_from"]:.3f}; '
@@ -357,10 +358,10 @@ def judge_reads(standin: StandIn, reads: list[dict], since: float, step: set[int
     if not timing:
         check(f'{label}: reads matched to the stand-in\'s sweeps, to time them', False, 'none matched')
         return
-    check(f'{label}: t0 is when the sweep read began (within 0.12 s)', all(abs(x) < 0.12 for x in start_off),
-          f'worst {max(start_off, key=abs):+.3f} s')
-    check(f'{label}: t1 is when it ended, its drawing begun (within 0.05 s)', all(abs(x) < 0.05 for x in end_off),
-          f'worst {max(end_off, key=abs):+.3f} s')
+    check(f'{label}: t0 is when the sweep read began (within {t0_within} s)',
+          all(abs(x) < t0_within for x in start_off), f'worst {max(start_off, key=abs):+.3f} s')
+    check(f'{label}: t1 is when it ended, its drawing begun (within {t1_within} s)',
+          all(abs(x) < t1_within for x in end_off), f'worst {max(end_off, key=abs):+.3f} s')
     if len(reads) > 1:
         gaps = [b['data']['t1'] - a['data']['t1'] for a, b in zip(reads, reads[1:])]
         say(f'{label}: {len(reads)} reads, a read every {statistics.median(gaps):.2f} s (median), '
@@ -400,9 +401,9 @@ def main() -> None:
                              'streamed after others)')
     parser.add_argument('--binary', help='another debug build of tinysa-screen (an optimized one, say)')
     parser.add_argument('--byte-log', help='the first session logs every byte to this file (TINYSA_SCREEN_BYTE_LOG)')
-    parser.add_argument('--no-review-cases', action='store_true', help='leave out the code reviews\' six cases')
-    parser.add_argument('--only-review-cases', action='store_true', help='the code reviews\' six cases alone')
-    parser.add_argument('--review-case', type=int, choices=(1, 2, 3, 4, 5, 6), help='of the six, this one alone')
+    parser.add_argument('--no-review-cases', action='store_true', help='leave out the reviews\' eight cases')
+    parser.add_argument('--only-review-cases', action='store_true', help='the reviews\' eight cases alone')
+    parser.add_argument('--review-case', type=int, choices=range(1, 9), help='of the eight, this one alone')
     args = parser.parse_args()
     global binary
     if args.binary:
@@ -815,12 +816,19 @@ def review_cases(args, folder: str) -> None:
        dropped its levels, so a peak only it had was missing from a list `from: "data"` that said nothing was.
     And one a third review found (of build 214):
     6. As 5, the drawing held up half way, the recording begun during the pause: 214 took the sweep's end as the pause
-       closed the drawing, before the recording began, and dropped its levels: `unread: 1` for a sweep read."""
+       closed the drawing, before the recording began, and dropped its levels: `unread: 1` for a sweep read.
+    And one a live check found (of 1.6.1's first build, in case 4, once in four runs):
+    7. The session stopped while it reads every sweep, its USB driver handing on what it kept slowly: the session took
+       the first drawing kept for one still under way and sent the read armed for it, which reached the analyzer in
+       the next sweep: measured, it cut that sweep (mixed levels given as a sweep's); drawn, it read it, and the
+       session gave those levels the sweep before's number and times.
+    8. As 7's drawn case, the reading thread held up between deciding to send a read and writing it
+       (TINYSA_SCREEN_LATE_SEND): the read's reply comes after the next sweep's drawing, and is that sweep's."""
     rate = str(args.rate)
     holds_up = b'TINYSA_SCREEN_HOLD_UP' in open(binary, 'rb').read()
     # A session takes what `open_session` set in this process's environment: none of the phases' before these.
     for name in ('TINYSA_SCREEN_STALE_BYTES', 'TINYSA_SCREEN_HOLD_UP', 'TINYSA_SCREEN_WINDOW_WORK',
-                 'TINYSA_SCREEN_SYNC_FRAMES', 'TINYSA_SCREEN_BYTE_LOG'):
+                 'TINYSA_SCREEN_SYNC_FRAMES', 'TINYSA_SCREEN_BYTE_LOG', 'TINYSA_SCREEN_LATE_SEND'):
         os.environ.pop(name, None)
 
     def wanted(n: int) -> bool:
@@ -839,6 +847,10 @@ def review_cases(args, folder: str) -> None:
         case_5(args, folder, rate)
     if wanted(6):
         case_6(args, folder, rate)
+    if wanted(7):
+        case_7(args, folder, rate)
+    if wanted(8):
+        case_8(args, folder, rate)
 
 
 def case_1(args, folder: str, rate: str) -> None:
@@ -1002,6 +1014,125 @@ def case_6(args, folder: str, rate: str) -> None:
     the session, its end noted then, and the rest opens it again. Begun during the pause, after that first end, the
     recording must still hold that sweep's levels."""
     recording_mid_drawing(args, folder, rate, 6, held_up=True)
+
+
+def case_7(args, folder: str, rate: str) -> None:
+    """The session stopped 1.4 s three times as a drawing ends, while it reads every sweep, the stand-in's USB driver
+    keeping what it draws meanwhile and handing on only the first 8 KB of it at once (--hide-backlog): the session reads
+    the first drawing kept from there and, seeing little waiting, sends the read armed for it at once, which reaches the
+    stand-in during the next sweep and reads that one. Its reply comes after that sweep's drawing: the read is that
+    sweep's, its times too, and the sweep it was sent with unread."""
+    os.makedirs(os.path.join(folder, 'r7'))
+    r7 = StandIn(os.path.join(folder, 'r7'), '--whole-sweeps', '--rate', rate, '--usb-buffer', '2000000',
+                 '--hide-backlog', '0.05')
+    s = open_session(r7, os.path.join(folder, 'home-r7'))
+    time.sleep(2.5)
+    # The labels' scale learned first: a recording's first start asks the analyzer `sweep` and `trace` once, which
+    # would come between the reads.
+    s.record_stop(s.record_start(os.path.join(folder, 'first-7.gif'), id='first'))
+    since = time.time()
+    stop = threading.Event()
+    answered: list = []
+
+    def reader() -> None:
+        while not stop.is_set():
+            try:
+                waited, data = s.send('waitscan 1', 'data 2')
+                answered.append({'waited': waited, 'data': data, 'levels': [float(v) for v in data['reply'].split()],
+                                 'at': time.time(), 'took': 0.0})
+            except Exception as error:
+                answered.append(error)
+                return
+
+    thread = threading.Thread(target=reader, daemon=True)
+    thread.start()
+    time.sleep(2.0)
+    gif = s.record_start(os.path.join(folder, 'half-seen.gif'), id='halfseen')
+    stops = []
+    for _ in range(3):
+        # As case 4: stopped 0.1 s after a drawing ends, for 1.4 s; the next drawing and part of the one after kept.
+        time.sleep(0.8)
+        ended = time.time()
+        r7.wait_for(lambda e: e.get('event') == 'drawn', 5, since=ended)
+        time.sleep(0.1)
+        os.kill(s._process.pid, signal.SIGSTOP)
+        stops.append(time.time())
+        time.sleep(1.4)
+        os.kill(s._process.pid, signal.SIGCONT)
+    time.sleep(2.0)
+    made = s.record_stop(gif)
+    stop.set()
+    thread.join(30)
+    reads = [a for a in answered if isinstance(a, dict)]
+    check('case 7: reads answered meanwhile', len(reads) >= 5 and not any(isinstance(a, Exception) for a in answered),
+          str(len(answered)))
+    hidden = [e for e in r7.entries(since) if e.get('event') == 'backlog hidden']
+    check('case 7: the stand-in handed on only the first 8 KB of what it kept, after each stop', len(hidden) == 3,
+          json.dumps(hidden))
+    # Each read the sweep its levels are, timed as it: with a stop between two reads, they step by 2 (the sweep the
+    # read was armed for unread) or 3.
+    judge_reads(r7, reads, since, {1, 2, 3}, 'case 7, a backlog half seen')
+    check_unread_exact('case 7, a backlog half seen: its GIF', r7, made)
+    check_unread_sweeps('case 7, a backlog half seen', r7, made, 'half-seen.gif')
+    s.close()
+
+
+def case_8(args, folder: str, rate: str) -> None:
+    """The reading thread held up 0.9 s between deciding to send a read with a drawing and writing it, every third
+    drawing (TINYSA_SCREEN_LATE_SEND, debug builds), while the session reads every sweep: the read reaches the stand-in
+    in the next sweep's drawing and reads that one, its reply coming after that drawing. The read is that sweep's, its
+    times too, and the sweep it was sent with unread."""
+    if b'TINYSA_SCREEN_LATE_SEND' not in open(binary, 'rb').read():
+        check('case 8: a build with TINYSA_SCREEN_LATE_SEND, to hold a read up before it goes', False,
+              f'{binary} has no such hook')
+        return
+    os.makedirs(os.path.join(folder, 'r8'))
+    r8 = StandIn(os.path.join(folder, 'r8'), '--whole-sweeps', '--rate', rate, '--usb-buffer', '2000000')
+    s = open_session(r8, os.path.join(folder, 'home-r8'), TINYSA_SCREEN_LATE_SEND='0.9,3')
+    os.environ.pop('TINYSA_SCREEN_LATE_SEND', None)  # this session's alone
+    time.sleep(2.5)
+    # The labels' scale learned first: a recording's first start asks the analyzer `sweep` and `trace` once, which
+    # would come between the reads.
+    s.record_stop(s.record_start(os.path.join(folder, 'first-8.gif'), id='first'))
+    since = time.time()
+    stop = threading.Event()
+    answered: list = []
+
+    def reader() -> None:
+        while not stop.is_set():
+            try:
+                waited, data = s.send('waitscan 1', 'data 2')
+                answered.append({'waited': waited, 'data': data, 'levels': [float(v) for v in data['reply'].split()],
+                                 'at': time.time(), 'took': 0.0})
+            except Exception as error:
+                answered.append(error)
+                return
+
+    thread = threading.Thread(target=reader, daemon=True)
+    thread.start()
+    time.sleep(2.0)
+    gif = s.record_start(os.path.join(folder, 'sent-late.gif'), id='sentlate')
+    time.sleep(10.0)
+    made = s.record_stop(gif)
+    stop.set()
+    thread.join(30)
+    reads = [a for a in answered if isinstance(a, dict)]
+    check('case 8: reads answered meanwhile', len(reads) >= 5 and not any(isinstance(a, Exception) for a in answered),
+          str(len(answered)))
+    notices = subprocess.run(
+        ['/usr/bin/log', 'show', '--last', '2m', '--style', 'compact', '--predicate',
+         'subsystem == "io.github.tolgabalci.tinysa-screen" AND category == "live console"'],
+        capture_output=True, text=True).stdout
+    late = notices.count('(TINYSA_SCREEN_LATE_SEND)')
+    went = notices.count('its reply came after that one began')
+    check('case 8: reads held up before they went, and taken for the sweeps they reached', late >= 3 and went >= 3,
+          f'{late} held up, {went} taken for a later sweep')
+    # A read that reached a later sweep has that sweep's times as its drawing was read: from what the Mac kept
+    # while the reading thread was held up, so within a quarter of a second rather than the usual 0.12 and 0.05.
+    judge_reads(r8, reads, since, {1, 2, 3}, 'case 8, a read sent late', t0_within=0.25, t1_within=0.25)
+    check_unread_exact('case 8, a read sent late: its GIF', r8, made)
+    check_unread_sweeps('case 8, a read sent late', r8, made, 'sent-late.gif')
+    s.close()
 
 
 def recording_mid_drawing(args, folder: str, rate: str, case: int, held_up: bool) -> None:

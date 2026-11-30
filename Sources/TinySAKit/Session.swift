@@ -515,6 +515,13 @@ public final class Session {
   /// drawing before ended) and ended (its own drawing began).
   private var sendAtDrawing: (line: String, after: Int)?
   private var sentWith: (sweep: Int, began: Date?, ended: Date?)?
+  /// The latest drawing begun at the graph's first cell, where a sweep's drawing begins, as `sentWith` has a sweep; and
+  /// that drawing as the reply of a command for the sweep thread came whole. The analyzer runs one once the drawing
+  /// under way as it came is over, and answers then: a reply after a later sweep's drawing began than the one it was
+  /// sent with went with that later one (the session read the drawing it was sent with from what the Mac's USB driver
+  /// kept, the drawing over already, and more of it kept than it saw).
+  private var drawingOpened: (sweep: Int, began: Date?, ended: Date?)?
+  private var answeredAfter: (sweep: Int, began: Date?, ended: Date?)?
   /// When the sweep under way as the live screen was last started began: as the whole capture just before `refresh
   /// on` ended. The analyzer runs a capture in its sweep thread, breaking off the sweep it was making, and sweeps
   /// afresh once the capture is sent (on the bench the first drawing came 0.57 s after `refresh on`, a whole sweep's
@@ -590,6 +597,17 @@ public final class Session {
   /// it: its times as parsed, and its rate, aren't the analyzer's.
   private var drawingFellBehind = false
   static let fellBehindBytes = 16 << 10
+  /// When the reading thread's latest read of the stream ended (`readStream`); how long it was away before it, not
+  /// reading past the read's own wait (held up by a busy Mac, App Nap or a stop, or at its own work); and how long in
+  /// all since the latest region of the graph was parsed. What came meanwhile may be more than it sees waiting (what
+  /// the Mac's USB driver kept, it may hand on more slowly than the session reads): a region read after a while away
+  /// may be from long before, however little waits behind it.
+  private var streamReadAt: Date?
+  private var awayBeforeRead: TimeInterval = 0
+  private var awaySinceRegion: TimeInterval = 0
+  /// Whether the drawing under way was read after the reading thread was away a while (`Bursts.gap` or more), before
+  /// its first region or since: how far it got, unseen.
+  private var drawingAfterAway = false
   private var drawingRate: Double? {
     guard !drawingRates.isEmpty else { return nil }
     let sorted = drawingRates.sorted()
@@ -945,7 +963,7 @@ public final class Session {
         try waitWithoutReading(0.02)
       case .stream:
         let watch = GapWatch()
-        let bytes = try port.readAll(timeout: 0.03)
+        let bytes = try readStream(port, timeout: 0.03)
         watch.read(bytes.count, drawing: bursts.drawing)
         if !bytes.isEmpty {
           lastData = Date()
@@ -994,7 +1012,10 @@ public final class Session {
         if var reply = liveReply, liveAnswer == nil {
           liveAnswer = reply.add(text)
           liveReply = reply
-          if liveAnswer != nil, AnalyzerConsole.runsInTheSweepThread(reply.command) { drawingOver = bursts.started }
+          if liveAnswer != nil, AnalyzerConsole.runsInTheSweepThread(reply.command) {
+            drawingOver = bursts.started
+            answeredAfter = drawingOpened
+          }
         }
         // The echo of a `refresh on` sent to a quiet stream: the console answers.
         recentText = String((recentText + text).suffix(64))
@@ -1030,7 +1051,10 @@ public final class Session {
           // A drawing read with more of the stream already waiting behind it than a moment's (the Mac held up, its USB
           // driver keeping what came meanwhile): its times as parsed aren't when it came, nor its rate the analyzer's.
           let behind = unparsed + (port?.waiting() ?? 0)
-          if behind > Self.fellBehindBytes { drawingFellBehind = true }
+          // So too one read after the reading thread was away a while since the region before (`awaySinceRegion`).
+          let away = awaySinceRegion
+          awaySinceRegion = 0
+          if behind > Self.fellBehindBytes || away >= Bursts.gap { drawingFellBehind = true }
           // A drawing begun away from the graph's first cell, where a sweep's begins: said, with why it isn't the one
           // before's still (the first drawing after the live screen came on aside).
           if bursts.started > before, !opens, before != partialBurst, bursts.started != partialBurst {
@@ -1098,7 +1122,8 @@ public final class Session {
               drawingRates = Array((drawingRates + [Double(burstBytes) / last.end.timeIntervalSince(last.start)]).suffix(4))
             }
             drawingPaused = false
-            drawingFellBehind = false
+            drawingFellBehind = away >= Bursts.gap  // its first region read after the reading thread was away a while
+            drawingAfterAway = false
             if before == firstSweep, !firstSweepTail, burstBytes > 0 { firstSweepBytes = burstBytes }
             burstBytes = 0
             // The sweep drawn began as the drawing before ended (or a capture sent with that drawing did), or when the
@@ -1122,14 +1147,24 @@ public final class Session {
             if let measure = knownMeasure, let began = drawingSweepBegan, now.timeIntervalSince(began) < 0.8 * measure {
               drawingSweepBegan = now.addingTimeInterval(-measure)
             }
+            // A sweep's drawing begun where a sweep's begins (not the rest of one, paused inside, taken for another;
+            // not the live screen's first, which no read goes with).
+            if opens, bursts.started != partialBurst {
+              drawingOpened = (bursts.started, drawingSweepBegan, bursts.drawingSince)
+            }
           }
+          if away >= Bursts.gap { drawingAfterAway = true }
           burstBytes += Self.headerBytes + Self.promptBytes + Self.pixelBytes(event)
           // The first region of a drawing after the one wanted, the drawing still going on: what's due to go with it
           // sent now (a capture, a read: both together, the capture first), to run after this drawing.
           let capture = captureAtDrawing.map { bursts.started > $0 } ?? false
           let read = sendAtDrawing.map { bursts.started > $0.after } ?? false
           if capture || read, bursts.started > before, bursts.started != partialBurst, let port {
-            let behind = unparsed + port.waiting()
+            // Behind it: what's seen waiting, or what the analyzer may have drawn while the reading thread was away
+            // since the region before, at its rate (1 MB a second before that's known). Away longer than the rest of a
+            // drawing takes, its first region may be from one over already, and what's due would reach the analyzer in
+            // the next sweep (measured, cutting it; drawn, reading it), however little is seen waiting.
+            let behind = max(unparsed + port.waiting(), Int(min(away, 10) * (drawingRate ?? 1_000_000)))
             if inTime(behind: behind) {
               var lines: [String] = []
               if capture {
@@ -1144,8 +1179,12 @@ public final class Session {
                 // after a capture sent with it, the text after the capture's screen.
                 liveReply = LiveReply(command: pending.line, echoOptional: true)
                 liveAnswer = nil
+                answeredAfter = nil
                 lines.append(pending.line)
               }
+              #if DEBUG
+                if let pending, pending.line.lowercased().hasPrefix("data") { lateSendIfAsked() }
+              #endif
               if (try? port.write(lines.map { $0 + "\r" }.joined())) != nil, let pending {
                 sentWith = (bursts.started, drawingSweepBegan, bursts.drawingSince)
                 readSent(pending.line)
@@ -1157,7 +1196,7 @@ public final class Session {
             } else if !lateLogged {
               lateLogged = true
               Self.log.notice(
-                "\(read ? self.sendAtDrawing?.line ?? "" : "capture rle", privacy: .public) waits for the next drawing: \(behind) bytes behind this one's first region, drawings of \(self.typicalDrawing ?? 0) bytes"
+                "\(read ? self.sendAtDrawing?.line ?? "" : "capture rle", privacy: .public) waits for the next drawing: \(behind) bytes behind this one's first region\(away >= Bursts.gap ? ", read after the reading thread was away \(Int(away * 1000)) ms" : "", privacy: .public), drawings of \(self.typicalDrawing ?? 0) bytes"
               )
             }
           }
@@ -1308,7 +1347,11 @@ public final class Session {
       if let test = Self.staleBytesForTests, behind >= test { return false }
     #endif
     guard bursts.drawing, let first = firstSweep, bursts.started == first, drawingOver < first,
-      let typical = typicalDrawing
+      let typical = typicalDrawing,
+      // Read as it came: the reading thread not away a while since just before this drawing began, nor since its
+      // latest read (what it drew meanwhile unseen, however little waits).
+      !drawingAfterAway, awaySinceRegion < Bursts.gap,
+      Date().timeIntervalSince(streamReadAt ?? .distantPast) < Bursts.gap
     else { return false }
     return typical - burstBytes - behind > typical / 4 + 2048
   }
@@ -1320,7 +1363,7 @@ public final class Session {
     // What's come meanwhile parsed first, all of it (`readAll`): the drawing may be over by now, the next sweep
     // measuring, where a read would cut it; or it may have sent the read with a drawing begun since.
     if sendAtDrawing != nil, bursts.drawing, let port {
-      let bytes = try port.readAll(timeout: 0)
+      let bytes = try readStream(port, timeout: 0)
       if !bytes.isEmpty {
         lastData = Date()
         draw(bytes)
@@ -1332,6 +1375,7 @@ public final class Session {
     sendAtDrawing = nil
     liveReply = LiveReply(command: due.line, echoOptional: true)
     liveAnswer = nil
+    answeredAfter = nil
     try port.write(due.line + "\r")
     sentWith = (bursts.started, drawingSweepBegan, bursts.drawingSince)
     readSent(due.line)
@@ -1540,6 +1584,17 @@ public final class Session {
     }
   }
 
+  /// The stream read whole (`SerialPort.readAll`), noting how long the reading thread was away before it
+  /// (`awaySinceRegion`).
+  private func readStream(_ port: SerialPort, timeout: TimeInterval) throws -> [UInt8] {
+    let bytes = try port.readAll(timeout: timeout)
+    let now = Date()
+    awayBeforeRead = streamReadAt.map { max(0, now.timeIntervalSince($0) - timeout) } ?? 0
+    streamReadAt = now
+    awaySinceRegion += awayBeforeRead
+    return bytes
+  }
+
   /// A whole capture onto the copy, between the live screen off and on again.
   private func resync() throws {
     try pauseStream()
@@ -1552,7 +1607,7 @@ public final class Session {
     guard let port, let screen, !streamOff else { return }
     // What's come already parsed first, its drawings counted as sweeps: held up a moment, the session finds whole
     // sweeps waiting, which the regions read for the echo below only draw (a GIF's `unread` one short).
-    let waiting = try port.readAll(timeout: 0)
+    let waiting = try readStream(port, timeout: 0)
     if !waiting.isEmpty {
       lastData = Date()
       draw(waiting)
@@ -1835,6 +1890,7 @@ public final class Session {
       stream?.expectedEcho = Array((line + "\r\n").utf8)  // echoed at once, maybe in the middle of a region
       stream?.expectsPrompt = true  // and its prompt after the reply, the shell's, maybe in a region too
       sentWith = nil
+      answeredAfter = nil
       sendAtDrawing = (line, after)
     }
     func disarm() {
@@ -1843,6 +1899,7 @@ public final class Session {
       if liveAnswer.map(AnalyzerConsole.isNumberList) != true { lock.locked { readsInFlight.removeAll() } }
       sendAtDrawing = nil
       sentWith = nil
+      answeredAfter = nil
       liveReply = nil
       liveAnswer = nil
       stream?.expectedEcho = nil
@@ -2001,9 +2058,20 @@ public final class Session {
       }
       let answered = try liveAnswer != nil || streamUntil(timeout: AnalyzerConsole.timeout(for: line)) { liveAnswer != nil }
       let reply = liveAnswer
+      let cameAfter = answeredAfter
       disarm()
       guard answered, let reply else { return (run, i) }
       if reads, !AnalyzerConsole.isNumberList(reply) { return (run, i) }  // never given as levels: the paused way
+      // Its reply after a later sweep's drawing began than the one it was sent with: it went with that one (the one it
+      // was sent with read from what the Mac kept, over already), whose levels these are; the one it was sent with is
+      // unread.
+      if reads, let sentWith = with, let later = cameAfter, later.sweep > sentWith.sweep {
+        Self.log.notice(
+          "\(line, privacy: .public) went with sweep \(later.sweep)'s drawing, not \(sentWith.sweep)'s: its reply came after that one began"
+        )
+        lock.locked { if let read = drawingSweeps[sentWith.sweep] { _ = readsInFlight.remove(read) } }
+        with = later
+      }
       var sent = ConsoleRun.Sent(command: line, reply: reply, t0: t0, t1: Date())
       // A read gets the sweep it went with: from the drawing before it (its measuring began) to its own.
       if reads, let with {
@@ -2117,7 +2185,7 @@ public final class Session {
       // A pool a pass: a job reading the live screen runs a while within one turn of the loop.
       try autoreleasepool {
         let watch = GapWatch()
-        let bytes = try port.readAll(timeout: 0.01)
+        let bytes = try readStream(port, timeout: 0.01)
         watch.read(bytes.count, drawing: bursts.drawing)
         if !bytes.isEmpty {
           lastData = Date()
@@ -2145,6 +2213,23 @@ public final class Session {
       return (seconds, max(1, Int(parts.count > 1 ? parts[1] : 1)))
     }()
     private var heldUpDrawing = -1
+
+    /// TINYSA_SCREEN_LATE_SEND="SECONDS,EVERY" (debug builds, for live-check.py): the reading thread held up SECONDS
+    /// between deciding to send a read with a drawing and writing it, on each drawing whose number EVERY divides: a Mac
+    /// that stops running it just then, the read reaching the analyzer in a later sweep.
+    private static let lateSend: (seconds: TimeInterval, every: Int)? = {
+      guard let text = ProcessInfo.processInfo.environment["TINYSA_SCREEN_LATE_SEND"] else { return nil }
+      let parts = text.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+      guard let seconds = parts.first, seconds > 0 else { return nil }
+      return (seconds, max(1, Int(parts.count > 1 ? parts[1] : 1)))
+    }()
+
+    private func lateSendIfAsked() {
+      guard let late = Self.lateSend, bursts.started % late.every == 0 else { return }
+      Self.log.notice(
+        "held up \(late.seconds, format: .fixed(precision: 2)) s before sending a read with drawing \(self.bursts.started) (TINYSA_SCREEN_LATE_SEND)")
+      Thread.sleep(forTimeInterval: late.seconds)
+    }
 
     private func holdUpIfAsked() {
       guard let holdUp = Self.holdUp, bursts.drawing, let with = sentWith, with.sweep == bursts.started,
@@ -2293,6 +2378,12 @@ public final class Session {
     firstSweep = nil
     firstSweepTail = false
     drawingOver = bursts.started
+    drawingOpened = nil
+    answeredAfter = nil
+    streamReadAt = Date()  // nothing came before it: the reading thread away from now on, if at all
+    awayBeforeRead = 0
+    awaySinceRegion = 0
+    drawingAfterAway = false
     drawingSweeps = [:]
     drawingsEnded = 0
     captureAtDrawing = nil  // one due goes with this stream's drawings, armed afresh

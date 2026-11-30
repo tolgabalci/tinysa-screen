@@ -65,6 +65,7 @@ PEAKS = {100: -20.25, 300: -35.5}  # the same every sweep, at exact levels
 PTY_BUFFER = 1022  # what a macOS pseudo-terminal holds before a writer waits
 STALE_BLOCK = 4 << 10  # a drawing that comes in too late: this much of it at once
 CREDIT = 4 * PTY_BUFFER  # what a drawing may send late, once the reader makes room (7 ms at 600 KB/s)
+HIDDEN_FIRST = 8192  # --hide-backlog: what a reader back from away gets at once (a sweep's first region is 2 KB)
 
 
 def regions(stream: bytes) -> list[tuple[int, int, bytes]]:
@@ -103,6 +104,10 @@ def main() -> None:
                         help='bytes the Mac\'s USB driver keeps for a reader that stops reading a while (the bench\'s '
                              'kept 331 KB and more): up to that, it draws on at its rate, its sweeps waiting there to be '
                              'read back to back; 0, it waits on the reader as soon as the pseudo-terminal is full')
+    parser.add_argument('--hide-backlog', type=float, default=0,
+                        help='seconds: a reader back after half a second or more away, with more than 8 KB kept for it '
+                             '(--usb-buffer), gets those 8 KB at once and the rest only this much later, as from a USB '
+                             'driver handing its backlog on slowly: the reader sees little waiting meanwhile')
     parser.add_argument('--whole-sweeps', action='store_true',
                         help='each sweep drawn as the recording\'s own, from the graph\'s first cell (30, 0) as the '
                              'analyzer does (146 to 184 KB), instead of --burst bytes of it')
@@ -185,7 +190,8 @@ def main() -> None:
              'keypad': args.keypad,
              'quiet_until': 0.0,
              'until': now + args.measure, 'measure_from': now, 'draw': b'', 'drawn_from': None, 'pending': [],
-             'waitscan': 0, 'levels_from': None}
+             'waitscan': 0, 'levels_from': None,
+             'away_since': None, 'hide_left': 0, 'hidden_until': 0.0}  # the reader away; --hide-backlog
     out = bytearray()
     line = bytearray()
     later: list = []  # (when, bytes): output due a moment from now
@@ -515,10 +521,11 @@ def main() -> None:
         # pseudo-terminal refilled the moment the reader makes room (5 ms at most a turn), so a reader reading on
         # while its reads come back full (`SerialPort.readAll`) finds all of it, not a part.
         flush_until = now + 0.005
-        while out:
+        while out and time.time() >= state['hidden_until']:
             try:
-                n = os.write(master, bytes(out[:4096]))
+                n = os.write(master, bytes(out[:min(4096, state['hide_left']) if state['hide_left'] else 4096]))
             except BlockingIOError:
+                state['away_since'] = state['away_since'] or time.time()
                 if len(out) > PTY_BUFFER and time.time() < flush_until:
                     select.select([], [master], [], 0.001)
                     continue
@@ -528,6 +535,17 @@ def main() -> None:
                     raise
                 out.clear()  # nobody has the device open: what it sends goes nowhere
                 break
+            # --hide-backlog: the reader back after half a second or more away, more than 8 KB kept for it: those first,
+            # the rest a moment later.
+            if args.hide_backlog and state['away_since'] and time.time() - state['away_since'] >= 0.5 \
+                    and len(out) - n > HIDDEN_FIRST:
+                state['hide_left'] = HIDDEN_FIRST
+                note(event='backlog hidden', kept=len(out) - n, first=HIDDEN_FIRST, seconds=args.hide_backlog)
+            elif state['hide_left']:
+                state['hide_left'] = max(0, state['hide_left'] - n)
+                if not state['hide_left']:
+                    state['hidden_until'] = time.time() + args.hide_backlog
+            state['away_since'] = None
             del out[:n]
 
 
