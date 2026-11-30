@@ -1384,6 +1384,19 @@ public final class Session {
     )
   }
 
+  /// Whether a command for the analyzer's shell, written now, comes before the next sweep's drawing begins: no drawing
+  /// under way, and the last one over less than half a measuring ago (the sweep after it measuring), or so long ago
+  /// that the analyzer isn't sweeping as it was. Firmware v1.4-333 drops what its shell sends while its USB output is
+  /// full of a drawing: a command written as the next drawing began lost its echo and reply, and its job waited out
+  /// its whole timeout (10 s for `status`), the jobs behind it too. Before the measuring is known, whenever no drawing
+  /// is under way.
+  private var shellCanGo: Bool {
+    guard !bursts.drawing else { return false }
+    guard let measure = knownMeasure, let ended = bursts.last?.end else { return true }
+    let since = Date().timeIntervalSince(ended)
+    return since < max(0.5 * measure, Bursts.gap + 0.05) || since > measure + 1
+  }
+
   /// The latest drawings' size: the median of four, so a small redraw among them doesn't count for much.
   private var typicalDrawing: Int? {
     guard !burstSizes.isEmpty else { return nil }
@@ -1915,7 +1928,7 @@ public final class Session {
     /// Whether the analyzer sweeps, as its `status` says (the shell's own, answered at once, cutting nothing), asked
     /// over the live screen in the quiet between drawings: nil when the answer was lost.
     func sweepsNow() throws -> Bool? {
-      _ = try streamUntil(timeout: 2) { !bursts.drawing || bursts.endless() }
+      _ = try streamUntil(timeout: 2) { shellCanGo || bursts.endless() }
       guard !bursts.drawing else { return nil }
       // A command armed meanwhile (not sent: nothing drawn) set aside for it, then made ready again.
       let armed = (sendAtDrawing, liveReply, stream?.expectedEcho)
@@ -2047,7 +2060,7 @@ public final class Session {
         }
       } else {
         // For the shell, answered at once: sent between sweeps' drawings, its reply not among the regions.
-        _ = try streamUntil(timeout: 2) { !bursts.drawing || bursts.endless() }
+        _ = try streamUntil(timeout: 2) { shellCanGo || bursts.endless() }
         if bursts.endless() { return (run, i) }
         liveReply = LiveReply(command: line)
         liveAnswer = nil
