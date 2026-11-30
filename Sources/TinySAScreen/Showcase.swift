@@ -208,9 +208,14 @@
       editor.show(over: parent)
       EditorDemo.drawInFront(editor.window)
       var n = 0
+      // Pictured off the main thread, in order (a picture takes a tenth of a second or more), so that what's played and
+      // dragged goes on at its own pace meanwhile.
+      let picturing = DispatchQueue(label: "showcase pictures")
+      let number = editor.window.windowNumber
       let timer = Timer(timeInterval: 0.2, repeats: true) { _ in
         MainActor.assumeIsolated {
-          save(EditorDemo.picture(of: editor.window), pictures.appendingPathComponent(String(format: "%04d.png", n)))
+          let file = pictures.appendingPathComponent(String(format: "%04d.png", n))
+          picturing.async { _ = EditorDemo.screenCapture(windowNumber: number, to: file) }
           n += 1
         }
       }
@@ -232,6 +237,7 @@
           (2.5, { model.play() }),
           (9, {
             timer.invalidate()
+            picturing.sync {}  // the pictures still being taken
             let size = editor.window.frame.size
             print("Pictured the editor \(n) times, \(Int(size.width)) × \(Int(size.height))")
             exit(0)

@@ -606,11 +606,35 @@
     /// The window as it is on the screen. A program can picture its own windows without being let record the screen;
     /// the call is looked up as the SDK no longer offers it to Swift.
     static func picture(of window: NSWindow) -> CGImage? {
+      // On macOS 27 the app's own pictures of its windows come out blank: `screencapture` (what the window server
+      // shows, SwiftUI's controls and text included) first, where it may picture the screen.
+      if let shot = screenCapture(window) { return shot }
       typealias Create = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
       guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
       let create = unsafeBitCast(symbol, to: Create.self)
       // Just this window, without its shadow, at the display's resolution.
       return create(.null, 1 << 3, UInt32(window.windowNumber), 1 << 0 | 1 << 3)?.takeRetainedValue()
+    }
+
+    /// `window` as `screencapture -l` pictures it, without its shadow; nil where that can't picture the screen.
+    private static func screenCapture(_ window: NSWindow) -> CGImage? {
+      let file = FileManager.default.temporaryDirectory.appendingPathComponent("window-\(UUID().uuidString).png")
+      defer { try? FileManager.default.removeItem(at: file) }
+      guard screenCapture(windowNumber: window.windowNumber, to: file),
+        let source = CGImageSourceCreateWithURL(file as CFURL, nil)
+      else { return nil }
+      return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+
+    /// The window `windowNumber` as `screencapture -l` pictures it, written to `file` as a PNG: off the main thread
+    /// too, as it takes a tenth of a second or more. Whether it was.
+    nonisolated static func screenCapture(windowNumber: Int, to file: URL) -> Bool {
+      let shot = Process()
+      shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+      shot.arguments = ["-x", "-o", "-l\(windowNumber)", file.path]
+      guard (try? shot.run()) != nil else { return false }
+      shot.waitUntilExit()
+      return shot.terminationStatus == 0
     }
   }
 #endif
