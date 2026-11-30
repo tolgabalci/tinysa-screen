@@ -205,7 +205,9 @@ private func fdSet(_ fd: Int32, _ set: inout fd_set) {
 }
 
 public enum PortUsers {
-  /// The other programs that have a file open, by name (lsof), so the window can say who has the tinySA.
+  /// The other programs that have a file open, by name (lsof), so the window can say who has the tinySA. tinySA
+  /// Screen's own command line, using the analyzer with the window closed for a program (a script's session, say), is
+  /// named for that program, as its session is (`commandLine`).
   public static func of(_ path: String) -> [String] {
     let lsof = Process()
     lsof.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
@@ -220,9 +222,97 @@ public enum PortUsers {
     var pid: Int32 = 0
     for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
       if line.hasPrefix("p") { pid = Int32(line.dropFirst()) ?? 0 }
-      if line.hasPrefix("c"), pid != getpid() { names.append(String(line.dropFirst())) }
+      guard line.hasPrefix("c"), pid != getpid() else { continue }
+      let command = String(line.dropFirst())
+      let arguments = command == "tinysa-screen" ? Programs.arguments(of: pid) : nil
+      let parent = { Programs.parent(of: pid).flatMap { Programs.name($0) } }
+      names.append(arguments.flatMap { commandLine(arguments: $0, parent: parent()) } ?? command)
     }
     return names
+  }
+
+  /// tinySA Screen's command line as a port's user, by its arguments: the program it works for, as its session names
+  /// it (its --name, "console" for the console, else the program that ran it, `parent`), "through tinySA Screen's
+  /// command line". Nil for the app itself (no command), or with no name to give.
+  public static func commandLine(arguments: [String], parent: String?) -> String? {
+    guard Programs.asksCommandLine(arguments) else { return nil }
+    let words = Array(arguments.dropFirst())
+    let given = words.firstIndex(of: "--name").flatMap { $0 + 1 < words.count ? words[$0 + 1] : nil }
+    guard let name = given ?? (words.contains("console") ? "console" : parent) else { return nil }
+    return "\(name), through tinySA Screen's command line"
+  }
+}
+
+/// Programs running on the Mac, as the window and the command line name them.
+public enum Programs {
+  /// Whether a run of tinySA Screen's program asks for its command line, by its arguments: anything but those macOS
+  /// (or Xcode) gives an app it opens, "-psn_…", and "-NS…" or "-Apple…" with a value.
+  public static func asksCommandLine(_ arguments: [String]) -> Bool {
+    var words = arguments.dropFirst()[...]
+    while let word = words.first {
+      words = words.dropFirst()
+      if word.hasPrefix("-psn_") { continue }
+      if word.hasPrefix("-NS") || word.hasPrefix("-Apple") {
+        words = words.dropFirst()  // its value
+        continue
+      }
+      return true
+    }
+    return false
+  }
+
+  /// A process's arguments as it was started (its name as run first), or nil when they can't be read.
+  public static func arguments(of pid: Int32) -> [String]? {
+    var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+    var size = 0
+    guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return nil }
+    var buffer = [UInt8](repeating: 0, count: size)
+    guard sysctl(&mib, 3, &buffer, &size, nil, 0) == 0, size > 4 else { return nil }
+    let count = buffer.withUnsafeBytes { $0.load(as: Int32.self) }
+    // After the count: the executable's path, padding, then the arguments, each ending in a 0.
+    var words: [String] = []
+    var i = 4
+    while i < size, buffer[i] != 0 { i += 1 }  // the executable's path
+    while i < size, buffer[i] == 0 { i += 1 }
+    while i < size, words.count < Int(count) {
+      let start = i
+      while i < size, buffer[i] != 0 { i += 1 }
+      words.append(String(decoding: buffer[start..<i], as: UTF8.self))
+      i += 1
+    }
+    return words.isEmpty ? nil : words
+  }
+
+  /// The process that started another (its parent), or nil.
+  public static func parent(of pid: Int32) -> Int32? {
+    var info = kinfo_proc()
+    var size = MemoryLayout<kinfo_proc>.stride
+    var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+    guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0, info.kp_eproc.e_ppid > 0 else { return nil }
+    return info.kp_eproc.e_ppid
+  }
+
+  /// The name a process goes by, as the window names a program: a script's own name when an interpreter or a shell
+  /// runs it (survey.py, not python3), else the program's.
+  public static func name(_ pid: Int32) -> String? { arguments(of: pid).flatMap(name(running:)) }
+
+  /// The same from a process's arguments.
+  public static func name(running words: [String]) -> String? {
+    guard var first = words.first.map({ ($0 as NSString).lastPathComponent }), !first.isEmpty else { return nil }
+    if first.hasPrefix("-") { first.removeFirst() }  // a login shell's "-zsh"
+    let interpreters = ["python", "ruby", "node", "perl", "bash", "zsh", "sh", "osascript", "swift"]
+    let lower = first.lowercased()
+    guard
+      interpreters.contains(where: {
+        lower == $0 || lower.hasPrefix($0) && lower.dropFirst($0.count).allSatisfy { "0123456789.".contains($0) }
+      })
+    else { return first }
+    // A script it runs: its name (`-m module`: the module's); code given with -c: the interpreter's.
+    let arguments = Array(words.dropFirst())
+    if arguments.contains("-c") { return first }
+    if let m = arguments.firstIndex(of: "-m"), m + 1 < arguments.count { return arguments[m + 1] }
+    guard let script = arguments.first(where: { !$0.hasPrefix("-") }) else { return first }
+    return (script as NSString).lastPathComponent
   }
 }
 

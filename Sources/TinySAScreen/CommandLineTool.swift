@@ -28,19 +28,7 @@ enum CommandLineTool {
 
   /// Whether the arguments ask for the command line rather than the app: anything but the arguments macOS (or Xcode)
   /// gives an app it opens, "-psn_…", and "-NS…" or "-Apple…" with a value.
-  static func isAsked(_ arguments: [String]) -> Bool {
-    var args = arguments.dropFirst()[...]
-    while let arg = args.first {
-      args = args.dropFirst()
-      if arg.hasPrefix("-psn_") { continue }
-      if arg.hasPrefix("-NS") || arg.hasPrefix("-Apple") {
-        args = args.dropFirst()  // its value
-        continue
-      }
-      return true
-    }
-    return false
-  }
+  static func isAsked(_ arguments: [String]) -> Bool { Programs.asksCommandLine(arguments) }
 
   /// Runs the command line: the exit status.
   static func run(_ arguments: [String]) -> Int32 {
@@ -718,37 +706,7 @@ enum CommandLineTool {
 
   /// The program that ran this command, as the window names it: a script's own name when an interpreter or a shell
   /// ran it (survey.py, not python3), else the program's.
-  static func parentProgram() -> String? {
-    var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, getppid()]
-    var size = 0
-    guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return nil }
-    var buffer = [UInt8](repeating: 0, count: size)
-    guard sysctl(&mib, 3, &buffer, &size, nil, 0) == 0 else { return nil }
-    let count = buffer.withUnsafeBytes { $0.load(as: Int32.self) }
-    // After the count: the executable's path, padding, then the arguments, each ending in a 0.
-    var words: [String] = []
-    var i = 4
-    while i < size, buffer[i] != 0 { i += 1 }  // the executable's path
-    while i < size, buffer[i] == 0 { i += 1 }
-    while i < size, words.count < Int(count) {
-      let start = i
-      while i < size, buffer[i] != 0 { i += 1 }
-      words.append(String(decoding: buffer[start..<i], as: UTF8.self))
-      i += 1
-    }
-    guard var first = words.first.map({ ($0 as NSString).lastPathComponent }), !first.isEmpty else { return nil }
-    if first.hasPrefix("-") { first.removeFirst() }  // a login shell's "-zsh"
-    let interpreters = ["python", "ruby", "node", "perl", "bash", "zsh", "sh", "osascript", "swift"]
-    let lower = first.lowercased()
-    guard interpreters.contains(where: { lower == $0 || lower.hasPrefix($0) && lower.dropFirst($0.count).allSatisfy { "0123456789.".contains($0) } })
-    else { return first }
-    // A script it runs: its name (`-m module`: the module's); code given with -c: the interpreter's.
-    let arguments = Array(words.dropFirst())
-    if arguments.contains("-c") { return first }
-    if let m = arguments.firstIndex(of: "-m"), m + 1 < arguments.count { return arguments[m + 1] }
-    guard let script = arguments.first(where: { !$0.hasPrefix("-") }) else { return first }
-    return (script as NSString).lastPathComponent
-  }
+  static func parentProgram() -> String? { Programs.name(getppid()) }
 
   /// The exit status for a reply: 0 when it worked, 2 when it was asked wrongly, 3 when asking again later can work
   /// (busy, held, keypad, timeout), else 1.

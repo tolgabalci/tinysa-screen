@@ -5,7 +5,8 @@ an hour of logging. The program sends requests as lines of JSON and reads back r
 JSON. It works the same with the window open or closed:
 - **With the window open:** the session goes through the app. The window names the program and what it's doing, and
   the person at the window comes first.
-- **With the window closed:** the command line keeps the analyzer for the session itself.
+- **With the window closed:** the command line keeps the analyzer for the session itself. A window opened meanwhile
+  says the tinySA is in use by the session's program, through tinySA Screen's command line, until the session ends.
 
 The simplest way in is the command line's `send --stdin`: start it, write requests to its standard input, and read its
 standard output. An AI agent gets the same through the MCP server, as tools ([MCP.md](MCP.md)).
