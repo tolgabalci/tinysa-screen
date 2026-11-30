@@ -188,6 +188,9 @@ line, and the replies to `data`, `frequencies` and `scan` list their numbers in 
 {"command":"rbw","reply":"usage: rbw 0.2..850|auto\n300kHz","value":"300kHz","t0":…,"t1":…}
 ```
 
+A value the analyzer can't take (`rbw 9999`) gets the same usage and value back, and is `refused` (with
+`keepGoing`, on its own reply). So is the usage alone (`data` without a trace's number).
+
 **Quiet access.** A session holding the analyzer can turn the live screen off for its hold:
 
 ```json

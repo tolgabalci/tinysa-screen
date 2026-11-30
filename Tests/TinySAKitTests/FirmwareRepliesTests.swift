@@ -37,4 +37,29 @@ final class FirmwareRepliesTests: XCTestCase {
     XCTAssertEqual(try reply("info").split(whereSeparator: \.isNewline).first, "tinySA ULTRA+ ZS406")
     XCTAssertEqual(try reply("status").trimmingCharacters(in: .whitespacesAndNewlines), "Resumed")
   }
+
+  /// A value v1.4-333 can't take is answered with the command's usage, and for a setting what it's set to, as its
+  /// sources print them: `rbw` above 850 (the same reply as `rbw` alone), `attenuate` with two values, a `calc` it
+  /// doesn't know, `sweep` with four numbers. Each a refusal, as the usage alone is (`data` alone, `data 7`). The
+  /// command alone reading a setting, and a lone "?" asking for the usage, are replies.
+  func testAValueItCantTakeIsRefused() throws {
+    XCTAssertEqual(AnalyzerConsole.refusal(try reply("rbw"), to: "rbw 9999")?.code, .refused, "usage, then value")
+    XCTAssertEqual(
+      AnalyzerConsole.refusal(try reply("rbw"), to: "rbw 9999")?.reason,
+      "The tinySA wants other arguments: usage: rbw 0.2..850|auto", "the usage named, not the value after it")
+    XCTAssertEqual(AnalyzerConsole.refusal(try reply("attenuate"), to: "attenuate 1 2")?.code, .refused)
+    let calc = "usage: calc [{trace#}] off|minh|maxh|maxd|aver4|aver16|aver|quasi|log|lin\r\nOFF\r\n"
+    XCTAssertEqual(AnalyzerConsole.refusal(calc, to: "calc 1 nonsense")?.code, .refused)
+    XCTAssertNil(AnalyzerConsole.refusal(calc, to: "calc"), "calc alone: its usage, then the trace's")
+    let sweep =
+      "usage: sweep {start(Hz)} [stop(Hz)] [points]\r\n\tsweep {normal|precise|fast|noise|go|abort}\r\n"
+      + "\tsweep {start|stop|center|span|cw} {freq(Hz)}\r\n"
+    XCTAssertEqual(AnalyzerConsole.refusal(sweep, to: "sweep 1 2 3 4")?.code, .refused)
+    XCTAssertNil(AnalyzerConsole.refusal(sweep, to: "sweep ?"), "asked for its usage")
+    XCTAssertNil(AnalyzerConsole.refusal(try reply("rbw"), to: "rbw ?"))
+    XCTAssertNil(AnalyzerConsole.refusal(try reply("rbw"), to: "rbw"))
+    XCTAssertEqual(AnalyzerConsole.refusal("usage: data [0-2]\r\n", to: "data")?.code, .refused, "the usage alone")
+    XCTAssertEqual(AnalyzerConsole.refusal("usage: data [0-2]\r\n", to: "data 7")?.code, .refused)
+    XCTAssertNil(Automation.value(of: try reply("rbw"), to: "rbw 9999"), "no value for a refused setting")
+  }
 }

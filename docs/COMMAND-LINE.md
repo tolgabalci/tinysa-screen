@@ -163,6 +163,8 @@ max hold, `data 0` trace 4.
 the Mac's time to the millisecond. Quote each command with its arguments: `send 'marker 1 on' sweep`.
 - It stops at the first command refused. `--keep-going` sends every one, each refusal on its own reply.
 - A setting read back with the command alone (`rbw`, `sweeptime`) gives its `value` without the usage line.
+- A value the analyzer can't take (`rbw 9999`) gets the command's usage back, and that's `refused`. So is the usage
+  alone (`data` without a trace's number). `rbw ?` asks for the usage, and gets it as a reply.
 - The replies to `data`, `frequencies` and `scan` list their numbers too, in order (`values`; for `scan`, `columns`
   says how many a line has).
 - A few commands are never passed on: those that would break tinySA Screen's own use of the console (`refresh`,

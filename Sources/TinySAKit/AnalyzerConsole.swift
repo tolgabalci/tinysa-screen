@@ -89,8 +89,8 @@ public enum AnalyzerConsole {
   ]
 
   /// How the analyzer refused a command, from its reply: nil when it didn't. "keypad active" while a keypad is open
-  /// (firmware v1.4-260 on), "usb disk mode active", "firmware update active", or the command echoed back with "?"
-  /// when it doesn't know it (or its arguments).
+  /// (firmware v1.4-260 on), "usb disk mode active", "firmware update active", the command echoed back with "?" when
+  /// it doesn't know it (or its arguments), or its usage when it can't take what it was given.
   public static func refusal(_ reply: String, to line: String) -> (code: ControlReply.Code, reason: String)? {
     let lower = reply.lowercased()
     if lower.contains("keypad active") { return (.keypad, "A keypad is open on the tinySA: it refuses \"\(line)\"") }
@@ -102,10 +102,19 @@ public enum AnalyzerConsole {
     if lastLine.trimmingCharacters(in: .whitespaces) == "\(word)?" {
       return (.refused, "The tinySA doesn't know \"\(word)\", or not with those arguments")
     }
-    // A setting read back (`rbw`, `sweeptime` without a value) says its usage, then its value: a reply. The usage line
-    // alone is a refusal.
-    let lines = reply.split(whereSeparator: \.isNewline).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-    if lines.count == 1, lower.hasPrefix("usage:") { return (.refused, "The tinySA wants other arguments: \(reply)") }
+    // Its usage: a refusal when the command had arguments (firmware v1.4-333 answers a value it can't take, `rbw 9999`
+    // or `calc 9 maxh`, with its usage and then what it's set to), or when nothing but the usage came back (`data`
+    // alone). A setting read back (the command alone: `rbw`, `sweeptime`) says its usage, then its value: a reply. So
+    // does a lone "?", which asks for the usage.
+    let lines = reply.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+      .filter { !$0.isEmpty }
+    if let usage = lines.first, usage.lowercased().hasPrefix("usage:") {
+      let arguments = line.split(separator: " ").dropFirst()
+      let asksUsage = arguments.count == 1 && arguments.first == "?"
+      if !asksUsage, !arguments.isEmpty || lines.count == 1 {
+        return (.refused, "The tinySA wants other arguments: \(usage)")
+      }
+    }
     return nil
   }
 }
