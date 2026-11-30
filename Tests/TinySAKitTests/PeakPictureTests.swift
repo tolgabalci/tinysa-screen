@@ -260,14 +260,11 @@ final class PeakPictureTests: XCTestCase {
       XCTAssertTrue(colours.contains(Self.cyan))
       XCTAssertTrue(colours.contains(PeakPicture.white), "words")
       XCTAssertLessThanOrEqual(colours.count, 24, "listed \(listed)")
-      // Each peak's tag at its right, a few pixels from its top (listed), or its label right above it (not).
+      // Each peak's tag (listed) or label (not) right above it, nothing at its right.
       for peak in state.peaks where peak.column < 400 {
         let (x, y) = (peak.column * 2 + 1, peak.row * 2 + 1)
-        let near =
-          listed
-          ? (x + 4..<x + 40).contains { pixels[y * 960 + $0] != 0 }
-          : (y - 30..<y - 6).contains { pixels[$0 * 960 + x] != 0 }
-        XCTAssertTrue(near, "listed \(listed), peak \(peak.number)")
+        XCTAssertTrue((y - 30..<y - 6).contains { pixels[$0 * 960 + x] != 0 }, "listed \(listed), peak \(peak.number)")
+        XCTAssertFalse((x + 8..<x + 40).contains { pixels[y * 960 + $0] != 0 }, "listed \(listed), \(peak.number)")
       }
       if let folder = ProcessInfo.processInfo.environment["TINYSA_SCREEN_TEST_PICTURES"] {
         var still = GIF.still(
@@ -277,6 +274,72 @@ final class PeakPictureTests: XCTestCase {
           peaks: state)
         still = Snapshot(width: still.width, height: still.height, pixels: still.pixels)
         let url = URL(fileURLWithPath: folder).appendingPathComponent("peaks-\(listed ? "listed" : "labels").png")
+        let destination = try XCTUnwrap(
+          CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(still.image()), nil)
+        CGImageDestinationFinalize(destination)
+      }
+    }
+  }
+
+  /// With the peaks listed (a box, or the list beside the screen), each number's tag goes where a label would: right
+  /// above its peak and centred on it where there's room, no arrow. Crowded, the tags keep the labels' rules; a peak at
+  /// the graph's top, with no room above it, has its tag by it, inside the graph and off every top.
+  func testNumberTagsGoRightAboveTheirPeaks() throws {
+    var state = try held([(screen(peaks: [(100, 120), (250, 150), (400, 100)]), 0)])
+    for i in state.peaks.indices { state.peaks[i].time = start.addingTimeInterval(Double(i)) }
+    for readouts in [PeakLook.Readouts.box, .numbers] {
+      let picture = PeakPicture(
+        width: 960, height: 640, scale: 2, look: PeakLook(readouts: readouts), locale: us, timeZone: utc)
+      let layout = picture.tagLayout(state)
+      XCTAssertEqual(layout.numbers.sorted(), ["1", "2", "3"])
+      for (place, top) in zip(layout.places, layout.tops) {
+        XCTAssertNil(place.arrowStart, "\(readouts)")
+        XCTAssertEqual(place.rect.midX, top.x, accuracy: 1, "centred on its peak")
+        XCTAssertEqual(
+          place.rect.maxY, top.y - CGFloat(2 * PeakLabels.tagGap), accuracy: 1, "right above it, a tag's gap between")
+      }
+    }
+
+    let picture = PeakPicture(
+      width: 960, height: 640, scale: 2, look: PeakLook(readouts: .box), locale: us, timeZone: utc)
+    func graph(_ state: PeakHold.State) -> CGRect {
+      CGRect(
+        x: state.graph.left * 2, y: state.graph.top * 2, width: (state.graph.right - state.graph.left) * 2,
+        height: (state.graph.bottom - state.graph.top) * 2)
+    }
+    // A crowd: five peaks 4 columns apart.
+    var crowd = try held([(screen(peaks: [(200, 120), (204, 118), (208, 122), (212, 116), (216, 121)]), 0)])
+    XCTAssertGreaterThanOrEqual(crowd.peaks.count, 4, "a crowd")
+    for i in crowd.peaks.indices { crowd.peaks[i].time = start.addingTimeInterval(Double(i)) }
+    let crowded = picture.tagLayout(crowd)
+    XCTAssertEqual(Self.faults(crowded.places, crowded.tops, within: graph(crowd)), [])
+    XCTAssertTrue(crowded.places.contains { $0.arrowStart != nil }, "some moved, with arrows")
+
+    // A peak at the graph's top.
+    var high = try held([(screen(peaks: [(150, 1), (300, 120)]), 0)])
+    for i in high.peaks.indices { high.peaks[i].time = start.addingTimeInterval(Double(i)) }
+    let edge = picture.tagLayout(high)
+    XCTAssertEqual(Self.faults(edge.places, edge.tops, within: graph(high)), [])
+    let top = try XCTUnwrap(high.peaks.firstIndex { $0.column == 150 })
+    let place = edge.places[top]
+    XCTAssertGreaterThanOrEqual(place.rect.minY, 0, "inside the graph")
+    XCTAssertFalse(place.rect.maxY <= edge.tops[top].y - CGFloat(2 * PeakLabels.tagGap), "not above: no room")
+    let reach = place.arrowStart.map { hypot($0.x - edge.tops[top].x, $0.y - edge.tops[top].y) }
+      ?? hypot(place.rect.midX - edge.tops[top].x, place.rect.midY - edge.tops[top].y)
+    XCTAssertLessThan(reach, 120, "by its own peak, not across the graph")
+    if let folder = ProcessInfo.processInfo.environment["TINYSA_SCREEN_TEST_PICTURES"] {
+      for (name, scene, state) in [
+        ("tags-apart", screen(peaks: [(100, 120), (250, 150), (400, 100)]), state),
+        ("tags-crowd", screen(peaks: [(200, 120), (204, 118), (208, 122), (212, 116), (216, 121)]), crowd),
+        ("tags-top-edge", screen(peaks: [(150, 1), (300, 120)]), high),
+      ] {
+        var still = GIF.still(
+          scene, caption: Caption(clock: start),
+          options: GIFOptions(scale: 2, showsDate: false, showsTime: false, peaks: PeakLook(readouts: .box)),
+          peaks: state)
+        still = Snapshot(width: still.width, height: still.height, pixels: still.pixels)
+        let url = URL(fileURLWithPath: folder).appendingPathComponent("\(name).png")
         let destination = try XCTUnwrap(
           CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil))
         CGImageDestinationAddImage(destination, try XCTUnwrap(still.image()), nil)

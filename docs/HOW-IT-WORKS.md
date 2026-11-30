@@ -382,7 +382,11 @@ analyzer cut its sweep short, and a feeding program's pictures are all there is 
   places (`LabelMemory`, by peak number while the peak is within three columns of where it was) are tried first and
   priced 80 lower, so a label stays put unless a new peak needs the room or a clearly better spot opens up. About 7 ms a
   frame in the app as built, 20 at most in a busy RFID inventory. The labels' edges and the arrows are in a colour of
-  their own, orange unless chosen otherwise, so neither is taken for the held line.
+  their own, orange unless chosen otherwise, so neither is taken for the held line. With the peaks listed (in a box, or
+  in the list beside the screen), each peak's number goes in a small tag of the hold's colour, placed the same way:
+  right above its peak where there's room, by the same rules where peaks crowd or the graph's top is too near. A tag
+  keeps 2 of the screen's pixels from its peak, a label 4 (`PeakLabels.tagGap`, `labelGap`), so that a tag beside its
+  peak can sit level with its top, and one at the graph's top finds room by it.
 - **A GIF's hold** (`Clip.peaksReplayed`): the recording's frames replayed through a hold of their own, with one period
   for the whole GIF (the editor's Hold each level: the window's when the recording stopped, unless changed). With New
   peak capture, it starts empty at the GIF's first frame, the frame showing then taken as coming in then; without, it

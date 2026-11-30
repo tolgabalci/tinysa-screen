@@ -27,6 +27,7 @@ enum Preferences {
     static let peakCount = "peakCount"
     static let peakColor = "peakColor"
     static let peakDisplay = "peakDisplay"
+    static let peakListOrder = "peakListOrder"
     static let peakLabelColor = "peakLabelColor"
     static let screenshotPeaks = "screenshotPeaks"
     static let gifPeaks = "gifPeaks"
@@ -159,6 +160,12 @@ enum Preferences {
   /// How the window shows the peak hold's readouts: beside each peak, in a box, or in a list beside the screen.
   static var peakDisplay: PeakDisplay {
     PeakDisplay(rawValue: defaults.string(forKey: Key.peakDisplay) ?? "") ?? .labels
+  }
+
+  /// How the list beside the screen orders its peaks: by time unless the person chose by level.
+  static var peakListOrder: PeakLog.Order {
+    get { PeakLog.Order(rawValue: defaults.string(forKey: Key.peakListOrder) ?? "") ?? .time }
+    set { defaults.set(newValue.rawValue, forKey: Key.peakListOrder) }
   }
 
   /// Screenshots show the peak hold while it's on.

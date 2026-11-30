@@ -70,4 +70,38 @@ final class PeakLogTests: XCTestCase {
     XCTAssertTrue(lines[1].hasSuffix(",-45"), lines[1])
     XCTAssertTrue(lines[2].hasPrefix("2,2001-01-01 12:16:45 AM,921.7"), lines[2])
   }
+
+  /// By time the rows are as they came, the newest last; by level the strongest first, a peak gone included, and of
+  /// two the same, the newer row first. A row whose peak came in higher moves up by level and stays put by time.
+  func testTheListByTimeOrByLevel() {
+    var log = PeakLog()
+    log.update(with: state([peak(1, at: 100, 905, -60, 0), peak(2, at: 300, 920, -40, 1)]))
+    log.update(with: state([peak(1, at: 100, 905, -60, 0), peak(3, at: 200, 912, -50, 2)]))  // 2 gone
+    log.update(
+      with: state([peak(1, at: 100, 905, -60, 0), peak(3, at: 200, 912, -50, 2), peak(4, at: 400, 926, -50, 3)]))
+    XCTAssertEqual(log.entries(in: .time).map(\.number), [1, 2, 3, 4])
+    XCTAssertEqual(log.entries(in: .time), log.entries)
+    XCTAssertEqual(log.entries(in: .level).map(\.number), [2, 4, 3, 1], "−40 (gone), −50 newer, −50, −60")
+    XCTAssertFalse(log.entries(in: .level)[0].held)
+
+    log.update(
+      with: state([peak(1, at: 100, 905, -30, 4), peak(3, at: 200, 912, -50, 2), peak(4, at: 400, 926, -50, 3)]))
+    XCTAssertEqual(log.entries(in: .time).map(\.number), [1, 2, 3, 4], "by time, rows stay where they came")
+    XCTAssertEqual(log.entries(in: .level).map(\.number), [1, 2, 4, 3], "peak 1 came in at −30: first by level")
+    XCTAssertEqual(PeakLog().entries(in: .level), [])
+  }
+
+  /// Save writes the rows in the order the list shows.
+  func testTheCSVFileInTheListsOrder() {
+    var log = PeakLog()
+    log.update(with: state([peak(1, at: 100, 905, -60, 0), peak(2, at: 300, 920, -40, 1)]))
+    func numbers(_ order: PeakLog.Order) -> [String] {
+      log.csv(order: order, timeZone: TimeZone(identifier: "UTC")!).split(separator: "\n").dropFirst()
+        .map { String($0.prefix { $0 != "," }) }
+    }
+    XCTAssertEqual(numbers(.time), ["1", "2"])
+    XCTAssertEqual(numbers(.level), ["2", "1"])
+    let utc = TimeZone(identifier: "UTC")!
+    XCTAssertEqual(log.csv(timeZone: utc), log.csv(order: .time, timeZone: utc), "by time unless told")
+  }
 }

@@ -93,9 +93,10 @@ struct SettingsView: View {
           ForEach(PeakDisplay.allCases) { display in Text(display.name).tag(display.rawValue) }
         }
         .help(
-          "Labels: each peak's time, megahertz and level beside it. Box: each peak numbered, a box with their times, "
-            + "frequencies and levels. List: each peak numbered, and beside the screen every peak since the app "
-            + "started, to save as a CSV file. GIFs and screenshots show the list's peaks as the box.")
+          "Labels: each peak's time, megahertz and level above it. Box: each peak's number above it, and a box with "
+            + "their times, frequencies and levels. List: each peak's number above it, and beside the screen every "
+            + "peak since the app started, by time or by level, to save as a CSV file. GIFs and screenshots show the "
+            + "list's peaks as the box.")
         Picker("Labels and arrows", selection: $peakLabelColor) {
           ForEach(PeakColor.allCases) { color in
             Label {

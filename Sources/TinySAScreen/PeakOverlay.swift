@@ -2,9 +2,10 @@ import AppKit
 import TinySAKit
 
 /// The peak hold, drawn over the analyzer's picture: the held trace as a line in its colour (cyan unless another is
-/// chosen); with the peaks listed, their numbers in tags and their frequencies, levels and times in a box at the top of
-/// the graph, in the corner the analyzer leaves emptier; else beside each peak, when, the megahertz and the level. As
-/// a GIF or a screenshot draws it (`PeakPicture`), the words the same.
+/// chosen); with the peaks listed, their numbers in tags placed as the labels are (right above each peak where there's
+/// room) and their frequencies, levels and times in a box at the top of the graph, in the corner the analyzer leaves
+/// emptier; else above each peak, when, the megahertz and the level. As a GIF or a screenshot draws it
+/// (`PeakPicture`), the words the same.
 @MainActor
 final class PeakOverlay {
   let layer = CALayer()
@@ -23,6 +24,8 @@ final class PeakOverlay {
   var labelColor = PeakColor.orange.color
   /// Where the labels went last frame: a label stays where it was, where it can.
   private let labelMemory = LabelMemory()
+  /// Where the numbers' tags went last frame, the same way.
+  private let tagMemory = LabelMemory()
 
   init() {
     line.fillColor = nil
@@ -80,9 +83,11 @@ final class PeakOverlay {
     if let number = highlighted, let peak = state.peaks.first(where: { $0.number == number }) {
       marks.addSublayer(ring(around: point(peak.column, peak.row), scale: scale))
     }
+    // From the picture's top-down points to the layer's.
+    func inLayer(_ point: CGPoint) -> CGPoint { CGPoint(x: rect.minX + point.x, y: rect.maxY - point.y) }
     guard readouts != .labels else {
       // By each peak (above it, where there's room): when, the megahertz and the level, centred, placed as a GIF
-      // places them (top-down in the picture).
+      // places them.
       let padding = 2 * scale
       let texts = state.peaks.map {
         text($0.label().joined(separator: "\n"), font: font, color: .white, contentsScale: contentsScale, centred: true)
@@ -91,31 +96,11 @@ final class PeakOverlay {
         let size = text.preferredFrameSize()
         return CGSize(width: size.width + 2 * padding, height: size.height + 2 * padding)
       }
-      let tops = state.peaks.map { CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale) }
-      let graph = CGRect(
-        x: CGFloat(state.graph.left) * scale, y: CGFloat(state.graph.top) * scale,
-        width: CGFloat(state.graph.right - state.graph.left) * scale,
-        height: CGFloat(state.graph.bottom - state.graph.top) * scale)
-      // The oldest peak's label first: a newer one gives way, moved clear with an arrow to its peak.
-      let order = state.peaks.indices.sorted {
-        (state.peaks[$0].time ?? .distantPast, state.peaks[$0].number)
-          < (state.peaks[$1].time ?? .distantPast, state.peaks[$1].number)
-      }
-      // The held line, which labels keep off where they can.
-      let trace = state.rows.enumerated().map { i, row -> CGPoint? in
-        row.map { CGPoint(x: (CGFloat(state.graph.left + i) + 0.5) * scale, y: (CGFloat($0) + 0.5) * scale) }
-      }
-      let others = PeakHold.unlabelled(in: state).map {
-        CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale)
-      }
-      let places = PeakLabels.place(
-        sizes, at: tops, order: order, within: graph, gap: 4 * scale, trace: trace,
-        previous: labelMemory.previous(for: state), others: others)
-      labelMemory.remember(places, for: state)
-      // From the picture's top-down points to the layer's.
-      func layer(_ point: CGPoint) -> CGPoint { CGPoint(x: rect.minX + point.x, y: rect.maxY - point.y) }
+      let (tops, places) = place(sizes, for: state, scale: scale, gap: PeakLabels.labelGap, memory: labelMemory)
       for (place, top) in zip(places, tops) {
-        if let start = place.arrowStart { marks.addSublayer(arrow(from: layer(start), to: layer(top), scale: scale)) }
+        if let start = place.arrowStart {
+          marks.addSublayer(arrow(from: inLayer(start), to: inLayer(top), scale: scale))
+        }
       }
       for (text, place) in zip(texts, places) {
         let box = readoutBox(scale: scale, edge: labelColor)
@@ -128,17 +113,24 @@ final class PeakOverlay {
       return
     }
 
-    // Numbered tags at the right of each peak's top (the analyzer centres its own markers above them).
-    for peak in state.peaks {
-      let top = point(peak.column, peak.row)
-      let tag = text("\(peak.number)", font: font, color: .black, contentsScale: contentsScale)
+    // Each peak's number in a tag of the hold's colour, placed as the labels are: right above its peak, centred,
+    // where there's room; else higher with an arrow, aside or below.
+    let tags = state.peaks.map { text("\($0.number)", font: font, color: .black, contentsScale: contentsScale) }
+    let sizes = tags.map { tag in
       let size = tag.preferredFrameSize()
+      return CGSize(width: size.width + 4 * scale, height: size.height)
+    }
+    let (tops, places) = place(sizes, for: state, scale: scale, gap: PeakLabels.tagGap, memory: tagMemory)
+    for (place, top) in zip(places, tops) {
+      if let start = place.arrowStart { marks.addSublayer(arrow(from: inLayer(start), to: inLayer(top), scale: scale)) }
+    }
+    for (tag, place) in zip(tags, places) {
       let box = CALayer()
       box.backgroundColor = color.cgColor
       box.cornerRadius = 2 * scale
-      box.frame = CGRect(
-        x: top.x + 3 * scale, y: top.y - size.height / 2, width: size.width + 4 * scale, height: size.height)
-      tag.frame = CGRect(x: 2 * scale, y: 0, width: size.width, height: size.height)
+      let r = place.rect
+      box.frame = CGRect(x: rect.minX + r.minX, y: rect.maxY - r.maxY, width: r.width, height: r.height)
+      tag.frame = CGRect(x: 2 * scale, y: 0, width: r.width - 4 * scale, height: r.height)
       box.addSublayer(tag)
       marks.addSublayer(box)
     }
@@ -160,6 +152,37 @@ final class PeakOverlay {
     readout.frame = CGRect(x: padding, y: padding, width: size.width, height: size.height)
     box.addSublayer(readout)
     marks.addSublayer(box)
+  }
+
+  /// Where boxes of `sizes` go, one for each of `state`'s peaks, top-down in the picture's points from its top left,
+  /// and the peaks' tops: as `PeakLabels` places labels, `gap` of the screen's pixels from their peaks, the oldest
+  /// peak's first, inside the graph, off the held line and the other tops where they can, each where it was last frame
+  /// unless it must move (`memory`).
+  private func place(
+    _ sizes: [CGSize], for state: PeakHold.State, scale: CGFloat, gap: Int, memory: LabelMemory
+  ) -> (tops: [CGPoint], places: [PeakLabels.Place]) {
+    let tops = state.peaks.map { CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale) }
+    let graph = CGRect(
+      x: CGFloat(state.graph.left) * scale, y: CGFloat(state.graph.top) * scale,
+      width: CGFloat(state.graph.right - state.graph.left) * scale,
+      height: CGFloat(state.graph.bottom - state.graph.top) * scale)
+    // The oldest peak's first: a newer one gives way, moved clear with an arrow to its peak.
+    let order = state.peaks.indices.sorted {
+      (state.peaks[$0].time ?? .distantPast, state.peaks[$0].number)
+        < (state.peaks[$1].time ?? .distantPast, state.peaks[$1].number)
+    }
+    // The held line, which they keep off where they can.
+    let trace = state.rows.enumerated().map { i, row -> CGPoint? in
+      row.map { CGPoint(x: (CGFloat(state.graph.left + i) + 0.5) * scale, y: (CGFloat($0) + 0.5) * scale) }
+    }
+    let others = PeakHold.unlabelled(in: state).map {
+      CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale)
+    }
+    let places = PeakLabels.place(
+      sizes, at: tops, order: order, within: graph, gap: CGFloat(gap) * scale, trace: trace,
+      previous: memory.previous(for: state), others: others)
+    memory.remember(places, for: state)
+    return (tops, places)
   }
 
   /// A ring in the labels' colour around a peak's top, for the list's row the pointer is over.

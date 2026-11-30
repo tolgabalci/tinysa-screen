@@ -16,6 +16,12 @@ import Foundation
 /// better side by side, each with its own short arrow, than one right above and the other's label far off. A label
 /// keeps its spot of last time while that's clear, moving only for a clearly better one or to make room for another.
 public enum PeakLabels {
+  /// The room between a label and its peak right by it, in the screen's pixels: a label's (three lines), and a
+  /// number's tag (one small line), which sits nearer, so that one beside its peak can be level with its top and one at
+  /// the graph's top still finds room by it.
+  public static let labelGap = 4
+  public static let tagGap = 2
+
   public struct Place: Equatable, Sendable {
     public var rect: CGRect
     /// Where its arrow to the peak starts, the middle of its side facing the peak: nil when it's right by its peak

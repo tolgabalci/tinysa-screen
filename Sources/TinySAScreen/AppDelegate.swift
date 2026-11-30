@@ -536,9 +536,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     window.setFrame(window.constrainFrameRect(frame, to: window.screen), display: true)
   }
 
-  /// The list as a CSV file, in the folder GIFs go to.
+  /// The list as a CSV file, in the order it shows, in the folder GIFs go to.
   private func savePeakList() {
-    let csv = peakList.log.csv()
+    let csv = peakList.log.csv(order: peakList.order)
     do {
       let saved = try Preferences.saveFolder.save(for: Date(), extension: "csv") { url in
         try Data(csv.utf8).write(to: url)

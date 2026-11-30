@@ -21,11 +21,28 @@ public struct PeakLog: Sendable {
     public var held: Bool
   }
 
+  /// How the list orders its rows.
+  public enum Order: String, CaseIterable, Sendable {
+    /// As they came: the oldest at the top, the newest at the bottom.
+    case time
+    /// By level: the strongest at the top.
+    case level
+  }
+
+  /// The rows as they came, the newest last.
   public private(set) var entries: [Entry] = []
   /// The hold's period, as its box says it: "Peak hold, last 1:00".
   public private(set) var title = ""
 
   public init() {}
+
+  /// The rows in `order`: as they came, or by level, the strongest first (of two the same, the newer row first).
+  public func entries(in order: Order) -> [Entry] {
+    switch order {
+    case .time: return entries
+    case .level: return entries.sorted { ($0.level, $0.id) > ($1.level, $1.id) }
+    }
+  }
 
   /// The hold as it is now (nil when it's off or starting over) into the list; whether the list changed. While its
   /// labels are being read, the list waits for them.
@@ -72,16 +89,16 @@ public struct PeakLog: Sendable {
     return entries != before || title != beforeTitle
   }
 
-  /// The list as a CSV file for a spreadsheet: a row a peak, its number, the date and time its level came in, to the
-  /// second ("2026-11-28 12:05:31 AM"), its frequency in megahertz and its level in dBm, as the list shows them (with
-  /// a plain minus).
-  public func csv(timeZone: TimeZone = .current) -> String {
+  /// The list as a CSV file for a spreadsheet: a row a peak, in `order` as the list shows it, its number, the date and
+  /// time its level came in, to the second ("2026-11-28 12:05:31 AM"), its frequency in megahertz and its level in
+  /// dBm, as the list shows them (with a plain minus).
+  public func csv(order: Order = .time, timeZone: TimeZone = .current) -> String {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.timeZone = timeZone
     formatter.dateFormat = "yyyy-MM-dd hh:mm:ss a"
     var lines = ["Peak,Time,Frequency (MHz),Level (dBm)"]
-    for entry in entries {
+    for entry in entries(in: order) {
       let level = entry.dBm.replacingOccurrences(of: "\u{2212}", with: "-")
       lines.append("\(entry.number),\(formatter.string(from: entry.time)),\(entry.megahertz),\(level)")
     }

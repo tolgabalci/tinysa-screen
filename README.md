@@ -159,8 +159,8 @@ chooses how they show, and ⌥⌘P turns it on and off:
   moves only to make room for a new peak, or to go back right above its own when there's room again. They keep off the
   held line where they can, and they're edged in orange so they're never mistaken for it (Settings › Peak hold › Labels
   and arrows chooses another colour).
-- **A box over the graph**, which finds itself an empty spot: the hold's period, then each peak by its number on the
-  screen, in the order they came in:
+- **A box over the graph**, which finds itself an empty spot: the hold's period, then each peak by its number, in the
+  order they came in. On the screen each number sits right above its peak, as a label would:
 
   ```
   Peak hold, last 1:00
@@ -168,8 +168,10 @@ chooses how they show, and ⌥⌘P turns it on and off:
   1  11:09:21 PM  911.27 MHz  −55 dBm
   ```
 - **A list beside the screen**: every peak since the app started, a row each with its number, time, frequency and
-  level, newest at the bottom. A peak no longer held stays, grayed. Point at a row and its peak gets a ring on the
-  screen. **Save** writes the list as a CSV file for a spreadsheet.
+  level, its number right above its peak on the screen. The clock at the list's top orders it by time, the newest at
+  the bottom and followed as they come; **dBm** orders it by level, the strongest at the top. A peak no longer held
+  stays, grayed. Point at a row and its peak gets a ring on the screen. **Save** writes the list in the order shown,
+  as a CSV file for a spreadsheet.
 - **The tinySA's own markers**: the analyzer's markers on its highest peaks, with their readouts in green at the top of
   its screen, just as on the analyzer itself, and tinySA Screen's peaks off. Choosing any of the others turns the
   analyzer's markers off again, so the two never show at once, and the menu always says which is on. Turn markers on at

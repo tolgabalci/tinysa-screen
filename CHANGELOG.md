@@ -6,6 +6,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ### In the window
 
+- With Peaks as a box or as a list beside the screen, each peak's number sits right above its peak, centred, where
+  there's room (it sat at the peak's right), and follows the labels' rules where peaks crowd: higher with an arrow, or
+  aside. A peak at the graph's top has its number beside it. Screenshots and GIFs show them the same way.
+- The list beside the screen orders its peaks by time (the clock at its top: the oldest at the top, the newest at the
+  bottom and followed as they come) or by level (**dBm**: the strongest at the top). Choosing one scrolls to where it
+  starts, and the choice is kept. **Save** writes the list in the order shown.
 - A GIF that plays faster than it happened says so: "20×" under the screen, left of the date (clear of the bar and of
   END OF RECORDING), or, with nothing under the screen, in the graph's top right corner. **Show the speed** in the
   editor (and Settings) turns it off; it's on unless you do.

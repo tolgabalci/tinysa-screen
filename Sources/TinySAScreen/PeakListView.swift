@@ -2,10 +2,15 @@ import AppKit
 import SwiftUI
 import TinySAKit
 
-/// The peaks beside the screen: every peak the hold has had since the app started, a row each, newest at the bottom.
+/// The peaks beside the screen: every peak the hold has had since the app started, a row each, by time (newest at the
+/// bottom) or by level (strongest at the top).
 @MainActor
 final class PeakList: ObservableObject {
   @Published private(set) var log = PeakLog()
+  /// How the rows are ordered, kept in the settings.
+  @Published var order = Preferences.peakListOrder {
+    didSet { Preferences.peakListOrder = order }
+  }
   /// The peak to ring on the screen, by its number: the row the pointer is over, while that peak is held; nil when
   /// it's over none.
   var onHover: (Int?) -> Void = { _ in }
@@ -18,11 +23,13 @@ final class PeakList: ObservableObject {
   }
 }
 
-/// The list as the window shows it, at the screen's right: the hold's period and Save at its top, then a row a peak,
+/// The list as the window shows it, at the screen's right: Save and the hold's period at its top, with the order (by
+/// time, the oldest at the top and the newest at the bottom, or by level, the strongest at the top), then a row a peak,
 /// its number (on the screen too), when its level came in, its frequency to as many decimals as the graph resolves,
-/// and its level; a peak no longer held greyed. It follows the newest row as they come, unless the pointer is over it
-/// (so a row being read doesn't move away), and scrolls. The pointer over a held peak's row rings the peak on the
-/// screen.
+/// and its level; a peak no longer held greyed. By time it follows the newest row as they come, unless the pointer is
+/// over it (so a row being read doesn't move away); by level it stays where it is. Choosing an order scrolls to where
+/// it starts: the newest row at the bottom, or the strongest at the top. The pointer over a held peak's row rings the
+/// peak on the screen.
 struct PeakListView: View {
   @ObservedObject var list: PeakList
   @State private var pointerOver = false
@@ -33,12 +40,13 @@ struct PeakListView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      header
+      VStack(alignment: .leading, spacing: 6) {
+        titleLine
+        orderLine
+      }
+      .padding(10)
       Divider()
-      row(["#", "Time", "MHz", "dBm"])
-        .font(.callout.weight(.semibold))
-        .foregroundStyle(.secondary)
-        .padding(.vertical, 5)
+      columnHeads
       Divider()
       rows
     }
@@ -46,14 +54,9 @@ struct PeakListView: View {
     .background(Color(nsColor: .windowBackgroundColor))
   }
 
-  private var header: some View {
+  private var titleLine: some View {
     HStack(alignment: .center, spacing: 8) {
-      VStack(alignment: .leading, spacing: 2) {
-        Text("Peaks").font(.headline)
-        Text(list.log.title.isEmpty ? "Peak hold" : list.log.title)
-          .font(.callout)
-          .foregroundStyle(.secondary)
-      }
+      Text("Peaks").font(.headline)
       Spacer()
       Button {
         list.onSave()
@@ -61,29 +64,101 @@ struct PeakListView: View {
         Label("Save", systemImage: "square.and.arrow.down")
       }
       .disabled(list.log.entries.isEmpty)
-      .help("Save the list as a CSV file (number, date and time, MHz, dBm), to the folder GIFs go to")
+      .help(
+        "Save the list as a CSV file (number, date and time, MHz, dBm) in the order shown, to the folder GIFs go to")
     }
-    .padding(10)
+  }
+
+  /// The hold's period, and the order. (Drawn by SwiftUI alone, like the column heads and the rows, so a test can
+  /// picture them without a window.)
+  var orderLine: some View {
+    HStack(alignment: .center, spacing: 8) {
+      Text(list.log.title.isEmpty ? "Peak hold" : list.log.title)
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+      Spacer(minLength: 8)
+      orderButtons
+    }
+  }
+
+  var columnHeads: some View {
+    row(["#", "Time", "MHz", "dBm"])
+      .font(.callout.weight(.semibold))
+      .foregroundStyle(.secondary)
+      .padding(.vertical, 5)
+  }
+
+  /// The two orders as small buttons side by side, the chosen one lit: a clock (by time) and dBm (by level).
+  private var orderButtons: some View {
+    HStack(spacing: 2) {
+      orderButton(.time, help: "By time: the oldest peak at the top, the newest at the bottom") {
+        Image(systemName: "clock")
+      }
+      orderButton(.level, help: "By level: the strongest peak at the top") {
+        Text("dBm")
+      }
+    }
+    .padding(2)
+    .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
+  }
+
+  private func orderButton<Face: View>(
+    _ order: PeakLog.Order, help: String, @ViewBuilder face: () -> Face
+  ) -> some View {
+    let chosen = list.order == order
+    return Button {
+      list.order = order
+    } label: {
+      face()
+        .font(.system(size: 11, weight: .semibold))
+        .frame(minWidth: 26, minHeight: 18)
+        .padding(.horizontal, 3)
+        .foregroundStyle(chosen ? Color.primary : Color.secondary)
+        .background(RoundedRectangle(cornerRadius: 4).fill(chosen ? Color.accentColor.opacity(0.3) : Color.clear))
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .help(help)
+    .accessibilityLabel(order == .time ? "Order by time" : "Order by level")
+    .accessibilityAddTraits(chosen ? .isSelected : [])
+  }
+
+  /// A row a peak, in the list's order.
+  var rowsInOrder: some View {
+    LazyVStack(spacing: 0) {
+      ForEach(list.log.entries(in: list.order)) { entry in
+        peakRow(entry).id(entry.id)
+      }
+    }
+    .padding(.vertical, 2)
   }
 
   private var rows: some View {
     ScrollViewReader { scroller in
       ScrollView {
-        LazyVStack(spacing: 0) {
-          ForEach(list.log.entries) { entry in
-            peakRow(entry).id(entry.id)
-          }
-        }
-        .padding(.vertical, 2)
+        rowsInOrder
       }
       .onHover { pointerOver = $0 }
-      .onAppear {
-        if let last = list.log.entries.last { scroller.scrollTo(last.id, anchor: .bottom) }
+      .onAppear { scrollToWhereTheOrderStarts(scroller) }
+      .onChange(of: list.order) { _ in
+        // Once the rows are in their new order.
+        DispatchQueue.main.async { scrollToWhereTheOrderStarts(scroller) }
       }
       .onChange(of: list.log.entries.count) { _ in
-        guard !pointerOver, let last = list.log.entries.last else { return }
+        guard list.order == .time, !pointerOver, let last = list.log.entries.last else { return }
         withAnimation(.easeOut(duration: 0.2)) { scroller.scrollTo(last.id, anchor: .bottom) }
       }
+    }
+  }
+
+  /// By time, to the newest row at the bottom; by level, to the strongest at the top.
+  private func scrollToWhereTheOrderStarts(_ scroller: ScrollViewProxy) {
+    switch list.order {
+    case .time:
+      if let last = list.log.entries.last { scroller.scrollTo(last.id, anchor: .bottom) }
+    case .level:
+      if let first = list.log.entries(in: .level).first { scroller.scrollTo(first.id, anchor: .top) }
     }
   }
 

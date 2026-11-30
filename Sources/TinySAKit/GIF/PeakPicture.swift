@@ -118,9 +118,10 @@ extension PeakHold {
 
 /// The peak hold drawn into a picture of the screen (a GIF's frames, a screenshot), as the window draws it over the
 /// screen: the held trace, a line in the hold's colour edged in black; with the peaks listed, each high peak's number
-/// in a tag of that colour and the readouts in a black box edged in it, where the window puts them; else beside each
-/// peak, when, the megahertz and the level in a black box edged in it. In few colours, its edges crisp and its words in
-/// eight shades over their tags and boxes, so a GIF keeps every colour exact.
+/// in a tag of that colour, placed as the labels are (right above its peak where there's room), and the readouts in a
+/// black box edged in it, where the window puts them; else above each peak, when, the megahertz and the level in a
+/// black box edged in the labels' colour. In few colours, its edges crisp and its words in eight shades over their
+/// tags and boxes, so a GIF keeps every colour exact.
 struct PeakPicture {
   let width: Int
   let height: Int
@@ -162,15 +163,7 @@ struct PeakPicture {
     drawLine(state, into: &pixels)
     switch look.readouts {
     case .box, .numbers:
-      for peak in state.peaks {
-        let top = center(peak.column, peak.row)
-        let number = "\(peak.number)"
-        let box = (
-          x: top.x + 3 * scale, y: top.y - lineHeight / 2, width: measure(number) + 4 * scale, height: lineHeight
-        )
-        fill(box, color, into: &pixels)
-        write(number, x: box.x + 2 * scale, y: box.y, ink: Self.black, over: color, into: &pixels)
-      }
+      drawTags(state, memory: memory, into: &pixels)
       if look.readouts == .box { drawReadouts(state, into: &pixels) }
     case .labels:
       drawLabels(state, memory: memory, into: &pixels)
@@ -240,6 +233,31 @@ struct PeakPicture {
     }
   }
 
+  /// Each peak's number in a tag of the hold's colour, placed as the labels are: right above its peak, centred, where
+  /// there's room; else higher with an arrow, aside or below.
+  private func drawTags(_ state: PeakHold.State, memory: LabelMemory?, into pixels: inout [UInt32]) {
+    let layout = tagLayout(state, memory: memory)
+    for (place, top) in zip(layout.places, layout.tops) {
+      if let start = place.arrowStart { drawArrow((start, top), into: &pixels) }
+    }
+    for (number, place) in zip(layout.numbers, layout.places) {
+      let rect = place.rect
+      let box = (x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), height: Int(rect.height))
+      fill(box, color, into: &pixels)
+      write(number, x: box.x + (box.width - measure(number)) / 2, y: box.y, ink: Self.black, over: color, into: &pixels)
+    }
+  }
+
+  /// The peaks' numbers, their peaks' tops and where their tags go, in the picture's pixels.
+  func tagLayout(
+    _ state: PeakHold.State, memory: LabelMemory? = nil
+  ) -> (numbers: [String], tops: [CGPoint], places: [PeakLabels.Place]) {
+    let numbers = state.peaks.map { "\($0.number)" }
+    let sizes = numbers.map { CGSize(width: measure($0) + 4 * scale, height: lineHeight) }
+    let (tops, places) = place(sizes, for: state, gap: PeakLabels.tagGap, memory: memory)
+    return (numbers, tops, places)
+  }
+
   /// The peaks' labels, their words, their peaks' tops and where they go, in the picture's pixels.
   func labelLayout(
     _ state: PeakHold.State, memory: LabelMemory? = nil
@@ -250,6 +268,17 @@ struct PeakPicture {
       CGSize(
         width: (lines.map(measure).max() ?? 0) + 2 * padding, height: lines.count * lineHeight + 2 * padding)
     }
+    let (tops, places) = place(sizes, for: state, gap: PeakLabels.labelGap, memory: memory)
+    return (labels, tops, places, padding)
+  }
+
+  /// Where boxes of `sizes` go, one for each of `state`'s peaks, in the picture's pixels, and the peaks' tops: as
+  /// `PeakLabels` places labels, `gap` of the screen's pixels from their peaks, the oldest peak's first, inside the
+  /// graph, off the held line and the other tops where they can, each where it went in the picture before unless it
+  /// must move (`memory`).
+  private func place(
+    _ sizes: [CGSize], for state: PeakHold.State, gap: Int, memory: LabelMemory?
+  ) -> (tops: [CGPoint], places: [PeakLabels.Place]) {
     let tops = state.peaks.map { peak in
       let top = center(peak.column, peak.row)
       return CGPoint(x: top.x, y: top.y)
@@ -272,10 +301,10 @@ struct PeakPicture {
       return CGPoint(x: top.x, y: top.y)
     }
     let places = PeakLabels.place(
-      sizes, at: tops, order: order, within: graph, gap: CGFloat(4 * scale), trace: trace,
+      sizes, at: tops, order: order, within: graph, gap: CGFloat(gap * scale), trace: trace,
       previous: memory?.previous(for: state) ?? [], others: others)
     memory?.remember(places, for: state)
-    return (labels, tops, places, padding)
+    return (tops, places)
   }
 
   /// A line in the labels' colour from a label to its peak's top, its head there.
