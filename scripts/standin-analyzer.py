@@ -18,6 +18,9 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
 - Each sweep draws the next part of the recorded screen, then a small square in its graph coloured by the sweep's
   number, so the screen changes every sweep (a GIF frame each).
 - SIGUSR1 presses PAUSE on its own screen (a pause the program doesn't know about), and again to sweep.
+- --shred-echo: while it draws, each character the shell echoes lands between two pieces of the drawing (one a
+  piece), as the analyzer's USB output, kept full by a big drawing (a waterfall), takes the shell's characters one at
+  a time between the sweep thread's writes: an echo in pieces inside regions.
 - --stale-every N: every Nth sweep's drawing begins with a small region and a pseudo-terminal's worth of the drawing
   behind it at once (1 KB), as a reader that fell behind finds a drawing; with TINYSA_SCREEN_STALE_BYTES lowered, a
   debug build takes that drawing for too late to send a read with.
@@ -77,6 +80,7 @@ def main() -> None:
     parser.add_argument('--rate', type=float, default=150_000)
     parser.add_argument('--burst', type=int, default=30_000, help='bytes a sweep draws')
     parser.add_argument('--stale-every', type=int, default=0)
+    parser.add_argument('--shred-echo', action='store_true')
     args = parser.parse_args()
 
     recorded = zlib.decompress(open(os.path.join(fixtures, 'stream.bin.deflate'), 'rb').read(), -15)
@@ -118,9 +122,19 @@ def main() -> None:
              'waitscan': 0, 'levels_from': None}
     out = bytearray()
     line = bytearray()
+    shredded = bytearray()  # echoed characters waiting for the drawing's next piece (--shred-echo)
 
     def write(data: bytes) -> None:
         out.extend(data)
+
+    def echo(data: bytes) -> None:
+        """The shell's echo of what came in: at once, or while a drawing goes on (--shred-echo), a character between
+        each two of its pieces."""
+        if args.shred_echo and state['mode'] in ('drawing', 'redrawing') and state['draw']:
+            shredded.extend(data)
+        else:
+            write(bytes(shredded) + data)
+            shredded.clear()
 
     def level(sweep: int) -> str:
         return f'{-(50 + sweep % 40):.6e}'
@@ -256,13 +270,13 @@ def main() -> None:
                 time.sleep(0.005)  # nobody has the device open: nothing comes
             for byte in data or b'':
                 if byte == 0x0D:
-                    write(b'\r\n')
+                    echo(b'\r\n')
                     text = line.decode(errors='replace')
                     line.clear()
                     take(text)
                 elif byte >= 0x20:
                     line.append(byte)
-                    write(bytes([byte]))  # echoed at once, wherever the stream is
+                    echo(bytes([byte]))  # echoed at once, wherever the stream is
         now = time.time()
         # The sweep: measuring, then drawn.
         sweeping = not state['paused'] or state['waitscan'] > 0
@@ -290,6 +304,12 @@ def main() -> None:
             if state['draw'] and budget > 0 and len(out) < PTY_BUFFER:
                 chunk, state['draw'] = state['draw'][:budget], state['draw'][budget:]
                 write(chunk)
+                if shredded:  # the shell's next character, between this piece and the next
+                    write(bytes(shredded[:1]))
+                    del shredded[:1]
+            if shredded and not state['draw']:
+                write(bytes(shredded))  # the drawing over: the rest of the echo at once
+                shredded.clear()
             if not state['draw'] and not out:  # its last byte taken: the drawing's over
                 if state['mode'] == 'drawing':
                     note(event='drawn', n=state['sweep'], drawn_to=round(now, 4))

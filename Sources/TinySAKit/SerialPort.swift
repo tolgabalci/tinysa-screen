@@ -113,6 +113,9 @@ public final class SerialPort {
   public var isOpen: Bool { fd >= 0 }
 
   public func close() {
+    #if DEBUG
+      ByteLog.shared?.save()
+    #endif
     if fd >= 0 {
       Darwin.close(fd)
       fd = -1
@@ -121,6 +124,9 @@ public final class SerialPort {
 
   /// Writes all of `text`: a device that takes nothing for 2 s counts as gone.
   public func write(_ text: String) throws {
+    #if DEBUG
+      ByteLog.shared?.add(Array(text.utf8), out: true)
+    #endif
     var bytes = Array(text.utf8)[...]
     let deadline = Date() + 2
     while !bytes.isEmpty {
@@ -154,6 +160,9 @@ public final class SerialPort {
       if errno == EAGAIN || errno == EINTR { return [] }
       throw Self.failure(errno)
     }
+    #if DEBUG
+      ByteLog.shared?.add(Array(scratch[0..<n]), out: false)
+    #endif
     return Array(scratch[0..<n])
   }
 
@@ -216,3 +225,52 @@ public enum PortUsers {
     return names
   }
 }
+
+#if DEBUG
+  /// Every byte read from the analyzer and written to it, with its time, when TINYSA_SCREEN_BYTE_LOG names a file: kept
+  /// in memory and written as the port closes, so logging doesn't change the timing. How the analyzer's shell output
+  /// and its live screen interleave, for the stand-in analyzer (scripts/standin-analyzer.py) to copy. A JSON line
+  /// each: {"t": seconds since 1970, "in" or "out": the bytes in hex}. Debug builds only.
+  final class ByteLog: @unchecked Sendable {
+    static let shared: ByteLog? = ProcessInfo.processInfo.environment["TINYSA_SCREEN_BYTE_LOG"].map(ByteLog.init)
+
+    private let path: String
+    private let lock = NSLock()
+    private var entries: [(t: Double, out: Bool, bytes: [UInt8])] = []
+
+    init(path: String) {
+      self.path = path
+    }
+
+    func add(_ bytes: [UInt8], out: Bool) {
+      let now = Date().timeIntervalSince1970
+      lock.locked { entries.append((now, out, bytes)) }
+    }
+
+    /// What's kept so far, added to the file.
+    func save() {
+      let taken = lock.locked { () -> [(t: Double, out: Bool, bytes: [UInt8])] in
+        defer { entries.removeAll() }
+        return entries
+      }
+      guard !taken.isEmpty else { return }
+      let digits = Array("0123456789abcdef".utf8)
+      var text: [UInt8] = []
+      for entry in taken {
+        text += Array("{\"t\":\(String(format: "%.6f", entry.t)),\"\(entry.out ? "out" : "in")\":\"".utf8)
+        for byte in entry.bytes {
+          text.append(digits[Int(byte >> 4)])
+          text.append(digits[Int(byte & 15)])
+        }
+        text += Array("\"}\n".utf8)
+      }
+      if !FileManager.default.fileExists(atPath: path) {
+        FileManager.default.createFile(atPath: path, contents: nil)
+      }
+      guard let file = FileHandle(forWritingAtPath: path) else { return }
+      file.seekToEndOfFile()
+      file.write(Data(text))
+      try? file.close()
+    }
+  }
+#endif

@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import os
 
 /// What the window shows besides the picture.
 public struct Status: Equatable, Sendable {
@@ -408,17 +409,24 @@ public final class Session {
   /// drawing before ended) and ended (its own drawing began).
   private var sendAtDrawing: (line: String, after: Int)?
   private var sentWith: (sweep: Int, began: Date?, ended: Date?)?
-  /// Bytes read with a drawing's first region, or waiting behind them, past which it's too old to send with: the
-  /// drawing may be over (the stream comes at about 150 KB a second; a sweep's drawing takes a good part of a second).
-  static let staleBytes: Int = {
-    #if DEBUG
-      // Checks with the stand-in analyzer, whose pseudo-terminal holds only 1 KB: lower, so a drawing can come in too
-      // late to send with (scripts/standin-analyzer.py --stale-every).
-      if let bytes = ProcessInfo.processInfo.environment["TINYSA_SCREEN_STALE_BYTES"].flatMap(Int.init) { return bytes }
-    #endif
-    return 16 << 10
-  }()
+  /// When the live screen was last started (`refresh on`, a whole capture just before it): a sweep began then, the
+  /// capture having broken off the one under way, so a sweep with no drawing seen before it began then.
+  private var streamStartedAt: Date?
+  /// Before a few drawings have been seen: bytes behind a drawing's first region past which it may be over.
+  static let staleBytes = 16 << 10
+  #if DEBUG
+    /// Checks with the stand-in analyzer, whose pseudo-terminal holds only 1 KB: bytes read with a drawing's first
+    /// region and behind it past which it's taken for too late (scripts/standin-analyzer.py --stale-every).
+    static let staleBytesForTests = ProcessInfo.processInfo.environment["TINYSA_SCREEN_STALE_BYTES"].flatMap(Int.init)
+  #endif
   private var chunkBytes = 0
+  /// The graph regions' bytes of the drawing under way, and of the latest drawings (much the same size each sweep:
+  /// the trace, a waterfall's scroll): how much of a drawing is still to come when a read is due to go with it.
+  private var burstBytes = 0
+  private var burstSizes: [Int] = []
+  /// A drawing taken for too late to send a read with, logged once a job.
+  private var lateLogged = false
+  private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "live console")
   private var lastPicture = Date.distantPast
   /// Live wanted now: asked for, and the analyzer not paused by a program, nor its holder having asked for quiet.
   private var liveNow: Bool { lock.locked { wantsLive && !quietAsked } && !analyzerPaused }
@@ -779,7 +787,7 @@ public final class Session {
   private func draw<Bytes: Sequence>(_ bytes: Bytes) where Bytes.Element == UInt8 {
     guard let screen else { return }
     chunkBytes = bytes.underestimatedCount
-    stream?.feed(bytes) { event in
+    stream?.feed(bytes) { event, unparsed in
       if case let .text(text) = event {
         // A program's command sent over the live screen: its reply.
         if var reply = liveReply, liveAnswer == nil {
@@ -799,14 +807,29 @@ public final class Session {
         if x + width > graphLeft {
           let (ended, before) = (bursts.last, bursts.started)
           bursts.region(at: Date())  // the graph's: a sweep drawn
-          if bursts.started > before { lock.locked { sweepCount += 1 } }
-          // The first region of a drawing after the one wanted, fresh: the whole drawing still to come.
-          if let pending = sendAtDrawing, bursts.started > before, bursts.started > pending.after,
-            chunkBytes + (port?.waiting() ?? 0) < Self.staleBytes, let port
-          {
-            sendAtDrawing = nil
-            if (try? port.write(pending.line + "\r")) != nil {
-              sentWith = (bursts.started, bursts.last?.end ?? ended?.end, bursts.drawingSince)
+          if bursts.started > before {
+            lock.locked { sweepCount += 1 }
+            if burstBytes > 0 { burstSizes = Array((burstSizes + [burstBytes]).suffix(4)) }
+            burstBytes = 0
+          }
+          burstBytes += Self.headerBytes + Self.promptBytes + Self.pixelBytes(event)
+          // The first region of a drawing after the one wanted, the drawing still going on: sent now.
+          if let pending = sendAtDrawing, bursts.started > before, bursts.started > pending.after, let port {
+            let behind = unparsed + port.waiting()
+            if inTime(behind: behind) {
+              sendAtDrawing = nil
+              if (try? port.write(pending.line + "\r")) != nil {
+                // The sweep it goes with began as the drawing before ended, or when the live screen started, if
+                // that came later (no drawing seen since).
+                let drawingBefore = bursts.last?.end ?? ended?.end
+                let began = [drawingBefore, streamStartedAt].compactMap { $0 }.max()
+                sentWith = (bursts.started, began, bursts.drawingSince)
+              }
+            } else if !lateLogged {
+              lateLogged = true
+              Self.log.notice(
+                "\(pending.line, privacy: .public) waits for the next drawing: \(behind) bytes behind this one's first region, drawings of \(self.burstSizes.min() ?? 0) bytes"
+              )
             }
           }
         }
@@ -815,6 +838,41 @@ public final class Session {
       screen.apply(event)
       changed()
     }
+  }
+
+  static let headerBytes = 14
+  static let promptBytes = 4
+  static func pixelBytes(_ event: ScreenStream.Event) -> Int {
+    switch event {
+    case .fill: return 2
+    case let .bulk(_, _, width, height, _): return width * height * 2
+    case .text: return 0
+    }
+  }
+
+  /// Whether a read sent now, at a drawing's first region with `behind` bytes of the stream not parsed yet, reaches
+  /// the analyzer while it still draws: the latest drawings say how much is to come (the smallest of four, less this
+  /// region and what's behind it), with room for the read to get there; before they're known, under 16 KB behind.
+  private func inTime(behind: Int) -> Bool {
+    #if DEBUG
+      if let test = Self.staleBytesForTests { return chunkBytes + (port?.waiting() ?? 0) < test }
+    #endif
+    guard let smallest = burstSizes.min() else { return behind < Self.staleBytes }
+    return smallest - burstBytes - behind > 2048 + smallest / 20
+  }
+
+  /// How long a read sent with a drawing waits for its reply: a few sweeps' time (its drawing over, the reply sent).
+  static func replyWait(_ sweep: TimeInterval?) -> TimeInterval { max(3, 3 * (sweep ?? 1.5)) }
+
+  /// Text for a log line: its first 300 characters, returns and newlines shown.
+  static func shown(_ text: String) -> String {
+    String(text.prefix(300)).replacingOccurrences(of: "\r", with: "\\r").replacingOccurrences(of: "\n", with: "\\n")
+  }
+
+  /// The drawings' sizes learned afresh: another span or layout, or the live screen started again.
+  private func drawingsChanged() {
+    burstSizes.removeAll()
+    burstBytes = 0
   }
 
   /// The screen changed: the window shows it soon, and a frame is taken once the sweep is drawn.
@@ -1026,7 +1084,10 @@ public final class Session {
     // the analyzer redraw (a span change: all of it), its prompt lost among the regions, so a job with one goes the
     // paused way, the live screen paused around it.
     let reads = lines.allSatisfy { AnalyzerConsole.onlyReads($0) || AnalyzerConsole.waitsForSweeps($0) }
-    if !reads { bursts.settingsChanged() }  // a sweep's time learned afresh: a setting may change it
+    if !reads {  // a sweep's time and its drawing's size learned afresh: a setting may change them
+      bursts.settingsChanged()
+      drawingsChanged()
+    }
     if mode == .quiet, liveNow, reads { try goLive() }  // the live screen back first, for its sweeps to be watched
     if mode == .stream, liveNow, reads {
       if streamOff { try resumeStream() }  // held off after a job the paused way: sweeps are watched on it
@@ -1153,6 +1214,7 @@ public final class Session {
       liveReply = LiveReply(command: line)
       liveAnswer = nil
       stream?.expectedEcho = Array((line + "\r\n").utf8)  // echoed at once, maybe in the middle of a region
+      stream?.expectsPrompt = true  // and its prompt after the reply, the shell's, maybe in a region too
       sentWith = nil
       sendAtDrawing = (line, after)
     }
@@ -1162,6 +1224,7 @@ public final class Session {
       liveReply = nil
       liveAnswer = nil
       stream?.expectedEcho = nil
+      stream?.expectsPrompt = false
     }
     // However the job ends (a lost reply, the analyzer gone): nothing left to go with a drawing after it.
     defer { disarm() }
@@ -1253,20 +1316,40 @@ public final class Session {
         // whole. None begun in time: the rest the paused way, this one sent there.
         if armedAhead != i { arm(line, after: reads ? readAfter : bursts.started - 1) }
         armedAhead = nil
-        guard try waitSweeping(timeout: 30, since: t0, { sentWith != nil }) else {
-          disarm()
-          return (run, i)
+        lateLogged = false
+        var tries = 0
+        while true {
+          guard try waitSweeping(timeout: 30, since: Date(), { sentWith != nil }) else {
+            disarm()
+            return (run, i)
+          }
+          with = sentWith
+          // Its reply comes once the drawing it went with is over: within a few sweeps' time, or it was lost among
+          // the regions. Then once more with the next drawing (the analyzer read it, and reads it again, cutting
+          // nothing), and after that the paused way.
+          if try streamUntil(timeout: Self.replyWait(bursts.sweepTime), { liveAnswer != nil }) { break }
+          tries += 1
+          Self.log.notice(
+            "No reply to \(line, privacy: .public) over the live screen (try \(tries), sent with sweep \(with?.sweep ?? -1)): its echo \(self.stream?.expectedEcho == nil ? "seen" : "not seen", privacy: .public), \(self.stream?.piecesTaken ?? 0) regions put back whole, \(self.stream?.skipped ?? 0) bytes skipped; text since: \(Self.shown(self.liveReply?.received ?? ""), privacy: .public)"
+          )
+          guard tries < 2, let sweep = with?.sweep else {
+            disarm()
+            return (run, i)
+          }
+          arm(line, after: sweep)
         }
-        with = sentWith
       } else {
         // For the shell, answered at once: sent between sweeps' drawings, its reply not among the regions.
         _ = try streamUntil(timeout: 2) { !bursts.drawing || bursts.endless() }
         if bursts.endless() { return (run, i) }
         liveReply = LiveReply(command: line)
         liveAnswer = nil
+        // A drawing beginning as it's sent may get its echo, in pieces even, and the prompt after its reply.
+        stream?.expectedEcho = Array((line + "\r\n").utf8)
+        stream?.expectsPrompt = true
         try port.write(line + "\r")
       }
-      let answered = try streamUntil(timeout: AnalyzerConsole.timeout(for: line)) { liveAnswer != nil }
+      let answered = try liveAnswer != nil || streamUntil(timeout: AnalyzerConsole.timeout(for: line)) { liveAnswer != nil }
       let reply = liveAnswer
       disarm()
       guard answered, let reply else { return (run, i) }
@@ -1413,6 +1496,7 @@ public final class Session {
     var after = before
     if let target, !target.matches(before) {
       bursts.settingsChanged()
+      drawingsChanged()
       for line in target.commands(from: before) { _ = try command(line) }
       after = try readSweep()
     }
@@ -1438,6 +1522,8 @@ public final class Session {
   private func startStream() throws -> Bool {
     guard let port, let screen else { return false }
     pending.removeAll()
+    drawingsChanged()
+    streamStartedAt = Date()
     try port.write("refresh on\r")
     if streamWorks != true {
       let reply = try readFor(0.3)

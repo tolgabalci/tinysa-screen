@@ -168,3 +168,153 @@ extension ScreenStreamTests {
     XCTAssertGreaterThan(parsed.skipped, 0)
   }
 }
+
+extension ScreenStreamTests {
+  /// What a stream gives with `echo` expected (and a prompt, when asked): its regions, its text, and what was skipped.
+  private func parsed(_ bytes: [UInt8], echo: [UInt8], prompt: Bool = false, pieces: Int = 7)
+    -> (regions: [ScreenStream.Event], text: String, skipped: Int, left: [UInt8]?)
+  {
+    var stream = ScreenStream(size: .ultra)
+    stream.expectedEcho = echo
+    stream.expectsPrompt = prompt
+    var got: [ScreenStream.Event] = []
+    // In pieces of a few bytes, as a reader gets them.
+    var at = 0
+    while at < bytes.count {
+      stream.feed(bytes[at..<min(at + pieces, bytes.count)]) { got.append($0) }
+      at += pieces
+    }
+    let regions = got.filter { if case .text = $0 { return false } else { return true } }
+    let text = got.compactMap { event -> String? in if case let .text(text) = event { return text } else { return nil } }
+    return (regions, text.joined(), stream.skipped, stream.expectedEcho)
+  }
+
+  /// With the analyzer's USB output full of a big drawing (a waterfall), the shell's echo can land among the drawing's
+  /// bytes a few characters at a time: in pieces, in the pixels, the header's numbers, the region's prompt, or two
+  /// regions. Taken out wherever they are, the regions come whole, and the echo as text before them, in order.
+  func testAnEchoInPiecesIsTakenOut() {
+    let pixels: [UInt8] = (0..<48).map { 0x80 + UInt8($0) }  // no byte of the echo among them
+    let region = Self.bulk(x: 40, y: 10, width: 8, height: 3, pixels: pixels)
+    let echo = Array("data 2\r\n".utf8)
+    let reply = Array("-7.9e+01\r\nch> ".utf8)
+    func inserted(_ pieces: [(at: Int, text: String)], into bytes: [UInt8]) -> [UInt8] {
+      var bytes = bytes
+      for piece in pieces.sorted(by: { $0.at > $1.at }) { bytes.insert(contentsOf: Array(piece.text.utf8), at: piece.at) }
+      return bytes
+    }
+    let cases: [(String, [(at: Int, text: String)])] = [
+      ("two pieces in the pixels", [(20, "data"), (40, " 2\r\n")]),
+      ("a character a piece", Array(zip(stride(from: 16, through: 58, by: 6), "data 2\r\n".map(String.init))).map { ($0.0, $0.1) }),
+      ("one in the numbers, the rest in the pixels", [(9, "d"), (30, "ata 2\r\n")]),
+      ("the last among its prompt", [(30, "data 2\r"), (region.count - 3, "\n")]),
+      ("one in its name", [(2, "d"), (30, "ata 2\r\n")]),
+      ("two in its name, apart", [(1, "d"), (4, "a"), (30, "ta 2\r\n")]),
+      ("the first as text before it, the next in its name", [(0, "data "), (1, "2"), (30, "\r\n")]),
+    ]
+    for (name, pieces) in cases {
+      let got = parsed(inserted(pieces, into: region) + reply, echo: echo)
+      XCTAssertEqual(got.regions, [.bulk(x: 40, y: 10, width: 8, height: 3, pixels: pixels[...])], name)
+      XCTAssertEqual(got.text, "data 2\r\n-7.9e+01\r\nch> ", name)
+      XCTAssertEqual(got.skipped, 0, name)
+      XCTAssertNil(got.left, name)
+    }
+    // Over two regions, and a first piece as text before them.
+    let two = inserted([(25, "ta")], into: region) + inserted([(30, " 2\r\n")], into: region)
+    let got = parsed(Array("da".utf8) + two + reply, echo: echo)
+    XCTAssertEqual(got.regions.count, 2)
+    XCTAssertEqual(got.text, "data 2\r\n-7.9e+01\r\nch> ")
+    XCTAssertEqual(got.skipped, 0)
+    XCTAssertNil(got.left)
+    // Pixels with the echo's bytes in them too: the region still comes, its size right.
+    let busy = Self.bulk(x: 40, y: 10, width: 8, height: 3, pixels: Array(repeating: 0x32, count: 48))
+    let shredded = inserted([(20, "d"), (26, "a"), (32, "t"), (38, "a"), (44, " "), (50, "2"), (56, "\r"), (60, "\n")], into: busy)
+    let approximate = parsed(shredded + reply, echo: echo)
+    XCTAssertEqual(approximate.regions.count, 1)
+    XCTAssertEqual(approximate.text, "data 2\r\n-7.9e+01\r\nch> ")
+    XCTAssertEqual(approximate.skipped, 0)
+  }
+
+  /// The shell's prompt after a reply read over the live screen, landed whole in the next region: taken out as text.
+  func testAPromptInsideARegionIsTakenOut() {
+    let pixels: [UInt8] = (0..<48).map { 0x80 + UInt8($0) }
+    var region = Self.bulk(x: 40, y: 10, width: 8, height: 3, pixels: pixels)
+    region.insert(contentsOf: Array("ch> ".utf8), at: 30)
+    let got = parsed(Array("data 2\r\n-7.9e+01\r\n".utf8) + region, echo: Array("data 2\r\n".utf8), prompt: true)
+    XCTAssertEqual(got.regions, [.bulk(x: 40, y: 10, width: 8, height: 3, pixels: pixels[...])])
+    XCTAssertEqual(got.text, "data 2\r\n-7.9e+01\r\nch> ")
+    XCTAssertEqual(got.skipped, 0)
+    // Not expected: the region is lost, as before.
+    let lost = parsed(region, echo: [], prompt: false)
+    XCTAssertTrue(lost.regions.isEmpty)
+    XCTAssertGreaterThan(lost.skipped, 0)
+  }
+}
+
+extension ScreenStreamTests {
+  /// The recorded live screen with a read's echo landing among it a character at a time (as the stand-in analyzer's
+  /// --shred-echo has it: one after each piece the drawing writes), at many places and piece sizes: every region
+  /// comes whole, nothing is skipped, and the text is the echo and the reply, nothing else.
+  func testAnEchoInPiecesAnywhereInARecordedDrawing() throws {
+    let recorded = [UInt8](try Fixture.data("stream.bin.deflate"))
+    // A drawing: the recording's regions from its 40th, about 30 KB of them, with nothing between them.
+    var regions: [[UInt8]] = []
+    var stream = ScreenStream(size: .ultra)
+    stream.feed(recorded) { event in
+      switch event {
+      case let .bulk(x, y, width, height, pixels):
+        regions.append(Self.bulk(x: x, y: y, width: width, height: height, pixels: Array(pixels)))
+      case let .fill(x, y, width, height, color):
+        regions.append(
+          Array("fill\r\n".utf8) + Self.le16(x, y, width, height) + [UInt8(color >> 8), UInt8(color & 0xFF)]
+            + Array("ch> ".utf8))
+      case .text: break
+      }
+    }
+    var bytes: [UInt8] = []
+    var count = 0
+    for region in regions.dropFirst(40) {
+      bytes += region
+      count += 1
+      if bytes.count > 30_000 { break }
+    }
+    let reply = Array("1: dBm 10.000000000 10.000000000 \r\n2: dBm 10.000000000 10.000000000\r\nch> ".utf8)
+    for command in ["trace", "data 2", "vbat", "sweep"] {
+      let echo = Array((command + "\r\n").utf8)
+      // 0: the echo whole, at once; 5, 97, 300, 1021: a character every so many bytes.
+      for (piece, feed) in [(0, 1500), (0, 7), (5, 7), (97, 1500), (97, 7), (300, 1500), (1021, 1500)] {
+        for first in stride(from: 0, to: 3000, by: feed == 7 ? 61 : piece == 0 ? 11 : 37) {
+          // The echo's characters, one after each piece of the drawing from `first` on.
+          var shredded: [UInt8] = []
+          var at = 0
+          var next = first
+          for c in echo {
+            shredded += bytes[at..<min(next, bytes.count)]
+            shredded.append(c)
+            at = min(next, bytes.count)
+            next += piece
+          }
+          shredded += bytes[at...]
+          var parser = ScreenStream(size: .ultra)
+          parser.expectedEcho = echo
+          parser.expectsPrompt = true
+          var got = 0
+          var text = ""
+          var i = 0
+          let input = shredded + reply + bytes  // and the next sweep's drawing: the stream goes on
+          while i < input.count {
+            parser.feed(input[i..<min(i + feed, input.count)]) { event in
+              if case let .text(t) = event { text += t } else { got += 1 }
+            }
+            i += feed
+          }
+          let wanted = String(decoding: echo + reply, as: UTF8.self)
+          let name = "\(command): a character every \(piece) bytes from \(first), fed \(feed) at a time"
+          XCTAssertEqual(got, 2 * count, "\(name): regions")
+          XCTAssertEqual(text, wanted, "\(name): text")
+          XCTAssertEqual(parser.skipped, 0, "\(name): skipped")
+          if got != 2 * count || text != wanted { return }  // the first failing case is enough
+        }
+      }
+    }
+  }
+}

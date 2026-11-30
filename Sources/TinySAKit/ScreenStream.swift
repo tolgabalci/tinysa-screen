@@ -26,7 +26,15 @@ public struct ScreenStream {
   /// A command's echo expected in the stream: a line sent while a sweep is drawn, which the analyzer's shell echoes at
   /// once, perhaps in the middle of a region (it outranks the drawing). Found inside one, it's taken out, the region
   /// kept, and comes as text before it.
+  /// The part of it not yet seen once some of it has come: the shell echoes a character at a time, and with the
+  /// analyzer's USB output full of a big drawing (a waterfall) its characters can land among the drawing's a few at a
+  /// time, in pieces, inside one region or several.
   public var expectedEcho: [UInt8]?
+  /// The shell's prompt expected among the regions: a reply read over the live screen, its prompt still to come (the
+  /// shell prints it, perhaps in the middle of a region).
+  public var expectsPrompt = false
+  /// Regions put back whole by taking pieces of an echo, or a prompt, out of them (for a session's log).
+  public private(set) var piecesTaken = 0
   /// An echo taken out of a region, and where it was: it comes as text when the stream gets there.
   private var recoveredEcho: (text: String, at: Int)?
 
@@ -40,8 +48,14 @@ public struct ScreenStream {
   }
 
   public mutating func feed<Bytes: Sequence>(_ bytes: Bytes, _ handle: (Event) -> Void) where Bytes.Element == UInt8 {
+    feed(bytes) { event, _ in handle(event) }
+  }
+
+  /// As `feed`, each event with the bytes fed and not parsed yet behind it (how far the reader is behind the stream).
+  public mutating func feed<Bytes: Sequence>(_ bytes: Bytes, _ handle: (Event, _ behind: Int) -> Void)
+  where Bytes.Element == UInt8 {
     buffer.append(contentsOf: bytes)
-    while let event = next() { handle(event) }
+    while let event = next() { handle(event, buffer.count - start) }
     if start > 1 << 16 || start == buffer.count {
       buffer.removeFirst(start)
       if let echo = recoveredEcho { recoveredEcho = (echo.text, echo.at - start) }
@@ -59,9 +73,18 @@ public struct ScreenStream {
       switch echoInName() {
       case .taken: continue
       case .waiting: return nil
-      case .none: break
+      case .none, .textFirst: break
       }
-      guard let header = findHeader(from: start) else {
+      let found = findHeader(from: start)
+      if found != start {  // before the next whole header: a name cut by the echo's characters, a few at a time?
+        switch echoPiecesInName(before: found ?? buffer.count) {
+        case .taken: continue
+        case .waiting: return nil
+        case let .textFirst(end): return text(upTo: end)  // the text before such a name first, as it is
+        case .none: break
+        }
+      }
+      guard let header = found else {
         // No region starts here yet: the text so far, keeping a tail that may be the start of a header.
         let end = buffer.count - headerPrefixTail()
         guard end > start else { return nil }
@@ -84,9 +107,19 @@ public struct ScreenStream {
       let isFill = buffer[start] == UInt8(ascii: "f")
       let (x, y, width, height) = (int16(at: start + 6), int16(at: start + 8), int16(at: start + 10), int16(at: start + 12))
       guard x >= 0, y >= 0, width > 0, height > 0, x + width <= size.width, y + height <= size.height else {
-        if let echo = expectedEcho {  // in the header?
+        // The echo in the header? All of it at once among the numbers (never the name's own bytes: the echo's
+        // "\r\n" is in every name), the numbers then fitting the screen; or a few characters of it, the region
+        // checked whole without them.
+        if let echo = expectedEcho, echo.count >= 3 {
           guard buffer.count >= start + Self.headerLength + echo.count else { return nil }
-          if takeEcho(echo, within: start..<(start + Self.headerLength + echo.count)) { return next() }
+          if takeEcho(echo, within: (start + 6)..<(start + Self.headerLength + echo.count), header: true) {
+            return next()
+          }
+        }
+        switch takePieces(isFill: isFill) {
+        case .taken: return next()
+        case .waiting: return nil
+        case .none: break
         }
         skip()
         continue
@@ -94,9 +127,15 @@ public struct ScreenStream {
       let end = start + Self.headerLength + (isFill ? 2 : width * height * 2)
       guard buffer.count >= end + Self.prompt.count else { return nil }
       guard buffer[end..<(end + Self.prompt.count)].elementsEqual(Self.prompt) else {
-        if let echo = expectedEcho {  // in the pixels, or the prompt after them?
+        // The echo in the pixels, or the prompt after them: in pieces or whole, the region checked whole without it.
+        switch takePieces(isFill: isFill) {
+        case .taken: return next()
+        case .waiting: return nil
+        case .none: break
+        }
+        if let echo = expectedEcho, echo.count >= 3 {
           guard buffer.count >= end + echo.count + Self.prompt.count else { return nil }
-          if takeEcho(echo, within: start..<(end + echo.count + Self.prompt.count)) { return next() }
+          if takeEcho(echo, within: (start + 6)..<(end + echo.count + Self.prompt.count)) { return next() }
         }
         skip()
         continue
@@ -133,22 +172,222 @@ public struct ScreenStream {
   }
 
   private mutating func text(upTo end: Int) -> Event {
-    if let echo = expectedEcho, buffer[start..<end].firstRange(of: echo) != nil { expectedEcho = nil }  // where it belongs
+    if let echo = expectedEcho {
+      if buffer[start..<end].firstRange(of: echo) != nil {
+        expectedEcho = nil  // where it belongs
+      } else if let cut = (1..<max(echo.count, 1)).reversed().first(where: {
+        end - start >= $0 && buffer[(end - $0)..<end].elementsEqual(echo[0..<$0])
+      }) {
+        expectedEcho = Array(echo[cut...])  // its first piece, a region after it: the rest to come
+      }
+    }
+    if expectsPrompt, buffer[start..<end].firstRange(of: Self.prompt) != nil { expectsPrompt = false }
     let piece = String(decoding: buffer[start..<end], as: UTF8.self)
     start = end
     return .text(piece)
   }
 
+  private enum Taken { case taken, waiting, none }
+
+  /// What's expected inside the region at `start`, in pieces (the shell's characters among the drawing's a few at a
+  /// time): the echo's characters next in order, wherever they landed (the header's numbers, the pixels, the region's
+  /// own prompt), or the shell's prompt after a reply. Taken out only when that leaves a region of the right length
+  /// with its prompt after it; they come as text before it. Waiting while the region's bytes aren't all here.
+  private mutating func takePieces(isFill: Bool) -> Taken {
+    var waiting = false
+    if let echo = expectedEcho, !echo.isEmpty {
+      let fieldsStart = start + 6
+      // r of the echo's characters among the header's 8 bytes of numbers (a few at most: they're 8 bytes), the rest
+      // in the pixels or the prompt.
+      search: for r in 0...min(2, echo.count) {
+        guard buffer.count >= fieldsStart + 8 + r else {
+          waiting = true
+          break
+        }
+        for picks in Self.picks(Array(echo[0..<r]), in: buffer, from: fieldsStart, count: 8 + r) {
+          let fields = (fieldsStart..<(fieldsStart + 8 + r)).filter { !picks.contains($0) }.map { buffer[$0] }
+          func number(_ i: Int) -> Int { Int(Int16(bitPattern: UInt16(fields[i]) | UInt16(fields[i + 1]) << 8)) }
+          let (x, y, width, height) = (number(0), number(2), number(4), number(6))
+          guard x >= 0, y >= 0, width > 0, height > 0, x + width <= size.width, y + height <= size.height else { continue }
+          let bodyStart = fieldsStart + 8 + r
+          let bodyLength = isFill ? 2 : width * height * 2
+          let rest = Array(echo[r...])
+          for m in 0...rest.count where r + m > 0 {
+            let spanEnd = bodyStart + bodyLength + Self.prompt.count + m
+            guard buffer.count >= spanEnd else {
+              // Its bytes still to come: waited for, unless that's far more than a region here would need (numbers
+              // misread with an echo's character among them can promise any size).
+              if spanEnd - buffer.count <= Self.longestWait { waiting = true }
+              continue search
+            }
+            guard let found = Self.inside(Array(rest[0..<m]), span: bodyStart..<spanEnd, of: buffer) else { continue }
+            for i in (picks + found).sorted(by: >) { buffer.remove(at: i) }
+            let taken = Array(echo[0..<(r + m)])
+            expectedEcho = r + m == echo.count ? nil : Array(echo[(r + m)...])
+            recover(String(decoding: taken, as: UTF8.self))
+            return .taken
+          }
+        }
+      }
+    }
+    // The shell's prompt after a reply, landed whole in a region: the region 4 bytes longer, a prompt in its pixels.
+    if expectsPrompt, buffer.count >= start + Self.headerLength {
+      let (width, height) = (int16(at: start + 10), int16(at: start + 12))
+      if width > 0, height > 0 {
+        let end = start + Self.headerLength + (buffer[start] == UInt8(ascii: "f") ? 2 : width * height * 2)
+        if buffer.count < end + 2 * Self.prompt.count {
+          waiting = true
+        } else if buffer[(end + Self.prompt.count)..<(end + 2 * Self.prompt.count)].elementsEqual(Self.prompt),
+          let found = buffer[(start + Self.headerLength)..<(end + Self.prompt.count)].firstRange(of: Self.prompt)
+        {
+          buffer.removeSubrange(found)
+          expectsPrompt = false
+          recover(String(decoding: Self.prompt, as: UTF8.self))
+          return .taken
+        }
+      }
+    }
+    return waiting ? .waiting : .none
+  }
+
+  /// How many bytes more a region taken apart from an echo's characters is waited for, at most.
+  static let longestWait = 64 << 10
+
+  /// Text taken out of a region (the one at `start`, unless said), to come before it: after any taken out before
+  /// and not given yet.
+  private mutating func recover(_ text: String, at place: Int? = nil) {
+    let at = place ?? start
+    if let pending = recoveredEcho {
+      recoveredEcho = (pending.text + text, min(pending.at, at))
+    } else {
+      recoveredEcho = (text, at)
+    }
+    piecesTaken += 1
+  }
+
+  /// The ways `chars` can lie in order among `count` bytes from `from`: each a set of their places.
+  static func picks(_ chars: [UInt8], in buffer: [UInt8], from: Int, count: Int) -> [[Int]] {
+    guard let first = chars.first else { return [[]] }
+    var ways: [[Int]] = []
+    for i in from..<(from + count) where buffer[i] == first {
+      for rest in picks(Array(chars.dropFirst()), in: buffer, from: i + 1, count: from + count - i - 1) {
+        ways.append([i] + rest)
+      }
+    }
+    return ways
+  }
+
+  /// Where `chars` lie in `span` (a region's pixels and its prompt, `chars.count` bytes too long): the prompt at its
+  /// end (some of the characters among it), the rest in the pixels, in as few runs as can be (the shell writes what
+  /// it can at once); nil when they don't fit so.
+  static func inside(_ chars: [UInt8], span: Range<Int>, of buffer: [UInt8]) -> [Int]? {
+    // From the end: the prompt, the last of the characters landed among it set aside.
+    var places: [Int] = []
+    var prompt = Self.prompt.count - 1
+    var left = chars.count - 1
+    var i = span.upperBound - 1
+    while prompt >= 0 {
+      guard i >= span.lowerBound else { return nil }
+      if buffer[i] == Self.prompt[prompt] {
+        prompt -= 1
+      } else if left >= 0, buffer[i] == chars[left] {
+        places.append(i)
+        left -= 1
+      } else {
+        return nil
+      }
+      i -= 1
+    }
+    // The rest in the pixels, from the left: each time the longest run of the characters next in order.
+    var from = span.lowerBound
+    var next = 0
+    let pixelsEnd = i + 1
+    while next <= left {
+      var run = left - next + 1
+      var at: Int?
+      while run > 0 {
+        if let found = buffer[from..<pixelsEnd].firstRange(of: chars[next..<(next + run)]) {
+          at = found.lowerBound
+          break
+        }
+        run -= 1
+      }
+      guard let at else { return nil }
+      places.append(contentsOf: at..<(at + run))
+      from = at + run
+      next += run
+    }
+    return places
+  }
+
   /// The expected echo inside a region's bytes: taken out, to come as text before the region.
-  private mutating func takeEcho(_ echo: [UInt8], within range: Range<Int>) -> Bool {
+  /// With `header`, taken only when the header's numbers then fit the screen.
+  private mutating func takeEcho(_ echo: [UInt8], within range: Range<Int>, header: Bool = false) -> Bool {
     guard let found = buffer[range].firstRange(of: echo) else { return false }
+    if header {
+      var rest = Array(buffer[start..<min(start + Self.headerLength + echo.count, buffer.count)])
+      rest.removeSubrange((found.lowerBound - start)..<(found.upperBound - start))
+      guard rest.count >= Self.headerLength else { return false }
+      func number(_ i: Int) -> Int { Int(Int16(bitPattern: UInt16(rest[i]) | UInt16(rest[i + 1]) << 8)) }
+      let (x, y, width, height) = (number(6), number(8), number(10), number(12))
+      guard x >= 0, y >= 0, width > 0, height > 0, x + width <= size.width, y + height <= size.height else { return false }
+    }
     buffer.removeSubrange(found)
     expectedEcho = nil
-    recoveredEcho = (String(decoding: echo, as: UTF8.self), start)
+    recover(String(decoding: echo, as: UTF8.self))
     return true
   }
 
-  private enum EchoInName { case taken, waiting, none }
+  /// The expected echo's next characters among a region's name, a few at a time ("bu", "d", "lk\r\n"), before
+  /// `limit` (the next whole header): taken out, the name whole again; they come as text where the region begins. Or
+  /// the rest of the name still to come.
+  private mutating func echoPiecesInName(before limit: Int) -> EchoInName {
+    guard let echo = expectedEcho, !echo.isEmpty else { return .none }
+    var p = start
+    while p < limit {
+      let c = buffer[p]
+      if c == UInt8(ascii: "b") || c == UInt8(ascii: "f") {
+        let name = c == UInt8(ascii: "b") ? Self.bulk : Self.fill
+        // The echo's first characters may be the text just before the name ("data ", then "b2ulk"): those are taken
+        // with the text, which comes first, and its next ones are what can be in the name.
+        let before = (0..<echo.count).reversed().first {
+          p - $0 >= start && buffer[(p - $0)..<p].elementsEqual(echo[0..<$0])
+        } ?? 0
+        var (i, n, e) = (p, 0, before)
+        var taken: [Int] = []
+        while n < name.count, i < buffer.count {
+          if buffer[i] == name[n] {
+            n += 1
+          } else if e < echo.count, buffer[i] == echo[e] {
+            taken.append(i)
+            e += 1
+          } else {
+            break
+          }
+          i += 1
+        }
+        // The rest of the name to come (a lone "b" waits as a header's start would, `headerPrefixTail`).
+        if n < name.count, i == buffer.count, n >= 2 || !taken.isEmpty { return .waiting }
+        if n == name.count, !taken.isEmpty {
+          if p > start { return .textFirst(p) }
+          // The name whole again; its numbers, pixels and prompt are checked as the region's are (the echo's next
+          // characters may be among them too).
+          for j in taken.reversed() { buffer.remove(at: j) }
+          expectedEcho = e == echo.count ? nil : Array(echo[e...])
+          recover(String(decoding: echo[0..<e], as: UTF8.self), at: p)
+          return .taken
+        }
+      }
+      p += 1
+    }
+    return .none
+  }
+
+  private enum EchoInName {
+    case taken, waiting, none
+    /// A name the echo cut, after some text: the text first (the echo's first characters may be in it).
+    case textFirst(Int)
+  }
 
   /// The expected echo cutting a region's name in two ("bul", the echo, "k\r\n"): taken out, the name whole again, the
   /// echo to come as text where the region begins; or the rest of the name still to come.
@@ -165,7 +404,7 @@ public struct ScreenStream {
       guard joined == Self.fill || joined == Self.bulk else { continue }
       buffer.removeSubrange(found)
       expectedEcho = nil
-      recoveredEcho = (String(decoding: echo, as: UTF8.self), begin)
+      recover(String(decoding: echo, as: UTF8.self), at: begin)
       return .taken
     }
     return .none

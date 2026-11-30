@@ -95,6 +95,9 @@ public struct LiveReply: Equatable, Sendable {
     self.command = command
   }
 
+  /// The text taken so far (for a log, when the reply never came whole).
+  public var received: String { text }
+
   /// Text from the stream, as it comes; the reply once it's whole (without its echo, its prompt, or "\r").
   public mutating func add(_ piece: String) -> String? {
     text += piece

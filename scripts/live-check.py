@@ -3,7 +3,13 @@ itself (TINYSA_SCREEN_LIVE_CLI: no app, no window, no Dock icon) and opens the s
 (scripts/standin-analyzer.py) in place of USB (TINYSA_SCREEN_STANDIN_PORT: no other port is looked at). A program's
 work goes through the Python client, as it would through the app.
 
-It stops at once if the session doesn't connect to the stand-in. It passes if:
+It runs a program's work in the orders the bench runs it: the bench script's (the set-up as one job, the quiet
+bracket, a long recording and a GIF recording meanwhile) and the RFID recorder's at each GIF's start (picture live
+false, calc 2 off, a sweep the paused way, calc 2 maxh, status and menu 1, picture live true, clear-peaks,
+record-start), each followed by the live reads.
+
+It stops at once if the session doesn't connect to the stand-in, and stops reading at the first read that takes
+longer than it should (a job over 3 sweeps, or a step between reads over 1.5). It passes if:
 - every `data 2` is a whole sweep, and none is cut (the stand-in logs a cut for a read sent while a sweep measures);
 - `waitscan 1` + `data 2` reads one sweep after another, the waitscan's t0 and t1 the very sweep's that `data 2` read
   (when it began and ended, as the stand-in logged them), also when the drawing waited for came in too late to send
@@ -114,12 +120,12 @@ class StandIn:
         return None
 
 
-def open_session(standin: StandIn, home: str, **env: str) -> tinysa_screen.Session:
+def open_session(standin: StandIn, home: str, hold: bool = False, **env: str) -> tinysa_screen.Session:
     os.environ.update({'TINYSA_SCREEN_HOME': home, 'TINYSA_SCREEN_STANDIN_PORT': standin.path,
                        'TINYSA_SCREEN_LIVE_CLI': '1', 'TINYSA_SCREEN_CLI': binary, **env})
     for name in ('TINYSA_SCREEN_SESSION', 'TINYSA_SCREEN_BACKGROUND'):
         os.environ.pop(name, None)
-    s = tinysa_screen.Session(name='live check', cli=binary)
+    s = tinysa_screen.Session(name='live check', cli=binary, hold=hold)
     sessions.append(s)
     opened = time.time()
     hello = s.open()
@@ -155,12 +161,32 @@ def frequency(point: int) -> int:
     return start + ((stop - start) * point + (points - 1) // 2) // (points - 1)
 
 
-def read_pairs(s: tinysa_screen.Session, count: int) -> list[dict]:
+def sweep_time(standin: StandIn) -> float:
+    """How long the stand-in takes a sweep, as its log says: the median from one drawing to the next."""
+    starts = sorted(e['drawn_from'] for e in standin.sweeps().values())[-12:]
+    gaps = [b - a for a, b in zip(starts, starts[1:])]
+    return statistics.median(gaps) if gaps else MEASURE + 0.25
+
+
+def read_pairs(s: tinysa_screen.Session, count: int, sweep: float | None = None, label: str = '',
+               late: int = 1) -> list[dict]:
+    """`waitscan 1` + `data 2` as one job, `count` times, each checked as it comes back: the reading stops at the
+    first job over 3 sweeps (`late` drawings later allowed), or step between reads over 1.5 sweeps (`late` too)."""
     reads = []
     for _ in range(count):
+        asked = time.time()
         waited, data = s.send('waitscan 1', 'data 2')
+        took = time.time() - asked
         levels = [float(v) for v in data['reply'].split()]
-        reads.append({'waited': waited, 'data': data, 'levels': levels, 'at': time.time()})
+        reads.append({'waited': waited, 'data': data, 'levels': levels, 'at': time.time(), 'took': took})
+        if sweep is None:
+            continue
+        step = data['t1'] - reads[-2]['data']['t1'] if len(reads) > 1 else None
+        if took > 3 * sweep * late or (step is not None and step > 1.5 * sweep * late):
+            check(f'{label}: read {len(reads)} in time', False,
+                  f'the job took {took:.2f} s, the step from the read before {step if step is None else round(step, 2)}'
+                  f' s, a sweep {sweep:.2f} s: reading stopped')
+            break
     return reads
 
 
@@ -168,7 +194,12 @@ def judge_reads(standin: StandIn, reads: list[dict], since: float, step: set[int
     kept = [r for r in reads if whole(r['levels'])]
     check(f'{label}: every data 2 a whole sweep of 450 points', len(kept) == len(reads),
           f'{len(reads) - len(kept)} of {len(reads)} mixed or short')
-    cuts = [e for e in standin.entries(since) if e.get('event') == 'cut']
+    # The capture that brings the live screen back after the quiet bracket cuts the sweep under way, which no read
+    # returns: the screen's whole picture, the `refresh on` right after it. Every other cut is a read's.
+    entries = standin.entries(since)
+    starts = [e['t'] for e in entries if e.get('command') == 'refresh on']
+    cuts = [e for e in entries if e.get('event') == 'cut'
+            and not (e['command'] == 'capture rle' and any(0 <= t - e['t'] < 1 for t in starts))]
     check(f'{label}: no sweep cut', not cuts, json.dumps(cuts[:3]))
     sweeps = standin.sweeps()
     numbers, timing = [], []
@@ -180,6 +211,12 @@ def judge_reads(standin: StandIn, reads: list[dict], since: float, step: set[int
             sweep = sweeps[logged[0]]
             timing.append((r['waited']['t0'] - sweep['measured_from'], r['waited']['t1'] - sweep['drawn_from'],
                            r['data']['t0'] - r['waited']['t0'], r['data']['t1'] - r['waited']['t1']))
+            if abs(timing[-1][0]) > 0.12 or abs(timing[-1][1]) > 0.05:
+                before = sweeps.get(logged[0] - 1, {})
+                say(f'{label}: read {len(numbers)} off: t0 {r["waited"]["t0"]:.3f} t1 {r["waited"]["t1"]:.3f}; sweep '
+                    f'{logged[0]} measured from {sweep["measured_from"]:.3f}, drawn from {sweep["drawn_from"]:.3f}; '
+                    f'the one before drawn from {before.get("drawn_from", 0):.3f}; the job asked at '
+                    f'{r["at"] - r["took"]:.3f}')
     check(f'{label}: each read matched to the sweep it read', None not in numbers, str(numbers[:10]))
     known = [n for n in numbers if n is not None]
     steps = [b - a for a, b in zip(known, known[1:])]
@@ -190,6 +227,9 @@ def judge_reads(standin: StandIn, reads: list[dict], since: float, step: set[int
           f'{len(timing) - len(same)} differ')
     start_off = [t[0] for t in timing]
     end_off = [t[1] for t in timing]
+    if not timing:
+        check(f'{label}: reads matched to the stand-in\'s sweeps, to time them', False, 'none matched')
+        return
     check(f'{label}: t0 is when the sweep read began (within 0.12 s)', all(abs(x) < 0.12 for x in start_off),
           f'worst {max(start_off, key=abs):+.3f} s')
     check(f'{label}: t1 is when it ended, its drawing begun (within 0.05 s)', all(abs(x) < 0.05 for x in end_off),
@@ -204,12 +244,21 @@ def judge_reads(standin: StandIn, reads: list[dict], since: float, step: set[int
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument('--reads', type=int, default=60)
+    parser.add_argument('--shred-echo', action='store_true',
+                        help='the stand-in echoes a character between each two pieces of a drawing')
+    parser.add_argument('--binary', help='another debug build of tinysa-screen (an optimized one, say)')
+    parser.add_argument('--byte-log', help='the first session logs every byte to this file (TINYSA_SCREEN_BYTE_LOG)')
     args = parser.parse_args()
+    global binary
+    if args.binary:
+        binary = os.path.abspath(args.binary)
     # Never anything but the debug build with the stand-in's hooks, never beside another debug run.
     built = open(binary, 'rb').read() if os.path.exists(binary) else b''
     for hook in (b'TINYSA_SCREEN_STANDIN_PORT', b'TINYSA_SCREEN_LIVE_CLI', b'TINYSA_SCREEN_STALE_BYTES'):
         if hook not in built:
             sys.exit(f'{binary} is not a debug build with the stand-in\'s hooks (swift build): nothing run')
+    if args.byte_log and os.path.exists(args.byte_log):
+        os.remove(args.byte_log)
     if debug_processes():
         sys.exit(f'a debug tinysa-screen is running already: nothing run\n' + '\n'.join(debug_processes()))
     folder = tempfile.mkdtemp(prefix='tsa-live-check-')
@@ -225,17 +274,54 @@ def main() -> None:
     sys.exit(0 if not problems else 1)
 
 
+def state(s: tinysa_screen.Session) -> dict:
+    return {r['command']: r['reply'].strip() for r in s.send('sweep', 'marker', 'status', 'trace', keep_going=True)}
+
+
+def setup_from(found: dict) -> list[str]:
+    """The bench script's set-up, from what it found: the trace's unit and scale, the span, no marker."""
+    first = found['trace'].splitlines()[0].split() if found.get('trace') else []
+    if len(first) < 4:
+        fail_now(f'the state read came back wrong: {json.dumps(found)}')
+    unit, scale = first[1], float(first[3])
+    scale = int(scale) if scale == int(scale) else scale
+    return [f'trace {unit}', f'trace scale {scale}', f'sweep {found["sweep"]}', 'marker 1 off']
+
+
+def sweeping_again(s: tinysa_screen.Session, label: str) -> None:
+    """As the bench script and the recorder do after their sweep the paused way: menu 1 on "Paused", then Resumed."""
+    if s.send('status')[0]['reply'].strip() == 'Paused':
+        s.send('menu 1')
+    check(f'{label}: sweeping again after the bracket', s.send('status')[0]['reply'].strip() == 'Resumed')
+
+
 def run(args, folder: str) -> None:
-    # 1. Sweeps drawn in time: each read with the sweep it waited for.
+    # 1. The bench script's order: a long recording throughout; the state read; the set-up as one job; the quiet
+    # bracket (picture live false, the set-up again, a sweep the paused way, menu 1 to sweep again, picture live
+    # true); then a GIF recording and the live reads.
     os.makedirs(os.path.join(folder, 'a'))
-    a = StandIn(os.path.join(folder, 'a'))
-    s = open_session(a, os.path.join(folder, 'home-a'))
+    a = StandIn(os.path.join(folder, 'a'), *(['--shred-echo'] if args.shred_echo else []))
+    s = open_session(a, os.path.join(folder, 'home-a'), hold=True,
+                     **({'TINYSA_SCREEN_BYTE_LOG': args.byte_log} if args.byte_log else {}))
+    os.environ.pop('TINYSA_SCREEN_BYTE_LOG', None)
     time.sleep(2.5)  # a few sweeps drawn: how long one takes known
+    sweep = sweep_time(a)
+    long_gif = os.path.join(folder, 'long.gif')
+    long_id = s.record_start(long_gif, id='long', speed=20)
+    found = state(s)
+    setup = setup_from(found)
+    s.send(*setup)
+    s.picture(live=False, sweeps=1)
+    s.send(*setup)
+    bracket = s.send('waitscan 1', 'data 2')
+    check('bench order: the bracket\'s sweep whole, the paused way', whole([float(v) for v in bracket[1]['reply'].split()]))
+    sweeping_again(s, 'bench order')
+    s.picture(live=True)
     gif = os.path.join(folder, 'reads.gif')
-    recording = s.record_start(gif)  # its frames taken meanwhile, on the session's own thread
+    recording = s.record_start(gif, id='g')  # its frames taken meanwhile, on the session's own thread
     since = time.time()
-    reads = read_pairs(s, args.reads)
-    judge_reads(a, reads, since, {1}, 'in time')
+    reads = read_pairs(s, args.reads, sweep, 'bench order')
+    judge_reads(a, reads, since, {1}, 'bench order')
     made = s.record_stop(recording)
     with open(gif, 'rb') as fh:
         head = fh.read(6)
@@ -250,6 +336,25 @@ def run(args, folder: str) -> None:
         'hertz': (SPAN[1] - SPAN[0]) // (SPAN[2] - 1), 'decibels': 0.01}, str(made.get('resolution')))
     say(f'recording: {made.get("frames")} frames, {made.get("seconds")} s, peaks from {made.get("from")}: {listed}, '
         f'labels {made.get("labels")}')
+
+    # 1b. The RFID recorder's order at each GIF's start, in the same session: picture live false, calc 2 off, a sweep
+    # the paused way, calc 2 maxh, status and menu 1, picture live true, clear-peaks, record-start, the live reads.
+    s.picture(live=False)
+    s.send('calc 2 off')
+    s.send('waitscan 1', 'data 2')
+    s.send('calc 2 maxh')
+    sweeping_again(s, 'recorder order')
+    s.picture(live=True)
+    s.clear_peaks()
+    second = s.record_start(os.path.join(folder, 'recorder.gif'), id='r')
+    since = time.time()
+    reads = read_pairs(s, 20, sweep, 'recorder order')
+    judge_reads(a, reads, since, {1}, 'recorder order')
+    made = s.record_stop(second)
+    check('recorder order: its peaks from the reads', made.get('from') == 'data', str(made.get('from')))
+    stopped = s.record_stop(long_id)
+    check('the long recording through it all saved', bool(stopped.get('file')) and os.path.getsize(stopped['file']) > 0,
+          json.dumps({k: stopped.get(k) for k in ('frames', 'seconds', 'from')}))
 
     # 2. Other jobs over the live screen.
     since = time.time()
@@ -306,6 +411,15 @@ def run(args, folder: str) -> None:
     time.sleep(1)
     refreshes = [e['command'] for e in a.entries() if e.get('command', '').startswith('refresh')]
     check('the live screen off at the end', refreshes[-1:] == ['refresh off'], str(refreshes[-3:]))
+    if args.byte_log:
+        lines = open(args.byte_log).read().splitlines() if os.path.exists(args.byte_log) else []
+        ins = [json.loads(line) for line in lines if '"in"' in line]
+        outs = [json.loads(line) for line in lines if '"out"' in line]
+        sent = ''.join(bytes.fromhex(o['out']).decode(errors='replace') for o in outs)
+        check('the byte log written at the session\'s end, both ways',
+              len(ins) > 100 and 'data 2' in sent and 'refresh on' in sent,
+              f'{len(ins)} reads, {len(outs)} writes')
+        say(f'byte log: {len(ins)} reads ({sum(len(i["in"]) // 2 for i in ins)} bytes), {len(outs)} writes')
 
     # 5. Drawings that come in too late to send with (every other one): each read goes with the next, the waitscan's
     # times following it.
@@ -314,7 +428,7 @@ def run(args, folder: str) -> None:
     s = open_session(b, os.path.join(folder, 'home-b'), TINYSA_SCREEN_STALE_BYTES='800')
     time.sleep(2.5)
     since = time.time()
-    late = read_pairs(s, max(10, args.reads // 3))
+    late = read_pairs(s, max(10, args.reads // 3), sweep_time(b), 'late', late=3)
     # Every other drawing comes in too late, so a read goes with the next. With the threshold lowered to 800 bytes, a
     # reader a few hundred bytes behind takes an in-time one for late now and then too: the read goes two later.
     judge_reads(b, late, since, {2, 4}, 'late')
