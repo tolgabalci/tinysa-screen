@@ -1,0 +1,59 @@
+import TinySAKit
+import XCTest
+
+@testable import TinySAScreen
+
+/// The command line's parsing, which needs neither the app nor an analyzer: which word is the command, the options that
+/// take a value, and misplaced options and unquoted commands refused before anything is sent. Each run here has
+/// --dry-run, so a request a check let through is only shown, never sent.
+final class CommandLineTests: XCTestCase {
+  private let output = FileManager.default.temporaryDirectory.appendingPathComponent("tinysa-screen-cli-test").path
+
+  /// The command is the first word that isn't an option or an option's value, whichever option it follows.
+  func testTheCommandIsTheFirstWordThatIsntAnOptionsValue() {
+    XCTAssertEqual(CommandLineTool.commandIndex(["--timeout", "30", "wait", "--picture"]), 2)
+    XCTAssertEqual(CommandLineTool.commandIndex(["--above", "-70", "peaks", "-s", "10"]), 2)
+    XCTAssertEqual(CommandLineTool.commandIndex(["--until-above", "-50", "--timeout", "60", "peaks"]), 4)
+    XCTAssertEqual(CommandLineTool.commandIndex(["--every", "5", "picture", "--quiet"]), 2)
+    XCTAssertEqual(CommandLineTool.commandIndex(["--save-to", "gifs", "mcp"]), 2)
+    XCTAssertEqual(CommandLineTool.commandIndex(["--name", "status", "record"]), 2, "a program called status")
+    XCTAssertEqual(CommandLineTool.commandIndex(["--json", "status"]), 1)
+  }
+
+  /// Each option the help shows with a value takes the word after it as its value, never as the command.
+  func testEachOptionShownWithAValueTakesOne() {
+    for line in Help.options.values {
+      let first = line.split(separator: "\n").first.map(String.init) ?? line
+      guard let gap = first.range(of: "  ") else { continue }
+      let words = first[..<gap.lowerBound].split(separator: " ").map {
+        $0.trimmingCharacters(in: CharacterSet(charactersIn: ","))
+      }
+      for (i, word) in words.enumerated() where word.hasPrefix("-") && i + 1 < words.count {
+        guard !words[i + 1].hasPrefix("-") else { continue }
+        XCTAssertTrue(CommandLineTool.valued.contains(word), "\(word) takes a value")
+      }
+    }
+  }
+
+  /// --sharp is --scale 2: a GIF's or a screenshot's size, a usage failure where there's no picture to size.
+  func testSharpGoesOnlyWithPictures() {
+    func run(_ words: String...) -> Int32 { CommandLineTool.run(["tinysa-screen"] + words + ["--dry-run"]) }
+    XCTAssertEqual(run("screenshot", "--sharp", "-o", output + ".png"), 0)
+    XCTAssertEqual(run("record", "-s", "5", "--sharp", "-o", output + ".gif"), 0, "a GIF twice the screen's size")
+    XCTAssertEqual(run("peaks", "--sharp"), 2)
+    XCTAssertEqual(run("send", "vbat", "--sharp"), 2)
+    XCTAssertEqual(run("peaks", "--small"), 2)
+  }
+
+  /// A word that can't be a command alone ("1", "off") is a command's arguments given unquoted: refused for on-end as
+  /// for send.
+  func testEndCommandsAreQuotedAsSendsAre() {
+    func run(_ words: String...) -> Int32 { CommandLineTool.run(["tinysa-screen"] + words + ["--dry-run"]) }
+    XCTAssertEqual(run("send", "marker", "1", "on"), 2)
+    XCTAssertEqual(run("send", "marker 1 on", "sweep"), 0)
+    setenv("TINYSA_SCREEN_SESSION", UUID().uuidString, 1)  // on-end works in a session
+    defer { unsetenv("TINYSA_SCREEN_SESSION") }
+    XCTAssertEqual(run("on-end", "marker", "1", "off"), 2)
+    XCTAssertEqual(run("on-end", "marker 1 off", "menu"), 0)
+  }
+}

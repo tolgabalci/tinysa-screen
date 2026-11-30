@@ -90,7 +90,6 @@ enum CommandLineTool {
     var request = ControlRequest(command: command)
     var csv = false
     var untilStopped = false
-    var sharp = false
     var stdin = false
     var show = false
     var words: [String] = []  // purpose's, mark's
@@ -126,12 +125,12 @@ enum CommandLineTool {
         guard let text = value(), let seconds = Double(text), seconds > 0 else { return fail("--timeout needs seconds") }
         timeout = seconds
       case "--picture" where command == "wait": picture = true
+      // A GIF's or a screenshot's size: where it doesn't go (peaks, send), the shared checks say so.
       case "--small": request.scale = 1
-      case "--sharp": sharp = true
+      case "--sharp": request.scale = 2
       case "--scale":
         guard let text = value(), let scale = Int(text), [1, 2].contains(scale) else { return fail("--scale needs 1 or 2") }
         request.scale = scale
-        sharp = scale == 2
       case "--no-date": request.date = false
       case "--no-time": request.time = false
       case "--speed":
@@ -231,7 +230,7 @@ enum CommandLineTool {
         }
       }
     }
-    if command == "screenshot" { request.scale = sharp ? 2 : 1 }
+    if command == "screenshot", request.scale == nil { request.scale = 1 }  // the screen's own size unless asked
     if command == "record", untilStopped, request.seconds != nil {
       return fail("--until-stopped records until Control-C: no --seconds with it")
     }
@@ -307,6 +306,10 @@ enum CommandLineTool {
         request.text = words.joined(separator: " ")
       case "on-end":
         if request.lines == nil { request.lines = [] }  // none: no end commands
+        if let stray = request.lines?.first(where: Self.isArgumentAlone) {
+          return fail(
+            "\"\(stray)\" isn't a command: quote each command with its arguments, as in on-end 'marker 1 off' 'menu'")
+        }
       case "hold":
         if request.hold == nil { request.hold = true }
       default: break
@@ -320,6 +323,22 @@ enum CommandLineTool {
     if !stdin, let (field, message) = request.problem() {
       let flag = flags[field] ?? field
       return fail(message.hasPrefix("doesn't") ? "\(flag) \(message)" : "\(flag): \(message)")
+    }
+    if command == "send" {
+      if stdin, request.lines != nil { return fail("send --stdin takes its commands from the input, not as arguments") }
+      if !stdin, request.lines == nil { return fail("Which commands: send COMMAND..., or send --stdin") }
+      // A word that can't be a command alone ("1", "on"): its command's arguments, given unquoted.
+      if let stray = (request.lines ?? []).first(where: Self.isArgumentAlone) {
+        return fail(
+          "\"\(stray)\" isn't a command: quote each command with its arguments, as in send 'marker 1 on' 'sweep'")
+      }
+    }
+    if command == "peaks", request.follow != true, let seconds = request.seconds, !(1...600).contains(seconds) {
+      return fail("--seconds: 1 to 600 (peaks --follow runs as long as asked)")
+    }
+    if (request.start == nil) != (request.stop == nil) { return fail("A span needs both --start and --stop") }
+    if (request.start != nil || request.restore != nil), !["record", "sweep"].contains(command) {
+      return fail("--start, --stop and --keep-span go with record and sweep")
     }
     // A dry run: the request as it would go, checked, nothing sent.
     if dryRun {
@@ -339,33 +358,12 @@ enum CommandLineTool {
       case .success(let didOpen): opened = didOpen
       case .failure(let failure):
         // A session's output is JSON lines (a program reads them), --json or not.
-        if json || stdin {
-          print(ControlReply.failure(failure.message, code: .unanswered).line())
-        } else {
-          FileHandle.standardError.write(Data("tinysa-screen: \(failure.message)\n".utf8))
-        }
-        return 1
+        let reply = ControlReply.failure(failure.message, code: .unanswered)
+        json || stdin ? print(reply.line()) : complain(reply)
+        return exitStatus(reply)
       }
     }
-    if command == "send" {
-      if stdin {
-        if request.lines != nil { return fail("send --stdin takes its commands from the input, not as arguments") }
-        return stdinSession(request, opened: opened)
-      }
-      if request.lines == nil { return fail("Which commands: send COMMAND..., or send --stdin") }
-      // A word that can't be a command alone ("1", "on"): its command's arguments, given unquoted.
-      if let stray = (request.lines ?? []).first(where: Self.isArgumentAlone) {
-        return fail(
-          "\"\(stray)\" isn't a command: quote each command with its arguments, as in send 'marker 1 on' 'sweep'")
-      }
-    }
-    if command == "peaks", request.follow != true, let seconds = request.seconds, !(1...600).contains(seconds) {
-      return fail("--seconds: 1 to 600 (peaks --follow runs as long as asked)")
-    }
-    if (request.start == nil) != (request.stop == nil) { return fail("A span needs both --start and --stop") }
-    if (request.start != nil || request.restore != nil), !["record", "sweep"].contains(command) {
-      return fail("--start, --stop and --keep-span go with record and sweep")
-    }
+    if command == "send", stdin { return stdinSession(request, opened: opened) }
     if request.name == nil { request.name = parentProgram() ?? "the command line" }
 
     if command == "console" { return console(request, opened: opened) }
@@ -996,19 +994,20 @@ enum CommandLineTool {
 
   /// The option that sets each field of a request, for the shared checks' messages.
   static let flags: [String: String] = [
-    "seconds": "--seconds", "output": "--output", "scale": "--small or --sharp", "date": "--no-date",
+    "seconds": "--seconds", "output": "--output", "scale": "--scale (--small, --sharp)", "date": "--no-date",
     "time": "--no-time", "name": "--name", "start": "--start", "stop": "--stop", "restore": "--keep-span",
     "count": "--count", "lines": "the commands", "hold": "--hold", "purpose": "--purpose", "wait": "--wait",
     "speed": "--speed", "fps": "--fps", "minPlaying": "--min-playing", "peaks": "--peaks or --no-peaks", "id": "--id",
-    "elapsed": "--no-elapsed", "progress": "--no-progress", "speedIndicator": "--no-speed", "caption": "--caption",
-    "follow": "--follow", "events": "--events", "peakHold": "--peak-hold", "closeAtEnd": "--close-after",
-    "keepGoing": "--keep-going",
+    "elapsed": "--no-elapsed", "progress": "--no-progress", "speedIndicator": "--no-speed-label",
+    "caption": "--caption", "follow": "--follow", "events": "--events", "peakHold": "--peak-hold",
+    "closeAtEnd": "--close-after", "keepGoing": "--keep-going",
   ]
 
-  /// Options that take a value (the word after them is theirs, not a command).
+  /// Options that take a value (the word after them is theirs, not a command): every one the help shows with a value.
   static let valued: Set<String> = [
     "-s", "--seconds", "-o", "--output", "--name", "--start", "--stop", "--count", "--purpose", "--wait", "--speed",
-    "--fps", "--min-playing", "--caption", "--id", "--peak-hold", "--sweeps", "--trace", "--scale",
+    "--fps", "--min-playing", "--caption", "--id", "--peak-hold", "--sweeps", "--trace", "--scale", "--above",
+    "--until-above", "--timeout", "--every", "--save-to",
   ]
 
   /// Where the command is among the arguments: the first that isn't an option or an option's value (-h, --help and
