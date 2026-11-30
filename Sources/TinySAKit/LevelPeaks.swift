@@ -140,13 +140,18 @@ struct ShownLevels: Sendable {
   mutating func stop() { stopped = true }
 
   /// Done: what's still waiting taken in order, levels where it shows their sweep (`shown`: the sweeps it shows, as
-  /// the session counted them at its end, in order). The sweeps it shows whose levels it doesn't hold: unread.
+  /// the session counted them at its end, in order). Levels of another span than those it holds are none of its,
+  /// whatever sweep they're numbered (a read the paused way after `record` put its span back takes the latest counted
+  /// sweep's number). The sweeps it shows whose levels it doesn't hold: unread.
   mutating func finish(shown: [Int]) -> [Int] {
     let showing = Set(shown)
     for next in waiting {
       switch next {
-      case .clear(let time): peaks.clear(at: time)
-      case .heard(let heard): if showing.contains(heard.sweep) { hold(heard) }
+      case .clear(let time):
+        peaks.clear(at: time)
+      case .heard(let heard):
+        if let span = heard.span, let held = peaks.span, span != held { continue }
+        if showing.contains(heard.sweep) { hold(heard) }
       }
     }
     waiting = []

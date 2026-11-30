@@ -181,6 +181,25 @@ final class SweepAccountingTests: XCTestCase {
     XCTAssertEqual(shown.finish(shown: [10, 11]), [])
   }
 
+  /// Levels that come once a recording stopped, of another span than those it holds, are none of its: `record` puts
+  /// its span back after it stops, and a read then sent the paused way takes the latest counted sweep's number, which
+  /// can be one it shows. Build 216 held them by that number: the levels of another span over its own.
+  func testLevelsOfTheSpanPutBackAreNoneOfIts() {
+    let began = Date(timeIntervalSinceReferenceDate: 1000)
+    func peak(at point: Int, _ level: Double) -> [Double] { (0..<450).map { $0 == point ? level : -90 } }
+    let own = SweepRange(start: 915_000_000, stop: 917_000_000, points: 450)
+    let back = SweepRange(start: 902_000_000, stop: 928_000_000, points: 450)
+    var shown = ShownLevels(first: 0, began: began, window: nil, count: 5)
+    shown.heard(peak(at: 100, -30), done: began.addingTimeInterval(0.8), span: own, sweep: 1, firstEnded: nil)
+    shown.heard(peak(at: 200, -40), done: began.addingTimeInterval(1.6), span: own, sweep: 2, firstEnded: nil)
+    shown.stop()
+    shown.heard(peak(at: 300, -10), done: began.addingTimeInterval(2.9), span: back, sweep: 2, firstEnded: nil)
+    XCTAssertEqual(shown.finish(shown: [1, 2]), [])
+    XCTAssertEqual(shown.peaks.span, own, "its own span's")
+    let levels = shown.peaks.tally(span: own, end: began.addingTimeInterval(3)).entries.map(\.level)
+    XCTAssertEqual(Set(levels), [-30, -40], "not the span put back's peak: \(levels)")
+  }
+
   /// A recording's levels handler is taken before it begins: levels heard in between wait for its start, then are
   /// decided as any are. Build 215 took its start first, and a reply handed on in between was never heard.
   func testLevelsHeardBeforeTheStartWaitForIt() {
