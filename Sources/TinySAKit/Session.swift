@@ -597,17 +597,27 @@ public final class Session {
   /// it: its times as parsed, and its rate, aren't the analyzer's.
   private var drawingFellBehind = false
   static let fellBehindBytes = 16 << 10
-  /// When the reading thread's latest read of the stream ended (`readStream`); how long it was away before it, not
-  /// reading past the read's own wait (held up by a busy Mac, App Nap or a stop, or at its own work); and how long in
-  /// all since the latest region of the graph was parsed. What came meanwhile may be more than it sees waiting (what
-  /// the Mac's USB driver kept, it may hand on more slowly than the session reads): a region read after a while away
-  /// may be from long before, however little waits behind it.
+  /// When the reading thread's latest read of the stream ended (`readStream`), how long it was away before it (not
+  /// reading past the read's own wait: held up by a busy Mac, App Nap or a stop, or at its own work), and the latest
+  /// while it was away a while (`Bursts.gap` or more), from when to when. What the analyzer drew meanwhile the Mac's USB
+  /// driver kept, and it may hand that on more slowly than the session reads: less waits than came (`unseen`).
   private var streamReadAt: Date?
   private var awayBeforeRead: TimeInterval = 0
-  private var awaySinceRegion: TimeInterval = 0
-  /// Whether the drawing under way was read after the reading thread was away a while (`Bursts.gap` or more), before
-  /// its first region or since: how far it got, unseen.
-  private var drawingAfterAway = false
+  private var lastAway: (from: Date, to: Date)?
+
+  /// Bytes the analyzer may have drawn, unseen, of a drawing it could begin from `earliest` on: what it sends at its
+  /// rate (1 MB a second before that's known) for as long as the reading thread was last away after then. None when
+  /// that was over before: a pause while the analyzer measured hid nothing.
+  private func unseen(after earliest: Date) -> Int {
+    guard let away = lastAway, away.to > earliest else { return 0 }
+    return Int(min(away.to.timeIntervalSince(max(away.from, earliest)), 10) * (drawingRate ?? 1_000_000))
+  }
+
+  /// The soonest the drawing under way (or the next) could have begun: once the drawing before it ended and most of a
+  /// measuring went by; any time, before either is known.
+  private var drawingEarliest: Date {
+    (bursts.last?.end ?? .distantPast).addingTimeInterval(0.8 * (knownMeasure ?? 0))
+  }
   private var drawingRate: Double? {
     guard !drawingRates.isEmpty else { return nil }
     let sorted = drawingRates.sorted()
@@ -1051,10 +1061,9 @@ public final class Session {
           // A drawing read with more of the stream already waiting behind it than a moment's (the Mac held up, its USB
           // driver keeping what came meanwhile): its times as parsed aren't when it came, nor its rate the analyzer's.
           let behind = unparsed + (port?.waiting() ?? 0)
-          // So too one read after the reading thread was away a while since the region before (`awaySinceRegion`).
-          let away = awaySinceRegion
-          awaySinceRegion = 0
-          if behind > Self.fellBehindBytes || away >= Bursts.gap { drawingFellBehind = true }
+          // So too one the analyzer may have drawn while the reading thread was away (`unseen`).
+          let unseenOfIt = unseen(after: drawingEarliest)
+          if behind > Self.fellBehindBytes || unseenOfIt > 0 { drawingFellBehind = true }
           // A drawing begun away from the graph's first cell, where a sweep's begins: said, with why it isn't the one
           // before's still (the first drawing after the live screen came on aside).
           if bursts.started > before, !opens, before != partialBurst, bursts.started != partialBurst {
@@ -1122,8 +1131,7 @@ public final class Session {
               drawingRates = Array((drawingRates + [Double(burstBytes) / last.end.timeIntervalSince(last.start)]).suffix(4))
             }
             drawingPaused = false
-            drawingFellBehind = away >= Bursts.gap  // its first region read after the reading thread was away a while
-            drawingAfterAway = false
+            drawingFellBehind = unseenOfIt > 0  // begun maybe as the reading thread was away
             if before == firstSweep, !firstSweepTail, burstBytes > 0 { firstSweepBytes = burstBytes }
             burstBytes = 0
             // The sweep drawn began as the drawing before ended (or a capture sent with that drawing did), or when the
@@ -1153,18 +1161,17 @@ public final class Session {
               drawingOpened = (bursts.started, drawingSweepBegan, bursts.drawingSince)
             }
           }
-          if away >= Bursts.gap { drawingAfterAway = true }
           burstBytes += Self.headerBytes + Self.promptBytes + Self.pixelBytes(event)
           // The first region of a drawing after the one wanted, the drawing still going on: what's due to go with it
           // sent now (a capture, a read: both together, the capture first), to run after this drawing.
           let capture = captureAtDrawing.map { bursts.started > $0 } ?? false
           let read = sendAtDrawing.map { bursts.started > $0.after } ?? false
           if capture || read, bursts.started > before, bursts.started != partialBurst, let port {
-            // Behind it: what's seen waiting, or what the analyzer may have drawn while the reading thread was away
-            // since the region before, at its rate (1 MB a second before that's known). Away longer than the rest of a
-            // drawing takes, its first region may be from one over already, and what's due would reach the analyzer in
-            // the next sweep (measured, cutting it; drawn, reading it), however little is seen waiting.
-            let behind = max(unparsed + port.waiting(), Int(min(away, 10) * (drawingRate ?? 1_000_000)))
+            // Behind it: what's seen waiting, or what the analyzer may have drawn of it while the reading thread was
+            // away after it could begin (`unseen`). Away longer than the rest of a drawing takes, its first region may be
+            // from one over already, and what's due would reach the analyzer in the next sweep (measured, cutting it;
+            // drawn, reading it), however little is seen waiting.
+            let behind = max(unparsed + port.waiting(), unseenOfIt)
             if inTime(behind: behind) {
               var lines: [String] = []
               if capture {
@@ -1196,7 +1203,7 @@ public final class Session {
             } else if !lateLogged {
               lateLogged = true
               Self.log.notice(
-                "\(read ? self.sendAtDrawing?.line ?? "" : "capture rle", privacy: .public) waits for the next drawing: \(behind) bytes behind this one's first region\(away >= Bursts.gap ? ", read after the reading thread was away \(Int(away * 1000)) ms" : "", privacy: .public), drawings of \(self.typicalDrawing ?? 0) bytes"
+                "\(read ? self.sendAtDrawing?.line ?? "" : "capture rle", privacy: .public) waits for the next drawing: \(behind) bytes behind this one's first region\(unseenOfIt > 0 ? " (seen or not: the reading thread away as it may have begun)" : "", privacy: .public), drawings of \(self.typicalDrawing ?? 0) bytes"
               )
             }
           }
@@ -1348,10 +1355,9 @@ public final class Session {
     #endif
     guard bursts.drawing, let first = firstSweep, bursts.started == first, drawingOver < first,
       let typical = typicalDrawing,
-      // Read as it came: the reading thread not away a while since just before this drawing began, nor since its
-      // latest read (what it drew meanwhile unseen, however little waits).
-      !drawingAfterAway, awaySinceRegion < Bursts.gap,
-      Date().timeIntervalSince(streamReadAt ?? .distantPast) < Bursts.gap
+      // Read as it came: the reading thread not away a while since this drawing could begin, nor since its latest
+      // read (what the analyzer drew meanwhile unseen, however little waits).
+      unseen(after: drawingEarliest) == 0, Date().timeIntervalSince(streamReadAt ?? .distantPast) < Bursts.gap
     else { return false }
     return typical - burstBytes - behind > typical / 4 + 2048
   }
@@ -1597,14 +1603,13 @@ public final class Session {
     }
   }
 
-  /// The stream read whole (`SerialPort.readAll`), noting how long the reading thread was away before it
-  /// (`awaySinceRegion`).
+  /// The stream read whole (`SerialPort.readAll`), noting how long the reading thread was away before it (`lastAway`).
   private func readStream(_ port: SerialPort, timeout: TimeInterval) throws -> [UInt8] {
     let bytes = try port.readAll(timeout: timeout)
     let now = Date()
     awayBeforeRead = streamReadAt.map { max(0, now.timeIntervalSince($0) - timeout) } ?? 0
     streamReadAt = now
-    awaySinceRegion += awayBeforeRead
+    if awayBeforeRead >= Bursts.gap { lastAway = (now.addingTimeInterval(-awayBeforeRead), now) }
     return bytes
   }
 
@@ -2395,8 +2400,7 @@ public final class Session {
     answeredAfter = nil
     streamReadAt = Date()  // nothing came before it: the reading thread away from now on, if at all
     awayBeforeRead = 0
-    awaySinceRegion = 0
-    drawingAfterAway = false
+    lastAway = nil
     drawingSweeps = [:]
     drawingsEnded = 0
     captureAtDrawing = nil  // one due goes with this stream's drawings, armed afresh
