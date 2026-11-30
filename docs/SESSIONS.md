@@ -157,8 +157,12 @@ screen as the commands before it left it), `picture`, `purpose`, `on-end` and `h
 Requests that never use the analyzer's console run beside the console work when you give them a `ref`. Those are
 `record-stop`, `capture`, `peaks`, `status`, `version`, and `record` without a span of its own. Their replies come when
 they're done, matched by `ref`, and the lines after them carry on meanwhile. So making a GIF (up to a minute and a
-half when the screen's labels are read for the first time) doesn't hold up the analyzer's next sweep. Without a `ref`,
-everything is answered in order.
+half when the screen's labels are read for the first time) doesn't hold up the analyzer's next sweep.
+
+A `screenshot` with a `ref` takes its picture in order, as the commands before it left the screen. When its peaks
+wait for the screen's labels (read for the first time, say), that wait and its file run beside, and its reply comes
+when they're done. If the span or the levels change meanwhile, its peaks are drawn as they were held with the picture,
+without their numbers. Without a `ref`, everything is answered in order.
 
 ## Holds and waiting
 

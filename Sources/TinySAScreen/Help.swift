@@ -320,7 +320,8 @@ enum Help {
 
     A failure: "ok": false, "code" (usage, unavailable, busy, held, keypad, refused, timeout, unanswered,
     unsupported, cancelled, failed), "retry": true when asking again later can work, "field" when the request was
-    wrong. Requests with a ref that don't use the console (record-stop, capture, peaks, status) run beside it.
+    wrong. Requests with a ref that don't use the console (record-stop, capture, peaks, status) run beside it, and
+    a screenshot's wait for the screen's labels once its picture is taken.
     {"command":"end"}, or the input's end, ends it: session.closed says how ("ended", "app-quit"…), the files it saved
     and the end commands it sent.
 

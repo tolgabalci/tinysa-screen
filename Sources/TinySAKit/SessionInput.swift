@@ -4,7 +4,8 @@ import Foundation
 /// (`send --stdin` with the window closed) or its connection to the app. A line at a time, each a request as JSON or a
 /// console command as typed, each answered by its ref (a plain line's: its line number, every line counted).
 /// - Plain lines already waiting together go to the analyzer as one job, each still answered on its own.
-/// - A request with a ref that doesn't use the analyzer's console runs beside the rest, answered when it's done.
+/// - A request with a ref that doesn't use the analyzer's console runs beside the rest, answered when it's done; one
+///   that uses it only to begin (a screenshot's picture) begins in order and finishes beside.
 /// - `end`, or the input's end, ends it, once what runs beside is answered.
 public enum SessionInput {
   /// How the input ended: `end` asked (with its ref), or the input's end.
@@ -18,11 +19,12 @@ public enum SessionInput {
 
   /// Reads lines (`next` waits for one, nil at the input's end; `peek` gives the next only if it's here already) until
   /// the end: each request filled in by `prepare` (its session, its name), carried out by `carry`, its reply to `out`.
+  /// `start` begins a request with a ref in order when it can finish beside (`Automation.start`), nil for the rest.
   /// What runs beside joins `beside`, which is waited for before this returns.
   public static func run(
     next: () -> String?, peek: () -> String?, prepare: (inout ControlRequest) -> Void,
     carry: @escaping @Sendable (ControlRequest) -> ControlReply, out: @escaping @Sendable (ControlReply) -> Void,
-    beside: DispatchGroup = DispatchGroup()
+    beside: DispatchGroup = DispatchGroup(), start: (ControlRequest) -> Automation.Begun? = { _ in nil }
   ) -> Ending {
     defer { beside.wait() }
     var number = 0
@@ -79,6 +81,20 @@ public enum SessionInput {
           out(carry(asked))
           beside.leave()
         }.start()
+        continue
+      }
+      // One that uses the console only to begin (a screenshot's picture): begun in order, its rest (the wait for the
+      // screen's labels) beside.
+      if asked.ref != nil, text.hasPrefix("{"), let begun = start(asked) {
+        switch begun {
+        case .done(let reply): out(reply)
+        case .beside(let rest):
+          beside.enter()
+          Thread {
+            out(rest())
+            beside.leave()
+          }.start()
+        }
         continue
       }
       out(carry(asked))

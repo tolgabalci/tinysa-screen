@@ -183,7 +183,8 @@ public final class Automation: @unchecked Sendable {
   /// Whether a session's request can run beside its console work (when asked with a ref): it never uses the
   /// analyzer's console, so the commands after it needn't wait while it makes a GIF, waits for the screen's labels or
   /// watches the peaks for a while. A recording with a span of its own sets it through the console, and a screenshot
-  /// captures the screen as the commands before it left it: both in order, with the rest.
+  /// captures the screen as the commands before it left it: both in order, with the rest (a screenshot's wait for the
+  /// screen's labels beside, `start`).
   public static func runsBeside(_ request: ControlRequest) -> Bool {
     switch request.command {
     case "record-stop", "capture", "status", "version": return true
@@ -846,7 +847,11 @@ public final class Automation: @unchecked Sendable {
           }
           return self.handle(request, cancelled: { !connection.isOpen() || over() }, send: send)
         },
-        out: { _ = send($0) })
+        out: { _ = send($0) },
+        start: { request in
+          guard !over(), connection.isOpen() else { return nil }  // carried, and refused there
+          return self.start(request, cancelled: { !connection.isOpen() || over() })
+        })
       _ = self.sessions.update(id) { entry in
         guard entry.closing == nil else { return }
         entry.closing = ending.asked || connection.isOpen() ? "ended" : "gone"
@@ -1816,17 +1821,45 @@ public final class Automation: @unchecked Sendable {
   }
 
   private func screenshot(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
+    switch screenshotPicture(request, cancelled: cancelled) {
+    case .failure(let reply): return reply
+    case .success(let shot): return screenshotFile(shot, cancelled: cancelled)
+    }
+  }
+
+  /// A screenshot's picture, taken as the commands before it left the screen, with what its peaks are drawn from: all
+  /// its file needs, whether made at once or beside the console work (`start`).
+  private struct Shot: Sendable {
+    var request: ControlRequest
+    var output: URL
+    var snapshot: Snapshot
+    var time: Date
+    var source: String
+    var span: SweepRange?
+    var look: PeakLook?
+    /// The peaks' state as the picture was taken, and the hold it came from (whose labels may still be being read).
+    var held: PeakHold.State?
+    var hold: PeakHold?
+
+    /// Whether its peaks wait for the screen's labels.
+    var waits: Bool { hold != nil && held != nil && held?.scale == nil }
+  }
+
+  /// The screen as it is after everything sent before (over USB, a capture now; from a feeder, its latest picture),
+  /// and its peaks as they're held then: those of the program's own recording with peaks (its session's latest, else
+  /// any's), else the window's hold while it's on, else the screen's own peaks now. Uses the console (a capture, the
+  /// scale learned): in order.
+  private func screenshotPicture(_ request: ControlRequest, cancelled: () -> Bool) -> Result<Shot, ControlReply> {
     let output: URL
     switch Self.output(request.output) {
     case .success(let url): output = url
-    case .failure(let message): return message
+    case .failure(let message): return .failure(message)
     }
     if let failure = waitForPicture(cancelled: cancelled) {
       var reply = failure
       reply.code = ControlReply.Code.unavailable.rawValue
-      return reply
+      return .failure(reply)
     }
-    // The screen as it is after everything sent before (over USB, a capture now); from a feeder, its latest picture.
     let snapshot: Snapshot
     let time: Date
     switch session.screenNow() {
@@ -1834,60 +1867,110 @@ public final class Automation: @unchecked Sendable {
       snapshot = now
       time = Date()
     case .some(.failure(let error)):
-      return .failure(error.description, code: Self.code(error))
+      return .failure(.failure(error.description, code: Self.code(error)))
     case .none:
-      guard let (latest, at) = session.recorder.latestSnapshot() else { return .failure("No picture yet", code: .unavailable) }
+      guard let (latest, at) = session.recorder.latestSnapshot() else {
+        return .failure(.failure("No picture yet", code: .unavailable))
+      }
       snapshot = latest
       time = at
     }
-    let scale = request.scale == 2 ? 2 : 1
-    var options = GIFOptions(scale: scale, showsDate: false, showsTime: false)
-    var held: PeakHold.State?
-    if request.peaks ?? true, session.status.instrument != .nanoVNA {
-      (held, options.peaks) = screenshotPeaks(request, snapshot: snapshot, at: time, cancelled: cancelled)
+    var shot = Shot(
+      request: request, output: output, snapshot: snapshot, time: time, source: session.status.source,
+      span: session.spanRead?.span)
+    guard request.peaks ?? true, session.status.instrument != .nanoVNA else { return .success(shot) }
+    learnScale()
+    let settings = peakSettings()
+    shot.look = settings.look
+    let mine = request.session.flatMap(UUID.init(uuidString:))
+    let holds = lock.locked { programRecordings.values.filter { $0.hold != nil }.sorted { $0.began < $1.began } }
+    if let hold = (holds.last { $0.session == mine && mine != nil } ?? holds.last)?.hold {
+      shot.hold = hold
+      shot.held = hold.state
+    } else if let state = windowPeaks?() {
+      shot.held = state
+    } else {
+      let hold = PeakHold()
+      hold.window = settings.window
+      hold.peakCount = settings.count
+      hold.add(snapshot, at: time)
+      shot.hold = hold
+      shot.held = hold.state
     }
+    return .success(shot)
+  }
+
+  /// A screenshot's file, its peaks drawn: their labels waited for when they weren't read as the picture was taken,
+  /// and taken then only if they're still the picture's (the span and levels the same); else the peaks as they were
+  /// held then, without their numbers.
+  private func screenshotFile(_ shot: Shot, cancelled: () -> Bool) -> ControlReply {
+    var held = shot.held
+    if shot.waits, let hold = shot.hold {
+      let read = hold.labelsRead(by: Date().addingTimeInterval(Self.labelsWait), cancelled: cancelled).state
+      if let read, let scale = read.scale, read.graph == held?.graph, hold.knownScale(for: shot.snapshot) == scale {
+        held = read
+      }
+    }
+    let scale = shot.request.scale == 2 ? 2 : 1
+    var options = GIFOptions(scale: scale, showsDate: false, showsTime: false)
+    options.peaks = shot.look
     let picture =
       scale == 1 && held == nil
-      ? snapshot : GIF.still(snapshot, caption: Caption(clock: time), options: options, peaks: held)
+      ? shot.snapshot : GIF.still(shot.snapshot, caption: Caption(clock: shot.time), options: options, peaks: held)
     guard let png = picture.png() else { return .failure("The picture couldn't be made") }
     do {
-      try png.write(to: output, options: .atomic)
+      try png.write(to: shot.output, options: .atomic)
     } catch {
-      return .failure("Couldn't write \(output.path): \(error.localizedDescription)")
+      return .failure("Couldn't write \(shot.output.path): \(error.localizedDescription)")
     }
     var reply = ControlReply(ok: true)
-    reply.file = output.path
+    reply.file = shot.output.path
     reply.bytes = png.count
     reply.width = picture.width
     reply.height = picture.height
-    reply.start = Self.iso(time)
-    reply.t0 = Self.seconds(time)  // when the picture was the screen
-    reply.t1 = Self.seconds(time)
-    reply.source = session.status.source
+    reply.start = Self.iso(shot.time)
+    reply.t0 = Self.seconds(shot.time)  // when the picture was the screen
+    reply.t1 = Self.seconds(shot.time)
+    reply.source = shot.source
     // The span it shows: as the analyzer said it last, else as its labels read.
-    reply.sweep = session.spanRead?.span ?? held?.scale.map { SweepRange(start: $0.start, stop: $0.stop) }
+    reply.sweep = shot.span ?? held?.scale.map { SweepRange(start: $0.start, stop: $0.stop) }
     return reply
   }
 
-  /// The peaks a screenshot shows, held as the window holds them: those of the program's own recording with peaks (its
-  /// session's latest, else any's), else the window's hold while it's on, else the screen's own peaks now. In the
-  /// window's look.
-  private func screenshotPeaks(
-    _ request: ControlRequest, snapshot: Snapshot, at time: Date, cancelled: () -> Bool
-  ) -> (PeakHold.State?, PeakLook?) {
-    learnScale()
-    let settings = peakSettings()
-    let mine = request.session.flatMap(UUID.init(uuidString:))
-    let holds = lock.locked { programRecordings.values.filter { $0.hold != nil }.sorted { $0.began < $1.began } }
-    let ours = holds.last { $0.session == mine && mine != nil } ?? holds.last
-    let wait = Date().addingTimeInterval(Self.labelsWait)
-    if let hold = ours?.hold { return (hold.labelsRead(by: wait, cancelled: cancelled).state, settings.look) }
-    if let state = windowPeaks?() { return (state, settings.look) }
-    let hold = PeakHold()
-    hold.window = settings.window
-    hold.peakCount = settings.count
-    hold.add(snapshot, at: time)
-    return (hold.labelsRead(by: wait, cancelled: cancelled).state, settings.look)
+  /// What's left of a session's request begun in order (`start`): its reply now, or the rest to carry out beside the
+  /// console work, its reply when that's done.
+  public enum Begun: Sendable {
+    case done(ControlReply)
+    case beside(@Sendable () -> ControlReply)
+  }
+
+  /// A session's request asked with a ref that's begun in order and may finish beside the console work: a screenshot.
+  /// Its picture is taken now, in order, as the commands before it left the screen; a wait for the screen's labels,
+  /// and its file, are left to run beside, so the commands after it don't wait for them. Nil for any other request
+  /// (carried out whole, `handle`). `cancelled`: as `handle`'s, asked later too.
+  public func start(_ request: ControlRequest, cancelled: @escaping @Sendable () -> Bool) -> Begun? {
+    guard request.command == "screenshot" else { return nil }
+    var reply: ControlReply
+    if let problem = request.validate() {
+      reply = problem
+    } else if let mine = request.session.flatMap(UUID.init(uuidString:)),
+      sessions.entry(mine).map({ $0.closing != nil }) ?? !lock.locked({ localSessions.contains(mine) })
+    {
+      reply = .failure("The session has ended", code: .cancelled)
+    } else {
+      switch screenshotPicture(request, cancelled: cancelled) {
+      case .failure(let failure): reply = failure
+      case .success(let shot) where shot.waits:
+        return .beside { [self] in
+          var reply = screenshotFile(shot, cancelled: cancelled)
+          reply.ref = reply.ref ?? request.ref
+          return reply
+        }
+      case .success(let shot): reply = screenshotFile(shot, cancelled: cancelled)
+      }
+    }
+    if reply.ref == nil { reply.ref = request.ref }
+    return .done(reply)
   }
 
   /// The span the analyzer sweeps, or with start and stop, sets it: the span now and, after a change, before.

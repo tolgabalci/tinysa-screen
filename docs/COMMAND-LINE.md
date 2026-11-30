@@ -382,7 +382,7 @@ version, so a program looks for the one it needs rather than a version number. W
 | `keep-alive` | a space on a request's connection each 10 s while it's worked on |
 | `request-waiting` | `request.waiting`: what a request waits for (the person, a holder, a recording) |
 | `strict-requests` | a field no request has, or one a command doesn't take, refused (`usage`) and named |
-| `beside-console` | requests that don't use the console (recordings, screenshots, peaks) run beside console work, given a `ref` |
+| `beside-console` | requests that don't use the console (recordings, peaks) run beside console work, given a `ref`; a screenshot takes its picture in order and waits for its labels beside it |
 | `keep-going` | `send` with `keepGoing`: on past a refused command, each refusal on its own reply |
 | `setting-values` | a setting read back (`rbw` alone, say) gives its `value`, the usage line left out |
 | `quiet-access` | `picture` with `live: false`: the live screen off for a holder, with a picture each sweep |

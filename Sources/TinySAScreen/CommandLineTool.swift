@@ -883,8 +883,9 @@ enum CommandLineTool {
           if request.wait == nil { request.wait = options.wait }
           if let output = request.output { request.output = absolute(output) }
         },
-        carry: { request in mine.automation.handle(request) { interrupted.isSet } },
-        out: { out.line($0) }, beside: beside)
+        carry: { request in mine.automation.handle(request, cancelled: { interrupted.isSet }) },
+        out: { out.line($0) }, beside: beside,
+        start: { request in mine.automation.start(request, cancelled: { interrupted.isSet }) })
       waitIfInterrupted(interrupted)
       // The input's end, or end: the session ends, its recordings saved and its end commands sent, and session.closed
       // says so.

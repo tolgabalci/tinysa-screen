@@ -715,6 +715,32 @@ final class SessionsTests: XCTestCase {
     XCTAssertEqual(automation.handle(live).code, "usage", "no longer the holder")
   }
 
+  /// A request begun in order and finished beside the console work (a screenshot waiting for its labels): the lines
+  /// after it are answered meanwhile, its reply comes when it's done, and the input's end waits for it.
+  func testARequestFinishedBesideLetsTheNextLinesGoOn() {
+    let order = OrderBox()
+    var input = [#"{"command":"screenshot","output":"/tmp/x.png","ref":"s"}"#, "vbat"][...]
+    let ending = SessionInput.run(
+      next: { input.popFirst() }, peek: { input.first }, prepare: { _ in },
+      carry: { request in
+        var reply = ControlReply(ok: true)
+        reply.ref = request.ref
+        return reply
+      },
+      out: { order.append($0.ref ?? "?") },
+      start: { request in
+        guard request.command == "screenshot" else { return nil }
+        return .beside {
+          Thread.sleep(forTimeInterval: 0.3)  // its labels read
+          var reply = ControlReply(ok: true)
+          reply.ref = request.ref
+          return reply
+        }
+      })
+    XCTAssertEqual(order.names, ["2", "s"], "the console command after it first, its own reply before the end")
+    XCTAssertFalse(ending.asked)
+  }
+
   /// Which of a session's requests run beside its console work: none that use the console (a recording's own span is
   /// set through it, a screenshot shows the screen as the commands before it left it), nor what must stay in order.
   func testWhatRunsBesideTheConsoleWork() {

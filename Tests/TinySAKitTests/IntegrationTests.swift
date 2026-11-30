@@ -650,6 +650,34 @@ final class IntegrationTests: XCTestCase {
     XCTAssertGreaterThan(cyan.count, 50, "the hold's line drawn")
   }
 
+  /// A session's screenshot begun in order (`start`): its picture taken then, and with its labels still unread, the
+  /// wait for them and its file left to run beside the console work, its reply then having the span its labels say.
+  /// Without peaks there's nothing to wait for: done in order. Other requests are carried whole.
+  func testAScreenshotsLabelsAreWaitedForBesideTheConsoleWork() throws {
+    let session = try feeding("screen-915-burst.png")
+    defer { session.stop() }
+    let automation = Automation(session: session, isApp: false, version: "test")
+    let output = home.appendingPathComponent("beside.png")
+    var shot = ControlRequest(command: "screenshot", output: output.path)
+    shot.ref = "s"
+    guard case .beside(let rest)? = automation.start(shot, cancelled: { false }) else {
+      return XCTFail("its labels unread as the picture is taken: the rest beside")
+    }
+    XCTAssertFalse(FileManager.default.fileExists(atPath: output.path), "the file made beside, later")
+    let reply = rest()
+    XCTAssertTrue(reply.ok, reply.error ?? "")
+    XCTAssertEqual(reply.ref, "s")
+    XCTAssertEqual(reply.sweep?.start, 902_000_000, "its labels read by then")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: output.path))
+    shot.peaks = false
+    guard case .done(let plain)? = automation.start(shot, cancelled: { false }) else {
+      return XCTFail("nothing to wait for: in order")
+    }
+    XCTAssertTrue(plain.ok, plain.error ?? "")
+    XCTAssertEqual(plain.ref, "s")
+    XCTAssertNil(automation.start(ControlRequest(command: "status"), cancelled: { false }))
+  }
+
   /// A feeder showing `name` now, as its next picture: put in place in one step, already dated now (as a feeder writes
   /// it), so the session never sees it with the fixture's old date.
   private func show(_ name: String) throws {
