@@ -153,11 +153,45 @@ final class SweepAccountingTests: XCTestCase {
     XCTAssertEqual(over.finish(shown: [11]), [])
     XCTAssertFalse(over.peaks.tally(span: span, end: at(2)).entries.map(\.level).contains(-30))
 
-    // Sweep 10's end still not noted when anything later comes: being drawn as it began, so its.
+    // Sweep 10's end still not noted when a later sweep's levels come: being drawn as it began, so its.
     var unnoted = ShownLevels(first: 10, began: began, window: nil, count: 5)
     unnoted.heard(peak(at: 100, -30), done: at(-0.2), span: span, sweep: 10, firstEnded: nil)
-    unnoted.clear(at: at(0.05), firstEnded: nil)
-    XCTAssertEqual(unnoted.held, [10], "held before the clear")
+    unnoted.heard(peak(at: 200, -50), done: at(0.6), span: span, sweep: 11, firstEnded: nil)
+    XCTAssertEqual(unnoted.held, [10, 11])
+  }
+
+  /// A clear while the first sweep waits (its drawing paused, its end as the pause closed it, not noted anew yet): it
+  /// waits behind that sweep, which is decided with the next sweep's levels on its last end, and is taken after it, in
+  /// order. Build 215 decided the first sweep at the clear, on the end as the pause closed it: `unread: 1` for a
+  /// sweep that was read.
+  func testAClearWaitsBehindTheFirstSweep() {
+    let began = Date(timeIntervalSinceReferenceDate: 1000)
+    func at(_ seconds: TimeInterval) -> Date { began.addingTimeInterval(seconds) }
+    func peak(at point: Int, _ level: Double) -> [Double] { (0..<450).map { $0 == point ? level : -90 } }
+    let span = SweepRange(start: 900_000_000, stop: 930_000_000, points: 450)
+    var shown = ShownLevels(first: 10, began: began, window: nil, count: 5)
+    shown.heard(peak(at: 100, -30), done: at(-0.2), span: span, sweep: 10, firstEnded: at(-0.05))
+    shown.clear(at: at(0.05), firstEnded: at(-0.05))
+    XCTAssertTrue(shown.held.isEmpty, "the clear decides nothing")
+    shown.heard(peak(at: 200, -50), done: at(0.6), span: span, sweep: 11, firstEnded: at(0.12))
+    XCTAssertEqual(shown.held, [10, 11])
+    let tally = shown.peaks.tally(span: span, end: at(2))
+    XCTAssertEqual(tally.clears, [at(0.05)], "taken between them")
+    XCTAssertEqual(Set(tally.entries.map(\.level)), [-30, -50], "each sweep's peak, one each side of the clear")
+    XCTAssertEqual(shown.finish(shown: [10, 11]), [])
+  }
+
+  /// A recording's levels handler is taken before it begins: levels heard in between wait for its start, then are
+  /// decided as any are. Build 215 took its start first, and a reply handed on in between was never heard.
+  func testLevelsHeardBeforeTheStartWaitForIt() {
+    let began = Date(timeIntervalSinceReferenceDate: 1000)
+    let flat = [Double](repeating: -80, count: 450)
+    var shown = ShownLevels(first: 10, window: nil, count: 5)
+    shown.heard(flat, done: began.addingTimeInterval(-0.2), span: nil, sweep: 10, firstEnded: nil)
+    shown.heard(flat, done: began.addingTimeInterval(0.6), span: nil, sweep: 11, firstEnded: began.addingTimeInterval(0.25))
+    XCTAssertTrue(shown.held.isEmpty, "nothing decided before it began")
+    shown.begin(at: began, firstEnded: began.addingTimeInterval(0.25))
+    XCTAssertEqual(shown.held, [10, 11])
   }
 
   /// The first sweep's drawing held up inside (the Mac busy, or the analyzer waiting on USB): the pause closed the

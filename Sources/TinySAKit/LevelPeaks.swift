@@ -86,9 +86,12 @@ struct ShownLevels: Sendable {
   private(set) var held = Set<Int>()
   /// The sweep counted before it began (`Session.sweepsSeen`): the one being drawn as it began, or one over already.
   let first: Int
-  let began: Date
+  /// When it began: nil until `begin` (its levels handler taken before then, so that none comes in between; what's
+  /// heard meanwhile waits).
+  private(set) var began: Date?
   private var stopped = false
-  private var waiting: [Heard] = []
+  /// In order: levels heard, and clears, waiting to be taken.
+  private var waiting: [Waiting] = []
 
   struct Heard: Sendable {
     let sweep: Int
@@ -97,54 +100,81 @@ struct ShownLevels: Sendable {
     let span: SweepRange?
   }
 
-  init(first: Int, began: Date, window: TimeInterval?, count: Int) {
+  private enum Waiting: Sendable {
+    case heard(Heard)
+    case clear(Date)
+
+    var isLevels: Bool {
+      if case .heard = self { return true }
+      return false
+    }
+  }
+
+  init(first: Int, began: Date? = nil, window: TimeInterval?, count: Int) {
     self.first = first
     self.began = began
     peaks = LevelPeaks(window: window, count: count)
+  }
+
+  /// It began at `time`: what was heard since its handler was taken is decided now.
+  mutating func begin(at time: Date, firstEnded: Date?) {
+    began = time
+    settle(firstEnded: firstEnded)
   }
 
   /// A sweep's levels, read (`done`: when it was done). `firstEnded`: when the first sweep's drawing ended, if that's
   /// noted yet.
   mutating func heard(_ levels: [Double], done: Date, span: SweepRange?, sweep: Int, firstEnded: Date?) {
     guard sweep >= first else { return }  // over before it began
-    waiting.append(Heard(sweep: sweep, levels: levels, done: done, span: span))
-    settle(firstEnded: firstEnded, later: false)
+    waiting.append(.heard(Heard(sweep: sweep, levels: levels, done: done, span: span)))
+    settle(firstEnded: firstEnded)
   }
 
-  /// Its peaks cleared at `time` (`clear-peaks`): the levels heard before it held first.
+  /// Its peaks cleared at `time` (`clear-peaks`): after the levels heard before it, once those are taken.
   mutating func clear(at time: Date, firstEnded: Date?) {
-    settle(firstEnded: firstEnded, later: true)
-    peaks.clear(at: time)
+    waiting.append(.clear(time))
+    settle(firstEnded: firstEnded)
   }
 
   /// Stopped: levels that come from now on (reads on their way) wait for `finish` to say whether it shows their sweep.
   mutating func stop() { stopped = true }
 
-  /// Done: the levels still waiting held where it shows their sweep (`shown`: the sweeps it shows, as the session
-  /// counted them at its end, in order). The sweeps it shows whose levels it doesn't hold: unread.
+  /// Done: what's still waiting taken in order, levels where it shows their sweep (`shown`: the sweeps it shows, as
+  /// the session counted them at its end, in order). The sweeps it shows whose levels it doesn't hold: unread.
   mutating func finish(shown: [Int]) -> [Int] {
     let showing = Set(shown)
-    for heard in waiting where showing.contains(heard.sweep) { hold(heard) }
+    for next in waiting {
+      switch next {
+      case .clear(let time): peaks.clear(at: time)
+      case .heard(let heard): if showing.contains(heard.sweep) { hold(heard) }
+      }
+    }
     waiting = []
     return shown.filter { !held.contains($0) }
   }
 
-  /// The levels waiting, in order. A sweep counted after it began is one it shows: its drawing began after it began,
-  /// and its levels come once that drawing is over, so before it stopped. The first one is when its drawing ended
-  /// after it began, as noted once anything later comes (the next sweep's levels, a clear): a drawing the Mac paused
-  /// reading inside is closed by the pause and opened again by its rest, and its end is noted anew as it's over, before
-  /// the next drawing begins. Its end not noted even then, it was being drawn as it began. Once stopped, `finish`
-  /// decides.
-  private mutating func settle(firstEnded: Date?, later: Bool) {
-    while let heard = waiting.first, !stopped {
-      if heard.sweep > first {
-        hold(heard)
-      } else if waiting.count == 1, !later {
-        return  // the first waits for anything later
-      } else if let ended = firstEnded {
-        if ended > began { hold(heard) }
-      } else {
-        hold(heard)
+  /// What's waiting, in order, once it has begun. A sweep counted after it began is one it shows: its drawing began
+  /// after it began, and its levels come once that drawing is over, so before it stopped. The first one is when its
+  /// drawing ended after it began, as noted once a later sweep's levels come: a drawing the Mac paused reading inside
+  /// is closed by the pause and opened again by its rest, its end noted anew as it's over, before the next drawing
+  /// begins (a clear in between waits behind it, its end maybe not noted anew yet). Its end not noted even then, it
+  /// was being drawn as it began. Once stopped, `finish` decides.
+  private mutating func settle(firstEnded: Date?) {
+    guard let began, !stopped else { return }
+    while let next = waiting.first {
+      switch next {
+      case .clear(let time):
+        peaks.clear(at: time)
+      case .heard(let heard):
+        if heard.sweep > first {
+          hold(heard)
+        } else if !waiting.dropFirst().contains(where: \.isLevels) {
+          return  // the first waits for a later sweep's levels
+        } else if let ended = firstEnded {
+          if ended > began { hold(heard) }
+        } else {
+          hold(heard)
+        }
       }
       waiting.removeFirst()
     }
