@@ -450,3 +450,19 @@ if reply is None:
 elif not reply['ok']:
     print('Failed:', reply['code'], reply['error'])
 ```
+
+In Swift, the package's `TinySAKit` library has the same client the command line uses: `ControlClient.send` for one
+request, and `ControlClient.openSession` for a session (requests written on its connection, events handed to a
+closure), with `ControlRequest` and `ControlReply`. Add this repository as a package and depend on its `TinySAKit`
+product:
+
+```swift
+import TinySAKit
+
+let request = ControlRequest(command: "record", seconds: 10, output: "/tmp/band.gif", name: "my-tool")
+if let reply = try ControlClient.send(request, timeout: 30) {
+  print(reply.ok ? reply.file ?? "" : "Failed: [\(reply.code ?? "")] \(reply.error ?? "")")
+} else {
+  print("tinySA Screen is not open")
+}
+```

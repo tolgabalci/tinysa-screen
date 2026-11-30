@@ -366,10 +366,10 @@ each command's options and examples. For AI agents, `tinysa-screen mcp` is an MC
 
 A GIF from the command line has everything the strip can say, and tinySA Screen's peaks held over the screen as the
 window holds them (Settings › Peak hold), unless told otherwise: `--no-date`, `--no-time`, `--no-elapsed`,
-`--no-progress`, `--no-speed` and `--no-peaks` turn each off. A recording's peaks build up for the whole recording,
-none fading, unless `--peak-hold S` says how long each level stays; the reply lists every peak it held.
-[docs/COMMAND-LINE.md](docs/COMMAND-LINE.md) has every command and option, and the socket the app answers on, for other
-languages.
+`--no-progress`, `--no-speed-label` and `--no-peaks` turn each off (`--no-strip`, the whole strip). A recording's peaks
+build up for the whole recording, none fading, unless `--peak-hold S` says how long each level stays; the reply lists
+every peak it held. [docs/COMMAND-LINE.md](docs/COMMAND-LINE.md) has every command and option, and the socket the app
+answers on, for other languages.
 
 ## Working with other programs
 

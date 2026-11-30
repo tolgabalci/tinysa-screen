@@ -78,7 +78,8 @@ enum Help {
         + "window closed it's lost. Its peaks are held over it as the window holds them, and the reply lists every "
         + "one. With a span of its own (--start, --stop) it needs its seconds, and puts the analyzer's span back "
         + "afterwards, after a first Control-C too.",
-      options: ["--seconds", "--until-stopped", "--output", "--start", "--keep-span"] + gif + ["--name", "--wait", "--show", "--json"],
+      options: ["--seconds", "--until-stopped", "--output", "--start", "--keep-span"] + gif
+        + ["--name", "--wait", "--show", "--dry-run", "--json"],
       examples: [
         "tinysa-screen record -s 30 -o ~/Desktop/band.gif",
         "tinysa-screen record --until-stopped -o test.gif --speed 20",
@@ -88,35 +89,35 @@ enum Help {
       name: "record-start", synopsis: "record-start --output FILE.gif [--id ID] [options]",
       summary: "start recording, until record-stop",
       about: "Starts a recording that runs until record-stop with its id: through the open app, or in a session.",
-      options: ["--output", "--id"] + gif + ["--name", "--show", "--json"],
+      options: ["--output", "--id"] + gif + ["--name", "--show", "--dry-run", "--json"],
       examples: ["tinysa-screen record-start -o run.gif --id run1 --show"]),
     Command(
       name: "record-stop", synopsis: "record-stop --id ID [--json]",
       summary: "stop a recording and save its GIF",
       about: "Stops it: the GIF saved, and what's in it, every peak it held among it.",
-      options: ["--id", "--json"], examples: ["tinysa-screen record-stop --id run1 --json"]),
+      options: ["--id", "--dry-run", "--json"], examples: ["tinysa-screen record-stop --id run1 --json"]),
     Command(
       name: "clear-peaks", synopsis: "clear-peaks --id ID [--json]",
       summary: "clear a recording's peaks: held afresh from now",
       about: "Clears a recording's held peaks now (in a session, all the session's without --id).",
-      options: ["--id", "--json"], examples: ["tinysa-screen clear-peaks --id run1"]),
+      options: ["--id", "--dry-run", "--json"], examples: ["tinysa-screen clear-peaks --id run1"]),
     Command(
       name: "capture", synopsis: "capture [--seconds N] --output FILE.gif [options]",
       summary: "save the last seconds the open app kept",
       about: "Saves the seconds the app's window keeps (Settings › Recording) as a GIF: all of them, or the last N.",
-      options: ["--seconds", "--output"] + gif + ["--json"],
+      options: ["--seconds", "--output"] + gif + ["--dry-run", "--json"],
       examples: ["tinysa-screen capture -s 15 -o last15.gif --json"]),
     Command(
       name: "screenshot", synopsis: "screenshot --output FILE.png [--scale 1|2] [--no-peaks] [--json]",
       summary: "save the screen as it is now",
       about: "Saves the analyzer's screen as it is now, as the commands before it left it, its peaks held over it.",
-      options: ["--output", "--scale", "--no-peaks", "--show", "--json"],
+      options: ["--output", "--scale", "--no-peaks", "--show", "--dry-run", "--json"],
       examples: ["tinysa-screen screenshot -o screen.png"]),
     Command(
       name: "sweep", synopsis: "sweep [--start F --stop F] [--json]",
       summary: "the span the tinySA sweeps, or set it",
       about: "Says the span (start, stop, points), or sets it (a tinySA Ultra).",
-      options: ["--start", "--wait", "--json"],
+      options: ["--start", "--wait", "--show", "--dry-run", "--json"],
       examples: ["tinysa-screen sweep --json", "tinysa-screen sweep --start 902M --stop 928M"]),
     Command(
       name: "peaks",
@@ -127,8 +128,10 @@ enum Help {
         + "finely the screen resolves them. With the window closed the analyzer is asked its span and scale once. "
         + "With --follow, the peaks as they change. --above keeps those at or above a level (is the band quiet?), "
         + "--until-above waits for one, --start and --stop keep those frequencies (the span stays as it is).",
-      options: ["--seconds", "--count", "--above", "--until-above", "--timeout", "--follow", "--events", "--peak-hold",
-        "--json"],
+      options: [
+        "--seconds", "--count", "--above", "--until-above", "--timeout", "--follow", "--events", "--peak-hold", "--show",
+        "--dry-run", "--json",
+      ],
       examples: [
         "tinysa-screen peaks -s 30 --json", "tinysa-screen peaks -s 10 --above -70 --json",
         "tinysa-screen peaks --until-above -50 --start 902M --stop 928M --timeout 60", "tinysa-screen peaks --follow --events",
@@ -140,7 +143,9 @@ enum Help {
         "Each sweep's levels (dBm, one a point) with when it began and ended, until Control-C, N sweeps or S "
         + "seconds. With the window open the analyzer sweeps on, every sweep in the window; \"missed\" counts any gone "
         + "by unread.",
-      options: ["--sweeps", "--seconds", "--trace", "--peaks", "--count", "--peak-hold", "--json", "--csv"],
+      options: [
+        "--sweeps", "--seconds", "--trace", "--peaks", "--count", "--peak-hold", "--show", "--dry-run", "--json", "--csv",
+      ],
       examples: ["tinysa-screen trace --sweeps 10 --csv > sweeps.csv", "tinysa-screen trace --peaks"]),
     Command(
       name: "send", synopsis: "send COMMAND... [--keep-going] [--json]   |   send --stdin [session options]",
@@ -149,7 +154,10 @@ enum Help {
         "Sends console commands as typed at the analyzer's console, in order: each one's reply and times. Quote each "
         + "command with its arguments. With --stdin, a session for programs: requests from the standard input, a line "
         + "each, replies and events as lines of JSON (tinysa-screen help json).",
-      options: ["--keep-going", "--wait", "--stdin", "--hold", "--purpose", "--name", "--show", "--close-after", "--json"],
+      options: [
+        "--keep-going", "--wait", "--stdin", "--hold", "--purpose", "--name", "--show", "--close-after", "--dry-run",
+        "--json",
+      ],
       examples: [
         "tinysa-screen send 'sweep' 'marker 1 on' --json",
         "tinysa-screen send rbw sweeptime --keep-going --json",
@@ -232,7 +240,7 @@ enum Help {
       name: "escape", synopsis: "escape [--json]",
       summary: "back to the analyzer's main screen",
       about: "Closes a number keypad (its value left as it was) or a menu on the analyzer.",
-      options: ["--wait", "--json"], examples: ["tinysa-screen escape"]),
+      options: ["--wait", "--dry-run", "--json"], examples: ["tinysa-screen escape"]),
     Command(
       name: "close", synopsis: "close [--json]",
       summary: "close the app's window",
@@ -315,8 +323,8 @@ enum Help {
                                                        request.waiting, person.keeps, person.released,
                                                        person.recording, person.recording-ended, analyzer.gone,
                                                        analyzer.back, peak.appeared, peak.rose, peak.left,
-                                                       peaks.changed, peaks.ended, sweep, sweeps.ended,
-                                                       session.closed
+                                                       peaks.changed, peaks.ended, sweep, sweeps.dropped,
+                                                       sweeps.ended, session.closed
 
     A failure: "ok": false, "code" (usage, unavailable, busy, held, keypad, refused, timeout, unanswered,
     unsupported, cancelled, failed), "retry": true when asking again later can work, "field" when the request was

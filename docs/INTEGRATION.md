@@ -12,6 +12,8 @@ network.
   A borrower waits while a session holds the analyzer.
 - **Feeding** gets no new features, and is considered for removal in 2.0. It's for a program that keeps the analyzer
   all the time and still wants its screen in the window. Its one known user has moved to sessions.
+- **MCP** is for AI agents: a server that gives an agent tools within limits you set, each tool a request in the
+  server's one session.
 
 | | You want to | Your program |
 | --- | --- | --- |
@@ -21,8 +23,29 @@ network.
 | [Sessions](SESSIONS.md) | work with the analyzer through tinySA Screen for as long as you need it, the window open or closed: commands, sweeps, GIFs with peaks, a hold, events | runs `tinysa-screen send --stdin` (or Python's `Session`) and talks JSON lines |
 | [MCP](MCP.md) | let an AI agent see and use the analyzer, within limits you set | is registered with the agent's client: `claude mcp add tinysa-screen -- tinysa-screen mcp` |
 
-Python helpers for all three are in [integrations/python](../integrations/python): `tinysa_screen.py` (standard library
-only) and three examples that run as they are.
+Python helpers for sessions, borrowing, feeding and asking are in [integrations/python](../integrations/python):
+`tinysa_screen.py` (standard library only) and three examples that run as they are. The MCP server needs none: the
+agent's client starts it.
+
+## The person at the window comes first
+
+Whichever way a program comes in through tinySA Screen (a session, a single request, the MCP server), the person at the
+window can step in, from the View menu:
+
+- **Keep the tinySA to Myself** makes programs' changes to the analyzer wait until the person lets go: console
+  commands (`send`), a span (`sweep`), a recording with a span of its own, `escape` and `picture`. A request without
+  a `wait` waits as long as it's kept; one with a `wait` fails with `held` after that long. Requests that only look
+  (status, peaks, screenshots, recordings on the span as it is) go on. Each session hears `person.keeps` and
+  `person.released`, and the title bar names who waits. While the person records in the window, the changes of
+  sessions made since the recording began wait the same way (those of sessions made before go on: it records their
+  work).
+- **Take the tinySA Back…** asks the session holding the analyzer to let go: its program gets `hold.wanted`, and lets
+  go at its next safe point (`hold` false, or its end). A minute later the person can end its hold: the session gets
+  `hold.ended`, its `on-end` commands are sent then, and its later changes are refused with `held`.
+
+The MCP server lets go of a hold at once when the person asks for it between calls, and its changes wait 30 s at most
+for the person, then fail with `held` ([MCP.md](MCP.md)). Borrowing and feeding don't go through tinySA Screen's
+requests, so neither is held up by these. [SESSIONS.md](SESSIONS.md#holds-and-waiting) has the details.
 
 ## Borrowing
 
@@ -248,7 +271,8 @@ With the app open, the command line asks the app through its control socket, `~/
 (this user only): one line of JSON in, one line of JSON back. A session keeps its connection instead, its requests,
 replies and events all on it ([SESSIONS.md](SESSIONS.md#on-the-control-socket)). Recordings work on whatever the window shows, the analyzer
 over USB or a feeding program's pictures, and the window's subtitle says who is recording. Requests, replies and the rest
-are in [COMMAND-LINE.md](COMMAND-LINE.md); in Python, `ask('record', seconds=30, output='/tmp/band.gif')`.
+are in [COMMAND-LINE.md](COMMAND-LINE.md); in Python, `ask('record', seconds=30, output='/tmp/band.gif')`; in Swift,
+the package's `TinySAKit` library (`ControlClient`).
 
 ## Which program has the analyzer
 
