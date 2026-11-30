@@ -318,30 +318,40 @@ final class SessionsTests: XCTestCase {
     automation.sessions.personRecordingSince = nil
   }
 
-  /// Requests waiting their turn go on in the order they came once the person lets go.
+  /// Requests waiting their turn go on in the order they came once the person lets go: each leaves the line from its
+  /// front as it goes on. (When each one's reply then comes is the threads' affair: on a busy Mac the first let in can
+  /// answer after the second.)
   func testWaitersGoOnInOrder() {
     let automation = Automation(session: Session(), isApp: true, version: "test")
     automation.sessions.keptByPerson = true
-    let order = OrderBox()
     let done = DispatchGroup()
-    for name in ["first", "second", "third"] {
+    let line = ["first", "second", "third"]
+    for name in line {
       done.enter()
       DispatchQueue.global().async {
         var request = ControlRequest(command: "picture", sweeps: 0)
         request.name = name
         request.wait = 10
         _ = automation.handle(request)
-        order.append(name)
         done.leave()
       }
       // Each in line before the next comes.
       let deadline = Date().addingTimeInterval(2)
       while automation.sessions.waiting.last?.name != name, Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
     }
-    XCTAssertEqual(automation.sessions.waiting.map(\.name), ["first", "second", "third"])
+    XCTAssertEqual(automation.sessions.waiting.map(\.name), line)
     automation.sessions.keptByPerson = false
+    // The line as it empties: never one gone before one that came before it.
+    var seen = [line]
+    let deadline = Date().addingTimeInterval(5)
+    while seen.last?.isEmpty == false, Date() < deadline {
+      let now = automation.sessions.waiting.map(\.name)
+      if now != seen.last { seen.append(now) }
+      Thread.sleep(forTimeInterval: 0.002)
+    }
+    XCTAssertEqual(seen.last, [], "all went on")
+    XCTAssertTrue(seen.allSatisfy { Array(line.suffix($0.count)) == $0 }, "left from the front: \(seen)")
     XCTAssertEqual(done.wait(timeout: .now() + 5), .success)
-    XCTAssertEqual(order.names, ["first", "second", "third"])
   }
 
   /// A session over the control socket: its first line names it, the window's asking for the analyzer back and ending
