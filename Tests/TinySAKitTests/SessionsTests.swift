@@ -696,6 +696,7 @@ final class SessionsTests: XCTestCase {
       "vbat", "version",
       #"{"command":"purpose","purpose":"step 2","ref":"p"}"#,
       #"{"command":"status","colour":"red","ref":"bad"}"#,
+      #"{"command":"session","name":"inside","ref":"nested"}"#,
       #"{"command":"end","ref":"z"}"#,
       "after the end: not read",
     ]
@@ -703,7 +704,8 @@ final class SessionsTests: XCTestCase {
     XCTAssertEqual(got.first?.type, "hello")
     var replies: [String: ControlReply] = [:]
     for reply in got where reply.type == "reply" { replies[reply.ref ?? "?"] = reply }
-    XCTAssertEqual(Set(replies.keys), ["s", "2", "3", "p", "bad"], "each by its ref, and only those")
+    XCTAssertEqual(Set(replies.keys), ["s", "2", "3", "p", "bad", "nested"], "each by its ref, and only those")
+    XCTAssertEqual(replies["nested"]?.code, "usage", "no session inside a session")
     XCTAssertEqual(replies["s"]?.ok, true)
     XCTAssertEqual(replies["s"]?.sessions?.first?.name, "socket.py", "asked in the session, as the session")
     XCTAssertEqual(replies["2"]?.code, replies["3"]?.code, "one job: the analyzer isn't there, so both fail alike")
@@ -741,6 +743,24 @@ final class SessionsTests: XCTestCase {
     let deadline = Date().addingTimeInterval(5)
     while !automation.sessions.all.isEmpty, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
     XCTAssertTrue(automation.sessions.all.isEmpty, "its session ended with it")
+  }
+
+  /// A request of a session that has ended (or never was) is refused, not carried out after it: a program gone leaves
+  /// what it wrote unread, and a script's stale TINYSA_SCREEN_SESSION names no session.
+  func testAnEndedSessionsRequestsAreRefused() {
+    let automation = Automation(session: Session(), isApp: true, version: "test")
+    let id = automation.openLocalSession(name: "gone.py", pid: 42, purpose: nil, hold: false)
+    var purpose = ControlRequest(command: "purpose")
+    purpose.session = id
+    purpose.purpose = "step 1"
+    purpose.ref = "p"
+    XCTAssertEqual(automation.handle(purpose).ok, true, "while it lasts")
+    _ = automation.closeLocalSession(id)
+    let after = automation.handle(purpose)
+    XCTAssertEqual(after.code, "cancelled")
+    XCTAssertEqual(after.ref, "p")
+    purpose.session = UUID().uuidString
+    XCTAssertEqual(automation.handle(purpose).code, "cancelled", "no such session")
   }
 
   /// A relative output in a session's request: from the program's folder (`cwd`), else the home folder.

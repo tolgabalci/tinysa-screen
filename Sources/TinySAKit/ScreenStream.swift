@@ -94,9 +94,9 @@ public struct ScreenStream {
       let end = start + Self.headerLength + (isFill ? 2 : width * height * 2)
       guard buffer.count >= end + Self.prompt.count else { return nil }
       guard buffer[end..<(end + Self.prompt.count)].elementsEqual(Self.prompt) else {
-        if let echo = expectedEcho {  // in the pixels?
+        if let echo = expectedEcho {  // in the pixels, or the prompt after them?
           guard buffer.count >= end + echo.count + Self.prompt.count else { return nil }
-          if takeEcho(echo, within: start..<(end + echo.count)) { return next() }
+          if takeEcho(echo, within: start..<(end + echo.count + Self.prompt.count)) { return next() }
         }
         skip()
         continue

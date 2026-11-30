@@ -64,6 +64,14 @@ public final class Automation: @unchecked Sendable {
   ) -> ControlReply {
     // A request asked wrongly fails before anything is done, naming the field (`ControlRequest.problem`).
     if let problem = request.validate() { return problem }
+    // One of a session that has ended (or is ending): not carried out after it.
+    if request.command != "end", let mine = request.session.flatMap(UUID.init(uuidString:)),
+      sessions.entry(mine).map({ $0.closing != nil }) ?? !lock.locked({ localSessions.contains(mine) })
+    {
+      var ended = ControlReply.failure("The session has ended", code: .cancelled)
+      ended.ref = request.ref
+      return ended
+    }
     // A request that would change the analyzer while another program holds it, or the person keeps it, waits or is
     // refused (`admit`).
     // (A session's hold, being made or taken in one, is let in as it's taken.)
@@ -703,7 +711,9 @@ public final class Automation: @unchecked Sendable {
         Thread.sleep(forTimeInterval: 0.1)
       }
     }
-    // Ended, however it ended: its program asked (end), went away, or the app is quitting.
+    // Ended, however it ended: its program asked (end), went away, or the app is quitting. Gone: said so at once, so
+    // the requests it left unread on its connection aren't carried out after it.
+    _ = sessions.update(id) { entry in if entry.closing == nil { entry.closing = "gone" } }
     let asked = sessions.entry(id)
     let reason = asked?.closing ?? "gone"
     let (files, onEnd) = closeSession(id, quickly: reason == "app-quit")
@@ -741,8 +751,8 @@ public final class Automation: @unchecked Sendable {
           if let output = request.output { request.output = SessionInput.absolute(output, from: opening.cwd) }
         },
         carry: { request in
-          guard !over() else {
-            var ended = ControlReply.failure("The session has ended", code: .unavailable)
+          guard !over(), connection.isOpen() else {  // gone: what it left unread isn't carried out
+            var ended = ControlReply.failure("The session has ended", code: .cancelled)
             ended.ref = request.ref
             return ended
           }
@@ -1367,7 +1377,12 @@ public final class Automation: @unchecked Sendable {
   /// labels read only after it, the first time a program reads them, say) dated at its end, so the clip keeps them and
   /// knows its frequencies and levels from them.
   static func within(_ clip: Clip, _ moments: [PeakMoment], ending state: PeakHold.State?) -> [PeakMoment] {
-    moments.map { PeakMoment(time: min($0.time, clip.end), state: $0.state, hidden: $0.hidden) }
+    // Ended by another screen's size: what came after was the other screen's, and isn't this clip's.
+    if clip.ending != nil {
+      let before = moments.filter { $0.time <= clip.end }
+      return before + [PeakMoment(time: clip.end, state: before.last?.state)]
+    }
+    return moments.map { PeakMoment(time: min($0.time, clip.end), state: $0.state, hidden: $0.hidden) }
       + [PeakMoment(time: clip.end, state: state)]
   }
 

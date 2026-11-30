@@ -287,7 +287,9 @@ enum CommandLineTool {
     {
       return fail("Where to save it: --output FILE")
     }
-    if request.hold == true, !(command == "send" && stdin) { return fail("--hold goes with send --stdin (a session)") }
+    if request.hold == true, !(command == "send" && stdin), command != "console" {
+      return fail("--hold goes with send --stdin and console (a session)")
+    }
     // A session's own commands: in the session they were run in, its hold, purpose, end commands and pictures.
     if inSessionOnly.contains(command) {
       guard sessionFromEnvironment != nil else {
@@ -307,7 +309,8 @@ enum CommandLineTool {
       default: break
       }
     }
-    if request.session == nil, joinSession.contains(command), request.follow != true {
+    // (peaks --until-above follows the peaks on its own connection, as --follow does.)
+    if request.session == nil, joinSession.contains(command), request.follow != true, untilAbove == nil {
       request.session = sessionFromEnvironment
     }
     // The checks every way in makes (the socket's too), named as the options are here; a session's options are its own.
@@ -473,54 +476,85 @@ enum CommandLineTool {
     }
     let wait = options.hold == true ? (options.wait ?? 7 * 24 * 3600) + 60 : 30
     let link: ControlClient.SessionConnection
+    let hello: ControlReply
+    let id: String
     do {
       guard let (first, connection) = try ControlClient.openSession(opening, timeout: wait, event: said) else {
         return fail("tinySA Screen isn't open, and its window couldn't be opened")
       }
       warnIfOtherCopy(first)
-      guard first.ok, let id = first.session else {
+      guard first.ok, let session = first.session else {
         complain(first)
         return exitStatus(first)
       }
       link = connection
-      setenv("TINYSA_SCREEN_SESSION", id, 1)
+      hello = first
+      id = session
+      setenv("TINYSA_SCREEN_SESSION", session, 1)
     } catch {
       return fail("tinySA Screen's answer couldn't be read: \(error.localizedDescription)")
     }
-    // The command, its input and output this process's; the session's for its tinysa-screen calls.
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    process.arguments = child
-    let ended = DispatchSemaphore(value: 0)
-    process.terminationHandler = { _ in ended.signal() }
-    signal(SIGINT, SIG_IGN)  // Control-C reaches the command (the same process group): the session ends with it
+    // The command, its input and output this process's, in this process's group: Control-C at the terminal reaches it
+    // (and it may read the terminal), the session ending with it. SIGTERM and SIGHUP sent to this process are passed
+    // on. Its signals as by default (this process ignores them meanwhile).
+    signal(SIGINT, SIG_IGN)
+    signal(SIGQUIT, SIG_IGN)
+    var pid: pid_t = 0
+    let pidBox = PidBox()
     let passed = [SIGTERM, SIGHUP].map { number -> DispatchSourceSignal in
       signal(number, SIG_IGN)
       let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
-      source.setEventHandler { if process.isRunning { kill(process.processIdentifier, number) } }
+      source.setEventHandler { if let child = pidBox.get() { kill(child, number) } }
       source.resume()
       return source
     }
     defer { withExtendedLifetime(passed) {} }
-    do {
-      try process.run()
-    } catch {
-      link.write("{\"command\":\"end\"}\n")
+    var attributes: posix_spawnattr_t?
+    posix_spawnattr_init(&attributes)
+    defer { posix_spawnattr_destroy(&attributes) }
+    var defaults = sigset_t()
+    sigemptyset(&defaults)
+    for number in [SIGINT, SIGQUIT, SIGTERM, SIGHUP] { sigaddset(&defaults, number) }
+    posix_spawnattr_setsigdefault(&attributes, &defaults)
+    var none = sigset_t()
+    sigemptyset(&none)
+    posix_spawnattr_setsigmask(&attributes, &none)
+    posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
+    let arguments = child.map { strdup($0) } + [nil]
+    defer { for argument in arguments { free(argument) } }
+    let spawned = posix_spawnp(&pid, child[0], nil, &attributes, arguments, environ)
+    guard spawned == 0 else {
+      endSession(link, id: id, hello: hello)
       _ = waitForClosing(closed, link)
       link.end()
-      return fail("\(child[0]) couldn't be run: \(error.localizedDescription)")
+      return fail("\(child[0]) couldn't be run: \(String(cString: strerror(spawned)))")
     }
-    ended.wait()
-    let status =
-      process.terminationReason == .uncaughtSignal ? 128 + process.terminationStatus : process.terminationStatus
+    pidBox.set(pid)
+    var waited: Int32 = 0
+    while waitpid(pid, &waited, 0) < 0, errno == EINTR {}
+    pidBox.set(nil)
+    // Its exit status, or 128 and the signal that ended it.
+    let low = waited & 0x7f
+    let status = low == 0 ? (waited >> 8) & 0xff : 128 + low
     // The command ended: the session ends, its recordings saved, its end commands sent.
-    link.write("{\"command\":\"end\"}\n")
+    endSession(link, id: id, hello: hello)
     let last = waitForClosing(closed, link)
     link.end()
     if last == nil {
       FileHandle.standardError.write(Data("tinysa-screen: tinySA Screen went away during the session\n".utf8))
     }
     return status
+  }
+
+  /// A session ended from here: `end` on its connection, or on one of its own for an older app.
+  static func endSession(_ link: ControlClient.SessionConnection, id: String, hello: ControlReply) {
+    if takesRequests(hello) {
+      link.write("{\"command\":\"end\"}\n")
+    } else {
+      var end = ControlRequest(command: "end")
+      end.session = id
+      _ = askAlone(end)
+    }
   }
 
   /// The session's last line, once it came (nil: the app went away first).
@@ -797,6 +831,7 @@ enum CommandLineTool {
     // The app's session, or the command line's own.
     var sessionID: String?
     var own: (session: Session, automation: Automation)?
+    var alone = false  // an older app: each request on a connection of its own
     do {
       let wait = options.hold == true ? (options.wait ?? 7 * 24 * 3600) + 60 : 30
       let printed: @Sendable (ControlReply) -> Void = { event in
@@ -811,6 +846,7 @@ enum CommandLineTool {
         out.line(line)
         guard first.ok else { return exitStatus(first) }
         sessionID = first.session
+        alone = !takesRequests(first)
         connection.set(link)
         // The session ended by the app (its program's own end on its input: 0; quitting: not 0), or the app gone:
         // said, and not 0.
@@ -881,6 +917,33 @@ enum CommandLineTool {
       return 0
     }
     guard let link = connection.get() else { return 1 }
+    if alone {
+      // An older app (an update installed while it ran): the lines read here, each request on a connection of its own.
+      let finished = SessionInput.run(
+        next: { input.next() }, peek: { input.peek() },
+        prepare: { request in
+          if request.name == nil { request.name = name }
+          request.session = sessionID
+          if request.wait == nil { request.wait = options.wait }
+          if let output = request.output { request.output = absolute(output) }
+        },
+        carry: { askAlone($0) }, out: { out.line($0) }, beside: beside)
+      waitIfInterrupted(interrupted)
+      ending.set()
+      var end = ControlRequest(command: "end")
+      end.session = sessionID
+      end.ref = finished.ref
+      end.name = name
+      let reply = askAlone(end)
+      while closed.get() == nil, !link.hasEnded, reply.ok { Thread.sleep(forTimeInterval: 0.05) }
+      link.end()
+      if let last = closed.get() { return last.reason == "ended" ? 0 : 1 }
+      out.line(
+        reply.ok
+          ? closing("ended", ref: finished.ref, files: reply.files, onEnd: reply.onEnd)
+          : closing("app-gone", ref: finished.ref, note: reply.error ?? "tinySA Screen went away during the session"))
+      return reply.ok ? 0 : 1
+    }
     // The program's lines go to the app as they come, those already waiting together in one write: the session's
     // connection takes them, numbered, put together and answered there, as for a program on the control socket.
     while let text = input.next() {
@@ -901,6 +964,20 @@ enum CommandLineTool {
     }
     link.end()
     return last.reason == "ended" ? 0 : 1
+  }
+
+  /// Whether the open app takes a session's requests on the session's own connection (1.6.0 on): an older copy, an
+  /// update installed while it ran, takes each on a connection of its own.
+  static func takesRequests(_ hello: ControlReply) -> Bool { hello.features?.contains("session-requests") == true }
+
+  /// A session's request on a connection of its own (an older app's way): its reply.
+  static func askAlone(_ request: ControlRequest) -> ControlReply {
+    do {
+      return try ControlClient.send(request, timeout: answerTime(request))
+        ?? .failure("tinySA Screen closed during the session", code: .unanswered)
+    } catch {
+      return .failure("tinySA Screen's answer couldn't be read: \(error.localizedDescription)", code: .unanswered)
+    }
   }
 
   /// Interrupted (a signal): its handler says how the session ended, and ends the process; nothing more from here.
@@ -1243,6 +1320,8 @@ enum CommandLineTool {
       lines.append(reply.note ?? "Pictures as asked.")
     case "hold":
       lines.append(reply.note ?? (reply.holding == true ? "The session holds the tinySA." : "The session let go of the tinySA."))
+    case "mark":
+      lines.append(reply.note ?? "Marked.")
     case "version":
       lines.append("tinySA Screen \(reply.version ?? version)" + (reply.build.map { " (build \($0))" } ?? ""))
       lines.append("Features: " + (reply.features ?? []).joined(separator: ", "))
@@ -1358,6 +1437,14 @@ final class Printer: @unchecked Sendable {
     print(reply.line())
     fflush(stdout)
   }
+}
+
+/// The process a session runs (`session -- COMMAND`), for the signals passed on to it.
+final class PidBox: @unchecked Sendable {
+  private let lock = NSLock()
+  private var pid: pid_t?
+  func set(_ value: pid_t?) { lock.lock(); pid = value; lock.unlock() }
+  func get() -> pid_t? { lock.lock(); defer { lock.unlock() }; return pid }
 }
 
 /// How the command line's own session ends (its recordings saved, its end commands sent), for a signal handler or the

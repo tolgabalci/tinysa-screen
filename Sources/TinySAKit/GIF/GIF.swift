@@ -195,8 +195,8 @@ public enum GIF {
     _ clip: Clip, options: GIFOptions = GIFOptions(), to output: URL, progress: (Double) -> Void = { _ in },
     stop: () -> Bool = { false }
   ) throws -> GIFResult? {
-    let images = output.deletingLastPathComponent()
-      .appendingPathComponent(".\(output.lastPathComponent).\(UUID().uuidString).images")
+    let images = FileManager.default.temporaryDirectory  // read back once, never renamed: anywhere does
+      .appendingPathComponent("tinySA Screen GIF \(UUID().uuidString).images")
     guard FileManager.default.createFile(atPath: images.path, contents: nil) else {
       throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: images.path])
     }
@@ -238,8 +238,10 @@ public enum GIF {
       try source.close()
       try out.write(contentsOf: Data([0x3B]))
       try out.close()
-      if FileManager.default.fileExists(atPath: output.path) { try FileManager.default.removeItem(at: output) }
-      try FileManager.default.moveItem(at: partial, to: output)
+      // In place of any file there, at once: never neither.
+      guard rename(partial.path, output.path) == 0 else {
+        throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: output.path])
+      }
     } catch {
       try? FileManager.default.removeItem(at: partial)
       throw error

@@ -138,7 +138,7 @@ extension ScreenStreamTests {
     let pixels: [UInt8] = (0..<24).map { UInt8($0) }
     let region = Self.bulk(x: 40, y: 10, width: 4, height: 3, pixels: pixels)
     let echo = Array("data 2\r\n".utf8)
-    for at in [3, 9, 20, region.count - 4] {  // in its name, its header, its pixels, before its prompt
+    for at in [3, 9, 20, region.count - 4, region.count - 2] {  // its name, header, pixels; before, in its prompt
       var damaged = region
       damaged.insert(contentsOf: echo, at: at)
       var stream = ScreenStream(size: .ultra)

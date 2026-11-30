@@ -176,10 +176,11 @@ count. Commands go two ways in firmware v1.4-333 (commit 347a1df):
   header, its pixels). The parser expects it there and takes it out, the region kept whole.
 - `waitscan N` isn't sent: it's done as the Nth sweep begins to be drawn, that sweep whole then.
 
-When the analyzer isn't sweeping as the live screen shows, the rest of the job goes the paused way, after `status` is
-asked. That's no sweep drawn for three sweeps' time (3 s at least, 5 s until the sweep time is known, learned afresh
-after a setting), or a drawing without end. A paused analyzer whose last sweep broke off draws nothing in its graph.
-One whose last sweep completed (after `waitscan`) redraws it without end.
+When no sweep has been drawn for three sweeps' time (3 s at least, 5 s until the sweep time is known, learned afresh
+after a setting), `status` is asked over the live screen: a shell command, answered at once, cutting nothing.
+"Paused", the rest of the job goes the paused way; "Resumed" (a slow sweep), it waits on. A drawing without end goes
+the paused way at once. A paused analyzer whose last sweep broke off draws nothing in its graph. One whose last
+sweep completed (after `waitscan`) redraws it without end.
 
 **Quiet access.** A session holding the analyzer can turn the live screen off for its hold (`picture`, `live` false):
 then a picture after every N sweeps it runs, or every S seconds, and no pausing of the live screen around each

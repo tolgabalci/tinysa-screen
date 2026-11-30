@@ -730,8 +730,7 @@ public final class ControlServer: @unchecked Sendable {
         } else {
           reply = .failure("Not a request: send one line of JSON, such as {\"command\": \"status\"}", code: .usage)
         }
-        out.write(reply.line() + "\n")
-        out.close()  // nothing written after the last line (a session's request answered late)
+        out.writeLast(reply.line() + "\n")  // nothing after it (a session's request answered late)
         connection?.finish()
       }
       thread.name = "tinySA Screen request"
@@ -846,7 +845,8 @@ public enum ControlClient {
     let connection = SessionConnection(fd: fd)
     if first.ok {
       let thread = Thread {
-        while let line = reader.next(timeout: 3600 * 24) {
+        // As long as the app writes (its spaces every 10 s count): a session's connection may carry no line for days.
+        while let line = reader.next(timeout: 3600 * 24, quiet: 3600 * 24) {
           guard let reply = ControlReply.decode(line) else { continue }
           event(reply)
         }
@@ -966,6 +966,9 @@ public enum ControlClient {
   /// The open connection of a session: ended (closed) when the program's session ends, which ends it in the app.
   public final class SessionConnection: @unchecked Sendable {
     private let lock = NSLock()
+    /// Held for a whole write (which may block while the app reads nothing): `end` doesn't wait for it, its shutdown
+    /// ending the write; the connection is closed only once no write is under way.
+    private let writing = NSLock()
     private var fd: Int32
     private let over = DispatchSemaphore(value: 0)
     private var appEnded = false
@@ -994,9 +997,12 @@ public enum ControlClient {
     /// Lines to the app on the session's connection (its requests); false once it has ended.
     @discardableResult
     public func write(_ text: String) -> Bool {
+      writing.lock()
+      defer { writing.unlock() }
       lock.lock()
-      defer { lock.unlock() }
-      return fd >= 0 && !endedHere && ControlClient.write(text, to: fd)
+      let open = fd >= 0 && !endedHere ? fd : -1
+      lock.unlock()
+      return open >= 0 && ControlClient.write(text, to: open)
     }
 
     /// Whether the app's lines have ended (the session closed, the app gone).
@@ -1008,6 +1014,7 @@ public enum ControlClient {
 
     /// The app ended it (its last line read): for one that streams until it's done (peaks followed for some seconds).
     func ended() {
+      writing.lock()  // no write under way on it as it closes
       lock.lock()
       if fd >= 0, !endedHere { appEnded = true }  // not ended here: the app's doing
       linesOver = true
@@ -1016,6 +1023,7 @@ public enum ControlClient {
         fd = -1
       }
       lock.unlock()
+      writing.unlock()
       over.signal()
     }
 
@@ -1103,6 +1111,14 @@ final class ConnectionWriter: @unchecked Sendable {
 
   /// The last line written: nothing more (the connection is about to close, its number to be used again).
   func close() { lock.locked { closed = true } }
+
+  /// The last line, and nothing after it, in one step: a late reply can't come after it.
+  func writeLast(_ text: String) {
+    lock.locked {
+      if !closed { _ = ControlClient.write(text, to: fd) }
+      closed = true
+    }
+  }
 
   /// `body`, with a space written every `seconds` meanwhile: a program waiting for the reply hears the app is still at
   /// it however long the work takes (a recording of hours, a wait for the person), and gives up only on silence.

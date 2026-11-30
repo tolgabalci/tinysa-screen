@@ -59,6 +59,12 @@ public enum SessionInput {
           continue
         }
         if request.command == "end" { return Ending(asked: true, ref: request.ref) }  // what follows isn't read
+        if request.command == "session" {  // one is made by its connection's first line, not inside another
+          var nested = ControlReply.failure("Already in a session: a session is made by its connection's first line", code: .usage)
+          nested.ref = request.ref
+          out(nested)
+          continue
+        }
       } else {
         request = ControlRequest(command: "send", lines: [text])
         request.ref = String(number)  // a plain line's ref: its line number

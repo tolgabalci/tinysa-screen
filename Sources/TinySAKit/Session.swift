@@ -1094,15 +1094,44 @@ public final class Session {
     // Sweeps by the number each burst gets as it begins (`Bursts.started`): the one drawn last, or being drawn, is new
     // for a read unless it was read before.
     var readAfter = max(bursts.started - 1, lastReadSweep)
-    /// Not sweeping as the live screen can show: no sweep drawn for a few sweeps' time (paused some other way, on its
-    /// own screen say: it draws nothing in its graph then), or drawing without end (sweeps too fast to tell apart).
-    /// The rest then goes the paused way.
-    func notSweeping(since start: Date) -> Bool { bursts.quiet(since: start) || bursts.endless() }
     /// A sweep's drawing just begun, a sweep after `sweep`: a command for the sweep thread sent now runs between that
     /// sweep and the next, cutting nothing (`AnalyzerConsole.runsInTheSweepThread`).
     func drawingBegun(after sweep: Int) -> Bool {
       guard bursts.drawing, bursts.started > sweep, let since = bursts.drawingSince else { return false }
       return Date().timeIntervalSince(since) < Self.sendWithin
+    }
+    /// Whether the analyzer sweeps, as its `status` says (the shell's own, answered at once, cutting nothing), asked
+    /// over the live screen in the quiet between drawings: nil when the answer was lost.
+    func sweepsNow() throws -> Bool? {
+      _ = try streamUntil(timeout: 2) { !bursts.drawing || bursts.endless() }
+      guard !bursts.drawing else { return nil }
+      liveReply = LiveReply(command: "status")
+      liveAnswer = nil
+      try port.write("status\r")
+      let answered = try streamUntil(timeout: 3) { liveAnswer != nil }
+      let reply = liveAnswer
+      liveReply = nil
+      liveAnswer = nil
+      guard answered, let reply else { return nil }
+      _ = noted("status", reply)
+      if reply.localizedCaseInsensitiveContains("paused") { return false }
+      return reply.localizedCaseInsensitiveContains("resumed") ? true : nil
+    }
+    /// Until `done`, the analyzer sweeping as the live screen shows; false when it isn't, or nothing came in `timeout`.
+    /// No sweep drawn for a few sweeps' time asks `status`: sweeping (a slow sweep, a setting changed on the analyzer)
+    /// is waited for to the end; paused, or a drawing without end, isn't sweeping.
+    func waitSweeping(timeout: TimeInterval, since start: Date, _ done: () -> Bool) throws -> Bool {
+      let deadline = start.addingTimeInterval(timeout)
+      var asked = false
+      while true {
+        _ = try streamUntil(timeout: max(deadline.timeIntervalSinceNow, 0)) {
+          done() || bursts.endless() || (!asked && bursts.quiet(since: start))
+        }
+        if done() { return true }
+        if bursts.endless() || Date() >= deadline { return false }
+        asked = true
+        guard try sweepsNow() == true else { return false }
+      }
     }
     for (i, line) in lines.enumerated() {
       let word = line.split(separator: " ").first?.lowercased() ?? ""
@@ -1116,10 +1145,8 @@ public final class Session {
         let count = max(1, Int(line.split(separator: " ").dropFirst().first ?? "1") ?? 1)
         let target = bursts.started + count
         let t0 = Date()
-        let swept = try streamUntil(timeout: AnalyzerConsole.timeout(for: line)) {
-          bursts.started >= target || notSweeping(since: t0)
-        }
-        guard swept, bursts.started >= target else {
+        guard try waitSweeping(timeout: AnalyzerConsole.timeout(for: line), since: t0, { bursts.started >= target })
+        else {
           // No sweep drawn: the rest the paused way, this waitscan sent there (it wasn't here), which has it sweep.
           return (run, i)
         }
@@ -1136,11 +1163,9 @@ public final class Session {
         let after = reads ? readAfter : bursts.started - 1
         if !drawingBegun(after: after) {
           let begun = bursts.started
-          let asked = Date()
-          let ready = try streamUntil(timeout: 30) {
-            drawingBegun(after: max(after, begun)) || notSweeping(since: asked)
+          guard try waitSweeping(timeout: 30, since: Date(), { drawingBegun(after: max(after, begun)) }) else {
+            return (run, i)
           }
-          guard ready, drawingBegun(after: max(after, begun)) else { return (run, i) }
         }
         stream?.expectedEcho = Array((line + "\r\n").utf8)  // echoed at once, maybe in the middle of a region
       } else {

@@ -160,6 +160,7 @@ extension CommandLineTool {
     }
     var link: ControlClient.SessionConnection?
     var own: (session: Session, automation: Automation, id: String)?
+    var alone: String?  // an older app's session: each request on a connection of its own
     do {
       if let (first, connection) = try ControlClient.openSession(opening, timeout: 60, event: { show($0) }) {
         guard first.ok else {
@@ -168,6 +169,7 @@ extension CommandLineTool {
         }
         warnIfOtherCopy(first)
         link = connection
+        if !takesRequests(first) { alone = first.session }
       } else {
         let session = Session()
         session.live = false
@@ -203,9 +205,12 @@ extension CommandLineTool {
       }
       guard let typed = readLine(strippingNewline: true) else { break }
       number += 1  // every line counts, as the session numbers them
-      let text = typed.trimmingCharacters(in: .whitespaces)
-      if text.isEmpty { continue }
-      if let own {
+      let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+      if text.isEmpty {
+        if alone == nil { _ = link?.write("\n") }  // counted there too: the next line's number the same on both sides
+        continue
+      }
+      if own != nil || alone != nil {
         let request: ControlRequest
         if text.hasPrefix("{") {
           switch ControlRequest.parse(text) {
@@ -218,9 +223,9 @@ extension CommandLineTool {
           request = ControlRequest(command: "send", lines: [text])
         }
         var asked = request
-        asked.session = own.id
+        asked.session = own?.id ?? alone
         asked.name = name
-        printAnswer(own.automation.handle(asked), plain: !text.hasPrefix("{"))
+        printAnswer(own.map { $0.automation.handle(asked) } ?? askAlone(asked), plain: !text.hasPrefix("{"))
         continue
       }
       guard let link else { break }
@@ -236,7 +241,13 @@ extension CommandLineTool {
     }
     // The end: the session's recordings saved, its end commands sent.
     if let link {
-      link.write("{\"command\":\"end\"}\n")
+      if let alone {
+        var end = ControlRequest(command: "end")
+        end.session = alone
+        _ = askAlone(end)
+      } else {
+        link.write("{\"command\":\"end\"}\n")
+      }
       while !link.hasEnded { Thread.sleep(forTimeInterval: 0.05) }
       link.end()
     }
