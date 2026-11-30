@@ -34,6 +34,14 @@ final class MCPServerTests: XCTestCase {
     XCTAssertTrue(MCPServer.instructions(server { $0.readOnly = true }.limits).contains("no set_span, escape, send or hold"))
   }
 
+  /// What the peaks and recordings say of their numbers' source is in their descriptions too, as agents read them:
+  /// `from`, and `unread` when sweeps were read but not each one.
+  func testTheDescriptionsNameWhereThePeaksCameFrom() {
+    let peaks = tool("peaks", in: server()).description
+    XCTAssertTrue(peaks.contains("from: data") && peaks.contains("from: screen"), peaks)
+    XCTAssertTrue(peaks.contains("unread"), peaks)
+  }
+
   func testTheArgumentsEachToolTakes() {
     let all = server { $0.allowSend = true; $0.allowHold = true }
     XCTAssertEqual(MCPServer.problem(with: ["x": 1], for: tool("screenshot", in: all)), "x: screenshot doesn't take it")

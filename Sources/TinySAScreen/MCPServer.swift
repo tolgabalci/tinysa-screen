@@ -375,7 +375,8 @@ final class MCPServer: @unchecked Sendable {
         name: "peaks", title: "Peaks",
         description: "The highest peaks of the live trace held over some seconds: frequency (Hz) and level (dBm) "
           + "each, with how finely they're resolved. From the levels themselves (from: data) when a program reads "
-          + "every sweep meanwhile, else read off the screen (from: screen).",
+          + "every sweep meanwhile, else read off the screen (from: screen). When sweeps were read but not each "
+          + "one, unread says how many weren't.",
         properties: [
           "seconds": Self.number(
             "How long to hold them (10 by default, up to \(Int(R.peaksSeconds.upperBound))).",
