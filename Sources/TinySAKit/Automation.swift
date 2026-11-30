@@ -230,7 +230,7 @@ public final class Automation: @unchecked Sendable {
   public var recordingsNow: [String] { lock.locked { recordingNames.values.sorted() } }
 
   /// Peaks a session follows (`peaks` with follow): its hold, fed every frame, until it asks to stop or ends.
-  private final class Following: @unchecked Sendable {
+  final class Following: @unchecked Sendable {
     let hold: PeakHold
     var token: UUID?
     let events: Bool
@@ -238,6 +238,8 @@ public final class Automation: @unchecked Sendable {
     private var tally = PeakTally()
     private var lastHeld: [PeakTally.Entry]?
     private var saidReading = false
+    /// Stopped: no line of it comes after its last.
+    private var stopped = false
 
     /// The ref of the request that started it: on each of its lines.
     let ref: String?
@@ -248,39 +250,59 @@ public final class Automation: @unchecked Sendable {
       self.ref = ref
     }
 
-    /// The lines for the hold as it is from `time` on: a peak's each (appeared, rose, left) with events, else the held
-    /// peaks whenever they change. Until the screen's labels are first read, the peaks are unknown: peaks.changed says
-    /// so once (its labels "reading", no peaks), never that none are held.
-    func lines(_ state: PeakHold.State?, at time: Date) -> [ControlReply] {
+    /// The lines for the hold as it is from `time` on, handed to `queue` in order, under its lock (so none comes after
+    /// its last, `stop`); none once it's stopped.
+    func deliver(_ state: PeakHold.State?, at time: Date, to queue: (ControlReply) -> Void) {
       lock.locked {
-        let happened = tally.add(state, at: time)
-        if events {
-          return happened.map { event in
-            var line = ControlReply(ok: true)
-            line.event = "peak.\(event.kind.rawValue)"
-            line.t = Automation.seconds(event.time)
-            line.ref = ref
-            line.peaks = [Automation.reading(event.peak)]
-            return line
-          }
+        guard !stopped else { return }
+        for line in heldLines(state, at: time) { queue(line) }
+      }
+    }
+
+    /// Stopped: no line of it after this, and `last` (peaks.ended) handed to `queue` as its last.
+    func stop(last: ControlReply? = nil, to queue: (ControlReply) -> Void = { _ in }) {
+      lock.locked {
+        stopped = true
+        if let last { queue(last) }
+      }
+    }
+
+    /// The lines for the hold as it is from `time` on (`heldLines`), for one followed alone.
+    func lines(_ state: PeakHold.State?, at time: Date) -> [ControlReply] {
+      lock.locked { heldLines(state, at: time) }
+    }
+
+    /// A peak's each (appeared, rose, left) with events, else the held peaks whenever they change. Until the screen's
+    /// labels are first read, the peaks are unknown: peaks.changed says so once (its labels "reading", no peaks), never
+    /// that none are held. Under the lock.
+    private func heldLines(_ state: PeakHold.State?, at time: Date) -> [ControlReply] {
+      let happened = tally.add(state, at: time)
+      if events {
+        return happened.map { event in
+          var line = ControlReply(ok: true)
+          line.event = "peak.\(event.kind.rawValue)"
+          line.t = Automation.seconds(event.time)
+          line.ref = ref
+          line.peaks = [Automation.reading(event.peak)]
+          return line
         }
-        var line = ControlReply(ok: true)
-        line.event = "peaks.changed"
-        line.t = Automation.seconds(time)
-        line.ref = ref
-        if lastHeld == nil, let state, state.scale == nil {
-          guard !saidReading else { return [] }
-          saidReading = true
-          line.labels = "reading"
-          return [line]
-        }
-        let held = tally.held
-        guard held != lastHeld else { return [] }
-        lastHeld = held
-        line.peaks = held.map { Automation.reading($0) }
-        if state?.scale != nil { line.labels = "read" }
+      }
+      var line = ControlReply(ok: true)
+      line.event = "peaks.changed"
+      line.t = Automation.seconds(time)
+      line.ref = ref
+      if lastHeld == nil, let state, state.scale == nil {
+        guard !saidReading else { return [] }
+        saidReading = true
+        line.labels = "reading"
         return [line]
       }
+      let held = tally.held
+      guard held != lastHeld else { return [] }
+      lastHeld = held
+      line.peaks = held.map { Automation.reading($0) }
+      if state?.scale != nil { line.labels = "read" }
+      return [line]
     }
   }
   private var following: [UUID: Following] = [:]
@@ -322,7 +344,7 @@ public final class Automation: @unchecked Sendable {
     if let mine {
       stopFollowing(mine)
       hold.onChange = { [weak self] state, time in
-        for line in followed.lines(state, at: time ?? Date()) { self?.sessions.queue(line, for: mine) }
+        followed.deliver(state, at: time ?? Date()) { self?.sessions.queue($0, for: mine) }
       }
       acquireLive()  // until it stops following
       followed.token = feed(hold, from: Date())
@@ -330,11 +352,10 @@ public final class Automation: @unchecked Sendable {
       // With seconds: over then, and said (peaks.ended, with its ref), unless it was stopped or followed afresh first.
       if let seconds = request.seconds {
         DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { [weak self] in
-          guard let self, self.stopFollowing(mine, only: followed) else { return }
           var ended = ControlReply(ok: true)
           ended.event = "peaks.ended"
           ended.ref = request.ref
-          self.sessions.queue(ended, for: mine)
+          self?.stopFollowing(mine, only: followed, saying: ended)
         }
       }
       return ControlReply(ok: true)  // its lines come as the session's events
@@ -523,14 +544,16 @@ public final class Automation: @unchecked Sendable {
     return last
   }
 
-  /// A session's peaks no longer followed (`only`: if they're still the ones it began); whether they were.
+  /// A session's peaks no longer followed (`only`: if they're still the ones it began), `last` (peaks.ended) its
+  /// last line; whether they were.
   @discardableResult
-  private func stopFollowing(_ id: UUID, only: Following? = nil) -> Bool {
+  private func stopFollowing(_ id: UUID, only: Following? = nil, saying last: ControlReply? = nil) -> Bool {
     let stopped = lock.locked { () -> Following? in
       guard let followed = following[id], only.map({ $0 === followed }) ?? true else { return nil }
       return following.removeValue(forKey: id)
     }
     guard let followed = stopped else { return false }
+    followed.stop(last: last) { self.sessions.queue($0, for: id) }  // a frame's lines mid-way go first, none after
     if let token = followed.token { session.removeFrameHandler(token) }
     followed.hold.onChange = nil
     releaseLive()

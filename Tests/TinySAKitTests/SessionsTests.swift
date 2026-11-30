@@ -741,6 +741,22 @@ final class SessionsTests: XCTestCase {
     XCTAssertFalse(ending.asked)
   }
 
+  /// Peaks followed stop with their last line: whatever the hold says after it (a frame, or labels read, mid-way as it
+  /// stopped) brings no line after peaks.ended.
+  func testNoLineOfAFollowAfterItsLast() {
+    var queued: [String] = []
+    let going = Automation.Following(hold: PeakHold(readsLabels: false), events: false, ref: "f")
+    going.deliver(nil, at: Date()) { queued.append($0.event ?? "?") }
+    XCTAssertEqual(queued, ["peaks.changed"], "nothing held: said")
+    queued.removeAll()
+    let followed = Automation.Following(hold: PeakHold(readsLabels: false), events: false, ref: "f")
+    var ended = ControlReply(ok: true)
+    ended.event = "peaks.ended"
+    followed.stop(last: ended) { queued.append($0.event ?? "?") }
+    followed.deliver(nil, at: Date()) { queued.append($0.event ?? "?") }
+    XCTAssertEqual(queued, ["peaks.ended"], "its last line last, nothing after it")
+  }
+
   /// Which of a session's requests run beside its console work: none that use the console (a recording's own span is
   /// set through it, a screenshot shows the screen as the commands before it left it), nor what must stay in order.
   func testWhatRunsBesideTheConsoleWork() {
