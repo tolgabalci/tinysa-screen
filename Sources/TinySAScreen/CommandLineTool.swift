@@ -1252,10 +1252,15 @@ enum CommandLineTool {
     return (request.seconds ?? 0) + commands + making + (request.wait ?? 0)
   }
 
-  /// The open app's answer, or the command line's own.
+  /// The open app's answer, or the command line's own. A recording (with a span of its own: the others go as a
+  /// session's record-start and record-stop) stops early at the first Control-C, its GIF saved and its span put back
+  /// as at its end; a second quits at once.
   static func carryOut(_ request: ControlRequest) -> ControlReply {
+    let stopper = ControlClient.Stopper()
+    let early = request.command == "record" ? stopsEarly(stopper) : []
+    defer { withExtendedLifetime(early) {} }
     do {
-      if let reply = try ControlClient.send(request, timeout: answerTime(request)) {
+      if let reply = try ControlClient.send(request, timeout: answerTime(request), stopper: stopper) {
         // The app quitting as it answered (a program's window closing, say): its failure isn't the analyzer's. Once
         // it's gone, asked here instead.
         let quitting =
@@ -1287,9 +1292,9 @@ enum CommandLineTool {
     guard ["record", "screenshot", "sweep", "peaks", "send", "escape"].contains(request.command) else {
       return automation.handle(request)
     }
-    // Control-C or kill: stop waiting, let go of the analyzer properly, then exit.
+    // Control-C or kill: stop waiting, let go of the analyzer properly, then exit (a recording: stopped and saved).
     let interrupted = Flag()
-    let signals = [SIGINT, SIGTERM, SIGHUP].map { number -> DispatchSourceSignal in
+    let signals = !early.isEmpty ? [] : [SIGINT, SIGTERM, SIGHUP].map { number -> DispatchSourceSignal in
       signal(number, SIG_IGN)
       let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
       source.setEventHandler { interrupted.set() }
@@ -1297,10 +1302,27 @@ enum CommandLineTool {
       return source
     }
     session.start()
-    let reply = automation.handle(request) { interrupted.isSet }
+    let reply = automation.handle(stoppable: request, cancelled: { interrupted.isSet }, stopped: { stopper.stopped })
     session.stop()
     withExtendedLifetime(signals) {}
     return reply
+  }
+
+  /// A recording's signals (Control-C, SIGTERM, SIGHUP): the first stops it and saves it (`stopper`), a second quits at
+  /// once. The signals' sources, to keep while it records.
+  static func stopsEarly(_ stopper: ControlClient.Stopper) -> [DispatchSourceSignal] {
+    [SIGINT, SIGTERM, SIGHUP].map { number -> DispatchSourceSignal in
+      signal(number, SIG_IGN)
+      let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+      source.setEventHandler {
+        if stopper.stopped { exit(128 + number) }  // a second: at once
+        stopper.stop()
+        let words = "tinysa-screen: stopping and saving (Control-C again to quit at once)\n"
+        FileHandle.standardError.write(Data(words.utf8))
+      }
+      source.resume()
+      return source
+    }
   }
 
   static func describe(_ reply: ControlReply, command: String) -> String {

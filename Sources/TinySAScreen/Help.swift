@@ -74,9 +74,10 @@ enum Help {
       summary: "record the screen as an animated GIF",
       about:
         "Records the analyzer's screen for N seconds, or until Control-C: a first Control-C stops it and saves the GIF "
-        + "(the reply says where it stopped), a second quits at once. Its peaks are held over it as the window holds "
-        + "them, and the reply lists every one. With a span of its own (--start, --stop) it needs its seconds, and "
-        + "puts the analyzer's span back afterwards.",
+        + "(the reply says where it stopped). A second quits at once: the open app still saves the GIF, but with the "
+        + "window closed it's lost. Its peaks are held over it as the window holds them, and the reply lists every "
+        + "one. With a span of its own (--start, --stop) it needs its seconds, and puts the analyzer's span back "
+        + "afterwards, after a first Control-C too.",
       options: ["--seconds", "--until-stopped", "--output", "--start", "--keep-span"] + gif + ["--name", "--wait", "--show", "--json"],
       examples: [
         "tinysa-screen record -s 30 -o ~/Desktop/band.gif",

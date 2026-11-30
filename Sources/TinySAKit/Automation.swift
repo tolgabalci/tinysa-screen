@@ -46,9 +46,16 @@ public final class Automation: @unchecked Sendable {
   }
 
   /// Carries out a request that came on a connection to the app (`ControlServer`): a session's further lines on it are
-  /// its requests, read as they come.
+  /// its requests, read as they come. A `record` alone on it stops early when its program writes `stop` there (the
+  /// command line's first Control-C): its GIF saved, its span put back, as at its end.
   public func handle(_ request: ControlRequest, on connection: ControlConnection) -> ControlReply {
-    handle(request, cancelled: { !connection.isOpen() }, send: connection.send, connection: connection)
+    guard request.command == "record", let lines = connection.lines() else {
+      return handle(request, cancelled: { !connection.isOpen() }, send: connection.send, connection: connection)
+    }
+    defer { lines.close() }
+    let stop = { lines.peek()?.trimmingCharacters(in: .whitespaces).lowercased() == "stop" }
+    return handle(
+      request, cancelled: { !connection.isOpen() }, send: connection.send, stopped: stop, connection: connection)
   }
 
   /// Carries out a request; `cancelled` is asked while it waits (the asking program went away, Control-C).
@@ -59,9 +66,17 @@ public final class Automation: @unchecked Sendable {
     handle(request, cancelled: cancelled, send: line, connection: nil)
   }
 
+  /// Carries out a request that may be asked to stop early: a recording stops when `stopped` says so (the command
+  /// line's first Control-C), its GIF saved and its span put back. `cancelled` as `handle`'s.
+  public func handle(stoppable request: ControlRequest, cancelled: () -> Bool = { false }, stopped: () -> Bool)
+    -> ControlReply
+  {
+    handle(request, cancelled: cancelled, send: { _ in true }, stopped: stopped, connection: nil)
+  }
+
   private func handle(
     _ request: ControlRequest, cancelled: () -> Bool, send line: @escaping (ControlReply) -> Bool,
-    connection: ControlConnection?
+    stopped: () -> Bool = { false }, connection: ControlConnection?
   ) -> ControlReply {
     // A request asked wrongly fails before anything is done, naming the field (`ControlRequest.problem`).
     if let problem = request.validate() { return problem }
@@ -74,9 +89,11 @@ public final class Automation: @unchecked Sendable {
       return ended
     }
     // A request that would change the analyzer while another program holds it, or the person keeps it, waits or is
-    // refused (`admit`).
+    // refused (`admit`); a recording asked to stop before it began is given up.
     // (A session's hold, being made or taken in one, is let in as it's taken.)
-    if !["session", "hold"].contains(request.command), var refusal = admit(request, cancelled: cancelled) {
+    if !["session", "hold"].contains(request.command),
+      var refusal = admit(request, cancelled: { cancelled() || stopped() })
+    {
       refusal.ref = request.ref
       return refusal
     }
@@ -87,7 +104,7 @@ public final class Automation: @unchecked Sendable {
       reply = openSession(request, cancelled: cancelled, send: line, connection: connection)
     } else if ["record", "capture", "peaks"].contains(request.command), request.follow == nil {
       acquireLive()
-      reply = carryOut(request, cancelled: cancelled, send: line)
+      reply = carryOut(request, cancelled: cancelled, send: line, stopped: stopped)
       releaseLive()
     } else {
       reply = carryOut(request, cancelled: cancelled, send: line)
@@ -120,10 +137,11 @@ public final class Automation: @unchecked Sendable {
   }
 
   private func carryOut(
-    _ request: ControlRequest, cancelled: () -> Bool, send line: @escaping (ControlReply) -> Bool
+    _ request: ControlRequest, cancelled: () -> Bool, send line: @escaping (ControlReply) -> Bool,
+    stopped: () -> Bool = { false }
   ) -> ControlReply {
     switch request.command {
-    case "record": return record(request, cancelled: cancelled)
+    case "record": return record(request, cancelled: cancelled, stopped: stopped)
     case "record-start": return recordStart(request, cancelled: cancelled)
     case "record-stop": return recordStop(request, cancelled: cancelled)
     case "clear-peaks": return clearPeaks(request)
@@ -1294,7 +1312,11 @@ public final class Automation: @unchecked Sendable {
 
   // MARK: Commands
 
-  private func record(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
+  /// A recording for its seconds, or until `stopped` says to stop early: its GIF saved either way, the span of its own
+  /// put back first. Cancelled (the asker gone), nothing is saved, the span put back all the same.
+  private func record(
+    _ request: ControlRequest, cancelled: () -> Bool, stopped: () -> Bool = { false }
+  ) -> ControlReply {
     guard let seconds = request.seconds, seconds >= 1 else { return .failure("How long to record: at least 1 second", code: .usage) }
     let output: URL
     switch Self.output(request.output) {
@@ -1307,7 +1329,7 @@ public final class Automation: @unchecked Sendable {
     case .success(let span): target = span
     case .failure(let message): return message
     }
-    if let failure = waitForPicture(cancelled: cancelled) { return failure }
+    if let failure = waitForPicture(cancelled: { cancelled() || stopped() }) { return failure }
     var notes: [String] = []
     // A span of its own: set, held against other requests until put back, and a whole sweep of it drawn first.
     var lease: UUID?
@@ -1325,7 +1347,7 @@ public final class Automation: @unchecked Sendable {
         if request.restore ?? true, !change.before.matches(change.after) { restore = change.before }
         notes.append("Swept \(change.after.label)")
       }
-      waitForFrames(after: Date(), count: 2, cancelled: cancelled)
+      waitForFrames(after: Date(), count: 2, cancelled: { cancelled() || stopped() })
     }
     /// The span put back (on every way out), and what came of it in the notes.
     func putBack() {
@@ -1342,11 +1364,19 @@ public final class Automation: @unchecked Sendable {
       lease = nil
     }
     defer { putBack() }
+    if stopped() { return .failure("Stopped before the recording began: nothing recorded", code: .cancelled) }
     let recording = begin(request, id: "record \(UUID().uuidString.prefix(8))", output: output, seconds: seconds)
     let name = recording.name
     var lastNote: String?
-    let end = recording.began.addingTimeInterval(seconds)
+    var end = recording.began.addingTimeInterval(seconds)
     while Date() < end {
+      // Asked to stop early (before going away, as a first Control-C does): stopped and saved.
+      if stopped() {
+        end = Date()
+        let elapsed = (end.timeIntervalSince(recording.began) * 10).rounded() / 10
+        notes.append("Stopped at \(elapsed) s, before the \(Int(seconds)) s asked")
+        break
+      }
       if cancelled() {
         discard(recording)
         announce?("Recording for \(name) cancelled")

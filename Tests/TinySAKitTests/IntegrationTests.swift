@@ -1024,6 +1024,43 @@ final class IntegrationTests: XCTestCase {
     XCTAssertEqual(empty.validate()?.field, "caption")
   }
 
+  /// A `record` asked to stop early (the command line's first Control-C): stopped then and saved, its reply saying
+  /// where it stopped; over the control socket, by the word `stop` on its connection. Asked before it began, nothing
+  /// is recorded.
+  func testARecordingStoppedEarlyIsSaved() throws {
+    let session = try feeding("screen-915.png")
+    defer { session.stop() }
+    let automation = Automation(session: session, isApp: true, version: "test")
+    let stop = Flag()
+    DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) { stop.set() }
+    var request = ControlRequest(command: "record", seconds: 30, output: home.appendingPathComponent("early.gif").path)
+    request.peaks = false
+    let reply = automation.handle(stoppable: request, stopped: { stop.isSet })
+    XCTAssertTrue(reply.ok, reply.error ?? "")
+    XCTAssertLessThan(try XCTUnwrap(reply.seconds), 10, "stopped long before its 30 s")
+    XCTAssertTrue(reply.notes?.contains { $0.hasPrefix("Stopped at") && $0.hasSuffix("before the 30 s asked") } == true)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: home.appendingPathComponent("early.gif").path))
+    let before = automation.handle(stoppable: request, stopped: { true })
+    XCTAssertEqual(before.code, "cancelled", "stopped before it began")
+
+    // Over the control socket: `stop` written on the request's connection.
+    let folder = URL(fileURLWithPath: "/tmp/tsr-\(getpid())-\(Int.random(in: 0..<1_000_000))")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let path = folder.appendingPathComponent("control.sock")
+    let server = ControlServer(path: path) { request, connection in automation.handle(request, on: connection) }
+    try server.start()
+    defer { server.stop() }
+    let stopper = ControlClient.Stopper()
+    DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) { stopper.stop() }
+    request.output = home.appendingPathComponent("socket.gif").path
+    let asked = try XCTUnwrap(try ControlClient.send(request, path: path, timeout: 60, stopper: stopper))
+    XCTAssertTrue(asked.ok, asked.error ?? "")
+    XCTAssertLessThan(try XCTUnwrap(asked.seconds), 10)
+    XCTAssertTrue(asked.notes?.contains { $0.hasPrefix("Stopped at") } == true, "\(asked.notes ?? [])")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: home.appendingPathComponent("socket.gif").path))
+  }
+
   /// A recording a session started is saved when the session ends.
   func testASessionsRecordingIsSavedWhenItEnds() throws {
     try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)

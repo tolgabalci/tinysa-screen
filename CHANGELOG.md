@@ -68,7 +68,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - For scripts: `peaks --above L` (is the band quiet?) and `--until-above L` (wait for a signal); `wait --picture`;
   `-o -` for the standard output, and the Save-to folder when there's no `--output`; `--dry-run`; `console`, the
   analyzer's console in a terminal; `completions zsh`; and `help COMMAND` for each command.
-- Control-C stops a recording and saves it (`record --until-stopped` records until then). A program's recording of
+- Control-C stops a recording and saves it, one with a span of its own too, the span put back
+  (`record --until-stopped` records until then); a second Control-C quits at once. A program's recording of
   hours writes its GIF as it's made and keeps its peak hold's changes rather than a copy a sweep. A recording running
   as the screen's size changes (another analyzer) ends there with what it has, saying why.
 - A recording's peaks say how they were judged: why one stopped being held (`"cleared"`, `"no longer a peak"`), the

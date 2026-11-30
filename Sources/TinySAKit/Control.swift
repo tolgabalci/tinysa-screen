@@ -775,7 +775,7 @@ public enum ControlClient {
   /// write fail instead of stopping this process.
   public static func send(
     _ request: ControlRequest, path: URL = Integration.controlSocket, timeout: TimeInterval, quiet: TimeInterval? = 60,
-    cancelled: @escaping () -> Bool = { false }
+    cancelled: @escaping () -> Bool = { false }, stopper: Stopper? = nil
   ) throws -> ControlReply? {
     signal(SIGPIPE, SIG_IGN)
     let timeout = min(max(timeout.isFinite ? timeout : 0, 1), 7 * 24 * 3600)
@@ -785,11 +785,15 @@ public enum ControlClient {
     } catch {
       return nil
     }
-    defer { close(fd) }
+    defer {
+      stopper?.detach()  // nothing written to it once it's closed (its number could be another's then)
+      close(fd)
+    }
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
     let body = String(decoding: try encoder.encode(request), as: UTF8.self)
     write(body + "\n", to: fd)
+    stopper?.attach(fd)
     let reader = LineReader(fd: fd)
     guard let line = reader.next(timeout: timeout, quiet: quiet, cancelled: cancelled) else {
       if cancelled() { return .failure("Cancelled", code: .cancelled) }  // the connection closed: the app gives it up
@@ -799,6 +803,37 @@ public enum ControlClient {
         code: .unanswered)
     }
     return try JSONDecoder().decode(ControlReply.self, from: Data(line.trimmingCharacters(in: .whitespaces).utf8))
+  }
+
+  /// A way to say "stop" on a request's connection while its reply is waited for (`send`): a `record` stops early
+  /// then, its GIF saved and its span put back, the reply saying where it stopped. Said from any thread (a signal's
+  /// handler), at once while the request is under way, or as soon as it's sent.
+  public final class Stopper: @unchecked Sendable {
+    private let lock = NSLock()
+    private var fd: Int32 = -1
+    private var asked = false
+
+    public init() {}
+
+    public func stop() {
+      lock.locked {
+        guard !asked else { return }
+        asked = true
+        if fd >= 0 { ControlClient.write("stop\n", to: fd) }
+      }
+    }
+
+    /// Whether it was asked to stop.
+    public var stopped: Bool { lock.locked { asked } }
+
+    func attach(_ fd: Int32) {
+      lock.locked {
+        self.fd = fd
+        if asked { ControlClient.write("stop\n", to: fd) }
+      }
+    }
+
+    func detach() { lock.locked { fd = -1 } }
   }
 
   static func address(_ path: URL) throws -> sockaddr_un {

@@ -60,7 +60,7 @@ eval "$(tinysa-screen completions zsh)"
 
 | Command | What it does |
 | --- | --- |
-| `record [--seconds N \| --until-stopped]` | Records the screen from now as an animated GIF: for N seconds, or until Control-C (a first Control-C stops and saves it, a second quits at once). With `--start F --stop F` it sweeps that span while recording (it needs its seconds then), and puts the analyzer's span back after. |
+| `record [--seconds N \| --until-stopped]` | Records the screen from now as an animated GIF: for N seconds, or until Control-C. A first Control-C stops and saves it. A second quits at once: the open app still saves the GIF (and puts the span back), but with the window closed the GIF is lost, and a span of its own may stay set. With `--start F --stop F` it sweeps that span while recording (it needs its seconds then), and puts the analyzer's span back after, a first Control-C too. |
 | `record-start [--id ID]` | Starts a recording that runs until `record-stop` with its id: through the open app, or in a session. |
 | `record-stop --id ID` | Stops it: the GIF saved, and every peak it held listed. |
 | `clear-peaks --id ID` | Clears a recording's held peaks now: they're held afresh from here (in a session, all the session's without `--id`). |
@@ -404,8 +404,9 @@ The command line talks to the open app through a Unix-domain socket in the app's
 `~/Library/Caches/tinySA Screen/control.sock`, which only your user can open. Any language can use it the same way:
 connect, send one request as a line of JSON, and read the reply line. A request runs as long as it takes (a recording,
 its seconds); the app writes a space every 10 s meanwhile, so a client can tell it's still at it. Closing the
-connection before the reply cancels it. Nothing answering at the socket means the app isn't open. A client that closes
-its sending side after the request still gets the reply.
+connection before the reply cancels it. A `record` stops early when the client writes the line `stop` after its
+request: its GIF is saved, its span put back, and the reply's notes say where it stopped. Nothing answering at the
+socket means the app isn't open. A client that closes its sending side after the request still gets the reply.
 
 ```json
 {"command":"record","seconds":30,"output":"/Users/me/band.gif","scale":2,"name":"my-script","ref":"r1"}
