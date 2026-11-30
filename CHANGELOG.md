@@ -2,7 +2,7 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## 1.6.0 (unreleased)
+## 1.6.0 (2026-11-30)
 
 ### In the window
 
@@ -176,6 +176,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - `scripts/live-check.py` checks reads over the live screen with no analyzer and no window, on a stand-in for the tinySA
   Ultra's firmware (`scripts/standin-analyzer.py`), and `scripts/mcp-check.py` checks the MCP server the same way,
   through a debug build's own session behind the control socket. Tests never put a window on the screen.
+- Tests never open an analyzer on the Mac they run on: in a test, the instruments on USB are none unless a stand-in's
+  port is named. The integration tests' fake feeder runs as long as its test, and the tests that leaned on a quick Mac
+  (following peaks, the replay's speed) allow for a slow one.
 
 ## 1.5.0 (2026-11-28)
 
