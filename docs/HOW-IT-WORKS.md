@@ -213,10 +213,12 @@ then a picture after every N sweeps it runs, or every S seconds, and no pausing 
 command.
 
 **Who goes first.** A request that would change the analyzer is let in only when no other program holds it and the
-person at the window isn't keeping it or recording. Otherwise it fails at once with `busy` or `held`, or waits in line
-as long as its `wait` says, the window naming who waits. A session's hold is taken in the same step as the check that
-it's free, so two programs never both hold it. Programs that only look (`status`, `peaks`, a screenshot from a fed
-picture) never wait.
+person at the window isn't keeping it or recording. Another program's hold makes it fail at once with `busy`, unless it
+has a `wait`; the person keeping the analyzer or recording makes it wait as long as they do (with a `wait`, that long at
+most, then `held`). It waits in line, the window naming who waits, and requests go on in the order they came: one that
+comes as the analyzer is let go waits behind those already waiting. A session's hold is taken in the same step as the
+check that it's free, so two programs never both hold it. Programs that only look (`status`, `peaks`, a screenshot from
+a fed picture) never wait.
 
 **Paused, then sweeping again.** `waitscan`, `wait`, `scan`, `pause` and a single trigger leave the analyzer paused.
 A session that found it sweeping (its `status` at its first console command) and leaves it paused has it sweeping
@@ -413,7 +415,9 @@ capture when the firmware has no live screen. A frame the same as the one before
 Frames are kept in memory packed with LZFSE, a few tens of kilobytes each. The last minute (or what Settings ›
 Recording says, up to five) is kept all the time, from the screen as it was when it began, so a recording can start
 before Record is pressed: it holds on to its frames from as far back as those went, and the editor's GIF is a part of
-them. Nothing goes to the disk until a GIF is saved.
+them. Past 256 MB of frames in memory (a program's recording of hours, say), the next frames go to a file in the
+temporary folder instead. The file is deleted as soon as it's opened, so it's gone with the frames in it, however the
+app ends. Short of that, nothing goes to the disk until a GIF is saved.
 
 ### The file
 

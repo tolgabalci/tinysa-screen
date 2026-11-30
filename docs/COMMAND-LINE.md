@@ -48,8 +48,9 @@ eval "$(tinysa-screen completions zsh)"
   goes to the analyzer between them.
 - Without a hold, another program's commands can come between two of yours (two `send`s, say). For steps that must
   follow one another, hold the analyzer: `--hold`, or a [session](SESSIONS.md) with a hold.
-- `capture`, `--show` and `close` need the app. The rest work with the app closed, the command line using the analyzer
-  itself (see [Who does the work](#who-does-the-work)).
+- `capture`, `--show` and `close` need the app. `record-start`, `record-stop` and `clear-peaks` need the app or a
+  session (`send --stdin`), as the recording runs on after the command ends. The rest work with the app closed, the
+  command line using the analyzer itself (see [Who does the work](#who-does-the-work)).
 - `analyzer.gone`, and a failure saying the picture isn't coming, mean the picture stopped for any reason, not only
   USB: unplugged, lent to another program, in use, not answering, or a feeding program gone quiet (`reason` says
   which).
@@ -226,9 +227,10 @@ the screen's size changes (another analyzer) ends there, its frames kept, and it
 
 ## Waiting, failing, and trying again
 
-While another program holds the analyzer, or the person at the window keeps it, a request that would change it fails
-at once with `busy` or `held`. With `--wait S` it waits up to S seconds instead. Requests that only look (`status`,
-`peaks`, `screenshot`) never wait.
+While another program holds the analyzer, a request that would change it fails at once with `busy`. While the person
+at the window keeps it (Keep the tinySA to Myself) or records, the request waits until they let go or stop. With
+`--wait S` it waits up to S seconds for either, then fails with `busy` or `held`. Requests that wait go on in the
+order they came. Requests that only look (`status`, `peaks`, `screenshot`) never wait.
 
 A failure says what kind it is with a code, on the standard error as `tinysa-screen: [busy] …`, or in the JSON as
 `code` (with `retry: true` when trying again later can work, and `field` when the request was wrong):
