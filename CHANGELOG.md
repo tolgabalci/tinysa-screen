@@ -120,6 +120,14 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   one, so sweeps that come back to back are counted one by one, and `unread` stays exact. A recording's and
   `capture`'s replies count pictures let go when the Mac is far behind (`framesLetGo`, feature `frames-let-go`). A
   read's reply that isn't numbers alone (text from among the screen's regions) is read again, never given as levels.
+- A recording's and `peaks`' `unread` and `from` hold in four more cases: a drawing whose reading the Mac held up
+  just after a parse is still one sweep (its rest read from the USB driver's backlog), not two; a read whose reply was
+  lost or wasn't levels, sent again with the next drawing, leaves its sweep unread rather than read; a faster measuring
+  (a wider RBW set at the analyzer, no program saying so) is learned, so reads' `t0` and sweeps' ends follow it; and a
+  keypad or menu over the graph as the live screen starts no longer hides where each sweep's drawing begins. Far
+  behind the stream (what the Mac's USB driver kept), a read goes with a drawing only with a quarter of a drawing
+  still to come, else with the next one, a sweep later: never with a drawing already over, taking a later sweep's
+  levels. A sweep counts as read once its levels were handed on (feature `unread-exact`).
 - GIFs from the command line and other programs have everything the strip can say unless told otherwise (`--no-date`,
   `--no-time`, and new `--no-elapsed`, `--no-progress`, `--no-speed-label`, or `--no-strip` for none of it), and tinySA
   Screen's peaks held over the screen as the window holds them (`--no-peaks` turns them off). A line under the screen

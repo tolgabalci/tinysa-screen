@@ -88,22 +88,25 @@ turns it off.
 - **A tap in progress.** While a touch is down the analyzer waits for its release with its sweep stopped, and a capture
   wouldn't answer. The app sends the release before it lets go of the analyzer (a borrow, quitting), and a bare
   `release` when it connects, in case a program ended mid-tap; with no touch down it does nothing.
-- **A busy Mac.** The thread reading the analyzer does as little as it can with each region. A command's echo, which
-  the analyzer's shell drops while it draws, is looked for only where a region's name isn't whole: looked for through
-  all the bytes not parsed yet at each region and each read, it took half the reading's time. The rest of the work on
-  each picture (packing it for GIFs and the last minute kept, the window's peak hold, telling what covers the graph)
-  is done beside the reading, one picture after another, in order. While it holds the analyzer, the app tells the Mac
-  not to slow it down (an activity, latency critical). With its window out of sight (behind others, the display
-  asleep, the screen locked), macOS otherwise held all of the app's threads at a low priority from 30 s after it
-  started (App Nap, though the app's own activity kept the rest of App Nap off), and under eight busy loops the
-  reading stopped for tenths of a second at a time. When the reading is held up all the same, the analyzer goes on
-  sending, and the Mac's USB driver keeps what comes, hundreds of kilobytes, where the port's own queue shows a
-  kilobyte: so the app reads all that's waiting before it parses any of it (and before it turns the live screen off
-  for a job the paused way), which tells how far behind it is, and a region at the graph's first cell begins a new
-  sweep's drawing even with no pause before it (two sweeps read back to back come with none; the drawing before ended
-  a measuring earlier). A recording as it ends, `capture` and a screenshot wait for the pictures taken until then.
-  With 40 pictures waiting (a Mac far behind), the next is let go, with a notice in the Mac's log, and a recording's
-  or `capture`'s reply counts them (`framesLetGo`).
+- **A busy Mac.** The thread reading the analyzer does as little as it can with each region. A command's echo, which the
+  analyzer's shell drops while it draws, is looked for only where a region's name isn't whole: looked for through all
+  the bytes not parsed yet at each region and each read, it took half the reading's time. The rest of the work on each
+  picture (packing it for GIFs and the last minute kept, the window's peak hold, telling what covers the graph) is done
+  beside the reading, one picture after another, in order. While it holds the analyzer, the app tells the Mac not to
+  slow it down (an activity, latency critical). With its window out of sight (behind others, the display asleep, the
+  screen locked), macOS otherwise held all of the app's threads at a low priority from 30 s after it started (App Nap,
+  though the app's own activity kept the rest of App Nap off), and under eight busy loops the reading stopped for tenths
+  of a second at a time. When the reading is held up all the same, the analyzer goes on sending, and the Mac's USB
+  driver keeps what comes, hundreds of kilobytes, where the port's own queue shows a kilobyte: so the app reads all
+  that's waiting before it parses any of it (and before it turns the live screen off for a job the paused way), which
+  tells how far behind it is, and a region at the graph's first cell begins a new sweep's drawing even with no pause
+  before it (two sweeps read back to back come with none). Begun within half a measuring of the drawing before, with
+  16 KB or more waiting behind it, it was read back to back with that one, which ended a measuring earlier; with nothing
+  waiting, the gap is the analyzer's own, a faster measuring (a wider RBW set at the analyzer, say), and learned. Where
+  the graph's grid can't be seen as the live screen starts (a keypad, a menu over it), its left edge is the one found
+  last on the connection, or the tinySA's own (x = 30). A recording as it ends, `capture` and a screenshot wait for the
+  pictures taken until then. With 40 pictures waiting (a Mac far behind), the next is let go, with a notice in the Mac's
+  log, and a recording's or `capture`'s reply counts them (`framesLetGo`).
 
 ## Taps
 
@@ -179,27 +182,30 @@ reply would be lost among the regions.
 and its GIFs keep every sweep. A sweep shows as a burst of regions over the graph, milliseconds apart, then a quiet of
 half a second or so while the analyzer measures the next. Regions left of the graph (the battery, the clock) don't
 count. A tinySA draws each sweep from the graph's first cell (on a tinySA Ultra the cell at (30, 0), in 186 of 186
-drawings logged), and a new sweep can't begin before it has been measured: so when the regions pause for 0.1 s or more
-but less than 0.9 of a measuring (as the last four gaps between drawings say), and the next region isn't that first
-cell, it's the same drawing still; after a longer pause too (5 s at most), while the drawing is under three quarters of
-a whole one (the first sweep after the live screen came back against its own whole size). That's the Mac held up reading
-the stream (busy), the analyzer waiting on USB meanwhile: under 8 busy loops the pauses inside a drawing were up to
-0.48 s. Commands go two ways in firmware v1.4-333 (commit 347a1df):
+drawings logged), and a new sweep can't begin before it has been measured: so a region that isn't that first cell, less
+than 0.9 of a measuring after the drawing's last one (as the last four gaps between drawings say), is the same drawing
+still, even when the time going by closed it while the Mac held the reading up after a parse (its rest then read from
+the USB driver's backlog, timed as it came); after a longer pause too (5 s at most), while the drawing is under three
+quarters of a whole one (the first sweep after the live screen came back against its own whole size). That's the Mac
+held up reading the stream (busy), the analyzer waiting on USB meanwhile: under 8 busy loops the pauses inside a drawing
+were up to 0.48 s. Commands go two ways in firmware v1.4-333 (commit 347a1df):
 - **Shell commands** (`status`, `marker`, `frequencies`, `version`) are answered at once by the shell thread, which
   outranks the drawing. They're sent in the quiet between drawings, so their reply never comes among the regions.
 - **Sweep-thread commands** (`data`, `vbat`, a setting read back) set a flag that breaks off the sweep then running
   after its current point. They run once the sweep returns. The levels are written point by point as they're measured,
-  so a read that cuts a sweep returns that sweep's first points with the rest of the sweep before, and a max hold
-  merges the cut points. The sweep thread runs a pending command right after a sweep, before drawing it. So these are
-  sent the moment a sweep's drawing begins, from the parsing of its first region: they run before the next sweep
-  measures anything, that one breaks off at its first point (the point thrown away), and nothing is cut. A `data` gets
-  the sweep whose drawing began. With nearly as much of the stream waiting behind that region as the drawing could
-  hold (the Mac behind on it, so the drawing may be over: the latest drawings' size says how much, the smallest of
-  them when the Mac had kept a backlog), the read goes with the next drawing instead. One asked while the first sweep
-  since the live screen came back is drawn, not read yet (the program slow, the Mac busy), is sent at once when that
-  drawing has a quarter of a drawing's bytes or more still to come, as the latest four drawings' sizes say, and
-  nothing the analyzer sends only after a drawing (a reply, a capture) has come since it began: it runs after it all
-  the same, and gets that sweep.
+  so a read that cuts a sweep returns that sweep's first points with the rest of the sweep before, and a max hold merges
+  the cut points. The sweep thread runs a pending command right after a sweep, before drawing it. So these are sent the
+  moment a sweep's drawing begins, from the parsing of its first region: they run before the next sweep measures
+  anything, that one breaks off at its first point (the point thrown away), and nothing is cut. A `data` gets the sweep
+  whose drawing began. With nearly as much of the stream waiting behind that region as the drawing could hold (the Mac
+  behind on it, so the drawing may be over: the latest drawings' size says how much), the read goes with the next
+  drawing instead. With 16 KB or more waiting (read from what the Mac's USB driver kept), the drawing's own size isn't
+  known: the smallest of the latest sweep-sized drawings must leave a quarter of a drawing still to come, or the read
+  goes with the next drawing, a sweep later, the one between counted unread. One asked while the first sweep since the
+  live screen came back is drawn, not read yet (the program slow, the Mac busy), is sent at once when that drawing has a
+  quarter of a drawing's bytes or more still to come, as the latest four drawings' sizes say, and nothing the analyzer
+  sends only after a drawing (a reply, a capture) has come since it began: it runs after it all the same, and gets that
+  sweep.
 - `waitscan 1` then `data 2` in one job: the read goes with the drawing of the sweep waited for, and both replies'
   `t0` and `t1` are that sweep's own, from when it began (the drawing before it ended) to when it ended (its drawing
   began). When the read went with a later drawing, the times are that sweep's. These times are when the regions came,

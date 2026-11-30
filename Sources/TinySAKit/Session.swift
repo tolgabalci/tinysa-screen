@@ -116,12 +116,19 @@ public final class Session {
 
   /// As `sweeps(endedAfter:by:)`: how many, and those not read, each with when it ended (for the Mac's log).
   public func sweepsUnread(endedAfter from: Date, by to: Date) -> (seen: Int, unread: [(sweep: Int, ended: Date)]) {
-    lock.locked {
-      let inside = sweepEnds.filter { $0.value > from && $0.value <= to }
-      let unread = inside.filter { !sweepsRead.contains($0.key) && !readsInFlight.contains($0.key) }
-        .map { (sweep: $0.key, ended: $0.value) }.sorted { $0.sweep < $1.sweep }
-      return (inside.count, unread)
-    }
+    lock.locked { Self.unread(ends: sweepEnds, read: sweepsRead, endedAfter: from, by: to) }
+  }
+
+  /// The sweeps among `ends` that ended after `from` and by `to`, and those of them not `read`: a sweep is read once
+  /// its levels were handed on, so one whose read is still on its way when it's asked (the wait for it over, `waitForReadsInFlight`)
+  /// is unread, its levels in nothing counted.
+  static func unread(
+    ends: [Int: Date], read: Set<Int>, endedAfter from: Date, by to: Date
+  ) -> (seen: Int, unread: [(sweep: Int, ended: Date)]) {
+    let inside = ends.filter { $0.value > from && $0.value <= to }
+    let unread = inside.filter { !read.contains($0.key) }.map { (sweep: $0.key, ended: $0.value) }
+      .sorted { $0.sweep < $1.sweep }
+    return (inside.count, unread)
   }
 
   /// Until each `data 2` sent with a drawing has its reply (`seconds` at most): what's held from the reads is then all
@@ -380,10 +387,10 @@ public final class Session {
   private var levelsHeardAt: Int?
   /// Each sweep counted (its number, `sweepCount` as it was counted): when its drawing ended (its frame taken from
   /// then on), and those a program's `data 2` read. The latest 2,000.
-  private var sweepEnds: [Int: Date] = [:]
-  private var sweepsRead = Set<Int>()
+  var sweepEnds: [Int: Date] = [:]  // internal for SweepAccountingTests, which set it before a session starts
+  var sweepsRead = Set<Int>()  // internal for SweepAccountingTests, which set it before a session starts
   /// The sweeps a `data 2` was sent with, its reply not come yet (it comes once the drawing is over).
-  private var readsInFlight = Set<Int>()
+  var readsInFlight = Set<Int>()  // internal for SweepAccountingTests, which set it before a session starts
   private var currentStatus: Status?
   private var stopping = false
   private var taps: [String] = []
@@ -469,6 +476,8 @@ public final class Session {
   /// begins: regions left of it (the status column's battery and clock) aren't sweeps.
   private var bursts = Bursts()
   private var graphLeft = 0
+  /// The graph's left edge as last found on this connection's screen (nil until it is).
+  private var graphLeftFound: Int?
   /// The sweep (`bursts.count` then) a program's `data` read last: the next waits for a newer one, so no sweep is read
   /// twice, nor counted twice.
   private var lastReadSweep = -1
@@ -792,6 +801,7 @@ public final class Session {
       port = try SerialPort(path: device.path)
       holdingAnalyzer(true)
       instrument = device.instrument
+      graphLeftFound = nil  // this connection's screen: its grid found afresh
       yieldAsked = false
       try greet()
       let version = try command("version").split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
@@ -986,16 +996,26 @@ public final class Session {
           let whole = bursts.started == firstSweep ? firstSweepBytes ?? typicalDrawing : typicalDrawing
           let unfinished = bursts.started > 0 && whole.map { burstBytes < $0 * 3 / 4 } == true
           let opens = opensDrawing(event)
-          let continuing =
-            pause >= Bursts.gap && !opens
-            && (knownMeasure.map { pause < 0.9 * $0 } == true || (unfinished && pause < 5))
+          let wasDrawing = bursts.drawing
+          let continuing = Self.continuesDrawing(
+            pause: pause, opens: opens, measure: knownMeasure, unfinished: unfinished)
           lastRegionAt = now
           // At the graph's first cell a sweep's drawing begins, a pause before it or not (`Bursts.region`).
           bursts.region(at: now, continuing: continuing, opens: opens)
           // A drawing read with more of the stream already waiting behind it than a moment's (the Mac held up, its USB
           // driver keeping what came meanwhile): its times as parsed aren't when it came, nor its rate the analyzer's.
-          if unparsed + (port?.waiting() ?? 0) > Self.fellBehindBytes { drawingFellBehind = true }
-          if continuing, bursts.started == before {
+          let behind = unparsed + (port?.waiting() ?? 0)
+          if behind > Self.fellBehindBytes { drawingFellBehind = true }
+          // A drawing begun away from the graph's first cell, where a sweep's begins: said, with why it isn't the one
+          // before's still (the first drawing after the live screen came on aside).
+          if bursts.started > before, !opens, before != partialBurst, bursts.started != partialBurst {
+            Self.log.notice(
+              "a drawing begun away from the graph's first cell, \(pause, format: .fixed(precision: 3)) s after the one before's last region, \(behind) bytes behind; the one before \(self.burstBytes) bytes, a measuring \(self.knownMeasure ?? -1, format: .fixed(precision: 3)) s"
+            )
+          }
+          // Paused inside: a pause of 0.1 s or more as parsed, or the drawing closed a moment ago by the time going by
+          // (the Mac held up after the parse before, the rest read from its USB driver's backlog).
+          if continuing, bursts.started == before, pause >= Bursts.gap || !wasDrawing {
             drawingPaused = true
             Self.log.notice("a pause of \(pause, format: .fixed(precision: 3)) s inside a drawing: the same drawing")
           }
@@ -1006,7 +1026,7 @@ public final class Session {
           // ended a measuring before this one began, whatever its last region's time as parsed says.
           var backToBack = false
           if bursts.started > before, let measure = knownMeasure, let last = bursts.last,
-            now.timeIntervalSince(last.end) < 0.5 * measure
+            Self.readBackToBack(gap: now.timeIntervalSince(last.end), measure: measure, behind: behind)
           {
             backToBack = true
             let ended = now.addingTimeInterval(-measure)
@@ -1148,9 +1168,23 @@ public final class Session {
     #if DEBUG
       if let test = Self.staleBytesForTests { return chunkBytes + (port?.waiting() ?? 0) < test }
     #endif
-    guard let typical = typicalDrawing else { return behind < Self.staleBytes }
-    let size = behind > Self.fellBehindBytes ? burstSizes.filter { $0 >= typical / 2 }.min() ?? typical : typical
-    return size - burstBytes - behind > 2048 + typical / 20
+    return Self.readsInTime(behind: behind, drawn: burstBytes, sizes: burstSizes, typical: typicalDrawing)
+  }
+
+  /// `inTime`'s rule: a read sent at a drawing's first region, with `behind` bytes of the stream not parsed yet and
+  /// `drawn` of the drawing so far, reaches the analyzer while it still draws, the latest drawings (`sizes`, their median
+  /// `typical`) saying how much is to come. Near the stream (`fellBehindBytes` behind at most), the median less what's
+  /// here, with room for the read to get there (2 KB and a twentieth of a drawing). Far behind it, read from what the
+  /// Mac's USB driver kept, the drawing may be over already, and its own size isn't known: then the smallest of the
+  /// latest that's a sweep's must leave a quarter of a drawing still to come (the latest sizes differ by up to a fifth;
+  /// a drawing 144 KB behind its first region, with 21 KB to come by the smallest of the latest, had been over on the
+  /// stand-in, its read taking a later sweep's levels). Otherwise the read waits for the next drawing: a sweep later,
+  /// the one between counted unread. Before any drawing is known, only under `staleBytes` behind.
+  static func readsInTime(behind: Int, drawn: Int, sizes: [Int], typical: Int?) -> Bool {
+    guard let typical else { return behind < staleBytes }
+    guard behind > fellBehindBytes else { return typical - drawn - behind > 2048 + typical / 20 }
+    let size = sizes.filter { $0 >= typical / 2 }.min() ?? typical
+    return size - drawn - behind > 2048 + typical / 4
   }
 
   /// Whether a region is the graph's first cell (its top row, its left edge), where a tinySA draws a sweep from: on a
@@ -1158,6 +1192,36 @@ public final class Session {
   private func opensDrawing(_ event: ScreenStream.Event) -> Bool {
     guard case let .bulk(x, y, width, height, _) = event else { return false }
     return y == 0 && abs(x - graphLeft) <= 2 && width >= 16 && height >= 16
+  }
+
+  /// Whether a region continues the drawing before it rather than begin a sweep's: not at the graph's first cell, where
+  /// a sweep's drawing begins (`opens`), and too soon after that drawing's last region for a sweep to have been
+  /// measured since. Under 0.1 s (`Bursts.gap`) it's that drawing's still, whatever closed it: the time going by while
+  /// the Mac held the reading up, the rest then read from its USB driver's backlog, timed as it came. Longer, under
+  /// 0.9 of a measuring, the Mac held up reading it, the analyzer waiting on USB meanwhile; up to 5 s for a drawing
+  /// well short of a whole one (`unfinished`).
+  static func continuesDrawing(
+    pause: TimeInterval, opens: Bool, measure: TimeInterval?, unfinished: Bool
+  ) -> Bool {
+    guard !opens else { return false }
+    if pause < Bursts.gap { return true }
+    return measure.map { pause < 0.9 * $0 } == true || (unfinished && pause < 5)
+  }
+
+  /// Whether a drawing that began `gap` after the one before it ended was read back to back with it from what the
+  /// Mac's USB driver kept: begun within half a measuring of it, with more of the stream waiting behind its first region
+  /// than a moment's (`fellBehindBytes`). Its time as parsed then isn't when it came, and the one before ended a
+  /// measuring before it. With nothing waiting, the gap is the analyzer's own: a measuring shorter than the one learned
+  /// (a wider RBW set at the analyzer, say), learned in turn.
+  static func readBackToBack(gap: TimeInterval, measure: TimeInterval, behind: Int) -> Bool {
+    gap < 0.5 * measure && behind > fellBehindBytes
+  }
+
+  /// The graph's left edge for a live screen starting over the picture as last seen: where its grid was `found`; with
+  /// the grid hidden (a keypad, a menu over it), the edge found `last` on this connection; else the tinySA's own (its
+  /// firmware draws the graph from x = 30 on both models); else an eighth of the screen.
+  static func graphLeft(found: Int?, last: Int?, width: Int, tinySA: Bool) -> Int {
+    found ?? last ?? (tinySA ? 30 : width / 8)
   }
 
   /// A `data 2` sent with the drawing under way: in flight until its reply (`heard`), or the job's end.
@@ -1734,9 +1798,9 @@ public final class Session {
       sendAtDrawing = (line, after)
     }
     func disarm() {
-      // A read whose reply never came (lost, the analyzer gone): no longer on its way. One answered is taken off as
-      // it's heard.
-      if liveAnswer == nil { lock.locked { readsInFlight.removeAll() } }
+      // A read whose reply never came (lost, the analyzer gone) or wasn't a sweep's levels: no longer on its way. One
+      // answered with them is taken off as it's heard.
+      if liveAnswer.map(AnalyzerConsole.isNumberList) != true { lock.locked { readsInFlight.removeAll() } }
       sendAtDrawing = nil
       sentWith = nil
       liveReply = nil
@@ -1880,6 +1944,8 @@ public final class Session {
             disarm()
             return (run, i)
           }
+          // Its sweep no longer on its way: sent again, the read gets another (that one unread, and counted so).
+          if let read = drawingSweeps[sweep] { lock.locked { _ = readsInFlight.remove(read) } }
           arm(line, after: sweep)
         }
       } else {
@@ -1942,19 +2008,35 @@ public final class Session {
   /// A program's read of the live trace's levels (`data 2`), to those who want each sweep's (`onLevels`): when the
   /// sweep was done (its own end over the live screen; the reply's the paused way, the sweep just run), and the span
   /// when the analyzer said it.
-  private func heard(_ sent: ConsoleRun.Sent) {
+  func heard(_ sent: ConsoleRun.Sent) {  // internal for SweepAccountingTests
     guard sent.command.split(separator: " ").map({ $0.lowercased() }) == ["data", "2"] else { return }
     // The sweep it read: the drawing it went with over the live screen, or the latest the paused way.
-    let read = sent.sweep.flatMap { drawingSweeps[$0] }
-    let handlers = lock.locked { () -> [@Sendable ([Double], Date, SweepRange?) -> Void] in
-      sweepsRead.insert(read ?? sweepCount)
-      readsInFlight.remove(read ?? sweepCount)
-      levelsHeardAt = sweepCount
-      return levelsHandlers.map(\.handler)
-    }
-    guard !handlers.isEmpty, let levels = LevelHold.levels(sent.reply), levels.count > 1 else { return }
-    let span = lock.locked { lastSpan?.span }
-    for handler in handlers { handler(levels, sent.t1, span) }
+    let sweep = lock.locked { sent.sweep.flatMap { drawingSweeps[$0] } ?? sweepCount }
+    Self.hear(
+      sent.reply,
+      handOn: { levels in
+        let (handlers, span) = lock.locked { (levelsHandlers.map(\.handler), lastSpan?.span) }
+        for handler in handlers { handler(levels, sent.t1, span) }
+      },
+      mark: { read in
+        lock.locked {
+          if read {
+            sweepsRead.insert(sweep)
+            levelsHeardAt = sweepCount
+          }
+          readsInFlight.remove(sweep)
+        }
+      })
+  }
+
+  /// A read's reply heard: its levels handed on to those who want each sweep's (`handOn`), and only then its sweep
+  /// marked read and no longer on its way (`mark`), so that one waiting for the reads on their way (a recording as it
+  /// ends) never finds a read arrived whose levels aren't in yet. A reply that isn't a sweep's levels hands nothing on
+  /// and marks nothing read.
+  static func hear(_ reply: String, handOn: ([Double]) -> Void, mark: (_ read: Bool) -> Void) {
+    let levels = LevelHold.levels(reply).flatMap { $0.count > 1 ? $0 : nil }
+    if let levels { handOn(levels) }
+    mark(levels != nil)
   }
 
   /// What a program's command, answered, says of the analyzer: paused or sweeping, the span known or not any more.
@@ -2175,7 +2257,10 @@ public final class Session {
     drawingsEnded = 0
     captureAtDrawing = nil  // one due goes with this stream's drawings, armed afresh
     lastReadSweep = -1
-    graphLeft = Graph.find(on: screen.snapshot())?.left ?? screen.size.width / 8
+    let found = Graph.find(on: screen.snapshot())?.left
+    graphLeft = Self.graphLeft(
+      found: found, last: graphLeftFound, width: screen.size.width, tinySA: instrument == .tinySA)
+    if let found { graphLeftFound = found }
     skippedSeen = 0
     lastData = Date()
     probeSent = nil
