@@ -77,6 +77,13 @@ public enum AnalyzerConsole {
     }
   }
 
+  /// Whether a reply is a list of numbers and nothing else, one a line (a `data` read's levels): at least two.
+  public static func isNumberList(_ reply: String) -> Bool {
+    let lines = reply.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+      .filter { !$0.isEmpty }
+    return lines.count >= 2 && lines.allSatisfy { Double($0) != nil }
+  }
+
   /// Whether a command makes the analyzer sweep before it answers: refused while a keypad is open (it doesn't sweep
   /// then, and the console would wait for the keypad to close).
   public static func waitsForSweeps(_ line: String) -> Bool {

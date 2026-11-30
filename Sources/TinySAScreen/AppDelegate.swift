@@ -70,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     NSWindow.allowsAutomaticWindowTabbing = false  // one window: no tab bar items in the menus
     // The toolbar asks for its buttons as soon as it is set: they come first.
     gifs = GIFController(recorder: session.recorder, window: window, view: view)
+    gifs.drainFrames = { [session] in session.drainFrames() }
     let bandMenu = NSApp.mainMenu?.items.first { $0.submenu?.title == "Band" }?.submenu
     bands = BandController(session: session, view: view, window: window, menuBarMenu: bandMenu)
     // The span the screen's labels say (read by the peak hold), for the picker while a feeder has the analyzer.
@@ -1856,6 +1857,7 @@ final class LinkButton: NSButton {
     /// The recent frames after `checked` (the hold replayed over them as a GIF draws it), and how many of them show
     /// the analyzer's markers with the app's peaks drawn too.
     func gifOverlap(after checked: Date) -> (frames: Int, together: Int, which: [String]) {
+      session.drainFrames()
       guard let clip = session.recorder.recent() else { return (0, 0, []) }
       let window = Preferences.peakWindow
       let replayed = clip.peaksReplayed(window: window, fresh: false, count: Preferences.peakCount)

@@ -1210,6 +1210,57 @@ final class IntegrationTests: XCTestCase {
     XCTAssertEqual(calls.said.first ?? nil, "on", "The feeder's word known as its first picture is looked at")
   }
 
+  /// Frames go to their handlers beside the reading, in order: a handler slower than the pictures come doesn't hold
+  /// the session up (each picture's frame is taken as it comes), and once `removeFrameHandler` returns, each frame taken
+  /// before has reached it and no other will. `drainFrames` stores each frame taken so far.
+  func testAFrameHandlerSlowerThanThePicturesHoldsNothingUpAndStopsWhenRemoved() throws {
+    try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)
+    let other = try otherProcess()
+    try #"{"state": "holding", "pid": \#(other.processIdentifier), "name": "Monitor"}"#
+      .write(to: Integration.stateFile, atomically: true, encoding: .utf8)
+    let screen = try XCTUnwrap(Bundle.module.url(forResource: "screen-915.png", withExtension: nil, subdirectory: "Fixtures"))
+    try FileManager.default.copyItem(at: screen, to: Integration.pictureFile)
+    var dated = Date()
+    try FileManager.default.setAttributes([.modificationDate: dated], ofItemAtPath: Integration.pictureFile.path)
+    let session = Session()
+    let handled = Locked<[Date]>([])
+    let quick = Locked<[Date]>([])
+    let token = session.onFrame { _, time in
+      Thread.sleep(forTimeInterval: 0.4)  // slower than the pictures come
+      handled.value.append(time)
+    }
+    _ = session.onFrame { _, time in quick.value.append(time) }
+    session.start()
+    defer { session.stop() }
+    let deadline = Date() + 5
+    while session.pictureCame == nil, Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
+    XCTAssertNotNil(session.pictureCame, "The first picture taken")
+    // A new picture every 0.2 s (the feed is looked at ten times a second), each dated a moment later, for 2 s.
+    for _ in 0..<10 {
+      Thread.sleep(forTimeInterval: 0.2)
+      dated += 0.2
+      try FileManager.default.setAttributes([.modificationDate: dated], ofItemAtPath: Integration.pictureFile.path)
+    }
+    Thread.sleep(forTimeInterval: 0.2)
+    let taken = try XCTUnwrap(session.pictureCame)
+    XCTAssertEqual(taken.timeIntervalSince1970, dated.timeIntervalSince1970, accuracy: 0.01, "The latest picture taken as it came")
+    XCTAssertLessThan(handled.value.count, 9, "The slow handler behind: frames still waiting for it")
+    session.removeFrameHandler(token)
+    let atRemoval = handled.value
+    XCTAssertGreaterThanOrEqual(atRemoval.count, 10, "Each picture a frame, none passed over while the handler was slow")
+    XCTAssertEqual(atRemoval, quick.value, "Once removed, each frame taken before reached it, in order")
+    XCTAssertEqual(atRemoval, atRemoval.sorted())
+    for _ in 0..<4 {
+      Thread.sleep(forTimeInterval: 0.2)
+      dated += 0.2
+      try FileManager.default.setAttributes([.modificationDate: dated], ofItemAtPath: Integration.pictureFile.path)
+    }
+    Thread.sleep(forTimeInterval: 0.2)
+    session.drainFrames()
+    XCTAssertEqual(handled.value, atRemoval, "No frame after it was removed")
+    XCTAssertGreaterThan(quick.value.count, atRemoval.count, "The other handler still has its frames")
+  }
+
   func testWatching() throws {
     FeedState.touchWatching()
     let first = try FileManager.default.attributesOfItem(atPath: Integration.watchingFile.path)[.modificationDate]

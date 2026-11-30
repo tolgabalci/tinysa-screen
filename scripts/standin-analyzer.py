@@ -55,6 +55,7 @@ SHELL = {'status', 'marker', 'frequencies', 'version', 'info', 'waitscan', 'wait
 POINTS = 450
 PEAKS = {100: -20.25, 300: -35.5}  # the same every sweep, at exact levels
 PTY_BUFFER = 1022  # what a macOS pseudo-terminal holds before a writer waits
+CREDIT = 4 * PTY_BUFFER  # what a drawing may send late, once the reader makes room (7 ms at 600 KB/s)
 
 
 def regions(stream: bytes) -> list[tuple[int, int, bytes]]:
@@ -97,7 +98,8 @@ def main() -> None:
     parser.add_argument('--shred-echo', action='store_true', help='--echo pieces')
     parser.add_argument('--resume-redraw', default='',
                         help='bytes of its waterfall it redraws as `menu 1` resumes it, before it sweeps, in turn '
-                             '(25000,150000: one over before a `refresh on` soon after, one still going then)')
+                             '(25000,150000: one over before a `refresh on` soon after, one still going then); the '
+                             'first sweep after it draws the whole graph, the same size each time')
     parser.add_argument('--redraw', choices=('every', 'alternate', 'never'), default='alternate',
                         help='the small redraw as the live screen comes on: after every `refresh on`, every other one '
                              '(the default: the bench showed it after some and not others), or never')
@@ -126,6 +128,10 @@ def main() -> None:
                 break
     if not drawings:
         drawings.append(b''.join(burst))
+    # What the first sweep after a `menu 1` that resumed it draws: the whole graph, the biggest of them (the bench's
+    # analyzer drew 287,340 bytes then, each time).
+    whole_graph = max(drawings, key=len)
+
     def fill(x: int, y: int, colour: int) -> bytes:
         """A small region of the graph: a 4-pixel square of one colour."""
         return b'fill\r\n' + struct.pack('<hhhhH', x, y, 4, 4, colour & 0xFFFF) + b'ch> '
@@ -219,6 +225,8 @@ def main() -> None:
     def sweep_again(why: str) -> None:
         state['paused'], state['completed'] = False, False
         redraws = resume_redraws and why == 'menu 1'
+        # The first sweep after it draws the whole graph, the same size each time (the bench's: 287,340 bytes).
+        state['whole_next'] = bool(redraws)
         if state['mode'] in ('idle', 'redrawing'):
             if redraws:
                 resume_redraw(time.time())
@@ -340,7 +348,8 @@ def main() -> None:
     last = time.time()
     while True:
         try:
-            ready, _, _ = select.select([master], [], [], 0.002)
+            # Awake as soon as the reader makes room, while there's more to send.
+            ready, _, _ = select.select([master], [master] if out else [], [], 0.002)
         except InterruptedError:
             ready = []
         if state.pop('signal', False):
@@ -375,7 +384,9 @@ def main() -> None:
             state['sweep'] += 1
             state['mode'] = 'drawing'
             state['drawn_from'] = now
-            drawing = drawings[state['sweep'] % len(drawings)] + fill(300, 120, state['sweep'] * 2654435761)
+            whole = state.pop('whole_next', False)
+            drawing = (whole_graph if whole else drawings[state['sweep'] % len(drawings)]) \
+                + fill(300, 120, state['sweep'] * 2654435761)
             state['drawing_now'] = drawing
             state['draw'] = drawing if state['stream'] else b''
             # With the live screen off it still takes its time, drawn on its own screen.
@@ -387,7 +398,7 @@ def main() -> None:
                 write(block[:PTY_BUFFER])
                 state['draw'] = block[PTY_BUFFER:]
             note(event='sweep', n=state['sweep'], measured_from=round(state['measure_from'], 4),
-                 drawn_from=round(now, 4), stale=stale)
+                 drawn_from=round(now, 4), stale=stale, bytes=len(drawing))
             state.pop('stall_at', None)
             state.pop('stalled_until', None)
             if args.stall_every and state['stream'] and state['sweep'] % args.stall_every == 0:
@@ -400,7 +411,10 @@ def main() -> None:
                     state['paused'], state['completed'] = True, True
                     write(b'ch> ')  # waitscan's prompt, as the shell polls (drawing or not)
         if state['mode'] in ('drawing', 'redrawing', 'resume-redraw'):
-            budget = int((now - last) * args.rate)
+            # What it may send by now at its rate: what it couldn't send while the pseudo-terminal was full is kept a
+            # moment (a few ms' worth), so a reader that keeps up gets the drawing at the rate, as the analyzer's USB
+            # sends it; one that doesn't still holds it up.
+            budget = state.get('credit', 0) + int((now - last) * args.rate)
             # A drawing held up half way, nothing sent for a while (as the analyzer waits on USB for the Mac).
             if state.get('stall_at') is not None and state['mode'] == 'drawing' and state['draw'] \
                     and len(state['drawing_now']) - len(state['draw']) >= state['stall_at']:
@@ -415,9 +429,11 @@ def main() -> None:
             if state['draw'] and budget > 0 and len(out) < PTY_BUFFER:
                 chunk, state['draw'] = state['draw'][:budget], state['draw'][budget:]
                 write(chunk)
+                budget -= len(chunk)
                 if shredded:  # the shell's next character, between this piece and the next
                     write(bytes(shredded[:1]))
                     del shredded[:1]
+            state['credit'] = min(max(budget, 0), CREDIT) if state['draw'] else 0
             if shredded and not state['draw']:
                 write(bytes(shredded))  # the drawing over: the rest of the echo at once
                 shredded.clear()

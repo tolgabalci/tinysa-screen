@@ -68,16 +68,25 @@ public final class Session {
   /// Frames of the screen for GIFs: one after each sweep is drawn (or each picture fed).
   public let recorder = FrameRecorder()
 
-  /// Calls `handler` with each frame (the screen after a sweep, or a fed picture), on the session's thread, until the
-  /// returned token is passed to `removeFrameHandler`.
+  /// Calls `handler` with each frame (the screen after a sweep, or a fed picture), in order, on the session's frames
+  /// queue (not the thread reading the analyzer), until the returned token is passed to `removeFrameHandler`.
   public func onFrame(_ handler: @escaping @Sendable (Snapshot, Date) -> Void) -> UUID {
     let token = UUID()
     lock.locked { frameHandlers.append((token, handler)) }
     return token
   }
 
+  /// No more frames to `token`'s handler, none of those taken before still on their way to it once this returns.
   public func removeFrameHandler(_ token: UUID) {
     lock.locked { frameHandlers.removeAll { $0.token == token } }
+    drainFrames()
+  }
+
+  /// Each frame taken so far stored (`recorder`) and handed to those who want frames: before a recording's clip is cut,
+  /// or a hold read as it is now.
+  public func drainFrames() {
+    guard DispatchQueue.getSpecific(key: Self.framesKey) == nil else { return }  // on it already: all before done
+    frames.sync {}
   }
 
   /// Calls `handler` with each sweep's levels a program read (`data 2`: the live trace), when that sweep was done, and
@@ -115,7 +124,19 @@ public final class Session {
     while lock.locked({ !readsInFlight.isEmpty }), Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
   }
 
-  public init() {}
+  public init() {
+    frames.setSpecific(key: Self.framesKey, value: true)
+  }
+
+  /// Frames are stored and handed out here, one after another, not on the thread reading the analyzer: packing a frame
+  /// (LZFSE), the window's peak hold, a recording's, what covers the graph take their time without holding up the
+  /// reading. On a busy Mac they took a quarter of its time, the analyzer waiting on USB meanwhile.
+  private let frames = DispatchQueue(label: "io.github.tolgabalci.tinysa-screen.frames", qos: .userInitiated)
+  private static let framesKey = DispatchSpecificKey<Bool>()
+  /// Frames waiting on the queue: past `framesWaiting` (the Mac far behind), a frame is let go rather than kept.
+  private var framesQueued = 0
+  private var framesLetGo = 0
+  static let framesWaiting = 40
 
   /// Whether pictures are wanted live (the analyzer's live screen), or only now and then: off for the command line
   /// sending commands with no window to show them. Live again when a request needs pictures (peaks, a recording).
@@ -1020,6 +1041,10 @@ public final class Session {
               if (try? port.write(lines.map { $0 + "\r" }.joined())) != nil, let pending {
                 sentWith = (bursts.started, drawingSweepBegan, bursts.drawingSince)
                 readSent(pending.line)
+                // How far behind the stream the session is as it sends a read (the bytes come at `drawingRate`).
+                Self.log.info(
+                  "\(pending.line, privacy: .public) sent with sweep \(self.bursts.started)'s drawing, \(behind) bytes behind its first region"
+                )
               }
             } else if !lateLogged {
               lateLogged = true
@@ -1131,7 +1156,9 @@ public final class Session {
     try port.write(due.line + "\r")
     sentWith = (bursts.started, drawingSweepBegan, bursts.drawingSince)
     readSent(due.line)
-    Self.log.info("\(due.line, privacy: .public) sent while sweep \(self.bursts.started) is drawn, \(self.burstBytes) bytes in")
+    Self.log.info(
+      "\(due.line, privacy: .public) sent while sweep \(self.bursts.started) is drawn, \(self.burstBytes) bytes in, \(port.waiting()) bytes behind"
+    )
   }
 
   /// The latest drawings' size: the median of four, so a small redraw among them doesn't count for much.
@@ -1219,11 +1246,43 @@ public final class Session {
     took(screen.snapshot(), at: Date())
   }
 
-  /// A frame: to the recorder, and whoever else wants frames.
+  #if DEBUG
+    /// Frames stored and handed out on the thread reading the analyzer, as before the frames queue
+    /// (TINYSA_SCREEN_SYNC_FRAMES=1): for a check to show what the queue saves under load.
+    static let syncFramesForTests = ProcessInfo.processInfo.environment["TINYSA_SCREEN_SYNC_FRAMES"] == "1"
+  #endif
+
+  /// A frame: to the recorder, and whoever else wants frames, on the frames queue.
   private func took(_ snapshot: Snapshot, at time: Date) {
-    lock.locked { pictureCameAt = time }
-    recorder.add(snapshot, at: time)
-    for handler in lock.locked({ frameHandlers.map(\.handler) }) { handler(snapshot, time) }
+    #if DEBUG
+      if Self.syncFramesForTests {
+        lock.locked { pictureCameAt = time }
+        recorder.add(snapshot, at: time)
+        for handler in lock.locked({ frameHandlers.map(\.handler) }) { handler(snapshot, time) }
+        return
+      }
+    #endif
+    let (queued, letGo) = lock.locked { () -> (Bool, Int) in
+      pictureCameAt = time
+      guard framesQueued < Self.framesWaiting else {
+        framesLetGo += 1
+        return (false, framesLetGo)
+      }
+      framesQueued += 1
+      return (true, framesLetGo)
+    }
+    guard queued else {
+      if letGo == 1 || letGo % 50 == 0 {
+        Self.log.notice("\(letGo) frames let go: \(Self.framesWaiting) waiting already (the Mac far behind)")
+      }
+      return
+    }
+    let handlers = lock.locked { frameHandlers.map(\.handler) }
+    frames.async { [recorder] in
+      recorder.add(snapshot, at: time)
+      for handler in handlers { handler(snapshot, time) }
+      self.lock.locked { self.framesQueued -= 1 }
+    }
   }
 
   private func sendTaps() throws {
@@ -1705,7 +1764,23 @@ public final class Session {
           // Its reply comes once the drawing it went with is over: within a few sweeps' time, or it was lost among
           // the regions. Then once more with the next drawing (the analyzer read it, and reads it again, cutting
           // nothing), and after that the paused way.
-          if try streamUntil(timeout: Self.replyWait(bursts.sweepTime), { liveAnswer != nil }) { break }
+          // A sweep's levels are numbers alone: anything else is text taken from among the regions, never a reply to
+          // give (seen once on a busy Mac): sent again, as one lost.
+          func usable() -> Bool { !reads || liveAnswer.map(AnalyzerConsole.isNumberList) == true }
+          var came = try streamUntil(timeout: Self.replyWait(bursts.sweepTime), { liveAnswer != nil })
+          // The drawing it went with still coming (held up: the Mac slow to read it, the analyzer waiting on USB):
+          // its reply comes once it's over, so it's waited for, 30 s at most, rather than sent again meanwhile.
+          let waitedFrom = Date()
+          while !came, let sweep = with?.sweep, bursts.started == sweep,
+            bursts.drawing || lastRegionAt.map({ Date().timeIntervalSince($0) < 1 }) == true,
+            Date().timeIntervalSince(waitedFrom) < 30
+          {
+            came = try streamUntil(timeout: 1, { liveAnswer != nil })
+          }
+          if came, usable() { break }
+          if came {
+            Self.log.notice("\(line, privacy: .public)'s reply over the live screen wasn't numbers alone: \(Self.shown(self.liveAnswer ?? ""), privacy: .public)")
+          }
           tries += 1
           Self.log.notice(
             "No reply to \(line, privacy: .public) over the live screen (try \(tries), sent with sweep \(with?.sweep ?? -1)): its echo \(self.stream?.expectedEcho == nil ? "seen" : "not seen", privacy: .public), \(self.stream?.piecesTaken ?? 0) regions put back whole, \(self.stream?.skipped ?? 0) bytes skipped; text since: \(Self.shown(self.liveReply?.received ?? ""), privacy: .public)"
@@ -1731,21 +1806,26 @@ public final class Session {
       let reply = liveAnswer
       disarm()
       guard answered, let reply else { return (run, i) }
+      if reads, !AnalyzerConsole.isNumberList(reply) { return (run, i) }  // never given as levels: the paused way
       var sent = ConsoleRun.Sent(command: line, reply: reply, t0: t0, t1: Date())
       // A read gets the sweep it went with: from the drawing before it (its measuring began) to its own.
       if reads, let with {
         sent.t0 = with.began ?? t0
         sent.t1 = with.ended ?? t0
         // The live screen back in the middle of the first sweep's drawing: that drawing began before its first region
-        // seen, by what of it was drawn unseen at the rate the analyzer sends; its measuring a measuring before that.
-        if with.sweep == firstSweep, firstSweepTail, let ended = with.ended, let rate = drawingRate {
+        // seen, by what of it was drawn unseen at the fastest rate a recent drawing came (with the live screen off
+        // nothing held it up; a busy Mac slow to read stretches the drawings it sees, and their median rate put a `t1`
+        // 71 ms early), but not before that sweep, begun as the analyzer resumed at the earliest, could have been
+        // measured; its measuring a measuring before that.
+        if with.sweep == firstSweep, firstSweepTail, let ended = with.ended, let rate = drawingRates.max() {
           let seen = bursts.started == with.sweep ? burstBytes : burstSizes.last ?? burstBytes
           let whole = firstSweepBytes ?? typicalDrawing ?? seen
-          let began = ended.addingTimeInterval(-Double(max(0, whole - seen)) / rate)
-          sent.t1 = began
+          var began = ended.addingTimeInterval(-Double(max(0, whole - seen)) / rate)
           if let measure = knownMeasure, let start = streamStartedAt {
+            began = min(ended, max(began, start.addingTimeInterval(measure)))
             sent.t0 = max(start, began.addingTimeInterval(-measure))
           }
+          sent.t1 = began
         }
         lastReadSweep = with.sweep
         readAfter = with.sweep

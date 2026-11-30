@@ -1297,6 +1297,7 @@ public final class Automation: @unchecked Sendable {
       case .some(.failure(let error)):
         return .failure(error.description, code: Self.code(error))
       case .none:
+        session.drainFrames()  // a feeder's latest picture stored
         guard let (latest, at) = session.recorder.latestSnapshot() else {
           return .failure("No picture yet", code: .unavailable)
         }
@@ -1679,6 +1680,7 @@ public final class Automation: @unchecked Sendable {
   private func discard(_ recording: ProgramRecording) {
     if let token = recording.token { session.removeFrameHandler(token) }
     if let token = recording.levelsToken { session.removeLevelsHandler(token) }
+    session.drainFrames()
     _ = session.recorder.end(recording.frames)
     changeRecordings { $0[recording.frames] = nil }
     releaseLive()
@@ -1695,6 +1697,7 @@ public final class Automation: @unchecked Sendable {
     if recording.levelsToken != nil { session.waitForReadsInFlight() }
     if let token = recording.levelsToken { session.removeLevelsHandler(token) }
     let sweeps = session.sweepsSeen - recording.sweepsAtStart
+    session.drainFrames()  // each frame taken by its end in its clip
     let ended = session.recorder.end(recording.frames, at: time)
     changeRecordings { $0[recording.frames] = nil }
     releaseLive()
@@ -1835,6 +1838,7 @@ public final class Automation: @unchecked Sendable {
         "tinySA Screen keeps no seconds: choose how many in its Settings › Recording › Keep in memory", code: .unavailable)
     }
     if let seconds = request.seconds, seconds < 1 { return .failure("How many seconds: at least 1", code: .usage) }
+    session.drainFrames()  // up to the latest frame taken
     guard var clip = recorder.recent(request.seconds), clip.duration >= 1 else {
       return .failure("Nothing to capture yet: no picture has come", code: .unavailable)
     }
@@ -1922,6 +1926,7 @@ public final class Automation: @unchecked Sendable {
     case .some(.failure(let error)):
       return .failure(.failure(error.description, code: Self.code(error)))
     case .none:
+      session.drainFrames()  // a feeder's latest picture stored
       guard let (latest, at) = session.recorder.latestSnapshot() else {
         return .failure(.failure("No picture yet", code: .unavailable))
       }
@@ -1936,6 +1941,7 @@ public final class Automation: @unchecked Sendable {
     let settings = peakSettings()
     shot.look = settings.look
     let mine = request.session.flatMap(UUID.init(uuidString:))
+    session.drainFrames()  // the holds as of the frames taken up to the picture
     let holds = lock.locked { programRecordings.values.filter { $0.hold != nil }.sorted { $0.began < $1.began } }
     if let hold = (holds.last { $0.session == mine && mine != nil } ?? holds.last)?.hold {
       shot.hold = hold

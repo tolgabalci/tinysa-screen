@@ -88,6 +88,14 @@ turns it off.
 - **A tap in progress.** While a touch is down the analyzer waits for its release with its sweep stopped, and a capture
   wouldn't answer. The app sends the release before it lets go of the analyzer (a borrow, quitting), and a bare
   `release` when it connects, in case a program ended mid-tap; with no touch down it does nothing.
+- **A busy Mac.** The thread reading the analyzer does as little as it can with each region. A command's echo, which
+  the analyzer's shell drops while it draws, is looked for only where a region's name isn't whole: looked for through
+  all the bytes not parsed yet at each region and each read, it took half the reading's time. The rest of the work on
+  each picture (packing it for GIFs and the last minute kept, the window's peak hold, telling what covers the graph)
+  is done beside the reading, one picture after another, in order. Under eight busy loops these two held the reading
+  up for a second and more: the analyzer can't send faster than the Mac reads (its USB waits), so its sweeps' drawings
+  stretched, and reads went a sweep late. A recording as it ends, `capture` and a screenshot wait for the pictures
+  taken until then. With 40 pictures waiting (a Mac far behind), the next is let go, with a notice in the Mac's log.
 
 ## Taps
 
@@ -203,8 +211,9 @@ v1.4-333 (commit 347a1df):
   a drawing's end to the next one's start say): a read due goes with it too, so the first sweep after a `menu 1` that
   resumed the analyzer is read. When the live screen came back in the middle of that sweep's drawing (its regions at
   once after `refresh on`, and not from the graph's first cell, where a drawing seen from its start begins), only its
-  rest is seen: a read's `t1` is when it began, worked out from the bytes of it not seen at the rate the analyzer sends
-  (and how big that first drawing was the last time it was seen whole), its `t0` a measuring before that. One that
+  rest is seen: a read's `t1` is when it began, worked out from the bytes of it not seen at the fastest rate a recent
+  drawing came (with the live screen off, nothing held it up) and how big that first drawing was the last time it was
+  seen whole, but not before a measuring after the sweep began; its `t0` a measuring before that. One that
   begins sooner is what the analyzer redraws as it resumes: on a tinySA Ultra with firmware v1.4-333 and the waterfall
   on, the rest of the waterfall (25 to 36 KB) came 6 to 9 ms after a `refresh on` sent during it, and the first sweep's
   own drawing (the whole graph, 287 KB) 0.75 to 0.86 s after `menu 1`, 0.6 s measured. That redraw isn't counted as a
@@ -222,7 +231,10 @@ v1.4-333 (commit 347a1df):
   (0.27 s and 165 KB of a drawing with the waterfall later), then the prompt. So the reply is the text from the moment
   it's sent up to the prompt, echo or not. Should an echo come inside a region instead (whole, or a few characters at a
   time), the parser takes it out, wherever its pieces are, the region kept whole; the shell's prompt too. A reply that
-  doesn't come within a few sweeps' time is read again with the next drawing, then the paused way.
+  doesn't come within a few sweeps' time is read again with the next drawing, then the paused way; but while the
+  drawing it went with is still coming (held up by a busy Mac slow to read it), it's waited for, 30 s at most. A read's
+  reply that isn't numbers alone (text taken from among the regions, seen once on a busy Mac) is read again the same
+  way, never given as levels.
 - `waitscan N` isn't sent: it's done as the Nth sweep begins to be drawn, that sweep whole then. Asked with a read
   after it while the first sweep since the live screen came back is drawn, with time left for the read to go with it,
   that sweep is the first.

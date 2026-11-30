@@ -49,4 +49,19 @@
       return 0
     }
   }
+
+  /// The window's own work on each frame, done headless in a debug build's session (TINYSA_SCREEN_WINDOW_WORK=1): the
+  /// last minute of frames kept (each packed), what covers the graph and whether the analyzer's markers show, and the
+  /// window's peak hold. So live-check.py sees what the window costs the session under load, with no window.
+  enum WindowWork {
+    static func attach(to session: Session) {
+      session.recorder.keepRecent = 60
+      let hold = PeakHold()
+      _ = session.onFrame { snapshot, time in
+        let cover = ScreenState.of(snapshot)
+        _ = !cover.isKeypad && AnalyzerMarkers.shown(on: snapshot, menuOpen: cover == .menu)
+        hold.add(snapshot, at: time)
+      }
+    }
+  }
 #endif

@@ -198,6 +198,14 @@ public struct ScreenStream {
     Int(Int16(bitPattern: UInt16(buffer[i]) | UInt16(buffer[i + 1]) << 8))
   }
 
+  /// Whether a whole "fill\r\n" or "bulk\r\n" starts at `at`.
+  private func nameWhole(at: Int) -> Bool {
+    guard buffer.count - at >= Self.fill.count else { return false }
+    let c = buffer[at]
+    guard c == UInt8(ascii: "f") || c == UInt8(ascii: "b") else { return false }
+    return buffer[at..<(at + Self.fill.count)].elementsEqual(c == UInt8(ascii: "f") ? Self.fill : Self.bulk)
+  }
+
   /// Where the next "fill\r\n" or "bulk\r\n" starts, from `from` on.
   private func findHeader(from: Int) -> Int? {
     var i = from
@@ -433,8 +441,15 @@ public struct ScreenStream {
 
   /// The expected echo cutting a region's name in two ("bul", the echo, "k\r\n"): taken out, the name whole again, the
   /// echo to come as text where the region begins; or the rest of the name still to come.
+  /// Looked for only where no whole name starts, up to the next whole one (and a name and the echo past it, where a
+  /// name it cut can end): a name cut further on is looked at as the stream gets there. The analyzer's shell drops a
+  /// command's echo while it draws, so it's looked for through each drawing a read goes with. Looked for through all
+  /// the bytes not parsed yet, at each region and each read, it took half the reading thread's time on a busy Mac, and
+  /// more the more bytes were waiting (1.2 MB of a recorded stream took 28.8 s to parse at once, 1.9 s in 64 KB reads).
   private mutating func echoInName() -> EchoInName {
-    guard let echo = expectedEcho, let found = buffer[start...].firstRange(of: echo) else { return .none }
+    guard let echo = expectedEcho, !echo.isEmpty, !nameWhole(at: start) else { return .none }
+    let limit = min(buffer.count, (findHeader(from: start) ?? buffer.count) + Self.fill.count + echo.count)
+    guard let found = buffer[start..<limit].firstRange(of: echo) else { return .none }
     let name = Self.fill.count
     for cut in 1..<name {
       let begin = found.lowerBound - cut

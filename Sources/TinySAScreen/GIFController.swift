@@ -9,6 +9,8 @@ import TinySAKit
 @MainActor
 final class GIFController {
   private let recorder: FrameRecorder
+  /// Each frame taken so far stored, before a recording's clip is cut (the session stores frames off its reading).
+  var drainFrames: () -> Void = {}
   private weak var window: NSWindow?
   private let view: ScreenView
   /// Where the picture comes from (the analyzer and its firmware, or the feeding program), kept in the GIF's comment.
@@ -111,6 +113,7 @@ final class GIFController {
     timer = nil
     let began = recorder.started(id) ?? Date()
     onChange?()
+    drainFrames()
     guard let clip = recorder.end(id, at: notLive?.since ?? Date()) else {
       view.flash("Nothing was recorded: no picture came.")
       return

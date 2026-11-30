@@ -261,6 +261,12 @@ def main() -> None:
     parser.add_argument('--gif-starts', type=int, default=30,
                         help='the RFID recorder\'s GIF start (the quiet bracket) this many times, each with reads')
     parser.add_argument('--rate', type=int, default=600_000, help='bytes a second (the bench\'s USB: about 600 KB)')
+    parser.add_argument('--window-work', action='store_true',
+                        help='the session does the window\'s own work on each frame (TINYSA_SCREEN_WINDOW_WORK): the '
+                             'last minute of frames kept, what covers the graph, the analyzer\'s markers, a peak hold')
+    parser.add_argument('--sync-frames', action='store_true',
+                        help='frames handled on the thread reading the analyzer, as before the frames queue '
+                             '(TINYSA_SCREEN_SYNC_FRAMES): to show what the queue saves under load')
     parser.add_argument('--stall-every', type=int, default=0,
                         help='the stand-in holds up every Nth sweep\'s drawing half way, 0.2, 0.3 or 0.45 s in turn (as '
                              'the analyzer waits on USB while the Mac doesn\'t read): each must stay one drawing')
@@ -325,7 +331,9 @@ def run(args, folder: str) -> None:
     a = StandIn(os.path.join(folder, 'a'), '--echo', 'pieces' if args.shred_echo else args.echo,
                 '--whole-sweeps', '--rate', str(args.rate), '--resume-redraw', args.resume_redraw,
                 '--stall-every', str(args.stall_every))
-    s = open_session(a, os.path.join(folder, 'home-a'), hold=True,
+    work = {**({'TINYSA_SCREEN_WINDOW_WORK': '1'} if args.window_work else {}),
+            **({'TINYSA_SCREEN_SYNC_FRAMES': '1'} if args.sync_frames else {})}
+    s = open_session(a, os.path.join(folder, 'home-a'), hold=True, **work,
                      **({'TINYSA_SCREEN_BYTE_LOG': args.byte_log} if args.byte_log else {}))
     os.environ.pop('TINYSA_SCREEN_BYTE_LOG', None)
     time.sleep(2.5)  # a few sweeps drawn: how long one takes known
@@ -408,10 +416,11 @@ def run(args, folder: str) -> None:
     # between reads now and then: the first read after the live screen comes back each time is a new whole sweep,
     # timed as a full one, and repeats no run of 20 points of the sweep before. The live screen comes back at once
     # after `menu 1` or a while after (as the bench's program did: 0.16 to 0.57 s), so with the stand-in's redraw as it
-    # resumes still going (the rest of it streamed first) or over (the first sweep's own drawing first).
+    # resumes still going (the rest of it streamed first) or over (the first sweep's own drawing first), or later, in the
+    # middle of the first sweep's drawing (0.6 s: its start unseen, worked out).
     first_reads = []
     gif_replies = []
-    delays = (0, 0.15, 0.3, 0.45)
+    delays = (0, 0.15, 0.3, 0.45, 0.6)
     previous = None
     phase = time.time()
     for start in range(args.gif_starts):
@@ -508,7 +517,7 @@ def run(args, folder: str) -> None:
     check(f'each first read after a GIF start reads the first sweep after menu 1 (the live screen back during the '
           f'redraw as it resumed {kinds["during the redraw"]} times, during that sweep\'s drawing '
           f'{kinds["during its drawing"]}, after it {kinds["after it"]})',
-          not unread and kinds['during the redraw'] and kinds['after it'],
+          not unread and kinds['during the redraw'] and kinds['during its drawing'] and kinds['after it'],
           json.dumps(unread[:5]) if unread else json.dumps(kinds))
     # Each capture (the live screen's restart, a screenshot) went as a drawing began, to run after it: none inside a
     # sweep, so no sweep cut (a capture's first points of a sweep would sit in a max hold no read returns).
@@ -528,6 +537,20 @@ def run(args, folder: str) -> None:
     say(f'{len(first_reads)} first reads (after {args.gif_starts} GIF starts, {args.gif_starts // 5} screenshots): '
         f'their sweeps {shortest:.3f} to {max(r["sweep"] for r in first_reads):.3f} s, the longest equal run '
         f'{longest_run}, the jobs {min(r["took"] for r in first_reads):.2f} to {max(r["took"] for r in first_reads):.2f} s')
+
+    # How far behind the stream the session kept: each read sent as a sweep's drawing began, it came that far into the
+    # drawing; and each drawing's time against its bytes' at the rate (a session slow to read holds the analyzer up).
+    log = a.entries(phase)
+    drawn = {e['n']: e['drawn_to'] for e in log if e.get('event') == 'drawn'}
+    began = {e['n']: (e['drawn_from'], e.get('bytes')) for e in log if e.get('event') == 'sweep'}
+    stretch = sorted((drawn[n] - began[n][0]) / (began[n][1] / args.rate) for n in began
+                     if n in drawn and began[n][1])
+    into = sorted(e['t'] - began[e['sweep']][0] for e in log if e.get('command') == 'data 2'
+                  and e.get('mode') == 'drawing' and e.get('sweep') in began)
+    if stretch and into:
+        say(f'the session behind the stream: reads came {statistics.median(into):.3f} s into their drawings (median), '
+            f'{into[-1]:.3f} s at most; drawings took {statistics.median(stretch):.2f} times their bytes\' time '
+            f'(median), {stretch[-1]:.2f} at most')
 
     # 2. Other jobs over the live screen.
     since = time.time()

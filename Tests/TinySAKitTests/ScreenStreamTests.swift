@@ -29,6 +29,27 @@ final class ScreenStreamTests: XCTestCase {
     XCTAssertTrue(text.contains("refresh off"))
   }
 
+  /// A command's echo expected that doesn't come (the analyzer's shell drops it while it draws) costs nothing however far
+  /// behind the reader is: 1.2 MB taken at once parses whole, quickly. The echo was looked for through all the bytes not
+  /// parsed yet before each region: 28.8 s for this (an optimized build), 1.9 s in 64 KB reads, so a busy Mac reading
+  /// a drawing late read it ever more slowly.
+  func testAnEchoNotComingCostsNothingFarBehind() throws {
+    let bytes = [UInt8](try Fixture.data("stream.bin.deflate"))
+    var stream = ScreenStream(size: .ultra)
+    let echo = Array("data 2\r\n".utf8)
+    stream.expectedEcho = echo
+    var regions = 0
+    let began = Date()
+    stream.feed(bytes) { event in
+      if case .text = event {} else { regions += 1 }
+    }
+    let took = Date().timeIntervalSince(began)
+    XCTAssertEqual(regions, 1209)
+    XCTAssertEqual(stream.skipped, 0)
+    XCTAssertEqual(stream.expectedEcho, echo, "Never came: looked for all along")
+    XCTAssertLessThan(took, 2, "Parsed in \(took) s")
+  }
+
   /// Pieces of any size come out the same: USB delivers the stream in pieces that cut through regions.
   func testPiecesOfAnySizeComeOutTheSame() throws {
     let bytes = [UInt8](try Fixture.data("stream.bin.deflate"))

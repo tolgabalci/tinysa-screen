@@ -47,7 +47,11 @@ stops at once if its session doesn't connect to the stand-in, leaving nothing ru
 sent while it draws, as firmware v1.4-333 does (`--echo whole` or `--echo pieces` put it in the drawing instead), and
 draws a sweep as the bench's analyzer does with its waterfall (`--drawing`, `--rate`); `--binary` checks another
 debug build (an optimized one: `swift build -c release -Xswiftc -DDEBUG`), and `--byte-log FILE` has it keep every byte
-to and from the stand-in (`TINYSA_SCREEN_BYTE_LOG`, debug builds only), written when its session ends.
+to and from the stand-in (`TINYSA_SCREEN_BYTE_LOG`, debug builds only), written when its session ends. With
+`--window-work` the session also does the window's own work on each frame (the last minute kept, what covers the graph,
+the markers, a peak hold: `TINYSA_SCREEN_WINDOW_WORK`), and with `--sync-frames` it does that on the thread reading the
+stand-in, as before the frames queue (`TINYSA_SCREEN_SYNC_FRAMES`). A run says how far behind the stream the session
+was, and how much the drawings stretched: the stand-in sends at its rate while the session keeps up.
 
 ## Layout
 
