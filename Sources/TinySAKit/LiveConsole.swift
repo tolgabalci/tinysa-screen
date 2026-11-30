@@ -87,12 +87,20 @@ public struct Bursts: Equatable, Sendable {
 
 /// A command's reply read from the live screen's text: its echo, then the reply up to the console's prompt. Text from
 /// before the echo (a tap's echo, a prompt left over) is passed over.
+///
+/// A command the analyzer's sweep thread runs, sent while a sweep is drawn, comes back without its echo: firmware
+/// v1.4-333 drops what its shell echoes while its USB output is full of the drawing (seen on the bench: none of the
+/// echo's characters, anywhere), and the reply comes once the drawing is over, the prompt after it. Made as it's sent
+/// (`echoOptional`), the text from then up to the prompt is its reply, any of the echo's first characters that got
+/// through left out.
 public struct LiveReply: Equatable, Sendable {
   public let command: String
+  public let echoOptional: Bool
   private var text = ""
 
-  public init(command: String) {
+  public init(command: String, echoOptional: Bool = false) {
     self.command = command
+    self.echoOptional = echoOptional
   }
 
   /// The text taken so far (for a log, when the reply never came whole).
@@ -101,10 +109,20 @@ public struct LiveReply: Equatable, Sendable {
   /// Text from the stream, as it comes; the reply once it's whole (without its echo, its prompt, or "\r").
   public mutating func add(_ piece: String) -> String? {
     text += piece
-    guard let echo = text.range(of: command + "\r\n") ?? text.range(of: command + "\n"),
-      let prompt = text.range(of: "ch> ", range: echo.upperBound..<text.endIndex)
-    else { return nil }
-    return String(text[echo.upperBound..<prompt.lowerBound]).replacingOccurrences(of: "\r", with: "")
-      .trimmingCharacters(in: .whitespacesAndNewlines)
+    if let echo = text.range(of: command + "\r\n") ?? text.range(of: command + "\n") {
+      guard let prompt = text.range(of: "ch> ", range: echo.upperBound..<text.endIndex) else { return nil }
+      return Self.clean(text[echo.upperBound..<prompt.lowerBound])
+    }
+    guard echoOptional, let prompt = text.range(of: "ch> ") else { return nil }
+    var reply = text[..<prompt.lowerBound]
+    let echo = command + "\r\n"
+    if let got = (1..<echo.count).reversed().first(where: { reply.hasPrefix(echo.prefix($0)) }) {
+      reply = reply.dropFirst(got)
+    }
+    return Self.clean(reply)
+  }
+
+  private static func clean(_ text: Substring) -> String {
+    String(text).replacingOccurrences(of: "\r", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
   }
 }

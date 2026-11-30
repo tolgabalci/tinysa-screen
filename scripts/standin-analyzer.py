@@ -6,7 +6,9 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
   analyzer's USB gives about 150 KB a second). As over USB, a reader that falls behind holds the drawing up: it's over
   once its last byte is taken.
 - The shell echoes each character at once, and answers its own commands (status, marker, frequencies, version, info,
-  waitscan…) at once, in the middle of a drawing too: their bytes can land inside a region.
+  waitscan…) at once. While a drawing fills its USB output, the echo is dropped (--echo dropped, the default: what
+  firmware v1.4-333 did on the bench, 2026-11-29, none of the echo's characters anywhere), lands whole in the middle of
+  a region (--echo whole), or a character at a time among the drawing (--echo pieces).
 - Commands for the sweep thread (data, vbat, a setting read back, capture, pause, menu…) run only when a sweep returns:
   sent while it measures, they break it off (a cut, logged, its first points in `data`'s levels, as measured[] is
   written in place); sent while it's drawn, they run after the drawing, the next sweep measuring nothing before (no
@@ -18,9 +20,6 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
 - Each sweep draws the next part of the recorded screen, then a small square in its graph coloured by the sweep's
   number, so the screen changes every sweep (a GIF frame each).
 - SIGUSR1 presses PAUSE on its own screen (a pause the program doesn't know about), and again to sweep.
-- --shred-echo: while it draws, each character the shell echoes lands between two pieces of the drawing (one a
-  piece), as the analyzer's USB output, kept full by a big drawing (a waterfall), takes the shell's characters one at
-  a time between the sweep thread's writes: an echo in pieces inside regions.
 - --stale-every N: every Nth sweep's drawing begins with a small region and a pseudo-terminal's worth of the drawing
   behind it at once (1 KB), as a reader that fell behind finds a drawing; with TINYSA_SCREEN_STALE_BYTES lowered, a
   debug build takes that drawing for too late to send a read with.
@@ -80,7 +79,8 @@ def main() -> None:
     parser.add_argument('--rate', type=float, default=150_000)
     parser.add_argument('--burst', type=int, default=30_000, help='bytes a sweep draws')
     parser.add_argument('--stale-every', type=int, default=0)
-    parser.add_argument('--shred-echo', action='store_true')
+    parser.add_argument('--echo', choices=('dropped', 'whole', 'pieces'), default='dropped')
+    parser.add_argument('--shred-echo', action='store_true', help='--echo pieces')
     args = parser.parse_args()
 
     recorded = zlib.decompress(open(os.path.join(fixtures, 'stream.bin.deflate'), 'rb').read(), -15)
@@ -127,10 +127,15 @@ def main() -> None:
     def write(data: bytes) -> None:
         out.extend(data)
 
+    echo_mode = 'pieces' if args.shred_echo else args.echo
+
     def echo(data: bytes) -> None:
-        """The shell's echo of what came in: at once, or while a drawing goes on (--shred-echo), a character between
-        each two of its pieces."""
-        if args.shred_echo and state['mode'] in ('drawing', 'redrawing') and state['draw']:
+        """The shell's echo of what came in: at once; while a drawing fills the USB output, dropped (--echo dropped), at
+        once among it (whole), or a character between each two of its pieces (pieces)."""
+        drawing = state['mode'] in ('drawing', 'redrawing') and state['draw']
+        if drawing and echo_mode == 'dropped':
+            return
+        if drawing and echo_mode == 'pieces':
             shredded.extend(data)
         else:
             write(bytes(shredded) + data)

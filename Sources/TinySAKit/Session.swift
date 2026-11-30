@@ -818,6 +818,9 @@ public final class Session {
             let behind = unparsed + port.waiting()
             if inTime(behind: behind) {
               sendAtDrawing = nil
+              // Its reply is the text from now on: maybe without its echo (`LiveReply`), never with earlier text.
+              liveReply = LiveReply(command: pending.line, echoOptional: true)
+              liveAnswer = nil
               if (try? port.write(pending.line + "\r")) != nil {
                 // The sweep it goes with began as the drawing before ended, or when the live screen started, if
                 // that came later (no drawing seen since).

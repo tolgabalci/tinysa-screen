@@ -43,8 +43,9 @@ python3 -I scripts/live-check.py   # reads over the live screen: whole sweeps, n
 ```
 
 It runs a program's work in the orders the bench does (a set-up, the quiet bracket, recordings, then the reads), and
-stops at once if its session doesn't connect to the stand-in, leaving nothing running. `--shred-echo` has the stand-in
-echo a character at a time among a drawing, as a USB output full of a big drawing does; `--binary` checks another
+stops at once if its session doesn't connect to the stand-in, leaving nothing running. The stand-in drops the echo of a command
+sent while it draws, as firmware v1.4-333 does (`--echo whole` or `--echo pieces` put it in the drawing instead), and
+draws a sweep as the bench's analyzer does with its waterfall (`--drawing`, `--rate`); `--binary` checks another
 debug build (an optimized one: `swift build -c release -Xswiftc -DDEBUG`), and `--byte-log FILE` has it keep every byte
 to and from the stand-in (`TINYSA_SCREEN_BYTE_LOG`, debug builds only), written when its session ends.
 

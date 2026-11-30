@@ -176,11 +176,12 @@ count. Commands go two ways in firmware v1.4-333 (commit 347a1df):
 - `waitscan 1` then `data 2` in one job: the read goes with the drawing of the sweep waited for, and both replies'
   `t0` and `t1` are that sweep's own, from when it began (the drawing before it ended) to when it ended (its drawing
   began). When the read went with a later drawing, the times are that sweep's.
-- The shell echoes each character at once, so an echo sent during a drawing can land inside a region (its name, its
-  header, its pixels), whole or a few characters at a time when the USB output is full of a big drawing (a
-  waterfall). The parser expects it there and takes it out, wherever its pieces landed, the region kept whole; the
-  shell's prompt after a reply too. A reply that doesn't come within a few sweeps' time is read again with the next
-  drawing, then the paused way.
+- The shell echoes each character at once, but not while its USB output is full of a drawing: on the bench, a read
+  sent as a drawing began came back with no echo at all, its reply once the drawing was over (0.27 s and 165 KB of a
+  drawing with the waterfall later), then the prompt. So the reply is the text from the moment it's sent up to the
+  prompt, echo or not. Should an echo land inside a region instead (whole, or a few characters at a time), the parser
+  takes it out, wherever its pieces are, the region kept whole; the shell's prompt too. A reply that doesn't come
+  within a few sweeps' time is read again with the next drawing, then the paused way.
 - `waitscan N` isn't sent: it's done as the Nth sweep begins to be drawn, that sweep whole then.
 
 When no sweep has been drawn for three sweeps' time (3 s at least, 5 s until the sweep time is known, learned afresh

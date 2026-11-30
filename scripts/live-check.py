@@ -244,8 +244,12 @@ def judge_reads(standin: StandIn, reads: list[dict], since: float, step: set[int
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument('--reads', type=int, default=60)
-    parser.add_argument('--shred-echo', action='store_true',
-                        help='the stand-in echoes a character between each two pieces of a drawing')
+    parser.add_argument('--echo', choices=('dropped', 'whole', 'pieces'), default='dropped',
+                        help='what the stand-in does with an echo while it draws (dropped: as firmware v1.4-333 does)')
+    parser.add_argument('--shred-echo', action='store_true', help='--echo pieces')
+    parser.add_argument('--drawing', type=int, default=165_000,
+                        help='bytes a sweep\'s drawing (the bench\'s, with the waterfall: about 165 KB)')
+    parser.add_argument('--rate', type=int, default=600_000, help='bytes a second (the bench\'s USB: about 600 KB)')
     parser.add_argument('--binary', help='another debug build of tinysa-screen (an optimized one, say)')
     parser.add_argument('--byte-log', help='the first session logs every byte to this file (TINYSA_SCREEN_BYTE_LOG)')
     args = parser.parse_args()
@@ -300,7 +304,8 @@ def run(args, folder: str) -> None:
     # bracket (picture live false, the set-up again, a sweep the paused way, menu 1 to sweep again, picture live
     # true); then a GIF recording and the live reads.
     os.makedirs(os.path.join(folder, 'a'))
-    a = StandIn(os.path.join(folder, 'a'), *(['--shred-echo'] if args.shred_echo else []))
+    a = StandIn(os.path.join(folder, 'a'), '--echo', 'pieces' if args.shred_echo else args.echo,
+                '--burst', str(args.drawing), '--rate', str(args.rate))
     s = open_session(a, os.path.join(folder, 'home-a'), hold=True,
                      **({'TINYSA_SCREEN_BYTE_LOG': args.byte_log} if args.byte_log else {}))
     os.environ.pop('TINYSA_SCREEN_BYTE_LOG', None)

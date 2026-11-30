@@ -82,3 +82,27 @@ final class LiveConsoleTests: XCTestCase {
     XCTAssertEqual(reply.add("20 mV\r\nch> "), "4120 mV")
   }
 }
+
+extension LiveConsoleTests {
+  /// Firmware v1.4-333 drops its shell's echo while its USB output is full of a drawing: a read sent then comes back
+  /// with no echo at all, its reply after the drawing, then the prompt (seen on the bench, 2026-11-29). Made as it's
+  /// sent, a reply is the text from then up to the prompt, with any of the echo's first characters left out.
+  func testAReplyWithoutItsEcho() {
+    var data = LiveReply(command: "data 2", echoOptional: true)
+    XCTAssertNil(data.add("-8.071875e+01\r\n-8.015625e+01\r\n"))
+    XCTAssertEqual(data.add("-7.871875e+01\r\nch> "), "-8.071875e+01\n-8.015625e+01\n-7.871875e+01")
+    var sweep = LiveReply(command: "sweep", echoOptional: true)
+    XCTAssertEqual(sweep.add("902000000 928000000 450\r\nch> "), "902000000 928000000 450")
+    // A few of the echo's characters got through: left out.
+    var partly = LiveReply(command: "sweep", echoOptional: true)
+    XCTAssertEqual(partly.add("sw902000000 928000000 450\r\nch> "), "902000000 928000000 450")
+    // The echo whole, as before.
+    var echoed = LiveReply(command: "vbat", echoOptional: true)
+    XCTAssertEqual(echoed.add("vbat\r\n4259 mV\r\nch> "), "4259 mV")
+    // Without echoOptional (a shell command sent between drawings), the echo is waited for: a prompt left over
+    // before it isn't a reply.
+    var shell = LiveReply(command: "status")
+    XCTAssertNil(shell.add("refresh on\r\nch> "))
+    XCTAssertEqual(shell.add("status\r\nResumed\r\nch> "), "Resumed")
+  }
+}
