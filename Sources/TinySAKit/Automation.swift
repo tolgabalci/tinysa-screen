@@ -1829,7 +1829,7 @@ public final class Automation: @unchecked Sendable {
 
   /// A screenshot's picture, taken as the commands before it left the screen, with what its peaks are drawn from: all
   /// its file needs, whether made at once or beside the console work (`start`).
-  private struct Shot: Sendable {
+  struct Shot: Sendable {
     var request: ControlRequest
     var output: URL
     var snapshot: Snapshot
@@ -1837,9 +1837,11 @@ public final class Automation: @unchecked Sendable {
     var source: String
     var span: SweepRange?
     var look: PeakLook?
-    /// The peaks' state as the picture was taken, and the hold it came from (whose labels may still be being read).
+    /// The peaks' state as the picture was taken, and the hold it came from (whose labels may still be being read) with
+    /// its count.
     var held: PeakHold.State?
     var hold: PeakHold?
+    var count = 5
 
     /// Whether its peaks wait for the screen's labels.
     var waits: Bool { hold != nil && held != nil && held?.scale == nil }
@@ -1849,7 +1851,7 @@ public final class Automation: @unchecked Sendable {
   /// and its peaks as they're held then: those of the program's own recording with peaks (its session's latest, else
   /// any's), else the window's hold while it's on, else the screen's own peaks now. Uses the console (a capture, the
   /// scale learned): in order.
-  private func screenshotPicture(_ request: ControlRequest, cancelled: () -> Bool) -> Result<Shot, ControlReply> {
+  func screenshotPicture(_ request: ControlRequest, cancelled: () -> Bool) -> Result<Shot, ControlReply> {
     let output: URL
     switch Self.output(request.output) {
     case .success(let url): output = url
@@ -1887,6 +1889,7 @@ public final class Automation: @unchecked Sendable {
     if let hold = (holds.last { $0.session == mine && mine != nil } ?? holds.last)?.hold {
       shot.hold = hold
       shot.held = hold.state
+      shot.count = hold.peakCount
     } else if let state = windowPeaks?() {
       shot.held = state
     } else {
@@ -1896,21 +1899,34 @@ public final class Automation: @unchecked Sendable {
       hold.add(snapshot, at: time)
       shot.hold = hold
       shot.held = hold.state
+      shot.count = settings.count
     }
     return .success(shot)
   }
 
-  /// A screenshot's file, its peaks drawn: their labels waited for when they weren't read as the picture was taken,
-  /// and taken then only if they're still the picture's (the span and levels the same); else the peaks as they were
-  /// held then, without their numbers.
-  private func screenshotFile(_ shot: Shot, cancelled: () -> Bool) -> ControlReply {
-    var held = shot.held
-    if shot.waits, let hold = shot.hold {
-      let read = hold.labelsRead(by: Date().addingTimeInterval(Self.labelsWait), cancelled: cancelled).state
-      if let read, let scale = read.scale, read.graph == held?.graph, hold.knownScale(for: shot.snapshot) == scale {
-        held = read
-      }
+  /// The peaks a screenshot draws: those held as its picture was taken, never the hold's later ones (the session's work
+  /// goes on meanwhile: its peaks cleared, another span). When their labels weren't read then, the picture's own labels
+  /// are waited for (as the hold reads them, or read here once its read is of others) and put to those peaks; labels
+  /// that can't be read leave them without their numbers.
+  func screenshotPeaks(_ shot: Shot, cancelled: () -> Bool) -> PeakHold.State? {
+    guard shot.waits, let hold = shot.hold, let held = shot.held else { return shot.held }
+    let (_, stillReading) = hold.labelsRead(by: Date().addingTimeInterval(Self.labelsWait), cancelled: cancelled)
+    var scale = hold.knownScale(for: shot.snapshot)
+    if scale == nil, !stillReading, !cancelled(), let graph = Graph.find(on: shot.snapshot) {
+      scale = GraphScale.read(graph, on: shot.snapshot)  // the hold read other labels since (another span)
     }
+    guard let scale else { return held }
+    let labelled = PeakHold(readsLabels: false)
+    labelled.window = held.window
+    labelled.peakCount = shot.count
+    labelled.seed(held)
+    labelled.add(shot.snapshot, at: shot.time, labels: scale)
+    return labelled.state?.scale == nil ? held : labelled.state
+  }
+
+  /// A screenshot's file, its peaks drawn (`screenshotPeaks`).
+  private func screenshotFile(_ shot: Shot, cancelled: () -> Bool) -> ControlReply {
+    let held = screenshotPeaks(shot, cancelled: cancelled)
     let scale = shot.request.scale == 2 ? 2 : 1
     var options = GIFOptions(scale: scale, showsDate: false, showsTime: false)
     options.peaks = shot.look

@@ -678,6 +678,36 @@ final class IntegrationTests: XCTestCase {
     XCTAssertNil(automation.start(ControlRequest(command: "status"), cancelled: { false }))
   }
 
+  /// A screenshot's peaks are those held as its picture was taken, its labels put to them once read: not the hold's
+  /// later ones, after the session's work goes on (its peaks cleared, the burst gone from the screen) while the labels
+  /// are waited for beside it.
+  func testAScreenshotsPeaksAreThoseOfItsPicture() throws {
+    let session = try feeding("screen-915-burst.png")
+    defer { session.stop() }
+    let automation = Automation(session: session, isApp: false, version: "test")
+    let id = automation.openLocalSession(name: "record.py", pid: getpid(), purpose: nil, hold: false)
+    defer { automation.closeLocalSession(id) }
+    var start = ControlRequest(command: "record-start", output: home.appendingPathComponent("held.gif").path)
+    start.session = id
+    XCTAssertTrue(automation.handle(start).ok)
+    var request = ControlRequest(command: "screenshot", output: home.appendingPathComponent("held.png").path)
+    request.session = id
+    guard case .success(let shot) = automation.screenshotPicture(request, cancelled: { false }) else {
+      return XCTFail("no picture")
+    }
+    XCTAssertTrue(shot.waits, "the recording's labels unread as the picture is taken")
+    var clear = ControlRequest(command: "clear-peaks")
+    clear.session = id
+    XCTAssertTrue(automation.handle(clear).ok)
+    try show("screen-915.png")
+    Thread.sleep(forTimeInterval: 1.5)  // the recording's hold held afresh from the screen without the burst
+    let drawn = try XCTUnwrap(automation.screenshotPeaks(shot, cancelled: { false }))
+    XCTAssertNotNil(drawn.scale, "the picture's own labels")
+    XCTAssertTrue(
+      drawn.peaks.contains { abs(Double($0.frequency ?? 0) - 902_231_000) < 100_000 },
+      "the burst's peak, as held with the picture: \(drawn.peaks.map { $0.frequency ?? 0 })")
+  }
+
   /// A feeder showing `name` now, as its next picture: put in place in one step, already dated now (as a feeder writes
   /// it), so the session never sees it with the fixture's old date.
   private func show(_ name: String) throws {
