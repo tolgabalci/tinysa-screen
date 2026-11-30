@@ -135,7 +135,7 @@ a span ([Lending](#lending-the-analyzer-to-tinysa-screen)). Your program:
 (`refresh on`), and the analyzer sends every region of its screen as it draws it, a burst of them for each sweep, then
 nothing while it measures the next ([HOW-IT-WORKS.md](HOW-IT-WORKS.md)). Keep a copy of the screen from a capture and
 the regions, and write it out when a burst ends. Your program's commands share the console with the regions, and one
-typed while the analyzer draws can land inside a region, so type them only when it draws nothing: just after a burst
+typed while the analyzer draws can come inside a region, so type them only when it draws nothing: just after a burst
 (a command that reads the analyzer then cuts the next sweep short) or just after another reply. A capture after each
 sweep instead (`capture rle`, about 30 KB from firmware v1.4-252 on, `capture` raw on older firmware) is simpler but
 slower: the analyzer reads its screen back for it, about 0.4 s, so with a half-second sweep there is a picture about

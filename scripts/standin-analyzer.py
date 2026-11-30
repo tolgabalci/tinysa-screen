@@ -88,6 +88,9 @@ def main() -> None:
     parser.add_argument('--stale-every', type=int, default=0)
     parser.add_argument('--echo', choices=('dropped', 'whole', 'pieces'), default='dropped')
     parser.add_argument('--shred-echo', action='store_true', help='--echo pieces')
+    parser.add_argument('--resume-redraw', default='',
+                        help='bytes of its waterfall it redraws as `menu 1` resumes it, before it sweeps, in turn '
+                             '(25000,150000: one over before a `refresh on` soon after, one still going then)')
     parser.add_argument('--redraw', choices=('every', 'alternate', 'never'), default='alternate',
                         help='the small redraw as the live screen comes on: after every `refresh on`, every other one '
                              '(the default: the bench showed it after some and not others), or never')
@@ -144,7 +147,7 @@ def main() -> None:
     def echo(data: bytes) -> None:
         """The shell's echo of what came in: at once; while a drawing fills the USB output, dropped (--echo dropped), at
         once among it (whole), or a character between each two of its pieces (pieces)."""
-        drawing = state['mode'] in ('drawing', 'redrawing') and state['draw']
+        drawing = state['mode'] in ('drawing', 'redrawing', 'resume-redraw') and state['draw']
         if drawing and echo_mode == 'dropped':
             return
         if drawing and echo_mode == 'pieces':
@@ -177,10 +180,35 @@ def main() -> None:
             state['mode'] = 'idle'
         note(event='paused', by=why, sweep=state['sweep'])
 
+    resume_redraws = [int(x) for x in args.resume_redraw.split(',') if x]
+
+    def waterfall_rows(size: int) -> bytes:
+        """Rows of the waterfall, 450 by 4 from its bottom up, as the analyzer redraws them: about `size` bytes."""
+        rows = b''
+        for k in range(max(1, size // 3618)):
+            y = 263 - 4 * (k % 60)
+            rows += b'bulk\r\n' + struct.pack('<hhhh', 30, y, 450, 4) + bytes([0x10, 0x82]) * (450 * 4) + b'ch> '
+        return rows
+
+    def resume_redraw(at: float) -> None:
+        """Its waterfall redrawn first, then the sweep (as the bench's analyzer does after PAUSE)."""
+        rows = waterfall_rows(resume_redraws[state.get('resumes', 0) % len(resume_redraws)])
+        state['resumes'] = state.get('resumes', 0) + 1
+        state['mode'], state['drawn_from'], state['drawing_now'] = 'resume-redraw', at, rows
+        state['draw'] = rows if state['stream'] else b''
+        state['quiet_until'] = at + len(rows) / args.rate
+        note(event='resume-redraw', bytes=len(rows), stream=state['stream'])
+
     def sweep_again(why: str) -> None:
         state['paused'], state['completed'] = False, False
-        if state['mode'] == 'idle':
-            measure(time.time())  # a drawing under way is finished first
+        redraws = resume_redraws and why == 'menu 1'
+        if state['mode'] in ('idle', 'redrawing'):
+            if redraws:
+                resume_redraw(time.time())
+            else:
+                measure(time.time())
+        elif redraws and state['mode'] == 'drawing':
+            state['redraw_after'] = True  # the drawing under way finished first, then the redraw
         note(event='sweeping', by=why, sweep=state['sweep'])
 
     def run_sweep_thread(text: str) -> None:
@@ -229,7 +257,7 @@ def main() -> None:
                     # As the live screen comes on, a small region of the graph redrawn at once (88 bytes, 30 ms after
                     # `refresh on`, on the bench, after 3 of 19 GIF starts): not a sweep's drawing.
                     later.append((now + 0.03, fill(220, 60, 0x1234) * 4))
-                if on and not state['stream'] and state['mode'] == 'drawing' and not state['draw']:
+                if on and not state['stream'] and state['mode'] in ('drawing', 'resume-redraw') and not state['draw']:
                     # Turned on in the middle of a drawing: the regions it hasn't drawn yet come (whole ones).
                     drawing = state['drawing_now']
                     done = (now - state['drawn_from']) / max(state['quiet_until'] - state['drawn_from'], 1e-3)
@@ -348,7 +376,7 @@ def main() -> None:
                 if state['waitscan'] == 0:
                     state['paused'], state['completed'] = True, True
                     write(b'ch> ')  # waitscan's prompt, as the shell polls (drawing or not)
-        if state['mode'] in ('drawing', 'redrawing'):
+        if state['mode'] in ('drawing', 'redrawing', 'resume-redraw'):
             budget = int((now - last) * args.rate)
             if state['draw'] and budget > 0 and len(out) < PTY_BUFFER:
                 chunk, state['draw'] = state['draw'][:budget], state['draw'][budget:]
@@ -374,6 +402,8 @@ def main() -> None:
                         state['mode'] = 'idle'
                 else:
                     measure(now + (len(out) - sent) / args.rate)  # sweeping, or a waitscan's sweeps to come
+                if state.pop('redraw_after', False) and not state['paused']:
+                    resume_redraw(now + (len(out) - sent) / args.rate)
         elif state['mode'] == 'idle' and (not state['paused'] or state['waitscan'] > 0):
             measure(now)
         last = now

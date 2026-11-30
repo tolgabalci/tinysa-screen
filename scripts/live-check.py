@@ -258,6 +258,10 @@ def main() -> None:
     parser.add_argument('--drawing', type=int, default=165_000,
                         help='bytes a sweep\'s drawing (the bench\'s, with the waterfall: about 165 KB)')
     parser.add_argument('--rate', type=int, default=600_000, help='bytes a second (the bench\'s USB: about 600 KB)')
+    parser.add_argument('--resume-redraw', default='25000,150000',
+                        help='bytes of its waterfall the stand-in redraws as `menu 1` resumes it, in turn (the bench\'s: '
+                             'over by the time the live screen came on after most GIF starts, the rest of 25 to 36 KB '
+                             'streamed after others)')
     parser.add_argument('--binary', help='another debug build of tinysa-screen (an optimized one, say)')
     parser.add_argument('--byte-log', help='the first session logs every byte to this file (TINYSA_SCREEN_BYTE_LOG)')
     args = parser.parse_args()
@@ -313,7 +317,7 @@ def run(args, folder: str) -> None:
     # true); then a GIF recording and the live reads.
     os.makedirs(os.path.join(folder, 'a'))
     a = StandIn(os.path.join(folder, 'a'), '--echo', 'pieces' if args.shred_echo else args.echo,
-                '--burst', str(args.drawing), '--rate', str(args.rate))
+                '--burst', str(args.drawing), '--rate', str(args.rate), '--resume-redraw', args.resume_redraw)
     s = open_session(a, os.path.join(folder, 'home-a'), hold=True,
                      **({'TINYSA_SCREEN_BYTE_LOG': args.byte_log} if args.byte_log else {}))
     os.environ.pop('TINYSA_SCREEN_BYTE_LOG', None)
@@ -365,8 +369,9 @@ def run(args, folder: str) -> None:
           json.dumps({k: made.get(k) for k in ('frames', 'seconds', 'from', 'labels')}))
     listed = sorted((p['frequency'], p['level']) for p in made.get('peaks') or [])
     wanted = sorted((frequency(point), level) for point, level in PEAKS.items())
-    check('its peaks from the reads, exact (from: data)', made.get('from') == 'data' and listed == wanted,
-          f'from {made.get("from")}: {listed} against {wanted}')
+    check('its peaks from the reads, exact (from: data), each sweep it shows read',
+          made.get('from') == 'data' and listed == wanted and made.get('unread') == 0,
+          f'from {made.get("from")}, unread {made.get("unread")}: {listed} against {wanted}')
     check('its resolution a point and a hundredth of a dB', made.get('resolution') == {
         'hertz': (SPAN[1] - SPAN[0]) // (SPAN[2] - 1), 'decibels': 0.01}, str(made.get('resolution')))
     say(f'recording: {made.get("frames")} frames, {made.get("seconds")} s, peaks from {made.get("from")}: {listed}, '
@@ -386,15 +391,20 @@ def run(args, folder: str) -> None:
     reads = read_pairs(s, 20, sweep, 'recorder order')
     judge_reads(a, reads, since, {1}, 'recorder order')
     made = s.record_stop(second)
-    check('recorder order: its peaks from the reads', made.get('from') == 'data', str(made.get('from')))
+    check('recorder order: its peaks from the reads, each sweep it shows read', made.get('from') == 'data'
+          and made.get('unread') == 0, f'from {made.get("from")}, unread {made.get("unread")}')
     stopped = s.record_stop(long_id)
     check('the long recording through it all saved', bool(stopped.get('file')) and os.path.getsize(stopped['file']) > 0,
           json.dumps({k: stopped.get(k) for k in ('frames', 'seconds', 'from')}))
 
     # 1c. The RFID recorder's GIF start again and again, as a night runs it, each followed by reads, and a screenshot
     # between reads now and then: the first read after the live screen comes back each time is a new whole sweep,
-    # timed as a full one, and repeats no run of 20 points of the sweep before.
+    # timed as a full one, and repeats no run of 20 points of the sweep before. The live screen comes back at once
+    # after `menu 1` or a while after (as the bench's program did: 0.16 to 0.57 s), so with the stand-in's redraw as it
+    # resumes still going (the rest of it streamed first) or over (the first sweep's own drawing first).
     first_reads = []
+    gif_replies = []
+    delays = (0, 0.15, 0.3, 0.45)
     previous = None
     phase = time.time()
     for start in range(args.gif_starts):
@@ -403,9 +413,12 @@ def run(args, folder: str) -> None:
         bracket = s.send('waitscan 1', 'data 2')
         previous = [float(v) for v in bracket[1]['reply'].split()]
         s.send('calc 2 maxh')
+        menu_at = time.time()
         if s.send('status')[0]['reply'].strip() == 'Paused':
+            menu_at = time.time()
             s.send('menu 1')
         s.send('status')
+        time.sleep(delays[(start // 2) % len(delays)])
         s.picture(live=True)
         s.clear_peaks()
         gif = s.record_start(os.path.join(folder, f'start{start}.gif'), id=f's{start}')
@@ -420,11 +433,24 @@ def run(args, folder: str) -> None:
             first = k == 0 or (k == 1 and start % 5 == 4)
             if first:
                 first_reads.append({'start': start, 'after': 'the bracket' if k == 0 else 'a screenshot',
+                                    'menu_at': menu_at,
                                     'sweep': round(data['t1'] - data['t0'], 3), 'run': run,
                                     'whole': whole(levels), 'took': round(time.time() - asked, 3),
                                     't0': data['t0'], 't1': data['t1'], 'level': levels[0]})
             previous = levels
-        s.record_stop(gif)
+        stopped = s.record_stop(gif)
+        gif_replies.append({'start': start, 'from': stopped.get('from'), 'unread': stopped.get('unread'),
+                            'shot': start % 5 == 4})
+    # Each GIF's peaks from the reads, each sweep it shows read; with a screenshot between its reads, the sweep whose
+    # drawing the screenshot's capture went with is unread (the read after it goes a sweep later): the screen's then.
+    plain = [g for g in gif_replies if not g['shot']]
+    shot = [g for g in gif_replies if g['shot']]
+    check(f'{len(plain)} GIFs without a screenshot: peaks from the reads, no sweep they show unread',
+          all(g['from'] == 'data' and g['unread'] == 0 for g in plain),
+          json.dumps([g for g in plain if g['from'] != 'data' or g['unread'] != 0][:5]))
+    check(f'{len(shot)} GIFs with a screenshot: the sweep its capture went with unread, peaks the screen\'s',
+          all(g['from'] == 'screen' and g['unread'] == 1 for g in shot),
+          json.dumps([g for g in shot if g['from'] != 'screen' or g['unread'] != 1][:5]))
     shortest = min(r['sweep'] for r in first_reads)
     longest_run = max(r['run'] for r in first_reads)
     check(f'{len(first_reads)} first reads after the live screen came back: each a full sweep (0.35 s or more)',
@@ -447,6 +473,36 @@ def run(args, folder: str) -> None:
     if offs:
         say(f'first reads\' t0 off by {min(o[0] for o in offs):+.3f} to {max(o[0] for o in offs):+.3f} s, t1 by '
             f'{min(o[1] for o in offs):+.3f} to {max(o[1] for o in offs):+.3f} s')
+    # The first read after each GIF start reads the first sweep measured after `menu 1` resumed the analyzer (its max
+    # hold set before it): none goes unread, whether the live screen came on during the stand-in's redraw as it resumed
+    # (its rest streamed first) or after it (that sweep's own drawing first).
+    log = a.entries(phase)
+    resumes = [e for e in log if e.get('event') == 'sweeping' and e.get('by') == 'menu 1']
+    unread, kinds = [], {'during the redraw': 0, 'during its drawing': 0, 'after it': 0}
+    for r in first_reads:
+        if r['after'] != 'the bracket':
+            continue
+        resumed = next((e for e in resumes if e['t'] >= r['menu_at']), None)
+        first_sweep = min((x for x in sweeps.values() if resumed and x['measured_from'] >= resumed['t'] - 0.005),
+                          key=lambda x: x['n'], default=None)
+        if not resumed or not first_sweep:
+            unread.append({'start': r['start'], 'why': 'no resume or sweep logged'})
+            continue
+        tail = any(e.get('event') == 'tail' and resumed['t'] <= e['t'] <= first_sweep['measured_from'] for e in log)
+        drawn_end = next((e['t'] for e in log if e.get('event') == 'drawn' and e.get('n') == first_sweep['n']), None)
+        midway = any(e.get('event') == 'tail' and first_sweep['drawn_from'] <= e['t'] <= (drawn_end or e['t'])
+                     for e in log)
+        kinds['during the redraw' if tail else 'during its drawing' if midway else 'after it'] += 1
+        n = -int(round(r['level'])) - 50
+        if n % 40 != first_sweep['n'] % 40 or abs(r['t1'] - first_sweep['drawn_from']) >= 0.05:
+            unread.append({'start': r['start'], 'read': n % 40, 'first sweep': first_sweep['n'],
+                           'drawn': round(first_sweep['drawn_from'] - resumed['t'], 3),
+                           'read drawn': round(r['t1'] - resumed['t'], 3), 'tail': tail})
+    check(f'each first read after a GIF start reads the first sweep after menu 1 (the live screen back during the '
+          f'redraw as it resumed {kinds["during the redraw"]} times, during that sweep\'s drawing '
+          f'{kinds["during its drawing"]}, after it {kinds["after it"]})',
+          not unread and kinds['during the redraw'] and kinds['after it'],
+          json.dumps(unread[:5]) if unread else json.dumps(kinds))
     # Each capture (the live screen's restart, a screenshot) went as a drawing began, to run after it: none inside a
     # sweep, so no sweep cut (a capture's first points of a sweep would sit in a max hold no read returns).
     entries = a.entries(phase)
@@ -538,7 +594,13 @@ def run(args, folder: str) -> None:
     s = open_session(b, os.path.join(folder, 'home-b'), TINYSA_SCREEN_STALE_BYTES='800')
     time.sleep(2.5)
     since = time.time()
+    late_gif = s.record_start(os.path.join(folder, 'late.gif'), id='late')
     late = read_pairs(s, max(10, args.reads // 3), sweep_time(b), 'late', late=3)
+    made = s.record_stop(late_gif)
+    # Reads with every other sweep at best: the GIF's peaks are the screen's, its unread sweeps counted.
+    check('late: a recording of it says its sweeps unread, its peaks the screen\'s',
+          made.get('from') == 'screen' and (made.get('unread') or 0) >= len(late) // 2,
+          f'from {made.get("from")}, unread {made.get("unread")} with {len(late)} reads')
     # Every other drawing comes in too late, so a read goes with the next. With the threshold lowered to 800 bytes, a
     # reader a few hundred bytes behind takes an in-time one for late now and then too: the read goes two later.
     judge_reads(b, late, since, {2, 4}, 'late')

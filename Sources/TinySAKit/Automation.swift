@@ -219,7 +219,7 @@ public final class Automation: @unchecked Sendable {
     "session-end", "keep-alive", "request-waiting", "strict-requests", "beside-console", "keep-going",
     "setting-values", "quiet-access", "peak-keys", "person-events", "trace", "data-peaks", "live-whole-reads",
     "session-requests", "session-wrapper", "mark", "live-reads-unechoed", "send-values", "sweeps-dropped",
-    "record-stop-line",
+    "record-stop-line", "first-sweep-read", "data-peaks-exact",
   ]
 
   /// The window closing at a program's request (`close`): set by the app, which closes only a window a program
@@ -1706,6 +1706,7 @@ public final class Automation: @unchecked Sendable {
     var labels: String?
     var resolution: Resolution?
     var fromData = false
+    var unread: Int?
     if let hold = recording.hold {
       // Its labels read (waited for, as `peaks` waits for them), then its hold made again over the whole clip with
       // them known from the start, as the window's GIFs are: labels on every frame, the hold as fresh as the GIF.
@@ -1737,9 +1738,11 @@ public final class Automation: @unchecked Sendable {
           resolution = resolved
         }
       }
-      // Every sweep's levels read meanwhile by a program (`data 2`, a session reading every sweep): its peaks from
-      // those, their frequencies and levels exact. The GIF's labels stay the screen's.
-      if let levels = recording.levels, levels.reads >= 2, levels.reads + 2 >= sweeps, let points = levels.points,
+      // Each sweep it shows (drawn by its end, after its start) read meanwhile by a program (`data 2`, a session
+      // reading every sweep): its peaks from those, their frequencies and levels exact. The GIF's labels stay the
+      // screen's. One sweep it shows unread, and its peaks are the screen's, saying how many weren't read.
+      let shown = session.sweeps(endedAfter: clip.start, by: clip.end)
+      if let levels = recording.levels, levels.reads >= 2, shown.unread == 0, let points = levels.points,
         let span = levels.span ?? session.spanRead?.span
           ?? known?.scale.map({ SweepRange(start: $0.start, stop: $0.stop, points: points) })
       {
@@ -1749,6 +1752,16 @@ public final class Automation: @unchecked Sendable {
         resolution = LevelPeaks.resolution(of: span, points: points)
         fromData = true
       }
+      if let levels = recording.levels, levels.reads > 0 {
+        unread = shown.unread
+        if shown.unread > 0 {
+          notes.append(
+            "\(shown.unread) of the \(shown.seen) sweeps it shows weren't read (data 2), so its peaks are the screen's")
+        }
+      }
+      Self.log.notice(
+        "\(recording.output.lastPathComponent, privacy: .public): \(recording.levels?.reads ?? 0) sweeps read, \(sweeps) counted, \(shown.seen) shown, \(shown.unread) of them unread: its peaks from \(fromData ? "the reads" : "the screen", privacy: .public)"
+      )
       // With the labels never read, no peaks are given: unknown, not none.
       labels = known != nil ? "read" : stillReading ? "reading" : "unreadable"
       if known == nil, !fromData {
@@ -1785,6 +1798,7 @@ public final class Automation: @unchecked Sendable {
       reply.clears = clears.map(Self.seconds)
       reply.resolution = resolution
     }
+    reply.unread = unread
     reply.labels = labels
     announce?("Saved \(recording.output.lastPathComponent) for \(recording.name)")
     return reply
@@ -2083,7 +2097,8 @@ public final class Automation: @unchecked Sendable {
     let levels = LevelsWatch(count: hold.peakCount)
     let sweepsAtStart = session.sweepsSeen
     let levelsToken = session.onLevels { read, time, span in levels.add(read, at: time, span: span) }
-    let end = Date().addingTimeInterval(seconds)
+    let began = Date()
+    let end = began.addingTimeInterval(seconds)
     while Date() < end {
       if cancelled() {
         session.removeFrameHandler(token)
@@ -2096,9 +2111,11 @@ public final class Automation: @unchecked Sendable {
     session.removeLevelsHandler(levelsToken)
     let read = levels.current
     let sweeps = session.sweepsSeen - sweepsAtStart
-    let everySweep = read.reads >= 2 && read.reads + 2 >= sweeps
+    // Each sweep drawn over its seconds read by a program: the peaks from those.
+    let shown = session.sweeps(endedAfter: began, by: Date())
+    let everySweep = read.reads >= 2 && shown.unread == 0
     Self.log.notice(
-      "peaks over \(seconds, privacy: .public) s (\(Date().timeIntervalSince(asked), privacy: .public) s in all): \(read.reads, privacy: .public) reads, \(sweeps, privacy: .public) sweeps seen: from the \(everySweep ? "reads" : "screen", privacy: .public)"
+      "peaks over \(seconds, privacy: .public) s (\(Date().timeIntervalSince(asked), privacy: .public) s in all): \(read.reads, privacy: .public) reads, \(sweeps, privacy: .public) sweeps counted, \(shown.seen) drawn, \(shown.unread) of them unread: from the \(everySweep ? "reads" : "screen", privacy: .public)"
     )
     if everySweep, let points = read.points {
       // The span the reads were of, or asked now (`sweep`), the seconds over, unless a program reads every sweep (the
@@ -2110,8 +2127,10 @@ public final class Automation: @unchecked Sendable {
         span = SweepRange(reply: reply)
       }
       if let span, span.points.map({ $0 == points }) ?? true {
-        return Self.peaks(from: read, span: span, points: points, count: hold.peakCount, seconds: seconds,
+        var reply = Self.peaks(from: read, span: span, points: points, count: hold.peakCount, seconds: seconds,
           source: session.status.source)
+        reply.unread = 0
+        return reply
       }
     }
     // The labels are read in the background as the frames come: a read still under way is waited for (the first one
@@ -2141,16 +2160,25 @@ public final class Automation: @unchecked Sendable {
         from: read, span: SweepRange(start: scale.start, stop: scale.stop, points: points), points: points,
         count: hold.peakCount, seconds: seconds, source: session.status.source)
       fromData.labels = "read"
+      fromData.unread = 0
       return fromData
     }
     reply.labels = "read"
     reply.from = "screen"
+    if read.reads > 0 {
+      reply.unread = shown.unread
+      if shown.unread > 0 {
+        reply.notes = (reply.notes ?? [])
+          + ["\(shown.unread) of the \(shown.seen) sweeps over its seconds weren't read (data 2), so its peaks are the screen's"]
+      }
+    }
     let late = Date().timeIntervalSince(watched)
     if late >= 5 {
-      reply.notes = [
-        "The screen's labels took \(Int(late.rounded())) s more to read: the Mac's text recognition prepares itself "
-          + "for tinySA Screen the first time (after a macOS update, say)."
-      ]
+      reply.notes =
+        (reply.notes ?? []) + [
+          "The screen's labels took \(Int(late.rounded())) s more to read: the Mac's text recognition prepares itself "
+            + "for tinySA Screen the first time (after a macOS update, say)."
+        ]
     }
     reply.sweep = SweepRange(start: scale.start, stop: scale.stop)
     reply.resolution = Self.resolution(of: state)

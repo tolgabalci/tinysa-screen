@@ -51,6 +51,9 @@ final class FirmwareRepliesTests: XCTestCase {
     let calc = "usage: calc [{trace#}] off|minh|maxh|maxd|aver4|aver16|aver|quasi|log|lin\r\nOFF\r\n"
     XCTAssertEqual(AnalyzerConsole.refusal(calc, to: "calc 1 nonsense")?.code, .refused)
     XCTAssertNil(AnalyzerConsole.refusal(calc, to: "calc"), "calc alone: its usage, then the trace's")
+    XCTAssertNil(AnalyzerConsole.refusal(calc, to: "calc 2"), "a trace's calc read back: its usage, then the trace's")
+    XCTAssertEqual(AnalyzerConsole.refusal(calc, to: "calc 9")?.code, .refused, "no trace 9")
+    XCTAssertEqual(AnalyzerConsole.refusal(calc, to: "calc 2 nonsense")?.code, .refused)
     let sweep =
       "usage: sweep {start(Hz)} [stop(Hz)] [points]\r\n\tsweep {normal|precise|fast|noise|go|abort}\r\n"
       + "\tsweep {start|stop|center|span|cw} {freq(Hz)}\r\n"

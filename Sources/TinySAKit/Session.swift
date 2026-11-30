@@ -98,6 +98,15 @@ public final class Session {
   /// Whether a program reads every sweep's levels now (`data 2`): one of the latest two sweeps seen read.
   public var levelsReadEverySweep: Bool { lock.locked { levelsHeardAt.map { sweepCount - $0 <= 2 } ?? false } }
 
+  /// The sweeps whose drawing ended after `from` and by `to` (their frames taken then: a recording's, `peaks`'
+  /// seconds), and how many of them no program's `data 2` read. Counted sweep by sweep: none is taken for another.
+  public func sweeps(endedAfter from: Date, by to: Date) -> (seen: Int, unread: Int) {
+    lock.locked {
+      let inside = sweepEnds.filter { $0.value > from && $0.value <= to }.map(\.key)
+      return (inside.count, inside.filter { !sweepsRead.contains($0) }.count)
+    }
+  }
+
   public init() {}
 
   /// Whether pictures are wanted live (the analyzer's live screen), or only now and then: off for the command line
@@ -319,6 +328,10 @@ public final class Session {
   private var sweepCount = 0
   /// `sweepCount` as the latest `data 2` was heard.
   private var levelsHeardAt: Int?
+  /// Each sweep counted (its number, `sweepCount` as it was counted): when its drawing ended (its frame taken from
+  /// then on), and those a program's `data 2` read. The latest 2,000.
+  private var sweepEnds: [Int: Date] = [:]
+  private var sweepsRead = Set<Int>()
   private var currentStatus: Status?
   private var stopping = false
   private var taps: [String] = []
@@ -433,12 +446,66 @@ public final class Session {
   private var captureCame = false
   /// How long a sweep took, as last learned (kept as the live screen starts over, its drawings learned afresh).
   private var knownSweepTime: TimeInterval?
-  /// The first drawing after the live screen started, which no read goes with and whose size says nothing: the tail
-  /// of a drawing under way, or what the analyzer redraws as the live screen comes on (88 bytes, 30 ms after `refresh
-  /// on`, on the bench), never a sweep's whole drawing for sure. A read sent with it went before any new sweep, or cut
-  /// the next one (3 of 19 GIF starts, build 180). Counted as a sweep, and its end taken for the next sweep's start,
-  /// only when it's as big as a sweep's drawing.
+  /// How long a sweep measures, from one drawing's end to the next's start, as the latest four say (kept as the live
+  /// screen starts over, learned afresh after a setting that may change it): a drawing that begins sooner after the
+  /// sweep under way began isn't that sweep's.
+  private var measureGaps: [TimeInterval] = []
+  private var knownMeasure: TimeInterval? {
+    guard !measureGaps.isEmpty else { return nil }
+    let sorted = measureGaps.sorted()
+    return (sorted[(sorted.count - 1) / 2] + sorted[sorted.count / 2]) / 2
+  }
+  /// Whether `streamStartedAt` is when the sweep under way began for sure (a capture or a sweep-thread command just
+  /// ended), not only when the live screen came on.
+  private var sweepStartKnown = false
+  /// When `refresh on` was last written: a drawing whose regions come at once after it was under way already.
+  private var refreshOnAt: Date?
+  /// The first drawing after the live screen started, while it isn't known to be a sweep's own whole drawing: no read
+  /// goes with it. It may be the tail of a drawing under way, or what the analyzer redraws as it resumes (its waterfall,
+  /// 25 to 36 KB on the bench when `refresh on` came during it): a read sent with one of those went before any new
+  /// sweep, or cut the next. (The bit it redraws as the live screen comes on, 88 bytes 30 ms after `refresh on`, isn't a
+  /// drawing at all: a region of under 64 pixels doesn't begin the first.) Taken for a sweep's own (nil) when it begins
+  /// most of a sweep's measuring after the sweep under way began for sure (the first sweep after `menu 1`, on the bench
+  /// 0.75 to 0.86 s after it, 0.6 s measured). Otherwise counted as a sweep, and its end taken for the next sweep's
+  /// start, only when it's as big as a sweep's drawing; one begun too soon for a sweep is never counted, the next sweep
+  /// measured after it.
   private var partialBurst: Int?
+  /// The live screen's first drawing (its number), and what it was: begun too soon after the sweep under way began to
+  /// be a sweep's (the analyzer's redraw as it resumes, the next sweep measured after it), or a sweep's own and when
+  /// that sweep began.
+  private var firstDrawing = 1
+  private var firstTooSoon = false
+  private var firstSweepBegan: Date?
+  /// When the sweep now drawn began (its measuring), as worked out as its drawing began: a read sent while it's drawn
+  /// gets that sweep's times.
+  private var drawingSweepBegan: Date?
+  /// The live screen's first sweep since it came back (its drawing's number): a read asked while its drawing is under
+  /// way still goes with it (`sendDuringDrawing`). Nil while it isn't known which drawing that is.
+  private var firstSweep: Int?
+  /// The latest drawing known to be over (its number): a reply from the sweep thread, or a capture, came after it
+  /// began, and the analyzer sends those only once a drawing is done.
+  private var drawingOver = 0
+  /// Whether the first sweep's drawing was under way as the live screen came back (only its rest seen, its start not),
+  /// and how big that drawing was the last time it was seen whole: after a resume the analyzer draws all of its graph
+  /// (287 KB on the bench, against 167 KB for a sweep).
+  private var firstSweepTail = false
+  private var firstSweepBytes: Int?
+  /// Bytes a second the analyzer sends while it draws, as the latest four drawings of 20 KB or more say.
+  private var drawingRates: [Double] = []
+  /// When the latest region of the graph came, as worked out (`cameAt`): the next one came no sooner.
+  private var lastRegionAt: Date?
+  /// Which sweep each drawing of the live screen's run is (its number among those counted), and the drawings known
+  /// over so far.
+  private var drawingSweeps: [Int: Int] = [:]
+  private var drawingsEnded = 0
+  private var drawingRate: Double? {
+    guard !drawingRates.isEmpty else { return nil }
+    let sorted = drawingRates.sorted()
+    return (sorted[(sorted.count - 1) / 2] + sorted[sorted.count / 2]) / 2
+  }
+  /// When the live screen was last turned off: drawings' sizes are kept over a short while off (a holder's quiet
+  /// bracket), learned afresh after a longer one.
+  private var streamOffAt: Date?
   /// Bytes of the smallest drawing taken for a sweep's: a sweep redraws its trace's part of the graph (167 KB with the
   /// waterfall on the bench), far more than the bit the analyzer redraws as the live screen comes on.
   static let sweepDrawingBytes = 1_000
@@ -789,6 +856,7 @@ public final class Session {
           draw(bytes)
         }
         bursts.tick(Date())
+        drawingEndedNoted()
         try checkStream()
       case .poll:
         if instrument == .tinySA, touchHeld == nil, !ScreenState.of(screen.snapshot()).isKeypad {
@@ -829,6 +897,7 @@ public final class Session {
         if var reply = liveReply, liveAnswer == nil {
           liveAnswer = reply.add(text)
           liveReply = reply
+          if liveAnswer != nil, AnalyzerConsole.runsInTheSweepThread(reply.command) { drawingOver = bursts.started }
         }
         // The echo of a `refresh on` sent to a quiet stream: the console answers.
         recentText = String((recentText + text).suffix(64))
@@ -840,18 +909,61 @@ public final class Session {
       }
       switch event {
       case let .fill(x, _, width, _, _), let .bulk(x, _, width, _, _):
-        if x + width > graphLeft {
+        // The graph's: a sweep drawn. Not the few pixels the analyzer redraws as the live screen comes on (88 bytes, 30
+        // ms after `refresh on`): the live screen's first drawing begins with a region of the graph's cells.
+        if x + width > graphLeft, bursts.started >= firstDrawing || Self.pixels(event) >= 64 {
           let (ended, before) = (bursts.last, bursts.started)
-          bursts.region(at: Date())  // the graph's: a sweep drawn
+          let now = max(cameAt(behind: unparsed), lastRegionAt ?? .distantPast)
+          lastRegionAt = now
+          bursts.region(at: now)
+          drawingEndedNoted()
           // The drawing before this one the live screen's first, too small for a sweep's: not a sweep's end.
           var afterRedraw = false
           if bursts.started > before {
-            afterRedraw = before == partialBurst && burstBytes < Self.sweepDrawingBytes
+            // How long sweeps measure: from a sweep's drawing's end to the next one's start (none with a capture
+            // between them, which the next sweep waits for).
+            if let last = bursts.last, last.end > (captureEnded ?? .distantPast), before != partialBurst,
+              now.timeIntervalSince(last.end) < 5
+            {
+              measureGaps = Array((measureGaps + [now.timeIntervalSince(last.end)]).suffix(4))
+            }
+            if bursts.started == partialBurst { firstDrawingBegan(at: now) }
+            let afterTooSoon = before == partialBurst && firstTooSoon
+            if afterTooSoon { firstSweep = bursts.started }  // the first sweep, measured after the redraw
+            afterRedraw = before == partialBurst && burstBytes < Self.sweepDrawingBytes && !afterTooSoon
             // A sweep counted as its drawing begins; the live screen's first once its size says it was a sweep's.
-            let sweeps = (bursts.started != partialBurst ? 1 : 0) + (before == partialBurst && !afterRedraw ? 1 : 0)
-            if sweeps > 0 { lock.locked { sweepCount += sweeps } }
+            let firstCounted = before == partialBurst && !afterRedraw && !afterTooSoon
+            let newCounted = bursts.started != partialBurst
+            if firstCounted || newCounted {
+              let firstEnded = bursts.last?.end
+              lock.locked {
+                if firstCounted {
+                  sweepCount += 1
+                  drawingSweeps[before] = sweepCount
+                  if let firstEnded { sweepEnds[sweepCount] = firstEnded }  // over already
+                }
+                if newCounted {
+                  sweepCount += 1
+                  drawingSweeps[bursts.started] = sweepCount
+                }
+              }
+            }
             if burstBytes > 0, before != partialBurst { burstSizes = Array((burstSizes + [burstBytes]).suffix(4)) }
+            if let last = bursts.last, burstBytes >= 20_000, last.end.timeIntervalSince(last.start) >= 0.02 {
+              drawingRates = Array((drawingRates + [Double(burstBytes) / last.end.timeIntervalSince(last.start)]).suffix(4))
+            }
+            if before == firstSweep, !firstSweepTail, burstBytes > 0 { firstSweepBytes = burstBytes }
             burstBytes = 0
+            // The sweep drawn began as the drawing before ended (or a capture sent with that drawing did), or when the
+            // live screen started, if that came later (no drawing seen since) or the drawing before wasn't a sweep's.
+            // With no drawing before it seen, a measuring before it (for the live screen's first, as worked out as it
+            // began).
+            let drawingBefore = afterRedraw ? nil : bursts.last?.end ?? ended?.end
+            let measured =
+              drawingBefore == nil
+              ? bursts.started == firstDrawing ? firstSweepBegan : knownMeasure.map { now.addingTimeInterval(-$0) }
+              : nil
+            drawingSweepBegan = [drawingBefore, streamStartedAt, captureEnded, measured].compactMap { $0 }.max()
           }
           burstBytes += Self.headerBytes + Self.promptBytes + Self.pixelBytes(event)
           // The first region of a drawing after the one wanted, the drawing still going on: what's due to go with it
@@ -877,12 +989,7 @@ public final class Session {
                 lines.append(pending.line)
               }
               if (try? port.write(lines.map { $0 + "\r" }.joined())) != nil, pending != nil {
-                // The sweep it goes with began as the drawing before ended (or a capture sent with that drawing did),
-                // or when the live screen started, if that came later (no drawing seen since) or the drawing before
-                // wasn't a sweep's.
-                let drawingBefore = afterRedraw ? nil : bursts.last?.end ?? ended?.end
-                let began = [drawingBefore, streamStartedAt, captureEnded].compactMap { $0 }.max()
-                sentWith = (bursts.started, began, bursts.drawingSince)
+                sentWith = (bursts.started, drawingSweepBegan, bursts.drawingSince)
               }
             } else if !lateLogged {
               lateLogged = true
@@ -895,7 +1002,8 @@ public final class Session {
       case .capture:
         // The whole screen, after its drawing: the next sweep began as it ended.
         captureCame = true
-        captureEnded = Date()
+        captureEnded = cameAt(behind: unparsed)
+        drawingOver = bursts.started
       case .text: break
       }
       screen.apply(event)
@@ -925,6 +1033,60 @@ public final class Session {
     return typical - burstBytes - behind > 2048 + typical / 20
   }
 
+  /// A drawing just over (no region for a moment, or the next begun): when it ended, for the sweep it is.
+  private func drawingEndedNoted() {
+    guard bursts.count > drawingsEnded else { return }
+    drawingsEnded = bursts.count
+    guard let last = bursts.last, let sweep = drawingSweeps[bursts.count] else { return }
+    lock.locked {
+      sweepEnds[sweep] = last.end
+      if sweepEnds.count > 2_500 {
+        let oldest = sweepCount - 2_000
+        sweepEnds = sweepEnds.filter { $0.key > oldest }
+        sweepsRead = sweepsRead.filter { $0 > oldest }
+      }
+    }
+  }
+
+  /// When what was just parsed came: now, less the time the bytes already come after it took to come at the rate the
+  /// analyzer sends (the Mac behind on the stream for a moment, busy), half a second at most. So a sweep's times, and
+  /// the gaps between drawings, are the analyzer's, not when the Mac got round to them.
+  private func cameAt(behind unparsed: Int) -> Date {
+    guard let rate = drawingRate, rate > 0 else { return Date() }
+    let behind = unparsed + (port?.waiting() ?? 0)
+    return Date().addingTimeInterval(-min(Double(behind) / rate, 0.5))
+  }
+
+  /// Whether the live screen's first sweep since it came back is being drawn with enough left to draw for a command
+  /// written now to come before it's over: a quarter of a drawing at least, as the latest drawings' sizes say (the Mac
+  /// busy, a write may wait a moment), and nothing come yet that the analyzer sends only once a drawing is done.
+  /// Only that first one: elsewhere a drawing seen in two parts (the Mac's reading held up for a moment) could have
+  /// less to go than its bytes say.
+  private func inTimeDuring(behind: Int) -> Bool {
+    #if DEBUG
+      if let test = Self.staleBytesForTests, behind >= test { return false }
+    #endif
+    guard bursts.drawing, let first = firstSweep, bursts.started == first, drawingOver < first,
+      let typical = typicalDrawing
+    else { return false }
+    return typical - burstBytes - behind > typical / 4 + 2048
+  }
+
+  /// What's due with a drawing, sent at once when it's due with the live screen's first sweep since it came back and
+  /// that sweep's drawing is under way with time left: a read asked late, the program slow or the Mac busy, still gets
+  /// that sweep, whole, rather than the next. It runs after this drawing, before the next sweep measures anything.
+  private func sendDuringDrawing() throws {
+    guard let due = sendAtDrawing, bursts.drawing, bursts.started > due.after, let port,
+      inTimeDuring(behind: port.waiting())
+    else { return }
+    sendAtDrawing = nil
+    liveReply = LiveReply(command: due.line, echoOptional: true)
+    liveAnswer = nil
+    try port.write(due.line + "\r")
+    sentWith = (bursts.started, drawingSweepBegan, bursts.drawingSince)
+    Self.log.info("\(due.line, privacy: .public) sent while sweep \(self.bursts.started) is drawn, \(self.burstBytes) bytes in")
+  }
+
   /// The latest drawings' size: the median of four, so a small redraw among them doesn't count for much.
   private var typicalDrawing: Int? {
     guard !burstSizes.isEmpty else { return nil }
@@ -934,6 +1096,46 @@ public final class Session {
 
   /// How long a read sent with a drawing waits for its reply: a few sweeps' time (its drawing over, the reply sent).
   static func replyWait(_ sweep: TimeInterval?) -> TimeInterval { max(3, 3 * (sweep ?? 1.5)) }
+
+  /// The live screen's first drawing began: whether it's a sweep's own, as `partialBurst` says. Begun most of a sweep's
+  /// measuring after the sweep under way began for sure, it's that sweep's, begun a measuring before, or when the sweep
+  /// began for sure if it was under way as the live screen came on (its regions at once after `refresh on`). Sooner, or
+  /// at once after `refresh on` before a whole measuring, it's what the analyzer redraws as it resumes.
+  private func firstDrawingBegan(at now: Date) {
+    firstTooSoon = false
+    firstSweepBegan = nil
+    guard sweepStartKnown, let start = streamStartedAt else { return }
+    let since = now.timeIntervalSince(start)
+    let atOnce = refreshOnAt.map { now.timeIntervalSince($0) < 0.05 } ?? false
+    // How long a sweep measures not known yet (a setting just changed it): the rest of a drawing under way as the
+    // live screen came on is no sweep counted (the next sweep began as it ended, or that one, unread, did); a drawing
+    // begun afterwards is taken for a sweep's once its size says so, as ever.
+    guard let measure = knownMeasure else {
+      firstTooSoon = atOnce
+      Self.log.notice(
+        "live screen's first drawing \(since, format: .fixed(precision: 3)) s after the sweep began, no measuring known: \(atOnce ? "under way as it came on, no sweep" : "taken for a sweep's once its size says so", privacy: .public)"
+      )
+      return
+    }
+    if since < 0.8 * measure || (atOnce && since < 0.95 * measure) {
+      firstTooSoon = true
+    } else {
+      partialBurst = nil
+      firstSweep = firstDrawing
+      firstSweepTail = atOnce
+      firstSweepBegan = atOnce ? start : max(start, now.addingTimeInterval(-measure))
+    }
+    Self.log.notice(
+      "live screen's first drawing \(since, format: .fixed(precision: 3)) s after the sweep began, \(measure, format: .fixed(precision: 3)) s measured: \(self.partialBurst == nil ? "a sweep's" : self.firstTooSoon ? "too soon for a sweep" : "not a sweep's for sure", privacy: .public)"
+    )
+  }
+
+  static func pixels(_ event: ScreenStream.Event) -> Int {
+    switch event {
+    case let .fill(_, _, width, height, _), let .bulk(_, _, width, height, _): return width * height
+    case .text, .capture: return 0
+    }
+  }
 
   /// Text for a log line: its first 300 characters, returns and newlines shown.
   static func shown(_ text: String) -> String {
@@ -1059,6 +1261,7 @@ public final class Session {
   private func pauseStream() throws {
     guard let port, let screen, !streamOff else { return }
     streamOff = true
+    streamOffAt = Date()
     try port.write("refresh off\r")
     let deadline = Date() + 1
     var seen = ""
@@ -1073,8 +1276,8 @@ public final class Session {
   }
 
   /// The live screen on again (the analyzer drew meanwhile, unseen), then a whole capture onto the copy, sent as the
-  /// live screen's second drawing begins: it runs between two sweeps and cuts neither. Until it comes, the copy is the
-  /// screen as last seen, with what's drawn since.
+  /// live screen's first drawing that's a sweep's own begins: it runs between two sweeps and cuts neither. Until it
+  /// comes, the copy is the screen as last seen, with what's drawn since.
   private func resumeStream() throws {
     guard screen != nil else { return }
     streamOff = false
@@ -1083,7 +1286,7 @@ public final class Session {
       mode = .poll
       return
     }
-    armCapture(after: partialBurst ?? 1)  // with the drawing after the live screen's first
+    armCapture(after: 0)  // with the live screen's first drawing that's a sweep's (its first, or its second)
   }
 
   /// A capture made ready to go as a drawing after `after` begins: the stream looks for its whole screen from now on,
@@ -1168,9 +1371,16 @@ public final class Session {
     // the analyzer redraw (a span change: all of it), its prompt lost among the regions, so a job with one goes the
     // paused way, the live screen paused around it.
     let reads = lines.allSatisfy { AnalyzerConsole.onlyReads($0) || AnalyzerConsole.waitsForSweeps($0) }
-    if !reads {  // a sweep's time and its drawing's size learned afresh: a setting may change them
+    // A sweep's time, its measuring and its drawing's size learned afresh: a setting may change them (not one that
+    // only sets what's shown, pauses or resumes; nor a span set as it was, read back after).
+    let changesTiming = !reads && !lines.allSatisfy(AnalyzerConsole.keepsSweepTiming)
+    let onlySpans = lines.allSatisfy { AnalyzerConsole.keepsSweepTiming($0) || AnalyzerConsole.setsSpan($0) }
+    let spanBefore = lock.locked { lastSpan?.span }
+    let timing = (measureGaps, burstSizes)
+    if changesTiming {
       bursts.settingsChanged()
       drawingsChanged()
+      measureGaps.removeAll()
     }
     if mode == .quiet, liveNow, reads { try goLive() }  // the live screen back first, for its sweeps to be watched
     if mode == .stream, liveNow, reads {
@@ -1235,7 +1445,15 @@ public final class Session {
       }
       let ran = noted(line, reply)
       swept += ran
-      if ran > 0 { lock.locked { sweepCount += ran } }  // run with the live screen off: none drawn to count
+      if ran > 0 {  // run with the live screen off: none drawn to count
+        let now = Date()
+        lock.locked {
+          for _ in 0..<ran {
+            sweepCount += 1
+            sweepEnds[sweepCount] = now
+          }
+        }
+      }
       heard(sent)
       // With the live screen off, a picture due after so many of a program's sweeps: now, the analyzer paused as its
       // sweep ended (a later one, the job going on to sweep again, would break off a sweep).
@@ -1249,6 +1467,9 @@ public final class Session {
     // A span the program set (`sweep` with frequencies, `span`, `center`…) read back at once, while the job goes the
     // paused way: reads to come have their frequencies (`peaks`, a recording's) without the analyzer asked between them.
     if lock.locked({ lastSpan == nil }), lines.contains(where: AnalyzerConsole.setsSpan) { _ = try? readSweep() }
+    if changesTiming, onlySpans, let spanBefore, lock.locked({ lastSpan?.span == spanBefore }) {
+      (measureGaps, burstSizes) = timing  // the span as it was: sweeps measure and draw as they did
+    }
     if from > 0, mode == .stream {
       // Back from a lost reply: the rest sent, the live screen on again.
       if liveNow { try resumeStream() } else {
@@ -1378,14 +1599,21 @@ public final class Session {
       if word == "waitscan" {
         // N sweeps from now, each whole once its drawing begins (one being drawn ended before it was asked).
         let count = max(1, Int(line.split(separator: " ").dropFirst().first ?? "1") ?? 1)
-        let target = bursts.started + count
+        let readAhead =
+          i + 1 < lines.count && AnalyzerConsole.runsInTheSweepThread(lines[i + 1])
+          && !AnalyzerConsole.waitsForSweeps(lines[i + 1])
+        // The live screen's first sweep since it came back, not read yet, its drawing under way with time left for the
+        // read after it to go with it, counts as the first: a read asked late (the program slow, the Mac busy) still
+        // gets it, rather than the next.
+        let underWay = readAhead && bursts.started > lastReadSweep && inTimeDuring(behind: port.waiting())
+        let target = bursts.started + count - (underWay ? 1 : 0)
         let t0 = Date()
-        // A read after it goes with the sweep it waits for, at the first region of its drawing.
-        if i + 1 < lines.count, AnalyzerConsole.runsInTheSweepThread(lines[i + 1]),
-          !AnalyzerConsole.waitsForSweeps(lines[i + 1])
-        {
+        // A read after it goes with the sweep it waits for, at the first region of its drawing (or now, that drawing
+        // under way).
+        if readAhead {
           arm(lines[i + 1], after: target - 1)
           armedAhead = i + 1
+          try sendDuringDrawing()
         }
         guard try waitSweeping(timeout: AnalyzerConsole.timeout(for: line), since: t0, { bursts.started >= target })
         else {
@@ -1409,7 +1637,10 @@ public final class Session {
         // For the sweep thread: sent from the parsing as a sweep's drawing begins (for a read, one not read yet), it
         // runs before the next sweep measures anything, so none is cut short, and a read's levels are that sweep's,
         // whole. None begun in time: the rest the paused way, this one sent there.
-        if armedAhead != i { arm(line, after: reads ? readAfter : bursts.started - 1) }
+        if armedAhead != i {
+          arm(line, after: reads ? readAfter : bursts.started - 1)
+          try sendDuringDrawing()
+        }
         armedAhead = nil
         lateLogged = false
         var tries = 0
@@ -1453,6 +1684,17 @@ public final class Session {
       if reads, let with {
         sent.t0 = with.began ?? t0
         sent.t1 = with.ended ?? t0
+        // The live screen back in the middle of the first sweep's drawing: that drawing began before its first region
+        // seen, by what of it was drawn unseen at the rate the analyzer sends; its measuring a measuring before that.
+        if with.sweep == firstSweep, firstSweepTail, let ended = with.ended, let rate = drawingRate {
+          let seen = bursts.started == with.sweep ? burstBytes : burstSizes.last ?? burstBytes
+          let whole = firstSweepBytes ?? typicalDrawing ?? seen
+          let began = ended.addingTimeInterval(-Double(max(0, whole - seen)) / rate)
+          sent.t1 = began
+          if let measure = knownMeasure, let start = streamStartedAt {
+            sent.t0 = max(start, began.addingTimeInterval(-measure))
+          }
+        }
         lastReadSweep = with.sweep
         readAfter = with.sweep
         sent.sweep = with.sweep
@@ -1479,7 +1721,10 @@ public final class Session {
   /// when the analyzer said it.
   private func heard(_ sent: ConsoleRun.Sent) {
     guard sent.command.split(separator: " ").map({ $0.lowercased() }) == ["data", "2"] else { return }
+    // The sweep it read: the drawing it went with over the live screen, or the latest the paused way.
+    let read = sent.sweep.flatMap { drawingSweeps[$0] }
     let handlers = lock.locked { () -> [@Sendable ([Double], Date, SweepRange?) -> Void] in
+      sweepsRead.insert(read ?? sweepCount)
       levelsHeardAt = sweepCount
       return levelsHandlers.map(\.handler)
     }
@@ -1519,6 +1764,7 @@ public final class Session {
     let deadline = Date().addingTimeInterval(timeout)
     while true {
       bursts.tick(Date())
+      drawingEndedNoted()
       if done() { return true }
       if Date() >= deadline { return false }
       try checkYield()
@@ -1618,6 +1864,7 @@ public final class Session {
     if let target, !target.matches(before) {
       bursts.settingsChanged()
       drawingsChanged()
+      measureGaps.removeAll()
       for line in target.commands(from: before) { _ = try command(line) }
       after = try readSweep()
     }
@@ -1643,10 +1890,13 @@ public final class Session {
   private func startStream() throws -> Bool {
     guard let port, let screen else { return false }
     pending.removeAll()
-    drawingsChanged()
     let now = Date()
-    streamStartedAt = [captureEnded, sweepRestartedAt].compactMap { $0 }.filter { now.timeIntervalSince($0) < 2 }.max()
-      ?? now
+    // The drawings' sizes kept over a short while off (a holder's quiet bracket), learned afresh after a longer one.
+    if streamOffAt.map({ now.timeIntervalSince($0) > 10 }) ?? true { drawingsChanged() } else { burstBytes = 0 }
+    let known = [captureEnded, sweepRestartedAt].compactMap { $0 }.filter { now.timeIntervalSince($0) < 2 }.max()
+    streamStartedAt = known ?? now
+    sweepStartKnown = known != nil
+    refreshOnAt = now
     try port.write("refresh on\r")
     if streamWorks != true {
       let reply = try readFor(0.3)
@@ -1661,6 +1911,14 @@ public final class Session {
     knownSweepTime = bursts.sweepTime ?? knownSweepTime
     bursts = Bursts()
     partialBurst = bursts.started + 1  // the first drawing from now on (the count starts over here)
+    firstDrawing = bursts.started + 1
+    firstTooSoon = false
+    firstSweepBegan = nil
+    firstSweep = nil
+    firstSweepTail = false
+    drawingOver = bursts.started
+    drawingSweeps = [:]
+    drawingsEnded = 0
     captureAtDrawing = nil  // one due goes with this stream's drawings, armed afresh
     lastReadSweep = -1
     graphLeft = Graph.find(on: screen.snapshot())?.left ?? screen.size.width / 8

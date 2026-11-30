@@ -64,6 +64,19 @@ public enum AnalyzerConsole {
     }
   }
 
+  /// Whether a command leaves a sweep's measuring and drawing as they were: one that only reads, or sets what's shown (a
+  /// trace's calc, a marker, a level offset), pauses or resumes. Others (a span, RBW, a sweep time, another menu) may
+  /// change them.
+  public static func keepsSweepTiming(_ line: String) -> Bool {
+    if onlyReads(line) || waitsForSweeps(line) { return true }
+    let words = line.split(separator: " ").map { $0.lowercased() }
+    switch words.first {
+    case "calc", "marker", "trace", "pause", "resume", "refresh", "capture", "leveloffset", "ext_gain", "wait": return true
+    case "menu": return words.count == 2 && words[1] == "1"  // the top menu's PAUSE
+    default: return false
+    }
+  }
+
   /// Whether a command makes the analyzer sweep before it answers: refused while a keypad is open (it doesn't sweep
   /// then, and the console would wait for the keypad to close).
   public static func waitsForSweeps(_ line: String) -> Bool {
@@ -104,14 +117,15 @@ public enum AnalyzerConsole {
     }
     // Its usage: a refusal when the command had arguments (firmware v1.4-333 answers a value it can't take, `rbw 9999`
     // or `calc 9 maxh`, with its usage and then what it's set to), or when nothing but the usage came back (`data`
-    // alone). A setting read back (the command alone: `rbw`, `sweeptime`) says its usage, then its value: a reply. So
-    // does a lone "?", which asks for the usage.
+    // alone). A setting read back (the command alone: `rbw`, `sweeptime`; `calc` with a trace's number, `calc 2`)
+    // says its usage, then its value: a reply. So does a lone "?", which asks for the usage.
     let lines = reply.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
       .filter { !$0.isEmpty }
     if let usage = lines.first, usage.lowercased().hasPrefix("usage:") {
       let arguments = line.split(separator: " ").dropFirst()
       let asksUsage = arguments.count == 1 && arguments.first == "?"
-      if !asksUsage, !arguments.isEmpty || lines.count == 1 {
+      let readsTrace = word.lowercased() == "calc" && arguments.count == 1 && (1...4).contains(Int(arguments.first!) ?? 0)
+      if !asksUsage, !readsTrace, !arguments.isEmpty || lines.count == 1 {
         return (.refused, "The tinySA wants other arguments: \(usage)")
       }
     }

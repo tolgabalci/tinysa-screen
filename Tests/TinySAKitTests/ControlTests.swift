@@ -353,6 +353,18 @@ final class ControlTests: XCTestCase {
     for other in ["sweep", "frequencies", "data 2", "sweeptime 0.1", "marker 1 off", "status"] {
       XCTAssertFalse(AnalyzerConsole.setsSpan(other), other)
     }
+    // What a sweep's measuring takes is kept through the RFID recorder's quiet bracket, learned afresh after a setting
+    // that may change it.
+    for keeps in ["calc 2 off", "calc 2 maxh", "waitscan 1", "data 2", "status", "menu 1", "marker 1 off", "trace dBm",
+      "trace scale 10", "sweep", "rbw", "pause", "resume"]
+    {
+      XCTAssertTrue(AnalyzerConsole.keepsSweepTiming(keeps), keeps)
+    }
+    for changes in ["sweep 902M 928M 450", "span 1M", "points 290", "rbw 100", "sweeptime 0.1", "menu 2", "menu 1 3",
+      "mode low input", "spur on", "recall 1", "attenuate 10", "dance"]
+    {
+      XCTAssertFalse(AnalyzerConsole.keepsSweepTiming(changes), changes)
+    }
     XCTAssertEqual(AnalyzerConsole.refusal("keypad active", to: "sweeptime")?.code, .keypad)
     XCTAssertEqual(AnalyzerConsole.refusal("usb disk mode active", to: "sweep")?.code, .refused)
     XCTAssertEqual(AnalyzerConsole.refusal("firmware update active", to: "data 2")?.code, .refused)

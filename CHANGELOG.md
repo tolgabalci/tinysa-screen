@@ -47,10 +47,18 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - `send`'s replies to `data`, `frequencies` and `scan` list their numbers (`values`), and a screenshot's reply has
   the span it shows.
 - Captures go as a sweep's drawing begins, so they run between two sweeps: the one that brings the live screen back
-  after a holder's quiet bracket (with its second drawing, the live screen on first) and a screenshot's (with the next
-  drawing). Before, such a capture broke off the sweep under way, its first points going into a max hold no read
-  returned. With the live screen off for a holder, a picture comes after each of its sweeps, as the sweep ends; one
-  each so many seconds only when asked (`every`), since that breaks off the sweep under way.
+  after a holder's quiet bracket (with the first drawing that's a sweep's own, the live screen on first) and a
+  screenshot's (with the next drawing). Before, such a capture broke off the sweep under way, its first points going
+  into a max hold no read returned. With the live screen off for a holder, a picture comes after each of its sweeps, as
+  the sweep ends; one each so many seconds only when asked (`every`), since that breaks off the sweep under way.
+- The first read after a holder's quiet bracket reads the first sweep after the `menu 1` that resumed the analyzer.
+  Before, when the live screen came back after the analyzer's redraw as it resumed, that sweep's drawing was taken for
+  one that might not be a sweep's, and the read went with the next: one sweep after the bracket, its max hold among
+  it, went unread at most GIF starts. A read asked while that sweep is still being drawn (the program slow, the Mac
+  busy) gets it when there's time left to send it with the drawing (feature `first-sweep-read`).
+- A recording's and `peaks`' peaks come from the reads only when each sweep they show was read, counted sweep by
+  sweep. Otherwise they're the screen's, and `unread` says how many weren't read (feature `data-peaks-exact`). A
+  sweep's times are when its regions came, not when a busy Mac parsed them.
 - `tinysa-screen mcp` is an MCP server for AI agents: status, screenshots, the span, peaks, recordings, sweeps, and
   (when allowed) console commands and a hold, each through the app, the person first. A change waits 30 s at most
   while the person keeps the analyzer, then fails (`held`); a hold is let go at once when the person asks for the

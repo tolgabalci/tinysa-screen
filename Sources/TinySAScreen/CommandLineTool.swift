@@ -1287,7 +1287,12 @@ enum CommandLineTool {
         let level = decibels < 0.25 ? String(format: "%.1f", peak.level) : String(format: "%.0f", peak.level)
         lines.append("\(n + 1)  \(frequency)  \(level) dBm")
       }
-      if reply.peaks?.isEmpty == true, reply.resolution != nil {
+      if reply.peaks == nil {  // unknown, not none: the screen's labels aren't read
+        lines.append(
+          reply.labels == "unreadable"
+            ? "Unknown: the screen's labels can't be read now (a menu over them, say)."
+            : "Unknown: the screen's labels are still being read.")
+      } else if reply.peaks?.isEmpty == true, reply.resolution != nil {
         lines.append("None: the trace stayed within 6 dB of its noise.")
       }
       if let resolution = reply.resolution {

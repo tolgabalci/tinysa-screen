@@ -140,9 +140,11 @@ first (without the focus), and through it the text recognition is ready and labe
 - `key`, its own name, the same in every event about it and in the list at the end.
 
 `from` says where the levels came from: `"screen"` (read from the picture), or `"data"`, the analyzer's own levels.
-A recording's peaks come from the levels when every sweep's `data 2` was read while it ran, by its session or another
-(a session reading `waitscan 1` and `data 2` in a loop), and so do `peaks`' over its seconds: their frequencies are
-exact to a sweep point and their levels to a hundredth of a dB, and the GIF's labels are still the screen's.
+A recording's peaks come from the levels when each sweep it shows (each sweep drawn after it began and by its end) had
+its `data 2` read, by its session or another (a session reading `waitscan 1` and `data 2` in a loop), and so do
+`peaks`' over its seconds: their frequencies are exact to a sweep point and their levels to a hundredth of a dB, and
+the GIF's labels are still the screen's. When sweeps were read but not each one, `unread` says how many it shows that
+weren't, and its peaks are the screen's (a note says so too); with each one read, `unread` is 0.
 `trace --peaks` gives them from the levels too.
 `clears` lists when the peaks were cleared, and `resolution` how finely they resolve frequencies and levels (a column
 and a row of the graph; with `"data"`, a sweep point and 0.01 dB).
@@ -292,7 +294,7 @@ With `--json`, one line of JSON, the same as the control socket's reply:
 | `frames`, `images` | Frames of the screen in the GIF (one a picture), and images in the file (frames, and the time ticking on). |
 | `source` | Where the picture came from: the analyzer and its firmware, or the feeding program. |
 | `notes` | What a viewer should know: the span it swept, the picture stopping and coming back, with times. |
-| `peaks`, `from`, `clears`, `holdSeconds`, `resolution` | The peaks it held, and how ([Peaks](#peaks)). |
+| `peaks`, `from`, `clears`, `holdSeconds`, `resolution`, `unread` | The peaks it held, and how ([Peaks](#peaks)). |
 | `labels` | How the screen's labels read, which give the peaks' frequencies and levels: `"read"`, `"reading"` (the Mac's text recognition still at them) or `"unreadable"` (a menu over them, say). Until they're read there's no `peaks` from the screen at all: the peaks are unknown, which isn't the same as none (`"peaks": []`). Peaks from the analyzer's own levels (`"from": "data"`) need no labels: a recording's are given while its `labels` are still `"reading"`. |
 | `marks` | A recording's marks: when (`t`) and what (`text`). |
 | `sweep`, `previousSweep` | The span now, and before a change: `{"start": 902000000, "stop": 928000000, "points": 450}` (hertz). |
@@ -400,6 +402,8 @@ version, so a program looks for the one it needs rather than a version number. W
 | `send-values` | `send`'s replies to `data`, `frequencies` and `scan` list their numbers (`values`; `columns` for `scan`) |
 | `sweeps-dropped` | sweeps a session's program doesn't take in time are dropped only past ten minutes' worth, and said (`sweeps.dropped`) |
 | `record-stop-line` | a `record` stops early when the line `stop` comes on its connection: its GIF saved, its span put back, its reply saying where it stopped |
+| `first-sweep-read` | after a holder's quiet bracket, the first read over the live screen reads the first sweep after the `menu 1` that resumed the analyzer, also when asked while that sweep is drawn |
+| `data-peaks-exact` | a recording's and `peaks`' peaks come from the reads only when each sweep they show was read; `unread` says how many weren't |
 
 ## The control socket
 
