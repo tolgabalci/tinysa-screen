@@ -832,6 +832,16 @@ public final class Automation: @unchecked Sendable {
     {
       sent = run.sent.map(\.command)
     }
+    // Said in the Mac's log too, so how a session left the analyzer can be told afterwards.
+    let name = entry?.name ?? "A session"
+    let why = entry?.closing ?? "ended"
+    if !lines.isEmpty {
+      Self.log.notice(
+        "\(name, privacy: .public) ended (\(why, privacy: .public)): its end commands \(sent == lines ? "sent" : "sent in part", privacy: .public): \(sent.joined(separator: "; "), privacy: .public)"
+      )
+    } else {
+      Self.log.notice("\(name, privacy: .public) ended (\(why, privacy: .public)), no end commands")
+    }
     restartIfPaused(by: id, name: entry?.name)
     _ = sessions.remove(id)
     syncHold()
