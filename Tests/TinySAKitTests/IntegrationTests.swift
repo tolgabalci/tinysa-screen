@@ -1100,6 +1100,15 @@ final class IntegrationTests: XCTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: home.appendingPathComponent("early.gif").path))
     let before = automation.handle(stoppable: request, stopped: { true })
     XCTAssertEqual(before.code, "cancelled", "stopped before it began")
+    // Stopped, then the wait for the labels given up (a second Control-C with the window closed): saved all the same.
+    let hurried = Flag()
+    DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) { hurried.set() }
+    request.output = home.appendingPathComponent("hurried.gif").path
+    request.peaks = true
+    let saved = automation.handle(stoppable: request, cancelled: { hurried.isSet }, stopped: { hurried.isSet })
+    XCTAssertTrue(saved.ok, saved.error ?? "")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: home.appendingPathComponent("hurried.gif").path))
+    request.peaks = false
 
     // Over the control socket: `stop` written on the request's connection.
     let folder = URL(fileURLWithPath: "/tmp/tsr-\(getpid())-\(Int.random(in: 0..<1_000_000))")

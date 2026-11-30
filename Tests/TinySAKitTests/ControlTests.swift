@@ -394,7 +394,9 @@ final class ControlTests: XCTestCase {
     XCTAssertEqual(older?.hasPrefix("tinySA Screen 1.5.0 is open; this command line is 1.6.0 (build 182)"), true)
     XCTAssertNil(VersionInfo.mismatch(app: VersionInfo(version: "1.6.0", build: nil), cli: released))
     XCTAssertNil(VersionInfo.mismatch(app: VersionInfo(version: "(built from source)", build: nil), cli: released))
-    for feature in ["send", "send-stdin", "screenshot-bare", "escape", "picture", "error-codes", "command-times"] {
+    for feature in [
+      "send", "send-stdin", "screenshot-bare", "escape", "picture", "error-codes", "command-times", "record-stop-line",
+    ] {
       XCTAssertTrue(version.features?.contains(feature) == true, feature)
     }
     let rate = automation.handle(ControlRequest(command: "picture", sweeps: 1))

@@ -585,19 +585,9 @@ enum CommandLineTool {
   /// or at the first Control-C (or SIGTERM, or the input's end when it's a pipe or a terminal): the GIF saved either
   /// way, the reply saying where it stopped. A second Control-C quits at once. Without seconds, until stopped.
   static func recordUntilStopped(_ request: ControlRequest, opened: Bool) -> Int32 {
-    let stop = Flag()
-    let signals = [SIGINT, SIGTERM, SIGHUP].map { number -> DispatchSourceSignal in
-      signal(number, SIG_IGN)
-      let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
-      source.setEventHandler {
-        if stop.isSet { exit(128 + number) }  // a second: at once
-        stop.set()
-        FileHandle.standardError.write(Data("tinysa-screen: stopping and saving (Control-C again to quit at once)\n".utf8))
-      }
-      source.resume()
-      return source
-    }
+    let signals = RecordingSignals()  // Control-C: stopped and saved (the stop read here, by this loop)
     defer { withExtendedLifetime(signals) {} }
+    let stop = signals.stopper
     let name = request.name ?? parentProgram() ?? "the command line"
     var opening = ControlRequest(command: "session", name: name)
     opening.pid = getpid()
@@ -634,11 +624,12 @@ enum CommandLineTool {
       json ? print(failure.line()) : complain(failure)
       return 1
     }
+    signals.stopIsRead(here: own != nil)
     func ask(_ request: ControlRequest) -> ControlReply {
       var request = request
       request.session = sessionID
       request.name = name
-      if let own { return own.automation.handle(request) }
+      if let own { return own.automation.handle(request, cancelled: { signals.saveNow.isSet }) }
       return (try? ControlClient.send(request, timeout: answerTime(request)))
         ?? .failure("tinySA Screen closed meanwhile", code: .unanswered)
     }
@@ -671,20 +662,20 @@ enum CommandLineTool {
     if fstat(0, &info) == 0, isatty(0) != 0 || (info.st_mode & S_IFMT) == S_IFIFO {
       Thread {
         while readLine() != nil {}
-        stop.set()
+        stop.stop()
       }.start()
     }
     if request.seconds == nil, !json {
       FileHandle.standardError.write(Data("tinysa-screen: recording until Control-C\n".utf8))
     }
-    while !stop.isSet, request.seconds.map({ Date().timeIntervalSince(began) < $0 }) ?? true {
+    while !stop.stopped, request.seconds.map({ Date().timeIntervalSince(began) < $0 }) ?? true {
       Thread.sleep(forTimeInterval: 0.05)
     }
     var stopping = ControlRequest(command: "record-stop")
     stopping.id = begun.id
     var reply = ask(stopping)
     let elapsed = (Date().timeIntervalSince(began) * 10).rounded() / 10
-    if stop.isSet, reply.ok {
+    if stop.stopped, reply.ok {
       reply.notes = (reply.notes ?? [])
         + ["Stopped at \(elapsed) s" + (request.seconds.map { ", before the \(Int($0)) s asked" } ?? "")]
     }
@@ -1216,13 +1207,16 @@ enum CommandLineTool {
 
   /// The open app's answer, or the command line's own. A recording (with a span of its own: the others go as a
   /// session's record-start and record-stop) stops early at the first Control-C, its GIF saved and its span put back
-  /// as at its end; a second quits at once.
+  /// as at its end (`RecordingSignals`), where it's read: an app that says so (`record-stop-line`), or here.
   static func carryOut(_ request: ControlRequest) -> ControlReply {
-    let stopper = ControlClient.Stopper()
-    let early = request.command == "record" ? stopsEarly(stopper) : []
-    defer { withExtendedLifetime(early) {} }
+    let signals = request.command == "record" ? RecordingSignals() : nil
+    defer { withExtendedLifetime(signals) {} }
+    if let signals, let app = try? ControlClient.send(ControlRequest(command: "version"), timeout: 3, quiet: nil) {
+      if app.features?.contains("record-stop-line") == true { signals.stopIsRead(here: false) }
+      warnIfOtherCopy(app)
+    }
     do {
-      if let reply = try ControlClient.send(request, timeout: answerTime(request), stopper: stopper) {
+      if let reply = try ControlClient.send(request, timeout: answerTime(request), stopper: signals?.stopper) {
         // The app quitting as it answered (a program's window closing, say): its failure isn't the analyzer's. Once
         // it's gone, asked here instead.
         let quitting =
@@ -1256,35 +1250,21 @@ enum CommandLineTool {
     }
     // Control-C or kill: stop waiting, let go of the analyzer properly, then exit (a recording: stopped and saved).
     let interrupted = Flag()
-    let signals = !early.isEmpty ? [] : [SIGINT, SIGTERM, SIGHUP].map { number -> DispatchSourceSignal in
+    let others = signals != nil ? [] : [SIGINT, SIGTERM, SIGHUP].map { number -> DispatchSourceSignal in
       signal(number, SIG_IGN)
       let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
       source.setEventHandler { interrupted.set() }
       source.resume()
       return source
     }
+    signals?.stopIsRead(here: true)
     session.start()
-    let reply = automation.handle(stoppable: request, cancelled: { interrupted.isSet }, stopped: { stopper.stopped })
+    let reply = automation.handle(
+      stoppable: request, cancelled: { interrupted.isSet || signals?.saveNow.isSet == true },
+      stopped: { signals?.stopper.stopped == true })
     session.stop()
-    withExtendedLifetime(signals) {}
+    withExtendedLifetime(others) {}
     return reply
-  }
-
-  /// A recording's signals (Control-C, SIGTERM, SIGHUP): the first stops it and saves it (`stopper`), a second quits at
-  /// once. The signals' sources, to keep while it records.
-  static func stopsEarly(_ stopper: ControlClient.Stopper) -> [DispatchSourceSignal] {
-    [SIGINT, SIGTERM, SIGHUP].map { number -> DispatchSourceSignal in
-      signal(number, SIG_IGN)
-      let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
-      source.setEventHandler {
-        if stopper.stopped { exit(128 + number) }  // a second: at once
-        stopper.stop()
-        let words = "tinysa-screen: stopping and saving (Control-C again to quit at once)\n"
-        FileHandle.standardError.write(Data(words.utf8))
-      }
-      source.resume()
-      return source
-    }
   }
 
   static func describe(_ reply: ControlReply, command: String) -> String {
@@ -1577,6 +1557,75 @@ final class Flag: @unchecked Sendable {
     lock.lock()
     value = true
     lock.unlock()
+  }
+}
+
+/// A recording's signals (Control-C, SIGTERM, SIGHUP), one after another, once where it runs reads its stop (an app
+/// with `record-stop-line`, or the command line's own session, `here`): the first stops it and saves it, its span put
+/// back; through the app a second quits at once (the app still saves it); here a second saves it at once, without
+/// waiting for the screen's labels, and a third quits. Where the stop isn't read (an app before it), the first quits at
+/// once, as it always did.
+final class RecordingSignals: @unchecked Sendable {
+  /// What the first asks: the stop on the request's connection, or read by the recording's own loop.
+  let stopper = ControlClient.Stopper()
+  /// What the second asks here: the wait for the screen's labels cut short, the GIF saved now.
+  let saveNow = Flag()
+  private let lock = NSLock()
+  private var count = 0
+  private var read = false
+  private var here = false
+  private var sources: [DispatchSourceSignal] = []
+
+  /// What a signal does.
+  enum Step: Equatable { case stop, saveNow, quit }
+
+  init() {
+    sources = [SIGINT, SIGTERM, SIGHUP].map { number -> DispatchSourceSignal in
+      signal(number, SIG_IGN)
+      let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+      source.setEventHandler { [weak self] in self?.signalled(number) }
+      source.resume()
+      return source
+    }
+  }
+
+  /// Where the recording runs, once known: whether here, and that it reads the stop.
+  func stopIsRead(here: Bool) {
+    lock.lock()
+    read = true
+    self.here = here
+    lock.unlock()
+  }
+
+  /// The `count`th signal's step (from 1).
+  static func step(_ count: Int, read: Bool, here: Bool) -> Step {
+    guard read else { return .quit }
+    switch count {
+    case 1: return .stop
+    case 2 where here: return .saveNow
+    default: return .quit
+    }
+  }
+
+  private func signalled(_ number: Int32) {
+    lock.lock()
+    count += 1
+    let (count, read, here) = (count, read, here)
+    lock.unlock()
+    func say(_ words: String) { FileHandle.standardError.write(Data("tinysa-screen: \(words)\n".utf8)) }
+    switch Self.step(count, read: read, here: here) {
+    case .stop:
+      stopper.stop()
+      say(
+        here
+          ? "stopping and saving (Control-C again to save without waiting for the screen's labels)"
+          : "stopping and saving (Control-C again to quit at once)")
+    case .saveNow:
+      saveNow.set()
+      say("saving now, without waiting for the screen's labels (Control-C again to quit at once)")
+    case .quit:
+      exit(128 + number)
+    }
   }
 }
 

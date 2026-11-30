@@ -106,6 +106,16 @@ final class CommandLineTests: XCTestCase {
     XCTAssertNil(CommandLineTool.appVersion(from: refused) { _ in nil }, "no app answers")
   }
 
+  /// A recording's Control-C, one after another: the first stops it and saves it where the stop is read; through the
+  /// app a second quits (the app still saves it), with the window closed a second saves it without waiting for the
+  /// labels and a third quits; where the stop isn't read (an app before 1.6.0), the first quits, as it always did.
+  func testARecordingsControlCs() {
+    typealias Signals = RecordingSignals
+    XCTAssertEqual((1...3).map { Signals.step($0, read: true, here: false) }, [.stop, .quit, .quit], "the app's")
+    XCTAssertEqual((1...3).map { Signals.step($0, read: true, here: true) }, [.stop, .saveNow, .quit], "here")
+    XCTAssertEqual(Signals.step(1, read: false, here: false), .quit, "an app that doesn't read the stop")
+  }
+
   /// A word that can't be a command alone ("1", "off") is a command's arguments given unquoted: refused for on-end as
   /// for send.
   func testEndCommandsAreQuotedAsSendsAre() {

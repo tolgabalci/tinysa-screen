@@ -61,7 +61,7 @@ eval "$(tinysa-screen completions zsh)"
 
 | Command | What it does |
 | --- | --- |
-| `record [--seconds N \| --until-stopped]` | Records the screen from now as an animated GIF: for N seconds, or until Control-C. A first Control-C stops and saves it. A second quits at once: the open app still saves the GIF (and puts the span back), but with the window closed the GIF is lost, and a span of its own may stay set. With `--start F --stop F` it sweeps that span while recording (it needs its seconds then), and puts the analyzer's span back after, a first Control-C too. |
+| `record [--seconds N \| --until-stopped]` | Records the screen from now as an animated GIF: for N seconds, or until Control-C. A first Control-C stops and saves it. Through the open app a second quits at once, the app still saving the GIF and putting the span back; with the window closed a second saves it at once, without waiting for the screen's labels (its peaks may then lack their numbers), and a third quits. With `--start F --stop F` it sweeps that span while recording (it needs its seconds then), and puts the analyzer's span back after, a first Control-C too (an app before 1.6.0 doesn't read that stop: there the first quits, and the GIF is lost). |
 | `record-start [--id ID]` | Starts a recording that runs until `record-stop` with its id: through the open app, or in a session. |
 | `record-stop --id ID` | Stops it: the GIF saved, and every peak it held listed. |
 | `clear-peaks --id ID` | Clears a recording's held peaks now: they're held afresh from here (in a session, all the session's without `--id`). |
@@ -399,6 +399,7 @@ version, so a program looks for the one it needs rather than a version number. W
 | `live-reads-unechoed` | a read over the live screen takes its reply without the echo the analyzer drops while it draws, and the first read after the live screen comes back (after a screenshot, say) is of a new whole sweep |
 | `send-values` | `send`'s replies to `data`, `frequencies` and `scan` list their numbers (`values`; `columns` for `scan`) |
 | `sweeps-dropped` | sweeps a session's program doesn't take in time are dropped only past ten minutes' worth, and said (`sweeps.dropped`) |
+| `record-stop-line` | a `record` stops early when the line `stop` comes on its connection: its GIF saved, its span put back, its reply saying where it stopped |
 
 ## The control socket
 
