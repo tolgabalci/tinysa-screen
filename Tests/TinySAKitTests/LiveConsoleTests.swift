@@ -38,6 +38,37 @@ final class LiveConsoleTests: XCTestCase {
     XCTAssertFalse(bursts.endless(now: at(3.5)))
   }
 
+  /// A drawing paused in the middle (the Mac held up reading, the analyzer waiting on USB) and gone on: the same
+  /// drawing, opened again, counted once and timed from its start to its real end; the time from the sweep before it
+  /// as it was. A region that doesn't continue it (a new sweep's) after a pause is a new drawing, as ever.
+  func testADrawingPausedInTheMiddleStaysOne() {
+    var bursts = Bursts()
+    bursts.region(at: at(0))
+    bursts.region(at: at(0.02))
+    bursts.tick(at(0.2))  // a sweep before
+    bursts.region(at: at(0.8))
+    bursts.region(at: at(0.82))
+    bursts.tick(at(0.95))  // paused: over, as far as the regions say
+    XCTAssertEqual(bursts.count, 2)
+    XCTAssertEqual(bursts.sweepTime ?? 0, 0.8, accuracy: 0.001)
+    bursts.region(at: at(1.2), continuing: true)  // 0.38 s later: its rest
+    bursts.region(at: at(1.22))
+    XCTAssertTrue(bursts.drawing)
+    XCTAssertEqual(bursts.count, 1, "opened again: the one being drawn")
+    XCTAssertEqual(bursts.started, 2, "the same drawing's number")
+    XCTAssertEqual(bursts.drawingSince, at(0.8), "from its own start")
+    bursts.tick(at(1.4))
+    XCTAssertEqual(bursts.count, 2, "counted once")
+    XCTAssertEqual(bursts.last, Bursts.Burst(start: at(0.8), end: at(1.22)))
+    XCTAssertEqual(bursts.before?.start, at(0))
+    XCTAssertEqual(bursts.sweepTime ?? 0, 0.8, accuracy: 0.001, "the time from the sweep before as it was")
+    bursts.region(at: at(1.9), continuing: false)  // the next sweep's drawing
+    XCTAssertEqual(bursts.started, 3)
+    bursts.region(at: at(1.95), continuing: true)  // still open: just goes on
+    XCTAssertEqual(bursts.started, 3)
+    XCTAssertEqual(bursts.drawingSince, at(1.9))
+  }
+
   /// How long a sweep takes, as drawn: the shortest time from one to the next, one with the live screen off between
   /// them longer. No sweep drawn for three sweeps' time (3 s at least) is an analyzer not sweeping, waiting from when
   /// it was asked; 5 s before how long a sweep takes is known.

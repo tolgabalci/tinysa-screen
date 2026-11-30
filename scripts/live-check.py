@@ -178,9 +178,10 @@ def sweep_time(standin: StandIn) -> float:
 
 
 def read_pairs(s: tinysa_screen.Session, count: int, sweep: float | None = None, label: str = '',
-               late: int = 1) -> list[dict]:
+               late: int = 1, standin: 'StandIn | None' = None) -> list[dict]:
     """`waitscan 1` + `data 2` as one job, `count` times, each checked as it comes back: the reading stops at the
-    first job over 3 sweeps (`late` drawings later allowed), or step between reads over 1.5 sweeps (`late` too)."""
+    first job over 3 sweeps (`late` drawings later allowed), or step between reads over 1.5 sweeps (`late` too). A
+    drawing the stand-in held up meanwhile (`--stall-every`) makes its sweep that much longer: allowed for."""
     reads = []
     for _ in range(count):
         asked = time.time()
@@ -191,7 +192,11 @@ def read_pairs(s: tinysa_screen.Session, count: int, sweep: float | None = None,
         if sweep is None:
             continue
         step = data['t1'] - reads[-2]['data']['t1'] if len(reads) > 1 else None
-        if took > 3 * sweep * late or (step is not None and step > 1.5 * sweep * late):
+        held = 0.0
+        if standin is not None and step is not None:
+            held = sum(e['seconds'] for e in standin.entries(reads[-2]['data']['t1'] - 0.05)
+                       if e.get('event') == 'stall' and e['t'] <= data['t1'])
+        if took > 3 * sweep * late + held or (step is not None and step > 1.5 * sweep * late + held):
             check(f'{label}: read {len(reads)} in time', False,
                   f'the job took {took:.2f} s, the step from the read before {step if step is None else round(step, 2)}'
                   f' s, a sweep {sweep:.2f} s: reading stopped')
@@ -255,9 +260,10 @@ def main() -> None:
     parser.add_argument('--shred-echo', action='store_true', help='--echo pieces')
     parser.add_argument('--gif-starts', type=int, default=30,
                         help='the RFID recorder\'s GIF start (the quiet bracket) this many times, each with reads')
-    parser.add_argument('--drawing', type=int, default=165_000,
-                        help='bytes a sweep\'s drawing (the bench\'s, with the waterfall: about 165 KB)')
     parser.add_argument('--rate', type=int, default=600_000, help='bytes a second (the bench\'s USB: about 600 KB)')
+    parser.add_argument('--stall-every', type=int, default=0,
+                        help='the stand-in holds up every Nth sweep\'s drawing half way, 0.2, 0.3 or 0.45 s in turn (as '
+                             'the analyzer waits on USB while the Mac doesn\'t read): each must stay one drawing')
     parser.add_argument('--resume-redraw', default='25000,150000',
                         help='bytes of its waterfall the stand-in redraws as `menu 1` resumes it, in turn (the bench\'s: '
                              'over by the time the live screen came on after most GIF starts, the rest of 25 to 36 KB '
@@ -317,7 +323,8 @@ def run(args, folder: str) -> None:
     # true); then a GIF recording and the live reads.
     os.makedirs(os.path.join(folder, 'a'))
     a = StandIn(os.path.join(folder, 'a'), '--echo', 'pieces' if args.shred_echo else args.echo,
-                '--burst', str(args.drawing), '--rate', str(args.rate), '--resume-redraw', args.resume_redraw)
+                '--whole-sweeps', '--rate', str(args.rate), '--resume-redraw', args.resume_redraw,
+                '--stall-every', str(args.stall_every))
     s = open_session(a, os.path.join(folder, 'home-a'), hold=True,
                      **({'TINYSA_SCREEN_BYTE_LOG': args.byte_log} if args.byte_log else {}))
     os.environ.pop('TINYSA_SCREEN_BYTE_LOG', None)
@@ -351,7 +358,7 @@ def run(args, folder: str) -> None:
 
     asker = threading.Thread(target=ask_peaks)
     asker.start()
-    reads = read_pairs(s, args.reads, sweep, 'bench order')
+    reads = read_pairs(s, args.reads, sweep, 'bench order', standin=a)
     made = s.record_stop(recording)  # as the bench script stops it: right after its reads
     asker.join(30)
     peaks = beside.get('reply') or {}
@@ -388,7 +395,7 @@ def run(args, folder: str) -> None:
     s.clear_peaks()
     second = s.record_start(os.path.join(folder, 'recorder.gif'), id='r')
     since = time.time()
-    reads = read_pairs(s, 20, sweep, 'recorder order')
+    reads = read_pairs(s, 20, sweep, 'recorder order', standin=a)
     judge_reads(a, reads, since, {1}, 'recorder order')
     made = s.record_stop(second)
     check('recorder order: its peaks from the reads, each sweep it shows read', made.get('from') == 'data'

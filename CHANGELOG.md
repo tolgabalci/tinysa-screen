@@ -58,7 +58,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   busy) gets it when there's time left to send it with the drawing (feature `first-sweep-read`).
 - A recording's and `peaks`' peaks come from the reads only when each sweep they show was read, counted sweep by
   sweep. Otherwise they're the screen's, and `unread` says how many weren't read (feature `data-peaks-exact`). A
-  sweep's times are when its regions came, not when a busy Mac parsed them.
+  sweep's times are when its regions came, not when a busy Mac parsed them, and a sweep's drawing the Mac paused
+  reading in the middle is still one drawing, not two sweeps.
 - `tinysa-screen mcp` is an MCP server for AI agents: status, screenshots, the span, peaks, recordings, sweeps, and
   (when allowed) console commands and a hold, each through the app, the person first. A change waits 30 s at most
   while the person keeps the analyzer, then fails (`held`); a hold is let go at once when the person asks for the

@@ -1691,6 +1691,8 @@ public final class Automation: @unchecked Sendable {
     cancelled: () -> Bool = { false }
   ) -> ControlReply {
     if let token = recording.token { session.removeFrameHandler(token) }
+    // A read on its way of a sweep it shows (its drawing held up a moment) comes in before its levels are taken.
+    if recording.levelsToken != nil { session.waitForReadsInFlight() }
     if let token = recording.levelsToken { session.removeLevelsHandler(token) }
     let sweeps = session.sweepsSeen - recording.sweepsAtStart
     let ended = session.recorder.end(recording.frames, at: time)
@@ -2108,6 +2110,7 @@ public final class Automation: @unchecked Sendable {
       Thread.sleep(forTimeInterval: min(0.1, max(0, end.timeIntervalSinceNow)))
     }
     session.removeFrameHandler(token)
+    session.waitForReadsInFlight()  // a read on its way of a sweep drawn over the seconds: its levels too
     session.removeLevelsHandler(levelsToken)
     let read = levels.current
     let sweeps = session.sweepsSeen - sweepsAtStart

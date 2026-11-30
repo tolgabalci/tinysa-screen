@@ -85,6 +85,13 @@ def main() -> None:
     parser.add_argument('--measure', type=float, default=0.5)
     parser.add_argument('--rate', type=float, default=150_000)
     parser.add_argument('--burst', type=int, default=30_000, help='bytes a sweep draws')
+    parser.add_argument('--stall-every', type=int, default=0,
+                        help='every Nth sweep, its drawing held up half way (as when the Mac stops reading a while and '
+                             'the analyzer waits on USB): for the --stalls seconds, in turn')
+    parser.add_argument('--stalls', default='0.2,0.3,0.45')
+    parser.add_argument('--whole-sweeps', action='store_true',
+                        help='each sweep drawn as the recording\'s own, from the graph\'s first cell (30, 0) as the '
+                             'analyzer does (146 to 184 KB), instead of --burst bytes of it')
     parser.add_argument('--stale-every', type=int, default=0)
     parser.add_argument('--echo', choices=('dropped', 'whole', 'pieces'), default='dropped')
     parser.add_argument('--shred-echo', action='store_true', help='--echo pieces')
@@ -99,7 +106,17 @@ def main() -> None:
     recorded = zlib.decompress(open(os.path.join(fixtures, 'stream.bin.deflate'), 'rb').read(), -15)
     graph = [r for x, w, r in regions(recorded) if x + w > 60 and len(r) > 64]
     drawings, burst, total = [], [], 0
-    for region in graph:  # each sweep's drawing: the recording's next part, in turn
+    if args.whole_sweeps:
+        # The recording's own sweeps: each begins with the graph's first cell, a bulk at (30, 0).
+        for region in graph:
+            if region[:4] == b'bulk' and struct.unpack('<hh', region[6:10]) == (30, 0) and burst:
+                drawings.append(b''.join(burst))
+                burst = []
+            burst.append(region)
+        drawings.append(b''.join(burst))
+        drawings = drawings[:8]
+        burst = []
+    for region in graph if not drawings else []:  # each sweep's drawing: the recording's next part, in turn
         burst.append(region)
         total += len(region)
         if total >= args.burst:
@@ -371,6 +388,12 @@ def main() -> None:
                 state['draw'] = block[PTY_BUFFER:]
             note(event='sweep', n=state['sweep'], measured_from=round(state['measure_from'], 4),
                  drawn_from=round(now, 4), stale=stale)
+            state.pop('stall_at', None)
+            state.pop('stalled_until', None)
+            if args.stall_every and state['stream'] and state['sweep'] % args.stall_every == 0:
+                stalls = [float(x) for x in args.stalls.split(',') if x]
+                state['stall_at'] = len(drawing) // 2  # bytes into the drawing
+                state['stall_for'] = stalls[(state['sweep'] // args.stall_every) % len(stalls)]
             if state['waitscan'] > 0:
                 state['waitscan'] -= 1
                 if state['waitscan'] == 0:
@@ -378,6 +401,17 @@ def main() -> None:
                     write(b'ch> ')  # waitscan's prompt, as the shell polls (drawing or not)
         if state['mode'] in ('drawing', 'redrawing', 'resume-redraw'):
             budget = int((now - last) * args.rate)
+            # A drawing held up half way, nothing sent for a while (as the analyzer waits on USB for the Mac).
+            if state.get('stall_at') is not None and state['mode'] == 'drawing' and state['draw'] \
+                    and len(state['drawing_now']) - len(state['draw']) >= state['stall_at']:
+                if 'stalled_until' not in state:
+                    state['stalled_until'] = now + state['stall_for']
+                    note(event='stall', n=state['sweep'], seconds=state['stall_for'],
+                         bytes_in=len(state['drawing_now']) - len(state['draw']))
+                if now < state['stalled_until']:
+                    budget = 0
+                else:
+                    del state['stall_at'], state['stalled_until']
             if state['draw'] and budget > 0 and len(out) < PTY_BUFFER:
                 chunk, state['draw'] = state['draw'][:budget], state['draw'][budget:]
                 write(chunk)

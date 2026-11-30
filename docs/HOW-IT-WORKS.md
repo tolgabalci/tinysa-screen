@@ -162,7 +162,13 @@ reply would be lost among the regions.
 **Over the live screen.** A job that only reads goes with the live screen on and the analyzer sweeping, so the window
 and its GIFs keep every sweep. A sweep shows as a burst of regions over the graph, milliseconds apart, then a quiet
 of half a second or so while the analyzer measures the next. Regions left of the graph (the battery, the clock) don't
-count. Commands go two ways in firmware v1.4-333 (commit 347a1df):
+count. A tinySA draws each sweep from the graph's first cell (on a tinySA Ultra the cell at (30, 0), in 186 of 186
+drawings on the bench), and a new sweep can't begin before it has been measured: so when the regions pause for 0.1 s
+or more but less than 0.9 of a measuring (as the last four gaps between drawings say), and the next region isn't that
+first cell, it's the same drawing still; after a longer pause too (5 s at most), while the drawing is under three
+quarters of a whole one (the first sweep after the live screen came back against its own whole size). That's the Mac held up reading the stream (busy), the analyzer waiting on USB
+meanwhile: under 8 busy loops the pauses inside a drawing were up to 0.48 s. Commands go two ways in firmware
+v1.4-333 (commit 347a1df):
 - **Shell commands** (`status`, `marker`, `frequencies`, `version`) are answered at once by the shell thread, which
   outranks the drawing. They're sent in the quiet between drawings, so their reply never comes among the regions.
 - **Sweep-thread commands** (`data`, `vbat`, a setting read back) set a flag that breaks off the sweep then running
@@ -181,7 +187,7 @@ count. Commands go two ways in firmware v1.4-333 (commit 347a1df):
   `t0` and `t1` are that sweep's own, from when it began (the drawing before it ended) to when it ended (its drawing
   began). When the read went with a later drawing, the times are that sweep's. These times are when the regions came,
   not when the Mac got round to them: with bytes already waiting behind a region (the Mac busy for a moment), it came
-  that many bytes earlier at the rate the analyzer sends, as the latest drawings say.
+  that many bytes earlier at the rate the analyzer sends, as the latest drawings with no pause inside say.
 - A whole capture (`capture rle`) goes the same way, as a sweep's drawing begins. The analyzer runs it in its sweep
   thread: sent while a sweep is measured, it would break that sweep off, the sweep's first points already in the traces
   (a max hold's among them) and in no read. Sent as a drawing begins, it runs after that drawing, before the next
@@ -195,16 +201,18 @@ count. Commands go two ways in firmware v1.4-333 (commit 347a1df):
   under 64 pixels doesn't begin the first one. When the sweep's start was under 2 s before, the first drawing after
   `refresh on` is that sweep's own if it begins most of a sweep's measuring later (0.8 of it, as the last four gaps from
   a drawing's end to the next one's start say): a read due goes with it too, so the first sweep after a `menu 1` that
-  resumed the analyzer is read. When the live screen came back in the middle of that sweep's drawing, only its rest
-  is seen: a read's `t1` is when it began, worked out from the bytes of it not seen at the rate the analyzer sends
-  (and how big that first drawing was the last time it was seen whole), its `t0` a measuring before that. One that begins sooner is what the analyzer redraws as it resumes: on a tinySA Ultra
-  with firmware v1.4-333 and the waterfall on, the rest of the waterfall (25 to 36 KB) came 6 to 9 ms after a `refresh
-  on` sent during it, and the first sweep's own drawing (the whole graph, 287 KB) 0.75 to 0.86 s after `menu 1`, 0.6 s
-  measured. That redraw isn't counted as a sweep, and the next sweep began as it ended. Otherwise the first drawing
-  carries no read or capture, and its size isn't counted among the drawings': it can be the rest of a drawing under
-  way. Under 1 KB, it isn't counted as a sweep and its end isn't taken for a sweep's start. The measuring time is
-  learned afresh after a setting that may change it (a span, RBW, a sweep time, a menu other than `menu 1`). With no
-  drawing in time (the analyzer paused), a capture goes the paused way: there's no sweep under way to cut then.
+  resumed the analyzer is read. When the live screen came back in the middle of that sweep's drawing (its regions at
+  once after `refresh on`, and not from the graph's first cell, where a drawing seen from its start begins), only its
+  rest is seen: a read's `t1` is when it began, worked out from the bytes of it not seen at the rate the analyzer sends
+  (and how big that first drawing was the last time it was seen whole), its `t0` a measuring before that. One that
+  begins sooner is what the analyzer redraws as it resumes: on a tinySA Ultra with firmware v1.4-333 and the waterfall
+  on, the rest of the waterfall (25 to 36 KB) came 6 to 9 ms after a `refresh on` sent during it, and the first sweep's
+  own drawing (the whole graph, 287 KB) 0.75 to 0.86 s after `menu 1`, 0.6 s measured. That redraw isn't counted as a
+  sweep, and the next sweep began as it ended. Otherwise the first drawing carries no read or capture, and its size
+  isn't counted among the drawings': it can be the rest of a drawing under way. Under 1 KB, it isn't counted as a sweep
+  and its end isn't taken for a sweep's start. The measuring time is learned afresh after a setting that may change it
+  (a span other than the one set already, RBW, a sweep time, a menu other than `menu 1`). With no drawing in time (the analyzer paused), a capture goes
+  the paused way: there's no sweep under way to cut then.
 - With the live screen off for a holder (`picture`), a picture comes after each sweep the holder runs, as that sweep
   ends (the analyzer paused then). A picture each so many seconds, asked for with `every`, breaks off the sweep under
   way when the analyzer sweeps: with no live screen, a sweep's end can't be waited for. Connecting takes one capture

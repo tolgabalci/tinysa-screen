@@ -35,6 +35,26 @@ public struct Bursts: Equatable, Sendable {
     current = Burst(start: time, end: time)
   }
 
+  /// A region of the graph drawn at `time` that continues the drawing before (`continuing`: too soon after it for a
+  /// sweep to have been measured, and not where a sweep's drawing begins): it's that drawing's, though a pause closed it
+  /// a moment ago (the Mac held up reading the stream, the analyzer waiting on USB meanwhile). The burst opens again,
+  /// counted and timed as if it had never closed.
+  public mutating func region(at time: Date, continuing: Bool) {
+    guard continuing else { return region(at: time) }
+    if var burst = current {
+      burst.end = time
+      current = burst
+      return
+    }
+    guard var burst = last else { return region(at: time) }
+    if before != nil, !intervals.isEmpty { intervals.removeLast() }  // the time from the one before it, taken back
+    last = before
+    before = nil
+    count -= 1
+    burst.end = time
+    current = burst
+  }
+
   /// Time going by: a burst with no region for `gap` is over.
   public mutating func tick(_ now: Date) {
     if let burst = current, now.timeIntervalSince(burst.end) >= Self.gap { close() }
