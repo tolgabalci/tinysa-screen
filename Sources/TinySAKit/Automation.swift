@@ -692,6 +692,8 @@ public final class Automation: @unchecked Sendable {
 
   /// Programs' recordings running, by their session's key and id (`ProgramRecording.key`).
   private var programRecordings: [String: ProgramRecording] = [:]
+  /// Sessions closed (or closing): a recording of one that began just as it closed isn't left running.
+  private var closedSessions = Set<UUID>()
   /// As long as a recording may run: for ever, near enough.
   private static let unlimited: TimeInterval = 10 * 365 * 24 * 3600
 
@@ -933,6 +935,7 @@ public final class Automation: @unchecked Sendable {
   @discardableResult
   public func closeSession(_ id: UUID, quickly: Bool) -> (files: [String], onEnd: [String]) {
     let running = lock.locked { () -> [ProgramRecording] in
+      closedSessions.insert(id)  // in the same step: a recording of it beginning now isn't added after this
       let mine = programRecordings.values.filter { $0.session == id }
       for recording in mine { programRecordings[recording.key] = nil }
       return mine
@@ -1483,7 +1486,16 @@ public final class Automation: @unchecked Sendable {
     if clash { return .failure("A recording \(id), or one to \(output.path), is running already", code: .usage) }
     if let failure = waitForPicture(cancelled: cancelled) { return failure }
     let recording = begin(request, id: id, output: output, seconds: nil)
-    lock.locked { programRecordings[recording.key] = recording }
+    // Its session closed while it began (the program gone meanwhile): let go, not left running until the app quits.
+    let added = lock.locked { () -> Bool in
+      if let scope, closedSessions.contains(scope) { return false }
+      programRecordings[recording.key] = recording
+      return true
+    }
+    guard added else {
+      discard(recording)
+      return .failure("The session ended as the recording began: nothing recorded", code: .cancelled)
+    }
     var reply = ControlReply(ok: true)
     reply.id = id
     reply.file = output.path

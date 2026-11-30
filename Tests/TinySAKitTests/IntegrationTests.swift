@@ -1164,6 +1164,37 @@ final class IntegrationTests: XCTestCase {
     XCTAssertTrue(byHand.notes?.contains { $0.hasPrefix("Stopped at") } == true, "\(byHand.notes ?? [])")
   }
 
+  /// A recording that begins just as its session closes (the program gone while its `record-start` waited for the
+  /// first picture) is let go at once, not left running until the app quits.
+  func testARecordingBegunAsItsSessionClosesIsLetGo() throws {
+    try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)
+    let other = try otherProcess()
+    try #"{"state": "holding", "pid": \#(other.processIdentifier), "name": "Monitor"}"#
+      .write(to: Integration.stateFile, atomically: true, encoding: .utf8)
+    let session = Session()  // no picture yet: a record-start waits for one
+    session.start()
+    defer { session.stop() }
+    let automation = Automation(session: session, isApp: false, version: "test")
+    let id = automation.openLocalSession(name: "record.py", pid: getpid(), purpose: nil, hold: false)
+    var start = ControlRequest(command: "record-start", output: home.appendingPathComponent("late.gif").path)
+    start.session = id
+    start.id = "late"
+    let replied = DispatchSemaphore(value: 0)
+    let reply = Locked<ControlReply?>(nil)
+    DispatchQueue.global().async {
+      reply.value = automation.handle(start)
+      replied.signal()
+    }
+    Thread.sleep(forTimeInterval: 0.5)  // waiting for its first picture
+    automation.closeLocalSession(id)
+    try show("screen-915-burst.png")  // the picture comes: it begins, its session closed meanwhile
+    keepFeeding()
+    XCTAssertEqual(replied.wait(timeout: .now() + 20), .success)
+    XCTAssertEqual(reply.value?.ok, false, reply.value?.error ?? "")
+    XCTAssertEqual(reply.value?.code, "cancelled")
+    XCTAssertEqual(session.recorder.recordingCount, 0, "none left running")
+  }
+
   /// A recording a session started is saved when the session ends.
   func testASessionsRecordingIsSavedWhenItEnds() throws {
     try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)
