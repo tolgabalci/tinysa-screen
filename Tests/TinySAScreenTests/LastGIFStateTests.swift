@@ -62,3 +62,16 @@ final class LastGIFStateTests: XCTestCase {
     XCTAssertEqual(state.shown, .link(first))
   }
 }
+
+/// The editor's note under Peak hold time: the hold counts the recording's time, so a GIF played faster shows each peak
+/// that many times shorter.
+final class HoldOnScreenTests: XCTestCase {
+  func testTheNoteSaysHowLongAPeakStaysOnScreen() {
+    XCTAssertEqual(RecordingEditor.holdOnScreen(seconds: 30, speed: 20), "At 20×, a peak stays 1.5 s on screen")
+    XCTAssertEqual(RecordingEditor.holdOnScreen(seconds: 10, speed: 20), "At 20×, a peak stays 0.5 s on screen")
+    XCTAssertEqual(RecordingEditor.holdOnScreen(seconds: 60, speed: 2), "At 2×, a peak stays 30 s on screen")
+    XCTAssertEqual(RecordingEditor.holdOnScreen(seconds: 300, speed: 3), "At 3×, a peak stays 1:40 on screen")
+    XCTAssertNil(RecordingEditor.holdOnScreen(seconds: 30, speed: 1), "at 1× the hold is as long on screen")
+    XCTAssertNil(RecordingEditor.holdOnScreen(seconds: 0, speed: 20), "until cleared: no time to say")
+  }
+}

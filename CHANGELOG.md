@@ -16,6 +16,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   Date and Time on one line.
 - After Save (or Copy) in the editor, the toolbar says "Saving…" (or "Copying…") where its **Last recording** link is,
   until the GIF is written: the link opened the GIF before it meanwhile.
+- Under **Peak hold time**, for a GIF that plays faster than it happened, how long a peak stays on screen: the hold
+  counts the recording's time, the GIF's own clock, so at 20× a 30-second hold shows each peak for 1.5 seconds.
 
 ### For programs and scripts
 
@@ -36,8 +38,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ### For contributors
 
-- `scripts/live-check.py` has two more review cases: the session stopped while the stand-in's USB driver hands on what it
-  kept slowly (`--hide-backlog`), and the reading thread held up between deciding to send a read and writing it
+- `scripts/live-check.py` has two more review cases: the session stopped while the stand-in's USB driver hands on what
+  it kept slowly (`--hide-backlog`), and the reading thread held up between deciding to send a read and writing it
   (`TINYSA_SCREEN_LATE_SEND`, debug builds). The keypad picture's test allows for a slow first reading of the feed.
 - The editor demo (debug builds) can set the editor to given sizes and screenshot its window
   (`TINYSA_SCREEN_EDITOR_POSES`). It opens a window: never in a test.
