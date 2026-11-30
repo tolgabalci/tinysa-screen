@@ -55,13 +55,18 @@ session was, and how much the drawings stretched: the stand-in sends at its rate
 `--usb-buffer N` the stand-in keeps up to N bytes for a session that doesn't read, drawing on meanwhile, as the Mac's
 USB driver does, and `--session-stalls 0.15,0.25,0.35` stops the session's process now and then (SIGSTOP), as a Mac that
 doesn't run its reading thread: each GIF's `unread` is then checked against the stand-in's own count of the sweeps no
-read returned. At its end come the four cases a code review of 1.6.0 found, each on a stand-in of its own and each GIF's
-`unread` checked against the stand-in's count: the measuring halved mid-run (`--measure-change`), the reading held up
-0.3 s just after a parse mid-drawing inside a job (`TINYSA_SCREEN_HOLD_UP`, debug builds), a reply lost and one that
-isn't numbers with a recording ending meanwhile (`--lose-replies`, `--junk-replies`), and a keypad over the graph as the
-live screen starts (`--keypad`, SIGUSR2) with the session stopped long enough for two drawings to come back to back.
-Each GIF's unread sweeps are also matched one by one, by when each ended, against the session's own notice in the Mac's
-log. `--only-review-cases` runs them alone, `--review-case N` one of them, `--no-review-cases` leaves them out.
+read returned. At its end come the eight cases reviews and live checks of 1.6.0 found, each on a stand-in of its own and
+each GIF's `unread` checked against the stand-in's count: the measuring halved mid-run (`--measure-change`); the reading
+held up 0.3 s just after a parse mid-drawing inside a job (`TINYSA_SCREEN_HOLD_UP`, debug builds); a reply lost and one
+that isn't numbers with a recording ending meanwhile (`--lose-replies`, `--junk-replies`); a keypad over the graph as
+the live screen starts (`--keypad`, SIGUSR2) with the session stopped long enough for two drawings to come back to back;
+a recording begun while a sweep is drawn, by one program while another reads every sweep through a debug build's own
+session (`debug-host`), with a peak only that sweep has (`--peak-in-sweep`), and again with that drawing held up half
+way (`--stall-every`); the session stopped while the stand-in's USB driver hands on what it kept slowly
+(`--hide-backlog`); and the reading thread held up between deciding to send a read and writing it
+(`TINYSA_SCREEN_LATE_SEND`, debug builds). Each GIF's unread sweeps are also matched one by one, by when each ended,
+against the session's own notice in the Mac's log. `--only-review-cases` runs them alone, `--review-case N` one of them,
+`--no-review-cases` leaves them out.
 
 ## Layout
 
