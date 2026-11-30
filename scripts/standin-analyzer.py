@@ -29,6 +29,13 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
 - --stale-every N: every Nth sweep's drawing comes 4 KB at once, its first regions with more behind them, as a reader
   that fell behind finds a drawing (from the graph's first cell, as each sweep's); with TINYSA_SCREEN_STALE_BYTES
   lowered, a debug build takes that drawing for too late to send a read with.
+- --measure-change N:SECONDS: from sweep N on it measures SECONDS, as when the person sets another RBW at the analyzer
+  (no program's setting says so).
+- --lose-replies K,...: the Kth `data 2` it takes (counting from 1) gets no reply at all, as one lost among the regions;
+  --junk-replies K,...: one that isn't numbers. Each is logged with its mode, `lost` or `junk`: no level of that sweep
+  reached the program.
+- With a keypad open (SIGUSR2, or --keypad at its start), a capture is its screen with the keypad over the graph (the
+  raw screen, as firmware answers `capture rle` with more colours than it packs), the grid hidden.
 It closes its own end of the device once it's set up (so no program but the one checked has it open), writes the
 port's path to PORT_FILE, and logs a JSON line for each command it took, each cut and each sweep to LOG.
 
@@ -105,6 +112,10 @@ def main() -> None:
                         help='bytes of its waterfall it redraws as `menu 1` resumes it, before it sweeps, in turn '
                              '(25000,150000: one over before a `refresh on` soon after, one still going then); the '
                              'first sweep after it draws the whole graph, the same size each time')
+    parser.add_argument('--measure-change', default='', help='N:SECONDS: from sweep N on it measures SECONDS')
+    parser.add_argument('--lose-replies', default='', help='K,...: the Kth `data 2` gets no reply')
+    parser.add_argument('--junk-replies', default='', help='K,...: the Kth `data 2` gets a reply that isn\'t numbers')
+    parser.add_argument('--keypad', action='store_true', help='a keypad open at its start (SIGUSR2 closes it)')
     parser.add_argument('--redraw', choices=('every', 'alternate', 'never'), default='alternate',
                         help='the small redraw as the live screen comes on: after every `refresh on`, every other one '
                              '(the default: the bench showed it after some and not others), or never')
@@ -142,6 +153,15 @@ def main() -> None:
         return b'fill\r\n' + struct.pack('<hhhhH', x, y, 4, 4, colour & 0xFFFF) + b'ch> '
 
     capture = open(os.path.join(fixtures, 'capture-rle.bin'), 'rb').read()
+    # Its screen with a keypad open: dark, the keypad's keys over the whole graph, no grid (raw RGB565, high byte
+    # first, as firmware sends a screen it can't pack).
+    key, edge = struct.pack('>H', 0x18E3), struct.pack('>H', 0xFFFF)
+    keypad_screen = b''.join(
+        (edge if (x - 30) % 75 in (0, 1) or y % 50 in (0, 1) else key) if x >= 30 else b'\x00\x00'
+        for y in range(320) for x in range(480))
+    change = [float(x) for x in args.measure_change.split(':')] if args.measure_change else None
+    lose = {int(x) for x in args.lose_replies.split(',') if x}
+    junk = {int(x) for x in args.junk_replies.split(',') if x}
     replies = {name: open(os.path.join(fixtures, 'firmware-v1.4-333', name + '.txt'), 'rb').read().decode()
                for name in ('version', 'info', 'trace', 'sweeptime', 'rbw', 'attenuate', 'ext_gain', 'vbat',
                             'frequencies', 'marker')}
@@ -158,6 +178,7 @@ def main() -> None:
 
     now = time.time()
     state = {'stream': False, 'paused': False, 'completed': False, 'sweep': 0, 'mode': 'measuring', 'drawing_now': b'',
+             'keypad': args.keypad,
              'quiet_until': 0.0,
              'until': now + args.measure, 'measure_from': now, 'draw': b'', 'drawn_from': None, 'pending': [],
              'waitscan': 0, 'levels_from': None}
@@ -197,8 +218,16 @@ def main() -> None:
             levels[point] = f'{peak:.6e}'
         return '\r\n'.join(levels)
 
+    def measuring() -> float:
+        if change and state['sweep'] + 1 >= change[0]:
+            if not state.get('changed'):
+                state['changed'] = True
+                note(event='measure', seconds=change[1], from_sweep=state['sweep'] + 1)
+            return change[1]
+        return args.measure
+
     def measure(at: float) -> None:
-        state['mode'], state['until'], state['measure_from'] = 'measuring', at + args.measure, at
+        state['mode'], state['until'], state['measure_from'] = 'measuring', at + measuring(), at
 
     def pause_now(why: str) -> None:
         """Paused in the middle of a sweep (pause, menu 1, PAUSE on the screen): broken off, nothing drawn after."""
@@ -240,10 +269,22 @@ def main() -> None:
             state['redraw_after'] = True  # the drawing under way finished first, then the redraw
         note(event='sweeping', by=why, sweep=state['sweep'])
 
-    def run_sweep_thread(text: str) -> None:
+    def fate(text: str) -> str | None:
+        """For a `data 2` taken: lost or junk (--lose-replies, --junk-replies), counted from 1; else None."""
+        if text.split()[:2] != ['data', '2']:
+            return None
+        state['reads'] = state.get('reads', 0) + 1
+        return 'lost' if state['reads'] in lose else 'junk' if state['reads'] in junk else None
+
+    def run_sweep_thread(text: str, fated: str | None = None) -> None:
         words = text.split()
         word = words[0].lower()
         reply = ''
+        if fated == 'lost':
+            return  # no reply, no prompt: lost among the regions
+        if fated == 'junk':
+            write(b'-7.500000e+01\r\nbulk not a level\r\nch> ')
+            return
         if word == 'data':
             reply = data_reply()
         elif word == 'vbat':
@@ -265,7 +306,7 @@ def main() -> None:
                 else:
                     pause_now('menu 1')
         elif word == 'capture':
-            write(capture + b'ch> ')
+            write((keypad_screen if state.get('keypad') else capture) + b'ch> ')
             return
         write((reply + '\r\n' if reply else '').encode() + b'ch> ')
 
@@ -318,15 +359,16 @@ def main() -> None:
         # The sweep thread's: at once while paused; while measuring, the sweep cut; while drawing, after it.
         sweeping = not state['paused'] or state['waitscan'] > 0
         if not sweeping or state['mode'] in ('idle', 'redrawing'):
-            note(command=text, thread='sweep', mode='paused', sweep=state['sweep'])
-            run_sweep_thread(text)
+            fated = fate(text)
+            note(command=text, thread='sweep', mode=fated or 'paused', sweep=state['sweep'])
+            run_sweep_thread(text, fated)
         elif state['mode'] == 'measuring':
-            measured = min(1.0, (now - state['measure_from']) / args.measure)
+            measured = min(1.0, (now - state['measure_from']) / measuring())
             k = int(measured * POINTS)
             note(event='cut', command=text, sweep=state['sweep'] + 1, points=k, stream=state['stream'])
             state['levels_from'] = (k, state['sweep'] + 1) if k > 0 else None
             sent = len(out)
-            run_sweep_thread(text)
+            run_sweep_thread(text, fate(text))
             state['levels_from'] = None
             if state['mode'] == 'measuring':
                 measure(now + (len(out) - sent) / args.rate)  # started over once its reply is sent
@@ -447,8 +489,9 @@ def main() -> None:
                     note(event='drawn', n=state['sweep'], drawn_to=round(now, 4))
                 sent = len(out)
                 for text in state['pending']:
-                    note(command=text, thread='sweep', mode='after-drawing', sweep=state['sweep'])
-                    run_sweep_thread(text)
+                    fated = fate(text)
+                    note(command=text, thread='sweep', mode=fated or 'after-drawing', sweep=state['sweep'])
+                    run_sweep_thread(text, fated)
                 state['pending'] = []
                 if state['paused'] and state['waitscan'] == 0:
                     if state['completed'] and state['stream']:
@@ -462,10 +505,17 @@ def main() -> None:
         elif state['mode'] == 'idle' and (not state['paused'] or state['waitscan'] > 0):
             measure(now)
         last = now
+        # What it has kept for a reader that fell behind is there for it at once, as from the Mac's USB driver: the
+        # pseudo-terminal refilled the moment the reader makes room (5 ms at most a turn), so a reader reading on
+        # while its reads come back full (`SerialPort.readAll`) finds all of it, not a part.
+        flush_until = now + 0.005
         while out:
             try:
                 n = os.write(master, bytes(out[:4096]))
             except BlockingIOError:
+                if len(out) > PTY_BUFFER and time.time() < flush_until:
+                    select.select([], [master], [], 0.001)
+                    continue
                 break
             except OSError as error:
                 if error.errno != errno.EIO:

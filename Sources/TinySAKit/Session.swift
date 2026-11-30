@@ -2004,9 +2004,36 @@ public final class Session {
         watch.parsed()
         if dirty, Date().timeIntervalSince(lastFrame) >= 1.0 / 25 { publishFrame() }
         recordFrameWhenDrawn()
+        #if DEBUG
+          holdUpIfAsked()
+        #endif
       }
     }
   }
+
+  #if DEBUG
+    /// TINYSA_SCREEN_HOLD_UP="SECONDS,EVERY" (debug builds, for live-check.py): the reading thread held up SECONDS at
+    /// the end of a pass that parsed part of a drawing a read went with, on each drawing whose number EVERY divides: a
+    /// Mac that stops running it just then, the analyzer drawing on into its USB driver meanwhile, the rest read back
+    /// from that backlog after the next pass's tick.
+    private static let holdUp: (seconds: TimeInterval, every: Int)? = {
+      guard let text = ProcessInfo.processInfo.environment["TINYSA_SCREEN_HOLD_UP"] else { return nil }
+      let parts = text.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+      guard let seconds = parts.first, seconds > 0 else { return nil }
+      return (seconds, max(1, Int(parts.count > 1 ? parts[1] : 1)))
+    }()
+    private var heldUpDrawing = -1
+
+    private func holdUpIfAsked() {
+      guard let holdUp = Self.holdUp, bursts.drawing, let with = sentWith, with.sweep == bursts.started,
+        heldUpDrawing != bursts.started, bursts.started % holdUp.every == 0
+      else { return }
+      heldUpDrawing = bursts.started
+      Self.log.notice(
+        "held up \(holdUp.seconds, format: .fixed(precision: 2)) s in the middle of drawing \(self.bursts.started) (TINYSA_SCREEN_HOLD_UP)")
+      Thread.sleep(forTimeInterval: holdUp.seconds)
+    }
+  #endif
 
   /// The live screen on again from quiet: a whole capture first (`resumeStream`).
   private func goLive() throws {

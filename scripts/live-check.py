@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import os
 import shutil
 import signal
@@ -157,6 +158,49 @@ def check_unread_exact(label: str, standin: 'StandIn', reply: dict) -> None:
     check(f'{label}: unread {unread}, as the stand-in had it ({lo} to {hi}), peaks from {reply.get("from")}',
           lo <= unread <= hi and (reply.get('from') == 'data') == (unread == 0),
           json.dumps({k: reply.get(k) for k in ('from', 'unread', 't0', 't1')}))
+
+
+def unread_sweeps_said(gif: str, wait: float = 3.0) -> list[float] | None:
+    """When each sweep a GIF counted unread ended, as the session's notice in the Mac's log says it ("lost.gif: …
+    unread (#19 at 1796049322.468, …)"); [] when it counted none; None when no notice came."""
+    deadline = time.time() + wait
+    while time.time() < deadline:
+        shown = subprocess.run(
+            ['/usr/bin/log', 'show', '--last', '3m', '--style', 'compact', '--predicate',
+             'subsystem == "io.github.tolgabalci.tinysa-screen" AND category == "live console"'],
+            capture_output=True, text=True).stdout
+        lines = [line for line in shown.splitlines() if f'{gif}: ' in line and 'sweeps read' in line]
+        if lines:
+            return [float(t) for t in re.findall(r'#\d+ at (\d+\.\d+)', lines[-1])]
+        time.sleep(0.5)
+    return None
+
+
+def check_unread_sweeps(label: str, standin: 'StandIn', reply: dict, gif: str, edge: float = 0.15) -> None:
+    """Not just how many: the sweeps a GIF counted unread are those the stand-in had unread, each matched by when the
+    session says it ended: within its drawing (a drawing still under way as the GIF ended is dated by its start), 0.4 s
+    either way (drawings read from a backlog are timed from their bytes; sweeps come 0.75 s apart or more), one at a
+    time; one within `edge` of the GIF's start or end may be counted either way."""
+    said = unread_sweeps_said(gif)
+    if said is None:
+        check(f'{label}: the session said which sweeps it counted unread', False, f'no notice for {gif}')
+        return
+    log = standin.entries()
+    t0, t1 = reply.get('t0') or 0, reply.get('t1') or 0
+    read = {e['sweep'] for e in log if e.get('command') == 'data 2' and e.get('mode') in ('after-drawing', 'paused')}
+    drawn = {e['n']: e['drawn_from'] for e in log if e.get('event') == 'sweep'}
+    ended = {e['n']: e['drawn_to'] for e in log if e.get('event') == 'drawn'}
+    unread = sorted((drawn.get(n, end), end) for n, end in ended.items() if t0 - edge < end <= t1 + edge and n not in read)
+    left = list(said)
+    missing = []
+    for began, end in unread:
+        match = next((t for t in left if began - 0.4 <= t <= end + 0.4), None)
+        if match is not None:
+            left.remove(match)
+        elif t0 + edge < end <= t1 - edge:
+            missing.append(end)
+    check(f'{label}: the sweeps it counted unread are the stand-in\'s unread ones', not missing and not left,
+          f'said {[round(t - t0, 2) for t in said]} s into it, the stand-in\'s {[round(e - t0, 2) for _, e in unread]}')
 
 
 class SessionStalls:
@@ -356,6 +400,9 @@ def main() -> None:
                              'streamed after others)')
     parser.add_argument('--binary', help='another debug build of tinysa-screen (an optimized one, say)')
     parser.add_argument('--byte-log', help='the first session logs every byte to this file (TINYSA_SCREEN_BYTE_LOG)')
+    parser.add_argument('--no-review-cases', action='store_true', help='leave out the code review\'s four cases')
+    parser.add_argument('--only-review-cases', action='store_true', help='the code review\'s four cases alone')
+    parser.add_argument('--review-case', type=int, choices=(1, 2, 3, 4), help='of the four, this one alone')
     args = parser.parse_args()
     global binary
     if args.binary:
@@ -371,7 +418,10 @@ def main() -> None:
         sys.exit(f'a debug tinysa-screen is running already: nothing run\n' + '\n'.join(debug_processes()))
     folder = tempfile.mkdtemp(prefix='tsa-live-check-')
     try:
-        run(args, folder)
+        if not args.only_review_cases:
+            run(args, folder)
+        if not args.no_review_cases:
+            review_cases(args, folder)
     finally:
         stop_everything()
     left = debug_processes()
@@ -746,6 +796,186 @@ def run(args, folder: str) -> None:
     closed = s.close()
     check('late: the session ended', bool(closed) and closed.get('reason') == 'ended', str(closed))
 
+
+def review_cases(args, folder: str) -> None:
+    """The four cases a code review of 1.6.0's reading found (2026-11-30), each on a stand-in of its own, where build 207
+    said what the data didn't bear out: a recording's `unread` and `from`, and a read's times, against the stand-in's
+    own log.
+    1. The measuring time halves mid-run with no program's setting (the person sets a wider RBW at the analyzer): 207
+       took each drawing after it for one read back to back, a measuring early, and never learned the new time.
+    2. The Mac holds the reading thread up 0.3 s mid-drawing inside a job (TINYSA_SCREEN_HOLD_UP), the rest of the
+       drawing kept by its USB driver: 207's tick closed the drawing first, and the rest began a sweep that isn't one.
+    3. A read's reply lost, and one that isn't numbers, each sent again, a recording ending meanwhile: 207 counted those
+       sweeps as read, their levels never reaching the recording.
+    4. A keypad over the graph as the live screen starts (at connect, and at a restart after a hold), then the session
+       stopped 1.4 s three times, two drawings coming back to back: 207 lost the graph's left edge, so the second
+       drawing's first cell didn't begin a sweep, and two sweeps counted as one."""
+    rate = str(args.rate)
+    holds_up = b'TINYSA_SCREEN_HOLD_UP' in open(binary, 'rb').read()
+    # A session takes what `open_session` set in this process's environment: none of the phases' before these.
+    for name in ('TINYSA_SCREEN_STALE_BYTES', 'TINYSA_SCREEN_HOLD_UP', 'TINYSA_SCREEN_WINDOW_WORK',
+                 'TINYSA_SCREEN_SYNC_FRAMES', 'TINYSA_SCREEN_BYTE_LOG'):
+        os.environ.pop(name, None)
+
+    def wanted(n: int) -> bool:
+        return args.review_case in (None, n)
+
+    # 1. The measuring halves mid-run.
+    if wanted(1):
+        case_1(args, folder, rate)
+    if wanted(2):
+        case_2(args, folder, rate, holds_up)
+    if wanted(3):
+        case_3(args, folder, rate)
+    if wanted(4):
+        case_4(args, folder, rate)
+
+
+def case_1(args, folder: str, rate: str) -> None:
+    """The measuring halves mid-run, no program's setting saying so."""
+    os.makedirs(os.path.join(folder, 'r1'))
+    r1 = StandIn(os.path.join(folder, 'r1'), '--whole-sweeps', '--rate', rate, '--measure', '1.0',
+                 '--measure-change', '9:0.45')
+    s = open_session(r1, os.path.join(folder, 'home-r1'))
+    if not r1.wait_for(lambda e: e.get('event') == 'measure', 30):
+        check('case 1: the stand-in measured faster from sweep 9', False)
+    time.sleep(2.0)
+    since = time.time()
+    gif = s.record_start(os.path.join(folder, 'faster.gif'), id='faster')
+    reads = read_pairs(s, 12, sweep_time(r1), 'case 1, measuring halved', standin=r1)
+    made = s.record_stop(gif)
+    judge_reads(r1, reads, since, {1}, 'case 1, measuring halved')
+    check_unread_exact('case 1, measuring halved: its GIF', r1, made)
+    s.close()
+
+
+def case_2(args, folder: str, rate: str, holds_up: bool) -> None:
+    """A hold-up mid-drawing inside a job."""
+    if holds_up:
+        os.makedirs(os.path.join(folder, 'r2'))
+        r2 = StandIn(os.path.join(folder, 'r2'), '--whole-sweeps', '--rate', rate, '--usb-buffer', '400000')
+        s = open_session(r2, os.path.join(folder, 'home-r2'), TINYSA_SCREEN_HOLD_UP='0.3,2')
+        os.environ.pop('TINYSA_SCREEN_HOLD_UP', None)  # this session's alone
+        time.sleep(2.5)
+        since = time.time()
+        gif = s.record_start(os.path.join(folder, 'held.gif'), id='held')
+        reads = read_pairs(s, 12, sweep_time(r2), 'case 2, held up mid-drawing', standin=r2)
+        made = s.record_stop(gif)
+        judge_reads(r2, reads, since, {1}, 'case 2, held up mid-drawing')
+        check_unread_exact('case 2, held up mid-drawing: its GIF', r2, made)
+        check_unread_sweeps('case 2, held up mid-drawing', r2, made, 'held.gif')
+        s.close()
+    else:
+        check('case 2: a build with TINYSA_SCREEN_HOLD_UP, to hold the reading up mid-drawing', False,
+              f'{binary} has no such hook')
+
+
+def case_3(args, folder: str, rate: str) -> None:
+    # A lost reply and one that isn't numbers, each sent again, a recording ending meanwhile: each GIF begun with a
+    # read every sweep, and ended 0.3 s after that read's drawing (before the next sweep's), so that its one sweep
+    # unread is that one.
+    os.makedirs(os.path.join(folder, 'r3'))
+    r3 = StandIn(os.path.join(folder, 'r3'), '--whole-sweeps', '--rate', rate, '--lose-replies', '12',
+                 '--junk-replies', '24')
+    s = open_session(r3, os.path.join(folder, 'home-r3'))
+    time.sleep(2.5)
+    stop = threading.Event()
+    answered: list = []
+
+    def reader() -> None:
+        while not stop.is_set():
+            try:
+                answered.append(s.send('waitscan 1', 'data 2'))
+            except Exception as error:  # the session gone: said by the checks after
+                answered.append(error)
+                return
+
+    def reads_answered(since: float) -> int:
+        return sum(1 for e in r3.entries(since) if e.get('command') == 'data 2' and e.get('mode') == 'after-drawing')
+
+    thread = threading.Thread(target=reader, daemon=True)
+    thread.start()
+
+    def reads_run(since: float = 0) -> int:
+        return sum(1 for e in r3.entries(since) if e.get('command') == 'data 2'
+                   and e.get('mode') in ('after-drawing', 'lost', 'junk', 'paused'))
+
+    # A first recording, its labels read, so that a recording's start then holds no read up; then each GIF begun as a
+    # read every sweep goes on, and stopped (after the job, as a client's stop waits for it) once that read was given.
+    while reads_run() < 2:
+        time.sleep(0.05)
+    s.record_stop(s.record_start(os.path.join(folder, 'warm.gif'), id='warm'))
+    for fate, label, k in (('lost', 'a reply lost', 12), ('junk', 'a reply that isn\'t numbers', 24)):
+        while reads_run() < k - 3:
+            time.sleep(0.01)
+        begun = time.time()
+        gif = s.record_start(os.path.join(folder, f'{fate}.gif'), id=fate)
+        came = r3.wait_for(lambda e: e.get('mode') == fate, 30, since=begun)
+        check(f'case 3: the stand-in gave {label} inside its GIF', bool(came))
+        time.sleep(0.3)
+        made = s.record_stop(gif)
+        check_unread_exact(f'case 3, {label}: its GIF', r3, made)
+        check_unread_sweeps(f'case 3, {label}', r3, made, f'{fate}.gif')
+    stop.set()
+    thread.join(30)
+    failed = [a for a in answered if isinstance(a, Exception)]
+    check('case 3: every read answered in the end, sent again where it had to be', not failed and len(answered) >= 8,
+          f'{len(answered)} answered, {failed[:1]}')
+    s.close()
+
+
+def case_4(args, folder: str, rate: str) -> None:
+    # A keypad over the graph as the live screen starts, at connect and at a restart, then the session stopped
+    # 1.4 s three times while it reads every sweep: two drawings read back to back each time.
+    os.makedirs(os.path.join(folder, 'r4'))
+    # The USB driver keeping all of 1.4 s (2 MB): the stand-in never waits on the wire, which no reader could time.
+    r4 = StandIn(os.path.join(folder, 'r4'), '--whole-sweeps', '--rate', rate, '--usb-buffer', '2000000', '--keypad')
+    s = open_session(r4, os.path.join(folder, 'home-r4'), hold=True)
+    os.kill(r4.process.pid, signal.SIGUSR2)  # the keypad closed again: the analyzer's screen as ever
+    for where in ('at connect', 'at a restart'):
+        if where == 'at a restart':
+            s.picture(live=False, sweeps=1)
+            os.kill(r4.process.pid, signal.SIGUSR2)  # the keypad open as the hold's picture is taken
+            s.send('waitscan 1')
+            os.kill(r4.process.pid, signal.SIGUSR2)  # and closed before the live screen comes back
+            sweeping_again(s, 'case 4')
+            s.picture(live=True)
+        time.sleep(2.5)
+        stop = threading.Event()
+        answered = []
+
+        def reader() -> None:
+            while not stop.is_set():
+                try:
+                    answered.append(s.send('waitscan 1', 'data 2'))
+                except Exception as error:
+                    answered.append(error)
+                    return
+
+        thread = threading.Thread(target=reader, daemon=True)
+        thread.start()
+        time.sleep(2.0)
+        gif = s.record_start(os.path.join(folder, f'keypad-{len(where)}.gif'), id=f'keypad{len(where)}')
+        for _ in range(3):
+            # Stopped as a drawing ends, for 1.4 s: the next drawings kept by the stand-in, then read back to back, each
+            # from the graph's first cell. (Stopped in the middle of one, its rest would be timed from the bytes behind
+            # it, the measuring gaps among them unseen: a known limit, not this case's.)
+            time.sleep(0.8)
+            ended = time.time()
+            r4.wait_for(lambda e: e.get('event') == 'drawn', 5, since=ended)
+            time.sleep(0.1)
+            os.kill(s._process.pid, signal.SIGSTOP)
+            time.sleep(1.4)
+            os.kill(s._process.pid, signal.SIGCONT)
+        time.sleep(2.0)
+        made = s.record_stop(gif)
+        stop.set()
+        thread.join(30)
+        check_unread_exact(f'case 4, a keypad over the graph {where}: its GIF', r4, made)
+        check_unread_sweeps(f'case 4, {where}', r4, made, f'keypad-{len(where)}.gif')
+        check(f'case 4, {where}: reads answered meanwhile', len(answered) >= 5
+              and not any(isinstance(a, Exception) for a in answered), str(len(answered)))
+    s.close()
 
 if __name__ == '__main__':
     main()
