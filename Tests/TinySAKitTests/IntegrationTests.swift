@@ -1126,6 +1126,20 @@ final class IntegrationTests: XCTestCase {
     XCTAssertLessThan(try XCTUnwrap(asked.seconds), 10)
     XCTAssertTrue(asked.notes?.contains { $0.hasPrefix("Stopped at") } == true, "\(asked.notes ?? [])")
     XCTAssertTrue(FileManager.default.fileExists(atPath: home.appendingPathComponent("socket.gif").path))
+
+    // Written by another client: lines ending in CR LF, a blank one (and one of spaces) before the stop.
+    let fd = try ControlClient.connect(path)
+    defer { close(fd) }
+    request.output = home.appendingPathComponent("crlf.gif").path
+    let body = String(decoding: try JSONEncoder().encode(request), as: UTF8.self)
+    XCTAssertTrue(ControlClient.write(body + "\r\n", to: fd))
+    Thread.sleep(forTimeInterval: 1.5)
+    XCTAssertTrue(ControlClient.write("\r\n  \r\nstop\r\n", to: fd))
+    let line = try XCTUnwrap(ControlClient.LineReader(fd: fd).next(timeout: 60, quiet: 60))
+    let byHand = try XCTUnwrap(ControlReply.decode(line))
+    XCTAssertTrue(byHand.ok, byHand.error ?? "")
+    XCTAssertLessThan(try XCTUnwrap(byHand.seconds), 10)
+    XCTAssertTrue(byHand.notes?.contains { $0.hasPrefix("Stopped at") } == true, "\(byHand.notes ?? [])")
   }
 
   /// A recording a session started is saved when the session ends.

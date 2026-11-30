@@ -53,7 +53,16 @@ public final class Automation: @unchecked Sendable {
       return handle(request, cancelled: { !connection.isOpen() }, send: connection.send, connection: connection)
     }
     defer { lines.close() }
-    let stop = { lines.peek()?.trimmingCharacters(in: .whitespaces).lowercased() == "stop" }
+    // `stop`, however its line ends (CR LF too), blank lines before it passed over; any other line is no stop.
+    let stop = { () -> Bool in
+      while let line = lines.peek() {
+        let word = line.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if word == "stop" { return true }
+        guard word.isEmpty else { return false }
+        _ = lines.next(cancelled: { true })  // a blank line, taken: the one after it looked at
+      }
+      return false
+    }
     return handle(
       request, cancelled: { !connection.isOpen() }, send: connection.send, stopped: stop, connection: connection)
   }
