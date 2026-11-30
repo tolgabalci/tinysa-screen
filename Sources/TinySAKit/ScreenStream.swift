@@ -80,7 +80,13 @@ public struct ScreenStream {
         switch echoPiecesInName(before: found ?? buffer.count) {
         case .taken: continue
         case .waiting: return nil
-        case let .textFirst(end): return text(upTo: end)  // the text before such a name first, as it is
+        case let .textFirst(end):  // what's before such a name first: text as it is, or the rest of a damaged region
+          if resynchronizing {
+            skipped += end - start
+            start = end
+            continue
+          }
+          return text(upTo: end)
         case .none: break
         }
       }

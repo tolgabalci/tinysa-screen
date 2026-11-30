@@ -318,3 +318,21 @@ extension ScreenStreamTests {
     }
   }
 }
+
+extension ScreenStreamTests {
+  /// After a region damaged by bytes that aren't the echo (skipped, as ever), the next region's name cut by the echo's
+  /// first character: that region is put back whole, and nothing of the damaged one comes as text.
+  func testADamagedRegionBeforeACutNameStaysOutOfTheText() {
+    let pixels: [UInt8] = (0..<48).map { 0x80 + UInt8($0) }
+    var damaged = Self.bulk(x: 40, y: 10, width: 8, height: 3, pixels: pixels)
+    damaged.insert(contentsOf: [0xEE, 0xEF], at: 30)  // not the echo
+    var cut = Self.bulk(x: 40, y: 20, width: 8, height: 3, pixels: pixels)
+    cut.insert(UInt8(ascii: "d"), at: 1)  // "b", "d", "ulk\r\n"
+    let input = damaged + cut + Array("ata 2\r\n-7.9e+01\r\nch> ".utf8)
+    let got = parsed(input, echo: Array("data 2\r\n".utf8), prompt: true)
+    XCTAssertEqual(got.regions, [.bulk(x: 40, y: 20, width: 8, height: 3, pixels: pixels[...])])
+    XCTAssertEqual(got.text, "data 2\r\n-7.9e+01\r\nch> ")
+    XCTAssertGreaterThan(got.skipped, 0)
+    XCTAssertNil(got.left)
+  }
+}
