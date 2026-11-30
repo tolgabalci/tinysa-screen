@@ -2,50 +2,6 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## 1.6.1 (unreleased)
-
-### In the window
-
-- The GIF editor shows the estimated GIF size at its top right, above its choices, in large type with "Estimated GIF
-  size" beside it, so it stays in view however far the choices are scrolled. Resolution, Speed and Frames a second come
-  first, as they weigh most on the size.
-- In a wide editor window the choices take two columns, and those that fit share a line (the two resolutions, for one),
-  so there's less to scroll.
-- Resolution's sizes are **Large** and **Actual** (they were Sharp and Small), in the editor and in Settings, and **Hold
-  each level** is **Peak hold time** in both. The editor's **Under the screen** is **Labels under the screen**, with
-  Date and Time on one line.
-- After Save (or Copy) in the editor, the toolbar says "Saving…" (or "Copying…") where its **Last recording** link is,
-  until the GIF is written: the link opened the GIF before it meanwhile.
-- The editor's **Peak hold time** offers 1 to 5 minutes, a minute apart, or **Entire recording** (it offered 10
-  seconds to until cleared, as Settings does for the window). It starts at the window's period when you stopped, 1
-  minute where that was shorter, and GIFs that Stop & Save makes hold the same way. Neither it nor Frames a second has
-  a note under it any more: what Frames a second's said is in its tooltip.
-
-### For programs and scripts
-
-- A program reading every sweep while the Mac holds tinySA Screen up for a moment, the analyzer drawing on meanwhile,
-  gets whole sweeps, each with its own number and times. A read could go with a sweep that was over already and reach
-  the analyzer during the next one: it then cut that sweep, giving a mix of two sweeps' levels as one sweep's, or read
-  it under the number and times of the sweep before.
-- A command for the analyzer's shell over the live screen (`status`, `version`, a setting read back) goes while the
-  next sweep is measured. Sent just as the analyzer began drawing, it lost its reply and waited out its whole timeout
-  (10 s for `status`), the commands behind it too.
-- A recording begun while the Mac was held up inside a sweep's drawing keeps that sweep's levels when a `clear-peaks`
-  comes just then: its peaks from the reads stay exact, where it could say `unread: 1` for a sweep that was read.
-- A recording takes the levels programs read from the moment it begins, none missed in between.
-- A recording that begins just as its session closes is let go (`cancelled`, nothing recorded) rather than left running
-  until the app quits.
-- After a `record` with a span of its own, a read of the span put back is never taken for one of its sweeps.
-- The MCP server's `peaks` tool says what `unread` means.
-
-### For contributors
-
-- `scripts/live-check.py` has two more review cases: the session stopped while the stand-in's USB driver hands on what
-  it kept slowly (`--hide-backlog`), and the reading thread held up between deciding to send a read and writing it
-  (`TINYSA_SCREEN_LATE_SEND`, debug builds). The keypad picture's test allows for a slow first reading of the feed.
-- The editor demo (debug builds) can set the editor to given sizes and screenshot its window
-  (`TINYSA_SCREEN_EDITOR_POSES`). It opens a window: never in a test.
-
 ## 1.6.0 (2026-11-30)
 
 ### In the window
@@ -96,6 +52,20 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   - The scroll wheel zooms the chart, as a pinch does, and the picker says what the bar along the top and its white
     box are, and how to zoom and move along. The zoom buttons name the stretch they show (3–6 GHz on a ZS406).
   - Set is **Set Span on tinySA**, and says when it borrows the analyzer; Cancel becomes **Close** once a band is saved.
+- The GIF editor shows the estimated GIF size at its top right, above its choices, in large type with "Estimated GIF
+  size" beside it, so it stays in view however far the choices are scrolled. Resolution, Speed and Frames a second come
+  first, as they weigh most on the size.
+- In a wide editor window the choices take two columns, and those that fit share a line (the two resolutions, for one),
+  so there's less to scroll.
+- Resolution's sizes are **Large** and **Actual** (they were Sharp and Small), in the editor and in Settings, and **Hold
+  each level** is **Peak hold time** in both. The editor's **Under the screen** is **Labels under the screen**, with
+  Date and Time on one line.
+- After Save (or Copy) in the editor, the toolbar says "Saving…" (or "Copying…") where its **Last recording** link is,
+  until the GIF is written: the link opened the GIF before it meanwhile.
+- The editor's **Peak hold time** offers 1 to 5 minutes, a minute apart, or **Entire recording** (it offered 10
+  seconds to until cleared, as Settings does for the window). It starts at the window's period when you stopped, 1
+  minute where that was shorter, and GIFs that Stop & Save makes hold the same way. Neither it nor Frames a second has
+  a note under it any more: what Frames a second's said is in its tooltip.
 
 ### For programs and scripts
 
@@ -140,6 +110,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - `send` has `--keep-going`, a setting read back gives its `value` (a value the analyzer can't take is `refused`), and
   commands sent together go to the analyzer as one job. Requests that don't use the console (stopping a recording,
   `peaks`, `status`) run beside it.
+- A command for the analyzer's shell over the live screen (`status`, `version`, a setting read back) goes while a sweep
+  is measured, never just as a drawing begins, when the analyzer would drop its reply.
 - Captures go as a sweep's drawing begins, so they run between two sweeps: the one that brings the live screen back
   after a hold with it off (with the first drawing that's a sweep's own, the live screen on first) and a
   screenshot's (with the next drawing). Before, such a capture broke off the sweep under way, its first points going
@@ -164,17 +136,18 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   one, so sweeps that come back to back are counted one by one, and `unread` stays exact. A recording's and
   `capture`'s replies count pictures let go when the Mac is far behind (`framesLetGo`, feature `frames-let-go`). A
   read's reply that isn't numbers alone (text from among the screen's regions) is read again, never given as levels.
-- A recording's and `peaks`' `unread` and `from` hold in more cases: a drawing whose reading the Mac held up
-  just after a parse is still one sweep (its rest read from the USB driver's backlog), not two; a read whose reply was
-  lost or wasn't levels, sent again with the next drawing, leaves its sweep unread rather than read; a faster measuring
-  (a wider RBW set at the analyzer, no program saying so) is learned, so reads' `t0` and sweeps' ends follow it; and a
-  keypad or menu over the graph as the live screen starts no longer hides where each sweep's drawing begins. Far
-  behind the stream (what the Mac's USB driver kept), a read goes with a drawing only with a quarter of a drawing
-  still to come, else with the next one, a sweep later: never with a drawing already over, taking a later sweep's
-  levels. A recording started while a sweep is drawn (an agent's `record` beside a program's reads) has that sweep's
-  levels too, as its GIF shows that sweep; a read that comes after a recording's wait for reads on their way leaves
-  its sweep unread; and a recording of hours counts every sweep it shows. A sweep counts as read once its levels
-  reached the recording (feature `unread-exact`).
+- A recording's and `peaks`' `unread` and `from` hold in more cases: a drawing whose reading the Mac held up just after
+  a parse is still one sweep (its rest read from the USB driver's backlog), not two; a read whose reply was lost or
+  wasn't levels, sent again with the next drawing, leaves its sweep unread rather than read; a faster measuring (a wider
+  RBW set at the analyzer, no program saying so) is learned, so reads' `t0` and sweeps' ends follow it; and a keypad or
+  menu over the graph as the live screen starts no longer hides where each sweep's drawing begins. Far behind the stream
+  (what the Mac's USB driver kept, seen or not: a drawing that may have begun while the Mac held the reading up counts
+  as far behind), a read goes with a drawing only with a quarter of a drawing still to come, else with the next one, a
+  sweep later: never with a drawing already over, cutting the next sweep or taking its levels. A read whose reply comes
+  after a later sweep's drawing is that sweep's. A recording started while a sweep is drawn (an agent's `record` beside
+  a program's reads) has that sweep's levels too, as its GIF shows that sweep; a read that comes after a recording's
+  wait for reads on their way leaves its sweep unread; and a recording of hours counts every sweep it shows. A sweep
+  counts as read once its levels reached the recording (feature `unread-exact`).
 - GIFs from the command line and other programs have everything the strip can say unless told otherwise (`--no-date`,
   `--no-time`, and new `--no-elapsed`, `--no-progress`, `--no-speed-label`, or `--no-strip` for none of it), and tinySA
   Screen's peaks held over the screen as the window holds them (`--no-peaks` turns them off). A line under the screen
@@ -219,10 +192,14 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 - `scripts/live-check.py` checks reads over the live screen with no analyzer and no window, on a stand-in for the tinySA
   Ultra's firmware (`scripts/standin-analyzer.py`), and `scripts/mcp-check.py` checks the MCP server the same way,
-  through a debug build's own session behind the control socket. Tests never put a window on the screen.
+  through a debug build's own session behind the control socket. Tests never put a window on the screen. Its review
+  cases (`--review-case N`) are the ones reviews and live checks found, among them a USB driver handing on its backlog
+  slowly (`--hide-backlog`) and a read held up before it goes (`TINYSA_SCREEN_LATE_SEND`, debug builds).
+- The editor demo (debug builds) can set the editor to given sizes and screenshot its window
+  (`TINYSA_SCREEN_EDITOR_POSES`). It opens a window: never in a test.
 - Tests never open an analyzer on the Mac they run on: in a test, the instruments on USB are none unless a stand-in's
   port is named. The integration tests' fake feeder runs as long as its test, and the tests that leaned on a quick Mac
-  (following peaks, the replay's speed) allow for a slow one.
+  (following peaks, the replay's speed, the keypad picture) allow for a slow one.
 
 ## 1.5.0 (2026-11-28)
 
