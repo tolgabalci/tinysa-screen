@@ -388,6 +388,12 @@ final class ControlTests: XCTestCase {
       VersionInfo.mismatch(app: VersionInfo(version: "1.6.0", build: "150"), cli: VersionInfo(version: "1.6.0", build: "150")))
     XCTAssertNil(
       VersionInfo.mismatch(app: VersionInfo(version: "1.6.0", build: "150"), cli: VersionInfo(version: "(built from source)", build: nil)))
+    // An app before 1.6.0 says no build: told apart by its version (a build from source isn't).
+    let released = VersionInfo(version: "1.6.0", build: "182")
+    let older = VersionInfo.mismatch(app: VersionInfo(version: "1.5.0", build: nil), cli: released)
+    XCTAssertEqual(older?.hasPrefix("tinySA Screen 1.5.0 is open; this command line is 1.6.0 (build 182)"), true)
+    XCTAssertNil(VersionInfo.mismatch(app: VersionInfo(version: "1.6.0", build: nil), cli: released))
+    XCTAssertNil(VersionInfo.mismatch(app: VersionInfo(version: "(built from source)", build: nil), cli: released))
     for feature in ["send", "send-stdin", "screenshot-bare", "escape", "picture", "error-codes", "command-times"] {
       XCTAssertTrue(version.features?.contains(feature) == true, feature)
     }

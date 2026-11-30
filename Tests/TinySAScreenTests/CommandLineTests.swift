@@ -76,6 +76,36 @@ final class CommandLineTests: XCTestCase {
     XCTAssertTrue(shown.text.contains(#""session":"8F2C-test""#), shown.text)
   }
 
+  /// The open app's version for the other-copy warning: from the reply when it says it (a hello, status), else asked:
+  /// `version`, then `status` for an app before 1.6.0 (which has no `version` request, and says no build).
+  func testTheOpenAppsVersionIsFoundOlderAppsToo() {
+    var asked: [String] = []
+    func app(_ version: String, build: String? = nil) -> ControlReply {
+      var reply = ControlReply(ok: true)
+      reply.app = true
+      reply.version = version
+      reply.build = build
+      return reply
+    }
+    let refused = ControlReply.failure("Unknown command \"session\"", code: .usage)
+    let older = CommandLineTool.appVersion(from: refused) { command in
+      asked.append(command)
+      return command == "status" ? app("1.5.0") : .failure("Unknown command \"\(command)\"", code: .usage)
+    }
+    XCTAssertEqual(older, VersionInfo(version: "1.5.0", build: nil))
+    XCTAssertEqual(asked, ["version", "status"])
+    asked.removeAll()
+    var hello = app("1.6.0", build: "182")
+    hello.type = "hello"
+    let known = CommandLineTool.appVersion(from: hello) { command in
+      asked.append(command)
+      return nil
+    }
+    XCTAssertEqual(known, VersionInfo(version: "1.6.0", build: "182"))
+    XCTAssertEqual(asked, [], "the hello says it")
+    XCTAssertNil(CommandLineTool.appVersion(from: refused) { _ in nil }, "no app answers")
+  }
+
   /// A word that can't be a command alone ("1", "off") is a command's arguments given unquoted: refused for on-end as
   /// for send.
   func testEndCommandsAreQuotedAsSendsAre() {

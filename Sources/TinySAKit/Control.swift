@@ -566,11 +566,16 @@ public struct VersionInfo: Codable, Equatable, Sendable {
   }
 
   /// What to say when the open app and the command line asking it are different copies (an update installed while
-  /// the app ran): nil when they're the same, or either is a build from source (no build number).
+  /// the app ran): nil when they're the same, or either is a build from source. An app that doesn't say its build
+  /// (one before 1.6.0) is told apart by its version.
   public static func mismatch(app: VersionInfo, cli: VersionInfo) -> String? {
-    guard let appBuild = app.build, let cliBuild = cli.build, appBuild != cliBuild || app.version != cli.version else {
-      return nil
+    guard let cliBuild = cli.build, app.version.first?.isNumber == true else { return nil }
+    guard let appBuild = app.build else {
+      guard app.version != cli.version else { return nil }
+      return "tinySA Screen \(app.version) is open; this command line is \(cli.version) (build \(cliBuild)): quit and "
+        + "reopen tinySA Screen to use the same one"
     }
+    guard appBuild != cliBuild || app.version != cli.version else { return nil }
     return "tinySA Screen \(app.version) (build \(appBuild)) is open; this command line is \(cli.version) (build "
       + "\(cliBuild)): quit and reopen tinySA Screen to use the same one"
   }

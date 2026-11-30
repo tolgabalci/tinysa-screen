@@ -165,11 +165,11 @@ extension CommandLineTool {
     var alone: String?  // an older app's session: each request on a connection of its own
     do {
       if let (first, connection) = try ControlClient.openSession(opening, timeout: 60, event: { show($0) }) {
+        warnIfOtherCopy(first)  // first: an older app refuses the session, and the warning says why
         guard first.ok else {
           complain(first)
           return exitStatus(first)
         }
-        warnIfOtherCopy(first)
         link = connection
         if !takesRequests(first) { alone = first.session }
       } else {

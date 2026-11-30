@@ -397,24 +397,25 @@ enum CommandLineTool {
   }
 
   /// The open app another copy than this command line (an update installed while it ran): said on the standard
-  /// error, once a run, as soon as the command line has the app's answer. Its version and build come from a reply that
-  /// has them (a hello, status, version), or else from asking it (`version`, answered without the analyzer).
+  /// error, once a run, as soon as the command line has the app's answer (`appVersion`), whatever that answer was.
   static func warnIfOtherCopy(_ reply: ControlReply) {
     guard !appVersionKnown else { return }
-    var answer = reply
-    if answer.app != true || answer.version == nil {
-      guard let asked = try? ControlClient.send(ControlRequest(command: "version"), timeout: 3, quiet: nil) else {
-        return
-      }
-      answer = asked
-    }
-    guard answer.app == true, let appVersion = answer.version else { return }
+    let ask = { (command: String) in try? ControlClient.send(ControlRequest(command: command), timeout: 3, quiet: nil) }
+    guard let app = appVersion(from: reply, asking: ask) else { return }
     appVersionKnown = true
-    guard
-      let warning = VersionInfo.mismatch(
-        app: VersionInfo(version: appVersion, build: answer.build), cli: VersionInfo(version: version, build: build))
-    else { return }
+    guard let warning = VersionInfo.mismatch(app: app, cli: VersionInfo(version: version, build: build)) else { return }
     FileHandle.standardError.write(Data("tinysa-screen: \(warning)\n".utf8))
+  }
+
+  /// The open app's version (and build), from a reply that has them (a hello, status, version), else from asking it:
+  /// `version` (answered without the analyzer), or `status` for an app before 1.6.0, which has no `version` request.
+  /// Nil when no app answers.
+  static func appVersion(from reply: ControlReply, asking ask: (String) -> ControlReply?) -> VersionInfo? {
+    func said(_ answer: ControlReply?) -> VersionInfo? {
+      guard let answer, answer.app == true, let version = answer.version else { return nil }
+      return VersionInfo(version: version, build: answer.build)
+    }
+    return said(reply) ?? said(ask("version")) ?? said(ask("status"))
   }
 
   /// Whether this run has the open app's version already (and has said if it's another copy).
@@ -613,11 +614,11 @@ enum CommandLineTool {
         sessionID = running
         joined = true
       } else if let (first, connection) = try ControlClient.openSession(opening, timeout: 30, event: { _ in }) {
+        warnIfOtherCopy(first)  // first: an older app refuses the session, and the warning says why
         guard first.ok else {
           json ? print(first.line()) : complain(first)
           return exitStatus(first)
         }
-        warnIfOtherCopy(first)
         sessionID = first.session
         link = connection
       } else {
