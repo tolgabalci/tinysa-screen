@@ -258,11 +258,12 @@ recording stops by itself two minutes after Record and opens the editor, and qui
 or waiting in the editor.
 
 **Last recording**, a link next to Record once you've made a GIF, opens the latest one to watch. It pulses for a few
-seconds when a GIF is saved, so you can see where it went.
+seconds when a GIF is saved, so you can see where it went. While a GIF is being written it says Saving… (or Copying…)
+instead, so it never opens the one before.
 
 ![A GIF made by tinySA Screen: the 2.4 GHz band with Wi-Fi, its peaks labeled, the date and time ticking under the screen](docs/images/gif-2400mhz-wifi.gif)
 
-_A GIF from the editor: 15 seconds of the 2.4 GHz band, its peaks labeled as they came in, under 700 KB at the sharp
+_A GIF from the editor: 15 seconds of the 2.4 GHz band, its peaks labeled as they came in, under 700 KB at the Large
 size._
 
 What's in a GIF:
@@ -276,7 +277,7 @@ What's in a GIF:
   A GIF that plays faster than it happened says how much, "20×", left of the date; with nothing under the screen, in
   the graph's top right corner, clear of the analyzer's level labels.
 - **Small files**: only the rows of the screen that changed are stored, and a screen that keeps still costs nothing. A
-  minute of a busy band takes about 550 KB at the sharp size; with the analyzer's waterfall on, which changes every
+  minute of a busy band takes about 550 KB at the Large size; with the analyzer's waterfall on, which changes every
   sweep, 3 to 6 MB.
 - **Safe to post**: every image in the file is as wide as the GIF and has no transparent pixels, so forums that shrink
   GIFs frame by frame (groups.io does) still show the screen properly.
