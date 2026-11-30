@@ -303,7 +303,7 @@ extension CommandLineTool {
       """
     for command in Help.commands {
       var specs: [String] = []
-      for key in command.options + ["--json", "--help"] {
+      for key in command.options + (command.name == "mcp" ? ["--help"] : ["--json", "--help"]) {  // mcp: no --json
         guard let line = Help.options[key] ?? (key == "--help" ? "--help             this page" : nil) else { continue }
         let parts = line.split(separator: "\n").first.map(String.init) ?? line
         guard let gap = parts.range(of: "  ") else { continue }

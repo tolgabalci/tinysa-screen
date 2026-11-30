@@ -362,7 +362,7 @@ With the app open, the app does the work and its window says who's recording; wi
 own and shares the analyzer the same way. Results come back as a line of text, or of JSON with `--json`, and a failure
 says its kind (`tinysa-screen: [busy] …`, exit status 3 for "try again later"). `tinysa-screen help COMMAND` gives
 each command's options and examples. For AI agents, `tinysa-screen mcp` is an MCP server
-(`claude mcp add tinysa-screen -- tinysa-screen mcp`).
+(`claude mcp add tinysa-screen -- tinysa-screen mcp`): [docs/MCP.md](docs/MCP.md) has its tools and the limits you set.
 
 A GIF from the command line has everything the strip can say, and tinySA Screen's peaks held over the screen as the
 window holds them (Settings › Peak hold), unless told otherwise: `--no-date`, `--no-time`, `--no-elapsed`,

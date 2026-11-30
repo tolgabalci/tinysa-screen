@@ -224,25 +224,27 @@ extension ControlRequest {
         return (field, "doesn't go with \(command)")
       }
     }
-    if let speed, !(1...20).contains(speed) { return ("speed", "1 to 20") }
-    if let fps, !(1...10).contains(fps) { return ("fps", "1 to 10, or \"full\" (every frame, as without it)") }
+    if let speed, !Ranges.speed.contains(speed) { return ("speed", Ranges.said(Ranges.speed)) }
+    if let fps, !Ranges.fps.contains(fps) {
+      return ("fps", Ranges.said(Ranges.fps) + ", or \"full\" (every frame, as without it)")
+    }
     if let minPlaying, minPlaying < 0 { return ("minPlaying", "0 or more seconds") }
     if let caption, caption.trimmingCharacters(in: .whitespaces).isEmpty {
       return ("caption", "words for the line under the screen, or \"purpose\" (the session's, as it changes)")
     }
     if let peakHold, peakHold < 0 { return ("peakHold", "seconds, 0 for until cleared") }
-    if let count, !(1...9).contains(count) { return ("count", "1 to 9") }
-    if let scale, ![1, 2].contains(scale) { return ("scale", "1 or 2") }
+    if let count, !Ranges.count.contains(count) { return ("count", Ranges.said(Ranges.count)) }
+    if let scale, !Ranges.scale.contains(scale) { return ("scale", "1 or 2") }
     if let sweeps, sweeps < 0 { return ("sweeps", "0 or more") }
     if let every, every < 0 { return ("every", "0 or more seconds") }
     if let wait, wait < 0 { return ("wait", "0 or more seconds") }
     if let seconds {
       switch command {
       case "record" where seconds < 1: return ("seconds", "at least 1")
-      case "capture" where !(1...FrameRecorder.longestAllowed).contains(seconds):
-        return ("seconds", "1 to \(Int(FrameRecorder.longestAllowed))")
-      case "peaks" where follow == nil && !(1...600).contains(seconds):
-        return ("seconds", "1 to 600 (peaks followed: as long as asked)")
+      case "capture" where !Ranges.captureSeconds.contains(seconds):
+        return ("seconds", Ranges.said(Ranges.captureSeconds))
+      case "peaks" where follow == nil && !Ranges.peaksSeconds.contains(seconds):
+        return ("seconds", Ranges.said(Ranges.peaksSeconds) + " (peaks followed: as long as asked)")
       case "peaks" where seconds < 1: return ("seconds", "at least 1")
       case "trace" where seconds <= 0: return ("seconds", "more than 0")
       default: break
@@ -256,6 +258,23 @@ extension ControlRequest {
     if let start, let stop, !(start >= 0 && start < stop) { return ("start", "the span's start must be below its stop") }
     if events == true, follow == nil { return ("events", "goes with follow") }
     return nil
+  }
+
+  /// The numbers requests take, for every way in (the command line's options and help, sessions, the MCP server's
+  /// tools): checked here, offered there, so they can't drift apart.
+  public enum Ranges {
+    public static let speed: ClosedRange<Double> = 1...20
+    public static let fps: ClosedRange<Int> = 1...10
+    public static let count: ClosedRange<Int> = 1...9
+    public static let scale: ClosedRange<Int> = 1...2
+    public static let peaksSeconds: ClosedRange<Double> = 1...600
+    public static let captureSeconds: ClosedRange<Double> = 1...FrameRecorder.longestAllowed
+
+    /// "1 to 20".
+    public static func said<T: BinaryInteger>(_ range: ClosedRange<T>) -> String { "\(range.lowerBound) to \(range.upperBound)" }
+    public static func said(_ range: ClosedRange<Double>) -> String {
+      "\(Int(range.lowerBound)) to \(Int(range.upperBound))"
+    }
   }
 
   /// `problem()` as a reply, with the request's ref.
@@ -312,6 +331,8 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public var n: Int?
   public var levels: [Double]?
   public var missed: Int?
+  /// Sweeps read but dropped, unsent, from a backlog a session's program didn't take in time (sweeps.dropped).
+  public var dropped: Int?
   /// A program's recording (record-start, record-stop).
   public var id: String?
   /// What the line is: "hello" (a session's first), "reply" (to a request: its ref given back) or "event" (sent of the
@@ -517,7 +538,7 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public static let events: Set<String> = [
     "hold.wanted", "hold.ended", "analyzer.gone", "analyzer.back", "peak.appeared", "peak.rose", "peak.left",
     "peaks.changed", "peaks.ended", "request.waiting", "hold.granted", "person.keeps", "person.released",
-    "person.recording", "person.recording-ended", "sweep", "sweeps.ended", "session.closed",
+    "person.recording", "person.recording-ended", "sweep", "sweeps.dropped", "sweeps.ended", "session.closed",
   ]
 }
 
@@ -607,6 +628,10 @@ public struct CommandReply: Codable, Equatable, Sendable {
   public var t1: Double?
   /// A setting read back (the command alone): what it's set to, the usage line before it left out ("300kHz" for rbw).
   public var value: String?
+  /// The numbers a `data`, `frequencies` or `scan` reply lists, in order; with `columns` when a line holds several
+  /// (`scan`'s, a line a point).
+  public var values: [Double]?
+  public var columns: Int?
   /// Why the analyzer refused it (keepGoing: each refusal on its own reply).
   public var code: String?
   public var error: String?

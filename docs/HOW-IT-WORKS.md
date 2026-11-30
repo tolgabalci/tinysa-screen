@@ -213,6 +213,12 @@ again as it ends: `status`, and on "Paused", `menu 1` (the top menu's PAUSE, a t
 open refuses `menu 1`, so a number keypad is closed first. It never sends `resume`, which starts the max holds,
 minimum holds and averages over.
 
+**The MCP server.** `tinysa-screen mcp` is one more program on the control socket: one session for the agent's whole
+time, named after its client, each tool one request in it. It never opens the analyzer's port. Its rules sit in the
+server, on top of the app's: the tools its options leave out aren't offered, `send` passes on only a list of safe
+commands, a change waits 30 s at most for the person (`wait`), and a hold the person asks back is let go at once when
+no call runs ([MCP.md](MCP.md)).
+
 ## Bands
 
 A band is two commands, `sweep start <Hz>` and `sweep stop <Hz>`, sent with the live screen paused for a moment (`refresh

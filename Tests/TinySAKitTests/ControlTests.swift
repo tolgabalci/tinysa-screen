@@ -337,6 +337,15 @@ final class ControlTests: XCTestCase {
       "trace dBm", "menu 1", "pause", "resume", "waitscan 1", "calc 2 maxd", "touch 10 10",
     ]
     for setting in settings { XCTAssertFalse(AnalyzerConsole.onlyReads(setting), setting) }
+    // The numbers a reply lists (send's `values`): data's levels, frequencies' hertz, scan's columns.
+    XCTAssertEqual(Automation.numbers(in: "-7.862500e+01\n-7.900000e+01\n", to: "data 2")?.values, [-78.625, -79])
+    XCTAssertEqual(Automation.numbers(in: "902000000\r\n902057906\r\n", to: "frequencies")?.values, [902_000_000, 902_057_906])
+    let scan = Automation.numbers(in: "902000000 -7.8e+01\n902057906 -7.9e+01", to: "scan 902M 903M 2 3")
+    XCTAssertEqual(scan?.values, [902_000_000, -78, 902_057_906, -79])
+    XCTAssertEqual(scan?.columns, 2)
+    XCTAssertNil(Automation.numbers(in: "keypad active", to: "data 2"), "not all numbers")
+    XCTAssertNil(Automation.numbers(in: "902000000 -78\n902057906", to: "scan 1 2 2 3"), "lines of different lengths")
+    XCTAssertNil(Automation.numbers(in: "300kHz", to: "rbw"), "another command")
     // A span set is read back after it (`sweep`): the analyzer's own idea of it.
     for set in ["sweep 902000000 928000000 450", "sweep start 900M", "scan 902M 928M 450", "span 26M"] {
       XCTAssertTrue(AnalyzerConsole.setsSpan(set), set)
@@ -545,6 +554,36 @@ final class ControlTests: XCTestCase {
     XCTAssertFalse(opened.connection.endedByApp)
     XCTAssertFalse(opened.connection.write("status\n"), "nothing written once ended")
     XCTAssertFalse(seen.notes.contains("for the other"))
+  }
+
+  /// The command line's docs (docs/COMMAND-LINE.md): a section of it, from its heading to the next.
+  private func docsSection(_ heading: String) throws -> String {
+    let docs = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .appendingPathComponent("../../docs/COMMAND-LINE.md").standardized
+    let text = try String(contentsOf: docs, encoding: .utf8)
+    return text.components(separatedBy: "## \(heading)\n").dropFirst().first?.components(separatedBy: "\n## ").first ?? ""
+  }
+
+  /// The names in a table's first column, `like` `these`.
+  private func firstColumnNames(_ section: String) -> [String] {
+    section.split(separator: "\n").filter { $0.hasPrefix("| `") }.flatMap { line -> [String] in
+      let cell = line.dropFirst(2).split(separator: "|").first ?? ""
+      return cell.split(separator: "`", omittingEmptySubsequences: false).enumerated().filter { $0.offset % 2 == 1 }
+        .map { String($0.element) }
+    }
+  }
+
+  /// Each feature name says what it promises in the docs, once, and the docs name no other.
+  func testEachFeatureNameIsDocumented() throws {
+    let documented = firstColumnNames(try docsSection("Feature names"))
+    XCTAssertEqual(Set(documented), Set(Automation.features))
+    XCTAssertEqual(documented.count, Automation.features.count, "each once")
+  }
+
+  /// Each event a session can get is in the docs' table of them.
+  func testEachEventIsDocumented() throws {
+    let documented = Set(firstColumnNames(try docsSection("Events")))
+    XCTAssertEqual(documented, ControlReply.events)
   }
 }
 

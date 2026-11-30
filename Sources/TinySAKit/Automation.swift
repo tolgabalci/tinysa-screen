@@ -190,7 +190,7 @@ public final class Automation: @unchecked Sendable {
     "long-recordings", "strip-options", "peaks-follow", "peak-events", "clear-peaks", "peak-hold", "hold-request",
     "session-end", "keep-alive", "request-waiting", "strict-requests", "beside-console", "keep-going",
     "setting-values", "quiet-access", "peak-keys", "person-events", "trace", "data-peaks", "live-whole-reads",
-    "session-requests", "session-wrapper", "mark", "live-reads-unechoed",
+    "session-requests", "session-wrapper", "mark", "live-reads-unechoed", "send-values", "sweeps-dropped",
   ]
 
   /// The window closing at a program's request (`close`): set by the app, which closes only a window a program
@@ -351,9 +351,21 @@ public final class Automation: @unchecked Sendable {
       Thread { [weak self] in
         guard let self else { return }
         let ended = { self.sessions.entry(mine).map { $0.closing != nil } ?? true }
-        let last = self.runTrace(stream, cancelled: { stream.stopped || ended() }) {
+        var last = self.runTrace(stream, cancelled: { stream.stopped || ended() }) {
           self.sessions.queue($0, for: mine)
           return true
+        }
+        if last.event == nil {
+          // Failed before its first sweep (a keypad open, say): its end all the same, with why, for the request it
+          // answers (its ref).
+          var end = ControlReply(ok: true)
+          end.event = "sweeps.ended"
+          end.ref = request.ref
+          end.n = 0
+          end.missed = 0
+          end.note = last.error
+          end.code = last.code
+          last = end
         }
         self.sessions.queue(last, for: mine)
         self.lock.locked { if self.tracing[mine] === stream { self.tracing[mine] = nil } }
@@ -435,7 +447,8 @@ public final class Automation: @unchecked Sendable {
           hold.add(levels, at: timing.t1)
           stream.hold = hold
           line.peaks = hold.peaks(count: stream.count).enumerated().map { rank, peak in
-            var reading = PeakReading(frequency: peak.frequency ?? 0, level: (peak.level * 10).rounded() / 10)
+            // From the levels themselves: to a hundredth of a dB, as the analyzer gives them.
+            var reading = PeakReading(frequency: peak.frequency ?? 0, level: (peak.level * 100).rounded() / 100)
             reading.number = rank + 1
             reading.at = Self.seconds(peak.at)
             return reading
@@ -1096,6 +1109,10 @@ public final class Automation: @unchecked Sendable {
       sentAt += 1
       var one = CommandReply(command: sent.command, reply: sent.reply, t0: seconds(sent.t0), t1: seconds(sent.t1))
       one.value = value(of: sent.reply, to: sent.command)
+      if let numbers = numbers(in: sent.reply, to: sent.command) {
+        one.values = numbers.values
+        if numbers.columns > 1 { one.columns = numbers.columns }
+      }
       one.code = refusal?.code.rawValue
       one.error = refusal?.reason
       return one
@@ -1109,6 +1126,26 @@ public final class Automation: @unchecked Sendable {
       reply.command = lines[first.0]
     }
     return reply
+  }
+
+  /// The numbers a reply lists for `data` (levels), `frequencies` (hertz) and `scan` (its columns, a line a point): all
+  /// of them in order, and how many a line. Nil for another command, or a reply that isn't all numbers.
+  public static func numbers(in reply: String, to command: String) -> (values: [Double], columns: Int)? {
+    guard ["data", "frequencies", "scan"].contains(command.split(separator: " ").first?.lowercased() ?? "") else {
+      return nil
+    }
+    var values: [Double] = []
+    var columns: Int?
+    for line in reply.split(whereSeparator: \.isNewline) {
+      let words = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
+      guard !words.isEmpty else { continue }
+      let numbers = words.compactMap { Double($0) }
+      guard numbers.count == words.count, columns == nil || columns == numbers.count else { return nil }
+      columns = numbers.count
+      values += numbers
+    }
+    guard let columns, !values.isEmpty else { return nil }
+    return (values, columns)
   }
 
   /// A setting read back, the command alone (`rbw`, `sweeptime`): the analyzer says its usage, then what it's set to.
@@ -1622,7 +1659,8 @@ public final class Automation: @unchecked Sendable {
   }
 
   private func capture(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
-    guard isApp else {
+    // The seconds kept: the app's window keeps them (a debug check's host too); the command line on its own doesn't.
+    guard isApp || session.recorder.keepRecent > 0 else {
       return .failure(
         "tinySA Screen isn't open: capture saves the seconds its window keeps. Open the app, or use record.",
         code: .unavailable)
@@ -1715,6 +1753,8 @@ public final class Automation: @unchecked Sendable {
     reply.t0 = Self.seconds(time)  // when the picture was the screen
     reply.t1 = Self.seconds(time)
     reply.source = session.status.source
+    // The span it shows: as the analyzer said it last, else as its labels read.
+    reply.sweep = session.spanRead?.span ?? held?.scale.map { SweepRange(start: $0.start, stop: $0.stop) }
     return reply
   }
 

@@ -259,8 +259,32 @@ public final class Sessions: @unchecked Sendable {
   func queue(_ event: ControlReply, for id: UUID) {
     var event = event
     if event.t == nil { event.t = Automation.seconds(Date()) }
-    lock.locked { entries[id]?.events.append(event) }
+    lock.locked {
+      guard var entry = entries[id] else { return }
+      entry.events.append(event)
+      // A program that doesn't take its sweeps in time: past ten minutes' worth waiting, the oldest dropped and said
+      // (`sweeps.dropped`, before the sweeps still sent), never silently.
+      if event.event == "sweep", entry.events.count > Self.sweepBacklog {
+        let waiting = entry.events.indices.filter { entry.events[$0].event == "sweep" }
+        if waiting.count > Self.sweepBacklog {
+          let dropping = Array(waiting.prefix(waiting.count - Self.sweepBacklog / 2))
+          var dropped = ControlReply(ok: true)
+          dropped.event = "sweeps.dropped"
+          dropped.ref = event.ref
+          dropped.dropped = dropping.count
+          dropped.t = event.t
+          dropped.note =
+            "\(dropping.count) sweeps waited too long for the program to take them: dropped, the latest kept"
+          for i in dropping.reversed() { entry.events.remove(at: i) }
+          entry.events.insert(dropped, at: dropping[0])
+        }
+      }
+      entries[id] = entry
+    }
   }
+
+  /// Sweeps waiting for a session's program, at most: ten minutes' worth at a sweep a second.
+  static let sweepBacklog = 600
 
   /// Events queued for a session, taken.
   func takeEvents(_ id: UUID) -> [ControlReply] {

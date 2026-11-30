@@ -1,4 +1,5 @@
 import Foundation
+import TinySAKit
 
 /// The command line's help: a short overview (`--help`), a page for each command with its options and examples
 /// (`help record`, `record --help`), and the session protocol for programs (`help json`).
@@ -18,6 +19,11 @@ enum Help {
     "--until-stopped": "--until-stopped     record until Control-C (or the input's end): the same as no --seconds",
     "--output": "-o, --output FILE   where to save it (an existing file is replaced; - for the standard output; the Save-to\n                    folder, named for the moment, without it)",
     "--dry-run": "--dry-run           check the request and show it, sending nothing",
+    "--read-only": "--read-only         no tool that changes the analyzer: no set_span, escape, send or hold",
+    "--allow-send": "--allow-send        send: the analyzer's console commands, from a list of safe ones (docs/MCP.md)",
+    "--allow-hold": "--allow-hold        hold: the agent may hold the analyzer (let go after 10 minutes without a tool\n                    call, or once the person asks for it back)",
+    "--save-to": "--save-to DIR       where its files go (~/Pictures/tinySA Screen MCP), each with a new name",
+    "--print-config": "--print-config      the JSON to register it with, for a client set up with a file",
     "--above": "--above L           only the peaks at or above L dBm (with --start F --stop F: only those frequencies)",
     "--until-above": "--until-above L     follow the peaks until one is at or above L dBm (from --start to --stop): that one;\n                    none within --timeout S (60), exit 3",
     "--timeout": "--timeout S         how long to wait at most",
@@ -25,8 +31,8 @@ enum Help {
     "--start": "--start F --stop F  the span, in hertz or with a unit: 902M, 2.4G, 433.92MHz, 915000000",
     "--keep-span": "--keep-span         record: leave the tinySA on the span afterwards (it's put back otherwise)",
     "--scale": "--scale 1|2         a GIF or screenshot at the screen's own size (1) or twice it (2); a GIF's default is 2,\n                    a screenshot's 1 (--small is --scale 1, --sharp is --scale 2)",
-    "--speed": "--speed N           play N times faster than it happened (1 to 20)",
-    "--fps": "--fps N|full        a faster GIF's frames a second at most (1 to 10); full, or without it, every frame",
+    "--speed": "--speed N           play N times faster than it happened (\(ControlRequest.Ranges.said(ControlRequest.Ranges.speed)))",
+    "--fps": "--fps N|full        a faster GIF's frames a second at most (\(ControlRequest.Ranges.said(ControlRequest.Ranges.fps))); full, or without it, every frame",
     "--min-playing": "--min-playing S     play at least S seconds (slower than --speed if need be, never under 1×)",
     "--no-peaks": "--no-peaks          no peaks over the screen (they're held and labelled as the window holds them,\n                    Settings › Peak hold, and listed in the reply)",
     "--peak-hold": "--peak-hold S       hold each level S seconds, so peaks fade (until cleared without it)",
@@ -34,7 +40,7 @@ enum Help {
     "--caption-purpose": "--caption-purpose   a line under the screen saying the session's purpose as it changes",
     "--no-strip": "--no-strip          nothing under the screen (or each part off: --no-date, --no-time, --no-elapsed\n                    (0:10 / 2:30), --no-progress (the bar), --no-speed-label (20×))",
     "--id": "--id ID             which recording (record-start makes one up without it)",
-    "--count": "--count N           how many peaks (5; at most 9)",
+    "--count": "--count N           how many peaks (5; at most \(ControlRequest.Ranges.count.upperBound))",
     "--follow": "--follow            the peaks as they change, until Control-C (or --seconds)",
     "--events": "--events            with --follow: a line each time a peak appears, rises or leaves",
     "--sweeps": "--sweeps N          how many sweeps (until Control-C without it, or --seconds)",
@@ -242,10 +248,10 @@ enum Help {
       about:
         "Serves the Model Context Protocol on the standard input and output: tools for an AI agent, each through the "
         + "app (opened without the focus when needed), the person first. Add it to an agent with `claude mcp add "
-        + "tinysa-screen -- tinysa-screen mcp`, or the config --print-config prints. --read-only offers only what "
-        + "changes nothing; --allow-send and --allow-hold allow console commands (a list of safe ones) and holding "
-        + "the analyzer; --save-to says where its files go (~/Pictures/tinySA Screen MCP).",
-      options: [], examples: ["tinysa-screen mcp --print-config", "claude mcp add tinysa-screen -- tinysa-screen mcp --allow-hold"]),
+        + "tinysa-screen -- tinysa-screen mcp`, or the config --print-config prints. A change the person's Keep the "
+        + "tinySA to Myself holds up waits 30 s, then fails (held); the app isn't opened again once the person quit it. "
+        + "Its tools and rules: docs/MCP.md.",
+      options: ["--read-only", "--allow-send", "--allow-hold", "--save-to", "--print-config"], examples: ["tinysa-screen mcp --print-config", "claude mcp add tinysa-screen -- tinysa-screen mcp --allow-hold"]),
   ]
 
   /// The command-line docs for this version (main when built from source).

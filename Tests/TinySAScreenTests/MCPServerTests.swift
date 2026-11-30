@@ -1,0 +1,131 @@
+import TinySAKit
+import XCTest
+
+@testable import TinySAScreen
+
+/// The MCP server's rules that need neither the app nor an analyzer: the tools each option allows, the arguments it
+/// takes, the console commands it passes on, its files and its results for older clients. Its calls through the app,
+/// the person first, run in scripts/mcp-check.py (no window, a stand-in analyzer).
+final class MCPServerTests: XCTestCase {
+  private func server(_ set: (inout MCPServer.Limits) -> Void = { _ in }) -> MCPServer {
+    var limits = MCPServer.Limits(saveTo: FileManager.default.temporaryDirectory)
+    set(&limits)
+    return MCPServer(limits: limits)
+  }
+
+  private func tool(_ name: String, in server: MCPServer) -> MCPServer.Tool {
+    guard let tool = server.tools.first(where: { $0.name == name }) else { fatalError("no tool \(name)") }
+    return tool
+  }
+
+  func testTheToolsEachOptionAllows() {
+    let plain: Set = [
+      "status", "screenshot", "get_span", "peaks", "record", "record_start", "record_stop", "capture_last",
+      "clear_peaks", "set_purpose", "read_sweeps", "mark", "set_span", "escape",
+    ]
+    XCTAssertEqual(Set(server().tools.map(\.name)), plain)
+    // Read-only: nothing that changes the analyzer, however much else is allowed; reading as ever.
+    let readOnly = Set(server { $0.readOnly = true; $0.allowSend = true; $0.allowHold = true }.tools.map(\.name))
+    XCTAssertTrue(readOnly.isDisjoint(with: ["set_span", "escape", "send", "hold"]), "\(readOnly)")
+    XCTAssertTrue(readOnly.contains("read_sweeps"))
+    XCTAssertTrue(Set(server { $0.allowSend = true; $0.allowHold = true }.tools.map(\.name)).isSuperset(of: ["send", "hold"]))
+    // Marked read-only (the client may call them without asking the person): the four that only read.
+    XCTAssertEqual(Set(server().tools.filter(\.readOnly).map(\.name)), ["status", "screenshot", "get_span", "peaks"])
+    XCTAssertTrue(MCPServer.instructions(server { $0.readOnly = true }.limits).contains("no set_span, escape, send or hold"))
+  }
+
+  func testTheArgumentsEachToolTakes() {
+    let all = server { $0.allowSend = true; $0.allowHold = true }
+    XCTAssertEqual(MCPServer.problem(with: ["x": 1], for: tool("screenshot", in: all)), "x: screenshot doesn't take it")
+    XCTAssertEqual(MCPServer.problem(with: [:], for: tool("record", in: all)), "seconds: needed")
+    XCTAssertNotNil(MCPServer.problem(with: ["seconds": 0], for: tool("record", in: all)))
+    XCTAssertNotNil(MCPServer.problem(with: ["seconds": 301], for: tool("record", in: all)), "record caps at 300 s")
+    XCTAssertNil(MCPServer.problem(with: ["seconds": 10, "caption": "step 2"], for: tool("record", in: all)))
+    XCTAssertNotNil(MCPServer.problem(with: ["seconds": true], for: tool("record", in: all)), "a boolean isn't a number")
+    XCTAssertNotNil(MCPServer.problem(with: ["sweeps": 21], for: tool("read_sweeps", in: all)), "20 sweeps at most")
+    XCTAssertNotNil(MCPServer.problem(with: ["commands": [String]()], for: tool("send", in: all)), "1 command at least")
+    XCTAssertEqual(
+      MCPServer.problem(with: ["commands": Array(repeating: "status", count: 51)], for: tool("send", in: all)),
+      "commands: at most 50")
+    XCTAssertNil(MCPServer.problem(with: ["commands": ["sweep", "data 2"]], for: tool("send", in: all)))
+    XCTAssertNotNil(MCPServer.problem(with: ["hold": 1], for: tool("hold", in: all)), "1 isn't true")
+  }
+
+  /// The tools offer the numbers the app checks (`ControlRequest.Ranges`), so the two can't drift apart.
+  func testTheToolsOfferTheRangesTheAppChecks() {
+    let all = server { $0.allowSend = true; $0.allowHold = true }
+    func bounds(_ name: String, _ key: String) -> [Double?] {
+      let schema = tool(name, in: all).properties[key]
+      return [(schema?["minimum"] as? NSNumber)?.doubleValue, (schema?["maximum"] as? NSNumber)?.doubleValue]
+    }
+    typealias R = ControlRequest.Ranges
+    for gif in ["record", "record_start"] {
+      XCTAssertEqual(bounds(gif, "speed"), [R.speed.lowerBound, R.speed.upperBound], gif)
+      XCTAssertEqual(bounds(gif, "fps"), [Double(R.fps.lowerBound), Double(R.fps.upperBound)], gif)
+    }
+    XCTAssertEqual(bounds("peaks", "seconds"), [R.peaksSeconds.lowerBound, R.peaksSeconds.upperBound])
+    XCTAssertEqual(bounds("peaks", "count"), [Double(R.count.lowerBound), Double(R.count.upperBound)])
+    XCTAssertEqual(bounds("screenshot", "scale"), [Double(R.scale.lowerBound), Double(R.scale.upperBound)])
+    XCTAssertEqual(bounds("capture_last", "seconds"), [R.captureSeconds.lowerBound, R.captureSeconds.upperBound])
+    // Each end of a range the app takes, and one past it refused, with the same words.
+    var request = ControlRequest(command: "record", seconds: 5)
+    request.speed = R.speed.upperBound
+    XCTAssertNil(request.validate())
+    request.speed = R.speed.upperBound + 1
+    XCTAssertEqual(request.validate()?.error?.contains("1 to 20"), true)
+  }
+
+  func testTheConsoleCommandsSendPassesOn() {
+    for passed in ["data 2", "DATA 2", "sweep", "sweep 902000000 928000000 450", "rbw", "leveloffset", "correction",
+                   "waitscan 1", "calc 2 maxh", "marker 1 off"] {
+      XCTAssertNil(MCPServer.refusal(passed), passed)
+    }
+    // Not the screen's keys (they reach any button, its settings and self-test), nothing that saves, tests or
+    // erases, no resume, the calibration only read.
+    for withheld in ["touch 10 10", "release", "menu 1", "save 1", "saveconfig", "selftest", "resume", "reset",
+                     "leveloffset 3", "correction 1 2 3", "usbdisk on", ""] {
+      XCTAssertNotNil(MCPServer.refusal(withheld), withheld)
+    }
+  }
+
+  func testItsFilesAreNeverOneAlreadyThere() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("mcp-files-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let still = folder.appendingPathComponent("recording.png")
+    XCTAssertEqual(MCPServer.unused(still), still)
+    try Data().write(to: still)
+    XCTAssertEqual(MCPServer.unused(still).lastPathComponent, "recording 2.png")
+    try Data().write(to: folder.appendingPathComponent("recording 2.png"))
+    XCTAssertEqual(MCPServer.unused(still).lastPathComponent, "recording 3.png")
+  }
+
+  func testResultsForAnOlderClient() {
+    let s = server()
+    let result: [String: Any] = [
+      "content": [
+        ["type": "text", "text": "Recorded"],
+        ["type": "resource_link", "uri": "file:///tmp/a%20b.gif", "name": "a b.gif", "mimeType": "image/gif"],
+      ],
+      "structuredContent": ["ok": true], "isError": false,
+    ]
+    XCTAssertNotNil(s.shaped(result)["structuredContent"], "2025-06-18: as it is")
+    s.protocolVersion = "2025-03-26"
+    let older = s.shaped(result)
+    XCTAssertNil(older["structuredContent"])
+    let content = older["content"] as? [[String: Any]] ?? []
+    XCTAssertEqual(content.compactMap { $0["type"] as? String }, ["text", "text"])
+    XCTAssertEqual(content.last?["text"] as? String, "The GIF: /tmp/a b.gif")
+  }
+
+  func testSpansAndTheLog() {
+    XCTAssertEqual(
+      MCPServer.flat(SweepRange(start: 902_000_000, stop: 928_000_000, points: 450)) as NSDictionary,
+      ["start": 902_000_000, "stop": 928_000_000, "points": 450] as NSDictionary)
+    XCTAssertNil(MCPServer.flat(SweepRange(start: 1, stop: 2))["points"], "points only when known")
+    XCTAssertEqual(MCPServer.logged(["b": 1, "a": "x"]), #"{"a":"x","b":1}"#)
+    XCTAssertTrue(MCPServer.logged(["commands": Array(repeating: "status", count: 200)]).hasSuffix("…"))
+    XCTAssertEqual(MCPServer.frequency(of: 449, in: SweepRange(start: 902_000_000, stop: 928_000_000), points: 450), 928_000_000)
+    XCTAssertNil(MCPServer.frequency(of: 3, in: nil, points: 450))
+  }
+}

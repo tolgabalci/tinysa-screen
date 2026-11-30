@@ -77,6 +77,9 @@ enum CommandLineTool {
       return 0
     }
     if command == "--version" { command = "version" }
+    #if DEBUG
+      if command == "debug-host" { return DebugHost.run() }  // a check's control socket, no window (mcp-check.py)
+    #endif
     guard commands.contains(command) else { return fail("Unknown command \"\(command)\" (tinysa-screen --help)") }
     // The Mac's text recognition made ready meanwhile, for what may read the screen's labels here.
     if ["peaks", "record", "record-start", "screenshot", "send", "trace"].contains(command) { TextRecognition.warmUp() }
@@ -1184,6 +1187,12 @@ enum CommandLineTool {
   /// waits for it to answer: whether it was opened here.
   static func openWindow() -> Result<Bool, WindowFailure> {
     if (try? ControlClient.send(ControlRequest(command: "status"), timeout: 3, quiet: nil)) != nil { return .success(false) }
+    #if DEBUG
+      // A check's own home: no app opened for it (a check puts no window on the screen, and takes no analyzer).
+      if ProcessInfo.processInfo.environment["TINYSA_SCREEN_HOME"] != nil {
+        return .failure(WindowFailure(message: "No tinySA Screen answers in this check's home (TINYSA_SCREEN_HOME), and none is opened for a check"))
+      }
+    #endif
     let launcher = Process()
     let bundle = appBundle
     if bundle.bundleIdentifier != nil {

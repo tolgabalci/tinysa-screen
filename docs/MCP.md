@@ -1,0 +1,97 @@
+# The MCP server
+
+`tinysa-screen mcp` is an [MCP](https://modelcontextprotocol.io) server: tools an AI agent calls to see and use the
+tinySA through tinySA Screen. It's one process for the agent's whole session, over standard input and output. Each tool
+goes through the app, which it opens without taking the focus the first time a tool needs the analyzer, so the person at
+the window comes first, as with any program. The server never opens the analyzer's USB port itself.
+
+## Adding it
+
+```bash
+claude mcp add tinysa-screen -- tinysa-screen mcp
+```
+
+`tinysa-screen mcp --print-config` prints the same as JSON, for a client that's set up with a file. What the agent may
+do is the person's choice, made when adding it:
+
+| Option | What it allows |
+| --- | --- |
+| (none) | the screen, the span, peaks and sweeps read; GIFs and screenshots; the span set; Escape on the analyzer |
+| `--read-only` | nothing that changes the analyzer: no `set_span`, `escape`, `send` or `hold` (screenshots, GIFs and sweeps still work) |
+| `--allow-send` | `send`: the analyzer's console commands, from a list of safe ones |
+| `--allow-hold` | `hold`: the agent may hold the analyzer, so no other program changes it |
+| `--save-to DIR` | where its files go (`~/Pictures/tinySA Screen MCP` unless told) |
+
+## Tools
+
+| Tool | What it does | What it gives back |
+| --- | --- | --- |
+| `status` | what tinySA Screen sees: its window open or not, the analyzer, the span as last known, who holds the analyzer, programs waiting, the person keeping it or recording | the status, and a line of text |
+| `screenshot` `{peaks?, scale?}` | the screen now as a PNG, tinySA Screen's peaks labeled on it unless `peaks` is false; twice the screen's size unless `scale` is 1 | the image, its `file`, `t0`, `source`, `span` |
+| `get_span` | the span the analyzer sweeps | `start` and `stop` in hertz, `points`, `source` |
+| `set_span` `{start, stop}` | sets the span | `sweep` (after) and `previousSweep` |
+| `peaks` `{seconds?, count?, above_dbm?, image?}` | the highest peaks held over some seconds (10 unless told, up to 600) | `peaks` (frequency, level), `resolution`, `sweep`, `from`, `labels`; a PNG with them labeled if `image` |
+| `record` `{seconds, speed?, fps?, min_playing?, peaks?, caption?, caption_purpose?}` | records a GIF for 1 to 300 seconds | the reply, a still of its last frame, a link to the GIF file; progress while it records |
+| `record_start` `{id?, …}` | starts a recording, until `record_stop` (or the session's end, which saves it) | `id`, `file`, `t0` |
+| `record_stop` `{id, keyframes?}` | stops it and makes the GIF | as `record`, with up to 4 stills from along it |
+| `capture_last` `{seconds?}` | a GIF of the seconds the window kept (all of them, or the last ones asked) | as `record` |
+| `clear_peaks` `{id?}` | the session's held peaks start over (its recordings' too, or one's) | `t` |
+| `set_purpose` `{text}` | what the session is doing, shown in the window (and in a GIF's caption with `caption_purpose`) | |
+| `mark` `{text}` | notes the moment in the session's recordings running now | |
+| `escape` | closes a keypad or a menu open on the analyzer (a keypad makes it refuse commands) | `note` |
+| `read_sweeps` `{sweeps?, levels?}` | 1 to 20 sweeps' levels (`data 2`, the live trace), read between the analyzer's sweeps | `start`, `stop`, `points`, `sweeps` (each `n`, `t0`, `t1`, `max`, `peaks`, and `levels` if asked), `missed` |
+| `send` `{commands, wait_seconds?}` | 1 to 50 console commands in order, stopping at one the analyzer refuses (with `--allow-send`) | `replies` (each `command`, `reply`, `t0`, `t1`, and `values` for `data` and `frequencies`), `stopped` |
+| `hold` `{hold, wait_seconds?}` | holds the analyzer, or lets go (with `--allow-hold`) | `holding`, `holder`; when it couldn't, `waiting_for` |
+
+`peaks` says where its numbers came from. `from: data` means a program read every sweep's levels meanwhile (`data 2`,
+as `read_sweeps` does), so the peaks come from those: frequencies to a sweep point, levels to 0.01 dB. `from: screen`
+means they were read off the screen, as fine as its pixels (`resolution`). Read off the screen, they can lack numbers
+while the screen's labels are read: the Mac's text recognition takes a while the first time in a new process.
+
+`send` passes on only these commands: `version`, `info`, `sweep`, `frequencies`, `data`, `rbw`, `attenuate`,
+`ext_gain`, `sweeptime`, `marker`, `trace`, `vbat`, `status`, `waitscan`, `pause`, `calc`, `lna`, `spur`, `avg`, and
+`leveloffset` and `correction` only to read them. It doesn't pass on `touch`, `release` or `menu`, which reach any
+button on the analyzer's own screen, its settings and self-test included (`escape` covers what's needed). Nor does it
+pass on anything that saves, tests or erases, or `resume` (tinySA Screen restarts a paused analyzer itself).
+
+There are two resources as well: `tinysa://screen`, the screen now as a PNG with the peaks, and `tinysa://status`, the
+status as JSON.
+
+## The person comes first
+
+- To tinySA Screen the server is one more program: the window names the agent while it works.
+- **Keep the tinySA to Myself:** a tool that would change the analyzer waits up to 30 seconds (`wait_seconds` sets
+  it), then fails with `held`. With another program holding the analyzer it's the same wait, then `busy`.
+- **Take Back,** or another program asking for the analyzer: a hold is let go at once when no tool call is running, or
+  at the end of the one that is. A hold is also let go after 10 minutes without a tool call.
+- **Quitting tinySA Screen:** the server doesn't open it again. Its calls say `unavailable` until the person opens the
+  app, and then go on.
+- **The agent going away:** when its client closes the server, the session ends: a `record` under way is finished and
+  saved, recordings from `record_start` are saved, a hold is let go, and tinySA Screen puts back a pause it left.
+
+## Failures, progress and events
+
+- A failure comes back as a tool error: its code in a word, and why. `busy`, `held`, `keypad` and `timeout` can be
+  tried again later (with a keypad, `escape` first). `usage` means the arguments; `unavailable`, no picture or no app;
+  `refused`, the analyzer or the server said no; `unsupported`, not with this analyzer; `unanswered`, `failed`.
+- The long calls (`record`, `peaks`, `screenshot`, `record_stop`, `capture_last`, `send`, `hold`) report progress when
+  the client asks for it. A call cancelled stops, with no answer.
+- What happens in the session meanwhile (the person keeping the analyzer, a program waiting, the analyzer going off USB)
+  comes to the client as log messages, and in the next result's `notes`.
+- With a protocol version older than 2025-06-18, results have text and images only: no structured content, and the GIF
+  named by its path.
+
+## Files
+
+The server writes only in its own folder, each file with a new name, never over another one: screenshots, GIFs and the
+stills beside them.
+
+## The Mac's log
+
+Each tool call goes to the Mac's log with the agent's name, its arguments and how it went:
+
+```bash
+/usr/bin/log show --last 1h --predicate 'subsystem == "io.github.tolgabalci.tinysa-screen" AND category == "mcp"'
+```
+
+zsh has a `log` command of its own, so give the path.

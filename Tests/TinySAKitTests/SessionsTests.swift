@@ -51,6 +51,35 @@ final class SessionsTests: XCTestCase {
 
   /// Programs waiting their turn, in the order they came, each told apart; the person's recording counted only as it
   /// starts and stops.
+  /// A program that doesn't take its sweeps in time: past ten minutes' worth waiting, the oldest dropped and said
+  /// (sweeps.dropped, in their place), the latest kept, its other events kept too.
+  func testASweepBacklogIsDroppedAndSaid() {
+    let sessions = Sessions()
+    let reader = Sessions.Entry(id: UUID(), name: "slow.py", pid: 9, purpose: nil, holds: false)
+    sessions.add(reader)
+    var other = ControlReply(ok: true)
+    other.event = "person.keeps"
+    sessions.queue(other, for: reader.id)
+    for n in 1...(Sessions.sweepBacklog + 1) {
+      var sweep = ControlReply(ok: true)
+      sweep.event = "sweep"
+      sweep.ref = "t1"
+      sweep.n = n
+      sessions.queue(sweep, for: reader.id)
+    }
+    let events = sessions.takeEvents(reader.id)
+    let sweeps = events.filter { $0.event == "sweep" }
+    XCTAssertEqual(sweeps.count, Sessions.sweepBacklog / 2, "half of the backlog kept")
+    XCTAssertEqual(sweeps.last?.n, Sessions.sweepBacklog + 1, "the latest kept")
+    let dropped = events.filter { $0.event == "sweeps.dropped" }
+    XCTAssertEqual(dropped.count, 1)
+    XCTAssertEqual(dropped.first?.dropped, Sessions.sweepBacklog + 1 - Sessions.sweepBacklog / 2)
+    XCTAssertEqual(dropped.first?.ref, "t1", "said for the stream it came from")
+    XCTAssertEqual(events.first?.event, "person.keeps", "other events kept")
+    XCTAssertEqual(events.firstIndex { $0.event == "sweeps.dropped" }, 1, "in the dropped sweeps' place")
+    XCTAssertTrue(ControlReply.events.contains("sweeps.dropped"))
+  }
+
   func testWaitingInLine() {
     let sessions = Sessions()
     var changes = 0

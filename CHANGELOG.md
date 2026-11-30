@@ -37,9 +37,16 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - `tinysa-screen trace` streams each sweep's levels (JSON or CSV) with when it began and ended, and `missed` counts
   any that went by unread. With `--peaks`, each sweep also has the peaks held from its levels. A recording while every
   sweep's `data 2` is read lists its peaks from those exact levels (`"from": "data"`), and so does `peaks`:
-  frequencies to a sweep point, levels to 0.01 dB.
+  frequencies to a sweep point, levels to 0.01 dB. A stream that fails before its first sweep ends with
+  `sweeps.ended` all the same, saying why (`code`). A session's program that doesn't take its sweeps in time loses
+  the oldest only past ten minutes' worth, and is told (`sweeps.dropped`).
+- `send`'s replies to `data`, `frequencies` and `scan` list their numbers (`values`), and a screenshot's reply has
+  the span it shows.
 - `tinysa-screen mcp` is an MCP server for AI agents: status, screenshots, the span, peaks, recordings, sweeps, and
-  (when allowed) console commands and a hold, each through the app, the person first.
+  (when allowed) console commands and a hold, each through the app, the person first. A change waits 30 s at most
+  while the person keeps the analyzer, then fails (`held`); a hold is let go at once when the person asks for the
+  analyzer back between calls; the app isn't opened again once the person quit it. Each call goes to the Mac's log.
+  [docs/MCP.md](docs/MCP.md) has its tools, options and rules.
 - Holds a session can let go of and take back. `on-end` commands are sent however the session ends, the app quitting
   too. Recordings left running are saved. A pause the session left is undone (`menu 1`, never `resume`, which would
   start the max holds over). Requests waiting for the analyzer say what for, and `session.closed` says how a session
@@ -66,7 +73,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   last known. `version` lists features by names that stay the same from version to version, and the Python module's
   folder.
 - For contributors: `scripts/live-check.py` checks reads over the live screen with no analyzer and no window, on a
-  stand-in for the tinySA Ultra's firmware (`scripts/standin-analyzer.py`). Tests never put a window on the screen.
+  stand-in for the tinySA Ultra's firmware (`scripts/standin-analyzer.py`), and `scripts/mcp-check.py` checks the MCP
+  server the same way, through a debug build's own session behind the control socket. Tests never put a window on the
+  screen.
 
 - With a program feeding the pictures, the Band menu, Custom Span's Set and `tinysa-screen sweep` work: tinySA Screen
   borrows the analyzer from the program for the few seconds a span takes, as any program can, and the program carries

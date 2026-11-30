@@ -23,7 +23,9 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
   -20.25 dBm, point 300 at -35.5): a whole sweep has one level besides them, a cut one two.
 - Each sweep draws the next part of the recorded screen, then a small square in its graph coloured by the sweep's
   number, so the screen changes every sweep (a GIF frame each).
-- SIGUSR1 presses PAUSE on its own screen (a pause the program doesn't know about), and again to sweep.
+- SIGUSR1 presses PAUSE on its own screen (a pause the program doesn't know about), and again to sweep. SIGUSR2 opens a
+  keypad on its screen, and again closes it: meanwhile it answers the sweep thread's commands (capture aside) with
+  "keypad active", as the firmware does.
 - --stale-every N: every Nth sweep's drawing begins with a small region and a pseudo-terminal's worth of the drawing
   behind it at once (1 KB), as a reader that fell behind finds a drawing; with TINYSA_SCREEN_STALE_BYTES lowered, a
   debug build takes that drawing for too late to send a read with.
@@ -252,6 +254,10 @@ def main() -> None:
             else:
                 write(b'ch> ')
             return
+        if state.get('keypad') and word != 'capture':
+            note(command=text, thread='sweep', mode='keypad', sweep=state['sweep'])
+            write(b'keypad active\r\nch> ')  # the firmware's answer while a keypad is open
+            return
         # The sweep thread's: at once while paused; while measuring, the sweep cut; while drawing, after it.
         sweeping = not state['paused'] or state['waitscan'] > 0
         if not sweeping or state['mode'] in ('idle', 'redrawing'):
@@ -275,6 +281,11 @@ def main() -> None:
         state['signal'] = True
 
     signal.signal(signal.SIGUSR1, press_pause)
+
+    def keypad(*_):
+        state['keypad'] = not state.get('keypad', False)
+
+    signal.signal(signal.SIGUSR2, keypad)
     with open(args.port_file + '.tmp', 'w') as fh:
         fh.write(path)
     os.replace(args.port_file + '.tmp', args.port_file)

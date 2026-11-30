@@ -9,10 +9,13 @@ import os
 /// the agent: each tool is one request through the open app (opened without the focus the first time a tool needs the
 /// analyzer), never the analyzer's USB port itself, so the person at the window comes first as with any program.
 ///
-/// What the person allows, as they register it: `--read-only` (only tools that never change the analyzer),
-/// `--allow-send` (console commands, from a list of safe ones), `--allow-hold` (holding the analyzer: let go by itself
-/// after 10 minutes without a tool call, and at the end of a call once the window asked for it), `--save-to DIR` (where
-/// its files go: never anywhere else, never over another file).
+/// What the person allows, as they register it: `--read-only` (no tool that changes the analyzer: no set_span, escape,
+/// send or hold; its pictures, GIFs and sweeps are read as ever), `--allow-send` (console commands, from a list of
+/// safe ones), `--allow-hold` (holding the analyzer: let go by itself after 10 minutes without a tool call, and once
+/// the window asks for it back: at once between calls, at the end of the one running), `--save-to DIR` (where its
+/// files go: never anywhere else, never over another file). A change waits 30 s at most for the person keeping the
+/// analyzer or another program holding it (`held`, `busy`), and tinySA Screen isn't opened again once the person quit
+/// it.
 final class MCPServer: @unchecked Sendable {
   struct Limits {
     var readOnly = false
@@ -32,7 +35,22 @@ final class MCPServer: @unchecked Sendable {
   /// Of those, the ones that only read when given no value.
   static let readOnlyAlone: Set<String> = ["leveloffset", "correction"]
 
+  /// Why `send` doesn't pass a command on (not among the safe ones, or a calibration value written); nil when it does.
+  static func refusal(_ line: String) -> String? {
+    let words = line.split(separator: " ")
+    let word = words.first.map { String($0).lowercased() } ?? ""
+    guard sendable.contains(word), !(readOnlyAlone.contains(word) && words.count > 1) else {
+      return "\"\(line)\" isn't among the commands this server passes on"
+    }
+    return nil
+  }
+
   static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "mcp")
+  /// The ranges the app checks, offered in the tools' schemas (`ControlRequest.Ranges`).
+  typealias R = ControlRequest.Ranges
+  /// How long a change waits for the analyzer while the person keeps it or another program holds it, unless the tool
+  /// says (wait_seconds): then it fails, `held` or `busy`, and no call hangs on the person.
+  static let patience: TimeInterval = 30
 
   let limits: Limits
   private let lock = NSLock()
@@ -41,7 +59,15 @@ final class MCPServer: @unchecked Sendable {
   private var link: ControlClient.SessionConnection?
   private var holding = false
   private var holdWanted = false
+  /// When the latest call ended (or began, while one runs), and how many run now.
   private var lastCall = Date()
+  private var callsRunning = 0
+  /// The protocol version agreed (`initialize`): older ones get no `structuredContent` and no resource links.
+  var protocolVersion = "2025-06-18"
+  /// The person quit tinySA Screen: not opened again for the agent, until they open it.
+  private var appQuit = false
+  /// The latest a `record` running now may end (its seconds, then its GIF made): let finish if the client goes.
+  private var recordingUntil = Date.distantPast
   private var notes: [String] = []
   private var cancelled: [String: Flag] = [:]
   private var sweepEvents: [String: [ControlReply]] = [:]
@@ -59,6 +85,9 @@ final class MCPServer: @unchecked Sendable {
     var printConfig = false
     while let arg = args.popFirst() {
       switch arg {
+      case "--help", "-h":
+        print(Help.page("mcp") ?? Help.overview)
+        return 0
       case "--read-only": limits.readOnly = true
       case "--allow-send": limits.allowSend = true
       case "--allow-hold": limits.allowHold = true
@@ -116,9 +145,11 @@ final class MCPServer: @unchecked Sendable {
       }
       handle(message)
     }
-    // The client's input ended: the calls still running answered (it may still read), 10 s at most, the rest given
-    // up; then the session ends.
-    if inFlight.wait(timeout: .now() + 10) == .timedOut {
+    // The client's input ended: the calls still running answered (it may still read), 10 s at most, except a
+    // recording under way (`record`), finished and its GIF saved; the rest given up. Then the session ends, its
+    // recordings from record_start saved too.
+    let finishBy = max(Date().addingTimeInterval(10), lock.locked { recordingUntil })
+    if inFlight.wait(timeout: .now() + max(finishBy.timeIntervalSinceNow, 0)) == .timedOut {
       lock.locked { cancelled.values.forEach { $0.set() } }
       _ = inFlight.wait(timeout: .now() + 3)
     }
@@ -134,6 +165,13 @@ final class MCPServer: @unchecked Sendable {
   private let output = NSLock()
 
   func write(_ message: [String: Any]) {
+    var message = message
+    // A value JSON can't hold (a Swift optional, say) would stop the process: an error reply instead, and logged.
+    if !JSONSerialization.isValidJSONObject(message) {
+      Self.log.error("A message couldn't be written as JSON: \(String(describing: message["id"] ?? message["method"] ?? ""), privacy: .public)")
+      guard let id = message["id"] else { return }
+      message = ["jsonrpc": "2.0", "id": id, "error": ["code": -32603, "message": "tinySA Screen's reply couldn't be written as JSON"]]
+    }
     guard let data = try? JSONSerialization.data(withJSONObject: message, options: [.withoutEscapingSlashes]) else { return }
     output.lock()
     FileHandle.standardOutput.write(data + Data("\n".utf8))
@@ -169,10 +207,12 @@ final class MCPServer: @unchecked Sendable {
       }
       let asked = params["protocolVersion"] as? String
       let versions = ["2025-06-18", "2025-03-26", "2024-11-05"]
+      let agreed = asked.flatMap { versions.contains($0) ? $0 : nil } ?? versions[0]
+      lock.locked { protocolVersion = agreed }
       reply(
         id ?? NSNull(),
         [
-          "protocolVersion": asked.flatMap { versions.contains($0) ? $0 : nil } ?? versions[0],
+          "protocolVersion": agreed,
           "capabilities": ["tools": ["listChanged": false], "resources": ["listChanged": false], "logging": [:]],
           "serverInfo": ["name": "tinysa-screen", "title": "tinySA Screen", "version": CommandLineTool.version],
           "instructions": Self.instructions(limits),
@@ -221,6 +261,7 @@ final class MCPServer: @unchecked Sendable {
   }
 
   private func readResource(_ uri: String, id: Any) {
+    Self.log.notice("\(self.lock.locked { self.client }, privacy: .public) read \(uri, privacy: .public)")
     switch uri {
     case "tinysa://status":
       let status = statusReply()
@@ -249,7 +290,9 @@ final class MCPServer: @unchecked Sendable {
       + "get_span; every sweep's levels with read_sweeps. Record GIFs with record, or record_start and record_stop; "
       + "capture_last saves the seconds the app kept. Failures say why in a word (busy, held, keypad: try again later; "
       + "usage: the arguments)."
-    if limits.readOnly { text += " This server is read-only: nothing that changes the analyzer." }
+    if limits.readOnly {
+      text += " This server is read-only: nothing that changes the analyzer (no set_span, escape, send or hold)."
+    }
     if !limits.allowSend { text += " Console commands (send) are off." }
     if !limits.allowHold { text += " Holding the analyzer (hold) is off." }
     return text
@@ -295,11 +338,16 @@ final class MCPServer: @unchecked Sendable {
   static func string(_ description: String) -> [String: Any] { ["type": "string", "description": description] }
 
   static let gifOptions: [String: [String: Any]] = [
-    "speed": number("Plays this many times faster than it happened (1 to 20; 1 by default).", minimum: 1, maximum: 20),
-    "fps": integer("At most this many frames a second (1 to 10); every frame by default.", minimum: 1, maximum: 10),
+    "speed": number(
+      "Plays this many times faster than it happened (\(R.said(R.speed)); 1 by default).", minimum: R.speed.lowerBound,
+      maximum: R.speed.upperBound),
+    "fps": integer(
+      "At most this many frames a second (\(R.said(R.fps))); every frame by default.", minimum: R.fps.lowerBound,
+      maximum: R.fps.upperBound),
     "min_playing": number("Plays at least this many seconds (slower than speed, if need be).", minimum: 0),
     "peaks": boolean("tinySA Screen's peaks held over the screen (true by default)."),
     "caption_purpose": boolean("A line under the screen saying the session's purpose (set_purpose) as it changes."),
+    "caption": string("A line of text under the screen, the same all through (caption_purpose instead follows the purpose)."),
   ]
 
   /// The tools this server offers, as its limits allow.
@@ -315,7 +363,9 @@ final class MCPServer: @unchecked Sendable {
         description: "The analyzer's screen now, as a PNG image (tinySA Screen's peaks labelled on it unless peaks is "
           + "false).",
         properties: ["peaks": Self.boolean("Peaks labelled on it (true by default)."),
-                     "scale": Self.integer("1: the screen's own size; 2: twice it (the default).", minimum: 1, maximum: 2)],
+                     "scale": Self.integer(
+                       "1: the screen's own size; 2: twice it (the default).", minimum: R.scale.lowerBound,
+                       maximum: R.scale.upperBound)],
         readOnly: true),
       Tool(
         name: "get_span", title: "Get the span",
@@ -323,12 +373,17 @@ final class MCPServer: @unchecked Sendable {
         readOnly: true, idempotent: true),
       Tool(
         name: "peaks", title: "Peaks",
-        description: "The highest peaks of the live trace held over some seconds, read from the screen: frequency (Hz) "
-          + "and level (dBm) each, with how finely the screen resolves them.",
+        description: "The highest peaks of the live trace held over some seconds: frequency (Hz) and level (dBm) "
+          + "each, with how finely they're resolved. From the levels themselves (from: data) when a program reads "
+          + "every sweep meanwhile, else read off the screen (from: screen).",
         properties: [
-          "seconds": Self.number("How long to hold them (10 by default, up to 600).", minimum: 1, maximum: 600),
-          "count": Self.integer("How many (5 by default, at most 9).", minimum: 1, maximum: 9),
-          "above_dbm": Self.number("Only peaks above this level."),
+          "seconds": Self.number(
+            "How long to hold them (10 by default, up to \(Int(R.peaksSeconds.upperBound))).",
+            minimum: R.peaksSeconds.lowerBound, maximum: R.peaksSeconds.upperBound),
+          "count": Self.integer(
+            "How many (5 by default, at most \(R.count.upperBound)).", minimum: R.count.lowerBound,
+            maximum: R.count.upperBound),
+          "above_dbm": Self.number("Only peaks at or above this level (dBm)."),
           "image": Self.boolean("Also a screenshot with them labelled."),
         ], readOnly: true),
       Tool(
@@ -356,7 +411,11 @@ final class MCPServer: @unchecked Sendable {
         name: "capture_last", title: "Save the last seconds",
         description: "A GIF of the seconds tinySA Screen's window kept (all of them, or the last ones asked), with a "
           + "still and the peak list.",
-        properties: ["seconds": Self.number("How many of the kept seconds (1 to 300).", minimum: 1, maximum: 300)]),
+        properties: [
+          "seconds": Self.number(
+            "How many of the kept seconds (\(R.said(R.captureSeconds))).", minimum: R.captureSeconds.lowerBound,
+            maximum: R.captureSeconds.upperBound)
+        ]),
       Tool(
         name: "clear_peaks", title: "Clear the peaks",
         description: "The session's held peaks cleared now (its recordings' too, or one's by id): held afresh from here.",
@@ -365,6 +424,15 @@ final class MCPServer: @unchecked Sendable {
         name: "set_purpose", title: "Say what it's for",
         description: "What this session is doing, shown in tinySA Screen's window (and in a GIF's caption when asked).",
         properties: ["text": Self.string("A few words: \"step 2 of 5: 915 MHz\".")], required: ["text"]),
+      Tool(
+        name: "read_sweeps", title: "Read sweeps",
+        description: "Each sweep's levels as the analyzer sweeps (data 2, the live trace), read between its sweeps: "
+          + "when it began and ended, its highest level, its peaks from the levels themselves, and the levels when "
+          + "asked.",
+        properties: [
+          "sweeps": Self.integer("How many (1 to 20; 1 by default).", minimum: 1, maximum: 20),
+          "levels": Self.boolean("Each sweep's levels too (dBm, one a point)."),
+        ]),
       Tool(
         name: "mark", title: "Mark the moment",
         description: "Notes the moment in this session's recordings running now (record_start's): record_stop's "
@@ -381,14 +449,6 @@ final class MCPServer: @unchecked Sendable {
         Tool(
           name: "escape", title: "Back to the main screen",
           description: "Closes a number keypad or a menu open on the analyzer (a keypad makes it refuse commands)."),
-        Tool(
-          name: "read_sweeps", title: "Read sweeps",
-          description: "Each sweep's levels as the analyzer sweeps (data 2, the live trace): when it began and ended, "
-            + "its highest level, its peaks from the levels themselves, and the levels when asked.",
-          properties: [
-            "sweeps": Self.integer("How many (1 to 20; 1 by default).", minimum: 1, maximum: 20),
-            "levels": Self.boolean("Each sweep's levels too (dBm, one a point)."),
-          ]),
       ]
       if limits.allowSend {
         list.append(
@@ -400,7 +460,9 @@ final class MCPServer: @unchecked Sendable {
             properties: [
               "commands": ["type": "array", "items": ["type": "string"], "minItems": 1, "maxItems": 50,
                            "description": "The commands: \"sweep\", \"data 2\"."],
-              "wait_seconds": Self.number("How long to wait while the analyzer is held by someone else.", minimum: 0),
+              "wait_seconds": Self.number(
+                "How long to wait while the person keeps the analyzer or another program holds it (30 s by default).",
+                minimum: 0),
             ], required: ["commands"], destructive: true))
       }
       if limits.allowHold {
@@ -408,36 +470,46 @@ final class MCPServer: @unchecked Sendable {
           Tool(
             name: "hold", title: "Hold the analyzer",
             description: "Holds the analyzer (no other program changes it) or lets go. Let go of by itself after 10 "
-              + "minutes without a tool call, and at the end of a call once the person asks for it back.",
+              + "minutes without a tool call, and once the person asks for it back: at once between calls, at the "
+              + "end of the call running.",
             properties: [
               "hold": Self.boolean("True to hold it, false to let go."),
-              "wait_seconds": Self.number("How long to wait for it.", minimum: 0),
+              "wait_seconds": Self.number("How long to wait for it (30 s by default).", minimum: 0),
             ], required: ["hold"]))
       }
     }
     return list
   }
 
-  /// A tool called: its result (content, structuredContent, isError). Logged with the client's name.
+  /// A tool called: its result (content, structuredContent, isError), as the protocol version agreed has it. Logged
+  /// with the client's name, its arguments and how it went.
   func call(_ name: String, _ arguments: [String: Any], progress: Any?, cancelled: @escaping () -> Bool) -> [String: Any] {
-    let who = lock.locked { client }
-    Self.log.info("\(who, privacy: .public) called \(name, privacy: .public)")
-    lock.locked { lastCall = Date() }
-    guard let tool = tools.first(where: { $0.name == name }) else {
-      return error("No tool \(name) here" + (["send", "hold"].contains(name) ? " (not allowed when this server was added)" : ""), code: "usage")
+    let who = lock.locked { () -> String in
+      callsRunning += 1
+      lastCall = Date()
+      return client
     }
-    if let problem = Self.problem(with: arguments, for: tool) { return error(problem, code: "usage") }
-    var result = callTool(name, arguments, progress: progress, cancelled: cancelled)
-    // The person asked for the analyzer back: let go at the end of this call.
-    if lock.locked({ holdWanted && holding }) {
-      var letGo = ControlRequest(command: "hold")
-      letGo.hold = false
-      _ = ask(letGo, cancelled: { false })
+    defer {
       lock.locked {
-        holding = false
-        holdWanted = false
-        notes.append("The person asked for the tinySA back: this session let go of its hold.")
+        callsRunning -= 1
+        lastCall = Date()
       }
+    }
+    var result: [String: Any]
+    if let tool = tools.first(where: { $0.name == name }) {
+      if let problem = Self.problem(with: arguments, for: tool) {
+        result = error(problem, code: "usage")
+      } else {
+        // The analyzer asked for back and not let go yet: before this call, not after it.
+        if lock.locked({ holdWanted && holding }) { letGo(Self.letGoForPerson) }
+        result = callTool(name, arguments, progress: progress, cancelled: cancelled)
+        // Asked for back during this call: let go at its end.
+        if lock.locked({ holdWanted && holding }) { letGo(Self.letGoForPerson) }
+      }
+    } else {
+      result = error(
+        "No tool \(name) here" + (["send", "hold"].contains(name) ? " (not allowed when this server was added)" : ""),
+        code: "usage")
     }
     let said = lock.locked { () -> [String] in
       defer { notes.removeAll() }
@@ -448,11 +520,61 @@ final class MCPServer: @unchecked Sendable {
       content.append(["type": "text", "text": "Meanwhile: " + said.joined(separator: " ")])
       result["content"] = content
       if var structured = result["structuredContent"] as? [String: Any] {
-        structured["notes"] = said
+        structured["notes"] = (structured["notes"] as? [String] ?? []) + said  // the reply's own notes first
         result["structuredContent"] = structured
       }
     }
+    let failed = result["isError"] as? Bool == true
+    let code = (result["structuredContent"] as? [String: Any])?["code"] as? String
+    let outcome = failed ? "failed" + (code.map { " (\($0))" } ?? "") : "ok"
+    Self.log.notice(
+      "\(who, privacy: .public) called \(name, privacy: .public) \(Self.logged(arguments), privacy: .public): \(outcome, privacy: .public)"
+    )
+    return shaped(result)
+  }
+
+  static let letGoForPerson = "The person asked for the tinySA back: this session let go of its hold."
+
+  /// Arguments as the Mac's log shows them: compact JSON, cut short past 500 characters.
+  static func logged(_ arguments: [String: Any]) -> String {
+    guard let data = try? JSONSerialization.data(withJSONObject: arguments, options: [.sortedKeys, .withoutEscapingSlashes])
+    else { return "{}" }
+    let text = String(decoding: data, as: UTF8.self)
+    return text.count > 500 ? String(text.prefix(500)) + "…" : text
+  }
+
+  /// A result as the protocol version agreed has it: before 2025-06-18, no `structuredContent` and no resource links
+  /// (the GIF's file named in the text instead).
+  func shaped(_ result: [String: Any]) -> [String: Any] {
+    guard lock.locked({ protocolVersion }) < "2025-06-18" else { return result }
+    var result = result
+    result.removeValue(forKey: "structuredContent")
+    if let content = result["content"] as? [[String: Any]] {
+      result["content"] = content.map { item -> [String: Any] in
+        guard item["type"] as? String == "resource_link" else { return item }
+        let file = (item["uri"] as? String).flatMap(URL.init(string:))?.path ?? ""
+        return ["type": "text", "text": "The GIF: \(file)"]
+      }
+    }
     return result
+  }
+
+  /// The hold let go of, once (the analyzer asked for back, or 10 minutes without a tool call): said in the next
+  /// result and as a log message.
+  private func letGo(_ why: String) {
+    let held = lock.locked { () -> Bool in
+      defer {
+        holding = false
+        holdWanted = false
+      }
+      return holding
+    }
+    guard held else { return }
+    var request = ControlRequest(command: "hold")
+    request.hold = false
+    _ = ask(request, cancelled: { false })
+    lock.locked { notes.append(why) }
+    say(why, level: "notice")
   }
 
   /// Whether a JSON value is true or false (an NSNumber holding 1 also casts to Bool in Swift: only CFBoolean is one).
@@ -476,6 +598,10 @@ final class MCPServer: @unchecked Sendable {
       default: fits = true
       }
       if !fits { return "\(key): should be \(kind == "array" ? "a list of text" : kind)" }
+      if let list = value as? [Any] {
+        if let least = schema["minItems"] as? Int, list.count < least { return "\(key): at least \(least)" }
+        if let most = schema["maxItems"] as? Int, list.count > most { return "\(key): at most \(most)" }
+      }
       if let number = value as? NSNumber, !isBoolean(value) {
         if let minimum = schema["minimum"] as? Double, number.doubleValue < minimum { return "\(key): at least \(minimum)" }
         if let minimum = schema["minimum"] as? Int, number.doubleValue < Double(minimum) { return "\(key): at least \(minimum)" }
@@ -497,6 +623,7 @@ final class MCPServer: @unchecked Sendable {
       request.fps = int("fps")
       request.minPlaying = number("min_playing")
       request.peaks = bool("peaks")
+      if let text = arguments["caption"] as? String, !text.isEmpty { request.caption = text }
       if bool("caption_purpose") == true { request.caption = "purpose" }
     }
     switch name {
@@ -512,24 +639,28 @@ final class MCPServer: @unchecked Sendable {
       let file = newFile("screenshot", "png")
       var request = ControlRequest(command: "screenshot", output: file.path, scale: int("scale") ?? 2)
       request.peaks = bool("peaks") ?? true
-      let reply = ask(request, cancelled: cancelled)
+      let reply = withProgress(progress, total: nil, every: 2) { ask(request, cancelled: cancelled) }
       guard reply.ok else { return failed(reply) }
-      return result(reply, text: "The screen at \(Self.time(reply.t0)): \(file.path)", images: [file])
+      var out = result(reply, text: "The screen at \(Self.time(reply.t0)): \(file.path)", images: [file])
+      if let span = reply.sweep { out = adding(["span": Self.flat(span)], to: out) }
+      return out
     case "get_span":
       let reply = ask(ControlRequest(command: "sweep"), cancelled: cancelled)
       guard reply.ok, let span = reply.sweep else { return failed(reply) }
-      return result(reply, text: "Sweeping \(span.label)" + (span.points.map { ", \($0) points" } ?? ""))
+      return adding(
+        Self.flat(span), to: result(reply, text: "Sweeping \(span.label)" + (span.points.map { ", \($0) points" } ?? "")))
     case "set_span":
       guard let start = int("start"), let stop = int("stop") else { return error("start and stop: needed", code: "usage") }
       let reply = ask(ControlRequest(command: "sweep", start: Int64(start), stop: Int64(stop)), cancelled: cancelled)
       guard reply.ok else { return failed(reply) }
       return result(reply, text: CommandLineTool.describe(reply, command: "sweep"))
     case "peaks":
-      var request = ControlRequest(command: "peaks", seconds: number("seconds") ?? 10)
+      let seconds = number("seconds") ?? 10
+      var request = ControlRequest(command: "peaks", seconds: seconds)
       request.count = int("count") ?? 5
-      var reply = ask(request, cancelled: cancelled)
+      var reply = withProgress(progress, total: seconds, every: 1) { ask(request, cancelled: cancelled) }
       guard reply.ok else { return failed(reply) }
-      if let above = number("above_dbm") { reply.peaks = reply.peaks?.filter { $0.level > above } }
+      if let above = number("above_dbm") { reply.peaks = reply.peaks?.filter { $0.level >= above } }
       var images: [URL] = []
       if bool("image") == true {
         let file = newFile("peaks", "png")
@@ -540,6 +671,7 @@ final class MCPServer: @unchecked Sendable {
       return result(reply, text: CommandLineTool.describe(reply, command: "peaks"), images: images)
     case "record":
       let seconds = number("seconds") ?? 10
+      lock.locked { recordingUntil = max(recordingUntil, Date().addingTimeInterval(seconds + 120)) }
       let file = newFile("recording", "gif")
       var request = ControlRequest(command: "record", seconds: seconds, output: file.path)
       gif(&request)
@@ -556,14 +688,16 @@ final class MCPServer: @unchecked Sendable {
     case "record_stop":
       var request = ControlRequest(command: "record-stop")
       request.id = arguments["id"] as? String
-      let reply = ask(request, cancelled: cancelled)
+      let reply = withProgress(progress, total: nil, every: 2) { ask(request, cancelled: cancelled) }
       guard reply.ok, let file = reply.file.map(URL.init(fileURLWithPath:)) else { return failed(reply) }
       return result(
         reply, text: CommandLineTool.describe(reply, command: "record"),
         images: stills(file, keyframes: int("keyframes") ?? 0), gif: file)
     case "capture_last":
       let file = newFile("capture", "gif")
-      let reply = ask(ControlRequest(command: "capture", seconds: number("seconds"), output: file.path), cancelled: cancelled)
+      let reply = withProgress(progress, total: nil, every: 2) {
+        ask(ControlRequest(command: "capture", seconds: number("seconds"), output: file.path), cancelled: cancelled)
+      }
       guard reply.ok else { return failed(reply) }
       return result(reply, text: CommandLineTool.describe(reply, command: "capture"), images: stills(file, keyframes: 0), gif: file)
     case "clear_peaks":
@@ -590,16 +724,10 @@ final class MCPServer: @unchecked Sendable {
       return result(reply, text: reply.note ?? "Back to the main screen")
     case "send":
       let commands = arguments["commands"] as? [String] ?? []
-      for line in commands {
-        let words = line.split(separator: " ")
-        let word = words.first.map { String($0).lowercased() } ?? ""
-        guard Self.sendable.contains(word), !(Self.readOnlyAlone.contains(word) && words.count > 1) else {
-          return error("\"\(line)\" isn't among the commands this server passes on", code: "refused")
-        }
-      }
+      if let refusal = commands.lazy.compactMap(Self.refusal).first { return error(refusal, code: "refused") }
       var request = ControlRequest(command: "send", lines: commands)
       request.wait = number("wait_seconds")
-      let reply = ask(request, cancelled: cancelled)
+      let reply = withProgress(progress, total: nil, every: 2) { ask(request, cancelled: cancelled) }
       var structured = (try? JSONSerialization.jsonObject(with: Data(reply.line().utf8))) as? [String: Any] ?? [:]
       if !reply.ok {
         structured["stopped"] = ["command": reply.command ?? "", "code": reply.code ?? "failed", "error": reply.error ?? ""]
@@ -610,8 +738,15 @@ final class MCPServer: @unchecked Sendable {
       var request = ControlRequest(command: "hold")
       request.hold = bool("hold") ?? true
       request.wait = number("wait_seconds")
-      let reply = ask(request, cancelled: cancelled)
-      guard reply.ok else { return failed(reply) }
+      let reply = withProgress(progress, total: nil, every: 2) { ask(request, cancelled: cancelled) }
+      guard reply.ok else {
+        // Not held: who it waited for (the person keeping it, or the program holding it).
+        var fields: [String: Any] = ["holding": false]
+        if let waitedFor = reply.code == ControlReply.Code.held.rawValue ? "the person" : reply.holder?.name {
+          fields["waiting_for"] = waitedFor
+        }
+        return adding(fields, to: failed(reply))
+      }
       lock.locked {
         holding = reply.holding == true
         if !holding { holdWanted = false }
@@ -629,6 +764,7 @@ final class MCPServer: @unchecked Sendable {
       defer { lock.locked { _ = sweepEvents.removeValue(forKey: ref) } }
       let started = ask(request, cancelled: cancelled)
       guard started.ok else { return failed(started) }
+      // (A stream that fails before its first sweep ends with why: its code, said at once below.)
       // Its sweeps come as the session's events: waited for, the progress told.
       let deadline = Date().addingTimeInterval(Double(count) * 10 + 30)
       var sweeps: [ControlReply] = []
@@ -645,23 +781,24 @@ final class MCPServer: @unchecked Sendable {
         stop.follow = false
         _ = ask(stop, cancelled: { false })
       }
+      if sweeps.isEmpty, let ended, let code = ended.code {
+        return error(ended.note ?? "No sweep could be read", code: code)  // a keypad open, say: at once, with why
+      }
       let levels = bool("levels") == true
       let span = sweeps.last?.sweep
       let listed: [[String: Any]] = sweeps.map { sweep in
         var one: [String: Any] = ["n": sweep.n ?? 0, "t0": sweep.t0 ?? 0, "t1": sweep.t1 ?? 0]
         if let values = sweep.levels, let top = values.indices.max(by: { values[$0] < values[$1] }) {
-          one["max"] = ["level": values[top], "frequency": Self.frequency(of: top, in: span, points: values.count) as Any]
+          var max: [String: Any] = ["level": values[top]]
+          if let frequency = Self.frequency(of: top, in: span, points: values.count) { max["frequency"] = frequency }
+          one["max"] = max
           if levels { one["levels"] = values }
         }
         one["peaks"] = (sweep.peaks ?? []).map { ["frequency": $0.frequency, "level": $0.level] }
         return one
       }
       var structured: [String: Any] = ["sweeps": listed, "missed": ended?.missed ?? 0, "from": "data"]
-      if let span {
-        structured["start"] = span.start
-        structured["stop"] = span.stop
-        structured["points"] = span.points as Any
-      }
+      if let span { structured.merge(Self.flat(span)) { a, _ in a } }
       if let note = ended?.note { structured["note"] = note }
       let text =
         "\(sweeps.count) sweep\(sweeps.count == 1 ? "" : "s") read"
@@ -675,6 +812,22 @@ final class MCPServer: @unchecked Sendable {
     default:
       return error("No tool \(name)", code: "usage")
     }
+  }
+
+  /// A span as the tools give it: start and stop in hertz, and its points when known.
+  static func flat(_ span: SweepRange) -> [String: Any] {
+    var flat: [String: Any] = ["start": span.start, "stop": span.stop]
+    if let points = span.points { flat["points"] = points }
+    return flat
+  }
+
+  /// A result with more in its structured content.
+  private func adding(_ fields: [String: Any], to result: [String: Any]) -> [String: Any] {
+    var result = result
+    var structured = result["structuredContent"] as? [String: Any] ?? [:]
+    structured.merge(fields) { _, new in new }
+    result["structuredContent"] = structured
+    return result
   }
 
   static func frequency(of point: Int, in span: SweepRange?, points: Int) -> Int64? {
@@ -748,7 +901,7 @@ final class MCPServer: @unchecked Sendable {
     if keyframes > 0 { frames = Array(Set(frames + [count - 1])).sorted() }
     return frames.compactMap { index in
       guard let image = CGImageSourceCreateImageAtIndex(source, index, nil) else { return nil }
-      let file = gif.deletingPathExtension().appendingPathExtension(frames.count == 1 ? "png" : "\(index).png")
+      let file = Self.unused(gif.deletingPathExtension().appendingPathExtension(frames.count == 1 ? "png" : "\(index).png"))
       guard let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil)
       else { return nil }
       CGImageDestinationAddImage(destination, image, nil)
@@ -756,22 +909,36 @@ final class MCPServer: @unchecked Sendable {
     }
   }
 
-  private func notifyProgress(_ token: Any, _ done: Double, total: Double) {
-    write([
-      "jsonrpc": "2.0", "method": "notifications/progress",
-      "params": ["progressToken": token, "progress": done, "total": total],
-    ])
+  /// A file of this name, or with a number added to it: never one already there.
+  static func unused(_ file: URL) -> URL {
+    var candidate = file
+    var n = 2
+    while FileManager.default.fileExists(atPath: candidate.path) {
+      let base = file.deletingPathExtension().lastPathComponent
+      candidate = file.deletingLastPathComponent().appendingPathComponent("\(base) \(n).\(file.pathExtension)")
+      n += 1
+    }
+    return candidate
   }
 
-  /// `work`, with progress told every `every` seconds of `total` meanwhile (when the client asked for it).
-  private func withProgress(_ token: Any?, total: Double, every: TimeInterval, _ work: () -> ControlReply) -> ControlReply {
+  private func notifyProgress(_ token: Any, _ done: Double, total: Double?) {
+    var params: [String: Any] = ["progressToken": token, "progress": done]
+    if let total { params["total"] = total }
+    write(["jsonrpc": "2.0", "method": "notifications/progress", "params": params])
+  }
+
+  /// `work`, with progress told every `every` seconds meanwhile (when the client asked for it): seconds of `total`, or
+  /// with no total the seconds gone by (the work's length unknown: labels waited for, a GIF made, a wait for the
+  /// analyzer).
+  private func withProgress(_ token: Any?, total: Double?, every: TimeInterval, _ work: () -> ControlReply) -> ControlReply {
     guard let token else { return work() }
     let done = Flag()
     let started = Date()
     Thread { [self] in
       while !done.isSet {
         Thread.sleep(forTimeInterval: every)
-        if !done.isSet { notifyProgress(token, min(Date().timeIntervalSince(started), total), total: total) }
+        let gone = Date().timeIntervalSince(started)
+        if !done.isSet { notifyProgress(token, total.map { min(gone, $0) } ?? gone, total: total) }
       }
     }.start()
     defer { done.set() }
@@ -795,6 +962,7 @@ final class MCPServer: @unchecked Sendable {
       var request = request
       request.session = id
       request.name = lock.locked { client }
+      if request.wait == nil { request.wait = Self.patience }  // the person keeping it: held after that, not a hang
       do {
         return try ControlClient.send(request, timeout: CommandLineTool.answerTime(request), cancelled: cancelled)
           ?? .failure("tinySA Screen closed meanwhile", code: .unanswered)
@@ -811,6 +979,13 @@ final class MCPServer: @unchecked Sendable {
     opening.lock()
     defer { opening.unlock() }
     if let id = lock.locked({ sessionID }), lock.locked({ link?.endedByApp }) != true { return .success(id) }
+    // The person quit tinySA Screen: an agent doesn't open it again. Once they open it, the calls go on.
+    if lock.locked({ appQuit }) {
+      guard (try? ControlClient.send(ControlRequest(command: "status"), timeout: 3, quiet: nil)) != nil else {
+        return .failure(.failure("The person quit tinySA Screen: it opens again only when they open it", code: .unavailable))
+      }
+      lock.locked { appQuit = false }
+    }
     switch CommandLineTool.openWindow() {
     case .failure(let failure): return .failure(.failure(failure.message, code: .unavailable))
     case .success: break
@@ -827,6 +1002,14 @@ final class MCPServer: @unchecked Sendable {
       lock.locked {
         sessionID = id
         link = connection
+      }
+      if first.app == true, let appVersion = first.version,
+        let warning = VersionInfo.mismatch(
+          app: VersionInfo(version: appVersion, build: first.build),
+          cli: VersionInfo(version: CommandLineTool.version, build: CommandLineTool.build))
+      {
+        lock.locked { notes.append(warning) }
+        say(warning, level: "warning")
       }
       say("tinySA Screen's session for \(name) is open (\(first.app == true ? "through its window" : "here"))")
       return .success(id)
@@ -847,8 +1030,17 @@ final class MCPServer: @unchecked Sendable {
     var text = event.note ?? name
     switch name {
     case "hold.wanted":
-      lock.locked { holdWanted = true }
-      text = "The person (or a program) asks for the tinySA back: this session lets go at the end of the current call."
+      let idle = lock.locked { () -> Bool in
+        holdWanted = true
+        return holding && callsRunning == 0
+      }
+      if idle {
+        // No call running (the agent may not call again for a while): let go now.
+        Thread { [self] in letGo(Self.letGoForPerson) }.start()
+        text = "The person (or a program) asks for the tinySA back: this session lets go of it now."
+      } else {
+        text = "The person (or a program) asks for the tinySA back: this session lets go at the end of the current call."
+      }
     case "hold.ended":
       lock.locked {
         holding = false
@@ -859,6 +1051,7 @@ final class MCPServer: @unchecked Sendable {
         sessionID = nil
         link = nil
         holding = false
+        if event.reason == "app-quit" { appQuit = true }  // the person quit it: not opened again for the agent
       }
     default: break
     }
@@ -875,15 +1068,8 @@ final class MCPServer: @unchecked Sendable {
     Thread { [self] in
       while lock.locked({ holding }) {
         Thread.sleep(forTimeInterval: 5)
-        if lock.locked({ holding && Date().timeIntervalSince(lastCall) > 600 }) {
-          var letGo = ControlRequest(command: "hold")
-          letGo.hold = false
-          _ = ask(letGo, cancelled: { false })
-          lock.locked {
-            holding = false
-            notes.append("This session let go of its hold: 10 minutes without a tool call.")
-          }
-          say("Let go of the tinySA: 10 minutes without a tool call", level: "notice")
+        if lock.locked({ holding && callsRunning == 0 && Date().timeIntervalSince(lastCall) > 600 }) {
+          letGo("This session let go of its hold: 10 minutes without a tool call.")
         }
       }
       lock.locked { watching = false }

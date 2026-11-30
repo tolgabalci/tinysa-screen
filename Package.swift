@@ -14,5 +14,7 @@ let package = Package(
     // The Mac app: the window, its menus, and the clicks sent to the analyzer as taps.
     .executableTarget(name: "TinySAScreen", dependencies: ["TinySAKit"]),
     .testTarget(name: "TinySAKitTests", dependencies: ["TinySAKit"], resources: [.copy("Fixtures")]),
+    // The app's own logic that needs no window: the MCP server's tools, limits and checks.
+    .testTarget(name: "TinySAScreenTests", dependencies: ["TinySAScreen", "TinySAKit"]),
   ]
 )

@@ -8,7 +8,7 @@ JSON. It works the same with the window open or closed:
 - **With the window closed:** the command line keeps the analyzer for the session itself.
 
 The simplest way in is the command line's `send --stdin`: start it, write requests to its standard input, and read its
-standard output.
+standard output. An AI agent gets the same through the MCP server, as tools ([MCP.md](MCP.md)).
 
 ```bash
 tinysa-screen send --stdin --name survey.py --purpose "step 1 of 3" --hold --show
@@ -131,7 +131,8 @@ Two spellings are taken as well: `"text"` for a `purpose` request's words, and `
 | `peaks.changed` | The held peaks you follow (`follow` without `events`). |
 | `peaks.ended` | A follow with seconds is over. |
 | `sweep` | A sweep of a `trace` you asked for: its `n`, `t0` and `t1`, its `levels`, and with `peaks` the peaks held from them. |
-| `sweeps.ended` | The `trace` is over: how many sweeps, and how many went by unread (`missed`). |
+| `sweeps.ended` | The `trace` is over: how many sweeps, and how many went by unread (`missed`); with `code` and `note` when it failed before its first sweep. |
+| `sweeps.dropped` | The program didn't take its sweeps in time (ten minutes' worth waiting): the oldest dropped, how many in `dropped`, the latest kept. |
 | `session.closed` | The session's last line (see [Ending](#ending)). |
 
 ## What runs in order, and what runs beside it
@@ -152,6 +153,10 @@ program changes it meanwhile (they get `busy`, or wait as long as their `wait` s
 would reach it are locked. Inside a session:
 - `{"command":"hold","hold":false}` lets go of the hold. The session stays on.
 - `{"command":"hold","hold":true,"wait":600}` takes it back, waiting for it as any change would.
+
+Without a hold, another program's commands can come between two of yours: a setting it changes between your setting
+and your read, say. The commands of one `send` always go together, so a short sequence can go as one request; for
+steps that must follow one another over a while, hold the analyzer.
 
 **The person comes first:**
 - **Keep the tinySA to Myself** makes programs' changes wait. A request without `wait` waits as long as it's kept;
@@ -174,7 +179,7 @@ Through the window, each console request costs about 0.04 s (measured on a tinyS
 **Batching.** To send several commands as one job, put them in one `send` (`"lines": [...]`), or write the plain lines
 together. `"keepGoing": true` (`--keep-going`) sends every one even when one is refused, each refusal on its own reply
 (`code`, `error`). A setting read back with the command alone (`rbw`, `sweeptime`) gives its `value` without the usage
-line:
+line, and the replies to `data`, `frequencies` and `scan` list their numbers in `values` (with `columns` for `scan`):
 
 ```json
 {"command":"rbw","reply":"usage: rbw 0.2..850|auto\n300kHz","value":"300kHz","t0":…,"t1":…}
