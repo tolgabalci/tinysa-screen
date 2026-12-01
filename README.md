@@ -392,7 +392,8 @@ What tinySA Screen tells from the tinySA:
   tinySA's WATERFALL button is SINGLE SWEEP then).
 
 TRACE › SUBTRACT on Trace 1 (Trace 1 shown less another trace) is told by the panel's "Norm." and counts as Trace 1
-not being live. A reference level set by hand is drawn green in the panel (white on AUTO). Other settings tried on the
+not being live. So does TRACE › FREEZE on Trace 1: the console can't say so, but the window sees the yellow stay put to
+the pixel while the waterfall and the green go on, about 2 seconds after the menu closes. A reference level set by hand is drawn green in the panel (white on AUTO). Other settings tried on the
 tinySA, and what they do here:
 
 - Scale (1 or 2 dB a division), fewer sweep points, DISPLAY › DRAW LINE, EXT GAIN: the screen's labels and levels are
@@ -400,7 +401,9 @@ tinySA, and what they do here:
 - DISPLAY › ROTATE DISPLAY turns only the tinySA's own screen: what it sends is the right way up.
 - DISPLAY › LOCK DISPLAY can't be told from the console or the screen: clicks in the window don't reach the tinySA
   while it's on (DISPLAY › LOCK DISPLAY again unlocks it).
-- A frozen trace can't be told either (Reset unfreezes Trace 1 every time), nor TRACE › NORMALIZE.
+- A frozen Trace 2, 3 or 4 can't be told (Reset unfreezes Trace 1 every time), nor TRACE › NORMALIZE. Nor can a
+  frozen Trace 1 when nothing else on the graph moves (the waterfall off and the other traces off), or with the app
+  closed (the command line alone).
 - DISPLAY › BIG NUMBER shrinks the graph as the waterfall does, so tinySA Screen takes it for the waterfall (the
   Waterfall button turns it off as it presses through the sizes). If the picture still looks wrong, the tinySA's own
 PRESET › LOAD DEFAULTS sets everything back (it replaces its startup preset too).
