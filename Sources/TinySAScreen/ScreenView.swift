@@ -84,10 +84,10 @@ final class ScreenView: NSView {
   private var labelToEdge: NSLayoutConstraint!
   private var labelToButton: NSLayoutConstraint!
   /// Replay's title, large over the middle of the picture as it starts ("1 minute replay"), fading.
-  private let replayTitleBox = NSView()
+  private let replayTitleBox = PassingView()
   private let replayTitle = NSTextField(labelWithString: "")
   /// While a replay plays: how fast, and how far behind the live screen.
-  private let replayBadgeBox = NSView()
+  private let replayBadgeBox = PassingView()
   private let replayBadge = NSTextField(labelWithString: "")
   private var lastDrag = Date.distantPast
 
@@ -252,6 +252,8 @@ final class ScreenView: NSView {
     var showsPeaks: Bool { peakState != nil }
     /// Where the note was as it last went or changed (the tests).
     var noteGoneFrame: NSRect? { noteGone?.frame }
+    /// The pen's strokes on the picture, and how many are being drawn or fading (the tests).
+    var inkStrokes: Int { strokes.count }
   #endif
 
   /// What covers the analyzer's graph now, read from its picture: the peak hold isn't drawn over its keypad (the
@@ -542,6 +544,8 @@ final class ScreenView: NSView {
   }
 
   private func startStroke(at point: CGPoint) {
+    // One still being drawn (its release never came: the Mac's events for it lost): ended now, so it fades too.
+    if drawing != nil { endStroke() }
     let stroke = CAShapeLayer()
     stroke.fillColor = nil
     stroke.strokeColor = NSColor.systemRed.cgColor
@@ -714,4 +718,10 @@ final class ScreenView: NSView {
     touching = nil
     onTap?(p.x, p.y, true)
   }
+}
+
+/// Words shown over the picture for a moment (Replay's title and badge) that never take a click: one that hasn't gone
+/// yet, faded to nothing, can't keep the pen or a tap from the picture under it.
+final class PassingView: NSView {
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

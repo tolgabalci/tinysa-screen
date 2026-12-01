@@ -244,11 +244,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       listWidth,
     ])
     listView.isHidden = true
-    // The row's peak ringed where the picture has it: held now, or in a replay, then (its number near its place).
+    // The row's peak ringed where the picture has it: held now (by its number, wherever it has drifted), or in a
+    // replay, then (its number near the row's place: numbers go to new peaks as old ones go).
     peakList.onHover = { [weak self] entry in
       guard let self else { return }
       self.view.highlightedPeak = entry.flatMap {
-        $0.held || self.replay != nil ? PeakOverlay.Ring(number: $0.number, column: $0.column) : nil
+        $0.held || self.replay != nil
+          ? PeakOverlay.Ring(number: $0.number, column: self.replay == nil ? nil : $0.column) : nil
       }
     }
     peakList.onSave = { [weak self] in self?.savePeakList() }
@@ -590,26 +592,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The width the list takes beside the screen: none while it's hidden.
   private var listSpace: CGFloat { listShown ? PeakListView.width : 0 }
 
-  /// The window keeps the picture's shape (the original tinySA's screen is 320 × 240), at least 480 points wide,
-  /// whatever size a feeding program's pictures are, the list beside it while it's shown (`windowWillResize` keeps
-  /// the shape then: an aspect ratio can't leave the list's width out).
+  /// The window keeps the picture's shape (the original tinySA's screen is 320 × 240) as the person resizes it, at least
+  /// 480 points wide, whatever size a feeding program's pictures are, the list beside it while it's shown
+  /// (`windowWillResize`: not AppKit's aspect ratio, which held the title bar's zoom to the shape too).
   private func updateWindowShape() {
     let picture = pictureSize
     window.contentMinSize = NSSize(width: 480 + listSpace, height: 480 * picture.height / picture.width)
-    if listShown {
-      window.contentResizeIncrements = NSSize(width: 1, height: 1)
-    } else {
-      window.contentAspectRatio = NSSize(width: picture.width, height: picture.height)
-    }
+    window.contentResizeIncrements = NSSize(width: 1, height: 1)
   }
 
+  /// Dragging an edge or a corner: the picture keeps its shape. Zoom, the View menu's sizes and the list set their
+  /// frames themselves.
   func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
-    guard sender === window, listShown else { return frameSize }
-    let content = window.contentRect(forFrameRect: NSRect(origin: .zero, size: frameSize)).size
-    let picture = pictureSize
-    let width = max(content.width - listSpace, 480)
-    let shaped = NSSize(width: width + listSpace, height: width * picture.height / picture.width)
-    return window.frameRect(forContentRect: NSRect(origin: .zero, size: shaped)).size
+    guard sender === window, sender.inLiveResize else { return frameSize }
+    return Self.shaped(
+      frameSize, from: sender.frame.size, chrome: sender.frameRect(forContentRect: .zero).size, list: listSpace,
+      picture: pictureSize, screen: sender.screen?.visibleFrame.size)
+  }
+
+  /// A frame size the person drags to, kept to the picture's shape (the list's width and the title bar aside): the side
+  /// the drag changed more leads. As tall as the screen, it may still grow wider, the picture black either side, as
+  /// wide as the screen at the most.
+  static func shaped(
+    _ proposed: NSSize, from current: NSSize, chrome: NSSize, list: CGFloat, picture: CGSize, screen: NSSize?
+  ) -> NSSize {
+    let aspect = picture.width / max(picture.height, 1)
+    let room = NSSize(width: chrome.width + list, height: chrome.height)
+    var content = NSSize(width: proposed.width - room.width, height: proposed.height - room.height)
+    let before = NSSize(width: max(current.width - room.width, 1), height: max(current.height - room.height, 1))
+    let acrossLeads =
+      abs(content.width - before.width) / before.width >= abs(content.height - before.height) / before.height
+    if acrossLeads { content.height = content.width / aspect } else { content.width = content.height * aspect }
+    var size = NSSize(width: content.width + room.width, height: content.height + room.height)
+    if let screen, size.height > screen.height {
+      size.height = screen.height
+      let shapedWidth = (screen.height - room.height) * aspect + room.width
+      size.width = min(max(proposed.width, shapedWidth), screen.width)
+    }
+    return size
+  }
+
+  /// A double-click on the title bar (or Window › Zoom): the whole screen, the picture as large as it fits, black either
+  /// side where the screen is wider, the list beside it while it's shown; again, the window back as it was.
+  func windowWillUseStandardFrame(_ sender: NSWindow, defaultFrame newFrame: NSRect) -> NSRect {
+    guard sender === window, let visible = sender.screen?.visibleFrame else { return newFrame }
+    return visible
+  }
+
+  /// Back from the Dock: the title bar fitted again (a recording's time or the Last recording link may have come
+  /// meanwhile).
+  func windowDidDeminiaturize(_ notification: Notification) {
+    fitToolbarSoon()
   }
 
   /// The list beside the screen, or not: the window grows or shrinks by it, the picture its height (smaller when the
@@ -989,7 +1022,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
     let gaps = NSToolbarItem.Identifier.gaps
     return [
-      .flexibleSpace, .pointer, gaps[0], .pen, gaps[6], .reset, gaps[8], .waterfall, gaps[1], .traces, gaps[7], .peaks,
+      .flexibleSpace, .pointer, .pen, gaps[6], .reset, gaps[8], .waterfall, gaps[1], .traces, gaps[7], .peaks,
       gaps[2], .band, gaps[3], .replay, gaps[9], .record,
     ]
   }

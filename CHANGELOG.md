@@ -131,6 +131,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   Peaks, T1 to T4 for the Trace buttons, then one Traces button for the four, no window title, and at the narrowest
   their pictures alone.
 - The title bar's pictures are drawn whole: the foot of Reset's arrow and the edges of Record's ring were cut off.
+  Pointer and Pen sit side by side.
+- A double-click on the title bar (or Window › Zoom) fills the screen, the picture as large as it fits, and another
+  puts the window back; it had stopped at the picture's shape, and a second double-click could leave it as it was.
+  Dragging an edge keeps the shape, and once the window is as tall as the screen it can still be dragged wider.
+- A pen stroke whose mouse-up never arrived ends as the next stroke begins, so it fades like the others, and Replay's
+  title never takes a click meant for the picture.
 
 ### For programs and scripts
 

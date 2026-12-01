@@ -56,6 +56,74 @@ final class ReplayPeaksTests: XCTestCase {
     XCTAssertEqual(AppDelegate.onScreen(wide, visible).minX, -3440, "Wider than the screen: at its left edge")
   }
 
+  /// Dragging an edge keeps the picture's shape, whichever side leads; as tall as the screen, the window may still grow
+  /// wider (the picture black either side), as wide as the screen at the most.
+  func testADragKeepsThePicturesShapeUntilTheScreensHeight() {
+    let chrome = NSSize(width: 0, height: 52)
+    let picture = CGSize(width: 480, height: 320)
+    let screen = NSSize(width: 3440, height: 1410)
+    let now = NSSize(width: 960, height: 640 + 52)
+    // Wider: taller with it.
+    XCTAssertEqual(
+      AppDelegate.shaped(NSSize(width: 1200, height: 692), from: now, chrome: chrome, list: 0, picture: picture, screen: screen),
+      NSSize(width: 1200, height: 800 + 52))
+    // Taller: wider with it.
+    XCTAssertEqual(
+      AppDelegate.shaped(NSSize(width: 960, height: 852), from: now, chrome: chrome, list: 0, picture: picture, screen: screen),
+      NSSize(width: 1200, height: 852))
+    // With the list beside the screen: its width aside.
+    XCTAssertEqual(
+      AppDelegate.shaped(
+        NSSize(width: 1500, height: 692), from: NSSize(width: 1260, height: 692), chrome: chrome, list: 300,
+        picture: picture, screen: screen),
+      NSSize(width: 1500, height: 800 + 52))
+    // As tall as the screen: wider still, black either side, the screen's width at the most.
+    let tall = NSSize(width: 2037, height: 1410)
+    XCTAssertEqual(
+      AppDelegate.shaped(NSSize(width: 2600, height: 1410), from: tall, chrome: chrome, list: 0, picture: picture, screen: screen),
+      NSSize(width: 2600, height: 1410))
+    XCTAssertEqual(
+      AppDelegate.shaped(NSSize(width: 4000, height: 1410), from: tall, chrome: chrome, list: 0, picture: picture, screen: screen),
+      NSSize(width: 3440, height: 1410))
+  }
+
+  /// A stroke whose release never came (the Mac's events for it lost) ends as the next begins, so it fades too.
+  func testAStrokeWithoutItsReleaseEndsAsTheNextBegins() throws {
+    let view = ScreenView(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
+    let context = try XCTUnwrap(
+      CGContext(
+        data: nil, width: 480, height: 320, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    view.show(try XCTUnwrap(context.makeImage()))
+    view.inkSeconds = 0.05
+    view.tool = .pen
+    func event(_ type: NSEvent.EventType, _ point: NSPoint) throws -> NSEvent {
+      try XCTUnwrap(
+        NSEvent.mouseEvent(
+          with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+          windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    }
+    view.mouseDown(with: try event(.leftMouseDown, NSPoint(x: 300, y: 300)))
+    view.mouseDragged(with: try event(.leftMouseDragged, NSPoint(x: 340, y: 320)))
+    // No release: the next stroke begins.
+    view.mouseDown(with: try event(.leftMouseDown, NSPoint(x: 500, y: 300)))
+    view.mouseDragged(with: try event(.leftMouseDragged, NSPoint(x: 540, y: 320)))
+    view.mouseUp(with: try event(.leftMouseUp, NSPoint(x: 540, y: 320)))
+    XCTAssertEqual(view.inkStrokes, 2)
+    RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+    XCTAssertEqual(view.inkStrokes, 0, "both faded and gone")
+  }
+
+  /// Replay's title over the picture never takes a click: the pen or a tap reaches the picture under it.
+  func testReplaysWordsLetClicksThrough() {
+    let view = ScreenView(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
+    view.showReplayTitle("1 minute replay")
+    view.showReplayBadge("Replay at 20× · 0:42 behind")
+    view.layoutSubtreeIfNeeded()
+    XCTAssertTrue(view.hitTest(NSPoint(x: 480, y: 320)) === view, "the title's middle")
+    XCTAssertTrue(view.hitTest(NSPoint(x: 480, y: 625)) === view, "the badge at the top")
+  }
+
   func testARowRingsItsOwnPeakInAReplayedPicture() {
     let peak = PeakHold.Peak(number: 2, column: 200, row: 50)
     XCTAssertTrue(PeakOverlay.Ring(number: 2, column: 203).matches(peak, in: graph), "Moved a little: the same")

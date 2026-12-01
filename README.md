@@ -145,6 +145,7 @@ by hand, since it switches the analyzer's live screen off as it quits.
 | View › Clear Peak Hold | ⌥⌘⌫ | Starts the peak hold over (also Clear Peaks, beside Peaks in the title bar) |
 | View › Hold Peaks For | | How long the peak hold keeps each level: 10 seconds to 24 hours (a minute unless you change it), or until cleared |
 | View › Enter Full Screen | ⌃⌘F | The picture as large as the screen allows |
+| Window › Zoom (or a double-click on the title bar) | | The window fills the screen, the picture as large as it fits; again, back as it was |
 | Band › (a band) | | Sets the analyzer to sweep that band ([Bands](#bands)) |
 | Band › Custom Span… | | Any span, picked on a chart of the bands in the analyzer's range |
 | Band › Edit Band List… | | Your own bands, in your order, with lines between groups |
@@ -354,6 +355,11 @@ menu opens, and change it: **Off**, **Live**, **Max Hold**, **Max Decay**, **Min
 Trace 1's menu shows its mode without changing it. Trace 2's marks **Max Decay (Recommended)**: the green holds each peak
 for a moment, then lets it fade, so recent signals stay in sight beside the live trace. Traces 3 and 4 are yours (Trace 3
 holds The tinySA's Own Markers' peaks while Peaks has them). Each tooltip says where the setting is on the tinySA.
+
+A double-click on the title bar (or Window › Zoom) fills the screen with the window, the picture as large as it fits
+(black either side on a wide screen), the list beside it while it's shown; another puts the window back as it was.
+Dragging an edge or a corner keeps the picture's shape; once the window is as tall as the screen it can still be dragged
+wider.
 
 In a narrower window the title bar's buttons give way in steps, as far as each window needs and back as it widens,
 never into a » menu: **Clear Peaks** says **Clear**, the Trace buttons say **T1** to **T4**, then the four become one
