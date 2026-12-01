@@ -134,7 +134,8 @@ MainActor.assumeIsolated {
   let app = NSApplication.shared
   let delegate = AppDelegate()
   app.delegate = delegate
-  app.setActivationPolicy(.regular)
+  // Drawing the README's pictures, the app shows nothing: no window, no icon in the Dock.
+  app.setActivationPolicy(AppDelegate.neverShown ? .prohibited : .regular)
   app.mainMenu = makeMenuBar()
 
   // Quit as from the menu on `kill` or Control-C too, so the analyzer's live screen is turned off: left on, it would go

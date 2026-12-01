@@ -11,8 +11,11 @@
   /// is trimmed. The peak hold is the app's own, its labels read with the Mac's text recognition as the app reads them,
   /// and nothing touches the analyzer or the control socket. TINYSA_SCREEN_SHOWCASE_PEAKS sets how many peaks (9);
   /// for the window, _DISPLAY how they show (labels, box, list or none: the hold off), _TITLE the window's title (as a
-  /// release names itself), _NOTE a note over the picture ("The tinySA is lent to …"), _WIDTH its width in points
-  /// (960), and _NOGIF leaves the app's GIF out; _STILL adds `still.png`, the app's screenshot (⌘S) of the last frame.
+  /// release names itself), _NOTE a note over the picture, the window then as while the analyzer is lent ("The tinySA
+  /// is lent to …"; without it, as with a tinySA Ultra on USB), _WIDTH its width in points (960), and _NOGIF leaves the
+  /// app's GIF out; _STILL adds `still.png`, the app's screenshot (⌘S) of the last frame. TINYSA_SCREEN_SHOWCASE_SPAN
+  /// pictures Custom Span (`spanIfAsked`). The windows are drawn without ever being shown: no window comes up on the
+  /// screen, nor an icon in the Dock.
   @MainActor
   enum Showcase {
     struct Frame {
@@ -24,6 +27,65 @@
     static var environment: [String: String] { ProcessInfo.processInfo.environment }
     static var count: Int { Int(environment["TINYSA_SCREEN_SHOWCASE_PEAKS"] ?? "") ?? 9 }
     static let look = PeakLook(color: .cyan, readouts: .labels, labelColor: .orange)
+    /// The window's pictures asked for (TINYSA_SCREEN_SHOWCASE): the window is drawn, never shown.
+    static var windowAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE"] != nil }
+    /// The editor's pictures asked for (TINYSA_SCREEN_SHOWCASE_EDITOR): its window is drawn, never shown.
+    static var editorAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_EDITOR"] != nil }
+    /// Custom Span's picture asked for (TINYSA_SCREEN_SHOWCASE_SPAN): its window is drawn, never shown.
+    static var spanAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_SPAN"] != nil }
+
+    /// `window` as the screen shows it in front, drawn without it being shown: its frame (the title bar, the toolbar)
+    /// and all in it, SwiftUI's views too, at two pixels a point, its corners cut round. In the classic look AppKit
+    /// draws the close, minimize and zoom buttons grey whatever the in-front switches say (on the screen too), so
+    /// they're painted in their colours, each over its own.
+    static func picture(of window: NSWindow) -> CGImage? {
+      guard let frame = window.contentView?.superview else { return nil }
+      frame.layoutSubtreeIfNeeded()
+      let size = frame.bounds.size
+      guard
+        let rep = NSBitmapImageRep(
+          bitmapDataPlanes: nil, pixelsWide: Int(size.width) * 2, pixelsHigh: Int(size.height) * 2, bitsPerSample: 8,
+          samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
+          bitsPerPixel: 0)
+      else { return nil }
+      rep.size = size
+      // Images drawn without smoothing, so the analyzer's pixels come out sharp, as the screen shows them (the picture's
+      // layer magnifies them so); cacheDisplay(in:to:) smooths them whatever the layer says.
+      guard let graphics = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+      graphics.imageInterpolation = .none
+      frame.displayIgnoringOpacity(frame.bounds, in: graphics)
+      guard let drawn = rep.cgImage, let sRGB = CGColorSpace(name: CGColorSpace.sRGB),
+        let context = CGContext(
+          data: nil, width: drawn.width, height: drawn.height, bitsPerComponent: 8, bytesPerRow: 0, space: sRGB,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      else { return nil }
+      context.scaleBy(x: 2, y: 2)
+      // The corners as the window server cut the window's on the screen (a quarter circle 14 points across, measured
+      // from a picture of it): AppKit's own mask in the classic look has 10.
+      let whole = CGRect(origin: .zero, size: size)
+      context.addPath(CGPath(roundedRect: whole, cornerWidth: 14, cornerHeight: 14, transform: nil))
+      context.clip()
+      context.draw(drawn, in: whole)
+      // The buttons in their colours (fill, rim): 12 points across, in the middle of each one's frame.
+      let lights: [(NSWindow.ButtonType, CGColor, CGColor)] = [
+        (.closeButton, CGColor(srgbRed: 1, green: 0.373, blue: 0.341, alpha: 1),
+          CGColor(srgbRed: 0.886, green: 0.275, blue: 0.247, alpha: 1)),
+        (.miniaturizeButton, CGColor(srgbRed: 0.996, green: 0.737, blue: 0.180, alpha: 1),
+          CGColor(srgbRed: 0.882, green: 0.631, blue: 0.086, alpha: 1)),
+        (.zoomButton, CGColor(srgbRed: 0.157, green: 0.784, blue: 0.251, alpha: 1),
+          CGColor(srgbRed: 0.071, green: 0.675, blue: 0.157, alpha: 1)),
+      ]
+      for (kind, fill, rim) in lights {
+        guard let button = window.standardWindowButton(kind), !button.isHidden else { continue }
+        let place = button.convert(button.bounds, to: frame)
+        let light = CGRect(x: place.midX - 6, y: place.midY - 6, width: 12, height: 12)
+        context.setFillColor(rim)
+        context.fillEllipse(in: light)
+        context.setFillColor(fill)
+        context.fillEllipse(in: light.insetBy(dx: 0.5, dy: 0.5))
+      }
+      return context.makeImage()
+    }
 
     static func frames(in folder: URL) -> [Frame] {
       func lines(_ name: String) -> [String] {
@@ -82,7 +144,7 @@
       return (clip, start)
     }
 
-    private static func save(_ image: CGImage?, _ url: URL) {
+    nonisolated private static func save(_ image: CGImage?, _ url: URL) {
       guard let image, let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil)
       else { return print("No picture for \(url.lastPathComponent)") }
       CGImageDestinationAddImage(destination, image, nil)
@@ -95,7 +157,7 @@
     /// then the GIF the editor would make of them all (New peak capture from the first), and the app quits.
     static func window(
       _ window: NSWindow, frames folder: URL, show: @escaping (CGImage) -> Void, made: @escaping (URL) -> Void,
-      peaks: @escaping (PeakHold.State?) -> Void, say: @escaping (String?) -> Void
+      peaks: @escaping (PeakHold.State?) -> Void, say: @escaping (String?) -> Void, status: (Status) -> Void
     ) {
       guard let out = environment["TINYSA_SCREEN_EDITOR_SNAPSHOTS"].map({ URL(fileURLWithPath: $0) }) else { exit(1) }
       let frames = frames(in: folder)
@@ -105,19 +167,27 @@
       }
       let pictures = out.appendingPathComponent("window")
       try? FileManager.default.createDirectory(at: pictures, withIntermediateDirectories: true)
+      NSApp.appearance = NSAppearance(named: .darkAqua)  // as the README's pictures have it, whatever the Mac's is
       let defaults = Preferences.defaults
       let display = PeakDisplay(rawValue: environment["TINYSA_SCREEN_SHOWCASE_DISPLAY"] ?? "labels")
       defaults.set(display != nil, forKey: Preferences.Key.peakHold)
       defaults.set((display ?? .labels).rawValue, forKey: Preferences.Key.peakDisplay)
       if let title = environment["TINYSA_SCREEN_SHOWCASE_TITLE"] { window.title = title }
-      say(environment["TINYSA_SCREEN_SHOWCASE_NOTE"])
+      // The window as with a tinySA Ultra on USB (Waterfall can be pressed), or lent to a program while the note says
+      // so, as the session tells it (but for the analyzer's name).
+      let note = environment["TINYSA_SCREEN_SHOWCASE_NOTE"]
+      status(
+        Status(
+          source: "tinySA Ultra", note: note, why: note == nil ? nil : "lent", controllable: note == nil,
+          tunable: note == nil, instrument: note == nil ? .tinySA : nil))
+      say(note)
       defaults.set(300, forKey: Preferences.Key.peakWindow)
       defaults.set(count, forKey: Preferences.Key.peakCount)
       show(first.image)
       let width = Double(environment["TINYSA_SCREEN_SHOWCASE_WIDTH"] ?? "") ?? 960
       let list = display == .list ? PeakListView.width : 0  // the window wider for the list, as the app makes it
       window.setContentSize(NSSize(width: width + list, height: width * 2 / 3))
-      // On a Retina screen, if there is one, for sharp pictures.
+      // Placed on a Retina screen, if there is one, so that what's drawn in layers is drawn at two pixels a point too.
       if let retina = NSScreen.screens.first(where: { $0.backingScaleFactor >= 2 }) {
         let frame = retina.visibleFrame
         window.setFrameOrigin(NSPoint(x: frame.midX - window.frame.width / 2, y: frame.midY - window.frame.height / 2))
@@ -137,7 +207,7 @@
         hold.add(frame.screen, at: frame.time, labels: labels.scale(of: frame.screen))
         if display != nil { peaks(hold.state) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-          save(EditorDemo.picture(of: window), pictures.appendingPathComponent(String(format: "%04d.png", i)))
+          save(picture(of: window), pictures.appendingPathComponent(String(format: "%04d.png", i)))
           step(i + 1)
         }
       }
@@ -167,7 +237,7 @@
       // The Last recording link's pulse over, the labels of the first frame read (the first read takes a while).
       DispatchQueue.main.asyncAfter(deadline: .now() + 5.5) {
         _ = labels.scale(of: first.screen)
-        EditorDemo.drawInFront(window, again: true)  // moved to another screen, the window lost it
+        EditorDemo.drawInFront(window, again: true)  // placed on another screen, the window may have lost it
         step(0)
       }
     }
@@ -181,7 +251,8 @@
         let out = environment["TINYSA_SCREEN_EDITOR_SNAPSHOTS"].map({ URL(fileURLWithPath: $0) })
       else { return false }
       let app = NSApplication.shared
-      app.setActivationPolicy(.regular)
+      app.setActivationPolicy(.prohibited)  // nothing shown: no window, no icon in the Dock
+      app.appearance = NSAppearance(named: .darkAqua)  // as the README's pictures have it, whatever the Mac's is
       app.mainMenu = makeMenuBar()
       Preferences.register()
       Preferences.defaults.set(GIFPeaks.labels.rawValue, forKey: Preferences.Key.gifPeaks)
@@ -195,6 +266,8 @@
       }
       let pictures = out.appendingPathComponent("editor")
       try? FileManager.default.createDirectory(at: pictures, withIntermediateDirectories: true)
+      // The window it opens over, never shown either: on a Retina screen, if there is one, so the editor's sized for
+      // one and what's drawn in layers is drawn at two pixels a point.
       let parent = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 660, height: 760), styleMask: [.titled, .closable], backing: .buffered,
         defer: false)
@@ -202,20 +275,21 @@
         let frame = retina.visibleFrame
         parent.setFrameOrigin(NSPoint(x: frame.midX - parent.frame.width / 2, y: frame.midY - parent.frame.height / 2))
       }
-      parent.orderFront(nil)
       let model = TrimModel(clip: clip, began: start, trim: Trim(clip, began: start, leadIn: 5))
       let editor = EditorWindow(model: model, note: nil) { _ in exit(0) }
       editor.show(over: parent)
       EditorDemo.drawInFront(editor.window)
       var n = 0
-      // Pictured off the main thread, in order (a picture takes a tenth of a second or more), so that what's played and
-      // dragged goes on at its own pace meanwhile.
+      var firstPicture: Date?
+      // Drawn on the main thread, written off it, in order, so that what's played and dragged goes on at its own pace
+      // meanwhile (playing goes by the clock, not by the pictures).
       let picturing = DispatchQueue(label: "showcase pictures")
-      let number = editor.window.windowNumber
       let timer = Timer(timeInterval: 0.2, repeats: true) { _ in
         MainActor.assumeIsolated {
+          if firstPicture == nil { firstPicture = Date() }
           let file = pictures.appendingPathComponent(String(format: "%04d.png", n))
-          picturing.async { _ = EditorDemo.screenCapture(windowNumber: number, to: file) }
+          let drawn = picture(of: editor.window)
+          picturing.async { save(drawn, file) }
           n += 1
         }
       }
@@ -239,7 +313,10 @@
             timer.invalidate()
             picturing.sync {}  // the pictures still being taken
             let size = editor.window.frame.size
-            print("Pictured the editor \(n) times, \(Int(size.width)) × \(Int(size.height))")
+            let seconds = Date().timeIntervalSince(firstPicture ?? Date())
+            print(
+              "Pictured the editor \(n) times in \(String(format: "%.1f", seconds)) s (one each 0.2 s asked), "
+                + "\(Int(size.width)) × \(Int(size.height))")
             exit(0)
           }),
         ]
@@ -251,6 +328,44 @@
         }
       }
       run(0)
+      app.run()
+      return true
+    }
+
+    // MARK: Custom Span
+
+    /// Custom Span as the README shows it (TINYSA_SCREEN_SHOWCASE_SPAN set to a folder): a tinySA Ultra+ ZS406 at
+    /// 902–928 MHz, the chart from 800 MHz to 1 GHz in the Americas' bands, the 915 MHz ISM band pointed at and
+    /// described; pictured as `span.png` there, and the app quits. True when asked.
+    static func spanIfAsked() -> Bool {
+      guard let folder = environment["TINYSA_SCREEN_SHOWCASE_SPAN"] else { return false }
+      let app = NSApplication.shared
+      app.setActivationPolicy(.prohibited)  // nothing shown: no window, no icon in the Dock
+      app.appearance = NSAppearance(named: .darkAqua)  // as the README's pictures have it, whatever the Mac's is
+      Preferences.register()
+      SpanPickerWindow.demoInFront = true  // Set drawn as the default button in front
+      SpanPickerWindow.show(
+        over: nil, device: AnalyzerRange.of("tinySA ULTRA+ ZS406"),
+        span: SweepRange(start: 902_000_000, stop: 928_000_000), cantSet: nil
+      ) { _ in }
+      guard let picker = SpanPickerWindow.shown else { return true }
+      EditorDemo.drawInFront(picker.window)
+      // On a Retina screen, if there is one, so that what's drawn in layers is drawn at two pixels a point.
+      if let retina = NSScreen.screens.first(where: { $0.backingScaleFactor >= 2 }) {
+        let frame = retina.visibleFrame
+        let size = picker.window.frame.size
+        picker.window.setFrameOrigin(NSPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2))
+      }
+      let model = picker.model
+      model.region = .americas
+      model.show(800e6, 1e9)
+      model.hovered = ChartBand.all.first { $0.name.hasPrefix("915 MHz ISM") }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+        save(picture(of: picker.window), URL(fileURLWithPath: folder).appendingPathComponent("span.png"))
+        let size = picker.window.frame.size
+        print("Pictured Custom Span, \(Int(size.width)) × \(Int(size.height))")
+        exit(0)
+      }
       app.run()
       return true
     }

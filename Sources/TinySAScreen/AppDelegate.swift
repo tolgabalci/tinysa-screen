@@ -277,7 +277,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     for name in [NSWindow.didBecomeMainNotification, NSWindow.didResignMainNotification] {
       NotificationCenter.default.addObserver(self, selector: #selector(frontChanged), name: name, object: window)
     }
-    if Self.openedInBackground {
+    if Self.neverShown {
+      // Drawn for the README's pictures without coming up on the screen (Showcase).
+    } else if Self.openedInBackground {
       window.orderFrontRegardless()  // opened by a program (--show): shown, the focus left where it is
     } else {
       window.makeKeyAndOrderFront(nil)
@@ -353,10 +355,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       if let frames = ProcessInfo.processInfo.environment["TINYSA_SCREEN_SHOWCASE"] {
         Showcase.window(
           window, frames: URL(fileURLWithPath: frames),
-          show: { [weak self] image in self.map { $0.session($0.session, show: image) } },
+          show: { [weak self] image in
+            guard let self else { return }
+            self.session(self.session, show: image)
+            // Its waterfall, as the session's frame handler judges each picture: Waterfall's button shows it.
+            if let screen = Snapshot(image) { self.waterfallSeen(Waterfall.on(screen), at: Date()) }
+          },
           made: { [weak self] url in self?.showLastGIF(url) },
           peaks: { [weak self] state in self?.peaksChanged(state) },
-          say: { [weak self] note in self?.view.say(note) })
+          say: { [weak self] note in self?.view.say(note) },
+          status: { [weak self] status in
+            // The window's alone: told the session's way, the window would look for the analyzer and set it up.
+            self?.status = status
+            self?.updateWaterfallButton()
+          })
         return
       }
       // The window alone, pictured, without the analyzer or the control socket: EditorDemo.window.
@@ -396,6 +408,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// Opened by a program (`--show`, TINYSA_SCREEN_BACKGROUND set): the window shown without taking the focus.
   static let openedInBackground = ProcessInfo.processInfo.environment["TINYSA_SCREEN_BACKGROUND"] != nil
+  /// The window drawn for the README's pictures, never shown (Showcase, in debug builds only).
+  static var neverShown: Bool {
+    #if DEBUG
+      Showcase.windowAsked
+    #else
+      false
+    #endif
+  }
   /// The person turned to a window a program opened (clicked it, switched to it): a program's `close` leaves it open.
   private var personTurnedToWindow = false
 

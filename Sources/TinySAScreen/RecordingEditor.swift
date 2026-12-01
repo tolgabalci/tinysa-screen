@@ -774,6 +774,9 @@ final class EditorWindow: NSObject, NSWindowDelegate {
         place(size)
       }
     }
+    #if DEBUG
+      if Showcase.editorAsked { return }  // drawn for the README's pictures, never shown
+    #endif
     window.makeKeyAndOrderFront(nil)
   }
 

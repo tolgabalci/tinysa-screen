@@ -1353,7 +1353,11 @@ final class SpanPickerWindow: NSObject, NSWindowDelegate {
     } else {
       window.center()
     }
-    window.makeKeyAndOrderFront(nil)
+    #if DEBUG
+      if !Showcase.spanAsked { window.makeKeyAndOrderFront(nil) }  // the README's picture: drawn, never shown
+    #else
+      window.makeKeyAndOrderFront(nil)
+    #endif
     // No box takes the keys as it opens: the handles and the chart come first, and a click on a box types in it.
     DispatchQueue.main.async { [weak window] in window?.makeFirstResponder(nil) }
     scrollWatch = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
