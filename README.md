@@ -21,7 +21,8 @@ the window stays live while they work.
 
 _A tinySA Ultra+ on the 902–928 MHz band as an RFID reader starts an inventory, played at twice the speed. The peak hold
 (cyan) catches each hop and labels the highest peaks, while the waterfall underneath fills with the bursts. The title
-bar holds the pointer and pen, Peaks, Clear Peaks, Band, Record and the link to the last recording._
+bar holds the pointer and pen, Reset, Waterfall, the traces, Peaks, Clear Peaks, Band, Replay, Record and the link to
+the last recording; at this width the four Trace buttons are one Traces button, and Clear Peaks says Clear._
 
 ## What it does
 

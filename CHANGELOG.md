@@ -274,6 +274,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   slowly (`--hide-backlog`) and a read held up before it goes (`TINYSA_SCREEN_LATE_SEND`, debug builds).
 - The editor demo (debug builds) can set the editor to given sizes and screenshot its window
   (`TINYSA_SCREEN_EDITOR_POSES`). It opens a window: never in a test.
+- The README's pictures come from the debug showcase (`TINYSA_SCREEN_SHOWCASE`, `_EDITOR` and `_SPAN`), which plays
+  real recordings through the app's own window and editor and draws them, Custom Span too, without a window on the
+  screen.
 - Tests never open an analyzer on the Mac they run on: in a test, the instruments on USB are none unless a stand-in's
   port is named. The integration tests' fake feeder runs as long as its test, and the tests that leaned on a quick Mac
   (following peaks, the replay's speed, the keypad picture) allow for a slow one.
