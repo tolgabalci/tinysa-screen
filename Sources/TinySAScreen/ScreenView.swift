@@ -116,6 +116,7 @@ final class ScreenView: NSView {
 
     noteBox.wantsLayer = true
     noteBox.layer?.backgroundColor = NSColor(white: 0.12, alpha: 0.9).cgColor
+    noteBox.layer?.zPosition = Self.wordsOnTop  // over the peaks' labels
     noteBox.layer?.cornerRadius = 8
     noteBox.isHidden = true
     noteBox.translatesAutoresizingMaskIntoConstraints = false
@@ -156,6 +157,7 @@ final class ScreenView: NSView {
     ] {
       box.wantsLayer = true
       box.layer?.backgroundColor = NSColor(white: 0.12, alpha: 0.85).cgColor
+      box.layer?.zPosition = Self.wordsOnTop  // the replay's title over a peak's label, never cut by one
       box.layer?.cornerRadius = size > 20 ? 14 : 8
       box.isHidden = true
       box.translatesAutoresizingMaskIntoConstraints = false
@@ -184,6 +186,9 @@ final class ScreenView: NSView {
     setAccessibilityRole(.image)
     setAccessibilityLabel("tinySA screen")
   }
+
+  /// Above the peak hold's line and labels (`PeakOverlay`) and the pointer: the notes, the replay's title and its badge.
+  static let wordsOnTop: CGFloat = 20
 
   /// Replay's title over the middle of the picture as it starts, fading after a moment; said by VoiceOver.
   func showReplayTitle(_ text: String) {

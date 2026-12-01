@@ -9,6 +9,8 @@ import TinySAKit
 @MainActor
 final class PeakOverlay {
   let layer = CALayer()
+  /// Over the picture and the pen's ink; under the pointer and the window's words (`ScreenView.wordsOnTop`).
+  static let zPosition: CGFloat = 5
   private let line = CAShapeLayer()
   private let marks = CALayer()
   private(set) var state: PeakHold.State?
@@ -50,7 +52,7 @@ final class PeakOverlay {
     line.shadowOffset = .zero
     layer.addSublayer(line)
     layer.addSublayer(marks)
-    layer.zPosition = 5
+    layer.zPosition = Self.zPosition
   }
 
   /// The hold over the picture in `rect`, `scale` points to the screen's pixel, drawn only over the screen's first

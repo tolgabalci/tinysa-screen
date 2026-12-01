@@ -613,7 +613,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   /// The list beside the screen, or not: the window grows or shrinks by it, the picture its height (smaller when the
-  /// screen hasn't the room), its top left corner where it was.
+  /// screen hasn't the room), its top left corner where it was, moved left only as far as the list needs to be on the
+  /// screen.
   private func showList(_ shown: Bool) {
     guard shown != listShown else { return }
     listShown = shown
@@ -631,7 +632,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let content = NSSize(width: height * picture.width / picture.height + listSpace, height: height)
     var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: content))
     frame.origin = CGPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
+    if let visible = window.screen?.visibleFrame { frame.origin.x = Self.onScreen(frame, visible).minX }
     window.setFrame(window.constrainFrameRect(frame, to: window.screen), display: true)
+  }
+
+  /// `frame` moved left as far as it needs to end at `visible`'s right edge (never past its left one): the list
+  /// beside the screen, grown out of the window's right side, not off the screen.
+  static func onScreen(_ frame: NSRect, _ visible: NSRect) -> NSRect {
+    guard frame.maxX > visible.maxX else { return frame }
+    var moved = frame
+    moved.origin.x = max(visible.minX, visible.maxX - frame.width)
+    return moved
   }
 
   /// The list as a CSV file, in the order it shows, in the folder GIFs go to.

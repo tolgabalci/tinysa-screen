@@ -11,7 +11,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   aside. A peak at the graph's top has its number beside it. Screenshots and GIFs show them the same way.
 - The list beside the screen orders its peaks by time (the clock at its top: the oldest at the top, the newest at the
   bottom and followed as they come) or by level (**dBm**: the strongest at the top). Choosing one scrolls to where it
-  starts, and the choice is kept. **Save** writes the list in the order shown.
+  starts, and the choice is kept. **Save** writes the list in the order shown. A window near the screen's right edge
+  moves left for the list as it comes, so the list is never off the screen.
 - A GIF that plays faster than it happened says so: "20×" under the screen, left of the date (clear of the bar and of
   END OF RECORDING), or, with nothing under the screen, in the graph's top right corner. **Show the speed** in the
   editor (and Settings) turns it off; it's on unless you do.
@@ -103,7 +104,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - **Replay** in the title bar (⌫) plays the minute tinySA Screen keeps right in the window: "1 minute replay" in large
   letters as it starts, each picture in turn at up to 20 times its speed (slower only when the Mac can't keep up, none
   left out), with the peaks as they were shown then (labels, a box, or the list's numbers), then on through the
-  pictures that came meanwhile to the live screen. Esc, ⌫ or a click stops it.
+  pictures that came meanwhile to the live screen. Esc, ⌫ or a click stops it. Its title and the window's notes are
+  drawn over the peaks' labels.
 - **Trace 1** to **Trace 4** in the title bar (and View › Traces) show and set each of the analyzer's traces: off,
   live, or as its TRACE › CALC has them (Max Hold, Max Decay, Min Hold, the averages, Quasi-Peak), read from the
   analyzer as a menu opens. Trace 2's menu marks Max Decay as recommended.
