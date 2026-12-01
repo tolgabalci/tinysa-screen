@@ -58,9 +58,14 @@ private func inked(_ title: NSAttributedString, _ color: NSColor) -> NSAttribute
   return inked
 }
 
-/// A symbol in `color`: AppKit would draw a template image in its own grey.
+/// A symbol in `color`: AppKit would draw a template image in its own grey. A symbol stays one, its alignment kept: a
+/// copy the size of its box cut off the foot of Reset's arrow.
 private func tinted(_ image: NSImage, _ color: NSColor) -> NSImage {
   guard image.isTemplate else { return image }
+  if let symbol = image.withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [color])) {
+    symbol.isTemplate = false
+    return symbol
+  }
   let tinted = NSImage(size: image.size, flipped: false) { rect in
     image.draw(in: rect)
     color.set()
