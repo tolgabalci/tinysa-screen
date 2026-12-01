@@ -1780,13 +1780,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Trace 1 stopped being live (changed at the analyzer, or by a program): the window's peaks go off, which follow
   /// it live, with a note and its fix for a while (the Trace 1 button shows it after). Live again: they come back,
   /// unless Peaks was chosen meanwhile.
-  private func followTraceOne() {
+  /// True when the peaks came back; `quiet`: not said here (a set-up's note says it).
+  @discardableResult
+  private func followTraceOne(quiet: Bool = false) -> Bool {
     // Not while the window sets the analyzer up (Trace 1 may be on its way to live): judged once it's done.
-    guard !settingUp else { return }
+    guard !settingUp else { return false }
     let problem = TraceController.traceOneProblem(traces.state?[1])
     defer { traceOneWasNotLive = problem != nil }
     if let problem, !traceOneWasNotLive {
-      guard Preferences.peakHold else { return }
+      guard Preferences.peakHold else { return false }
       peaksOffForTraceOne = Preferences.peakDisplay
       Preferences.peakHold = false
       let display = peaksOffForTraceOne
@@ -1807,11 +1809,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       }
     } else if problem == nil, traceOneWasNotLive, traces.state != nil {
       clearAdvice(.traceOne)
-      guard let display = peaksOffForTraceOne, !Preferences.peakHold, !Preferences.analyzerMarkers else { return }
+      guard let display = peaksOffForTraceOne, !Preferences.peakHold, !Preferences.analyzerMarkers else { return false }
       peaksOffForTraceOne = nil
       showPeaks(display)
-      view.flash("Trace 1 is live again: tinySA Screen's peaks are back")
+      if !quiet { view.flash("Trace 1 is live again: tinySA Screen's peaks are back") }
+      return true
     }
+    return false
   }
 
   /// What the window's note with a button is about, while it's up: taken back only by what put it up.
@@ -1891,9 +1895,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       let outcome = keeper.setUp(items, ownMarkers: own, keeping: kept, fresh: true, unfreeze: true)
       DispatchQueue.main.async {
-        self?.settingUp = false
-        self?.setUpDone(outcome, by: by, items: items)
-        self?.followTraceOne()
+        guard let self else { return }
+        self.settingUp = false
+        let back = self.followTraceOne(quiet: true)
+        self.setUpDone(outcome, by: by, items: items, peaksBack: back)
       }
     }
   }
@@ -1901,7 +1906,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// What a set-up put right, said in the window; the analyzer's own markers placed again after MEASURE went off
   /// (it resets them).
   private func setUpDone(
-    _ outcome: SetupKeeper.Outcome, by: SetUpBy, items: Set<AnalyzerSetup.Item> = Preferences.setupItems
+    _ outcome: SetupKeeper.Outcome, by: SetUpBy, items: Set<AnalyzerSetup.Item> = Preferences.setupItems,
+    peaksBack: Bool = false
   ) {
     if let failure = outcome.failure { return view.flash("The tinySA couldn't be set up: \(failure)") }
     if outcome.fixed.contains(where: { $0.item == .measure }), Preferences.analyzerMarkers {
@@ -1920,7 +1926,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         setupKeeper.state, items: Preferences.setupItems.subtracting(items), keeping: traces.keptTrace(),
         ownMarkers: Preferences.analyzerMarkers
       ).map(\.now)
-      let rest = others.isEmpty ? "" : " Reset sets up the rest: \(others.joined(separator: "; "))."
+      let rest =
+        (peaksBack ? " tinySA Screen's peaks are back." : "")
+        + (others.isEmpty ? "" : " Reset sets up the rest: \(others.joined(separator: "; ")).")
       if fixed.isEmpty, left.isEmpty {
         view.flash("The tinySA is set up as recommended." + rest, for: rest.isEmpty ? 2.5 : 6)
       } else if left.isEmpty {
