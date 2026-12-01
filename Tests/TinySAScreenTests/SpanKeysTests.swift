@@ -38,8 +38,13 @@ final class SpanKeysTests: XCTestCase {
     XCTAssertGreaterThan(far - second, (second - first) * 5, "⇧: ten steps")
     XCTAssertTrue(model.chartKey(key(31, "o")))
     XCTAssertEqual(model.stop, far, "O: the stop at the line")
-    XCTAssertTrue(model.chartKey(key(124, "\u{F703}", .option)))
-    XCTAssertLessThan(try XCTUnwrap(model.cursor) - far, (second - first), "⌥: a tenth of a step")
+    for _ in 0..<3 {
+      let before = try XCTUnwrap(model.cursor)
+      XCTAssertTrue(model.chartKey(key(124, "\u{F703}", .option)))
+      let after = try XCTUnwrap(model.cursor)
+      XCTAssertGreaterThan(after, before, "⌥: it moves")
+      XCTAssertLessThan(after - before, (second - first) / 3, "⌥: a tenth of a step")
+    }
 
     // The line left of the start: O sets the stop as far as the start lets it.
     for _ in 0..<40 { _ = model.chartKey(left) }

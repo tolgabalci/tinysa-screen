@@ -1166,6 +1166,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     Preferences.analyzerMarkers = true
     FeedMarkers.want(true)
     guard status.feederMarkers == nil else { return }
+    // Borrowed from a feeder: the live trace, as before (starting a held trace over would borrow the analyzer again
+    // every Peak hold time).
+    guard status.feeder == nil else {
+      return turnOnOwnMarkers(holding: false, request: request, peaksBefore: peaksBefore, quietly: true)
+    }
     // Trace 3 holds the markers' peaks unless it's on at the analyzer already (someone's own), or held for them before.
     session.send(["trace"]) { [weak self] listed in
       DispatchQueue.main.async {
@@ -1178,10 +1183,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   /// The analyzer's markers on, on as many of its highest peaks as Settings labels (eight at most): held on trace 3,
-  /// started over every Peak hold time, or (`holding` false: the trace in use) following the live trace.
-  private func turnOnOwnMarkers(holding: Bool, request: Int, peaksBefore: Bool) {
+  /// started over every Peak hold time, or (`holding` false: the trace in use, or a feeder's analyzer) following the
+  /// live trace. Trace 3 is marked the app's before the commands go: another choice coming before they're done still
+  /// turns it off with the markers.
+  private func turnOnOwnMarkers(holding: Bool, request: Int, peaksBefore: Bool, quietly: Bool = false) {
     let count = max(Preferences.peakCount, 1)
     markersSent = (count, holding)
+    if holding { Preferences.markersHoldTrace = true }
     session.send(AnalyzerMarkers.on(count, holding: holding)) { [weak self] result in
       DispatchQueue.main.async {
         guard let self else { return }
@@ -1190,7 +1198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
           Preferences.markersHoldTrace = holding
           self.scheduleMarkersStartOver()
           self.updatePeakHold()  // Clear Peaks for the held trace
-          if !holding {
+          if !holding, !quietly {
             self.view.flash("Trace 3 is on at the tinySA, so its markers follow the live trace: nothing held")
           } else if count > AnalyzerMarkers.count {
             self.view.flash("The tinySA has \(AnalyzerMarkers.count) markers: they mark its 8 highest peaks")
@@ -1252,7 +1260,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     markersStartOver = nil
     let period = Preferences.peakWindowSeconds
     markersPeriod = period
-    guard Preferences.analyzerMarkers, Preferences.markersHoldTrace, status.feederMarkers == nil, period > 0 else {
+    guard Preferences.analyzerMarkers, Preferences.markersHoldTrace, status.feederMarkers == nil, status.feeder == nil,
+      period > 0
+    else {
       return
     }
     let timer = Timer(timeInterval: TimeInterval(period), repeats: true) { [weak self] _ in
@@ -1266,7 +1276,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// a program holds the analyzer, nor where the app can't set it.
   private func startMarkersHoldOver() {
     guard Preferences.analyzerMarkers, Preferences.markersHoldTrace, programLock == nil, status.settable,
-      status.feederMarkers == nil
+      status.feederMarkers == nil, status.feeder == nil
     else { return }
     session.send(AnalyzerMarkers.startOver) { _ in }
   }
@@ -1454,7 +1464,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   @objc func clearPeakHold(_ sender: Any?) {
     // With the analyzer's markers holding their peaks on its trace 3, that trace starts over.
-    if Preferences.analyzerMarkers, Preferences.markersHoldTrace { return startMarkersHoldOver() }
+    if Preferences.analyzerMarkers, Preferences.markersHoldTrace {
+      startMarkersHoldOver()
+      scheduleMarkersStartOver()  // the next start over a whole period from now
+      return
+    }
     peakHold.reset()
   }
 
@@ -1478,6 +1492,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     guard waterfallAvailable, let waterfall else {
       NSSound.beep()
       if let programLock { view.flash(programLock) }
+      updateWaterfallButton()
+      return
+    }
+    if let wanted = waterfallWanted {
+      // Clicked again before a picture showed the first: the other way, from where the waterfall is now; the presses go
+      // on from the next picture (one may be under way).
+      waterfallWanted = (!wanted.on, Date(), 0, wanted.pressedAt)
+      if (waterfall != .off) == !wanted.on { waterfallWanted = nil }  // there already
       updateWaterfallButton()
       return
     }

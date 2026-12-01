@@ -472,7 +472,7 @@ struct RecordingEditor: View {
         .help(
           "The peak hold starts over where the GIF starts, as if Clear Peaks were pressed there: only the peaks "
             + "caught while the GIF plays, none from before it. Off, the hold carries on from the recording.")
-      Stepper(value: $model.peakCount, in: 1...PeakHold.mostPeaks) {
+      Stepper(value: $model.peakCount, in: 0...PeakHold.mostPeaks) {
         Text("Number of peaks: \(model.peakCount)")
           .monospacedDigit()
       }
@@ -1107,7 +1107,7 @@ final class TrimModel: ObservableObject {
   /// through.
   @Published var holdSeconds: Int
   /// How many of the highest peaks the GIF labels: Settings' number, unless changed here.
-  @Published var peakCount = max(Preferences.peakCount, 1)
+  @Published var peakCount = Preferences.peakCount
 
   /// How the GIF holds the peaks: this period, New peak capture as the editor last left it.
   var hold: GIFHold {

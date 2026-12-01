@@ -162,7 +162,15 @@ final class SpanModel: ObservableObject {
     let step = width / 200 * (faster ? 10 : 1) / (finer ? 10 : 1)
     let x = scale.x(Double(cursor ?? start)) + (right ? step : -step)
     let hertz = min(max(scale.hertz(x), Double(device.low)), Double(device.high))
-    cursor = scale.rounded(hertz)
+    if finer {
+      // To a power of ten of hertz under a twenty-thousandth of the chart there: a step a tenth as far still moves it,
+      // where the chart's round values (a thousandth of it at least) would put it back.
+      let across = hertz * (pow(high / low, 1.0 / 20_000) - 1)
+      let unit = pow(10, floor(log10(max(across, 1))))
+      cursor = Int64((hertz / unit).rounded() * unit)
+    } else {
+      cursor = scale.rounded(hertz)
+    }
     // Off the chart: the chart moved along, the line a tenth in from the edge it went past.
     if hertz < low || hertz > high {
       let shift = scale.x(hertz) - (hertz < low ? width / 10 : width * 9 / 10)

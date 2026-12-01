@@ -21,7 +21,7 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   public var stop: Int64?
   /// For record with a span: put the analyzer's own span back afterwards (the default).
   public var restore: Bool?
-  /// For peaks: how many of the highest (5 by default, at most 9).
+  /// For peaks: how many of the highest (5 by default, at most 20).
   public var count: Int?
   /// For send: the analyzer's console commands, one a line, sent in order (`AnalyzerConsole`).
   public var lines: [String]?
