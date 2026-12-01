@@ -104,14 +104,14 @@ public struct EdgeSnap: Equatable, Sendable {
 public enum BandUse: String, CaseIterable, Codable, Sendable {
   case broadcast, aviation, marine, amateur, ism, cellular, navigation, wifi, landMobile, science, other
 
-  /// Short, for a chip: "Broadcast", "ISM and RFID"…
+  /// Short, for a chip: "Broadcast", "LoRa, RFID, ISM"… (LoRa and RFID first, as the Band menu names them).
   public var shortName: String {
     switch self {
     case .broadcast: return "Broadcast"
     case .aviation: return "Aviation"
     case .marine: return "Marine"
     case .amateur: return "Amateur"
-    case .ism: return "ISM and RFID"
+    case .ism: return "LoRa, RFID, ISM"
     case .cellular: return "Cellular"
     case .navigation: return "Navigation"
     case .wifi: return "Wi-Fi"
@@ -121,14 +121,14 @@ public enum BandUse: String, CaseIterable, Codable, Sendable {
     }
   }
 
-  /// "Broadcast", "ISM, IoT and RFID"…
+  /// "Broadcast", "LoRa, RFID, ISM and IoT"…
   public var name: String {
     switch self {
     case .broadcast: return "Broadcast"
     case .aviation: return "Aviation"
     case .marine: return "Marine"
     case .amateur: return "Amateur radio"
-    case .ism: return "ISM, IoT and RFID"
+    case .ism: return "LoRa, RFID, ISM and IoT"
     case .cellular: return "Cellular"
     case .navigation: return "Satellite and navigation"
     case .wifi: return "Wi-Fi and Bluetooth"
@@ -162,7 +162,7 @@ public struct ChartBand: Equatable, Codable, Sendable, Identifiable {
   /// "902–928 MHz".
   public var label: String { Frequency.range(start, stop) }
 
-  /// Its name without what's in brackets ("915 MHz ISM" for "915 MHz ISM (RFID, LoRa)"), for a box too narrow for all of
+  /// Its name without what's in brackets ("915 MHz ISM" for "915 MHz ISM (LoRa, RFID)"), for a box too narrow for all of
   /// it; the name itself when that's all there is.
   public var shortName: String {
     let short = name.replacingOccurrences(of: #"\s*\([^)]*\)"#, with: "", options: .regularExpression)

@@ -252,10 +252,10 @@ extension ChartBand {
       uses: "Phones on the 900 MHz GSM/LTE band, used in Europe, Asia, Africa and parts of Latin America."),
     ChartBand(
       "33 cm amateur", 902_000_000, 928_000_000, .amateur, region: "Americas",
-      uses: "Amateur band shared with the 915 MHz ISM band (RFID, LoRa)."),
+      uses: "Amateur band shared with the 915 MHz ISM band (LoRa, RFID)."),
     ChartBand(
-      "915 MHz ISM (RFID, LoRa)", 902_000_000, 928_000_000, .ism, region: "Americas",
-      uses: "UHF RFID (RAIN), LoRaWAN US915, Z-Wave, smart meters and toll tags."),
+      "915 MHz ISM (LoRa, RFID)", 902_000_000, 928_000_000, .ism, region: "Americas",
+      uses: "LoRaWAN US915, UHF RFID (RAIN), Z-Wave, smart meters and toll tags."),
     ChartBand(
       "UHF RFID 915–921 MHz", 915_000_000, 921_000_000, .ism, region: "Europe",
       uses: "Newer 4 W UHF RFID channels (916.3, 917.5 and 918.7 MHz) in countries that allow them."),

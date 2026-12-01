@@ -52,6 +52,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   - The scroll wheel zooms the chart, as a pinch does, and the picker says what the bar along the top and its white
     box are, and how to zoom and move along. The zoom buttons name the stretch they show (3–6 GHz on a ZS406).
   - Set is **Set Span on tinySA**, and says when it borrows the analyzer; Cancel becomes **Close** once a band is saved.
+  - ← and → move a line along the chart (⇧ faster, ⌥ finer), and I and O set the start and stop at it, as in the GIF
+    editor.
+  - The chart's chip for LoRa, RFID and the other ISM bands says **LoRa, RFID, ISM**, as the Band menu names those bands
+    (it said ISM and RFID), and its 915 MHz band lists LoRa first too.
 - The GIF editor's top says how to trim in the words video editors use: drag the yellow handles, or move the playhead
   with ← and → and press I or O to set the In or Out point. The line under it, in gray, says how far before Record the
   recording goes, and stays the same as you trim (it said how much further back the start could go, which changed with

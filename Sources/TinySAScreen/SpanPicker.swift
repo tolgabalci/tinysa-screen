@@ -80,6 +80,9 @@ final class SpanModel: ObservableObject {
   @Published private(set) var low: Double
   @Published private(set) var high: Double
   @Published var region = Region.here
+  /// A line on the chart that ← and → move, for I and O to set the span's start and stop at, as the GIF editor's
+  /// playhead and its I and O: none until an arrow is pressed, when it starts at the span's start.
+  @Published private(set) var cursor: Int64?
   @Published var hidden: Set<BandUse> = []
   @Published var hovered: ChartBand?
   /// Said under the chart for a moment: a band saved.
@@ -123,6 +126,48 @@ final class SpanModel: ObservableObject {
 
   func setStart(_ hertz: Int64) {
     start = min(max(hertz, device.low), stop - 1)
+  }
+
+  /// A key for the chart: ← and → move its line a step (a two-hundredth of the chart, on its scale; ⇧ ten of them,
+  /// ⌥ a tenth), the chart moving along to keep it in view; I and O set the span's start and stop at it, as far as
+  /// the other end lets them. Whether it was one.
+  func chartKey(_ event: NSEvent) -> Bool {
+    let keys = event.modifierFlags.intersection([.command, .control, .option, .shift])
+    guard !keys.contains(.command), !keys.contains(.control) else { return false }
+    switch (event.keyCode, event.charactersIgnoringModifiers?.lowercased()) {
+    case (123, _), (124, _):
+      moveCursor(right: event.keyCode == 124, faster: keys.contains(.shift), finer: keys.contains(.option))
+    case (_, "i"), (_, "o"):
+      guard let cursor else {
+        NSSound.beep()  // no line yet: ← or → first
+        return true
+      }
+      if event.charactersIgnoringModifiers?.lowercased() == "i" {
+        setStart(cursor)
+        startSnap.release()
+      } else {
+        setStop(cursor)
+        stopSnap.release()
+      }
+      pointerMoved()
+    default:
+      return false
+    }
+    return true
+  }
+
+  private func moveCursor(right: Bool, faster: Bool, finer: Bool) {
+    let width = 1000.0
+    let scale = scale(width: width)
+    let step = width / 200 * (faster ? 10 : 1) / (finer ? 10 : 1)
+    let x = scale.x(Double(cursor ?? start)) + (right ? step : -step)
+    let hertz = min(max(scale.hertz(x), Double(device.low)), Double(device.high))
+    cursor = scale.rounded(hertz)
+    // Off the chart: the chart moved along, the line a tenth in from the edge it went past.
+    if hertz < low || hertz > high {
+      let shift = scale.x(hertz) - (hertz < low ? width / 10 : width * 9 / 10)
+      show(scale.hertz(shift), scale.hertz(width + shift))
+    }
   }
 
   func setStop(_ hertz: Int64) {
@@ -452,7 +497,9 @@ struct SpanPicker: View {
           .fontWeight(.medium)
           .monospacedDigit()
         Spacer(minLength: 12)
-        Text("Pinch or scroll on it to zoom in and out; drag outside the yellow span to move along.")
+        Text(
+          "Pinch or scroll to zoom, drag beside the span to move along. ← and → move a line; I and O set the start "
+            + "and stop at it.")
       }
       .font(.caption)
       .foregroundStyle(.secondary)
@@ -953,7 +1000,8 @@ struct SpanChart: View {
     .help(
       "Drag a yellow handle to move that end (it snaps to the edges of bands; hold ⌘ or ⌥ to place it anywhere), "
         + "drag between them to move the span whole, or click a band to take it. Drag outside the span to move "
-        + "along; pinch or scroll to zoom")
+        + "along; pinch or scroll to zoom. ← and → move a line along the chart (⇧ faster, ⌥ finer); I and O set the "
+        + "start and stop at it")
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("Span")
     .accessibilityValue(model.span.label)
@@ -1051,6 +1099,21 @@ struct SpanChart: View {
         .offset(x: stop)
       snapped(model.startSnap.edge, at: start, leading: true)
       snapped(model.stopSnap.edge, at: stop, leading: false)
+      if let cursor = model.cursor {
+        let x = inset + scale.x(Double(cursor))
+        if x >= inset - 1, x <= full + inset + 1 {
+          Color.white
+            .frame(width: 2, height: height)
+            .offset(x: x - 1)
+          Text(Frequency.format(cursor))
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.black)
+            .padding(.horizontal, 3)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 2))
+            .fixedSize()
+            .offset(x: x > full / 2 ? x - 4 - 80 : x + 4, y: 2)
+        }
+      }
     }
     .allowsHitTesting(false)
   }
@@ -1177,6 +1240,14 @@ struct SpanChart: View {
 /// The picker's window: Return and Escape go to a box being typed in (Return uses what's typed and stays, Escape puts
 /// the box back) before its buttons take them as Set and Cancel, whichever way AppKit offers keys first.
 final class PickerWindow: NSWindow {
+  /// The chart's keys (← →, I and O), unless a box is being typed in: whether the chart took the key.
+  var chartKey: ((NSEvent) -> Bool)?
+
+  override func sendEvent(_ event: NSEvent) {
+    if event.type == .keyDown, !(firstResponder is NSTextView), let chartKey, chartKey(event) { return }
+    super.sendEvent(event)
+  }
+
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     let keys = event.modifierFlags.intersection([.command, .control, .option, .shift])  // Caps Lock and fn aside
     let returnOrEscape = [36, 76, 53].contains(event.keyCode)  // Return, Enter, Escape
@@ -1243,7 +1314,9 @@ final class SpanPickerWindow: NSObject, NSWindowDelegate {
     #else
       let host = NSHostingController(rootView: SpanPicker(model: model) { action in box.finish?(action) })
     #endif
-    window = PickerWindow(contentViewController: host)
+    let pickerWindow = PickerWindow(contentViewController: host)
+    pickerWindow.chartKey = { [weak model] event in model?.chartKey(event) ?? false }
+    window = pickerWindow
     window.styleMask = [.titled, .closable, .resizable]
     if case .choose(let name) = purpose {
       window.title = "Frequencies for “\(name)”"
