@@ -1038,6 +1038,7 @@ public final class Session {
       letGo()
       if borrowAsked != nil { endBorrow() }
     } catch {
+      Self.log.error("the analyzer dropped and found again: \(String(describing: error), privacy: .public)")
       dropPort()
       if borrowAsked != nil {
         // Borrowed: the work failed (and was told so); the analyzer goes back to the feeder at once.
@@ -2387,9 +2388,12 @@ public final class Session {
   /// How long a capture asked `atOnce` waits for a drawing to go with before it goes the paused way.
   static let atOnceWait: TimeInterval = 1.5
 
-  /// The paused way: a capture armed to go with a drawing taken back first (two in flight garble each other's reply,
-  /// and the session started over: 310's Escape), the live screen off, the capture, the live screen on again soon.
+  /// The paused way: the live screen off, a capture, the live screen on again soon. A capture already sent with a
+  /// drawing (armed as the live screen came back on after a job), its screen on the way, is waited for instead (2 s at
+  /// most): a second sent now, or that one's screen no longer looked for, garbles a reply, and the session starts over
+  /// (310's and 311's Escape after each touch). One armed and not yet sent is taken back.
   private func capturePaused(_ screen: Framebuffer) throws {
+    if captureAtDrawing == nil, stream?.expectsCapture == true, try streamUntil(timeout: 2, { captureCame }) { return }
     captureAtDrawing = nil
     stream?.expectsCapture = false
     try pauseStream()
@@ -2515,11 +2519,19 @@ public final class Session {
     let deadline = Date() + 10
     var length: Int?
     while true {
+      // An echo or a prompt left before it (a touch's, written as the live screen went off) passed over.
+      if !pending.starts(with: echo), let at = pending.firstRange(of: echo)?.lowerBound, at <= Self.strayBeforeCapture {
+        pending.removeFirst(at)
+      }
       if pending.count >= echo.count {
-        guard pending.starts(with: echo) else { throw Failure.unexpected("capture") }
-        let body = pending[echo.count...]
-        if length == nil { length = Capture.length(of: body, size: size) }
-        if let length, body.count >= length + Self.prompt.count { break }
+        guard pending.starts(with: echo) || pending.count <= Self.strayBeforeCapture + echo.count else {
+          throw Failure.unexpected("capture")
+        }
+        if pending.starts(with: echo) {
+          let body = pending[echo.count...]
+          if length == nil { length = Capture.length(of: body, size: size) }
+          if let length, body.count >= length + Self.prompt.count { break }
+        }
       }
       guard Date() < deadline else { throw Failure.noAnswer }
       try checkYield()
@@ -2530,6 +2542,9 @@ public final class Session {
     pending.removeAll()
     return data
   }
+
+  /// The most text taken for an echo or a prompt left before a capture's echo.
+  static let strayBeforeCapture = 256
 
   /// Reads into `pending` until it holds `marker`: the index just past it.
   private func readUntil(_ marker: [UInt8], timeout: TimeInterval) throws -> Int {
