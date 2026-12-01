@@ -9,7 +9,7 @@ import Foundation
 public enum AnalyzerSetup {
   /// What the recommended set-up covers.
   public enum Item: String, CaseIterable, Codable, Sendable {
-    case trace1, trace2, trace3, trace4, waterfall, measure, markers, sweeping, analyzer, dBm, span
+    case trace1, trace2, trace3, trace4, waterfall, measure, markers, sweeping, analyzer, dBm, span, reference
 
     /// In Settings: what it sets, as the analyzer names it.
     public var title: String {
@@ -25,6 +25,7 @@ public enum AnalyzerSetup {
       case .analyzer: return "Mode: Spectrum Analyzer"
       case .dBm: return "Levels: dBm"
       case .span: return "Zero Span: Off"
+      case .reference: return "Ref Level: Auto"
       }
     }
 
@@ -54,6 +55,9 @@ public enum AnalyzerSetup {
       case .span:
         return "A span swept, not zero span (CW: time across the graph, no frequencies for the peaks). Reset sets the "
           + "last span tinySA Screen saw, or 0–800 MHz (FREQUENCY)"
+      case .reference:
+        return "The reference level follows the signals (LEVEL › REF LEVEL › AUTO, the tinySA's own default): set by "
+          + "hand, it can leave the trace above or below the graph"
       }
     }
 
@@ -70,12 +74,21 @@ public enum AnalyzerSetup {
     public var multiBand = false
     /// The measurement running, by its name ("OIP3"), or nil for none.
     public var measurement: String?
+    /// Trace 1 shows another trace taken from it (TRACE › SUBTRACT): "Norm." in the panel.
+    public var subtract = false
+    /// The reference level set by hand (green in the panel; white when it's AUTO); nil when its colour can't be told.
+    public var manualReference: Bool?
 
-    public init(paused: Bool = false, armed: Bool = false, multiBand: Bool = false, measurement: String? = nil) {
+    public init(
+      paused: Bool = false, armed: Bool = false, multiBand: Bool = false, measurement: String? = nil,
+      subtract: Bool = false, manualReference: Bool? = nil
+    ) {
       self.paused = paused
       self.armed = armed
       self.multiBand = multiBand
       self.measurement = measurement
+      self.subtract = subtract
+      self.manualReference = manualReference
     }
   }
 
@@ -171,9 +184,31 @@ public enum AnalyzerSetup {
     guard screen.width == 480, screen.height == 320, let image = screen.image() else { return nil }
     for zoom in [6, 8] {
       let lines = LabelReader.lines(in: image, region: (0, 0, 31, 282), zoom: zoom)
-      if let panel = panel(from: lines.map { ($0.top, $0.text) }) { return panel }
+      if var panel = panel(from: lines.map { ($0.top, $0.text) }) {
+        panel.manualReference = manualReference(on: screen)
+        return panel
+      }
     }
     return nil
+  }
+
+  /// Whether the reference level at the panel's top (and its unit under it) is drawn green, set by hand, or white, as
+  /// AUTO keeps it (firmware v1.4-333: red while the levels aren't calibrated); nil when it can't be told.
+  static func manualReference(on screen: Snapshot) -> Bool? {
+    var green = 0
+    var white = 0
+    for y in 0..<16 {
+      for x in 0..<30 {
+        let (r, g, b) = screen.rgb(x: x, y: y)
+        if g > 180, r < 120, b < 120 {
+          green += 1
+        } else if r > 180, g > 180, b > 180 {
+          white += 1
+        }
+      }
+    }
+    guard green + white >= 8 else { return nil }
+    return green > white
   }
 
   /// The flags from the panel's lines as read (each line's top and words): those between the scale and "Atten:".
@@ -184,6 +219,8 @@ public enum AnalyzerSetup {
       let atten = sorted.firstIndex(where: { $0.text.hasPrefix("ATT") }), atten > scale
     else { return nil }
     var panel = Panel()
+    // "Norm.", further down: Trace 1 SUBTRACT. The reading takes the font's N for an H ("Horm.", as "Hov" for Nov).
+    panel.subtract = sorted.contains { $0.text.hasPrefix("NORM") || $0.text.hasPrefix("HORM") }
     for line in sorted[(scale + 1)..<atten] where !line.text.isEmpty {
       if line.text.hasPrefix("PAUS") {
         panel.paused = true
@@ -255,6 +292,8 @@ public enum AnalyzerSetup {
         let want = recommended[n - 1]
         if trace.on != want.on || (want.on && trace.mode != want.mode) {
           found.append(Difference(item: item, now: "Trace \(n) is \(trace.description)"))
+        } else if n == 1, state.panel?.subtract == true {
+          found.append(Difference(item: item, now: "Trace 1 shows another trace taken from it (TRACE › SUBTRACT)"))
         }
       case .waterfall:
         if state.waterfall == .off { found.append(Difference(item: item, now: "The waterfall is off")) }
@@ -284,6 +323,10 @@ public enum AnalyzerSetup {
         if state.zeroSpan == true, let span = state.span {
           found.append(Difference(item: item, now: "The tinySA is in zero span (CW \(Frequency.format(span.start)))"))
         }
+      case .reference:
+        if state.panel?.manualReference == true {
+          found.append(Difference(item: item, now: "The reference level is set by hand (REF LEVEL isn't AUTO)"))
+        }
       }
     }
     return found
@@ -293,8 +336,11 @@ public enum AnalyzerSetup {
   /// The signal generator's alone: leaving it sets the analyzer to its defaults (a span of 0–800 MHz, and the rest),
   /// so the set-up is read again after it. MEASURE off sets marker 1 on and Trace 2 frozen (firmware v1.4-333's
   /// `markers_reset` and `set_measurement`): both put back as they were wanted.
+  /// SUBTRACT is undone by `trace 1 subtract 2`, a toggle (any second trace's): sent only with `toggles` (a panel
+  /// just read), since on a SUBTRACT already off it would turn it on.
   public static func commands(
-    for differences: [Difference], state: State, ownMarkers: Bool = false, span lastSpan: SweepRange? = nil
+    for differences: [Difference], state: State, ownMarkers: Bool = false, span lastSpan: SweepRange? = nil,
+    toggles: Bool = true
   ) -> [String] {
     let items = Set(differences.map(\.item))
     if items.contains(.analyzer) { return ["mode input"] }
@@ -311,6 +357,8 @@ public enum AnalyzerSetup {
     }
     if items.contains(.sweeping) { commands.append("trigger auto") }  // un-pauses too, its holds kept
     if items.contains(.dBm) { commands.append("trace dBm") }
+    if items.contains(.reference) { commands.append("trace reflevel auto") }
+    if items.contains(.trace1), state.panel?.subtract == true, toggles { commands.append("trace 1 subtract 2") }
     let traces = Set((1...AnalyzerTraces.count).filter { items.contains(Item.allCases[$0 - 1]) })
     commands += AnalyzerTraces.setUp(from: state.traces, only: traces)
     if markersOff { commands += AnalyzerMarkers.off }

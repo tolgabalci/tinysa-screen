@@ -30,8 +30,35 @@ final class AnalyzerSetupTests: XCTestCase {
       ("screen-menu-trace.png", .init()),
     ]
     for (name, panel) in expected {
-      XCTAssertEqual(AnalyzerSetup.panel(on: try Fixture.screen(name)), panel, name)
+      var read = try XCTUnwrap(AnalyzerSetup.panel(on: try Fixture.screen(name)), name)
+      read.manualReference = nil  // its own test below
+      XCTAssertEqual(read, panel, name)
     }
+  }
+
+  func testTrace1SubtractAndAReferenceLevelSetByHandOnTheBenchScreens() throws {
+    // TRACE › SUBTRACT on Trace 1 (`trace 1 subtract 2`): "Norm." in the panel, below Atten.
+    XCTAssertEqual(AnalyzerSetup.panel(on: try Fixture.screen("screen-subtract.png"))?.subtract, true)
+    XCTAssertEqual(AnalyzerSetup.panel(on: try Fixture.screen("screen-915.png"))?.subtract, false)
+    // The reference level's colour: green set by hand (`trace reflevel 60`), white on AUTO.
+    XCTAssertEqual(AnalyzerSetup.manualReference(on: try Fixture.screen("screen-ref-manual.png")), true)
+    XCTAssertEqual(AnalyzerSetup.manualReference(on: try Fixture.screen("screen-ref-auto.png")), false)
+    XCTAssertEqual(AnalyzerSetup.panel(on: try Fixture.screen("screen-ref-manual.png"))?.manualReference, true)
+
+    var state = AnalyzerSetup.State(traces: AnalyzerTraces.State(AnalyzerTraces.suggested), markers: [], paused: false)
+    state.panel = AnalyzerSetup.Panel(subtract: true, manualReference: true)
+    let differences = AnalyzerSetup.differences(state, items: Set(AnalyzerSetup.Item.allCases))
+    XCTAssertEqual(
+      differences.map(\.now),
+      ["Trace 1 shows another trace taken from it (TRACE › SUBTRACT)", "The reference level is set by hand (REF LEVEL isn't AUTO)"])
+    let commands = AnalyzerSetup.commands(for: differences, state: state)
+    XCTAssertTrue(commands.contains("trace 1 subtract 2"), "a toggle: SUBTRACT off")
+    XCTAssertTrue(commands.contains("trace reflevel auto"))
+    XCTAssertFalse(
+      AnalyzerSetup.commands(for: differences, state: state, toggles: false).contains("trace 1 subtract 2"),
+      "not from what's known alone: on a SUBTRACT already off, the toggle would turn it on")
+    XCTAssertFalse(
+      AnalyzerSetup.differences(state, items: []).map(\.item).contains(.reference), "unchecked: left as it is")
   }
 
   func testThePanelsLinesAsTheyreRead() {
@@ -40,6 +67,10 @@ final class AnalyzerSetupTests: XCTestCase {
     XCTAssertEqual(AnalyzerSetup.panel(from: oip3), AnalyzerSetup.Panel(measurement: "OIP3"))
     XCTAssertEqual(
       AnalyzerSetup.panel(from: [(23, "10/"), (36, "SHR"), (56, "Atten:")]), AnalyzerSetup.Panel(measurement: "SNR"))
+    // SUBTRACT's "Norm." below Atten, as read on the bench ("Horm.", "Horm-").
+    XCTAssertEqual(AnalyzerSetup.panel(from: [(32, "10/"), (48, "Atten:"), (96, "Horm.")])?.subtract, true)
+    XCTAssertEqual(AnalyzerSetup.panel(from: [(32, "10/"), (48, "Atten:"), (96, "Norm.")])?.subtract, true)
+    XCTAssertEqual(AnalyzerSetup.panel(from: [(32, "10/"), (48, "Atten:"), (96, "RBW:")])?.subtract, false)
     XCTAssertEqual(
       AnalyzerSetup.panel(from: [(23, "10/"), (36, "PAUSED"), (48, "ARMED"), (60, "MULTI"), (72, "HARM"), (90, "Atten:")]),
       AnalyzerSetup.Panel(paused: true, armed: true, multiBand: true, measurement: "Harmonic"))

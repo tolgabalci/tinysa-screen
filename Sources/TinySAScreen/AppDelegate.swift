@@ -1915,7 +1915,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func followTraceOne(quiet: Bool = false) -> Bool {
     // Not while the window sets the analyzer up (Trace 1 may be on its way to live): judged once it's done.
     guard !settingUp else { return false }
-    let problem = TraceController.traceOneProblem(traces.state?[1])
+    let problem = traces.traceOneProblem
     defer { traceOneWasNotLive = problem != nil }
     if let problem, !traceOneWasNotLive {
       guard Preferences.peakHold else { return false }
@@ -1978,13 +1978,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func makeTraceOneLive(then: (() -> Void)?) {
     if let lock = programLock { return view.flash(lock) }
     clearAdvice(.traceOne)
-    traces.send(AnalyzerTraces.traceOneLive, then: then)
+    traces.send(traces.traceOneLiveCommands, then: then)
   }
 
   /// The window's peaks chosen while Trace 1 isn't live: asked whether to make it live first. Yes makes it live and
   /// does `then` (the peaks on); Cancel leaves Peaks as it was. False when Trace 1 is live (or not known): go ahead.
   private func askForTraceOne(then: @escaping () -> Void) -> Bool {
-    guard let problem = TraceController.traceOneProblem(traces.state?[1]) else { return false }
+    guard let problem = traces.traceOneProblem else { return false }
     if let lock = programLock {
       view.flash(lock)
       return true

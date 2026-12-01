@@ -360,7 +360,7 @@ changing only what differs, and says what it changed. Settings › **Recommended
 
 | Setting | Recommended | On the tinySA |
 | --- | --- | --- |
-| Trace 1 | Live, always | TRACE › TRACE 1 › ENABLE, CALC › OFF |
+| Trace 1 | Live, always: on, CALC OFF, not frozen, no SUBTRACT | TRACE › TRACE 1 › ENABLE, CALC › OFF |
 | Trace 2 | Max Decay | TRACE › TRACE 2 › CALC › MAX DECAY |
 | Traces 3 and 4 | Off, their calculation off | TRACE › TRACE 3 (4) |
 | Waterfall | On | DISPLAY › WATERFALL |
@@ -370,6 +370,7 @@ changing only what differs, and says what it changed. Settings › **Recommended
 | Mode | Spectrum analyzer, not signal generator | MODE |
 | Levels | dBm | LEVEL › UNIT |
 | Zero span | Off: the last span tinySA Screen saw, or 0–800 MHz | FREQUENCY |
+| Ref level | Auto (set by hand, it can leave the trace above or below the graph) | LEVEL › REF LEVEL › AUTO |
 
 The first time the tinySA is found each launch, tinySA Screen compares it with the checked items and, if any differ,
 lists them and asks whether to set them up. **Don't ask when tinySA Screen opens** stops the question (Settings turns it
@@ -390,9 +391,18 @@ What tinySA Screen tells from the tinySA:
   sweeping again without starting its held traces over. While it's paused, the Waterfall button isn't pressed (the
   tinySA's WATERFALL button is SINGLE SWEEP then).
 
-Some settings can't be read from the console or the screen: a frozen trace (Reset unfreezes Trace 1 every time),
-TRACE › NORMALIZE, DISPLAY › LOCK DISPLAY and ROTATE DISPLAY. DISPLAY › BIG NUMBER shrinks the graph as the waterfall
-does, so tinySA Screen takes it for the waterfall (the Waterfall button turns it off as it presses through the sizes). If the picture still looks wrong, the tinySA's own
+TRACE › SUBTRACT on Trace 1 (Trace 1 shown less another trace) is told by the panel's "Norm." and counts as Trace 1
+not being live. A reference level set by hand is drawn green in the panel (white on AUTO). Other settings tried on the
+tinySA, and what they do here:
+
+- Scale (1 or 2 dB a division), fewer sweep points, DISPLAY › DRAW LINE, EXT GAIN: the screen's labels and levels are
+  read as shown, so peaks follow them.
+- DISPLAY › ROTATE DISPLAY turns only the tinySA's own screen: what it sends is the right way up.
+- DISPLAY › LOCK DISPLAY can't be told from the console or the screen: clicks in the window don't reach the tinySA
+  while it's on (DISPLAY › LOCK DISPLAY again unlocks it).
+- A frozen trace can't be told either (Reset unfreezes Trace 1 every time), nor TRACE › NORMALIZE.
+- DISPLAY › BIG NUMBER shrinks the graph as the waterfall does, so tinySA Screen takes it for the waterfall (the
+  Waterfall button turns it off as it presses through the sizes). If the picture still looks wrong, the tinySA's own
 PRESET › LOAD DEFAULTS sets everything back (it replaces its startup preset too).
 
 Programs get the same setup: a screenshot, a recording, peaks or levels from the command line or MCP first sets up

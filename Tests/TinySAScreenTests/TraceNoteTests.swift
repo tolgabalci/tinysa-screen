@@ -23,6 +23,11 @@ final class TraceNoteTests: XCTestCase {
     XCTAssertNil(TraceController.traceOneProblem(AnalyzerTraces.Trace(on: true, mode: .live)))
     XCTAssertNil(TraceController.traceOneProblem(AnalyzerTraces.Trace(on: true, mode: nil)), "its mode not read")
     XCTAssertNil(TraceController.traceOneProblem(nil), "not read")
+    XCTAssertEqual(
+      TraceController.traceOneProblem(AnalyzerTraces.Trace(on: true, mode: .live), subtract: true), "showing SUBTRACT")
+    XCTAssertEqual(
+      TraceController.traceOneProblem(AnalyzerTraces.Trace(on: false, mode: .live), subtract: true), "off",
+      "off first")
   }
 
   func testTheNotesButtonPutsItRightAndOtherNotesComeFirst() throws {

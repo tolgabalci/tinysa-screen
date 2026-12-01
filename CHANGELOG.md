@@ -112,7 +112,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   while it isn't asks to make it live.
 - **Reset** in the title bar sets the tinySA up as recommended, only what differs: Trace 2 in Max Decay, Traces 3 and
   4 off, the waterfall on, no MEASURE, no markers, sweeping (not paused, TRIGGER on AUTO), the spectrum analyzer, levels
-  in dBm, a span (not zero span). Settings › Recommended Setup chooses which. The first time the tinySA is found each launch, what differs is
+  in dBm, a span (not zero span), the reference level on AUTO. Trace 1 with SUBTRACT counts as not live. Settings ›
+  Recommended Setup chooses which. The first time the tinySA is found each launch, what differs is
   listed and set up if you choose Set Up (or not asked again).
 - A measurement running on the tinySA (MEASURE), told from its screen's left panel, no longer switches Peaks to The
   tinySA's Own Markers: the window says so, with **Turn MEASURE Off**. With the tinySA a signal generator, the window

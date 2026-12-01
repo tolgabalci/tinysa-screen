@@ -156,7 +156,7 @@ public final class SetupKeeper: @unchecked Sendable {
       differences = AnalyzerSetup.differences(state, items: items, keeping: kept, ownMarkers: ownMarkers)
     }
     var commands = AnalyzerSetup.commands(
-      for: differences, state: state, ownMarkers: ownMarkers, span: lock.locked { lastSpan })
+      for: differences, state: state, ownMarkers: ownMarkers, span: lock.locked { lastSpan }, toggles: mayRead)
     if unfreeze, !commands.contains("trace 1 freeze off") { commands.insert("trace 1 freeze off", at: 0) }
     let sent = Date()
     Self.log.notice(

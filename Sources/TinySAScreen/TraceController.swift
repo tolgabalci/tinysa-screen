@@ -114,11 +114,23 @@ final class TraceController: NSObject, NSMenuDelegate {
 
   /// Why the window's peaks can't follow trace 1 now: it's off, or on in another mode (on, its mode not read, isn't
   /// counted). Nil while it's live or not known.
-  static func traceOneProblem(_ trace: AnalyzerTraces.Trace?) -> String? {
+  /// SUBTRACT (`subtract`, the panel's "Norm.") counts too: Trace 1 shows another trace taken from it.
+  static func traceOneProblem(_ trace: AnalyzerTraces.Trace?, subtract: Bool = false) -> String? {
     guard let trace else { return nil }
     if !trace.on { return "off" }
     if let mode = trace.mode, mode != .live { return "in \(mode.name)" }
+    if subtract { return "showing SUBTRACT" }
     return nil
+  }
+
+  /// Trace 1's problem as the keeper knows it.
+  var traceOneProblem: String? {
+    Self.traceOneProblem(state?[1], subtract: available && keeper.state.panel?.subtract == true)
+  }
+
+  /// The commands that make Trace 1 live: on, CALC OFF, not frozen, and SUBTRACT off where the panel shows it.
+  var traceOneLiveCommands: [String] {
+    AnalyzerTraces.traceOneLive + (keeper.state.panel?.subtract == true ? ["trace 1 subtract 2"] : [])
   }
 
   // MARK: Reading
@@ -277,7 +289,7 @@ final class TraceController: NSObject, NSMenuDelegate {
     let trace = state?[n]
     let reason = unavailableReason
     let kept = keptTrace() == n
-    let problem = n == 1 ? Self.traceOneProblem(trace) : nil
+    let problem = n == 1 ? traceOneProblem : nil
     let note: String?
     if let reason {
       note = reason
@@ -323,7 +335,7 @@ final class TraceController: NSObject, NSMenuDelegate {
     let trace = state?[n]
     let on = trace?.on == true
     if button.state != (on ? .on : .off) { button.state = on ? .on : .off }
-    let problem = n == 1 ? Self.traceOneProblem(trace) : nil
+    let problem = n == 1 ? traceOneProblem : nil
     let image = problem == nil ? Self.glyph(n, on: on || trace == nil) : Self.warning
     if button.image !== image { button.image = image }
     let now = trace.map { "is \($0.description)" } ?? "hasn't been read from the tinySA yet"
