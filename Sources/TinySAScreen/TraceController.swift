@@ -99,8 +99,9 @@ final class TraceController: NSObject, NSMenuDelegate {
   /// The title bar's four buttons, side by side, a little apart (or the one Traces button standing for them): one row,
   /// however often the toolbar asks for it.
   func makeView() -> NSView { row }
+  private lazy var fourItems = buttons.map { OutlinedToolbarItem($0) }
   private lazy var row: NSStackView = {
-    let stack = NSStackView(views: buttons.map { OutlinedToolbarItem($0) } + [togetherItem])
+    let stack = NSStackView(views: fourItems + [togetherItem])
     stack.orientation = .horizontal
     stack.spacing = 6
     stack.detachesHiddenViews = true
@@ -120,12 +121,30 @@ final class TraceController: NSObject, NSMenuDelegate {
     }
   }
 
-  /// The row's width with the four buttons or the one, whichever it shows now.
-  func rowWidth(together wanted: Bool) -> CGFloat {
-    let shown = together
-    together = wanted
-    defer { together = shown }
-    return row.fittingSize.width
+  /// The four buttons say T1 to T4, when the title bar is short of room (before they give way to one Traces button);
+  /// VoiceOver still names them Trace 1 to Trace 4.
+  var short = false {
+    didSet {
+      guard short != oldValue else { return }
+      name(short: short)
+    }
+  }
+
+  private func name(short: Bool) {
+    for (i, button) in buttons.enumerated() {
+      let title = short ? "T\(i + 1)" : "Trace \(i + 1)"
+      if button.title != title { button.title = title }
+    }
+  }
+
+  /// The row's width with the four buttons (their words short or not) or the one, whatever it shows now: measured
+  /// without hiding or showing a button (one with the keyboard's or VoiceOver's focus would lose it).
+  func rowWidth(together wanted: Bool, short wantedShort: Bool) -> CGFloat {
+    if wanted { return togetherItem.fittingSize.width }
+    if wantedShort != short { name(short: wantedShort) }
+    defer { if wantedShort != short { name(short: short) } }
+    let widths = fourItems.map(\.fittingSize.width)
+    return widths.reduce(0, +) + row.spacing * CGFloat(widths.count - 1)
   }
 
   /// The one button standing for the four.

@@ -1261,10 +1261,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   enum ToolbarFit: Int, CaseIterable, Comparable {
     /// Every button with its words; Trace 1 to 4 each its own.
     case full
-    /// One Traces button for the four.
-    case tracesTogether
     /// Clear Peaks says Clear.
     case shortClear
+    /// The Trace buttons say T1 to T4.
+    case shortTraces
+    /// One Traces button for the four.
+    case tracesTogether
     /// The window's title hidden, the buttons keeping their words (Double Size).
     case noTitle
     /// The buttons' pictures alone too, their words in their tooltips and for VoiceOver (the narrowest windows:
@@ -1276,7 +1278,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var toolbarFit = ToolbarFit.full
   /// The title bar's width that isn't items' (the window's buttons, its title at its narrowest, the edges), with the
   /// title shown and without: grown when the toolbar had to move an item out after all.
-  private var titleBarReserve: (titled: CGFloat, untitled: CGFloat) = (250, 90)
+  private var titleBarReserve = startingReserve
+  private static let startingReserve: (titled: CGFloat, untitled: CGFloat) = (250, 90)
 
   /// The buttons with words, which show their pictures alone at the narrowest.
   private var wordedButtons: [ToolbarButton] {
@@ -1288,6 +1291,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// The items as `fit` has them (the window's title aside).
   private func showItems(_ fit: ToolbarFit) {
+    showWords(fit)
+    traces.short = fit >= .shortTraces
+    traces.together = fit >= .tracesTogether
+  }
+
+  /// The words and pictures as `fit` has them, the Trace buttons aside: changed while measuring too (nothing is hidden
+  /// or shown for it).
+  private func showWords(_ fit: ToolbarFit) {
     if lastGIFShort != (fit >= .iconsOnly) {
       lastGIFShort = fit >= .iconsOnly
       switch lastGIFState.shown {
@@ -1296,7 +1307,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       case .none: break
       }
     }
-    traces.together = fit >= .tracesTogether
     let clear = fit >= .shortClear ? "Clear" : "Clear Peaks"
     if clearPeaksButton.title != clear { clearPeaksButton.title = clear }
     let position: NSControl.ImagePosition = fit >= .iconsOnly ? .imageOnly : .imageLeading
@@ -1307,11 +1317,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func itemsWidth(_ fit: ToolbarFit) -> CGFloat {
     guard let toolbar = window.toolbar else { return 0 }
     let shown = toolbarFit
-    showItems(fit)
-    defer { showItems(shown) }
+    showWords(fit)
+    defer { showWords(shown) }
     return toolbar.items.reduce(CGFloat(0)) { sum, item in
       let id = item.itemIdentifier
       guard id != .flexibleSpace, !NSToolbarItem.Identifier.gaps.contains(id) else { return sum }
+      if id == .traces { return sum + traces.rowWidth(together: fit >= .tracesTogether, short: fit >= .shortTraces) }
       return sum + (item.view?.fittingSize.width ?? 0)
     }
   }
@@ -1351,14 +1362,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var fitCheck: DispatchWorkItem?
 
   /// After the toolbar laid its items out: one moved to its » menu after all means its room was less than reckoned:
-  /// the reserve grows to say so, and the next step is taken.
+  /// the reserve grows to say so, and the next step is taken. All in at a width where they barely fit: the reserve
+  /// comes down as far as that shows it can (never below where it starts). Not read off a window that isn't shown.
   private func checkToolbarFit() {
-    guard let toolbar = window.toolbar, let visible = toolbar.visibleItems else { return }
+    guard window.isVisible, !window.isMiniaturized, let toolbar = window.toolbar else { return }
+    window.layoutIfNeeded()
+    guard let visible = toolbar.visibleItems else { return }
     let movedOut = toolbar.items.contains { item in
       let id = item.itemIdentifier
       return id != .flexibleSpace && !NSToolbarItem.Identifier.gaps.contains(id) && !visible.contains(item)
     }
-    guard movedOut, let next = ToolbarFit(rawValue: toolbarFit.rawValue + 1) else { return }
+    guard movedOut else {
+      let room = window.frame.width - itemsWidth(toolbarFit)
+      if toolbarFit >= .noTitle {
+        titleBarReserve.untitled = max(Self.startingReserve.untitled, min(titleBarReserve.untitled, room))
+      } else {
+        titleBarReserve.titled = max(Self.startingReserve.titled, min(titleBarReserve.titled, room))
+      }
+      return
+    }
+    guard let next = ToolbarFit(rawValue: toolbarFit.rawValue + 1) else { return }
     // At most a little more than the title bar's buttons and title could take: a glitch never leaves it pictures only.
     let reserve = window.frame.width - itemsWidth(toolbarFit) + 8
     if toolbarFit >= .noTitle {

@@ -356,9 +356,9 @@ for a moment, then lets it fade, so recent signals stay in sight beside the live
 holds The tinySA's Own Markers' peaks while Peaks has them). Each tooltip says where the setting is on the tinySA.
 
 In a narrower window the title bar's buttons give way in steps, as far as each window needs and back as it widens,
-never into a » menu: the four Trace buttons become one **Traces** button (each trace's menu in it), **Clear Peaks** says
-**Clear**, the window's title goes, and at the narrowest (Actual Size) the buttons show their pictures alone, their
-names in their tooltips.
+never into a » menu: **Clear Peaks** says **Clear**, the Trace buttons say **T1** to **T4**, then the four become one
+**Traces** button (each trace's menu in it), the window's title goes, and at the narrowest (Actual Size) the buttons
+show their pictures alone, each tooltip saying what it does.
 
 **Reset** in the title bar (also first in each Trace menu and in View › Traces) sets the tinySA up as recommended,
 changing only what differs, and says what it changed. Settings › **Recommended Setup** chooses what it sets:

@@ -80,8 +80,9 @@ final class TraceNoteTests: XCTestCase {
     XCTAssertEqual(label.stringValue, "")
   }
 
-  /// The title bar's room short for the four Trace buttons: one Traces button stands for them (its menu has each trace's
-  /// menu and Reset), narrower, and they come back.
+  /// The title bar's room short for the four Trace buttons: first they say T1 to T4 (VoiceOver still names them),
+  /// then one Traces button stands for them (its menu has each trace's menu and Reset), narrower; and they come back.
+  /// Measuring hides and shows nothing.
   func testTheFourTraceButtonsGiveWayToOneTracesButton() throws {
     let view = ScreenView(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
     let session = Session()
@@ -91,10 +92,21 @@ final class TraceNoteTests: XCTestCase {
       row.arrangedSubviews.filter { !$0.isHidden }.compactMap { ($0 as? OutlinedToolbarItem)?.button.title }
     }
     XCTAssertEqual(shown(), ["Trace 1", "Trace 2", "Trace 3", "Trace 4"])
-    let four = traces.rowWidth(together: false)
-    let one = traces.rowWidth(together: true)
-    XCTAssertLessThan(one, four / 3, "one button, not four")
+    let four = traces.rowWidth(together: false, short: false)
+    let short = traces.rowWidth(together: false, short: true)
+    let one = traces.rowWidth(together: true, short: false)
+    XCTAssertLessThan(short, four - 4 * 30, "T1 to T4: each at least 30 points narrower")
+    XCTAssertLessThan(one, short / 2, "one button, not four")
     XCTAssertEqual(shown(), ["Trace 1", "Trace 2", "Trace 3", "Trace 4"], "measuring changes nothing shown")
+
+    traces.short = true
+    XCTAssertEqual(shown(), ["T1", "T2", "T3", "T4"])
+    XCTAssertEqual(row.arrangedSubviews.compactMap { ($0 as? OutlinedToolbarItem)?.button.accessibilityLabel() }.prefix(4),
+      ["Trace 1", "Trace 2", "Trace 3", "Trace 4"])
+    XCTAssertEqual(traces.rowWidth(together: false, short: true), short, accuracy: 0.5)
+    XCTAssertEqual(traces.rowWidth(together: false, short: false), four, accuracy: 0.5)
+    XCTAssertEqual(shown(), ["T1", "T2", "T3", "T4"], "measuring changes nothing shown")
+    traces.short = false
 
     traces.together = true
     XCTAssertEqual(shown(), ["Traces"])
