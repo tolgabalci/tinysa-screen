@@ -277,6 +277,9 @@ final class PeakHoldTests: XCTestCase {
     XCTAssertEqual(AnalyzerMarkers.on(3).filter { $0.hasSuffix(" trace 1") }.count, 3, "the live trace, not held")
     XCTAssertFalse(AnalyzerMarkers.on(3).contains { $0.hasPrefix("calc") || $0.hasPrefix("trace") })
     XCTAssertEqual(AnalyzerMarkers.startOver, ["calc 3 off", "calc 3 maxh"])
+    let another = AnalyzerMarkers.on(4, holding: true, startingOver: false)
+    XCTAssertFalse(another.contains { $0.hasPrefix("calc") || $0.hasPrefix("trace") }, "another count keeps what's held")
+    XCTAssertEqual(another.filter { $0.hasSuffix(" trace 3") }.count, 4)
     XCTAssertEqual(Array(AnalyzerMarkers.off(holding: true).suffix(2)), ["calc 3 off", "trace 3 view off"])
     XCTAssertEqual(AnalyzerMarkers.off(holding: false), AnalyzerMarkers.off)
     let reply = "1: dBm 10.000000000 10.000000000 \n2: dBm 10.000000000 10.000000000"

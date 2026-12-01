@@ -1226,7 +1226,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if let sent = markersSent {
       if sent.count != count, programLock == nil, status.settable {
         markersSent = (count, sent.holding)
-        session.send(AnalyzerMarkers.on(count, holding: sent.holding)) { _ in }
+        // Another count: the markers again, the held trace kept with what it holds.
+        session.send(AnalyzerMarkers.on(count, holding: sent.holding, startingOver: false)) { _ in }
         if count > AnalyzerMarkers.count {
           view.flash("The tinySA has \(AnalyzerMarkers.count) markers: they mark its 8 highest peaks")
         }

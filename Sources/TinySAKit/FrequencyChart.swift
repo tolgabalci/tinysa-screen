@@ -301,11 +301,12 @@ public enum AnalyzerMarkers {
   public static let holdTrace = 3
 
   /// The commands that put `count` markers (1 to 8) on the highest peaks, following them every sweep: of the held
-  /// trace (`holding`: turned on, held at its highest from now), or of trace 1, the live one.
-  public static func on(_ count: Int, holding: Bool = false) -> [String] {
+  /// trace (`holding`: turned on, held at its highest from now; `startingOver` false, as it is, for another count), or
+  /// of trace 1, the live one.
+  public static func on(_ count: Int, holding: Bool = false, startingOver: Bool = true) -> [String] {
     let shown = min(max(count, 1), Self.count)
     let trace = holding ? holdTrace : 1
-    var commands = holding ? ["trace \(holdTrace) view on"] + startOver : []
+    var commands = holding && startingOver ? ["trace \(holdTrace) view on"] + startOver : []
     for n in 1...Self.count {
       if n <= shown {
         commands += [

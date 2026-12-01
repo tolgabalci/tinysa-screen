@@ -84,30 +84,37 @@ struct BandListEditor: View {
         .font(.callout)
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
-      List(selection: $store.selection) {
-        ForEach(store.list.entries) { entry in
-          Group {
-            if let band = entry.band {
-              BandRow(
-                band: band, device: device, naming: store.naming == entry.id,
-                named: { if store.naming == entry.id { store.naming = nil } }
-              ) { change in store.update(entry.id, change) }
-            } else {
-              HStack(spacing: 8) {
-                Rectangle().fill(Color.secondary.opacity(0.5)).frame(height: 1)
-                Text("Separator").font(.caption).foregroundStyle(.secondary)
-                Rectangle().fill(Color.secondary.opacity(0.5)).frame(height: 1)
+      ScrollViewReader { proxy in
+        List(selection: $store.selection) {
+          ForEach(store.list.entries) { entry in
+            Group {
+              if let band = entry.band {
+                BandRow(
+                  band: band, device: device, naming: store.naming == entry.id,
+                  named: { if store.naming == entry.id { store.naming = nil } }
+                ) { change in store.update(entry.id, change) }
+              } else {
+                HStack(spacing: 8) {
+                  Rectangle().fill(Color.secondary.opacity(0.5)).frame(height: 1)
+                  Text("Separator").font(.caption).foregroundStyle(.secondary)
+                  Rectangle().fill(Color.secondary.opacity(0.5)).frame(height: 1)
+                }
+                .frame(height: 22)
               }
-              .frame(height: 22)
             }
+            .tag(entry.id)
           }
-          .tag(entry.id)
+          .onMove { source, destination in store.move(from: source, to: destination) }
         }
-        .onMove { source, destination in store.move(from: source, to: destination) }
+        .listStyle(.inset(alternatesRowBackgrounds: true))
+        .frame(minHeight: 280)
+        .onDeleteCommand { store.removeSelected() }
+        // A band just added, at the end with nothing selected: scrolled to, for its name to be typed there.
+        .onChange(of: store.naming) { id in
+          guard let id else { return }
+          withAnimation { proxy.scrollTo(id) }
+        }
       }
-      .listStyle(.inset(alternatesRowBackgrounds: true))
-      .frame(minHeight: 280)
-      .onDeleteCommand { store.removeSelected() }
       HStack(spacing: 8) {
         Button {
           store.addBand(BandPreset(name: "New band", start: 902_000_000, stop: 928_000_000))
