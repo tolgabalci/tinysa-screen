@@ -39,7 +39,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// A click stopped the replay: its release goes nowhere.
   private var releaseIsReplays = false
   /// The replay's run so far, for the Mac's log: when it started, the frames shown, the first and last frame's time.
-  private var replayRun: (began: Date, seconds: TimeInterval, shown: Int, first: Date?, last: Date?)?
+  private var replayRun:
+    (began: Date, seconds: TimeInterval, shown: Int, first: Date?, last: Date?, meanwhile: Int, behind: TimeInterval)?
   private static let replayLog = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "replay")
   /// What covers the live picture's graph (a menu, a keypad), and the window's peaks as shown live: kept while a
   /// replay shows other pictures, and shown again as it ends.
@@ -1101,7 +1102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return view.flash("Nothing to replay yet: tinySA Screen keeps the pictures as they come", for: 4)
     }
     self.replay = replay
-    replayRun = (Date(), seconds, 0, nil, nil)
+    replayRun = (Date(), seconds, 0, nil, nil, 0, 0)
     view.showReplayTitle(Replay.title(seconds))
     updateReplayButton()
   }
@@ -1112,6 +1113,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     replayRun?.shown += 1
     if replayRun?.first == nil { replayRun?.first = frame.time }
     replayRun?.last = frame.time
+    replayRun?.behind = frame.behind
+    if let began = replayRun?.began, frame.time > began { replayRun?.meanwhile += 1 }  // came while it played
     view.show(frame.image)
     view.cover = cover
     view.showPeaks(frame.peaks)
@@ -1129,7 +1132,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       let line =
         "replay of \(Int(run.seconds.rounded())) s kept: \(run.shown) frames, "
         + String(format: "%.1f s of pictures in %.2f s (%.1f×), ", covered, took, covered / max(took, 0.001))
-        + (caughtUp ? "caught up with the live screen" : "stopped")
+        + "\(run.meanwhile) of them came while it played, "
+        + (caughtUp
+          ? String(format: "caught up with the live screen (the last %.1f s behind it)", run.behind)
+          : "stopped")
       Self.replayLog.notice("\(line, privacy: .public)")
     }
     replayRun = nil
