@@ -1196,12 +1196,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if let lock = programLock, sender.tag == Self.ownMarkers || Preferences.analyzerMarkers {
       return view.flash(lock)
     }
-    peaksOffForTraceOne = nil  // chosen: not brought back with Trace 1
+    // A choice made (not one cancelled) isn't brought back with Trace 1.
     if sender.tag == Self.ownMarkers {
+      peaksOffForTraceOne = nil
       showOwnMarkers()
       return
     }
     guard PeakDisplay.allCases.indices.contains(sender.tag) else {
+      peaksOffForTraceOne = nil
       if Preferences.analyzerMarkers { hideOwnMarkers() }
       Preferences.peakHold = false
       return
@@ -1210,6 +1212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // tinySA Screen's peaks follow Trace 1 live: made live first when it isn't (asked), else nothing changes.
     let show = { [weak self] in
       guard let self else { return }
+      self.peaksOffForTraceOne = nil
       if Preferences.analyzerMarkers { self.hideOwnMarkers() }
       self.showPeaks(display)
     }
@@ -1571,13 +1574,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   @objc func togglePeakHold(_ sender: Any?) {
     // Turning the analyzer's markers off would reach an analyzer a program holds.
     if !Preferences.peakHold, Preferences.analyzerMarkers, let lock = programLock { return view.flash(lock) }
-    peaksOffForTraceOne = nil
     guard !Preferences.peakHold else {
+      peaksOffForTraceOne = nil
       Preferences.peakHold = false
       return
     }
     let show = { [weak self] in
       guard let self else { return }
+      self.peaksOffForTraceOne = nil
       if Preferences.analyzerMarkers { self.hideOwnMarkers() }
       Preferences.peakHold = true
     }
