@@ -175,20 +175,20 @@ chooses how they show, and ⌥⌘P turns it on and off:
   the bottom and followed as they come; **dBm** orders it by level, the strongest at the top. A peak no longer held
   stays, grayed. Point at a row and its peak gets a ring on the screen. **Save** writes the list in the order shown,
   as a CSV file for a spreadsheet.
-- **The tinySA's own markers**: the analyzer's markers on its highest peaks, with their readouts in green at the top of
-  its screen, just as on the analyzer itself, and tinySA Screen's peaks off. As many as Settings labels, up to the
+- **The tinySA's own markers**: the analyzer's markers on its highest peaks, with their readouts at the top of its
+  screen, just as on the analyzer itself, and tinySA Screen's peaks off. As many as Settings labels, up to the
   analyzer's eight. They hold their peaks on the analyzer's trace 3, set to Max Hold (TRACE › CALC › MAX HOLD on the
   tinySA), which tinySA Screen starts over every Peak hold time, so the peaks go all at once rather than each a period
   after it came; Until Cleared keeps them until Clear Peaks. The analyzer's own Max Decay can't be set over USB. With
-  trace 3 already on at the analyzer, the markers follow the live trace instead and nothing is held. Choosing any of the
-  others turns the analyzer's markers off again, so the two never show at once, and the menu always says which is on.
-  Turn markers on at the analyzer while tinySA Screen's peaks show and the app steps aside the same way: its peaks go
-  from the first picture with the markers, and the menu says the analyzer's are on; the Peaks menu brings its own back.
-  Choose another while a program borrows the analyzer, and the markers go off once tinySA Screen has it back. A program
-  feeding the pictures is told the choice: its markers show only when you choose these, and are all off while tinySA
-  Screen's peaks show. A program that neither follows the choice nor lends the analyzer keeps its markers its own: once
-  it has failed to lend, this choice is grayed out until it lends the analyzer for a span (spans are asked of it again a
-  minute later), and tinySA Screen's peaks wait while its markers show.
+  trace 3 already on at the analyzer, or a program feeding the pictures, the markers follow the live trace instead and
+  nothing is held. Choosing any of the others turns the analyzer's markers off again, so the two never show at once, and
+  the menu always says which is on. Turn markers on at the analyzer while tinySA Screen's peaks show and the app steps
+  aside the same way: its peaks go from the first picture with the markers, and the menu says the analyzer's are on; the
+  Peaks menu brings its own back. Choose another while a program borrows the analyzer, and the markers go off once
+  tinySA Screen has it back. A program feeding the pictures is told the choice: its markers show only when you choose
+  these, and are all off while tinySA Screen's peaks show. A program that neither follows the choice nor lends the
+  analyzer keeps its markers its own: once it has failed to lend, this choice is grayed out until it lends the analyzer
+  for a span (spans are asked of it again a minute later), and tinySA Screen's peaks wait while its markers show.
 
 ![tinySA Screen with the peak list beside the screen](docs/images/window-list.jpg)
 

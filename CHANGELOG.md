@@ -90,7 +90,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   eight), changed at once when Settings changes. They hold their peaks: on the analyzer's trace 3 set to Max Hold, which
   tinySA Screen starts over every Peak hold time (Until Cleared: when Clear Peaks is pressed, which shows for them too),
   and puts back off with them. They followed the live trace, holding nothing. With trace 3 already on at the analyzer,
-  they follow the live trace as before, and a note says why.
+  they follow the live trace as before, and a note says why; with a program feeding the pictures too (starting the held
+  trace over would borrow the analyzer every Peak hold time).
 - Up to 20 peaks labeled (it was 9), in Settings, the editor and the command line; past ten, the box lists them in two
   columns.
 - Settings › Peak hold › **Peak times in 24-hour time**: "17:05:32" in the labels, the box, the list, screenshots and
