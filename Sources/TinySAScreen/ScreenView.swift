@@ -40,6 +40,10 @@ final class ScreenView: NSView {
   var tapEcho = false
   /// A tap at a pixel of the analyzer's screen: `released` when the button comes up.
   var onTap: ((_ x: Int, _ y: Int, _ released: Bool) -> Void)?
+  /// A press on the picture while a replay plays stops it (true): nothing of that press reaches the analyzer, its
+  /// drags and release neither, whether clicks reach the analyzer or not.
+  var stopsReplay: (() -> Bool)?
+  private var replayPress = false
   /// A click on the picture that can't tap the analyzer.
   var onUntappable: (() -> Void)?
   /// Whether a press at a pixel of the analyzer's screen is the app's, not the analyzer's (its start frequency, which
@@ -604,6 +608,10 @@ final class ScreenView: NSView {
 
   /// A touch down where the button went down, held at least `longPress` when `long`.
   private func press(_ event: NSEvent, long: Bool) {
+    if stopsReplay?() == true {
+      replayPress = true
+      return
+    }
     let point = convert(event.locationInWindow, from: nil)
     guard controllable, let p = pixel(at: event) else {
       if pictureRect.rect.contains(point) { onUntappable?() }
@@ -641,6 +649,10 @@ final class ScreenView: NSView {
 
   override func mouseUp(with event: NSEvent) {
     if tool == .pen { endStroke() }
+    if replayPress {
+      replayPress = false
+      return
+    }
     if claimed {
       claimed = false
       onClaimedClick?()

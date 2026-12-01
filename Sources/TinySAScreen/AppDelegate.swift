@@ -36,8 +36,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Replay (⌫): the seconds kept, played in the picture's place, then on to the live screen.
   private let replayButton = ToolbarButton()
   private var replay: Replay?
-  /// A click stopped the replay: its release goes nowhere.
-  private var releaseIsReplays = false
   /// The replay's run so far, for the Mac's log: when it started, the frames shown, the first and last frame's time.
   private var replayRun:
     (began: Date, seconds: TimeInterval, shown: Int, first: Date?, last: Date?, meanwhile: Int, behind: TimeInterval)?
@@ -167,6 +165,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       Preferences.analyzerMarkers && Preferences.markersHoldTrace ? AnalyzerMarkers.holdTrace : nil
     }
     traces.onReset = { [weak self] in self?.resetSetup(nil) }
+    // Programs' sessions at work: the window's reads wait for them to end (a read cuts the sweeps they read).
+    traces.deferRead = { [weak self] in
+      guard let self, !(self.automation?.sessions.all.isEmpty ?? true) else { return false }
+      self.setupReadAfterSessions = true
+      return true
+    }
     traces.onMakeTraceOneLive = { [weak self] in self?.makeTraceOneLive(then: nil) }
     gifs.onChange = { [weak self] in
       guard let self else { return }
@@ -265,19 +269,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     view.onTap = { [weak self] x, y, released in
       guard let self else { return }
-      // A click on a replay ends it: the picture isn't the analyzer's now. Its release isn't the analyzer's either,
-      // though the replay is over by then.
-      if let replay = self.replay {
-        if !released {
-          replay.stop()
-          self.releaseIsReplays = true
-        }
-        return
-      }
-      if released, self.releaseIsReplays {
-        self.releaseIsReplays = false
-        return
-      }
       // A program holding the analyzer: clicks don't reach it (a tap could open a menu and stall its sweeps).
       if let lock = self.programLock {
         if !released { self.view.flash(lock) }
@@ -287,6 +278,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       if released { self.session.release(x: x, y: y) } else { self.session.touch(x: x, y: y) }
     }
     view.onUntappable = { [weak self] in self?.untappable() }
+    // A click on a replay ends it: the picture isn't the analyzer's now (the view keeps the rest of that click).
+    view.stopsReplay = { [weak self] in
+      guard let replay = self?.replay else { return false }
+      replay.stop()
+      return true
+    }
     // The frequencies under the graph: the span picker, not the analyzer's keypad (⌥ for the keypad all the same).
     view.claimsPress = { [weak self] x, y in
       guard let self, self.replay == nil else { return false }
@@ -1396,7 +1393,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       DispatchQueue.main.async {
         guard let self else { return }
         guard case let .failure(error) = result else {
-          self.setupKeeper.followed(commands)  // trace 3 on, held
+          self.setupKeeper.followed(commands, ours: true)  // trace 3 on, held
           guard self.markersRequest == request, Preferences.analyzerMarkers else { return }
           Preferences.markersHoldTrace = holding
           self.scheduleMarkersStartOver()
@@ -1533,7 +1530,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let self else { return }
         if case .success = result {
           if holding, !Preferences.analyzerMarkers { Preferences.markersHoldTrace = false }
-          self.setupKeeper.followed(commands)  // trace 3 off again
+          self.setupKeeper.followed(commands, ours: true)  // trace 3 off again
         }
         if case let .failure(error) = result {
           if case .unavailable = error, self.markersRequest == request, !Preferences.analyzerMarkers,
@@ -1884,10 +1881,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Programs' sessions changed: a read put off while they worked is made once they've all ended.
   private func sessionsChangedForSetup() {
     traces.refresh()
+    // The analyzer found while a program held it: Trace 1 and the check at launch once the hold is over.
+    if analyzerFoundWaiting, programLock == nil {
+      analyzerFoundWaiting = false
+      analyzerFound()
+    }
     guard setupReadAfterSessions, automation?.sessions.all.isEmpty ?? true else { return }
     setupReadAfterSessions = false
     traces.read()
   }
+
+  /// The analyzer was found while a program held it (or a set-up was under way): what finding it does, done later.
+  private var analyzerFoundWaiting = false
 
   /// The analyzer's set-up as read or changed: the trace buttons and menus, and the window's peaks with Trace 1.
   private func setupChanged() {
@@ -1921,8 +1926,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// True when the peaks came back; `quiet`: not said here (a set-up's note says it).
   @discardableResult
   private func followTraceOne(quiet: Bool = false) -> Bool {
-    // Not while the window sets the analyzer up (Trace 1 may be on its way to live): judged once it's done.
-    guard !settingUp else { return false }
+    // Not while the window sets the analyzer up (Trace 1 may be on its way to live): judged once it's done. Nor while
+    // nothing is known (the analyzer gone): the peaks turned off for Trace 1 come back once it's found live again.
+    guard !settingUp, traces.state != nil else { return false }
     let problem = traces.traceOneProblem
     defer { traceOneWasNotLive = problem != nil }
     if let problem, !traceOneWasNotLive {
@@ -2064,7 +2070,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       let others = AnalyzerSetup.differences(
         setupKeeper.state, items: Preferences.setupItems.subtracting(items), keeping: traces.keptTrace(),
         ownMarkers: Preferences.analyzerMarkers
-      ).map(\.now)
+      ).filter { $0.item != .trace1 }.map(\.now)  // Trace 1's said with what was set up
       let rest =
         (peaksBack ? " tinySA Screen's peaks are back." : "")
         + (others.isEmpty ? "" : " Reset sets up the rest: \(others.joined(separator: "; ")).")
@@ -2083,7 +2089,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     guard Preferences.analyzerMarkers, let sent = markersSent, programLock == nil, status.settable else { return }
     let commands = AnalyzerMarkers.on(sent.count, holding: sent.holding, startingOver: false)
     session.send(commands) { [weak self] _ in
-      DispatchQueue.main.async { self?.setupKeeper.followed(commands) }
+      DispatchQueue.main.async { self?.setupKeeper.followed(commands, ours: true) }
     }
   }
 
@@ -2091,7 +2097,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// without asking, said in the window when it wasn't; then, the first time each launch, the check of the rest.
   private func analyzerFound() {
     setupKeeper.mayHaveChanged()
-    guard programLock == nil, !settingUp else { return }
+    guard programLock == nil, !settingUp else {
+      analyzerFoundWaiting = true
+      return
+    }
     settingUp = true
     let keeper = setupKeeper!
     let own = Preferences.analyzerMarkers
@@ -2116,7 +2125,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// time it's found then.
   private func offerSetUp() {
     guard !setupCheckedThisRun, Preferences.checkSetupAtLaunch, programLock == nil, window.attachedSheet == nil,
-      window.isVisible, !gifs.isRecording, !Self.openedInBackground || personTurnedToWindow
+      window.isVisible, !gifs.isRecording, !Self.openedInBackground || personTurnedToWindow,
+      setupKeeper.state.traces != nil  // nothing read (the analyzer didn't answer): checked at the next find
     else { return }
     setupCheckedThisRun = true
     let differences = AnalyzerSetup.differences(

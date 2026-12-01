@@ -172,8 +172,38 @@ final class AnalyzerSetupTests: XCTestCase {
       "the traces as recommended: nothing for them")
   }
 
+  func testWhatASetUpsCommandsLeaveIsFollowedNotReadAgain() throws {
+    var state = try XCTUnwrap(
+      AnalyzerSetup.state(
+        from: replies(
+          trace: "4: dBm 90.0 10.0", modes: ["OFF", "MAXD", "OFF", "TABLE"], marker: "1 449 22 5.60e+01\r\n2 10 9 -80.0",
+          status: "Paused", sweep: "22 22 450")))
+    state.unit = "dBmV"
+    state.panel = AnalyzerSetup.Panel(paused: true, measurement: "OIP3", subtract: true, manualReference: true)
+    state.waterfall = .small
+    state.output = false
+    let all = Set(AnalyzerSetup.Item.allCases)
+    let differences = AnalyzerSetup.differences(state, items: all)
+    let commands = AnalyzerSetup.commands(
+      for: differences, state: state, span: SweepRange(start: 902_000_000, stop: 928_000_000))
+    let after = AnalyzerSetup.assuming(state, after: commands)
+    XCTAssertEqual(AnalyzerSetup.differences(after, items: all).map(\.now), [], "all of it put right, as followed")
+    XCTAssertEqual(after.markers, [])
+    XCTAssertEqual(after.span, SweepRange(start: 902_000_000, stop: 928_000_000, points: 450))
+    XCTAssertEqual(after.panel?.subtract, false)
+    // From what's known alone (a program's session): no SUBTRACT toggle sent, so Trace 1 is still left.
+    let known = AnalyzerSetup.commands(for: differences, state: state, toggles: false)
+    XCTAssertTrue(
+      AnalyzerSetup.differences(AnalyzerSetup.assuming(state, after: known), items: all).contains { $0.item == .trace1 })
+    // MEASURE off alone (the analyzer's own markers chosen): its marker 1 is on after.
+    XCTAssertEqual(AnalyzerSetup.assuming(state, after: ["measure off"]).markers, [1])
+  }
+
   func testWhichCommandsMayChangeTheSetUp() {
-    for line in ["measure off", "mode input", "trigger normal", "marker 2", "marker 1 off", "pause", "load 1", "calc 2 maxh"] {
+    for line in [
+      "measure off", "mode input", "trigger normal", "marker 2", "marker 1 off", "pause", "load 1", "calc 2 maxh",
+      "sweep 902000000 928000000",
+    ] {
       XCTAssertTrue(AnalyzerSetup.mayChange(line), line)
     }
     for line in ["measure", "marker", "status", "data 2", "sweep", "trigger", "menu 1", "level"] {

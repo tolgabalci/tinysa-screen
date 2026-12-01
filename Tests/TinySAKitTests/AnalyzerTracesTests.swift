@@ -119,7 +119,7 @@ final class AnalyzerTracesTests: XCTestCase {
     for line in ["calc 1 maxh", "trace 2 view off", "menu 5 1 2", "calc aver", "recall 0"] {
       XCTAssertTrue(AnalyzerTraces.mayChange(line), line)
     }
-    for line in ["calc 1", "trace", "menu", "menu 1", "menu 6 2", "data 2", "marker 1 on", "sweep"] {
+    for line in ["calc 1", "trace", "menu", "menu 1", "menu 6 2", "data 2", "marker 1 on", "sweep", "trace 3 value"] {
       XCTAssertFalse(AnalyzerTraces.mayChange(line), line)
     }
   }

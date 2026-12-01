@@ -370,13 +370,57 @@ public enum AnalyzerSetup {
     return commands
   }
 
+  /// The set-up as `commands` leave it, from `state`: each command's known effect (the traces shown and their
+  /// calculations, MEASURE off and the marker 1 it turns on, markers on and off, TRIGGER on AUTO un-pausing, dBm, AUTO
+  /// reference level, SUBTRACT undone, a span set). What they do is followed rather than read again, so a set-up isn't
+  /// repeated from what was known before it.
+  public static func assuming(_ state: State, after commands: [String]) -> State {
+    var state = state
+    for line in commands {
+      let words = line.split(separator: " ").map { $0.lowercased() }
+      guard let first = words.first else { continue }
+      switch first {
+      case "trace" where words.count == 4 && Int(words[1]) != nil && ["view", "freeze"].contains(words[2]),
+        "calc" where words.count == 3 && Int(words[1]) != nil:
+        if let traces = state.traces, let after = AnalyzerTraces.applying([line], to: traces) { state.traces = after }
+      case "trace" where words.count == 4 && words[1] == "1" && words[2] == "subtract":
+        state.panel?.subtract.toggle()
+      case "trace" where words == ["trace", "dbm"]:
+        state.unit = "dBm"
+      case "trace" where words == ["trace", "reflevel", "auto"]:
+        state.panel?.manualReference = false
+      case "measure" where words == ["measure", "off"]:
+        state.panel?.measurement = nil
+        state.markers = [1]  // MEASURE off sets marker 1 on (v1.4-333's markers_reset)
+      case "marker" where words.count == 3 && ["on", "off"].contains(words[2]):
+        guard let n = Int(words[1]) else { continue }
+        var on = state.markers ?? []
+        on.removeAll { $0 == n }
+        if words[2] == "on" { on = (on + [n]).sorted() }
+        if state.markers != nil || words[2] == "on" { state.markers = on }
+      case "trigger" where words == ["trigger", "auto"]:
+        state.paused = false
+        state.panel?.paused = false
+        state.panel?.armed = false
+      case "sweep" where words.count >= 3:
+        if let start = Int64(words[1]), let stop = Int64(words[2]) {
+          state.span = SweepRange(start: start, stop: stop, points: words.count > 3 ? Int(words[3]) : state.span?.points)
+        }
+      default:
+        continue
+      }
+    }
+    return state
+  }
+
   /// Whether a command may change the set-up: a program's, after which it's read again (or the traces followed).
   public static func mayChange(_ line: String) -> Bool {
     if AnalyzerTraces.mayChange(line) { return true }
     let words = line.split(separator: " ").map { $0.lowercased() }
     switch words.first {
-    // Alone, each prints its usage; `marker N` alone turns marker N on.
+    // Alone, each prints its usage; `marker N` alone turns marker N on; `sweep A B` sets the span.
     case "measure", "mode", "trigger", "output", "marker": return words.count > 1
+    case "sweep": return words.count > 2
     case "pause", "resume", "load", "recall", "restart": return true
     default: return false
     }

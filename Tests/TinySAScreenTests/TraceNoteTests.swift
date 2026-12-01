@@ -55,10 +55,16 @@ final class TraceNoteTests: XCTestCase {
     view.flash("Saved")
     XCTAssertTrue(button.isHidden)
     XCTAssertEqual(label.stringValue, "Saved")
-    view.advise(nil)
+    let over = expectation(description: "the moment's note gone")
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2.8) { over.fulfill() }
+    wait(for: [over], timeout: 5)
+    XCTAssertFalse(button.isHidden, "the advice back after the moment's note")
+    XCTAssertEqual(label.stringValue, "Peaks paused")
+    // Taken back while a moment's note shows: nothing after it.
     view.flash("Saved again")
+    view.advise(nil)
     XCTAssertTrue(button.isHidden)
-    let gone = expectation(description: "the moment's note gone")
+    let gone = expectation(description: "the second moment's note gone")
     DispatchQueue.main.asyncAfter(deadline: .now() + 2.8) { gone.fulfill() }
     wait(for: [gone], timeout: 5)
     XCTAssertTrue(button.isHidden, "no advice left")
@@ -67,9 +73,9 @@ final class TraceNoteTests: XCTestCase {
     // Advice for a while: gone by itself.
     view.advise("Trace 1 is off", fix: "Make Trace 1 Live", for: 0.5) {}
     XCTAssertFalse(button.isHidden)
-    let over = expectation(description: "the advice's time over")
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { over.fulfill() }
-    wait(for: [over], timeout: 3)
+    let timeUp = expectation(description: "the advice's time over")
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { timeUp.fulfill() }
+    wait(for: [timeUp], timeout: 3)
     XCTAssertTrue(button.isHidden)
     XCTAssertEqual(label.stringValue, "")
   }

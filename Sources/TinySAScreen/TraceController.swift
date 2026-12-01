@@ -53,6 +53,8 @@ final class TraceController: NSObject, NSMenuDelegate {
   var onReset: (() -> Void)?
   /// Make Trace 1 Live, chosen from its menu.
   var onMakeTraceOneLive: (() -> Void)?
+  /// Whether a read waits for now (programs' sessions at work, whose sweeps it would cut): it's made once they end.
+  var deferRead: () -> Bool = { false }
 
   /// The traces' colours, as the analyzer draws them: yellow, green, magenta, red.
   static let colours: [NSColor] = [(255, 255, 0), (64, 255, 64), (255, 0, 255), (255, 64, 64)].map {
@@ -137,7 +139,7 @@ final class TraceController: NSObject, NSMenuDelegate {
 
   /// The set-up read from the analyzer, off the main thread; its keeper tells what changed.
   func read() {
-    guard available, locked() == nil, !reading else { return }
+    guard available, locked() == nil, !reading, !deferRead() else { return }
     reading = true
     let keeper = keeper
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -166,7 +168,7 @@ final class TraceController: NSObject, NSMenuDelegate {
             keeper.mayHaveChanged()
             self.read()
           } else {
-            keeper.followed(commands)
+            keeper.followed(commands, ours: true)
             then?()
           }
         case .failure(let error):

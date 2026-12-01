@@ -12,9 +12,13 @@ public final class SetupKeeper: @unchecked Sendable {
   private var stale = true
   /// The last span read that wasn't zero span: what Reset puts back in its place.
   private var lastSpan: SweepRange?
-  /// When SUBTRACT was last toggled through tinySA Screen (`trace 1 subtract N`): the tinySA doesn't draw its panel
+  /// When SUBTRACT was last undone by tinySA Screen itself (`trace 1 subtract N`): the tinySA doesn't draw its panel
   /// again at once, so a "Norm." read soon after is the panel from before.
   private var subtractToggled: Date?
+  /// Counts the commands followed: a read that began before some came is older than what they left.
+  private var generation = 0
+  /// When the latest read was made: the session's own span, set or read after it, is newer.
+  private var readAt = Date.distantPast
   /// One set-up at a time: a program's and Reset's, say.
   private let working = NSLock()
 
@@ -62,28 +66,57 @@ public final class SetupKeeper: @unchecked Sendable {
     if changed { onChange?(AnalyzerSetup.State()) }
   }
 
-  /// Commands that went to the analyzer (the app's, or a program's): its traces followed from them, or the set-up
-  /// read again before it's relied on when they changed it another way.
-  public func followed(_ commands: [String]) {
-    guard commands.contains(where: AnalyzerSetup.mayChange) else { return }
-    if commands.contains(where: { $0.lowercased().hasPrefix("trace 1 subtract") }) {
-      lock.locked { subtractToggled = Date() }
-    }
+  /// Commands that went to the analyzer (the app's own, `ours`, or a program's): what each is known to do followed
+  /// (traces shown and their calculations, markers on and off, a span set, the app's own SUBTRACT undone), and the
+  /// set-up read again before it's relied on when one changed it another way (MEASURE, a menu pressed, a program's
+  /// SUBTRACT).
+  public func followed(_ commands: [String], ours: Bool = false) {
+    let changing = commands.filter(AnalyzerSetup.mayChange)
+    guard !changing.isEmpty else { return }
+    var known: [String] = []
     var unfollowed = false
-    let followedTraces = lock.locked { () -> AnalyzerSetup.State? in
-      guard !commands.contains(where: { AnalyzerSetup.mayChange($0) && !AnalyzerTraces.mayChange($0) }),
-        let traces = current.traces, let after = AnalyzerTraces.applying(commands, to: traces)
-      else {
-        stale = true
+    for line in changing {
+      let words = line.split(separator: " ").map { $0.lowercased() }
+      switch words.first {
+      case "trace" where words.count == 4 && words[1] == "1" && words[2] == "subtract":
+        if ours { known.append(line) } else { unfollowed = true }
+      case "trace" where words.count == 4 && Int(words[1]) != nil && ["view", "freeze"].contains(words[2]),
+        "calc" where words.count == 3 && Int(words[1]) != nil,
+        "marker" where words.count == 3 && ["on", "off"].contains(words[2]),
+        "sweep" where words.count >= 3,
+        "measure" where words == ["measure", "off"],
+        "trigger" where words == ["trigger", "auto"],
+        "trace" where words == ["trace", "dbm"] || words == ["trace", "reflevel", "auto"]:
+        known.append(line)
+      case "marker" where words.count == 3 && ["tracking", "trace", "delta"].contains(words[2]):
+        continue  // nothing the set-up keeps
+      default:
         unfollowed = true
-        return nil
       }
-      guard after != traces else { return nil }
-      current.traces = after
+    }
+    let changed = lock.locked { () -> AnalyzerSetup.State? in
+      generation += 1
+      if known.contains(where: { $0.lowercased().hasPrefix("trace 1 subtract") }) { subtractToggled = Date() }
+      if unfollowed { stale = true }
+      guard current.traces != nil else { return nil }
+      let after = AnalyzerSetup.assuming(current, after: known)
+      if let span = after.span, after.zeroSpan == false { lastSpan = span }
+      guard after != current else { return nil }
+      current = after
       return current
     }
-    if let followedTraces { onChange?(followedTraces) }
+    if let changed { onChange?(changed) }
     if unfollowed { onMayHaveChanged?() }
+  }
+
+  /// `state` with the session's own span where it's newer (set by the Band menu, Custom Span, a program's `sweep` or a
+  /// recording with a span of its own, after the read).
+  private func withSessionSpan(_ state: AnalyzerSetup.State) -> AnalyzerSetup.State {
+    guard let known = session.spanRead, known.at > lock.locked({ readAt }) else { return state }
+    var state = state
+    state.span = known.span
+    if known.span.start != known.span.stop { lock.locked { lastSpan = known.span } }
+    return state
   }
 
   /// The set-up read now: the console's replies, and the screen's panel and waterfall from a picture drawn at
@@ -91,6 +124,7 @@ public final class SetupKeeper: @unchecked Sendable {
   /// waiting for it up to `wait` seconds; else one captured now. Nil when the analyzer didn't answer.
   @discardableResult
   public func read(pictureSince since: Date = .distantPast, nth: Int = 1, wait: TimeInterval = 3) -> AnalyzerSetup.State? {
+    let began = (time: Date(), generation: lock.locked { generation })
     guard case .success(let replies) = send(AnalyzerSetup.read), var state = AnalyzerSetup.state(from: replies) else {
       Self.log.notice("setup read: no answer")
       return nil
@@ -108,9 +142,15 @@ public final class SetupKeeper: @unchecked Sendable {
       state.panel?.subtract = false
     }
     let changed = lock.locked { () -> Bool in
+      // Commands followed while it read: what they left is newer than this read; it's read again before it's relied on.
+      guard generation == began.generation else {
+        stale = true
+        return false
+      }
       // Kept from before where this picture can't tell (a menu over the graph): the waterfall doesn't change by itself.
       if state.waterfall == nil { state.waterfall = current.waterfall }
       if let span = state.span, state.zeroSpan == false { lastSpan = span }
+      readAt = began.time
       defer {
         current = state
         stale = false
@@ -150,11 +190,15 @@ public final class SetupKeeper: @unchecked Sendable {
     working.lock()
     defer { working.unlock() }
     let known = state
-    guard mayRead || known.traces != nil else { return Outcome() }
+    // Nothing known yet: read once all the same (a program's first request, the command line alone).
+    let mayRead = mayRead || known.traces == nil
     guard var state = mayRead && (fresh || isStale || known.traces == nil) ? read() : known else {
       return Outcome(failure: "The tinySA didn't answer")
     }
-    let allowed = mayRead ? items : items.subtracting([.waterfall, .analyzer])
+    state = withSessionSpan(state)
+    // From what's known alone, nothing that redraws all of the screen or sets its span: not the waterfall's presses,
+    // the spectrum analyzer's defaults, nor a span in place of zero span.
+    let allowed = mayRead ? items : items.subtracting([.waterfall, .analyzer, .span])
     var differences = AnalyzerSetup.differences(state, items: allowed, keeping: kept, ownMarkers: ownMarkers)
     let before = differences
     // The signal generator first: leaving it sets the analyzer's defaults, so it's read again after.
@@ -175,7 +219,7 @@ public final class SetupKeeper: @unchecked Sendable {
       "setup: \(items.map(\.rawValue).sorted().joined(separator: " "), privacy: .public): sending \(commands.joined(separator: "; "), privacy: .public)\(differences.contains { $0.item == .waterfall } ? " and the waterfall" : "", privacy: .public)")
     if !commands.isEmpty {
       guard case .success = send(commands) else { return Outcome(left: before, failure: "The tinySA didn't answer") }
-      followed(commands)
+      followed(commands, ours: true)  // what they did, known without reading
     }
     // The waterfall: pressed to small, but not while paused (the button is SINGLE SWEEP then).
     if differences.contains(where: { $0.item == .waterfall }), let waterfall = state.waterfall {
@@ -183,8 +227,14 @@ public final class SetupKeeper: @unchecked Sendable {
       if !paused { pressWaterfallToSmall(from: waterfall) }
     }
     guard !differences.isEmpty || unfreeze else { return Outcome() }
-    // Not read again: taken as done (the traces followed from the commands).
-    guard mayRead else { return Outcome(fixed: before) }
+    // Not read again: what the commands are known to do (one not sent, a SUBTRACT not toggled from what's known, is
+    // left as it was).
+    guard mayRead else {
+      let left = AnalyzerSetup.differences(
+        AnalyzerSetup.assuming(state, after: commands), items: allowed, keeping: kept, ownMarkers: ownMarkers)
+      let leftItems = Set(left.map(\.item))
+      return Outcome(fixed: before.filter { !leftItems.contains($0.item) }, left: left)
+    }
     // A whole sweep drawn after the commands: the panel (MEASURE, PAUSED) is drawn again only then. Paused or a
     // trigger waiting, and left so, the analyzer draws nothing new: its latest picture as it is.
     let still =

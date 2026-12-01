@@ -27,6 +27,9 @@ public final class Replay: @unchecked Sendable {
   private let speed: Double
   private let lock = NSLock()
   private var stopped = false
+  /// Wakes the replay's wait for its next frame as it's stopped: a frame due seconds away (a still stretch kept) needn't
+  /// keep it going.
+  private let wake = DispatchSemaphore(value: 0)
 
   /// `speed`: how many times faster than it happened, at most (tests play faster).
   public init(recorder: FrameRecorder, speed: Double = Replay.fastest) {
@@ -37,6 +40,7 @@ public final class Replay: @unchecked Sendable {
   /// Stops it where it is: `ended` is told false.
   public func stop() {
     lock.locked { stopped = true }
+    wake.signal()
   }
 
   private var isStopped: Bool { lock.locked { stopped } }
@@ -83,7 +87,7 @@ public final class Replay: @unchecked Sendable {
       let due = anchor.wall.addingTimeInterval(frame.time.timeIntervalSince(anchor.content) / speed)
       let now = Date()
       if due > now {
-        Thread.sleep(forTimeInterval: due.timeIntervalSince(now))
+        _ = wake.wait(timeout: .now() + due.timeIntervalSince(now))
       } else if now.timeIntervalSince(due) > 0.1 {
         anchor = (frame.time, now)  // behind: on from here at the same pace, not in a rush
       }

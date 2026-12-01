@@ -85,10 +85,13 @@ public final class Automation: @unchecked Sendable {
     let items: Set<AnalyzerSetup.Item> =
       request.reset == false || ownSettings ? (needsTraceOne ? AnalyzerSetup.Item.required : []) : setupItems()
     guard !items.isEmpty else { return [] }
-    // A program's session (its sweeps read, timed): set up from what's known, nothing read, the waterfall not
-    // pressed; the window reads the setup as the analyzer's own menu closes and follows commands sent.
+    // A program's session at work (this one's, or another's: their sweeps read, timed): set up from what's known,
+    // nothing read, the waterfall not pressed; the window reads the setup as the analyzer's own menu closes and follows
+    // commands sent.
     let inSession = mine.map { sessions.entry($0) != nil } ?? false
-    let outcome = setup.setUp(items, ownMarkers: ownMarkersChosen(), keeping: keptTrace(), mayRead: !inSession)
+    let othersAtWork = sessions.all.contains { $0.id != mine }
+    let outcome = setup.setUp(
+      items, ownMarkers: ownMarkersChosen(), keeping: keptTrace(), mayRead: !inSession && !othersAtWork)
     if !outcome.fixed.isEmpty { onSetUp?(outcome) }
     return outcome.fixed.map(\.item.title)
   }

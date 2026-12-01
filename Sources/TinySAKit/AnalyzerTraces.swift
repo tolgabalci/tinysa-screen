@@ -269,7 +269,9 @@ public enum AnalyzerTraces {
   public static func mayChange(_ line: String) -> Bool {
     let words = line.split(separator: " ").map { $0.lowercased() }
     switch words.first {
-    case "trace", "calc": return words.count > 1 && !(words.count == 2 && Int(words[1]) != nil)
+    // `trace N value` reads a trace's levels: no change.
+    case "trace": return words.count > 1 && !(words.count == 2 && Int(words[1]) != nil) && !words.contains("value")
+    case "calc": return words.count > 1 && !(words.count == 2 && Int(words[1]) != nil)
     case "menu": return pressesTrace(words)
     case "load", "recall", "reset": return true
     default: return false

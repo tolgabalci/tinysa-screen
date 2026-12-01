@@ -142,6 +142,32 @@ final class ReplayTests: XCTestCase {
     XCTAssertLessThanOrEqual(shown.all.count, 4)
   }
 
+  func testStoppedWhileWaitingForAFarFrameItEndsAtOnce() throws {
+    let recorder = FrameRecorder()
+    recorder.keepRecent = 60
+    let now = Date()
+    recorder.add(screen(1), at: now.addingTimeInterval(-50))
+    recorder.add(screen(2), at: now.addingTimeInterval(-10))  // 40 s on: two seconds away at 20×
+    let replay = Replay(recorder: recorder, speed: 20)
+    let ended = expectation(description: "stopped")
+    let stoppedAt = LockedValue<Date?>(nil)
+    let endedAt = LockedValue<Date?>(nil)
+    _ = try XCTUnwrap(
+      replay.start(
+        show: { _, done in
+          done()
+          stoppedAt.value = Date()
+          replay.stop()  // during the wait for the next, far frame
+        },
+        ended: { _ in
+          endedAt.value = Date()
+          ended.fulfill()
+        }))
+    wait(for: [ended], timeout: 5)
+    let took = try XCTUnwrap(endedAt.value).timeIntervalSince(try XCTUnwrap(stoppedAt.value))
+    XCTAssertLessThan(took, 0.5, "not the two seconds to the next frame")
+  }
+
   func testNothingKeptNothingToReplay() {
     let recorder = FrameRecorder()
     XCTAssertNil(Replay(recorder: recorder).start(show: { _, done in done() }, ended: { _ in }))
