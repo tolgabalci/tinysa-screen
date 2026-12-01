@@ -17,6 +17,9 @@ public final class Automation: @unchecked Sendable {
   public let build: String?
   /// Says something in the window: a recording starting or saved.
   public var announce: ((String) -> Void)?
+  /// A program's console commands that went (not refused), when one may have changed the analyzer's traces
+  /// (`AnalyzerTraces.mayChange`): told on the program's thread.
+  public var onCommandsSent: (([String]) -> Void)?
   /// The names of the programs recording now, for the window's subtitle.
   public var onRecordingsChange: (([String]) -> Void)?
   /// How long to wait for a live picture before giving up.
@@ -1221,6 +1224,8 @@ public final class Automation: @unchecked Sendable {
     case .failure(let error):
       return .failure(error.description, code: Self.code(error))
     case .success(let run):
+      let went = run.sent.filter { AnalyzerConsole.refusal($0.reply, to: $0.command) == nil }.map(\.command)
+      if went.contains(where: AnalyzerTraces.mayChange) { onCommandsSent?(went) }
       return Self.reply(to: lines, run: run, keepingGoing: request.keepGoing == true)
     }
   }

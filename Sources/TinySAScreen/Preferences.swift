@@ -21,6 +21,7 @@ enum Preferences {
     static let bandList = "bandList"
     static let analyzerMarkers = "analyzerMarkers"
     static let markersHoldTrace = "markersHoldTrace"
+    static let tracesOffered = "tracesOffered"
     static let peakTimes24 = "peakTimes24"
     static let inkSeconds = "inkSeconds"
     static let floatOnTop = "floatOnTop"
@@ -201,6 +202,13 @@ enum Preferences {
   static var markersHoldTrace: Bool {
     get { defaults.bool(forKey: Key.markersHoldTrace) }
     set { defaults.set(newValue, forKey: Key.markersHoldTrace) }
+  }
+
+  /// The question whether to set the analyzer's traces up as tinySA Screen expects was asked (or they were so as it
+  /// first read them): it's asked once.
+  static var tracesOffered: Bool {
+    get { defaults.bool(forKey: Key.tracesOffered) }
+    set { defaults.set(newValue, forKey: Key.tracesOffered) }
   }
 
   /// Seconds the peak hold keeps a level, or nil for until it is cleared.

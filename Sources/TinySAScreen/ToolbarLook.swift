@@ -39,12 +39,14 @@ enum ToolbarLook {
       .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: textSize, weight: .regular))
   }
 
-  /// The toolbar's buttons drawn again: the window came in front or went behind.
+  /// The toolbar's buttons drawn again: the window came in front or went behind. All the way down: the Trace buttons
+  /// are in a row of outlines.
   static func redraw(_ toolbar: NSToolbar?) {
-    for item in toolbar?.items ?? [] {
-      item.view?.needsDisplay = true
-      item.view?.subviews.forEach { $0.needsDisplay = true }
+    func redraw(_ view: NSView) {
+      view.needsDisplay = true
+      view.subviews.forEach(redraw)
     }
+    for item in toolbar?.items ?? [] { item.view.map(redraw) }
   }
 
 }

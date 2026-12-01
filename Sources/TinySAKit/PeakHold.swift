@@ -140,6 +140,14 @@ public final class PeakHold: @unchecked Sendable {
   }
   private var passOver = false
 
+  /// Whether screens are passed over for now, nothing held from them, what's held kept as it is: the window's hold
+  /// while trace 1 isn't live (off, or drawn as a hold or an average), its yellow not each sweep's levels.
+  public var paused: Bool {
+    get { lock.locked { pausedNow } }
+    set { lock.locked { pausedNow = newValue } }
+  }
+  private var pausedNow = false
+
   private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "peak hold")
 
   /// What changes the hold wholesale, for the Mac's log (`/usr/bin/log show --predicate 'subsystem ==
@@ -385,6 +393,7 @@ public final class PeakHold: @unchecked Sendable {
   /// (found with the menu over it, it's narrower, and the hold would start over). `labels`: what its labels say, as
   /// read before (a hold replayed from a recording, as the recording's own hold had read them then), not read again.
   public func add(_ screen: Snapshot, at time: Date, labels known: GraphScale? = nil) {
+    guard !paused else { return }
     let covered = ScreenState.of(screen)
     guard !covered.isKeypad else { return }
     let held = covered == .menu ? lock.locked { current?.graph } : nil

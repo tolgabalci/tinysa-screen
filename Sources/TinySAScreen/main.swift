@@ -94,6 +94,9 @@ func makeMenuBar() -> NSMenu {
           return choice
         }),
       .separator(),
+      // Filled by the trace controller: each of the analyzer's traces, and Reset Traces.
+      submenu("Traces", []),
+      .separator(),
       item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
     ])
   // Filled by the band controller each time it opens.

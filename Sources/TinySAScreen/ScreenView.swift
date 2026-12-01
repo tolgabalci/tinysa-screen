@@ -65,6 +65,13 @@ final class ScreenView: NSView {
   private var statusNote: String?
   private var flashNote: String?
   private var flashTimer: Timer?
+  /// A note that stays while what it says lasts, with a button that puts it right: the peaks waiting for trace 1.
+  private var adviceNote: String?
+  private var adviceAction: (() -> Void)?
+  private let adviceButton = NSButton(title: "", target: nil, action: nil)
+  /// The note's words to the box's edge, or to the advice's button.
+  private var labelToEdge: NSLayoutConstraint!
+  private var labelToButton: NSLayoutConstraint!
   private var lastDrag = Date.distantPast
 
   override init(frame: NSRect) {
@@ -100,12 +107,28 @@ final class ScreenView: NSView {
     noteLabel.alignment = .center
     noteLabel.translatesAutoresizingMaskIntoConstraints = false
     noteBox.addSubview(noteLabel)
+    // The box is dark in either appearance: its button drawn for that.
+    noteBox.appearance = NSAppearance(named: .darkAqua)
+    adviceButton.bezelStyle = .rounded
+    adviceButton.font = .systemFont(ofSize: 13)
+    adviceButton.target = self
+    adviceButton.action = #selector(adviceClicked(_:))
+    adviceButton.isHidden = true
+    adviceButton.translatesAutoresizingMaskIntoConstraints = false
+    adviceButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+    noteBox.addSubview(adviceButton)
     addSubview(noteBox)
+    labelToEdge = noteLabel.trailingAnchor.constraint(equalTo: noteBox.trailingAnchor, constant: -14)
+    labelToButton = noteLabel.trailingAnchor.constraint(equalTo: adviceButton.leadingAnchor, constant: -12)
     NSLayoutConstraint.activate([
       noteLabel.leadingAnchor.constraint(equalTo: noteBox.leadingAnchor, constant: 14),
-      noteLabel.trailingAnchor.constraint(equalTo: noteBox.trailingAnchor, constant: -14),
+      labelToEdge,
       noteLabel.topAnchor.constraint(equalTo: noteBox.topAnchor, constant: 9),
       noteLabel.bottomAnchor.constraint(equalTo: noteBox.bottomAnchor, constant: -9),
+      adviceButton.trailingAnchor.constraint(equalTo: noteBox.trailingAnchor, constant: -10),
+      adviceButton.centerYAnchor.constraint(equalTo: noteBox.centerYAnchor),
+      adviceButton.topAnchor.constraint(greaterThanOrEqualTo: noteBox.topAnchor, constant: 5),
+      adviceButton.bottomAnchor.constraint(lessThanOrEqualTo: noteBox.bottomAnchor, constant: -5),
       noteBox.centerXAnchor.constraint(equalTo: centerXAnchor),
       noteBox.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -18),
       noteBox.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -36),
@@ -267,6 +290,26 @@ final class ScreenView: NSView {
     flashTimer = timer
   }
 
+  /// A note that stays until it's taken back (nil), shown while the picture is live and no other note is, with a
+  /// button (`fix`) that puts right what it says. Said by VoiceOver as it comes.
+  func advise(_ note: String?, fix: String? = nil, _ action: (() -> Void)? = nil) {
+    if let note, note != adviceNote { announce(note) }
+    adviceNote = note
+    adviceAction = note == nil ? nil : action
+    if adviceButton.title != fix ?? "" { adviceButton.title = fix ?? "" }
+    updateNote()
+  }
+
+  @objc private func adviceClicked(_ sender: NSButton) {
+    adviceAction?()
+  }
+
+  /// The note shown now: why the picture isn't live, a note for a moment, or advice; and whether advice's button shows.
+  private var shownNote: (text: String?, advice: Bool) {
+    if let note = statusNote ?? flashNote { return (note, false) }
+    return (adviceNote, adviceNote != nil && adviceAction != nil && !adviceButton.title.isEmpty)
+  }
+
   /// VoiceOver says the note too: it's shown only for a moment.
   private func announce(_ text: String) {
     NSAccessibility.post(
@@ -275,14 +318,21 @@ final class ScreenView: NSView {
   }
 
   private func updateNote() {
-    let text = statusNote ?? flashNote
+    let (text, advice) = shownNote
     if noteLabel.stringValue != text ?? "" { noteLabel.stringValue = text ?? "" }
     noteBox.isHidden = text == nil
+    if adviceButton.isHidden == advice {
+      adviceButton.isHidden = !advice
+      // One of the two at a time: deactivated first, so the two are never both active.
+      let (off, on) = advice ? (labelToEdge!, labelToButton!) : (labelToButton!, labelToEdge!)
+      off.isActive = false
+      on.isActive = true
+    }
     setAccessibilityValue(accessibilityText)
   }
 
   private var accessibilityText: String {
-    var text = statusNote ?? "Live"
+    var text = statusNote ?? adviceNote ?? "Live"
     switch tool {
     case .pointer: text += ", pointer on"
     case .pen: text += ", pen on"

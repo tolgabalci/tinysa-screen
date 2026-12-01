@@ -27,6 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   private var gifs: GIFController!
   private var bands: BandController!
+  /// The analyzer's four traces: the title bar's Trace buttons and View › Traces.
+  private var traces: TraceController!
   /// Other programs' requests (the command line, scripts, AI agents), through the control socket.
   private var automation: Automation!
   private var control: ControlServer?
@@ -126,6 +128,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return self?.peakHold.state?.scale.map { SweepRange(start: $0.start, stop: $0.stop) }
     }
     bands.locked = { [weak self] in self?.programLock }  // a program holding the analyzer: Set and bands locked
+    let viewMenu = NSApp.mainMenu?.items.first { $0.submenu?.title == "View" }?.submenu
+    let tracesMenu = viewMenu?.items.first { $0.title == "Traces" }?.submenu
+    traces = TraceController(session: session, view: view, menuBarMenu: tracesMenu)
+    traces.locked = { [weak self] in self?.programLock }
+    // Trace 3 while the analyzer's own markers hold their peaks on it, which the app turned on for them.
+    traces.keptTrace = {
+      Preferences.analyzerMarkers && Preferences.markersHoldTrace ? AnalyzerMarkers.holdTrace : nil
+    }
+    traces.onChange = { [weak self] state in self?.tracesChanged(state) }
+    traces.onRead = { [weak self] state in self?.offerTraceSetUp(state) }
     gifs.onChange = { [weak self] in
       guard let self else { return }
       self.updateGIFControls()
@@ -240,6 +252,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       let ultra = snapshot.width == 480 && snapshot.height == 320  // where markers are told for sure
       DispatchQueue.main.async {
         guard let self else { return }
+        // The analyzer's own menu closed: TRACE may have been used there.
+        if self.view.cover == .menu, cover == .graph { self.traces.analyzerMenuClosed() }
         self.view.cover = cover
         self.waterfallSeen(waterfall, at: time)
         // The analyzer's own markers count only where the app can turn them off (a tinySA Ultra on USB, a feeder that
@@ -596,6 +610,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if status.instrument == .nanoVNA { view.showPeaks(nil) }
     gifs.source = status.source
     bands.status = status
+    traces.status = status
     view.say(status.note)
     view.controllable = status.controllable && Preferences.controlEnabled
     view.tapEcho = status.feeder != nil
@@ -642,10 +657,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     automation.sessions.onChange = { [weak self] in
       // At once from the window's own menus (Keep, Take Back); from a program's thread, on the main one soon.
       if Thread.isMainThread {
-        MainActor.assumeIsolated { self?.updateSubtitle() }
+        MainActor.assumeIsolated {
+          self?.updateSubtitle()
+          self?.traces?.lockChanged()
+        }
       } else {
-        DispatchQueue.main.async { self?.updateSubtitle() }
+        DispatchQueue.main.async {
+          self?.updateSubtitle()
+          self?.traces?.lockChanged()
+        }
       }
+    }
+    // A program's commands that may have changed the analyzer's traces: followed, or the traces read again.
+    automation.onCommandsSent = { [weak self] lines in
+      DispatchQueue.main.async { self?.traces?.followed(lines) }
     }
     // A program closing the window a program opened (`--show`): never one the person opened or has turned to since,
     // and not while a recording, the editor or another program's session would be cut short.
@@ -862,14 +887,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    [.flexibleSpace, .pointer, .pen, .waterfall, .peaks, .clearPeaks, .band, .record, .lastGIF]
+    [.flexibleSpace, .pointer, .pen, .waterfall, .traces, .peaks, .clearPeaks, .band, .record, .lastGIF]
       + NSToolbarItem.Identifier.gaps
   }
 
   func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
     let gaps = NSToolbarItem.Identifier.gaps
     return [
-      .flexibleSpace, .pointer, gaps[0], .pen, gaps[6], .waterfall, gaps[1], .peaks, gaps[2], .band, gaps[3], .record,
+      .flexibleSpace, .pointer, gaps[0], .pen, gaps[6], .waterfall, gaps[1], .traces, gaps[7], .peaks, gaps[2], .band,
+      gaps[3], .record,
     ]
   }
 
@@ -898,6 +924,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       item.label = "Waterfall"
       item.view = waterfallButton
       item.menuFormRepresentation = menuForm("Waterfall", #selector(toggleWaterfall(_:)))
+      item.visibilityPriority = .low
+    case .traces:
+      item.label = "Traces"
+      item.view = traces.makeView()
+      let form = NSMenuItem(title: "Traces", action: nil, keyEquivalent: "")
+      form.submenu = traces.overflowMenu
+      item.menuFormRepresentation = form
       item.visibilityPriority = .low
     case .peaks:
       item.label = "Peaks"
@@ -1190,10 +1223,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let count = max(Preferences.peakCount, 1)
     markersSent = (count, holding)
     if holding { Preferences.markersHoldTrace = true }
-    session.send(AnalyzerMarkers.on(count, holding: holding)) { [weak self] result in
+    let commands = AnalyzerMarkers.on(count, holding: holding)
+    session.send(commands) { [weak self] result in
       DispatchQueue.main.async {
         guard let self else { return }
         guard case let .failure(error) = result else {
+          self.traces.followed(commands)  // trace 3 on, held
           guard self.markersRequest == request, Preferences.analyzerMarkers else { return }
           Preferences.markersHoldTrace = holding
           self.scheduleMarkersStartOver()
@@ -1324,10 +1359,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     markersStartOver?.invalidate()
     markersStartOver = nil
     markersSent = nil
-    session.send(AnalyzerMarkers.off(holding: holding)) { [weak self] result in
+    let commands = AnalyzerMarkers.off(holding: holding)
+    session.send(commands) { [weak self] result in
       DispatchQueue.main.async {
         guard let self else { return }
-        if case .success = result, holding, !Preferences.analyzerMarkers { Preferences.markersHoldTrace = false }
+        if case .success = result {
+          if holding, !Preferences.analyzerMarkers { Preferences.markersHoldTrace = false }
+          self.traces.followed(commands)  // trace 3 off again
+        }
         if case let .failure(error) = result {
           if case .unavailable = error, self.markersRequest == request, !Preferences.analyzerMarkers,
             self.markersOffTries < 3, self.status.feeder == nil || self.status.lends
@@ -1576,6 +1615,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     showList(on && Preferences.peakDisplay == .list)
     view.peakLabelColor = Preferences.peakLabelColor.color
     view.peakTimes24 = Preferences.peakTimes24
+    updateTraceNote()  // peaks on or off: the note while they wait for trace 1
     if peakList.hours24 != Preferences.peakTimes24 { peakList.hours24 = Preferences.peakTimes24 }
     let settings = (Preferences.peakWindow, Preferences.peakCount)
     if peakSettings.map({ $0.0 != settings.0 || $0.1 != settings.1 }) ?? true {
@@ -1594,6 +1634,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       session.removeFrameHandler(token)
       peakFrames = nil
       peakHold.reset()
+    }
+  }
+
+  // MARK: Traces
+
+  /// The analyzer's traces as read or changed: the window's peaks wait while trace 1 isn't live (off, or drawn as a
+  /// hold or an average: its yellow isn't each sweep's levels then), the window's note saying so, with its fix.
+  private func tracesChanged(_ state: AnalyzerTraces.State?) {
+    peakHold.paused = state.map { TraceController.peaksPausedNote($0[1]) != nil } ?? false
+    updateTraceNote()
+  }
+
+  /// While the window's peaks wait for trace 1: why, and a button that makes it live.
+  private func updateTraceNote() {
+    guard Preferences.peakHold, let trace = traces?.state?[1], let note = TraceController.peaksPausedNote(trace) else {
+      return view.advise(nil)
+    }
+    view.advise(note, fix: "Make Trace 1 Live") { [weak self] in self?.traces.makeTraceOneLive() }
+  }
+
+  /// Asked once, as the traces are first read: whether to set them up as tinySA Screen expects (unless they are
+  /// already). Not over another question, during a recording, or while a program holds the analyzer or opened the
+  /// window and the person hasn't turned to it: asked at a later read then.
+  private func offerTraceSetUp(_ state: AnalyzerTraces.State) {
+    guard !Preferences.tracesOffered, programLock == nil, window.attachedSheet == nil, window.isVisible,
+      !gifs.isRecording, !Self.openedInBackground || personTurnedToWindow
+    else { return }
+    Preferences.tracesOffered = true
+    let kept = traces.keptTrace()
+    guard !AnalyzerTraces.isSetUp(state, keeping: kept) else { return }
+    let now = (1...AnalyzerTraces.count).filter { $0 != kept }.map { "Trace \($0) \(state[$0].description)" }
+    let alert = NSAlert()
+    alert.messageText = "Set up the tinySA's traces for tinySA Screen?"
+    alert.informativeText =
+      "tinySA Screen's peaks follow Trace 1, the yellow, live. It suggests Trace 1 live; Trace 2, the green, in Max "
+      + "Decay (each peak held for a moment, then fading); and Traces 3 and 4 off.\n\n"
+      + "Now: \(now.joined(separator: ", ")).\n\n"
+      + "The Trace buttons in the toolbar change them any time; Reset Traces in their menus sets them up this way."
+    alert.addButton(withTitle: "Set Up Traces")
+    alert.addButton(withTitle: "Not Now")
+    alert.beginSheetModal(for: window) { [weak self] response in
+      guard let self, response == .alertFirstButtonReturn else { return }
+      self.traces.resetTraces(nil)
     }
   }
 
@@ -1846,6 +1929,7 @@ extension NSToolbarItem.Identifier {
   static let pen = NSToolbarItem.Identifier("pen")
   /// The analyzer's waterfall on or off.
   static let waterfall = NSToolbarItem.Identifier("waterfall")
+  static let traces = NSToolbarItem.Identifier("traces")
   static let peaks = NSToolbarItem.Identifier("peaks")
   static let band = NSToolbarItem.Identifier("band")
   static let record = NSToolbarItem.Identifier("record")
@@ -1854,7 +1938,7 @@ extension NSToolbarItem.Identifier {
   static let clearPeaks = NSToolbarItem.Identifier("clearPeaks")
   /// The room between the buttons: before the link to the last GIF the fifth, before Clear Peaks the sixth, before the
   /// waterfall's the seventh.
-  static let gaps = (1...7).map { NSToolbarItem.Identifier("gap\($0)") }
+  static let gaps = (1...8).map { NSToolbarItem.Identifier("gap\($0)") }
 }
 
 /// The analyzer's waterfall asked on or off with its button, until a picture shows it so: each press of its own menu
