@@ -81,22 +81,56 @@ final class TraceController: NSObject, NSMenuDelegate {
       button.setAccessibilityRole(.popUpButton)
       buttons.append(button)
     }
-    listMenus = [menuBarMenu, NSMenu(title: "Traces")].compactMap { $0 }
+    listMenus = [menuBarMenu, NSMenu(title: "Traces"), NSMenu(title: "Traces")].compactMap { $0 }
     for menu in listMenus { fillList(menu) }
+    togetherButton.title = "Traces"
+    togetherButton.bezelStyle = .texturedRounded
+    togetherButton.imagePosition = .imageLeading
+    togetherButton.imageHugsTitle = true
+    togetherButton.font = .systemFont(ofSize: ToolbarLook.textSize)
+    togetherButton.menuOnPress = listMenus[listMenus.count - 1]
+    togetherButton.target = self
+    togetherButton.action = #selector(showMenu(_:))
+    togetherButton.setAccessibilityLabel("Traces")
+    togetherButton.setAccessibilityRole(.popUpButton)
     refresh()
   }
 
-  /// The title bar's four buttons, side by side, a little apart: one row, however often the toolbar asks for it.
+  /// The title bar's four buttons, side by side, a little apart (or the one Traces button standing for them): one row,
+  /// however often the toolbar asks for it.
   func makeView() -> NSView { row }
-  private lazy var row: NSView = {
-    let stack = NSStackView(views: buttons.map { OutlinedToolbarItem($0) })
+  private lazy var row: NSStackView = {
+    let stack = NSStackView(views: buttons.map { OutlinedToolbarItem($0) } + [togetherItem])
     stack.orientation = .horizontal
     stack.spacing = 6
+    stack.detachesHiddenViews = true
+    togetherItem.isHidden = true
     return stack
   }()
 
-  /// The title bar's overflow menu's Traces, when the window is too narrow for the buttons.
-  var overflowMenu: NSMenu { listMenus[listMenus.count - 1] }
+  /// The title bar's overflow menu's Traces (the toolbar's own fallback, not meant to be needed).
+  var overflowMenu: NSMenu { listMenus[listMenus.count - 2] }
+
+  /// One Traces button in place of the four, when the title bar hasn't room for them: its menu has each trace's menu
+  /// and Reset tinySA Setup (as View › Traces has). Never a » menu.
+  var together = false {
+    didSet {
+      guard together != oldValue else { return }
+      for item in row.arrangedSubviews { item.isHidden = (item === togetherItem) != together }
+    }
+  }
+
+  /// The row's width with the four buttons or the one, whichever it shows now.
+  func rowWidth(together wanted: Bool) -> CGFloat {
+    let shown = together
+    together = wanted
+    defer { together = shown }
+    return row.fittingSize.width
+  }
+
+  /// The one button standing for the four.
+  let togetherButton = ToolbarButton()
+  private lazy var togetherItem = OutlinedToolbarItem(togetherButton)
 
   /// The traces can be read and set from here: a tinySA Ultra, live over USB (not a feeder's pictures).
   var available: Bool {
@@ -288,7 +322,47 @@ final class TraceController: NSObject, NSMenuDelegate {
   func refresh() {
     for menu in traceMenus { update(menu) }
     for (i, button) in buttons.enumerated() { update(button, trace: i + 1) }
+    updateTogether()
   }
+
+  /// The one Traces button: Trace 1's warning when it isn't live, else the live trace and the green; each trace's
+  /// state in its tooltip.
+  private func updateTogether() {
+    let image = traceOneProblem == nil ? Self.togetherGlyph : Self.warning
+    if togetherButton.image !== image { togetherButton.image = image }
+    var lines = (1...AnalyzerTraces.count).map { n in
+      "Trace \(n) (\(Self.colourNames[n - 1])) " + ((state?[n]).map { "is \($0.description)" } ?? "not read yet")
+    }
+    if let problem = traceOneProblem { lines.append("tinySA Screen's peaks follow Trace 1 live, and it's \(problem).") }
+    lines.append("Each trace's menu, and Reset tinySA Setup (the title bar's room is short for the four buttons)")
+    if let reason = unavailableReason { lines.append(reason) }
+    let tip = lines.joined(separator: "\n")
+    if togetherButton.toolTip != tip { togetherButton.toolTip = tip }
+    togetherButton.setAccessibilityValue(traceOneProblem.map { "Trace 1 is \($0)" } ?? "")
+  }
+
+  /// The live trace under the green, as the analyzer draws them recommended: the Traces button's picture.
+  private static let togetherGlyph: NSImage = {
+    let image = NSImage(size: NSSize(width: 18, height: 16), flipped: false) { _ in
+      for (colour, lift) in [(colours[0], CGFloat(-2.5)), (colours[1], CGFloat(2.5))] {
+        let path = NSBezierPath()
+        let points: [(CGFloat, CGFloat)] = [(1.5, 5), (5, 5.5), (7.5, 12.5), (10, 4), (12.5, 7.5), (16.5, 6.5)]
+        path.move(to: NSPoint(x: points[0].0, y: points[0].1 + lift))
+        for point in points.dropFirst() { path.line(to: NSPoint(x: point.0, y: point.1 + lift)) }
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        NSColor(white: 0, alpha: 0.45).setStroke()
+        path.lineWidth = 3.2
+        path.stroke()
+        colour.setStroke()
+        path.lineWidth = 1.8
+        path.stroke()
+      }
+      return true
+    }
+    image.isTemplate = false
+    return image
+  }()
 
   private func update(_ menu: TraceMenu) {
     let n = menu.trace

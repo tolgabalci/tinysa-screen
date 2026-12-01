@@ -70,6 +70,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private let peaksButton = ToolbarButton()
   /// Beside Peaks while the hold is on.
   private let clearPeaksButton = ToolbarButton()
+  /// The Band button, made by the band controller.
+  private lazy var bandButton = bands.makeButton()
   /// The peak hold, while it's on: fed each frame by the session.
   /// The window's hold, which passes over pictures with the analyzer's markers on them (their readouts aren't levels).
   private let peakHold: PeakHold = {
@@ -253,6 +255,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if !window.setFrameUsingName("tinySA Screen") { window.center() }
     window.setFrameAutosaveName("tinySA Screen")
     window.delegate = self
+    // The title bar's buttons give way as the window narrows, and come back as it widens.
+    NotificationCenter.default.addObserver(
+      forName: NSWindow.didResizeNotification, object: window, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.fitToolbarSoon() }
+    }
+    fitToolbarSoon()
     updateWindowLevel()
     for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
       NotificationCenter.default.addObserver(self, selector: #selector(updateWindowLevel), name: name, object: nil)
@@ -1017,7 +1026,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       item.menuFormRepresentation = menuForm("Clear Peak Hold", #selector(clearPeakHold(_:)))
     case .band:
       item.label = "Band"
-      item.view = OutlinedToolbarItem(bands.makeButton())
+      item.view = OutlinedToolbarItem(bandButton)
       let form = NSMenuItem(title: "Band", action: nil, keyEquivalent: "")
       form.submenu = bands.overflowMenu
       item.menuFormRepresentation = form
@@ -1050,6 +1059,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The Record button turns into Stop while recording, with the GIF's length so far (from the lead-in before Record),
   /// and into Stop & Save while ⌥ is down.
   private func updateGIFControls() {
+    let wide = recordButton.title.count
+    defer { if recordButton.title.count != wide { fitToolbarSoon() } }  // Stop & Save 1:05 takes more room
     if gifs.isRecording {
       let length = gifs.length.rounded(.down)
       let time = TimeText.duration(length)
@@ -1220,8 +1231,118 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
   }
 
+  /// How far the title bar's buttons give way to fit the window, each step only when the one before isn't enough, and
+  /// back as room comes: never into a » menu.
+  enum ToolbarFit: Int, CaseIterable, Comparable {
+    /// Every button with its words; Trace 1 to 4 each its own.
+    case full
+    /// One Traces button for the four.
+    case tracesTogether
+    /// Clear Peaks says Clear.
+    case shortClear
+    /// The buttons' pictures alone, their words in their tooltips and for VoiceOver (the narrowest windows: Actual
+    /// Size).
+    case iconsOnly
+    /// The window's title hidden too.
+    case noTitle
+
+    static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+  }
+  private var toolbarFit = ToolbarFit.full
+  /// The title bar's width that isn't items' (the window's buttons, its title at its narrowest, the edges), with the
+  /// title shown and without: grown when the toolbar had to move an item out after all.
+  private var titleBarReserve: (titled: CGFloat, untitled: CGFloat) = (210, 90)
+
+  /// The buttons with words, which show their pictures alone at the narrowest.
+  private var wordedButtons: [ToolbarButton] {
+    [resetButton, peaksButton, clearPeaksButton, bandButton, replayButton, recordButton, traces.togetherButton]
+  }
+
+  /// The items as `fit` has them (the window's title aside).
+  private func showItems(_ fit: ToolbarFit) {
+    traces.together = fit >= .tracesTogether
+    let clear = fit >= .shortClear ? "Clear" : "Clear Peaks"
+    if clearPeaksButton.title != clear { clearPeaksButton.title = clear }
+    let position: NSControl.ImagePosition = fit >= .iconsOnly ? .imageOnly : .imageLeading
+    for button in wordedButtons where button.imagePosition != position { button.imagePosition = position }
+  }
+
+  /// The toolbar's items' width as `fit` shows them, the gaps between them aside (they give way first).
+  private func itemsWidth(_ fit: ToolbarFit) -> CGFloat {
+    guard let toolbar = window.toolbar else { return 0 }
+    let shown = toolbarFit
+    showItems(fit)
+    defer { showItems(shown) }
+    return toolbar.items.reduce(CGFloat(0)) { sum, item in
+      let id = item.itemIdentifier
+      guard id != .flexibleSpace, !NSToolbarItem.Identifier.gaps.contains(id) else { return sum }
+      return sum + (item.view?.fittingSize.width ?? 0)
+    }
+  }
+
+  /// The title bar's buttons fitted to the window: the first step that leaves every item in it.
+  private func fitToolbar() {
+    guard window.toolbar != nil else { return }
+    let width = window.frame.width
+    var chosen = ToolbarFit.allCases[ToolbarFit.allCases.count - 1]
+    for fit in ToolbarFit.allCases {
+      let reserve = fit >= .noTitle ? titleBarReserve.untitled : titleBarReserve.titled
+      let margin: CGFloat = fit < toolbarFit ? 12 : 0  // back to more words only with a little room to spare
+      if itemsWidth(fit) + reserve + margin <= width {
+        chosen = fit
+        break
+      }
+    }
+    apply(chosen)
+  }
+
+  /// The toolbar as `fit` has it, checked once it has laid its items out (a moment after: a block queued at once can
+  /// come before the layout).
+  private func apply(_ fit: ToolbarFit) {
+    if fit != toolbarFit {
+      Self.log.notice(
+        "toolbar: \(String(describing: fit), privacy: .public) at \(Int(self.window.frame.width)) points (was \(String(describing: self.toolbarFit), privacy: .public))")
+      toolbarFit = fit
+      showItems(fit)
+      let title: NSWindow.TitleVisibility = fit >= .noTitle ? .hidden : .visible
+      if window.titleVisibility != title { window.titleVisibility = title }
+    }
+    fitCheck?.cancel()
+    let check = DispatchWorkItem { [weak self] in self?.checkToolbarFit() }
+    fitCheck = check
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: check)
+  }
+  private var fitCheck: DispatchWorkItem?
+
+  /// After the toolbar laid its items out: one moved to its » menu after all means its room was less than reckoned:
+  /// the reserve grows to say so, and the next step is taken.
+  private func checkToolbarFit() {
+    guard let toolbar = window.toolbar, let visible = toolbar.visibleItems else { return }
+    let movedOut = toolbar.items.contains { item in
+      let id = item.itemIdentifier
+      return id != .flexibleSpace && !NSToolbarItem.Identifier.gaps.contains(id) && !visible.contains(item)
+    }
+    guard movedOut, let next = ToolbarFit(rawValue: toolbarFit.rawValue + 1) else { return }
+    // At most a little more than the title bar's buttons and title could take: a glitch never leaves it pictures only.
+    let reserve = window.frame.width - itemsWidth(toolbarFit) + 8
+    if toolbarFit >= .noTitle {
+      titleBarReserve.untitled = min(max(titleBarReserve.untitled, reserve), 160)
+    } else {
+      titleBarReserve.titled = min(max(titleBarReserve.titled, reserve), 330)
+    }
+    Self.log.notice(
+      "toolbar: an item moved out at \(String(describing: self.toolbarFit), privacy: .public), \(Int(self.window.frame.width)) points: reserve \(Int(reserve))")
+    apply(next)  // the next step at least, whatever the reckoning says
+  }
+
+  /// The toolbar fitted again once it has laid out what changed.
+  private func fitToolbarSoon() {
+    DispatchQueue.main.async { [weak self] in self?.fitToolbar() }
+  }
+
   /// The link's place in the toolbar, right of Record (a gap between), put in or taken out.
   private func showLastGIFItem(_ shown: Bool) {
+    defer { fitToolbarSoon() }
     guard let toolbar = window.toolbar else { return }
     let at = toolbar.items.firstIndex { $0.itemIdentifier == .lastGIF }
     if shown, at == nil {
@@ -2155,6 +2276,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Clear Peaks beside Peaks, while the hold is on.
   private func showClearPeaks(_ shown: Bool) {
     guard let toolbar = window.toolbar else { return }
+    defer { fitToolbarSoon() }
     let showing = toolbar.items.contains { $0.itemIdentifier == .clearPeaks }
     if shown, !showing, let peaks = toolbar.items.firstIndex(where: { $0.itemIdentifier == .peaks }) {
       toolbar.insertItem(withItemIdentifier: NSToolbarItem.Identifier.gaps[5], at: peaks + 1)
