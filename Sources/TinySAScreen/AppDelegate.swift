@@ -36,6 +36,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Replay (⌫): the seconds kept, played in the picture's place, then on to the live screen.
   private let replayButton = ToolbarButton()
   private var replay: Replay?
+  /// A click stopped the replay: its release goes nowhere.
+  private var releaseIsReplays = false
   /// The replay's run so far, for the Mac's log: when it started, the frames shown, the first and last frame's time.
   private var replayRun: (began: Date, seconds: TimeInterval, shown: Int, first: Date?, last: Date?)?
   private static let replayLog = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "replay")
@@ -262,9 +264,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     view.onTap = { [weak self] x, y, released in
       guard let self else { return }
-      // A click on a replay ends it: the picture isn't the analyzer's now.
+      // A click on a replay ends it: the picture isn't the analyzer's now. Its release isn't the analyzer's either,
+      // though the replay is over by then.
       if let replay = self.replay {
-        if !released { replay.stop() }
+        if !released {
+          replay.stop()
+          self.releaseIsReplays = true
+        }
+        return
+      }
+      if released, self.releaseIsReplays {
+        self.releaseIsReplays = false
         return
       }
       // A program holding the analyzer: clicks don't reach it (a tap could open a menu and stall its sweeps).
