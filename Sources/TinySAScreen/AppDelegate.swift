@@ -33,6 +33,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var setupKeeper: SetupKeeper!
   /// The title bar's Reset: the analyzer set up as recommended.
   private let resetButton = ToolbarButton()
+  /// Replay (⌫): the seconds kept, played in the picture's place, then on to the live screen.
+  private let replayButton = ToolbarButton()
+  private var replay: Replay?
+  /// The replay's run so far, for the Mac's log: when it started, the frames shown, the first and last frame's time.
+  private var replayRun: (began: Date, seconds: TimeInterval, shown: Int, first: Date?, last: Date?)?
+  private static let replayLog = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "replay")
+  /// What covers the live picture's graph (a menu, a keypad), and the window's peaks as shown live: kept while a
+  /// replay shows other pictures, and shown again as it ends.
+  private var liveCover = ScreenState.graph
+  private var livePeaks: PeakHold.State?
   /// A set-up under way (Reset, the analyzer found): not asked again meanwhile.
   private var settingUp = false
   /// The check at launch was made (or wasn't wanted): once a launch.
@@ -177,6 +187,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     setUpToolbarButton(penButton, "Pen", symbol: "pencil.tip", action: #selector(togglePen(_:)))
     setUpToolbarButton(waterfallButton, "Waterfall", symbol: "water.waves", action: #selector(toggleWaterfall(_:)))
     setUpToolbarButton(resetButton, "Reset", symbol: "arrow.counterclockwise", action: #selector(resetSetup(_:)))
+    setUpToolbarButton(replayButton, "Replay", symbol: "backward", action: #selector(toggleReplay(_:)))
+    updateReplayButton()
     resetButton.toolTip = TraceController.resetTip + ", then says what it changed"
     setUpToolbarButton(peaksButton, "Peaks", symbol: "chart.xyaxis.line", action: #selector(showPeaksMenu(_:)))
     peaksButton.menuOnPress = Self.peaksMenu()
@@ -250,6 +262,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     view.onTap = { [weak self] x, y, released in
       guard let self else { return }
+      // A click on a replay ends it: the picture isn't the analyzer's now.
+      if let replay = self.replay {
+        if !released { replay.stop() }
+        return
+      }
       // A program holding the analyzer: clicks don't reach it (a tap could open a menu and stall its sweeps).
       if let lock = self.programLock {
         if !released { self.view.flash(lock) }
@@ -260,7 +277,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     view.onUntappable = { [weak self] in self?.untappable() }
     // The frequencies under the graph: the span picker, not the analyzer's keypad (⌥ for the keypad all the same).
-    view.claimsPress = { [weak self] x, y in self?.opensFrequencyKeypad(x, y) ?? false }
+    view.claimsPress = { [weak self] x, y in
+      guard let self, self.replay == nil else { return false }
+      return self.opensFrequencyKeypad(x, y)
+    }
     view.onClaimedClick = { [weak self] in self?.bands.chooseSpan(nil) }  // its Set locked while a program holds
     // What covers the analyzer's graph in each picture (its keypad, a menu), for the peak hold not to be drawn over it.
     _ = session.onFrame { [weak self] snapshot, time in
@@ -272,11 +292,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       DispatchQueue.main.async {
         guard let self else { return }
         // The analyzer's own menu closed: TRACE may have been used there.
-        if self.view.cover == .menu, cover == .graph {
+        if self.liveCover == .menu, cover == .graph {
           self.setupKeeper.mayHaveChanged()
           self.traces.read()
         }
-        self.view.cover = cover
+        self.liveCover = cover
+        if self.replay == nil { self.view.cover = cover }
         self.waterfallSeen(waterfall, at: time)
         if let waterfall { self.setupKeeper.waterfallSeen(waterfall) }
         // The analyzer's own markers count only where the app can turn them off (a tinySA Ultra on USB, a feeder that
@@ -528,7 +549,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   func session(_ session: Session, show image: CGImage) {
     let sizeChanged = self.image.map { $0.width != image.width || $0.height != image.height } ?? true
     self.image = image
-    view.show(image)
+    if replay == nil { view.show(image) }  // a replay shows its own; the latest live picture as it ends
     if sizeChanged { updateWindowShape() }
   }
 
@@ -627,7 +648,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // An "off" the app couldn't send (another program had the analyzer as the app's peaks were chosen), not while the
     // latest picture shows a keypad (the analyzer refuses it then). From a feeder, sent with its next picture (judged
     // with it), only dropped here.
-    sendPendingOff(keypad: view.cover.isKeypad, send: status.feeder == nil)
+    sendPendingOff(keypad: liveCover.isKeypad, send: status.feeder == nil)
     peaksButton.isEnabled = status.instrument != .nanoVNA
     clearPeaksButton.isEnabled = peaksButton.isEnabled
     if status.instrument == .nanoVNA { view.showPeaks(nil) }
@@ -898,6 +919,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     keptSeconds = kept
     session.recorder.keepRecent = TimeInterval(kept)
     updateGIFControls()
+    updateReplayButton()
   }
 
   @objc func showSettings(_ sender: Any?) {
@@ -918,7 +940,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    [.flexibleSpace, .pointer, .pen, .reset, .waterfall, .traces, .peaks, .clearPeaks, .band, .record, .lastGIF]
+    [.flexibleSpace, .pointer, .pen, .reset, .waterfall, .traces, .peaks, .clearPeaks, .band, .replay, .record, .lastGIF]
       + NSToolbarItem.Identifier.gaps
   }
 
@@ -926,7 +948,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let gaps = NSToolbarItem.Identifier.gaps
     return [
       .flexibleSpace, .pointer, gaps[0], .pen, gaps[6], .reset, gaps[8], .waterfall, gaps[1], .traces, gaps[7], .peaks,
-      gaps[2], .band, gaps[3], .record,
+      gaps[2], .band, gaps[3], .replay, gaps[9], .record,
     ]
   }
 
@@ -956,6 +978,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       item.view = waterfallButton
       item.menuFormRepresentation = menuForm("Waterfall", #selector(toggleWaterfall(_:)))
       item.visibilityPriority = .low
+    case .replay:
+      item.label = "Replay"
+      item.view = OutlinedToolbarItem(replayButton)
+      item.menuFormRepresentation = menuForm("Replay", #selector(toggleReplay(_:)))
     case .reset:
       item.label = "Reset"
       item.view = OutlinedToolbarItem(resetButton)
@@ -1037,6 +1063,82 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         "Record a GIF of the screen (⌘R), \(from), until you stop it: \(TimeText.duration(gifs.longest)) at most"
       recordButton.setAccessibilityLabel("Record a GIF")
     }
+  }
+
+  // MARK: Replay
+
+  /// Replay (⌫), or Stop Replay: the seconds kept (Settings › Recording › Keep in memory) played in the picture's
+  /// place at up to 20 times their speed, its title over the middle as it starts, then on through the pictures that
+  /// came meanwhile to the live screen. Esc, ⌫ or a click on the picture stops it.
+  @objc func toggleReplay(_ sender: Any?) {
+    if let replay { return replay.stop() }
+    guard session.recorder.keepRecent > 0 else {
+      return view.flash("Nothing is kept to replay: Settings › Recording › Keep in memory", for: 4)
+    }
+    let replay = Replay(recorder: session.recorder)
+    let seconds = replay.start(
+      show: { [weak self] frame, done in
+        let cover = ScreenState.of(frame.snapshot)  // off the main thread
+        DispatchQueue.main.async {
+          self?.showReplayed(frame, cover: cover)
+          done()
+        }
+      },
+      ended: { [weak self] caughtUp in
+        DispatchQueue.main.async { self?.replayEnded(caughtUp) }
+      })
+    guard let seconds else {
+      return view.flash("Nothing to replay yet: tinySA Screen keeps the pictures as they come", for: 4)
+    }
+    self.replay = replay
+    replayRun = (Date(), seconds, 0, nil, nil)
+    view.showReplayTitle(Replay.title(seconds))
+    updateReplayButton()
+  }
+
+  /// A replayed picture in the live one's place, what covers its graph, the window's peaks as they were then.
+  private func showReplayed(_ frame: Replay.Frame, cover: ScreenState) {
+    guard replay != nil else { return }
+    replayRun?.shown += 1
+    if replayRun?.first == nil { replayRun?.first = frame.time }
+    replayRun?.last = frame.time
+    view.show(frame.image)
+    view.cover = cover
+    view.showPeaks(frame.peaks)
+    let speed = frame.speed >= Replay.fastest - 0.5 ? Replay.fastest : max(1, frame.speed)
+    view.showReplayBadge("Replay at \(Int(speed.rounded()))× · \(TimeText.duration(frame.behind)) behind")
+  }
+
+  /// The replay over: the live screen again (its latest picture, what covers it, the window's peaks as they are now).
+  private func replayEnded(_ caughtUp: Bool) {
+    guard replay != nil else { return }
+    replay = nil
+    if let run = replayRun, let first = run.first, let last = run.last {
+      let took = Date().timeIntervalSince(run.began)
+      let covered = last.timeIntervalSince(first)
+      Self.replayLog.notice(
+        "replay of \(Int(run.seconds.rounded())) s kept: \(run.shown) frames, \(String(format: "%.1f", covered)) s of pictures in \(String(format: "%.2f", took)) s (\(String(format: "%.1f", covered / max(took, 0.001)))×), \(caughtUp ? "caught up with the live screen" : "stopped", privacy: .public)")
+    }
+    replayRun = nil
+    view.showReplayBadge(nil)
+    if let image { view.show(image) }
+    view.cover = liveCover
+    view.showPeaks(livePeaks)
+    updateReplayButton()
+    view.flash(caughtUp ? "Live" : "Replay stopped: live")
+  }
+
+  private func updateReplayButton() {
+    let on: NSControl.StateValue = replay == nil ? .off : .on
+    if replayButton.state != on { replayButton.state = on }
+    let kept = session.recorder.keepRecent
+    replayButton.toolTip =
+      replay == nil
+      ? (kept > 0
+        ? "Replay the last \(TimeText.spoken(kept)) at up to 20 times their speed, then on to the live screen (⌫). "
+          + "Esc, ⌫ or a click on the picture stops it. Settings › Recording › Keep in memory sets how long."
+        : "Replay plays the seconds tinySA Screen keeps: Settings › Recording › Keep in memory keeps none now")
+      : "Stop the replay and go back to the live screen (⌫, Esc)"
   }
 
   /// Record, or Stop; ⌥-click Stop (or ⌥⌘R) to save the GIF as it is.
@@ -1449,7 +1551,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // that says "off" with none on the screen, or a feeder that doesn't lend the analyzer (the off can't be sent; its
     // markers then count after the grace). One that says "off" while they show won't turn them off: the app still does.
     if Preferences.analyzerMarkers || status.feederMarkers == "on"
-      || (status.feederMarkers == "off" && !markersOnScreen && view.cover == .graph)  // none, on the whole graph
+      || (status.feederMarkers == "off" && !markersOnScreen && liveCover == .graph)  // none, on the whole graph
       || (status.feeder != nil && !status.lends)
     {
       markersOffPending = false
@@ -2034,7 +2136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// screen while its graph shows, below the graph (the waterfall too), left of the STOP/SPAN switch or right of it.
   /// The switch itself stays the analyzer's, and with ⌥ held all of it is.
   private func opensFrequencyKeypad(_ x: Int, _ y: Int) -> Bool {
-    guard !NSEvent.modifierFlags.contains(.option), view.cover == .graph, status.instrument != .nanoVNA,
+    guard !NSEvent.modifierFlags.contains(.option), liveCover == .graph, status.instrument != .nanoVNA,
       let image, image.width == 480, image.height == 320
     else { return false }
     let bottom = Snapshot(image).flatMap { Graph.find(on: $0)?.bottom } ?? FrequencyRow.bottom
@@ -2047,7 +2149,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // nor once the hold is off (the picture that turned the analyzer's markers on, its state on its way already).
     if let moment { session.recorder.notePeaks(state, at: moment, hidden: markersInTheWay || !Preferences.peakHold) }
     let shown = Preferences.peakHold && status.instrument != .nanoVNA && !markersInTheWay ? state : nil
-    view.showPeaks(shown)
+    livePeaks = shown
+    if replay == nil { view.showPeaks(shown) }
     // The list keeps its rows while the peaks are only held back (the hold holding on): not greyed as gone, nor added
     // again after.
     if state == nil || !markersInTheWay { peakList.update(shown) }
@@ -2147,6 +2250,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Escape (the key, or View › Back to the tinySA's Main Screen): the pointer or the pen ends when one is on, else the
   /// analyzer goes back to its graph by its own touches (`EscapeRun`): a number being typed cancelled, a menu closed.
   @objc func escape(_ sender: Any?) {
+    if let replay {
+      replay.stop()
+      return
+    }
     if view.tool != .none {
       setTool(.none)
       return
@@ -2207,6 +2314,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return true
     case #selector(escape(_:)):
       return window.isKeyWindow && window.attachedSheet == nil  // elsewhere Escape does what it does there
+    case #selector(toggleReplay(_:)):
+      item.title = replay == nil ? "Replay" : "Stop Replay"
+      return window.isKeyWindow && window.attachedSheet == nil  // elsewhere ⌫ deletes
     case #selector(takeBack(_:)):
       let holder = automation?.sessions.holder
       if let holder, let wanted = holder.wanted, Date().timeIntervalSince(wanted) >= 60 {
@@ -2266,6 +2376,7 @@ extension NSToolbarItem.Identifier {
   static let waterfall = NSToolbarItem.Identifier("waterfall")
   static let traces = NSToolbarItem.Identifier("traces")
   static let reset = NSToolbarItem.Identifier("reset")
+  static let replay = NSToolbarItem.Identifier("replay")
   static let peaks = NSToolbarItem.Identifier("peaks")
   static let band = NSToolbarItem.Identifier("band")
   static let record = NSToolbarItem.Identifier("record")
@@ -2274,7 +2385,7 @@ extension NSToolbarItem.Identifier {
   static let clearPeaks = NSToolbarItem.Identifier("clearPeaks")
   /// The room between the buttons: before the link to the last GIF the fifth, before Clear Peaks the sixth, before the
   /// waterfall's the seventh.
-  static let gaps = (1...9).map { NSToolbarItem.Identifier("gap\($0)") }
+  static let gaps = (1...10).map { NSToolbarItem.Identifier("gap\($0)") }
 }
 
 /// The analyzer's waterfall asked on or off with its button, until a picture shows it so: each press of its own menu

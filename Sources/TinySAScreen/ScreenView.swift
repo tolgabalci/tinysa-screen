@@ -72,6 +72,12 @@ final class ScreenView: NSView {
   /// The note's words to the box's edge, or to the advice's button.
   private var labelToEdge: NSLayoutConstraint!
   private var labelToButton: NSLayoutConstraint!
+  /// Replay's title, large over the middle of the picture as it starts ("1 minute replay"), fading.
+  private let replayTitleBox = NSView()
+  private let replayTitle = NSTextField(labelWithString: "")
+  /// While a replay plays: how fast, and how far behind the live screen.
+  private let replayBadgeBox = NSView()
+  private let replayBadge = NSTextField(labelWithString: "")
   private var lastDrag = Date.distantPast
 
   override init(frame: NSRect) {
@@ -134,9 +140,74 @@ final class ScreenView: NSView {
       noteBox.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -36),
     ])
 
+    for (box, label, size, weight) in [
+      (replayTitleBox, replayTitle, CGFloat(40), NSFont.Weight.bold), (replayBadgeBox, replayBadge, 14, .semibold),
+    ] {
+      box.wantsLayer = true
+      box.layer?.backgroundColor = NSColor(white: 0.12, alpha: 0.85).cgColor
+      box.layer?.cornerRadius = size > 20 ? 14 : 8
+      box.isHidden = true
+      box.translatesAutoresizingMaskIntoConstraints = false
+      label.font = .monospacedDigitSystemFont(ofSize: size, weight: weight)
+      label.textColor = .white
+      label.alignment = .center
+      label.translatesAutoresizingMaskIntoConstraints = false
+      box.addSubview(label)
+      addSubview(box)
+      let (across, down) = size > 20 ? (CGFloat(28), CGFloat(14)) : (12, 5)
+      NSLayoutConstraint.activate([
+        label.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: across),
+        label.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -across),
+        label.topAnchor.constraint(equalTo: box.topAnchor, constant: down),
+        label.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -down),
+        box.centerXAnchor.constraint(equalTo: centerXAnchor),
+        box.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -36),
+      ])
+    }
+    NSLayoutConstraint.activate([
+      replayTitleBox.centerYAnchor.constraint(equalTo: centerYAnchor),
+      replayBadgeBox.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+    ])
+
     setAccessibilityElement(true)
     setAccessibilityRole(.image)
     setAccessibilityLabel("tinySA screen")
+  }
+
+  /// Replay's title over the middle of the picture as it starts, fading after a moment; said by VoiceOver.
+  func showReplayTitle(_ text: String) {
+    replayTitle.stringValue = text
+    replayTitleBox.alphaValue = 1
+    replayTitleBox.isHidden = false
+    announce(text)
+    replayTitleTimer?.invalidate()
+    let timer = Timer(timeInterval: 1.3, repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let box = self?.replayTitleBox else { return }
+        NSAnimationContext.runAnimationGroup({ context in
+          context.duration = 0.5
+          box.animator().alphaValue = 0
+        }, completionHandler: {
+          MainActor.assumeIsolated { box.isHidden = true }
+        })
+      }
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    replayTitleTimer = timer
+  }
+  private var replayTitleTimer: Timer?
+
+  /// While a replay plays, at the top of the picture: how fast and how far behind ("Replay at 20× · 0:42 behind");
+  /// nil hides it, and the title too.
+  func showReplayBadge(_ text: String?) {
+    if let text {
+      if replayBadge.stringValue != text { replayBadge.stringValue = text }
+      replayBadgeBox.isHidden = false
+    } else {
+      replayBadgeBox.isHidden = true
+      replayTitleTimer?.invalidate()
+      replayTitleBox.isHidden = true
+    }
   }
 
   required init?(coder: NSCoder) { fatalError("not from a nib") }

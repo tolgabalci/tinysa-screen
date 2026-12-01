@@ -83,6 +83,7 @@ func makeMenuBar() -> NSMenu {
       item("Keep the tinySA to Myself", #selector(AppDelegate.toggleKeep(_:)), ""),
       item("Pointer", #selector(AppDelegate.togglePointer(_:)), "l"),
       item("Pen", #selector(AppDelegate.togglePen(_:)), "d"),
+      item("Replay", #selector(AppDelegate.toggleReplay(_:)), "\u{8}", []),
       .separator(),
       item("Peak Hold", #selector(AppDelegate.togglePeakHold(_:)), "p", [.command, .option]),
       item("Clear Peak Hold", #selector(AppDelegate.clearPeakHold(_:)), "\u{8}", [.command, .option]),
