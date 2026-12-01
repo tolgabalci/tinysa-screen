@@ -84,10 +84,12 @@ final class ReplayPeaksTests: XCTestCase {
     let start = NSSize(width: 1160, height: 773 + 52)
     var leading: Bool?
     var sizes: [NSSize] = []
-    // The mouse taller than the shape and wider a little each move: the height led at first, as it moved more.
-    for (k, mouse) in [NSSize(width: 1165, height: 897), NSSize(width: 1170, height: 902), NSSize(width: 1180, height: 905)]
-      .enumerated()
-    {
+    // The mouse taller than the shape and wider a little each move: the height led at first, as it moved more. The
+    // last move is far wider: decided afresh it would lead across, but the drag keeps the height.
+    for (k, mouse) in [
+      NSSize(width: 1165, height: 897), NSSize(width: 1170, height: 902), NSSize(width: 1180, height: 905),
+      NSSize(width: 1400, height: 905),
+    ].enumerated() {
       let step = AppDelegate.shaped(
         mouse, from: start, leading: leading, chrome: chrome, list: 0, picture: picture, screen: nil)
       if k == 0 { XCTAssertEqual(step.leading, false, "the height moved more") }
@@ -95,8 +97,16 @@ final class ReplayPeaksTests: XCTestCase {
       sizes.append(step.size)
     }
     XCTAssertEqual(leading, false, "kept to the drag's end")
-    XCTAssertEqual(sizes.map(\.height), [897, 902, 905], "led by the height every move")
-    XCTAssertEqual(sizes.map(\.width).map { $0.rounded() }, [1268, 1275, 1280])
+    XCTAssertEqual(sizes.map(\.height), [897, 902, 905, 905], "led by the height every move")
+    XCTAssertEqual(sizes.map(\.width).map { $0.rounded() }, [1268, 1275, 1280, 1280])
+    // A first nudge of a point decides nothing: the next, bigger move does.
+    let nudge = AppDelegate.shaped(
+      NSSize(width: 1160, height: 774 + 52), from: start, chrome: chrome, list: 0, picture: picture, screen: nil)
+    XCTAssertNil(nudge.leading)
+    let next = AppDelegate.shaped(
+      NSSize(width: 1300, height: 780 + 52), from: start, leading: nudge.leading, chrome: chrome, list: 0,
+      picture: picture, screen: nil)
+    XCTAssertEqual(next.leading, true, "across, as it moved more")
   }
 
   /// A stroke whose release never came (the Mac's events for it lost) ends as the next begins, so it fades too.

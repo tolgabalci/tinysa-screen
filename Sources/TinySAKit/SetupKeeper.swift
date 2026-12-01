@@ -211,6 +211,7 @@ public final class SetupKeeper: @unchecked Sendable {
   /// sweep's drawing begins, so none cuts a sweep short (`read` pauses the live screen and sends them as they come). A
   /// sweep a command, so slower: for the command line alone, before a program's session does its work.
   public func readBetweenSweeps() -> AnalyzerSetup.State? {
+    guard !keypadShown else { return nil }  // refused, or held until it closes: read once its program has closed it
     let session = session
     // Sweeps being drawn (a picture a moment ago, over the live screen): sent between them. None (a trigger armed, the
     // signal generator, paused): as `read` sends them, cutting nothing, rather than waiting for a sweep that won't come.
@@ -226,6 +227,13 @@ public final class SetupKeeper: @unchecked Sendable {
     guard let first = readOnce(pictureSince: .distantPast, nth: 1, wait: 3, via: via) else { return nil }
     guard first.discarded else { return first.state }
     return readOnce(pictureSince: Date(), nth: 1, wait: 3, via: via)?.state  // commands came meanwhile: once more
+  }
+
+  /// A keypad open on the analyzer's latest picture: a read would be refused (a program's commands) or held until it
+  /// closes (the set-up's own), so a program's session isn't set up by reading meanwhile; once its program closes it, it
+  /// is.
+  var keypadShown: Bool {
+    session.recorder.latestSnapshot().map { ScreenState.of($0.snapshot).isKeypad } ?? false
   }
 
   /// A read got no answer in the last minute: a program's session isn't set up by reading meanwhile (each try would
@@ -317,7 +325,7 @@ public final class SetupKeeper: @unchecked Sendable {
     // Nothing known yet: read once all the same (a program's first request, the command line alone), but no more: the
     // waterfall's presses, the span and the read after still wait while a program's session is at work.
     // One that didn't answer isn't asked again in a session for a minute: each try cuts a sweep of the program's work.
-    let readFirst = mayRead || (known.traces == nil && !readFailedLately)
+    let readFirst = mayRead || (known.traces == nil && !readFailedLately && !keypadShown)
     let wanted = readFirst && (fresh || isStale || known.traces == nil)
     guard var state = wanted ? read() : known else {
       return Outcome(failure: "The tinySA didn't answer")

@@ -638,8 +638,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let changed = (
       across: abs(content.width - before.width) / before.width, down: abs(content.height - before.height) / before.height
     )
-    let lead = leading ?? (changed.across == 0 && changed.down == 0 ? nil : changed.across >= changed.down)
-    if lead ?? true { content.height = content.width / aspect } else { content.width = content.height * aspect }
+    // Decided once the drag has gone a few points (a first nudge of one doesn't pick the side for all of it).
+    let moved = max(abs(content.width - before.width), abs(content.height - before.height))
+    let lead = leading ?? (moved < 4 ? nil : changed.across >= changed.down)
+    if lead ?? (changed.across >= changed.down) {
+      content.height = content.width / aspect
+    } else {
+      content.width = content.height * aspect
+    }
     var size = NSSize(width: content.width + room.width, height: content.height + room.height)
     if let screen, size.height > screen.height {
       size.height = screen.height

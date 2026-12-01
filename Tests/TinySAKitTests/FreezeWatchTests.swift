@@ -160,6 +160,20 @@ final class FreezeWatchTests: XCTestCase {
     XCTAssertEqual(keeper.state.traceOneFrozen, true, "read again, staying put: frozen")
   }
 
+  /// A keypad open on the latest picture: a program's session isn't set up by reading (a read would be refused, or
+  /// held until it closes); once it's closed, it is.
+  func testNoSetUpReadWhileAKeypadShows() throws {
+    let session = Session()
+    let keeper = SetupKeeper(session: session)
+    XCTAssertFalse(keeper.keypadShown, "no picture yet")
+    session.recorder.add(try Fixture.screen("screen-keypad.png"), at: Date())
+    XCTAssertTrue(keeper.keypadShown)
+    XCTAssertNil(keeper.readBetweenSweeps(), "not read, nothing sent")
+    XCTAssertFalse(keeper.readFailedLately, "a keypad isn't a read with no answer")
+    session.recorder.add(try Fixture.screen("screen-915.png"), at: Date().addingTimeInterval(0.1))
+    XCTAssertFalse(keeper.keypadShown)
+  }
+
   func testTheSetUpKnowsAFrozenTraceOneAndUnfreezesIt() {
     let live = AnalyzerTraces.State([
       .init(on: true, mode: .live), .init(on: true, mode: .maxDecay), .init(on: false, mode: .live),
