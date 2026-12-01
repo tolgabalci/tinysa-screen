@@ -11,6 +11,8 @@ final class PeakList: ObservableObject {
   @Published var order = Preferences.peakListOrder {
     didSet { Preferences.peakListOrder = order }
   }
+  /// The peaks' times on a 24-hour clock (Settings).
+  @Published var hours24 = Preferences.peakTimes24
   /// The peak to ring on the screen, by its number: the row the pointer is over, while that peak is held; nil when
   /// it's over none.
   var onHover: (Int?) -> Void = { _ in }
@@ -172,7 +174,9 @@ struct PeakListView: View {
   }
 
   private func peakRow(_ entry: PeakLog.Entry) -> some View {
-    row(["\(entry.number)", PeakHold.clock(entry.time), entry.megahertz, entry.dBm])
+    row([
+      "\(entry.number)", PeakHold.clock(entry.time, hours24: list.hours24), entry.megahertz, entry.dBm,
+    ])
       .font(.system(size: 14).monospacedDigit())
       .foregroundStyle(entry.held ? .primary : .secondary)
       .padding(.vertical, 3)

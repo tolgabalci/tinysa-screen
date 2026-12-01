@@ -472,6 +472,13 @@ struct RecordingEditor: View {
         .help(
           "The peak hold starts over where the GIF starts, as if Clear Peaks were pressed there: only the peaks "
             + "caught while the GIF plays, none from before it. Off, the hold carries on from the recording.")
+      Stepper(value: $model.peakCount, in: 1...PeakHold.mostPeaks) {
+        Text("Number of peaks: \(model.peakCount)")
+          .monospacedDigit()
+      }
+      .disabled(!model.clip.hasPeaks || gifPeaks == GIFPeaks.none.rawValue)
+      .help("How many of the highest peaks the GIF labels, up to \(PeakHold.mostPeaks): Settings' number at first")
+      .accessibilityValue("\(model.peakCount) peaks")
     }
     group("Peak hold time") {
       HStack(spacing: 8) {
@@ -1099,10 +1106,12 @@ final class TrimModel: ObservableObject {
   /// window's period when the recording stopped (`GIFHold.choice`), unless changed here; this GIF's own, one period all
   /// through.
   @Published var holdSeconds: Int
+  /// How many of the highest peaks the GIF labels: Settings' number, unless changed here.
+  @Published var peakCount = max(Preferences.peakCount, 1)
 
   /// How the GIF holds the peaks: this period, New peak capture as the editor last left it.
   var hold: GIFHold {
-    GIFHold(seconds: holdSeconds, fresh: Preferences.gifFreshPeaks, count: Preferences.peakCount)
+    GIFHold(seconds: holdSeconds, fresh: Preferences.gifFreshPeaks, count: peakCount)
   }
 
   /// The recording with its peak hold made again as the GIF will have it, for the picture: made in the background a
@@ -1132,7 +1141,8 @@ final class TrimModel: ObservableObject {
     let clip = clip
     let work = DispatchWorkItem { [weak self] in
       let made = clip.peaksReplayed(
-        window: key.hold.window, from: key.start, fresh: key.hold.fresh, count: key.hold.count)
+        window: key.hold.window, from: key.start, fresh: key.hold.fresh, count: key.hold.count,
+        passingOverMarkers: true)
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
           guard let self, let wanted = self.wanted, wanted.hold == key.hold, wanted.start == key.start else { return }

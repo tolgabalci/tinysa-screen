@@ -288,18 +288,29 @@ public struct AnalyzerRange: Equatable, Sendable {
 
 
 /// The analyzer's own markers, as the Peaks menu's last choice turns them on (each following one of the highest peaks
-/// every sweep) and the app's own peaks turn them off: the two are never on together.
+/// every sweep) and the app's own peaks turn them off: the two are never on together. They hold their peaks on a trace
+/// of the analyzer's own held at its highest, which the app starts over every Peak hold time: the analyzer's own
+/// period (Max Decay's, in sweeps) can be set only at the analyzer.
 public enum AnalyzerMarkers {
   /// How many markers a tinySA Ultra has.
   public static let count = 8
 
-  /// The commands that put `count` markers (1 to 8) on the highest peaks, following them every sweep.
-  public static func on(_ count: Int) -> [String] {
+  /// The trace the markers hold their peaks on: trace 3, held at its highest (`calc 3 maxh`). No `data` reads it
+  /// (`data 2` is trace 1, the live one; `data 1` trace 2; `data 0` trace 4), so programs reading levels read what they
+  /// did.
+  public static let holdTrace = 3
+
+  /// The commands that put `count` markers (1 to 8) on the highest peaks, following them every sweep: of the held
+  /// trace (`holding`: turned on, held at its highest from now), or of trace 1, the live one.
+  public static func on(_ count: Int, holding: Bool = false) -> [String] {
     let shown = min(max(count, 1), Self.count)
-    var commands: [String] = []
+    let trace = holding ? holdTrace : 1
+    var commands = holding ? ["trace \(holdTrace) view on"] + startOver : []
     for n in 1...Self.count {
       if n <= shown {
-        commands += ["marker \(n) on", "marker \(n) trace 1", "marker \(n) delta off", "marker \(n) tracking on"]
+        commands += [
+          "marker \(n) on", "marker \(n) trace \(trace)", "marker \(n) delta off", "marker \(n) tracking on",
+        ]
       } else {
         commands += stop(n)
       }
@@ -308,9 +319,22 @@ public enum AnalyzerMarkers {
     return commands
   }
 
+  /// The commands that start the held trace over: its highest from now on, the markers following the peaks since.
+  public static let startOver = ["calc \(holdTrace) off", "calc \(holdTrace) maxh"]
+
   /// The commands that turn every marker off, none of them left tracking: turning a marker off keeps its tracking,
   /// and a marker turned on again later (at the analyzer, or by another program) would jump to a peak.
   public static let off: [String] = (1...count).flatMap(stop)
+
+  /// The same, and the held trace put back off where the markers had it (`holding`).
+  public static func off(holding: Bool) -> [String] {
+    off + (holding ? ["calc \(holdTrace) off", "trace \(holdTrace) view off"] : [])
+  }
+
+  /// Whether the analyzer's `trace` reply lists trace `n` as on: a line "3: dBm 10.0 10.0" for each one that is.
+  public static func traceOn(_ n: Int, in reply: String) -> Bool {
+    reply.split(whereSeparator: \.isNewline).contains { $0.trimmingCharacters(in: .whitespaces).hasPrefix("\(n):") }
+  }
 
   private static func stop(_ n: Int) -> [String] { ["marker \(n) tracking off", "marker \(n) off"] }
 
@@ -318,6 +342,11 @@ public enum AnalyzerMarkers {
   /// With its menu open, those left of the menu's buttons (`PeakHold.menuLeft`): the graph shows beside the menu.
   public static func shown(on screen: Snapshot, menuOpen: Bool = false) -> Bool {
     guard let graph = Graph.find(on: screen) else { return false }
+    return shown(on: screen, graph: graph, menuOpen: menuOpen)
+  }
+
+  /// The same on `graph`, found already.
+  static func shown(on screen: Snapshot, graph: Graph, menuOpen: Bool) -> Bool {
     let symbols = graph.markerSymbols(on: screen, colour: isMarkerColour)
     guard menuOpen else { return !symbols.isEmpty }
     let menu = PeakHold.menuLeft(screen)
@@ -333,3 +362,27 @@ public enum AnalyzerMarkers {
   }
 }
 
+/// The analyzer's waterfall under its graph (DISPLAY › WATERFALL on a tinySA Ultra): each sweep a line of colour,
+/// scrolling down, the strongest signals brightest. A picture tells its size by the graph's: down to the frequencies
+/// with none (31 rows a division), 24 rows a division with the small one, 18 with the big one, fewer with the biggest.
+public enum Waterfall: Equatable, Sendable {
+  case off, small, big, biggest
+
+  /// The waterfall on `screen`, its graph shown whole (no menu or keypad over it): nil where the graph isn't found,
+  /// or the screen isn't a tinySA Ultra's.
+  public static func on(_ screen: Snapshot) -> Waterfall? {
+    guard screen.width == 480, screen.height == 320, ScreenState.of(screen) == .graph,
+      let graph = Graph.find(on: screen)
+    else { return nil }
+    switch graph.bottom {
+    case 290...: return .off
+    case 220..<290: return .small
+    case 160..<220: return .big
+    default: return .biggest
+    }
+  }
+
+  /// The analyzer's own menu, pressed as a finger would: DISPLAY (the top menu's sixth item) › WATERFALL (its second),
+  /// each press the next size and off after the biggest; then `menu` alone, which closes any menu it left open.
+  public static let press = ["menu 6 2", "menu"]
+}

@@ -22,6 +22,7 @@ struct SettingsView: View {
   @AppStorage(Preferences.Key.peakWindow) private var peakWindow = 60
   @AppStorage(Preferences.Key.peakColor) private var peakColor = PeakColor.cyan.rawValue
   @AppStorage(Preferences.Key.peakCount) private var peakCount = 5
+  @AppStorage(Preferences.Key.peakTimes24) private var peakTimes24 = false
   @AppStorage(Preferences.Key.peakDisplay) private var peakDisplay = PeakDisplay.labels.rawValue
   @AppStorage(Preferences.Key.peakLabelColor) private var peakLabelColor = PeakColor.orange.rawValue
   @AppStorage(Preferences.Key.screenshotPeaks) private var screenshotPeaks = true
@@ -81,7 +82,7 @@ struct SettingsView: View {
             .tag(color.rawValue)
           }
         }
-        Stepper(value: $peakCount, in: 0...9) {
+        Stepper(value: $peakCount, in: 0...PeakHold.mostPeaks) {
           HStack {
             Text("Peaks labeled")
             Spacer()
@@ -89,6 +90,11 @@ struct SettingsView: View {
           }
         }
         .accessibilityValue("\(peakCount) peaks")
+        .help(
+          "How many of the highest peaks are labeled, up to \(PeakHold.mostPeaks). The tinySA's own markers mark "
+            + "\(AnalyzerMarkers.count) at most.")
+        Toggle("Peak times in 24-hour time (17:05:32)", isOn: $peakTimes24)
+          .help("The time each peak came in, on a 24-hour clock in the labels, the box, the list, screenshots and GIFs")
         Picker("Show peaks as", selection: $peakDisplay) {
           ForEach(PeakDisplay.allCases) { display in Text(display.name).tag(display.rawValue) }
         }

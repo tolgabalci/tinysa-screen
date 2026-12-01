@@ -180,6 +180,16 @@ final class ScreenView: NSView {
     }
   }
 
+  /// The peaks' times on a 24-hour clock.
+  var peakTimes24: Bool {
+    get { peaks.hours24 }
+    set {
+      guard newValue != peaks.hours24 else { return }
+      peaks.hours24 = newValue
+      drawPeaks()
+    }
+  }
+
   /// A peak ringed, by its number: the list's row the pointer is over.
   var highlightedPeak: Int? {
     get { peaks.highlighted }

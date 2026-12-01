@@ -341,7 +341,7 @@ public final class Automation: @unchecked Sendable {
     let settings = peakSettings()
     let hold = PeakHold()
     hold.window = request.peakHold.map { $0 > 0 ? $0 : nil } ?? settings.window  // the window's period, so peaks leave
-    hold.peakCount = request.count.map { min(max($0, 1), 9) } ?? settings.count
+    hold.peakCount = request.count.map { min(max($0, 1), PeakHold.mostPeaks) } ?? settings.count
     let followed = Following(hold: hold, events: request.events == true, ref: request.ref)
     if let mine {
       stopFollowing(mine)
@@ -464,7 +464,7 @@ public final class Automation: @unchecked Sendable {
 
     init(request: ControlRequest, settings: PeakSettings) {
       self.request = request
-      count = request.count.map { min(max($0, 1), 9) } ?? settings.count
+      count = request.count.map { min(max($0, 1), PeakHold.mostPeaks) } ?? settings.count
       if request.peaks == true {
         hold = LevelHold(window: request.peakHold.map { $0 > 0 ? $0 : nil } ?? settings.window)
       }
@@ -2179,7 +2179,7 @@ public final class Automation: @unchecked Sendable {
     // sweep's levels now: those give the peaks, and asking the analyzer meanwhile would take sweeps from its reads.
     if !session.levelsReadEverySweep { learnScale() }
     let hold = PeakHold()
-    hold.peakCount = min(max(request.count ?? 5, 1), 9)
+    hold.peakCount = min(max(request.count ?? 5, 1), PeakHold.mostPeaks)
     // The screen as it is now first (a slow sweep may not finish within the seconds asked), then every frame; and the
     // levels programs read meanwhile (`data 2`): when every sweep is read, the peaks come from those, exact.
     let token = feed(hold)

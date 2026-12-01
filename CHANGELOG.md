@@ -78,6 +78,25 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   to until cleared, as Settings did for the window). It starts at the window's period when you stopped, 1 minute where
   that was shorter and Entire recording where it was longer, and GIFs that Stop & Save makes hold the same way. Neither
   it nor Frames a second has a note under it any more: what Frames a second's said is in its tooltip.
+- Choosing tinySA Screen's peaks again after the analyzer's own markers no longer holds the markers' readouts as levels:
+  the hold took the lower lines of eight markers' readouts (four lines over the graph's top) for the trace while the
+  markers were going, and kept them at about the second grid line. The window's hold, and its GIFs, pass over every
+  picture with the analyzer's markers on it.
+- **The tinySA's own markers** follow Settings: as many as it labels, up to the analyzer's eight (a note says so past
+  eight), changed at once when Settings changes. They hold their peaks: on the analyzer's trace 3 set to Max Hold, which
+  tinySA Screen starts over every Peak hold time (Until Cleared: when Clear Peaks is pressed, which shows for them too),
+  and puts back off with them. They followed the live trace, holding nothing. With trace 3 already on at the analyzer,
+  they follow the live trace as before, and a note says why.
+- Up to 20 peaks labeled (it was 9), in Settings, the editor and the command line; past ten, the box lists them in two
+  columns.
+- Settings › Peak hold › **Peak times in 24-hour time**: "17:05:32" in the labels, the box, the list, screenshots and
+  GIFs, whatever the Mac's clock.
+- The GIF editor's Peaks has **Number of peaks**, Settings' number at first.
+- A **Waterfall** button in the title bar turns the analyzer's waterfall on and off, pressing its own DISPLAY ›
+  WATERFALL for you; its tooltip says where that is on the tinySA. It shows whether the waterfall is on from the
+  picture.
+- Band › Edit Band List: a band just added has its name selected, ready to type over, and a name typed is kept when you
+  click or tab away (it was kept only with Return).
 
 ### For programs and scripts
 
@@ -122,6 +141,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - `send` has `--keep-going`, a setting read back gives its `value` (a value the analyzer can't take is `refused`), and
   commands sent together go to the analyzer as one job. Requests that don't use the console (stopping a recording,
   `peaks`, `status`) run beside it.
+- `--count` (and a request's `count`, the MCP tools' `count`) takes up to 20 peaks; it took 9.
 - A command for the analyzer's shell over the live screen (`status`, `version`, a setting read back) goes while a sweep
   is measured, never just as a drawing begins, when the analyzer would drop its reply.
 - Captures go as a sweep's drawing begins, so they run between two sweeps: the one that brings the live screen back

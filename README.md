@@ -137,6 +137,7 @@ by hand, since it switches the analyzer's live screen off as it quits.
 | View › Keep the tinySA to Myself | | Programs' changes to the analyzer wait until you turn it off; what only looks at it goes on |
 | View › Pointer | ⌘L | A red dot follows the mouse over the picture ([Presenting](#presenting)) |
 | View › Pen | ⌘D | Draw on the picture; strokes fade after a few seconds |
+| Waterfall (title bar) | | The analyzer's waterfall on or off: on the tinySA, DISPLAY › WATERFALL ([The waterfall](#the-waterfall)) |
 | View › Peak Hold | ⌥⌘P | The peak hold over the picture ([Peak hold](#peak-hold)) |
 | View › Clear Peak Hold | ⌥⌘⌫ | Starts the peak hold over (also Clear Peaks, beside Peaks in the title bar) |
 | View › Hold Peaks For | | How long the peak hold keeps each level: 10 seconds to 24 hours (a minute unless you change it), or until cleared |
@@ -175,15 +176,19 @@ chooses how they show, and ⌥⌘P turns it on and off:
   stays, grayed. Point at a row and its peak gets a ring on the screen. **Save** writes the list in the order shown,
   as a CSV file for a spreadsheet.
 - **The tinySA's own markers**: the analyzer's markers on its highest peaks, with their readouts in green at the top of
-  its screen, just as on the analyzer itself, and tinySA Screen's peaks off. Choosing any of the others turns the
-  analyzer's markers off again, so the two never show at once, and the menu always says which is on. Turn markers on at
-  the analyzer while tinySA Screen's peaks show and the app steps aside the same way: its peaks go from the first
-  picture with the markers, and the menu says the analyzer's are on; the Peaks menu brings its own back. Choose another
-  while a program borrows the analyzer, and the markers go off once tinySA Screen has it back. A program feeding the
-  pictures is told the choice: its markers show only when you choose these, and are all off while tinySA Screen's peaks
-  show. A program that neither follows the choice nor lends the analyzer keeps its markers its own: once it has failed
-  to lend, this choice is grayed out until it lends the analyzer for a span (spans are asked of it again a minute
-  later), and tinySA Screen's peaks wait while its markers show.
+  its screen, just as on the analyzer itself, and tinySA Screen's peaks off. As many as Settings labels, up to the
+  analyzer's eight. They hold their peaks on the analyzer's trace 3, set to Max Hold (TRACE › CALC › MAX HOLD on the
+  tinySA), which tinySA Screen starts over every Peak hold time, so the peaks go all at once rather than each a period
+  after it came; Until Cleared keeps them until Clear Peaks. The analyzer's own Max Decay can't be set over USB. With
+  trace 3 already on at the analyzer, the markers follow the live trace instead and nothing is held. Choosing any of the
+  others turns the analyzer's markers off again, so the two never show at once, and the menu always says which is on.
+  Turn markers on at the analyzer while tinySA Screen's peaks show and the app steps aside the same way: its peaks go
+  from the first picture with the markers, and the menu says the analyzer's are on; the Peaks menu brings its own back.
+  Choose another while a program borrows the analyzer, and the markers go off once tinySA Screen has it back. A program
+  feeding the pictures is told the choice: its markers show only when you choose these, and are all off while tinySA
+  Screen's peaks show. A program that neither follows the choice nor lends the analyzer keeps its markers its own: once
+  it has failed to lend, this choice is grayed out until it lends the analyzer for a span (spans are asked of it again a
+  minute later), and tinySA Screen's peaks wait while its markers show.
 
 ![tinySA Screen with the peak list beside the screen](docs/images/window-list.jpg)
 
@@ -211,7 +216,8 @@ the others, and a new peak takes the lowest number free. The analyzer's menus an
 - **Another span** (a band chosen) starts the hold over. A menu opened over the labels for a while doesn't lose what
   was held.
 
-Settings also chooses how many peaks to label (up to 9). Screenshots show the peak hold while it's on, at twice the
+Settings also chooses how many peaks to label (up to 20; past ten, the box lists them in two columns), and whether
+the peaks' times are on a 24-hour clock (17:05:32). Screenshots show the peak hold while it's on, at twice the
 screen's size so it can be read, and GIFs show it where it was on while recording. `tinysa-screen peaks` gives the same
 peaks to scripts ([The command line](#the-command-line)).
 
@@ -305,6 +311,15 @@ save a GIF in is kept, so the next editor starts with it, and Stop & Save and �
 - Files are named after when they start and never replace each other: a second file from the same second gets " (2)".
 - The command line writes where its `--output` says.
 
+## The waterfall
+
+The **Waterfall** button in the title bar turns the analyzer's waterfall on and off: its history of the band under the
+graph, each sweep a line of colour scrolling down, the strongest signals brightest. The button is the analyzer's own
+menu pressed for you; on the tinySA it's DISPLAY › WATERFALL (tap the screen for the menu), each tap there the next
+size (small, big, biggest), then off. Its tooltip says so too. The button turns it on at the small size and presses
+on through the sizes to turn it off, and shows whether it's on from the picture. It works over USB with a tinySA Ultra,
+and not while a program holds the analyzer.
+
 ## Bands
 
 The **Band** menu, in the title bar and the menu bar, sets the analyzer to sweep a band in one click: FM radio,
@@ -332,7 +347,8 @@ analyzer reaches, by its model: a tinySA Ultra+ goes further than a tinySA.
 ![Custom Span: the chart from 800 MHz to 1 GHz, the span 902–928 MHz between yellow handles, and the 915 MHz ISM band pointed at, with what uses it](docs/images/custom-span.png)
 
 **Edit Band List** is the Band menu laid out to change: rename a band, type its frequencies or pick them on the chart,
-add bands and lines between groups, drag them into order, remove them, or go back to the built-in bands. **Save Current
+add bands and lines between groups, drag them into order, remove them, or go back to the built-in bands. A band just
+added has its name selected, ready to type over. **Save Current
 Span as a Band** puts the span the analyzer sweeps now at the top of the list.
 
 A band sets only the span, the analyzer's start and stop. Its other settings stay as they are, and the ones it works

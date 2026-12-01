@@ -116,7 +116,7 @@ The same choices as the app's editor. The strip under the screen shows each of i
 
 `peaks` holds the live trace's peaks from the screen for N seconds (10 by default, at most 600) as the app's
 [peak hold](../README.md#peak-hold) does. The analyzer is asked nothing, so it works on fed pictures too. Up to
-`--count` peaks (5; at most 9), each at least 6 dB above its valleys and the noise. Their frequencies and levels come
+`--count` peaks (5; at most 20), each at least 6 dB above its valleys and the noise. Their frequencies and levels come
 from the screen's labels, read by the Mac's text recognition. That's at once as a rule, but the first time after a
 macOS update it prepares itself for tinySA Screen first, which takes most of a minute. `peaks` waits up to 90 s for it,
 and its notes say when it took longer. With the window closed, the analyzer is asked its span and scale once instead.

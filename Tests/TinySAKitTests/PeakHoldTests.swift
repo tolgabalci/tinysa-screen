@@ -124,6 +124,53 @@ final class PeakHoldTests: XCTestCase {
     }
   }
 
+  /// The window's hold passes over a screen with the analyzer's markers on it (`passesOverMarkers`). Eight markers'
+  /// readouts take four lines over the graph's top, more than a readout is told from the trace in; the lower ones read
+  /// as the trace's tops, and were held as levels after the markers went, the window's peaks chosen again.
+  func testTheWindowsHoldPassesOverTheAnalyzersMarkers() throws {
+    let clean = try Fixture.screen("screen-915.png")
+    let graph = try XCTUnwrap(Graph.find(on: clean))
+    let plain = PeakHold()
+    plain.add(clean, at: Date())
+    let cleanState = try XCTUnwrap(plain.state)
+    let highest = try XCTUnwrap(cleanState.peaks.first)
+    // Readout lines in two columns from the graph's top, 10 rows high and 11 apart, the last one past the rows a
+    // readout is told from the trace in; marker 1's symbol on the highest peak.
+    let yellow = Snapshot.pixel(r: 255, g: 255, b: 0)
+    var marked = clean
+    let textBottom = graph.gridRows.count > 2 ? graph.gridRows[2] : graph.top
+    var lineTop = graph.top + 2
+    while lineTop <= textBottom + 1 {
+      for half in 0..<2 {
+        for cell in 0..<18 {
+          let x0 = graph.left + 6 + half * 220 + cell * 8
+          for y in lineTop...(lineTop + 9) {
+            marked.pixels[y * 480 + x0] = yellow
+            if cell % 3 != 1 { marked.pixels[y * 480 + x0 + 5] = yellow }
+          }
+          for x in x0...(x0 + 5) where cell % 2 == 0 { marked.pixels[lineTop * 480 + x] = yellow }
+        }
+      }
+      lineTop += 11
+    }
+    draw(Self.ultraMarker, at: (x: highest.column, y: highest.row), on: &marked)
+    XCTAssertTrue(AnalyzerMarkers.shown(on: marked))
+    let reading = PeakHold()
+    reading.add(marked, at: Date())
+    XCTAssertNotEqual(reading.state?.rows, cleanState.rows, "a hold that reads it takes the lower lines for the trace")
+
+    let start = Date(timeIntervalSinceReferenceDate: 1000)
+    let window = PeakHold()
+    window.passesOverMarkers = true
+    window.add(marked, at: start)
+    XCTAssertNil(window.state, "nothing read from the screen with the markers")
+    window.add(clean, at: start.addingTimeInterval(1))
+    XCTAssertEqual(window.state?.rows, cleanState.rows)
+    window.add(marked, at: start.addingTimeInterval(2))
+    XCTAssertEqual(window.state?.rows, cleanState.rows, "nor held from the next one")
+    XCTAssertEqual(window.state?.peaks.map(\.column), cleanState.peaks.map(\.column))
+  }
+
   /// Nor is a marker's symbol (issue #1's screen has marker 1's): a plate in the trace's yellow, pointing down at the
   /// marker's point, with its number in black. With the marker on a peak, the plate held the peak 13 rows too high
   /// (5 dB here, 4 dB on the issue's screen), and elsewhere it made a peak of its own. A trace rising past the plate
@@ -218,6 +265,24 @@ final class PeakHoldTests: XCTestCase {
     XCTAssertEqual(on.filter { $0.range(of: #"^marker \d off$"#, options: .regularExpression) != nil }.count, 3)
     XCTAssertEqual(AnalyzerMarkers.off.filter { $0.hasSuffix("tracking off") }.count, 8)
     XCTAssertEqual(AnalyzerMarkers.off.filter { $0.range(of: #"^marker \d off$"#, options: .regularExpression) != nil }.count, 8)
+  }
+
+  /// Holding their peaks: trace 3 turned on and held at its highest from now, the markers on it; started over by
+  /// setting its calc off and back; put back off with them. Trace 3 in use (listed by `trace`) is left alone.
+  func testTheAnalyzersMarkersHoldTheirPeaksOnTrace3() {
+    let on = AnalyzerMarkers.on(12, holding: true)
+    XCTAssertEqual(Array(on.prefix(3)), ["trace 3 view on", "calc 3 off", "calc 3 maxh"])
+    XCTAssertEqual(on.filter { $0.hasSuffix(" trace 3") }.count, 8, "eight markers at most, each on the held trace")
+    XCTAssertFalse(on.contains { $0.hasSuffix(" trace 1") })
+    XCTAssertEqual(AnalyzerMarkers.on(3).filter { $0.hasSuffix(" trace 1") }.count, 3, "the live trace, not held")
+    XCTAssertFalse(AnalyzerMarkers.on(3).contains { $0.hasPrefix("calc") || $0.hasPrefix("trace") })
+    XCTAssertEqual(AnalyzerMarkers.startOver, ["calc 3 off", "calc 3 maxh"])
+    XCTAssertEqual(Array(AnalyzerMarkers.off(holding: true).suffix(2)), ["calc 3 off", "trace 3 view off"])
+    XCTAssertEqual(AnalyzerMarkers.off(holding: false), AnalyzerMarkers.off)
+    let reply = "1: dBm 10.000000000 10.000000000 \n2: dBm 10.000000000 10.000000000"
+    XCTAssertTrue(AnalyzerMarkers.traceOn(2, in: reply))
+    XCTAssertFalse(AnalyzerMarkers.traceOn(3, in: reply))
+    XCTAssertTrue(AnalyzerMarkers.traceOn(3, in: reply + "\n3: dBm 10.0 10.0"))
   }
 
   /// A tinySA's smaller screen (320 × 240) has the smaller symbol, without a border.
@@ -805,3 +870,16 @@ final class PeakHoldTests: XCTestCase {
     XCTAssertFalse(GraphScale.fitsGrid(misread, division: 2_000_000, spacing: 34.6, width: 450))
   }
 }
+
+/// The analyzer's waterfall, as a picture of its graph tells it.
+final class WaterfallTests: XCTestCase {
+  func testItsSizeFromTheGraphs() throws {
+    XCTAssertEqual(Waterfall.on(try Fixture.screen("screen-915.png")), .small, "24 rows a division")
+    XCTAssertEqual(Waterfall.on(try Fixture.screen("screen-2400.png")), .small)
+    XCTAssertEqual(Waterfall.on(try Fixture.screen("screen-915-big.png")), .big, "18 rows a division")
+    XCTAssertNil(Waterfall.on(try Fixture.screen("screen-menu.png")), "a menu over the graph: not told")
+    XCTAssertNil(Waterfall.on(try Fixture.screen("screen-keypad.png")), "nor a keypad")
+    XCTAssertEqual(Waterfall.press, ["menu 6 2", "menu"], "DISPLAY › WATERFALL, then any menu closed")
+  }
+}
+

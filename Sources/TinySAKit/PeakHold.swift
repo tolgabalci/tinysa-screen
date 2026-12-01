@@ -68,8 +68,13 @@ public final class PeakHold: @unchecked Sendable {
     var times: [Date?]
   }
 
-  /// The size of the readouts' box, in the screen's pixels, for `peakCount` peaks.
-  public static func readoutSize(peaks: Int) -> (width: Int, height: Int) { (128, 10 + 8 * (peaks + 1)) }
+  /// The most peaks a hold finds and labels.
+  public static let mostPeaks = 20
+
+  /// The size of the readouts' box, in the screen's pixels, for `peakCount` peaks: past ten, two columns of them.
+  public static func readoutSize(peaks: Int) -> (width: Int, height: Int) {
+    peaks > 10 ? (256, 10 + 8 * ((peaks + 1) / 2 + 1)) : (128, 10 + 8 * (peaks + 1))
+  }
 
   /// Called with each new state (or nil when reset), on the thread that added the frame or read the labels: with the
   /// frame's own time when a frame changed it (for GIFs, which go by their frames' times, to have it from that frame
@@ -125,6 +130,16 @@ public final class PeakHold: @unchecked Sendable {
     self.readsLabels = readsLabels
   }
 
+  /// Whether a screen with the analyzer's own markers on its graph is passed over, nothing read from it: for the
+  /// window's hold and its GIFs, which the analyzer's markers never show with (while they're on, or going after the
+  /// window's peaks were chosen again). Their readouts over the graph's top, four lines of them for eight markers,
+  /// read as the trace's tops below the first two lines, and were held as levels there after the markers went.
+  public var passesOverMarkers: Bool {
+    get { lock.locked { passOver } }
+    set { lock.locked { passOver = newValue } }
+  }
+  private var passOver = false
+
   private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "peak hold")
 
   /// What changes the hold wholesale, for the Mac's log (`/usr/bin/log show --predicate 'subsystem ==
@@ -170,7 +185,7 @@ public final class PeakHold: @unchecked Sendable {
   /// How many of the highest peaks to find.
   public var peakCount: Int {
     get { lock.locked { count } }
-    set { lock.locked { count = max(0, min(newValue, 9)) } }
+    set { lock.locked { count = max(0, min(newValue, Self.mostPeaks)) } }
   }
 
   public var state: State? { lock.locked { current } }
@@ -374,6 +389,7 @@ public final class PeakHold: @unchecked Sendable {
     guard !covered.isKeypad else { return }
     let held = covered == .menu ? lock.locked { current?.graph } : nil
     guard let graph = held ?? Graph.find(on: screen) else { return }
+    if passesOverMarkers, AnalyzerMarkers.shown(on: screen, graph: graph, menuOpen: covered == .menu) { return }
     var rows = graph.traceRows(on: screen)
     if covered == .menu {
       let menu = Self.menuLeft(screen)

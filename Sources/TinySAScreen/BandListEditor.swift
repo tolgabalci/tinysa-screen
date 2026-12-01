@@ -11,14 +11,17 @@ final class BandListStore: ObservableObject {
     didSet { if list != oldValue { Preferences.bandList = list } }
   }
   @Published var selection = Set<UUID>()
+  /// The band just added, whose name is ready to type over.
+  @Published var naming: UUID?
 
   init() { list = Preferences.bandList }
 
-  /// A new band after the selection (at the end without one), selected.
+  /// A new band after the selection (at the end without one), selected, its name ready to type over.
   func addBand(_ band: BandPreset) {
     let entry = BandList.Entry(band: band)
     list.entries.insert(entry, at: insertionIndex)
     selection = [entry.id]
+    naming = entry.id
   }
 
   func addSeparator() {
@@ -85,7 +88,10 @@ struct BandListEditor: View {
         ForEach(store.list.entries) { entry in
           Group {
             if let band = entry.band {
-              BandRow(band: band, device: device) { change in store.update(entry.id, change) }
+              BandRow(
+                band: band, device: device, naming: store.naming == entry.id,
+                named: { if store.naming == entry.id { store.naming = nil } }
+              ) { change in store.update(entry.id, change) }
             } else {
               HStack(spacing: 8) {
                 Rectangle().fill(Color.secondary.opacity(0.5)).frame(height: 1)
@@ -158,17 +164,24 @@ struct BandListEditor: View {
 private struct BandRow: View {
   let band: BandPreset
   let device: () -> AnalyzerRange
+  /// Just added: its name selected in its field, to type over.
+  let naming: Bool
+  let named: () -> Void
   let change: ((inout BandPreset) -> Void) -> Void
   @State private var name = ""
   @State private var startText = ""
   @State private var stopText = ""
   @State private var problem = false
+  @FocusState private var typingName: Bool
 
   var body: some View {
     HStack(spacing: 8) {
       TextField("Name", text: $name)
         .textFieldStyle(.plain)
+        .focused($typingName)
         .onSubmit(commitName)
+        // Left by a click or Tab, the name typed is kept as Return keeps it.
+        .onChange(of: typingName) { typing in if !typing { commitName() } }
         .frame(minWidth: 180)
       TextField("Start", text: $startText)
         .textFieldStyle(.roundedBorder)
@@ -200,8 +213,22 @@ private struct BandRow: View {
           .help("Type frequencies like 902 MHz, 2.4 GHz or 433.92 MHz, the start below the stop. A number alone under 10 is GHz, from 10 MHz")
       }
     }
-    .onAppear(perform: fill)
+    .onAppear {
+      fill()
+      startNaming()
+    }
     .onChange(of: band) { _ in fill() }
+    .onChange(of: naming) { _ in startNaming() }
+  }
+
+  /// A band just added: its name field typed in, the name selected, so typing replaces it.
+  private func startNaming() {
+    guard naming else { return }
+    DispatchQueue.main.async {
+      typingName = true
+      DispatchQueue.main.async { NSApp.sendAction(#selector(NSResponder.selectAll(_:)), to: nil, from: nil) }
+      named()
+    }
   }
 
   private func fill() {

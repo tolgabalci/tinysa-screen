@@ -176,8 +176,8 @@ enum CommandLineTool {
         if arg == "--start" { request.start = hertz } else { request.stop = hertz }
       case "--keep-span": request.restore = false
       case "--count":
-        guard let text = value(), let count = Int(text), (1...9).contains(count) else {
-          return fail("--count needs a number from 1 to 9")
+        guard let text = value(), let count = Int(text), ControlRequest.Ranges.count.contains(count) else {
+          return fail("--count needs a number from 1 to \(ControlRequest.Ranges.count.upperBound)")
         }
         request.count = count
       case "--json": break  // seen above

@@ -225,7 +225,9 @@ public struct Clip: Sendable {
   /// lets it. Clear Peaks pressed while it recorded starts it over there too, and while the hold was off there's none.
   /// Each frame's frequencies and levels are its labels as the recording's hold had read them then (not read again); a
   /// span it read only after a moment is known from its first frame.
-  public func peaksReplayed(window: TimeInterval?, from start: Date? = nil, fresh: Bool, count: Int) -> Clip {
+  public func peaksReplayed(
+    window: TimeInterval?, from start: Date? = nil, fresh: Bool, count: Int, passingOverMarkers: Bool = false
+  ) -> Clip {
     guard hasPeaks else { return self }
     let from = fresh ? max(start ?? self.start, self.start) : self.start
     // Where the recording's hold started over and stayed empty until its next state: Clear Peaks, or turned off. A
@@ -248,6 +250,7 @@ public struct Clip: Sendable {
     let hold = PeakHold(readsLabels: false)
     hold.window = window
     hold.peakCount = count
+    hold.passesOverMarkers = passingOverMarkers  // a window recording's, as the window's hold does
     // Each span as the recording's hold first had it read, with the labels on the screen then: known from the start.
     var before: GraphScale?
     for moment in peaks {

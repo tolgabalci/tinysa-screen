@@ -349,7 +349,8 @@ struct GIFHold: Hashable, Sendable {
   /// The part of `clip` that `trim` keeps, its hold made again so (from the whole recording, so that what was held
   /// before the GIF's start is there when the hold carries on).
   func apply(to clip: Clip, trim: Trim) -> Clip {
-    clip.peaksReplayed(window: window, from: trim.start, fresh: fresh, count: count).part(trim)
+    clip.peaksReplayed(window: window, from: trim.start, fresh: fresh, count: count, passingOverMarkers: true)
+      .part(trim)
   }
 
   /// The periods a GIF's hold can have, the longest last: a minute to five, a minute apart, and the entire recording

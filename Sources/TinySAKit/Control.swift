@@ -178,7 +178,7 @@ extension ControlRequest {
   /// What a field wants, said better than its type does.
   private static let hints = [
     "fps": "a whole number from 1 to 10, or \"full\" (every frame)", "scale": "1 or 2",
-    "lines": "a list of console commands, as text", "count": "a whole number from 1 to 9",
+    "lines": "a list of console commands, as text", "count": "a whole number from 1 to 20",
   ]
 
   private static func kind(_ type: Any.Type) -> String {
@@ -265,7 +265,7 @@ extension ControlRequest {
   public enum Ranges {
     public static let speed: ClosedRange<Double> = 1...20
     public static let fps: ClosedRange<Int> = 1...10
-    public static let count: ClosedRange<Int> = 1...9
+    public static let count: ClosedRange<Int> = 1...PeakHold.mostPeaks
     public static let scale: ClosedRange<Int> = 1...2
     public static let peaksSeconds: ClosedRange<Double> = 1...600
     public static let captureSeconds: ClosedRange<Double> = 1...FrameRecorder.longestAllowed

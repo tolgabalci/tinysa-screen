@@ -10,11 +10,14 @@ public struct PeakLook: Hashable, Sendable {
   /// The colour of the labels' edges and of the arrows from labels moved away from their peaks: not the hold's, so
   /// neither is taken for part of its line.
   public var labelColor: Color
+  /// The peaks' times on a 24-hour clock, "17:05:32", whatever the Mac's clock.
+  public var hours24: Bool
 
-  public init(color: Color = .cyan, readouts: Readouts = .box, labelColor: Color = .orange) {
+  public init(color: Color = .cyan, readouts: Readouts = .box, labelColor: Color = .orange, hours24: Bool = false) {
     self.color = color
     self.readouts = readouts
     self.labelColor = labelColor
+    self.hours24 = hours24
   }
 
   public enum Readouts: String, CaseIterable, Hashable, Sendable {
@@ -56,13 +59,13 @@ extension PeakHold.State {
   /// The box of readouts: the hold's period, then a peak a line in the order their levels came in (a peak whose
   /// level came in again later moves down): its number, when, the frequency and the level, as finely as the graph
   /// resolves, "1  11:09:21 PM  915.200 MHz  −45 dBm". None before the screen's labels are read, or without a peak.
-  public func readouts(locale: Locale = .current, timeZone: TimeZone = .current) -> [String] {
+  public func readouts(locale: Locale = .current, timeZone: TimeZone = .current, hours24: Bool = false) -> [String] {
     guard let scale, !peaks.isEmpty else { return [] }
     let perColumn = Double(scale.stop - scale.start) / Double(max(graph.right - graph.left - 1, 1))
     let inOrder = peaks.sorted { ($0.time ?? .distantPast, $0.number) < ($1.time ?? .distantPast, $1.number) }
     return [title] + inOrder.compactMap { peak in
       guard let frequency = peak.frequency, let level = peak.level else { return nil }
-      let when = peak.time.map { PeakHold.clock($0, locale: locale, timeZone: timeZone) + "  " } ?? ""
+      let when = peak.time.map { PeakHold.clock($0, locale: locale, timeZone: timeZone, hours24: hours24) + "  " } ?? ""
       return "\(peak.number)  " + when + PeakHold.frequency(frequency, resolution: perColumn) + "  "
         + PeakHold.level(level, resolution: abs(scale.perRow))
     }
@@ -73,8 +76,10 @@ extension PeakHold.Peak {
   /// Written beside the peak when the peaks aren't listed in a box: when its level came in (without AM or PM, for
   /// room), its frequency to the nearest megahertz and its level to the decibel, a line each: "11:09:21", "911 MHz",
   /// "−58 dBm". Before the screen's labels are read, when only.
-  public func label(locale: Locale = .current, timeZone: TimeZone = .current) -> [String] {
-    var lines = time.map { [PeakHold.clock($0, locale: locale, timeZone: timeZone, dayPeriod: false)] } ?? []
+  public func label(locale: Locale = .current, timeZone: TimeZone = .current, hours24: Bool = false) -> [String] {
+    var lines = time.map {
+      [PeakHold.clock($0, locale: locale, timeZone: timeZone, dayPeriod: false, hours24: hours24)]
+    } ?? []
     if let frequency, let level {
       lines.append("\(Int((Double(frequency) / 1e6).rounded())) MHz")
       lines.append(PeakHold.level(level, resolution: 1))
@@ -96,12 +101,18 @@ extension PeakHold {
     return text.replacingOccurrences(of: "-", with: "−")
   }
 
-  /// The time of day to the second, as the Mac writes it: "11:09:21 PM"; without its AM or PM, "11:09:21".
+  /// The time of day to the second, as the Mac writes it: "11:09:21 PM"; without its AM or PM, "11:09:21"; on a
+  /// 24-hour clock (`hours24`), "23:09:21" whatever the Mac's.
   public static func clock(
-    _ moment: Date, locale: Locale = .current, timeZone: TimeZone = .current, dayPeriod: Bool = true
+    _ moment: Date, locale: Locale = .current, timeZone: TimeZone = .current, dayPeriod: Bool = true,
+    hours24: Bool = false
   ) -> String {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = timeZone
+    if hours24 {
+      let time = calendar.dateComponents([.hour, .minute, .second], from: moment)
+      return String(format: "%02d:%02d:%02d", time.hour ?? 0, time.minute ?? 0, time.second ?? 0)
+    }
     let text = moment.formatted(
       Date.FormatStyle(date: .omitted, time: .standard, locale: locale, calendar: calendar, timeZone: timeZone))
     guard !dayPeriod else { return text }
@@ -207,16 +218,33 @@ struct PeakPicture {
     }
   }
 
-  /// The readouts' box, hanging from the emptiest spot the hold found, kept inside the graph.
+  /// The readouts' box, hanging from the emptiest spot the hold found, kept inside the graph: past ten peaks, two
+  /// columns of them under the hold's period, so the box isn't as tall as the graph.
   private func drawReadouts(_ state: PeakHold.State, into pixels: inout [UInt32]) {
-    let lines = state.readouts(locale: locale, timeZone: timeZone)
-    guard !lines.isEmpty else { return }
+    let lines = state.readouts(locale: locale, timeZone: timeZone, hours24: look.hours24)
+    guard let title = lines.first else { return }
     let padding = 3 * scale
-    let box = (width: (lines.map(measure).max() ?? 0) + 2 * padding, height: lines.count * lineHeight + 2 * padding)
+    let peaks = Array(lines.dropFirst())
+    let split = peaks.count > 10 ? (peaks.count + 1) / 2 : peaks.count
+    let columns = [Array(peaks.prefix(split)), Array(peaks.dropFirst(split))].filter { !$0.isEmpty }
+    let gap = 8 * scale
+    let widths = columns.map { $0.map(measure).max() ?? 0 }
+    let inside = max(measure(title), widths.reduce(0, +) + gap * max(widths.count - 1, 0))
+    let rows = 1 + (columns.map(\.count).max() ?? 0)
+    let box = (width: inside + 2 * padding, height: rows * lineHeight + 2 * padding)
     let right = state.graph.right * scale - 36 * scale
     let x = max(0, min(state.quietSpot.x * scale, right - box.width))
     let y = max(0, state.quietSpot.y * scale)
-    drawBox(lines, x: x, y: y, width: box.width, padding: padding, edge: color, into: &pixels)
+    drawBox(
+      [title] + Array(repeating: "", count: rows - 1), x: x, y: y, width: box.width, padding: padding, edge: color,
+      into: &pixels)
+    var left = x + padding
+    for (column, width) in zip(columns, widths) {
+      for (i, line) in column.enumerated() {
+        write(line, x: left, y: y + padding + (i + 1) * lineHeight, ink: Self.white, over: Self.black, into: &pixels)
+      }
+      left += width + gap
+    }
   }
 
   /// Each peak's label by it (above it, where there's room), inside the graph.
@@ -263,7 +291,7 @@ struct PeakPicture {
     _ state: PeakHold.State, memory: LabelMemory? = nil
   ) -> (lines: [[String]], tops: [CGPoint], places: [PeakLabels.Place], padding: Int) {
     let padding = 2 * scale
-    let labels = state.peaks.map { $0.label(locale: locale, timeZone: timeZone) }
+    let labels = state.peaks.map { $0.label(locale: locale, timeZone: timeZone, hours24: look.hours24) }
     let sizes = labels.map { lines in
       CGSize(
         width: (lines.map(measure).max() ?? 0) + 2 * padding, height: lines.count * lineHeight + 2 * padding)

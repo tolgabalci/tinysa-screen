@@ -22,6 +22,8 @@ final class PeakOverlay {
   var highlighted: Int?
   /// The labels' colour: their edges, the arrows from labels moved away from their peaks, and the ring for the list.
   var labelColor = PeakColor.orange.color
+  /// The peaks' times on a 24-hour clock, "17:05:32".
+  var hours24 = false
   /// Where the labels went last frame: a label stays where it was, where it can.
   private let labelMemory = LabelMemory()
   /// Where the numbers' tags went last frame, the same way.
@@ -90,7 +92,9 @@ final class PeakOverlay {
       // places them.
       let padding = 2 * scale
       let texts = state.peaks.map {
-        text($0.label().joined(separator: "\n"), font: font, color: .white, contentsScale: contentsScale, centred: true)
+        text(
+          $0.label(hours24: hours24).joined(separator: "\n"), font: font, color: .white, contentsScale: contentsScale,
+          centred: true)
       }
       let sizes = texts.map { text in
         let size = text.preferredFrameSize()
@@ -135,11 +139,21 @@ final class PeakOverlay {
       marks.addSublayer(box)
     }
 
-    // The readouts, when the labels have been read.
-    let lines = state.readouts()
-    guard readouts == .box, !lines.isEmpty else { return }
-    let readout = text(lines.joined(separator: "\n"), font: font, color: .white, contentsScale: contentsScale)
-    let size = readout.preferredFrameSize()
+    // The readouts, when the labels have been read: past ten peaks, two columns of them under the hold's period, so
+    // the box isn't as tall as the graph.
+    let lines = state.readouts(hours24: hours24)
+    guard readouts == .box, let title = lines.first else { return }
+    let peaks = Array(lines.dropFirst())
+    let split = peaks.count > 10 ? (peaks.count + 1) / 2 : peaks.count
+    let readout = text(
+      ([title] + peaks.prefix(split)).joined(separator: "\n"), font: font, color: .white, contentsScale: contentsScale)
+    let rest = Array(peaks.dropFirst(split))
+    let more = rest.isEmpty
+      ? nil : text(([""] + rest).joined(separator: "\n"), font: font, color: .white, contentsScale: contentsScale)
+    let first = readout.preferredFrameSize()
+    let second = more?.preferredFrameSize() ?? .zero
+    let gap = more == nil ? 0 : 8 * scale
+    let size = CGSize(width: first.width + gap + second.width, height: max(first.height, second.height))
     let box = readoutBox(scale: scale, edge: color)
     let padding = 3 * scale
     // At the emptiest spot the hold found (its top left corner), kept inside the graph.
@@ -149,8 +163,12 @@ final class PeakOverlay {
     box.frame = CGRect(
       x: max(rect.minX, x), y: corner.y - size.height - 2 * padding, width: size.width + 2 * padding,
       height: size.height + 2 * padding)
-    readout.frame = CGRect(x: padding, y: padding, width: size.width, height: size.height)
+    readout.frame = CGRect(x: padding, y: padding, width: first.width, height: size.height)
     box.addSublayer(readout)
+    if let more {
+      more.frame = CGRect(x: padding + first.width + gap, y: padding, width: second.width, height: size.height)
+      box.addSublayer(more)
+    }
     marks.addSublayer(box)
   }
 

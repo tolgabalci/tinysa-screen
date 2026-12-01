@@ -20,6 +20,8 @@ enum Preferences {
     static let savedBands = "savedBands"
     static let bandList = "bandList"
     static let analyzerMarkers = "analyzerMarkers"
+    static let markersHoldTrace = "markersHoldTrace"
+    static let peakTimes24 = "peakTimes24"
     static let inkSeconds = "inkSeconds"
     static let floatOnTop = "floatOnTop"
     static let peakHold = "peakHold"
@@ -145,13 +147,19 @@ enum Preferences {
   static func gifPeakLook(_ peaks: GIFPeaks) -> PeakLook? {
     guard peaks != .none else { return nil }
     return PeakLook(
-      color: peakColor.gifColor, readouts: peaks == .box ? .box : .labels, labelColor: peakLabelColor.gifColor)
+      color: peakColor.gifColor, readouts: peaks == .box ? .box : .labels, labelColor: peakLabelColor.gifColor,
+      hours24: peakTimes24)
   }
 
   /// The peak hold's look: its colour, its readouts in a box or beside each peak.
   static var peakLook: PeakLook {
-    PeakLook(color: peakColor.gifColor, readouts: peakDisplay.picture, labelColor: peakLabelColor.gifColor)
+    PeakLook(
+      color: peakColor.gifColor, readouts: peakDisplay.picture, labelColor: peakLabelColor.gifColor,
+      hours24: peakTimes24)
   }
+
+  /// The peaks' times on a 24-hour clock ("17:05:32"), in the window, its list, screenshots and GIFs.
+  static var peakTimes24: Bool { defaults.bool(forKey: Key.peakTimes24) }
 
   /// The peak labels' colour: their edges, and the arrows from labels moved away from their peaks.
   static var peakLabelColor: PeakColor {
@@ -188,6 +196,13 @@ enum Preferences {
     set { defaults.set(newValue, forKey: Key.analyzerMarkers) }
   }
 
+  /// The analyzer's markers hold their peaks on its trace 3, which the app turned on for them (it was off), to be put
+  /// back off with them: kept across launches, as the analyzer keeps it.
+  static var markersHoldTrace: Bool {
+    get { defaults.bool(forKey: Key.markersHoldTrace) }
+    set { defaults.set(newValue, forKey: Key.markersHoldTrace) }
+  }
+
   /// Seconds the peak hold keeps a level, or nil for until it is cleared.
   static var peakWindow: TimeInterval? {
     let seconds = defaults.integer(forKey: Key.peakWindow)
@@ -197,7 +212,7 @@ enum Preferences {
   /// The same in whole seconds, 0 for until cleared.
   static var peakWindowSeconds: Int { max(defaults.integer(forKey: Key.peakWindow), 0) }
 
-  static var peakCount: Int { min(max(defaults.integer(forKey: Key.peakCount), 0), 9) }
+  static var peakCount: Int { min(max(defaults.integer(forKey: Key.peakCount), 0), PeakHold.mostPeaks) }
 
   /// How long the peak hold can keep a level, in seconds (0: until cleared), for the menu and Settings: 10 seconds to
   /// 24 hours.

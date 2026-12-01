@@ -40,11 +40,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var lastGIFState = LastGIFState()
   private let pointerButton = ToolbarButton()
   private let penButton = ToolbarButton()
+  private let waterfallButton = ToolbarButton()
   private let peaksButton = ToolbarButton()
   /// Beside Peaks while the hold is on.
   private let clearPeaksButton = ToolbarButton()
   /// The peak hold, while it's on: fed each frame by the session.
-  private let peakHold = PeakHold()
+  /// The window's hold, which passes over pictures with the analyzer's markers on them (their readouts aren't levels).
+  private let peakHold: PeakHold = {
+    let hold = PeakHold()
+    hold.passesOverMarkers = true
+    return hold
+  }()
   /// Every peak since the app started, listed beside the screen when Settings shows peaks so.
   private let peakList = PeakList()
   private lazy var listView: NSHostingView<PeakListView> = {
@@ -140,6 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     setUpToolbarButton(recordButton, "Record", symbol: "record.circle", action: #selector(toggleRecording(_:)))
     setUpToolbarButton(pointerButton, "Pointer", symbol: "cursorarrow.rays", action: #selector(togglePointer(_:)))
     setUpToolbarButton(penButton, "Pen", symbol: "pencil.tip", action: #selector(togglePen(_:)))
+    setUpToolbarButton(waterfallButton, "Waterfall", symbol: "water.waves", action: #selector(toggleWaterfall(_:)))
     setUpToolbarButton(peaksButton, "Peaks", symbol: "chart.xyaxis.line", action: #selector(showPeaksMenu(_:)))
     peaksButton.menuOnPress = Self.peaksMenu()
     peaksButton.setAccessibilityRole(.popUpButton)
@@ -154,7 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       let moment = frame ?? Date()
       DispatchQueue.main.async { self?.peaksChanged(state, at: moment) }
     }
-    for button in [pointerButton, penButton] {
+    for button in [pointerButton, penButton, waterfallButton] {
       button.setButtonType(.pushOnPushOff)
       button.imagePosition = .imageOnly
       button.setAccessibilityLabel(button.title)
@@ -224,14 +231,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     view.claimsPress = { [weak self] x, y in self?.opensFrequencyKeypad(x, y) ?? false }
     view.onClaimedClick = { [weak self] in self?.bands.chooseSpan(nil) }  // its Set locked while a program holds
     // What covers the analyzer's graph in each picture (its keypad, a menu), for the peak hold not to be drawn over it.
-    _ = session.onFrame { [weak self] snapshot, _ in
+    _ = session.onFrame { [weak self] snapshot, time in
       let cover = ScreenState.of(snapshot)
+      let waterfall = Waterfall.on(snapshot)
       // Beside the analyzer's menu too, where the graph still shows (and the app's hold is drawn); not under a keypad.
       let markers = !cover.isKeypad && AnalyzerMarkers.shown(on: snapshot, menuOpen: cover == .menu)
       let ultra = snapshot.width == 480 && snapshot.height == 320  // where markers are told for sure
       DispatchQueue.main.async {
         guard let self else { return }
         self.view.cover = cover
+        self.waterfallSeen(waterfall, at: time)
         // The analyzer's own markers count only where the app can turn them off (a tinySA Ultra on USB, a feeder that
         // follows the window's choice or lends the analyzer): elsewhere the Peaks menu would go back and forth. The
         // app's peaks step aside while they show all the same (`markersInTheWay`), on a tinySA Ultra's screen where it
@@ -823,6 +832,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     view.controllable = status.controllable && Preferences.controlEnabled
     view.inkSeconds = TimeInterval(Preferences.inkSeconds)
     updatePeakHold()
+    followMarkersSettings()
     // For a feeder that follows it: the analyzer's markers only when they're chosen, so they never show with the
     // app's peaks (written when it changes).
     FeedMarkers.want(Preferences.analyzerMarkers)
@@ -851,12 +861,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    [.flexibleSpace, .pointer, .pen, .peaks, .clearPeaks, .band, .record, .lastGIF] + NSToolbarItem.Identifier.gaps
+    [.flexibleSpace, .pointer, .pen, .waterfall, .peaks, .clearPeaks, .band, .record, .lastGIF]
+      + NSToolbarItem.Identifier.gaps
   }
 
   func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
     let gaps = NSToolbarItem.Identifier.gaps
-    return [.flexibleSpace, .pointer, gaps[0], .pen, gaps[1], .peaks, gaps[2], .band, gaps[3], .record]
+    return [
+      .flexibleSpace, .pointer, gaps[0], .pen, gaps[6], .waterfall, gaps[1], .peaks, gaps[2], .band, gaps[3], .record,
+    ]
   }
 
   func toolbar(
@@ -879,6 +892,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       item.label = "Pen"
       item.view = penButton
       item.menuFormRepresentation = menuForm("Pen", #selector(togglePen(_:)))
+      item.visibilityPriority = .low
+    case .waterfall:
+      item.label = "Waterfall"
+      item.view = waterfallButton
+      item.menuFormRepresentation = menuForm("Waterfall", #selector(toggleWaterfall(_:)))
       item.visibilityPriority = .low
     case .peaks:
       item.label = "Peaks"
@@ -1145,9 +1163,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     Preferences.analyzerMarkers = true
     FeedMarkers.want(true)
     guard status.feederMarkers == nil else { return }
-    session.send(AnalyzerMarkers.on(max(Preferences.peakCount, 1))) { [weak self] result in
+    // Trace 3 holds the markers' peaks unless it's on at the analyzer already (someone's own), or held for them before.
+    session.send(["trace"]) { [weak self] listed in
       DispatchQueue.main.async {
-        guard let self, case let .failure(error) = result else { return }
+        guard let self, self.markersRequest == request, Preferences.analyzerMarkers else { return }
+        let reply = (try? listed.get())?.joined(separator: "\n") ?? ""
+        let holding = Preferences.markersHoldTrace || !AnalyzerMarkers.traceOn(AnalyzerMarkers.holdTrace, in: reply)
+        self.turnOnOwnMarkers(holding: holding, request: request, peaksBefore: peaksBefore)
+      }
+    }
+  }
+
+  /// The analyzer's markers on, on as many of its highest peaks as Settings labels (eight at most): held on trace 3,
+  /// started over every Peak hold time, or (`holding` false: the trace in use) following the live trace.
+  private func turnOnOwnMarkers(holding: Bool, request: Int, peaksBefore: Bool) {
+    let count = max(Preferences.peakCount, 1)
+    markersSent = (count, holding)
+    session.send(AnalyzerMarkers.on(count, holding: holding)) { [weak self] result in
+      DispatchQueue.main.async {
+        guard let self else { return }
+        guard case let .failure(error) = result else {
+          guard self.markersRequest == request, Preferences.analyzerMarkers else { return }
+          Preferences.markersHoldTrace = holding
+          self.scheduleMarkersStartOver()
+          self.updatePeakHold()  // Clear Peaks for the held trace
+          if !holding {
+            self.view.flash("Trace 3 is on at the tinySA, so its markers follow the live trace: nothing held")
+          } else if count > AnalyzerMarkers.count {
+            self.view.flash("The tinySA has \(AnalyzerMarkers.count) markers: they mark its 8 highest peaks")
+          }
+          return
+        }
         self.view.flash("The tinySA's markers couldn't be turned on: \(error)")
         // Not on: the menu mustn't say they are, with nothing showing. The app's peaks as they were, unless another
         // choice came meanwhile (even this same one again).
@@ -1157,6 +1203,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         FeedMarkers.want(false)
       }
     }
+  }
+
+  /// The count and hold the analyzer's markers were last turned on with: sent again when Settings changes the count.
+  private var markersSent: (count: Int, holding: Bool)?
+  /// The Peak hold time the held trace is started over at.
+  private var markersPeriod: Int?
+
+  /// The analyzer's markers as Settings has them while they're on (over USB): on as many peaks as it labels, sent again
+  /// when that changes; their held trace started over at its Peak hold time.
+  private func followMarkersSettings() {
+    guard Preferences.analyzerMarkers, status.feederMarkers == nil else {
+      if markersPeriod != nil {
+        markersPeriod = nil
+        markersStartOver?.invalidate()
+        markersStartOver = nil
+      }
+      return
+    }
+    let count = max(Preferences.peakCount, 1)
+    if let sent = markersSent {
+      if sent.count != count, programLock == nil, status.settable {
+        markersSent = (count, sent.holding)
+        session.send(AnalyzerMarkers.on(count, holding: sent.holding)) { _ in }
+        if count > AnalyzerMarkers.count {
+          view.flash("The tinySA has \(AnalyzerMarkers.count) markers: they mark its 8 highest peaks")
+        }
+      }
+    } else {
+      markersSent = (count, Preferences.markersHoldTrace)  // on from before this launch, as Settings had them
+    }
+    if markersPeriod != Preferences.peakWindowSeconds {
+      markersPeriod = Preferences.peakWindowSeconds
+      scheduleMarkersStartOver()
+    }
+  }
+  /// Starts the analyzer's held trace over every Peak hold time, while its markers hold their peaks on it.
+  private var markersStartOver: Timer?
+
+  /// The held trace started over every Peak hold time (none for Until Cleared), while the analyzer's markers are on
+  /// and hold their peaks on it.
+  private func scheduleMarkersStartOver() {
+    markersStartOver?.invalidate()
+    markersStartOver = nil
+    let period = Preferences.peakWindowSeconds
+    markersPeriod = period
+    guard Preferences.analyzerMarkers, Preferences.markersHoldTrace, status.feederMarkers == nil, period > 0 else {
+      return
+    }
+    let timer = Timer(timeInterval: TimeInterval(period), repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated { self?.startMarkersHoldOver() }
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    markersStartOver = timer
+  }
+
+  /// The analyzer's held trace started over (Peak hold time, or Clear Peaks): its markers on the peaks since. Not while
+  /// a program holds the analyzer, nor where the app can't set it.
+  private func startMarkersHoldOver() {
+    guard Preferences.analyzerMarkers, Preferences.markersHoldTrace, programLock == nil, status.settable,
+      status.feederMarkers == nil
+    else { return }
+    session.send(AnalyzerMarkers.startOver) { _ in }
   }
 
   /// The analyzer's markers off: the app's peaks, or none, in their place. A moment's grace, as its next pictures may
@@ -1198,9 +1306,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func sendMarkersOff() {
     let request = markersRequest
     markersOffUntil = markersGoneBy.addingTimeInterval(MarkersWait.longest)
-    session.send(AnalyzerMarkers.off) { [weak self] result in
+    let holding = Preferences.markersHoldTrace
+    markersStartOver?.invalidate()
+    markersStartOver = nil
+    markersSent = nil
+    session.send(AnalyzerMarkers.off(holding: holding)) { [weak self] result in
       DispatchQueue.main.async {
         guard let self else { return }
+        if case .success = result, holding, !Preferences.analyzerMarkers { Preferences.markersHoldTrace = false }
         if case let .failure(error) = result {
           if case .unavailable = error, self.markersRequest == request, !Preferences.analyzerMarkers,
             self.markersOffTries < 3, self.status.feeder == nil || self.status.lends
@@ -1336,7 +1449,89 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   @objc func clearPeakHold(_ sender: Any?) {
+    // With the analyzer's markers holding their peaks on its trace 3, that trace starts over.
+    if Preferences.analyzerMarkers, Preferences.markersHoldTrace { return startMarkersHoldOver() }
     peakHold.reset()
+  }
+
+  // MARK: The analyzer's waterfall
+
+  /// The waterfall as the latest picture of the graph whole showed it (nil before one, or on another analyzer's screen).
+  private var waterfall: Waterfall?
+  /// The waterfall asked on or off with its button, until a picture shows it so: each press of the analyzer's own menu
+  /// item the next size, off after the biggest. When it was asked, the presses sent and when the last was done.
+  private var waterfallWanted: (on: Bool, since: Date, presses: Int, pressedAt: Date?)?
+  private var waterfallPressing = false
+
+  /// The analyzer's waterfall can be turned on and off from here: a tinySA Ultra's screen over USB, the analyzer the
+  /// app's (not a program's, nor a feeder's).
+  private var waterfallAvailable: Bool {
+    waterfall != nil && status.feeder == nil && status.settable && programLock == nil
+      && status.instrument != .nanoVNA
+  }
+
+  @objc func toggleWaterfall(_ sender: Any?) {
+    guard waterfallAvailable, let waterfall else {
+      NSSound.beep()
+      if let programLock { view.flash(programLock) }
+      updateWaterfallButton()
+      return
+    }
+    waterfallWanted = (waterfall == .off, Date(), 0, nil)
+    pressWaterfall()
+    updateWaterfallButton()
+  }
+
+  /// A picture with the graph whole: its waterfall, and the next press where the one asked for isn't there yet (once a
+  /// picture drawn after the last press shows it hasn't come), four at most, ten seconds at most.
+  private func waterfallSeen(_ seen: Waterfall?, at time: Date) {
+    if let seen { waterfall = seen }
+    guard let wanted = waterfallWanted else { return updateWaterfallButton() }
+    if let seen, (seen != .off) == wanted.on {
+      waterfallWanted = nil
+      return updateWaterfallButton()
+    }
+    guard !waterfallPressing, let pressedAt = wanted.pressedAt, time > pressedAt.addingTimeInterval(0.3), seen != nil
+    else { return }
+    guard wanted.presses < 4, Date().timeIntervalSince(wanted.since) < 10, waterfallAvailable else {
+      waterfallWanted = nil
+      view.flash("The tinySA's waterfall didn't change: DISPLAY › WATERFALL at the analyzer turns it on and off")
+      return updateWaterfallButton()
+    }
+    pressWaterfall()
+  }
+
+  /// DISPLAY › WATERFALL pressed once at the analyzer, as a finger would.
+  private func pressWaterfall() {
+    guard var wanted = waterfallWanted else { return }
+    wanted.presses += 1
+    waterfallWanted = wanted
+    waterfallPressing = true
+    session.send(Waterfall.press) { [weak self] result in
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.waterfallPressing = false
+        if case let .failure(error) = result {
+          self.waterfallWanted = nil
+          self.view.flash("The tinySA's waterfall couldn't be changed: \(error)")
+        } else {
+          self.waterfallWanted?.pressedAt = Date()
+        }
+        self.updateWaterfallButton()
+      }
+    }
+  }
+
+  /// Pressed in while the waterfall is on (or asked on); dimmed where it can't be changed from here.
+  private func updateWaterfallButton() {
+    let on = waterfallWanted?.on ?? (waterfall.map { $0 != .off } ?? false)
+    waterfallButton.state = on ? .on : .off
+    waterfallButton.isEnabled = waterfallAvailable || waterfallWanted != nil
+    waterfallButton.toolTip =
+      "Waterfall: the analyzer's history of the band, under its graph: each sweep a line of colour, scrolling down, "
+      + "the strongest signals brightest. A click turns it on or off. On the tinySA: tap the screen for its menu, then "
+      + "DISPLAY › WATERFALL; each tap there the next size (small, big, biggest), then off."
+      + (waterfallAvailable ? "" : (programLock.map { "\n\n" + $0 } ?? ""))
   }
 
   /// View › Hold Peaks For: the item's tag is the seconds (0: until cleared).
@@ -1348,11 +1543,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func updatePeakHold() {
     let on = Preferences.peakHold
     peaksButton.state = on ? .on : .off
-    showClearPeaks(on)
+    showClearPeaks(on || (Preferences.analyzerMarkers && Preferences.markersHoldTrace))
     view.peakColor = Preferences.peakColor.color
     view.peakReadouts = Preferences.peakDisplay.window
     showList(on && Preferences.peakDisplay == .list)
     view.peakLabelColor = Preferences.peakLabelColor.color
+    view.peakTimes24 = Preferences.peakTimes24
+    if peakList.hours24 != Preferences.peakTimes24 { peakList.hours24 = Preferences.peakTimes24 }
     let settings = (Preferences.peakWindow, Preferences.peakCount)
     if peakSettings.map({ $0.0 != settings.0 || $0.1 != settings.1 }) ?? true {
       peakSettings = settings
@@ -1618,15 +1815,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 extension NSToolbarItem.Identifier {
   static let pointer = NSToolbarItem.Identifier("pointer")
   static let pen = NSToolbarItem.Identifier("pen")
+  /// The analyzer's waterfall on or off.
+  static let waterfall = NSToolbarItem.Identifier("waterfall")
   static let peaks = NSToolbarItem.Identifier("peaks")
   static let band = NSToolbarItem.Identifier("band")
   static let record = NSToolbarItem.Identifier("record")
   static let lastGIF = NSToolbarItem.Identifier("lastGIF")
-  /// The room between the buttons, and before the link to the last GIF.
   /// Clear Peaks, beside Peaks while the hold is on.
   static let clearPeaks = NSToolbarItem.Identifier("clearPeaks")
-  /// The room between the buttons: before the link to the last GIF the fifth, before Clear Peaks the sixth.
-  static let gaps = (1...6).map { NSToolbarItem.Identifier("gap\($0)") }
+  /// The room between the buttons: before the link to the last GIF the fifth, before Clear Peaks the sixth, before the
+  /// waterfall's the seventh.
+  static let gaps = (1...7).map { NSToolbarItem.Identifier("gap\($0)") }
 }
 
 /// What the toolbar's link to the last GIF shows: nothing before the first GIF, the words of a GIF in the making
@@ -1989,7 +2188,8 @@ final class LinkButton: NSButton {
       session.drainFrames()
       guard let clip = session.recorder.recent() else { return (0, 0, []) }
       let window = Preferences.peakWindow
-      let replayed = clip.peaksReplayed(window: window, fresh: false, count: Preferences.peakCount)
+      let replayed = clip.peaksReplayed(
+        window: window, fresh: false, count: Preferences.peakCount, passingOverMarkers: true)
       var frames = 0
       var together = 0
       var which: [String] = []
