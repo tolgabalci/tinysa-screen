@@ -203,7 +203,7 @@ public final class SetupKeeper: @unchecked Sendable {
     let before = differences
     // The signal generator first: leaving it sets the analyzer's defaults, so it's read again after.
     if differences.contains(where: { $0.item == .analyzer }) {
-      guard case .success = send(["mode input"]) else { return Outcome(left: before, failure: "The tinySA didn't answer") }
+      if case .failure(let error) = send(["mode input"]) { return failed(error, left: before) }
       Thread.sleep(forTimeInterval: 1)
       guard let after = read(pictureSince: Date(), wait: 4) else {
         return Outcome(left: before, failure: "The tinySA didn't answer")
@@ -218,7 +218,7 @@ public final class SetupKeeper: @unchecked Sendable {
     Self.log.notice(
       "setup: \(items.map(\.rawValue).sorted().joined(separator: " "), privacy: .public): sending \(commands.joined(separator: "; "), privacy: .public)\(differences.contains { $0.item == .waterfall } ? " and the waterfall" : "", privacy: .public)")
     if !commands.isEmpty {
-      guard case .success = send(commands) else { return Outcome(left: before, failure: "The tinySA didn't answer") }
+      if case .failure(let error) = send(commands) { return failed(error, left: before) }
       followed(commands, ours: true)  // what they did, known without reading
     }
     // The waterfall: pressed to small, but not while paused (the button is SINGLE SWEEP then).
@@ -270,18 +270,17 @@ public final class SetupKeeper: @unchecked Sendable {
     lock.locked { current.waterfall = seen }
   }
 
-  /// Commands sent with the live screen paused for a moment, waited for.
+  /// A set-up that didn't go through, with the reason ("The tinySA was busy for 30 seconds: try again"): some of its
+  /// commands may have gone, so what's known is read again before it's trusted.
+  private func failed(_ error: AnalyzerError, left: [AnalyzerSetup.Difference]) -> Outcome {
+    mayHaveChanged()
+    return Outcome(left: left, failure: error.description)
+  }
+
+  /// Commands sent with the live screen paused for a moment, waited for; taken back if they haven't started within
+  /// 30 s (they never go later, unasked).
   private func send(_ commands: [String]) -> Result<[String], AnalyzerError> {
-    let done = DispatchSemaphore(value: 0)
-    let box = LockedValue<Result<[String], AnalyzerError>?>(nil)
-    session.send(commands) { result in
-      box.value = result
-      done.signal()
-    }
-    guard done.wait(timeout: .now() + 30) == .success, let result = box.value else {
-      return .failure(.failed("The tinySA didn't answer in time"))
-    }
-    return result
+    session.send(commands, timeout: 30)
   }
 
   /// The `nth` picture drawn at `since` or later: the live screen's, waited for up to `wait` seconds; else one

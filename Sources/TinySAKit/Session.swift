@@ -312,6 +312,34 @@ public final class Session {
     lock.locked { jobs.append((UUID(), .commands(commands, done))) }
   }
 
+  /// `send`, waiting for the replies (not on the main thread). Commands that haven't started within `timeout` are taken
+  /// back, so they never go later unasked (a set-up said to have failed doesn't happen after all); started, they're
+  /// waited for.
+  public func send(_ commands: [String], timeout: TimeInterval) -> Result<[String], AnalyzerError> {
+    let finished = DispatchSemaphore(value: 0)
+    let result = LockedValue<Result<[String], AnalyzerError>?>(nil)
+    let id = UUID()
+    lock.locked {
+      jobs.append(
+        (
+          id,
+          .commands(commands) { outcome in
+            result.value = outcome
+            finished.signal()
+          }
+        ))
+    }
+    if finished.wait(timeout: .now() + timeout) == .success, let outcome = result.value { return outcome }
+    let takenBack = lock.locked { () -> Bool in
+      guard let i = jobs.firstIndex(where: { $0.id == id }) else { return false }
+      jobs.remove(at: i)
+      return true
+    }
+    if takenBack { return .failure(.failed("The tinySA was busy for \(Int(timeout)) seconds: try again")) }
+    _ = finished.wait(timeout: .now() + 30)
+    return result.value ?? .failure(.failed("The tinySA didn't answer in time"))
+  }
+
   /// Console commands from another program (`AnalyzerConsole`), sent one after another as the live screen allows,
   /// each with its own time limit, stopping at one the analyzer refuses; waiting for them (not on the main thread). Work
   /// that hasn't started within `timeout` is taken back; started, it's waited for. While a program feeds the pictures,
