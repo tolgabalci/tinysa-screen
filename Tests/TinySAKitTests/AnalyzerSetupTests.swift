@@ -131,6 +131,15 @@ final class AnalyzerSetupTests: XCTestCase {
         "Trace 1 is off", "Trace 2 is off", "Trace 4 is in Table", "The waterfall is off", "MEASURE OIP3 is on",
         "Markers 1 and 2 are on", "A trigger is armed (TRIGGER isn't AUTO)",
       ])
+    // The recommended waterfall is the small one: the bigger ones differ too.
+    var bigger = state
+    bigger.waterfall = .big
+    XCTAssertTrue(AnalyzerSetup.differences(bigger, items: [.waterfall]).map(\.now).contains("The waterfall is big"))
+    bigger.waterfall = .biggest
+    XCTAssertTrue(
+      AnalyzerSetup.differences(bigger, items: [.waterfall]).map(\.now).contains("The waterfall is at its biggest"))
+    bigger.waterfall = .small
+    XCTAssertFalse(AnalyzerSetup.differences(bigger, items: [.waterfall]).contains { $0.item == .waterfall })
     // Only Trace 1 when nothing is chosen in Settings.
     XCTAssertEqual(AnalyzerSetup.differences(state, items: []).map(\.item), [.trace1])
     // The analyzer's own markers chosen: their markers are as they should be.

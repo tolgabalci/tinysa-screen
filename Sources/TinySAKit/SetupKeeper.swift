@@ -177,10 +177,10 @@ public final class SetupKeeper: @unchecked Sendable {
       guard case .success = send(commands) else { return Outcome(left: before, failure: "The tinySA didn't answer") }
       followed(commands)
     }
-    // The waterfall: pressed on, but not while paused (the button is SINGLE SWEEP then).
-    if differences.contains(where: { $0.item == .waterfall }) {
+    // The waterfall: pressed to small, but not while paused (the button is SINGLE SWEEP then).
+    if differences.contains(where: { $0.item == .waterfall }), let waterfall = state.waterfall {
       let paused = differences.contains { $0.item == .sweeping } ? false : state.paused == true
-      if !paused { pressWaterfallOn() }
+      if !paused { pressWaterfallToSmall(from: waterfall) }
     }
     guard !differences.isEmpty || unfreeze else { return Outcome() }
     // Not read again: taken as done (the traces followed from the commands).
@@ -204,19 +204,20 @@ public final class SetupKeeper: @unchecked Sendable {
     return Outcome(fixed: before.filter { !leftItems.contains($0.item) }, left: left)
   }
 
-  /// DISPLAY › WATERFALL pressed until the waterfall shows: four presses at most, each judged from a picture drawn
-  /// after it.
-  private func pressWaterfallOn() {
-    for _ in 0..<4 {
-      let pressed = Date()
+  /// DISPLAY › WATERFALL pressed until the waterfall is small, the size recommended (each press the next size: off,
+  /// small, big, biggest, then off again): four presses at most, each judged from the second picture drawn after it
+  /// went. A picture drawn sooner can be from before it, and pressing again on one went a size too far (small to
+  /// big).
+  private func pressWaterfallToSmall(from start: Waterfall) {
+    var seen = start
+    for _ in 0..<4 where seen != .small {
       guard case .success = send(Waterfall.press) else { return }
-      guard let screen = picture(since: pressed.addingTimeInterval(0.2), nth: 1, wait: 4), let seen = Waterfall.on(screen)
+      let went = Date()
+      guard let screen = picture(since: went.addingTimeInterval(0.1), nth: 2, wait: 6), let now = Waterfall.on(screen)
       else { return }
-      if seen != .off {
-        lock.locked { current.waterfall = seen }
-        return
-      }
+      seen = now
     }
+    lock.locked { current.waterfall = seen }
   }
 
   /// Commands sent with the live screen paused for a moment, waited for.

@@ -111,7 +111,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   analyzer, the peaks go off with a note and **Make Trace 1 Live**, and come back when it's live again; choosing peaks
   while it isn't asks to make it live.
 - **Reset** in the title bar sets the tinySA up as recommended, only what differs: Trace 2 in Max Decay, Traces 3 and
-  4 off, the waterfall on, no MEASURE, no markers, sweeping (not paused, TRIGGER on AUTO), the spectrum analyzer, levels
+  4 off, the small waterfall, no MEASURE, no markers, sweeping (not paused, TRIGGER on AUTO), the spectrum analyzer, levels
   in dBm, a span (not zero span), the reference level on AUTO. Trace 1 with SUBTRACT counts as not live. Settings ›
   Recommended Setup chooses which. The first time the tinySA is found each launch, what differs is
   listed and set up if you choose Set Up (or not asked again).

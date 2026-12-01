@@ -299,7 +299,7 @@ With `--json`, one line of JSON, the same as the control socket's reply:
 | `frames`, `images` | Frames of the screen in the GIF (one a picture), and images in the file (frames, and the time ticking on). |
 | `source` | Where the picture came from: the analyzer and its firmware, or the feeding program. |
 | `notes` | What a viewer should know: the span it swept, the picture stopping and coming back, with times. |
-| `setUp` | What was set up first, as recommended ("Trace 2: Max Decay", "Waterfall: On"): given when something was. |
+| `setUp` | What was set up first, as recommended ("Trace 2: Max Decay", "Waterfall: Small"): given when something was. |
 | `peaks`, `from`, `clears`, `holdSeconds`, `resolution`, `unread` | The peaks it held, and how ([Peaks](#peaks)). |
 | `framesLetGo` | Pictures a recording or `capture` let go over its seconds, the Mac far behind (40 waiting to be stored): its GIF skips them. 0 when none. |
 | `labels` | How the screen's labels read, which give the peaks' frequencies and levels: `"read"`, `"reading"` (the Mac's text recognition still at them) or `"unreadable"` (a menu over them, say). Until they're read there's no `peaks` from the screen at all: the peaks are unknown, which isn't the same as none (`"peaks": []`). Peaks from the analyzer's own levels (`"from": "data"`) need no labels: a recording's are given while its `labels` are still `"reading"`. |

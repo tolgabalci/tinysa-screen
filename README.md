@@ -363,7 +363,7 @@ changing only what differs, and says what it changed. Settings › **Recommended
 | Trace 1 | Live, always: on, CALC OFF, not frozen, no SUBTRACT | TRACE › TRACE 1 › ENABLE, CALC › OFF |
 | Trace 2 | Max Decay | TRACE › TRACE 2 › CALC › MAX DECAY |
 | Traces 3 and 4 | Off, their calculation off | TRACE › TRACE 3 (4) |
-| Waterfall | On | DISPLAY › WATERFALL |
+| Waterfall | Small (each tap of WATERFALL the next size: small, big, biggest, off) | DISPLAY › WATERFALL |
 | MEASURE | Off | MEASURE › OFF |
 | Markers | Off (but for Peaks › The tinySA's Own Markers) | MARKER |
 | Sweeping | Not paused, TRIGGER on AUTO | PAUSE; TRIGGER |

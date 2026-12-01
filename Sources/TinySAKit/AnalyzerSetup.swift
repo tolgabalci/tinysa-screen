@@ -2,7 +2,7 @@ import Foundation
 
 /// The analyzer's set-up as tinySA Screen recommends it. Trace 1 is tinySA Screen's own: always live, its peaks
 /// follow it (and programs' `data 2` reads it). The rest is recommended, each item chosen in Settings: Trace 2 in Max
-/// Decay, Traces 3 and 4 off, the waterfall on, no MEASURE, no markers (but the analyzer's own markers as the Peaks
+/// Decay, Traces 3 and 4 off, the small waterfall, no MEASURE, no markers (but the analyzer's own markers as the Peaks
 /// menu's choice), sweeping (not paused, TRIGGER on AUTO), the spectrum analyzer (not the signal generator), levels in
 /// dBm. Read from the analyzer's console and its screen's left panel; put right with console commands, the waterfall
 /// with presses of DISPLAY › WATERFALL.
@@ -18,7 +18,7 @@ public enum AnalyzerSetup {
       case .trace2: return "Trace 2: Max Decay"
       case .trace3: return "Trace 3: Off"
       case .trace4: return "Trace 4: Off"
-      case .waterfall: return "Waterfall: On"
+      case .waterfall: return "Waterfall: Small"
       case .measure: return "MEASURE: Off"
       case .markers: return "Markers: Off"
       case .sweeping: return "Sweeping: On"
@@ -42,7 +42,9 @@ public enum AnalyzerSetup {
         return "Off, its calculation off (TRACE › TRACE 3). Left as it is while Peaks › The tinySA's Own Markers "
           + "hold their peaks on it"
       case .trace4: return "Off, its calculation off (TRACE › TRACE 4)"
-      case .waterfall: return "The history of the band under the graph (DISPLAY › WATERFALL)"
+      case .waterfall:
+        return "The history of the band under the graph, at its small size (DISPLAY › WATERFALL: each tap the next "
+          + "size, small, big, biggest, then off)"
       case .measure:
         return "No measurement running (MEASURE › OFF): measurements place markers and draw over the graph"
       case .markers:
@@ -296,7 +298,10 @@ public enum AnalyzerSetup {
           found.append(Difference(item: item, now: "Trace 1 shows another trace taken from it (TRACE › SUBTRACT)"))
         }
       case .waterfall:
-        if state.waterfall == .off { found.append(Difference(item: item, now: "The waterfall is off")) }
+        guard let waterfall = state.waterfall, waterfall != .small else { continue }
+        let now =
+          waterfall == .off ? "The waterfall is off" : waterfall == .big ? "The waterfall is big" : "The waterfall is at its biggest"
+        found.append(Difference(item: item, now: now))
       case .measure:
         if let name = state.panel?.measurement {
           found.append(Difference(item: item, now: "MEASURE \(name) is on"))
