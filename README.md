@@ -137,6 +137,7 @@ by hand, since it switches the analyzer's live screen off as it quits.
 | View › Keep the tinySA to Myself | | Programs' changes to the analyzer wait until you turn it off; what only looks at it goes on |
 | View › Pointer | ⌘L | A red dot follows the mouse over the picture ([Presenting](#presenting)) |
 | View › Pen | ⌘D | Draw on the picture; strokes fade after a few seconds |
+| View › Replay | ⌫ | The last minute kept, played in the window at up to 20×, then on to the live screen ([Replay](#replay)) |
 | Reset (title bar) | | Sets the tinySA up as recommended: what Settings › Recommended Setup checks, only what differs ([The tinySA's setup](#the-tinysas-setup)) |
 | Waterfall (title bar) | | The analyzer's waterfall on or off: on the tinySA, DISPLAY › WATERFALL ([The waterfall](#the-waterfall)) |
 | Trace 1 to Trace 4 (title bar), View › Traces | | Each of the analyzer's traces off, live, or held, decaying or averaged (TRACE › CALC); Trace 1 stays live |
@@ -222,6 +223,18 @@ Settings also chooses how many peaks to label (up to 20; past ten, the box lists
 the peaks' times are on a 24-hour clock (17:05:32). Screenshots show the peak hold while it's on, at twice the
 screen's size so it can be read, and GIFs show it where it was on while recording. `tinysa-screen peaks` gives the same
 peaks to scripts ([The command line](#the-command-line)).
+
+## Replay
+
+**Replay** in the title bar (⌫) plays back what you just missed, right in the window. tinySA Screen keeps the last
+minute of the screen in memory all the time (Settings › Recording › Keep in memory), and Replay plays it in the
+picture's place: "1 minute replay" in large letters as it starts, then each picture in turn at up to 20 times the speed
+it came at (a minute in about three seconds), the peaks as the window showed them then, and at the top how fast it
+plays and how far behind the live screen it is. It never plays faster than 20×, and where the Mac can't show the
+pictures that fast it plays them as fast as it can, leaving none out. As it reaches the end of the minute it goes on
+through the pictures that came while it played, so it catches up with the live screen without missing any, and the
+window is live again. ⌫ again, Esc or a click on the picture stops it there and goes back to the live screen. Nothing
+is saved: Record and Stop & Save make a GIF of the same minute.
 
 ## Recording GIFs
 

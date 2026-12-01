@@ -1116,8 +1116,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if let run = replayRun, let first = run.first, let last = run.last {
       let took = Date().timeIntervalSince(run.began)
       let covered = last.timeIntervalSince(first)
-      Self.replayLog.notice(
-        "replay of \(Int(run.seconds.rounded())) s kept: \(run.shown) frames, \(String(format: "%.1f", covered)) s of pictures in \(String(format: "%.2f", took)) s (\(String(format: "%.1f", covered / max(took, 0.001)))×), \(caughtUp ? "caught up with the live screen" : "stopped", privacy: .public)")
+      let line =
+        "replay of \(Int(run.seconds.rounded())) s kept: \(run.shown) frames, "
+        + String(format: "%.1f s of pictures in %.2f s (%.1f×), ", covered, took, covered / max(took, 0.001))
+        + (caughtUp ? "caught up with the live screen" : "stopped")
+      Self.replayLog.notice("\(line, privacy: .public)")
     }
     replayRun = nil
     view.showReplayBadge(nil)
