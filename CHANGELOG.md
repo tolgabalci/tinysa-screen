@@ -181,6 +181,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   took 10 to 13 s to close the browser. After each touch `escape` looks at the screen at once, and again until the
   touch has taken effect, never touching again before: a second X on the browser would land on the graph's stop
   frequency.
+- After the tinySA showed its SD card's file browser or its keyboard for a name, a screenshot or a capture waited 8 s
+  for a sweep's drawing to go with, until the app found the tinySA again: the browser's buttons and the keyboard's keys
+  were taken for the graph's grid, its first cell at the screen's left edge, where no sweep's drawing begins.
 - `tinysa-screen mcp` is an MCP server for AI agents: status, screenshots, the span, peaks, recordings, sweeps, and
   (when allowed) console commands and a hold, each through the app, the person first. A change waits 30 s at most
   while the person keeps the analyzer, then fails (`held`); a hold is let go at once when the person asks for the
