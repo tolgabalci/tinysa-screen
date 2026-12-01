@@ -74,7 +74,10 @@ public enum ScreenState: Equatable, Sendable {
   }
 
   /// A menu: its buttons, light with dark words, down the right edge (80 pixels of the Ultra's 480), where the graph
-  /// has its black margin and scale.
+  /// has its black margin and scale. Or a shorter menu of buttons in colours over the top half of that edge: the TRACE
+  /// menu's are each trace's colour (yellow, green, magenta, red) above a grey BACK, and its yellow one was taken for
+  /// the trace, its top held as peaks. A graph has a few percent of such colours there (its scale's words, a trace
+  /// reaching the top), a menu most of it: 88 % for the TRACE menu, 80 to 91 % for the grey ones.
   static func menuOpen(_ screen: Snapshot) -> Bool {
     let left = screen.width - screen.width / 6 + 4
     var light = 0
@@ -85,7 +88,23 @@ public enum ScreenState: Equatable, Sendable {
         if Self.light(screen, x, y) { light += 1 }
       }
     }
-    return count > 0 && Double(light) > 0.45 * Double(count)
+    if count > 0, Double(light) > 0.45 * Double(count) { return true }
+    var faces = 0
+    var top = 0
+    for y in stride(from: 4, to: screen.height / 2, by: 4) {
+      for x in stride(from: left, to: screen.width - 4, by: 4) {
+        top += 1
+        if Self.buttonFace(screen, x, y) { faces += 1 }
+      }
+    }
+    return top > 0 && Double(faces) > 0.6 * Double(top)
+  }
+
+  /// A menu button's face: light (a grey button, its words white), or a strong red or green (the TRACE menu's
+  /// yellow, green, magenta and red); not the black graph, nor the waterfall's blue.
+  static func buttonFace(_ screen: Snapshot, _ x: Int, _ y: Int) -> Bool {
+    let (r, g, b) = screen.rgb(x: x, y: y)
+    return (r > 150 && g > 150 && b > 150) || r > 200 || g > 200
   }
 }
 

@@ -35,6 +35,29 @@ final class ScreenStateTests: XCTestCase {
     }
   }
 
+  /// The TRACE menu (opened at the bench with `menu 5 1`): five buttons over the top half of the right edge, four in
+  /// the traces' colours, the first the live trace's yellow. Told for a menu, and the hold reads nothing under it:
+  /// its yellow button's top was held as peaks.
+  func testTheTraceMenuOfColouredButtons() throws {
+    let menu = try Fixture.screen("screen-menu-trace.png")
+    XCTAssertEqual(ScreenState.of(menu), .menu)
+    let menuLeft = PeakHold.menuLeft(menu)
+    // Under the menu, its yellow button's edge (rows 0 to 34) is no level: nothing held there, before the graph's
+    // scale is read again or after.
+    let hold = PeakHold()
+    hold.add(try Fixture.screen("screen-915.png"), at: Date(timeIntervalSinceReferenceDate: 1000))
+    let before = try XCTUnwrap(hold.state)
+    hold.add(menu, at: Date(timeIntervalSinceReferenceDate: 1001))
+    let after = try XCTUnwrap(hold.state)
+    for (i, row) in after.rows.enumerated() where after.graph.left + i >= menuLeft {
+      XCTAssertTrue(row == nil || row == before.rows[i], "column \(after.graph.left + i): \(String(describing: row))")
+    }
+    XCTAssertFalse(after.peaks.contains { $0.column >= menuLeft }, "no peak under the menu")
+    for name in ["screen-915.png", "screen-915-big.png", "screen-915-waterfall-biggest.png", "screen-2400.png"] {
+      XCTAssertEqual(ScreenState.of(try Fixture.screen(name)), .graph, "\(name): no menu")
+    }
+  }
+
   /// A menu down the right edge, over the graph: Escape taps the graph beside it.
   func testAMenuOverTheGraph() throws {
     let graph = try Fixture.screen("screen-915.png")
