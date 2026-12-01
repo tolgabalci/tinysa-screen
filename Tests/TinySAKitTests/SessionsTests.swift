@@ -116,12 +116,12 @@ final class SessionsTests: XCTestCase {
     XCTAssertEqual(
       TitleBar.subtitle(recordingFor: ["an agent"], using: [holder], keptByPerson: false),
       "record.py is using the tinySA · Recording for an agent")
-    XCTAssertEqual(TitleBar.subtitle(recordingFor: [], using: [], keptByPerson: true), "Kept to yourself: programs wait")
+    XCTAssertEqual(TitleBar.subtitle(recordingFor: [], using: [], keptByPerson: true), "Keep the tinySA to Myself is on")
     let waiter = Sessions.Waiter(name: "record.py", why: .person, ticket: 1)
     let again = Sessions.Waiter(name: "record.py", why: .person, ticket: 2)
     XCTAssertEqual(
       TitleBar.subtitle(recordingFor: [], using: [], keptByPerson: true, waiting: [waiter, again]),
-      "record.py waiting (Keep the tinySA to Myself)")
+      "record.py waiting for you")
     XCTAssertEqual(
       TitleBar.subtitle(
         recordingFor: [], using: [], keptByPerson: false,
@@ -147,7 +147,7 @@ final class SessionsTests: XCTestCase {
     let other = automation.handle(ControlRequest(command: "send", lines: ["version"]))
     XCTAssertEqual(other.code, "busy")
     XCTAssertEqual(other.holder?.name, "record.py")
-    XCTAssertEqual(other.error, "record.py (process 8) holds the tinySA: step 3")
+    XCTAssertEqual(other.error, "record.py (process 8) is holding the tinySA for step 3.")
     var own = ControlRequest(command: "send", lines: ["version"])
     own.session = mine.id.uuidString
     XCTAssertEqual(automation.handle(own).code, "unavailable", "let through: no analyzer here")
@@ -195,7 +195,7 @@ final class SessionsTests: XCTestCase {
     let recordingReply = automation.handle(newcomer)
     XCTAssertEqual(recordingReply.code, "held")
     XCTAssertEqual(
-      recordingReply.error, "The person at tinySA Screen's window is recording: changes to the tinySA wait until it's done")
+      recordingReply.error, "The person using tinySA Screen is recording. Changes to the tinySA wait until the recording ends.")
     sessions.personRecordingSince = nil
     XCTAssertTrue(automation.handle(ControlRequest(command: "picture", sweeps: 1)).ok)
     _ = sessions.remove(before.id)
@@ -447,7 +447,7 @@ final class SessionsTests: XCTestCase {
     }
     var event = ControlReply(ok: true)
     event.event = "analyzer.back"
-    event.note = "The tinySA is back"
+    event.note = "The tinySA is back."
     event.seq = 3
     let sent = try object(event)
     XCTAssertNil(sent["ok"], "an event isn't a reply")
@@ -486,7 +486,7 @@ final class SessionsTests: XCTestCase {
     var watch = PictureWatch()
     let live = Status(source: "tinySA ULTRA+ ZS406 · v1.4-252", note: nil, why: "usb", controllable: true)
     XCTAssertNil(live.why, "no why while live")
-    let away = Status(source: "", note: "The tinySA went away. Plug it in again, or switch it on.", why: "usb", controllable: false)
+    let away = Status(source: "", note: "The tinySA was disconnected. Plug it in again, or switch it on.", why: "usb", controllable: false)
     XCTAssertNil(watch.event(Status(source: "", note: "Starting…", controllable: false)), "no picture yet: not gone")
     XCTAssertNil(watch.event(live), "the first picture: not back")
     let gone = try XCTUnwrap(watch.event(away))
@@ -502,7 +502,7 @@ final class SessionsTests: XCTestCase {
     XCTAssertEqual(back.source, live.source)
     XCTAssertEqual(back.sweep, SweepRange(start: 902_000_000, stop: 928_000_000))
     XCTAssertNil(watch.event(live))
-    let lent = Status(source: "", note: "The tinySA is lent to tinysa.py.", why: "lent", controllable: false)
+    let lent = Status(source: "", note: "tinysa.py is using the tinySA.", why: "lent", controllable: false)
     XCTAssertEqual(watch.event(lent)?.reason, "lent")
     XCTAssertNotNil(watch.event(live))
     XCTAssertEqual(watch.event(Status(source: "", note: "Something new", controllable: false))?.reason, "other")
@@ -623,7 +623,7 @@ final class SessionsTests: XCTestCase {
     sessions.personRecordingSince = Date()
     let recording = automation.events(for: first)
     XCTAssertEqual(recording.map(\.event), ["person.recording"])
-    XCTAssertTrue(recording.first?.note?.contains("goes on") == true, "made before it: its work is recorded")
+    XCTAssertTrue(recording.first?.note?.contains("still go through") == true, "made before it: its work is recorded")
     let later = automation.openLocalSession(name: "logger.py", pid: 2, purpose: nil, hold: false)
     defer { automation.closeLocalSession(later) }
     sessions.personRecordingSince = nil
@@ -714,7 +714,7 @@ final class SessionsTests: XCTestCase {
     XCTAssertTrue(session.quiet)
     XCTAssertTrue(
       TitleBar.subtitle(recordingFor: [], using: automation.sessions.all, keptByPerson: false)
-        .contains("Live screen off for it"))
+        .contains("Live screen off"))
     var letGo = ControlRequest(command: "hold")
     letGo.session = holder
     letGo.hold = false

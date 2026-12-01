@@ -113,7 +113,12 @@ final class ToolbarButton: NSButton {
 
   override var intrinsicContentSize: NSSize {
     let size = super.intrinsicContentSize
-    return isBordered ? size : NSSize(width: size.width + 16, height: max(size.height, 28))
+    return isBordered ? size : NSSize(width: size.width + (snug ? 8 : 16), height: max(size.height, 28))
+  }
+
+  /// Less room either side of its words or picture: for the narrowest title bar.
+  var snug = false {
+    didSet { if snug != oldValue { invalidateIntrinsicContentSize() } }
   }
 
   // The outline around it shows it on, or pressed.
@@ -121,10 +126,25 @@ final class ToolbarButton: NSButton {
     didSet { superview?.needsDisplay = true }
   }
 
+  /// Drawn pressed until then at least, so that a quick click shows too.
+  private var pressedUntil = Date.distantPast
+  /// The outline shows it pressed: while the mouse is down on it, and a moment after.
+  var showsPressed: Bool { isHighlighted || Date() < pressedUntil }
+
   override func highlight(_ flag: Bool) {
     super.highlight(flag)
+    if flag { pressedUntil = Date().addingTimeInterval(Self.shortestPress) }
+    // Drawn now: while the button follows the mouse, AppKit draws nothing else in the window until it's let go.
     superview?.needsDisplay = true
+    superview?.displayIfNeeded()
+    let left = pressedUntil.timeIntervalSinceNow
+    if !flag, left > 0 {
+      DispatchQueue.main.asyncAfter(deadline: .now() + left) { [weak self] in self?.superview?.needsDisplay = true }
+    }
   }
+
+  /// How long a click shows pressed at least.
+  static let shortestPress: TimeInterval = 0.15
 
   /// A menu shown below the button as it's pressed, as a pop-up button shows its menu (Band's): its outline has the
   /// pop-up's chevron.
@@ -145,26 +165,46 @@ final class ToolbarButton: NSButton {
   }
 }
 
-/// A toolbar button with words, borderless, in an outline drawn here like macOS 13's toolbar border: filled while the
-/// button is on or pressed; with a chevron at its right for a button with a menu.
+/// A toolbar button with words, borderless, in an outline drawn here like macOS 13's toolbar border: lit while the
+/// mouse is over it, filled while the button is on, darker while it's pressed; with a chevron at its right for a button
+/// with a menu.
 final class OutlinedToolbarItem: NSView {
   let button: ToolbarButton
-  private let chevronWidth: CGFloat
+  private let hasMenu: Bool
+  private var trailing: NSLayoutConstraint?
+  /// The mouse is over it.
+  private(set) var hovering = false {
+    didSet { if hovering != oldValue { needsDisplay = true } }
+  }
 
   init(_ button: ToolbarButton) {
     self.button = button
-    chevronWidth = button.menuOnPress == nil ? 0 : 14
+    hasMenu = button.menuOnPress != nil
     super.init(frame: .zero)
     button.isBordered = false
     button.translatesAutoresizingMaskIntoConstraints = false
     addSubview(button)
+    let trailing = button.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -chevronWidth)
+    self.trailing = trailing
     NSLayoutConstraint.activate([
       button.leadingAnchor.constraint(equalTo: leadingAnchor),
-      button.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -chevronWidth),
+      trailing,
       button.topAnchor.constraint(equalTo: topAnchor),
       button.bottomAnchor.constraint(equalTo: bottomAnchor),
     ])
   }
+
+  /// The outline snug around the button, its chevron's room narrower too: for the narrowest title bar.
+  var snug = false {
+    didSet {
+      guard snug != oldValue else { return }
+      button.snug = snug
+      trailing?.constant = -chevronWidth
+      needsDisplay = true
+    }
+  }
+
+  private var chevronWidth: CGFloat { hasMenu ? (snug ? 10 : 14) : 0 }
 
   required init?(coder: NSCoder) { fatalError("not from a nib") }
 
@@ -175,13 +215,31 @@ final class OutlinedToolbarItem: NSView {
     button.mouseDown(with: event)
   }
 
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    trackingAreas.forEach(removeTrackingArea)
+    addTrackingArea(
+      NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+  }
+
+  override func mouseEntered(with event: NSEvent) { hovering = true }
+  override func mouseExited(with event: NSEvent) { hovering = false }
+
+  /// How full its outline is: pressed darkest, then on (lighter with the mouse over it), the mouse over it lightest.
+  var fill: CGFloat {
+    let lit = hovering && button.isEnabled
+    if button.showsPressed { return 0.28 }
+    if button.state == .on { return lit ? 0.19 : 0.14 }
+    return lit ? 0.08 : 0
+  }
+
   override func draw(_ dirtyRect: NSRect) {
     let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
-    if button.state == .on || button.isHighlighted {
-      NSColor.labelColor.withAlphaComponent(button.isHighlighted ? 0.2 : 0.14).setFill()
+    if fill > 0 {
+      NSColor.labelColor.withAlphaComponent(fill).setFill()
       outline.fill()
     }
-    NSColor.labelColor.withAlphaComponent(0.2).setStroke()
+    NSColor.labelColor.withAlphaComponent(hovering && button.isEnabled ? 0.32 : 0.2).setStroke()
     outline.lineWidth = 1
     outline.stroke()
     guard chevronWidth > 0,
@@ -190,7 +248,7 @@ final class OutlinedToolbarItem: NSView {
     else { return }
     let size = chevron.size
     let place = NSRect(
-      x: (bounds.maxX - chevronWidth - 4 + (chevronWidth - size.width) / 2).rounded(),
+      x: (bounds.maxX - chevronWidth - (snug ? 2 : 4) + (chevronWidth - size.width) / 2).rounded(),
       y: ((bounds.height - size.height) / 2).rounded(), width: size.width, height: size.height)
     tinted(chevron, ToolbarLook.ink(for: button, tint: nil)).draw(in: place)
   }

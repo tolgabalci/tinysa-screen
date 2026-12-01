@@ -293,7 +293,7 @@ def run(folder: str) -> None:
     waited = a.call('send', {'commands': ['sweep'], 'wait_seconds': 2})
     check('Keep: a change waits as long as asked, then held', 'held' in text(waited) and 1.5 < waited['took'] < 12,
           f'{waited["took"]:.1f} s: {text(waited)[:160]}')
-    check('Keep: said in the next result\'s notes', any('keeps the tinySA' in n for n in
+    check('Keep: said in the next result\'s notes', any('keeping the tinySA' in n for n in
                                                          structured(waited).get('notes') or []),
           str(structured(waited).get('notes')))
     kept = a.call('set_span', {'start': 905_000_000, 'stop': 925_000_000}, timeout=90)

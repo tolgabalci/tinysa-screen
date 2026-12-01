@@ -19,8 +19,9 @@ final class ScreenStateTests: XCTestCase {
     let keypad = try Fixture.screen("screen-keypad.png")
     XCTAssertEqual(ScreenState.of(keypad), .numberKeypad)
     XCTAssertTrue(ScreenState.of(keypad).isKeypad)
-    let tap = try XCTUnwrap(ScreenState.numberKeypad.escapeTap(on: keypad))
+    let tap = try XCTUnwrap(ScreenState.numberKeypad.escapeTouch(on: keypad))
     XCTAssertEqual([tap.x, tap.y], [300, 252])
+    XCTAssertFalse(tap.long)
   }
 
   /// Menus down the right edge, over the graph, as the analyzer drew them (the main menu, FREQUENCY, and SPEED, the
@@ -30,7 +31,7 @@ final class ScreenStateTests: XCTestCase {
       let menu = try Fixture.screen(name)
       XCTAssertEqual(ScreenState.of(menu), .menu, name)
       XCTAssertFalse(ScreenState.of(menu).isKeypad, name)
-      let tap = try XCTUnwrap(ScreenState.menu.escapeTap(on: menu))
+      let tap = try XCTUnwrap(ScreenState.menu.escapeTouch(on: menu))
       XCTAssertEqual([tap.x, tap.y], [120, 160], name)
     }
   }
@@ -70,32 +71,126 @@ final class ScreenStateTests: XCTestCase {
     }
     XCTAssertEqual(ScreenState.of(menu), .menu)
     XCTAssertFalse(ScreenState.of(menu).isKeypad)
-    let tap = try XCTUnwrap(ScreenState.menu.escapeTap(on: menu))
+    let tap = try XCTUnwrap(ScreenState.menu.escapeTouch(on: menu))
     XCTAssertEqual([tap.x, tap.y], [120, 160])
   }
 
-  /// A keypad without the number keypad's columns (a name being typed): Escape leaves it to the analyzer's own keys.
-  func testAnotherKeypad() {
+  /// A light screen that isn't one Escape knows: it touches nothing there.
+  func testALightScreenItDoesntKnow() {
     let keys = Self.screen { x, y in (x % 48 == 0 || y % 40 == 0) ? Self.dark : Self.light }
-    XCTAssertEqual(ScreenState.of(keys), .keypad)
-    XCTAssertNil(ScreenState.keypad.escapeTap(on: keys))
-    XCTAssertNil(ScreenState.graph.escapeTap(on: keys))
+    XCTAssertEqual(ScreenState.of(keys), .other)
+    XCTAssertTrue(ScreenState.of(keys).isKeypad, "taken to wait, as a keypad does")
+    XCTAssertNil(ScreenState.other.escapeTouch(on: keys))
+    XCTAssertNil(ScreenState.graph.escapeTouch(on: keys))
+  }
+
+  /// The SD card's file browser as the analyzer drew it at the bench (STORAGE › LOAD CAPTURE with a file, LOAD CMD
+  /// with none, and in DEL and REN modes): Escape taps its X, never a file. The analyzer sweeps meanwhile.
+  func testTheFileBrowser() throws {
+    for name in ["screen-browser.png", "screen-browser-empty.png", "screen-browser-del.png", "screen-browser-ren.png"] {
+      let browser = try Fixture.screen(name)
+      XCTAssertEqual(ScreenState.of(browser), .fileBrowser, name)
+      XCTAssertFalse(ScreenState.fileBrowser.isKeypad, name)
+      XCTAssertEqual(ScreenState.fileBrowser.peaksWidth(480), 0, name)
+      let tap = try XCTUnwrap(ScreenState.fileBrowser.escapeTouch(on: browser))
+      XCTAssertEqual([tap.x, tap.y], [460, 310], "\(name): the X")
+      XCTAssertFalse(tap.long, name)
+    }
+  }
+
+  /// The keyboard for a name (REN on a file, at the bench), with its name and once cleared: Escape holds ← to clear
+  /// the name, then presses it, and the keyboard closes with nothing changed.
+  func testTheNameKeyboard() throws {
+    for name in ["screen-name-keyboard.png", "screen-name-keyboard-empty.png"] {
+      let keyboard = try Fixture.screen(name)
+      XCTAssertEqual(ScreenState.of(keyboard), .nameKeyboard, name)
+      XCTAssertTrue(ScreenState.nameKeyboard.isKeypad, "\(name): no sweep while it's open")
+      let hold = try XCTUnwrap(ScreenState.nameKeyboard.escapeTouch(on: keyboard))
+      XCTAssertEqual([hold.x, hold.y], [408, 264], "\(name): ←")
+      XCTAssertTrue(hold.long, "\(name): held, to clear the name")
+      let press = try XCTUnwrap(ScreenState.nameKeyboard.escapeTouch(on: keyboard, cleared: true))
+      XCTAssertEqual([press.x, press.y], [408, 264])
+      XCTAssertFalse(press.long, "\(name): then pressed, to close it")
+    }
+    XCTAssertGreaterThan(ScreenState.longPress, 0.5, "longer than the firmware's 500 ms")
+  }
+
+  /// A file the browser couldn't show (0.bmp, at the bench): a box over a black screen, waiting for a touch. Escape
+  /// taps the middle third, which closes it; the analyzer doesn't sweep meanwhile.
+  func testAFileTheBrowserCouldntShow() throws {
+    let error = try Fixture.screen("screen-file-error.png")
+    XCTAssertEqual(ScreenState.of(error), .fileError)
+    XCTAssertTrue(ScreenState.fileError.isKeypad)
+    let tap = try XCTUnwrap(ScreenState.fileError.escapeTouch(on: error))
+    XCTAssertTrue((160..<320).contains(tap.x), "the middle third")
+    XCTAssertFalse(tap.long)
+  }
+
+  /// A form of large buttons (MODE, LEVEL CAL), drawn as the firmware draws one: black, buttons from x 30 to 449, 34
+  /// pixels a row. Escape never touches it (its buttons start calibrations), and it isn't taken for a menu.
+  func testAFormIsNeverTouched() {
+    let form = Self.screen { x, y in
+      let row = y / 35
+      guard row > 0, x >= 30, x < 450, y % 35 < 34 else { return Self.dark }  // the first row a title, black
+      if y % 35 == 0 || x == 30 || x == 449 { return Snapshot.pixel(r: 128, g: 128, b: 128) }
+      return (x > 40 && x < 120 && y % 35 > 12 && y % 35 < 24) ? Self.dark : Self.light  // the button's words
+    }
+    XCTAssertEqual(ScreenState.of(form), .form)
+    XCTAssertNil(ScreenState.form.escapeTouch(on: form))
+    XCTAssertFalse(ScreenState.menuOpen(form) && ScreenState.of(form) == .menu)
+  }
+
+  /// The touch calibration screen, drawn as the firmware draws it: black, a star in a corner, a line of small words.
+  /// Every touch there is stored as calibration: Escape leaves it alone.
+  func testTheTouchCalibrationScreenIsNeverTouched() {
+    let calibration = Self.screen { x, y in
+      let star = abs(x - 12) <= 4 && abs(y - 12) <= 4 && (x == 12 || y == 12 || abs(x - 12) == abs(y - 12))
+      let words = x >= 195 && x < 290 && y >= 156 && y < 163 && (x + y) % 3 == 0
+      return star || words ? Snapshot.pixel(r: 255, g: 255, b: 255) : Self.dark
+    }
+    let state = ScreenState.of(calibration)
+    XCTAssertNil(state.escapeTouch(on: calibration), "\(state)")
+  }
+
+  /// Every screen the analyzer drew for the tests before these: as they were (the graph, menus, the number keypad).
+  func testTheScreensBeforeAreAsThey() throws {
+    let graphs = [
+      "screen-915.png", "screen-915-big.png", "screen-433.png", "screen-915-burst.png", "screen-2400.png",
+      "screen-2400-later.png", "screen-915-no-waterfall.png", "screen-915-waterfall-biggest.png", "screen-armed.png",
+      "screen-paused.png", "screen-ref-auto.png", "screen-ref-manual.png", "screen-single.png", "screen-subtract.png",
+      "screen-measure-cp.png", "screen-measure-off.png", "screen-measure-oip3.png", "screen-measure-pass.png",
+      "screen-measure-snr.png",
+    ]
+    for name in graphs { XCTAssertEqual(ScreenState.of(try Fixture.screen(name)), .graph, name) }
+    for name in ["screen-menu.png", "screen-menu-frequency.png", "screen-menu-speed.png", "screen-menu-trace.png",
+      "screen-zero-span-menu.png"]
+    {
+      XCTAssertEqual(ScreenState.of(try Fixture.screen(name)), .menu, name)
+    }
+    XCTAssertEqual(ScreenState.of(try Fixture.screen("screen-keypad.png")), .numberKeypad)
   }
 }
 
-/// Where a touch on the frequencies under a tinySA Ultra's graph opens its keypad, as its firmware takes it: below the
-/// graph (its waterfall too), the start's side and the stop's, not the STOP/SPAN switch between them.
+/// The parts of the frequencies under a tinySA Ultra's graph, as its firmware takes touches there: below the graph (its
+/// waterfall too), the start's side, the switch between START/STOP and CENTER/SPAN, and the stop's side.
 final class FrequencyRowTests: XCTestCase {
-  func testTheKeypadsTouchesUnderTheGraph() throws {
+  func testThePartsOfTheRowUnderTheGraph() throws {
     for name in ["screen-915.png", "screen-915-big.png", "screen-2400.png"] {
       let screen = try Fixture.screen(name)
       let bottom = try XCTUnwrap(Graph.find(on: screen)?.bottom, name)
       XCTAssertTrue([310, 240, 180, 90].contains(bottom), "\(name): the graph ends at \(bottom)")
-      XCTAssertTrue(FrequencyRow.opensKeypad(x: 100, y: 315, graphBottom: bottom), "\(name): START")
-      XCTAssertTrue(FrequencyRow.opensKeypad(x: 440, y: 315, graphBottom: bottom), "\(name): the stop's value")
-      XCTAssertFalse(FrequencyRow.opensKeypad(x: 380, y: 315, graphBottom: bottom), "\(name): the STOP/SPAN switch")
-      XCTAssertFalse(FrequencyRow.opensKeypad(x: 20, y: 315, graphBottom: bottom), "\(name): the left panel")
-      XCTAssertFalse(FrequencyRow.opensKeypad(x: 100, y: bottom - 20, graphBottom: bottom), "\(name): the graph")
+      func part(_ x: Int, _ y: Int = 315) -> FrequencyRow.Part? { FrequencyRow.part(x: x, y: y, graphBottom: bottom) }
+      XCTAssertEqual(part(30), .start, "\(name): START, from the left panel's edge")
+      XCTAssertEqual(part(100), .start, "\(name): START")
+      XCTAssertEqual(part(309), .start, "\(name): the start's side to 310")
+      XCTAssertEqual(part(310), .labels, "\(name): the switch from 310")
+      XCTAssertEqual(part(380), .labels, "\(name): the word STOP")
+      XCTAssertEqual(part(409), .labels, "\(name): the switch to 410")
+      XCTAssertEqual(part(410), .stop, "\(name): the stop's side from 410")
+      XCTAssertEqual(part(440), .stop, "\(name): the stop's value")
+      XCTAssertEqual(part(100, bottom - 9), .start, "\(name): 10 rows above the graph's bottom")
+      XCTAssertNil(part(100, bottom - 10), "\(name): the graph")
+      XCTAssertNil(part(29), "\(name): the left panel")
     }
   }
 }

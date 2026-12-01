@@ -47,7 +47,7 @@ final class MCPServerTests: XCTestCase {
     XCTAssertEqual(MCPServer.problem(with: ["x": 1], for: tool("screenshot", in: all)), "x: screenshot doesn't take it")
     XCTAssertEqual(MCPServer.problem(with: [:], for: tool("record", in: all)), "seconds: needed")
     XCTAssertNotNil(MCPServer.problem(with: ["seconds": 0], for: tool("record", in: all)))
-    XCTAssertNotNil(MCPServer.problem(with: ["seconds": 301], for: tool("record", in: all)), "record caps at 300 s")
+    XCTAssertNil(MCPServer.problem(with: ["seconds": 3600], for: tool("record", in: all)), "record has no cap")
     XCTAssertNil(MCPServer.problem(with: ["seconds": 10, "caption": "step 2"], for: tool("record", in: all)))
     XCTAssertNotNil(MCPServer.problem(with: ["seconds": true], for: tool("record", in: all)), "a boolean isn't a number")
     XCTAssertNotNil(MCPServer.problem(with: ["sweeps": 21], for: tool("read_sweeps", in: all)), "20 sweeps at most")

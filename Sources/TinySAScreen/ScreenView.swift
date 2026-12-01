@@ -1,4 +1,5 @@
 import AppKit
+import AudioToolbox
 import TinySAKit
 
 /// The analyzer's screen, as large as the window allows with its pixels kept sharp, a note over its bottom when the
@@ -380,6 +381,29 @@ final class ScreenView: NSView {
     updateNote()
   }
 
+  /// A screenshot taken: the picture goes white for a moment and fades back, like a camera's flash (gentler with Reduce
+  /// Motion on).
+  func flashShutter() {
+    let flash = CALayer()
+    flash.backgroundColor = NSColor.white.cgColor
+    flash.frame = pictureRect.rect
+    flash.zPosition = Self.wordsOnTop + 10  // over everything on the picture
+    flash.opacity = 0
+    layer?.addSublayer(flash)
+    let fade = CABasicAnimation(keyPath: "opacity")
+    fade.fromValue = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.35 : 0.9
+    fade.toValue = 0
+    fade.duration = Self.shutterFade
+    fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+    CATransaction.begin()
+    CATransaction.setCompletionBlock { flash.removeFromSuperlayer() }
+    flash.add(fade, forKey: "shutter")
+    CATransaction.commit()
+  }
+
+  /// How long the flash takes to fade.
+  static let shutterFade: CFTimeInterval = 0.45
+
   /// A note for a moment (a screenshot saved; `seconds` for a longer one), unless the picture isn't live.
   func flash(_ note: String, for seconds: TimeInterval = 2.5) {
     flashNote = note
@@ -497,7 +521,7 @@ final class ScreenView: NSView {
   }
 
   /// A click on the picture taps the analyzer (or points, or draws) even while another window is the active one, as in
-  /// a remote screen viewer: shared in a call, the call's own window usually is. (View › Control the tinySA by Clicking
+  /// a remote screen viewer: shared in a call, the call's own window usually is. (View › Send Clicks to the tinySA
   /// turns taps off.)
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { controllable || tool != .none }
 
@@ -740,4 +764,30 @@ final class ScreenView: NSView {
 /// yet, faded to nothing, can't keep the pen or a tap from the picture under it.
 final class PassingView: NSView {
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// The Mac's own screenshot sound, the one ⌘⇧3 and ⌘⇧4 make, played as a sound effect: through the Mac's sound effects
+/// output at their volume, and not at all while System Settings › Sound › Play user interface sound effects is off.
+@MainActor
+enum Shutter {
+  static let file = URL(
+    fileURLWithPath: "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/"
+      + "Screen Capture.aif")
+  private static let sound: SystemSoundID? = {
+    var id: SystemSoundID = 0
+    guard FileManager.default.fileExists(atPath: file.path),
+      AudioServicesCreateSystemSoundID(file as CFURL, &id) == noErr
+    else { return nil }
+    return id
+  }()
+
+  /// Whether the Mac plays its interface's sounds (on unless turned off in System Settings › Sound).
+  static var effectsOn: Bool {
+    UserDefaults(suiteName: "com.apple.systemsound")?.object(forKey: "com.apple.sound.uiaudio.enabled") as? Bool ?? true
+  }
+
+  static func play() {
+    guard effectsOn, let sound else { return }
+    AudioServicesPlaySystemSound(sound)
+  }
 }

@@ -511,6 +511,47 @@ final class PeakHoldTests: XCTestCase {
     XCTAssertEqual(peaks.map(\.row), [40, 60])
   }
 
+  /// Peaks a label would show alike (the same megahertz and decibels) are one: a signal's two tips, or one that went on
+  /// for seconds, drifting a column or two. It's labeled once, at the tips' middle, from when it first showed there.
+  /// Different levels, or megahertz apart, stay apart; nothing is joined before the labels are read.
+  func testASignalsTipsAreOnePeakFromWhenItBegan() throws {
+    let graph = Graph(left: 30, right: 480, top: 0, bottom: 100, gridRows: [0, 40, 80])
+    // 902 to 928 MHz across the 450 columns (923 MHz at columns 384 to 401), 0.25 dB a row: row 28 is −57 dBm.
+    let scale = GraphScale(level0: -50, perRow: -0.25, start: 902_000_000, stop: 928_000_000)
+    let t0 = Date(timeIntervalSinceReferenceDate: 1_000_000)
+    func state(_ tips: [(column: Int, row: Int, at: TimeInterval)], scale: GraphScale? = scale) -> PeakHold.State {
+      var rows: [Int?] = Array(repeating: 80, count: 450)
+      var times: [Date?] = Array(repeating: t0, count: 450)
+      for column in 384...401 { rows[column - 30] = 70 }  // the burst around the tips, 10 dB below them
+      for tip in tips {
+        rows[tip.column - 30] = tip.row
+        times[tip.column - 30] = t0.addingTimeInterval(tip.at)
+      }
+      return PeakHold.State(graph: graph, rows: rows, times: times, scale: scale, peaks: [], since: t0, window: nil)
+    }
+    // Two tips in the same second: one peak, between them.
+    let same = PeakHold.peaks(in: state([(388, 28, 5), (396, 28, 5)]), count: 9)
+    XCTAssertEqual(same.map(\.column), [392])
+    XCTAssertEqual(same.first?.time, t0.addingTimeInterval(5))
+    XCTAssertEqual(same.first.flatMap(\.frequency).map { Int((Double($0) / 1e6).rounded()) }, 923)
+    // Tips seconds apart (it went on): one, from the first.
+    let later = PeakHold.peaks(in: state([(388, 28, 5), (396, 28, 9)]), count: 9)
+    XCTAssertEqual(later.map(\.column), [392])
+    XCTAssertEqual(later.first?.time, t0.addingTimeInterval(5))
+    // One tip, a column beside it reached the same level (to the decibel) first: from then.
+    var drifted = state([(396, 28, 9)])
+    drifted.rows[397 - 30] = 29
+    drifted.times[397 - 30] = t0.addingTimeInterval(2)
+    let one = PeakHold.peaks(in: drifted, count: 9)
+    XCTAssertEqual(one.map(\.column), [396])
+    XCTAssertEqual(one.first?.time, t0.addingTimeInterval(2))
+    // Another level, or megahertz apart: two.
+    XCTAssertEqual(PeakHold.peaks(in: state([(388, 28, 5), (396, 40, 5)]), count: 9).count, 2)
+    XCTAssertEqual(PeakHold.peaks(in: state([(388, 28, 5), (430, 28, 5)]), count: 9).count, 2)
+    // Labels not read: as they are.
+    XCTAssertEqual(PeakHold.peaks(in: state([(388, 28, 5), (396, 28, 5)], scale: nil), count: 9).count, 2)
+  }
+
   /// The peaks past those labeled, which a label mustn't seem to belong to: none a few columns from a labeled one (the
   /// hold keeps a peak's number while it moves a little).
   func testUnlabelledPeaksAreTheRest() throws {
@@ -785,6 +826,58 @@ final class PeakHoldTests: XCTestCase {
     XCTAssertEqual(hold.state?.rows, before)
     XCTAssertEqual(hold.state?.since, started)
     XCTAssertNotNil(hold.state?.scale)
+  }
+
+  /// The labels change with no menu over them (zero span, say), then the ones held before come back unread meanwhile
+  /// (Reset sets the span back): what came meanwhile was another layout's, so it doesn't join the hold. With a menu
+  /// over them it does: the span under the menu is the same.
+  func testWhatCameUnderOtherLabelsIsLetGoUnlessAMenuCoveredThem() throws {
+    let screen = try Fixture.screen("screen-915.png")
+    let graph = try XCTUnwrap(Graph.find(on: screen))
+    let high = 100  // a level the band never reaches, below the strip the analyzer writes marker readouts in
+    func other(menu: Bool) -> Snapshot {
+      var other = screen
+      let span = graph.labelRegions(screen)[1]
+      for y in span.minY..<min(span.maxY, other.height) {
+        for x in span.minX..<min(span.maxX, other.width) {
+          other.pixels[y * 480 + x] = Snapshot.pixel(r: 200, g: 200, b: 200)
+        }
+      }
+      for x in 100..<200 { other.pixels[high * 480 + x] = Snapshot.pixel(r: 255, g: 255, b: 0) }  // the live trace, high
+      if menu {
+        for y in 0..<320 {
+          for x in 400..<480 {
+            other.pixels[y * 480 + x] = (y % 29 > 20 && x % 7 < 3) ? ScreenStateTests.dark : ScreenStateTests.light
+          }
+        }
+      }
+      return other
+    }
+    XCTAssertEqual(ScreenState.of(other(menu: false)), .graph)
+    XCTAssertEqual(ScreenState.of(other(menu: true)), .menu)
+    for menu in [false, true] {
+      let hold = PeakHold()
+      let read = expectation(description: "labels read")
+      read.assertForOverFulfill = false
+      hold.onChange = { state, _ in
+        if state?.scale != nil { read.fulfill() }
+      }
+      hold.add(screen, at: Date())
+      wait(for: [read], timeout: labelsRead)
+      hold.onChange = nil
+      let before = try XCTUnwrap(hold.state?.rows)
+      hold.add(other(menu: menu), at: Date())  // the labels change, not read yet
+      XCTAssertEqual(hold.state?.rows[150 - graph.left], high, "menu \(menu): what comes meanwhile shows alone")
+      hold.add(screen, at: Date())  // and come back
+      let after = try XCTUnwrap(hold.state?.rows)
+      let column = 150 - graph.left
+      XCTAssertNotEqual(before[column], high)
+      if menu {
+        XCTAssertEqual(after[column], high, "under a menu: the same span, what came meanwhile kept")
+      } else {
+        XCTAssertEqual(after, before, "no menu: another layout's sweeps, let go")
+      }
+    }
   }
 
   /// The labels' fingerprint is theirs alone: the same span with another waterfall and other traces has the same one

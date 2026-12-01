@@ -6,7 +6,7 @@ import Foundation
 /// or by the app's own command (over USB, or through a lend), and aren't known off yet. Never for long without markers
 /// to see: a word late or lost doesn't hold the peaks back for good.
 public struct MarkersWait: Equatable, Sendable {
-  /// The analyzer's own markers are what's chosen (Peaks › The tinySA's Own Markers): nothing waits.
+  /// The analyzer's own markers are what's chosen (Peaks › tinySA Markers): nothing waits.
   public var markersChosen: Bool
   /// The latest picture shows the analyzer's markers (where they count: the app can turn them off, or a feeder that
   /// follows the choice does).

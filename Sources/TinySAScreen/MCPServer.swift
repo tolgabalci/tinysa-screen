@@ -40,7 +40,7 @@ final class MCPServer: @unchecked Sendable {
     let words = line.split(separator: " ")
     let word = words.first.map { String($0).lowercased() } ?? ""
     guard sendable.contains(word), !(readOnlyAlone.contains(word) && words.count > 1) else {
-      return "\"\(line)\" isn't among the commands this server passes on"
+      return "\"\(line)\" isn't one of the commands this server allows."
     }
     return nil
   }
@@ -97,7 +97,7 @@ final class MCPServer: @unchecked Sendable {
         limits.saveTo = URL(fileURLWithPath: CommandLineTool.absolute(folder))
       default:
         return CommandLineTool.fail(
-          "Unknown option \"\(arg)\": mcp takes --read-only, --allow-send, --allow-hold, --save-to DIR, --print-config")
+          "Unknown option \"\(arg)\". mcp takes --read-only, --allow-send, --allow-hold, --save-to DIR and --print-config.")
       }
     }
     if printConfig {
@@ -170,7 +170,7 @@ final class MCPServer: @unchecked Sendable {
     if !JSONSerialization.isValidJSONObject(message) {
       Self.log.error("A message couldn't be written as JSON: \(String(describing: message["id"] ?? message["method"] ?? ""), privacy: .public)")
       guard let id = message["id"] else { return }
-      message = ["jsonrpc": "2.0", "id": id, "error": ["code": -32603, "message": "tinySA Screen's reply couldn't be written as JSON"]]
+      message = ["jsonrpc": "2.0", "id": id, "error": ["code": -32603, "message": "Couldn't write tinySA Screen's reply as JSON."]]
     }
     guard let data = try? JSONSerialization.data(withJSONObject: message, options: [.withoutEscapingSlashes]) else { return }
     output.lock()
@@ -247,8 +247,8 @@ final class MCPServer: @unchecked Sendable {
         id ?? NSNull(),
         [
           "resources": [
-            ["uri": "tinysa://screen", "name": "screen", "title": "The tinySA's screen now", "mimeType": "image/png"],
-            ["uri": "tinysa://status", "name": "status", "title": "What tinySA Screen sees", "mimeType": "application/json"],
+            ["uri": "tinysa://screen", "name": "screen", "title": "Current tinySA screen", "mimeType": "image/png"],
+            ["uri": "tinysa://status", "name": "status", "title": "tinySA Screen status", "mimeType": "application/json"],
           ]
         ])
     case "resources/read":
@@ -273,7 +273,7 @@ final class MCPServer: @unchecked Sendable {
       request.peaks = true
       let answer = ask(request, cancelled: { false })
       guard answer.ok, let png = try? Data(contentsOf: file) else {
-        fail(id, -32603, answer.error ?? "The screen couldn't be read")
+        fail(id, -32603, answer.error ?? "Couldn't read the screen.")
         return
       }
       reply(id, ["contents": [["uri": uri, "mimeType": "image/png", "blob": png.base64EncodedString()]]])
@@ -285,13 +285,13 @@ final class MCPServer: @unchecked Sendable {
   static func instructions(_ limits: Limits) -> String {
     var text =
       "tinySA Screen shows a tinySA spectrum analyzer's screen on the Mac and lets programs use the analyzer through "
-      + "it. The person at its window comes first: they can keep the analyzer to themselves (your changes then wait, "
-      + "or fail with held) or ask for it back (you let go). Read the screen with screenshot and peaks; the span with "
-      + "get_span; every sweep's levels with read_sweeps. Record GIFs with record, or record_start and record_stop; "
-      + "capture_last saves the seconds the app kept. Failures say why in a word (busy, held, keypad: try again later; "
-      + "usage: the arguments)."
+      + "it. The person at its window comes first. They can keep the analyzer to themselves, and then your changes "
+      + "wait or fail with held. They can also ask for it back, and then you let go. Read the screen with screenshot "
+      + "and peaks, the span with get_span, and every sweep's levels with read_sweeps. Record GIFs with record, or "
+      + "with record_start and record_stop. capture_last saves the seconds the app kept. Each failure has a code: "
+      + "busy, held and keypad mean try again later, and usage means the arguments are wrong."
     if limits.readOnly {
-      text += " This server is read-only: nothing that changes the analyzer (no set_span, escape, send or hold)."
+      text += " This server is read-only, with no tools that change the analyzer (no set_span, escape, send or hold)."
     }
     if !limits.allowSend { text += " Console commands (send) are off." }
     if !limits.allowHold { text += " Holding the analyzer (hold) is off." }
@@ -339,38 +339,38 @@ final class MCPServer: @unchecked Sendable {
 
   static let gifOptions: [String: [String: Any]] = [
     "speed": number(
-      "Plays this many times faster than it happened (\(R.said(R.speed)); 1 by default).", minimum: R.speed.lowerBound,
+      "Playback speed as a multiple of real time (\(R.said(R.speed)), 1 by default).", minimum: R.speed.lowerBound,
       maximum: R.speed.upperBound),
     "fps": integer(
-      "At most this many frames a second (\(R.said(R.fps))); every frame by default.", minimum: R.fps.lowerBound,
+      "Maximum frames per second (\(R.said(R.fps))). Every frame by default.", minimum: R.fps.lowerBound,
       maximum: R.fps.upperBound),
-    "min_playing": number("Plays at least this many seconds (slower than speed, if need be).", minimum: 0),
-    "peaks": boolean("tinySA Screen's peaks held over the screen (true by default)."),
-    "caption_purpose": boolean("A line under the screen saying the session's purpose (set_purpose) as it changes."),
-    "caption": string("A line of text under the screen, the same all through (caption_purpose instead follows the purpose)."),
+    "min_playing": number("Minimum playing time in seconds, slowing the speed if needed.", minimum: 0),
+    "peaks": boolean("Draws the held peaks over the screen (true by default)."),
+    "caption_purpose": boolean("Shows the session's purpose (set_purpose) in a caption under the screen as it changes."),
+    "caption": string("A fixed caption under the screen. To follow the purpose instead, use caption_purpose."),
     "reset": resetOption,
   ]
 
   /// Whether a tool's work sets the analyzer up as recommended first.
   static let resetOption = boolean(
-    "Set the tinySA up as recommended first, only what differs (true by default; Settings › Recommended Setup): "
-      + "false leaves its settings as they are, but Trace 1 is still made live for peaks.")
+    "Applies Settings › Recommended Setup first, changing only what differs (true by default). With false, the "
+      + "settings stay as they are, but Trace 1 is still made live for peaks.")
 
   /// The tools this server offers, as its limits allow.
   var tools: [Tool] {
     var list = [
       Tool(
         name: "status", title: "Status",
-        description: "What tinySA Screen sees: whether its window is open, the analyzer (model, firmware), the span as "
-          + "last known, who holds the analyzer, programs waiting, the person keeping it or recording.",
+        description: "What tinySA Screen sees: whether its window is open, the analyzer's model and firmware, the last "
+          + "known span, who holds the analyzer, programs waiting, and whether the person is keeping the analyzer or "
+          + "recording.",
         readOnly: true, idempotent: true),
       Tool(
         name: "screenshot", title: "Screenshot",
-        description: "The analyzer's screen now, as a PNG image (tinySA Screen's peaks labelled on it unless peaks is "
-          + "false).",
-        properties: ["peaks": Self.boolean("Peaks labelled on it (true by default)."),
+        description: "The analyzer's screen now, as a PNG image with the held peaks labelled unless peaks is false.",
+        properties: ["peaks": Self.boolean("Labels the peaks (true by default)."),
                      "scale": Self.integer(
-                       "1: the screen's own size; 2: twice it (the default).", minimum: R.scale.lowerBound,
+                       "1 for the screen's own size, 2 for twice it (the default).", minimum: R.scale.lowerBound,
                        maximum: R.scale.upperBound),
                      "reset": Self.resetOption],
         readOnly: true),
@@ -380,10 +380,10 @@ final class MCPServer: @unchecked Sendable {
         readOnly: true, idempotent: true),
       Tool(
         name: "peaks", title: "Peaks",
-        description: "The highest peaks of the live trace held over some seconds: frequency (Hz) and level (dBm) "
-          + "each, with how finely they're resolved. From the levels themselves (from: data) when a program reads "
-          + "every sweep meanwhile, else read off the screen (from: screen). When sweeps were read but not each "
-          + "one, unread says how many weren't.",
+        description: "The highest peaks of the live trace held over some seconds, each with its frequency (Hz) and "
+          + "level (dBm), and how finely they're resolved. They come from the measured levels (from: data) when a "
+          + "program reads every sweep meanwhile, and otherwise from the screen (from: screen). When some sweeps "
+          + "weren't read, unread says how many.",
         properties: [
           "seconds": Self.number(
             "How long to hold them (10 by default, up to \(Int(R.peaksSeconds.upperBound))).",
@@ -392,34 +392,34 @@ final class MCPServer: @unchecked Sendable {
             "How many (5 by default, at most \(R.count.upperBound)).", minimum: R.count.lowerBound,
             maximum: R.count.upperBound),
           "above_dbm": Self.number("Only peaks at or above this level (dBm)."),
-          "image": Self.boolean("Also a screenshot with them labelled."),
+          "image": Self.boolean("Also returns a screenshot with the peaks labelled."),
           "reset": Self.resetOption,
         ], readOnly: true),
       Tool(
         name: "record", title: "Record a GIF",
-        description: "Records the analyzer's screen for some seconds as a GIF in the server's folder: its file, a "
-          + "still of its last frame, and every peak it held. Reports progress while it records.",
+        description: "Records the analyzer's screen as a GIF in the server's folder. Returns the file, a still of the "
+          + "last frame and every peak it held, and reports progress while recording.",
         properties: Self.gifOptions.merging([
-          "seconds": Self.number("How long to record (1 to 300).", minimum: 1, maximum: 300)
+          "seconds": Self.number("How long to record, in seconds (at least 1).", minimum: 1)
         ]) { a, _ in a }, required: ["seconds"]),
       Tool(
         name: "record_start", title: "Start recording",
-        description: "Starts recording a GIF, until record_stop: its id and file.",
-        properties: Self.gifOptions.merging(["id": Self.string("A name for the recording (one is made otherwise).")]) {
+        description: "Starts recording a GIF until record_stop. Returns its id and file.",
+        properties: Self.gifOptions.merging(["id": Self.string("A name for the recording. One is made up if not given.")]) {
           a, _ in a
         }),
       Tool(
         name: "record_stop", title: "Stop recording",
-        description: "Stops a recording and makes its GIF: its file, a still (and keyframes if asked), every peak it "
-          + "held.",
+        description: "Stops a recording and makes its GIF. Returns the file, a still (and keyframes if asked) and every "
+          + "peak it held.",
         properties: [
           "id": Self.string("The recording's id, from record_start."),
-          "keyframes": Self.integer("Stills from through the recording besides its last frame (0 to 4).", minimum: 0, maximum: 4),
+          "keyframes": Self.integer("Extra stills from across the recording, besides the last frame (0 to 4).", minimum: 0, maximum: 4),
         ], required: ["id"]),
       Tool(
         name: "capture_last", title: "Save the last seconds",
-        description: "A GIF of the seconds tinySA Screen's window kept (all of them, or the last ones asked), with a "
-          + "still and the peak list.",
+        description: "Saves the seconds tinySA Screen's window kept as a GIF, all of them or the last ones asked for, "
+          + "with a still and the peak list.",
         properties: [
           "seconds": Self.number(
             "How many of the kept seconds (\(R.said(R.captureSeconds))).", minimum: R.captureSeconds.lowerBound,
@@ -427,49 +427,51 @@ final class MCPServer: @unchecked Sendable {
         ]),
       Tool(
         name: "clear_peaks", title: "Clear the peaks",
-        description: "The session's held peaks cleared now (its recordings' too, or one's by id): held afresh from here.",
-        properties: ["id": Self.string("Only this recording's.")]),
+        description: "Clears the session's held peaks now, including its recordings' peaks or one recording's by id, "
+          + "and starts holding them again.",
+        properties: ["id": Self.string("Clears only this recording's peaks.")]),
       Tool(
-        name: "set_purpose", title: "Say what it's for",
-        description: "What this session is doing, shown in tinySA Screen's window (and in a GIF's caption when asked).",
-        properties: ["text": Self.string("A few words: \"step 2 of 5: 915 MHz\".")], required: ["text"]),
+        name: "set_purpose", title: "Set the purpose",
+        description: "Says what this session is doing. tinySA Screen's window shows it, and a GIF's caption can too.",
+        properties: ["text": Self.string("A few words, such as \"step 2 of 5: 915 MHz\".")], required: ["text"]),
       Tool(
         name: "read_sweeps", title: "Read sweeps",
-        description: "Each sweep's levels as the analyzer sweeps (data 2, the live trace), read between its sweeps: "
-          + "when it began and ended, its highest level, its peaks from the levels themselves, and the levels when "
-          + "asked.",
+        description: "Reads each sweep's levels (data 2, the live trace) between sweeps. Returns when each sweep "
+          + "began and ended, its highest level, its peaks from the measured levels, and the levels when asked.",
         properties: [
-          "sweeps": Self.integer("How many (1 to 20; 1 by default).", minimum: 1, maximum: 20),
+          "sweeps": Self.integer("How many (1 to 20, 1 by default).", minimum: 1, maximum: 20),
           "reset": Self.resetOption,
-          "levels": Self.boolean("Each sweep's levels too (dBm, one a point)."),
+          "levels": Self.boolean("Also returns each sweep's levels (dBm, one per point)."),
         ]),
       Tool(
         name: "mark", title: "Mark the moment",
-        description: "Notes the moment in this session's recordings running now (record_start's): record_stop's "
-          + "result lists the marks, and the GIF's comment has them.",
-        properties: ["text": Self.string("What happened: \"tag 2 in the field\".")], required: ["text"]),
+        description: "Notes the moment in this session's running recordings (from record_start). The result of "
+          + "record_stop lists the marks, and the GIF's comment includes them.",
+        properties: ["text": Self.string("What happened, such as \"tag 2 in the field\".")], required: ["text"]),
     ]
     if !limits.readOnly {
       list += [
         Tool(
           name: "set_span", title: "Set the span",
-          description: "Sets the span the analyzer sweeps (start and stop in hertz): the span after, and before.",
+          description: "Sets the span the analyzer sweeps (start and stop in hertz). Returns the span after and before "
+            + "the change.",
           properties: ["start": Self.integer("Start, in hertz.", minimum: 0), "stop": Self.integer("Stop, in hertz.", minimum: 1)],
           required: ["start", "stop"]),
         Tool(
-          name: "escape", title: "Back to the main screen",
-          description: "Closes a number keypad or a menu open on the analyzer (a keypad makes it refuse commands)."),
+          name: "escape", title: "Return to the main screen",
+          description: "Closes a number keypad, a menu, the SD card's file browser or the keyboard for a name on the "
+            + "analyzer. An open keypad makes the analyzer refuse commands."),
       ]
       if limits.allowSend {
         list.append(
           Tool(
             name: "send", title: "Console commands",
-            description: "The analyzer's console commands, as typed there, in order: each one's reply and times, "
-              + "stopping at one it refuses. Only reads and measurement settings: "
-              + Self.sendable.sorted().joined(separator: ", ") + " (leveloffset and correction only to read).",
+            description: "Sends console commands to the analyzer in order, as typed there, and returns each reply and "
+              + "its times. Stops at a command the analyzer refuses. Only reads and measurement settings are allowed: "
+              + Self.sendable.sorted().joined(separator: ", ") + ". leveloffset and correction can only be read.",
             properties: [
               "commands": ["type": "array", "items": ["type": "string"], "minItems": 1, "maxItems": 50,
-                           "description": "The commands: \"sweep\", \"data 2\"."],
+                           "description": "The commands, such as \"sweep\" and \"data 2\"."],
               "wait_seconds": Self.number(
                 "How long to wait while the person keeps the analyzer or another program holds it (30 s by default).",
                 minimum: 0),
@@ -479,11 +481,11 @@ final class MCPServer: @unchecked Sendable {
         list.append(
           Tool(
             name: "hold", title: "Hold the analyzer",
-            description: "Holds the analyzer (no other program changes it) or lets go. Let go of by itself after 10 "
-              + "minutes without a tool call, and once the person asks for it back: at once between calls, at the "
-              + "end of the call running.",
+            description: "Holds the analyzer so no other program can change it, or releases it. The hold ends after "
+              + "10 minutes without a tool call, or when the person asks for the analyzer back, at once between "
+              + "calls or when the current call ends.",
             properties: [
-              "hold": Self.boolean("True to hold it, false to let go."),
+              "hold": Self.boolean("True to hold it, false to release it."),
               "wait_seconds": Self.number("How long to wait for it (30 s by default).", minimum: 0),
             ], required: ["hold"]))
       }
@@ -518,7 +520,7 @@ final class MCPServer: @unchecked Sendable {
       }
     } else {
       result = error(
-        "No tool \(name) here" + (["send", "hold"].contains(name) ? " (not allowed when this server was added)" : ""),
+        "No tool \(name) here." + (["send", "hold"].contains(name) ? " It wasn't allowed when this server was added." : ""),
         code: "usage")
     }
     let said = lock.locked { () -> [String] in
@@ -543,7 +545,7 @@ final class MCPServer: @unchecked Sendable {
     return shaped(result)
   }
 
-  static let letGoForPerson = "The person asked for the tinySA back: this session let go of its hold."
+  static let letGoForPerson = "The person asked for the tinySA back, so this session let go of its hold."
 
   /// Arguments as the Mac's log shows them: compact JSON, cut short past 500 characters.
   static func logged(_ arguments: [String: Any]) -> String {
@@ -642,7 +644,7 @@ final class MCPServer: @unchecked Sendable {
       let reply = statusReply()
       var text = CommandLineTool.describe(reply, command: "status")
       if reply.app != true {  // this server never takes the analyzer itself: it opens the app
-        text = "tinySA Screen isn't open: the tools that need the analyzer open it, without taking the focus.\n"
+        text = "tinySA Screen isn't open. Tools that need the analyzer open it without taking the focus.\n"
           + text.split(separator: "\n").dropFirst().joined(separator: "\n")
       }
       return result(reply, text: text)
@@ -698,7 +700,7 @@ final class MCPServer: @unchecked Sendable {
       gif(&request)
       let reply = ask(request, cancelled: cancelled)
       guard reply.ok else { return failed(reply) }
-      return result(reply, text: "Recording \(reply.id ?? "") to \(reply.file ?? ""): stop it with record_stop")
+      return result(reply, text: "Recording \(reply.id ?? "") to \(reply.file ?? ""). Stop it with record_stop.")
     case "record_stop":
       var request = ControlRequest(command: "record-stop")
       request.id = arguments["id"] as? String
@@ -725,17 +727,17 @@ final class MCPServer: @unchecked Sendable {
       request.purpose = arguments["text"] as? String
       let reply = ask(request, cancelled: cancelled)
       guard reply.ok else { return failed(reply) }
-      return result(reply, text: "The window now says what this session is doing")
+      return result(reply, text: "The window shows what this session is doing.")
     case "mark":
       var request = ControlRequest(command: "mark")
       request.text = arguments["text"] as? String
       let reply = ask(request, cancelled: cancelled)
       guard reply.ok else { return failed(reply) }
-      return result(reply, text: reply.note ?? "Marked")
+      return result(reply, text: reply.note ?? "Marked.")
     case "escape":
       let reply = ask(ControlRequest(command: "escape"), cancelled: cancelled)
       guard reply.ok else { return failed(reply) }
-      return result(reply, text: reply.note ?? "Back to the main screen")
+      return result(reply, text: reply.note ?? "Back on the main screen.")
     case "send":
       let commands = arguments["commands"] as? [String] ?? []
       if let refusal = commands.lazy.compactMap(Self.refusal).first { return error(refusal, code: "refused") }
@@ -797,7 +799,7 @@ final class MCPServer: @unchecked Sendable {
         _ = ask(stop, cancelled: { false })
       }
       if sweeps.isEmpty, let ended, let code = ended.code {
-        return error(ended.note ?? "No sweep could be read", code: code)  // a keypad open, say: at once, with why
+        return error(ended.note ?? "Couldn't read any sweep.", code: code)  // a keypad open, say: at once, with why
       }
       let levels = bool("levels") == true
       let span = sweeps.last?.sweep
@@ -869,7 +871,7 @@ final class MCPServer: @unchecked Sendable {
     if let gif {
       content.append([
         "type": "resource_link", "uri": gif.absoluteString, "name": gif.lastPathComponent, "mimeType": "image/gif",
-        "description": "The GIF: open it from the server's folder",
+        "description": "The recorded GIF, in the server's folder",
       ])
     }
     let structured = (try? JSONSerialization.jsonObject(with: Data(reply.line().utf8))) as? [String: Any] ?? [:]
@@ -980,9 +982,9 @@ final class MCPServer: @unchecked Sendable {
       if request.wait == nil { request.wait = Self.patience }  // the person keeping it: held after that, not a hang
       do {
         return try ControlClient.send(request, timeout: CommandLineTool.answerTime(request), cancelled: cancelled)
-          ?? .failure("tinySA Screen closed meanwhile", code: .unanswered)
+          ?? .failure("tinySA Screen closed before answering.", code: .unanswered)
       } catch {
-        return .failure("tinySA Screen's answer couldn't be read: \(error.localizedDescription)", code: .unanswered)
+        return .failure("Couldn't read tinySA Screen's answer. \(error.localizedDescription)", code: .unanswered)
       }
     }
   }
@@ -997,7 +999,7 @@ final class MCPServer: @unchecked Sendable {
     // The person quit tinySA Screen: an agent doesn't open it again. Once they open it, the calls go on.
     if lock.locked({ appQuit }) {
       guard (try? ControlClient.send(ControlRequest(command: "status"), timeout: 3, quiet: nil)) != nil else {
-        return .failure(.failure("The person quit tinySA Screen: it opens again only when they open it", code: .unavailable))
+        return .failure(.failure("The person quit tinySA Screen. It won't open again until they open it.", code: .unavailable))
       }
       lock.locked { appQuit = false }
     }
@@ -1012,7 +1014,7 @@ final class MCPServer: @unchecked Sendable {
       guard
         let (first, connection) = try ControlClient.openSession(
           opening, timeout: 30, event: { [weak self] event in self?.heard(event) })
-      else { return .failure(.failure("tinySA Screen isn't open", code: .unavailable)) }
+      else { return .failure(.failure("tinySA Screen isn't open.", code: .unavailable)) }
       guard first.ok, let id = first.session else { return .failure(first) }
       lock.locked {
         sessionID = id
@@ -1026,10 +1028,10 @@ final class MCPServer: @unchecked Sendable {
         lock.locked { notes.append(warning) }
         say(warning, level: "warning")
       }
-      say("tinySA Screen's session for \(name) is open (\(first.app == true ? "through its window" : "here"))")
+      say("Opened the tinySA Screen session for \(name) \(first.app == true ? "through its window" : "without the app").")
       return .success(id)
     } catch {
-      return .failure(.failure("tinySA Screen's answer couldn't be read: \(error.localizedDescription)", code: .unanswered))
+      return .failure(.failure("Couldn't read tinySA Screen's answer. \(error.localizedDescription)", code: .unanswered))
     }
   }
 
@@ -1052,9 +1054,9 @@ final class MCPServer: @unchecked Sendable {
       if idle {
         // No call running (the agent may not call again for a while): let go now.
         Thread { [self] in letGo(Self.letGoForPerson) }.start()
-        text = "The person (or a program) asks for the tinySA back: this session lets go of it now."
+        text = "The person or a program wants the tinySA back, so this session is letting go of it now."
       } else {
-        text = "The person (or a program) asks for the tinySA back: this session lets go at the end of the current call."
+        text = "The person or a program wants the tinySA back, so this session lets go when the current call ends."
       }
     case "hold.ended":
       lock.locked {
@@ -1084,7 +1086,7 @@ final class MCPServer: @unchecked Sendable {
       while lock.locked({ holding }) {
         Thread.sleep(forTimeInterval: 5)
         if lock.locked({ holding && callsRunning == 0 && Date().timeIntervalSince(lastCall) > 600 }) {
-          letGo("This session let go of its hold: 10 minutes without a tool call.")
+          letGo("This session let go of its hold after 10 minutes without a tool call.")
         }
       }
       lock.locked { watching = false }

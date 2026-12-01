@@ -118,6 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       }
     #endif
     Preferences.register()
+    Preferences.useFiveMinutes()
     NSWindow.allowsAutomaticWindowTabbing = false  // one window: no tab bar items in the menus
     // Whether the window can be seen, as the app starts and as that changes (the Mac's log): a window covered by others,
     // or behind a display asleep or a locked screen, is one the Mac may slow the app down for (App Nap).
@@ -200,17 +201,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     setUpToolbarButton(resetButton, "Reset", symbol: "arrow.counterclockwise", action: #selector(resetSetup(_:)))
     setUpToolbarButton(replayButton, "Replay", symbol: "backward", action: #selector(toggleReplay(_:)))
     updateReplayButton()
-    resetButton.toolTip = TraceController.resetTip + ", then says what it changed"
+    resetButton.toolTip = TraceController.resetTip + " Shows what changed."
     setUpToolbarButton(peaksButton, "Peaks", symbol: "chart.xyaxis.line", action: #selector(showPeaksMenu(_:)))
     peaksButton.menuOnPress = Self.peaksMenu()
     peaksButton.setAccessibilityRole(.popUpButton)
     peaksButton.setAccessibilityLabel("Peaks")  // not its picture's name when it shows the picture alone
     peaksButton.toolTip =
-      "The peak hold, held on the Mac: its peaks as labels beside them, in a box over the graph or in a list "
-      + "beside the screen; or none (⌥⌘P turns it on and off)"
+      "Shows held peaks as labels, in a box or in a list. ⌥⌘P turns Peak hold on and off."
     setUpToolbarButton(clearPeaksButton, "Clear Peaks", symbol: "eraser", action: #selector(clearPeakHold(_:)))
     clearPeaksButton.toolTip =
-      "Start the peak hold over, from the next sweep (⌥⌘⌫); with the tinySA's own markers, its held trace 3"
+      "Clears the held peaks and starts again from the next sweep (⌥⌘⌫). With tinySA Markers, restarts "
+      + "Trace 3's Max Hold."
     peakHold.onChange = { [weak self] state, frame in
       // When the hold had it: GIFs draw it from then. A frame's own time when a frame changed it (a feeder's picture
       // is dated when the analyzer drew it, before the app has it), so the GIF has it from that frame, not the next.
@@ -222,8 +223,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       button.imagePosition = .imageOnly
       button.setAccessibilityLabel(button.title)
     }
-    pointerButton.toolTip = "A red dot follows the mouse over the picture, for everyone in a call to see (⌘L). Esc ends it."
-    penButton.toolTip = "Draw on the picture; each stroke fades after a few seconds (⌘D). Esc ends it."
+    pointerButton.toolTip =
+      "Shows a red dot that follows the mouse over the picture, for people watching in a call (⌘L). Press Esc to stop."
+    penButton.toolTip = "Draws on the picture (⌘D). Strokes fade after a few seconds. Press Esc to stop."
     view.onEscape = { [weak self] in self?.escape(nil) }
     window.title = TitleBar.title(Bundle.main.infoDictionary)
     updateSubtitle()
@@ -301,10 +303,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       replay.stop()
       return true
     }
-    // The frequencies under the graph: the span picker, not the analyzer's keypad (⌥ for the keypad all the same).
+    // The start frequency under the graph: the span picker, not the analyzer's keypad (⌥ for the keypad all the same).
     view.claimsPress = { [weak self] x, y in
       guard let self, self.replay == nil else { return false }
-      return self.opensFrequencyKeypad(x, y)
+      return self.opensCustomSpan(x, y)
     }
     view.onClaimedClick = { [weak self] in self?.bands.chooseSpan(nil) }  // its Set locked while a program holds
     // What covers the analyzer's graph in each picture (its keypad, a menu), for the peak hold not to be drawn over it.
@@ -351,6 +353,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     NotificationCenter.default.addObserver(
       self, selector: #selector(preferencesChanged), name: UserDefaults.didChangeNotification, object: nil)
     #if DEBUG
+      // The title bar at every width, its buttons giving way and coming back, checked: toolbarSweep.
+      if let screen = ProcessInfo.processInfo.environment["TINYSA_SCREEN_SHOWCASE_TOOLBAR"] {
+        toolbarSweep(screen: URL(fileURLWithPath: screen))
+        return
+      }
       // Real frames replayed through the window, pictured for the README: Showcase.window.
       if let frames = ProcessInfo.processInfo.environment["TINYSA_SCREEN_SHOWCASE"] {
         Showcase.window(
@@ -408,10 +415,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// Opened by a program (`--show`, TINYSA_SCREEN_BACKGROUND set): the window shown without taking the focus.
   static let openedInBackground = ProcessInfo.processInfo.environment["TINYSA_SCREEN_BACKGROUND"] != nil
-  /// The window drawn for the README's pictures, never shown (Showcase, in debug builds only).
+  /// The window drawn for the README's pictures or the title bar's check, never shown (Showcase, in debug builds only).
   static var neverShown: Bool {
     #if DEBUG
-      Showcase.windowAsked
+      Showcase.windowAsked || Showcase.toolbarAsked
     #else
       false
     #endif
@@ -426,8 +433,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Why the window's controls that would reach the analyzer are locked: a program holds it (its name and purpose).
   var programLock: String? {
     guard let holder = automation?.sessions.holder else { return nil }
-    return "Locked while \(holder.name) uses the tinySA" + (holder.purpose.map { " (\($0))" } ?? "")
-      + ": View › Take the tinySA Back… asks for it"
+    return "\(holder.name) is using the tinySA" + (holder.purpose.map { " (\($0))" } ?? "")
+      + ". To take it back, choose View › Take the tinySA Back…"
   }
 
   /// View › Take the tinySA Back…: asks the program holding the analyzer to let go (an event in its session, which lets
@@ -439,18 +446,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if let wanted = holder.wanted, Date().timeIntervalSince(wanted) >= 60 {
       alert.messageText = "End \(holder.name)'s hold on the tinySA?"
       alert.informativeText =
-        "It was asked to let go \(Int(Date().timeIntervalSince(wanted))) seconds ago and still holds the analyzer\(purpose). "
-        + "Ending its hold stops what it does with the analyzer; the commands it left for its end are sent now."
-      alert.addButton(withTitle: "End Its Hold")
+        "\(holder.name) was asked to release the tinySA \(Int(Date().timeIntervalSince(wanted))) seconds ago and is "
+        + "still using it\(purpose). Ending its hold stops its work on the tinySA and runs its closing commands."
+      alert.addButton(withTitle: "End Hold")
     } else if holder.wanted != nil {
-      view.flash("\(holder.name) was asked to let go: it does at its next safe point (or end its hold a minute after asking)")
+      view.flash("Already asked \(holder.name) to release the tinySA. If it hasn't within a minute, you can end its hold.")
       return
     } else {
-      alert.messageText = "Ask \(holder.name) to let go of the tinySA?"
+      alert.messageText = "Ask \(holder.name) to release the tinySA?"
       alert.informativeText =
-        "It holds the analyzer\(purpose). It's asked to let go at its next safe point; if it hasn't within a minute, "
-        + "you can end its hold here."
-      alert.addButton(withTitle: "Ask It to Let Go")
+        "\(holder.name) is using the tinySA\(purpose). It releases the tinySA at its next safe point. If it hasn't "
+        + "within a minute, you can end its hold."
+      alert.addButton(withTitle: "Ask to Release")
     }
     alert.addButton(withTitle: "Cancel")
     alert.beginSheetModal(for: window) { [weak self] response in
@@ -531,12 +538,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let first = using[0]
     alert.messageText =
       names.count == 1
-      ? "\(first.name) is using the tinySA" + (first.purpose.map { ": \($0)" } ?? "")
+      ? "\(first.name) is using the tinySA" + (first.purpose.map { " (\($0))" } ?? "")
       : "\(names.dropLast().joined(separator: ", ")) and \(names.last!) are using the tinySA"
     alert.informativeText =
-      "Quitting tinySA Screen ends \(names.count == 1 ? "its session" : "their sessions"): recordings are saved and the "
-      + "commands left for the end are sent, but what \(names.count == 1 ? "it does" : "they do") through the window "
-      + "stops. Quit anyway?"
+      "Quitting tinySA Screen ends \(names.count == 1 ? "its session" : "their sessions"). Recordings are saved and "
+      + "closing commands run. Anything else \(names.count == 1 ? "it's" : "they're") doing stops. Quit anyway?"
     alert.addButton(withTitle: "Quit")
     alert.addButton(withTitle: "Cancel")
     shownQuestion = alert
@@ -731,7 +737,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       if let moved = saved.moved { Preferences.saveFolder = moved }
       view.flash(saved.note())
     } catch {
-      view.flash("The peak list couldn't be saved: \(error.localizedDescription)")
+      view.flash("Couldn't save the peak list. \(error.localizedDescription)")
     }
   }
 
@@ -788,7 +794,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     guard Preferences.controlEnabled, !status.controllable, status.note == nil, let feeder = status.feeder else {
       return
     }
-    view.flash("Clicks don't reach the tinySA: \(feeder) has it and doesn't pass them on.")
+    view.flash("\(feeder) is using the tinySA and doesn't pass clicks on.")
   }
 
   /// The window's subtitle: the tagline, or who records the screen from outside while they do.
@@ -848,19 +854,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         var reply = ControlReply(ok: true)
         reply.closed = false
         if !Self.openedInBackground {
-          reply.note = "The person opened tinySA Screen's window: it stays open"
+          reply.note = "tinySA Screen's window stays open because the person opened it."
           return reply
         }
         if self.personTurnedToWindow {
-          reply.note = "The person is using tinySA Screen's window: it stays open"
+          reply.note = "tinySA Screen's window stays open because the person is using it."
           return reply
         }
         if self.gifs.isBusy {
-          return .failure("A recording in the window, or one open in its editor, would be cut short: it stays open", code: .busy)
+          return .failure(
+            "tinySA Screen's window stays open. Closing it would cut short a recording or a GIF open in the editor.",
+            code: .busy)
         }
         let others = self.automation.sessions.all.map(\.name) + self.automation.recordingsNow
         if !others.isEmpty {
-          return .failure("\(others.joined(separator: ", ")) still using tinySA Screen's window: it stays open", code: .busy)
+          return .failure(
+            "tinySA Screen's window stays open. Still using it: \(others.joined(separator: ", ")).", code: .busy)
         }
         reply.closed = true
         self.quitAgreed = true  // the program asked: nothing to ask the person
@@ -1122,7 +1131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     case .clearPeaks:
       item.label = "Clear Peaks"
       item.view = OutlinedToolbarItem(clearPeaksButton)
-      item.menuFormRepresentation = menuForm("Clear Peak Hold", #selector(clearPeakHold(_:)))
+      item.menuFormRepresentation = menuForm("Clear Peaks", #selector(clearPeakHold(_:)))
     case .band:
       item.label = "Band"
       item.view = OutlinedToolbarItem(bandButton)
@@ -1144,7 +1153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       // items to give way when the window is narrow; the » menu leaves them out.
       let nothing = NSView()
       nothing.translatesAutoresizingMaskIntoConstraints = false
-      nothing.widthAnchor.constraint(equalToConstant: 13).isActive = true
+      nothing.widthAnchor.constraint(equalToConstant: Self.gapWidth(toolbarFit)).isActive = true
       item.view = nothing
       item.isBordered = false
       item.visibilityPriority = NSToolbarItem.VisibilityPriority(
@@ -1167,21 +1176,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       recordButton.image = ToolbarLook.symbol("stop.fill")
       recordButton.contentTintColor = .systemRed
       recordButton.toolTip =
-        "Stop, and trim the GIF before it's saved (⌘R); ⌥-click to save it as it is, to \(Preferences.saveFolderName) "
-        + "(⌥⌘R). A recording stops by itself \(TimeText.duration(gifs.longest)) after Record was pressed."
+        "Stops recording and opens the editor to trim the GIF (⌘R). Option-click to save it to "
+        + "\(Preferences.saveFolderName) without trimming (⌥⌘R). Recording stops automatically "
+        + "\(TimeText.spoken(gifs.longest)) after you click Record."
       recordButton.setAccessibilityLabel(
         optionDown
-          ? "Stop and save the GIF, \(TimeText.spoken(length)) long"
-          : "Stop recording, the GIF is \(TimeText.spoken(length)) long")
+          ? "Stop and save, \(TimeText.spoken(length))"
+          : "Stop recording, \(TimeText.spoken(length))")
     } else {
       recordButton.title = "Record"
       recordButton.image = ToolbarLook.symbol("record.circle")
       recordButton.contentTintColor = nil
       let leadIn = gifs.leadIn
       let from =
-        leadIn > 0 ? "starting \(TimeText.spoken(leadIn)) before you press Record" : "starting when you press Record"
+        leadIn > 0 ? "It starts \(TimeText.spoken(leadIn)) before you click Record" : "It starts when you click Record"
       recordButton.toolTip =
-        "Record a GIF of the screen (⌘R), \(from), until you stop it: \(TimeText.duration(gifs.longest)) at most"
+        "Records a GIF of the screen (⌘R). \(from) and runs until you stop it, up to "
+        + "\(TimeText.spoken(gifs.longest))."
       recordButton.setAccessibilityLabel("Record a GIF")
     }
   }
@@ -1194,7 +1205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   @objc func toggleReplay(_ sender: Any?) {
     if let replay { return replay.stop() }
     guard session.recorder.keepRecent > 0 else {
-      return view.flash("Nothing is kept to replay: Settings › Recording › Keep in memory", for: 4)
+      return view.flash("Replay needs Keep in memory. Turn it on in Settings › Recording.", for: 4)
     }
     let replay = Replay(recorder: session.recorder)
     let seconds = replay.start(
@@ -1209,7 +1220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         DispatchQueue.main.async { self?.replayEnded(caughtUp) }
       })
     guard let seconds else {
-      return view.flash("Nothing to replay yet: tinySA Screen keeps the pictures as they come", for: 4)
+      return view.flash("Nothing to replay yet. No pictures from the tinySA.", for: 4)
     }
     self.replay = replay
     replayRun = (Date(), seconds, 0, nil, nil, 0, 0)
@@ -1256,7 +1267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     view.peakReadouts = Preferences.peakDisplay.window
     view.showPeaks(livePeaks)
     updateReplayButton()
-    view.flash(caughtUp ? "Live" : "Replay stopped: live")
+    view.flash(caughtUp ? "Live" : "Replay stopped. Back to live.")
   }
 
   private func updateReplayButton() {
@@ -1266,10 +1277,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     replayButton.toolTip =
       replay == nil
       ? (kept > 0
-        ? "Replay the last \(TimeText.spoken(kept)) at up to 20 times their speed, then on to the live screen (⌫). "
-          + "Esc, ⌫ or a click on the picture stops it. Settings › Recording › Keep in memory sets how long."
-        : "Replay plays the seconds tinySA Screen keeps: Settings › Recording › Keep in memory keeps none now")
-      : "Stop the replay and go back to the live screen (⌫, Esc)"
+        ? "Replays the last \(TimeText.spoken(kept)) at up to 20 times normal speed (⌫), then returns to the live "
+          + "screen. To stop, press Esc or ⌫, or click the picture. Keep in memory in Settings › Recording sets how long."
+        : "Replay needs Keep in memory. Turn it on in Settings › Recording.")
+      : "Stops the replay and returns to the live screen (⌫ or Esc)."
   }
 
   /// Record, or Stop; ⌥-click Stop (or ⌥⌘R) to save the GIF as it is.
@@ -1319,12 +1330,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       showLastGIFItem(false)
     case .busy(let what):
       lastGIFButton.setBusy(lastGIFShort ? "GIF…" : what)
-      lastGIFButton.toolTip = "The GIF is being made: its link comes once it's written"
+      lastGIFButton.toolTip = "Making the GIF. The link appears when it's ready."
       lastGIFButton.setAccessibilityLabel(what)
       showLastGIFItem(true)
     case .link(let url):
       lastGIFButton.setLink(lastGIFShort ? "GIF" : "Last recording")
-      lastGIFButton.toolTip = "Open \(url.lastPathComponent), the GIF made last"
+      lastGIFButton.toolTip = "Opens the last recording, \(url.lastPathComponent)."
       lastGIFButton.setAccessibilityLabel("Open the last recording")
       showLastGIFItem(true)
       // Once the toolbar has put the link in its place.
@@ -1345,24 +1356,75 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     case tracesTogether
     /// The window's title hidden, the buttons keeping their words (Double Size).
     case noTitle
-    /// The buttons' pictures alone too, their words in their tooltips and for VoiceOver (the narrowest windows:
-    /// Actual Size).
-    case iconsOnly
+    /// From here the buttons show their pictures alone, one more at each step, in `Worded`'s order (their words in
+    /// their tooltips and for VoiceOver): Reset's first.
+    case pictureReset
+    case pictureClear
+    case pictureBand
+    case pictureReplay
+    /// The Last recording link says GIF (GIF… while one is being made), before Record gives up its words.
+    case shortLink
+    case pictureRecord
+    case pictureTraces
+    /// Every button its picture alone, Peaks' last.
+    case picturePeaks
+    /// The gaps between the buttons narrower, all alike (the toolbar would leave some out, and those buttons touch).
+    case narrowGaps
+    /// Each button's outline snug around its picture: the narrowest windows (Actual Size), with the Last recording
+    /// link too.
+    case snugPictures
+
+    /// The buttons with words, in the order they show their pictures alone as the room runs out.
+    enum Worded: Int, CaseIterable {
+      case reset, clear, band, replay, record, traces, peaks
+    }
+
+    /// How many of the buttons with words show their pictures alone at this step, the first in `Worded`'s order.
+    var pictures: Int {
+      switch self {
+      case .full, .shortClear, .shortTraces, .tracesTogether, .noTitle: 0
+      case .pictureReset: 1
+      case .pictureClear: 2
+      case .pictureBand: 3
+      case .pictureReplay, .shortLink: 4
+      case .pictureRecord: 5
+      case .pictureTraces: 6
+      case .picturePeaks, .narrowGaps, .snugPictures: 7
+      }
+    }
+
+    /// `button` shows its picture alone at this step.
+    func pictureAlone(_ button: Worded) -> Bool { pictures > button.rawValue }
+
+    /// The Last recording link says GIF.
+    var linkShort: Bool { self >= .shortLink }
 
     static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
   }
   private var toolbarFit = ToolbarFit.full
-  /// The title bar's width that isn't items' (the window's buttons, its title at its narrowest, the edges), with the
-  /// title shown and without: grown when the toolbar had to move an item out after all.
+  /// The title bar's width that isn't items' or gaps' (the window's buttons, its title at its narrowest, the edges),
+  /// with the title shown and without: grown when the toolbar had to leave an item or a gap out after all. Measured on
+  /// macOS 27 with the classic look (`AppDelegate.toolbarSweep`).
   private var titleBarReserve = startingReserve
-  private static let startingReserve: (titled: CGFloat, untitled: CGFloat) = (250, 90)
+  private static let startingReserve: (titled: CGFloat, untitled: CGFloat) = (235, 75)
+  /// The room between two buttons, an item of nothing this wide (they touched): 13 points, 4 in the narrowest title
+  /// bars.
+  static func gapWidth(_ fit: ToolbarFit) -> CGFloat { fit >= .narrowGaps ? 4 : 13 }
 
-  /// The buttons with words, which show their pictures alone at the narrowest.
-  private var wordedButtons: [ToolbarButton] {
-    [resetButton, peaksButton, clearPeaksButton, bandButton, replayButton, recordButton, traces.togetherButton]
+  /// The button with words that `worded` names: the narrower the window, the more of them show their pictures alone.
+  private func wordedButton(_ worded: ToolbarFit.Worded) -> ToolbarButton {
+    switch worded {
+    case .reset: resetButton
+    case .clear: clearPeaksButton
+    case .band: bandButton
+    case .replay: replayButton
+    case .record: recordButton
+    case .traces: traces.togetherButton
+    case .peaks: peaksButton
+    }
   }
 
-  /// The Last recording link as "GIF", in the narrowest title bar.
+  /// The Last recording link as "GIF", in a title bar short of room.
   private var lastGIFShort = false
 
   /// The items as `fit` has them (the window's title aside).
@@ -1370,13 +1432,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     showWords(fit)
     traces.short = fit >= .shortTraces
     traces.together = fit >= .tracesTogether
+    let gap = Self.gapWidth(fit)
+    for item in window.toolbar?.items ?? [] where NSToolbarItem.Identifier.gaps.contains(item.itemIdentifier) {
+      if let width = item.view?.constraints.first(where: { $0.firstAttribute == .width }), width.constant != gap {
+        width.constant = gap
+      }
+    }
   }
 
   /// The words and pictures as `fit` has them, the Trace buttons aside: changed while measuring too (nothing is hidden
   /// or shown for it).
   private func showWords(_ fit: ToolbarFit) {
-    if lastGIFShort != (fit >= .iconsOnly) {
-      lastGIFShort = fit >= .iconsOnly
+    if lastGIFShort != fit.linkShort {
+      lastGIFShort = fit.linkShort
       switch lastGIFState.shown {
       case .busy(let what): lastGIFButton.setBusy(lastGIFShort ? "GIF…" : what)
       case .link: lastGIFButton.setLink(lastGIFShort ? "GIF" : "Last recording")
@@ -1385,11 +1453,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     let clear = fit >= .shortClear ? "Clear" : "Clear Peaks"
     if clearPeaksButton.title != clear { clearPeaksButton.title = clear }
-    let position: NSControl.ImagePosition = fit >= .iconsOnly ? .imageOnly : .imageLeading
-    for button in wordedButtons where button.imagePosition != position { button.imagePosition = position }
+    for worded in ToolbarFit.Worded.allCases {
+      let position: NSControl.ImagePosition = fit.pictureAlone(worded) ? .imageOnly : .imageLeading
+      let button = wordedButton(worded)
+      if button.imagePosition != position { button.imagePosition = position }
+      (button.superview as? OutlinedToolbarItem)?.snug = fit >= .snugPictures
+    }
   }
 
-  /// The toolbar's items' width as `fit` shows them, the gaps between them aside (they give way first).
+  /// The toolbar's items' width as `fit` shows them, with the gaps between them: short of room, the toolbar leaves the
+  /// gaps out first and the buttons touch, so the next step comes before that.
   private func itemsWidth(_ fit: ToolbarFit) -> CGFloat {
     guard let toolbar = window.toolbar else { return 0 }
     let shown = toolbarFit
@@ -1397,7 +1470,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     defer { showWords(shown) }
     return toolbar.items.reduce(CGFloat(0)) { sum, item in
       let id = item.itemIdentifier
-      guard id != .flexibleSpace, !NSToolbarItem.Identifier.gaps.contains(id) else { return sum }
+      if NSToolbarItem.Identifier.gaps.contains(id) { return sum + Self.gapWidth(fit) }
+      guard id != .flexibleSpace else { return sum }
       if id == .traces { return sum + traces.rowWidth(together: fit >= .tracesTogether, short: fit >= .shortTraces) }
       return sum + (item.view?.fittingSize.width ?? 0)
     }
@@ -1438,19 +1512,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
   private var fitCheck: DispatchWorkItem?
 
-  /// After the toolbar laid its items out: one moved to its » menu after all means its room was less than reckoned:
-  /// the reserve grows to say so, and the next step is taken. All in at a width where they barely fit: the reserve
-  /// comes down as far as that shows it can (never below where it starts). Not read off a window that isn't shown.
+  /// After the toolbar laid its items out: one moved to its » menu after all, or a gap left out, means its room was
+  /// less than reckoned: the reserve grows to say so, and the next step is taken. All in at a width where they barely
+  /// fit: the reserve comes down as far as that shows it can (never below where it starts). Not read off a window that
+  /// isn't shown.
   private func checkToolbarFit(at width: CGFloat) {
     guard window.isVisible, !window.isMiniaturized, let toolbar = window.toolbar else { return }
     // Resized since (a zoom's animation going on): what the toolbar shows is for another width, fitted again instead.
     guard window.frame.width == width else { return fitToolbarSoon() }
     window.layoutIfNeeded()
     guard let visible = toolbar.visibleItems else { return }
-    let movedOut = toolbar.items.contains { item in
-      let id = item.itemIdentifier
-      return id != .flexibleSpace && !NSToolbarItem.Identifier.gaps.contains(id) && !visible.contains(item)
-    }
+    let movedOut = toolbar.items.contains { $0.itemIdentifier != .flexibleSpace && !visible.contains($0) }
     guard movedOut else {
       let room = window.frame.width - itemsWidth(toolbarFit)
       if toolbarFit >= .noTitle {
@@ -1461,7 +1533,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return
     }
     guard let next = ToolbarFit(rawValue: toolbarFit.rawValue + 1) else { return }
-    // At most a little more than the title bar's buttons and title could take: a glitch never leaves it pictures only.
+    // At most a little more than the title bar's buttons and title could take: a glitch costs a step, no more.
     let reserve = window.frame.width - itemsWidth(toolbarFit) + 8
     if toolbarFit >= .noTitle {
       titleBarReserve.untitled = min(max(titleBarReserve.untitled, reserve), 160)
@@ -1469,7 +1541,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       titleBarReserve.titled = min(max(titleBarReserve.titled, reserve), 330)
     }
     Self.log.notice(
-      "toolbar: an item moved out at \(String(describing: self.toolbarFit), privacy: .public), \(Int(self.window.frame.width)) points: reserve \(Int(reserve))")
+      "toolbar: an item or gap left out at \(String(describing: self.toolbarFit), privacy: .public), \(Int(self.window.frame.width)) points: reserve \(Int(reserve))")
     apply(next)  // the next step at least, whatever the reckoning says
   }
 
@@ -1506,7 +1578,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   @objc func openLastGIF(_ sender: Any?) {
     guard case .link(let url) = lastGIFState.shown else { return }
     guard FileManager.default.fileExists(atPath: url.path) else {
-      view.flash("The recording isn't there anymore: \(url.lastPathComponent)")
+      view.flash("Couldn't find \(url.lastPathComponent). It may have been moved or deleted.")
       return
     }
     let workspace = NSWorkspace.shared
@@ -1520,7 +1592,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     workspace.open([url], withApplicationAt: browser, configuration: NSWorkspace.OpenConfiguration()) { _, error in
       guard let error else { return }
       DispatchQueue.main.async {
-        MainActor.assumeIsolated { self.view.flash("The GIF couldn't be opened: \(error.localizedDescription)") }
+        MainActor.assumeIsolated { self.view.flash("Couldn't open the GIF. \(error.localizedDescription)") }
       }
     }
   }
@@ -1555,7 +1627,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       menu.addItem(item)
     }
     menu.addItem(.separator())
-    let own = NSMenuItem(title: "The tinySA's Own Markers", action: #selector(choosePeaks(_:)), keyEquivalent: "")
+    let own = NSMenuItem(title: "tinySA Markers", action: #selector(choosePeaks(_:)), keyEquivalent: "")
     own.tag = Self.ownMarkers
     own.toolTip = Self.ownMarkersTip
     menu.addItem(own)
@@ -1565,9 +1637,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The Peaks menu's tag for the analyzer's own markers.
   private static let ownMarkers = -2
   private static let ownMarkersTip =
-    "The analyzer's own markers on its highest peaks, as many as Settings labels (it has 8), in place of tinySA "
-    + "Screen's peaks. They hold their peaks on its trace 3 in Max Hold, started over every Peak hold time and by "
-    + "Clear Peaks. On the tinySA: MARKER for its markers, TRACE › CALC › MAX HOLD for a held trace"
+    "Marks the highest peaks with the tinySA's markers instead of Peak hold, as many as set in Settings, up to 8. "
+    + "Trace 3 holds their peaks in Max Hold, restarting after each Peak hold time and with Clear Peaks. On the "
+    + "tinySA: MARKER for markers, TRACE › CALC › MAX HOLD for a held trace."
   private var ownMarkersTip: String { Self.ownMarkersTip }
 
   /// The Peaks button's menu below it (pressed with VoiceOver, say).
@@ -1667,13 +1739,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
           self.scheduleMarkersStartOver()
           self.updatePeakHold()  // Clear Peaks for the held trace
           if !holding, !quietly {
-            self.view.flash("Trace 3 is on at the tinySA, so its markers follow the live trace: nothing held")
+            self.view.flash(
+              "Trace 3 is already in use on the tinySA, so the markers follow the live trace and don't hold peaks.")
           } else if count > AnalyzerMarkers.count {
-            self.view.flash("The tinySA has \(AnalyzerMarkers.count) markers: they mark its 8 highest peaks")
+            self.view.flash("The tinySA has \(AnalyzerMarkers.count) markers, so only its 8 highest peaks are marked.")
           }
           return
         }
-        self.view.flash("The tinySA's markers couldn't be turned on: \(error)")
+        self.view.flash("Couldn't turn on the tinySA's markers. \(error)")
         // Not on: the menu mustn't say they are, with nothing showing. The app's peaks as they were, unless another
         // choice came meanwhile (even this same one again).
         guard self.markersRequest == request, Preferences.analyzerMarkers else { return }
@@ -1707,7 +1780,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // Another count: the markers again, the held trace kept with what it holds.
         session.send(AnalyzerMarkers.on(count, holding: sent.holding, startingOver: false)) { _ in }
         if count > AnalyzerMarkers.count {
-          view.flash("The tinySA has \(AnalyzerMarkers.count) markers: they mark its 8 highest peaks")
+          view.flash("The tinySA has \(AnalyzerMarkers.count) markers, so only its 8 highest peaks are marked.")
         }
       }
     } else {
@@ -1811,11 +1884,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self.markersOffPending = true
             self.markersOffRetry = Date().addingTimeInterval(10 * Double(self.markersOffTries))
             if self.markersOffTries == 1 {
-              self.view.flash("The tinySA's markers go off once tinySA Screen can reach it: \(error)")
+              self.view.flash("Couldn't turn off the tinySA's markers yet. They'll turn off when the tinySA is available. \(error)")
             }
           } else {
             self.markersOffTries = 0
-            self.view.flash("The tinySA's markers couldn't be turned off: \(error)")
+            self.view.flash("Couldn't turn off the tinySA's markers. \(error)")
           }
         } else if self.markersRequest == request {
           self.markersOffTries = 0
@@ -1848,10 +1921,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   private var ownMarkersUnavailable: String {
     if let feeder = status.feeder {
-      if !status.lends { return "\(feeder) has the tinySA and doesn't lend it: its markers are its own" }
-      return status.note.map { "\(feeder) can't lend the tinySA now: \($0)" } ?? "The tinySA's own markers need a tinySA Ultra"
+      if !status.lends {
+        return "\(feeder) is using the tinySA and doesn't lend it, so tinySA Screen can't change its markers."
+      }
+      return status.note.map { "\(feeder) can't lend the tinySA right now. \($0)" }
+        ?? "The tinySA's markers need a tinySA Ultra."
     }
-    return "The tinySA's own markers need a tinySA Ultra on USB here, or one lent by the program that feeds its pictures"
+    return "The tinySA's markers need a tinySA Ultra connected by USB, or a program that sends its pictures "
+      + "and lends it."
   }
 
   /// Until when markers on the analyzer's screen are taken for ones just turned off, not ones turned on there.
@@ -1883,8 +1960,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return
     }
     markersNotOursSaid = Date()
-    let whose = status.feeder.map { "The tinySA's markers are on, and \($0) has it" } ?? "The tinySA's markers are on"
-    view.flash("\(whose): tinySA Screen's peaks wait while they show.")
+    let whose =
+      status.feeder.map { "The tinySA's markers are on, and \($0) is using the tinySA" }
+      ?? "The tinySA's markers are on"
+    view.flash("\(whose). Peak hold pauses while markers show.")
   }
   /// Counts the choices of the analyzer's markers or not: a late answer to one that a newer choice followed is passed
   /// over.
@@ -1944,7 +2023,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let measurement else { return self.switchToOwnMarkers() }
         self.markersMeasurement = measurement
         self.advise(
-          .measurement, "MEASURE \(measurement) is on at the tinySA: tinySA Screen's peaks pause while its markers show.",
+          .measurement, "MEASURE \(measurement) is running on the tinySA. Peak hold pauses while its markers show.",
           fix: "Turn MEASURE Off"
         ) { [weak self] in self?.setUp([.measure, .markers], by: .reset) }
       }
@@ -1956,8 +2035,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     Preferences.peakHold = false
     Preferences.analyzerMarkers = true
     FeedMarkers.want(true)
-    view.flash(
-      "The tinySA's own markers are on, so tinySA Screen's peaks are off. Peaks › Labels Above the Peaks brings them back.")
+    view.flash("The tinySA's markers are on, so Peak hold is off. To turn it back on, use the Peaks menu.")
   }
 
   @objc func togglePeakHold(_ sender: Any?) {
@@ -2020,8 +2098,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let self else { return }
         if case .success(let replies) = result, replies.first?.lowercased().contains("paused") == true {
           self.view.flash(
-            "The tinySA is paused, and its WATERFALL button is SINGLE SWEEP while it is: PAUSE at the tinySA, or "
-              + "Reset, sets it sweeping")
+            "Can't change the waterfall while the tinySA is paused. To resume sweeping, press PAUSE on the tinySA "
+              + "or click Reset.")
           return
         }
         guard self.waterfallWanted == nil, self.waterfallAvailable, let waterfall = self.waterfall else { return }
@@ -2045,7 +2123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       updateWaterfallButton()
     case .giveUp:
       waterfallWanted = nil
-      view.flash("The tinySA's waterfall didn't change: DISPLAY › WATERFALL at the analyzer turns it on and off")
+      view.flash("The tinySA's waterfall didn't change. Use DISPLAY › WATERFALL on the tinySA to turn it on or off.")
       updateWaterfallButton()
     case .press:
       guard waterfallAvailable else {
@@ -2065,7 +2143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let self else { return }
         if case let .failure(error) = result {
           self.waterfallWanted = nil
-          self.view.flash("The tinySA's waterfall couldn't be changed: \(error)")
+          self.view.flash("Couldn't change the tinySA's waterfall. \(error)")
         } else {
           self.waterfallWanted?.pressDone(at: Date())
         }
@@ -2083,9 +2161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let enabled = waterfallAvailable || waterfallWanted != nil
     if waterfallButton.isEnabled != enabled { waterfallButton.isEnabled = enabled }
     let tip =
-      "Waterfall: the analyzer's history of the band, under its graph: each sweep a line of colour, scrolling down, "
-      + "the strongest signals brightest. A click turns it on or off. On the tinySA: tap the screen for its menu, then "
-      + "DISPLAY › WATERFALL; each tap there the next size (small, big, biggest), then off."
+      "Turns the tinySA's waterfall on or off. On the tinySA, tap the screen and choose DISPLAY › WATERFALL."
       + (waterfallAvailable ? "" : (programLock.map { "\n\n" + $0 } ?? ""))
     if waterfallButton.toolTip != tip { waterfallButton.toolTip = tip }
   }
@@ -2192,8 +2268,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // set up as recommended too.
     advise(
       .output,
-      "The tinySA is a signal generator now (MODE › OUTPUT): tinySA Screen shows only its spectrum analyzer, so the "
-        + "picture stands still.", fix: "Back to Spectrum Analyzer", for: nil
+      "The tinySA is in signal generator mode (MODE › OUTPUT), so the picture isn't updating. tinySA Screen shows "
+        + "only the spectrum analyzer.", fix: "Switch to Spectrum Analyzer", for: nil
     ) { [weak self] in self?.setUp(Preferences.setupItems.union([.analyzer]), by: .reset) }
   }
 
@@ -2217,12 +2293,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       if let measurement = setupKeeper.state.panel?.measurement {
         advise(
           .traceOne,
-          "MEASURE \(measurement) is on at the tinySA and put Trace 1 \(problem), so tinySA Screen's peaks are off.",
+          "MEASURE \(measurement) is running on the tinySA and set Trace 1 \(problem), so Peak hold is off.",
           fix: "Turn MEASURE Off"
         ) { [weak self] in self?.setUp([.measure, .markers], by: .reset) }
       } else {
         advise(
-          .traceOne, "Trace 1 is \(problem) on the tinySA, so tinySA Screen's peaks are off: they follow it live.",
+          .traceOne, "Trace 1 is \(problem) on the tinySA, so Peak hold is off.",
           fix: "Make Trace 1 Live"
         ) { [weak self] in
           self?.makeTraceOneLive { self?.showPeaks(display ?? Preferences.peakDisplay) }
@@ -2233,7 +2309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       guard let display = peaksOffForTraceOne, !Preferences.peakHold, !Preferences.analyzerMarkers else { return false }
       peaksOffForTraceOne = nil
       showPeaks(display)
-      if !quiet { view.flash("Trace 1 is live again: tinySA Screen's peaks are back") }
+      if !quiet { view.flash("Trace 1 is live again. Peak hold is back on.") }
       return true
     }
     return false
@@ -2281,10 +2357,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return true
     }
     let alert = NSAlert()
-    alert.messageText = "tinySA Screen's peaks need Trace 1 live"
+    alert.messageText = "Peak hold needs Trace 1 live"
     alert.informativeText =
-      "They follow Trace 1, the yellow, as each sweep draws it, and it's \(problem) on the tinySA now. Make it live "
-      + "(on, CALC OFF) and show the peaks?"
+      "Trace 1 is \(problem) on the tinySA. Peak hold reads this yellow trace after each sweep. Make Trace 1 "
+      + "live (on, CALC OFF) and show the peaks?"
     alert.addButton(withTitle: "Make Trace 1 Live")
     alert.addButton(withTitle: "Cancel")
     alert.beginSheetModal(for: window) { [weak self] response in
@@ -2331,17 +2407,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     _ outcome: SetupKeeper.Outcome, by: SetUpBy, items: Set<AnalyzerSetup.Item> = Preferences.setupItems,
     peaksBack: Bool = false
   ) {
-    if let failure = outcome.failure { return view.flash("The tinySA couldn't be set up: \(failure)") }
+    if let failure = outcome.failure { return view.flash("Couldn't set up the tinySA. \(failure)") }
     if outcome.fixed.contains(where: { $0.item == .measure }), Preferences.analyzerMarkers {
       placeOwnMarkersAgain()
     }
     let fixed = outcome.fixed.map(\.item.title).joined(separator: ", ")
-    let left = outcome.left.map(\.now).joined(separator: "; ")
+    let left = outcome.left.map(\.now).joined(separator: ". ")
     switch by {
     case .program:
       guard !fixed.isEmpty else { return }
-      view.flash("Set up for a program's work: \(fixed)", for: 6)
+      view.flash("Set up for a program. \(fixed).", for: 6)
     case .reset, .launch:
+      // The hold starts over, the tinySA's markers' held trace too: what was held came under the settings just
+      // changed (zero span, another reference level), and Reset is a fresh start.
+      clearPeakHold(nil)
       // Part of the setup set (Turn MEASURE Off): what else differs, for Reset (a measurement sets the analyzer's
       // own defaults, the waterfall off and Traces 2 to 4 among them).
       let others = AnalyzerSetup.differences(
@@ -2349,14 +2428,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         ownMarkers: Preferences.analyzerMarkers
       ).filter { $0.item != .trace1 }.map(\.now)  // Trace 1's said with what was set up
       let rest =
-        (peaksBack ? " tinySA Screen's peaks are back." : "")
-        + (others.isEmpty ? "" : " Reset sets up the rest: \(others.joined(separator: "; ")).")
+        (peaksBack ? " Peak hold is back on." : by == .reset && Preferences.peakHold ? " Peak hold cleared." : "")
+        + (others.isEmpty ? "" : " \(others.joined(separator: ". ")). Click Reset to change these too.")
       if fixed.isEmpty, left.isEmpty {
         view.flash("The tinySA is set up as recommended." + rest, for: rest.isEmpty ? 2.5 : 6)
       } else if left.isEmpty {
-        view.flash("Set up: \(fixed)." + rest, for: 6)
+        view.flash("Set up as recommended. \(fixed)." + rest, for: 6)
       } else {
-        view.flash((fixed.isEmpty ? "" : "Set up: \(fixed). ") + "Still: \(left)." + rest, for: 8)
+        view.flash((fixed.isEmpty ? "" : "Changed \(fixed). ") + "Couldn't set up everything. \(left)." + rest, for: 8)
       }
     }
   }
@@ -2388,7 +2467,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let self else { return }
         self.settingUpEnded()
         if outcome.fixed.contains(where: { $0.item == .trace1 }) {
-          self.view.flash("Trace 1 set live: tinySA Screen's peaks follow it")
+          self.view.flash("Made Trace 1 live for Peak hold.")
         }
         self.followTraceOne()
         self.offerSetUp()
@@ -2414,11 +2493,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     alert.messageText = "Set up the tinySA as recommended?"
     alert.informativeText =
       differences.map { "• \($0.now)" }.joined(separator: "\n")
-      + "\n\nSet Up puts these as Settings › Recommended Setup has them. Reset in the toolbar does it any time."
+      + "\n\nSet Up changes these to match Settings › Recommended Setup. You can also click Reset in the toolbar at "
+      + "any time."
     alert.addButton(withTitle: "Set Up")
     alert.addButton(withTitle: "Not Now")
     alert.showsSuppressionButton = true
-    alert.suppressionButton?.title = "Don't ask when tinySA Screen opens"
+    alert.suppressionButton?.title = "Don't ask again"
     alert.beginSheetModal(for: window) { [weak self] response in
       guard let self else { return }
       if alert.suppressionButton?.state == .on { Preferences.checkSetupAtLaunch = false }
@@ -2441,16 +2521,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
   }
 
-  /// Whether a tap at `x`, `y` on the analyzer's screen is on the frequencies under its graph where the analyzer
-  /// opens its number keypad (a first tap there picks the start or stop, a second opens the keypad): on a tinySA Ultra's
-  /// screen while its graph shows, below the graph (the waterfall too), left of the STOP/SPAN switch or right of it.
-  /// The switch itself stays the analyzer's, and with ⌥ held all of it is.
-  private func opensFrequencyKeypad(_ x: Int, _ y: Int) -> Bool {
+  /// Whether a tap at `x`, `y` on the analyzer's screen is on the start frequency under its graph, where the app opens
+  /// Custom Span (the analyzer would open its number keypad: a first tap there picks the start, a second opens the
+  /// keypad): on a tinySA Ultra's screen while its graph shows, below the graph (the waterfall too), its left side. The
+  /// rest of the row stays the analyzer's (the switch between START/STOP and CENTER/SPAN, the stop), and with ⌥ held all
+  /// of it is.
+  private func opensCustomSpan(_ x: Int, _ y: Int) -> Bool {
     guard !NSEvent.modifierFlags.contains(.option), liveCover == .graph, status.instrument != .nanoVNA,
       let image, image.width == 480, image.height == 320
     else { return false }
     let bottom = Snapshot(image).flatMap { Graph.find(on: $0)?.bottom } ?? FrequencyRow.bottom
-    return FrequencyRow.opensKeypad(x: x, y: y, graphBottom: bottom)
+    return FrequencyRow.part(x: x, y: y, graphBottom: bottom) == .start
   }
 
   /// The hold drawn while it's on, over a spectrum (a NanoVNA's yellow trace is a measurement, not a level).
@@ -2523,6 +2604,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   @objc func saveScreenshot(_ sender: Any?) {
     guard let image = screenshot() else { return }
+    tookScreenshot()
     do {
       // Named after when its picture came (not now: the picture may have stopped coming), never over another file.
       let start = session.recorder.latestSnapshot()?.time ?? Date()
@@ -2536,7 +2618,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       if let moved = saved.moved { Preferences.saveFolder = moved }
       view.flash(saved.note())
     } catch {
-      view.flash("The screenshot couldn't be saved: \(error.localizedDescription)")
+      view.flash("Couldn't save the screenshot. \(error.localizedDescription)")
     }
   }
 
@@ -2545,7 +2627,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let pasteboard = NSPasteboard.general
     pasteboard.clearContents()
     pasteboard.writeObjects([NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))])
-    view.flash("Copied")
+    tookScreenshot()
+    view.flash("Screenshot copied.")
+  }
+
+  /// A screenshot taken (⌘S, ⌘C): the Mac's shutter sound and a flash over the picture, as a camera does.
+  private func tookScreenshot() {
+    Shutter.play()
+    view.flashShutter()
   }
 
   @objc func actualSize(_ sender: Any?) { setScale(1) }
@@ -2588,7 +2677,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     if let lock = programLock { return view.flash(lock) }
     guard Preferences.controlEnabled else {
-      view.flash("Clicks are off, so Escape can't reach the tinySA: View › Control the tinySA by Clicking.")
+      view.flash("Escape needs clicks turned on. Turn on View › Send Clicks to the tinySA.")
       return
     }
     guard status.controllable else {
@@ -2684,7 +2773,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       item.title = gifs.isRecording ? "Stop Recording" : "Record GIF"
       return gifs.canRecord
     case #selector(stopAndSaveRecording(_:)):
-      item.title = gifs.isRecording ? "Stop and Save Recording" : "Record GIF"
+      item.title = gifs.isRecording ? "Stop & Save Recording" : "Record GIF"
       return gifs.canRecord
     case #selector(actualSize(_:)), #selector(doubleSize(_:)), #selector(tripleSize(_:)):
       return !window.styleMask.contains(.fullScreen)
@@ -2961,7 +3050,7 @@ final class LinkButton: NSButton {
         let toggle = self.view.claimsPress?(380, 315) ?? false
         let stop = self.view.claimsPress?(440, 315) ?? false
         let graph = self.view.claimsPress?(200, 100) ?? false
-        say("taps: start \(start), STOP switch \(toggle), stop value \(stop), on the graph \(graph) (want true false true false)")
+        say("taps: start \(start), STOP switch \(toggle), stop value \(stop), on the graph \(graph) (want true false false false)")
         self.view.onClaimedClick?()
       }))
       steps.append((3, {
@@ -3444,3 +3533,238 @@ final class LinkButton: NSButton {
   }
 #endif
 
+
+#if DEBUG
+  /// The title bar checked at every width, in debug builds only (TINYSA_SCREEN_SHOWCASE_TOOLBAR set to a PNG of the
+  /// analyzer's screen; pictures and the report, `toolbar.txt`, to TINYSA_SCREEN_EDITOR_SNAPSHOTS/toolbar), the window
+  /// drawn, never shown, as for the README's pictures, the peak hold on (Clear Peaks shown). First, each step: the
+  /// narrowest width at which it leaves every item and every gap between them in the title bar, against the width
+  /// `fitToolbar` reckons it needs (less, and the gaps or an item would go before the next step is taken; more, and
+  /// room is left empty). Then every width from 1,600 points to the narrowest and back, fitted as a resize fits it: the
+  /// step taken (each only after the one before, back in the same order), any item or gap the toolbar left out after
+  /// all (none should be), and the room left empty beside the items. Without the Last recording link, then with it.
+  /// Lines with FAIL are what's wrong; the app quits when done, with 1 for a failure.
+  extension AppDelegate {
+    func toolbarSweep(screen: URL) {
+      let environment = ProcessInfo.processInfo.environment
+      guard let out = environment["TINYSA_SCREEN_EDITOR_SNAPSHOTS"].map({ URL(fileURLWithPath: $0) }),
+        let image = NSImage(contentsOf: screen)?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+        let toolbar = window.toolbar, let frame = window.contentView?.superview
+      else {
+        print("TINYSA_SCREEN_SHOWCASE_TOOLBAR: a PNG of the analyzer's screen; TINYSA_SCREEN_EDITOR_SNAPSHOTS: a folder")
+        exit(1)
+      }
+      let pictures = out.appendingPathComponent("toolbar")
+      try? FileManager.default.createDirectory(at: pictures, withIntermediateDirectories: true)
+      NSApp.appearance = NSAppearance(named: .darkAqua)
+      if let title = environment["TINYSA_SCREEN_SHOWCASE_TITLE"] { window.title = title }  // as a release names itself
+      status = Status(source: "tinySA Ultra", note: nil, controllable: true, tunable: true, instrument: .tinySA)
+      Preferences.defaults.set(true, forKey: Preferences.Key.peakHold)
+      updatePeakHold()
+      session(session, show: image)
+      if let screen = Snapshot(image) { waterfallSeen(Waterfall.on(screen), at: Date()) }
+      updateWaterfallButton()
+      EditorDemo.drawInFront(window)
+      ToolbarLook.drawnInFront = true
+      ToolbarLook.redraw(toolbar)
+      var report: [String] = []
+      var failures = 0
+      func say(_ line: String) {
+        print(line)
+        report.append(line)
+      }
+      func fail(_ line: String) {
+        failures += 1
+        say("FAIL " + line)
+      }
+      let gaps = Set(NSToolbarItem.Identifier.gaps)
+      let height = window.frame.height
+      let narrowest = Int(
+        window.frameRect(forContentRect: NSRect(origin: .zero, size: window.contentMinSize)).width.rounded(.up))
+      let widest = 1600
+      func size(_ width: Int) {
+        let place = NSRect(x: window.frame.minX, y: window.frame.minY, width: CGFloat(width), height: height)
+        window.setFrame(place, display: false)
+      }
+      func titleField(in view: NSView) -> NSTextField? {
+        for sub in view.subviews {
+          if let field = sub as? NSTextField, !field.isHidden, field.stringValue == window.title { return field }
+          if let found = titleField(in: sub) { return found }
+        }
+        return nil
+      }
+      /// Where the room for the items begins: right of the window's buttons, or of its title while it shows.
+      func leftEdge() -> CGFloat {
+        let buttons = window.standardWindowButton(.zoomButton).map { $0.convert($0.bounds, to: frame).maxX } ?? 0
+        guard window.titleVisibility == .visible, let title = titleField(in: frame) else { return buttons }
+        let place = title.convert(title.bounds, to: frame)
+        return place.minX + min(place.width, title.attributedStringValue.size().width)
+      }
+      /// The items the toolbar moved out (to its » menu), the gaps it left out, and the room left of the first item.
+      func laidOut() -> (out: [String], gapsOut: Int, room: CGFloat) {
+        frame.layoutSubtreeIfNeeded()
+        let visible = toolbar.visibleItems ?? []
+        let items = toolbar.items.filter { $0.itemIdentifier != .flexibleSpace }
+        let moved = items.filter { !gaps.contains($0.itemIdentifier) && !visible.contains($0) }.map(\.label)
+        let gapsOut = items.filter { gaps.contains($0.itemIdentifier) && !visible.contains($0) }.count
+        let first = visible.filter { $0.itemIdentifier != .flexibleSpace && !gaps.contains($0.itemIdentifier) }
+          .compactMap { item in item.view.map { $0.convert($0.bounds, to: frame).minX } }.min()
+        return (moved, gapsOut, (first ?? frame.bounds.width) - leftEdge())
+      }
+      func allIn() -> Bool {
+        let shown = laidOut()
+        return shown.out.isEmpty && shown.gapsOut == 0
+      }
+      /// The title bar alone, at two pixels a point.
+      func picture(_ name: String) {
+        let bar = window.frame.height - window.contentLayoutRect.height
+        guard let whole = Showcase.picture(of: window),
+          let top = whole.cropping(to: CGRect(x: 0, y: 0, width: whole.width, height: Int(bar * 2)))
+        else { return }
+        Showcase.save(top, pictures.appendingPathComponent(name + ".png"))
+      }
+      func name(_ fit: ToolbarFit) -> String { String(describing: fit) }
+
+      /// The narrowest width at which `fit` leaves everything in (nil: not even at the widest; the narrowest when
+      /// everything is in there too).
+      func narrowestFitting(_ fit: ToolbarFit) -> Int? {
+        apply(fit)
+        size(widest)
+        guard allIn() else { return nil }
+        var fits = widest
+        var low = narrowest - 1  // taken not to fit
+        while fits - low > 1 {
+          let middle = (fits + low) / 2
+          size(middle)
+          if allIn() { fits = middle } else { low = middle }
+        }
+        size(fits)
+        if !allIn() { fail("\(name(fit)): the search's \(fits) points don't fit after all") }
+        return fits
+      }
+
+      /// Each item's width as `fit` shows it, as `itemsWidth` reckons it.
+      func parts(_ fit: ToolbarFit) -> String {
+        let shown = toolbarFit
+        showWords(fit)
+        defer { showWords(shown) }
+        return toolbar.items.compactMap { item in
+          let id = item.itemIdentifier
+          guard id != .flexibleSpace, !gaps.contains(id) else { return nil }
+          let width =
+            id == .traces
+            ? traces.rowWidth(together: fit >= .tracesTogether, short: fit >= .shortTraces)
+            : item.view?.fittingSize.width ?? 0
+          return "\(item.label) \(Int(width))"
+        }.joined(separator: ", ")
+      }
+
+      func measure(_ pass: String) {
+        say("\(pass): the narrowest width at which each step leaves every item and gap in")
+        for fit in ToolbarFit.allCases {
+          say("    (\(parts(fit)); gaps \(toolbar.items.filter { gaps.contains($0.itemIdentifier) }.count))")
+          let reckoned = itemsWidth(fit) + (fit >= .noTitle ? titleBarReserve.untitled : titleBarReserve.titled)
+          guard let fits = narrowestFitting(fit) else {
+            say("  \(name(fit)): more than \(widest) points")
+            continue
+          }
+          let reckons = Int(reckoned.rounded(.up))
+          let line = "  \(name(fit)): from \(fits) points; reckoned \(reckons)"
+          if fits == narrowest, reckons <= fits {
+            say(line + " (all in at the narrowest)")
+          } else if reckons < fits {
+            fail(line + ": less, so the toolbar leaves things out before the next step is taken")
+          } else if reckons > fits + 4 {
+            fail(line + ": more, so room is left empty")
+          } else {
+            say(line)
+          }
+        }
+      }
+
+      func sweep(_ pass: String, _ widths: [Int], narrowing: Bool) {
+        var last: ToolbarFit?
+        var since = widths[0]
+        var rooms: [CGFloat] = []
+        func close(_ fit: ToolbarFit, to end: Int) {
+          let range = narrowing ? "\(end)–\(since)" : "\(since)–\(end)"
+          say("  \(name(fit)): \(range) points, room left beside the items \(Int(rooms.min() ?? 0))–\(Int(rooms.max() ?? 0))")
+          if narrowing { picture("\(pass)-\(String(format: "%02d", fit.rawValue))-\(name(fit))-narrowest-\(end)") }
+        }
+        say("\(pass): \(narrowing ? "narrowing" : "widening"), \(widths.first!) to \(widths.last!) points")
+        for (i, width) in widths.enumerated() {
+          size(width)
+          fitToolbar()
+          let (moved, gapsOut, room) = laidOut()
+          if !moved.isEmpty || gapsOut > 0 {
+            fail(
+              "\(pass) at \(width) points, \(name(toolbarFit)): "
+                + (moved.isEmpty ? "" : moved.joined(separator: ", ") + " moved out; ") + "\(gapsOut) gaps left out")
+          }
+          if let last, last != toolbarFit {
+            if narrowing ? toolbarFit < last : toolbarFit > last {
+              fail("\(pass) at \(width) points: back from \(name(last)) to \(name(toolbarFit))")
+            }
+            if abs(toolbarFit.rawValue - last.rawValue) > 1 {
+              say("  (\(name(last)) to \(name(toolbarFit)) at \(width) points: the steps between change nothing here)")
+            }
+            if narrowing {  // the step before at its narrowest, then back to this width as it was
+              let now = toolbarFit
+              size(widths[i - 1])
+              apply(last)
+              close(last, to: widths[i - 1])
+              size(width)
+              apply(now)
+            } else {
+              close(last, to: widths[i - 1])
+            }
+            since = width
+            rooms = []
+          }
+          if narrowing, last != toolbarFit {
+            picture("\(pass)-\(String(format: "%02d", toolbarFit.rawValue))-\(name(toolbarFit))-widest-\(width)")
+          }
+          last = toolbarFit
+          rooms.append(room)
+        }
+        if let last { close(last, to: widths.last!) }
+      }
+
+      say("The title bar from \(widest) points to the narrowest, \(narrowest) (Actual Size), the window drawn, never shown")
+      size(widest)  // laid out once first: until then the pointer's, pen's and Waterfall's buttons measure wider
+      fitToolbar()
+      _ = laidOut()
+      let down = Array(stride(from: widest, through: narrowest, by: -1))
+      for pass in ["no-link", "link"] {
+        if pass == "link" { showLastGIF(out.appendingPathComponent("tinySA 2026-12-01 at 09.41.07.gif")) }
+        measure(pass)
+        sweep(pass, down, narrowing: true)
+        sweep(pass, down.reversed(), narrowing: false)
+      }
+      // The outlined buttons' looks at 1,600 points: Reset with the mouse over it, then pressed; Peaks on, with the mouse
+      // over it.
+      size(widest)
+      fitToolbar()
+      if let reset = resetButton.superview as? OutlinedToolbarItem, let peaks = peaksButton.superview as? OutlinedToolbarItem,
+        let event = NSEvent.enterExitEvent(
+          with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+          context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)
+      {
+        picture("look-0-plain")
+        reset.mouseEntered(with: event)
+        peaks.mouseEntered(with: event)
+        picture("look-1-hover")
+        resetButton.highlight(true)
+        picture("look-2-pressed")
+        resetButton.highlight(false)
+        reset.mouseExited(with: event)
+        peaks.mouseExited(with: event)
+        say("Looks: plain fill \(reset.fill), hover and press pictured (Peaks on \(peaksButton.state == .on))")
+      }
+      say(failures == 0 ? "All passed." : "\(failures) FAIL lines.")
+      try? report.joined(separator: "\n").appending("\n").write(
+        to: pictures.appendingPathComponent("toolbar.txt"), atomically: true, encoding: .utf8)
+      exit(failures == 0 ? 0 : 1)
+    }
+  }
+#endif

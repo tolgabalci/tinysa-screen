@@ -15,53 +15,53 @@ enum Help {
 
   /// Each option's line, by the option (its value as the synopsis shows it).
   static let options: [String: String] = [
-    "--seconds": "-s, --seconds N     how long; for capture, how many of the kept seconds (all of them without it)",
-    "--until-stopped": "--until-stopped     record until Control-C (or the input's end): the same as no --seconds",
-    "--output": "-o, --output FILE   where to save it (an existing file is replaced; - for the standard output; the Save-to\n                    folder, named for the moment, without it)",
-    "--dry-run": "--dry-run           check the request and show it, sending nothing",
-    "--read-only": "--read-only         no tool that changes the analyzer: no set_span, escape, send or hold",
-    "--allow-send": "--allow-send        send: the analyzer's console commands, from a list of safe ones (docs/MCP.md)",
-    "--allow-hold": "--allow-hold        hold: the agent may hold the analyzer (let go after 10 minutes without a tool\n                    call, or once the person asks for it back)",
-    "--save-to": "--save-to DIR       where its files go (~/Pictures/tinySA Screen MCP), each with a new name",
-    "--print-config": "--print-config      the JSON to register it with, for a client set up with a file",
-    "--above": "--above L           only the peaks at or above L dBm (with --start F --stop F: only those frequencies)",
-    "--until-above": "--until-above L     follow the peaks until one is at or above L dBm (from --start to --stop): that one;\n                    none within --timeout S (60), exit 3",
+    "--seconds": "-s, --seconds N     how long, or for capture, how many of the kept seconds (all by default)",
+    "--until-stopped": "--until-stopped     record until Control-C or the end of the input, as without --seconds",
+    "--output": "-o, --output FILE   where to save it, replacing an existing file (- for the standard output)\n                    Without it, the file goes to the Save-to folder, named for the date and time",
+    "--dry-run": "--dry-run           check the request and show it without sending it",
+    "--read-only": "--read-only         leave out the tools that change the analyzer: set_span, escape, send and hold",
+    "--allow-send": "--allow-send        allow send, for console commands from a list of safe ones (docs/MCP.md)",
+    "--allow-hold": "--allow-hold        allow hold, so the agent can hold the analyzer\n                    It ends after 10 minutes without a tool call, or when the person asks for it back",
+    "--save-to": "--save-to DIR       the folder for its files, each with a new name (default: ~/Pictures/tinySA Screen MCP)",
+    "--print-config": "--print-config      print the JSON for registering it with a client that uses a config file",
+    "--above": "--above L           only the peaks at or above L dBm, and with --start F --stop F, only in that range",
+    "--until-above": "--until-above L     show the first peak at or above L dBm, within --start and --stop if given\n                    If none comes within --timeout S (60), exit 3",
     "--timeout": "--timeout S         how long to wait at most",
-    "--picture": "--picture           wait until there's a picture of the analyzer's screen (exit 3 at --timeout, 30 s)",
+    "--picture": "--picture           wait for a picture of the analyzer's screen, or exit 3 after --timeout (30 s)",
     "--start": "--start F --stop F  the span, in hertz or with a unit: 902M, 2.4G, 433.92MHz, 915000000",
-    "--keep-span": "--keep-span         record: leave the tinySA on the span afterwards (it's put back otherwise)",
-    "--scale": "--scale 1|2         a GIF or screenshot at the screen's own size (1) or twice it (2); a GIF's default is 2,\n                    a screenshot's 1 (--actual is --scale 1, --large is --scale 2)",
+    "--keep-span": "--keep-span         with record, leave the tinySA on the span afterwards instead of setting it back",
+    "--scale": "--scale 1|2         a GIF or screenshot at the screen's own size (1) or twice it (2)\n                    GIFs default to 2 and screenshots to 1. --actual is --scale 1, and --large is --scale 2",
     "--speed": "--speed N           play N times faster than it happened (\(ControlRequest.Ranges.said(ControlRequest.Ranges.speed)))",
-    "--fps": "--fps N|full        a faster GIF's frames a second at most (\(ControlRequest.Ranges.said(ControlRequest.Ranges.fps))); full, or without it, every frame",
-    "--min-playing": "--min-playing S     play at least S seconds (slower than --speed if need be, never under 1×)",
-    "--no-peaks": "--no-peaks          no peaks over the screen (they're held and labelled as the window holds them,\n                    Settings › Peak hold, and listed in the reply)",
-    "--peak-hold": "--peak-hold S       hold each level S seconds, so peaks fade (until cleared without it)",
-    "--no-reset": "--no-reset          leave the tinySA's settings as they are (it's set up first as Settings ›\n                    Recommended Setup has it, only what differs); Trace 1 is still made live for peaks",
-    "--caption": "--caption TEXT      a line under the screen with these words",
-    "--caption-purpose": "--caption-purpose   a line under the screen saying the session's purpose as it changes",
-    "--no-strip": "--no-strip          nothing under the screen (or each part off: --no-date, --no-time, --no-elapsed\n                    (0:10 / 2:30), --no-progress (the bar), --no-speed-label (20×))",
-    "--id": "--id ID             which recording (record-start makes one up without it)",
-    "--count": "--count N           how many peaks (5; at most \(ControlRequest.Ranges.count.upperBound))",
-    "--follow": "--follow            the peaks as they change, until Control-C (or --seconds)",
-    "--events": "--events            with --follow: a line each time a peak appears, rises or leaves",
-    "--sweeps": "--sweeps N          how many sweeps (until Control-C without it, or --seconds)",
-    "--trace": "--trace 0|1|2       which of the analyzer's arrays (data 2, the live trace, by default)",
-    "--peaks": "--peaks             with each sweep, the peaks held from the levels themselves",
-    "--csv": "--csv               a line of numbers a sweep: n, t0, t1, then its levels",
-    "--keep-going": "--keep-going        send every command, each refusal on its own reply, rather than stop at one",
-    "--stdin": "--stdin             a session: requests from the standard input, a line each (help json)",
-    "--hold": "--hold              no other program changes the analyzer while the session lasts",
+    "--fps": "--fps N|full        at most N frames a second in a faster GIF (\(ControlRequest.Ranges.said(ControlRequest.Ranges.fps))), or full for every frame, the default",
+    "--min-playing": "--min-playing S     play for at least S seconds, slower than --speed if needed but never below 1×",
+    "--no-peaks": "--no-peaks          leave out the peaks, otherwise held and labelled as in the window (Settings › Peak hold)\n                    and listed in the reply",
+    "--peak-hold": "--peak-hold S       hold each level for S seconds so peaks fade (by default, until cleared)",
+    "--no-reset": "--no-reset          leave the tinySA's settings as they are, though Trace 1 is still made live for peaks\n                    Without it, settings that differ from Settings › Recommended Setup are changed first",
+    "--caption": "--caption TEXT      a caption under the screen with this text",
+    "--caption-purpose": "--caption-purpose   a caption showing the session's purpose as it changes",
+    "--no-strip": "--no-strip          nothing under the screen. To turn off one part: --no-date, --no-time, --no-elapsed\n                    (0:10 / 2:30), --no-progress (the bar), --no-speed-label (20×)",
+    "--id": "--id ID             the recording's id (made up by record-start if not given)",
+    "--count": "--count N           how many peaks (5 by default, \(ControlRequest.Ranges.count.upperBound) at most)",
+    "--follow": "--follow            follow the peaks as they change, until Control-C or --seconds",
+    "--events": "--events            with --follow, a line each time a peak appears, rises or leaves",
+    "--sweeps": "--sweeps N          how many sweeps (by default, until Control-C or --seconds)",
+    "--trace": "--trace 0|1|2       which of the analyzer's data arrays to read (2, the live trace, by default)",
+    "--peaks": "--peaks             with each sweep, the peaks held from the measured levels",
+    "--csv": "--csv               a line of numbers per sweep: n, t0, t1, then its levels",
+    "--keep-going": "--keep-going        send every command, with each refusal in its own reply, instead of stopping at the first",
+    "--stdin": "--stdin             start a session that reads requests from the standard input, one per line (help json)",
+    "--hold": "--hold              keep other programs from changing the analyzer while the session lasts",
     "--purpose": "--purpose TEXT      what it's for, shown in the window with the name",
-    "--wait": "--wait S            while the analyzer is held, wait up to S seconds rather than fail (busy, held)",
-    "--show": "--show              open the app's window (without taking the focus) if it's closed, and go through it",
-    "--close-after": "--close-after       with --show: close the window as the session ends, if this one opened it",
-    "--name": "--name NAME         who's asking, shown in the window (the program that ran this, without it)",
-    "--json": "--json              the result as a line of JSON, for programs (a failure too, with its code)",
-    "--live": "--live, --quiet     the live screen on, or off for the session's hold (a picture by the rate instead)",
-    "--picture-sweeps": "--sweeps N          with --quiet: a picture every N sweeps the session runs",
-    "--every": "--every S           with --quiet: a picture every S seconds too",
-    "--release": "--release           let go of the hold (hold alone takes it back, waiting as --wait says)",
-    "--session-close-after": "--close-after       close the window as the session ends, if it opened it",
+    "--wait": "--wait S            while the analyzer is held, wait up to S seconds instead of failing (busy, held)",
+    "--show": "--show              open the app's window if it's closed, without taking the focus, and work through it",
+    "--close-after": "--close-after       with --show, close the window when the session ends, if this session opened it",
+    "--name": "--name NAME         who's asking, shown in the window (by default, the program that ran this)",
+    "--json": "--json              print the result as a line of JSON for programs, failures too, with their code",
+    "--live": "--live, --quiet     turn the live screen on, or off for the session's hold\n                    With --quiet, pictures come at the set rate instead",
+    "--picture-sweeps": "--sweeps N          with --quiet, a picture every N sweeps the session runs",
+    "--every": "--every S           with --quiet, a picture every S seconds as well",
+    "--release": "--release           release the hold (hold without it takes it again, waiting as long as --wait)",
+    "--session-close-after": "--close-after       close the window when the session ends, if the session opened it",
   ]
 
   static let gif = [
@@ -74,12 +74,12 @@ enum Help {
       name: "record", synopsis: "record [--seconds N | --until-stopped] [--output FILE.gif | -o -] [options]",
       summary: "record the screen as an animated GIF",
       about:
-        "Records the analyzer's screen for N seconds, or until Control-C: a first Control-C stops it and saves the GIF "
-        + "(the reply says where it stopped). Through the open app a second quits at once, the app still saving the "
-        + "GIF; with the window closed a second saves it at once, without waiting for the screen's labels, and a "
-        + "third quits. Its peaks are held over it as the window holds them, and the reply lists every one. With a "
-        + "span of its own (--start, --stop) it needs its seconds, and puts the analyzer's span back afterwards, after "
-        + "a first Control-C too.",
+        "Records the analyzer's screen for N seconds, or until Control-C. The first Control-C stops the recording and "
+        + "saves the GIF, and the reply says where it stopped. With the app open, a second Control-C quits at once while "
+        + "the app still saves the GIF. With the window closed, a second Control-C saves at once without waiting for "
+        + "the screen's labels, and a third quits. Peaks are held over the GIF as in the window, and the reply lists "
+        + "each one. With its own span (--start, --stop), it needs --seconds, and it sets the analyzer's span back "
+        + "afterwards, even after a Control-C.",
       options: ["--seconds", "--until-stopped", "--output", "--start", "--keep-span"] + gif
         + ["--no-reset", "--name", "--wait", "--show", "--dry-run", "--json"],
       examples: [
@@ -89,36 +89,36 @@ enum Help {
       ]),
     Command(
       name: "record-start", synopsis: "record-start --output FILE.gif [--id ID] [options]",
-      summary: "start recording, until record-stop",
-      about: "Starts a recording that runs until record-stop with its id: through the open app, or in a session.",
+      summary: "start recording until record-stop",
+      about: "Starts a recording that runs until record-stop with its id, through the open app or in a session.",
       options: ["--output", "--id"] + gif + ["--no-reset", "--name", "--show", "--dry-run", "--json"],
       examples: ["tinysa-screen record-start -o run.gif --id run1 --show"]),
     Command(
       name: "record-stop", synopsis: "record-stop --id ID [--json]",
       summary: "stop a recording and save its GIF",
-      about: "Stops it: the GIF saved, and what's in it, every peak it held among it.",
+      about: "Stops the recording and saves its GIF. The reply describes the GIF, including every peak it held.",
       options: ["--id", "--dry-run", "--json"], examples: ["tinysa-screen record-stop --id run1 --json"]),
     Command(
       name: "clear-peaks", synopsis: "clear-peaks --id ID [--json]",
-      summary: "clear a recording's peaks: held afresh from now",
-      about: "Clears a recording's held peaks now (in a session, all the session's without --id).",
+      summary: "clear a recording's peaks and start holding them again",
+      about: "Clears a recording's held peaks now. In a session without --id, it clears all of the session's peaks.",
       options: ["--id", "--dry-run", "--json"], examples: ["tinysa-screen clear-peaks --id run1"]),
     Command(
       name: "capture", synopsis: "capture [--seconds N] --output FILE.gif [options]",
       summary: "save the last seconds the open app kept",
-      about: "Saves the seconds the app's window keeps (Settings › Recording) as a GIF: all of them, or the last N.",
+      about: "Saves the seconds the app's window keeps (Settings › Recording) as a GIF, either all of them or the last N.",
       options: ["--seconds", "--output"] + gif + ["--dry-run", "--json"],
       examples: ["tinysa-screen capture -s 15 -o last15.gif --json"]),
     Command(
       name: "screenshot", synopsis: "screenshot --output FILE.png [--scale 1|2] [--no-peaks] [--json]",
       summary: "save the screen as it is now",
-      about: "Saves the analyzer's screen as it is now, as the commands before it left it, its peaks held over it.",
+      about: "Saves the analyzer's screen as the commands before it left it, with the held peaks drawn over it.",
       options: ["--output", "--scale", "--no-peaks", "--no-reset", "--show", "--dry-run", "--json"],
       examples: ["tinysa-screen screenshot -o screen.png"]),
     Command(
       name: "sweep", synopsis: "sweep [--start F --stop F] [--json]",
-      summary: "the span the tinySA sweeps, or set it",
-      about: "Says the span (start, stop, points), or sets it (a tinySA Ultra).",
+      summary: "show or set the span the tinySA sweeps",
+      about: "Shows the span (start, stop, points), or sets it on a tinySA Ultra.",
       options: ["--start", "--wait", "--show", "--dry-run", "--json"],
       examples: ["tinysa-screen sweep --json", "tinysa-screen sweep --start 902M --stop 928M"]),
     Command(
@@ -126,10 +126,11 @@ enum Help {
       synopsis: "peaks [--seconds N] [--count N] [--above L | --until-above L [--timeout S]] [--start F --stop F] [--follow [--events]] [--json]",
       summary: "the highest peaks of the live trace",
       about:
-        "The highest peaks held over N seconds (10), read from the screen: their frequencies and levels, and how "
-        + "finely the screen resolves them. With the window closed the analyzer is asked its span and scale once. "
-        + "With --follow, the peaks as they change. --above keeps those at or above a level (is the band quiet?), "
-        + "--until-above waits for one, --start and --stop keep those frequencies (the span stays as it is).",
+        "Shows the highest peaks held over N seconds (10 by default), read from the screen, with their frequencies "
+        + "and levels and how finely the screen resolves them. With the window closed, the analyzer is asked for its "
+        + "span and scale once. --follow shows the peaks as they change. --above keeps the peaks at or above a level, "
+        + "to check whether a band is quiet. --until-above waits for such a peak. --start and --stop keep the peaks "
+        + "in that range without changing the span.",
       options: [
         "--seconds", "--count", "--above", "--until-above", "--timeout", "--follow", "--events", "--peak-hold",
         "--no-reset", "--show", "--dry-run", "--json",
@@ -142,9 +143,9 @@ enum Help {
       name: "trace", synopsis: "trace [--sweeps N | --seconds S] [--trace 2] [--peaks] [--json | --csv]",
       summary: "each sweep's levels as it's drawn",
       about:
-        "Each sweep's levels (dBm, one a point) with when it began and ended, until Control-C, N sweeps or S "
-        + "seconds. With the window open the analyzer sweeps on, every sweep in the window; \"missed\" counts any gone "
-        + "by unread.",
+        "Prints each sweep's levels (dBm, one per point) with when the sweep began and ended, until Control-C, N "
+        + "sweeps or S seconds. With the window open, the analyzer keeps sweeping and the window shows every sweep. "
+        + "\"missed\" counts the sweeps that went by unread.",
       options: [
         "--sweeps", "--seconds", "--trace", "--peaks", "--count", "--peak-hold", "--no-reset", "--show", "--dry-run",
         "--json", "--csv",
@@ -152,11 +153,11 @@ enum Help {
       examples: ["tinysa-screen trace --sweeps 10 --csv > sweeps.csv", "tinysa-screen trace --peaks"]),
     Command(
       name: "send", synopsis: "send COMMAND... [--keep-going] [--json]   |   send --stdin [session options]",
-      summary: "the analyzer's console commands; or a session (--stdin)",
+      summary: "send console commands to the analyzer, or start a session (--stdin)",
       about:
-        "Sends console commands as typed at the analyzer's console, in order: each one's reply and times. Quote each "
-        + "command with its arguments. With --stdin, a session for programs: requests from the standard input, a line "
-        + "each, replies and events as lines of JSON (tinysa-screen help json).",
+        "Sends commands as typed at the analyzer's console, in order, and shows each reply and its times. Quote each "
+        + "command with its arguments. With --stdin, it starts a session for programs that reads requests from the "
+        + "standard input, one per line, and writes replies and events as lines of JSON (tinysa-screen help json).",
       options: [
         "--keep-going", "--wait", "--stdin", "--hold", "--purpose", "--name", "--show", "--close-after", "--dry-run",
         "--json",
@@ -170,11 +171,11 @@ enum Help {
       name: "session", synopsis: "session [--name NAME] [--purpose TEXT] [--hold] [--wait S] [--close-after] -- COMMAND...",
       summary: "a session for a script and everything it runs",
       about:
-        "Opens a session through the app (its window opened without the focus if it's closed), runs COMMAND with "
-        + "TINYSA_SCREEN_SESSION set, and ends the session when it ends: its recordings saved, its end commands sent. "
-        + "The command's own tinysa-screen calls are the session's: its hold lets them in, and purpose, on-end, "
-        + "picture and hold change it. SIGTERM and SIGHUP are passed on; Control-C reaches the command itself. The "
-        + "exit status is the command's.",
+        "Opens a session through the app, opening its window without the focus if it's closed. Runs COMMAND with "
+        + "TINYSA_SCREEN_SESSION set, and ends the session when the command ends, saving its recordings and sending "
+        + "its end commands. The command's own tinysa-screen calls belong to the session, so its hold lets them "
+        + "through, and purpose, on-end, picture and hold change it. SIGTERM and SIGHUP are passed on, and Control-C "
+        + "goes to the command itself. The exit status is the command's.",
       options: ["--name", "--purpose", "--hold", "--wait", "--session-close-after"],
       examples: [
         "tinysa-screen session --hold --name bench --purpose 'survey' -- ./survey.sh",
@@ -182,52 +183,55 @@ enum Help {
       ]),
     Command(
       name: "purpose", synopsis: "purpose TEXT...",
-      summary: "say what the session is doing now (in one)",
-      about: "In a session (session -- COMMAND): the window shows it with the session's name, and a GIF's strip can too.",
+      summary: "say what the session is doing now (in a session)",
+      about:
+        "In a session (session -- COMMAND), shows the text in the window with the session's name. A GIF's caption can "
+        + "show it too.",
       options: [], examples: ["tinysa-screen purpose 'step 2 of 9: sled 2 sending'"]),
     Command(
       name: "on-end", synopsis: "on-end [COMMAND...]",
-      summary: "console commands sent as the session ends (in one)",
+      summary: "console commands to send when the session ends (in a session)",
       about:
-        "In a session: the commands are sent as it ends, while it still holds the analyzer, however it ends (none: "
-        + "none sent). Quote each command with its arguments.",
+        "In a session, sends the commands when the session ends, however it ends, while it still holds the analyzer. "
+        + "With no commands, none are sent. Quote each command with its arguments.",
       options: [], examples: ["tinysa-screen on-end 'marker 1 off' 'menu'"]),
     Command(
       name: "picture", synopsis: "picture [--live | --quiet [--sweeps N] [--every S]]",
-      summary: "the live screen on or off for the session's hold (in one)",
+      summary: "turn the live screen on or off for the session's hold (in a session)",
       about:
-        "In a session holding the analyzer: --quiet turns the live screen off for the hold, a picture after every N "
-        + "sweeps it runs (or S seconds) instead, and no pause around each command; --live turns it on again. The "
-        + "window says so, and it ends with the hold.",
+        "In a session holding the analyzer, --quiet turns the live screen off for the hold and takes a picture after "
+        + "every N sweeps (or S seconds) instead, with no pause around each command. --live turns it on again. The "
+        + "window shows the change, which ends with the hold.",
       options: ["--live", "--picture-sweeps", "--every"],
       examples: ["tinysa-screen picture --quiet --sweeps 1", "tinysa-screen picture --live"]),
     Command(
       name: "hold", synopsis: "hold [--release] [--wait S]",
-      summary: "take the analyzer for the session, or let go (in one)",
+      summary: "take or release the analyzer for the session (in a session)",
       about:
-        "In a session: hold takes the analyzer (no other program changes it meanwhile), waiting for it up to "
-        + "--wait S; --release lets go, the session going on.",
+        "In a session, hold takes the analyzer so no other program can change it, waiting up to --wait S for it. "
+        + "--release lets go, and the session continues.",
       options: ["--release", "--wait"], examples: ["tinysa-screen hold --wait 600", "tinysa-screen hold --release"]),
     Command(
       name: "mark", synopsis: "mark TEXT...",
-      summary: "note a moment in the session's recordings (in one)",
+      summary: "note a moment in the session's recordings (in a session)",
       about:
-        "In a session: each of its recordings running now notes the words and the moment: record-stop's reply lists "
-        + "them (marks), and the GIF's comment has them.",
+        "In a session, notes the text and the moment in each of the session's running recordings. The reply of "
+        + "record-stop lists them as marks, and the GIF's comment includes them.",
       options: [], examples: ["tinysa-screen mark 'sled 2 sending at 30 dBm'"]),
     Command(
       name: "wait", synopsis: "wait --picture [--timeout S]",
       summary: "wait until there's a picture of the screen",
       about:
-        "Waits until the window (or, closed, the command line itself) has a picture of the analyzer's screen: 0 then, "
-        + "3 (timeout) if none came in time.",
+        "Waits until the window, or the command line itself when the window is closed, has a picture of the "
+        + "analyzer's screen. Exits 0 then, or 3 (timeout) if none came in time.",
       options: ["--picture", "--timeout", "--json"], examples: ["tinysa-screen wait --picture --timeout 30 && ./survey.sh"]),
     Command(
       name: "console", synopsis: "console [--hold] [--name NAME] [--purpose TEXT] [--show]",
       summary: "the analyzer's console in a terminal",
       about:
-        "Type a console command, read its reply, in a session of its own: through the window when it's open (the person "
-        + "first), over USB when it's closed. A line of JSON is a request (help json). Control-D, or Control-C, ends it.",
+        "Type a console command and read its reply, in a session of its own. Commands go through the window when it's "
+        + "open, where the person comes first, and over USB when it's closed. A line of JSON is a request (help json). "
+        + "Control-D or Control-C ends it.",
       options: ["--hold", "--name", "--purpose", "--show"], examples: ["tinysa-screen console --hold"]),
     Command(
       name: "completions", synopsis: "completions zsh",
@@ -237,32 +241,38 @@ enum Help {
     Command(
       name: "status", synopsis: "status [--json]",
       summary: "what tinySA Screen sees, and who has the analyzer",
-      about: "The analyzer, the span as last known, the programs using it and waiting, the person, the kept seconds.",
+      about:
+        "Shows the analyzer, its last known span, the programs using it or waiting for it, what the person is doing, "
+        + "and the kept seconds.",
       options: ["--json"], examples: ["tinysa-screen status --json"]),
     Command(
       name: "escape", synopsis: "escape [--json]",
       summary: "back to the analyzer's main screen",
-      about: "Closes a number keypad (its value left as it was) or a menu on the analyzer.",
+      about:
+        "Closes a number keypad (its value unchanged), a menu, the SD card's file browser or the keyboard for a name "
+        + "(nothing renamed or saved) on the analyzer.",
       options: ["--wait", "--dry-run", "--json"], examples: ["tinysa-screen escape"]),
     Command(
       name: "close", synopsis: "close [--json]",
       summary: "close the app's window",
-      about: "Closes the window a program's --show opened: never one the person opened or is using.",
+      about: "Closes the window a program's --show opened, but never one the person opened or is using.",
       options: ["--json"], examples: ["tinysa-screen close"]),
     Command(
       name: "version", synopsis: "version [--json]",
       summary: "the version, and what this copy can do",
-      about: "The version and build, the protocol, the requests and events, the features, and the Python module's folder.",
+      about:
+        "Shows the version and build, the protocol, the requests and events, the features, and the Python module's "
+        + "folder.",
       options: ["--json"], examples: ["tinysa-screen version --json"]),
     Command(
       name: "mcp", synopsis: "mcp [--read-only] [--allow-send] [--allow-hold] [--save-to DIR] [--print-config]",
       summary: "an MCP server for AI agents",
       about:
-        "Serves the Model Context Protocol on the standard input and output: tools for an AI agent, each through the "
-        + "app (opened without the focus when needed), the person first. Add it to an agent with `claude mcp add "
-        + "tinysa-screen -- tinysa-screen mcp`, or the config --print-config prints. A change the person's Keep the "
-        + "tinySA to Myself holds up waits 30 s, then fails (held); the app isn't opened again once the person quit it. "
-        + "Its tools and rules: docs/MCP.md.",
+        "Serves the Model Context Protocol on the standard input and output, giving an AI agent tools that work "
+        + "through the app, which opens without the focus when needed. The person comes first. Add it to an agent "
+        + "with `claude mcp add tinysa-screen -- tinysa-screen mcp`, or with the config that --print-config prints. "
+        + "While Keep the tinySA to Myself is on, a change waits 30 s, then fails with held. Once the person quits the "
+        + "app, it isn't opened again. Tools and rules: docs/MCP.md.",
       options: ["--read-only", "--allow-send", "--allow-hold", "--save-to", "--print-config"], examples: ["tinysa-screen mcp --print-config", "claude mcp add tinysa-screen -- tinysa-screen mcp --allow-hold"]),
   ]
 
@@ -277,7 +287,7 @@ enum Help {
     let width = commands.map(\.name.count).max() ?? 12
     let lines = commands.map { "  \($0.name.padding(toLength: width + 2, withPad: " ", startingAt: 0))\($0.summary)" }
     return """
-      tinySA Screen: the screen of a tinySA spectrum analyzer, live on the Mac.
+      tinySA Screen shows a tinySA spectrum analyzer's screen live on the Mac.
 
       Usage: tinysa-screen COMMAND [options]      (tinysa-screen alone opens the app)
 
@@ -286,10 +296,10 @@ enum Help {
         tinysa-screen help COMMAND    a command's options and examples (or COMMAND --help)
         tinysa-screen help json       sessions for programs: requests, replies and events as JSON lines
 
-      With the app open, requests go through it (its window says so); without it, the command line uses the analyzer
-      itself, or a feeding program's pictures, and lets go when done. --show opens the window first.
+      With the app open, requests go through it and its window shows them. Without it, the command line uses the
+      analyzer directly, or a feeding program's pictures, and releases it when done. --show opens the window first.
 
-      Exit status: 0 done, 1 failed, 2 asked wrongly, 3 try again later (busy, held, keypad, timeout).
+      Exit status: 0 done, 1 failed, 2 usage error, 3 try again later (busy, held, keypad, timeout).
       Errors start with their code: "tinysa-screen: [busy] …".
 
       More: \(docs)
@@ -313,15 +323,15 @@ enum Help {
   }
 
   static let json = """
-    Sessions: a program working through tinySA Screen, the window open or closed (docs/SESSIONS.md).
+    Sessions let a program work through tinySA Screen, with the window open or closed (docs/SESSIONS.md).
 
       tinysa-screen send --stdin [--name NAME] [--purpose TEXT] [--hold] [--wait S] [--show [--close-after]]
 
-    Write requests to its standard input, a line each: a console command ("waitscan 1"), or a request as JSON
+    Write requests to its standard input, one per line: a console command ("waitscan 1") or a request as JSON
     ({"command":"record-start","output":"/tmp/a.gif","ref":"r1"}). Read lines of JSON from its standard output:
 
-      {"type":"hello","protocol":1,"session":…}        the first: the session is made (or a reply saying why not)
-      {"type":"reply","ref":"r1","ok":true,"t":…}      each request's answer, with its ref (a plain line's: its number)
+      {"type":"hello","protocol":1,"session":…}        the first line: the session is open, or a reply saying why not
+      {"type":"reply","ref":"r1","ok":true,"t":…}      each request's answer and its ref (a plain line's number)
       {"type":"event","event":"hold.wanted","seq":3}   what happened: hold.wanted, hold.ended, hold.granted,
                                                        request.waiting, person.keeps, person.released,
                                                        person.recording, person.recording-ended, analyzer.gone,
@@ -329,18 +339,18 @@ enum Help {
                                                        peaks.changed, peaks.ended, sweep, sweeps.dropped,
                                                        sweeps.ended, session.closed
 
-    A failure: "ok": false, "code" (usage, unavailable, busy, held, keypad, refused, timeout, unanswered,
-    unsupported, cancelled, failed), "retry": true when asking again later can work, "field" when the request was
-    wrong. Requests with a ref that don't use the console (record-stop, capture, peaks, status) run beside it, and
-    a screenshot's wait for the screen's labels once its picture is taken.
-    {"command":"end"}, or the input's end, ends it: session.closed says how ("ended", "app-quit"…), the files it saved
-    and the end commands it sent.
+    A failure has "ok": false, a "code" (usage, unavailable, busy, held, keypad, refused, timeout, unanswered,
+    unsupported, cancelled, failed), "retry": true when asking again later can work, and "field" when the request
+    was wrong. Requests with a ref that don't use the console (record-stop, capture, peaks, status) run alongside
+    it, and so does a screenshot's wait for the screen's labels once its picture is taken.
+    {"command":"end"}, or the end of the input, ends the session. session.closed says how ("ended", "app-quit"…),
+    with the files it saved and the end commands it sent.
 
-    The same lines on the control socket (~/Library/Caches/tinySA Screen/control.sock), the app open: write
-    {"command":"session",…} first, then the requests, on the one connection. From a shell script:
-    tinysa-screen session [--hold] -- SCRIPT runs it in a session, its own tinysa-screen calls the session's.
+    The same lines work on the control socket (~/Library/Caches/tinySA Screen/control.sock) while the app is open.
+    Write {"command":"session",…} first, then the requests, on the same connection. From a shell script,
+    tinysa-screen session [--hold] -- SCRIPT runs it in a session, and its own tinysa-screen calls belong to it.
 
-    From Python: Session in the module whose folder `tinysa-screen version --json` names ("python").
+    From Python, use Session in the module whose folder `tinysa-screen version --json` names ("python").
     """
 
   static func wrap(_ text: String, width: Int) -> String {

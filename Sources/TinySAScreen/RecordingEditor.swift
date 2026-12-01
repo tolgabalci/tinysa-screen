@@ -145,7 +145,7 @@ struct RecordingEditor: View {
       Button("Delete", role: .destructive) { done(nil) }
       Button("Keep Editing", role: .cancel) {}
     } message: {
-      Text("It isn't saved anywhere else, so it can't be brought back.")
+      Text("The recording hasn't been saved. You can't undo this action.")
     }
   }
 
@@ -179,7 +179,9 @@ struct RecordingEditor: View {
           Text(GIFController.size(bytes))
             .font(.system(size: 30, weight: .semibold, design: .rounded))
             .foregroundStyle(Self.sizeColor(bytes))
-            .help("Green under 2 MB; orange from 2 MB; red from 10 MB, more than many chats and sites take")
+            .help(
+              "Green under 2 MB, orange from 2 MB, red from 10 MB. Many chats and sites don't accept files over "
+                + "10 MB.")
         } else {
           ProgressView()
             .controlSize(.small)
@@ -305,10 +307,10 @@ struct RecordingEditor: View {
     }
     .accessibilityElement()
     .accessibilityLabel(
-      "The GIF at \(TimeText.clock(model.playhead))" + (outside.map { ", \($0.lowercased())" } ?? ""))
+      "Preview at \(TimeText.clock(model.playhead))" + (outside.map { ", \($0.lowercased())" } ?? ""))
     .accessibilityAddTraits(.isButton)
-    .accessibilityHint(model.isPlaying ? "Pauses" : "Plays the GIF")
-    .help(model.isPlaying ? "Pause (Space)" : "Play the GIF (Space)")
+    .accessibilityHint(model.isPlaying ? "Pauses the GIF" : "Plays the GIF")
+    .help(model.isPlaying ? "Pauses the GIF (Space)" : "Plays the GIF (Space)")
   }
 
   /// The GIF's start and end, and between them Play and where the playhead is in the GIF.
@@ -316,7 +318,7 @@ struct RecordingEditor: View {
     let into = model.playhead.timeIntervalSince(model.trim.start)
     return HStack(spacing: 10) {
       Text(TimeText.preciseClock(model.trim.start))
-        .help("When the GIF starts")
+        .help("Start time of the GIF")
         .accessibilityLabel("Starts at \(TimeText.clock(model.trim.start))")
       Spacer()
       Button {
@@ -327,16 +329,16 @@ struct RecordingEditor: View {
           .frame(width: 30)
       }
       .buttonStyle(.borderless)
-      .help(model.isPlaying ? "Pause (Space)" : "Play the GIF (Space)")
+      .help(model.isPlaying ? "Pauses the GIF (Space)" : "Plays the GIF (Space)")
       .accessibilityLabel(model.isPlaying ? "Pause" : "Play")
       Text("\(TimeText.precise(into)) / \(TimeText.precise(model.trim.duration))")
-        .help("Where the playhead is in the recording's part, and how long it is")
+        .help("Elapsed and total time")
         .accessibilityLabel(
           "\(TimeText.spoken(abs(into))) \(into < 0 ? "before the GIF" : "into the GIF"), of "
             + TimeText.spoken(model.trim.duration))
       Spacer()
       Text(TimeText.preciseClock(model.trim.end))
-        .help("When the GIF ends")
+        .help("End time of the GIF")
         .accessibilityLabel("Ends at \(TimeText.clock(model.trim.end))")
     }
     .font(.system(size: 24).monospacedDigit())  // twice the callout size: the GIF's ends and length at a glance
@@ -412,13 +414,13 @@ struct RecordingEditor: View {
       Text("Plays in \(TimeText.duration(options.playingTime(of: model.trim.duration)))")
         .font(.callout)
         .foregroundStyle(.secondary)
-      Toggle("Show the speed (\(Int(max(model.speed, 2)))×)", isOn: $showsSpeed)
+      Toggle("Show speed (\(Int(max(model.speed, 2)))×)", isOn: $showsSpeed)
         .help(
-          "When it plays faster than it happened: left of the date under the screen, or in the screen's top right "
-            + "corner when nothing is under it")
+          "Shows the speed on the GIF when it plays faster than real time. It appears left of the date, or in the "
+            + "screen's top right corner when no labels are under the screen.")
     }
-    .help("How many times faster than it happened the GIF plays: a minute at 10× plays in 6 seconds")
-    group("Frames a second") {
+    .help("Sets how many times faster than real time the GIF plays. At 10×, a minute plays in 6 seconds.")
+    group("Frame rate") {
       HStack(spacing: 8) {
         // 1 to 10, then Full: every frame.
         Slider(
@@ -439,8 +441,8 @@ struct RecordingEditor: View {
     .disabled(model.speed <= 1)
     .help(
       (model.speed <= 1 ? "Set Speed above 1× to choose fewer frames. " : "")
-        + "Full shows every frame of the recording: smoothest, largest file. Fewer, each the screen as it was then, "
-        + "make a smaller file: at 10×, 1 a second shows every tenth second of the recording")
+        + "Full keeps every frame of the recording, for the smoothest GIF and the largest file. Fewer frames make a "
+        + "smaller file. At 10×, 1 frame per second shows the screen every tenth second of the recording.")
   }
 
   private var resolution: some View {
@@ -450,8 +452,8 @@ struct RecordingEditor: View {
     }
     .pickerStyle(.radioGroup)
     .labelsHidden()
-    .help("Large draws each of the screen's pixels as a 2 × 2 square, so the GIF isn't blurred where it's shown "
-      + "larger; Actual is the screen's own size, a smaller file")
+    .help("Large draws each pixel of the screen as a 2 × 2 square, so the GIF stays sharp when it's shown larger. "
+      + "Actual keeps the screen's size and makes a smaller file.")
   }
 
   /// The peaks over the screen, and how long the GIF holds each level.
@@ -465,19 +467,22 @@ struct RecordingEditor: View {
       .disabled(!model.clip.hasPeaks)
       .help(
         model.clip.hasPeaks
-          ? "The peak hold over the screen where it was on while recording: each peak labeled beside it, or in a box"
-          : "Peak Hold was off while this was recorded")
+          ? "Shows the peak hold wherever it was on during the recording. Labels puts a label beside each peak, and "
+            + "Box lists the peaks in a box."
+          : "Peak hold was off during this recording.")
       Toggle("New peak capture at the start", isOn: $freshPeaks)
         .disabled(!model.clip.hasPeaks || gifPeaks == GIFPeaks.none.rawValue)
         .help(
-          "The peak hold starts over where the GIF starts, as if Clear Peaks were pressed there: only the peaks "
-            + "caught while the GIF plays, none from before it. Off, the hold carries on from the recording.")
+          "Clears the peaks where the GIF starts, as Clear Peaks would. When off, the GIF keeps the peaks held before "
+            + "it.")
       Stepper(value: $model.peakCount, in: 0...PeakHold.mostPeaks) {
         Text("Number of peaks: \(model.peakCount)")
           .monospacedDigit()
       }
       .disabled(!model.clip.hasPeaks || gifPeaks == GIFPeaks.none.rawValue)
-      .help("How many of the highest peaks the GIF labels, up to \(PeakHold.mostPeaks): Settings' number at first")
+      .help(
+        "Sets how many of the highest peaks the GIF labels, up to \(PeakHold.mostPeaks). It starts at the number set "
+          + "in Settings.")
       .accessibilityValue("\(model.peakCount) peaks")
     }
     group("Peak hold time") {
@@ -496,10 +501,8 @@ struct RecordingEditor: View {
     }
     .disabled(!model.clip.hasPeaks || gifPeaks == GIFPeaks.none.rawValue)
     .help(
-      "How long the GIF's peak hold keeps each level, by the recording's clock: a minute to five, or the entire "
-        + "recording. One period for the whole GIF, even where it was changed while recording; it starts at the "
-        + "window's when the recording stopped, a minute where that was shorter and the entire recording where it "
-        + "was longer.")
+      "Sets how long the GIF holds each peak level, in recording time, from 1 to 5 minutes or the entire "
+        + "recording. It starts at the window's Peak hold time, rounded up, and applies to the whole GIF.")
   }
 
   /// The labels in the strip under the screen, and how the GIF plays.
@@ -507,9 +510,9 @@ struct RecordingEditor: View {
     group("Labels") {
       HStack(spacing: 16) {
         Toggle("Date", isOn: $showsDate)
-          .help("The day and the date, at the strip's right")
+          .help("Shows the day and date at the right, under the screen")
         Toggle("Time", isOn: $showsTime)
-          .help("The time of day, to the second, ticking as the GIF plays")
+          .help("Shows the time of day to the second, ticking as the GIF plays")
       }
       ViewThatFits(in: .horizontal) {
         HStack(spacing: 16) {
@@ -522,7 +525,7 @@ struct RecordingEditor: View {
         }
       }
     }
-    group("Playing") {
+    group("Playback") {
       ViewThatFits(in: .horizontal) {
         HStack(spacing: 16) {
           loop
@@ -538,17 +541,17 @@ struct RecordingEditor: View {
 
   private var elapsed: some View {
     Toggle("Elapsed and total time", isOn: $showsElapsed)
-      .help("How far into the GIF, of how long it is, at the strip's left: 0:10 / 2:30")
+      .help("Shows the elapsed and total time at the left, under the screen (0:10 / 2:30)")
   }
 
   private var progress: some View {
     Toggle("Progress bar", isOn: $showsProgress)
-      .help("A bar at the strip's left that fills as the GIF plays, a second at a time, the time in it")
+      .help("Shows a bar at the left, under the screen. It fills second by second as the GIF plays, with the time in it.")
   }
 
   private var loop: some View {
     Toggle("Loop", isOn: $loops)
-      .help("Loop the GIF; off, it plays once and stays at its end")
+      .help("Plays the GIF over and over. When this is off, it plays once and stops on the last frame.")
   }
 
   private var pause: some View {
@@ -556,7 +559,7 @@ struct RecordingEditor: View {
       Text("Pause at the end: \(pauseAtEnd == 0 ? "none" : "\(pauseAtEnd) s")")
         .monospacedDigit()
     }
-    .help("Hold the last frame this long; longer than a second, \"END OF RECORDING\" shows under the screen")
+    .help("Holds the last frame this long. At 2 seconds or more, END OF RECORDING appears under the screen.")
     .accessibilityValue(pauseAtEnd == 0 ? "None" : "\(pauseAtEnd) seconds")
   }
 
@@ -588,7 +591,7 @@ struct RecordingEditor: View {
         .buttonStyle(.borderedProminent)
         .tint(Color(nsColor: .systemGreen))
         .keyboardShortcut(typingFolder ? nil : KeyboardShortcut("c"))  // in the folder, ⌘C copies its text
-        .help("Copy the GIF to paste into a chat or an email (⌘C)")
+        .help("Copies the GIF to paste into a chat or an email (⌘C)")
         .fixedSize()
       if let note = folderNote {
         Text(note.text)
@@ -607,7 +610,7 @@ struct RecordingEditor: View {
         .focused($typingFolder)
         .frame(minWidth: 220, maxWidth: .infinity)
         .layoutPriority(1)
-        .help("The folder the GIF is saved in, kept for the next: type one, or drop one here")
+        .help("The folder for the GIF, remembered for next time. Type a path or drop a folder here.")
         .accessibilityLabel("Save to folder")
         .overlay {
           RoundedRectangle(cornerRadius: 6)
@@ -625,19 +628,19 @@ struct RecordingEditor: View {
           return true
         }
       Button("Choose…") { model.chooseFolder() }
-        .help("Choose the folder the GIF is saved in")
+        .help("Chooses the folder to save the GIF in")
         .fixedSize()
       Button("Save") { save() }
         .keyboardShortcut(.defaultAction)
         .disabled(!model.canSave)
-        .help("Save the GIF in \(model.folder.isEmpty ? "the folder" : model.folder) (Return)")
+        .help("Saves the GIF in \(model.folder.isEmpty ? "the folder" : model.folder) (Return)")
         .fixedSize()
       Button("Cancel") {
         model.pause()
         model.confirmingDelete = true
       }
       .keyboardShortcut(.cancelAction)
-      .help("Delete the recording without making a GIF (Esc)")
+      .help("Deletes the recording without making a GIF (Esc)")
       .fixedSize()
       // ⌘S saves too, as the screenshot's does in the app's window.
       Button("") { save() }
@@ -651,13 +654,13 @@ struct RecordingEditor: View {
 
   private var folderNote: (text: String, problem: Bool)? {
     if model.folder == model.keptFolder, model.keptFolderMissing {
-      return ("Not found, so the GIF goes to the Desktop until it's back.", false)
+      return ("Folder not found. GIFs go to the Desktop until it's available again.", false)
     }
     switch model.folderStatus {
     case .ready: return nil
-    case .new: return ("A new folder: it's made when the GIF is saved.", false)
+    case .new: return ("New folder. It's created when the GIF is saved.", false)
     case .file: return ("That's a file, not a folder.", true)
-    case .locked: return ("tinySA Screen can't save there.", true)
+    case .locked: return ("Can't save here. Choose another folder.", true)
     case .empty: return ("Type a folder, or choose one.", true)
     }
   }
@@ -876,7 +879,7 @@ struct TrimStrip: View {
     .foregroundStyle(Color(nsColor: .systemRed))
     .fixedSize()
     .position(x: min(max(at, 20), width - 20), y: 10)
-    .help("Where you pressed Record: before it are the seconds kept from before")
+    .help("Where you pressed Record. The seconds before it were kept in memory.")
     .accessibilityLabel("Record pressed at \(TimeText.clock(model.began))")
   }
 
@@ -928,8 +931,9 @@ struct TrimStrip: View {
     #endif
     .contentShape(Rectangle())
     .help(
-      "Drag a yellow end to trim the GIF (double-click it for the very start or end), or anywhere else to move the "
-        + "playhead. Space plays; ← and → step a frame; I and O set the start and end at the playhead")
+      "Drag a yellow handle to trim the GIF, or double-click one to move it to the very start or end. Drag anywhere "
+        + "else to move the playhead. Space plays, ← and → step a frame, and I and O set the start and end at the "
+        + "playhead.")
     .gesture(
       DragGesture(minimumDistance: 0)
         .onChanged { value in dragged(value, width: width, start: start, end: end) }
@@ -1000,8 +1004,8 @@ struct TrimStrip: View {
         }
       }
       .help(
-        "Drag to where the GIF \(isStart ? "starts" : "ends") (⌥ for finer steps); double-click for the very "
-          + (isStart ? "start of the recording" : "end"))
+        "Drag to set where the GIF \(isStart ? "starts" : "ends"). Hold ⌥ for finer steps, or double-click to move "
+          + "it to the very \(isStart ? "start" : "end") of the recording.")
   }
 
   // MARK: Dragging
@@ -1205,8 +1209,8 @@ final class TrimModel: ObservableObject {
   /// Choose…: a folder panel over the editor, starting where Save to points (or the nearest folder above that's there).
   func chooseFolder() {
     let panel = NSOpenPanel()
-    panel.title = "Save the GIF To"
-    panel.message = "Choose the folder to save the GIF in. It's kept for the next GIF and for screenshots too."
+    panel.title = "Choose a Folder"
+    panel.message = "Choose a folder for the GIF. It's also used for later GIFs and screenshots."
     panel.prompt = "Choose"
     panel.canChooseDirectories = true
     panel.canChooseFiles = false

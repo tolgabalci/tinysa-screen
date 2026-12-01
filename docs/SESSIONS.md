@@ -101,7 +101,7 @@ is done, with `code` "usage" and the `field` named. So are a value of the wrong 
 
 ```json
 {"type":"reply","ref":"r3","ok":false,"code":"usage","field":"minplaying",
- "error":"minplaying: no request has this field (minPlaying?): a typo, or one a newer tinySA Screen knows"}
+ "error":"minplaying: no request has this field (minPlaying?). Check the spelling, or update tinySA Screen."}
 ```
 
 Two spellings are taken as well: `"text"` for a `purpose` request's words, and `"fps": "full"` for every frame.

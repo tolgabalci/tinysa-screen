@@ -82,11 +82,11 @@ public struct SaveFolder: Equatable, Sendable {
     let url = Self.newFile(in: place.url, for: start, extension: kind)
     do {
       try write(url)
-      return Saved(url: url, instead: place.missing.map { "\($0) isn't there" }, moved: place.moved)
+      return Saved(url: url, instead: place.missing.map { "Couldn't find the folder \($0)" }, moved: place.moved)
     } catch where place.missing == nil && !isDesktop {
       let fallback = Self.newFile(in: desktop, for: start, extension: kind)
       try write(fallback)
-      return Saved(url: fallback, instead: "\(place.name) couldn't be written to", moved: place.moved)
+      return Saved(url: fallback, instead: "Couldn't save to \(place.name)", moved: place.moved)
     }
   }
 

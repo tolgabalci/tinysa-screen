@@ -41,6 +41,8 @@ enum Preferences {
     static let saveFolderPath = "saveFolderPath"
     static let editorWidth = "editorWidth"
     static let editorHeight = "editorHeight"
+    /// Set once Keep in memory and Stop recordings after were put at 5 minutes (`useFiveMinutes`).
+    static let fiveMinutesSet = "fiveMinutesSet"
   }
 
   /// The app's settings: the command line run through its link to the app's program reads the app's too.
@@ -69,9 +71,9 @@ enum Preferences {
     defaults.register(defaults: [
       Key.controlEnabled: true,
       Key.keepRecent: true,
-      Key.keepRecentSeconds: 60,
+      Key.keepRecentSeconds: 300,
       Key.recordLeadIn: 5,
-      Key.recordLongest: 120,
+      Key.recordLongest: 300,
       Key.gifShowsDate: true,
       Key.gifShowsTime: true,
       Key.gifShowsElapsed: true,
@@ -94,6 +96,16 @@ enum Preferences {
     ])
   }
 
+  /// Once, the first time a version from 1.6.0 on runs: Keep in memory and Stop recordings after at 5 minutes,
+  /// whatever they were (5 minutes is their default from 1.6.0, which also offers 10).
+  static func useFiveMinutes(in defaults: UserDefaults = Preferences.defaults) {
+    guard !defaults.bool(forKey: Key.fiveMinutesSet) else { return }
+    defaults.set(true, forKey: Key.keepRecent)
+    defaults.set(300, forKey: Key.keepRecentSeconds)
+    defaults.set(300, forKey: Key.recordLongest)
+    defaults.set(true, forKey: Key.fiveMinutesSet)
+  }
+
   /// Clicks on the picture tap the analyzer's screen.
   static var controlEnabled: Bool {
     get { defaults.bool(forKey: Key.controlEnabled) }
@@ -101,7 +113,7 @@ enum Preferences {
   }
 
   /// The latest seconds kept in memory, for Record to start before it's pressed (and for the command line's capture):
-  /// 0 when off, five minutes at most.
+  /// 0 when off, ten minutes at most.
   static var keptSeconds: Int {
     defaults.bool(forKey: Key.keepRecent)
       ? min(max(defaults.integer(forKey: Key.keepRecentSeconds), 5), Int(FrameRecorder.longestAllowed)) : 0
@@ -110,7 +122,7 @@ enum Preferences {
   /// The seconds a recording starts before Record is pressed, as far back as the seconds kept go.
   static var recordLeadIn: Int { min(max(defaults.integer(forKey: Key.recordLeadIn), 0), keptSeconds) }
 
-  /// The longest a recording runs after Record is pressed, from one minute to five.
+  /// The longest a recording runs after Record is pressed, from one minute to ten.
   static var recordLongest: Int {
     min(max(defaults.integer(forKey: Key.recordLongest), 60), Int(FrameRecorder.longestAllowed))
   }
@@ -315,18 +327,18 @@ enum PeakDisplay: String, CaseIterable, Identifiable {
   var id: String { rawValue }
   var name: String {
     switch self {
-    case .labels: return "Labels above the peaks"
-    case .box: return "A box over the graph"
-    case .list: return "A list beside the screen"
+    case .labels: return "Labels"
+    case .box: return "Box"
+    case .list: return "List"
     }
   }
 
   /// As the Peaks button's menu says it.
   var menuTitle: String {
     switch self {
-    case .labels: return "Labels Above the Peaks"
-    case .box: return "A Box over the Graph"
-    case .list: return "A List Beside the Screen"
+    case .labels: return "Labels"
+    case .box: return "Box"
+    case .list: return "List"
     }
   }
 

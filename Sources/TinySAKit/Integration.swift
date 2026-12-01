@@ -109,7 +109,7 @@ public enum OwnBorrow {
 }
 
 /// The window's choice of the analyzer's own markers, for a feeder that follows it (`markers` in the feed folder): `on`
-/// when Peaks › The tinySA's Own Markers is chosen, `off` while the window shows its own peaks or none, so the two
+/// when Peaks › tinySA Markers is chosen, `off` while the window shows its own peaks or none, so the two
 /// never show together. A feeder that follows it says what it has done in its state.json (`"markers": "on"` or
 /// `"off"`); one that doesn't leaves the analyzer's markers as they are. No file is `on`: a feeder's markers as they
 /// were before the window said anything.

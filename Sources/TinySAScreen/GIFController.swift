@@ -82,11 +82,11 @@ final class GIFController {
   func startRecording() {
     guard recording == nil else { return }
     if let notLive {
-      view.flash("Nothing to record: \(notLive.note)")
+      view.flash("Nothing to record. \(notLive.note)")
       return
     }
     guard recorder.hasSnapshot else {
-      view.flash("Nothing to record yet: no picture from the tinySA.")
+      view.flash("Nothing to record yet. No picture from the tinySA.")
       return
     }
     let longest = TimeInterval(Preferences.recordLongest)
@@ -118,14 +118,14 @@ final class GIFController {
     onChange?()
     drainFrames()
     guard let clip = recorder.end(id, at: notLive?.since ?? Date()) else {
-      view.flash("Nothing was recorded: no picture came.")
+      view.flash("Nothing was recorded. No picture came from the tinySA.")
       return
     }
     let trim = Trim(clip, began: began, leadIn: leadIn)
     let note =
       clip.ending.map { $0 + "." }
       ?? (reachedLimit
-        ? "Recording stopped at \(TimeText.duration(longest)), the longest Settings › Recording lets it run." : nil)
+        ? "Recording stopped at \(TimeText.duration(longest)), the limit set in Settings › Recording." : nil)
     if andSave || window == nil {
       let hold = Preferences.gifHold(for: clip)
       save(clip, trim: trim, options: options(), hold: hold, note: note.map { $0 + " " } ?? "")
@@ -176,7 +176,7 @@ final class GIFController {
       Preferences.saveFolder = try SaveFolder.chosen(url)
       return ""
     } catch {
-      return "\(url.lastPathComponent) couldn't be made (\(error.localizedDescription)). "
+      return "Couldn't create the folder \(url.lastPathComponent). \(error.localizedDescription) "
     }
   }
 
@@ -270,7 +270,7 @@ final class GIFController {
         self.view.flash(note + saved.note(size: Self.size(result.data.count)))
         self.onMade?(saved.url)
       } catch {
-        self.view.flash("The GIF couldn't be saved: \(error.localizedDescription)")
+        self.view.flash("Couldn't save the GIF. \(error.localizedDescription)")
       }
     }
   }
@@ -294,10 +294,10 @@ final class GIFController {
         item.setData(result.data, forType: NSPasteboard.PasteboardType("com.compuserve.gif"))
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects([item])
-        self.view.flash("Copied the GIF (\(Self.size(result.data.count)))")
+        self.view.flash("GIF copied (\(Self.size(result.data.count))).")
         self.onMade?(url)
       } catch {
-        self.view.flash("The GIF couldn't be copied: \(error.localizedDescription)")
+        self.view.flash("Couldn't copy the GIF. \(error.localizedDescription)")
       }
     }
   }
@@ -331,8 +331,8 @@ extension SaveFolder.Saved {
       url.deletingLastPathComponent().resolvingSymlinksInPath().path
       == SaveFolder.desktopURL.resolvingSymlinksInPath().path
     let file = url.lastPathComponent + (size.map { " (\($0))" } ?? "")
-    if let instead { return "\(instead), so it went to the Desktop: \(file)" }
-    return "Saved to \(onDesktop ? "the Desktop" : folder): \(file)"
+    if let instead { return "\(instead). Saved to Desktop: \(file)" }
+    return "Saved to \(onDesktop ? "Desktop" : folder): \(file)"
   }
 }
 

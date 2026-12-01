@@ -80,7 +80,7 @@ struct BandListEditor: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
-      Text("The Band menu's bands, in order. Type a band's name and frequencies, or pick them on the chart; drag to reorder.")
+      Text("Bands appear in the Band menu in this order. Type a band's name and frequencies, or pick them on the chart. Drag to reorder.")
         .font(.callout)
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
@@ -121,27 +121,27 @@ struct BandListEditor: View {
         } label: {
           Label("Add Band", systemImage: "plus")
         }
-        .help("Add a band after the selection: type its name and frequencies, or pick them on the chart")
+        .help("Adds a band after the selection. Type its name and frequencies, or pick them on the chart.")
         Button {
           store.addSeparator()
         } label: {
           Label("Add Separator", systemImage: "minus")
         }
-        .help("Add a line after the selection, between groups of bands")
+        .help("Adds a separator after the selection, between groups of bands")
         Button {
           store.removeSelected()
         } label: {
           Label("Remove", systemImage: "trash")
         }
         .disabled(store.selection.isEmpty)
-        .help("Remove the selected bands and lines (Delete)")
+        .help("Removes the selected bands and separators (Delete)")
         Button {
           store.moveSelected(up: true)
         } label: {
           Image(systemName: "arrow.up")
         }
         .disabled(store.selection.isEmpty)
-        .help("Move the selection up")
+        .help("Moves the selection up")
         .accessibilityLabel("Move up")
         Button {
           store.moveSelected(up: false)
@@ -149,11 +149,11 @@ struct BandListEditor: View {
           Image(systemName: "arrow.down")
         }
         .disabled(store.selection.isEmpty)
-        .help("Move the selection down")
+        .help("Moves the selection down")
         .accessibilityLabel("Move down")
         Spacer()
         Button("Reset to Built-in Bands…") { confirmingReset = true }
-          .help("The bands the app starts with, in place of these")
+          .help("Replaces this list with the bands tinySA Screen comes with")
       }
     }
     .padding(16)
@@ -162,7 +162,7 @@ struct BandListEditor: View {
       Button("Reset", role: .destructive) { store.reset() }
       Button("Cancel", role: .cancel) {}
     } message: {
-      Text("The built-in bands replace these. Bands you added or changed are gone.")
+      Text("This replaces the list with the built-in bands. Bands you added or changed will be lost.")
     }
   }
 }
@@ -212,12 +212,12 @@ private struct BandRow: View {
         Image(systemName: "chart.bar.xaxis")
       }
       .buttonStyle(.borderless)
-      .help("Pick this band's frequencies on the chart")
+      .help("Opens the chart to pick this band's frequencies")
       .accessibilityLabel("Pick on the chart")
       if problem {
         Image(systemName: "exclamationmark.triangle.fill")
           .foregroundStyle(Color(nsColor: .systemOrange))
-          .help("Type frequencies like 902 MHz, 2.4 GHz or 433.92 MHz, the start below the stop. A number alone under 10 is GHz, from 10 MHz")
+          .help("Type frequencies like 902 MHz, 2.4 GHz or 433.92 MHz, with the start below the stop. A number alone is GHz under 10 and MHz from 10.")
       }
     }
     .onAppear {

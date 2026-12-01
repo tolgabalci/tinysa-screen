@@ -14,8 +14,9 @@
   /// release names itself), _NOTE a note over the picture, the window then as while the analyzer is lent ("The tinySA
   /// is lent to …"; without it, as with a tinySA Ultra on USB), _WIDTH its width in points (960), and _NOGIF leaves the
   /// app's GIF out; _STILL adds `still.png`, the app's screenshot (⌘S) of the last frame. TINYSA_SCREEN_SHOWCASE_SPAN
-  /// pictures Custom Span (`spanIfAsked`). The windows are drawn without ever being shown: no window comes up on the
-  /// screen, nor an icon in the Dock.
+  /// pictures Custom Span (`spanIfAsked`), and TINYSA_SCREEN_SHOWCASE_TOOLBAR checks the title bar at every width
+  /// (`AppDelegate.toolbarSweep`). The windows are drawn without ever being shown: no window comes up on the screen, nor
+  /// an icon in the Dock.
   @MainActor
   enum Showcase {
     struct Frame {
@@ -33,6 +34,9 @@
     static var editorAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_EDITOR"] != nil }
     /// Custom Span's picture asked for (TINYSA_SCREEN_SHOWCASE_SPAN): its window is drawn, never shown.
     static var spanAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_SPAN"] != nil }
+    /// The title bar checked at every width (TINYSA_SCREEN_SHOWCASE_TOOLBAR, `AppDelegate.toolbarSweep`): the window
+    /// is drawn, never shown.
+    static var toolbarAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_TOOLBAR"] != nil }
 
     /// `window` as the screen shows it in front, drawn without it being shown: its frame (the title bar, the toolbar)
     /// and all in it, SwiftUI's views too, at two pixels a point, its corners cut round. In the classic look AppKit
@@ -144,7 +148,7 @@
       return (clip, start)
     }
 
-    nonisolated private static func save(_ image: CGImage?, _ url: URL) {
+    nonisolated static func save(_ image: CGImage?, _ url: URL) {
       guard let image, let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil)
       else { return print("No picture for \(url.lastPathComponent)") }
       CGImageDestinationAddImage(destination, image, nil)

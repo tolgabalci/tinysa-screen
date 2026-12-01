@@ -71,7 +71,7 @@ final class SaveFolderTests: XCTestCase {
     XCTAssertEqual(place.missing, "Recordings")
     let saved = try chosen.save(for: start, extension: "png", desktop: desktop) { try Data("png".utf8).write(to: $0) }
     same(saved.url.deletingLastPathComponent(), desktop)
-    XCTAssertEqual(saved.instead, "Recordings isn't there")
+    XCTAssertEqual(saved.instead, "Couldn't find the folder Recordings")
   }
 
   func testAFolderThrownAwayIsGoneThoughItsBookmarkFindsIt() throws {
@@ -92,7 +92,7 @@ final class SaveFolderTests: XCTestCase {
       try Data("gif".utf8).write(to: url)
     }
     same(saved.url.deletingLastPathComponent(), desktop)
-    XCTAssertEqual(saved.instead, "Recordings couldn't be written to")
+    XCTAssertEqual(saved.instead, "Couldn't save to Recordings")
     XCTAssertTrue(FileManager.default.fileExists(atPath: saved.url.path))
   }
 

@@ -95,6 +95,10 @@ public final class PeakHold: @unchecked Sendable {
   /// When the held rows began, and the ones kept apart.
   private var heldSince: Date?
   private var apartSince: Date?
+  /// Whether every sweep kept apart came with a menu over the labels (the same span under them). Only then do they
+  /// join the held rows if the labels held before come back unread meanwhile; otherwise (zero span, then back to the
+  /// span, say) they were another layout's, and go.
+  private var apartUnderMenu = true
   /// The peaks last numbered, whose numbers the next ones keep; none when what's shown starts over.
   private var numbered: [Peak] = []
   /// The labels' fingerprint now, the spans and levels read for each fingerprint seen (a menu over the labels changes it
@@ -236,6 +240,7 @@ public final class PeakHold: @unchecked Sendable {
     apart.removeAll()
     heldSince = nil
     apartSince = nil
+    apartUnderMenu = true
     numbered.removeAll()
     numberedBefore = nil
     current = nil
@@ -253,6 +258,7 @@ public final class PeakHold: @unchecked Sendable {
       rowsScale = scale
       apart.removeAll()
       apartSince = nil
+      apartUnderMenu = true
       numberedBefore = nil
     }
     guard let rowsScale, rowsScale != scale else {
@@ -433,6 +439,14 @@ public final class PeakHold: @unchecked Sendable {
       }
       let scale = scales[print]
       if changed { note(scale == nil ? "The labels changed: reading them" : "The labels changed to ones read before") }
+      if changed, apartSince != nil, !apartUnderMenu {
+        // The labels changed again before the ones shown meanwhile were read, with no menu over them (zero span, then
+        // back to the span, say): what came meanwhile was another layout's, never to join the held rows.
+        note("The labels changed again before they were read: what came meanwhile is let go")
+        apart.removeAll()
+        apartSince = time
+        apartUnderMenu = true
+      }
       if let scale {
         settle(scale, at: time, graph: graph)
       } else if changed, apartSince == nil, !buckets.isEmpty {
@@ -447,6 +461,7 @@ public final class PeakHold: @unchecked Sendable {
         Self.add(rows, at: time, window: holdWindow, to: &buckets)
       } else {
         Self.add(rows, at: time, window: holdWindow, to: &apart)
+        if covered != .menu { apartUnderMenu = false }
       }
       if let holdWindow {
         buckets.removeAll { Double(second - $0.second) >= holdWindow }
@@ -654,7 +669,53 @@ public final class PeakHold: @unchecked Sendable {
       }
       found.append(peak)
     }
-    return Array(found.sorted { $0.row < $1.row }.prefix(count))
+    return Array(together(found, in: state).sorted { $0.row < $1.row }.prefix(count))
+  }
+
+  /// Peaks a label would show alike, at the same megahertz and decibels, as one: a signal's two tips, or a signal that
+  /// went on, spiking or drifting a column or two. It's at their middle, at the highest one's level, and from when the
+  /// signal first showed there: the earliest time of the columns at that megahertz that reach that level. Peaks are
+  /// left as they are until the labels are read.
+  static func together(_ peaks: [Peak], in state: State) -> [Peak] {
+    guard let scale = state.scale, scale.perRow != 0 else { return peaks }
+    let graph = state.graph
+    func megahertz(_ column: Int) -> Int {
+      Int((Double(scale.frequency(column: column, of: graph)) / 1e6).rounded())
+    }
+    func decibels(_ row: Int) -> Int { Int(scale.level(atRow: Double(row)).rounded()) }
+    var groups: [(megahertz: Int, decibels: Int, peaks: [Peak])] = []
+    for peak in peaks {
+      let (mhz, db) = (megahertz(peak.column), decibels(peak.row))
+      if let i = groups.firstIndex(where: { $0.megahertz == mhz && $0.decibels == db }) {
+        groups[i].peaks.append(peak)
+      } else {
+        groups.append((mhz, db, [peak]))
+      }
+    }
+    return groups.map { group in
+      guard var peak = group.peaks.min(by: { $0.row < $1.row }) else { return group.peaks[0] }
+      let columns = group.peaks.map(\.column)
+      let (low, high) = (columns.min() ?? peak.column, columns.max() ?? peak.column)
+      if group.peaks.count > 1 {
+        peak.column = (low + high) / 2
+        peak.frequency = scale.frequency(column: peak.column, of: graph)
+      }
+      // The columns at this megahertz, around the tips: those whose held level reads as this one's came in when.
+      var first = low
+      while first - 1 >= graph.left, megahertz(first - 1) == group.megahertz { first -= 1 }
+      var last = high
+      while last + 1 < graph.right, megahertz(last + 1) == group.megahertz { last += 1 }
+      var earliest = group.peaks.compactMap(\.time).min()
+      for column in first...last {
+        let i = column - graph.left
+        guard i >= 0, i < state.rows.count, i < state.times.count, let row = state.rows[i],
+          decibels(row) == group.decibels, let time = state.times[i]
+        else { continue }
+        earliest = min(earliest ?? time, time)
+      }
+      peak.time = earliest
+      return peak
+    }
   }
 }
 

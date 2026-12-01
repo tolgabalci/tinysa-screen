@@ -253,7 +253,7 @@ final class IntegrationTests: XCTestCase {
         XCTAssertTrue(looked.contains("/nonexistent/tinysa-b"), "The feeder's: \(looked)")
         XCTAssertFalse(looked.contains("/nonexistent/tinysa-a"), "Not the other one: \(looked)")
       } else {
-        XCTAssertTrue("\(error)".contains("which one Monitor has can't be told"), "\(error)")
+        XCTAssertTrue("\(error)".contains("can't tell which one Monitor uses"), "\(error)")
         XCTAssertTrue(looked.isEmpty, "Neither opened: \(looked)")
       }
       XCTAssertFalse(FileManager.default.fileExists(atPath: Integration.borrowFile.path), "Its note gone")
@@ -359,7 +359,7 @@ final class IntegrationTests: XCTestCase {
     // Then it's slow: the lending time runs out.
     let slow = session.sweep(SweepRange(start: 860_000_000, stop: 960_000_000), timeout: 20)
     guard case let .failure(error) = slow else { return XCTFail("\(slow)") }
-    XCTAssertTrue("\(error)".contains("try again"), "\(error)")
+    XCTAssertTrue("\(error)".contains("Try again"), "\(error)")
     Thread.sleep(forTimeInterval: 0.5)
     XCTAssertTrue(session.status.lends, "Still one that lends")
     XCTAssertTrue(session.status.borrowable)
@@ -1120,7 +1120,7 @@ final class IntegrationTests: XCTestCase {
     let reply = automation.handle(stoppable: request, stopped: { stop.isSet })
     XCTAssertTrue(reply.ok, reply.error ?? "")
     XCTAssertLessThan(try XCTUnwrap(reply.seconds), 10, "stopped long before its 30 s")
-    XCTAssertTrue(reply.notes?.contains { $0.hasPrefix("Stopped at") && $0.hasSuffix("before the 30 s asked") } == true)
+    XCTAssertTrue(reply.notes?.contains { $0.hasPrefix("Stopped at") && $0.hasSuffix("of the 30 s asked for.") } == true)
     XCTAssertTrue(FileManager.default.fileExists(atPath: home.appendingPathComponent("early.gif").path))
     let before = automation.handle(stoppable: request, stopped: { true })
     XCTAssertEqual(before.code, "cancelled", "stopped before it began")

@@ -59,7 +59,7 @@ final class EditorLayoutTests: XCTestCase {
     XCTAssertEqual(
       RecordingEditor.about(note: nil, before: 300), "You can set the In point up to 5 minutes before you pressed Record.")
     XCTAssertNil(RecordingEditor.about(note: nil, before: 0.4), "nothing kept from before Record")
-    let stopped = "Recording stopped at 2:00, the longest Settings › Recording lets it run."
+    let stopped = "Recording stopped at 2:00, the limit set in Settings › Recording."
     XCTAssertEqual(RecordingEditor.about(note: stopped, before: 0), stopped)
     XCTAssertEqual(
       RecordingEditor.about(note: stopped, before: 60),

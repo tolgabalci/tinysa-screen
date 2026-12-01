@@ -223,7 +223,7 @@ first. Lend it as you would to anyone:
 tinySA Screen waits up to 10 seconds for you to lend the analyzer, and gives it back within 30 seconds at most. If a
 keypad is open on the analyzer when it gets it, it says so and gives the analyzer back at once, as the analyzer refuses
 a span then. A feeder should lend: one that has never lent is noticed the first time it doesn't. For a minute tinySA
-Screen then says at once that it can't set a span, and its Peaks menu grays out the tinySA's own markers until you lend
+Screen then says at once that it can't set a span, and its Peaks menu grays out tinySA Markers until you lend
 it the analyzer (for a span, after that minute); one that has lent before is only told to try again. In a test with a
 feeder sending a picture a sweep, its pictures showed the new span 9 to 12 seconds after Set Span on tinySA, and the
 window showed the analyzer itself for the few seconds tinySA Screen had it. With the Python helpers,
@@ -231,24 +231,24 @@ window showed the analyzer itself for the few seconds tinySA Screen had it. With
 
 ### The analyzer's markers
 
-The window shows tinySA Screen's own peaks or the analyzer's own markers, never both, and its Peaks menu says which. A
+The window shows its Peak hold or the analyzer's own markers, never both, and its Peaks menu says which. A
 feeder that places markers of its own can follow that choice. tinySA Screen writes it to `markers` in the folder, as the
 window opens and whenever it changes, replacing the file in one step:
 
 - `off`: the window shows its own peaks, or none. While `watching` is fresh, turn every marker off (yours, and any
   that another program left on) and place none.
-- `on`: the user chose Peaks › The tinySA's Own Markers. Show your markers as you like.
+- `on`: the user chose Peaks › tinySA Markers. Show your markers as you like.
 - No file, or anything but `off`, is `on`, which is what windows from before 1.6.0 expect.
 
 Apply it again each time the file is replaced, not only when its word changes: the choice can change and change back
 between two of your looks, with a marker turned on meanwhile (by a click on the window's picture, which switches the
-window's menu to the analyzer's markers until the user chooses tinySA Screen's peaks again).
+window's menu to the analyzer's markers until the user chooses Peak hold again).
 
 Once you have done what the file says, say so in `state.json` (`"markers": "off"` or `"on"`), and only while
 `holding`. Until you've said `"off"`, tinySA Screen takes markers in your pictures for yours, on their way off, and
 keeps its own peaks back meanwhile; the same when you say `"on"` again while the file says `off` (holding the analyzer
 again after a lend, before you've read the file). After that, markers in two pictures in a row were turned on at the
-analyzer or by a click on the window's picture: the window switches its menu to the tinySA's own markers, hides its own
+analyzer or by a click on the window's picture: the window switches its menu to tinySA Markers, hides its own
 peaks, and writes `on`.
 
 A feeder without the `markers` key doesn't follow the choice. tinySA Screen then turns the analyzer's markers on or off

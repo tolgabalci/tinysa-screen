@@ -13,17 +13,17 @@ public enum AnalyzerConsole {
   /// Why tinySA Screen won't pass a command on, or nil when it will: one command a line, as typed at the console.
   public static func problem(with line: String) -> String? {
     let trimmed = line.trimmingCharacters(in: .whitespaces)
-    if trimmed.isEmpty { return "An empty command" }
+    if trimmed.isEmpty { return "The command is empty." }
     if trimmed.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) {
-      return "One command a line, without control characters"
+      return "Send one command per line, without control characters."
     }
-    if trimmed.count > 200 { return "A command of over 200 characters" }
+    if trimmed.count > 200 { return "The command is longer than 200 characters." }
     let word = trimmed.split(separator: " ").first.map { $0.lowercased() } ?? ""
     if withheld.contains(word) {
       switch word {
-      case "capture", "scanraw": return "\"\(word)\" isn't passed on: its reply is binary (screenshot gives the screen)"
-      case "refresh": return "\"refresh\" isn't passed on: tinySA Screen keeps the live screen itself"
-      default: return "\"\(word)\" isn't passed on: it would put the analyzer out of reach or erase its settings"
+      case "capture", "scanraw": return "\"\(word)\" isn't sent because its reply is binary. Use screenshot for the screen."
+      case "refresh": return "\"refresh\" isn't sent because tinySA Screen manages the live screen itself."
+      default: return "\"\(word)\" isn't sent because it could make the tinySA unreachable or erase its settings."
       }
     }
     return nil
@@ -113,14 +113,14 @@ public enum AnalyzerConsole {
   /// it doesn't know it (or its arguments), or its usage when it can't take what it was given.
   public static func refusal(_ reply: String, to line: String) -> (code: ControlReply.Code, reason: String)? {
     let lower = reply.lowercased()
-    if lower.contains("keypad active") { return (.keypad, "A keypad is open on the tinySA: it refuses \"\(line)\"") }
+    if lower.contains("keypad active") { return (.keypad, "A keypad is open on the tinySA, so it refused \"\(line)\".") }
     for phrase in ["usb disk mode active", "firmware update active"] where lower.contains(phrase) {
-      return (.refused, "The tinySA refuses \"\(line)\": \(phrase)")
+      return (.refused, "The tinySA refused \"\(line)\". It said \"\(phrase)\".")
     }
     let word = line.split(separator: " ").first.map(String.init) ?? line
     let lastLine = reply.split(whereSeparator: \.isNewline).last.map(String.init) ?? reply
     if lastLine.trimmingCharacters(in: .whitespaces) == "\(word)?" {
-      return (.refused, "The tinySA doesn't know \"\(word)\", or not with those arguments")
+      return (.refused, "The tinySA doesn't recognize \"\(word)\" or its arguments.")
     }
     // Its usage: a refusal when the command had arguments (firmware v1.4-333 answers a value it can't take, `rbw 9999`
     // or `calc 9 maxh`, with its usage and then what it's set to), or when nothing but the usage came back (`data`

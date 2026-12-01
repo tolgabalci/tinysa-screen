@@ -446,9 +446,8 @@ struct SpanPicker: View {
       Text("\(model.device.model): \(Frequency.short(model.device.low)) to \(Frequency.short(model.device.high))")
         .font(.headline)
       Text(
-        "Choose the span the tinySA sweeps: drag the yellow handles at its ends, drag between them to move it, or "
-          + "click a band to take it whole. The handles snap to the edges of bands; hold ⌘ or ⌥ as you drag to "
-          + "place one anywhere.")
+        "Drag the yellow handles to set the span, drag between them to move it, or click a band to choose it. The "
+          + "handles snap to band edges. Hold ⌘ or ⌥ while dragging to place one anywhere.")
         .font(.callout)
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
@@ -459,9 +458,9 @@ struct SpanPicker: View {
   private var overview: some View {
     VStack(alignment: .leading, spacing: 3) {
       HStack {
-        Text("The whole range").fontWeight(.medium)
+        Text("Full range").fontWeight(.medium)
         Spacer(minLength: 12)
-        Text("The white box is the part shown in the chart below: drag it along, or click elsewhere on the bar.")
+        Text("The white box marks the part shown in the chart below. Drag it, or click elsewhere on the bar.")
       }
       .font(.caption)
       .foregroundStyle(.secondary)
@@ -474,15 +473,16 @@ struct SpanPicker: View {
       HStack(spacing: 10) {
         Text("Show").font(.callout).foregroundStyle(.secondary)
         Button("All") { model.showAll() }
-          .help("Show the analyzer's whole range in the chart")
+          .help("Shows the full range in the chart")
         ForEach(model.stretches) { stretch in
           Button(stretch.name) { model.show(stretch.low, stretch.high) }
             .help(
               stretch.name.hasPrefix("Below")
-                ? "Show everything below \(Frequency.short(Int64(stretch.high))) in the chart" : "Show \(stretch.name) in the chart")
+                ? "Shows everything below \(Frequency.short(Int64(stretch.high))) in the chart"
+                : "Shows \(stretch.name) in the chart")
         }
         Button("Zoom to Span") { model.zoomToSpan() }
-          .help("Show the span chosen, with room either side")
+          .help("Zooms the chart to the span, with some room on each side")
         Spacer(minLength: 8)
         Picker("Region", selection: $model.region) {
           ForEach(SpanModel.Region.allCases) { region in Text(region.name).tag(region) }
@@ -490,7 +490,7 @@ struct SpanPicker: View {
         .pickerStyle(.segmented)
         .labelsHidden()
         .frame(width: 210)
-        .help("Bands as they're used in the Americas or in Europe, or both, where they differ")
+        .help("Shows the bands for the Americas, Europe or both, where the two differ")
       }
       .controlSize(.small)
       uses
@@ -501,13 +501,13 @@ struct SpanPicker: View {
   private var chart: some View {
     VStack(alignment: .leading, spacing: 3) {
       HStack {
-        Text("The chart: \(Frequency.short(SpanModel.figures(model.low, 3))) to \(Frequency.short(SpanModel.figures(model.high, 3)))")
+        Text("Chart: \(Frequency.short(SpanModel.figures(model.low, 3))) to \(Frequency.short(SpanModel.figures(model.high, 3)))")
           .fontWeight(.medium)
           .monospacedDigit()
         Spacer(minLength: 12)
         Text(
-          "Pinch or scroll to zoom, drag beside the span to move along. ← and → move a line; I and O set the start "
-            + "and stop at it.")
+          "Pinch or scroll to zoom. Drag outside the span to pan. ← and → move a line, and I and O set the start and "
+            + "stop at it.")
       }
       .font(.caption)
       .foregroundStyle(.secondary)
@@ -537,7 +537,7 @@ struct SpanPicker: View {
         }
         .buttonStyle(.plain)
         .font(.caption)
-        .help(shown ? "Hide the \(use.name.lowercased()) bands" : "Show the \(use.name.lowercased()) bands")
+        .help(shown ? "Hides the \(use.name) bands" : "Shows the \(use.name) bands")
         .accessibilityLabel(use.name)
         .accessibilityValue(shown ? "Shown" : "Hidden")
       }
@@ -581,10 +581,10 @@ struct SpanPicker: View {
   private var covering: String {
     let inside = model.bands.filter { $0.start < model.stop && $0.stop > model.start }
       .sorted { ($0.stop - $0.start) > ($1.stop - $1.start) }
-    guard !inside.isEmpty else { return "No band on the chart in it" }
+    guard !inside.isEmpty else { return "No bands in this span" }
     let names = inside.prefix(5).map(\.name)
     let more = inside.count > 5 ? ", and \(inside.count - 5) more" : ""
-    return "In it: " + names.joined(separator: ", ") + more
+    return "In this span: " + names.joined(separator: ", ") + more
   }
 
   /// Widths to choose in one click, around the span's centre.
@@ -597,8 +597,8 @@ struct SpanPicker: View {
           .buttonStyle(.bordered)
           // The span's width now, outlined in the span's yellow (a tint doesn't show on these buttons).
           .overlay(RoundedRectangle(cornerRadius: 5).stroke(TrimStrip.yellow, lineWidth: now ? 2 : 0))
-          .help("Make the span \(Frequency.short(width)) wide, around its center")
-          .accessibilityValue(now ? "The span's width now" : "")
+          .help("Sets the span to \(Frequency.short(width)), keeping its center")
+          .accessibilityValue(now ? "Current width" : "")
       }
       Text("around its center").font(.caption).foregroundStyle(.secondary)
       Spacer(minLength: 0)
@@ -613,7 +613,7 @@ struct SpanPicker: View {
         frequencyField($startText, .start)
         Text("Stop")
         frequencyField($stopText, .stop)
-        Text("or Center").padding(.leading, 10)
+        Text("Center").padding(.leading, 10)
         frequencyField($centreText, .centre)
         Text("Width")
         frequencyField($widthText, .width)
@@ -624,8 +624,8 @@ struct SpanPicker: View {
         }
       }
       Text(
-        "Drag a box left or right to change it (⇧ faster, ⌥ finer), or click it to type: a number alone under 10 is "
-          + "GHz (2.4), from 10 MHz (915); “100 kHz” as written.")
+        "Drag a box left or right to change it (⇧ faster, ⌥ finer), or click it to type. A number alone is GHz under "
+          + "10 (2.4) and MHz from 10 (915). Add kHz for kilohertz (100 kHz).")
         .font(.caption)
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
@@ -637,7 +637,8 @@ struct SpanPicker: View {
       text: text,
       name: [Field.start: "Start", .stop: "Stop", .centre: "Center", .width: "Width"][which] ?? "",
       prompt: "915 MHz",
-      help: "Drag left or right to change it, or click to type: 915 (MHz), 2.4 (GHz), 433.92 MHz, 100 kHz. Return uses it.",
+      help: "Drag left or right to change it, or click to type, for example 915 (MHz), 2.4 (GHz), 433.92 MHz or 100 kHz. "
+        + "Press Return to apply.",
       editing: { on in
         if on {
           editing = which
@@ -685,7 +686,7 @@ struct SpanPicker: View {
           name = model.suggestedName
           naming = true
         }
-        .help("Add this span to the Band menu, under a name; the picker stays open for another")
+        .help("Adds this span to the Band menu under a name you choose. The window stays open.")
       }
       if let cantSet = model.cantSet {
         Label(cantSet, systemImage: "exclamationmark.triangle.fill")
@@ -708,7 +709,7 @@ struct SpanPicker: View {
         .disabled(model.cantSet != nil)
         .help(
           model.purpose == .sweep
-            ? "Make the tinySA sweep \(model.span.label) (Return)" : "Give the band this span (Return)")
+            ? "Sets the tinySA to sweep \(model.span.label) (Return)" : "Uses this span for the band (Return)")
     }
   }
 
@@ -731,7 +732,7 @@ struct SpanPicker: View {
   private var nameSheet: some View {
     VStack(alignment: .leading, spacing: 12) {
       Text("Save \(model.span.label) as a band").font(.headline)
-      Text("It goes at the top of the Band menu. Band › Edit Band List moves or removes it.")
+      Text("It's added at the top of the Band menu. To move or remove it, choose Band › Edit Band List.")
         .font(.callout)
         .foregroundStyle(.secondary)
       TextField("Name", text: $name)
@@ -927,10 +928,10 @@ struct SpanOverview: View {
           }
           .onEnded { _ in dragFrom = nil }
       )
-      .help("The analyzer's whole range: click to show a part of it in the chart below, or drag the white box along")
+      .help("The tinySA's full range. Click to show that part in the chart below, or drag the white box.")
     }
     .frame(height: 26)
-    .accessibilityLabel("The analyzer's whole range")
+    .accessibilityLabel("Full range")
   }
 }
 
@@ -1006,10 +1007,7 @@ struct SpanChart: View {
     }
     .frame(height: Self.height)
     .help(
-      "Drag a yellow handle to move that end (it snaps to the edges of bands; hold ⌘ or ⌥ to place it anywhere), "
-        + "drag between them to move the span whole, or click a band to take it. Drag outside the span to move "
-        + "along; pinch or scroll to zoom. ← and → move a line along the chart (⇧ faster, ⌥ finer); I and O set the "
-        + "start and stop at it")
+      "Drag a handle to move that end, or drag between the handles to move the span. Click a band to choose it.")
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("Span")
     .accessibilityValue(model.span.label)

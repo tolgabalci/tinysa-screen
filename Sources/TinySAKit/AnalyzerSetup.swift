@@ -33,33 +33,31 @@ public enum AnalyzerSetup {
     public var help: String {
       switch self {
       case .trace1:
-        return "tinySA Screen's peaks follow Trace 1, the yellow, live: it's always set so, as the tinySA is found "
-          + "(TRACE › TRACE 1 › ENABLE, CALC › OFF)"
+        return "Peak hold reads Trace 1, so it's always set to Live when the tinySA is found (TRACE › TRACE 1 › ENABLE, "
+          + "CALC › OFF)"
       case .trace2:
-        return "The green holds each peak for a moment, then lets it fade: recent signals stay in sight "
-          + "(TRACE › TRACE 2 › CALC › MAX DECAY)"
+        return "Shows recent peaks in green, fading over time (TRACE › TRACE 2 › CALC › MAX DECAY)"
       case .trace3:
-        return "Off, its calculation off (TRACE › TRACE 3). Left as it is while Peaks › The tinySA's Own Markers "
-          + "hold their peaks on it"
-      case .trace4: return "Off, its calculation off (TRACE › TRACE 4)"
+        return "Turns Trace 3 off (TRACE › TRACE 3). While tinySA Markers is chosen in the Peaks menu, it stays on to "
+          + "hold their peaks."
+      case .trace4: return "Turns Trace 4 off (TRACE › TRACE 4)"
       case .waterfall:
-        return "The history of the band under the graph, at its small size (DISPLAY › WATERFALL: each tap the next "
-          + "size, small, big, biggest, then off)"
+        return "Shows the waterfall at its small size under the graph (DISPLAY › WATERFALL)."
       case .measure:
-        return "No measurement running (MEASURE › OFF): measurements place markers and draw over the graph"
+        return "Turns measurements off (MEASURE › OFF). They add markers and draw over the graph."
       case .markers:
-        return "The tinySA's own markers off (MARKER): tinySA Screen's peaks step aside while they show. Not while "
-          + "Peaks › The tinySA's Own Markers is chosen"
+        return "Turns the tinySA's markers off (MARKER), unless they're chosen in the Peaks menu. Peak hold pauses "
+          + "while markers show."
       case .sweeping:
-        return "Not paused (PAUSE), and TRIGGER on AUTO: a trigger waiting stops the screen's sweeps"
-      case .analyzer: return "The spectrum analyzer, not the signal generator (MODE › LOW INPUT)"
-      case .dBm: return "Levels in dBm (LEVEL › UNIT): tinySA Screen reads the screen's levels as dBm"
+        return "Makes sure the tinySA isn't paused (PAUSE) and its trigger is Auto. A waiting trigger stops the sweep."
+      case .analyzer: return "Spectrum analyzer mode, not the signal generator (MODE › LOW INPUT)"
+      case .dBm: return "Shows levels in dBm (LEVEL › UNIT). Peak hold reads levels as dBm."
       case .span:
-        return "A span swept, not zero span (CW: time across the graph, no frequencies for the peaks). Reset sets the "
-          + "last span tinySA Screen saw, or 0–800 MHz (FREQUENCY)"
+        return "Sweeps a span instead of zero span (FREQUENCY). Reset returns to the last span tinySA Screen saw, or "
+          + "0–800 MHz."
       case .reference:
-        return "The reference level follows the signals (LEVEL › REF LEVEL › AUTO, the tinySA's own default): set by "
-          + "hand, it can leave the trace above or below the graph"
+        return "Sets the reference level to Auto, the tinySA's default (LEVEL › REF LEVEL › AUTO). A manual level can "
+          + "push the trace off the graph."
       }
     }
 
@@ -300,7 +298,7 @@ public enum AnalyzerSetup {
         if trace.on != want.on || (want.on && trace.mode != want.mode) {
           found.append(Difference(item: item, now: "Trace \(n) is \(trace.description)"))
         } else if n == 1, state.panel?.subtract == true {
-          found.append(Difference(item: item, now: "Trace 1 shows another trace taken from it (TRACE › SUBTRACT)"))
+          found.append(Difference(item: item, now: "Trace 1 is showing SUBTRACT (TRACE › SUBTRACT)"))
         } else if n == 1, state.traceOneFrozen == true {
           found.append(Difference(item: item, now: "Trace 1 is frozen (TRACE › FREEZE)"))
         }
@@ -327,7 +325,7 @@ public enum AnalyzerSetup {
         }
       case .analyzer:
         if state.output == true {
-          found.append(Difference(item: item, now: "The tinySA is a signal generator (MODE › OUTPUT)"))
+          found.append(Difference(item: item, now: "The tinySA is in signal generator mode (MODE › OUTPUT)"))
         }
       case .dBm:
         if let unit = state.unit, unit != "dBm" { found.append(Difference(item: item, now: "Levels are in \(unit)")) }
@@ -337,7 +335,7 @@ public enum AnalyzerSetup {
         }
       case .reference:
         if state.panel?.manualReference == true {
-          found.append(Difference(item: item, now: "The reference level is set by hand (REF LEVEL isn't AUTO)"))
+          found.append(Difference(item: item, now: "The reference level is set manually (REF LEVEL isn't AUTO)"))
         }
       }
     }

@@ -335,9 +335,9 @@ public final class Session {
       jobs.remove(at: i)
       return true
     }
-    if takenBack { return .failure(.failed("The tinySA was busy for \(Int(timeout)) seconds: try again")) }
+    if takenBack { return .failure(.failed("The tinySA was busy for \(Int(timeout)) seconds. Try again.")) }
     _ = finished.wait(timeout: .now() + 30)
-    return result.value ?? .failure(.failed("The tinySA didn't answer in time"))
+    return result.value ?? .failure(.failed("The tinySA didn't answer in time."))
   }
 
   /// Console commands from another program (`AnalyzerConsole`), sent one after another as the live screen allows,
@@ -368,10 +368,10 @@ public final class Session {
       jobs.remove(at: i)
       return true
     }
-    if takenBack { return .failure(.failed("The tinySA was busy for \(Int(timeout)) seconds: try again")) }
+    if takenBack { return .failure(.failed("The tinySA was busy for \(Int(timeout)) seconds. Try again.")) }
     let longest = lines.map(AnalyzerConsole.timeout(for:)).reduce(0, +) + 10
     _ = finished.wait(timeout: .now() + longest)
-    return result.get() ?? .failure(.failed("The tinySA didn't answer in time"))
+    return result.get() ?? .failure(.failed("The tinySA didn't answer in time."))
   }
 
   /// The analyzer's screen as it is after the work queued before it, waiting for it (not on the main thread): over
@@ -397,9 +397,9 @@ public final class Session {
       jobs.remove(at: i)
       return true
     }
-    if takenBack { return .failure(.failed("The tinySA was busy for \(Int(timeout)) seconds: try again")) }
+    if takenBack { return .failure(.failed("The tinySA was busy for \(Int(timeout)) seconds. Try again.")) }
     _ = finished.wait(timeout: .now() + 10)
-    return result.get() ?? .failure(.failed("The tinySA didn't answer in time"))
+    return result.get() ?? .failure(.failed("The tinySA didn't answer in time."))
   }
 
   /// `sweep`, waiting for the result (not on the main thread: its delegate calls would wait too). A change that hasn't
@@ -425,9 +425,9 @@ public final class Session {
       jobs.remove(at: i)
       return true
     }
-    if takenBack { return .failure(.failed("The tinySA was busy for \(Int(timeout)) seconds: try again")) }
+    if takenBack { return .failure(.failed("The tinySA was busy for \(Int(timeout)) seconds. Try again.")) }
     _ = finished.wait(timeout: .now() + 30)
-    return result.get() ?? .failure(.failed("The tinySA didn't answer in time"))
+    return result.get() ?? .failure(.failed("The tinySA didn't answer in time."))
   }
 
   private let lock = NSLock()
@@ -759,7 +759,7 @@ public final class Session {
     // Each turn in a pool of its own: this thread runs as long as the app, and what Foundation lends a turn (frames
     // packed, text read off the screen, files written) is let go of at its end rather than piling up for hours.
     while !isStopping { autoreleasepool { turn() } }
-    failJobs("tinySA Screen is quitting")
+    failJobs("tinySA Screen is quitting.")
     passTaps(false)
     letGo()
     endBorrow()
@@ -810,15 +810,16 @@ public final class Session {
       } else if let asked = borrowAsked, now.timeIntervalSince(asked) > Self.borrowLimit {
         letGo()
         endBorrow()
-        failJobs("The tinySA was borrowed for too long: try again")
+        failJobs("The tinySA was borrowed for too long. Try again.")
         return
       }
       if !keepsAnalyzer, let request = BorrowRequest.current() {
         letGo()
-        failJobs("The tinySA is lent to \(request.name)")
+        failJobs("\(request.name) is using the tinySA.")
         publish(
           Status(
-            source: deviceSource, note: "The tinySA is lent to \(request.name). Its screen comes back when it's done.",
+            source: deviceSource,
+            note: "\(request.name) is using the tinySA. Its screen appears here when that program is done.",
             why: "lent", controllable: false))
         pause(0.5)
         return
@@ -829,7 +830,7 @@ public final class Session {
         endBorrow()  // its work done, failed or taken back: nothing to borrow the analyzer for
         return
       }
-      if borrowAsked == nil { failJobs(lastStatus?.note ?? "No tinySA on USB") }
+      if borrowAsked == nil { failJobs(lastStatus?.note ?? "No tinySA found. Connect it with a USB cable and switch it on.") }
       connect()
     } else {
       pump()
@@ -862,11 +863,14 @@ public final class Session {
         endBorrow()  // lent by its feeder, but gone: given back at once, before the work hears why
         failJobs(
           borrowPorts.isEmpty && tinySAs.count > 1 && !ultras.isEmpty
-            ? "More than one tinySA is on USB, and which one \(lastFeeder?.state.name ?? "the feeding program") has can't be told: set it there"
-            : "The tinySA isn't on USB here")
+            ? "More than one tinySA is connected, and tinySA Screen can't tell which one \(lastFeeder?.state.name ?? "the feeding program") uses. Make the change in that program."
+            : "The tinySA isn't connected to this Mac.")
         return
       }
-      publish(Status(source: "", note: "Connect a tinySA by USB and switch it on.", why: "usb", controllable: false))
+      publish(
+        Status(
+          source: "", note: "No tinySA found. Connect it with a USB cable and switch it on.", why: "usb",
+          controllable: false))
       pause(1)
       return
     }
@@ -932,7 +936,7 @@ public final class Session {
       dropPort()
       if borrowAsked != nil {
         endBorrow()  // lent by its feeder: given back at once (before the work hears why), not tried for long
-        failJobs("The tinySA didn't answer over USB")
+        failJobs("The tinySA didn't answer over USB.")
         return
       }
       publish(
@@ -945,9 +949,9 @@ public final class Session {
   }
 
   private func inUse(by names: String?) -> Status {
-    let who = names.map { "another program (\($0))" } ?? "another program"
+    let who = names ?? "another program"
     return Status(
-      source: "", note: "The tinySA is in use by \(who). Its screen shows here once that program lets go of it.",
+      source: "", note: "The tinySA is in use by \(who). Its screen appears here when that program is done.",
       why: "in-use", controllable: false)
   }
 
@@ -980,8 +984,8 @@ public final class Session {
           // Borrowed with a keypad open (the feeder couldn't cancel it): the analyzer refuses a span until it closes.
           letGo()
           endBorrow()  // given back first, so the work's failure finds the analyzer the feeder's again
-          let hint = lastFeeder?.state.taps == true ? " (or press Escape in the window)" : ""
-          failJobs("A keypad is open on the tinySA: close it there\(hint), then try again")
+          let hint = lastFeeder?.state.taps == true ? " or with Escape in the window" : ""
+          failJobs("A keypad is open on the tinySA. Close it on the tinySA\(hint), then try again.")
           return
         }
       }
@@ -1038,7 +1042,9 @@ public final class Session {
         return
       }
       publish(
-        Status(source: "", note: "The tinySA went away. Plug it in again, or switch it on.", why: "usb", controllable: false))
+        Status(
+          source: "", note: "The tinySA was disconnected. Plug it in again, or switch it on.", why: "usb",
+          controllable: false))
       pause(1)
     }
   }
@@ -1741,14 +1747,14 @@ public final class Session {
         case let .capture(done): done(.success(try captureNow()))
         }
       } catch {
-        job.fail(error is Failure ? "The tinySA didn't answer" : "\(error)")
+        job.fail(error is Failure ? "The tinySA didn't answer." : "\(error)")
         let later = lock.locked { () -> [Job] in
           let rest = Set(ids.dropFirst(i + 1))
           let failing = jobs.filter { rest.contains($0.id) }
           jobs.removeAll { rest.contains($0.id) }
           return failing.map(\.job)
         }
-        for job in later { job.fail("The tinySA didn't answer") }
+        for job in later { job.fail("The tinySA didn't answer.") }
         throw error
       }
     }
@@ -1762,11 +1768,17 @@ public final class Session {
     for job in waiting { job.fail(reason) }
   }
 
-  /// Commands sent one after another, the live screen paused meanwhile: their replies.
+  /// Commands sent one after another, the live screen paused meanwhile: their replies. A span one sets (Reset's
+  /// `sweep START STOP`, say) is read back after them, so what's said of the span (`status`, programs' reads) is the
+  /// new one, not the one read before.
   private func run(_ lines: [String]) throws -> [String] {
     if mode == .stream { try pauseStream() }
     var replies: [String] = []
     for line in lines { replies.append(try command(line)) }
+    if lines.contains(where: AnalyzerConsole.setsSpan) {
+      lock.locked { lastSpan = nil }  // not the one before, whatever the read back does
+      _ = try? readSweep()
+    }
     if mode == .stream {
       try holdStream()
     } else {
@@ -1821,7 +1833,7 @@ public final class Session {
       if !asked, !AnalyzerConsole.onlyReads(lines[rest]), !AnalyzerConsole.waitsForSweeps(lines[rest]) {
         run.stopped = (
           rest, .unanswered,
-          "\"\(lines[rest])\" was sent, but its reply was lost in the live screen: what it did isn't known"
+          "\"\(lines[rest])\" was sent, but its reply was lost. Its effect is unknown."
         )
         try resumeStream()
         return run
@@ -1839,7 +1851,7 @@ public final class Session {
     }
     for (i, line) in lines.enumerated() where i >= from {
       if AnalyzerConsole.waitsForSweeps(line), ScreenState.of(screen.snapshot()).isKeypad {
-        if refused(i, .keypad, "A keypad is open on the tinySA: it doesn't sweep, so \"\(line)\" isn't sent") { break }
+        if refused(i, .keypad, "A keypad is open on the tinySA, so it isn't sweeping. \"\(line)\" wasn't sent.") { break }
         continue
       }
       let t0 = Date()
@@ -1849,7 +1861,7 @@ public final class Session {
       } catch Failure.noAnswer {
         // No prompt in time: the console found again (a return, its prompt), and the session goes on.
         try findPrompt()
-        if refused(i, .timeout, "No answer to \"\(line)\" within \(Int(AnalyzerConsole.timeout(for: line))) s") { break }
+        if refused(i, .timeout, "No answer to \"\(line)\" within \(Int(AnalyzerConsole.timeout(for: line))) s.") { break }
         continue
       }
       let sent = ConsoleRun.Sent(command: line, reply: reply, t0: t0, t1: Date())
@@ -2013,7 +2025,7 @@ public final class Session {
       let word = line.split(separator: " ").first?.lowercased() ?? ""
       if analyzerPaused { return (run, i) }  // said paused (its `status`): the rest the paused way
       if AnalyzerConsole.waitsForSweeps(line), ScreenState.of(screen.snapshot()).isKeypad {
-        if refused(i, .keypad, "A keypad is open on the tinySA: it doesn't sweep, so \"\(line)\" isn't sent") { break }
+        if refused(i, .keypad, "A keypad is open on the tinySA, so it isn't sweeping. \"\(line)\" wasn't sent.") { break }
         continue
       }
       if word == "waitscan" {
@@ -2337,6 +2349,15 @@ public final class Session {
     guard let screen else { throw Failure.noAnswer }
     switch mode {
     case .stream:
+      // A keypad open (or a file the browser shows) holds the sweep: no drawing comes to capture with, and no sweep
+      // is under way to cut, so the paused way at once (waiting for a drawing took 8 s, Escape 13 s).
+      if !streamOff, ScreenState.of(screen.snapshot()).isKeypad {
+        try pauseStream()
+        try Capture.apply(capture(screen.size), to: screen)
+        changed()
+        try holdStream()
+        return screen.snapshot()
+      }
       // The screen as the work before left it: captured as the next drawing begins, so it runs between two sweeps
       // (the live screen off first, the capture going with its second drawing after it comes on again).
       if streamOff {
@@ -2653,9 +2674,9 @@ public final class Session {
             status.borrowable = false
             publish(status)
           }
-          failJobs("\(name) didn't lend the tinySA within \(Int(Self.lendWait)) seconds: it doesn't lend it")
+          failJobs("\(name) didn't lend the tinySA within \(Int(Self.lendWait)) seconds. It doesn't lend it to other programs.")
         } else {
-          failJobs("\(name) didn't lend the tinySA within \(Int(Self.lendWait)) seconds: try again")
+          failJobs("\(name) didn't lend the tinySA within \(Int(Self.lendWait)) seconds. Try again.")
         }
       }
       return
@@ -2669,14 +2690,14 @@ public final class Session {
     switch feed.state {
     case "holding" where notLending != nil && notLending == feed.pid:
       queuedAt = nil
-      failJobs("\(name) has the tinySA and doesn't lend it: change it there")
+      failJobs("\(name) is using the tinySA and doesn't lend it. Make the change in that program.")
     // Lent to this app a moment ago and not taken back yet: asked again, it stays lent.
     case "holding" where hasUltra(now), "lent" where feed.lentToUs && hasUltra(now):
       if let other = BorrowRequest.current() {
         // Another program's request stands (a recording handing the analyzer over, say): it goes first.
         if now.timeIntervalSince(queued) > Self.lendWait {
           queuedAt = nil
-          failJobs("The tinySA is lent to \(other.name): try again when it's back")
+          failJobs("\(other.name) is using the tinySA. Try again when it's done.")
         }
         return
       }
@@ -2684,7 +2705,7 @@ public final class Session {
       if held?.original == true {
         // The one it has open is an original tinySA (an idle Ultra beside it isn't the analyzer whose pictures show).
         queuedAt = nil
-        failJobs("Spans and markers need a tinySA Ultra: \(name) has an original tinySA")
+        failJobs("Spans and markers need a tinySA Ultra. \(name) is using an original tinySA.")
         return
       }
       if OwnBorrow.ask() {
@@ -2695,20 +2716,20 @@ public final class Session {
       } else if now.timeIntervalSince(queued) > Self.lendWait {
         // Another program's note on its way, or the file can't be made: tried again until the wait is up.
         queuedAt = nil
-        failJobs("tinySA Screen couldn't ask \(name) for the tinySA: try again")
+        failJobs("Couldn't ask \(name) for the tinySA. Try again.")
       }
     case "holding":
       queuedAt = nil
-      failJobs("Spans and markers need a tinySA Ultra")
+      failJobs("Spans and markers need a tinySA Ultra.")
     case "lent":
       queuedAt = nil
-      failJobs("\(name) has lent the tinySA to \(feed.program ?? "another program"): try again when it's back")
+      failJobs("\(name) has lent the tinySA to \(feed.program ?? "another program"). Try again when it's back.")
     case "waiting":
       queuedAt = nil
-      failJobs("\(name) is waiting for the tinySA: switched off, or its USB cable out")
+      failJobs("\(name) is waiting for the tinySA. Check that it's switched on and connected by USB.")
     default:
       queuedAt = nil
-      failJobs("\(name) has the tinySA")
+      failJobs("\(name) is using the tinySA.")
     }
   }
 
@@ -2804,10 +2825,10 @@ public final class Session {
     case "lent" where feed.lentToUs && justBorrowed():
       note = nil  // back from this app in a moment: the screen shown last stays meanwhile
     case "lent":
-      note = "The tinySA is lent to \(feed.program ?? "another program"). Its screen comes back when it's done."
+      note = "\(feed.program ?? "Another program") is using the tinySA. Its screen appears here when that program is done."
       why = "lent"
     case "waiting":
-      note = "Waiting for the tinySA: switched off, or its USB cable out."
+      note = "Waiting for the tinySA. Check that it's switched on and connected by USB."
       why = "usb"
     default:
       if let feedPicture, feedKeypad || Date().timeIntervalSince(feedPicture) < max(6, 3 * feedInterval) {

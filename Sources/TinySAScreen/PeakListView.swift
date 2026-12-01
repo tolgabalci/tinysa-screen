@@ -66,7 +66,8 @@ struct PeakListView: View {
       }
       .disabled(list.log.entries.isEmpty)
       .help(
-        "Save the list as a CSV file (number, date and time, MHz, dBm) in the order shown, to the folder GIFs go to")
+        "Saves the list as a CSV file, in the order shown, to the folder where GIFs are saved. Columns: number, date "
+          + "and time, MHz, dBm.")
     }
   }
 
@@ -93,10 +94,10 @@ struct PeakListView: View {
   /// The two orders as small buttons side by side, the chosen one lit: a clock (by time) and dBm (by level).
   private var orderButtons: some View {
     HStack(spacing: 2) {
-      orderButton(.time, help: "By time: the oldest peak at the top, the newest at the bottom") {
+      orderButton(.time, help: "Sorts by time, oldest at the top.") {
         Image(systemName: "clock")
       }
-      orderButton(.level, help: "By level: the strongest peak at the top") {
+      orderButton(.level, help: "Sorts by level, strongest at the top.") {
         Text("dBm")
       }
     }
@@ -121,7 +122,7 @@ struct PeakListView: View {
     }
     .buttonStyle(.plain)
     .help(help)
-    .accessibilityLabel(order == .time ? "Order by time" : "Order by level")
+    .accessibilityLabel(order == .time ? "Sort by time" : "Sort by level")
     .accessibilityAddTraits(chosen ? .isSelected : [])
   }
 
@@ -191,7 +192,7 @@ struct PeakListView: View {
           list.onHover(nil)
         }
       }
-      .help(entry.held ? "Peak \(entry.number), ringed on the screen" : "Peak \(entry.number): no longer held")
+      .help(entry.held ? "Peak \(entry.number), circled on the screen" : "Peak \(entry.number), no longer held")
       .accessibilityElement(children: .combine)
   }
 }

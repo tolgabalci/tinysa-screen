@@ -162,9 +162,9 @@ final class TraceController: NSObject, NSMenuDelegate {
   /// Why the traces can't be set now, or nil.
   var unavailableReason: String? {
     if available { return locked() }
-    if let feeder = status.feeder { return "\(feeder) has the tinySA: set its traces there" }
-    if status.controllable { return "Traces need a tinySA Ultra" }
-    return "Traces need the tinySA on USB here"
+    if let feeder = status.feeder { return "\(feeder) is using the tinySA. Set traces in \(feeder)." }
+    if status.controllable { return "Traces need a tinySA Ultra." }
+    return "Traces need a tinySA connected by USB."
   }
 
   /// Why the window's peaks can't follow trace 1 now: it's off, or on in another mode (on, its mode not read, isn't
@@ -222,7 +222,7 @@ final class TraceController: NSObject, NSMenuDelegate {
         switch result {
         case .success(let replies):
           if let refused = zip(commands, replies).lazy.compactMap({ AnalyzerConsole.refusal($1, to: $0) }).first {
-            self.view.flash("The tinySA's traces weren't all changed: \(refused.reason)")
+            self.view.flash("Couldn't change all of the tinySA's traces. \(refused.reason)")
             keeper.mayHaveChanged()
             self.read()
           } else {
@@ -230,7 +230,7 @@ final class TraceController: NSObject, NSMenuDelegate {
             then?()
           }
         case .failure(let error):
-          self.view.flash("The tinySA's traces couldn't be changed: \(error)")
+          self.view.flash("Couldn't change the tinySA's traces. \(error)")
           keeper.mayHaveChanged()
         }
       }
@@ -240,7 +240,9 @@ final class TraceController: NSObject, NSMenuDelegate {
   @objc private func choose(_ sender: NSMenuItem) {
     guard let choice = sender.representedObject as? Choice else { return }
     if choice.trace == keptTrace() {
-      return view.flash("The tinySA's own markers hold their peaks on Trace \(choice.trace): the Peaks menu turns them off")
+      return view.flash(
+        "The tinySA's markers hold their peaks on Trace \(choice.trace). To change it, turn the markers off in the "
+          + "Peaks menu.")
     }
     send(choice.mode.map { AnalyzerTraces.show(choice.trace, $0) } ?? AnalyzerTraces.off(choice.trace))
   }
@@ -289,7 +291,7 @@ final class TraceController: NSObject, NSMenuDelegate {
       let makeLive = NSMenuItem(title: "Make Trace 1 Live", action: #selector(makeLiveChosen(_:)), keyEquivalent: "")
       makeLive.target = self
       makeLive.tag = Tag.makeLive
-      makeLive.toolTip = "On, CALC OFF, not frozen: tinySA Screen's peaks follow it"
+      makeLive.toolTip = "Turns Trace 1 on with CALC OFF and unfreezes it. Peak hold follows this trace."
       makeLive.isHidden = true
       menu.addItem(makeLive)
     }
@@ -303,11 +305,11 @@ final class TraceController: NSObject, NSMenuDelegate {
     item.representedObject = choice
     if let mode = choice.mode {
       item.toolTip =
-        "\(mode.name): \(mode.meaning)"
-        + (mode.holds ? ". Chosen again, it starts over" : "")
-        + ". On the tinySA: TRACE › CALC › \(mode.analyzerName)"
+        "\(mode.name): \(mode.meaning)."
+        + (mode.holds ? " Choose it again to start over." : "")
+        + " On the tinySA: TRACE › CALC › \(mode.analyzerName)."
     } else {
-      item.toolTip = "The trace not drawn. On the tinySA: TRACE › ENABLE"
+      item.toolTip = "Turns the trace off. On the tinySA: TRACE › ENABLE."
     }
     return item
   }
@@ -328,8 +330,8 @@ final class TraceController: NSObject, NSMenuDelegate {
   }
 
   static let resetTip =
-    "Sets the tinySA up as recommended: what Settings › Recommended Setup checks (Trace 1 live always), only what "
-    + "differs"
+    "Sets up the tinySA as in Settings › Recommended Setup, changing only what differs and always making Trace 1 "
+    + "live."
 
   /// A trace's menu is opening: its choices shown as the traces were, and the set-up read again (unless just read: a
   /// trace's menu opening from View › Traces, say).
@@ -351,10 +353,13 @@ final class TraceController: NSObject, NSMenuDelegate {
     let image = traceOneProblem == nil ? Self.togetherGlyph : Self.warning
     if togetherButton.image !== image { togetherButton.image = image }
     var lines = (1...AnalyzerTraces.count).map { n in
-      "Trace \(n) (\(Self.colourNames[n - 1])) " + ((state?[n]).map { "is \($0.description)" } ?? "not read yet")
+      "Trace \(n) (\(Self.colourNames[n - 1])) "
+        + ((state?[n]).map { "is \($0.description)" } ?? "hasn't been read yet")
     }
-    if let problem = traceOneProblem { lines.append("tinySA Screen's peaks follow Trace 1 live, and it's \(problem).") }
-    lines.append("Each trace's menu, and Reset tinySA Setup (the title bar's room is short for the four buttons)")
+    if let problem = traceOneProblem { lines.append("Peak hold needs Trace 1 live, and it's \(problem).") }
+    lines.append(
+      "Shows each trace's menu and Reset tinySA Setup. Replaces the four Trace buttons when the window is "
+        + "narrow.")
     if let reason = unavailableReason { lines.append(reason) }
     let tip = lines.joined(separator: "\n")
     if togetherButton.toolTip != tip { togetherButton.toolTip = tip }
@@ -394,10 +399,10 @@ final class TraceController: NSObject, NSMenuDelegate {
     if let reason {
       note = reason
     } else if kept {
-      note = "Holds the tinySA's own markers' peaks: the Peaks menu turns them off"
+      note = "Used by the tinySA's markers. Turn them off in the Peaks menu."
     } else if n == 1 {
-      note = problem.map { "Trace 1 is \($0): tinySA Screen's peaks follow it live" }
-        ?? "Kept live by tinySA Screen: its peaks follow it"
+      note = problem.map { "Trace 1 is \($0). Peak hold needs it live." }
+        ?? "Kept live for Peak hold"
     } else {
       note = nil
     }
@@ -417,7 +422,7 @@ final class TraceController: NSObject, NSMenuDelegate {
     if let other = menu.item(withTag: Tag.other) {
       if let trace, trace.on, let mode = trace.mode, mode.command == nil {
         other.title = mode.name
-        other.toolTip = "Set at the tinySA: TRACE › CALC › \(mode.analyzerName)"
+        other.toolTip = "Set on the tinySA with TRACE › CALC › \(mode.analyzerName)."
         other.state = .on
         other.isHidden = false
       } else {
@@ -444,13 +449,13 @@ final class TraceController: NSObject, NSMenuDelegate {
     case 1:
       tip +=
         problem == nil
-        ? " tinySA Screen keeps it live: its peaks follow it."
-        : " tinySA Screen's peaks follow it live: its menu's Make Trace 1 Live, or choosing them in Peaks, sets it."
-    case 2: tip += " Recommended in Max Decay: each peak held for a moment, then fading."
-    case 3: tip += " The tinySA's own markers hold their peaks on it (Peaks › The tinySA's Own Markers)."
+        ? " Kept live for Peak hold."
+        : " Peak hold needs it live. To make it live, choose Make Trace 1 Live from its menu, or turn on Peak hold."
+    case 2: tip += " Max Decay is recommended. It holds each peak for a moment, then lets it fade."
+    case 3: tip += " The tinySA's markers hold their peaks on it when Peaks › tinySA Markers is chosen."
     default: break
     }
-    tip += "\nOn the tinySA: TRACE › TRACE \(n) picks it, ENABLE turns it on or off, CALC chooses how it's drawn."
+    tip += "\nOn the tinySA, TRACE › TRACE \(n) selects it, ENABLE turns it on or off, and CALC sets how it's drawn."
     if let reason = unavailableReason { tip += "\n\n" + reason }
     if button.toolTip != tip { button.toolTip = tip }
     button.setAccessibilityValue(trace?.description ?? "not read yet")

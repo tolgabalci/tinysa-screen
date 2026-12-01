@@ -265,7 +265,7 @@ public enum PortUsers {
     let words = Array(arguments.dropFirst())
     let given = words.firstIndex(of: "--name").flatMap { $0 + 1 < words.count ? words[$0 + 1] : nil }
     guard let name = given ?? (words.contains("console") ? "console" : parent) else { return nil }
-    return "\(name), through tinySA Screen's command line"
+    return "\(name) via tinySA Screen's command line"
   }
 }
 

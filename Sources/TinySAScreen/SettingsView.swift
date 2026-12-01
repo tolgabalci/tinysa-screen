@@ -6,9 +6,9 @@ import TinySAKit
 /// Settings (⌘,): how recordings start and stop, how GIFs look, and whether clicks tap the analyzer.
 struct SettingsView: View {
   @AppStorage(Preferences.Key.keepRecent) private var keepRecent = true
-  @AppStorage(Preferences.Key.keepRecentSeconds) private var keepRecentSeconds = 60
+  @AppStorage(Preferences.Key.keepRecentSeconds) private var keepRecentSeconds = 300
   @AppStorage(Preferences.Key.recordLeadIn) private var recordLeadIn = 5
-  @AppStorage(Preferences.Key.recordLongest) private var recordLongest = 120
+  @AppStorage(Preferences.Key.recordLongest) private var recordLongest = 300
   @AppStorage(Preferences.Key.gifShowsDate) private var showsDate = true
   @AppStorage(Preferences.Key.gifShowsTime) private var showsTime = true
   @AppStorage(Preferences.Key.gifShowsElapsed) private var showsElapsed = true
@@ -50,15 +50,21 @@ struct SettingsView: View {
     Form {
       recording
       Section {
-        Toggle("Date under the screen", isOn: $showsDate)
-        Toggle("Time under the screen, to the second", isOn: $showsTime)
-        Toggle("Time into the GIF and its length under the screen (0:10 / 2:30)", isOn: $showsElapsed)
-        Toggle("A bar under the screen that fills as the GIF plays", isOn: $showsProgress)
-        Toggle("The speed when a GIF plays faster (20×), left of the date or in the screen's corner", isOn: $showsSpeed)
+        Toggle("Date", isOn: $showsDate)
+          .help("Shows the day and date under the screen")
+        Toggle("Time", isOn: $showsTime)
+          .help("Shows the time of day under the screen, to the second")
+        Toggle("Elapsed and total time", isOn: $showsElapsed)
+          .help("Shows the elapsed and total time under the screen (0:10 / 2:30)")
+        Toggle("Progress bar", isOn: $showsProgress)
+          .help("Shows a bar under the screen that fills as the GIF plays")
+        Toggle("Speed", isOn: $showsSpeed)
+          .help("Shows the speed (20×) when a GIF plays faster than real time")
         Picker("Resolution", selection: $scale) {
-          Text("Large: twice the screen's size").tag(2)
-          Text("Actual: the screen's own size").tag(1)
+          Text("Large (2×)").tag(2)
+          Text("Actual (1×)").tag(1)
         }
+        .help("Large draws each pixel of the screen as a 2 × 2 square, so the GIF stays sharp when shown larger")
         Toggle("Loop", isOn: $loops)
         Stepper(value: $pauseAtEnd, in: 0...10) {
           HStack {
@@ -68,13 +74,13 @@ struct SettingsView: View {
           }
         }
         .accessibilityValue(pauseAtEnd == 0 ? "None" : "\(pauseAtEnd) seconds")
+        .help("Holds the last frame this long. At 2 seconds or more, END OF RECORDING appears under the screen.")
       } header: {
         Text("GIFs")
       } footer: {
         Text(
-          "Stop & Save makes GIFs this way. The editor that Stop opens starts with them, and changes them too. A "
-            + "pause longer than a second says \"END OF RECORDING\" under the screen. GIFs and screenshots (⌘S) go to "
-            + "the folder the editor last saved to (its Save to), the Desktop at first.")
+          "Stop & Save uses these settings, and the editor starts with them. GIFs and screenshots (⌘S) are saved to "
+            + "the folder in the editor's Save to field. It's the Desktop until you change it.")
           .foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
       }
@@ -84,7 +90,7 @@ struct SettingsView: View {
             Text(Self.holding(seconds)).tag(seconds)
           }
         }
-        Picker("Color", selection: $peakColor) {
+        Picker("Line color", selection: $peakColor) {
           ForEach(PeakColor.allCases) { color in
             Label {
               Text(color.name)
@@ -96,26 +102,25 @@ struct SettingsView: View {
         }
         Stepper(value: $peakCount, in: 0...PeakHold.mostPeaks) {
           HStack {
-            Text("Peaks labeled")
+            Text("Number of peaks")
             Spacer()
             Text("\(peakCount)").monospacedDigit().foregroundStyle(.secondary)
           }
         }
         .accessibilityValue("\(peakCount) peaks")
         .help(
-          "How many of the highest peaks are labeled, up to \(PeakHold.mostPeaks). The tinySA's own markers mark "
-            + "\(AnalyzerMarkers.count) at most.")
-        Toggle("Peak times in 24-hour time (17:05:32)", isOn: $peakTimes24)
-          .help("The time each peak came in, on a 24-hour clock in the labels, the box, the list, screenshots and GIFs")
+          "Sets how many of the highest peaks are labeled, up to \(PeakHold.mostPeaks). The tinySA has "
+            + "\(AnalyzerMarkers.count) markers.")
+        Toggle("24-hour time", isOn: $peakTimes24)
+          .help("Shows peak times on a 24-hour clock (17:05:32) in labels, the box, the list, screenshots and GIFs")
         Picker("Show peaks as", selection: $peakDisplay) {
           ForEach(PeakDisplay.allCases) { display in Text(display.name).tag(display.rawValue) }
         }
         .help(
-          "Labels: each peak's time, megahertz and level above it. Box: each peak's number above it, and a box with "
-            + "their times, frequencies and levels. List: each peak's number above it, and beside the screen every "
-            + "peak since the app started, by time or by level, to save as a CSV file. GIFs and screenshots show the "
-            + "list's peaks as the box.")
-        Picker("Labels and arrows", selection: $peakLabelColor) {
+          "Labels shows each peak's time, frequency and level above it. Box and List number the peaks and show the "
+            + "details in a box, or in a list beside the screen that you can save as a CSV file. GIFs and screenshots "
+            + "show the list as a box.")
+        Picker("Label color", selection: $peakLabelColor) {
           ForEach(PeakColor.allCases) { color in
             Label {
               Text(color.name)
@@ -127,15 +132,15 @@ struct SettingsView: View {
         }
         .disabled(peakDisplay == PeakDisplay.box.rawValue)
         .help(
-          "The color of the peaks' labels' edges and of the arrows from labels moved away from their peaks, where "
-            + "peaks crowd together, so neither is taken for the held line; and of the ring around a peak in the list")
-        Toggle("In screenshots too", isOn: $screenshotPeaks)
-          .help("Screenshots (⌘S, ⌘C) show the peak hold while it's on, at twice the screen's size so it can be read")
+          "Sets the color of label borders and arrows, and of the ring around the peak selected in the list")
+        Toggle("Include in screenshots", isOn: $screenshotPeaks)
+          .help("Screenshots (⌘S, ⌘C) include the peak hold while it's on, at twice the screen's size so it can be read")
       } header: {
         Text("Peak hold")
       } footer: {
         Text(
-          "Peak hold (⌥⌘P) reads the analyzer's live trace from its screen after each sweep, so the analyzer's own settings stay as they are. Levels are as fine as the screen's pixels: half a decibel at 10 dB a division. View › Hold Peaks For sets how long too. Cyan is the one color none of the analyzer's own traces has (yellow, green, red and magenta), so the held line never passes for one of them."
+          "Peak hold (⌥⌘P) reads the live trace from the tinySA's screen after each sweep and doesn't change the "
+            + "tinySA's settings. Levels are as precise as the screen's pixels, 0.5 dB at 10 dB per division."
         )
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
@@ -143,12 +148,13 @@ struct SettingsView: View {
       recommendedSetup
       Section {
         HStack {
-          Text("\(bandCount) bands in the Band menu")
+          Text("Band menu: \(bandCount) bands")
           Spacer()
           Button("Edit Band List…") { BandListWindow.shared.show() }
         }
         Text(
-          "Add, rename, reorder and remove bands, with lines between groups. Band › Custom Span picks any span on a chart of the bands in the analyzer's range, and saves it as a band."
+          "Add, rename, reorder and remove bands, and group them with separators. To add any span as a band, use "
+            + "Band › Custom Span."
         )
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
@@ -156,7 +162,7 @@ struct SettingsView: View {
         Text("Bands")
       }
       Section {
-        Toggle("Clicks on the picture tap the tinySA", isOn: $controlEnabled)
+        Toggle("Send clicks to the tinySA", isOn: $controlEnabled)
         Stepper(value: $inkSeconds, in: 1...30) {
           HStack {
             Text("Pen strokes fade after")
@@ -169,9 +175,8 @@ struct SettingsView: View {
         Text("Clicks")
       } footer: {
         Text(
-          "Clicks reach the tinySA over USB, and through a program that feeds the pictures when it passes them on. "
-            + "The pointer (⌘L) and the pen (⌘D) take the mouse while they're on, for presenting in a call; Esc ends "
-            + "them.")
+          "Clicks work over USB, or through another program that sends the pictures, if it passes clicks on. While "
+            + "Pointer (⌘L) or Pen (⌘D) is on, clicks go to it instead. Press Esc to turn it off.")
           .foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
       }
@@ -197,10 +202,10 @@ struct SettingsView: View {
       setupToggle(.dBm, $setupDBm)
       setupToggle(.span, $setupSpan)
       setupToggle(.reference, $setupReference)
-      Toggle("Check the tinySA's setup when tinySA Screen opens", isOn: $checkSetupAtLaunch)
+      Toggle("Check setup at launch", isOn: $checkSetupAtLaunch)
         .help(
-          "The first time the tinySA is found each launch, what differs from the items checked above is listed, and "
-            + "set up if you choose Set Up")
+          "Lists what differs from the checked items the first time the tinySA is found after launch, and offers to "
+            + "set it up")
       HStack {
         Spacer()
         Button("Reset tinySA Setup") { NSApp.sendAction(#selector(AppDelegate.resetSetup(_:)), to: nil, from: nil) }
@@ -210,9 +215,9 @@ struct SettingsView: View {
       Text("Recommended Setup")
     } footer: {
       Text(
-        "Reset (in the toolbar, View › Traces and each Trace menu) sets the checked items, only what differs. "
-          + "Programs' screenshots, recordings, peaks and levels set them up first too, unless they ask not to "
-          + "(--no-reset). Trace 1 is always set live: tinySA Screen's peaks follow it.")
+        "Reset applies the checked items and changes only what differs. It's in the toolbar, View › Traces and each "
+          + "Trace menu. When a program asks for screenshots, recordings, peaks or levels, they're applied first, unless "
+          + "it uses --no-reset. Trace 1 is always set to Live because Peak hold reads it.")
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -237,20 +242,21 @@ struct SettingsView: View {
             if seconds > 0 { keepRecentSeconds = seconds }
           })
       ) {
-        Text("Nothing").tag(0)
-        ForEach(keptChoices, id: \.self) { Text("The last \(Self.spoken($0))").tag($0) }
+        Text("Off").tag(0)
+        ForEach(keptChoices, id: \.self) { Text("Last \(Self.spoken($0))").tag($0) }
       }
       Picker(
-        "Start recordings",
+        "Start recording",
         selection: Binding(get: { leadIns.last { $0 <= recordLeadIn } ?? 0 }, set: { recordLeadIn = $0 })
       ) {
         ForEach(leadIns, id: \.self) { seconds in
-          Text(seconds == 0 ? "When Record is pressed" : "\(Self.spoken(seconds)) before Record").tag(seconds)
+          Text(seconds == 0 ? "Immediately" : "\(Self.spoken(seconds)) early").tag(seconds)
         }
       }
       .disabled(kept == 0)
+      .help("Starts a recording this long before you press Record, from what's kept in memory")
       Picker(
-        "Stop recordings after",
+        "Stop recording after",
         selection: Binding(
           get: { Self.longestChoices.last { $0 <= recordLongest } ?? Self.longestChoices[0] },
           set: { recordLongest = $0 })
@@ -261,9 +267,8 @@ struct SettingsView: View {
       Text("Recording")
     } footer: {
       Text(
-        "The latest seconds stay in memory only, so a recording can start before Record (⌘R) is pressed. Stop opens "
-          + "the editor, where the GIF can start as far back as they go and either end can be trimmed; ⌥ Stop & Save "
-          + "(⌥⌘R) saves it as it is."
+        "Recent frames are kept in memory only. A recording can start before you press Record (⌘R), and the editor "
+          + "can move its start earlier. To save without the editor, Option-click Stop (⌥⌘R)."
       )
       .foregroundStyle(.secondary)
       .fixedSize(horizontal: false, vertical: true)
@@ -271,9 +276,9 @@ struct SettingsView: View {
   }
 
   /// The latest seconds Settings offers to keep, the lead-ins, and the longest recordings.
-  static let keptChoices = [15, 30, 60, 120, 180, 300]
+  static let keptChoices = [15, 30, 60, 120, 180, 300, 600]
   static let leadInChoices = [0, 2, 5, 10, 15, 30, 60, 120, 180, 300]
-  static let longestChoices = [60, 120, 180, 240, 300]
+  static let longestChoices = [60, 120, 180, 240, 300, 600]
 
   /// "2 seconds", "1 minute", "5 minutes", "90 seconds".
   static func spoken(_ seconds: Int) -> String {
@@ -281,9 +286,9 @@ struct SettingsView: View {
     return seconds == 60 ? "1 minute" : "\(seconds / 60) minutes"
   }
 
-  /// Peak hold time's choices: "Until Cleared", "10 seconds", "1 minute", "2 hours"…
+  /// Peak hold time's choices: "Until cleared", "10 seconds", "1 minute", "2 hours"…
   static func holding(_ seconds: Int) -> String {
-    guard seconds > 0 else { return "Until Cleared" }
+    guard seconds > 0 else { return "Until cleared" }
     let (count, unit) = Self.holdingUnit(seconds)
     return count == 1 ? "1 \(unit)" : "\(count) \(unit)s"
   }

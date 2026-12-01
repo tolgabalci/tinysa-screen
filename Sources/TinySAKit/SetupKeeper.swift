@@ -219,7 +219,7 @@ public final class SetupKeeper: @unchecked Sendable {
     let between: ([String]) -> Result<[String], AnalyzerError> = { lines in
       switch session.console(lines, timeout: 30, keepGoing: true, reads: true) {
       case .success(let run) where run.sent.count == lines.count: return .success(run.sent.map(\.reply))
-      case .success: return .failure(.failed("The tinySA didn't answer"))
+      case .success: return .failure(.failed("The tinySA didn't answer."))
       case .failure(let error): return .failure(error)
       }
     }
@@ -328,7 +328,7 @@ public final class SetupKeeper: @unchecked Sendable {
     let readFirst = mayRead || (known.traces == nil && !readFailedLately && !keypadShown)
     let wanted = readFirst && (fresh || isStale || known.traces == nil)
     guard var state = wanted ? read() : known else {
-      return Outcome(failure: "The tinySA didn't answer")
+      return Outcome(failure: "The tinySA didn't answer.")
     }
     state = withSessionSpan(state)
     // From what's known alone, nothing that redraws all of the screen or sets its span: not the waterfall's presses,
@@ -342,7 +342,7 @@ public final class SetupKeeper: @unchecked Sendable {
       Thread.sleep(forTimeInterval: 1)
       guard let after = read(pictureSince: Date(), wait: 4) else {
         mayHaveChanged()  // the signal generator left (or not): read again before it's relied on
-        return Outcome(left: before, failure: "The tinySA didn't answer")
+        return Outcome(left: before, failure: "The tinySA didn't answer.")
       }
       state = after
       differences = AnalyzerSetup.differences(state, items: items, keeping: kept, ownMarkers: ownMarkers)

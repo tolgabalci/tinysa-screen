@@ -54,7 +54,7 @@ func makeMenuBar() -> NSMenu {
       item("Save Screenshot", #selector(AppDelegate.saveScreenshot(_:)), "s"),  // "to <the folder>" when shown
       .separator(),
       item("Record GIF", #selector(AppDelegate.toggleRecording(_:)), "r"),
-      alternate("Stop and Save Recording", #selector(AppDelegate.stopAndSaveRecording(_:)), "r", [.command, .option]),
+      alternate("Stop & Save Recording", #selector(AppDelegate.stopAndSaveRecording(_:)), "r", [.command, .option]),
       .separator(),
       item("Close", #selector(NSWindow.performClose(_:)), "w"),
     ])
@@ -77,7 +77,7 @@ func makeMenuBar() -> NSMenu {
       item("Double Size", #selector(AppDelegate.doubleSize(_:)), "2"),
       item("Triple Size", #selector(AppDelegate.tripleSize(_:)), "3"),
       .separator(),
-      item("Control the tinySA by Clicking", #selector(AppDelegate.toggleControl(_:)), "k"),
+      item("Send Clicks to the tinySA", #selector(AppDelegate.toggleControl(_:)), "k"),
       item("Back to the tinySA's Main Screen", #selector(AppDelegate.escape(_:)), "\u{1b}", []),
       item("Take the tinySA Back…", #selector(AppDelegate.takeBack(_:)), ""),
       item("Keep the tinySA to Myself", #selector(AppDelegate.toggleKeep(_:)), ""),
@@ -86,7 +86,7 @@ func makeMenuBar() -> NSMenu {
       item("Replay", #selector(AppDelegate.toggleReplay(_:)), "\u{8}", []),
       .separator(),
       item("Peak Hold", #selector(AppDelegate.togglePeakHold(_:)), "p", [.command, .option]),
-      item("Clear Peak Hold", #selector(AppDelegate.clearPeakHold(_:)), "\u{8}", [.command, .option]),
+      item("Clear Peaks", #selector(AppDelegate.clearPeakHold(_:)), "\u{8}", [.command, .option]),
       submenu(
         "Hold Peaks For",
         Preferences.peakWindows.map { seconds in

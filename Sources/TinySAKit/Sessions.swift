@@ -85,8 +85,8 @@ public final class Sessions: @unchecked Sendable {
           event.event = newValue ? "person.keeps" : "person.released"
           event.note =
             newValue
-            ? "The person at tinySA Screen's window keeps the tinySA to themselves for now: changes to it wait"
-            : "The person at tinySA Screen's window let go of the tinySA: changes to it go through again"
+            ? "The person using tinySA Screen is keeping the tinySA to themselves. Changes wait until they release it."
+            : "The person using tinySA Screen released the tinySA. Changes go through again."
           return event
         }
       }
@@ -111,11 +111,11 @@ public final class Sessions: @unchecked Sendable {
               event.event = "person.recording"
               event.note =
                 entry.opened < newValue
-                ? "The person at tinySA Screen's window is recording, this session's work too: it goes on"
-                : "The person at tinySA Screen's window is recording: changes to the tinySA wait until it's done"
+                ? "The person using tinySA Screen is recording, including this session's work. Changes still go through."
+                : "The person using tinySA Screen is recording. Changes to the tinySA wait until the recording ends."
             } else {
               event.event = "person.recording-ended"
-              event.note = "The person at tinySA Screen's window stopped recording"
+              event.note = "The person using tinySA Screen stopped recording."
             }
             return event
           }
@@ -293,8 +293,7 @@ public final class Sessions: @unchecked Sendable {
           dropped.ref = event.ref
           dropped.dropped = dropping.count
           dropped.t = event.t
-          dropped.note =
-            "\(dropping.count) sweeps waited too long for the program to take them: dropped, the latest kept"
+          dropped.note = "Dropped the \(dropping.count) oldest sweeps. The program didn't read them in time."
           for i in dropping.reversed() { entry.events.remove(at: i) }
           entry.events.insert(dropped, at: dropping[0])
         }
@@ -337,7 +336,7 @@ public final class Sessions: @unchecked Sendable {
       event.event = "hold.wanted"
       event.t = Automation.seconds(Date())
       event.by = "window"
-      event.note = "The person at tinySA Screen's window asks for the tinySA back: let go of it (end the hold) at the next safe point"
+      event.note = "The person using tinySA Screen wants the tinySA back. End the hold as soon as it's safe."
       entry.events.append(event)
     }
     return holder
@@ -354,7 +353,7 @@ public final class Sessions: @unchecked Sendable {
       var event = ControlReply(ok: true)
       event.event = "hold.ended"
       event.t = Automation.seconds(Date())
-      event.note = "The person at tinySA Screen's window took the tinySA back: the hold is over"
+      event.note = "The person using tinySA Screen took the tinySA back. The hold has ended."
       entry.events.append(event)
     }
     return (holder, lines)

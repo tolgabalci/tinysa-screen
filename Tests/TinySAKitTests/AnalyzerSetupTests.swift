@@ -50,7 +50,7 @@ final class AnalyzerSetupTests: XCTestCase {
     let differences = AnalyzerSetup.differences(state, items: Set(AnalyzerSetup.Item.allCases))
     XCTAssertEqual(
       differences.map(\.now),
-      ["Trace 1 shows another trace taken from it (TRACE › SUBTRACT)", "The reference level is set by hand (REF LEVEL isn't AUTO)"])
+      ["Trace 1 is showing SUBTRACT (TRACE › SUBTRACT)", "The reference level is set manually (REF LEVEL isn't AUTO)"])
     let commands = AnalyzerSetup.commands(for: differences, state: state)
     XCTAssertTrue(commands.contains("trace 1 subtract 2"), "a toggle: SUBTRACT off")
     XCTAssertTrue(commands.contains("trace reflevel auto"))

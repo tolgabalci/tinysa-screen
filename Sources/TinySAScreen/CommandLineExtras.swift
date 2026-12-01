@@ -15,7 +15,7 @@ extension CommandLineTool {
         if let status = try? ControlClient.send(asked, timeout: 3, quiet: nil) {
           last = status
           warnIfOtherCopy(status)
-          if status.picture == true { return said(status, "A picture of the screen is there.") }
+          if status.picture == true { return said(status, "A picture of the screen is ready.") }
         }
         Thread.sleep(forTimeInterval: 0.25)
       }
@@ -27,12 +27,12 @@ extension CommandLineTool {
       while Date() < deadline {
         let status = automation.handle(asked)
         last = status
-        if status.picture == true { return said(status, "A picture of the screen is there.") }
+        if status.picture == true { return said(status, "A picture of the screen is ready.") }
         Thread.sleep(forTimeInterval: 0.25)
       }
     }
     var failure = ControlReply.failure(
-      "No picture of the screen within \(Int(timeout)) s" + (last?.note.map { ": \($0)" } ?? ""), code: .timeout)
+      "No picture of the screen within \(Int(timeout)) s." + (last?.note.map { " \($0)" } ?? ""), code: .timeout)
     failure.retry = true
     json ? print(failure.line()) : complain(failure)
     return exitStatus(failure)
@@ -89,12 +89,12 @@ extension CommandLineTool {
         }
       }
     } catch {
-      return failed("tinySA Screen's answer couldn't be read: \(error.localizedDescription)", code: .unanswered)
+      return failed("Couldn't read tinySA Screen's answer. \(error.localizedDescription)", code: .unanswered)
     }
     let span = range.map { String(format: " from %.3f to %.3f MHz", Double($0.lowerBound) / 1e6, Double($0.upperBound) / 1e6) }
     guard let reply = found.get() else {
       var failure = ControlReply.failure(
-        "No peak at or above \(level) dBm\(span ?? "") within \(Int(timeout)) s", code: .timeout)
+        "No peak at or above \(level) dBm\(span ?? "") within \(Int(timeout)) s.", code: .timeout)
       failure.retry = true
       json ? print(failure.line()) : complain(failure)
       return exitStatus(failure)
@@ -119,7 +119,7 @@ extension CommandLineTool {
     let data = FileManager.default.contents(atPath: file)
     try? FileManager.default.removeItem(atPath: file)
     guard let data else {
-      let failure = ControlReply.failure("The file couldn't be read back from \(file)")
+      let failure = ControlReply.failure("Couldn't read the file back from \(file).")
       json ? FileHandle.standardError.write(Data((failure.line() + "\n").utf8)) : complain(failure)
       return exitStatus(failure)
     }
@@ -183,7 +183,7 @@ extension CommandLineTool {
         own = (session, automation, id)
       }
     } catch {
-      return failed("tinySA Screen's answer couldn't be read: \(error.localizedDescription)", code: .unanswered)
+      return failed("Couldn't read tinySA Screen's answer. \(error.localizedDescription)", code: .unanswered)
     }
     signal(SIGINT, SIG_IGN)
     let interrupt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
@@ -195,9 +195,9 @@ extension CommandLineTool {
     }
     interrupt.resume()
     if terminal {
-      let place = own == nil ? "through tinySA Screen's window" : "over USB, the window closed"
+      let place = own == nil ? "through tinySA Screen's window" : "over USB with tinySA Screen's window closed"
       FileHandle.standardError.write(
-        Data("The tinySA's console, \(place). Type a command (help lists them); Control-D ends.\n".utf8))
+        Data("The tinySA's console, \(place). Type a command, or help to list them. Press Control-D to end.\n".utf8))
     }
     var number = 0
     while true {
@@ -278,7 +278,7 @@ extension CommandLineTool {
   /// `eval "$(tinysa-screen completions zsh)"`.
   static func completions(_ shell: String?) -> Int32 {
     guard shell == "zsh" else {
-      return fail("Which shell: completions zsh (then eval \"$(tinysa-screen completions zsh)\" in ~/.zshrc)")
+      return fail("Use completions zsh, then add eval \"$(tinysa-screen completions zsh)\" to ~/.zshrc.")
     }
     func clean(_ text: String) -> String {
       text.replacingOccurrences(of: "'", with: "").replacingOccurrences(of: "[", with: "(")

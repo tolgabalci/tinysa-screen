@@ -151,19 +151,33 @@ graph, a menu, the number keypad, another keypad) from its pixels, and sends no 
 band waits, and older firmware's picture after each sweep becomes a picture every half second. Nothing is drawn until
 a key is pressed, so a feeder's picture of the keypad stays live however old it gets, with no "No new picture" note.
 
-**Escape** takes the analyzer back to its graph with the analyzer's own touches, one at a time: on the number keypad
-its erase key (`touch 300 252`; a character a press, then, with nothing typed, the keypad, nothing changed), on a menu
-a tap on the graph beside it (the firmware closes a menu on a touch outside it). Each waits until the part of the
-screen it touched has changed, as through a feeder the next picture may still be a sweep from before the touch was
-typed, and it stops at the graph, after 24 touches or after 15 s. A form menu, which ignores a touch outside it, and a
-keypad for a name are left to the analyzer's own keys.
+**Escape** takes the analyzer back to its graph with the analyzer's own touches, one at a time:
+
+- On the number keypad, its erase key (`touch 300 252`). Each press erases a character, and with nothing typed the
+  keypad closes, the value unchanged.
+- On the keyboard for a name (a file, a preset, a band), its ← key (408, 264). It's held 0.9 s first, which clears the
+  name (the firmware takes 500 ms for a long press), then pressed, which closes the keyboard with nothing renamed or
+  saved. Only PRESET › STORE stores its slot even then, as on the tinySA itself.
+- On the SD card's file browser, its X (460, 310), whatever mode it's in. A file is never tapped, as DEL mode deletes
+  one at once.
+- On the box the browser shows for a file it can't open, the middle third of the screen, which closes it.
+- On a menu, a tap on the graph beside it (the firmware closes a menu on a touch outside it).
+
+Each touch waits until the part of the screen it touched has changed, as through a feeder the next picture may still
+be a sweep from before the touch was typed, and Escape stops at the graph, after 24 touches or after 15 s. A screen it
+doesn't know is never touched. That includes a form of large buttons (MODE, LEVEL CAL: black right of its buttons,
+where a menu has them), whose buttons can start a calibration, and the touch calibration screen, which stores every
+touch as calibration. Each of these screens is told from the firmware's own drawing: the browser's raised and sunk
+button edges along its bottom, the keyboard's keys every 48 pixels over the white line with the name, and the box's
+grey title and white field on a black screen.
 
 One press is the app's (`FrequencyRow`): on a tinySA Ultra's 480 × 320 screen showing its graph, the frequencies
 under it, where the firmware (`touch_lever_mode_select`) takes a first touch to pick the start or center (columns 30
 to 309) or the stop or span (from 410), and a second to open the number keypad for it. Its row starts 10 above the
 graph's bottom (310, or 240, 180 or 90 with a waterfall, which the row then takes in). There the span picker opens
-instead and the analyzer gets nothing; with ⌥ held it goes through. Columns 310 to 409, the word STOP, switch STOP and
-SPAN on the analyzer as before. Each picture is read for what covers the graph
+instead and the analyzer gets nothing; with ⌥ held it goes through. Only the start's side does this: columns 310 to
+409, the word STOP, switch START/STOP and CENTER/SPAN on the analyzer, and the stop's side (from 410) picks the stop
+there, as on the tinySA itself. Each picture is read for what covers the graph
 (`ScreenState`): over the number keypad or another keypad the peak hold isn't drawn, and over a menu only left of it
 (the window masks its layer; a GIF's moments and a still leave those pixels as the screen has them).
 
@@ -469,10 +483,10 @@ frame is taken every half second. Each picture a feeding program writes is a fra
 (the app looks for one ten times a second, so a picture replaced sooner than that may not be seen), and so is each
 capture when the firmware has no live screen. A frame the same as the one before isn't kept twice.
 
-### Keeping the last minute
+### Keeping the last minutes
 
-Frames are kept in memory packed with LZFSE, a few tens of kilobytes each. The last minute (or what Settings ›
-Recording says, up to five) is kept all the time, from the screen as it was when it began, so a recording can start
+Frames are kept in memory packed with LZFSE, a few tens of kilobytes each. The last 5 minutes (or what Settings ›
+Recording says, up to ten) are kept all the time, from the screen as it was when it began, so a recording can start
 before Record is pressed: it holds on to its frames from as far back as those went, and the editor's GIF is a part of
 them. Past 256 MB of frames in memory (a program's recording of hours, say), the next frames go to a file in the
 temporary folder instead. The file is deleted as soon as it's opened, so it's gone with the frames in it, however the

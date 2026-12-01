@@ -26,7 +26,7 @@ public enum TitleBar {
     var parts: [String] = []
     if let holder = sessions.first(where: { $0.holds && !$0.ended }) {
       parts.append("\(holder.name) is using the tinySA" + (holder.purpose.map { ": \($0)" } ?? ""))
-      if holder.quiet { parts.append("Live screen off for it") }
+      if holder.quiet { parts.append("Live screen off") }
     } else if !sessions.isEmpty {
       let named = sessions.map { $0.name + ($0.purpose.map { " (\($0))" } ?? "") }
       parts.append("\(named.joined(separator: ", ")) using the tinySA")
@@ -38,9 +38,9 @@ public enum TitleBar {
       let who = waiters.joined(separator: ", ")
       parts.append(
         keptByPerson
-          ? "\(who) waiting (Keep the tinySA to Myself)" : "\(who) waiting for your recording")
+          ? "\(who) waiting for you" : "\(who) waiting for your recording")
     } else if keptByPerson {
-      parts.append("Kept to yourself: programs wait")
+      parts.append("Keep the tinySA to Myself is on")
     }
     // Programs waiting for another's hold.
     var queued: [String] = []

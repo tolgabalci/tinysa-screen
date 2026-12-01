@@ -55,7 +55,7 @@ final class FrameRecorderTests: XCTestCase {
     XCTAssertNil(recorder.end(id), "ends once")
   }
 
-  /// Another program's recording runs as long as it's asked (past the five minutes the window's may), and frames past
+  /// Another program's recording runs as long as it's asked (past the ten minutes the window's may), and frames past
   /// the memory limit go to a file of their own, read back exactly; the memory counts only those left in it.
   func testAProgramsRecordingIsUncappedAndSpillsToAFile() throws {
     let recorder = FrameRecorder()
@@ -67,14 +67,14 @@ final class FrameRecorderTests: XCTestCase {
     for t in 1...20 { recorder.add(screen(t), at: at(Double(t) * 60)) }
     XCTAssertEqual(recorder.memory, inMemory, "the frames since in the file")
     let clip = try XCTUnwrap(recorder.end(id, at: at(1250)))
-    XCTAssertEqual(clip.duration, 1250, "past the five minutes")
+    XCTAssertEqual(clip.duration, 1250, "past the ten minutes")
     XCTAssertEqual(clip.frames.count, 21)
     for (t, frame) in clip.frames.enumerated() { XCTAssertEqual(frame.snapshot(), screen(t), "frame \(t)") }
     XCTAssertEqual(recorder.memory, 0, "let go when it ends")
-    // The window's are held to five minutes still.
+    // The window's are held to ten minutes still.
     let capped = recorder.begin(at: at(2000), longest: 3600)
     recorder.add(screen(30), at: at(2000))
-    XCTAssertEqual(try XCTUnwrap(recorder.end(capped, at: at(2600))).duration, FrameRecorder.longestAllowed)
+    XCTAssertEqual(try XCTUnwrap(recorder.end(capped, at: at(2900))).duration, 600)
   }
 
   /// The window's recording starts before it began: its clip has the seconds kept then, which it holds on to while it
@@ -104,14 +104,16 @@ final class FrameRecorderTests: XCTestCase {
     XCTAssertEqual(fresh.clipStart(early), at(100))
   }
 
-  /// A recording runs as long as it asks, up to five minutes; two minutes unless it asks.
+  /// A recording runs as long as it asks, up to ten minutes; two minutes unless it asks.
   func testRecordingRunsAsLongAsAsked() throws {
     let recorder = FrameRecorder()
     let long = recorder.begin(at: at(0), longest: 240)
+    let tenMinutes = recorder.begin(at: at(0), longest: 600)
     let longest = recorder.begin(at: at(0), longest: 900)
-    for t in stride(from: 0, through: 400, by: 10) { recorder.add(screen(t), at: at(Double(t))) }
-    XCTAssertEqual(try XCTUnwrap(recorder.end(long, at: at(400))).duration, 240)
-    XCTAssertEqual(try XCTUnwrap(recorder.end(longest, at: at(400))).duration, 300)
+    for t in stride(from: 0, through: 800, by: 10) { recorder.add(screen(t), at: at(Double(t))) }
+    XCTAssertEqual(try XCTUnwrap(recorder.end(long, at: at(800))).duration, 240)
+    XCTAssertEqual(try XCTUnwrap(recorder.end(tenMinutes, at: at(800))).duration, 600)
+    XCTAssertEqual(try XCTUnwrap(recorder.end(longest, at: at(800))).duration, 600, "ten minutes at most")
   }
 
   /// A recording runs two minutes at most.
@@ -150,8 +152,10 @@ final class FrameRecorderTests: XCTestCase {
     XCTAssertEqual(recorder.recentSeconds(at: at(10)), 10)
     XCTAssertEqual(try XCTUnwrap(recorder.recent(at: at(10))).duration, 10)
     XCTAssertEqual(recorder.keepRecent, 60)
-    recorder.keepRecent = 500
-    XCTAssertEqual(recorder.keepRecent, 300, "five minutes at most")
+    recorder.keepRecent = 600
+    XCTAssertEqual(recorder.keepRecent, 600, "ten minutes")
+    recorder.keepRecent = 900
+    XCTAssertEqual(recorder.keepRecent, 600, "ten minutes at most")
   }
 
   /// A screen that doesn't change is kept once: the GIF shows it until the next change.

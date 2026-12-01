@@ -72,7 +72,7 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     button.menuOnPress = toolbarMenu
     button.target = self
     button.action = #selector(showToolbarMenu(_:))
-    button.toolTip = "Set the tinySA to a band"
+    button.toolTip = "Sets the tinySA's span to a band."
     button.setAccessibilityLabel("Band")
     button.setAccessibilityRole(.popUpButton)
     return button
@@ -134,17 +134,17 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
   private var unavailableReason: String? {
     if status.settable { return nil }
     if let feeder = status.feeder {
-      if !status.lends { return "\(feeder) has the tinySA and doesn't lend it: set its band there" }
-      return status.note.map { "\(feeder) can't lend the tinySA now: \($0)" } ?? "Bands need a tinySA Ultra"
+      if !status.lends { return "\(feeder) is using the tinySA and doesn't lend it. Set the band in \(feeder)." }
+      return status.note.map { "\(feeder) can't lend the tinySA right now. \($0)" } ?? "Bands need a tinySA Ultra."
     }
-    if status.controllable { return "Bands need a tinySA Ultra" }
-    return "Bands need the tinySA on USB here"
+    if status.controllable { return "Bands need a tinySA Ultra." }
+    return "Bands need a tinySA connected by USB."
   }
 
   /// What Set does while a feeder has the analyzer, said under the picker's buttons; nil over USB.
   private var borrowNote: String? {
     guard !status.tunable, status.borrowable, let feeder = status.feeder else { return nil }
-    return "\(feeder) has the tinySA: Set Span on tinySA borrows it for a few seconds."
+    return "\(feeder) is using the tinySA. Setting the span takes it over for a few seconds."
   }
 
   func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -246,7 +246,9 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     if let lock = locked() { return view.flash(lock) }
     busy = true
     let lender = status.tunable ? nil : status.feeder
-    view.flash("Setting the tinySA to \(range.label)…" + (lender.map { " (borrowed from \($0) for a moment)" } ?? ""))
+    view.flash(
+      lender.map { "Setting the tinySA to \(range.label) through \($0)…" }
+        ?? "Setting the tinySA to \(range.label)…")
     session.sweep(range) { [weak self] result in
       DispatchQueue.main.async {
         guard let self else { return }
@@ -261,7 +263,7 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
           self.lastSpan = change.after
           self.view.flash((name.map { "\($0): " } ?? (back ? "Back to " : "Span: ")) + change.after.label)
         case let .failure(error):
-          self.view.flash("The band couldn't be set: \(error)")
+          self.view.flash("Couldn't set the band. \(error)")
         }
       }
     }
@@ -275,7 +277,7 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
       spanOnScreen { [weak self] span in
         guard let self else { return }
         if let span { return self.askName(for: span) }
-        self.view.flash("The span couldn't be read from the screen: try again once it shows")
+        self.view.flash("Couldn't read the span from the screen. Try again when it's showing.")
       }
       return
     }
@@ -288,7 +290,7 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         case let .success(change):
           self.lastSpan = change.before
           self.askName(for: change.before)
-        case let .failure(error): self.view.flash("The span couldn't be read: \(error)")
+        case let .failure(error): self.view.flash("Couldn't read the span. \(error)")
         }
       }
     }
@@ -297,8 +299,9 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
   private func askName(for range: SweepRange) {
     guard let window else { return }
     let alert = NSAlert()
-    alert.messageText = "Save \(range.label) as a band"
-    alert.informativeText = "It goes at the top of the Band menu. Band › Edit Band List moves or removes it."
+    alert.messageText = "Save \(range.label) as a band?"
+    alert.informativeText =
+      "It's added at the top of the Band menu. To move or remove it, choose Band › Edit Band List."
     let field = NSTextField(string: range.label)
     field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
     alert.accessoryView = field
@@ -311,7 +314,7 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
       var list = Preferences.bandList
       list.addAtTop(BandPreset(name: name.isEmpty ? range.label : name, start: range.start, stop: range.stop))
       Preferences.bandList = list
-      self.view.flash("Saved the band \(name.isEmpty ? range.label : name)")
+      self.view.flash("Saved the band \(name.isEmpty ? range.label : name).")
     }
   }
 }

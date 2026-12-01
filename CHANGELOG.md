@@ -14,9 +14,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   starts, and the choice is kept. **Save** writes the list in the order shown. A window near the screen's right edge
   moves left for the list as it comes, so the list is never off the screen.
 - A GIF that plays faster than it happened says so: "20×" under the screen, left of the date (clear of the bar and of
-  END OF RECORDING), or, with nothing under the screen, in the graph's top right corner. **Show the speed** in the
-  editor (and Settings) turns it off; it's on unless you do.
-- A GIF played faster with every frame (Frames a second at Full, `--fps full`) shows each picture that came, the last
+  END OF RECORDING), or, with nothing under the screen, in the graph's top right corner. **Show speed** in the
+  editor (**Speed** in Settings) turns it off; it's on unless you do.
+- A GIF played faster with every frame (Frame rate at Full, `--fps full`) shows each picture that came, the last
   one too when the recording stops just after it.
 - Programs can work through tinySA Screen instead of taking the analyzer over, with the window open or closed. The
   window names the program and what it's doing in the title bar; while it holds the analyzer, the controls that would
@@ -26,19 +26,23 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - With a program feeding the pictures, the Band menu, Custom Span's Set and `tinysa-screen sweep` work: tinySA Screen
   borrows the analyzer from the program for the few seconds a span takes, as any program can, and the program carries
   on at the new span. 1.5.0 refused them.
-- Peaks › The tinySA's Own Markers works with a program feeding the pictures too, and the analyzer's markers and
-  tinySA Screen's peaks never show together: the program is told the window's choice and keeps every marker off while
-  tinySA Screen's peaks show; tinySA Screen's peaks wait the second or two the program takes. Markers on the
-  analyzer's screen anyway switch the Peaks menu to the tinySA's own markers, so it says which is on. A program that
-  neither follows the choice nor lends the analyzer keeps its markers its own: once it has failed to lend, the choice
-  is grayed out until it lends the analyzer for a span (spans are asked of it again a minute later), and tinySA
-  Screen's peaks wait while its markers show (the window says why).
-- Markers turned on at the analyzer while tinySA Screen's peaks show (or by a click on the picture) are noticed even
-  when they come on within seconds of choosing those peaks, and tinySA Screen's peaks step aside from the first picture
-  that shows them. In 1.5.0 they showed together for two pictures, and such markers, if they stayed, were never noticed.
-- Another choice in the Peaks menu while a program has borrowed the analyzer turns the analyzer's markers off once
-  tinySA Screen has it back. 1.5.0 left them on, and its menu went back to the tinySA's own markers.
+- Peaks › tinySA Markers works with a program feeding the pictures too, and the tinySA's markers and Peak hold never
+  show together. The program is told the window's choice and keeps every marker off while Peak hold shows, and Peak
+  hold waits the second or two the program takes. Markers turned on at the tinySA switch the Peaks menu to tinySA
+  Markers, so it shows which is on. A program that neither follows the choice nor lends the analyzer keeps its own
+  markers. Once it has failed to lend, the choice is grayed out until it lends the analyzer for a span (asked again a
+  minute later), and Peak hold pauses while its markers show, with a note saying why.
+- Markers turned on at the tinySA while Peak hold shows (or by a click on the picture) are noticed even within seconds
+  of choosing Peak hold, and Peak hold pauses from the first picture that shows them. In 1.5.0 the two showed together
+  for two pictures, and markers that stayed were never noticed.
+- Another choice in the Peaks menu while a program has borrowed the analyzer turns the tinySA's markers off once
+  tinySA Screen has it back. 1.5.0 left them on, and its menu went back to tinySA Markers.
+- Settings › Recording: **Keep in memory** and **Stop recording after** offer 10 minutes, and both are 5 minutes now
+  (they were 1 minute and 2): on a new Mac, and once on every Mac as 1.6.0 first opens, whatever they were set to.
 - Custom Span:
+  - Only a click on the start frequency under the analyzer's graph opens it. The rest of that line is the analyzer's
+    again, as on the tinySA itself: the word STOP switches the line to center and span and back, and a click on the
+    stop frequency picks it. 1.5.0 opened Custom Span there too.
   - Hold ⌘ or ⌥ (or Control) while dragging a handle to place it without snapping to a band's edge. A handle no
     longer jumps by half its width as it's grabbed, and one dragged far off the window no longer crashes the app.
   - Width buttons make the span 1 MHz to 2 GHz wide around its center, in one click; the span's own width is
@@ -62,9 +66,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   recording goes, and stays the same as you trim (it said how much further back the start could go, which changed with
   every drag).
 - The GIF editor shows the estimated GIF size at its top right, above its choices, in large type with "Estimated GIF
-  size" beside it, so it stays in view however far the choices are scrolled. Resolution, Speed and Frames a second come
+  size" beside it, so it stays in view however far the choices are scrolled. Resolution, Speed and Frame rate come
   first, as they weigh most on the size. It's worked out again only for a choice that changes the size noticeably (the
-  trim, Resolution, Speed, Frames a second, the peaks shown or not, the strip under the screen there or not), not for
+  trim, Resolution, Speed, Frame rate, the peaks shown or not, the strip under the screen there or not), not for
   the peak hold time, New peak capture, Loop, the pause at the end, or a label more or less in a strip that stays.
 - In a wide editor window the choices take two columns, and those that fit share a line (the two resolutions, for one),
   so there's less to scroll. In a tall one they go under the picture, in columns, so the picture can take the window's
@@ -82,12 +86,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - The editor's **Peak hold time** offers 1 to 5 minutes, a minute apart, or **Entire recording** (it offered 10 seconds
   to until cleared, as Settings did for the window). It starts at the window's period when you stopped, 1 minute where
   that was shorter and Entire recording where it was longer, and GIFs that Stop & Save makes hold the same way. Neither
-  it nor Frames a second has a note under it any more: what Frames a second's said is in its tooltip.
-- Choosing tinySA Screen's peaks again after the analyzer's own markers no longer holds the markers' readouts as levels:
+  it nor Frame rate has a note under it any more: what Frame rate's said is in its tooltip.
+- Choosing Peak hold again after tinySA Markers no longer holds the markers' readouts as levels:
   the hold took the lower lines of eight markers' readouts (four lines over the graph's top) for the trace while the
   markers were going, and kept them at about the second grid line. The window's hold, and its GIFs, pass over every
   picture with the analyzer's markers on it.
-- **The tinySA's own markers** follow Settings: as many as it labels, up to the analyzer's eight (a note says so past
+- **tinySA Markers** follow Settings: as many as it labels, up to the analyzer's eight (a note says so past
   eight), changed at once when Settings changes. They hold their peaks: on the analyzer's trace 3 set to Max Hold, which
   tinySA Screen starts over every Peak hold time (Until Cleared: when Clear Peaks is pressed, which shows for them too),
   and puts back off with them. They followed the live trace, holding nothing. With trace 3 already on at the analyzer,
@@ -95,13 +99,13 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   trace over would borrow the analyzer every Peak hold time).
 - Up to 20 peaks labeled (it was 9), in Settings, the editor and the command line; past ten, the box lists them in two
   columns.
-- Settings › Peak hold › **Peak times in 24-hour time**: "17:05:32" in the labels, the box, the list, screenshots and
+- Settings › Peak hold › **24-hour time**: "17:05:32" in the labels, the box, the list, screenshots and
   GIFs, whatever the Mac's clock.
 - The GIF editor's Peaks has **Number of peaks**, Settings' number at first.
 - A **Waterfall** button in the title bar turns the analyzer's waterfall on and off, pressing its own DISPLAY ›
   WATERFALL for you; its tooltip says where that is on the tinySA. It shows whether the waterfall is on from the
   picture. It isn't pressed while the tinySA is paused, when its WATERFALL button is SINGLE SWEEP.
-- **Replay** in the title bar (⌫) plays the minute tinySA Screen keeps right in the window: "1 minute replay" in large
+- **Replay** in the title bar (⌫) plays the minutes tinySA Screen keeps right in the window: "5 minutes replay" in large
   letters as it starts, each picture in turn at up to 20 times its speed (slower only when the Mac can't keep up, none
   left out), with the peaks as they were shown then (labels, a box, or the list's numbers), then on through the
   pictures that came meanwhile to the live screen. Esc, ⌫ or a click stops it. How fast it plays and how far behind it
@@ -109,18 +113,18 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - **Trace 1** to **Trace 4** in the title bar (and View › Traces) show and set each of the analyzer's traces: off,
   live, or as its TRACE › CALC has them (Max Hold, Max Decay, Min Hold, the averages, Quasi-Peak), read from the
   analyzer as a menu opens. Trace 2's menu marks Max Decay as recommended.
-- Trace 1 is tinySA Screen's: its peaks follow it live, so it's made live whenever the tinySA is found. Changed at the
-  analyzer, the peaks go off with a note and **Make Trace 1 Live**, and come back when it's live again; choosing peaks
-  while it isn't asks to make it live.
+- Peak hold reads Trace 1, so Trace 1 is made live whenever the tinySA is found. Changed at the tinySA, Peak hold goes
+  off with a note and **Make Trace 1 Live**, and comes back when Trace 1 is live again. Choosing Peak hold while it
+  isn't asks to make it live.
 - **Reset** in the title bar sets the tinySA up as recommended, only what differs: Trace 2 in Max Decay, Traces 3 and
   4 off, the small waterfall, no MEASURE, no markers, sweeping (not paused, TRIGGER on AUTO), the spectrum analyzer, levels
   in dBm, a span (not zero span), the reference level on AUTO. Trace 1 with SUBTRACT counts as not live, and so does
   Trace 1 frozen (TRACE › FREEZE), seen from the window's pictures. Settings ›
   Recommended Setup chooses which. The first time the tinySA is found each launch, what differs is
-  listed and set up if you choose Set Up (or not asked again).
-- A measurement running on the tinySA (MEASURE), told from its screen's left panel, no longer switches Peaks to The
-  tinySA's Own Markers: the window says so, with **Turn MEASURE Off**. With the tinySA a signal generator, the window
-  says why its picture stands still, with **Back to Spectrum Analyzer**.
+  listed and set up if you choose Set Up (**Don't ask again** stops the question).
+- A measurement running on the tinySA (MEASURE), told from its screen's left panel, no longer switches Peaks to tinySA
+  Markers. The window says so, with **Turn MEASURE Off**. With the tinySA a signal generator, the window says why its
+  picture isn't updating, with **Switch to Spectrum Analyzer**.
 - Band › Edit Band List: a band just added has its name selected, ready to type over, and a name typed is kept when you
   click or tab away (it was kept only with Return).
 - The analyzer's TRACE menu, its buttons in the traces' colours, is seen as a menu like the others: the peak hold took
@@ -128,8 +132,24 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - A click on a note at the bottom of the screen, or where one was until a moment ago (its button as the note times
   out), no longer reaches the tinySA as a touch on what's under it.
 - In a narrower window the title bar's buttons give way in steps instead of going into a » menu: Clear for Clear
-  Peaks, T1 to T4 for the Trace buttons, then one Traces button for the four, no window title, and at the narrowest
-  their pictures alone.
+  Peaks, T1 to T4 for the Trace buttons, then one Traces button for the four, no window title, then their pictures
+  alone, one at a time and only as many as the window needs: Reset, Clear, Band, Replay, the Last recording link as
+  GIF, Record, Traces and Peaks. At the narrowest the gaps between them narrow and their outlines tighten, so they all
+  fit even at Actual Size with the link showing.
+- The title bar's buttons light up under the pointer, and each shows clearly while it's pressed (Reset showed nothing).
+- Escape closes the tinySA's SD card file browser (its X), its keyboard for a name (clearing the name first, so
+  nothing is renamed or saved) and the box it shows for a file it can't open. It never touches a screen it doesn't
+  know: the touch calibration screen, where every touch is stored, or a form of large buttons such as LEVEL CAL, which
+  it could have taken for a menu.
+- Peaks that a label would show alike, at the same megahertz and decibels, get one label between them, timed from
+  when the signal began: a signal's two tips, or one that went on for seconds. Each had a label, the same words twice.
+- Reset starts the peak hold over. Sweeps that came while the tinySA showed other labels (zero span, say) no longer
+  join the hold when the span comes back: after zero span, the held line showed zero span's levels across the band.
+- Save Screenshot (⌘S) and Copy (⌘C) play the Mac's screenshot sound (unless its interface sounds are off) and flash
+  the picture white for a moment.
+- Settings, menus, tooltips and messages name things plainly and say what to do: Progress bar, Elapsed and total
+  time, Label color, 24-hour time. Peaks › The tinySA's Own Markers is now **tinySA Markers**, View › Control the
+  tinySA by Clicking is **Send Clicks to the tinySA**, and the editor's Frames a second is **Frame rate**.
 - The title bar's pictures are drawn whole: the foot of Reset's arrow and the edges of Record's ring were cut off.
   Pointer and Pen sit side by side.
 - A double-click on the title bar (or Window › Zoom) fills the screen, the picture as large as it fits, and another
@@ -145,6 +165,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   analyzer's settings itself; peaks and levels always get Trace 1 live. The reply's `setUp` lists what was set. With
   the command line alone, a session reads the setup as it opens, before its hello, so setting up never cuts a sweep
   of the program's work nor holds it up.
+- `tinysa-screen capture --seconds` (and the control protocol's `capture`) goes up to 600 seconds, as far back as the
+  app can now keep.
+- `tinysa-screen status` reports the span Reset sets. It kept the span read before (zero span's 4 Hz, say) until the
+  app read the span again.
+- `escape`, and a screenshot or capture, with a keypad open on the tinySA answer at once. They waited 8 s for a sweep
+  that doesn't come while a keypad is open, so `escape` took about 13 s.
 - `tinysa-screen mcp` is an MCP server for AI agents: status, screenshots, the span, peaks, recordings, sweeps, and
   (when allowed) console commands and a hold, each through the app, the person first. A change waits 30 s at most
   while the person keeps the analyzer, then fails (`held`); a hold is let go at once when the person asks for the
@@ -277,6 +303,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - The README's pictures come from the debug showcase (`TINYSA_SCREEN_SHOWCASE`, `_EDITOR` and `_SPAN`), which plays
   real recordings through the app's own window and editor and draws them, Custom Span too, without a window on the
   screen.
+- The debug showcase checks the title bar at every width from 1,600 points to the narrowest and back, with and without
+  the Last recording link (`TINYSA_SCREEN_SHOWCASE_TOOLBAR`). It reports any button or gap the toolbar leaves out, and
+  each step's reckoned width against the real layout, and it pictures each step, without a window on the screen.
+- The tests' screens include the tinySA's SD card file browser (with a file, empty, in DEL and REN modes), its
+  keyboard for a name, and the box it shows for a file it can't open, captured from a tinySA Ultra+ on v1.4-333.
 - Tests never open an analyzer on the Mac they run on: in a test, the instruments on USB are none unless a stand-in's
   port is named. The integration tests' fake feeder runs as long as its test, and the tests that leaned on a quick Mac
   (following peaks, the replay's speed, the keypad picture) allow for a slow one.

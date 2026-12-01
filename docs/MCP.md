@@ -31,14 +31,14 @@ do is the person's choice, made when adding it:
 | `get_span` | the span the analyzer sweeps | `start` and `stop` in hertz, `points`, `source` |
 | `set_span` `{start, stop}` | sets the span | `sweep` (after) and `previousSweep` |
 | `peaks` `{seconds?, count?, above_dbm?, image?, reset?}` | the highest peaks held over some seconds (10 unless told, up to 600) | `peaks` (frequency, level), `resolution`, `sweep`, `from`, `unread`, `labels`; a PNG with them labeled if `image` |
-| `record` `{seconds, speed?, fps?, min_playing?, peaks?, caption?, caption_purpose?, reset?}` | records a GIF for 1 to 300 seconds | the reply, a still of its last frame, a link to the GIF file; progress while it records |
+| `record` `{seconds, speed?, fps?, min_playing?, peaks?, caption?, caption_purpose?, reset?}` | records a GIF for as many seconds as asked (1 at least) | the reply, a still of its last frame, a link to the GIF file; progress while it records |
 | `record_start` `{id?, …}` | starts a recording, until `record_stop` (or the session's end, which saves it) | `id`, `file`, `t0` |
 | `record_stop` `{id, keyframes?}` | stops it and makes the GIF | as `record`, with up to 4 stills from along it |
 | `capture_last` `{seconds?}` | a GIF of the seconds the window kept (all of them, or the last ones asked) | as `record` |
 | `clear_peaks` `{id?}` | the session's held peaks start over (its recordings' too, or one's) | `t` |
 | `set_purpose` `{text}` | what the session is doing, shown in the window (and in a GIF's caption with `caption_purpose`) | |
 | `mark` `{text}` | notes the moment in the session's recordings running now | |
-| `escape` | closes a keypad or a menu open on the analyzer (a keypad makes it refuse commands) | `note` |
+| `escape` | closes a keypad, a menu, the SD card's file browser or the keyboard for a name on the analyzer (a keypad makes it refuse commands) | `note` |
 | `read_sweeps` `{sweeps?, levels?, reset?}` | 1 to 20 sweeps' levels (`data 2`, the live trace), read between the analyzer's sweeps | `start`, `stop`, `points`, `sweeps` (each `n`, `t0`, `t1`, `max`, `peaks`, and `levels` if asked), `missed` |
 | `send` `{commands, wait_seconds?}` | 1 to 50 console commands in order, stopping at one the analyzer refuses (with `--allow-send`) | `replies` (each `command`, `reply`, `t0`, `t1`, and `values` for `data` and `frequencies`), `stopped` |
 | `hold` `{hold, wait_seconds?}` | holds the analyzer, or lets go (with `--allow-hold`) | `holding`, `holder`; when it couldn't, `waiting_for` |

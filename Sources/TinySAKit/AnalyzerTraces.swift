@@ -97,12 +97,12 @@ public enum AnalyzerTraces {
       case .live: return "each sweep's levels as measured"
       case .minHold: return "the lowest level at each frequency since it was chosen"
       case .maxHold: return "the highest level at each frequency since it was chosen"
-      case .maxDecay: return "each peak held for a moment, then fading (the decay is set at the analyzer)"
+      case .maxDecay: return "each peak held for a moment, then fading at the decay set on the tinySA"
       case .average4: return "each frequency's level averaged over 4 sweeps"
       case .average16: return "each frequency's level averaged over 16 sweeps"
-      case .average: return "each frequency's level averaged over as many sweeps as the analyzer is set to"
-      case .quasiPeak: return "the quasi-peak level, as EMC measurements use"
-      case .other: return "set at the analyzer"
+      case .average: return "each frequency's level averaged over as many sweeps as set on the tinySA"
+      case .quasiPeak: return "the quasi-peak level used in EMC measurements"
+      case .other: return "set on the tinySA"
       }
     }
 

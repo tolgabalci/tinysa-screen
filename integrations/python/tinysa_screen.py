@@ -832,14 +832,14 @@ class StandIn:
             self._out.put(json.dumps({'type': 'event', 'event': event, 'seq': self._seq, 't': round(time.time(), 3),
                                       **fields}))
 
-    def go(self, reason: str = 'usb', note: str = 'The tinySA went away. Plug it in again, or switch it on.') -> None:
+    def go(self, reason: str = 'usb', note: str = 'The tinySA was disconnected. Plug it in again, or switch it on.') -> None:
         """The analyzer off USB (or lent, in use...): requests that need it fail 'unavailable' until come_back()."""
         self.gone = note
         self.emit('analyzer.gone', reason=reason, note=note)
 
     def come_back(self, source: str = 'tinySA ULTRA+ ZS406 · v1.4-333') -> None:
         self.gone = None
-        self.emit('analyzer.back', note='The tinySA is back', source=source,
+        self.emit('analyzer.back', note='The tinySA is back.', source=source,
                   sweep={'start': self.start, 'stop': self.stop, 'points': self.points})
 
     def data(self, trace: int = 2) -> list:
@@ -864,7 +864,7 @@ class StandIn:
             return
         needs = {'send', 'sweep', 'screenshot', 'record', 'record-start', 'peaks', 'trace', 'escape', 'capture'}
         if self.gone and command in needs:
-            self._reply(request, {'ok': False, 'code': 'unavailable', 'error': f'No picture: {self.gone}'})
+            self._reply(request, {'ok': False, 'code': 'unavailable', 'error': f'No picture from the tinySA. {self.gone}'})
             return
         now = round(time.time(), 3)
         if command == 'end':
@@ -886,7 +886,7 @@ class StandIn:
                 text = self._console(line)
                 one = {'command': line, 'reply': text, 't0': t0, 't1': round(time.time(), 3)}
                 if text == 'keypad active':
-                    one.update(code='keypad', error=f'A keypad is open on the tinySA: it refuses "{line}"')
+                    one.update(code='keypad', error=f'A keypad is open on the tinySA, so it refused "{line}".')
                     refusal = refusal or one
                 elif text.endswith('?'):
                     one.update(code='refused', error=f'The tinySA doesn\'t know "{line.split()[0]}"')
@@ -908,7 +908,7 @@ class StandIn:
             self._reply(request, {'ok': True, 'id': recording, 'file': request.get('output'), 't0': now})
         elif command == 'record-stop':
             if request.get('id') not in self.recordings:
-                self._reply(request, {'ok': False, 'code': 'usage', 'error': f'No recording {request.get("id")} is running'})
+                self._reply(request, {'ok': False, 'code': 'usage', 'error': f'No recording with the id {request.get("id")} is running.'})
                 return
             self._reply(request, self._stop(request['id']))
         elif command == 'record':
@@ -938,17 +938,17 @@ class StandIn:
             self._reply(request, {'ok': True, 'holding': bool(request.get('hold'))})
         elif command == 'capture':
             self._reply(request, {'ok': False, 'code': 'unavailable',
-                                  'error': 'tinySA Screen isn\'t open: capture saves the seconds its window keeps'})
+                                  'error': 'tinySA Screen isn\'t open, and capture saves the seconds its window keeps. Open the app, or use record.'})
         elif command == 'escape':
             self.keypad = False
             self._reply(request, {'ok': True, 'note': 'Back to the main screen'})
         elif command == 'mark':
             if not str(request.get('text') or '').strip():
-                self._reply(request, {'ok': False, 'code': 'usage', 'field': 'text', 'error': 'What: mark needs words'})
+                self._reply(request, {'ok': False, 'code': 'usage', 'field': 'text', 'error': 'mark needs words, such as "sled 2 on".'})
                 return
             for made in self.recordings.values():
                 made.setdefault('marks', []).append({'t': now, 'text': request['text']})
-            self._reply(request, {'ok': True, 'note': f'Marked in {len(self.recordings)} recording(s)'})
+            self._reply(request, {'ok': True, 'note': f'Marked in {len(self.recordings)} recording(s).'})
         elif command in ('purpose', 'picture', 'clear-peaks', 'status', 'version'):
             reply = {'ok': True}
             if command in ('status', 'version'):

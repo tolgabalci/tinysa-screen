@@ -144,7 +144,7 @@ public final class Automation: @unchecked Sendable {
     if request.command != "end", let mine = request.session.flatMap(UUID.init(uuidString:)),
       sessions.entry(mine).map({ $0.closing != nil }) ?? !lock.locked({ localSessions.contains(mine) })
     {
-      var ended = ControlReply.failure("The session has ended", code: .cancelled)
+      var ended = ControlReply.failure("The session has ended.", code: .cancelled)
       ended.ref = request.ref
       return ended
     }
@@ -233,7 +233,7 @@ public final class Automation: @unchecked Sendable {
     case "close":
       guard let close = onClose else {
         var reply = ControlReply(ok: true)
-        reply.note = "tinySA Screen's window isn't open"
+        reply.note = "tinySA Screen's window isn't open."
         return reply
       }
       // A session that has just ended (its program gone a moment ago) is let go of first.
@@ -244,7 +244,7 @@ public final class Automation: @unchecked Sendable {
       return close()
     default:
       return .failure(
-        "Unknown command \"\(request.command)\": \(Self.commands.joined(separator: ", "))", code: .usage)
+        "Unknown command \"\(request.command)\". Commands: \(Self.commands.joined(separator: ", ")).", code: .usage)
     }
   }
 
@@ -387,13 +387,13 @@ public final class Automation: @unchecked Sendable {
   private func follow(_ request: ControlRequest, cancelled: () -> Bool, send: (ControlReply) -> Bool) -> ControlReply {
     let mine = request.session.flatMap(UUID.init(uuidString:)).flatMap { sessions.entry($0) == nil ? nil : $0 }
     if request.follow == false {
-      guard let mine else { return .failure("follow false stops what a session follows: in a session", code: .usage) }
+      guard let mine else { return .failure("follow false stops a session's followed peaks. Send it in a session.", code: .usage) }
       stopFollowing(mine)
       return ControlReply(ok: true)
     }
-    if let seconds = request.seconds, seconds < 1 { return .failure("How long to follow: at least 1 second", code: .usage) }
+    if let seconds = request.seconds, seconds < 1 { return .failure("Follow for at least 1 second.", code: .usage) }
     if let failure = waitForPicture(cancelled: cancelled) { return failure }
-    guard session.status.instrument != .nanoVNA else { return .failure("Peaks are for a tinySA's spectrum", code: .unsupported) }
+    guard session.status.instrument != .nanoVNA else { return .failure("Peaks work only with a tinySA.", code: .unsupported) }
     // The labels' scale learned first, as `peaks` does (with the window closed, the analyzer asked its span and scale
     // once), unless a program reads every sweep's levels now: asking would take sweeps from its reads.
     if !session.levelsReadEverySweep { learnScale() }
@@ -467,13 +467,13 @@ public final class Automation: @unchecked Sendable {
   private func trace(_ request: ControlRequest, cancelled: () -> Bool, send: (ControlReply) -> Bool) -> ControlReply {
     let mine = request.session.flatMap(UUID.init(uuidString:)).flatMap { sessions.entry($0) == nil ? nil : $0 }
     if request.follow == false {
-      guard let mine else { return .failure("follow false stops a session's sweeps: in a session", code: .usage) }
+      guard let mine else { return .failure("follow false stops a session's sweeps. Send it in a session.", code: .usage) }
       lock.locked { tracing[mine]?.stopped = true }
       return ControlReply(ok: true)
     }
     if let failure = waitForPicture(cancelled: cancelled) { return failure }
     guard session.status.instrument == .tinySA else {
-      return .failure("Sweeps are read from a tinySA", code: .unsupported)
+      return .failure("Sweeps can be read only from a tinySA.", code: .unsupported)
     }
     let stream = Tracing(request: request, settings: peakSettings())
     if let mine {
@@ -553,7 +553,7 @@ public final class Automation: @unchecked Sendable {
       case .success(let run):
         guard run.stopped == nil, run.sent.count == 2, let levels = LevelHold.levels(run.sent[1].reply) else {
           problem = .failure(
-            run.stopped?.reason ?? "The tinySA's sweep couldn't be read", code: run.stopped?.code ?? .failed)
+            run.stopped?.reason ?? "Couldn't read the tinySA's sweep.", code: run.stopped?.code ?? .failed)
           break
         }
         n += 1
@@ -780,7 +780,7 @@ public final class Automation: @unchecked Sendable {
     let mine = request.session.flatMap(UUID.init(uuidString:)) ?? taking?.id
     let entry = request.session.flatMap(UUID.init(uuidString:)).flatMap(sessions.entry) ?? taking
     if entry?.ended == true {
-      return .failure("The person at tinySA Screen's window took the tinySA back: this session's hold is over", code: .held)
+      return .failure("The person using tinySA Screen took the tinySA back. This session's hold has ended.", code: .held)
     }
     let deadline = request.wait.map { Date().addingTimeInterval(max(0, $0)) }
     var place: UUID?
@@ -802,16 +802,16 @@ public final class Automation: @unchecked Sendable {
       }
       if let holder, deadline == nil || Date() > deadline! {
         var reply = ControlReply.failure(
-          "\(holder.name)\(holder.pid.map { " (process \($0))" } ?? "") holds the tinySA"
-            + (holder.purpose.map { ": \($0)" } ?? ""), code: .busy)
+          "\(holder.name)\(holder.pid.map { " (process \($0))" } ?? "") is holding the tinySA"
+            + (holder.purpose.map { " for \($0)" } ?? "") + ".", code: .busy)
         reply.holder = holder.holder
         return reply
       }
       if holder == nil, kept || recording, let deadline, Date() > deadline {
         return .failure(
           kept
-            ? "The person at tinySA Screen's window keeps the tinySA to themselves for now"
-            : "The person at tinySA Screen's window is recording: changes to the tinySA wait until it's done",
+            ? "The person using tinySA Screen is keeping the tinySA to themselves."
+            : "The person using tinySA Screen is recording. Changes to the tinySA wait until the recording ends.",
           code: .held)
       }
       // In line, for the holder, the person or their recording, or (nothing holding it back) behind the requests that
@@ -842,10 +842,10 @@ public final class Automation: @unchecked Sendable {
   /// ended can't take it again.
   private func hold(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
     guard let mine = request.session.flatMap(UUID.init(uuidString:)), var entry = sessions.entry(mine) else {
-      return .failure("hold takes or lets go of the analyzer for a session: send it in one", code: .usage)
+      return .failure("hold takes or releases the analyzer for a session. Send it in one.", code: .usage)
     }
     guard let wanted = request.hold else {
-      return .failure("hold: true to take the analyzer, false to let go of it", code: .usage)
+      return .failure("hold: true to take the analyzer, false to release it", code: .usage)
     }
     var reply = ControlReply(ok: true)
     if !wanted {
@@ -863,7 +863,7 @@ public final class Automation: @unchecked Sendable {
       var granted = ControlReply(ok: true)
       granted.event = "hold.granted"
       granted.ref = request.ref
-      granted.note = "This session holds the tinySA: no other program changes it meanwhile"
+      granted.note = "This session holds the tinySA. No other program can change it until the hold ends."
       sessions.queue(granted, for: mine)
     }
     reply.holding = true
@@ -880,14 +880,14 @@ public final class Automation: @unchecked Sendable {
     switch why {
     case .person:
       event.`for` = "person"
-      event.note = "Waiting: the person at tinySA Screen's window keeps the tinySA to themselves for now"
+      event.note = "Waiting while the person using tinySA Screen is keeping the tinySA to themselves."
     case .recording:
       event.`for` = "recording"
-      event.note = "Waiting: the person at tinySA Screen's window is recording; changes to the tinySA wait until it's done"
+      event.note = "Waiting until the person using tinySA Screen stops recording."
     case .holder(let name):
       event.`for` = "holder"
       event.holder = holder?.holder
-      event.note = "Waiting: \(name) holds the tinySA"
+      event.note = "Waiting while \(name) holds the tinySA."
     }
     return event
   }
@@ -967,7 +967,7 @@ public final class Automation: @unchecked Sendable {
         },
         carry: { request in
           guard !over(), connection.isOpen() else {  // gone: what it left unread isn't carried out
-            var ended = ControlReply.failure("The session has ended", code: .cancelled)
+            var ended = ControlReply.failure("The session has ended.", code: .cancelled)
             ended.ref = request.ref
             return ended
           }
@@ -1053,9 +1053,9 @@ public final class Automation: @unchecked Sendable {
     }
     let who = name ?? "A program"
     if status()?.localizedCaseInsensitiveContains("resumed") == true {
-      announce?("\(who) left the tinySA paused: sweeping again, its traces kept")
+      announce?("\(who) left the tinySA paused. Sweeping resumed, and the traces were kept.")
     } else {
-      announce?("\(who) left the tinySA paused, and it couldn't be started again: a keypad open on it?")
+      announce?("\(who) left the tinySA paused. Couldn't resume sweeping. Close any keypad open on the tinySA.")
     }
   }
 
@@ -1063,7 +1063,7 @@ public final class Automation: @unchecked Sendable {
   /// request's ref; the reply comes once it has. The command line's own session (no connection) ends here.
   private func endSession(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
     guard let mine = request.session.flatMap(UUID.init(uuidString:)), sessions.entry(mine) != nil else {
-      return .failure("end ends a session: send it in one (it may have ended already)", code: .usage)
+      return .failure("end works only in a session. This one may have ended already.", code: .usage)
     }
     _ = sessions.update(mine) { entry in
       if entry.closing == nil {
@@ -1149,7 +1149,7 @@ public final class Automation: @unchecked Sendable {
     var event = ControlReply(ok: true)
     event.event = "hold.wanted"
     event.by = "program"
-    event.note = "\(borrower.name) (process \(borrower.pid)) asks to borrow the tinySA: it waits while you hold it"
+    event.note = "\(borrower.name) (process \(borrower.pid)) wants to borrow the tinySA. It waits while you hold it."
     sessions.queue(event, for: id)
   }
 
@@ -1167,13 +1167,13 @@ public final class Automation: @unchecked Sendable {
   /// What a session is for now, as the window says it.
   private func purpose(_ request: ControlRequest) -> ControlReply {
     guard let id = request.session.flatMap(UUID.init(uuidString:)) else {
-      return .failure("Which session: purpose goes with the session it describes", code: .usage)
+      return .failure("purpose works only in a session.", code: .usage)
     }
     guard let text = request.purpose, !text.trimmingCharacters(in: .whitespaces).isEmpty else {
-      return .failure("What for: purpose needs words (\"purpose\": \"step 2 of 9\")", code: .usage)
+      return .failure("purpose needs words, such as \"step 2 of 9\".", code: .usage)
     }
     guard sessions.update(id, { $0.purpose = text }) else {
-      return .failure("No such session (it has ended)", code: .usage)
+      return .failure("No such session. It has ended.", code: .usage)
     }
     // Its recordings that say the purpose: from now on (one with a caption of its own keeps it).
     let now = Date()
@@ -1189,10 +1189,10 @@ public final class Automation: @unchecked Sendable {
   /// comment.
   private func mark(_ request: ControlRequest) -> ControlReply {
     guard let id = request.session.flatMap(UUID.init(uuidString:)), sessions.entry(id) != nil else {
-      return .failure("Which session: mark notes a moment in a session's recordings", code: .usage)
+      return .failure("mark works only in a session. It notes a moment in the session's recordings.", code: .usage)
     }
     guard let text = request.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
-      var missing = ControlReply.failure("What: mark needs words (\"text\": \"sled 2 on\")", code: .usage)
+      var missing = ControlReply.failure("mark needs words, such as \"sled 2 on\".", code: .usage)
       missing.field = "text"
       return missing
     }
@@ -1202,14 +1202,14 @@ public final class Automation: @unchecked Sendable {
     var reply = ControlReply(ok: true)
     reply.note =
       running.isEmpty
-      ? "No recording of the session's is running: nothing marked" : "Marked in \(running.count) recording(s)"
+      ? "No recording is running in this session, so nothing was marked." : "Marked in \(running.count) recording(s)."
     return reply
   }
 
   /// Console commands to send when the session ends, however it ends: the analyzer put back as the program wants it.
   private func onEnd(_ request: ControlRequest) -> ControlReply {
     guard let id = request.session.flatMap(UUID.init(uuidString:)) else {
-      return .failure("Which session: on-end goes with the session it ends", code: .usage)
+      return .failure("on-end works only in a session.", code: .usage)
     }
     let lines = (request.lines ?? []).map { $0.trimmingCharacters(in: .whitespaces) }
     for line in lines {
@@ -1220,7 +1220,7 @@ public final class Automation: @unchecked Sendable {
       }
     }
     guard sessions.update(id, { $0.onEnd = lines }) else {
-      return .failure("No such session (it has ended)", code: .usage)
+      return .failure("No such session. It has ended.", code: .usage)
     }
     return ControlReply(ok: true)
   }
@@ -1231,7 +1231,7 @@ public final class Automation: @unchecked Sendable {
     if let live = request.live {
       let mine = request.session.flatMap(UUID.init(uuidString:))
       guard let mine, let holder = sessions.holder, holder.id == mine else {
-        return .failure("live: the live screen is the holder's to turn off, in a session that holds the analyzer", code: .usage)
+        return .failure("live: only a session that holds the analyzer can turn the live screen off.", code: .usage)
       }
       _ = sessions.update(mine) { $0.quiet = !live }
       syncHold()
@@ -1247,7 +1247,7 @@ public final class Automation: @unchecked Sendable {
         rate.sweeps > 0
         ? (rate.sweeps == 1 ? "a picture after each of its sweeps" : "a picture every \(rate.sweeps) of its sweeps")
         : rate.seconds > 0 ? "a picture every \(rate.seconds.formatted()) s" : "no pictures"
-      announce?("Live screen off while \(holder.name) holds the tinySA: \(pictures)")
+      announce?("\(holder.name) turned off the live screen, with \(pictures).")
     }
     var reply = ControlReply(ok: true)
     let rate = session.pictureRate
@@ -1275,7 +1275,7 @@ public final class Automation: @unchecked Sendable {
   /// analyzer's USB here otherwise (or borrowed from a program feeding pictures).
   private func send(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
     let lines = (request.lines ?? []).map { $0.trimmingCharacters(in: .whitespaces) }
-    guard !lines.isEmpty else { return .failure("Which commands: one or more, as typed at the tinySA's console", code: .usage) }
+    guard !lines.isEmpty else { return .failure("Give one or more commands, as typed at the tinySA's console.", code: .usage) }
     for line in lines {
       if let problem = AnalyzerConsole.problem(with: line) {
         var reply = ControlReply.failure(problem, code: .refused)
@@ -1404,6 +1404,7 @@ public final class Automation: @unchecked Sendable {
     let started = Date()
     let t0 = Date()
     var touches = 0
+    var nameCleared = false  // the name keyboard's name cleared (its ← held): the next ← closes it
     while true {
       // The screen now: over USB a capture (after the touch before), from a feeder its latest picture.
       let screen: Snapshot
@@ -1426,20 +1427,27 @@ public final class Automation: @unchecked Sendable {
       switch state {
       case .graph:
         var reply = ControlReply(ok: true)
-        reply.note = touches == 0 ? "Nothing was open on the tinySA's screen" : "Back on the graph after \(touches) touches"
+        reply.note =
+          touches == 0 ? "Nothing to close on the tinySA" : "Back on the graph after \(touches) touch\(touches == 1 ? "" : "es")"
         reply.t0 = Self.seconds(t0)
         reply.t1 = Self.seconds(Date())
         return reply
-      case .keypad:
-        return .failure("A keypad for a name is open on the tinySA: its own keys close it", code: .keypad)
-      case .numberKeypad, .menu:
+      case .form:
+        return .failure("Escape can't close this screen on the tinySA. Close it on the tinySA.", code: .failed)
+      case .other:
+        return .failure("Escape can't close this screen on the tinySA. Close it on the tinySA.", code: .keypad)
+      case .numberKeypad, .nameKeyboard, .fileBrowser, .fileError, .menu:
         if touches >= 24 || Date().timeIntervalSince(started) > 15 {
-          return .failure("The tinySA's screen didn't come back to its graph", code: .failed)
+          return .failure("The tinySA is still showing another screen. Close it on the tinySA.", code: .failed)
         }
         if cancelled() { return .failure("Cancelled", code: .cancelled) }
-        guard let (x, y) = state.escapeTap(on: screen) else { return .failure("Nothing to tap", code: .failed) }
-        session.touch(x: x, y: y)
-        session.release(x: x, y: y)
+        guard let touch = state.escapeTouch(on: screen, cleared: nameCleared) else {
+          return .failure("Nothing to tap", code: .failed)
+        }
+        session.touch(x: touch.x, y: touch.y)
+        if touch.long { Thread.sleep(forTimeInterval: ScreenState.longPress) }  // held down: a long press
+        session.release(x: touch.x, y: touch.y)
+        if state == .nameKeyboard { nameCleared = touch.long || nameCleared } else { nameCleared = false }
         touches += 1
         // The touch done and drawn: over USB the next capture comes after it (queued behind it); from a feeder, a
         // newer picture (2.5 s at most).
@@ -1476,7 +1484,7 @@ public final class Automation: @unchecked Sendable {
   private func record(
     _ request: ControlRequest, cancelled: () -> Bool, stopped: () -> Bool = { false }
   ) -> ControlReply {
-    guard let seconds = request.seconds, seconds >= 1 else { return .failure("How long to record: at least 1 second", code: .usage) }
+    guard let seconds = request.seconds, seconds >= 1 else { return .failure("Record for at least 1 second.", code: .usage) }
     let output: URL
     switch Self.output(request.output) {
     case .success(let url): output = url
@@ -1501,10 +1509,10 @@ public final class Automation: @unchecked Sendable {
       switch session.sweep(target) {
       case .failure(let error):
         giveBackSpan(lease)
-        return .failure("The span couldn't be set: \(error)", code: Self.code(error))
+        return .failure("Couldn't set the span. \(error)", code: Self.code(error))
       case .success(let change):
         if request.restore ?? true, !change.before.matches(change.after) { restore = change.before }
-        notes.append("Swept \(change.after.label)")
+        notes.append("Set the span to \(change.after.label).")
       }
       waitForFrames(after: Date(), count: 2, cancelled: { cancelled() || stopped() })
     }
@@ -1513,17 +1521,17 @@ public final class Automation: @unchecked Sendable {
       if let spanToRestore = restore {
         restore = nil
         switch session.sweep(spanToRestore) {
-        case .success: notes.append("Put back \(spanToRestore.label)")
+        case .success: notes.append("Set the span back to \(spanToRestore.label).")
         case .failure(let error):
-          notes.append("\(spanToRestore.label) couldn't be put back: \(error)")
-          announce?("The span \(spanToRestore.label) couldn't be put back: \(error)")
+          notes.append("Couldn't set the span back to \(spanToRestore.label). \(error)")
+          announce?("Couldn't set the span back to \(spanToRestore.label). \(error)")
         }
       }
       giveBackSpan(lease)
       lease = nil
     }
     defer { putBack() }
-    if stopped() { return .failure("Stopped before the recording began: nothing recorded", code: .cancelled) }
+    if stopped() { return .failure("Stopped before the recording began. Nothing was recorded.", code: .cancelled) }
     let recording = begin(request, id: "record \(UUID().uuidString.prefix(8))", output: output, seconds: seconds)
     let name = recording.name
     var lastNote: String?
@@ -1533,18 +1541,18 @@ public final class Automation: @unchecked Sendable {
       if stopped() {
         end = Date()
         let elapsed = (end.timeIntervalSince(recording.began) * 10).rounded() / 10
-        notes.append("Stopped at \(elapsed) s, before the \(Int(seconds)) s asked")
+        notes.append("Stopped at \(elapsed) s of the \(Int(seconds)) s asked for.")
         break
       }
       if cancelled() {
         discard(recording)
-        announce?("Recording for \(name) cancelled")
+        announce?("Recording for \(name) cancelled.")
         return .failure("Cancelled", code: .cancelled)
       }
       let note = session.status.note
       if note != lastNote {
         if let note { notes.append("\(Self.clock(Date())): \(note)") }
-        else if lastNote != nil { notes.append("\(Self.clock(Date())): the picture came back") }
+        else if lastNote != nil { notes.append("\(Self.clock(Date())): The picture came back.") }
         lastNote = note
       }
       Thread.sleep(forTimeInterval: min(0.1, max(0, end.timeIntervalSinceNow)))
@@ -1569,7 +1577,7 @@ public final class Automation: @unchecked Sendable {
     let clash = lock.locked {
       programRecordings[ProgramRecording.key(scope, id)] != nil || programRecordings.values.contains { $0.output == output }
     }
-    if clash { return .failure("A recording \(id), or one to \(output.path), is running already", code: .usage) }
+    if clash { return .failure("A recording with the id \(id) or the file \(output.path) is already running.", code: .usage) }
     if let failure = waitForPicture(cancelled: cancelled) { return failure }
     let recording = begin(request, id: id, output: output, seconds: nil)
     // Its session closed while it began (the program gone meanwhile): let go, not left running until the app quits.
@@ -1580,7 +1588,7 @@ public final class Automation: @unchecked Sendable {
     }
     guard added else {
       discard(recording)
-      return .failure("The session ended as the recording began: nothing recorded", code: .cancelled)
+      return .failure("The session ended as the recording began. Nothing was recorded.", code: .cancelled)
     }
     var reply = ControlReply(ok: true)
     reply.id = id
@@ -1592,10 +1600,10 @@ public final class Automation: @unchecked Sendable {
 
   /// Stops a recording `record-start` began: its GIF made and saved, and what's in it.
   private func recordStop(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
-    guard let id = request.id else { return .failure("Which recording: its id", code: .usage) }
+    guard let id = request.id else { return .failure("Give the recording's id.", code: .usage) }
     let key = ProgramRecording.key(request.session.flatMap(UUID.init(uuidString:)), id)
     guard let recording = lock.locked({ programRecordings.removeValue(forKey: key) }) else {
-      return .failure("No recording \(id) is running in this session", code: .usage)
+      return .failure("No recording with the id \(id) is running in this session.", code: .usage)
     }
     return finish(recording, cancelled: cancelled)
   }
@@ -1679,7 +1687,7 @@ public final class Automation: @unchecked Sendable {
       held = clip.with(peaks: Self.within(clip, moments.all, ending: state))
       guard held.hasPeaks, state != nil else {
         return HeldPeaks(
-          clip: clip, labels: reading ? "reading" : "unreadable", notes: ["No graph to hold peaks on: a menu over it?"])
+          clip: clip, labels: reading ? "reading" : "unreadable", notes: ["No graph to hold peaks on. A menu may be covering it."])
       }
       if state?.scale != nil { held = held.peaksReplayed(window: window, fresh: true, count: settings.count) }
     }
@@ -1691,8 +1699,8 @@ public final class Automation: @unchecked Sendable {
         clip: held, look: settings.look, labels: stillReading ? "reading" : "unreadable",
         notes: [
           stillReading
-            ? "The screen's labels were still being read, so the peaks have no frequencies or levels"
-            : "The screen's labels couldn't be read, so the peaks have no frequencies or levels"
+            ? "The screen's labels were still being read, so the peaks have no frequencies or levels."
+            : "Couldn't read the screen's labels, so the peaks have no frequencies or levels."
         ])
     }
     let tally = PeakTally.tally(of: held)
@@ -1739,9 +1747,9 @@ public final class Automation: @unchecked Sendable {
       }
     }
     let followed = mine.flatMap { id in lock.locked { following[id] } }
-    if let id = request.id, recordings.isEmpty { return .failure("No recording \(id) holds peaks", code: .usage) }
+    if let id = request.id, recordings.isEmpty { return .failure("No recording with the id \(id) holds peaks.", code: .usage) }
     if request.id == nil, mine.flatMap(sessions.entry) == nil {
-      return .failure("Which peaks: a recording's id, or in a session", code: .usage)
+      return .failure("Give a recording's id, or clear the peaks in a session.", code: .usage)
     }
     for recording in recordings {
       recording.hold?.reset()
@@ -1756,7 +1764,7 @@ public final class Automation: @unchecked Sendable {
   /// Speed, frames a second, the shortest playing and the caption checked: nil when they're right.
   static func playingProblem(_ request: ControlRequest) -> ControlReply? {
     if let speed = request.speed, !(1...20).contains(speed) { return .failure("speed: 1 to 20", code: .usage) }
-    if let fps = request.fps, !(1...10).contains(fps) { return .failure("fps: 1 to 10 (none for every frame)", code: .usage) }
+    if let fps = request.fps, !(1...10).contains(fps) { return .failure("fps: 1 to 10, or none for every frame", code: .usage) }
     if let least = request.minPlaying, least < 0 { return .failure("minPlaying: 0 or more seconds", code: .usage) }
     if let hold = request.peakHold, hold < 0 { return .failure("peakHold: seconds, 0 for until cleared", code: .usage) }
     return nil
@@ -1853,12 +1861,12 @@ public final class Automation: @unchecked Sendable {
     let ended = session.recorder.end(recording.frames, at: time)
     changeRecordings { $0[recording.frames] = nil }
     releaseLive()
-    guard var clip = ended else { return .failure("Nothing was recorded: no picture came", code: .unavailable) }
+    guard var clip = ended else { return .failure("Nothing was recorded. No picture came from the tinySA.", code: .unavailable) }
     clip.notes = recording.notes
     var notes = notes
     if let ending = clip.ending { notes.append(ending) }
     let letGo = session.framesLetGo(from: clip.start, to: clip.end)
-    if letGo > 0 { notes.append("\(letGo) pictures were let go, the Mac far behind: the GIF skips them") }
+    if letGo > 0 { notes.append("The Mac fell behind and dropped \(letGo) pictures. The GIF skips them.") }
     Self.log.notice(
       "\(recording.output.lastPathComponent, privacy: .public): \(letGo) frames let go; the frames queue \(self.session.framesQueueDeepest) deep at most so far"
     )
@@ -1920,8 +1928,8 @@ public final class Automation: @unchecked Sendable {
         unread = unheld.count
         if !unheld.isEmpty {
           notes.append(
-            "\(unheld.count) of the \(shown.count) sweeps it shows weren't read (data 2), so its peaks are the "
-              + "screen's")
+            "\(unheld.count) of the \(shown.count) sweeps in the GIF weren't read with data 2, so its peaks come from "
+              + "the screen.")
         }
       }
       let unreadSweeps = unheld.map { sweep in
@@ -1934,13 +1942,13 @@ public final class Automation: @unchecked Sendable {
       labels = known != nil ? "read" : stillReading ? "reading" : "unreadable"
       if known == nil, !fromData {
         if !held.hasPeaks {
-          notes.append("No graph to hold peaks on: a menu over it?")
+          notes.append("No graph to hold peaks on. A menu may be covering it.")
         } else {
           notes.append(
             stillReading
-              ? "The screen's labels were still being read, so the peaks have no frequencies or levels: the Mac's "
-                + "text recognition prepares itself the first time (after a macOS update, say)"
-              : "The screen's labels couldn't be read, so the peaks have no frequencies or levels")
+              ? "The screen's labels were still being read, so the peaks have no frequencies or levels. The Mac's "
+                + "text recognition takes longer the first time, such as after a macOS update."
+              : "Couldn't read the screen's labels, so the peaks have no frequencies or levels.")
         }
       }
     }
@@ -1969,7 +1977,7 @@ public final class Automation: @unchecked Sendable {
     reply.unread = unread
     reply.labels = labels
     reply.framesLetGo = letGo
-    announce?("Saved \(recording.output.lastPathComponent) for \(recording.name)")
+    announce?("Saved \(recording.output.lastPathComponent) for \(recording.name).")
     return reply
   }
 
@@ -1988,7 +1996,7 @@ public final class Automation: @unchecked Sendable {
     // The seconds kept: the app's window keeps them (a debug check's host too); the command line on its own doesn't.
     guard isApp || session.recorder.keepRecent > 0 else {
       return .failure(
-        "tinySA Screen isn't open: capture saves the seconds its window keeps. Open the app, or use record.",
+        "tinySA Screen isn't open, and capture saves the seconds its window keeps. Open the app, or use record.",
         code: .unavailable)
     }
     let output: URL
@@ -1999,12 +2007,13 @@ public final class Automation: @unchecked Sendable {
     let recorder = session.recorder
     guard recorder.keepRecent > 0 else {
       return .failure(
-        "tinySA Screen keeps no seconds: choose how many in its Settings › Recording › Keep in memory", code: .unavailable)
+        "Keep in memory is off, so there's nothing to capture. Turn it on in tinySA Screen's Settings › Recording.",
+        code: .unavailable)
     }
-    if let seconds = request.seconds, seconds < 1 { return .failure("How many seconds: at least 1", code: .usage) }
+    if let seconds = request.seconds, seconds < 1 { return .failure("Capture at least 1 second.", code: .usage) }
     session.drainFrames()  // up to the latest frame taken
     guard var clip = recorder.recent(request.seconds), clip.duration >= 1 else {
-      return .failure("Nothing to capture yet: no picture has come", code: .unavailable)
+      return .failure("Nothing to capture yet. No picture from the tinySA.", code: .unavailable)
     }
     if let problem = Self.playingProblem(request) { return problem }
     var speed = min(max(request.speed ?? 1, 1), 20)
@@ -2032,12 +2041,12 @@ public final class Automation: @unchecked Sendable {
     }
     if reply.ok {
       if let seconds = request.seconds, seconds > clip.duration + 0.5 {
-        reply.notes = (reply.notes ?? []) + ["Only \(Int(clip.duration)) seconds were kept"]
+        reply.notes = (reply.notes ?? []) + ["Only \(Int(clip.duration)) seconds were kept."]
       }
       let letGo = session.framesLetGo(from: clip.start, to: clip.end)
       reply.framesLetGo = letGo
-      if letGo > 0 { reply.notes = (reply.notes ?? []) + ["\(letGo) pictures were let go, the Mac far behind: the GIF skips them"] }
-      announce?("Saved \(output.lastPathComponent) for \(request.name ?? "another program")")
+      if letGo > 0 { reply.notes = (reply.notes ?? []) + ["The Mac fell behind and dropped \(letGo) pictures. The GIF skips them."] }
+      announce?("Saved \(output.lastPathComponent) for \(request.name ?? "another program").")
     }
     return reply
   }
@@ -2095,7 +2104,7 @@ public final class Automation: @unchecked Sendable {
     case .none:
       session.drainFrames()  // a feeder's latest picture stored
       guard let (latest, at) = session.recorder.latestSnapshot() else {
-        return .failure(.failure("No picture yet", code: .unavailable))
+        return .failure(.failure("No picture yet.", code: .unavailable))
       }
       snapshot = latest
       time = at
@@ -2157,11 +2166,11 @@ public final class Automation: @unchecked Sendable {
     let picture =
       scale == 1 && held == nil
       ? shot.snapshot : GIF.still(shot.snapshot, caption: Caption(clock: shot.time), options: options, peaks: held)
-    guard let png = picture.png() else { return .failure("The picture couldn't be made") }
+    guard let png = picture.png() else { return .failure("Couldn't make the picture.") }
     do {
       try png.write(to: shot.output, options: .atomic)
     } catch {
-      return .failure("Couldn't write \(shot.output.path): \(error.localizedDescription)")
+      return .failure("Couldn't write \(shot.output.path). \(error.localizedDescription)")
     }
     var reply = ControlReply(ok: true)
     reply.file = shot.output.path
@@ -2196,7 +2205,7 @@ public final class Automation: @unchecked Sendable {
     } else if let mine = request.session.flatMap(UUID.init(uuidString:)),
       sessions.entry(mine).map({ $0.closing != nil }) ?? !lock.locked({ localSessions.contains(mine) })
     {
-      reply = .failure("The session has ended", code: .cancelled)
+      reply = .failure("The session has ended.", code: .cancelled)
     } else {
       switch screenshotPicture(request, cancelled: cancelled) {
       case .failure(let failure): reply = failure
@@ -2245,7 +2254,7 @@ public final class Automation: @unchecked Sendable {
       if target != nil {
         reply.sweep = change.after
         reply.previousSweep = change.before
-        announce?("\(request.name ?? "Another program") set the tinySA to \(change.after.label)")
+        announce?("\(request.name ?? "Another program") set the span to \(change.after.label).")
       } else {
         reply.sweep = change.before
       }
@@ -2257,9 +2266,9 @@ public final class Automation: @unchecked Sendable {
   /// does: without asking the analyzer anything, so it works on fed pictures too.
   private func peaks(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
     let seconds = request.seconds ?? 10
-    guard seconds >= 1, seconds <= 600 else { return .failure("How long to watch: 1 to 600 seconds", code: .usage) }
+    guard seconds >= 1, seconds <= 600 else { return .failure("seconds: 1 to 600", code: .usage) }
     if let failure = waitForPicture(cancelled: cancelled) { return failure }
-    guard session.status.instrument != .nanoVNA else { return .failure("Peaks are for a tinySA's spectrum", code: .unsupported) }
+    guard session.status.instrument != .nanoVNA else { return .failure("Peaks work only with a tinySA.", code: .unsupported) }
     let asked = Date()
     // The labels' scale learned first, for the screen's peaks (`sweep` and `trace` asked), unless a program reads every
     // sweep's levels now: those give the peaks, and asking the analyzer meanwhile would take sweeps from its reads.
@@ -2318,7 +2327,7 @@ public final class Automation: @unchecked Sendable {
     let watched = Date()
     let (held, stillReading) = hold.labelsRead(by: watched.addingTimeInterval(Self.labelsWait), cancelled: cancelled)
     if cancelled() { return .failure("Cancelled", code: .cancelled) }
-    guard let state = held else { return .failure("No graph on the screen: a menu over it?", code: .unavailable) }
+    guard let state = held else { return .failure("No graph on the screen. A menu may be covering it.", code: .unavailable) }
     var reply = ControlReply(ok: true)
     reply.source = session.status.source
     reply.seconds = seconds
@@ -2326,9 +2335,9 @@ public final class Automation: @unchecked Sendable {
       reply.notes = [
         stillReading
           ? "The screen's labels were still being read \(Int(Self.labelsWait)) s later, so frequencies and levels are "
-            + "unknown: the Mac's text recognition prepares itself for tinySA Screen the first time (after a macOS "
-            + "update, say), which can take minutes on a busy Mac. More seconds give it the time."
-          : "The screen's labels couldn't be read, so frequencies and levels are unknown: a menu over them?"
+            + "unknown. The Mac's text recognition takes longer the first time, such as after a macOS update, and can "
+            + "take minutes on a busy Mac. Try again with more seconds."
+          : "Couldn't read the screen's labels, so frequencies and levels are unknown. A menu may be covering them."
       ]
       reply.labels = stillReading ? "reading" : "unreadable"  // no peaks given: unknown, not none
       return reply
@@ -2348,15 +2357,15 @@ public final class Automation: @unchecked Sendable {
       reply.unread = shown.unread
       if shown.unread > 0 {
         reply.notes = (reply.notes ?? [])
-          + ["\(shown.unread) of the \(shown.seen) sweeps over its seconds weren't read (data 2), so its peaks are the screen's"]
+          + ["\(shown.unread) of the \(shown.seen) sweeps weren't read with data 2, so the peaks come from the screen."]
       }
     }
     let late = Date().timeIntervalSince(watched)
     if late >= 5 {
       reply.notes =
         (reply.notes ?? []) + [
-          "The screen's labels took \(Int(late.rounded())) s more to read: the Mac's text recognition prepares itself "
-            + "for tinySA Screen the first time (after a macOS update, say)."
+          "The screen's labels took \(Int(late.rounded())) s longer to read. The Mac's text recognition takes longer "
+            + "the first time, such as after a macOS update."
         ]
     }
     reply.sweep = SweepRange(start: scale.start, stop: scale.stop)
@@ -2478,15 +2487,15 @@ public final class Automation: @unchecked Sendable {
       let why =
         status.feeder.map { feeder in
           !status.lends
-            ? "\(feeder) has the tinySA and doesn't lend it: set the span there"
-            : status.note.map { "\(feeder) can't lend the tinySA now: \($0)" } ?? "the span can be set only on a tinySA Ultra"
-        } ?? "the span can be set only on a tinySA Ultra on USB here"
-      return .failure(.failure("The span can't be set: \(why)", code: why.contains("only on") ? .unsupported : .unavailable))
+            ? "\(feeder) is using the tinySA and doesn't lend it. Set the span in that program."
+            : status.note.map { "\(feeder) can't lend the tinySA now. \($0)" } ?? "This works only on a tinySA Ultra."
+        } ?? "This works only on a tinySA Ultra connected to this Mac."
+      return .failure(.failure("Couldn't set the span. \(why)", code: why.contains("only on") ? .unsupported : .unavailable))
     }
     return lock.locked {
       guard spanHolder == nil else {
         return .failure(
-          .failure("Another request has set the span for its recording: try again when it's done", code: .busy))
+          .failure("Another request set the span for its recording. Try again when that recording ends.", code: .busy))
       }
       let token = UUID()
       spanHolder = token
@@ -2504,8 +2513,8 @@ public final class Automation: @unchecked Sendable {
     switch (request.start, request.stop) {
     case (nil, nil): return .success(nil)
     case let (start?, stop?) where start >= 0 && start < stop: return .success(SweepRange(start: start, stop: stop))
-    case (_?, _?): return .failure(.failure("The span's start must be below its stop", code: .usage))
-    default: return .failure(.failure("A span needs both a start and a stop", code: .usage))
+    case (_?, _?): return .failure(.failure("The span's start must be below its stop.", code: .usage))
+    default: return .failure(.failure("A span needs both a start and a stop.", code: .usage))
     }
   }
 
@@ -2526,7 +2535,7 @@ public final class Automation: @unchecked Sendable {
       if session.status.note == nil, session.recorder.hasSnapshot { return nil }
       if cancelled() { return .failure("Cancelled", code: .cancelled) }
       if Date() > deadline {
-        return .failure("No picture: \(session.status.note ?? "nothing came from the tinySA")", code: .unavailable)
+        return .failure("No picture from the tinySA. \(session.status.note ?? "Nothing has come from it yet.")", code: .unavailable)
       }
       Thread.sleep(forTimeInterval: 0.1)
     }
@@ -2546,11 +2555,11 @@ public final class Automation: @unchecked Sendable {
     let gif: GIFResult
     do {
       guard let made = try GIF.write(clip, options: options, to: output) else {
-        return .failure("The GIF couldn't be made")
+        return .failure("Couldn't make the GIF.")
       }
       gif = made
     } catch {
-      return .failure("Couldn't write \(output.path): \(error.localizedDescription)")
+      return .failure("Couldn't write \(output.path). \(error.localizedDescription)")
     }
     var reply = ControlReply(ok: true)
     reply.file = output.path
@@ -2582,7 +2591,7 @@ public final class Automation: @unchecked Sendable {
 
   /// The output path: absolute, in a folder that exists, not a folder itself.
   static func output(_ path: String?) -> Result<URL, ControlReply> {
-    guard let path, !path.isEmpty else { return .failure(.failure("Where to save it: an output path", code: .usage)) }
+    guard let path, !path.isEmpty else { return .failure(.failure("Give an output path to save to.", code: .usage)) }
     let expanded = (path as NSString).expandingTildeInPath
     guard expanded.hasPrefix("/") else {
       return .failure(.failure("The output path must be absolute: \(path)", code: .usage))
@@ -2590,11 +2599,11 @@ public final class Automation: @unchecked Sendable {
     let url = URL(fileURLWithPath: expanded).standardizedFileURL
     var isFolder: ObjCBool = false
     if FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder), isFolder.boolValue {
-      return .failure(.failure("\(url.path) is a folder: give a file name", code: .usage))
+      return .failure(.failure("\(url.path) is a folder. Give a file name.", code: .usage))
     }
     let folder = url.deletingLastPathComponent().path
     guard FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder), isFolder.boolValue else {
-      return .failure(.failure("No folder \(folder)", code: .usage))
+      return .failure(.failure("The folder \(folder) doesn't exist.", code: .usage))
     }
     return .success(url)
   }
@@ -2639,7 +2648,7 @@ public struct PictureWatch: Sendable {
       gone = false
       var event = ControlReply(ok: true)
       event.event = "analyzer.back"
-      event.note = "The tinySA is back"
+      event.note = "The tinySA is back."
       event.source = status.source.isEmpty ? nil : status.source
       event.sweep = span()
       return event

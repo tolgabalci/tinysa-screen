@@ -144,7 +144,7 @@ extension ControlRequest {
     let data = Data(line.trimmingCharacters(in: .whitespaces).utf8)
     guard var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
       return .failure(
-        .failure("Not a request: send one line of JSON, such as {\"command\": \"status\"}", code: .usage))
+        .failure("Not a request. Send one line of JSON, such as {\"command\": \"status\"}.", code: .usage))
     }
     let ref = object["ref"] as? String
     func problem(_ field: String, _ message: String) -> Result<ControlRequest, ControlReply> {
@@ -161,9 +161,9 @@ extension ControlRequest {
       let near = fields.first { $0.lowercased() == key.lowercased() } ?? fields.sorted().first { distance($0, key) <= 2 }
       return problem(
         key, "no request has this field" + (near.map { " (\($0)?)" } ?? "")
-          + ": a typo, or one a newer tinySA Screen knows")
+          + ". Check the spelling, or update tinySA Screen.")
     }
-    guard object["command"] is String else { return problem("command", "which request, as text: \"status\", say") }
+    guard object["command"] is String else { return problem("command", "the request's name, as text, such as \"status\"") }
     do {
       let clean = try JSONSerialization.data(withJSONObject: object)
       return .success(try JSONDecoder().decode(ControlRequest.self, from: clean))
@@ -174,7 +174,7 @@ extension ControlRequest {
       let field = context.codingPath.first?.stringValue ?? "?"
       return problem(field, "should be " + (hints[field] ?? kind(type)))
     } catch {
-      return problem("?", "can't be read: \(error.localizedDescription)")
+      return problem("?", "couldn't be read. \(error.localizedDescription)")
     }
   }
 
@@ -229,11 +229,11 @@ extension ControlRequest {
     }
     if let speed, !Ranges.speed.contains(speed) { return ("speed", Ranges.said(Ranges.speed)) }
     if let fps, !Ranges.fps.contains(fps) {
-      return ("fps", Ranges.said(Ranges.fps) + ", or \"full\" (every frame, as without it)")
+      return ("fps", Ranges.said(Ranges.fps) + ", or \"full\" for every frame, the default")
     }
     if let minPlaying, minPlaying < 0 { return ("minPlaying", "0 or more seconds") }
     if let caption, caption.trimmingCharacters(in: .whitespaces).isEmpty {
-      return ("caption", "words for the line under the screen, or \"purpose\" (the session's, as it changes)")
+      return ("caption", "words for the caption, or \"purpose\" to show the session's purpose as it changes")
     }
     if let peakHold, peakHold < 0 { return ("peakHold", "seconds, 0 for until cleared") }
     if let count, !Ranges.count.contains(count) { return ("count", Ranges.said(Ranges.count)) }
@@ -247,7 +247,7 @@ extension ControlRequest {
       case "capture" where !Ranges.captureSeconds.contains(seconds):
         return ("seconds", Ranges.said(Ranges.captureSeconds))
       case "peaks" where follow == nil && !Ranges.peaksSeconds.contains(seconds):
-        return ("seconds", Ranges.said(Ranges.peaksSeconds) + " (peaks followed: as long as asked)")
+        return ("seconds", Ranges.said(Ranges.peaksSeconds) + ", or any length with follow")
       case "peaks" where seconds < 1: return ("seconds", "at least 1")
       case "trace" where seconds <= 0: return ("seconds", "more than 0")
       default: break
@@ -255,7 +255,7 @@ extension ControlRequest {
     }
     if command == "trace" {
       if let sweeps, sweeps < 1 { return ("sweeps", "1 or more") }
-      if let trace, !(0...2).contains(trace) { return ("trace", "0, 1 or 2 (data 2: the live trace)") }
+      if let trace, !(0...2).contains(trace) { return ("trace", "0, 1 or 2, where 2 is the live trace") }
     }
     if (start == nil) != (stop == nil) { return (start == nil ? "start" : "stop", "a span needs both a start and a stop") }
     if let start, let stop, !(start >= 0 && start < stop) { return ("start", "the span's start must be below its stop") }
@@ -489,7 +489,7 @@ public struct ControlReply: Codable, Equatable, Sendable {
   /// have had it, with `ref`. A batch that failed as a whole fails each command alike.
   public func part(_ i: Int, ref: String) -> ControlReply {
     guard let replies, i < replies.count else {
-      var failed = ok ? ControlReply.failure("No reply for this command", code: .failed) : self
+      var failed = ok ? ControlReply.failure("No reply for this command.", code: .failed) : self
       failed.replies = nil
       failed.ref = ref
       return failed
@@ -584,12 +584,12 @@ public struct VersionInfo: Codable, Equatable, Sendable {
     guard let cliBuild = cli.build, app.version.first?.isNumber == true else { return nil }
     guard let appBuild = app.build else {
       guard app.version != cli.version else { return nil }
-      return "tinySA Screen \(app.version) is open; this command line is \(cli.version) (build \(cliBuild)): quit and "
-        + "reopen tinySA Screen to use the same one"
+      return "tinySA Screen \(app.version) is open, but this command line is \(cli.version) (build \(cliBuild)). Quit "
+        + "and reopen tinySA Screen to use the same version."
     }
     guard appBuild != cliBuild || app.version != cli.version else { return nil }
-    return "tinySA Screen \(app.version) (build \(appBuild)) is open; this command line is \(cli.version) (build "
-      + "\(cliBuild)): quit and reopen tinySA Screen to use the same one"
+    return "tinySA Screen \(app.version) (build \(appBuild)) is open, but this command line is \(cli.version) (build "
+      + "\(cliBuild)). Quit and reopen tinySA Screen to use the same version."
   }
 }
 
@@ -772,7 +772,7 @@ public final class ControlServer: @unchecked Sendable {
         } else if case .failure(let problem) = read {
           reply = problem
         } else {
-          reply = .failure("Not a request: send one line of JSON, such as {\"command\": \"status\"}", code: .usage)
+          reply = .failure("Not a request. Send one line of JSON, such as {\"command\": \"status\"}.", code: .usage)
         }
         out.writeLast(reply.line() + "\n")  // nothing after it (a session's request answered late)
         connection?.finish()
@@ -814,9 +814,9 @@ public enum ControlClient {
     let reader = LineReader(fd: fd)
     guard let line = reader.next(timeout: timeout, quiet: quiet, cancelled: cancelled) else {
       if cancelled() { return .failure("Cancelled", code: .cancelled) }  // the connection closed: the app gives it up
-      if reader.closed { return .failure("tinySA Screen closed before answering", code: .unanswered) }
+      if reader.closed { return .failure("tinySA Screen closed before answering.", code: .unanswered) }
       return .failure(
-        "tinySA Screen didn't answer: nothing from it for \(Int(min(timeout, quiet ?? timeout))) seconds",
+        "tinySA Screen didn't answer for \(Int(min(timeout, quiet ?? timeout))) seconds.",
         code: .unanswered)
     }
     return try JSONDecoder().decode(ControlReply.self, from: Data(line.trimmingCharacters(in: .whitespaces).utf8))
@@ -919,7 +919,7 @@ public enum ControlClient {
       let first = try? JSONDecoder().decode(ControlReply.self, from: Data(line.trimmingCharacters(in: .whitespaces).utf8))
     else {
       close(fd)
-      return (.failure("tinySA Screen didn't answer the session request", code: .unanswered), SessionConnection(fd: -1))
+      return (.failure("tinySA Screen didn't answer the session request.", code: .unanswered), SessionConnection(fd: -1))
     }
     let connection = SessionConnection(fd: fd)
     if first.ok {

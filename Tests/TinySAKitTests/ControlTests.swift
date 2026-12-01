@@ -71,7 +71,7 @@ final class ControlTests: XCTestCase {
       try ControlClient.send(ControlRequest(command: "status"), path: silent, timeout: 0.5, quiet: 0.5))
     XCTAssertEqual(unanswered.code, "unanswered")
     XCTAssertLessThan(Date().timeIntervalSince(started), 1.5)
-    XCTAssertTrue(unanswered.error?.contains("nothing from it") == true, unanswered.error ?? "")
+    XCTAssertTrue(unanswered.error?.contains("didn't answer for") == true, unanswered.error ?? "")
 
     // Closed without a reply.
     let closing = folder.appendingPathComponent("closing.sock")
@@ -137,7 +137,8 @@ final class ControlTests: XCTestCase {
     XCTAssertEqual(field(ControlRequest(command: "screenshot", output: "/tmp/a.png", date: false)), "date")
     XCTAssertEqual(field(ControlRequest(command: "record", seconds: 0.5, output: "/tmp/a.gif")), "seconds")
     XCTAssertNil(field(ControlRequest(command: "record", seconds: 9000, output: "/tmp/a.gif")), "no upper limit")
-    XCTAssertEqual(field(ControlRequest(command: "capture", seconds: 301, output: "/tmp/a.gif")), "seconds")
+    XCTAssertNil(field(ControlRequest(command: "capture", seconds: 600, output: "/tmp/a.gif")), "ten minutes kept")
+    XCTAssertEqual(field(ControlRequest(command: "capture", seconds: 601, output: "/tmp/a.gif")), "seconds")
     XCTAssertEqual(field(ControlRequest(command: "peaks", seconds: 900)), "seconds")
     var follow = ControlRequest(command: "peaks", seconds: 3600)
     follow.follow = true
@@ -406,7 +407,7 @@ final class ControlTests: XCTestCase {
     // An app before 1.6.0 says no build: told apart by its version (a build from source isn't).
     let released = VersionInfo(version: "1.6.0", build: "182")
     let older = VersionInfo.mismatch(app: VersionInfo(version: "1.5.0", build: nil), cli: released)
-    XCTAssertEqual(older?.hasPrefix("tinySA Screen 1.5.0 is open; this command line is 1.6.0 (build 182)"), true)
+    XCTAssertEqual(older?.hasPrefix("tinySA Screen 1.5.0 is open, but this command line is 1.6.0 (build 182)"), true)
     XCTAssertNil(VersionInfo.mismatch(app: VersionInfo(version: "1.6.0", build: nil), cli: released))
     XCTAssertNil(VersionInfo.mismatch(app: VersionInfo(version: "(built from source)", build: nil), cli: released))
     for feature in [
@@ -427,19 +428,20 @@ final class ControlTests: XCTestCase {
     func error(_ request: ControlRequest) -> String? { automation.handle(request).error }
     XCTAssertEqual(
       error(ControlRequest(command: "dance")),
-      "Unknown command \"dance\": " + Automation.commands.joined(separator: ", "))
+      "Unknown command \"dance\". Commands: " + Automation.commands.joined(separator: ", ") + ".")
     XCTAssertTrue(Automation.commands.starts(with: ["record", "record-start", "record-stop"]))
     XCTAssertEqual(automation.handle(ControlRequest(command: "dance")).code, "usage")
-    XCTAssertEqual(error(ControlRequest(command: "record", output: "/tmp/x.gif")), "How long to record: at least 1 second")
+    XCTAssertEqual(error(ControlRequest(command: "record", output: "/tmp/x.gif")), "Record for at least 1 second.")
     XCTAssertEqual(
-      error(ControlRequest(command: "record", seconds: 3601, output: "/tmp/x.gif")), "No picture: Starting…",
+      error(ControlRequest(command: "record", seconds: 3601, output: "/tmp/x.gif")), "No picture from the tinySA. Starting…",
       "no limit for other programs: an hour and more")
-    XCTAssertEqual(error(ControlRequest(command: "record", seconds: 5)), "Where to save it: an output path")
+    XCTAssertEqual(error(ControlRequest(command: "record", seconds: 5)), "Give an output path to save to.")
     XCTAssertEqual(error(ControlRequest(command: "record", seconds: 5, output: "x.gif")), "The output path must be absolute: x.gif")
-    XCTAssertEqual(error(ControlRequest(command: "record", seconds: 5, output: "/nope/x.gif")), "No folder /nope")
-    XCTAssertEqual(error(ControlRequest(command: "record", seconds: 5, output: "/tmp")), "/tmp is a folder: give a file name")
+    XCTAssertEqual(error(ControlRequest(command: "record", seconds: 5, output: "/nope/x.gif")), "The folder /nope doesn't exist.")
+    XCTAssertEqual(error(ControlRequest(command: "record", seconds: 5, output: "/tmp")), "/tmp is a folder. Give a file name.")
     // The session isn't started: no picture comes.
-    XCTAssertEqual(error(ControlRequest(command: "record", seconds: 5, output: folder.path + "/x.gif")), "No picture: Starting…")
+    XCTAssertEqual(
+      error(ControlRequest(command: "record", seconds: 5, output: folder.path + "/x.gif")), "No picture from the tinySA. Starting…")
     XCTAssertTrue(error(ControlRequest(command: "capture", output: folder.path + "/x.gif"))?.hasPrefix("tinySA Screen isn't open") == true)
     let status = automation.handle(ControlRequest(command: "status"))
     XCTAssertTrue(status.ok)
@@ -460,7 +462,7 @@ final class ControlTests: XCTestCase {
     XCTAssertEqual(
       automation.handle(ControlRequest(command: "sweep", start: 5, stop: 1)).error,
       "start: the span's start must be below its stop")
-    XCTAssertEqual(automation.handle(ControlRequest(command: "sweep")).error, "No picture: Starting…")
+    XCTAssertEqual(automation.handle(ControlRequest(command: "sweep")).error, "No picture from the tinySA. Starting…")
   }
 
   /// `sweep` without a span, while a program feeds the pictures, answers from the screen's labels, borrowing nothing.

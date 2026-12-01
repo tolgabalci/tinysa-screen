@@ -330,9 +330,9 @@ public struct Clip: Sendable {
 public final class FrameRecorder: @unchecked Sendable {
   /// The longest a recording runs unless it asks for longer: what the command line's recordings are held to.
   public static let longest: TimeInterval = 120
-  /// The longest a recording may ask to run, and the most seconds kept; other programs' recordings (`uncapped`) run as
-  /// long as they're asked to.
-  public static let longestAllowed: TimeInterval = 300
+  /// The longest a recording may ask to run, and the most seconds kept: ten minutes. Other programs' recordings
+  /// (`uncapped`) run as long as they're asked to.
+  public static let longestAllowed: TimeInterval = 600
   /// Bytes of frames kept in memory at most: past this, new frames go to a file (`SpillFile`) until frames are let go.
   public var memoryLimit = 256 << 20
   /// A frame within this of the one before replaces it: a new frame every 50 ms is more than a GIF can show.
@@ -393,7 +393,7 @@ public final class FrameRecorder: @unchecked Sendable {
             frames: frames, from: recording.from, to: min(time, recording.began.addingTimeInterval(recording.longest)),
             arrivals: arrivals, peaks: peakMoments)
           clip?.ending =
-            "The screen's size changed at \(clock.string(from: time)) (another analyzer, say): the recording ended there"
+            "Recording stopped at \(clock.string(from: time)) because the screen size changed"
           cut[id] = (clip, recording.began)
         }
         recordings.removeAll()
