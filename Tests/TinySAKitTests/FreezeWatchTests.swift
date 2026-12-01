@@ -90,6 +90,56 @@ final class FreezeWatchTests: XCTestCase {
     XCTAssertNil(watch.seen(swept(screen, 3), at: at(2.8)), "Counted again from after the menu")
   }
 
+  /// The screen with a slow sweep's progress line `length` pixels long under the graph, as v1.4-333 draws it.
+  private func progress(_ screen: Snapshot, _ length: Int) -> Snapshot {
+    var screen = screen
+    let graph = Graph.find(on: screen)!
+    let y = screen.height - 9
+    for x in graph.left..<min(graph.left + length, screen.width) { screen.pixels[y * screen.width + x] = 0xFF00_FF00 }
+    return screen
+  }
+
+  func testASlowSweepsProgressLineIsntASweep() throws {
+    // A sweep over a second draws its progress every 8 points: pictures come with only that line changed, the
+    // trace the same until the sweep ends. Neither the line nor such a sweep counts.
+    let screen = try Fixture.screen("screen-915.png")
+    var watch = FreezeWatch()
+    for k in 0..<12 { XCTAssertNil(watch.seen(progress(screen, 10 + 20 * k), at: at(Double(k) * 0.7)), "picture \(k)") }
+    XCTAssertNil(watch.frozen)
+    // The waterfall going on too (a slow sweep's end), the line drawn: still not judged.
+    for k in 12..<20 {
+      XCTAssertNil(watch.seen(progress(swept(screen, k), 10 + 20 * (k - 12)), at: at(Double(k) * 0.7)))
+    }
+    XCTAssertNil(watch.frozen)
+    // The line's row changing alone isn't the rest of the screen moving.
+    let graph = Graph.find(on: screen)!
+    XCTAssertFalse(
+      FreezeWatch.restChanged(
+        progress(screen, 30).pixels, progress(screen, 90).pixels, width: screen.width, graph: graph))
+    XCTAssertTrue(FreezeWatch.progressShown(progress(screen, 30), graph: graph))
+    XCTAssertFalse(FreezeWatch.progressShown(screen, graph: graph))
+  }
+
+  func testATraceRedrawnBitByBitIsntFrozen() throws {
+    // Over 10 s a sweep redraws the traces every 8 points: Trace 1 a few columns at a time, the waterfall going on.
+    // Held up against the run's first picture, the changes add up: never four sweeps of the same trace.
+    let screen = try Fixture.screen("screen-915.png")
+    let graph = Graph.find(on: screen)!
+    let moved = self.moved(screen, by: 5)
+    var watch = FreezeWatch()
+    let width = graph.right - graph.left
+    for k in 0..<30 {
+      var picture = swept(screen, k)
+      // Columns up to k × 2 % of the graph redrawn from the next sweep.
+      let redrawn = graph.left + min(width, width * 2 * k / 100)
+      for y in 0..<screen.height {
+        for x in graph.left..<redrawn { picture.pixels[y * screen.width + x] = moved.pixels[y * screen.width + x] }
+      }
+      XCTAssertNotEqual(watch.seen(picture, at: at(Double(k) * 0.7)), true, "picture \(k)")
+    }
+    XCTAssertNotEqual(watch.frozen, true)
+  }
+
   func testTheSetUpKnowsAFrozenTraceOneAndUnfreezesIt() {
     let live = AnalyzerTraces.State([
       .init(on: true, mode: .live), .init(on: true, mode: .maxDecay), .init(on: false, mode: .live),

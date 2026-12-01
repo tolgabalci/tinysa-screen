@@ -5,9 +5,14 @@ import Foundation
 /// while the rest of the graph (the waterfall, the green) goes on changing. Judged only while Trace 1 should be live
 /// (a hold or an average keeps it still by itself) and the analyzer sweeps; pictures with a menu or keypad over the
 /// graph aren't given to it.
+///
+/// It counts sweeps, not pictures: a picture counts when something else in the graph or the waterfall changed since
+/// the one before, but not the line under the graph that a sweep slower than a second draws as it goes (v1.4-333 draws
+/// it every 8 points, and redraws the traces bit by bit when a sweep takes over 10 s). Trace 1 is held up against the
+/// first picture of the run, so one redrawn bit by bit adds up to a move.
 public struct FreezeWatch: Sendable {
-  /// Pictures in a row with the same Trace 1, over at least `span` seconds, the rest of the graph changing among them:
-  /// frozen.
+  /// Sweeps in a row drawn with the same Trace 1 (the run's first picture and three more that changed elsewhere), over
+  /// at least `span` seconds: frozen.
   public static let frames = 4
   public static let span: TimeInterval = 2
   /// The share of the columns compared that are the same for a picture to show the same trace (a few may differ where
@@ -26,10 +31,11 @@ public struct FreezeWatch: Sendable {
     var graph: Graph
   }
 
+  /// The picture before, and the run's first (Trace 1 is held up against it).
   private var last: Picture?
+  private var first: Picture?
   private var runStart: Date?
   private var runFrames = 0
-  private var restMoved = false
   /// The latest verdict: true frozen, false live, nil not known yet.
   public private(set) var frozen: Bool?
 
@@ -42,49 +48,55 @@ public struct FreezeWatch: Sendable {
   public mutating func seen(_ screen: Snapshot, at time: Date) -> Bool? {
     guard let graph = Graph.find(on: screen) else {
       last = nil
+      first = nil
       return nil
     }
     let picture = Picture(
       rows: graph.traceRows(on: screen), pixels: screen.pixels, width: screen.width, height: screen.height, graph: graph)
-    defer { last = picture }
-    guard let last, last.width == picture.width, last.height == picture.height, last.graph == graph else {
-      startRun(at: time)
+    let before = last
+    last = picture
+    guard let before, let first, first.width == picture.width, first.height == picture.height, first.graph == graph,
+      before.width == picture.width, before.height == picture.height
+    else {
+      startRun(picture, at: time)
       return nil
     }
     // Inside the graph in both: a trace held at an edge (out of range) stays put whether it's live or not.
     let inside = (graph.top + 1)..<(graph.bottom - 1)
     var compared = 0
     var equal = 0
-    for (before, now) in zip(last.rows, picture.rows) {
-      guard let before, let now, inside.contains(before), inside.contains(now) else { continue }
+    for (then, now) in zip(first.rows, picture.rows) {
+      guard let then, let now, inside.contains(then), inside.contains(now) else { continue }
       compared += 1
-      if before == now { equal += 1 }
+      if then == now { equal += 1 }
     }
     guard compared >= Self.fewest else {
-      startRun(at: time)
+      startRun(picture, at: time)
       return nil
     }
     let share = Double(equal) / Double(compared)
     if share < Self.moved {
-      startRun(at: time)
+      startRun(picture, at: time)
       return verdict(false)
     }
-    guard share >= Self.same else {
-      startRun(at: time)
+    // A sweep slower than a second (its progress drawn under the graph) isn't judged: until it ends only some of the
+    // trace is new, and over 10 s it's redrawn bit by bit, so a live trace can look kept for a while.
+    guard share >= Self.same, !Self.progressShown(screen, graph: graph) else {
+      startRun(picture, at: time)
       return nil
     }
+    // A sweep drawn with Trace 1 kept: something else changed since the picture before (the same screen again, or
+    // only a slow sweep's progress line, isn't one).
+    guard Self.restChanged(before.pixels, picture.pixels, width: picture.width, graph: graph) else { return nil }
     runFrames += 1
-    if !restMoved { restMoved = Self.restChanged(last.pixels, picture.pixels, width: picture.width, graph: graph) }
-    guard runFrames >= Self.frames, let runStart, time.timeIntervalSince(runStart) >= Self.span, restMoved else {
-      return nil
-    }
+    guard runFrames >= Self.frames, let runStart, time.timeIntervalSince(runStart) >= Self.span else { return nil }
     return verdict(true)
   }
 
-  private mutating func startRun(at time: Date) {
+  private mutating func startRun(_ picture: Picture, at time: Date) {
+    first = picture
     runStart = time
     runFrames = 1
-    restMoved = false
   }
 
   private mutating func verdict(_ now: Bool) -> Bool? {
@@ -93,11 +105,24 @@ public struct FreezeWatch: Sendable {
     return now
   }
 
-  /// Whether anything but Trace 1's yellow changed in the graph and below it (the waterfall): the analyzer is sweeping
-  /// and drawing, not showing the same screen again.
+  /// Whether a sweep's progress line is drawn under the graph (green, from the graph's left on the row 9 from the
+  /// screen's bottom): the analyzer sweeps slower than a second.
+  static func progressShown(_ screen: Snapshot, graph: Graph) -> Bool {
+    let y = screen.height - 9
+    guard y > graph.bottom, y < screen.height, graph.left + 2 < min(graph.right, screen.width) else { return false }
+    return (graph.left..<graph.left + 3).allSatisfy { x in
+      let (r, g, b) = Snapshot.rgb(screen.pixels[y * screen.width + x])
+      return g > 0xC0 && r < 0x60 && b < 0x60
+    }
+  }
+
+  /// Whether anything but Trace 1's yellow changed in the graph and below it (the waterfall): the analyzer drew a
+  /// sweep, not the same screen again. Not the row a sweep slower than a second draws its progress on, 9 from the
+  /// screen's bottom (v1.4-333's CHART_BOTTOM + 1, on either screen size).
   static func restChanged(_ before: [UInt32], _ now: [UInt32], width: Int, graph: Graph) -> Bool {
     let height = now.count / width
-    for y in graph.top..<height {
+    let progress = height - 9
+    for y in graph.top..<height where y != progress {
       for x in graph.left..<min(graph.right, width) {
         let i = y * width + x
         guard before[i] != now[i], !Graph.isTrace(before[i]), !Graph.isTrace(now[i]) else { continue }
