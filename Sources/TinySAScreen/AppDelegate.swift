@@ -1712,6 +1712,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// it live, with a note and its fix for a while (the Trace 1 button shows it after). Live again: they come back,
   /// unless Peaks was chosen meanwhile.
   private func followTraceOne() {
+    // Not while the window sets the analyzer up (Trace 1 may be on its way to live): judged once it's done.
+    guard !settingUp else { return }
     let problem = TraceController.traceOneProblem(traces.state?[1])
     defer { traceOneWasNotLive = problem != nil }
     if let problem, !traceOneWasNotLive {
@@ -1793,6 +1795,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       DispatchQueue.main.async {
         self?.settingUp = false
         self?.setUpDone(outcome, by: by)
+        self?.followTraceOne()
       }
     }
   }
@@ -1847,6 +1850,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if outcome.fixed.contains(where: { $0.item == .trace1 }) {
           self.view.flash("Trace 1 set live: tinySA Screen's peaks follow it")
         }
+        self.followTraceOne()
         self.offerSetUp()
       }
     }
