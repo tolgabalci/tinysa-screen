@@ -413,6 +413,7 @@ version, so a program looks for the one it needs rather than a version number. W
 | `data-peaks-exact` | a recording's and `peaks`' peaks come from the reads only when each sweep they show was read; `unread` says how many weren't |
 | `frames-let-go` | a recording's and `capture`'s replies count the pictures let go over their seconds (`framesLetGo`), the Mac far behind |
 | `no-app-nap` | while the app holds the analyzer, the Mac doesn't slow it down when its window can't be seen (behind others, the display asleep, the screen locked) |
+| `setup` | screenshots, recordings, `peaks` and `trace` set the tinySA up as recommended first, only what differs (`reset` false: as it is, but Trace 1 live for peaks and levels; not in a session that changed the settings itself), their reply's `setUp` saying what was set |
 | `unread-exact` | a recording's and `peaks`' `unread` and `from` hold through a Mac held up in the middle of a drawing, a read lost or answered with what isn't levels and sent again, a measuring the analyzer makes faster without a program's setting, a keypad or menu over the graph as the live screen starts, a recording started while a sweep is drawn, and a recording of hours: a sweep counts as read only once its levels reached the recording |
 
 ## The control socket
