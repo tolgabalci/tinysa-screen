@@ -274,13 +274,13 @@ final class ScreenView: NSView {
     updateNote()
   }
 
-  /// A note for a moment (a screenshot saved), unless the picture isn't live.
-  func flash(_ note: String) {
+  /// A note for a moment (a screenshot saved; `seconds` for a longer one), unless the picture isn't live.
+  func flash(_ note: String, for seconds: TimeInterval = 2.5) {
     flashNote = note
     updateNote()
     announce(note)
     flashTimer?.invalidate()
-    let timer = Timer(timeInterval: 2.5, repeats: false) { [weak self] _ in
+    let timer = Timer(timeInterval: seconds, repeats: false) { [weak self] _ in
       MainActor.assumeIsolated {
         self?.flashNote = nil
         self?.updateNote()

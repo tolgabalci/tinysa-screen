@@ -1555,9 +1555,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard self.markersSeen >= 2, Preferences.peakHold, !Preferences.analyzerMarkers else { return }
         guard let measurement else { return self.switchToOwnMarkers() }
         self.markersMeasurement = measurement
-        self.view.advise(
-          "MEASURE \(measurement) is on at the tinySA: tinySA Screen's peaks pause while its markers show.",
-          fix: "Turn MEASURE Off", for: 20
+        self.advise(
+          .measurement, "MEASURE \(measurement) is on at the tinySA: tinySA Screen's peaks pause while its markers show.",
+          fix: "Turn MEASURE Off"
         ) { [weak self] in self?.setUp([.measure, .markers], by: .reset) }
       }
     }
@@ -1767,12 +1767,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let output = traces.available && setupKeeper.state.output == true
     guard output != outputNoteShown else { return }
     outputNoteShown = output
-    guard output else { return view.advise(nil) }
+    guard output else { return clearAdvice(.output) }
     // Back to the spectrum analyzer the analyzer takes its own defaults (marker 1 on, the waterfall off…): the rest
     // set up as recommended too.
-    view.advise(
+    advise(
+      .output,
       "The tinySA is a signal generator now (MODE › OUTPUT): tinySA Screen shows only its spectrum analyzer, so the "
-        + "picture stands still.", fix: "Back to Spectrum Analyzer"
+        + "picture stands still.", fix: "Back to Spectrum Analyzer", for: nil
     ) { [weak self] in self?.setUp(Preferences.setupItems.union([.analyzer]), by: .reset) }
   }
 
@@ -1789,19 +1790,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       peaksOffForTraceOne = Preferences.peakDisplay
       Preferences.peakHold = false
       let display = peaksOffForTraceOne
-      view.advise(
-        "Trace 1 is \(problem) on the tinySA, so tinySA Screen's peaks are off: they follow it live.",
-        fix: "Make Trace 1 Live", for: 20
-      ) { [weak self] in
-        self?.makeTraceOneLive { self?.showPeaks(display ?? Preferences.peakDisplay) }
+      // A measurement sets Trace 1 to AVER 4 itself: it's what to turn off (Trace 1 made live with it).
+      if let measurement = setupKeeper.state.panel?.measurement {
+        advise(
+          .traceOne,
+          "MEASURE \(measurement) is on at the tinySA and put Trace 1 \(problem), so tinySA Screen's peaks are off.",
+          fix: "Turn MEASURE Off"
+        ) { [weak self] in self?.setUp([.measure, .markers], by: .reset) }
+      } else {
+        advise(
+          .traceOne, "Trace 1 is \(problem) on the tinySA, so tinySA Screen's peaks are off: they follow it live.",
+          fix: "Make Trace 1 Live"
+        ) { [weak self] in
+          self?.makeTraceOneLive { self?.showPeaks(display ?? Preferences.peakDisplay) }
+        }
       }
     } else if problem == nil, traceOneWasNotLive, traces.state != nil {
-      view.advise(nil)
+      clearAdvice(.traceOne)
       guard let display = peaksOffForTraceOne, !Preferences.peakHold, !Preferences.analyzerMarkers else { return }
       peaksOffForTraceOne = nil
       showPeaks(display)
       view.flash("Trace 1 is live again: tinySA Screen's peaks are back")
     }
+  }
+
+  /// What the window's note with a button is about, while it's up: taken back only by what put it up.
+  private enum AdviceKind { case traceOne, measurement, output }
+  private var adviceKind: AdviceKind?
+
+  /// A note with a button that puts it right, for 20 s (the signal generator's for as long as it lasts); not over the
+  /// signal generator's.
+  private func advise(
+    _ kind: AdviceKind, _ note: String, fix: String, for seconds: TimeInterval? = 20, _ action: @escaping () -> Void
+  ) {
+    if adviceKind == .output, kind != .output { return }
+    adviceKind = kind
+    view.advise(note, fix: fix, for: seconds, action)
+  }
+
+  private func clearAdvice(_ kind: AdviceKind) {
+    guard adviceKind == kind else { return }
+    adviceKind = nil
+    view.advise(nil)
   }
 
   /// The window's peaks on, shown `display`'s way.
@@ -1813,7 +1843,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Trace 1 live (on, CALC OFF, not frozen); `then` once it is.
   private func makeTraceOneLive(then: (() -> Void)?) {
     if let lock = programLock { return view.flash(lock) }
-    view.advise(nil)
+    clearAdvice(.traceOne)
     traces.send(AnalyzerTraces.traceOneLive, then: then)
   }
 
@@ -1862,7 +1892,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       let outcome = keeper.setUp(items, ownMarkers: own, keeping: kept, fresh: true, unfreeze: true)
       DispatchQueue.main.async {
         self?.settingUp = false
-        self?.setUpDone(outcome, by: by)
+        self?.setUpDone(outcome, by: by, items: items)
         self?.followTraceOne()
       }
     }
@@ -1870,7 +1900,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// What a set-up put right, said in the window; the analyzer's own markers placed again after MEASURE went off
   /// (it resets them).
-  private func setUpDone(_ outcome: SetupKeeper.Outcome, by: SetUpBy) {
+  private func setUpDone(
+    _ outcome: SetupKeeper.Outcome, by: SetUpBy, items: Set<AnalyzerSetup.Item> = Preferences.setupItems
+  ) {
     if let failure = outcome.failure { return view.flash("The tinySA couldn't be set up: \(failure)") }
     if outcome.fixed.contains(where: { $0.item == .measure }), Preferences.analyzerMarkers {
       placeOwnMarkersAgain()
@@ -1880,14 +1912,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     switch by {
     case .program:
       guard !fixed.isEmpty else { return }
-      view.flash("Set up for a program's work: \(fixed)")
+      view.flash("Set up for a program's work: \(fixed)", for: 6)
     case .reset, .launch:
+      // Part of the setup set (Turn MEASURE Off): what else differs, for Reset (a measurement sets the analyzer's
+      // own defaults, the waterfall off and Traces 2 to 4 among them).
+      let others = AnalyzerSetup.differences(
+        setupKeeper.state, items: Preferences.setupItems.subtracting(items), keeping: traces.keptTrace(),
+        ownMarkers: Preferences.analyzerMarkers
+      ).map(\.now)
+      let rest = others.isEmpty ? "" : " Reset sets up the rest: \(others.joined(separator: "; "))."
       if fixed.isEmpty, left.isEmpty {
-        view.flash("The tinySA is set up as recommended")
+        view.flash("The tinySA is set up as recommended." + rest, for: rest.isEmpty ? 2.5 : 6)
       } else if left.isEmpty {
-        view.flash("Set up: \(fixed)")
+        view.flash("Set up: \(fixed)." + rest, for: 6)
       } else {
-        view.flash((fixed.isEmpty ? "" : "Set up: \(fixed). ") + "Still: \(left)")
+        view.flash((fixed.isEmpty ? "" : "Set up: \(fixed). ") + "Still: \(left)." + rest, for: 8)
       }
     }
   }
