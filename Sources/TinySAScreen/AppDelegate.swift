@@ -1110,7 +1110,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The Peaks menu's tag for the analyzer's own markers.
   private static let ownMarkers = -2
   private static let ownMarkersTip =
-    "The analyzer's markers on the highest peaks, as on its own screen, in place of tinySA Screen's peaks"
+    "The analyzer's own markers on its highest peaks, as many as Settings labels (it has 8), in place of tinySA "
+    + "Screen's peaks. They hold their peaks on its trace 3 in Max Hold, started over every Peak hold time and by "
+    + "Clear Peaks. On the tinySA: MARKER for its markers, TRACE › CALC › MAX HOLD for a held trace"
   private var ownMarkersTip: String { Self.ownMarkersTip }
 
   /// The Peaks button's menu below it (pressed with VoiceOver, say).
@@ -1524,16 +1526,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
   }
 
-  /// Pressed in while the waterfall is on (or asked on); dimmed where it can't be changed from here.
+  /// Pressed in while the waterfall is on (or asked on); dimmed where it can't be changed from here. Each set only when
+  /// it changes: this runs with every picture, and a tooltip set again would go from under the pointer.
   private func updateWaterfallButton() {
     let on = waterfallWanted?.on ?? (waterfall.map { $0 != .off } ?? false)
-    waterfallButton.state = on ? .on : .off
-    waterfallButton.isEnabled = waterfallAvailable || waterfallWanted != nil
-    waterfallButton.toolTip =
+    let state: NSControl.StateValue = on ? .on : .off
+    if waterfallButton.state != state { waterfallButton.state = state }
+    let enabled = waterfallAvailable || waterfallWanted != nil
+    if waterfallButton.isEnabled != enabled { waterfallButton.isEnabled = enabled }
+    let tip =
       "Waterfall: the analyzer's history of the band, under its graph: each sweep a line of colour, scrolling down, "
       + "the strongest signals brightest. A click turns it on or off. On the tinySA: tap the screen for its menu, then "
       + "DISPLAY › WATERFALL; each tap there the next size (small, big, biggest), then off."
       + (waterfallAvailable ? "" : (programLock.map { "\n\n" + $0 } ?? ""))
+    if waterfallButton.toolTip != tip { waterfallButton.toolTip = tip }
   }
 
   /// View › Hold Peaks For: the item's tag is the seconds (0: until cleared).
