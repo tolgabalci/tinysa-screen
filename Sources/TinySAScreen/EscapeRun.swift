@@ -65,7 +65,7 @@ final class EscapeRun {
     }
     guard session.status.controllable, let (screen, _) = latest.get() else { return }
     if let touched, Date().timeIntervalSince(touched.at) < Self.patience,
-      Self.part(of: screen, for: touched.state) == touched.part
+      touched.state.touchedPart(of: screen) == touched.part
     {
       return  // not shown yet
     }
@@ -86,21 +86,14 @@ final class EscapeRun {
         self.session.release(x: held.x, y: held.y)
         self.held = nil
         if state == .nameKeyboard { self.nameCleared = true }
-        self.touched = (state, Self.part(of: screen, for: state), Date())
+        self.touched = (state, state.touchedPart(of: screen), Date())
       }
     } else {
       session.release(x: touch.x, y: touch.y)
       if state != .nameKeyboard { nameCleared = false }
     }
-    touched = (state, Self.part(of: screen, for: state), Date())
+    touched = (state, state.touchedPart(of: screen), Date())
     count += 1
-  }
-
-  /// The part of the screen a touch changes: a menu's column, else all of it.
-  private static func part(of screen: Snapshot, for state: ScreenState) -> [UInt32] {
-    guard state == .menu else { return screen.pixels }
-    let left = screen.width - screen.width / 6
-    return (0..<screen.height).flatMap { y in screen.pixels[(y * screen.width + left)..<((y + 1) * screen.width)] }
   }
 
   private func finish(_ message: String?) {

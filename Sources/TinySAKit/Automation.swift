@@ -1390,8 +1390,16 @@ public final class Automation: @unchecked Sendable {
     return nil
   }
 
+  /// How long Escape looks again for a touch to be taken up before going on (the graph back after the browser's X
+  /// came 1.5 to 2.7 s after the touch on the bench).
+  static let touchPatience: TimeInterval = 4
+
   /// The window's "back to the main screen", for programs: the analyzer's own touches, a number keypad's erase key or
-  /// beside a menu, each waited for on the next picture, until its graph shows (24 touches and 15 s at most).
+  /// beside a menu, until its graph shows (24 touches and 15 s at most). After a touch the screen is captured at once,
+  /// and again until the part touched has changed (`touchPatience` at most): the analyzer takes a touch up in its own
+  /// time, and a picture from before that would be touched again (a second X on the file browser lands on the graph's
+  /// stop frequency). A screen caught between two right after a touch is looked at again too, not taken for one
+  /// Escape can't close.
   private func escape(cancelled: () -> Bool) -> ControlReply {
     if let failure = waitForPicture(cancelled: cancelled) {
       var reply = failure
@@ -1405,11 +1413,13 @@ public final class Automation: @unchecked Sendable {
     let t0 = Date()
     var touches = 0
     var nameCleared = false  // the name keyboard's name cleared (its ← held): the next ← closes it
+    var touched: (state: ScreenState, part: [UInt32], at: Date)?
     while true {
-      // The screen now: over USB a capture (after the touch before), from a feeder its latest picture.
+      // The screen now: over USB a capture, at once after a touch (what a touch leaves may draw nothing a capture could
+      // go with for seconds, the graph after the file browser's X among them); from a feeder its latest picture.
       let screen: Snapshot
       let time: Date
-      switch session.screenNow() {
+      switch session.screenNow(atOnce: touched != nil) {
       case .some(.success(let now)):
         screen = now
         time = Date()
@@ -1424,6 +1434,13 @@ public final class Automation: @unchecked Sendable {
         time = at
       }
       let state = ScreenState.of(screen)
+      if let last = touched, Date().timeIntervalSince(last.at) < Self.touchPatience,
+        state == .other || state == .form || last.state.touchedPart(of: screen) == last.part
+      {
+        if cancelled() { return .failure("Cancelled", code: .cancelled) }
+        Thread.sleep(forTimeInterval: 0.3)  // not taken up yet, or between two screens: looked at again, not touched
+        continue
+      }
       switch state {
       case .graph:
         var reply = ControlReply(ok: true)
@@ -1449,6 +1466,7 @@ public final class Automation: @unchecked Sendable {
         session.release(x: touch.x, y: touch.y)
         if state == .nameKeyboard { nameCleared = touch.long || nameCleared } else { nameCleared = false }
         touches += 1
+        touched = (state, state.touchedPart(of: screen), Date())
         // The touch done and drawn: over USB the next capture comes after it (queued behind it); from a feeder, a
         // newer picture (2.5 s at most).
         Thread.sleep(forTimeInterval: 0.4)

@@ -82,6 +82,14 @@ public enum ScreenState: Equatable, Sendable {
   /// How long Escape holds a long press: the firmware takes 500 ms for one.
   public static let longPress: Double = 0.9
 
+  /// The part of the screen Escape's touch in this state changes, to tell when the analyzer has taken the touch up: a
+  /// menu's column (the graph beside it sweeps on), else all of it.
+  public func touchedPart(of screen: Snapshot) -> [UInt32] {
+    guard self == .menu else { return screen.pixels }
+    let left = screen.width - screen.width / 6
+    return (0..<screen.height).flatMap { y in screen.pixels[(y * screen.width + left)..<((y + 1) * screen.width)] }
+  }
+
   /// The number keypad's erase key (the firmware's KP_BS): the third key of its bottom row, on the tinySA Ultra's
   /// screen of 480 × 320, whose keypad is 4 × 4 keys of 120 × 72 pixels over the line with the value typed.
   static let erase = (x: 300, y: 252)

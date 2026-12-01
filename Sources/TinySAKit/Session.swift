@@ -375,8 +375,10 @@ public final class Session {
   }
 
   /// The analyzer's screen as it is after the work queued before it, waiting for it (not on the main thread): over
-  /// USB a capture at that point; from a program feeding pictures, nil (its latest picture is what there is).
-  public func screenNow(timeout: TimeInterval = 30) -> Result<Snapshot, AnalyzerError>? {
+  /// USB a capture at that point; from a program feeding pictures, nil (its latest picture is what there is). `atOnce`:
+  /// captured without waiting for a sweep's drawing to send it with, a sweep under way perhaps cut (Escape after a
+  /// touch).
+  public func screenNow(timeout: TimeInterval = 30, atOnce: Bool = false) -> Result<Snapshot, AnalyzerError>? {
     if lock.locked({ currentStatus?.feeder != nil }) { return nil }
     let finished = DispatchSemaphore(value: 0)
     let result = SnapshotBox()
@@ -385,7 +387,7 @@ public final class Session {
       jobs.append(
         (
           id,
-          .capture { outcome in
+          .capture(atOnce: atOnce) { outcome in
             result.set(outcome)
             finished.signal()
           }
@@ -475,15 +477,16 @@ public final class Session {
     /// each refusal noted and the rest sent). Not held back while a keypad is open (a touch on its keys is how a
     /// program closes it): `waitscan` alone is.
     case console([String], keepGoing: Bool, reads: Bool, @Sendable (Result<ConsoleRun, AnalyzerError>) -> Void)
-    /// The analyzer's screen as it is at this point in the work queued before (`capture rle`).
-    case capture(@Sendable (Result<Snapshot, AnalyzerError>) -> Void)
+    /// The analyzer's screen as it is at this point in the work queued before (`capture rle`): `atOnce`, without waiting
+    /// for a sweep's drawing to send it with (`captureNow`).
+    case capture(atOnce: Bool, @Sendable (Result<Snapshot, AnalyzerError>) -> Void)
 
     func fail(_ reason: String) {
       switch self {
       case let .sweep(_, done): done(.failure(.unavailable(reason)))
       case let .commands(_, done): done(.failure(.unavailable(reason)))
       case let .console(_, _, _, done): done(.failure(.unavailable(reason)))
-      case let .capture(done): done(.failure(.unavailable(reason)))
+      case let .capture(_, done): done(.failure(.unavailable(reason)))
       }
     }
 
@@ -1744,7 +1747,7 @@ public final class Session {
         case let .commands(lines, done): done(.success(try run(lines)))
         case let .console(lines, keepGoing, reads, done):
           done(.success(try runConsole(lines, keepGoing: keepGoing, reads: reads)))
-        case let .capture(done): done(.success(try captureNow()))
+        case let .capture(atOnce, done): done(.success(try captureNow(atOnce: atOnce)))
         }
       } catch {
         job.fail(error is Failure ? "The tinySA didn't answer." : "\(error)")
@@ -2345,14 +2348,16 @@ public final class Session {
   }
 
   /// The analyzer's screen now, captured whole (the live screen paused for it), onto the copy the window shows.
-  private func captureNow() throws -> Snapshot {
+  private func captureNow(atOnce: Bool = false) throws -> Snapshot {
     guard let screen else { throw Failure.noAnswer }
     switch mode {
     case .stream:
-      // A screen that draws no sweeps (a keypad, the file browser, a form): no drawing comes to capture with, so the
-      // paused way at once (waiting for a drawing took 8 s, Escape 13 s). With a keypad open no sweep is under way;
-      // with the browser or a form the sweeps go on unseen, and one may be cut.
-      if !streamOff, !ScreenState.of(screen.snapshot()).drawsSweeps {
+      // The paused way at once, with no drawing waited for: asked (Escape after a touch: what a touch leaves may give
+      // no drawing to go with for seconds, 8 after the file browser's X on the bench), or the screen as last seen draws
+      // no sweeps (a keypad, the file browser, a form), whether the live screen is on or held off after a job: no
+      // drawing comes to capture with there (waiting for one took 8 s, Escape 13 s). With a keypad open no sweep is
+      // under way; elsewhere a sweep may be cut, which nothing draws or reads.
+      if atOnce || !ScreenState.of(screen.snapshot()).drawsSweeps {
         try pauseStream()
         try Capture.apply(capture(screen.size), to: screen)
         changed()

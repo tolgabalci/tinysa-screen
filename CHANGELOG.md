@@ -172,7 +172,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - `tinysa-screen status` reports the span Reset sets. It kept the span read before (zero span's 4 Hz, say) until the
   app read the span again.
 - `escape`, and a screenshot or capture, with a keypad, the SD card's file browser or a form open on the tinySA answer
-  at once. They waited 8 s for a sweep drawing that doesn't come there, so `escape` took about 13 s.
+  at once, right after another command too. They waited 8 s for a sweep drawing that doesn't come there, so `escape`
+  took 10 to 13 s to close the browser. After each touch `escape` looks at the screen at once, and again until the
+  touch has taken effect, never touching again before: a second X on the browser would land on the graph's stop
+  frequency.
 - `tinysa-screen mcp` is an MCP server for AI agents: status, screenshots, the span, peaks, recordings, sweeps, and
   (when allowed) console commands and a hold, each through the app, the person first. A change waits 30 s at most
   while the person keeps the analyzer, then fails (`held`); a hold is let go at once when the person asks for the
