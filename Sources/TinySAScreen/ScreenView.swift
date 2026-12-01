@@ -73,6 +73,13 @@ final class ScreenView: NSView {
   private var adviceNote: String?
   private var adviceAction: (() -> Void)?
   private let adviceButton = NSButton(title: "", target: nil, action: nil)
+  /// Where the note was and when it went: a click meant for it (its button, as it times out) that comes as it goes is
+  /// the window's too, not a touch on what the analyzer shows under it.
+  private var noteGone: (frame: NSRect, at: Date)?
+  /// How long after a note goes a click where it was is still the note's.
+  static let noteGrace: TimeInterval = 1
+  /// A press that was the note's: its release is too.
+  private var notePress = false
   /// The note's words to the box's edge, or to the advice's button.
   private var labelToEdge: NSLayoutConstraint!
   private var labelToButton: NSLayoutConstraint!
@@ -405,6 +412,7 @@ final class ScreenView: NSView {
   private func updateNote() {
     let (text, advice) = shownNote
     if noteLabel.stringValue != text ?? "" { noteLabel.stringValue = text ?? "" }
+    if !noteBox.isHidden, text == nil { noteGone = (noteBox.frame, Date()) }
     noteBox.isHidden = text == nil
     if adviceButton.isHidden == advice {
       adviceButton.isHidden = !advice
@@ -606,6 +614,14 @@ final class ScreenView: NSView {
   override func rightMouseDragged(with event: NSEvent) { mouseDragged(with: event) }
   override func rightMouseUp(with event: NSEvent) { mouseUp(with: event) }
 
+  /// Whether a press at `point` is the note's, not the analyzer's: on the note (its words; its button takes its own
+  /// clicks), or where it was until a moment ago.
+  func pressIsTheNotes(at point: NSPoint, now: Date = Date()) -> Bool {
+    if !noteBox.isHidden, noteBox.frame.insetBy(dx: -6, dy: -6).contains(point) { return true }
+    guard let gone = noteGone, now.timeIntervalSince(gone.at) < Self.noteGrace else { return false }
+    return gone.frame.insetBy(dx: -6, dy: -6).contains(point)
+  }
+
   /// A touch down where the button went down, held at least `longPress` when `long`.
   private func press(_ event: NSEvent, long: Bool) {
     if stopsReplay?() == true {
@@ -613,6 +629,10 @@ final class ScreenView: NSView {
       return
     }
     let point = convert(event.locationInWindow, from: nil)
+    if pressIsTheNotes(at: point) {
+      notePress = true
+      return
+    }
     guard controllable, let p = pixel(at: event) else {
       if pictureRect.rect.contains(point) { onUntappable?() }
       return
@@ -651,6 +671,10 @@ final class ScreenView: NSView {
     if tool == .pen { endStroke() }
     if replayPress {
       replayPress = false
+      return
+    }
+    if notePress {
+      notePress = false
       return
     }
     if claimed {

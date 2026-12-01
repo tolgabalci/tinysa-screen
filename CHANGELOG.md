@@ -123,6 +123,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   click or tab away (it was kept only with Return).
 - The analyzer's TRACE menu, its buttons in the traces' colours, is seen as a menu like the others: the peak hold took
   its yellow button (the live trace's colour) for the trace, and labelled its top as peaks.
+- A click on a note at the bottom of the screen, or where one was until a moment ago (its button as the note times
+  out), no longer reaches the tinySA as a touch on what's under it.
 
 ### For programs and scripts
 

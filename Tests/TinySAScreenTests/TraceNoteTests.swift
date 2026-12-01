@@ -79,4 +79,32 @@ final class TraceNoteTests: XCTestCase {
     XCTAssertTrue(button.isHidden)
     XCTAssertEqual(label.stringValue, "")
   }
+
+  /// A click meant for the note, its button as its time runs out say, never reaches the analyzer as a touch on what's
+  /// under it (one changed the bench's frequency line): on the note, or where it was a moment ago, it's the window's.
+  func testAClickOnTheNoteOrWhereItJustWasIsntATouch() throws {
+    let view = ScreenView(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
+    let box = try XCTUnwrap(find(NSButton.self, in: view)?.superview)
+    let far = NSPoint(x: 480, y: 320)
+    view.advise("Trace 1 is frozen on the tinySA", fix: "Make Trace 1 Live", for: 20) {}
+    view.layoutSubtreeIfNeeded()
+    let shown = box.frame
+    XCTAssertFalse(shown.isEmpty)
+    let middle = NSPoint(x: shown.midX, y: shown.midY)
+    XCTAssertTrue(view.pressIsTheNotes(at: middle), "on the note")
+    XCTAssertFalse(view.pressIsTheNotes(at: far), "the graph's, away from it")
+
+    view.advise(nil)  // its time over, as the click comes
+    XCTAssertTrue(box.isHidden)
+    XCTAssertTrue(view.pressIsTheNotes(at: middle), "where it was, a moment after")
+    XCTAssertTrue(view.pressIsTheNotes(at: NSPoint(x: shown.maxX + 3, y: shown.midY)), "its edge")
+    XCTAssertFalse(view.pressIsTheNotes(at: far))
+    XCTAssertFalse(
+      view.pressIsTheNotes(at: middle, now: Date().addingTimeInterval(ScreenView.noteGrace + 0.1)), "the analyzer's again")
+
+    // A note without a button counts the same: clicks on its words aren't touches either.
+    view.flash("Saved")
+    view.layoutSubtreeIfNeeded()
+    XCTAssertTrue(view.pressIsTheNotes(at: NSPoint(x: box.frame.midX, y: box.frame.midY)))
+  }
 }
