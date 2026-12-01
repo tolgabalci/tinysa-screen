@@ -102,6 +102,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   picture.
 - Band › Edit Band List: a band just added has its name selected, ready to type over, and a name typed is kept when you
   click or tab away (it was kept only with Return).
+- The analyzer's TRACE menu, its buttons in the traces' colours, is seen as a menu like the others: the peak hold took
+  its yellow button (the live trace's colour) for the trace, and labelled its top as peaks.
 
 ### For programs and scripts
 
