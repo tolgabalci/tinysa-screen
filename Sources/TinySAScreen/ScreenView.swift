@@ -250,6 +250,8 @@ final class ScreenView: NSView {
   #if DEBUG
     /// Whether the peak hold is shown (the live check).
     var showsPeaks: Bool { peakState != nil }
+    /// Where the note was as it last went or changed (the tests).
+    var noteGoneFrame: NSRect? { noteGone?.frame }
   #endif
 
   /// What covers the analyzer's graph now, read from its picture: the peak hold isn't drawn over its keypad (the
@@ -416,8 +418,12 @@ final class ScreenView: NSView {
 
   private func updateNote() {
     let (text, advice) = shownNote
+    // Where it was, as it goes or changes (a shorter note in its place, its button gone): a click meant for it, a
+    // moment late, is still the window's.
+    if !noteBox.isHidden, text == nil || text != noteLabel.stringValue || advice == adviceButton.isHidden {
+      noteGone = (noteBox.frame, Date())
+    }
     if noteLabel.stringValue != text ?? "" { noteLabel.stringValue = text ?? "" }
-    if !noteBox.isHidden, text == nil { noteGone = (noteBox.frame, Date()) }
     noteBox.isHidden = text == nil
     if adviceButton.isHidden == advice {
       adviceButton.isHidden = !advice
@@ -666,6 +672,9 @@ final class ScreenView: NSView {
       mouseMoved(with: event)
       return
     }
+    // A press the window kept (on a note, stopping a replay, claimed): its drag is the window's too, even while a
+    // right-click's touch is still to be let go.
+    guard !notePress, !replayPress, !claimed else { return }
     guard touching != nil, Date().timeIntervalSince(lastDrag) > 0.04, let p = pixel(at: event) else { return }
     lastDrag = Date()
     touching = p

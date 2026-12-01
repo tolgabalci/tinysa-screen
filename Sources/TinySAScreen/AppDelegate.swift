@@ -2078,6 +2078,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The analyzer was found while a program held it (or a set-up was under way): what finding it does, done later.
   private var analyzerFoundWaiting = false
 
+  /// A set-up over: the analyzer found meanwhile is set up now (unless a program holds it: then once it's done).
+  private func settingUpEnded() {
+    settingUp = false
+    guard analyzerFoundWaiting, programLock == nil else { return }
+    analyzerFoundWaiting = false
+    DispatchQueue.main.async { [weak self] in self?.analyzerFound() }
+  }
+
   /// The analyzer's set-up as read or changed: the trace buttons and menus, and the window's peaks with Trace 1.
   private func setupChanged() {
     traces.refresh()
@@ -2225,7 +2233,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       let outcome = keeper.setUp(items, ownMarkers: own, keeping: kept, fresh: true, unfreeze: true)
       DispatchQueue.main.async {
         guard let self else { return }
-        self.settingUp = false
+        self.settingUpEnded()
         let back = self.followTraceOne(quiet: true)
         self.setUpDone(outcome, by: by, items: items, peaksBack: back)
       }
@@ -2293,7 +2301,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       let outcome = keeper.setUp(AnalyzerSetup.Item.required, ownMarkers: own, keeping: kept, fresh: true, unfreeze: true)
       DispatchQueue.main.async {
         guard let self else { return }
-        self.settingUp = false
+        self.settingUpEnded()
         if outcome.fixed.contains(where: { $0.item == .trace1 }) {
           self.view.flash("Trace 1 set live: tinySA Screen's peaks follow it")
         }

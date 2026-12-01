@@ -62,10 +62,12 @@ public final class SetupKeeper: @unchecked Sendable {
   /// A picture of the graph with nothing over it (no menu, no keypad), drawn at `time`: Trace 1 frozen or not, told
   /// from it and the ones before it (`FreezeWatch`) while Trace 1 should be live and the analyzer sweeps.
   public func traceSeen(_ screen: Snapshot, at time: Date) {
-    let known = state
+    // What's known and since when: not judged from a set-up that may have changed (Trace 1's CALC at the analyzer, say,
+    // not read yet), nor kept when a command was followed while judging (Reset unfreezing it).
+    let (known, seen, fresh) = lock.locked { (current, generation, !stale) }
     let one = known.traces?[1]
     let judged =
-      one.map { $0.on && $0.mode == .live } == true && known.paused != true
+      fresh && one.map { $0.on && $0.mode == .live } == true && known.paused != true
       && known.panel?.paused != true && known.panel?.armed != true && known.panel?.subtract != true
       && known.zeroSpan != true && known.output != true
     let verdict = watchLock.locked { () -> Bool? in
@@ -77,7 +79,7 @@ public final class SetupKeeper: @unchecked Sendable {
     }
     guard let verdict else { return }
     let changed = lock.locked { () -> AnalyzerSetup.State? in
-      guard current.traces != nil, current.traceOneFrozen != verdict else { return nil }
+      guard generation == seen, current.traces != nil, current.traceOneFrozen != verdict else { return nil }
       current.traceOneFrozen = verdict
       return current
     }
@@ -97,6 +99,31 @@ public final class SetupKeeper: @unchecked Sendable {
     if changed { onChange?(AnalyzerSetup.State()) }
   }
 
+  /// What a command that may change the set-up does to what's known: followed (`AnalyzerSetup.assuming` applies it),
+  /// nothing the set-up keeps, or the set-up read again before it's relied on.
+  public enum Following: Equatable, Sendable { case known, nothingKept, readAgain }
+
+  public static func following(_ line: String, ours: Bool) -> Following {
+    let words = line.split(separator: " ").map { $0.lowercased() }
+    switch words.first {
+    case "trace" where words.count == 4 && words[1] == "1" && words[2] == "subtract":
+      return ours ? .known : .readAgain
+    case "trace" where words.count == 4 && Int(words[1]) != nil && ["view", "freeze"].contains(words[2]),
+      "calc" where words.count == 3 && Int(words[1]) != nil,
+      "marker" where words.count == 3 && ["on", "off"].contains(words[2]),
+      // Two plain numbers only: `sweep cw 915000000`, `sweep center …` or `sweep 902M 928M` aren't followed.
+      "sweep" where words.count >= 3 && Int64(words[1]) != nil && Int64(words[2]) != nil,
+      "measure" where words == ["measure", "off"],
+      "trigger" where words == ["trigger", "auto"],
+      "trace" where words == ["trace", "dbm"] || words == ["trace", "reflevel", "auto"]:
+      return .known
+    case "marker" where words.count == 3 && ["tracking", "trace", "delta"].contains(words[2]):
+      return .nothingKept
+    default:
+      return .readAgain
+    }
+  }
+
   /// Commands that went to the analyzer (the app's own, `ours`, or a program's): what each is known to do followed
   /// (traces shown and their calculations, markers on and off, a span set, the app's own SUBTRACT undone), and the
   /// set-up read again before it's relied on when one changed it another way (MEASURE, a menu pressed, a program's
@@ -107,22 +134,10 @@ public final class SetupKeeper: @unchecked Sendable {
     var known: [String] = []
     var unfollowed = false
     for line in changing {
-      let words = line.split(separator: " ").map { $0.lowercased() }
-      switch words.first {
-      case "trace" where words.count == 4 && words[1] == "1" && words[2] == "subtract":
-        if ours { known.append(line) } else { unfollowed = true }
-      case "trace" where words.count == 4 && Int(words[1]) != nil && ["view", "freeze"].contains(words[2]),
-        "calc" where words.count == 3 && Int(words[1]) != nil,
-        "marker" where words.count == 3 && ["on", "off"].contains(words[2]),
-        "sweep" where words.count >= 3,
-        "measure" where words == ["measure", "off"],
-        "trigger" where words == ["trigger", "auto"],
-        "trace" where words == ["trace", "dbm"] || words == ["trace", "reflevel", "auto"]:
-        known.append(line)
-      case "marker" where words.count == 3 && ["tracking", "trace", "delta"].contains(words[2]):
-        continue  // nothing the set-up keeps
-      default:
-        unfollowed = true
+      switch Self.following(line, ours: ours) {
+      case .known: known.append(line)
+      case .nothingKept: continue
+      case .readAgain: unfollowed = true
       }
     }
     // Trace 1 frozen or unfrozen: judged again from the pictures that follow, not from those before.
@@ -157,6 +172,16 @@ public final class SetupKeeper: @unchecked Sendable {
   /// waiting for it up to `wait` seconds; else one captured now. Nil when the analyzer didn't answer.
   @discardableResult
   public func read(pictureSince since: Date = .distantPast, nth: Int = 1, wait: TimeInterval = 3) -> AnalyzerSetup.State? {
+    // Commands followed while it read: what they left is newer than the read, so it reads once more (a set-up then
+    // goes by what they left, not by what was before them).
+    guard let first = readOnce(pictureSince: since, nth: nth, wait: wait) else { return nil }
+    guard first.discarded else { return first.state }
+    return readOnce(pictureSince: Date(), nth: 1, wait: wait)?.state
+  }
+
+  private func readOnce(pictureSince since: Date, nth: Int, wait: TimeInterval) -> (
+    state: AnalyzerSetup.State, discarded: Bool
+  )? {
     let began = (time: Date(), generation: lock.locked { generation })
     guard case .success(let replies) = send(AnalyzerSetup.read), var state = AnalyzerSetup.state(from: replies) else {
       Self.log.notice("setup read: no answer")
@@ -174,11 +199,11 @@ public final class SetupKeeper: @unchecked Sendable {
     {
       state.panel?.subtract = false
     }
-    let changed = lock.locked { () -> Bool in
+    let kept = lock.locked { () -> Bool? in
       // Commands followed while it read: what they left is newer than this read; it's read again before it's relied on.
       guard generation == began.generation else {
         stale = true
-        return false
+        return nil
       }
       // Kept from before where this picture can't tell (a menu over the graph): the waterfall doesn't change by itself.
       if state.waterfall == nil { state.waterfall = current.waterfall }
@@ -192,11 +217,15 @@ public final class SetupKeeper: @unchecked Sendable {
       }
       return current != state
     }
+    guard let changed = kept else {
+      Self.log.notice("setup read: commands came while it read; read again")
+      return (state, true)
+    }
     if changed { onChange?(state) }
     let differences = AnalyzerSetup.differences(state, items: Set(AnalyzerSetup.Item.allCases)).map(\.now)
     Self.log.notice(
       "setup read: \(differences.isEmpty ? "as recommended" : differences.joined(separator: "; "), privacy: .public)")
-    return state
+    return (state, false)
   }
 
   /// What `setUp` did: the items put right (as each was before), those it couldn't, and why it couldn't start.
@@ -225,9 +254,10 @@ public final class SetupKeeper: @unchecked Sendable {
     working.lock()
     defer { working.unlock() }
     let known = state
-    // Nothing known yet: read once all the same (a program's first request, the command line alone).
-    let mayRead = mayRead || known.traces == nil
-    guard var state = mayRead && (fresh || isStale || known.traces == nil) ? read() : known else {
+    // Nothing known yet: read once all the same (a program's first request, the command line alone), but no more: the
+    // waterfall's presses, the span and the read after still wait while a program's session is at work.
+    let readFirst = mayRead || known.traces == nil
+    guard var state = readFirst && (fresh || isStale || known.traces == nil) ? read() : known else {
       return Outcome(failure: "The tinySA didn't answer")
     }
     state = withSessionSpan(state)
@@ -241,6 +271,7 @@ public final class SetupKeeper: @unchecked Sendable {
       if case .failure(let error) = send(["mode input"]) { return failed(error, left: before) }
       Thread.sleep(forTimeInterval: 1)
       guard let after = read(pictureSince: Date(), wait: 4) else {
+        mayHaveChanged()  // the signal generator left (or not): read again before it's relied on
         return Outcome(left: before, failure: "The tinySA didn't answer")
       }
       state = after

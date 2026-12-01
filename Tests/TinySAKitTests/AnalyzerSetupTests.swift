@@ -199,6 +199,21 @@ final class AnalyzerSetupTests: XCTestCase {
     XCTAssertEqual(AnalyzerSetup.assuming(state, after: ["measure off"]).markers, [1])
   }
 
+  func testAProgramsCommandsAreFollowedOnlyInTheFormsKnown() {
+    XCTAssertEqual(SetupKeeper.following("sweep 902000000 928000000", ours: false), .known)
+    XCTAssertEqual(SetupKeeper.following("sweep 902000000 928000000 450", ours: false), .known)
+    // Other forms change the span (or set zero span) in ways not followed: read again.
+    for line in ["sweep cw 915000000", "sweep center 915000000", "sweep span 0", "sweep 902M 928M", "sweep start 902000000"]
+    {
+      XCTAssertEqual(SetupKeeper.following(line, ours: false), .readAgain, line)
+    }
+    XCTAssertEqual(SetupKeeper.following("trace 1 subtract 2", ours: true), .known)
+    XCTAssertEqual(SetupKeeper.following("trace 1 subtract 2", ours: false), .readAgain)
+    XCTAssertEqual(SetupKeeper.following("trace 1 freeze off", ours: false), .known)
+    XCTAssertEqual(SetupKeeper.following("marker 1 tracking", ours: false), .nothingKept)
+    XCTAssertEqual(SetupKeeper.following("measure oip3", ours: false), .readAgain)
+  }
+
   func testWhichCommandsMayChangeTheSetUp() {
     for line in [
       "measure off", "mode input", "trigger normal", "marker 2", "marker 1 off", "pause", "load 1", "calc 2 maxh",

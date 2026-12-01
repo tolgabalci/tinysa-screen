@@ -145,4 +145,24 @@ final class TraceNoteTests: XCTestCase {
     view.layoutSubtreeIfNeeded()
     XCTAssertTrue(view.pressIsTheNotes(at: NSPoint(x: box.frame.midX, y: box.frame.midY)))
   }
+
+  /// A note that changes in place (a shorter one shown over advice, its button gone) keeps where it was the window's for
+  /// a moment: a click meant for the button, a moment late, isn't a touch on the graph.
+  func testANoteThatShrinksKeepsItsOldPlaceForAMoment() throws {
+    let view = ScreenView(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
+    let button = try XCTUnwrap(find(NSButton.self, in: view))
+    let box = try XCTUnwrap(button.superview)
+    view.advise("Trace 1 is frozen on the tinySA", fix: "Make Trace 1 Live", for: 20) {}
+    view.layoutSubtreeIfNeeded()
+    let onButton = box.convert(NSPoint(x: button.frame.midX, y: button.frame.midY), to: view)
+    XCTAssertTrue(view.pressIsTheNotes(at: onButton))
+    let wide = box.frame
+    XCTAssertNil(view.noteGoneFrame)
+    view.flash("Saved")  // a flash comes first: shown in its place, its button gone
+    view.layoutSubtreeIfNeeded()
+    XCTAssertFalse(box.isHidden)
+    XCTAssertTrue(button.isHidden)
+    XCTAssertEqual(view.noteGoneFrame, wide, "where it was, kept as it changed (it never hid)")
+    XCTAssertTrue(view.pressIsTheNotes(at: onButton), "where the button was, a moment after")
+  }
 }

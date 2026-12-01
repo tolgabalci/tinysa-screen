@@ -1721,13 +1721,15 @@ public final class Session {
   // MARK: Jobs
 
   private func runJobs(keypadOpen: Bool = false) throws {
-    let waiting = lock.locked { () -> [Job] in
-      // With a keypad open, other programs' commands go now; the rest stay queued until it closes.
-      let now = jobs.filter { !keypadOpen || $0.job.isConsole }
-      jobs.removeAll { entry in now.contains { $0.id == entry.id } }
-      return now.map(\.job)
-    }
-    for (i, job) in waiting.enumerated() {
+    // Those queued now (with a keypad open, other programs' commands only: the rest wait until it closes), each taken
+    // from the queue only as it starts: one still waiting behind a long one can be taken back (`send`'s time up).
+    let ids = lock.locked { jobs.filter { !keypadOpen || $0.job.isConsole }.map(\.id) }
+    for (i, id) in ids.enumerated() {
+      let next = lock.locked { () -> Job? in
+        guard let at = jobs.firstIndex(where: { $0.id == id }) else { return nil }  // taken back meanwhile
+        return jobs.remove(at: at).job
+      }
+      guard let job = next else { continue }
       do {
         switch job {
         case let .sweep(target, done): done(.success(try changeSweep(target)))
@@ -1737,7 +1739,13 @@ public final class Session {
         }
       } catch {
         job.fail(error is Failure ? "The tinySA didn't answer" : "\(error)")
-        for later in waiting.dropFirst(i + 1) { later.fail("The tinySA didn't answer") }
+        let later = lock.locked { () -> [Job] in
+          let rest = Set(ids.dropFirst(i + 1))
+          let failing = jobs.filter { rest.contains($0.id) }
+          jobs.removeAll { rest.contains($0.id) }
+          return failing.map(\.job)
+        }
+        for job in later { job.fail("The tinySA didn't answer") }
         throw error
       }
     }
