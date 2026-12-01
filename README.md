@@ -368,8 +368,8 @@ What tinySA Screen tells from the tinySA:
   tinySA Screen's peaks pause while its markers show. Many measurements set the analyzer's span and reference level for
   themselves, and turning them off doesn't put those back: choose a band again afterwards.
 - **The signal generator** (MODE › OUTPUT) draws no spectrum and sends no new screen, so the window says why its
-  picture stands still, with **Back to Spectrum Analyzer**. Going back sets the analyzer to its own defaults (a span of
-  0 to 800 or 900 MHz among them), as the tinySA itself does.
+  picture stands still, with **Back to Spectrum Analyzer**, which then sets up the rest as Reset does. Going back sets
+  the analyzer to its own defaults first (a span of 0 to 800 or 900 MHz among them), as the tinySA itself does.
 - **Paused**, or a **trigger** armed (NORMAL or SINGLE): the panel says PAUSED or ARMED, and Reset sets the tinySA
   sweeping again without starting its held traces over. While it's paused, the Waterfall button isn't pressed (the
   tinySA's WATERFALL button is SINGLE SWEEP then).

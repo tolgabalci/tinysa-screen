@@ -278,6 +278,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         self.view.cover = cover
         self.waterfallSeen(waterfall, at: time)
+        if let waterfall { self.setupKeeper.waterfallSeen(waterfall) }
         // The analyzer's own markers count only where the app can turn them off (a tinySA Ultra on USB, a feeder that
         // follows the window's choice or lends the analyzer): elsewhere the Peaks menu would go back and forth. The
         // app's peaks step aside while they show all the same (`markersInTheWay`), on a tinySA Ultra's screen where it
@@ -1767,10 +1768,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     guard output != outputNoteShown else { return }
     outputNoteShown = output
     guard output else { return view.advise(nil) }
+    // Back to the spectrum analyzer the analyzer takes its own defaults (marker 1 on, the waterfall off…): the rest
+    // set up as recommended too.
     view.advise(
-      "The tinySA is a signal generator now (MODE › OUTPUT), so its screen isn't sent: tinySA Screen shows its "
-        + "spectrum analyzer.", fix: "Back to Spectrum Analyzer"
-    ) { [weak self] in self?.setUp([.analyzer], by: .reset) }
+      "The tinySA is a signal generator now (MODE › OUTPUT): tinySA Screen shows only its spectrum analyzer, so the "
+        + "picture stands still.", fix: "Back to Spectrum Analyzer"
+    ) { [weak self] in self?.setUp(Preferences.setupItems.union([.analyzer]), by: .reset) }
   }
 
   /// Trace 1 stopped being live (changed at the analyzer, or by a program): the window's peaks go off, which follow

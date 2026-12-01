@@ -36,6 +36,17 @@ public final class SetupKeeper: @unchecked Sendable {
     lock.locked { stale = true }
   }
 
+  /// The waterfall as a picture of the graph shows it (the window's own pictures, each): kept, so a set-up doesn't
+  /// press it from what it was before (the Waterfall button pressed meanwhile).
+  public func waterfallSeen(_ waterfall: Waterfall) {
+    let changed = lock.locked { () -> AnalyzerSetup.State? in
+      guard current.traces != nil, current.waterfall != waterfall else { return nil }
+      current.waterfall = waterfall
+      return current
+    }
+    if let changed { onChange?(changed) }
+  }
+
   /// The analyzer is gone: nothing is known of it.
   public func forget() {
     let changed = lock.locked { () -> Bool in
@@ -191,7 +202,8 @@ public final class SetupKeeper: @unchecked Sendable {
   /// The `nth` picture drawn at `since` or later: the live screen's, waited for up to `wait` seconds; else one
   /// captured now (the command line alone, no live screen; a paused analyzer), else the latest.
   private func picture(since: Date, nth: Int = 1, wait: TimeInterval) -> Snapshot? {
-    let deadline = Date().addingTimeInterval(wait)
+    // No live screen at all (the command line alone): one captured now, nothing to wait for.
+    let deadline = Date().addingTimeInterval(session.recorder.latestSnapshot() == nil ? 0 : wait)
     var seen: [Date] = []
     while true {
       if let latest = session.recorder.latestSnapshot(), latest.time >= since {

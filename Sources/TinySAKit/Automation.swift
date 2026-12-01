@@ -79,7 +79,8 @@ public final class Automation: @unchecked Sendable {
     guard status.tunable, status.feeder == nil, status.note == nil else { return [] }
     let mine = request.session.flatMap(UUID.init(uuidString:))
     if let holder = sessions.holder, holder.id != mine { return [] }
-    if sessions.keptByPerson { return [] }
+    // The person keeping the analyzer, or recording it: its settings left as they are meanwhile.
+    if sessions.keptByPerson || sessions.personRecordingSince != nil { return [] }
     let ownSettings = mine.map { id in lock.locked { settingUpThemselves.contains(id) } } ?? false
     let items: Set<AnalyzerSetup.Item> =
       request.reset == false || ownSettings ? (needsTraceOne ? AnalyzerSetup.Item.required : []) : setupItems()
