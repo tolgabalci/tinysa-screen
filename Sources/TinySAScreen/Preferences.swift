@@ -37,6 +37,10 @@ enum Preferences {
     static let screenshotPeaks = "screenshotPeaks"
     static let gifPeaks = "gifPeaks"
     static let gifFreshPeaks = "gifFreshPeaks"
+    static let gifSpeed = "gifSpeed"
+    static let gifFramesPerSecond = "gifFramesPerSecond"
+    static let gifHoldSeconds = "gifHoldSeconds"
+    static let gifPeakCount = "gifPeakCount"
     static let saveFolderBookmark = "saveFolderBookmark"
     static let saveFolderPath = "saveFolderPath"
     static let editorWidth = "editorWidth"
@@ -64,7 +68,7 @@ enum Preferences {
 
   /// The settings' defaults: a setting never changed has its default, peaks shown as labels in the window and in GIFs
   /// among them, whatever an earlier version had.
-  static func register() {
+  static func register(in defaults: UserDefaults = Preferences.defaults) {
     var setUp: [String: Any] = [Key.checkSetupAtLaunch: true]
     for item in AnalyzerSetup.Item.allCases { setUp[Key.setup(item)] = true }
     defaults.register(defaults: setUp)
@@ -93,6 +97,8 @@ enum Preferences {
       Key.screenshotPeaks: true,
       Key.gifPeaks: GIFPeaks.labels.rawValue,
       Key.gifFreshPeaks: true,
+      Key.gifSpeed: 1,
+      Key.gifFramesPerSecond: 0,  // every frame
     ])
   }
 
@@ -126,40 +132,6 @@ enum Preferences {
   static var recordLongest: Int {
     min(max(defaults.integer(forKey: Key.recordLongest), 60), Int(FrameRecorder.longestAllowed))
   }
-
-  static var gifShowsDate: Bool { defaults.bool(forKey: Key.gifShowsDate) }
-  static var gifShowsTime: Bool { defaults.bool(forKey: Key.gifShowsTime) }
-  static var gifShowsElapsed: Bool { defaults.bool(forKey: Key.gifShowsElapsed) }
-  static var gifShowsProgress: Bool { defaults.bool(forKey: Key.gifShowsProgress) }
-  static var gifShowsSpeed: Bool { defaults.bool(forKey: Key.gifShowsSpeed) }
-  static var gifScale: Int { defaults.integer(forKey: Key.gifScale) == 1 ? 1 : 2 }
-  static var gifLoops: Bool { defaults.bool(forKey: Key.gifLoops) }
-  /// Seconds the last frame is held, 0 to 10.
-  static var gifPauseAtEnd: Int { min(max(defaults.integer(forKey: Key.gifPauseAtEnd), 0), 10) }
-
-  /// How GIFs look and play, as Settings and the editor last left them: at their own speed, every frame; the peak
-  /// hold drawn over the screen where it was on, unless turned off.
-  static var gifOptions: GIFOptions {
-    GIFOptions(
-      scale: gifScale, showsDate: gifShowsDate, showsTime: gifShowsTime, showsElapsed: gifShowsElapsed,
-      showsProgress: gifShowsProgress, showsSpeed: gifShowsSpeed, loops: gifLoops,
-      pauseAtEnd: TimeInterval(gifPauseAtEnd), peaks: gifPeakLook(gifPeaks))
-  }
-
-  /// New peak capture, as the editor last left it: a GIF's peak hold starts over where the GIF starts (none from
-  /// before it).
-  static var gifFreshPeaks: Bool { defaults.bool(forKey: Key.gifFreshPeaks) }
-
-  /// How a GIF of `clip` holds the peaks unless the editor says otherwise: each level as long as the GIF's choice
-  /// nearest the window's hold when the recording stopped (Settings' when the hold was never on; a minute where that
-  /// was shorter), as many peaks as it finds, New peak capture as the editor last left it.
-  static func gifHold(for clip: Clip) -> GIFHold {
-    let seconds = GIFHold.choice(for: clip.lastHoldSeconds ?? peakWindowSeconds)
-    return GIFHold(seconds: seconds, fresh: gifFreshPeaks, count: peakCount)
-  }
-
-  /// How GIFs show the peak hold where it was on, as the editor last left it.
-  static var gifPeaks: GIFPeaks { GIFPeaks(rawValue: defaults.string(forKey: Key.gifPeaks) ?? "") ?? .labels }
 
   /// The peak hold's look in a GIF shown `peaks` way; nil for none.
   static func gifPeakLook(_ peaks: GIFPeaks) -> PeakLook? {

@@ -71,8 +71,13 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   trim, Resolution, Speed, Frames a second, the peaks shown or not, the strip under the screen there or not), not for
   the peak hold time, New peak capture, Loop, the pause at the end, or a label more or less in a strip that stays.
 - In a wide editor window the choices take two columns, and those that fit share a line (the two resolutions, for one),
-  so there's less to scroll. In a tall one they go under the picture, in columns, so the picture can take the window's
-  width. The groups of choices have more room between them.
+  so there's less to scroll. In a tall one they go under the picture, in three columns or two, spread evenly and
+  centered under it (closer together as the window narrows), so the picture can take the window's width. The groups of
+  choices have more room between them.
+- The editor keeps its choices for the next GIF once you save or copy one: Resolution, Speed, Frames a second, the
+  peaks, their number and hold time, the labels and how it plays; the next editor starts with them, all but the trim,
+  and Stop & Save uses them. Cancel keeps none of the changes made (they were kept as they were made, Speed and Frames
+  a second not at all).
 - Resolution's sizes are **Large** and **Actual** (they were Sharp and Small), in the editor and in Settings, and **Hold
   each level** is **Peak hold time** in both. In the editor, **On the screen** is **Peaks**, its None, Labels and Box on
   a line of their own, and **Under the screen** is **Labels**, with Date and Time on one line.
@@ -84,8 +89,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - After Save (or Copy) in the editor, the toolbar says "Saving…" (or "Copying…") where its **Last recording** link is,
   until the GIF is written: the link opened the GIF before it meanwhile.
 - The editor's **Peak hold time** offers 1 to 5 minutes, a minute apart, or **Entire recording** (it offered 10 seconds
-  to until cleared, as Settings did for the window). It starts at the window's period when you stopped, 1 minute where
-  that was shorter and Entire recording where it was longer, and GIFs that Stop & Save makes hold the same way. Neither
+  to until cleared, as Settings did for the window). Until you choose one, it starts at the window's period when you
+  stopped, 1 minute where that was shorter and Entire recording where it was longer. Neither
   it nor Frames a second has a note under it any more: what Frames a second's said is in its tooltip.
 - Choosing Peak hold again after tinySA Markers no longer holds the markers' readouts as levels:
   the hold took the lower lines of eight markers' readouts (four lines over the graph's top) for the trace while the
@@ -101,7 +106,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   columns.
 - Settings › Peak hold › **24-hour time**: "17:05:32" in the labels, the box, the list, screenshots and
   GIFs, whatever the Mac's clock.
-- The GIF editor's Peaks has **Number of peaks**, Settings' number at first.
+- The GIF editor's Peaks has **Number of peaks**, Settings' number until you save a GIF with another.
 - A **Waterfall** button in the title bar turns the analyzer's waterfall on and off, pressing its own DISPLAY ›
   WATERFALL for you; its tooltip says where that is on the tinySA. It shows whether the waterfall is on from the
   picture. It isn't pressed while the tinySA is paused, when its WATERFALL button is SINGLE SWEEP.

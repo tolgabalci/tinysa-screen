@@ -282,9 +282,13 @@ yellow handles:
   and a progress bar, each one optional.
 - **Playing**: loop or play once, and a pause at the end (3 seconds unless you change it).
 - In a wide window the choices take two columns, and those that fit share a line, so there's less to scroll. In a
-  tall window they go under the picture, in columns, so the picture can take the window's width.
+  tall window they go under the picture, in three columns or two, spread evenly and centered under it, so the picture
+  can take the window's width.
 - **Copy** (⌘C) puts the GIF on the clipboard to paste into a chat or an email; **Save** (Return) writes it, as `tinySA
   <date> at <time>.gif`, to the folder in **Save to**; **Cancel** (Esc) asks before it throws the recording away.
+- Your choices are kept for the next GIF once you save or copy one: the next editor starts with them, all but the trim,
+  and Stop & Save uses them. Cancel keeps none of the changes made. The peak hold time follows the window's until you
+  choose one.
 
 Hold ⌥ while recording and Stop becomes **Stop & Save**, which saves the GIF as it is without the editor (⌥⌘R too). A
 recording stops by itself 5 minutes after Record and opens the editor, and quitting saves a recording that's running

@@ -15,7 +15,8 @@
   /// is lent to …"; without it, as with a tinySA Ultra on USB), _WIDTH its width in points (960), and _NOGIF leaves the
   /// app's GIF out; _STILL adds `still.png`, the app's screenshot (⌘S) of the last frame. TINYSA_SCREEN_SHOWCASE_SPAN
   /// pictures Custom Span (`spanIfAsked`), and TINYSA_SCREEN_SHOWCASE_TOOLBAR checks the title bar at every width
-  /// (`AppDelegate.toolbarSweep`). The windows are drawn without ever being shown: no window comes up on the screen, nor
+  /// (`AppDelegate.toolbarSweep`). TINYSA_SCREEN_SHOWCASE_EDITOR_SIZES pictures the editor once at each content size
+  /// it lists instead of playing it. The windows are drawn without ever being shown: no window comes up on the screen, nor
   /// an icon in the Dock.
   @MainActor
   enum Showcase {
@@ -283,6 +284,27 @@
       let editor = EditorWindow(model: model, note: nil) { _ in exit(0) }
       editor.show(over: parent)
       EditorDemo.drawInFront(editor.window)
+      // The editor at given content sizes instead (TINYSA_SCREEN_SHOWCASE_EDITOR_SIZES="1036x1037,860x1100"): pictured
+      // once at each, a moment after it's laid out, as `size-WxH.png`; then the app quits.
+      if let sizes = environment["TINYSA_SCREEN_SHOWCASE_EDITOR_SIZES"] {
+        let wanted = sizes.split(separator: ",").compactMap { size -> NSSize? in
+          let parts = size.split(separator: "x").compactMap { Double($0) }
+          return parts.count == 2 ? NSSize(width: parts[0], height: parts[1]) : nil
+        }
+        func pose(_ index: Int) {
+          guard index < wanted.count else { exit(0) }
+          editor.window.setContentSize(wanted[index])
+          DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            let name = "size-\(Int(wanted[index].width))x\(Int(wanted[index].height)).png"
+            save(picture(of: editor.window), pictures.appendingPathComponent(name))
+            print("Pictured the editor at \(editor.window.contentLayoutRect.size): \(name)")
+            pose(index + 1)
+          }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { pose(0) }
+        app.run()
+        return true
+      }
       var n = 0
       var firstPicture: Date?
       // Drawn on the main thread, written off it, in order, so that what's played and dragged goes on at its own pace

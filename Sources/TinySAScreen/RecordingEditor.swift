@@ -18,16 +18,6 @@ struct RecordingEditor: View {
   let note: String?
   let done: (Action?) -> Void
 
-  @AppStorage(Preferences.Key.gifShowsDate) private var showsDate = true
-  @AppStorage(Preferences.Key.gifShowsTime) private var showsTime = true
-  @AppStorage(Preferences.Key.gifShowsElapsed) private var showsElapsed = true
-  @AppStorage(Preferences.Key.gifShowsProgress) private var showsProgress = true
-  @AppStorage(Preferences.Key.gifShowsSpeed) private var showsSpeed = true
-  @AppStorage(Preferences.Key.gifScale) private var scale = 2
-  @AppStorage(Preferences.Key.gifLoops) private var loops = true
-  @AppStorage(Preferences.Key.gifPauseAtEnd) private var pauseAtEnd = 3
-  @AppStorage(Preferences.Key.gifPeaks) private var gifPeaks = GIFPeaks.labels.rawValue
-  @AppStorage(Preferences.Key.gifFreshPeaks) private var freshPeaks = true
   @StateObject private var stills = StillCache()
   @StateObject private var estimate = SizeEstimate()
   @FocusState private var typingFolder: Bool
@@ -53,15 +43,11 @@ struct RecordingEditor: View {
     (model.clip.frames.last?.width ?? 480, model.clip.frames.last?.height ?? 320)
   }
 
-  /// How the GIF is made: Settings' choices (which the editor changes) and this GIF's speed.
-  private var options: GIFOptions {
-    GIFOptions(
-      scale: scale, showsDate: showsDate, showsTime: showsTime, showsElapsed: showsElapsed,
-      showsProgress: showsProgress, showsSpeed: showsSpeed, loops: loops,
-      pauseAtEnd: TimeInterval(min(max(pauseAtEnd, 0), 10)), speed: model.speed,
-      framesPerSecond: model.effectiveFramesPerSecond,
-      peaks: model.clip.hasPeaks ? Preferences.gifPeakLook(GIFPeaks(rawValue: gifPeaks) ?? .labels) : nil)
-  }
+  /// How the GIF is made: the editor's choices (`GIFChoices`), kept for the next GIF once this one is saved or copied.
+  private var options: GIFOptions { model.choices.options(hasPeaks: model.clip.hasPeaks) }
+
+  /// The GIF's peaks shown at all: the recording has them, and None isn't chosen.
+  private var peaksShown: Bool { model.clip.hasPeaks && model.choices.peaks != .none }
 
   /// The strip's rows under the screen, at the screen's own size.
   private var captionRows: Int { options.hasCaption ? 16 : 0 }
@@ -132,8 +118,6 @@ struct RecordingEditor: View {
     )
     .background(KeyCatcher(model: model))
     .task(id: estimateKey) {
-      var options = options
-      options.scale = scale
       estimate.update(model.clip, trim: model.trim, options: options, hold: model.hold)
     }
     .task(id: holdKey) { model.makeHeldPeaks(wanted: options.peaks != nil) }
@@ -372,15 +356,16 @@ struct RecordingEditor: View {
   }
 
   /// The choices under the picture, where the window is tall: in three columns where they fit (Resolution, Speed and
-  /// Frames a second; the peaks; the labels and playing), else two.
+  /// Frames a second; the peaks; the labels and playing), else two; spread evenly and centered under the picture,
+  /// coming closer together as the window narrows (`EvenColumns`).
   private var below: some View {
     ViewThatFits(in: .horizontal) {
-      HStack(alignment: .top, spacing: 20) {
+      EvenColumns {
         column { making }
         column { peaks }
         column { labelsAndPlaying }
       }
-      HStack(alignment: .top, spacing: 20) {
+      EvenColumns {
         column { making }
         column {
           peaks
@@ -414,7 +399,7 @@ struct RecordingEditor: View {
       Text("Plays in \(TimeText.duration(options.playingTime(of: model.trim.duration)))")
         .font(.callout)
         .foregroundStyle(.secondary)
-      Toggle("Show speed (\(Int(max(model.speed, 2)))×)", isOn: $showsSpeed)
+      Toggle("Show speed (\(Int(max(model.speed, 2)))×)", isOn: $model.choices.showsSpeed)
         .help(
           "Shows the speed on the GIF when it plays faster than real time. It appears left of the date, or in the "
             + "screen's top right corner when no labels are under the screen.")
@@ -446,7 +431,7 @@ struct RecordingEditor: View {
   }
 
   private var resolution: some View {
-    Picker("Resolution", selection: $scale) {
+    Picker("Resolution", selection: $model.choices.scale) {
       Text(size(2)).tag(2)
       Text(size(1)).tag(1)
     }
@@ -459,8 +444,8 @@ struct RecordingEditor: View {
   /// The peaks over the screen, and how long the GIF holds each level.
   @ViewBuilder private var peaks: some View {
     group("Peaks") {
-      Picker("Peaks", selection: $gifPeaks) {
-        ForEach(GIFPeaks.allCases) { peaks in Text(peaks.name).tag(peaks.rawValue) }
+      Picker("Peaks", selection: $model.choices.peaks) {
+        ForEach(GIFPeaks.allCases) { peaks in Text(peaks.name).tag(peaks) }
       }
       .pickerStyle(.segmented)
       .labelsHidden()
@@ -470,8 +455,8 @@ struct RecordingEditor: View {
           ? "Shows the peak hold wherever it was on during the recording. Labels puts a label beside each peak, and "
             + "Box lists the peaks in a box."
           : "Peak hold was off during this recording.")
-      Toggle("New peak capture at the start", isOn: $freshPeaks)
-        .disabled(!model.clip.hasPeaks || gifPeaks == GIFPeaks.none.rawValue)
+      Toggle("New peak capture at the start", isOn: $model.choices.freshPeaks)
+        .disabled(!peaksShown)
         .help(
           "Clears the peaks where the GIF starts, as Clear Peaks would. When off, the GIF keeps the peaks held before "
             + "it.")
@@ -479,10 +464,10 @@ struct RecordingEditor: View {
         Text("Number of peaks: \(model.peakCount)")
           .monospacedDigit()
       }
-      .disabled(!model.clip.hasPeaks || gifPeaks == GIFPeaks.none.rawValue)
+      .disabled(!peaksShown)
       .help(
-        "Sets how many of the highest peaks the GIF labels, up to \(PeakHold.mostPeaks). It starts at the number set "
-          + "in Settings.")
+        "Sets how many of the highest peaks the GIF labels, up to \(PeakHold.mostPeaks). It starts at the last saved "
+          + "GIF's number.")
       .accessibilityValue("\(model.peakCount) peaks")
     }
     group("Peak hold time") {
@@ -499,19 +484,20 @@ struct RecordingEditor: View {
           .frame(width: 100, alignment: .trailing)  // "Entire recording" is 97 points
       }
     }
-    .disabled(!model.clip.hasPeaks || gifPeaks == GIFPeaks.none.rawValue)
+    .disabled(!peaksShown)
     .help(
       "Sets how long the GIF holds each peak level, in recording time, from 1 to 5 minutes or the entire "
-        + "recording. It starts at the window's Peak hold time, rounded up, and applies to the whole GIF.")
+        + "recording. It applies to the whole GIF. It starts at the time chosen for the last saved GIF, or else at the "
+        + "window's Peak hold time, rounded up.")
   }
 
   /// The labels in the strip under the screen, and how the GIF plays.
   @ViewBuilder private var labelsAndPlaying: some View {
     group("Labels") {
       HStack(spacing: 16) {
-        Toggle("Date", isOn: $showsDate)
+        Toggle("Date", isOn: $model.choices.showsDate)
           .help("Shows the day and date at the right, under the screen")
-        Toggle("Time", isOn: $showsTime)
+        Toggle("Time", isOn: $model.choices.showsTime)
           .help("Shows the time of day to the second, ticking as the GIF plays")
       }
       ViewThatFits(in: .horizontal) {
@@ -540,27 +526,27 @@ struct RecordingEditor: View {
   }
 
   private var elapsed: some View {
-    Toggle("Elapsed and total time", isOn: $showsElapsed)
+    Toggle("Elapsed and total time", isOn: $model.choices.showsElapsed)
       .help("Shows the elapsed and total time at the left, under the screen (0:10 / 2:30)")
   }
 
   private var progress: some View {
-    Toggle("Progress bar", isOn: $showsProgress)
+    Toggle("Progress bar", isOn: $model.choices.showsProgress)
       .help("Shows a bar at the left, under the screen. It fills second by second as the GIF plays, with the time in it.")
   }
 
   private var loop: some View {
-    Toggle("Loop", isOn: $loops)
+    Toggle("Loop", isOn: $model.choices.loops)
       .help("Plays the GIF over and over. When this is off, it plays once and stops on the last frame.")
   }
 
   private var pause: some View {
-    Stepper(value: $pauseAtEnd, in: 0...10) {
-      Text("Pause at the end: \(pauseAtEnd == 0 ? "none" : "\(pauseAtEnd) s")")
+    Stepper(value: $model.choices.pauseAtEnd, in: 0...10) {
+      Text("Pause at the end: \(model.choices.pauseAtEnd == 0 ? "none" : "\(model.choices.pauseAtEnd) s")")
         .monospacedDigit()
     }
     .help("Holds the last frame this long. At 2 seconds or more, END OF RECORDING appears under the screen.")
-    .accessibilityValue(pauseAtEnd == 0 ? "None" : "\(pauseAtEnd) seconds")
+    .accessibilityValue(model.choices.pauseAtEnd == 0 ? "None" : "\(model.choices.pauseAtEnd) seconds")
   }
 
   private func group<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
@@ -701,7 +687,7 @@ struct RecordingEditor: View {
   }
 
   /// New peak capture asked for, where there's a peak hold to capture.
-  private var freshWanted: Bool { freshPeaks && options.peaks != nil }
+  private var freshWanted: Bool { model.choices.freshPeaks && options.peaks != nil }
 
   /// The picture's hold made again when the GIF's start (for New peak capture), the period or the choices change.
   private var holdKey: String {
@@ -788,7 +774,7 @@ final class EditorWindow: NSObject, NSWindowDelegate {
   /// picture's size then.
   static func size(for clip: Clip, room: NSSize, displayScale: CGFloat) -> (NSSize, CGSize) {
     let width = CGFloat(clip.frames.last?.width ?? 480)
-    let caption = Preferences.gifOptions.hasCaption ? 16 : 0
+    let caption = GIFChoices.kept().hasCaption ? 16 : 0
     let rows = CGFloat((clip.frames.last?.height ?? 320) + caption)
     let around = RecordingEditor.aroundPicture
     let scales: [CGFloat] = displayScale >= 2 ? [2, 1.5, 1] : [2, 1]
@@ -1109,17 +1095,24 @@ final class TrimModel: ObservableObject {
   /// the window opens without the room neither takes.
   var pictureArea = (CGSize.zero, CGSize.zero)
   var sideHeight: CGFloat = 0
-  /// How long the GIF's peak hold keeps each level, in seconds (0: the entire recording): the GIF's choice nearest the
-  /// window's period when the recording stopped (`GIFHold.choice`), unless changed here; this GIF's own, one period all
+  /// The GIF's choices, all but its ends: as the last GIF saved or copied from the editor left them, kept again
+  /// (`GIFChoices.keep`) once this one is; Cancel keeps none.
+  @Published var choices = GIFChoices.kept()
+  /// How long the GIF's peak hold keeps each level, in seconds (0: the entire recording): the one chosen, here or for
+  /// the last GIF saved, else the choice nearest the window's period when the recording stopped; one period all
   /// through.
-  @Published var holdSeconds: Int
-  /// How many of the highest peaks the GIF labels: Settings' number, unless changed here.
-  @Published var peakCount = Preferences.peakCount
-
-  /// How the GIF holds the peaks: this period, New peak capture as the editor last left it.
-  var hold: GIFHold {
-    GIFHold(seconds: holdSeconds, fresh: Preferences.gifFreshPeaks, count: peakCount)
+  var holdSeconds: Int {
+    get { choices.holdSeconds(for: clip) }
+    set { choices.holdSeconds = newValue }
   }
+  /// How many of the highest peaks the GIF labels.
+  var peakCount: Int {
+    get { choices.peakCount }
+    set { choices.peakCount = newValue }
+  }
+
+  /// How the GIF holds the peaks.
+  var hold: GIFHold { choices.hold(for: clip) }
 
   /// The recording with its peak hold made again as the GIF will have it, for the picture: made in the background a
   /// moment after the period, the choice or (for New peak capture) the start stops changing; nil until then, or
@@ -1162,15 +1155,20 @@ final class TrimModel: ObservableObject {
     DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.2, execute: work)
   }
 
-  /// How fast the GIF plays (1 to 20 times), and its frames a second at most when faster (1 to 10; nil, every frame):
-  /// this GIF's own.
-  @Published var speed: Double = 1
-  @Published var framesPerSecond: Int?
+  /// How fast the GIF plays (1 to 20 times), and its frames a second at most when faster (1 to 10; nil, every frame).
+  var speed: Double {
+    get { choices.speed }
+    set { choices.speed = newValue }
+  }
+  var framesPerSecond: Int? {
+    get { choices.framesPerSecond }
+    set { choices.framesPerSecond = newValue }
+  }
   /// Playing reached the GIF's end and holds there for its pause, as the GIF does.
   @Published private(set) var pausing = false
 
   /// Frames a second: every frame at the GIF's own speed.
-  var effectiveFramesPerSecond: Int? { speed > 1 ? framesPerSecond : nil }
+  var effectiveFramesPerSecond: Int? { choices.effectiveFramesPerSecond }
 
   /// The moment the picture shows: while playing, the GIF's own moment then (fewer when it plays faster with fewer
   /// frames a second); else the playhead.
@@ -1192,7 +1190,6 @@ final class TrimModel: ObservableObject {
     self.clip = clip
     self.began = began
     self.trim = trim
-    holdSeconds = GIFHold.choice(for: clip.lastHoldSeconds ?? Preferences.peakWindowSeconds)
     playhead = trim.start
     let place = saveFolder.place()
     let shown = place.missing != nil ? saveFolder.path.map { URL(fileURLWithPath: $0) } ?? place.url : place.url
@@ -1338,9 +1335,9 @@ final class TrimModel: ObservableObject {
     }
     playhead = trim.end
     let held = moment.timeIntervalSince(trim.end) / speed
-    if held < TimeInterval(Preferences.gifPauseAtEnd) {
+    if held < TimeInterval(choices.pauseAtEnd) {
       if !pausing { pausing = true }
-    } else if Preferences.gifLoops {
+    } else if choices.loops {
       pausing = false
       self.played = (trim.start, Date())
       playhead = trim.start
@@ -1605,5 +1602,47 @@ final class SizeEstimate: ObservableObject {
   func cancel() {
     current?.stop()
     current = nil
+  }
+}
+
+/// Columns side by side, spread evenly and centered: the width left over shared alike between them and either side,
+/// each gap between two at least `narrowest` and at most `widest` (the rest either side). As the room narrows they
+/// come closer together; at `narrowest` they need all of it, the most they take where they must fit (`ViewThatFits`).
+struct EvenColumns: Layout {
+  var narrowest: CGFloat = 20
+  var widest: CGFloat = 72
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+    let least = Self.least(sizes, narrowest: narrowest)
+    return CGSize(width: max(proposal.width ?? least, least), height: sizes.map(\.height).max() ?? 0)
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+    let places = Self.places(sizes.map(\.width), in: bounds.width, narrowest: narrowest, widest: widest)
+    for (index, subview) in subviews.enumerated() {
+      subview.place(
+        at: CGPoint(x: bounds.minX + places[index], y: bounds.minY), anchor: .topLeading,
+        proposal: ProposedViewSize(sizes[index]))
+    }
+  }
+
+  /// The least width the columns take: side by side, `narrowest` apart.
+  static func least(_ sizes: [CGSize], narrowest: CGFloat) -> CGFloat {
+    sizes.reduce(0) { $0 + $1.width } + narrowest * CGFloat(max(sizes.count - 1, 0))
+  }
+
+  /// Where each column of `widths` begins, from the left of `room`: the room left over shared alike between the
+  /// columns and either side, a gap between two `narrowest` to `widest`, the whole centered.
+  static func places(_ widths: [CGFloat], in room: CGFloat, narrowest: CGFloat, widest: CGFloat) -> [CGFloat] {
+    guard !widths.isEmpty else { return [] }
+    let content = widths.reduce(0, +)
+    let gap = min(max((room - content) / CGFloat(widths.count + 1), narrowest), widest)
+    var x = (room - content - gap * CGFloat(widths.count - 1)) / 2
+    return widths.map { width in
+      defer { x += width + gap }
+      return x
+    }
   }
 }

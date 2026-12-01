@@ -127,8 +127,11 @@ final class GIFController {
       ?? (reachedLimit
         ? "Recording stopped at \(TimeText.duration(longest)), the limit set in Settings › Recording." : nil)
     if andSave || window == nil {
-      let hold = Preferences.gifHold(for: clip)
-      save(clip, trim: trim, options: options(), hold: hold, note: note.map { $0 + " " } ?? "")
+      // As the editor would start it: the choices the last GIF saved or copied from it kept.
+      let choices = GIFChoices.kept()
+      save(
+        clip, trim: trim, options: choices.options(hasPeaks: clip.hasPeaks), hold: choices.hold(for: clip),
+        note: note.map { $0 + " " } ?? "")
     } else {
       edit(clip, began: began, trim: trim, note: note)
     }
@@ -156,8 +159,9 @@ final class GIFController {
     editor.close()
     window?.makeKeyAndOrderFront(nil)
     onChange?()
-    guard let action else { return }
-    let options = options(speed: model.speed, framesPerSecond: model.effectiveFramesPerSecond)
+    guard let action else { return }  // Cancel, or Delete: the choices made here aren't kept
+    model.choices.keep()  // for the next GIF, the part it keeps aside
+    let options = model.choices.options(hasPeaks: model.clip.hasPeaks)
     let hold = model.hold
     switch action {
     case .save: save(model.clip, trim: model.trim, options: options, hold: hold, note: keepFolder(model))
@@ -187,15 +191,6 @@ final class GIFController {
   #endif
 
   // MARK: Making GIFs
-
-  /// How GIFs look and play: Settings' (and the editor's last), at their own speed and every frame unless the editor
-  /// says otherwise.
-  private func options(speed: Double = 1, framesPerSecond: Int? = nil) -> GIFOptions {
-    var options = Preferences.gifOptions
-    options.speed = speed
-    options.framesPerSecond = framesPerSecond
-    return options
-  }
 
   /// The GIF's comment: where the picture came from, and when.
   private func comment(_ clip: Clip) -> String {
