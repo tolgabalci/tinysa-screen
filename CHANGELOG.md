@@ -99,7 +99,20 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - The GIF editor's Peaks has **Number of peaks**, Settings' number at first.
 - A **Waterfall** button in the title bar turns the analyzer's waterfall on and off, pressing its own DISPLAY ›
   WATERFALL for you; its tooltip says where that is on the tinySA. It shows whether the waterfall is on from the
-  picture.
+  picture. It isn't pressed while the tinySA is paused, when its WATERFALL button is SINGLE SWEEP.
+- **Trace 1** to **Trace 4** in the title bar (and View › Traces) show and set each of the analyzer's traces: off,
+  live, or as its TRACE › CALC has them (Max Hold, Max Decay, Min Hold, the averages, Quasi-Peak), read from the
+  analyzer as a menu opens. Trace 2's menu marks Max Decay as recommended.
+- Trace 1 is tinySA Screen's: its peaks follow it live, so it's made live whenever the tinySA is found. Changed at the
+  analyzer, the peaks go off with a note and **Make Trace 1 Live**, and come back when it's live again; choosing peaks
+  while it isn't asks to make it live.
+- **Reset** in the title bar sets the tinySA up as recommended, only what differs: Trace 2 in Max Decay, Traces 3 and
+  4 off, the waterfall on, no MEASURE, no markers, sweeping (not paused, TRIGGER on AUTO), the spectrum analyzer, levels
+  in dBm. Settings › Recommended Setup chooses which. The first time the tinySA is found each launch, what differs is
+  listed and set up if you choose Set Up (or not asked again).
+- A measurement running on the tinySA (MEASURE), told from its screen's left panel, no longer switches Peaks to The
+  tinySA's Own Markers: the window says so, with **Turn MEASURE Off**. With the tinySA a signal generator, the window
+  says why its picture stands still, with **Back to Spectrum Analyzer**.
 - Band › Edit Band List: a band just added has its name selected, ready to type over, and a name typed is kept when you
   click or tab away (it was kept only with Return).
 - The analyzer's TRACE menu, its buttons in the traces' colours, is seen as a menu like the others: the peak hold took
@@ -107,6 +120,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ### For programs and scripts
 
+- Screenshots, recordings, peaks and levels set the tinySA up as recommended first (what Settings › Recommended Setup
+  checks, only what differs), unless they say `--no-reset` (MCP: `"reset": false`) or their session changed the
+  analyzer's settings itself; peaks and levels always get Trace 1 live. The reply's `setUp` lists what was set.
 - `tinysa-screen mcp` is an MCP server for AI agents: status, screenshots, the span, peaks, recordings, sweeps, and
   (when allowed) console commands and a hold, each through the app, the person first. A change waits 30 s at most
   while the person keeps the analyzer, then fails (`held`); a hold is let go at once when the person asks for the

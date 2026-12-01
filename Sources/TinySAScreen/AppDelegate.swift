@@ -1754,6 +1754,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func setupChanged() {
     traces.refresh()
     followTraceOne()
+    followOutputMode()
+  }
+
+  /// The note saying the analyzer is the signal generator is up.
+  private var outputNoteShown = false
+
+  /// The analyzer switched to the signal generator (MODE › OUTPUT): it draws no spectrum and sends no new screen, so
+  /// the window says why its picture stands still, with a way back, for as long as it is.
+  private func followOutputMode() {
+    let output = traces.available && setupKeeper.state.output == true
+    guard output != outputNoteShown else { return }
+    outputNoteShown = output
+    guard output else { return view.advise(nil) }
+    view.advise(
+      "The tinySA is a signal generator now (MODE › OUTPUT), so its screen isn't sent: tinySA Screen shows its "
+        + "spectrum analyzer.", fix: "Back to Spectrum Analyzer"
+    ) { [weak self] in self?.setUp([.analyzer], by: .reset) }
   }
 
   /// Trace 1 stopped being live (changed at the analyzer, or by a program): the window's peaks go off, which follow

@@ -137,7 +137,9 @@ by hand, since it switches the analyzer's live screen off as it quits.
 | View › Keep the tinySA to Myself | | Programs' changes to the analyzer wait until you turn it off; what only looks at it goes on |
 | View › Pointer | ⌘L | A red dot follows the mouse over the picture ([Presenting](#presenting)) |
 | View › Pen | ⌘D | Draw on the picture; strokes fade after a few seconds |
+| Reset (title bar) | | Sets the tinySA up as recommended: what Settings › Recommended Setup checks, only what differs ([The tinySA's setup](#the-tinysas-setup)) |
 | Waterfall (title bar) | | The analyzer's waterfall on or off: on the tinySA, DISPLAY › WATERFALL ([The waterfall](#the-waterfall)) |
+| Trace 1 to Trace 4 (title bar), View › Traces | | Each of the analyzer's traces off, live, or held, decaying or averaged (TRACE › CALC); Trace 1 stays live |
 | View › Peak Hold | ⌥⌘P | The peak hold over the picture ([Peak hold](#peak-hold)) |
 | View › Clear Peak Hold | ⌥⌘⌫ | Starts the peak hold over (also Clear Peaks, beside Peaks in the title bar) |
 | View › Hold Peaks For | | How long the peak hold keeps each level: 10 seconds to 24 hours (a minute unless you change it), or until cleared |
@@ -146,7 +148,7 @@ by hand, since it switches the analyzer's live screen off as it quits.
 | Band › Custom Span… | | Any span, picked on a chart of the bands in the analyzer's range |
 | Band › Edit Band List… | | Your own bands, in your order, with lines between groups |
 | Window › Float on Top | | Keeps the window above other apps' windows |
-| tinySA Screen › Settings… | ⌘, | Recording, GIFs, the peak hold, the band list, clicks and the pen |
+| tinySA Screen › Settings… | ⌘, | Recording, GIFs, the peak hold, the recommended setup, the band list, clicks and the pen |
 
 ## Peak hold
 
@@ -320,6 +322,66 @@ size (small, big, biggest), then off. Its tooltip says so too. The button turns 
 on through the sizes to turn it off, and shows whether it's on from the picture. It works over USB with a tinySA Ultra,
 and not while a program holds the analyzer.
 
+## The tinySA's setup
+
+A tinySA has many settings that change what its screen shows, and some of them stop tinySA Screen's peaks from
+working: a trace held or turned off, a measurement running, the analyzer paused or switched to its signal generator.
+tinySA Screen looks after the ones it depends on, and puts the rest the way it recommends when you ask.
+
+**Trace 1 is tinySA Screen's.** Its peaks follow Trace 1, the yellow, as each sweep draws it, and programs' levels
+(`data 2`) read it, so it's kept live: on, its calculation off (TRACE › CALC › OFF), not frozen. Whenever the tinySA is
+found (the app opening, the analyzer plugged in) Trace 1 is made live without asking, and the window says so when it
+wasn't. If it's changed at the analyzer afterwards, tinySA Screen's peaks go off with a note and a **Make Trace 1
+Live** button, and the Trace 1 button shows a warning. Choosing peaks while it isn't live asks to make it live; when it's
+live again, the peaks come back by themselves.
+
+**Trace 1** to **Trace 4** in the title bar (and View › Traces) show each trace's mode, read from the analyzer as the
+menu opens, and change it: **Off**, **Live**, **Max Hold**, **Max Decay**, **Min Hold**, **Average of 4**, **Average of
+16**, **Average** and **Quasi-Peak**, as the analyzer's TRACE › CALC menu has them. A hold chosen again starts over.
+Trace 1's menu shows its mode without changing it. Trace 2's marks **Max Decay (Recommended)**: the green holds each peak
+for a moment, then lets it fade, so recent signals stay in sight beside the live trace. Traces 3 and 4 are yours (Trace 3
+holds The tinySA's Own Markers' peaks while Peaks has them). Each tooltip says where the setting is on the tinySA.
+
+**Reset** in the title bar (also first in each Trace menu and in View › Traces) sets the tinySA up as recommended,
+changing only what differs, and says what it changed. Settings › **Recommended Setup** chooses what it sets:
+
+| Setting | Recommended | On the tinySA |
+| --- | --- | --- |
+| Trace 1 | Live, always | TRACE › TRACE 1 › ENABLE, CALC › OFF |
+| Trace 2 | Max Decay | TRACE › TRACE 2 › CALC › MAX DECAY |
+| Traces 3 and 4 | Off, their calculation off | TRACE › TRACE 3 (4) |
+| Waterfall | On | DISPLAY › WATERFALL |
+| MEASURE | Off | MEASURE › OFF |
+| Markers | Off (but for Peaks › The tinySA's Own Markers) | MARKER |
+| Sweeping | Not paused, TRIGGER on AUTO | PAUSE; TRIGGER |
+| Mode | Spectrum analyzer, not signal generator | MODE |
+| Levels | dBm | LEVEL › UNIT |
+
+The first time the tinySA is found each launch, tinySA Screen compares it with the checked items and, if any differ,
+lists them and asks whether to set them up. **Don't ask when tinySA Screen opens** stops the question (Settings turns it
+back on).
+
+What tinySA Screen tells from the tinySA:
+
+- **MEASURE** is read from the screen's left panel, which names the measurement running (OIP3, CP, SNR, PASS…). Its
+  markers don't switch Peaks to The tinySA's Own Markers: the window says MEASURE is on, with **Turn MEASURE Off**, and
+  tinySA Screen's peaks pause while its markers show. Many measurements set the analyzer's span and reference level for
+  themselves, and turning them off doesn't put those back: choose a band again afterwards.
+- **The signal generator** (MODE › OUTPUT) draws no spectrum and sends no new screen, so the window says why its
+  picture stands still, with **Back to Spectrum Analyzer**. Going back sets the analyzer to its own defaults (a span of
+  0 to 800 or 900 MHz among them), as the tinySA itself does.
+- **Paused**, or a **trigger** armed (NORMAL or SINGLE): the panel says PAUSED or ARMED, and Reset sets the tinySA
+  sweeping again without starting its held traces over. While it's paused, the Waterfall button isn't pressed (the
+  tinySA's WATERFALL button is SINGLE SWEEP then).
+
+Some settings can't be read from the console or the screen: a frozen trace (Reset unfreezes Trace 1 every time),
+TRACE › NORMALIZE, DISPLAY › LOCK DISPLAY and ROTATE DISPLAY. If the picture still looks wrong, the tinySA's own
+PRESET › LOAD DEFAULTS sets everything back (it replaces its startup preset too).
+
+Programs get the same setup: a screenshot, a recording, peaks or levels from the command line or MCP first sets up
+what differs, unless they say `--no-reset` (MCP: `"reset": false`). A program's session that changes the analyzer's
+settings itself (`send`) keeps them. Peaks and levels always get Trace 1 live. The reply's `setUp` lists what was set.
+
 ## Bands
 
 The **Band** menu, in the title bar and the menu bar, sets the analyzer to sweep a band in one click: FM radio,
@@ -459,6 +521,8 @@ peak hold and the GIFs.
 | "The tinySA is in use by another program" | Quit that program (another viewer, a terminal, NanoVNA-Saver or QtTinySA), or have it [borrow](docs/INTEGRATION.md#borrowing) the analyzer. |
 | "The tinySA doesn't answer over USB." | Switch the analyzer off and on. Firmware before v1.4-223 could leave its console unable to answer after hours of use; [update it](#updating-the-firmware). |
 | The analyzer's own screen froze after tinySA Screen crashed | Open tinySA Screen again (it turns the analyzer's live screen off as it connects), or switch the analyzer off and on. |
+| The peaks went off, and Trace 1 shows a warning | Trace 1 isn't live on the tinySA: **Make Trace 1 Live** (the note, or Trace 1's menu), or choose Peaks again. [The tinySA's setup](#the-tinysas-setup) |
+| The picture stands still | The tinySA is paused, waiting for a trigger, or a signal generator: **Reset** sets it sweeping as a spectrum analyzer. |
 | The peaks all went at once | The hold starts over when the span changes, on Clear Peaks, or when its period changes. The app logs why: `/usr/bin/log show --predicate 'subsystem == "io.github.tolgabalci.tinysa-screen"' --last 1h` (the full path, since zsh has a `log` command of its own). |
 | macOS says the app "can't be opened" | Only versions before 1.1.0, which weren't notarized: right-click › Open the first time, or System Settings › Privacy & Security › Open Anyway. |
 

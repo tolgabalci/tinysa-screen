@@ -27,11 +27,11 @@ do is the person's choice, made when adding it:
 | Tool | What it does | What it gives back |
 | --- | --- | --- |
 | `status` | what tinySA Screen sees: its window open or not, the analyzer, the span as last known, who holds the analyzer, programs waiting, the person keeping it or recording | the status, and a line of text |
-| `screenshot` `{peaks?, scale?}` | the screen now as a PNG, tinySA Screen's peaks labeled on it unless `peaks` is false; twice the screen's size unless `scale` is 1 | the image, its `file`, `t0`, `source`, `span` |
+| `screenshot` `{peaks?, scale?, reset?}` | the screen now as a PNG, tinySA Screen's peaks labeled on it unless `peaks` is false; twice the screen's size unless `scale` is 1 | the image, its `file`, `t0`, `source`, `span` |
 | `get_span` | the span the analyzer sweeps | `start` and `stop` in hertz, `points`, `source` |
 | `set_span` `{start, stop}` | sets the span | `sweep` (after) and `previousSweep` |
-| `peaks` `{seconds?, count?, above_dbm?, image?}` | the highest peaks held over some seconds (10 unless told, up to 600) | `peaks` (frequency, level), `resolution`, `sweep`, `from`, `unread`, `labels`; a PNG with them labeled if `image` |
-| `record` `{seconds, speed?, fps?, min_playing?, peaks?, caption?, caption_purpose?}` | records a GIF for 1 to 300 seconds | the reply, a still of its last frame, a link to the GIF file; progress while it records |
+| `peaks` `{seconds?, count?, above_dbm?, image?, reset?}` | the highest peaks held over some seconds (10 unless told, up to 600) | `peaks` (frequency, level), `resolution`, `sweep`, `from`, `unread`, `labels`; a PNG with them labeled if `image` |
+| `record` `{seconds, speed?, fps?, min_playing?, peaks?, caption?, caption_purpose?, reset?}` | records a GIF for 1 to 300 seconds | the reply, a still of its last frame, a link to the GIF file; progress while it records |
 | `record_start` `{id?, …}` | starts a recording, until `record_stop` (or the session's end, which saves it) | `id`, `file`, `t0` |
 | `record_stop` `{id, keyframes?}` | stops it and makes the GIF | as `record`, with up to 4 stills from along it |
 | `capture_last` `{seconds?}` | a GIF of the seconds the window kept (all of them, or the last ones asked) | as `record` |
@@ -39,7 +39,7 @@ do is the person's choice, made when adding it:
 | `set_purpose` `{text}` | what the session is doing, shown in the window (and in a GIF's caption with `caption_purpose`) | |
 | `mark` `{text}` | notes the moment in the session's recordings running now | |
 | `escape` | closes a keypad or a menu open on the analyzer (a keypad makes it refuse commands) | `note` |
-| `read_sweeps` `{sweeps?, levels?}` | 1 to 20 sweeps' levels (`data 2`, the live trace), read between the analyzer's sweeps | `start`, `stop`, `points`, `sweeps` (each `n`, `t0`, `t1`, `max`, `peaks`, and `levels` if asked), `missed` |
+| `read_sweeps` `{sweeps?, levels?, reset?}` | 1 to 20 sweeps' levels (`data 2`, the live trace), read between the analyzer's sweeps | `start`, `stop`, `points`, `sweeps` (each `n`, `t0`, `t1`, `max`, `peaks`, and `levels` if asked), `missed` |
 | `send` `{commands, wait_seconds?}` | 1 to 50 console commands in order, stopping at one the analyzer refuses (with `--allow-send`) | `replies` (each `command`, `reply`, `t0`, `t1`, and `values` for `data` and `frequencies`), `stopped` |
 | `hold` `{hold, wait_seconds?}` | holds the analyzer, or lets go (with `--allow-hold`) | `holding`, `holder`; when it couldn't, `waiting_for` |
 
@@ -54,6 +54,11 @@ recognition takes a while the first time in a new process.
 `leveloffset` and `correction` only to read them. It doesn't pass on `touch`, `release` or `menu`, which reach any
 button on the analyzer's own screen, its settings and self-test included (`escape` covers what's needed). Nor does it
 pass on anything that saves, tests or erases, or `resume` (tinySA Screen restarts a paused analyzer itself).
+
+`screenshot`, `peaks`, `record`, `record_start` and `read_sweeps` set the tinySA up as recommended first, only what
+differs (Settings › Recommended Setup in the app: Trace 2 in Max Decay, Traces 3 and 4 off, the waterfall on, no
+MEASURE, no markers, sweeping, the spectrum analyzer, dBm), unless `reset` is false; their reply's `setUp` says what was
+set. Peaks and sweeps get Trace 1 live either way: tinySA Screen's peaks and `data 2` read it.
 
 There are two resources as well: `tinysa://screen`, the screen now as a PNG with the peaks, and `tinysa://status`, the
 status as JSON.

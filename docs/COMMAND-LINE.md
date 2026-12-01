@@ -67,7 +67,7 @@ eval "$(tinysa-screen completions zsh)"
 | `record-stop --id ID` | Stops it: the GIF saved, and every peak it held listed. |
 | `clear-peaks --id ID` | Clears a recording's held peaks now: they're held afresh from here (in a session, all the session's without `--id`). |
 | `capture [--seconds N]` | Saves the last N seconds the open app keeps (Settings › Recording › Keep in memory), all of them without `--seconds`. For when something has just happened. Needs the app open. |
-| `screenshot` | Saves the screen as it is now, its peaks held over it (`--no-peaks`: without them). |
+| `screenshot` | Saves the screen as it is now, its peaks held over it (`--no-peaks`: without them), the tinySA set up as recommended first (`--no-reset`: as it is). |
 | `sweep [--start F --stop F]` | Says the span the analyzer sweeps, or sets it (a tinySA Ultra). |
 | `peaks [--seconds N]` | The highest peaks of the live trace held over N seconds (10), read from the screen. See [Peaks](#peaks). |
 | `trace [--sweeps N \| --seconds S]` | Each sweep's levels (dBm, one a point) with when it began and ended, as a line each. See [Sweeps](#sweeps). |
@@ -108,6 +108,7 @@ The same choices as the app's editor. The strip under the screen shows each of i
 | `--min-playing S` | Plays at least S seconds: slower than `--speed` if need be, never under 1×. |
 | `--no-peaks` | No peaks over the screen. With them (the default), they're held and labelled as the window holds them (Settings › Peak hold), and listed in the reply. |
 | `--peak-hold S` | Holds each level S seconds, so peaks fade. Without it a program's recording holds every peak until it's cleared. |
+| `--no-reset` | Leaves the tinySA's settings as they are. Without it, a recording (as screenshots, `peaks` and `trace`) first sets the tinySA up as recommended, only what differs (Settings › Recommended Setup; README: [The tinySA's setup](../README.md#the-tinysas-setup)), unless its session changed the analyzer's settings itself. Peaks and levels get Trace 1 live either way. |
 | `--caption TEXT` | A line under the screen with these words. |
 | `--caption-purpose` | A line under the screen saying the session's purpose, changing where it changed. |
 | `--no-date`, `--no-time`, `--no-elapsed`, `--no-progress`, `--no-speed-label` | One part of the strip off: the date, the time, the elapsed time (0:10 / 2:30), the progress bar, the speed (20×). `--no-strip`: all of them, nothing under the screen. |
@@ -298,6 +299,7 @@ With `--json`, one line of JSON, the same as the control socket's reply:
 | `frames`, `images` | Frames of the screen in the GIF (one a picture), and images in the file (frames, and the time ticking on). |
 | `source` | Where the picture came from: the analyzer and its firmware, or the feeding program. |
 | `notes` | What a viewer should know: the span it swept, the picture stopping and coming back, with times. |
+| `setUp` | What was set up first, as recommended ("Trace 2: Max Decay", "Waterfall: On"): given when something was. |
 | `peaks`, `from`, `clears`, `holdSeconds`, `resolution`, `unread` | The peaks it held, and how ([Peaks](#peaks)). |
 | `framesLetGo` | Pictures a recording or `capture` let go over its seconds, the Mac far behind (40 waiting to be stored): its GIF skips them. 0 when none. |
 | `labels` | How the screen's labels read, which give the peaks' frequencies and levels: `"read"`, `"reading"` (the Mac's text recognition still at them) or `"unreadable"` (a menu over them, say). Until they're read there's no `peaks` from the screen at all: the peaks are unknown, which isn't the same as none (`"peaks": []`). Peaks from the analyzer's own levels (`"from": "data"`) need no labels: a recording's are given while its `labels` are still `"reading"`. |
