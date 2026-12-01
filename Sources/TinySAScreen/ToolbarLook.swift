@@ -58,14 +58,10 @@ private func inked(_ title: NSAttributedString, _ color: NSColor) -> NSAttribute
   return inked
 }
 
-/// A symbol in `color`: AppKit would draw a template image in its own grey. A symbol stays one, its alignment kept: a
-/// copy the size of its box cut off the foot of Reset's arrow.
+/// A symbol in `color`: AppKit would draw a template image in its own grey. (Not a palette-coloured symbol: drawn by
+/// a bordered button in a window behind, one came out all but invisible.)
 private func tinted(_ image: NSImage, _ color: NSColor) -> NSImage {
   guard image.isTemplate else { return image }
-  if let symbol = image.withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [color])) {
-    symbol.isTemplate = false
-    return symbol
-  }
   let tinted = NSImage(size: image.size, flipped: false) { rect in
     image.draw(in: rect)
     color.set()
@@ -87,11 +83,20 @@ final class InkedButtonCell: NSButtonCell {
   }
 
   override func drawImage(_ image: NSImage, withFrame frame: NSRect, in controlView: NSView) {
-    guard let button = controlView as? NSButton else {
+    guard let button = controlView as? NSButton, image.isTemplate else {
       return super.drawImage(image, withFrame: frame, in: controlView)
     }
     let ink = MainActor.assumeIsolated { ToolbarLook.ink(for: button, tint: button.contentTintColor) }
-    super.drawImage(tinted(image, ink), withFrame: frame, in: controlView)
+    // A symbol's frame here is its alignment box, which the symbol overhangs: drawn whole around it, in the ink. A copy
+    // fitted to the frame lost the foot of Reset's arrow, the edges of Record's ring and the Pointer's rays.
+    let box = image.alignmentRect
+    guard box.width > 0, box.height > 0 else { return super.drawImage(tinted(image, ink), withFrame: frame, in: controlView) }
+    let (across, down) = (frame.width / box.width, frame.height / box.height)
+    let above = controlView.isFlipped ? image.size.height - box.maxY : box.minY
+    let whole = NSRect(
+      x: frame.minX - box.minX * across, y: frame.minY - above * down, width: image.size.width * across,
+      height: image.size.height * down)
+    tinted(image, ink).draw(in: whole, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
   }
 }
 
