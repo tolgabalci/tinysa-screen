@@ -1136,11 +1136,13 @@ def case_8(args, folder: str, rate: str) -> None:
 
 
 def recording_mid_drawing(args, folder: str, rate: str, case: int, held_up: bool) -> None:
-    n, point, level = 10, 200, -12.5
+    # Sweep 30 (a tenth one, for the held-up case's stall): the sessions' start, which reads the setup between sweeps
+    # with the command line alone, is over well before it.
+    n, point, level = 30, 200, -12.5
     # In /tmp: the control socket sits in the home's Library/Caches/tinySA Screen, and a Unix socket's path can't pass
     # 104 bytes (the system's temporary folder is too deep).
     place = tempfile.mkdtemp(prefix=f'tsa-r{case}-', dir='/tmp')
-    # Held up: sweep 10's drawing (every tenth: 10, 20…) stops half way for 0.3 s.
+    # Held up: sweep 30's drawing (every tenth: 10, 20, 30…) stops half way for 0.3 s.
     r5 = StandIn(place, '--whole-sweeps', '--rate', rate, '--peak-in-sweep', f'{n}:{point}:{level}',
                  *(('--stall-every', '10') if held_up else ()))
     names = ('TINYSA_SCREEN_HOME', 'TINYSA_SCREEN_SESSION', 'TINYSA_SCREEN_BACKGROUND', 'TINYSA_SCREEN_LIVE_CLI',

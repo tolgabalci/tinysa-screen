@@ -58,6 +58,7 @@ import zlib
 
 here = os.path.dirname(os.path.abspath(__file__))
 fixtures = os.path.join(here, '..', 'Tests', 'TinySAKitTests', 'Fixtures')
+CALC_USAGE = 'usage: calc [{trace#}] off|minh|maxh|maxd|aver4|aver16|aver|quasi|log|lin'
 SHELL = {'status', 'marker', 'frequencies', 'version', 'info', 'waitscan', 'wait', 'touch', 'release', 'refresh',
          'ext_gain', 'leveloffset', 'correction', 'help', 'threads', 'deviceid', 'text', 'remark', 'trigger'}
 POINTS = 450
@@ -174,6 +175,9 @@ def main() -> None:
     replies = {name: open(os.path.join(fixtures, 'firmware-v1.4-333', name + '.txt'), 'rb').read().decode()
                for name in ('version', 'info', 'trace', 'sweeptime', 'rbw', 'attenuate', 'ext_gain', 'vbat',
                             'frequencies', 'marker')}
+
+    # Each trace's calculation, as the bench has them: Trace 1 live (off), Trace 2 Max Decay, 3 and 4 off.
+    calc_modes = {'1': 'off', '2': 'maxd', '3': 'off', '4': 'off'}
 
     master, slave = os.openpty()
     tty.setraw(slave)
@@ -307,6 +311,12 @@ def main() -> None:
             reply = replies['trace'].strip()
         elif word in ('rbw', 'attenuate', 'sweeptime') and len(words) == 1:
             reply = replies[word].strip()
+        elif word == 'calc' and len(words) >= 2 and words[1] in ('1', '2', '3', '4'):
+            # As v1.4-333: a trace's calculation set (`calc 2 maxh`), or read back (`calc 2`: its usage, then its mode).
+            if len(words) == 2:
+                reply = CALC_USAGE + '\r\n' + calc_modes[words[1]].upper()
+            else:
+                calc_modes[words[1]] = words[2]
         elif word == 'pause':
             pause_now('pause')
         elif word == 'resume':

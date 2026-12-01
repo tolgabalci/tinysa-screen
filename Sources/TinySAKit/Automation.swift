@@ -908,6 +908,7 @@ public final class Automation: @unchecked Sendable {
     } else {
       sessions.add(entry)
     }
+    learnSetUpBeforeASession()
     let first = hello(session: id.uuidString)
     var watch = PictureWatch()
     var numbers = EventNumbers()
@@ -1100,6 +1101,19 @@ public final class Automation: @unchecked Sendable {
 
   /// A session the command line keeps itself (no app open): registered as the app registers one, so its purpose, end
   /// commands, recordings and hold work the same. Its id, for its requests.
+  /// The command line alone (no app): what the analyzer's set-up is, read once as a program's session opens, before its
+  /// hello, the way programs' reads go (between sweeps over the live screen), so setting up first never reads in the
+  /// middle of the program's work: such a read cut the sweep being measured, and held the work past the sweep it was
+  /// asked in. The app knows the set-up already (the window reads it).
+  public func learnSetUpBeforeASession() {
+    guard !isApp, setup.state.traces == nil else { return }
+    let deadline = Date().addingTimeInterval(5)  // the analyzer found as the command line starts
+    while !session.status.tunable, Date() < deadline { Thread.sleep(forTimeInterval: 0.1) }
+    let status = session.status
+    guard status.tunable, status.feeder == nil, status.note == nil else { return }
+    _ = setup.readBetweenSweeps()
+  }
+
   public func openLocalSession(name: String, pid: Int32, purpose: String?, hold: Bool) -> String {
     let entry = Sessions.Entry(id: UUID(), name: name, pid: pid, purpose: purpose, holds: hold)
     sessions.add(entry)

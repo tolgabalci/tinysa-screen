@@ -847,6 +847,7 @@ enum CommandLineTool {
         sessionID = localID
         localEnd.set { automation.closeLocalSession(localID, quickly: interrupted.isSet) }  // the files and end commands
         ownSession.set(session)
+        automation.learnSetUpBeforeASession()  // its program's set-ups then never read in the middle of its work
         var line = automation.hello(session: "local")
         line.cli = VersionInfo(version: version, build: build)
         out.line(line)

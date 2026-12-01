@@ -10,6 +10,8 @@ public final class SetupKeeper: @unchecked Sendable {
   private let lock = NSLock()
   private var current = AnalyzerSetup.State()
   private var stale = true
+  /// When a set-up's read last got no answer.
+  private var readFailed: Date?
   /// The last span read that wasn't zero span: what Reset puts back in its place.
   private var lastSpan: SweepRange?
   /// When SUBTRACT was last undone by tinySA Screen itself (`trace 1 subtract N`): the tinySA doesn't draw its panel
@@ -204,11 +206,27 @@ public final class SetupKeeper: @unchecked Sendable {
     return readOnce(pictureSince: Date(), nth: 1, wait: wait)?.state
   }
 
-  private func readOnce(pictureSince since: Date, nth: Int, wait: TimeInterval) -> (
-    state: AnalyzerSetup.State, discarded: Bool
-  )? {
+  /// The set-up read the way programs' reads go (`Session.console`): over the live screen each command is sent as a
+  /// sweep's drawing begins, so none cuts a sweep short (`read` pauses the live screen and sends them as they come). A
+  /// sweep a command, so slower: for the command line alone, before a program's session does its work.
+  public func readBetweenSweeps() -> AnalyzerSetup.State? {
+    let session = session
+    return readOnce(pictureSince: .distantPast, nth: 1, wait: 3) { lines in
+      switch session.console(lines, timeout: 30, keepGoing: true) {
+      case .success(let run) where run.sent.count == lines.count: return .success(run.sent.map(\.reply))
+      case .success: return .failure(.failed("The tinySA didn't answer"))
+      case .failure(let error): return .failure(error)
+      }
+    }?.state
+  }
+
+  private func readOnce(
+    pictureSince since: Date, nth: Int, wait: TimeInterval,
+    via: (([String]) -> Result<[String], AnalyzerError>)? = nil
+  ) -> (state: AnalyzerSetup.State, discarded: Bool)? {
     let began = (time: Date(), generation: lock.locked { generation })
-    guard case .success(let replies) = send(AnalyzerSetup.read), var state = AnalyzerSetup.state(from: replies) else {
+    let asked = via.map { $0(AnalyzerSetup.read) } ?? send(AnalyzerSetup.read)
+    guard case .success(let replies) = asked, var state = AnalyzerSetup.state(from: replies) else {
       Self.log.notice("setup read: no answer")
       return nil
     }
@@ -281,8 +299,12 @@ public final class SetupKeeper: @unchecked Sendable {
     let known = state
     // Nothing known yet: read once all the same (a program's first request, the command line alone), but no more: the
     // waterfall's presses, the span and the read after still wait while a program's session is at work.
-    let readFirst = mayRead || known.traces == nil
-    guard var state = readFirst && (fresh || isStale || known.traces == nil) ? read() : known else {
+    // One that didn't answer isn't asked again in a session for a minute: each try cuts a sweep of the program's work.
+    let failedLately = lock.locked { readFailed.map { Date().timeIntervalSince($0) < 60 } ?? false }
+    let readFirst = mayRead || (known.traces == nil && !failedLately)
+    let wanted = readFirst && (fresh || isStale || known.traces == nil)
+    guard var state = wanted ? read() : known else {
+      if wanted { lock.locked { readFailed = Date() } }
       return Outcome(failure: "The tinySA didn't answer")
     }
     state = withSessionSpan(state)
