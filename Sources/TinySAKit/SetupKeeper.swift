@@ -129,18 +129,21 @@ public final class SetupKeeper: @unchecked Sendable {
   /// fresh (`fresh` asks for a read all the same), then the console's commands, the waterfall pressed on, and read
   /// again to see what took. `kept`: the trace the analyzer's own markers hold their peaks on, left alone;
   /// `ownMarkers`: those markers are the Peaks menu's choice, so markers on are as they should be. `unfreeze`: Trace
-  /// 1 unfrozen even when it looks live (a frozen trace can't be read).
+  /// 1 unfrozen even when it looks live (a frozen trace can't be read). `mayRead` false: from what's known alone,
+  /// nothing read and the waterfall not pressed (a program's session at work, whose sweeps a read would cut).
   public func setUp(
     _ items: Set<AnalyzerSetup.Item>, ownMarkers: Bool = false, keeping kept: Int? = nil, fresh: Bool = false,
-    unfreeze: Bool = false
+    unfreeze: Bool = false, mayRead: Bool = true
   ) -> Outcome {
     working.lock()
     defer { working.unlock() }
     let known = state
-    guard var state = (fresh || isStale || known.traces == nil) ? read() : known else {
+    guard mayRead || known.traces != nil else { return Outcome() }
+    guard var state = mayRead && (fresh || isStale || known.traces == nil) ? read() : known else {
       return Outcome(failure: "The tinySA didn't answer")
     }
-    var differences = AnalyzerSetup.differences(state, items: items, keeping: kept, ownMarkers: ownMarkers)
+    let allowed = mayRead ? items : items.subtracting([.waterfall, .analyzer])
+    var differences = AnalyzerSetup.differences(state, items: allowed, keeping: kept, ownMarkers: ownMarkers)
     let before = differences
     // The signal generator first: leaving it sets the analyzer's defaults, so it's read again after.
     if differences.contains(where: { $0.item == .analyzer }) {
@@ -168,6 +171,8 @@ public final class SetupKeeper: @unchecked Sendable {
       if !paused { pressWaterfallOn() }
     }
     guard !differences.isEmpty || unfreeze else { return Outcome() }
+    // Not read again: taken as done (the traces followed from the commands).
+    guard mayRead else { return Outcome(fixed: before) }
     // A whole sweep drawn after the commands: the panel (MEASURE, PAUSED) is drawn again only then. Paused or a
     // trigger waiting, and left so, the analyzer draws nothing new: its latest picture as it is.
     let still =
@@ -213,8 +218,8 @@ public final class SetupKeeper: @unchecked Sendable {
   /// The `nth` picture drawn at `since` or later: the live screen's, waited for up to `wait` seconds; else one
   /// captured now (the command line alone, no live screen; a paused analyzer), else the latest.
   private func picture(since: Date, nth: Int = 1, wait: TimeInterval) -> Snapshot? {
-    // No live screen at all (the command line alone): one captured now, nothing to wait for.
-    let deadline = Date().addingTimeInterval(session.recorder.latestSnapshot() == nil ? 0 : wait)
+    // No live screen (the command line alone, or a session's hold with it off): the latest, or one captured now.
+    let deadline = Date().addingTimeInterval(session.recorder.latestSnapshot() == nil || !session.live ? 0 : wait)
     var seen: [Date] = []
     while true {
       if let latest = session.recorder.latestSnapshot(), latest.time >= since {

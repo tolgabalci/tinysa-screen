@@ -383,6 +383,9 @@ PRESET › LOAD DEFAULTS sets everything back (it replaces its startup preset to
 Programs get the same setup: a screenshot, a recording, peaks or levels from the command line or MCP first sets up
 what differs, unless they say `--no-reset` (MCP: `"reset": false`). A program's session that changes the analyzer's
 settings itself (`send`) keeps them. Peaks and levels always get Trace 1 live. The reply's `setUp` lists what was set.
+Within a session, the setup is put right from what tinySA Screen already knows (it reads the tinySA again whenever its
+own menu closes, and follows the commands sent), never by reading it or pressing the waterfall in the middle of the
+program's work, which would cut the sweeps it reads.
 
 ## Bands
 

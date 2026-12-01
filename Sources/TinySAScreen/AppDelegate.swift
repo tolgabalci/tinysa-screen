@@ -688,12 +688,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       if Thread.isMainThread {
         MainActor.assumeIsolated {
           self?.updateSubtitle()
-          self?.traces?.refresh()
+          self?.sessionsChangedForSetup()
         }
       } else {
         DispatchQueue.main.async {
           self?.updateSubtitle()
-          self?.traces?.refresh()
+          self?.sessionsChangedForSetup()
         }
       }
     }
@@ -1740,15 +1740,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   // MARK: Traces
 
-  /// A read of the set-up asked for soon: at most one every 3 s, however many programs' commands ask.
+  /// A read of the set-up asked for soon: at most one every 3 s, however many programs' commands ask; while a
+  /// program's session is open, once they've all ended (a read cuts the sweeps a program reads).
   private var setupReadDue = false
+  private var setupReadAfterSessions = false
   private func readSetupSoon() {
     guard !setupReadDue else { return }
     setupReadDue = true
     DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
-      self?.setupReadDue = false
-      self?.traces.read()
+      guard let self else { return }
+      self.setupReadDue = false
+      guard self.automation?.sessions.all.isEmpty ?? true else {
+        self.setupReadAfterSessions = true
+        return
+      }
+      self.traces.read()
     }
+  }
+
+  /// Programs' sessions changed: a read put off while they worked is made once they've all ended.
+  private func sessionsChangedForSetup() {
+    traces.refresh()
+    guard setupReadAfterSessions, automation?.sessions.all.isEmpty ?? true else { return }
+    setupReadAfterSessions = false
+    traces.read()
   }
 
   /// The analyzer's set-up as read or changed: the trace buttons and menus, and the window's peaks with Trace 1.
