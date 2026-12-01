@@ -10,6 +10,8 @@ public final class SetupKeeper: @unchecked Sendable {
   private let lock = NSLock()
   private var current = AnalyzerSetup.State()
   private var stale = true
+  /// The last span read that wasn't zero span: what Reset puts back in its place.
+  private var lastSpan: SweepRange?
   /// One set-up at a time: a program's and Reset's, say.
   private let working = NSLock()
 
@@ -95,6 +97,7 @@ public final class SetupKeeper: @unchecked Sendable {
     let changed = lock.locked { () -> Bool in
       // Kept from before where this picture can't tell (a menu over the graph): the waterfall doesn't change by itself.
       if state.waterfall == nil { state.waterfall = current.waterfall }
+      if let span = state.span, state.zeroSpan == false { lastSpan = span }
       defer {
         current = state
         stale = false
@@ -148,7 +151,8 @@ public final class SetupKeeper: @unchecked Sendable {
       state = after
       differences = AnalyzerSetup.differences(state, items: items, keeping: kept, ownMarkers: ownMarkers)
     }
-    var commands = AnalyzerSetup.commands(for: differences, state: state, ownMarkers: ownMarkers)
+    var commands = AnalyzerSetup.commands(
+      for: differences, state: state, ownMarkers: ownMarkers, span: lock.locked { lastSpan })
     if unfreeze, !commands.contains("trace 1 freeze off") { commands.insert("trace 1 freeze off", at: 0) }
     let sent = Date()
     Self.log.notice(

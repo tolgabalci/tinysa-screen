@@ -36,6 +36,7 @@ struct SettingsView: View {
   @AppStorage(Preferences.Key.setup(.sweeping)) private var setupSweeping = true
   @AppStorage(Preferences.Key.setup(.analyzer)) private var setupAnalyzer = true
   @AppStorage(Preferences.Key.setup(.dBm)) private var setupDBm = true
+  @AppStorage(Preferences.Key.setup(.span)) private var setupSpan = true
   @AppStorage(Preferences.Key.checkSetupAtLaunch) private var checkSetupAtLaunch = true
 
   /// How many bands the Band menu has (its list read again as it changes).
@@ -193,6 +194,7 @@ struct SettingsView: View {
       setupToggle(.sweeping, $setupSweeping)
       setupToggle(.analyzer, $setupAnalyzer)
       setupToggle(.dBm, $setupDBm)
+      setupToggle(.span, $setupSpan)
       Toggle("Check the tinySA's setup when tinySA Screen opens", isOn: $checkSetupAtLaunch)
         .help(
           "The first time the tinySA is found each launch, what differs from the items checked above is listed, and "

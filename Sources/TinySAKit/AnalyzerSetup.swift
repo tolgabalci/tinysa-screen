@@ -9,7 +9,7 @@ import Foundation
 public enum AnalyzerSetup {
   /// What the recommended set-up covers.
   public enum Item: String, CaseIterable, Codable, Sendable {
-    case trace1, trace2, trace3, trace4, waterfall, measure, markers, sweeping, analyzer, dBm
+    case trace1, trace2, trace3, trace4, waterfall, measure, markers, sweeping, analyzer, dBm, span
 
     /// In Settings: what it sets, as the analyzer names it.
     public var title: String {
@@ -24,6 +24,7 @@ public enum AnalyzerSetup {
       case .sweeping: return "Sweeping: On"
       case .analyzer: return "Mode: Spectrum Analyzer"
       case .dBm: return "Levels: dBm"
+      case .span: return "Span: Not Zero Span"
       }
     }
 
@@ -50,6 +51,9 @@ public enum AnalyzerSetup {
         return "Not paused (PAUSE), and TRIGGER on AUTO: a trigger waiting stops the screen's sweeps"
       case .analyzer: return "The spectrum analyzer, not the signal generator (MODE › LOW INPUT)"
       case .dBm: return "Levels in dBm (LEVEL › UNIT): tinySA Screen reads the screen's levels as dBm"
+      case .span:
+        return "A span swept, not zero span (CW: time across the graph, no frequencies for the peaks). Reset sets the "
+          + "last span tinySA Screen saw, or 0–800 MHz (FREQUENCY)"
       }
     }
 
@@ -87,10 +91,12 @@ public enum AnalyzerSetup {
     public var output: Bool?
     /// The levels' unit, as `trace` lists it ("dBm").
     public var unit: String?
+    /// The span swept (`sweep`): start equal to stop in zero span.
+    public var span: SweepRange?
 
     public init(
       traces: AnalyzerTraces.State? = nil, markers: [Int]? = nil, paused: Bool? = nil, panel: Panel? = nil,
-      waterfall: Waterfall? = nil, output: Bool? = nil, unit: String? = nil
+      waterfall: Waterfall? = nil, output: Bool? = nil, unit: String? = nil, span: SweepRange? = nil
     ) {
       self.traces = traces
       self.markers = markers
@@ -99,12 +105,17 @@ public enum AnalyzerSetup {
       self.waterfall = waterfall
       self.output = output
       self.unit = unit
+      self.span = span
     }
+
+    /// Zero span (CW): start and stop the same.
+    public var zeroSpan: Bool? { span.map { $0.start == $0.stop } }
   }
 
   /// The console commands that read the set-up: the traces (`AnalyzerTraces.read`), `marker` (a line for each marker
-  /// on), `status` (Paused or Resumed) and `level` (its usage only on the signal generator). They change nothing.
-  public static let read = AnalyzerTraces.read + ["marker", "status", "level"]
+  /// on), `status` (Paused or Resumed), `level` (its usage only on the signal generator) and `sweep` (start, stop,
+  /// points). They change nothing.
+  public static let read = AnalyzerTraces.read + ["marker", "status", "level", "sweep"]
 
   /// The set-up from the replies to `read`, in its order (the screen's parts not in it); nil when they aren't the
   /// analyzer's.
@@ -119,8 +130,19 @@ public enum AnalyzerSetup {
     state.paused = status.hasSuffix("paused") ? true : status.hasSuffix("resumed") ? false : nil
     state.output = replies[traceCount + 2].lowercased().contains("usage")
     state.unit = unit(from: replies[0])
+    state.span = span(from: replies[traceCount + 3])
     return state
   }
+
+  /// The span a `sweep` reply gives ("902000000 928000000 450"); nil for another reply.
+  static func span(from reply: String) -> SweepRange? {
+    let words = reply.split(whereSeparator: { $0 == " " || $0.isNewline })
+    guard words.count >= 2, let start = Int64(words[0]), let stop = Int64(words[1]), stop >= start else { return nil }
+    return SweepRange(start: start, stop: stop, points: words.count > 2 ? Int(words[2]) : nil)
+  }
+
+  /// The span Reset sets in place of zero span when none was seen before: the tinySA Ultra's own default, 0–800 MHz.
+  public static let defaultSpan = SweepRange(start: 0, stop: 800_000_000)
 
   /// The markers a `marker` reply lists as on: "1 449 22 5.60e+01", a line each (number, point, Hz, level).
   static func markersOn(_ reply: String) -> [Int] {
@@ -258,6 +280,10 @@ public enum AnalyzerSetup {
         }
       case .dBm:
         if let unit = state.unit, unit != "dBm" { found.append(Difference(item: item, now: "Levels are in \(unit)")) }
+      case .span:
+        if state.zeroSpan == true, let span = state.span {
+          found.append(Difference(item: item, now: "The tinySA is in zero span (CW \(Frequency.format(span.start)))"))
+        }
       }
     }
     return found
@@ -267,10 +293,16 @@ public enum AnalyzerSetup {
   /// The signal generator's alone: leaving it sets the analyzer to its defaults (a span of 0–800 MHz, and the rest),
   /// so the set-up is read again after it. MEASURE off sets marker 1 on and Trace 2 frozen (firmware v1.4-333's
   /// `markers_reset` and `set_measurement`): both put back as they were wanted.
-  public static func commands(for differences: [Difference], state: State, ownMarkers: Bool = false) -> [String] {
+  public static func commands(
+    for differences: [Difference], state: State, ownMarkers: Bool = false, span lastSpan: SweepRange? = nil
+  ) -> [String] {
     let items = Set(differences.map(\.item))
     if items.contains(.analyzer) { return ["mode input"] }
     var commands: [String] = []
+    if items.contains(.span) {
+      let span = lastSpan ?? defaultSpan
+      commands.append("sweep \(span.start) \(span.stop)")
+    }
     var markersOff = items.contains(.markers)
     if items.contains(.measure) {
       commands += ["measure off", "trace 2 freeze off"]

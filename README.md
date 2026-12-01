@@ -356,6 +356,7 @@ changing only what differs, and says what it changed. Settings › **Recommended
 | Sweeping | Not paused, TRIGGER on AUTO | PAUSE; TRIGGER |
 | Mode | Spectrum analyzer, not signal generator | MODE |
 | Levels | dBm | LEVEL › UNIT |
+| Span | Swept, not zero span: the last span tinySA Screen saw, or 0–800 MHz | FREQUENCY |
 
 The first time the tinySA is found each launch, tinySA Screen compares it with the checked items and, if any differ,
 lists them and asks whether to set them up. **Don't ask when tinySA Screen opens** stops the question (Settings turns it
@@ -375,7 +376,8 @@ What tinySA Screen tells from the tinySA:
   tinySA's WATERFALL button is SINGLE SWEEP then).
 
 Some settings can't be read from the console or the screen: a frozen trace (Reset unfreezes Trace 1 every time),
-TRACE › NORMALIZE, DISPLAY › LOCK DISPLAY and ROTATE DISPLAY. If the picture still looks wrong, the tinySA's own
+TRACE › NORMALIZE, DISPLAY › LOCK DISPLAY and ROTATE DISPLAY. DISPLAY › BIG NUMBER shrinks the graph as the waterfall
+does, so tinySA Screen takes it for the waterfall (the Waterfall button turns it off as it presses through the sizes). If the picture still looks wrong, the tinySA's own
 PRESET › LOAD DEFAULTS sets everything back (it replaces its startup preset too).
 
 Programs get the same setup: a screenshot, a recording, peaks or levels from the command line or MCP first sets up

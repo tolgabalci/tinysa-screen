@@ -8,10 +8,11 @@ import XCTest
 final class AnalyzerSetupTests: XCTestCase {
   private let usage = "usage: calc [{trace#}] off|minh|maxh|maxd|aver4|aver16|aver|quasi|log|lin"
 
-  private func replies(trace: String, modes: [String], marker: String = "", status: String = "Resumed", level: String = "")
-    -> [String]
-  {
-    [trace] + modes.map { usage + "\n" + $0 } + [marker, status, level]
+  private func replies(
+    trace: String, modes: [String], marker: String = "", status: String = "Resumed", level: String = "",
+    sweep: String = "902000000 928000000 450"
+  ) -> [String] {
+    [trace] + modes.map { usage + "\n" + $0 } + [marker, status, level, sweep]
   }
 
   func testTheLeftPanelSaysWhatRunsOnTheBenchScreens() throws {
@@ -68,6 +69,19 @@ final class AnalyzerSetupTests: XCTestCase {
     let generator = try XCTUnwrap(
       AnalyzerSetup.state(from: replies(trace: "", modes: ["OFF", "OFF", "OFF", "OFF"], level: "usage: level -76..-6")))
     XCTAssertEqual(generator.output, true)
+    XCTAssertEqual(usual.zeroSpan, false)
+    // The bench as the person left it: zero span at 22 Hz.
+    let cw = try XCTUnwrap(AnalyzerSetup.state(from: replies(trace: "", modes: ["OFF", "OFF", "OFF", "OFF"], sweep: "22 22 450")))
+    XCTAssertEqual(cw.zeroSpan, true)
+    XCTAssertEqual(
+      AnalyzerSetup.differences(cw, items: [.span]).map(\.now), ["Trace 1 is off", "The tinySA is in zero span (CW 22 Hz)"])
+    let back = AnalyzerSetup.commands(
+      for: AnalyzerSetup.differences(cw, items: [.span]), state: cw,
+      span: SweepRange(start: 902_000_000, stop: 928_000_000))
+    XCTAssertEqual(back.first, "sweep 902000000 928000000", "the last span seen")
+    XCTAssertEqual(
+      AnalyzerSetup.commands(for: AnalyzerSetup.differences(cw, items: [.span]), state: cw).first, "sweep 0 800000000",
+      "none seen: the tinySA's own default")
     // As the bench said it after `trace dBuV`: its µ is the font's character 0x1D.
     XCTAssertEqual(AnalyzerSetup.unit(from: "4: dB\u{1D}V 100.000000000 10.000000000"), "dBµV")
     XCTAssertNil(AnalyzerSetup.state(from: Array(replies(trace: "", modes: ["OFF", "OFF", "OFF", "OFF"]).dropLast())))
