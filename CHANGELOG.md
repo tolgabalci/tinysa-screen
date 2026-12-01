@@ -102,8 +102,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   picture. It isn't pressed while the tinySA is paused, when its WATERFALL button is SINGLE SWEEP.
 - **Replay** in the title bar (⌫) plays the minute tinySA Screen keeps right in the window: "1 minute replay" in large
   letters as it starts, each picture in turn at up to 20 times its speed (slower only when the Mac can't keep up, none
-  left out), with the peaks as they were, then on through the pictures that came meanwhile to the live screen. Esc, ⌫
-  or a click stops it.
+  left out), with the peaks as they were shown then (labels, a box, or the list's numbers), then on through the
+  pictures that came meanwhile to the live screen. Esc, ⌫ or a click stops it.
 - **Trace 1** to **Trace 4** in the title bar (and View › Traces) show and set each of the analyzer's traces: off,
   live, or as its TRACE › CALC has them (Max Hold, Max Decay, Min Hold, the averages, Quasi-Peak), read from the
   analyzer as a menu opens. Trace 2's menu marks Max Decay as recommended.

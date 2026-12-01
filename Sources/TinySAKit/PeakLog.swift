@@ -36,6 +36,10 @@ public struct PeakLog: Sendable {
 
   public init() {}
 
+  /// How far a peak may have moved, in the screen's pixels, and still be the same one: 2 % of the graph's width, 3 at
+  /// least.
+  public static func nearby(_ graph: Graph) -> Int { max(3, (graph.right - graph.left) / 50) }
+
   /// The rows in `order`: as they came, or by level, the strongest first (of two the same, the newer row first).
   public func entries(in order: Order) -> [Entry] {
     switch order {
@@ -58,7 +62,7 @@ public struct PeakLog: Sendable {
     guard let scale = state.scale else { return title != beforeTitle }
     let width = state.graph.right - state.graph.left
     let perColumn = Double(scale.stop - scale.start) / Double(max(width - 1, 1))
-    let near = max(3, width / 50)
+    let near = Self.nearby(state.graph)
     var seen = Set<Int>()
     let inOrder = state.peaks.sorted { ($0.time ?? .distantPast, $0.number) < ($1.time ?? .distantPast, $1.number) }
     for peak in inOrder {

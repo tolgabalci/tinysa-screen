@@ -44,6 +44,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// replay shows other pictures, and shown again as it ends.
   private var liveCover = ScreenState.graph
   private var livePeaks: PeakHold.State?
+  /// How the peaks were shown, for a replay to draw them that way.
+  private var peaksShown = PeaksShown(Preferences.peakDisplay)
   /// A set-up under way (Reset, the analyzer found): not asked again meanwhile.
   private var settingUp = false
   /// The check at launch was made (or wasn't wanted): once a launch.
@@ -242,7 +244,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       listWidth,
     ])
     listView.isHidden = true
-    peakList.onHover = { [weak self] number in self?.view.highlightedPeak = number }
+    // The row's peak ringed where the picture has it: held now, or in a replay, then (its number near its place).
+    peakList.onHover = { [weak self] entry in
+      guard let self else { return }
+      self.view.highlightedPeak = entry.flatMap {
+        $0.held || self.replay != nil ? PeakOverlay.Ring(number: $0.number, column: $0.column) : nil
+      }
+    }
     peakList.onSave = { [weak self] in self?.savePeakList() }
     updateWindowShape()
     window.collectionBehavior.insert(.fullScreenPrimary)
@@ -366,7 +374,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
           show: { [weak self] image in self.map { $0.session($0.session, show: image) } },
           made: { [weak self] url in self?.showLastGIF(url) },
           peaks: { [weak self] state in self?.peaksChanged(state) },
-          ring: { [weak self] number in self?.view.highlightedPeak = number })
+          ring: { [weak self] number in self?.view.highlightedPeak = number.map { PeakOverlay.Ring(number: $0) } })
         return
       }
     #endif
@@ -1132,6 +1140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if let began = replayRun?.began, frame.time > began { replayRun?.meanwhile += 1 }  // came while it played
     view.show(frame.image)
     view.cover = cover
+    view.peakReadouts = peaksShown.readouts(at: frame.time, listBeside: listShown)
     view.showPeaks(frame.peaks)
     let speed = frame.speed >= Replay.fastest - 0.5 ? Replay.fastest : max(1, frame.speed)
     view.showReplayBadge("Replay at \(Int(speed.rounded()))× · \(TimeText.duration(frame.behind)) behind")
@@ -1157,6 +1166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     view.showReplayBadge(nil)
     if let image { view.show(image) }
     view.cover = liveCover
+    view.peakReadouts = Preferences.peakDisplay.window
     view.showPeaks(livePeaks)
     updateReplayButton()
     view.flash(caughtUp ? "Live" : "Replay stopped: live")
@@ -1972,7 +1982,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     peaksButton.state = on ? .on : .off
     showClearPeaks(on || (Preferences.analyzerMarkers && Preferences.markersHoldTrace))
     view.peakColor = Preferences.peakColor.color
-    view.peakReadouts = Preferences.peakDisplay.window
+    peaksShown.note(Preferences.peakDisplay, at: Date())
+    if replay == nil { view.peakReadouts = Preferences.peakDisplay.window }  // a replay's as they were then
     showList(on && Preferences.peakDisplay == .list)
     view.peakLabelColor = Preferences.peakLabelColor.color
     view.peakTimes24 = Preferences.peakTimes24

@@ -295,8 +295,8 @@ final class ScreenView: NSView {
     }
   }
 
-  /// A peak ringed, by its number: the list's row the pointer is over.
-  var highlightedPeak: Int? {
+  /// A peak ringed: the list's row the pointer is over.
+  var highlightedPeak: PeakOverlay.Ring? {
     get { peaks.highlighted }
     set {
       guard newValue != peaks.highlighted else { return }

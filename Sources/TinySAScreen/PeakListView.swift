@@ -13,9 +13,8 @@ final class PeakList: ObservableObject {
   }
   /// The peaks' times on a 24-hour clock (Settings).
   @Published var hours24 = Preferences.peakTimes24
-  /// The peak to ring on the screen, by its number: the row the pointer is over, while that peak is held; nil when
-  /// it's over none.
-  var onHover: (Int?) -> Void = { _ in }
+  /// The row the pointer is over, for its peak to be ringed on the screen; nil when it's over none.
+  var onHover: (PeakLog.Entry?) -> Void = { _ in }
   /// Save: the list as a CSV file.
   var onSave: () -> Void = {}
 
@@ -183,12 +182,14 @@ struct PeakListView: View {
       .background(hovered == entry.id ? Color.accentColor.opacity(0.25) : Color.clear)
       .contentShape(Rectangle())
       .onHover { inside in
+        // Left for another row: that row's, whichever is told first.
         if inside {
           hovered = entry.id
+          list.onHover(entry)
         } else if hovered == entry.id {
           hovered = nil
+          list.onHover(nil)
         }
-        list.onHover(inside && entry.held ? entry.number : nil)
       }
       .help(entry.held ? "Peak \(entry.number), ringed on the screen" : "Peak \(entry.number): no longer held")
       .accessibilityElement(children: .combine)

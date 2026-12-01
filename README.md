@@ -229,8 +229,8 @@ peaks to scripts ([The command line](#the-command-line)).
 **Replay** in the title bar (⌫) plays back what you just missed, right in the window. tinySA Screen keeps the last
 minute of the screen in memory all the time (Settings › Recording › Keep in memory), and Replay plays it in the
 picture's place: "1 minute replay" in large letters as it starts, then each picture in turn at up to 20 times the speed
-it came at (a minute in about three seconds), the peaks as the window showed them then, and at the top how fast it
-plays and how far behind the live screen it is. It never plays faster than 20×, and where the Mac can't show the
+it came at (a minute in about three seconds), the peaks as the window showed them then (labels, a box, or the list's
+numbers, whichever they were), and at the top how fast it plays and how far behind the live screen it is. It never plays faster than 20×, and where the Mac can't show the
 pictures that fast it plays them as fast as it can, leaving none out. As it reaches the end of the minute it goes on
 through the pictures that came while it played, so it catches up with the live screen without missing any, and the
 window is live again. ⌫ again, Esc or a click on the picture stops it there and goes back to the live screen. Nothing

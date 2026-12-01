@@ -19,7 +19,18 @@ final class PeakOverlay {
   /// the rest).
   var readouts = PeakLook.Readouts.box
   /// The peak whose row the pointer is over in the list: a ring around its top.
-  var highlighted: Int?
+  var highlighted: Ring?
+
+  /// A peak to ring: its number, and where the list has it (nil: wherever it is). In a replayed picture, a peak with
+  /// that number somewhere else is another one: numbers go to new peaks as old ones go.
+  struct Ring: Equatable {
+    var number: Int
+    var column: Int?
+
+    func matches(_ peak: PeakHold.Peak, in graph: Graph) -> Bool {
+      peak.number == number && (column.map { abs($0 - peak.column) <= PeakLog.nearby(graph) } ?? true)
+    }
+  }
   /// The labels' colour: their edges, the arrows from labels moved away from their peaks, and the ring for the list.
   var labelColor = PeakColor.orange.color
   /// The peaks' times on a 24-hour clock, "17:05:32".
@@ -82,7 +93,7 @@ final class PeakOverlay {
     line.lineWidth = max(1, scale * 0.75)
 
     let font = NSFont.monospacedDigitSystemFont(ofSize: max(8, 5.5 * scale), weight: .semibold)
-    if let number = highlighted, let peak = state.peaks.first(where: { $0.number == number }) {
+    if let wanted = highlighted, let peak = state.peaks.first(where: { wanted.matches($0, in: state.graph) }) {
       marks.addSublayer(ring(around: point(peak.column, peak.row), scale: scale))
     }
     // From the picture's top-down points to the layer's.
@@ -278,5 +289,32 @@ final class PeakOverlay {
     layer.contentsScale = contentsScale
     layer.isWrapped = false
     return layer
+  }
+}
+
+/// How the window showed its peaks from moments on (Labels, a Box, the List's numbers), as far back as pictures are
+/// kept: a replay draws each picture's peaks the way they were shown when it came, not as they're chosen now.
+struct PeaksShown {
+  private(set) var changes: [(time: Date, display: PeakDisplay)]
+
+  init(_ display: PeakDisplay) { changes = [(.distantPast, display)] }
+
+  /// The peaks shown this way from `time` on; what came before the longest a replay goes back forgotten.
+  mutating func note(_ display: PeakDisplay, at time: Date) {
+    guard changes.last?.display != display else { return }
+    changes.append((time, display))
+    let since = time.addingTimeInterval(-(FrameRecorder.longestAllowed + 60))
+    if let i = changes.lastIndex(where: { $0.time <= since }), i > 0 { changes.removeFirst(i) }
+  }
+
+  func display(at time: Date) -> PeakDisplay {
+    (changes.last { $0.time <= time } ?? changes[0]).display
+  }
+
+  /// The readouts for a picture replayed: as the window showed them then; the List's numbers in a box when the list
+  /// isn't beside the screen now (numbers alone would say nothing), as a GIF has them.
+  func readouts(at time: Date, listBeside: Bool) -> PeakLook.Readouts {
+    let display = display(at: time)
+    return display == .list && !listBeside ? display.picture : display.window
   }
 }
