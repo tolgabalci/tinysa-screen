@@ -1,3 +1,4 @@
+import TinySAKit
 import XCTest
 
 @testable import TinySAScreen
@@ -105,5 +106,70 @@ final class WindowHoldTests: XCTestCase {
     XCTAssertEqual(GIFHold.choice(for: 600), 0)
     XCTAssertEqual(GIFHold.choice(for: 24 * 3600), 0)
     XCTAssertEqual(GIFHold.choice(for: 120), 120)
+  }
+}
+
+/// The waterfall button's asking: presses of the analyzer's DISPLAY › WATERFALL until a picture drawn after the last
+/// press shows the waterfall as asked.
+final class WaterfallAskingTests: XCTestCase {
+  private let t0 = Date(timeIntervalSinceReferenceDate: 1000)
+  private func at(_ seconds: Double) -> Date { t0.addingTimeInterval(seconds) }
+
+  func testOnIsOnePress() {
+    var asking = WaterfallAsking(on: true, at: t0)
+    asking.pressSent()
+    XCTAssertEqual(asking.next(seen: .off, at: at(0.5), now: at(0.5)), .wait, "the press under way")
+    asking.pressDone(at: at(0.6))
+    XCTAssertEqual(asking.next(seen: .off, at: at(0.7), now: at(0.7)), .wait, "a picture from before it came")
+    XCTAssertEqual(asking.next(seen: .small, at: at(1.5), now: at(1.5)), .done)
+  }
+
+  func testOffFromSmallIsThreePresses() {
+    var asking = WaterfallAsking(on: false, at: t0)
+    var time = 0.0
+    for seen: Waterfall in [.big, .biggest] {
+      asking.pressSent()
+      asking.pressDone(at: at(time + 0.1))
+      time += 1
+      XCTAssertEqual(asking.next(seen: seen, at: at(time), now: at(time)), .press, "\(seen): the next size, not off")
+    }
+    asking.pressSent()
+    asking.pressDone(at: at(time + 0.1))
+    XCTAssertEqual(asking.next(seen: .off, at: at(time + 1), now: at(time + 1)), .done)
+  }
+
+  /// The review's case: with the waterfall off, two clicks in quick succession. The second, while the first press is
+  /// under way, asks for off; a picture from before the press (off) mustn't end the asking, or the press turns it on.
+  func testASecondClickDuringAPressTurnsItBack() {
+    var asking = WaterfallAsking(on: true, at: t0)
+    asking.pressSent()
+    asking.clickedAgain(at: at(0.2))
+    XCTAssertFalse(asking.on)
+    XCTAssertEqual(asking.next(seen: .off, at: at(0.3), now: at(0.3)), .wait, "the press still under way")
+    asking.pressDone(at: at(0.5))
+    XCTAssertEqual(asking.next(seen: .off, at: at(0.6), now: at(0.6)), .wait, "drawn before the press took")
+    XCTAssertEqual(asking.next(seen: .small, at: at(1.2), now: at(1.2)), .press, "the press turned it on: on round")
+    let sizes: [Waterfall] = [.big, .biggest]
+    for (k, seen) in sizes.enumerated() {
+      asking.pressSent()
+      asking.pressDone(at: at(1.3 + Double(k)))
+      XCTAssertEqual(asking.next(seen: seen, at: at(2 + Double(k)), now: at(2 + Double(k))), .press)
+    }
+    asking.pressSent()
+    asking.pressDone(at: at(3.3))
+    XCTAssertEqual(asking.next(seen: .off, at: at(4), now: at(4)), .done, "off, as the last click asked")
+  }
+
+  func testItGivesUpAfterFourPressesOrTenSeconds() {
+    var asking = WaterfallAsking(on: true, at: t0)
+    for k in 0..<4 {
+      asking.pressSent()
+      asking.pressDone(at: at(Double(k)))
+    }
+    XCTAssertEqual(asking.next(seen: .off, at: at(4), now: at(4)), .giveUp, "four presses and still off")
+    var slow = WaterfallAsking(on: true, at: t0)
+    slow.pressSent()
+    slow.pressDone(at: at(9))
+    XCTAssertEqual(slow.next(seen: .off, at: at(10.5), now: at(10.5)), .giveUp, "ten seconds")
   }
 }

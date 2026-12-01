@@ -1476,10 +1476,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// The waterfall as the latest picture of the graph whole showed it (nil before one, or on another analyzer's screen).
   private var waterfall: Waterfall?
-  /// The waterfall asked on or off with its button, until a picture shows it so: each press of the analyzer's own menu
-  /// item the next size, off after the biggest. When it was asked, the presses sent and when the last was done.
-  private var waterfallWanted: (on: Bool, since: Date, presses: Int, pressedAt: Date?)?
-  private var waterfallPressing = false
+  /// The waterfall asked on or off with its button, until a picture shows it so (`WaterfallAsking`).
+  private var waterfallWanted: WaterfallAsking?
 
   /// The analyzer's waterfall can be turned on and off from here: a tinySA Ultra's screen over USB, the analyzer the
   /// app's (not a program's, nor a feeder's).
@@ -1495,15 +1493,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       updateWaterfallButton()
       return
     }
-    if let wanted = waterfallWanted {
-      // Clicked again before a picture showed the first: the other way, from where the waterfall is now; the presses go
-      // on from the next picture (one may be under way).
-      waterfallWanted = (!wanted.on, Date(), 0, wanted.pressedAt)
-      if (waterfall != .off) == !wanted.on { waterfallWanted = nil }  // there already
+    if waterfallWanted != nil {
+      waterfallWanted?.clickedAgain(at: Date())
       updateWaterfallButton()
       return
     }
-    waterfallWanted = (waterfall == .off, Date(), 0, nil)
+    waterfallWanted = WaterfallAsking(on: waterfall == .off, at: Date())
     pressWaterfall()
     updateWaterfallButton()
   }
@@ -1513,35 +1508,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func waterfallSeen(_ seen: Waterfall?, at time: Date) {
     if let seen { waterfall = seen }
     guard let wanted = waterfallWanted else { return updateWaterfallButton() }
-    if let seen, (seen != .off) == wanted.on {
+    switch wanted.next(seen: seen, at: time, now: Date()) {
+    case .wait:
+      return
+    case .done:
       waterfallWanted = nil
-      return updateWaterfallButton()
-    }
-    guard !waterfallPressing, let pressedAt = wanted.pressedAt, time > pressedAt.addingTimeInterval(0.3), seen != nil
-    else { return }
-    guard wanted.presses < 4, Date().timeIntervalSince(wanted.since) < 10, waterfallAvailable else {
+      updateWaterfallButton()
+    case .giveUp:
       waterfallWanted = nil
       view.flash("The tinySA's waterfall didn't change: DISPLAY › WATERFALL at the analyzer turns it on and off")
-      return updateWaterfallButton()
+      updateWaterfallButton()
+    case .press:
+      guard waterfallAvailable else {
+        waterfallWanted = nil
+        return updateWaterfallButton()
+      }
+      pressWaterfall()
     }
-    pressWaterfall()
   }
 
   /// DISPLAY › WATERFALL pressed once at the analyzer, as a finger would.
   private func pressWaterfall() {
-    guard var wanted = waterfallWanted else { return }
-    wanted.presses += 1
-    waterfallWanted = wanted
-    waterfallPressing = true
+    guard waterfallWanted != nil else { return }
+    waterfallWanted?.pressSent()
     session.send(Waterfall.press) { [weak self] result in
       DispatchQueue.main.async {
         guard let self else { return }
-        self.waterfallPressing = false
         if case let .failure(error) = result {
           self.waterfallWanted = nil
           self.view.flash("The tinySA's waterfall couldn't be changed: \(error)")
         } else {
-          self.waterfallWanted?.pressedAt = Date()
+          self.waterfallWanted?.pressDone(at: Date())
         }
         self.updateWaterfallButton()
       }
@@ -1858,6 +1855,50 @@ extension NSToolbarItem.Identifier {
   /// The room between the buttons: before the link to the last GIF the fifth, before Clear Peaks the sixth, before the
   /// waterfall's the seventh.
   static let gaps = (1...7).map { NSToolbarItem.Identifier("gap\($0)") }
+}
+
+/// The analyzer's waterfall asked on or off with its button, until a picture shows it so: each press of its own menu
+/// item (DISPLAY › WATERFALL) the next size, off after the biggest. Only a picture drawn after the last press, once
+/// it's done, says where the waterfall is: one from before it (a second click while a press is under way) would end
+/// the asking early, and the press would then undo it. Four presses and ten seconds at most for each asking.
+struct WaterfallAsking: Equatable {
+  enum Next: Equatable { case wait, press, done, giveUp }
+
+  /// On or off, as asked last.
+  private(set) var on: Bool
+  private var since: Date
+  private var presses = 0
+  private var pressedAt: Date?
+  private var pressing = false
+
+  init(on: Bool, at moment: Date) {
+    self.on = on
+    since = moment
+  }
+
+  /// Clicked again before a picture showed the first: the other way, the presses counted afresh.
+  mutating func clickedAgain(at moment: Date) {
+    on.toggle()
+    since = moment
+    presses = 0
+  }
+
+  mutating func pressSent() {
+    presses += 1
+    pressing = true
+  }
+
+  mutating func pressDone(at moment: Date) {
+    pressing = false
+    pressedAt = moment
+  }
+
+  /// What a picture showing `seen`, drawn at `time`, calls for at `now`.
+  func next(seen: Waterfall?, at time: Date, now: Date) -> Next {
+    guard !pressing, let seen, let pressedAt, time > pressedAt.addingTimeInterval(0.3) else { return .wait }
+    if (seen != .off) == on { return .done }
+    return presses >= 4 || now.timeIntervalSince(since) >= 10 ? .giveUp : .press
+  }
 }
 
 /// What the toolbar's link to the last GIF shows: nothing before the first GIF, the words of a GIF in the making
