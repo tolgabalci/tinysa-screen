@@ -15,6 +15,8 @@ public final class SetupKeeper: @unchecked Sendable {
 
   /// Told of each change of what's known, on the thread it changed on.
   public var onChange: ((AnalyzerSetup.State) -> Void)?
+  /// Told when commands changed the set-up in a way not followed from them: it's worth reading again.
+  public var onMayHaveChanged: (() -> Void)?
 
   /// Its reads and set-ups, in the Mac's log (category "setup").
   private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "setup")
@@ -48,11 +50,13 @@ public final class SetupKeeper: @unchecked Sendable {
   /// read again before it's relied on when they changed it another way.
   public func followed(_ commands: [String]) {
     guard commands.contains(where: AnalyzerSetup.mayChange) else { return }
+    var unfollowed = false
     let followedTraces = lock.locked { () -> AnalyzerSetup.State? in
       guard !commands.contains(where: { AnalyzerSetup.mayChange($0) && !AnalyzerTraces.mayChange($0) }),
         let traces = current.traces, let after = AnalyzerTraces.applying(commands, to: traces)
       else {
         stale = true
+        unfollowed = true
         return nil
       }
       guard after != traces else { return nil }
@@ -60,18 +64,20 @@ public final class SetupKeeper: @unchecked Sendable {
       return current
     }
     if let followedTraces { onChange?(followedTraces) }
+    if unfollowed { onMayHaveChanged?() }
   }
 
   /// The set-up read now: the console's replies, and the screen's panel and waterfall from a picture drawn at
-  /// `since` or later (waiting for one up to `wait` seconds; else the latest). Nil when the analyzer didn't answer.
+  /// `since` or later (the `nth` such picture: the second is a whole sweep after `since`, its panel drawn again),
+  /// waiting for it up to `wait` seconds; else one captured now. Nil when the analyzer didn't answer.
   @discardableResult
-  public func read(pictureSince since: Date = .distantPast, wait: TimeInterval = 3) -> AnalyzerSetup.State? {
+  public func read(pictureSince since: Date = .distantPast, nth: Int = 1, wait: TimeInterval = 3) -> AnalyzerSetup.State? {
     guard case .success(let replies) = send(AnalyzerSetup.read), var state = AnalyzerSetup.state(from: replies) else {
       Self.log.notice("setup read: no answer")
       return nil
     }
     // Paused, the analyzer draws nothing new: its screen as it is.
-    if let screen = picture(since: since, wait: state.paused == true ? 0 : wait) {
+    if let screen = picture(since: since, nth: nth, wait: state.paused == true ? 0 : wait) {
       state.panel = AnalyzerSetup.panel(on: screen)
       state.waterfall = Waterfall.on(screen)
     }
@@ -146,7 +152,8 @@ public final class SetupKeeper: @unchecked Sendable {
       if !paused { pressWaterfallOn() }
     }
     guard !differences.isEmpty || unfreeze else { return Outcome() }
-    let after = read(pictureSince: sent.addingTimeInterval(0.2), wait: 4) ?? state
+    // A whole sweep drawn after the commands: the panel (MEASURE, PAUSED) is drawn again only then.
+    let after = read(pictureSince: sent.addingTimeInterval(0.2), nth: 2, wait: 8) ?? state
     let left = AnalyzerSetup.differences(after, items: items, keeping: kept, ownMarkers: ownMarkers)
     let leftItems = Set(left.map(\.item))
     return Outcome(fixed: before.filter { !leftItems.contains($0.item) }, left: left)
@@ -158,7 +165,7 @@ public final class SetupKeeper: @unchecked Sendable {
     for _ in 0..<4 {
       let pressed = Date()
       guard case .success = send(Waterfall.press) else { return }
-      guard let screen = picture(since: pressed.addingTimeInterval(0.2), wait: 4), let seen = Waterfall.on(screen)
+      guard let screen = picture(since: pressed.addingTimeInterval(0.2), nth: 1, wait: 4), let seen = Waterfall.on(screen)
       else { return }
       if seen != .off {
         lock.locked { current.waterfall = seen }
@@ -181,14 +188,18 @@ public final class SetupKeeper: @unchecked Sendable {
     return result
   }
 
-  /// A picture drawn at `since` or later: the live screen's, waited for up to `wait` seconds; else one captured now
-  /// (the command line alone, no live screen), else the latest.
-  private func picture(since: Date, wait: TimeInterval) -> Snapshot? {
+  /// The `nth` picture drawn at `since` or later: the live screen's, waited for up to `wait` seconds; else one
+  /// captured now (the command line alone, no live screen; a paused analyzer), else the latest.
+  private func picture(since: Date, nth: Int = 1, wait: TimeInterval) -> Snapshot? {
     let deadline = Date().addingTimeInterval(wait)
+    var seen: [Date] = []
     while true {
-      if let latest = session.recorder.latestSnapshot(), latest.time >= since { return latest.snapshot }
+      if let latest = session.recorder.latestSnapshot(), latest.time >= since {
+        if !seen.contains(latest.time) { seen.append(latest.time) }
+        if seen.count >= nth { return latest.snapshot }
+      }
       if Date() >= deadline { break }
-      Thread.sleep(forTimeInterval: 0.1)
+      Thread.sleep(forTimeInterval: 0.05)
     }
     if case .success(let screen)? = session.screenNow(timeout: 10) { return screen }
     return session.recorder.latestSnapshot()?.snapshot

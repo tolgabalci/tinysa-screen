@@ -145,6 +145,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let tracesMenu = viewMenu?.items.first { $0.title == "Traces" }?.submenu
     setupKeeper = SetupKeeper(session: session)
     setupKeeper.onChange = { [weak self] _ in DispatchQueue.main.async { self?.setupChanged() } }
+    // A program's commands changed it in a way not followed: read again soon (at most every 3 s).
+    setupKeeper.onMayHaveChanged = { [weak self] in DispatchQueue.main.async { self?.readSetupSoon() } }
     traces = TraceController(session: session, keeper: setupKeeper, view: view, menuBarMenu: tracesMenu)
     traces.locked = { [weak self] in self?.programLock }
     // Trace 3 while the analyzer's own markers hold their peaks on it, which the app turned on for them.
@@ -1732,6 +1734,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   // MARK: Traces
+
+  /// A read of the set-up asked for soon: at most one every 3 s, however many programs' commands ask.
+  private var setupReadDue = false
+  private func readSetupSoon() {
+    guard !setupReadDue else { return }
+    setupReadDue = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+      self?.setupReadDue = false
+      self?.traces.read()
+    }
+  }
 
   /// The analyzer's set-up as read or changed: the trace buttons and menus, and the window's peaks with Trace 1.
   private func setupChanged() {
