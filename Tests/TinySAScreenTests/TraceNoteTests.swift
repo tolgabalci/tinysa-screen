@@ -146,6 +146,39 @@ final class TraceNoteTests: XCTestCase {
     XCTAssertTrue(view.pressIsTheNotes(at: NSPoint(x: box.frame.midX, y: box.frame.midY)))
   }
 
+  /// A press on a note keeps its drag the window's too: while a right-click's touch on the graph is still to be let go
+  /// (half a second after it went down), a drag that began on the note never reaches the tinySA as a touch.
+  func testADragThatBeganOnTheNoteIsntATouch() throws {
+    let view = ScreenView(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
+    let context = try XCTUnwrap(
+      CGContext(
+        data: nil, width: 480, height: 320, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    view.show(try XCTUnwrap(context.makeImage()))
+    view.controllable = true
+    var touches: [(x: Int, y: Int, released: Bool)] = []
+    view.onTap = { touches.append(($0, $1, $2)) }
+    view.advise("Trace 1 is frozen on the tinySA", fix: "Make Trace 1 Live", for: 20) {}
+    view.layoutSubtreeIfNeeded()
+    let box = try XCTUnwrap(find(NSButton.self, in: view)?.superview)
+    func event(_ type: NSEvent.EventType, _ point: NSPoint) throws -> NSEvent {
+      try XCTUnwrap(
+        NSEvent.mouseEvent(
+          with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+          windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    }
+    let graph = NSPoint(x: 480, y: 420)
+    view.rightMouseDown(with: try event(.rightMouseDown, graph))
+    view.rightMouseUp(with: try event(.rightMouseUp, graph))
+    XCTAssertEqual(touches.count, 1, "the right-click's touch, its release to come")
+    let onNote = NSPoint(x: box.frame.minX + 30, y: box.frame.midY)
+    view.mouseDown(with: try event(.leftMouseDown, onNote))
+    view.mouseDragged(with: try event(.leftMouseDragged, NSPoint(x: 500, y: 300)))
+    view.mouseDragged(with: try event(.leftMouseDragged, NSPoint(x: 560, y: 360)))
+    view.mouseUp(with: try event(.leftMouseUp, NSPoint(x: 560, y: 360)))
+    XCTAssertEqual(touches.count, 1, "nothing from the press on the note nor its drag")
+  }
+
   /// A note that changes in place (a shorter one shown over advice, its button gone) keeps where it was the window's for
   /// a moment: a click meant for the button, a moment late, isn't a touch on the graph.
   func testANoteThatShrinksKeepsItsOldPlaceForAMoment() throws {
