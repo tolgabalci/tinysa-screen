@@ -343,7 +343,7 @@ the reason, and `--dry-run` to check a request first. Things worth knowing:
 - To record a given band, give it: `record -s 20 --start 902M --stop 928M`. The span is set, a whole sweep of it is
   drawn before the recording begins, and the analyzer's own span is put back afterwards (the notes say whether it
   was).
-- `capture` is the one to use after the fact: with the app open, it has the last minute (by default) at any moment.
+- `capture` is the one to use after the fact: with the app open, it has the last 5 minutes (by default) at any moment.
 - `peaks` answers "what's on the band?" in numbers, without a picture. Its levels and frequencies are read from the
   screen, so they're as fine as its pixels (`resolution`), unless a program reads every sweep meanwhile (`from:
   data`). For exact levels, read them: `trace`, or `data 2` in a session.

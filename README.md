@@ -32,9 +32,9 @@ the last recording. At this width the four Trace buttons are one Traces button, 
 - **Peaks**, in the title bar, chooses how the peaks show. Each label sits right above its peak, and where peaks crowd
   together a label goes higher, with an arrow straight down to its peak; the arrows never cross. Instead of labels it
   can show a box over the graph, or a list beside the screen that you can save for a spreadsheet.
-- **Record** (⌘R) makes a GIF that starts 5 seconds before you pressed it, with the rest of the last minute there to
-  drag back to. Trim it in the editor and play it up to 20 times faster, then save it or copy it straight into a chat.
-  The peaks come along with the date and time, and the hold can start fresh at the GIF's first frame.
+- **Record** (⌘R) makes a GIF that starts 5 seconds before you pressed it, with the rest of the last 5 minutes
+  there to drag back to. Trim it in the editor and play it up to 20 times faster, then save it or copy it straight into
+  a chat. The peaks come along with the date and time, and the hold can start fresh at the GIF's first frame.
 - **Band** sets the span in one click: FM radio, 433, 868 and 915 MHz, 2.4 GHz Wi-Fi, cellular and more, or a span you
   saved. **Custom Span** picks any span on a chart of the bands.
 - **Pointer** and **Pen** are for calls: share the window in Teams, Zoom or Meet and everyone sees the red dot and what
@@ -244,8 +244,8 @@ GIF of the same minute.
 ## Recording GIFs
 
 **Record** in the title bar (⌘R) makes an animated GIF of the analyzer's screen, to paste into a chat or put in a
-report. tinySA Screen keeps the last minute of the screen in memory all the time, so the GIF starts 5 seconds before
-you pressed Record, and the whole minute is there if what you wanted came earlier. While it records, the button turns
+report. tinySA Screen keeps the last 5 minutes of the screen in memory all the time, so the GIF starts 5 seconds
+before you pressed Record, and all of those minutes are there if what you wanted came earlier. While it records, the button turns
 into **Stop** with the GIF's length so far.
 
 **Stop** opens the editor in a window of its own, with the whole recording on a filmstrip and the GIF between two
@@ -259,7 +259,7 @@ yellow handles:
 - **Play** (Space, or a click on the picture) plays the GIF in a loop, as it will play.
 - **The keys are QuickTime Player's**: ← and → move the playhead a frame (⇧ for a second), ⌥← and ⌥→ go to the GIF's
   start and end, I and O set the In and Out points (the GIF's start and end) at the playhead, and ⌘Z undoes. The top
-  of the editor says so, and how far before Record the recording goes: 1 minute unless you change it in Settings ›
+  of the editor says so, and how far before Record the recording goes: 5 minutes unless you change it in Settings ›
   Recording, or less when the app hadn't been open that long.
 - **The estimated GIF size**, at the top right above the GIF's choices, in large type: green under 2 MB, orange to
   10 MB, red past that. It stays in view however far the choices are scrolled, and it's worked out again when a choice
@@ -273,9 +273,9 @@ yellow handles:
   you uncheck it, starts the hold over at the GIF's first frame, as if you'd pressed Clear Peaks right then, so people
   watching see only the peaks that came in during the GIF. Unchecked, the hold carries on from the recording.
 - **Peak hold time**: how long the GIF's peak hold keeps each level: 1 to 5 minutes, a minute apart, or the entire
-  recording. It starts at the period the window had when you stopped (1 minute when that was shorter, the entire
-  recording when it was longer or Until Cleared), and the whole GIF uses it, even if you changed the period while
-  recording. Clear Peaks pressed while recording still starts the GIF's hold over at that moment. The hold counts the
+  recording. It starts at the time chosen for the last GIF you saved; until you choose one, at the period the window
+  had when you stopped (1 minute when that was shorter, the entire recording when it was longer or Until Cleared). The
+  whole GIF uses it, even if you changed the window's period while recording. Clear Peaks pressed while recording still starts the GIF's hold over at that moment. The hold counts the
   recording's time, the clock under the screen, so a GIF that plays faster shows each peak for less: at 20×, a minute
   lasts 3 seconds.
 - **Labels**, in a strip under the screen: the date, the time (to the second), the time into the GIF ("0:10 / 2:30")

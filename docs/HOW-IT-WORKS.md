@@ -91,7 +91,7 @@ turns it off.
 - **A busy Mac.** The thread reading the analyzer does as little as it can with each region. A command's echo, which the
   analyzer's shell drops while it draws, is looked for only where a region's name isn't whole: looked for through all
   the bytes not parsed yet at each region and each read, it took half the reading's time. The rest of the work on each
-  picture (packing it for GIFs and the last minute kept, the window's peak hold, telling what covers the graph) is done
+  picture (packing it for GIFs and the minutes kept, the window's peak hold, telling what covers the graph) is done
   beside the reading, one picture after another, in order. While it holds the analyzer, the app tells the Mac not to
   slow it down (an activity, latency critical). With its window out of sight (behind others, the display asleep, the
   screen locked), macOS otherwise held all of the app's threads at a low priority from 30 s after it started (App Nap,
