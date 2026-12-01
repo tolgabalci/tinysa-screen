@@ -1221,12 +1221,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     case .none:
       showLastGIFItem(false)
     case .busy(let what):
-      lastGIFButton.setBusy(what)
+      lastGIFButton.setBusy(lastGIFShort ? "GIF…" : what)
       lastGIFButton.toolTip = "The GIF is being made: its link comes once it's written"
       lastGIFButton.setAccessibilityLabel(what)
       showLastGIFItem(true)
     case .link(let url):
-      lastGIFButton.setLink("Last recording")
+      lastGIFButton.setLink(lastGIFShort ? "GIF" : "Last recording")
       lastGIFButton.toolTip = "Open \(url.lastPathComponent), the GIF made last"
       lastGIFButton.setAccessibilityLabel("Open the last recording")
       showLastGIFItem(true)
@@ -1262,8 +1262,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     [resetButton, peaksButton, clearPeaksButton, bandButton, replayButton, recordButton, traces.togetherButton]
   }
 
+  /// The Last recording link as "GIF", in the narrowest title bar.
+  private var lastGIFShort = false
+
   /// The items as `fit` has them (the window's title aside).
   private func showItems(_ fit: ToolbarFit) {
+    if lastGIFShort != (fit >= .iconsOnly) {
+      lastGIFShort = fit >= .iconsOnly
+      switch lastGIFState.shown {
+      case .busy(let what): lastGIFButton.setBusy(lastGIFShort ? "GIF…" : what)
+      case .link: lastGIFButton.setLink(lastGIFShort ? "GIF" : "Last recording")
+      case .none: break
+      }
+    }
     traces.together = fit >= .tracesTogether
     let clear = fit >= .shortClear ? "Clear" : "Clear Peaks"
     if clearPeaksButton.title != clear { clearPeaksButton.title = clear }
