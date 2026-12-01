@@ -366,8 +366,10 @@ What tinySA Screen tells from the tinySA:
 
 - **MEASURE** is read from the screen's left panel, which names the measurement running (OIP3, CP, SNR, PASS…). Its
   markers don't switch Peaks to The tinySA's Own Markers: the window says MEASURE is on, with **Turn MEASURE Off**, and
-  tinySA Screen's peaks pause while its markers show. Many measurements set the analyzer's span and reference level for
-  themselves, and turning them off doesn't put those back: choose a band again afterwards.
+  tinySA Screen's peaks pause while its markers show. A measurement that averages Trace 1 (OIP3, SNR, THD and others
+  put it in AVER 4) turns the peaks off, and the note names it. Many measurements set the analyzer's span, reference
+  level and traces for themselves, and turning them off doesn't put those back: the note after Turn MEASURE Off says
+  what still differs, for Reset, and Band sets the span you want.
 - **The signal generator** (MODE › OUTPUT) draws no spectrum and sends no new screen, so the window says why its
   picture stands still, with **Back to Spectrum Analyzer**, which then sets up the rest as Reset does. Going back sets
   the analyzer to its own defaults first (a span of 0 to 800 or 900 MHz among them), as the tinySA itself does.
