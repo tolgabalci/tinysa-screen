@@ -286,9 +286,9 @@ struct SettingsView: View {
     return seconds == 60 ? "1 minute" : "\(seconds / 60) minutes"
   }
 
-  /// Peak hold time's choices: "Until cleared", "10 seconds", "1 minute", "2 hours"…
+  /// Peak hold time's choices: "Until Cleared", "10 seconds", "1 minute", "2 hours"…
   static func holding(_ seconds: Int) -> String {
-    guard seconds > 0 else { return "Until cleared" }
+    guard seconds > 0 else { return "Until Cleared" }
     let (count, unit) = Self.holdingUnit(seconds)
     return count == 1 ? "1 \(unit)" : "\(count) \(unit)s"
   }

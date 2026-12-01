@@ -91,6 +91,7 @@ final class ScreenStateTests: XCTestCase {
       let browser = try Fixture.screen(name)
       XCTAssertEqual(ScreenState.of(browser), .fileBrowser, name)
       XCTAssertFalse(ScreenState.fileBrowser.isKeypad, name)
+      XCTAssertFalse(ScreenState.fileBrowser.drawsSweeps, "\(name): a capture can't wait for a drawing")
       XCTAssertEqual(ScreenState.fileBrowser.peaksWidth(480), 0, name)
       let tap = try XCTUnwrap(ScreenState.fileBrowser.escapeTouch(on: browser))
       XCTAssertEqual([tap.x, tap.y], [460, 310], "\(name): the X")
@@ -168,6 +169,9 @@ final class ScreenStateTests: XCTestCase {
       XCTAssertEqual(ScreenState.of(try Fixture.screen(name)), .menu, name)
     }
     XCTAssertEqual(ScreenState.of(try Fixture.screen("screen-keypad.png")), .numberKeypad)
+    // Sweeps are drawn on the graph and beside a menu, nowhere else.
+    let states: [ScreenState] = [.graph, .menu, .numberKeypad, .nameKeyboard, .fileBrowser, .fileError, .form, .other]
+    XCTAssertEqual(states.map(\.drawsSweeps), [true, true, false, false, false, false, false, false])
   }
 }
 

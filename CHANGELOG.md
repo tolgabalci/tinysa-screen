@@ -16,7 +16,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - A GIF that plays faster than it happened says so: "20×" under the screen, left of the date (clear of the bar and of
   END OF RECORDING), or, with nothing under the screen, in the graph's top right corner. **Show speed** in the
   editor (**Speed** in Settings) turns it off; it's on unless you do.
-- A GIF played faster with every frame (Frame rate at Full, `--fps full`) shows each picture that came, the last
+- A GIF played faster with every frame (Frames a second at Full, `--fps full`) shows each picture that came, the last
   one too when the recording stops just after it.
 - Programs can work through tinySA Screen instead of taking the analyzer over, with the window open or closed. The
   window names the program and what it's doing in the title bar; while it holds the analyzer, the controls that would
@@ -66,9 +66,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   recording goes, and stays the same as you trim (it said how much further back the start could go, which changed with
   every drag).
 - The GIF editor shows the estimated GIF size at its top right, above its choices, in large type with "Estimated GIF
-  size" beside it, so it stays in view however far the choices are scrolled. Resolution, Speed and Frame rate come
+  size" beside it, so it stays in view however far the choices are scrolled. Resolution, Speed and Frames a second come
   first, as they weigh most on the size. It's worked out again only for a choice that changes the size noticeably (the
-  trim, Resolution, Speed, Frame rate, the peaks shown or not, the strip under the screen there or not), not for
+  trim, Resolution, Speed, Frames a second, the peaks shown or not, the strip under the screen there or not), not for
   the peak hold time, New peak capture, Loop, the pause at the end, or a label more or less in a strip that stays.
 - In a wide editor window the choices take two columns, and those that fit share a line (the two resolutions, for one),
   so there's less to scroll. In a tall one they go under the picture, in columns, so the picture can take the window's
@@ -86,7 +86,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - The editor's **Peak hold time** offers 1 to 5 minutes, a minute apart, or **Entire recording** (it offered 10 seconds
   to until cleared, as Settings did for the window). It starts at the window's period when you stopped, 1 minute where
   that was shorter and Entire recording where it was longer, and GIFs that Stop & Save makes hold the same way. Neither
-  it nor Frame rate has a note under it any more: what Frame rate's said is in its tooltip.
+  it nor Frames a second has a note under it any more: what Frames a second's said is in its tooltip.
 - Choosing Peak hold again after tinySA Markers no longer holds the markers' readouts as levels:
   the hold took the lower lines of eight markers' readouts (four lines over the graph's top) for the trace while the
   markers were going, and kept them at about the second grid line. The window's hold, and its GIFs, pass over every
@@ -135,8 +135,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   Peaks, T1 to T4 for the Trace buttons, then one Traces button for the four, no window title, then their pictures
   alone, one at a time and only as many as the window needs: Reset, Clear, Band, Replay, the Last recording link as
   GIF, Record, Traces and Peaks. At the narrowest the gaps between them narrow and their outlines tighten, so they all
-  fit even at Actual Size with the link showing.
+  fit even at Actual Size with the link showing, and the window never gets narrower than they fit.
 - The title bar's buttons light up under the pointer, and each shows clearly while it's pressed (Reset showed nothing).
+- A title bar button that can't be used shows its picture dimmed, like its words: the Waterfall button, on while
+  another program had the tinySA, was an empty square. In light mode the pictures dim behind another window too.
 - Escape closes the tinySA's SD card file browser (its X), its keyboard for a name (clearing the name first, so
   nothing is renamed or saved) and the box it shows for a file it can't open. It never touches a screen it doesn't
   know: the touch calibration screen, where every touch is stored, or a form of large buttons such as LEVEL CAL, which
@@ -148,8 +150,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - Save Screenshot (⌘S) and Copy (⌘C) play the Mac's screenshot sound (unless its interface sounds are off) and flash
   the picture white for a moment.
 - Settings, menus, tooltips and messages name things plainly and say what to do: Progress bar, Elapsed and total
-  time, Label color, 24-hour time. Peaks › The tinySA's Own Markers is now **tinySA Markers**, View › Control the
-  tinySA by Clicking is **Send Clicks to the tinySA**, and the editor's Frames a second is **Frame rate**.
+  time, Label color, 24-hour time. Peaks › The tinySA's Own Markers is now **tinySA Markers**, and View › Control
+  the tinySA by Clicking is **Send Clicks to the tinySA**.
 - The title bar's pictures are drawn whole: the foot of Reset's arrow and the edges of Record's ring were cut off.
   Pointer and Pen sit side by side.
 - A double-click on the title bar (or Window › Zoom) fills the screen, the picture as large as it fits, and another
@@ -169,8 +171,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   app can now keep.
 - `tinysa-screen status` reports the span Reset sets. It kept the span read before (zero span's 4 Hz, say) until the
   app read the span again.
-- `escape`, and a screenshot or capture, with a keypad open on the tinySA answer at once. They waited 8 s for a sweep
-  that doesn't come while a keypad is open, so `escape` took about 13 s.
+- `escape`, and a screenshot or capture, with a keypad, the SD card's file browser or a form open on the tinySA answer
+  at once. They waited 8 s for a sweep drawing that doesn't come there, so `escape` took about 13 s.
 - `tinysa-screen mcp` is an MCP server for AI agents: status, screenshots, the span, peaks, recordings, sweeps, and
   (when allowed) console commands and a hold, each through the app, the person first. A change waits 30 s at most
   while the person keeps the analyzer, then fails (`held`); a hold is let go at once when the person asks for the

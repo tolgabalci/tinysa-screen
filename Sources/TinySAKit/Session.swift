@@ -2349,9 +2349,10 @@ public final class Session {
     guard let screen else { throw Failure.noAnswer }
     switch mode {
     case .stream:
-      // A keypad open (or a file the browser shows) holds the sweep: no drawing comes to capture with, and no sweep
-      // is under way to cut, so the paused way at once (waiting for a drawing took 8 s, Escape 13 s).
-      if !streamOff, ScreenState.of(screen.snapshot()).isKeypad {
+      // A screen that draws no sweeps (a keypad, the file browser, a form): no drawing comes to capture with, so the
+      // paused way at once (waiting for a drawing took 8 s, Escape 13 s). With a keypad open no sweep is under way;
+      // with the browser or a form the sweeps go on unseen, and one may be cut.
+      if !streamOff, !ScreenState.of(screen.snapshot()).drawsSweeps {
         try pauseStream()
         try Capture.apply(capture(screen.size), to: screen)
         changed()

@@ -420,7 +420,7 @@ struct RecordingEditor: View {
             + "screen's top right corner when no labels are under the screen.")
     }
     .help("Sets how many times faster than real time the GIF plays. At 10×, a minute plays in 6 seconds.")
-    group("Frame rate") {
+    group("Frames a second") {
       HStack(spacing: 8) {
         // 1 to 10, then Full: every frame.
         Slider(
@@ -525,7 +525,7 @@ struct RecordingEditor: View {
         }
       }
     }
-    group("Playback") {
+    group("Playing") {
       ViewThatFits(in: .horizontal) {
         HStack(spacing: 16) {
           loop

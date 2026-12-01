@@ -618,9 +618,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// (`windowWillResize`: not AppKit's aspect ratio, which held the title bar's zoom to the shape too).
   private func updateWindowShape() {
     let picture = pictureSize
-    window.contentMinSize = NSSize(width: 480 + listSpace, height: 480 * picture.height / picture.width)
+    // Never narrower than the title bar's buttons fit at their narrowest (`toolbarNarrowest`): once they've given all
+    // the room they can, the window goes no smaller. Today that's under 480 points.
+    let width = max(480, toolbarNarrowest - listSpace)
+    window.contentMinSize = NSSize(width: width + listSpace, height: width * picture.height / picture.width)
     window.contentResizeIncrements = NSSize(width: 1, height: 1)
   }
+
+  /// The narrowest the title bar's items fit, beside the window's buttons: every button its picture alone, the gaps
+  /// narrow and the outlines snug (`ToolbarFit`'s last step). Worked out as the toolbar is fitted.
+  private var toolbarNarrowest: CGFloat = 0
 
   /// Dragging an edge or a corner: the picture keeps its shape. Zoom, the View menu's sizes and the list set their
   /// frames themselves.
@@ -1477,9 +1484,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
   }
 
-  /// The title bar's buttons fitted to the window: the first step that leaves every item in it.
+  /// The title bar's buttons fitted to the window: the first step that leaves every item in it. The window's narrowest
+  /// follows what its items need at their narrowest.
   private func fitToolbar() {
     guard window.toolbar != nil else { return }
+    let narrowest = itemsWidth(ToolbarFit.allCases[ToolbarFit.allCases.count - 1]) + titleBarReserve.untitled
+    if abs(narrowest - toolbarNarrowest) >= 1 {
+      toolbarNarrowest = narrowest
+      updateWindowShape()
+    }
     let width = window.frame.width
     var chosen = ToolbarFit.allCases[ToolbarFit.allCases.count - 1]
     for fit in ToolbarFit.allCases {
@@ -2161,7 +2174,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let enabled = waterfallAvailable || waterfallWanted != nil
     if waterfallButton.isEnabled != enabled { waterfallButton.isEnabled = enabled }
     let tip =
-      "Turns the tinySA's waterfall on or off. On the tinySA, tap the screen and choose DISPLAY › WATERFALL."
+      "Turns the tinySA's waterfall on or off. The waterfall is the scrolling history of recent sweeps under the "
+      + "graph, the strongest signals brightest. On the tinySA, tap the screen and choose DISPLAY › WATERFALL."
       + (waterfallAvailable ? "" : (programLock.map { "\n\n" + $0 } ?? ""))
     if waterfallButton.toolTip != tip { waterfallButton.toolTip = tip }
   }
@@ -3616,12 +3630,46 @@ final class LinkButton: NSButton {
         return shown.out.isEmpty && shown.gapsOut == 0
       }
       /// The title bar alone, at two pixels a point.
-      func picture(_ name: String) {
+      func titleBar() -> CGImage? {
         let bar = window.frame.height - window.contentLayoutRect.height
-        guard let whole = Showcase.picture(of: window),
-          let top = whole.cropping(to: CGRect(x: 0, y: 0, width: whole.width, height: Int(bar * 2)))
-        else { return }
+        return Showcase.picture(of: window).flatMap {
+          $0.cropping(to: CGRect(x: 0, y: 0, width: $0.width, height: Int(bar * 2)))
+        }
+      }
+      func picture(_ name: String) {
+        guard let top = titleBar() else { return }
         Showcase.save(top, pictures.appendingPathComponent(name + ".png"))
+      }
+      /// The greys (0 to 255) in `view`'s place in a picture of the title bar, 4 points in from its edges: the
+      /// commonest (its fill), the lightest and the darkest.
+      func greys(of view: NSView, in image: CGImage) -> (fill: Int, lightest: Int, darkest: Int)? {
+        let place = view.convert(view.bounds, to: frame).insetBy(dx: 4, dy: 4)
+        let scale = CGFloat(image.width) / frame.bounds.width
+        let top = frame.isFlipped ? place.minY : frame.bounds.height - place.maxY
+        let pixels = CGRect(
+          x: place.minX * scale, y: top * scale, width: place.width * scale, height: place.height * scale
+        ).integral
+        guard let part = image.cropping(to: pixels) else { return nil }
+        let (width, height) = (part.width, part.height)
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+          guard
+            let context = CGContext(
+              data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+          else { return false }
+          context.draw(part, in: CGRect(x: 0, y: 0, width: width, height: height))
+          return true
+        }
+        guard drawn else { return nil }
+        var counts = [Int](repeating: 0, count: 256)
+        for pixel in stride(from: 0, to: bytes.count, by: 4) {
+          counts[(Int(bytes[pixel]) + Int(bytes[pixel + 1]) + Int(bytes[pixel + 2])) / 3] += 1
+        }
+        guard let fill = counts.indices.max(by: { counts[$0] < counts[$1] }),
+          let lightest = counts.lastIndex(where: { $0 > 0 }), let darkest = counts.firstIndex(where: { $0 > 0 })
+        else { return nil }
+        return (fill, lightest, darkest)
       }
       func name(_ fit: ToolbarFit) -> String { String(describing: fit) }
 
@@ -3751,6 +3799,7 @@ final class LinkButton: NSButton {
           context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)
       {
         picture("look-0-plain")
+        let plain = reset.fill
         reset.mouseEntered(with: event)
         peaks.mouseEntered(with: event)
         picture("look-1-hover")
@@ -3759,8 +3808,74 @@ final class LinkButton: NSButton {
         resetButton.highlight(false)
         reset.mouseExited(with: event)
         peaks.mouseExited(with: event)
-        say("Looks: plain fill \(reset.fill), hover and press pictured (Peaks on \(peaksButton.state == .on))")
+        // A press shows a moment after the mouse is let go: over before the pictures that follow.
+        RunLoop.current.run(until: Date().addingTimeInterval(ToolbarButton.shortestPress + 0.05))
+        say(
+          "Looks: plain fill \(plain), after the press \(reset.fill); hover and press pictured (Peaks on "
+            + "\(peaksButton.state == .on))")
+        if plain != 0 || reset.fill != 0 { fail("Reset filled with the mouse away from it, unpressed") }
       }
+      // Dimmed symbols seen, fainter and not darker: Waterfall's on while it can't be used (a program has the tinySA),
+      // its symbol apart from its button's fill, in dark and light; and the Pointer's symbol fainter behind another
+      // window than in front. (Tinted over the symbol's own black, the Waterfall's vanished in dark, and in light no
+      // symbol dimmed at all.)
+      let appearance = NSApp.appearance
+      let waterfallWas = (state: waterfallButton.state, enabled: waterfallButton.isEnabled)
+      waterfallButton.state = .on
+      waterfallButton.isEnabled = false
+      let looks: [(NSAppearance.Name, String)] = [(.darkAqua, "dark"), (.aqua, "light")]
+      for (look, name) in looks {
+        NSApp.appearance = NSAppearance(named: look)
+        ToolbarLook.drawnInFront = true
+        ToolbarLook.redraw(toolbar)
+        let front = titleBar()
+        ToolbarLook.drawnInFront = false
+        ToolbarLook.redraw(toolbar)
+        let behind = titleBar()
+        guard let front, let behind, let waterfall = greys(of: waterfallButton, in: front),
+          let pointerFront = greys(of: pointerButton, in: front),
+          let pointerBehind = greys(of: pointerButton, in: behind)
+        else {
+          fail("\(name): the title bar not pictured")
+          continue
+        }
+        Showcase.save(front, pictures.appendingPathComponent("look-3-\(name)-front.png"))
+        Showcase.save(behind, pictures.appendingPathComponent("look-4-\(name)-behind.png"))
+        let dark = name == "dark"
+        let apart = dark ? waterfall.lightest - waterfall.fill : waterfall.fill - waterfall.darkest
+        let fainter =
+          dark ? pointerFront.lightest - pointerBehind.lightest : pointerBehind.darkest - pointerFront.darkest
+        say(
+          "Dimmed, \(name): Waterfall on and out of reach, its symbol \(apart) greys from its fill \(waterfall.fill); "
+            + "the Pointer's \(fainter) greys fainter behind")
+        if apart < 25 { fail("\(name): Waterfall's symbol, on and out of reach, hardly shows (\(apart) greys)") }
+        if fainter < 25 { fail("\(name): the Pointer's symbol hardly dims behind another window (\(fainter) greys)") }
+      }
+      NSApp.appearance = appearance
+      ToolbarLook.drawnInFront = true
+      waterfallButton.state = waterfallWas.state
+      waterfallButton.isEnabled = waterfallWas.enabled
+      ToolbarLook.redraw(toolbar)
+      // The window no narrower than its items fit at their narrowest; and should they need more room than measured
+      // here (a title bar wider on another macOS), the window's narrowest grows with them.
+      let last = ToolbarFit.allCases[ToolbarFit.allCases.count - 1]
+      let needed = Int((itemsWidth(last) + titleBarReserve.untitled).rounded(.up))
+      say("The window's narrowest: \(narrowest) points; its items at their narrowest need \(needed)")
+      if needed > narrowest {
+        fail("the window goes narrower than its items fit: \(narrowest) points, \(needed) needed")
+      }
+      let reserve = titleBarReserve.untitled
+      titleBarReserve.untitled = 160
+      fitToolbar()
+      let grown = Int(window.contentMinSize.width.rounded(.up))
+      let wanted = Int((itemsWidth(last) + 160).rounded(.up))
+      titleBarReserve.untitled = reserve
+      fitToolbar()
+      let back = Int(window.contentMinSize.width.rounded(.up))
+      say(
+        "A wider title bar's (reserve 160): the window's narrowest \(grown) points, \(wanted) needed; then \(back) "
+          + "again")
+      if grown < wanted || back != narrowest { fail("the window's narrowest doesn't follow its items") }
       say(failures == 0 ? "All passed." : "\(failures) FAIL lines.")
       try? report.joined(separator: "\n").appending("\n").write(
         to: pictures.appendingPathComponent("toolbar.txt"), atomically: true, encoding: .utf8)

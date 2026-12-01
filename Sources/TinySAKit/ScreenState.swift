@@ -40,6 +40,10 @@ public enum ScreenState: Equatable, Sendable {
     return menuOpen(screen) ? .menu : .graph
   }
 
+  /// Whether the analyzer draws its sweeps on the screen in this state: on the graph, and beside a menu. A keypad, the
+  /// file browser, a form and a screen that isn't known draw none, so there's no drawing to wait for.
+  public var drawsSweeps: Bool { self == .graph || self == .menu }
+
   /// Whether the analyzer waits on a keypad (or a file the browser shows), not sweeping. A screen that isn't known is
   /// taken to wait too.
   public var isKeypad: Bool {

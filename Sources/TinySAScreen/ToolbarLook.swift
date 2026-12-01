@@ -59,13 +59,16 @@ private func inked(_ title: NSAttributedString, _ color: NSColor) -> NSAttribute
 }
 
 /// A symbol in `color`: AppKit would draw a template image in its own grey. (Not a palette-coloured symbol: drawn by
-/// a bordered button in a window behind, one came out all but invisible.)
-private func tinted(_ image: NSImage, _ color: NSColor) -> NSImage {
+/// a bordered button in a window behind, one came out all but invisible.) The symbol's shape in the color, as
+/// see-through as the color is: laid over the symbol's own black instead (source atop), a dimmed color came out
+/// darker, not fainter, and a disabled button's symbol all but vanished in dark mode (the Waterfall button's while a
+/// program had the tinySA).
+func tinted(_ image: NSImage, _ color: NSColor) -> NSImage {
   guard image.isTemplate else { return image }
   let tinted = NSImage(size: image.size, flipped: false) { rect in
     image.draw(in: rect)
     color.set()
-    rect.fill(using: .sourceAtop)
+    rect.fill(using: .sourceIn)
     return true
   }
   tinted.accessibilityDescription = image.accessibilityDescription

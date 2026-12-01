@@ -263,12 +263,12 @@ yellow handles:
   Recording, or less when the app hadn't been open that long.
 - **The estimated GIF size**, at the top right above the GIF's choices, in large type: green under 2 MB, orange to
   10 MB, red past that. It stays in view however far the choices are scrolled, and it's worked out again when a choice
-  changes the size noticeably: the trim, Resolution, Speed, Frame rate, the peaks shown or not, and the strip
+  changes the size noticeably: the trim, Resolution, Speed, Frames a second, the peaks shown or not, and the strip
   under the screen there or not.
 - **Resolution**: Large (twice the screen, every pixel a 2 × 2 square, so the GIF isn't blurred where it's shown
   larger) or Actual (the screen's own size, a smaller file).
 - **Speed**: from 1× to 20×, a minute at 10× playing in 6 seconds. **Show speed** puts it on the GIF ("20×"), so
-  whoever watches knows it's sped up. Above 1×, **Frame rate** can bring the frame rate down for a smaller file.
+  whoever watches knows it's sped up. Above 1×, **Frames a second** can bring the frame rate down for a smaller file.
 - **Peaks**: None, Labels or Box, where the hold was on while recording. **New peak capture at the start**, on unless
   you uncheck it, starts the hold over at the GIF's first frame, as if you'd pressed Clear Peaks right then, so people
   watching see only the peaks that came in during the GIF. Unchecked, the hold carries on from the recording.
@@ -280,7 +280,7 @@ yellow handles:
   lasts 3 seconds.
 - **Labels**, in a strip under the screen: the date, the time (to the second), the time into the GIF ("0:10 / 2:30")
   and a progress bar, each one optional.
-- **Playback**: loop or play once, and a pause at the end (3 seconds unless you change it).
+- **Playing**: loop or play once, and a pause at the end (3 seconds unless you change it).
 - In a wide window the choices take two columns, and those that fit share a line, so there's less to scroll. In a
   tall window they go under the picture, in columns, so the picture can take the window's width.
 - **Copy** (⌘C) puts the GIF on the clipboard to paste into a chat or an email; **Save** (Return) writes it, as `tinySA
