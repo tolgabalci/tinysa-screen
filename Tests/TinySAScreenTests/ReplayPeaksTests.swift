@@ -121,7 +121,29 @@ final class ReplayPeaksTests: XCTestCase {
     view.showReplayBadge("Replay at 20× · 0:42 behind")
     view.layoutSubtreeIfNeeded()
     XCTAssertTrue(view.hitTest(NSPoint(x: 480, y: 320)) === view, "the title's middle")
-    XCTAssertTrue(view.hitTest(NSPoint(x: 480, y: 625)) === view, "the badge at the top")
+    XCTAssertTrue(view.hitTest(NSPoint(x: 480, y: 34)) === view, "the badge at the bottom")
+  }
+
+  /// The replay's badge sits where "Live" comes as it ends (the notes' place, over the waterfall), not over the top of
+  /// the graph and its labels; above a note shown at the same time.
+  func testReplaysBadgeIsWhereLiveComes() throws {
+    let view = ScreenView(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
+    view.showReplayBadge("Replay at 20× · 0:42 behind")
+    view.layoutSubtreeIfNeeded()
+    let badge = try XCTUnwrap(view.subviews.first { $0 is PassingView && $0.frame.height < 60 && !$0.isHidden })
+    XCTAssertEqual(badge.frame.minY, 18, accuracy: 0.5, "at the bottom, where the notes go")
+    view.flash("Copied")
+    view.layoutSubtreeIfNeeded()
+    let note = try XCTUnwrap(find(NSTextField.self, in: view, text: "Copied")?.superview)
+    XCTAssertGreaterThanOrEqual(badge.frame.minY, note.frame.maxY + 7.5, "above the note")
+  }
+
+  private func find<T: NSView>(_ type: T.Type, in view: NSView, text: String) -> T? {
+    for sub in view.subviews {
+      if let found = sub as? T, (found as? NSTextField)?.stringValue == text { return found }
+      if let deeper = find(type, in: sub, text: text) { return deeper }
+    }
+    return nil
   }
 
   func testARowRingsItsOwnPeakInAReplayedPicture() {

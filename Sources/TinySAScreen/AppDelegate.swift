@@ -1388,7 +1388,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       if window.titleVisibility != title { window.titleVisibility = title }
     }
     fitCheck?.cancel()
-    let check = DispatchWorkItem { [weak self] in self?.checkToolbarFit() }
+    let width = window.frame.width
+    let check = DispatchWorkItem { [weak self] in self?.checkToolbarFit(at: width) }
     fitCheck = check
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: check)
   }
@@ -1397,8 +1398,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// After the toolbar laid its items out: one moved to its » menu after all means its room was less than reckoned:
   /// the reserve grows to say so, and the next step is taken. All in at a width where they barely fit: the reserve
   /// comes down as far as that shows it can (never below where it starts). Not read off a window that isn't shown.
-  private func checkToolbarFit() {
+  private func checkToolbarFit(at width: CGFloat) {
     guard window.isVisible, !window.isMiniaturized, let toolbar = window.toolbar else { return }
+    // Resized since (a zoom's animation going on): what the toolbar shows is for another width, fitted again instead.
+    guard window.frame.width == width else { return fitToolbarSoon() }
     window.layoutIfNeeded()
     guard let visible = toolbar.visibleItems else { return }
     let movedOut = toolbar.items.contains { item in
@@ -1430,7 +1433,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The toolbar fitted again once it has laid out what changed.
   private func fitToolbarSoon() {
     DispatchQueue.main.async { [weak self] in self?.fitToolbar() }
+    // And once the size has stopped changing (a zoom animates through the widths between): fitted for the last one.
+    settleFit?.cancel()
+    let settle = DispatchWorkItem { [weak self] in self?.fitToolbar() }
+    settleFit = settle
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: settle)
   }
+  private var settleFit: DispatchWorkItem?
 
   /// The link's place in the toolbar, right of Record (a gap between), put in or taken out.
   private func showLastGIFItem(_ shown: Bool) {

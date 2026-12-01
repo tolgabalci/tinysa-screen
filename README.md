@@ -231,11 +231,12 @@ peaks to scripts ([The command line](#the-command-line)).
 minute of the screen in memory all the time (Settings › Recording › Keep in memory), and Replay plays it in the
 picture's place: "1 minute replay" in large letters as it starts, then each picture in turn at up to 20 times the speed
 it came at (a minute in about three seconds), the peaks as the window showed them then (labels, a box, or the list's
-numbers, whichever they were), and at the top how fast it plays and how far behind the live screen it is. It never plays
-faster than 20×, and where the Mac can't show the pictures that fast it plays them as fast as it can, leaving none out.
-As it reaches the end of the minute it goes on through the pictures that came while it played, so it catches up with the
-live screen without missing any, and the window is live again. ⌫ again, Esc or a click on the picture stops it there and
-goes back to the live screen. Nothing is saved: Record and Stop & Save make a GIF of the same minute.
+numbers, whichever they were), and at the bottom, where "Live" comes as it ends, how fast it plays and how far behind
+the live screen it is. It never plays faster than 20×, and where the Mac can't show the pictures that fast it plays them
+as fast as it can, leaving none out. As it reaches the end of the minute it goes on through the pictures that came while
+it played, so it catches up with the live screen without missing any, and the window is live again. ⌫ again, Esc or a
+click on the picture stops it there and goes back to the live screen. Nothing is saved: Record and Stop & Save make a
+GIF of the same minute.
 
 ## Recording GIFs
 
@@ -425,7 +426,8 @@ what differs, unless they say `--no-reset` (MCP: `"reset": false`). A program's 
 settings itself (`send`) keeps them. Peaks and levels always get Trace 1 live. The reply's `setUp` lists what was set.
 Within a session, the setup is put right from what tinySA Screen already knows (it reads the tinySA again whenever its
 own menu closes, and follows the commands sent), never by reading it or pressing the waterfall in the middle of the
-program's work, which would cut the sweeps it reads.
+program's work, which would cut the sweeps it reads. With the command line alone (the app not running), the setup is
+read as the session opens, between sweeps, before the session says hello.
 
 ## Bands
 

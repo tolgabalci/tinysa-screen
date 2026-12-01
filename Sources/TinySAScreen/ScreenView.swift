@@ -179,7 +179,8 @@ final class ScreenView: NSView {
     }
     NSLayoutConstraint.activate([
       replayTitleBox.centerYAnchor.constraint(equalTo: centerYAnchor),
-      replayBadgeBox.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+      // Where "Live" comes as it ends, over the waterfall and the frequencies, not the top of the graph and its labels.
+      badgeAtTheBottom,
     ])
 
     setAccessibilityElement(true)
@@ -213,17 +214,31 @@ final class ScreenView: NSView {
   }
   private var replayTitleTimer: Timer?
 
-  /// While a replay plays, at the top of the picture: how fast and how far behind ("Replay at 20× · 0:42 behind");
-  /// nil hides it, and the title too.
+  /// While a replay plays, at the bottom of the picture where "Live" comes as it ends: how fast and how far behind
+  /// ("Replay at 20× · 0:42 behind"), above a note shown meanwhile; nil hides it, and the title too.
   func showReplayBadge(_ text: String?) {
     if let text {
       if replayBadge.stringValue != text { replayBadge.stringValue = text }
       replayBadgeBox.isHidden = false
+      placeBadge()
     } else {
       replayBadgeBox.isHidden = true
       replayTitleTimer?.invalidate()
       replayTitleBox.isHidden = true
     }
+  }
+
+  /// The replay's badge where the notes go (`noteBox`), or right above a note shown at the same time.
+  private lazy var badgeAtTheBottom = replayBadgeBox.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -18)
+  private lazy var badgeOverTheNote = replayBadgeBox.bottomAnchor.constraint(equalTo: noteBox.topAnchor, constant: -8)
+
+  private func placeBadge() {
+    let overNote = !noteBox.isHidden
+    guard badgeOverTheNote.isActive != overNote else { return }
+    // One at a time: deactivated first, so the two are never both active.
+    let (off, on) = overNote ? (badgeAtTheBottom, badgeOverTheNote) : (badgeOverTheNote, badgeAtTheBottom)
+    off.isActive = false
+    on.isActive = true
   }
 
   required init?(coder: NSCoder) { fatalError("not from a nib") }
@@ -427,6 +442,7 @@ final class ScreenView: NSView {
     }
     if noteLabel.stringValue != text ?? "" { noteLabel.stringValue = text ?? "" }
     noteBox.isHidden = text == nil
+    placeBadge()
     if adviceButton.isHidden == advice {
       adviceButton.isHidden = !advice
       // One of the two at a time: deactivated first, so the two are never both active.

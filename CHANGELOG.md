@@ -104,8 +104,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - **Replay** in the title bar (⌫) plays the minute tinySA Screen keeps right in the window: "1 minute replay" in large
   letters as it starts, each picture in turn at up to 20 times its speed (slower only when the Mac can't keep up, none
   left out), with the peaks as they were shown then (labels, a box, or the list's numbers), then on through the
-  pictures that came meanwhile to the live screen. Esc, ⌫ or a click stops it. Its title and the window's notes are
-  drawn over the peaks' labels.
+  pictures that came meanwhile to the live screen. Esc, ⌫ or a click stops it. How fast it plays and how far behind it
+  is show at the bottom, where "Live" comes as it ends, clear of the peaks' labels; its title is drawn over them.
 - **Trace 1** to **Trace 4** in the title bar (and View › Traces) show and set each of the analyzer's traces: off,
   live, or as its TRACE › CALC has them (Max Hold, Max Decay, Min Hold, the averages, Quasi-Peak), read from the
   analyzer as a menu opens. Trace 2's menu marks Max Decay as recommended.
@@ -142,7 +142,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 - Screenshots, recordings, peaks and levels set the tinySA up as recommended first (what Settings › Recommended Setup
   checks, only what differs), unless they say `--no-reset` (MCP: `"reset": false`) or their session changed the
-  analyzer's settings itself; peaks and levels always get Trace 1 live. The reply's `setUp` lists what was set.
+  analyzer's settings itself; peaks and levels always get Trace 1 live. The reply's `setUp` lists what was set. With
+  the command line alone, a session reads the setup as it opens, between sweeps, so setting up never cuts a sweep of
+  the program's work nor holds it up.
 - `tinysa-screen mcp` is an MCP server for AI agents: status, screenshots, the span, peaks, recordings, sweeps, and
   (when allowed) console commands and a hold, each through the app, the person first. A change waits 30 s at most
   while the person keeps the analyzer, then fails (`held`); a hold is let go at once when the person asks for the
