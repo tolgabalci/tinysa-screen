@@ -63,28 +63,40 @@ final class ReplayPeaksTests: XCTestCase {
     let picture = CGSize(width: 480, height: 320)
     let screen = NSSize(width: 3440, height: 1410)
     let now = NSSize(width: 960, height: 640 + 52)
-    // Wider: taller with it.
+    func shaped(_ to: NSSize, from: NSSize = now, list: CGFloat = 0, leading: Bool? = nil) -> NSSize {
+      AppDelegate.shaped(to, from: from, leading: leading, chrome: chrome, list: list, picture: picture, screen: screen).size
+    }
+    XCTAssertEqual(shaped(NSSize(width: 1200, height: 692)), NSSize(width: 1200, height: 800 + 52), "wider: taller with it")
+    XCTAssertEqual(shaped(NSSize(width: 960, height: 852)), NSSize(width: 1200, height: 852), "taller: wider with it")
     XCTAssertEqual(
-      AppDelegate.shaped(NSSize(width: 1200, height: 692), from: now, chrome: chrome, list: 0, picture: picture, screen: screen),
-      NSSize(width: 1200, height: 800 + 52))
-    // Taller: wider with it.
-    XCTAssertEqual(
-      AppDelegate.shaped(NSSize(width: 960, height: 852), from: now, chrome: chrome, list: 0, picture: picture, screen: screen),
-      NSSize(width: 1200, height: 852))
-    // With the list beside the screen: its width aside.
-    XCTAssertEqual(
-      AppDelegate.shaped(
-        NSSize(width: 1500, height: 692), from: NSSize(width: 1260, height: 692), chrome: chrome, list: 300,
-        picture: picture, screen: screen),
-      NSSize(width: 1500, height: 800 + 52))
-    // As tall as the screen: wider still, black either side, the screen's width at the most.
+      shaped(NSSize(width: 1500, height: 692), from: NSSize(width: 1260, height: 692), list: 300),
+      NSSize(width: 1500, height: 800 + 52), "the list's width aside")
     let tall = NSSize(width: 2037, height: 1410)
-    XCTAssertEqual(
-      AppDelegate.shaped(NSSize(width: 2600, height: 1410), from: tall, chrome: chrome, list: 0, picture: picture, screen: screen),
-      NSSize(width: 2600, height: 1410))
-    XCTAssertEqual(
-      AppDelegate.shaped(NSSize(width: 4000, height: 1410), from: tall, chrome: chrome, list: 0, picture: picture, screen: screen),
-      NSSize(width: 3440, height: 1410))
+    XCTAssertEqual(shaped(NSSize(width: 2600, height: 1410), from: tall), NSSize(width: 2600, height: 1410))
+    XCTAssertEqual(shaped(NSSize(width: 4000, height: 1410), from: tall), NSSize(width: 3440, height: 1410))
+  }
+
+  /// A corner dragged off the picture's shape: the side that leads is decided at the drag's first move and kept, so the
+  /// window doesn't swap between two sizes from one move to the next.
+  func testACornerDragKeepsTheSideItLedWith() {
+    let chrome = NSSize(width: 0, height: 52)
+    let picture = CGSize(width: 480, height: 320)
+    let start = NSSize(width: 1160, height: 773 + 52)
+    var leading: Bool?
+    var sizes: [NSSize] = []
+    // The mouse taller than the shape and wider a little each move: the height led at first, as it moved more.
+    for (k, mouse) in [NSSize(width: 1165, height: 897), NSSize(width: 1170, height: 902), NSSize(width: 1180, height: 905)]
+      .enumerated()
+    {
+      let step = AppDelegate.shaped(
+        mouse, from: start, leading: leading, chrome: chrome, list: 0, picture: picture, screen: nil)
+      if k == 0 { XCTAssertEqual(step.leading, false, "the height moved more") }
+      leading = step.leading
+      sizes.append(step.size)
+    }
+    XCTAssertEqual(leading, false, "kept to the drag's end")
+    XCTAssertEqual(sizes.map(\.height), [897, 902, 905], "led by the height every move")
+    XCTAssertEqual(sizes.map(\.width).map { $0.rounded() }, [1268, 1275, 1280])
   }
 
   /// A stroke whose release never came (the Mac's events for it lost) ends as the next begins, so it fades too.

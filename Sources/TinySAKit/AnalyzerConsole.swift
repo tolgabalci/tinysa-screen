@@ -47,10 +47,8 @@ public enum AnalyzerConsole {
     let words = line.split(separator: " ")
     switch words.first?.lowercased() {
     case "data", "frequencies", "version", "info", "vbat", "status": return true
-    case "sweep", "marker", "trace", "leveloffset", "correction", "rbw", "attenuate", "ext_gain", "sweeptime", "level":
+    case "sweep", "marker", "trace", "leveloffset", "correction", "rbw", "attenuate", "ext_gain", "sweeptime":
       return words.count == 1
-    // A trace's calculation read back (`calc 2`): its usage, then its mode.
-    case "calc": return words.count == 2 && (1...4).contains(Int(words[1]) ?? 0)
     default: return false
     }
   }

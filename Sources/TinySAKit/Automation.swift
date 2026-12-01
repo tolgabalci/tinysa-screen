@@ -1112,9 +1112,10 @@ public final class Automation: @unchecked Sendable {
     _ = setup.readBetweenSweeps()
   }
 
-  /// Whether the session is still finding the analyzer as the command line starts: not yet over USB, and not yet saying
-  /// why there's none (not on USB, another program's, not answering), which nothing waits out.
-  static func stillFinding(_ status: Status) -> Bool { !status.tunable && status.why == nil }
+  /// Whether the session is still finding the analyzer as the command line starts ("Starting…": a note, no cause yet):
+  /// not once it's live (an original tinySA or a feeder's pictures too, which aren't set up), nor once it says why
+  /// there's none (not on USB, another program's, not answering), which nothing waits out.
+  static func stillFinding(_ status: Status) -> Bool { status.note != nil && status.why == nil }
 
   /// A session the command line keeps itself (no app open): registered as the app registers one, so its purpose, end
   /// commands, recordings and hold work the same. Its id, for its requests.

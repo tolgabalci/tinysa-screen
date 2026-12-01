@@ -329,15 +329,15 @@ final class ControlTests: XCTestCase {
     XCTAssertFalse(AnalyzerConsole.waitsForSweeps("sweeptime"))
     // Over the live screen, only commands that read: a setting redraws the screen, its reply lost among the regions.
     let reads = ["data 2", "frequencies", "status", "vbat", "version", "info", "sweep", "rbw", "attenuate", "ext_gain"]
-    // A trace's calculation and the level read back too (what a set-up reads: AnalyzerSetup.read).
-    for read in reads + ["sweeptime", "marker", "trace", "leveloffset", "correction", "calc 2", "level"] {
+    for read in reads + ["sweeptime", "marker", "trace", "leveloffset", "correction"] {
       XCTAssertTrue(AnalyzerConsole.onlyReads(read), read)
     }
-    for read in AnalyzerSetup.read { XCTAssertTrue(AnalyzerConsole.onlyReads(read), read) }
+    // A program's `calc 2` or `level` goes the paused way: with nothing drawn (a trigger armed, the signal generator)
+    // a read over the live screen would wait for a sweep that doesn't come. (The set-up's own read says it reads.)
     let settings = [
       "sweep 902000000 928000000 450", "rbw auto", "attenuate 0", "ext_gain -20", "sweeptime 0.1", "marker 1 off",
       "trace dBm", "menu 1", "pause", "resume", "waitscan 1", "calc 2 maxd", "touch 10 10", "level -30", "calc 9",
-      "calc",
+      "calc", "calc 2", "level",
     ]
     for setting in settings { XCTAssertFalse(AnalyzerConsole.onlyReads(setting), setting) }
     // The numbers a reply lists (send's `values`): data's levels, frequencies' hertz, scan's columns.

@@ -427,7 +427,7 @@ settings itself (`send`) keeps them. Peaks and levels always get Trace 1 live. T
 Within a session, the setup is put right from what tinySA Screen already knows (it reads the tinySA again whenever its
 own menu closes, and follows the commands sent), never by reading it or pressing the waterfall in the middle of the
 program's work, which would cut the sweeps it reads. With the command line alone (the app not running), the setup is
-read as the session opens, between sweeps, before the session says hello.
+read as the session opens, before the session says hello, so never in the middle of the program's work either.
 
 ## Bands
 

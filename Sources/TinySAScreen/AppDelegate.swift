@@ -244,14 +244,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       listWidth,
     ])
     listView.isHidden = true
-    // The row's peak ringed where the picture has it: held now (by its number, wherever it has drifted), or in a
-    // replay, then (its number near the row's place: numbers go to new peaks as old ones go).
     peakList.onHover = { [weak self] entry in
-      guard let self else { return }
-      self.view.highlightedPeak = entry.flatMap {
-        $0.held || self.replay != nil
-          ? PeakOverlay.Ring(number: $0.number, column: self.replay == nil ? nil : $0.column) : nil
-      }
+      self?.hoveredRow = entry?.id
+      self?.ringHoveredRow()
     }
     peakList.onSave = { [weak self] in self?.savePeakList() }
     updateWindowShape()
@@ -605,31 +600,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// frames themselves.
   func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
     guard sender === window, sender.inLiveResize else { return frameSize }
-    return Self.shaped(
-      frameSize, from: sender.frame.size, chrome: sender.frameRect(forContentRect: .zero).size, list: listSpace,
-      picture: pictureSize, screen: sender.screen?.visibleFrame.size)
+    let (size, lead) = Self.shaped(
+      frameSize, from: dragStart ?? sender.frame.size, leading: dragLead,
+      chrome: sender.frameRect(forContentRect: .zero).size, list: listSpace, picture: pictureSize,
+      screen: sender.screen?.visibleFrame.size)
+    dragLead = lead
+    return size
+  }
+
+  /// The drag's start and the side it leads with, decided at its first move and kept to its end: a corner dragged off
+  /// the picture's shape doesn't swap sides from one move to the next.
+  private var dragStart: NSSize?
+  private var dragLead: Bool?
+
+  func windowWillStartLiveResize(_ notification: Notification) {
+    dragStart = window.frame.size
+    dragLead = nil
+  }
+
+  func windowDidEndLiveResize(_ notification: Notification) {
+    dragStart = nil
+    dragLead = nil
   }
 
   /// A frame size the person drags to, kept to the picture's shape (the list's width and the title bar aside): the side
-  /// the drag changed more leads. As tall as the screen, it may still grow wider, the picture black either side, as
-  /// wide as the screen at the most.
+  /// `leading` says (true: across), else the side the drag changed more since `start`, which it then gives back to
+  /// keep (nil until it changed either). As tall as the screen, it may still grow wider, the picture black either
+  /// side, as wide as the screen at the most.
   static func shaped(
-    _ proposed: NSSize, from current: NSSize, chrome: NSSize, list: CGFloat, picture: CGSize, screen: NSSize?
-  ) -> NSSize {
+    _ proposed: NSSize, from start: NSSize, leading: Bool? = nil, chrome: NSSize, list: CGFloat, picture: CGSize,
+    screen: NSSize?
+  ) -> (size: NSSize, leading: Bool?) {
     let aspect = picture.width / max(picture.height, 1)
     let room = NSSize(width: chrome.width + list, height: chrome.height)
     var content = NSSize(width: proposed.width - room.width, height: proposed.height - room.height)
-    let before = NSSize(width: max(current.width - room.width, 1), height: max(current.height - room.height, 1))
-    let acrossLeads =
-      abs(content.width - before.width) / before.width >= abs(content.height - before.height) / before.height
-    if acrossLeads { content.height = content.width / aspect } else { content.width = content.height * aspect }
+    let before = NSSize(width: max(start.width - room.width, 1), height: max(start.height - room.height, 1))
+    let changed = (
+      across: abs(content.width - before.width) / before.width, down: abs(content.height - before.height) / before.height
+    )
+    let lead = leading ?? (changed.across == 0 && changed.down == 0 ? nil : changed.across >= changed.down)
+    if lead ?? true { content.height = content.width / aspect } else { content.width = content.height * aspect }
     var size = NSSize(width: content.width + room.width, height: content.height + room.height)
     if let screen, size.height > screen.height {
       size.height = screen.height
       let shapedWidth = (screen.height - room.height) * aspect + room.width
       size.width = min(max(proposed.width, shapedWidth), screen.width)
     }
-    return size
+    return (size, lead)
   }
 
   /// A double-click on the title bar (or Window › Zoom): the whole screen, the picture as large as it fits, black either
@@ -2420,7 +2437,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if replay == nil { view.showPeaks(shown) }
     // The list keeps its rows while the peaks are only held back (the hold holding on): not greyed as gone, nor added
     // again after.
-    if state == nil || !markersInTheWay { peakList.update(shown) }
+    if state == nil || !markersInTheWay {
+      peakList.update(shown)
+      ringHoveredRow()  // the row's peak as the list has it now
+    }
+  }
+
+  /// The list's row the pointer is over, by its id.
+  private var hoveredRow: Int?
+
+  /// The hovered row's peak ringed where the picture has it: its number near where the list has it now (the list
+  /// follows a held peak as it drifts), so not another peak given the number later; none once it's no longer held,
+  /// unless a replay shows it then.
+  private func ringHoveredRow() {
+    let entry = hoveredRow.flatMap { id in peakList.log.entries.first { $0.id == id } }
+    let ring = entry.flatMap { $0.held || replay != nil ? PeakOverlay.Ring(number: $0.number, column: $0.column) : nil }
+    if view.highlightedPeak != ring { view.highlightedPeak = ring }
   }
 
   /// The analyzer's markers on the latest picture, or asked off and not known off yet (a feeder that follows the

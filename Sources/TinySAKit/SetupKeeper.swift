@@ -120,6 +120,7 @@ public final class SetupKeeper: @unchecked Sendable {
     watchLock.locked { watch.reset() }
     let changed = lock.locked { () -> Bool in
       stale = true
+      readFailed = nil  // another analyzer, or the same one again: asked afresh
       defer { current = AnalyzerSetup.State() }
       return current != AnalyzerSetup.State()
     }
@@ -211,15 +212,20 @@ public final class SetupKeeper: @unchecked Sendable {
   /// sweep a command, so slower: for the command line alone, before a program's session does its work.
   public func readBetweenSweeps() -> AnalyzerSetup.State? {
     let session = session
-    let read = readOnce(pictureSince: .distantPast, nth: 1, wait: 3) { lines in
-      switch session.console(lines, timeout: 30, keepGoing: true) {
+    // Sweeps being drawn (a picture a moment ago, over the live screen): sent between them. None (a trigger armed, the
+    // signal generator, paused): as `read` sends them, cutting nothing, rather than waiting for a sweep that won't come.
+    let drawing = session.pictureCame.map { Date().timeIntervalSince($0) < 1.5 } ?? false
+    let between: ([String]) -> Result<[String], AnalyzerError> = { lines in
+      switch session.console(lines, timeout: 30, keepGoing: true, reads: true) {
       case .success(let run) where run.sent.count == lines.count: return .success(run.sent.map(\.reply))
       case .success: return .failure(.failed("The tinySA didn't answer"))
       case .failure(let error): return .failure(error)
       }
-    }?.state
-    if read == nil { lock.locked { readFailed = Date() } }  // a program's set-up doesn't try again in its work
-    return read
+    }
+    let via = drawing ? between : nil
+    guard let first = readOnce(pictureSince: .distantPast, nth: 1, wait: 3, via: via) else { return nil }
+    guard first.discarded else { return first.state }
+    return readOnce(pictureSince: Date(), nth: 1, wait: 3, via: via)?.state  // commands came meanwhile: once more
   }
 
   /// A read got no answer in the last minute: a program's session isn't set up by reading meanwhile (each try would
@@ -233,7 +239,11 @@ public final class SetupKeeper: @unchecked Sendable {
     let began = (time: Date(), generation: lock.locked { generation })
     let asked = via.map { $0(AnalyzerSetup.read) } ?? send(AnalyzerSetup.read)
     guard case .success(let replies) = asked, var state = AnalyzerSetup.state(from: replies) else {
-      Self.log.notice("setup read: no answer")
+      // No answer (not a keypad's refusal, which its program can close): a program's set-ups don't read again for a
+      // minute, each try cutting a sweep of its work.
+      let refused = (try? asked.get())?.contains { $0.lowercased().contains("keypad active") } == true
+      if !refused { lock.locked { readFailed = Date() } }
+      Self.log.notice("setup read: \(refused ? "a keypad is open" : "no answer", privacy: .public)")
       return nil
     }
     // Paused, the analyzer draws nothing new: its latest picture as it is.
@@ -263,6 +273,7 @@ public final class SetupKeeper: @unchecked Sendable {
       defer {
         current = state
         stale = false
+        readFailed = nil
       }
       return current != state
     }
@@ -309,7 +320,6 @@ public final class SetupKeeper: @unchecked Sendable {
     let readFirst = mayRead || (known.traces == nil && !readFailedLately)
     let wanted = readFirst && (fresh || isStale || known.traces == nil)
     guard var state = wanted ? read() : known else {
-      if wanted { lock.locked { readFailed = Date() } }
       return Outcome(failure: "The tinySA didn't answer")
     }
     state = withSessionSpan(state)

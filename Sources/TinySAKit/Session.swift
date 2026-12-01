@@ -344,7 +344,9 @@ public final class Session {
   /// each with its own time limit, stopping at one the analyzer refuses; waiting for them (not on the main thread). Work
   /// that hasn't started within `timeout` is taken back; started, it's waited for. While a program feeds the pictures,
   /// sent by borrowing the analyzer from it.
-  public func console(_ lines: [String], timeout: TimeInterval = 30, keepGoing: Bool = false)
+  /// `reads`: every line only reads (`calc 2`, `level` alone, whose replies a refusal rule can't tell from a setting's),
+  /// so over the live screen they go between sweeps as `data` does; a program's own lines are judged one by one.
+  public func console(_ lines: [String], timeout: TimeInterval = 30, keepGoing: Bool = false, reads: Bool = false)
     -> Result<ConsoleRun, AnalyzerError>
   {
     let finished = DispatchSemaphore(value: 0)
@@ -354,7 +356,7 @@ public final class Session {
       jobs.append(
         (
           id,
-          .console(lines, keepGoing: keepGoing) { outcome in
+          .console(lines, keepGoing: keepGoing, reads: reads) { outcome in
             result.set(outcome)
             finished.signal()
           }
@@ -472,7 +474,7 @@ public final class Session {
     /// Another program's commands (`console`): each its own time limit, stopping at a refusal (or, keeping going,
     /// each refusal noted and the rest sent). Not held back while a keypad is open (a touch on its keys is how a
     /// program closes it): `waitscan` alone is.
-    case console([String], keepGoing: Bool, @Sendable (Result<ConsoleRun, AnalyzerError>) -> Void)
+    case console([String], keepGoing: Bool, reads: Bool, @Sendable (Result<ConsoleRun, AnalyzerError>) -> Void)
     /// The analyzer's screen as it is at this point in the work queued before (`capture rle`).
     case capture(@Sendable (Result<Snapshot, AnalyzerError>) -> Void)
 
@@ -480,7 +482,7 @@ public final class Session {
       switch self {
       case let .sweep(_, done): done(.failure(.unavailable(reason)))
       case let .commands(_, done): done(.failure(.unavailable(reason)))
-      case let .console(_, _, done): done(.failure(.unavailable(reason)))
+      case let .console(_, _, _, done): done(.failure(.unavailable(reason)))
       case let .capture(done): done(.failure(.unavailable(reason)))
       }
     }
@@ -1734,7 +1736,8 @@ public final class Session {
         switch job {
         case let .sweep(target, done): done(.success(try changeSweep(target)))
         case let .commands(lines, done): done(.success(try run(lines)))
-        case let .console(lines, keepGoing, done): done(.success(try runConsole(lines, keepGoing: keepGoing)))
+        case let .console(lines, keepGoing, reads, done):
+          done(.success(try runConsole(lines, keepGoing: keepGoing, reads: reads)))
         case let .capture(done): done(.success(try captureNow()))
         }
       } catch {
@@ -1775,14 +1778,14 @@ public final class Session {
   /// Another program's commands: over the live screen while the analyzer sweeps (`runConsoleLive`), else the live
   /// screen paused meanwhile: each one's reply and times, up to a refusal (or, keeping going, every one sent, each
   /// refusal noted).
-  private func runConsole(_ lines: [String], keepGoing: Bool = false) throws -> ConsoleRun {
+  private func runConsole(_ lines: [String], keepGoing: Bool = false, reads asked: Bool = false) throws -> ConsoleRun {
     guard let screen else { throw Failure.noAnswer }
     var run = ConsoleRun()
     var from = 0
     // Over the live screen only commands that read (and waitscan, answered from the sweeps drawn): a setting makes
     // the analyzer redraw (a span change: all of it), its prompt lost among the regions, so a job with one goes the
     // paused way, the live screen paused around it.
-    let reads = lines.allSatisfy { AnalyzerConsole.onlyReads($0) || AnalyzerConsole.waitsForSweeps($0) }
+    let reads = asked || lines.allSatisfy { AnalyzerConsole.onlyReads($0) || AnalyzerConsole.waitsForSweeps($0) }
     // A sweep's time, its measuring and its drawing's size learned afresh: a setting may change them (not one that
     // only sets what's shown, pauses or resumes; nor a span set as it was, read back after).
     let changesTiming = !reads && !lines.allSatisfy(AnalyzerConsole.keepsSweepTiming)
@@ -1815,7 +1818,7 @@ public final class Session {
       try pauseStream()
       try findPrompt()
       if let status = try? command("status", timeout: 2) { _ = noted("status", status) }
-      if !AnalyzerConsole.onlyReads(lines[rest]), !AnalyzerConsole.waitsForSweeps(lines[rest]) {
+      if !asked, !AnalyzerConsole.onlyReads(lines[rest]), !AnalyzerConsole.waitsForSweeps(lines[rest]) {
         run.stopped = (
           rest, .unanswered,
           "\"\(lines[rest])\" was sent, but its reply was lost in the live screen: what it did isn't known"
