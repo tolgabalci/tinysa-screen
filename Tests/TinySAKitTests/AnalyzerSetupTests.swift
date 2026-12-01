@@ -68,6 +68,8 @@ final class AnalyzerSetupTests: XCTestCase {
     let generator = try XCTUnwrap(
       AnalyzerSetup.state(from: replies(trace: "", modes: ["OFF", "OFF", "OFF", "OFF"], level: "usage: level -76..-6")))
     XCTAssertEqual(generator.output, true)
+    // As the bench said it after `trace dBuV`: its µ is the font's character 0x1D.
+    XCTAssertEqual(AnalyzerSetup.unit(from: "4: dB\u{1D}V 100.000000000 10.000000000"), "dBµV")
     XCTAssertNil(AnalyzerSetup.state(from: Array(replies(trace: "", modes: ["OFF", "OFF", "OFF", "OFF"]).dropLast())))
   }
 

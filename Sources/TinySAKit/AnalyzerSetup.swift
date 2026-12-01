@@ -131,11 +131,12 @@ public enum AnalyzerSetup {
     }
   }
 
-  /// The unit a `trace` reply gives its traces ("1: dBm 10.0 10.0"); nil with none on.
+  /// The unit a `trace` reply gives its traces ("1: dBm 10.0 10.0"); nil with none on. The analyzer's font has its µ
+  /// at character 0x1D ("dB\u{1D}V" for dBµV).
   static func unit(from reply: String) -> String? {
     for line in reply.split(whereSeparator: \.isNewline) {
       let words = line.split(separator: " ")
-      if words.count >= 2, words[0].hasSuffix(":") { return String(words[1]) }
+      if words.count >= 2, words[0].hasSuffix(":") { return words[1].replacingOccurrences(of: "\u{1D}", with: "µ") }
     }
     return nil
   }
