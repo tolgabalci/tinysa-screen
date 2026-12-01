@@ -154,7 +154,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       "The peak hold, held on the Mac: its peaks as labels beside them, in a box over the graph or in a list "
       + "beside the screen; or none (⌥⌘P turns it on and off)"
     setUpToolbarButton(clearPeaksButton, "Clear Peaks", symbol: "eraser", action: #selector(clearPeakHold(_:)))
-    clearPeaksButton.toolTip = "Start the peak hold over, from the next sweep (⌥⌘⌫)"
+    clearPeaksButton.toolTip =
+      "Start the peak hold over, from the next sweep (⌥⌘⌫); with the tinySA's own markers, its held trace 3"
     peakHold.onChange = { [weak self] state, frame in
       // When the hold had it: GIFs draw it from then. A frame's own time when a frame changed it (a feeder's picture
       // is dated when the analyzer drew it, before the app has it), so the GIF has it from that frame, not the next.
@@ -1788,7 +1789,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       if item.tag == Self.ownMarkers { item.toolTip = ownMarkersAvailable ? ownMarkersTip : ownMarkersUnavailable }
       return status.instrument != .nanoVNA && (item.tag != Self.ownMarkers || ownMarkersAvailable)
     case #selector(clearPeakHold(_:)):
-      return Preferences.peakHold && status.instrument != .nanoVNA
+      // The window's hold, or the analyzer's held trace under its markers.
+      return (Preferences.peakHold || (Preferences.analyzerMarkers && Preferences.markersHoldTrace))
+        && status.instrument != .nanoVNA
     case #selector(setPeakWindow(_:)):
       item.state = Preferences.defaults.integer(forKey: Preferences.Key.peakWindow) == item.tag ? .on : .off
       return status.instrument != .nanoVNA
