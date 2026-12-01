@@ -80,6 +80,32 @@ final class TraceNoteTests: XCTestCase {
     XCTAssertEqual(label.stringValue, "")
   }
 
+  /// The title bar's room short for the four Trace buttons: one Traces button stands for them (its menu has each trace's
+  /// menu and Reset), narrower, and they come back.
+  func testTheFourTraceButtonsGiveWayToOneTracesButton() throws {
+    let view = ScreenView(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
+    let session = Session()
+    let traces = TraceController(session: session, keeper: SetupKeeper(session: session), view: view, menuBarMenu: nil)
+    let row = try XCTUnwrap(traces.makeView() as? NSStackView)
+    func shown() -> [String] {
+      row.arrangedSubviews.filter { !$0.isHidden }.compactMap { ($0 as? OutlinedToolbarItem)?.button.title }
+    }
+    XCTAssertEqual(shown(), ["Trace 1", "Trace 2", "Trace 3", "Trace 4"])
+    let four = traces.rowWidth(together: false)
+    let one = traces.rowWidth(together: true)
+    XCTAssertLessThan(one, four / 3, "one button, not four")
+    XCTAssertEqual(shown(), ["Trace 1", "Trace 2", "Trace 3", "Trace 4"], "measuring changes nothing shown")
+
+    traces.together = true
+    XCTAssertEqual(shown(), ["Traces"])
+    let menu = try XCTUnwrap(traces.togetherButton.menuOnPress)
+    XCTAssertEqual(menu.items.first?.title, "Reset tinySA Setup")
+    XCTAssertEqual(menu.items.compactMap { $0.submenu?.title }, ["Trace 1", "Trace 2", "Trace 3", "Trace 4"])
+    XCTAssertEqual(traces.togetherButton.accessibilityLabel(), "Traces")
+    traces.together = false
+    XCTAssertEqual(shown(), ["Trace 1", "Trace 2", "Trace 3", "Trace 4"])
+  }
+
   /// A click meant for the note, its button as its time runs out say, never reaches the analyzer as a touch on what's
   /// under it (one changed the bench's frequency line): on the note, or where it was a moment ago, it's the window's.
   func testAClickOnTheNoteOrWhereItJustWasIsntATouch() throws {
