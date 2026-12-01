@@ -21,6 +21,9 @@ public final class SetupKeeper: @unchecked Sendable {
   private var readAt = Date.distantPast
   /// One set-up at a time: a program's and Reset's, say.
   private let working = NSLock()
+  /// Trace 1 frozen or not, told from the window's pictures; its own lock, as each picture is looked at under it.
+  private var watch = FreezeWatch()
+  private let watchLock = NSLock()
 
   /// Told of each change of what's known, on the thread it changed on.
   public var onChange: ((AnalyzerSetup.State) -> Void)?
@@ -56,8 +59,36 @@ public final class SetupKeeper: @unchecked Sendable {
     if let changed { onChange?(changed) }
   }
 
+  /// A picture of the graph with nothing over it (no menu, no keypad), drawn at `time`: Trace 1 frozen or not, told
+  /// from it and the ones before it (`FreezeWatch`) while Trace 1 should be live and the analyzer sweeps.
+  public func traceSeen(_ screen: Snapshot, at time: Date) {
+    let known = state
+    let one = known.traces?[1]
+    let judged =
+      one.map { $0.on && $0.mode == .live } == true && known.paused != true
+      && known.panel?.paused != true && known.panel?.armed != true && known.panel?.subtract != true
+      && known.zeroSpan != true && known.output != true
+    let verdict = watchLock.locked { () -> Bool? in
+      guard judged else {
+        watch.reset()
+        return nil
+      }
+      return watch.seen(screen, at: time)
+    }
+    guard let verdict else { return }
+    let changed = lock.locked { () -> AnalyzerSetup.State? in
+      guard current.traces != nil, current.traceOneFrozen != verdict else { return nil }
+      current.traceOneFrozen = verdict
+      return current
+    }
+    guard let changed else { return }
+    Self.log.notice("setup: Trace 1 \(verdict ? "frozen" : "live", privacy: .public), seen from the pictures")
+    onChange?(changed)
+  }
+
   /// The analyzer is gone: nothing is known of it.
   public func forget() {
+    watchLock.locked { watch.reset() }
     let changed = lock.locked { () -> Bool in
       stale = true
       defer { current = AnalyzerSetup.State() }
@@ -94,6 +125,8 @@ public final class SetupKeeper: @unchecked Sendable {
         unfollowed = true
       }
     }
+    // Trace 1 frozen or unfrozen: judged again from the pictures that follow, not from those before.
+    if known.contains(where: { $0.lowercased().hasPrefix("trace 1 freeze") }) { watchLock.locked { watch.reset() } }
     let changed = lock.locked { () -> AnalyzerSetup.State? in
       generation += 1
       if known.contains(where: { $0.lowercased().hasPrefix("trace 1 subtract") }) { subtractToggled = Date() }
@@ -149,6 +182,8 @@ public final class SetupKeeper: @unchecked Sendable {
       }
       // Kept from before where this picture can't tell (a menu over the graph): the waterfall doesn't change by itself.
       if state.waterfall == nil { state.waterfall = current.waterfall }
+      // The console can't tell a frozen Trace 1: as the pictures (or the commands sent) told it.
+      if state.traceOneFrozen == nil { state.traceOneFrozen = current.traceOneFrozen }
       if let span = state.span, state.zeroSpan == false { lastSpan = span }
       readAt = began.time
       defer {

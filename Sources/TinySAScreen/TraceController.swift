@@ -116,18 +116,22 @@ final class TraceController: NSObject, NSMenuDelegate {
 
   /// Why the window's peaks can't follow trace 1 now: it's off, or on in another mode (on, its mode not read, isn't
   /// counted). Nil while it's live or not known.
-  /// SUBTRACT (`subtract`, the panel's "Norm.") counts too: Trace 1 shows another trace taken from it.
-  static func traceOneProblem(_ trace: AnalyzerTraces.Trace?, subtract: Bool = false) -> String? {
+  /// SUBTRACT (`subtract`, the panel's "Norm.") counts too: Trace 1 shows another trace taken from it. So does FREEZE
+  /// (`frozen`, seen from the pictures): Trace 1 stays as it was.
+  static func traceOneProblem(_ trace: AnalyzerTraces.Trace?, subtract: Bool = false, frozen: Bool = false) -> String? {
     guard let trace else { return nil }
     if !trace.on { return "off" }
     if let mode = trace.mode, mode != .live { return "in \(mode.name)" }
     if subtract { return "showing SUBTRACT" }
+    if frozen { return "frozen" }
     return nil
   }
 
   /// Trace 1's problem as the keeper knows it.
   var traceOneProblem: String? {
-    Self.traceOneProblem(state?[1], subtract: available && keeper.state.panel?.subtract == true)
+    Self.traceOneProblem(
+      state?[1], subtract: available && keeper.state.panel?.subtract == true,
+      frozen: available && keeper.state.traceOneFrozen == true)
   }
 
   /// The commands that make Trace 1 live: on, CALC OFF, not frozen, and SUBTRACT off where the panel shows it.

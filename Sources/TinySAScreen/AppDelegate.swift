@@ -291,9 +291,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     view.onClaimedClick = { [weak self] in self?.bands.chooseSpan(nil) }  // its Set locked while a program holds
     // What covers the analyzer's graph in each picture (its keypad, a menu), for the peak hold not to be drawn over it.
+    let keeper: SetupKeeper = setupKeeper  // made above
     _ = session.onFrame { [weak self] snapshot, time in
       let cover = ScreenState.of(snapshot)
       let waterfall = Waterfall.on(snapshot)
+      // Trace 1 frozen at the analyzer (TRACE › FREEZE), which its console can't tell: seen from the graph itself.
+      if cover == .graph { keeper.traceSeen(snapshot, at: time) }
       // Beside the analyzer's menu too, where the graph still shows (and the app's hold is drawn); not under a keypad.
       let markers = !cover.isKeypad && AnalyzerMarkers.shown(on: snapshot, menuOpen: cover == .menu)
       let ultra = snapshot.width == 480 && snapshot.height == 320  // where markers are told for sure

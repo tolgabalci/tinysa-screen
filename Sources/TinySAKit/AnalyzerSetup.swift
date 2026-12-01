@@ -108,10 +108,14 @@ public enum AnalyzerSetup {
     public var unit: String?
     /// The span swept (`sweep`): start equal to stop in zero span.
     public var span: SweepRange?
+    /// Trace 1 frozen (TRACE › FREEZE): the console can't read it, so it's told from the window's pictures
+    /// (`FreezeWatch`) or from `trace 1 freeze on|off` sent; nil when neither has told.
+    public var traceOneFrozen: Bool?
 
     public init(
       traces: AnalyzerTraces.State? = nil, markers: [Int]? = nil, paused: Bool? = nil, panel: Panel? = nil,
-      waterfall: Waterfall? = nil, output: Bool? = nil, unit: String? = nil, span: SweepRange? = nil
+      waterfall: Waterfall? = nil, output: Bool? = nil, unit: String? = nil, span: SweepRange? = nil,
+      traceOneFrozen: Bool? = nil
     ) {
       self.traces = traces
       self.markers = markers
@@ -121,6 +125,7 @@ public enum AnalyzerSetup {
       self.output = output
       self.unit = unit
       self.span = span
+      self.traceOneFrozen = traceOneFrozen
     }
 
     /// Zero span (CW): start and stop the same.
@@ -296,6 +301,8 @@ public enum AnalyzerSetup {
           found.append(Difference(item: item, now: "Trace \(n) is \(trace.description)"))
         } else if n == 1, state.panel?.subtract == true {
           found.append(Difference(item: item, now: "Trace 1 shows another trace taken from it (TRACE › SUBTRACT)"))
+        } else if n == 1, state.traceOneFrozen == true {
+          found.append(Difference(item: item, now: "Trace 1 is frozen (TRACE › FREEZE)"))
         }
       case .waterfall:
         guard let waterfall = state.waterfall, waterfall != .small else { continue }
@@ -366,6 +373,9 @@ public enum AnalyzerSetup {
     if items.contains(.trace1), state.panel?.subtract == true, toggles { commands.append("trace 1 subtract 2") }
     let traces = Set((1...AnalyzerTraces.count).filter { items.contains(Item.allCases[$0 - 1]) })
     commands += AnalyzerTraces.setUp(from: state.traces, only: traces)
+    if items.contains(.trace1), state.traceOneFrozen == true, !commands.contains("trace 1 freeze off") {
+      commands.append("trace 1 freeze off")
+    }
     if markersOff { commands += AnalyzerMarkers.off }
     return commands
   }
@@ -383,6 +393,9 @@ public enum AnalyzerSetup {
       case "trace" where words.count == 4 && Int(words[1]) != nil && ["view", "freeze"].contains(words[2]),
         "calc" where words.count == 3 && Int(words[1]) != nil:
         if let traces = state.traces, let after = AnalyzerTraces.applying([line], to: traces) { state.traces = after }
+        if words[0] == "trace", words[1] == "1", words[2] == "freeze", ["on", "off"].contains(words[3]) {
+          state.traceOneFrozen = words[3] == "on"
+        }
       case "trace" where words.count == 4 && words[1] == "1" && words[2] == "subtract":
         state.panel?.subtract.toggle()
       case "trace" where words == ["trace", "dbm"]:
