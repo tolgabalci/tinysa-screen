@@ -202,6 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     setUpToolbarButton(peaksButton, "Peaks", symbol: "chart.xyaxis.line", action: #selector(showPeaksMenu(_:)))
     peaksButton.menuOnPress = Self.peaksMenu()
     peaksButton.setAccessibilityRole(.popUpButton)
+    peaksButton.setAccessibilityLabel("Peaks")  // not its picture's name when it shows the picture alone
     peaksButton.toolTip =
       "The peak hold, held on the Mac: its peaks as labels beside them, in a box over the graph or in a list "
       + "beside the screen; or none (⌥⌘P turns it on and off)"
@@ -957,6 +958,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     button.imagePosition = .imageLeading
     button.imageHugsTitle = true
     button.font = ToolbarLook.font
+    // Its name for VoiceOver, also when the title bar has room for its picture alone, or shortens its words.
+    button.setAccessibilityLabel(title)
   }
 
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -1240,18 +1243,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     case tracesTogether
     /// Clear Peaks says Clear.
     case shortClear
-    /// The buttons' pictures alone, their words in their tooltips and for VoiceOver (the narrowest windows: Actual
-    /// Size).
-    case iconsOnly
-    /// The window's title hidden too.
+    /// The window's title hidden, the buttons keeping their words (Double Size).
     case noTitle
+    /// The buttons' pictures alone too, their words in their tooltips and for VoiceOver (the narrowest windows:
+    /// Actual Size).
+    case iconsOnly
 
     static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
   }
   private var toolbarFit = ToolbarFit.full
   /// The title bar's width that isn't items' (the window's buttons, its title at its narrowest, the edges), with the
   /// title shown and without: grown when the toolbar had to move an item out after all.
-  private var titleBarReserve: (titled: CGFloat, untitled: CGFloat) = (210, 90)
+  private var titleBarReserve: (titled: CGFloat, untitled: CGFloat) = (250, 90)
 
   /// The buttons with words, which show their pictures alone at the narrowest.
   private var wordedButtons: [ToolbarButton] {
