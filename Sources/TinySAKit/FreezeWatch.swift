@@ -8,8 +8,9 @@ import Foundation
 ///
 /// It counts sweeps, not pictures: a picture counts when something else in the graph or the waterfall changed since
 /// the one before, but not the line under the graph that a sweep slower than a second draws as it goes (v1.4-333 draws
-/// it every 8 points, and redraws the traces bit by bit when a sweep takes over 10 s). Trace 1 is held up against the
-/// first picture of the run, so one redrawn bit by bit adds up to a move.
+/// it every 8 points, and redraws the traces bit by bit when a sweep takes over 10 s). While that line shows, nothing
+/// is judged. Trace 1 is held up against the run's first picture, so a run starts again once it has changed by more
+/// than the few columns another trace may cover.
 public struct FreezeWatch: Sendable {
   /// Sweeps in a row drawn with the same Trace 1 (the run's first picture and three more that changed elsewhere), over
   /// at least `span` seconds: frozen.

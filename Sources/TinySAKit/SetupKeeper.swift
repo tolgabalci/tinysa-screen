@@ -45,7 +45,10 @@ public final class SetupKeeper: @unchecked Sendable {
 
   /// It may have changed: the analyzer's menu was used, a program sent it commands, it was found again.
   public func mayHaveChanged() {
-    lock.locked { stale = true }
+    lock.locked {
+      stale = true
+      generation += 1  // a read under way already: read again, not taken for what's there now
+    }
   }
 
   /// The waterfall as a picture of the graph shows it (the window's own pictures, each): kept, so a set-up doesn't
@@ -62,12 +65,12 @@ public final class SetupKeeper: @unchecked Sendable {
   /// A picture of the graph with nothing over it (no menu, no keypad), drawn at `time`: Trace 1 frozen or not, told
   /// from it and the ones before it (`FreezeWatch`) while Trace 1 should be live and the analyzer sweeps.
   public func traceSeen(_ screen: Snapshot, at time: Date) {
-    // What's known and since when: not judged from a set-up that may have changed (Trace 1's CALC at the analyzer, say,
-    // not read yet), nor kept when a command was followed while judging (Reset unfreezing it).
+    // What's known and since when. While it may have changed (not read again yet), a trace seen to move is live whatever
+    // its CALC, but one that stays put may be a hold set meanwhile: frozen waits for the read.
     let (known, seen, fresh) = lock.locked { (current, generation, !stale) }
     let one = known.traces?[1]
     let judged =
-      fresh && one.map { $0.on && $0.mode == .live } == true && known.paused != true
+      one.map { $0.on && $0.mode == .live } == true && known.paused != true
       && known.panel?.paused != true && known.panel?.armed != true && known.panel?.subtract != true
       && known.zeroSpan != true && known.output != true
     let verdict = watchLock.locked { () -> Bool? in
@@ -75,18 +78,40 @@ public final class SetupKeeper: @unchecked Sendable {
         watch.reset()
         return nil
       }
-      return watch.seen(screen, at: time)
+      let verdict = watch.seen(screen, at: time)
+      if verdict == true, !fresh {
+        watch.reset()  // told again once it's read
+        return nil
+      }
+      return verdict
     }
     guard let verdict else { return }
+    var dropped = false
     let changed = lock.locked { () -> AnalyzerSetup.State? in
-      guard generation == seen, current.traces != nil, current.traceOneFrozen != verdict else { return nil }
+      // A command followed while judging (Reset unfreezing it): judged again from the pictures after it.
+      guard generation == seen else {
+        dropped = true
+        return nil
+      }
+      guard current.traces != nil, current.traceOneFrozen != verdict else { return nil }
       current.traceOneFrozen = verdict
       return current
     }
+    if dropped { watchLock.locked { watch.reset() } }  // the watch keeps its verdict: it would never tell it again
     guard let changed else { return }
     Self.log.notice("setup: Trace 1 \(verdict ? "frozen" : "live", privacy: .public), seen from the pictures")
     onChange?(changed)
   }
+
+  #if DEBUG
+    /// What's known, as a read would leave it, and whether it may have changed since (the tests).
+    func know(_ state: AnalyzerSetup.State, stale: Bool) {
+      lock.locked {
+        current = state
+        self.stale = stale
+      }
+    }
+  #endif
 
   /// The analyzer is gone: nothing is known of it.
   public func forget() {

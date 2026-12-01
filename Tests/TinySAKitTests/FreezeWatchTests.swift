@@ -122,7 +122,8 @@ final class FreezeWatchTests: XCTestCase {
 
   func testATraceRedrawnBitByBitIsntFrozen() throws {
     // Over 10 s a sweep redraws the traces every 8 points: Trace 1 a few columns at a time, the waterfall going on.
-    // Held up against the run's first picture, the changes add up: never four sweeps of the same trace.
+    // (The analyzer draws its progress line then too, which stops the judging; this is without it.) Held up against
+    // the run's first picture, 2 % more each time starts the run again before four pictures count.
     let screen = try Fixture.screen("screen-915.png")
     let graph = Graph.find(on: screen)!
     let moved = self.moved(screen, by: 5)
@@ -138,6 +139,25 @@ final class FreezeWatchTests: XCTestCase {
       XCTAssertNotEqual(watch.seen(picture, at: at(Double(k) * 0.7)), true, "picture \(k)")
     }
     XCTAssertNotEqual(watch.frozen, true)
+  }
+
+  /// While the set-up may have changed (not read again yet), a Trace 1 that stays put isn't called frozen: it may be a
+  /// hold set at the analyzer. One that moves is live whatever. Read again, a frozen one is told.
+  func testFrozenWaitsForAReadButLiveDoesnt() throws {
+    let screen = try Fixture.screen("screen-915.png")
+    let keeper = SetupKeeper(session: Session())
+    let live = AnalyzerTraces.State([
+      .init(on: true, mode: .live), .init(on: true, mode: .maxDecay), .init(on: false, mode: .live),
+      .init(on: false, mode: .live),
+    ])
+    keeper.know(AnalyzerSetup.State(traces: live), stale: true)
+    for k in 0..<6 { keeper.traceSeen(swept(screen, k), at: at(Double(k) * 0.7)) }
+    XCTAssertNil(keeper.state.traceOneFrozen, "still, but maybe a hold: not frozen until it's read")
+    keeper.traceSeen(moved(swept(screen, 6), by: 4), at: at(4.2))
+    XCTAssertEqual(keeper.state.traceOneFrozen, false, "moving: live")
+    keeper.know(AnalyzerSetup.State(traces: live, traceOneFrozen: false), stale: false)
+    for k in 7..<13 { keeper.traceSeen(swept(moved(screen, by: 4), k), at: at(Double(k) * 0.7)) }
+    XCTAssertEqual(keeper.state.traceOneFrozen, true, "read again, staying put: frozen")
   }
 
   func testTheSetUpKnowsAFrozenTraceOneAndUnfreezesIt() {

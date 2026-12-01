@@ -196,7 +196,8 @@ final class TraceController: NSObject, NSMenuDelegate {
 
   /// The set-up read from the analyzer, off the main thread; its keeper tells what changed.
   func read() {
-    guard available, locked() == nil, !reading, !deferRead() else { return }
+    // Put off while programs' sessions work (a program's hold too): read once they've all ended.
+    guard available, !reading, !deferRead(), locked() == nil else { return }
     reading = true
     let keeper = keeper
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
