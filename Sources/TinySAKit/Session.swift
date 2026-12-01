@@ -376,8 +376,8 @@ public final class Session {
 
   /// The analyzer's screen as it is after the work queued before it, waiting for it (not on the main thread): over
   /// USB a capture at that point; from a program feeding pictures, nil (its latest picture is what there is). `atOnce`:
-  /// captured without waiting for a sweep's drawing to send it with, a sweep under way perhaps cut (Escape after a
-  /// touch).
+  /// a drawing to send it with waited for a moment and a half at most, then the paused way, a sweep under way perhaps
+  /// cut (Escape after a touch).
   public func screenNow(timeout: TimeInterval = 30, atOnce: Bool = false) -> Result<Snapshot, AnalyzerError>? {
     if lock.locked({ currentStatus?.feeder != nil }) { return nil }
     let finished = DispatchSemaphore(value: 0)
@@ -477,8 +477,8 @@ public final class Session {
     /// each refusal noted and the rest sent). Not held back while a keypad is open (a touch on its keys is how a
     /// program closes it): `waitscan` alone is.
     case console([String], keepGoing: Bool, reads: Bool, @Sendable (Result<ConsoleRun, AnalyzerError>) -> Void)
-    /// The analyzer's screen as it is at this point in the work queued before (`capture rle`): `atOnce`, without waiting
-    /// for a sweep's drawing to send it with (`captureNow`).
+    /// The analyzer's screen as it is at this point in the work queued before (`capture rle`): `atOnce`, a drawing to
+    /// send it with not waited for long (`captureNow`).
     case capture(atOnce: Bool, @Sendable (Result<Snapshot, AnalyzerError>) -> Void)
 
     func fail(_ reason: String) {
@@ -2352,16 +2352,11 @@ public final class Session {
     guard let screen else { throw Failure.noAnswer }
     switch mode {
     case .stream:
-      // The paused way at once, with no drawing waited for: asked (Escape after a touch: what a touch leaves may give
-      // no drawing to go with for seconds, 8 after the file browser's X on the bench), or the screen as last seen draws
-      // no sweeps (a keypad, the file browser, a form), whether the live screen is on or held off after a job: no
-      // drawing comes to capture with there (waiting for one took 8 s, Escape 13 s). With a keypad open no sweep is
-      // under way; elsewhere a sweep may be cut, which nothing draws or reads.
-      if atOnce || !ScreenState.of(screen.snapshot()).drawsSweeps {
-        try pauseStream()
-        try Capture.apply(capture(screen.size), to: screen)
-        changed()
-        try holdStream()
+      // The screen as last seen draws no sweeps (a keypad, the file browser, a form), the live screen on or held off
+      // after a job: no drawing comes to capture with, so the paused way at once (waiting for one took 8 s, Escape
+      // 13 s). With a keypad open no sweep is under way; elsewhere a sweep may be cut, which nothing draws or reads.
+      if !ScreenState.of(screen.snapshot()).drawsSweeps {
+        try capturePaused(screen)
         return screen.snapshot()
       }
       // The screen as the work before left it: captured as the next drawing begins, so it runs between two sweeps
@@ -2371,16 +2366,14 @@ public final class Session {
       } else {
         armCapture(after: bursts.started)
       }
-      // Two drawings at most (the live screen's first one is no capture's), and the capture's own bytes.
-      let came = try streamUntil(timeout: 2 * Self.replyWait(bursts.sweepTime ?? knownSweepTime) + 2) { captureCame }
+      // Two drawings at most (the live screen's first one is no capture's), and the capture's own bytes. `atOnce`
+      // (Escape after a touch), a moment and a half: what a touch leaves may give no drawing a capture can go with for
+      // seconds (8 after the file browser's X on the bench).
+      let wait = atOnce ? Self.atOnceWait : 2 * Self.replyWait(bursts.sweepTime ?? knownSweepTime) + 2
+      let came = try streamUntil(timeout: wait) { captureCame }
       if !came {
         // No drawing in time (the analyzer paused, a keypad open: no sweep under way to cut): the paused way.
-        captureAtDrawing = nil
-        stream?.expectsCapture = false
-        try pauseStream()
-        try Capture.apply(capture(screen.size), to: screen)
-        changed()
-        try holdStream()
+        try capturePaused(screen)
       }
     case .quiet:
       try takePicture()
@@ -2389,6 +2382,20 @@ public final class Session {
       changed()
     }
     return screen.snapshot()
+  }
+
+  /// How long a capture asked `atOnce` waits for a drawing to go with before it goes the paused way.
+  static let atOnceWait: TimeInterval = 1.5
+
+  /// The paused way: a capture armed to go with a drawing taken back first (two in flight garble each other's reply,
+  /// and the session started over: 310's Escape), the live screen off, the capture, the live screen on again soon.
+  private func capturePaused(_ screen: Framebuffer) throws {
+    captureAtDrawing = nil
+    stream?.expectsCapture = false
+    try pauseStream()
+    try Capture.apply(capture(screen.size), to: screen)
+    changed()
+    try holdStream()
   }
 
   /// After a reply that never came: what's pending dropped, a return, and the prompt waited for (5 s); without one the
