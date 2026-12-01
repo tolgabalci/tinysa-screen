@@ -356,7 +356,7 @@ changing only what differs, and says what it changed. Settings › **Recommended
 | Sweeping | Not paused, TRIGGER on AUTO | PAUSE; TRIGGER |
 | Mode | Spectrum analyzer, not signal generator | MODE |
 | Levels | dBm | LEVEL › UNIT |
-| Span | Swept, not zero span: the last span tinySA Screen saw, or 0–800 MHz | FREQUENCY |
+| Zero span | Off: the last span tinySA Screen saw, or 0–800 MHz | FREQUENCY |
 
 The first time the tinySA is found each launch, tinySA Screen compares it with the checked items and, if any differ,
 lists them and asks whether to set them up. **Don't ask when tinySA Screen opens** stops the question (Settings turns it

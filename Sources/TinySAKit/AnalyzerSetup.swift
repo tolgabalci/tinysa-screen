@@ -24,7 +24,7 @@ public enum AnalyzerSetup {
       case .sweeping: return "Sweeping: On"
       case .analyzer: return "Mode: Spectrum Analyzer"
       case .dBm: return "Levels: dBm"
-      case .span: return "Span: Not Zero Span"
+      case .span: return "Zero Span: Off"
       }
     }
 
