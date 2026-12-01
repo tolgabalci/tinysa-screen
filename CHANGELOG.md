@@ -125,6 +125,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   its yellow button (the live trace's colour) for the trace, and labelled its top as peaks.
 - A click on a note at the bottom of the screen, or where one was until a moment ago (its button as the note times
   out), no longer reaches the tinySA as a touch on what's under it.
+- In a narrower window the title bar's buttons give way in steps instead of going into a » menu: one Traces button
+  for the four, Clear for Clear Peaks, no window title, and at the narrowest their pictures alone.
 
 ### For programs and scripts
 

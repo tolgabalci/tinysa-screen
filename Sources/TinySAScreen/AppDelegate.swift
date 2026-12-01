@@ -979,8 +979,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     _ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
     willBeInsertedIntoToolbar flag: Bool
   ) -> NSToolbarItem? {
-    // At the narrowest window, the pointer, pen and peaks go to the overflow menu first, Record and its link last; in
-    // that menu each is a menu item (Band with its bands).
+    // The items give way in steps as the window narrows (`ToolbarFit`), so none goes to the overflow menu. Should one
+    // all the same, the pointer, pen and peaks go first, Record and its link last; there each is a menu item (Band
+    // with its bands).
     let item = NSToolbarItem(itemIdentifier: identifier)
     func menuForm(_ title: String, _ action: Selector) -> NSMenuItem {
       NSMenuItem(title: title, action: action, keyEquivalent: "")
