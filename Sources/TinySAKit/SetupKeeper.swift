@@ -12,6 +12,9 @@ public final class SetupKeeper: @unchecked Sendable {
   private var stale = true
   /// The last span read that wasn't zero span: what Reset puts back in its place.
   private var lastSpan: SweepRange?
+  /// When SUBTRACT was last toggled through tinySA Screen (`trace 1 subtract N`): the tinySA doesn't draw its panel
+  /// again at once, so a "Norm." read soon after is the panel from before.
+  private var subtractToggled: Date?
   /// One set-up at a time: a program's and Reset's, say.
   private let working = NSLock()
 
@@ -63,6 +66,9 @@ public final class SetupKeeper: @unchecked Sendable {
   /// read again before it's relied on when they changed it another way.
   public func followed(_ commands: [String]) {
     guard commands.contains(where: AnalyzerSetup.mayChange) else { return }
+    if commands.contains(where: { $0.lowercased().hasPrefix("trace 1 subtract") }) {
+      lock.locked { subtractToggled = Date() }
+    }
     var unfollowed = false
     let followedTraces = lock.locked { () -> AnalyzerSetup.State? in
       guard !commands.contains(where: { AnalyzerSetup.mayChange($0) && !AnalyzerTraces.mayChange($0) }),
@@ -94,6 +100,12 @@ public final class SetupKeeper: @unchecked Sendable {
     if let screen = picture(since: frozen ? .distantPast : since, nth: nth, wait: frozen ? 0 : wait) {
       state.panel = AnalyzerSetup.panel(on: screen)
       state.waterfall = Waterfall.on(screen)
+    }
+    // SUBTRACT toggled a moment ago: a "Norm." still there is the panel not drawn again yet (toggling on it again
+    // would turn it back on).
+    if state.panel?.subtract == true, let toggled = lock.locked({ subtractToggled }), Date().timeIntervalSince(toggled) < 10
+    {
+      state.panel?.subtract = false
     }
     let changed = lock.locked { () -> Bool in
       // Kept from before where this picture can't tell (a menu over the graph): the waterfall doesn't change by itself.
@@ -178,10 +190,16 @@ public final class SetupKeeper: @unchecked Sendable {
     let still =
       (state.paused == true || state.panel?.paused == true || state.panel?.armed == true)
       && !commands.contains("trigger auto")
-    let after =
+    var after =
       read(pictureSince: still ? .distantPast : sent.addingTimeInterval(0.2), nth: still ? 1 : 2, wait: still ? 0 : 8)
       ?? state
-    let left = AnalyzerSetup.differences(after, items: items, keeping: kept, ownMarkers: ownMarkers)
+    var left = AnalyzerSetup.differences(after, items: items, keeping: kept, ownMarkers: ownMarkers)
+    // Something not put right yet: the tinySA may not have drawn its panel again. Once more, a moment later.
+    if !left.isEmpty, !commands.isEmpty, !still {
+      Thread.sleep(forTimeInterval: 1.5)
+      after = read(pictureSince: Date(), nth: 1, wait: 4) ?? after
+      left = AnalyzerSetup.differences(after, items: items, keeping: kept, ownMarkers: ownMarkers)
+    }
     let leftItems = Set(left.map(\.item))
     return Outcome(fixed: before.filter { !leftItems.contains($0.item) }, left: left)
   }
