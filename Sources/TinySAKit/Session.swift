@@ -1354,6 +1354,11 @@ public final class Session {
     found ?? last ?? (tinySA ? 30 : width / 8)
   }
 
+  /// The graph's left edge where `screen` shows the graph, or a menu beside it; nil on a screen that draws no sweeps.
+  static func graphLeftShown(on screen: Snapshot) -> Int? {
+    ScreenState.of(screen).drawsSweeps ? Graph.find(on: screen)?.left : nil
+  }
+
   /// A `data 2` sent with the drawing under way: in flight until its reply (`heard`), or the job's end.
   private func readSent(_ line: String) {
     guard line.split(separator: " ").map({ $0.lowercased() }) == ["data", "2"],
@@ -2482,7 +2487,12 @@ public final class Session {
     drawingsEnded = 0
     captureAtDrawing = nil  // one due goes with this stream's drawings, armed afresh
     lastReadSweep = -1
-    let found = Graph.find(on: screen.snapshot())?.left
+    // Found only where the screen shows the graph (or a menu beside it): the file browser's buttons and the name
+    // keyboard's keys read as a grid from x = 0, and a live screen started over them never saw a sweep's drawing begin
+    // at that first cell, so a capture waiting for one waited its time out (8 s; Escape after the browser's X took 10
+    // to 13 s on the bench), and the edge was kept as the one last found.
+    let snapshot = screen.snapshot()
+    let found = Self.graphLeftShown(on: snapshot)
     graphLeft = Self.graphLeft(
       found: found, last: graphLeftFound, width: screen.size.width, tinySA: instrument == .tinySA)
     if let found { graphLeftFound = found }

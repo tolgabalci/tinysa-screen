@@ -401,9 +401,9 @@ def main() -> None:
                              'streamed after others)')
     parser.add_argument('--binary', help='another debug build of tinysa-screen (an optimized one, say)')
     parser.add_argument('--byte-log', help='the first session logs every byte to this file (TINYSA_SCREEN_BYTE_LOG)')
-    parser.add_argument('--no-review-cases', action='store_true', help='leave out the reviews\' eight cases')
-    parser.add_argument('--only-review-cases', action='store_true', help='the reviews\' eight cases alone')
-    parser.add_argument('--review-case', type=int, choices=range(1, 9), help='of the eight, this one alone')
+    parser.add_argument('--no-review-cases', action='store_true', help='leave out the review cases')
+    parser.add_argument('--only-review-cases', action='store_true', help='the review cases alone')
+    parser.add_argument('--review-case', type=int, choices=range(1, 10), help='of the nine, this one alone')
     args = parser.parse_args()
     global binary
     if args.binary:
@@ -823,7 +823,12 @@ def review_cases(args, folder: str) -> None:
        the next sweep: measured, it cut that sweep (mixed levels given as a sweep's); drawn, it read it, and the
        session gave those levels the sweep before's number and times.
     8. As 7's drawn case, the reading thread held up between deciding to send a read and writing it
-       (TINYSA_SCREEN_LATE_SEND): the read's reply comes after the next sweep's drawing, and is that sweep's."""
+       (TINYSA_SCREEN_LATE_SEND): the read's reply comes after the next sweep's drawing, and is that sweep's.
+    And one the bench found (of 1.6.0's builds 310 and 311, `escape` after its touch):
+    9. A capture asked while the screen as last seen draws no sweeps (a keypad's, the file browser's) and one sent with
+       a drawing is on its way (armed as the live screen came back on after the capture before): 310 and 311 took it
+       back and sent another, the two replies garbled each other, and the session started over ("The tinySA didn't
+       answer.")."""
     rate = str(args.rate)
     holds_up = b'TINYSA_SCREEN_HOLD_UP' in open(binary, 'rb').read()
     # A session takes what `open_session` set in this process's environment: none of the phases' before these.
@@ -851,6 +856,54 @@ def review_cases(args, folder: str) -> None:
         case_7(args, folder, rate)
     if wanted(8):
         case_8(args, folder, rate)
+    if wanted(9):
+        case_9(args, folder, rate)
+
+
+def case_9(args, folder: str, rate: str) -> None:
+    """A capture asked on a screen that draws no sweeps while one sent with a drawing is on its way: its screen sent
+    over a second (--slow-capture), the second capture asked the moment the stand-in has the first."""
+    os.makedirs(os.path.join(folder, 'r9'))
+    # The file browser's screen while the "keypad" is open: its buttons read as a grid from x = 0, as on the bench.
+    r9 = StandIn(os.path.join(folder, 'r9'), '--whole-sweeps', '--rate', rate, '--keypad', '--keypad-stops-sweeps',
+                 '--keypad-screen', 'screen-browser.rgb565.deflate', '--slow-capture', '1.0')
+    s = open_session(r9, os.path.join(folder, 'home-r9'))
+    # The keypad's screen pictured: as last seen, the session's screen draws no sweeps from now on. The live screen
+    # comes back on a moment after, a capture armed to go with its next drawing: none comes while the keypad is open.
+    try:
+        s.screenshot(os.path.join(folder, 'r9-keypad.png'), peaks=False)
+    except Exception as error:
+        check('case 9: the keypad pictured', False, str(error))
+        s.close()
+        return
+    pictured = time.time()
+    if not check('case 9: the live screen on again after the picture',
+                 r9.wait_for(lambda e: e.get('command') == 'refresh on', 5, since=pictured) is not None):
+        s.close()
+        return
+    # The keypad closed (as by Escape's touch): sweeps drawn again, the armed capture sent with the first of them.
+    os.kill(r9.process.pid, signal.SIGUSR2)
+    sent = r9.wait_for(lambda e: e.get('command') == 'capture rle' and e.get('mode') == 'drawing', 10, since=pictured)
+    if not check('case 9: a capture sent with a drawing as the live screen came back on', sent is not None):
+        s.close()
+        return
+    asked = time.time()
+    try:
+        reply = s.screenshot(os.path.join(folder, 'r9-after.png'), peaks=False)
+        answered, detail = bool(reply.get('file') or reply.get('bytes')), json.dumps(reply)[:200]
+    except Exception as error:
+        answered, detail = False, str(error)
+    took = time.time() - asked
+    came = r9.wait_for(lambda e: e.get('event') == 'capture sent', 3, since=sent['t'])
+    check('case 9, a capture asked while one sent with a drawing is on its way: answered', answered, detail)
+    check('case 9: asked while the first was on its way', came is not None and asked < came['t'],
+          f'asked {asked:.2f}, the first sent {came["t"] if came else None}')
+    # The session kept the analyzer: answered in time, and still on the stand-in with nothing to say.
+    status = s.status()
+    kept = (status.get('analyzer') or {}).get('port') == r9.path and 'disconnected' not in str(status.get('note'))
+    check('case 9: the session kept the analyzer', answered and took < 4 and kept,
+          f'{took:.1f} s, {json.dumps(status)[:200]}')
+    s.close()
 
 
 def case_1(args, folder: str, rate: str) -> None:

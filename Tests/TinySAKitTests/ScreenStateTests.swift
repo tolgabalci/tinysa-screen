@@ -143,6 +143,20 @@ final class ScreenStateTests: XCTestCase {
 
   /// The touch calibration screen, drawn as the firmware draws it: black, a star in a corner, a line of small words.
   /// Every touch there is stored as calibration: Escape leaves it alone.
+  /// The graph's left edge, where the live screen's sweep drawings begin, is taken only from a screen that shows the
+  /// graph: the file browser's buttons and the name keyboard's keys read as a grid from x = 0, and a live screen started
+  /// over them waited out every capture and read after (Escape after the browser's X took 10 to 13 s).
+  func testTheGraphsEdgeIsTakenOnlyWhereTheGraphShows() throws {
+    for name in ["screen-browser.png", "screen-browser-ren.png", "screen-name-keyboard.png", "screen-keypad.png"] {
+      let screen = try Fixture.screen(name)
+      XCTAssertNil(Session.graphLeftShown(on: screen), name)
+    }
+    XCTAssertEqual(Graph.find(on: try Fixture.screen("screen-browser.png"))?.left, 0, "the browser's grid of buttons")
+    for name in ["screen-915.png", "screen-915-no-waterfall.png", "screen-915-waterfall-biggest.png"] {
+      XCTAssertEqual(Session.graphLeftShown(on: try Fixture.screen(name)), 30, name)
+    }
+  }
+
   func testTheTouchCalibrationScreenIsNeverTouched() {
     let calibration = Self.screen { x, y in
       let star = abs(x - 12) <= 4 && abs(y - 12) <= 4 && (x == 12 || y == 12 || abs(x - 12) == abs(y - 12))

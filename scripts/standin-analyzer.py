@@ -123,6 +123,14 @@ def main() -> None:
     parser.add_argument('--lose-replies', default='', help='K,...: the Kth `data 2` gets no reply')
     parser.add_argument('--junk-replies', default='', help='K,...: the Kth `data 2` gets a reply that isn\'t numbers')
     parser.add_argument('--keypad', action='store_true', help='a keypad open at its start (SIGUSR2 closes it)')
+    parser.add_argument('--keypad-screen', default='',
+                        help='FIXTURE: the screen a capture gives while the keypad is open, raw RGB565 deflated (the '
+                             'file browser\'s, screen-browser.rgb565.deflate), in place of the keypad\'s')
+    parser.add_argument('--keypad-stops-sweeps', action='store_true',
+                        help='no sweep measured or drawn while a keypad is open, as the firmware')
+    parser.add_argument('--slow-capture', type=float, default=0,
+                        help='SECONDS: a capture\'s screen sent over that long, nothing drawn meanwhile (a capture '
+                             'still on its way when the next is asked)')
     parser.add_argument('--peak-in-sweep', default='',
                         help='N:POINT:LEVEL: sweep N\'s levels (`data 2`) have a peak of their own at POINT, LEVEL dBm')
     parser.add_argument('--redraw', choices=('every', 'alternate', 'never'), default='alternate',
@@ -168,6 +176,8 @@ def main() -> None:
     keypad_screen = b''.join(
         (edge if (x - 30) % 75 in (0, 1) or y % 50 in (0, 1) else key) if x >= 30 else b'\x00\x00'
         for y in range(320) for x in range(480))
+    if args.keypad_screen:  # another screen that draws no sweeps: the file browser's, say
+        keypad_screen = zlib.decompress(open(os.path.join(fixtures, args.keypad_screen), 'rb').read(), -15)
     change = [float(x) for x in args.measure_change.split(':')] if args.measure_change else None
     lose = {int(x) for x in args.lose_replies.split(',') if x}
     junk = {int(x) for x in args.junk_replies.split(',') if x}
@@ -328,7 +338,13 @@ def main() -> None:
                 else:
                     pause_now('menu 1')
         elif word == 'capture':
-            write((keypad_screen if state.get('keypad') else capture) + b'ch> ')
+            screen = (keypad_screen if state.get('keypad') else capture) + b'ch> '
+            if args.slow_capture > 0:
+                # Sent over --slow-capture seconds, nothing drawn meanwhile, as the analyzer's sweep thread sends it.
+                state['slow'] = {'bytes': bytearray(screen), 'total': len(screen), 'from': time.time(), 'sent': 0}
+                note(event='capture on its way', bytes=len(screen), seconds=args.slow_capture)
+            else:
+                write(screen)
             return
         write((reply + '\r\n' if reply else '').encode() + b'ch> ')
 
@@ -444,11 +460,22 @@ def main() -> None:
                     line.append(byte)
                     echo(bytes([byte]))  # echoed at once, wherever the stream is
         now = time.time()
-        while later and later[0][0] <= now and state['stream'] and not state['draw']:  # never inside a region
-            write(later.pop(0)[1])
-        # The sweep: measuring, then drawn.
+        slow = state.get('slow')
+        if slow is not None:  # --slow-capture: the capture's screen so far
+            due = int(min(1.0, (now - slow['from']) / args.slow_capture) * slow['total']) - slow['sent']
+            if due > 0:
+                write(bytes(slow['bytes'][:due]))
+                del slow['bytes'][:due]
+                slow['sent'] += due
+            if not slow['bytes']:
+                del state['slow']
+                note(event='capture sent', bytes=slow['total'])
+        while later and later[0][0] <= now and state['stream'] and not state['draw'] and 'slow' not in state:
+            write(later.pop(0)[1])  # never inside a region, nor a capture's screen
+        # The sweep: measuring, then drawn (not while a capture's screen is on its way).
         sweeping = not state['paused'] or state['waitscan'] > 0
-        if sweeping and state['mode'] == 'measuring' and now >= state['until']:
+        held = args.keypad_stops_sweeps and state.get('keypad')
+        if sweeping and state['mode'] == 'measuring' and now >= state['until'] and 'slow' not in state and not held:
             state['sweep'] += 1
             state['mode'] = 'drawing'
             state['drawn_from'] = now
@@ -478,7 +505,7 @@ def main() -> None:
                 if state['waitscan'] == 0:
                     state['paused'], state['completed'] = True, True
                     write(b'ch> ')  # waitscan's prompt, as the shell polls (drawing or not)
-        if state['mode'] in ('drawing', 'redrawing', 'resume-redraw'):
+        if state['mode'] in ('drawing', 'redrawing', 'resume-redraw') and 'slow' not in state:
             # What it may send by now at its rate: what it couldn't send while the pseudo-terminal was full is kept a
             # moment (a few ms' worth), so a reader that keeps up gets the drawing at the rate, as the analyzer's USB
             # sends it; one that doesn't still holds it up.
