@@ -199,6 +199,17 @@ final class AnalyzerSetupTests: XCTestCase {
     XCTAssertEqual(AnalyzerSetup.assuming(state, after: ["measure off"]).markers, [1])
   }
 
+  /// The command line alone waits for the analyzer before a session's hello only while it's still being found: not once
+  /// the session says why there's none, which waiting won't change.
+  func testASessionsHelloWaitsOnlyWhileTheAnalyzerIsBeingFound() {
+    XCTAssertTrue(Automation.stillFinding(Status(source: "", note: "Looking for the tinySA…", controllable: false)))
+    XCTAssertFalse(
+      Automation.stillFinding(Status(source: "", note: "No tinySA on USB", why: "usb", controllable: false)))
+    XCTAssertFalse(
+      Automation.stillFinding(Status(source: "", note: "Another program has it", why: "in-use", controllable: false)))
+    XCTAssertFalse(Automation.stillFinding(Status(source: "tinySA", note: nil, controllable: true, tunable: true)))
+  }
+
   func testAProgramsCommandsAreFollowedOnlyInTheFormsKnown() {
     XCTAssertEqual(SetupKeeper.following("sweep 902000000 928000000", ours: false), .known)
     XCTAssertEqual(SetupKeeper.following("sweep 902000000 928000000 450", ours: false), .known)

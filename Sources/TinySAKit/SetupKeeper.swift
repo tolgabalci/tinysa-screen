@@ -211,14 +211,20 @@ public final class SetupKeeper: @unchecked Sendable {
   /// sweep a command, so slower: for the command line alone, before a program's session does its work.
   public func readBetweenSweeps() -> AnalyzerSetup.State? {
     let session = session
-    return readOnce(pictureSince: .distantPast, nth: 1, wait: 3) { lines in
+    let read = readOnce(pictureSince: .distantPast, nth: 1, wait: 3) { lines in
       switch session.console(lines, timeout: 30, keepGoing: true) {
       case .success(let run) where run.sent.count == lines.count: return .success(run.sent.map(\.reply))
       case .success: return .failure(.failed("The tinySA didn't answer"))
       case .failure(let error): return .failure(error)
       }
     }?.state
+    if read == nil { lock.locked { readFailed = Date() } }  // a program's set-up doesn't try again in its work
+    return read
   }
+
+  /// A read got no answer in the last minute: a program's session isn't set up by reading meanwhile (each try would
+  /// cut a sweep of its work).
+  public var readFailedLately: Bool { lock.locked { readFailed.map { Date().timeIntervalSince($0) < 60 } ?? false } }
 
   private func readOnce(
     pictureSince since: Date, nth: Int, wait: TimeInterval,
@@ -300,8 +306,7 @@ public final class SetupKeeper: @unchecked Sendable {
     // Nothing known yet: read once all the same (a program's first request, the command line alone), but no more: the
     // waterfall's presses, the span and the read after still wait while a program's session is at work.
     // One that didn't answer isn't asked again in a session for a minute: each try cuts a sweep of the program's work.
-    let failedLately = lock.locked { readFailed.map { Date().timeIntervalSince($0) < 60 } ?? false }
-    let readFirst = mayRead || (known.traces == nil && !failedLately)
+    let readFirst = mayRead || (known.traces == nil && !readFailedLately)
     let wanted = readFirst && (fresh || isStale || known.traces == nil)
     guard var state = wanted ? read() : known else {
       if wanted { lock.locked { readFailed = Date() } }
