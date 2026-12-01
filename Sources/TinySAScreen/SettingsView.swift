@@ -69,12 +69,19 @@ struct SettingsView: View {
         Stepper(value: $pauseAtEnd, in: 0...10) {
           HStack {
             Text("Pause at the end")
+              .foregroundStyle(loops ? .primary : .tertiary)  // a disabled stepper's label stays bright
             Spacer()
-            Text(pauseAtEnd == 0 ? "None" : "\(pauseAtEnd) s").monospacedDigit().foregroundStyle(.secondary)
+            Text(pauseAtEnd == 0 ? "None" : "\(pauseAtEnd) s").monospacedDigit()
+              .foregroundStyle(loops ? .secondary : .tertiary)
           }
         }
         .accessibilityValue(pauseAtEnd == 0 ? "None" : "\(pauseAtEnd) seconds")
-        .help("Holds the last frame this long. At 2 seconds or more, END OF RECORDING appears under the screen.")
+        .disabled(!loops)  // played once, a GIF stays on its last frame: no pause to set
+        .help(
+          loops
+            ? "Holds the last frame this long before the GIF plays again. At 2 seconds or more, END OF RECORDING "
+              + "appears under the screen."
+            : "With Loop off, a GIF stops on its last frame, with END OF RECORDING under the screen.")
       } header: {
         Text("GIFs")
       } footer: {

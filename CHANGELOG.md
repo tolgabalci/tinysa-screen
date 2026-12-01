@@ -74,6 +74,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   so there's less to scroll. In a tall one they go under the picture, in three columns or two, spread evenly and
   centered under it (closer together as the window narrows), so the picture can take the window's width. The groups of
   choices have more room between them.
+- With Loop off, Pause at the end is turned off, in the editor and in Settings: a GIF played once stops on its last
+  frame for good, END OF RECORDING under it, and Plays in counts no pause. The editor's picture stops there too.
 - The editor keeps its choices for the next GIF once you save or copy one: Resolution, Speed, Frames a second, the
   peaks, their number and hold time, the labels and how it plays; the next editor starts with them, all but the trim,
   and Stop & Save uses them. Cancel keeps none of the changes made (they were kept as they were made, Speed and Frames

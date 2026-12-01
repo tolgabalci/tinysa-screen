@@ -280,7 +280,8 @@ yellow handles:
   lasts 3 seconds.
 - **Labels**, in a strip under the screen: the date, the time (to the second), the time into the GIF ("0:10 / 2:30")
   and a progress bar, each one optional.
-- **Playing**: loop or play once, and a pause at the end (3 seconds unless you change it).
+- **Playing**: loop or play once, and a pause at the end before it plays again (3 seconds unless you change it).
+  Played once, a GIF stops on its last frame with END OF RECORDING under it, so the pause is turned off.
 - In a wide window the choices take two columns, and those that fit share a line, so there's less to scroll. In a
   tall window they go under the picture, in three columns or two, spread evenly and centered under it, so the picture
   can take the window's width.

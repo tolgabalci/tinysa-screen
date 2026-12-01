@@ -75,12 +75,22 @@ struct GIFChoices: Equatable {
   /// Frames a second: every frame at the GIF's own speed.
   var effectiveFramesPerSecond: Int? { speed > 1 ? framesPerSecond : nil }
 
+  /// Seconds the GIF holds its last frame: as chosen while it loops. Played once (Loop off) it stops there for good,
+  /// so no pause is chosen: 2 s, which puts END OF RECORDING under it, as a GIF that pauses before it loops has.
+  var endPause: Int { loops ? min(max(pauseAtEnd, 0), 10) : 2 }
+
+  /// How long the GIF plays: played once, it stops on its last frame, no pause counted.
+  func playingTime(of duration: TimeInterval) -> TimeInterval {
+    let options = options(hasPeaks: false)
+    return loops ? options.playingTime(of: duration) : duration / options.playingSpeed
+  }
+
   /// How the GIF looks and plays: its peaks drawn as chosen where the recording has them.
   func options(hasPeaks: Bool) -> GIFOptions {
     GIFOptions(
       scale: scale, showsDate: showsDate, showsTime: showsTime, showsElapsed: showsElapsed,
       showsProgress: showsProgress, showsSpeed: showsSpeed, loops: loops,
-      pauseAtEnd: TimeInterval(min(max(pauseAtEnd, 0), 10)), speed: speed,
+      pauseAtEnd: TimeInterval(endPause), speed: speed,
       framesPerSecond: effectiveFramesPerSecond, peaks: hasPeaks ? Preferences.gifPeakLook(peaks) : nil)
   }
 

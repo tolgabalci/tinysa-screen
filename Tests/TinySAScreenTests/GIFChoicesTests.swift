@@ -92,6 +92,24 @@ final class GIFChoicesTests: XCTestCase {
     XCTAssertEqual(choices.peaks, .labels)
   }
 
+  /// Played once (Loop off), the GIF stops on its last frame with END OF RECORDING under it: the pause chosen doesn't
+  /// count, nor in how long it plays, and it's kept for when it loops again.
+  func testPlayedOnceItStopsOnItsLastFrame() {
+    var choices = GIFChoices.kept(in: defaults)
+    choices.pauseAtEnd = 0
+    choices.loops = false
+    XCTAssertEqual(choices.options(hasPeaks: false).pauseAtEnd, 2, "long enough for END OF RECORDING")
+    XCTAssertEqual(choices.playingTime(of: 60), 60)
+    choices.speed = 10
+    XCTAssertEqual(choices.playingTime(of: 60), 6, accuracy: 0.001)
+    choices.pauseAtEnd = 5
+    choices.keep(in: defaults)
+    XCTAssertEqual(GIFChoices.kept(in: defaults).pauseAtEnd, 5, "the pause chosen kept for when it loops")
+    choices.loops = true
+    XCTAssertEqual(choices.options(hasPeaks: false).pauseAtEnd, 5)
+    XCTAssertEqual(choices.playingTime(of: 60), 11, accuracy: 0.001)
+  }
+
   /// The GIF's look: the peaks drawn only where the recording has them, and as chosen.
   func testThePeaksDrawnWhereTheRecordingHasThem() {
     var choices = GIFChoices.kept(in: defaults)

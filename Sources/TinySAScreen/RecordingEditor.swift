@@ -236,7 +236,7 @@ struct RecordingEditor: View {
       let moment = model.shownMoment(options)
       let caption = model.clip.caption(
         at: moment, from: model.trim.start, to: model.trim.end, window: max(1, options.stepOfRecording),
-        ended: model.pausing && options.pauseAtEnd > 1)
+        ended: model.pausing && options.pauseAtEnd > 1 || model.playedThrough && model.playhead >= model.trim.end)
       let image = stills.image(
         of: model.clip.frame(at: moment), caption: caption, options: still,
         peaks: still.peaks == nil ? nil : (model.heldPeaks ?? (freshWanted ? nil : model.clip))?.peaks(at: moment))
@@ -396,7 +396,7 @@ struct RecordingEditor: View {
           .monospacedDigit()
           .frame(width: 30, alignment: .trailing)
       }
-      Text("Plays in \(TimeText.duration(options.playingTime(of: model.trim.duration)))")
+      Text("Plays in \(TimeText.duration(model.choices.playingTime(of: model.trim.duration)))")
         .font(.callout)
         .foregroundStyle(.secondary)
       Toggle("Show speed (\(Int(max(model.speed, 2)))×)", isOn: $model.choices.showsSpeed)
@@ -544,8 +544,14 @@ struct RecordingEditor: View {
     Stepper(value: $model.choices.pauseAtEnd, in: 0...10) {
       Text("Pause at the end: \(model.choices.pauseAtEnd == 0 ? "none" : "\(model.choices.pauseAtEnd) s")")
         .monospacedDigit()
+        .foregroundStyle(model.choices.loops ? .primary : .tertiary)  // a disabled stepper's label stays bright
     }
-    .help("Holds the last frame this long. At 2 seconds or more, END OF RECORDING appears under the screen.")
+    .disabled(!model.choices.loops)  // played once, it stays on the last frame: no pause to set
+    .help(
+      model.choices.loops
+        ? "Holds the last frame this long before the GIF plays again. At 2 seconds or more, END OF RECORDING appears "
+          + "under the screen."
+        : "With Loop off, the GIF stops on its last frame, with END OF RECORDING under the screen.")
     .accessibilityValue(model.choices.pauseAtEnd == 0 ? "None" : "\(model.choices.pauseAtEnd) seconds")
   }
 
@@ -1076,7 +1082,9 @@ final class TrimModel: ObservableObject {
   /// When Record was pressed.
   let began: Date
   @Published private(set) var trim: Trim
-  @Published private(set) var playhead: Date
+  @Published private(set) var playhead: Date {
+    didSet { if playedThrough, playhead != oldValue { playedThrough = false } }  // moved off the end
+  }
   @Published private(set) var isPlaying = false
   /// Times the strip was clicked, for the keys to go to it.
   @Published private(set) var keyRequests = 0
@@ -1166,6 +1174,9 @@ final class TrimModel: ObservableObject {
   }
   /// Playing reached the GIF's end and holds there for its pause, as the GIF does.
   @Published private(set) var pausing = false
+  /// Played once (Loop off) to the end, and stopped there as the GIF does, END OF RECORDING under the screen: until
+  /// it plays again or the playhead moves.
+  @Published private(set) var playedThrough = false
 
   /// Frames a second: every frame at the GIF's own speed.
   var effectiveFramesPerSecond: Int? { choices.effectiveFramesPerSecond }
@@ -1317,6 +1328,7 @@ final class TrimModel: ObservableObject {
     if playhead < trim.start || playhead >= trim.end.addingTimeInterval(-0.05) { playhead = trim.start }
     played = (playhead, Date())
     pausing = false
+    playedThrough = false
     isPlaying = true
     let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated { self?.tick() }
@@ -1334,15 +1346,19 @@ final class TrimModel: ObservableObject {
       return
     }
     playhead = trim.end
+    guard choices.loops else {
+      // Played once: it stops on the last frame, as the GIF does.
+      pause()
+      playedThrough = true
+      return
+    }
     let held = moment.timeIntervalSince(trim.end) / speed
     if held < TimeInterval(choices.pauseAtEnd) {
       if !pausing { pausing = true }
-    } else if choices.loops {
+    } else {
       pausing = false
       self.played = (trim.start, Date())
       playhead = trim.start
-    } else {
-      pause()
     }
   }
 
