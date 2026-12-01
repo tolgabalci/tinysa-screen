@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// The analyzer's set-up (`AnalyzerSetup`): read from its console and its screen, and put as recommended on request
 /// (Reset, a program's work) or as it's found (Trace 1). What it last read is kept, followed from the commands sent
@@ -14,6 +15,9 @@ public final class SetupKeeper: @unchecked Sendable {
 
   /// Told of each change of what's known, on the thread it changed on.
   public var onChange: ((AnalyzerSetup.State) -> Void)?
+
+  /// Its reads and set-ups, in the Mac's log (category "setup").
+  private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "setup")
 
   public init(session: Session) {
     self.session = session
@@ -63,9 +67,11 @@ public final class SetupKeeper: @unchecked Sendable {
   @discardableResult
   public func read(pictureSince since: Date = .distantPast, wait: TimeInterval = 3) -> AnalyzerSetup.State? {
     guard case .success(let replies) = send(AnalyzerSetup.read), var state = AnalyzerSetup.state(from: replies) else {
+      Self.log.notice("setup read: no answer")
       return nil
     }
-    if let screen = picture(since: since, wait: wait) {
+    // Paused, the analyzer draws nothing new: its screen as it is.
+    if let screen = picture(since: since, wait: state.paused == true ? 0 : wait) {
       state.panel = AnalyzerSetup.panel(on: screen)
       state.waterfall = Waterfall.on(screen)
     }
@@ -79,6 +85,9 @@ public final class SetupKeeper: @unchecked Sendable {
       return current != state
     }
     if changed { onChange?(state) }
+    let differences = AnalyzerSetup.differences(state, items: Set(AnalyzerSetup.Item.allCases)).map(\.now)
+    Self.log.notice(
+      "setup read: \(differences.isEmpty ? "as recommended" : differences.joined(separator: "; "), privacy: .public)")
     return state
   }
 
@@ -125,6 +134,8 @@ public final class SetupKeeper: @unchecked Sendable {
     var commands = AnalyzerSetup.commands(for: differences, state: state, ownMarkers: ownMarkers)
     if unfreeze, !commands.contains("trace 1 freeze off") { commands.insert("trace 1 freeze off", at: 0) }
     let sent = Date()
+    Self.log.notice(
+      "setup: \(items.map(\.rawValue).sorted().joined(separator: " "), privacy: .public): sending \(commands.joined(separator: "; "), privacy: .public)\(differences.contains { $0.item == .waterfall } ? " and the waterfall" : "", privacy: .public)")
     if !commands.isEmpty {
       guard case .success = send(commands) else { return Outcome(left: before, failure: "The tinySA didn't answer") }
       followed(commands)

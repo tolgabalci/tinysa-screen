@@ -1466,6 +1466,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var markersGoneBy = Date.distantPast
   /// Pictures in a row with the analyzer's markers on its graph.
   private var markersSeen = 0
+  /// The measurement whose markers show (MEASURE on at the analyzer), while they do: not the person's own markers, so
+  /// the Peaks menu stays as it is. Nil while none is known.
+  private var markersMeasurement: String?
+  /// The panel being read to tell a measurement's markers from the person's.
+  private var markersChecking = false
   /// The latest picture shows the analyzer's markers on its graph (where they count, `ownMarkersAvailable`, or on a
   /// tinySA Ultra's screen).
   private var markersOnScreen = false
@@ -1524,10 +1529,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return
     }
     markersSeen = shown ? markersSeen + 1 : 0
+    if !shown { markersMeasurement = nil }
     // Two pictures or more: markers that came during the grace and stayed count once it's over. A feeder that follows
     // the window's choice and says its markers are off needs no grace: any seen now are new.
     let graceOver = Date() > markersGoneBy || (status.feeder != nil && status.feederMarkers == "off")
     guard markersSeen >= 2, Preferences.peakHold, !Preferences.analyzerMarkers, graceOver else { return }
+    // A measurement's markers (MEASURE) aren't the person's choice of markers: said, the Peaks menu left as it is.
+    // Told by the screen's left panel, read off the main thread.
+    guard markersMeasurement == nil, !markersChecking else { return }
+    guard status.feeder == nil, let screen = session.recorder.latestSnapshot()?.snapshot else {
+      return switchToOwnMarkers()
+    }
+    markersChecking = true
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      let measurement = AnalyzerSetup.panel(on: screen)?.measurement
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.markersChecking = false
+        guard self.markersSeen >= 2, Preferences.peakHold, !Preferences.analyzerMarkers else { return }
+        guard let measurement else { return self.switchToOwnMarkers() }
+        self.markersMeasurement = measurement
+        self.view.advise(
+          "MEASURE \(measurement) is on at the tinySA: tinySA Screen's peaks pause while its markers show.",
+          fix: "Turn MEASURE Off", for: 20
+        ) { [weak self] in self?.setUp([.measure, .markers], by: .reset) }
+      }
+    }
+  }
+
+  /// The person's own markers on at the analyzer: the Peaks menu switches to them, the window's peaks off.
+  private func switchToOwnMarkers() {
     Preferences.peakHold = false
     Preferences.analyzerMarkers = true
     FeedMarkers.want(true)
