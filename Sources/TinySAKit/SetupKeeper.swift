@@ -89,8 +89,9 @@ public final class SetupKeeper: @unchecked Sendable {
       Self.log.notice("setup read: no answer")
       return nil
     }
-    // Paused, the analyzer draws nothing new: its screen as it is.
-    if let screen = picture(since: since, nth: nth, wait: state.paused == true ? 0 : wait) {
+    // Paused, the analyzer draws nothing new: its latest picture as it is.
+    let frozen = state.paused == true
+    if let screen = picture(since: frozen ? .distantPast : since, nth: nth, wait: frozen ? 0 : wait) {
       state.panel = AnalyzerSetup.panel(on: screen)
       state.waterfall = Waterfall.on(screen)
     }
@@ -167,8 +168,14 @@ public final class SetupKeeper: @unchecked Sendable {
       if !paused { pressWaterfallOn() }
     }
     guard !differences.isEmpty || unfreeze else { return Outcome() }
-    // A whole sweep drawn after the commands: the panel (MEASURE, PAUSED) is drawn again only then.
-    let after = read(pictureSince: sent.addingTimeInterval(0.2), nth: 2, wait: 8) ?? state
+    // A whole sweep drawn after the commands: the panel (MEASURE, PAUSED) is drawn again only then. Paused or a
+    // trigger waiting, and left so, the analyzer draws nothing new: its latest picture as it is.
+    let still =
+      (state.paused == true || state.panel?.paused == true || state.panel?.armed == true)
+      && !commands.contains("trigger auto")
+    let after =
+      read(pictureSince: still ? .distantPast : sent.addingTimeInterval(0.2), nth: still ? 1 : 2, wait: still ? 0 : 8)
+      ?? state
     let left = AnalyzerSetup.differences(after, items: items, keeping: kept, ownMarkers: ownMarkers)
     let leftItems = Set(left.map(\.item))
     return Outcome(fixed: before.filter { !leftItems.contains($0.item) }, left: left)
