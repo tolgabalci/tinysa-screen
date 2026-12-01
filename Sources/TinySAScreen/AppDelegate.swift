@@ -1643,7 +1643,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     // Markers the app waits for to go off (its own command, a following feeder's "off", through a borrow too), or still
     // means to turn off (an "off" to be sent again), aren't new ones.
-    if markersOffPending || markersOffUntil.map({ Date() < $0 }) == true {
+    if markersOffPending || markersOffUntil.map({ Date() < $0 }) == true
+      || markersIgnoredUntil.map({ Date() < $0 }) == true
+    {
       markersSeen = 0
       return
     }
@@ -2023,8 +2025,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if let reason = traces.unavailableReason { return view.flash(reason) }
     guard !settingUp else { return }
     settingUp = true
-    // MEASURE off sets marker 1 on, which goes off at once: not taken for the analyzer's own markers meanwhile.
-    markersOffUntil = max(markersOffUntil ?? .distantPast, Date().addingTimeInterval(8))
+    // MEASURE off sets marker 1 on, which goes off at once: not taken for the person's own markers meanwhile (the
+    // window's peaks shown all the while: not `markersOffUntil`, which holds them back).
+    markersIgnoredUntil = Date().addingTimeInterval(8)
     let keeper = setupKeeper!
     let own = Preferences.analyzerMarkers
     let kept = traces.keptTrace()
@@ -2187,6 +2190,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// Until when the app's peaks wait for the analyzer's markers asked off (nil once they're known off).
   private var markersOffUntil: Date?
+  /// Until when markers on the screen come from the window's own set-up (MEASURE off turns marker 1 on, then off), not
+  /// counted as the person's.
+  private var markersIgnoredUntil: Date?
 
   @objc func toggleFloatOnTop(_ sender: Any?) {
     Preferences.floatOnTop.toggle()
