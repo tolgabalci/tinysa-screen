@@ -1,0 +1,298 @@
+import Foundation
+
+/// The analyzer's set-up as tinySA Screen recommends it. Trace 1 is tinySA Screen's own: always live, its peaks
+/// follow it (and programs' `data 2` reads it). The rest is recommended, each item chosen in Settings: Trace 2 in Max
+/// Decay, Traces 3 and 4 off, the waterfall on, no MEASURE, no markers (but the analyzer's own markers as the Peaks
+/// menu's choice), sweeping (not paused, TRIGGER on AUTO), the spectrum analyzer (not the signal generator), levels in
+/// dBm. Read from the analyzer's console and its screen's left panel; put right with console commands, the waterfall
+/// with presses of DISPLAY › WATERFALL.
+public enum AnalyzerSetup {
+  /// What the recommended set-up covers.
+  public enum Item: String, CaseIterable, Codable, Sendable {
+    case trace1, trace2, trace3, trace4, waterfall, measure, markers, sweeping, analyzer, dBm
+
+    /// In Settings: what it sets, as the analyzer names it.
+    public var title: String {
+      switch self {
+      case .trace1: return "Trace 1: Live"
+      case .trace2: return "Trace 2: Max Decay"
+      case .trace3: return "Trace 3: Off"
+      case .trace4: return "Trace 4: Off"
+      case .waterfall: return "Waterfall: On"
+      case .measure: return "MEASURE: Off"
+      case .markers: return "Markers: Off"
+      case .sweeping: return "Sweeping: On"
+      case .analyzer: return "Mode: Spectrum Analyzer"
+      case .dBm: return "Levels: dBm"
+      }
+    }
+
+    /// Why, and the analyzer's own way to it: a tooltip.
+    public var help: String {
+      switch self {
+      case .trace1:
+        return "tinySA Screen's peaks follow Trace 1, the yellow, live: it's always set so, as the tinySA is found "
+          + "(TRACE › TRACE 1 › ENABLE, CALC › OFF)"
+      case .trace2:
+        return "The green holds each peak for a moment, then lets it fade: recent signals stay in sight "
+          + "(TRACE › TRACE 2 › CALC › MAX DECAY)"
+      case .trace3:
+        return "Off, its calculation off (TRACE › TRACE 3). Left as it is while Peaks › The tinySA's Own Markers "
+          + "hold their peaks on it"
+      case .trace4: return "Off, its calculation off (TRACE › TRACE 4)"
+      case .waterfall: return "The history of the band under the graph (DISPLAY › WATERFALL)"
+      case .measure:
+        return "No measurement running (MEASURE › OFF): measurements place markers and draw over the graph"
+      case .markers:
+        return "The tinySA's own markers off (MARKER): tinySA Screen's peaks step aside while they show. Not while "
+          + "Peaks › The tinySA's Own Markers is chosen"
+      case .sweeping:
+        return "Not paused (PAUSE), and TRIGGER on AUTO: a trigger waiting stops the screen's sweeps"
+      case .analyzer: return "The spectrum analyzer, not the signal generator (MODE › LOW INPUT)"
+      case .dBm: return "Levels in dBm (LEVEL › UNIT): tinySA Screen reads the screen's levels as dBm"
+      }
+    }
+
+    /// Trace 1: always set up, whatever Settings has.
+    public static let required: Set<Item> = [.trace1]
+  }
+
+  /// The left panel's flags, read from a picture: what shows between the scale ("10/") and "Atten:".
+  public struct Panel: Equatable, Sendable {
+    public var paused = false
+    /// TRIGGER on NORMAL or SINGLE.
+    public var armed = false
+    /// Several bands at once (a harmonic measurement's).
+    public var multiBand = false
+    /// The measurement running, by its name ("OIP3"), or nil for none.
+    public var measurement: String?
+
+    public init(paused: Bool = false, armed: Bool = false, multiBand: Bool = false, measurement: String? = nil) {
+      self.paused = paused
+      self.armed = armed
+      self.multiBand = multiBand
+      self.measurement = measurement
+    }
+  }
+
+  /// The set-up as read (and followed since): each part nil while it isn't known.
+  public struct State: Equatable, Sendable {
+    public var traces: AnalyzerTraces.State?
+    /// The markers on, by number.
+    public var markers: [Int]?
+    public var paused: Bool?
+    public var panel: Panel?
+    public var waterfall: Waterfall?
+    /// The signal generator (MODE › OUTPUT), not the spectrum analyzer.
+    public var output: Bool?
+    /// The levels' unit, as `trace` lists it ("dBm").
+    public var unit: String?
+
+    public init(
+      traces: AnalyzerTraces.State? = nil, markers: [Int]? = nil, paused: Bool? = nil, panel: Panel? = nil,
+      waterfall: Waterfall? = nil, output: Bool? = nil, unit: String? = nil
+    ) {
+      self.traces = traces
+      self.markers = markers
+      self.paused = paused
+      self.panel = panel
+      self.waterfall = waterfall
+      self.output = output
+      self.unit = unit
+    }
+  }
+
+  /// The console commands that read the set-up: the traces (`AnalyzerTraces.read`), `marker` (a line for each marker
+  /// on), `status` (Paused or Resumed) and `level` (its usage only on the signal generator). They change nothing.
+  public static let read = AnalyzerTraces.read + ["marker", "status", "level"]
+
+  /// The set-up from the replies to `read`, in its order (the screen's parts not in it); nil when they aren't the
+  /// analyzer's.
+  public static func state(from replies: [String]) -> State? {
+    let traceCount = AnalyzerTraces.read.count
+    guard replies.count == read.count, let traces = AnalyzerTraces.state(from: Array(replies[0..<traceCount])) else {
+      return nil
+    }
+    var state = State(traces: traces)
+    state.markers = markersOn(replies[traceCount])
+    let status = replies[traceCount + 1].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    state.paused = status.hasSuffix("paused") ? true : status.hasSuffix("resumed") ? false : nil
+    state.output = replies[traceCount + 2].lowercased().contains("usage")
+    state.unit = unit(from: replies[0])
+    return state
+  }
+
+  /// The markers a `marker` reply lists as on: "1 449 22 5.60e+01", a line each (number, point, Hz, level).
+  static func markersOn(_ reply: String) -> [Int] {
+    reply.split(whereSeparator: \.isNewline).compactMap { line in
+      let words = line.split(separator: " ")
+      guard words.count >= 4, let n = Int(words[0]), (1...AnalyzerMarkers.count).contains(n) else { return nil }
+      return n
+    }
+  }
+
+  /// The unit a `trace` reply gives its traces ("1: dBm 10.0 10.0"); nil with none on.
+  static func unit(from reply: String) -> String? {
+    for line in reply.split(whereSeparator: \.isNewline) {
+      let words = line.split(separator: " ")
+      if words.count >= 2, words[0].hasSuffix(":") { return String(words[1]) }
+    }
+    return nil
+  }
+
+  // MARK: The screen's left panel
+
+  /// The left panel's flags on a tinySA Ultra's screen (480 × 320), read with the Mac's text recognition; nil where
+  /// they can't be told (another screen, the signal generator's, an unreadable panel). Not on the main thread.
+  public static func panel(on screen: Snapshot) -> Panel? {
+    guard screen.width == 480, screen.height == 320, let image = screen.image() else { return nil }
+    for zoom in [6, 8] {
+      let lines = LabelReader.lines(in: image, region: (0, 0, 31, 282), zoom: zoom)
+      if let panel = panel(from: lines.map { ($0.top, $0.text) }) { return panel }
+    }
+    return nil
+  }
+
+  /// The flags from the panel's lines as read (each line's top and words): those between the scale and "Atten:".
+  /// Nil when either of those isn't found.
+  static func panel(from lines: [(top: Int, text: String)]) -> Panel? {
+    let sorted = lines.sorted { $0.top < $1.top }.map { (top: $0.top, text: word($0.text)) }
+    guard let scale = sorted.firstIndex(where: { $0.text.hasSuffix("/") && $0.text.contains(where: \.isNumber) }),
+      let atten = sorted.firstIndex(where: { $0.text.hasPrefix("ATT") }), atten > scale
+    else { return nil }
+    var panel = Panel()
+    for line in sorted[(scale + 1)..<atten] where !line.text.isEmpty {
+      if line.text.hasPrefix("PAUS") {
+        panel.paused = true
+      } else if line.text.hasPrefix("ARM") {
+        panel.armed = true
+      } else if line.text.hasPrefix("MULT") {
+        panel.multiBand = true
+      } else {
+        panel.measurement = measurementName(line.text) ?? line.text
+      }
+    }
+    return panel
+  }
+
+  /// A line as the panel's font has it: capitals, look-alikes as what they look like (a Cyrillic "З" for a 3).
+  static func word(_ text: String) -> String {
+    let plain = LabelReader.plain(text).uppercased().map { $0 == "З" ? "3" : $0 }
+    return String(plain).trimmingCharacters(in: .whitespaces)
+  }
+
+  /// The measurements by the panel's word for each (firmware v1.4-333's MEASUREMENT_TEXT), and their MEASURE names.
+  static let measurements: [(word: String, name: String)] = [
+    ("HARM", "Harmonic"), ("OIP3", "OIP3"), ("PN", "Phase Noise"), ("SNR", "SNR"), ("PASS", "−3 dB Width"),
+    ("WIDTH", "Occupied Width"), ("AM", "AM"), ("FM", "FM"), ("THD", "THD"), ("CP", "Channel Power"),
+    ("NF T", "Noise Figure"), ("NF S", "Noise Figure"), ("NF V", "Noise Figure"), ("NF A", "Noise Figure"),
+    ("LIN", "Linearity"), ("DECONF", "Deconvolution"),
+  ]
+
+  /// A measurement's name from the panel's word as read: exactly, or (four letters or more) one letter misread
+  /// ("SHR" for SNR, "0IP3").
+  static func measurementName(_ word: String) -> String? {
+    let read = word.replacingOccurrences(of: "0", with: "O")
+    if let exact = measurements.first(where: { $0.word == read || $0.word == word }) { return exact.name }
+    return measurements.first { entry in
+      entry.word.count >= 3 && entry.word.count == read.count
+        && zip(entry.word, read).filter { $0 != $1 }.count <= 1
+    }?.name
+  }
+
+  // MARK: What differs, and putting it right
+
+  /// An item not as recommended: which, and how it is now ("Trace 2 is off").
+  public struct Difference: Equatable, Sendable {
+    public var item: Item
+    public var now: String
+
+    public init(item: Item, now: String) {
+      self.item = item
+      self.now = now
+    }
+  }
+
+  /// The recommended mode of each trace, Trace 1 first: live, Max Decay, off, off.
+  static let recommended = AnalyzerTraces.suggested
+
+  /// Where `state` isn't as recommended, for `items` (Trace 1 always), in the items' order: only what's known.
+  /// `kept`: the trace the analyzer's own markers hold their peaks on, left as it is; `ownMarkers`: the Peaks menu's
+  /// choice is the analyzer's own markers, so markers on are as they should be.
+  public static func differences(
+    _ state: State, items: Set<Item>, keeping kept: Int? = nil, ownMarkers: Bool = false
+  ) -> [Difference] {
+    let items = items.union(Item.required)
+    var found: [Difference] = []
+    for item in Item.allCases where items.contains(item) {
+      switch item {
+      case .trace1, .trace2, .trace3, .trace4:
+        let n = Item.allCases.firstIndex(of: item)! + 1
+        guard n != kept, let trace = state.traces?[n] else { continue }
+        let want = recommended[n - 1]
+        if trace.on != want.on || (want.on && trace.mode != want.mode) {
+          found.append(Difference(item: item, now: "Trace \(n) is \(trace.description)"))
+        }
+      case .waterfall:
+        if state.waterfall == .off { found.append(Difference(item: item, now: "The waterfall is off")) }
+      case .measure:
+        if let name = state.panel?.measurement {
+          found.append(Difference(item: item, now: "MEASURE \(name) is on"))
+        }
+      case .markers:
+        guard !ownMarkers, let markers = state.markers, !markers.isEmpty else { continue }
+        let numbers = markers.map(String.init)
+        let list =
+          numbers.count == 1 ? "Marker \(numbers[0]) is" : "Markers \(numbers.dropLast().joined(separator: ", ")) and \(numbers.last!) are"
+        found.append(Difference(item: item, now: "\(list) on"))
+      case .sweeping:
+        if state.paused == true || state.panel?.paused == true {
+          found.append(Difference(item: item, now: "The tinySA is paused"))
+        } else if state.panel?.armed == true {
+          found.append(Difference(item: item, now: "A trigger is armed (TRIGGER isn't AUTO)"))
+        }
+      case .analyzer:
+        if state.output == true {
+          found.append(Difference(item: item, now: "The tinySA is a signal generator (MODE › OUTPUT)"))
+        }
+      case .dBm:
+        if let unit = state.unit, unit != "dBm" { found.append(Difference(item: item, now: "Levels are in \(unit)")) }
+      }
+    }
+    return found
+  }
+
+  /// The console commands that put `differences` right, from `state`; the waterfall isn't among them (it's pressed).
+  /// The signal generator's alone: leaving it sets the analyzer to its defaults (a span of 0–800 MHz, and the rest),
+  /// so the set-up is read again after it. MEASURE off sets marker 1 on and Trace 2 frozen (firmware v1.4-333's
+  /// `markers_reset` and `set_measurement`): both put back as they were wanted.
+  public static func commands(for differences: [Difference], state: State, ownMarkers: Bool = false) -> [String] {
+    let items = Set(differences.map(\.item))
+    if items.contains(.analyzer) { return ["mode input"] }
+    var commands: [String] = []
+    var markersOff = items.contains(.markers)
+    if items.contains(.measure) {
+      commands += ["measure off", "trace 2 freeze off"]
+      // Its marker 1 off, unless the analyzer's own markers are the Peaks menu's choice (they're placed again).
+      if !ownMarkers { markersOff = true }
+    }
+    if items.contains(.sweeping) { commands.append("trigger auto") }  // un-pauses too, its holds kept
+    if items.contains(.dBm) { commands.append("trace dBm") }
+    let traces = Set((1...AnalyzerTraces.count).filter { items.contains(Item.allCases[$0 - 1]) })
+    commands += AnalyzerTraces.setUp(from: state.traces, only: traces)
+    if markersOff { commands += AnalyzerMarkers.off }
+    return commands
+  }
+
+  /// Whether a command may change the set-up: a program's, after which it's read again (or the traces followed).
+  public static func mayChange(_ line: String) -> Bool {
+    if AnalyzerTraces.mayChange(line) { return true }
+    let words = line.split(separator: " ").map { $0.lowercased() }
+    switch words.first {
+    // Alone, each prints its usage; `marker N` alone turns marker N on.
+    case "measure", "mode", "trigger", "output", "marker": return words.count > 1
+    case "pause", "resume", "load", "recall", "restart": return true
+    default: return false
+    }
+  }
+}

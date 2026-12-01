@@ -75,6 +75,9 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   /// For picture, from the session holding the analyzer: false turns the live screen off for the hold (a picture by
   /// `sweeps` or `every` instead: no pausing of it around each command), true back on.
   public var live: Bool?
+  /// For a screenshot, a recording, peaks and trace: false leaves the analyzer's settings as they are, not set up as
+  /// recommended first (Trace 1 is still made live for peaks and levels).
+  public var reset: Bool?
 
   public init(
     command: String, seconds: Double? = nil, output: String? = nil, scale: Int? = nil, date: Bool? = nil,
@@ -110,18 +113,18 @@ extension ControlRequest {
     "caption", "peakHold",
   ]
   static let takes: [String: Set<String>] = [
-    "record": strip.union(["seconds", "start", "stop", "restore"]),
-    "record-start": strip.union(["id"]),
+    "record": strip.union(["seconds", "start", "stop", "restore", "reset"]),
+    "record-start": strip.union(["id", "reset"]),
     "record-stop": ["id"],
     "clear-peaks": ["id"],
     "capture": strip.union(["seconds"]),
-    "screenshot": ["output", "scale", "peaks"],
+    "screenshot": ["output", "scale", "peaks", "reset"],
     "sweep": ["start", "stop"],
-    "peaks": ["seconds", "count", "follow", "events", "peakHold"],
+    "peaks": ["seconds", "count", "follow", "events", "peakHold", "reset"],
     "send": ["lines", "keepGoing"],
     "escape": [],
     "picture": ["sweeps", "every", "live"],
-    "trace": ["sweeps", "seconds", "follow", "trace", "peaks", "count", "peakHold"],
+    "trace": ["sweeps", "seconds", "follow", "trace", "peaks", "count", "peakHold", "reset"],
     "session": ["hold", "purpose", "closeAtEnd", "cwd"],
     "hold": ["hold"],
     "purpose": ["purpose"],
@@ -312,6 +315,9 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public var source: String?
   /// What happened meanwhile that a viewer should know: the picture stopping, say.
   public var notes: [String]?
+  /// What the analyzer was set up as first (recommended, as Settings › Recommended Setup has it), each item as it is
+  /// now ("Trace 2: Max Decay"): given when something was.
+  public var setUp: [String]?
   /// The span the analyzer sweeps (after a change), and the one before a change.
   public var sweep: SweepRange?
   public var previousSweep: SweepRange?

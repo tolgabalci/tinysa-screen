@@ -200,8 +200,13 @@ public enum AnalyzerTraces {
   /// as it is. A trace already as suggested is only unfrozen: a decay already running isn't started over. Traces off
   /// get their calc off too, so ENABLE at the analyzer brings them back live.
   public static func setUp(from state: State?, keeping kept: Int? = nil) -> [String] {
+    setUp(from: state, only: Set((1...count).filter { $0 != kept }))
+  }
+
+  /// The same for `traces` alone (by number), the others left as they are.
+  public static func setUp(from state: State?, only traces: Set<Int>) -> [String] {
     var commands: [String] = []
-    for n in 1...count where n != kept {
+    for n in 1...count where traces.contains(n) {
       let want = suggested[n - 1]
       let have = state?[n]
       if want.on {

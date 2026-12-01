@@ -27,6 +27,16 @@ struct SettingsView: View {
   @AppStorage(Preferences.Key.peakLabelColor) private var peakLabelColor = PeakColor.orange.rawValue
   @AppStorage(Preferences.Key.screenshotPeaks) private var screenshotPeaks = true
   @AppStorage(Preferences.Key.bandList) private var bandListData = Data()
+  @AppStorage(Preferences.Key.setup(.trace2)) private var setupTrace2 = true
+  @AppStorage(Preferences.Key.setup(.trace3)) private var setupTrace3 = true
+  @AppStorage(Preferences.Key.setup(.trace4)) private var setupTrace4 = true
+  @AppStorage(Preferences.Key.setup(.waterfall)) private var setupWaterfall = true
+  @AppStorage(Preferences.Key.setup(.measure)) private var setupMeasure = true
+  @AppStorage(Preferences.Key.setup(.markers)) private var setupMarkers = true
+  @AppStorage(Preferences.Key.setup(.sweeping)) private var setupSweeping = true
+  @AppStorage(Preferences.Key.setup(.analyzer)) private var setupAnalyzer = true
+  @AppStorage(Preferences.Key.setup(.dBm)) private var setupDBm = true
+  @AppStorage(Preferences.Key.checkSetupAtLaunch) private var checkSetupAtLaunch = true
 
   /// How many bands the Band menu has (its list read again as it changes).
   private var bandCount: Int {
@@ -128,6 +138,7 @@ struct SettingsView: View {
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
       }
+      recommendedSetup
       Section {
         HStack {
           Text("\(bandCount) bands in the Band menu")
@@ -165,6 +176,46 @@ struct SettingsView: View {
     }
     .formStyle(.grouped)
     .frame(minWidth: 460, idealWidth: 480, maxWidth: 640, minHeight: 320, idealHeight: 620)
+  }
+
+  /// What Reset sets, the check at launch and programs' work: Trace 1 always, the rest as checked.
+  private var recommendedSetup: some View {
+    Section {
+      Toggle(AnalyzerSetup.Item.trace1.title, isOn: .constant(true))
+        .disabled(true)
+        .help(AnalyzerSetup.Item.trace1.help)
+      setupToggle(.trace2, $setupTrace2)
+      setupToggle(.trace3, $setupTrace3)
+      setupToggle(.trace4, $setupTrace4)
+      setupToggle(.waterfall, $setupWaterfall)
+      setupToggle(.measure, $setupMeasure)
+      setupToggle(.markers, $setupMarkers)
+      setupToggle(.sweeping, $setupSweeping)
+      setupToggle(.analyzer, $setupAnalyzer)
+      setupToggle(.dBm, $setupDBm)
+      Toggle("Check the tinySA's setup when tinySA Screen opens", isOn: $checkSetupAtLaunch)
+        .help(
+          "The first time the tinySA is found each launch, what differs from the items checked above is listed, and "
+            + "set up if you choose Set Up")
+      HStack {
+        Spacer()
+        Button("Reset tinySA Setup") { NSApp.sendAction(#selector(AppDelegate.resetSetup(_:)), to: nil, from: nil) }
+          .help(TraceController.resetTip)
+      }
+    } header: {
+      Text("Recommended Setup")
+    } footer: {
+      Text(
+        "Reset (in the toolbar, View › Traces and each Trace menu) sets the checked items, only what differs. "
+          + "Programs' screenshots, recordings, peaks and levels set them up first too, unless they ask not to "
+          + "(--no-reset). Trace 1 is always set live: tinySA Screen's peaks follow it.")
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  private func setupToggle(_ item: AnalyzerSetup.Item, _ isOn: Binding<Bool>) -> some View {
+    Toggle(item.title, isOn: isOn).help(item.help)
   }
 
   /// How far back a recording starts, how far back the editor can take it, and how long it runs.

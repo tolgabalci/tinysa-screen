@@ -4,8 +4,8 @@ import XCTest
 
 @testable import TinySAScreen
 
-/// The window's note while its peaks wait for trace 1: its words, and the button beside them that makes trace 1 live.
-/// No window is shown.
+/// The window's note when Trace 1 stops being live (its peaks off): what's wrong with Trace 1, and the button beside
+/// the note that makes it live, for a while. No window is shown.
 @MainActor
 final class TraceNoteTests: XCTestCase {
   private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
@@ -16,18 +16,13 @@ final class TraceNoteTests: XCTestCase {
     return nil
   }
 
-  func testTheNoteSaysWhyThePeaksWait() {
-    XCTAssertEqual(
-      TraceController.peaksPausedNote(AnalyzerTraces.Trace(on: false, mode: .live)),
-      "Peaks paused: they follow Trace 1 (yellow) live, and it's off on the tinySA.")
-    XCTAssertEqual(
-      TraceController.peaksPausedNote(AnalyzerTraces.Trace(on: true, mode: .maxHold)),
-      "Peaks paused: they follow Trace 1 (yellow) live, and it's in Max Hold on the tinySA.")
-    XCTAssertEqual(
-      TraceController.peaksPausedNote(AnalyzerTraces.Trace(on: true, mode: .other("TABLE"))),
-      "Peaks paused: they follow Trace 1 (yellow) live, and it's in Table on the tinySA.")
-    XCTAssertNil(TraceController.peaksPausedNote(AnalyzerTraces.Trace(on: true, mode: .live)))
-    XCTAssertNil(TraceController.peaksPausedNote(AnalyzerTraces.Trace(on: true, mode: nil)), "its mode not read")
+  func testTraceOnesProblemForThePeaks() {
+    XCTAssertEqual(TraceController.traceOneProblem(AnalyzerTraces.Trace(on: false, mode: .live)), "off")
+    XCTAssertEqual(TraceController.traceOneProblem(AnalyzerTraces.Trace(on: true, mode: .maxHold)), "in Max Hold")
+    XCTAssertEqual(TraceController.traceOneProblem(AnalyzerTraces.Trace(on: true, mode: .other("TABLE"))), "in Table")
+    XCTAssertNil(TraceController.traceOneProblem(AnalyzerTraces.Trace(on: true, mode: .live)))
+    XCTAssertNil(TraceController.traceOneProblem(AnalyzerTraces.Trace(on: true, mode: nil)), "its mode not read")
+    XCTAssertNil(TraceController.traceOneProblem(nil), "not read")
   }
 
   func testTheNotesButtonPutsItRightAndOtherNotesComeFirst() throws {
@@ -62,6 +57,15 @@ final class TraceNoteTests: XCTestCase {
     DispatchQueue.main.asyncAfter(deadline: .now() + 2.8) { gone.fulfill() }
     wait(for: [gone], timeout: 5)
     XCTAssertTrue(button.isHidden, "no advice left")
+    XCTAssertEqual(label.stringValue, "")
+
+    // Advice for a while: gone by itself.
+    view.advise("Trace 1 is off", fix: "Make Trace 1 Live", for: 0.5) {}
+    XCTAssertFalse(button.isHidden)
+    let over = expectation(description: "the advice's time over")
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { over.fulfill() }
+    wait(for: [over], timeout: 3)
+    XCTAssertTrue(button.isHidden)
     XCTAssertEqual(label.stringValue, "")
   }
 }

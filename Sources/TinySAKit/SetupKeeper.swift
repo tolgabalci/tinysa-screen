@@ -1,0 +1,185 @@
+import Foundation
+
+/// The analyzer's set-up (`AnalyzerSetup`): read from its console and its screen, and put as recommended on request
+/// (Reset, a program's work) or as it's found (Trace 1). What it last read is kept, followed from the commands sent
+/// through tinySA Screen since, and read again once it may have changed another way (the analyzer's own menu used, a
+/// new connection). Its work waits for the analyzer: not on the main thread.
+public final class SetupKeeper: @unchecked Sendable {
+  private let session: Session
+  private let lock = NSLock()
+  private var current = AnalyzerSetup.State()
+  private var stale = true
+  /// One set-up at a time: a program's and Reset's, say.
+  private let working = NSLock()
+
+  /// Told of each change of what's known, on the thread it changed on.
+  public var onChange: ((AnalyzerSetup.State) -> Void)?
+
+  public init(session: Session) {
+    self.session = session
+  }
+
+  /// What was last read, followed since.
+  public var state: AnalyzerSetup.State { lock.locked { current } }
+
+  /// Whether it may have changed since it was read: read again before it's relied on.
+  public var isStale: Bool { lock.locked { stale } }
+
+  /// It may have changed: the analyzer's menu was used, a program sent it commands, it was found again.
+  public func mayHaveChanged() {
+    lock.locked { stale = true }
+  }
+
+  /// The analyzer is gone: nothing is known of it.
+  public func forget() {
+    let changed = lock.locked { () -> Bool in
+      stale = true
+      defer { current = AnalyzerSetup.State() }
+      return current != AnalyzerSetup.State()
+    }
+    if changed { onChange?(AnalyzerSetup.State()) }
+  }
+
+  /// Commands that went to the analyzer (the app's, or a program's): its traces followed from them, or the set-up
+  /// read again before it's relied on when they changed it another way.
+  public func followed(_ commands: [String]) {
+    guard commands.contains(where: AnalyzerSetup.mayChange) else { return }
+    let followedTraces = lock.locked { () -> AnalyzerSetup.State? in
+      guard !commands.contains(where: { AnalyzerSetup.mayChange($0) && !AnalyzerTraces.mayChange($0) }),
+        let traces = current.traces, let after = AnalyzerTraces.applying(commands, to: traces)
+      else {
+        stale = true
+        return nil
+      }
+      guard after != traces else { return nil }
+      current.traces = after
+      return current
+    }
+    if let followedTraces { onChange?(followedTraces) }
+  }
+
+  /// The set-up read now: the console's replies, and the screen's panel and waterfall from a picture drawn at
+  /// `since` or later (waiting for one up to `wait` seconds; else the latest). Nil when the analyzer didn't answer.
+  @discardableResult
+  public func read(pictureSince since: Date = .distantPast, wait: TimeInterval = 3) -> AnalyzerSetup.State? {
+    guard case .success(let replies) = send(AnalyzerSetup.read), var state = AnalyzerSetup.state(from: replies) else {
+      return nil
+    }
+    if let screen = picture(since: since, wait: wait) {
+      state.panel = AnalyzerSetup.panel(on: screen)
+      state.waterfall = Waterfall.on(screen)
+    }
+    let changed = lock.locked { () -> Bool in
+      // Kept from before where this picture can't tell (a menu over the graph): the waterfall doesn't change by itself.
+      if state.waterfall == nil { state.waterfall = current.waterfall }
+      defer {
+        current = state
+        stale = false
+      }
+      return current != state
+    }
+    if changed { onChange?(state) }
+    return state
+  }
+
+  /// What `setUp` did: the items put right (as each was before), those it couldn't, and why it couldn't start.
+  public struct Outcome: Sendable, Equatable {
+    public var fixed: [AnalyzerSetup.Difference] = []
+    public var left: [AnalyzerSetup.Difference] = []
+    public var failure: String?
+
+    public init(fixed: [AnalyzerSetup.Difference] = [], left: [AnalyzerSetup.Difference] = [], failure: String? = nil) {
+      self.fixed = fixed
+      self.left = left
+      self.failure = failure
+    }
+  }
+
+  /// The set-up put as recommended for `items` (Trace 1 always), only what differs: read first unless what's known is
+  /// fresh (`fresh` asks for a read all the same), then the console's commands, the waterfall pressed on, and read
+  /// again to see what took. `kept`: the trace the analyzer's own markers hold their peaks on, left alone;
+  /// `ownMarkers`: those markers are the Peaks menu's choice, so markers on are as they should be. `unfreeze`: Trace
+  /// 1 unfrozen even when it looks live (a frozen trace can't be read).
+  public func setUp(
+    _ items: Set<AnalyzerSetup.Item>, ownMarkers: Bool = false, keeping kept: Int? = nil, fresh: Bool = false,
+    unfreeze: Bool = false
+  ) -> Outcome {
+    working.lock()
+    defer { working.unlock() }
+    let known = state
+    guard var state = (fresh || isStale || known.traces == nil) ? read() : known else {
+      return Outcome(failure: "The tinySA didn't answer")
+    }
+    var differences = AnalyzerSetup.differences(state, items: items, keeping: kept, ownMarkers: ownMarkers)
+    let before = differences
+    // The signal generator first: leaving it sets the analyzer's defaults, so it's read again after.
+    if differences.contains(where: { $0.item == .analyzer }) {
+      guard case .success = send(["mode input"]) else { return Outcome(left: before, failure: "The tinySA didn't answer") }
+      Thread.sleep(forTimeInterval: 1)
+      guard let after = read(pictureSince: Date(), wait: 4) else {
+        return Outcome(left: before, failure: "The tinySA didn't answer")
+      }
+      state = after
+      differences = AnalyzerSetup.differences(state, items: items, keeping: kept, ownMarkers: ownMarkers)
+    }
+    var commands = AnalyzerSetup.commands(for: differences, state: state, ownMarkers: ownMarkers)
+    if unfreeze, !commands.contains("trace 1 freeze off") { commands.insert("trace 1 freeze off", at: 0) }
+    let sent = Date()
+    if !commands.isEmpty {
+      guard case .success = send(commands) else { return Outcome(left: before, failure: "The tinySA didn't answer") }
+      followed(commands)
+    }
+    // The waterfall: pressed on, but not while paused (the button is SINGLE SWEEP then).
+    if differences.contains(where: { $0.item == .waterfall }) {
+      let paused = differences.contains { $0.item == .sweeping } ? false : state.paused == true
+      if !paused { pressWaterfallOn() }
+    }
+    guard !differences.isEmpty || unfreeze else { return Outcome() }
+    let after = read(pictureSince: sent.addingTimeInterval(0.2), wait: 4) ?? state
+    let left = AnalyzerSetup.differences(after, items: items, keeping: kept, ownMarkers: ownMarkers)
+    let leftItems = Set(left.map(\.item))
+    return Outcome(fixed: before.filter { !leftItems.contains($0.item) }, left: left)
+  }
+
+  /// DISPLAY › WATERFALL pressed until the waterfall shows: four presses at most, each judged from a picture drawn
+  /// after it.
+  private func pressWaterfallOn() {
+    for _ in 0..<4 {
+      let pressed = Date()
+      guard case .success = send(Waterfall.press) else { return }
+      guard let screen = picture(since: pressed.addingTimeInterval(0.2), wait: 4), let seen = Waterfall.on(screen)
+      else { return }
+      if seen != .off {
+        lock.locked { current.waterfall = seen }
+        return
+      }
+    }
+  }
+
+  /// Commands sent with the live screen paused for a moment, waited for.
+  private func send(_ commands: [String]) -> Result<[String], AnalyzerError> {
+    let done = DispatchSemaphore(value: 0)
+    let box = LockedValue<Result<[String], AnalyzerError>?>(nil)
+    session.send(commands) { result in
+      box.value = result
+      done.signal()
+    }
+    guard done.wait(timeout: .now() + 30) == .success, let result = box.value else {
+      return .failure(.failed("The tinySA didn't answer in time"))
+    }
+    return result
+  }
+
+  /// A picture drawn at `since` or later: the live screen's, waited for up to `wait` seconds; else one captured now
+  /// (the command line alone, no live screen), else the latest.
+  private func picture(since: Date, wait: TimeInterval) -> Snapshot? {
+    let deadline = Date().addingTimeInterval(wait)
+    while true {
+      if let latest = session.recorder.latestSnapshot(), latest.time >= since { return latest.snapshot }
+      if Date() >= deadline { break }
+      Thread.sleep(forTimeInterval: 0.1)
+    }
+    if case .success(let screen)? = session.screenNow(timeout: 10) { return screen }
+    return session.recorder.latestSnapshot()?.snapshot
+  }
+}

@@ -1,0 +1,127 @@
+import XCTest
+
+@testable import TinySAKit
+
+/// The analyzer's set-up as tinySA Screen recommends it: read from the console's replies and the screen's left panel
+/// (pictures of the bench tinySA Ultra+, firmware v1.4-333, in MEASURE's modes, paused and with a trigger armed),
+/// what differs, and the commands that put it right.
+final class AnalyzerSetupTests: XCTestCase {
+  private let usage = "usage: calc [{trace#}] off|minh|maxh|maxd|aver4|aver16|aver|quasi|log|lin"
+
+  private func replies(trace: String, modes: [String], marker: String = "", status: String = "Resumed", level: String = "")
+    -> [String]
+  {
+    [trace] + modes.map { usage + "\n" + $0 } + [marker, status, level]
+  }
+
+  func testTheLeftPanelSaysWhatRunsOnTheBenchScreens() throws {
+    let expected: [(String, AnalyzerSetup.Panel)] = [
+      ("screen-measure-oip3.png", .init(measurement: "OIP3")),
+      ("screen-measure-cp.png", .init(measurement: "Channel Power")),
+      ("screen-measure-pass.png", .init(measurement: "−3 dB Width")),
+      ("screen-measure-snr.png", .init(measurement: "SNR")),
+      ("screen-measure-off.png", .init()),
+      ("screen-zero-span-menu.png", .init()),
+      ("screen-paused.png", .init(paused: true)),
+      ("screen-armed.png", .init(armed: true)),
+      ("screen-single.png", .init(paused: true)),
+      ("screen-915.png", .init()),
+      ("screen-menu-trace.png", .init()),
+    ]
+    for (name, panel) in expected {
+      XCTAssertEqual(AnalyzerSetup.panel(on: try Fixture.screen(name)), panel, name)
+    }
+  }
+
+  func testThePanelsLinesAsTheyreRead() {
+    // As the reading gave them on the bench: a Cyrillic Ze for the 3, an H for SNR's N.
+    let oip3 = [(-1, "+10"), (12, "dBm"), (23, "10/"), (35, "OIPЗ"), (56, "Atten:"), (64, "OdB"), (76, "Calc:")]
+    XCTAssertEqual(AnalyzerSetup.panel(from: oip3), AnalyzerSetup.Panel(measurement: "OIP3"))
+    XCTAssertEqual(
+      AnalyzerSetup.panel(from: [(23, "10/"), (36, "SHR"), (56, "Atten:")]), AnalyzerSetup.Panel(measurement: "SNR"))
+    XCTAssertEqual(
+      AnalyzerSetup.panel(from: [(23, "10/"), (36, "PAUSED"), (48, "ARMED"), (60, "MULTI"), (72, "HARM"), (90, "Atten:")]),
+      AnalyzerSetup.Panel(paused: true, armed: true, multiBand: true, measurement: "Harmonic"))
+    XCTAssertNil(AnalyzerSetup.panel(from: [(23, "10/"), (36, "OIP3")]), "no Atten: not the panel, or not all of it")
+    XCTAssertNil(AnalyzerSetup.panel(from: [(36, "OIP3"), (56, "Atten:")]), "no scale")
+    XCTAssertEqual(AnalyzerSetup.measurementName("CP"), "Channel Power")
+    XCTAssertNil(AnalyzerSetup.measurementName("CX"), "two letters: exactly")
+    XCTAssertEqual(AnalyzerSetup.measurementName("0IP3"), "OIP3")
+  }
+
+  func testTheConsolesReplies() throws {
+    // The bench as the person had left it: every trace off, marker 1 on, in zero span.
+    let weird = try XCTUnwrap(
+      AnalyzerSetup.state(from: replies(trace: "", modes: ["OFF", "OFF", "OFF", "OFF"], marker: "1 449 22 5.60e+01")))
+    XCTAssertEqual(weird.markers, [1])
+    XCTAssertEqual(weird.paused, false)
+    XCTAssertEqual(weird.output, false)
+    XCTAssertNil(weird.unit, "no trace on to say it")
+    let usual = try XCTUnwrap(
+      AnalyzerSetup.state(
+        from: replies(
+          trace: "1: dBm 10.000000000 10.000000000 \r\n2: dBm 10.000000000 10.000000000 ", modes: ["OFF", "MAXD", "OFF", "OFF"],
+          status: "Paused")))
+    XCTAssertEqual(usual.markers, [])
+    XCTAssertEqual(usual.paused, true)
+    XCTAssertEqual(usual.unit, "dBm")
+    let generator = try XCTUnwrap(
+      AnalyzerSetup.state(from: replies(trace: "", modes: ["OFF", "OFF", "OFF", "OFF"], level: "usage: level -76..-6")))
+    XCTAssertEqual(generator.output, true)
+    XCTAssertNil(AnalyzerSetup.state(from: Array(replies(trace: "", modes: ["OFF", "OFF", "OFF", "OFF"]).dropLast())))
+  }
+
+  func testWhatDiffersAndWhatPutsItRight() throws {
+    let all = Set(AnalyzerSetup.Item.allCases)
+    var state = try XCTUnwrap(
+      AnalyzerSetup.state(
+        from: replies(trace: "4: dBm 90.0 10.0", modes: ["OFF", "MAXD", "OFF", "TABLE"], marker: "1 449 22 5.60e+01\r\n2 10 915000000 -80.0")))
+    state.panel = AnalyzerSetup.Panel(armed: true, measurement: "OIP3")
+    state.waterfall = .off
+    XCTAssertEqual(
+      AnalyzerSetup.differences(state, items: all).map(\.now),
+      [
+        "Trace 1 is off", "Trace 2 is off", "Trace 4 is in Table", "The waterfall is off", "MEASURE OIP3 is on",
+        "Markers 1 and 2 are on", "A trigger is armed (TRIGGER isn't AUTO)",
+      ])
+    // Only Trace 1 when nothing is chosen in Settings.
+    XCTAssertEqual(AnalyzerSetup.differences(state, items: []).map(\.item), [.trace1])
+    // The analyzer's own markers chosen: their markers are as they should be.
+    XCTAssertFalse(AnalyzerSetup.differences(state, items: all, ownMarkers: true).contains { $0.item == .markers })
+
+    let commands = AnalyzerSetup.commands(for: AnalyzerSetup.differences(state, items: all), state: state)
+    XCTAssertEqual(Array(commands.prefix(3)), ["measure off", "trace 2 freeze off", "trigger auto"])
+    XCTAssertTrue(commands.contains("trace 1 view on"))
+    XCTAssertTrue(commands.contains("calc 4 off") && commands.contains("trace 4 view off"))
+    XCTAssertFalse(commands.contains("calc 2 maxd"), "Trace 2's decay kept: it's only hidden")
+    XCTAssertEqual(Array(commands.suffix(AnalyzerMarkers.off.count)), AnalyzerMarkers.off, "MEASURE's marker 1 too")
+    XCTAssertFalse(commands.contains { $0.hasPrefix("trace 3") }, "Trace 3 is as recommended already but its freeze")
+
+    // The signal generator: leaving it comes alone (it sets the analyzer's defaults), the rest after a new read.
+    state.output = true
+    let generator = AnalyzerSetup.differences(state, items: all)
+    XCTAssertTrue(generator.contains { $0.item == .analyzer })
+    XCTAssertEqual(AnalyzerSetup.commands(for: generator, state: state), ["mode input"])
+
+    // Levels in another unit; paused.
+    var other = AnalyzerSetup.State(traces: AnalyzerTraces.State(AnalyzerTraces.suggested), markers: [], paused: true)
+    other.unit = "dBuV"
+    other.panel = AnalyzerSetup.Panel()
+    other.waterfall = .small
+    other.output = false
+    let fix = AnalyzerSetup.differences(other, items: all)
+    XCTAssertEqual(fix.map(\.now), ["The tinySA is paused", "Levels are in dBuV"])
+    XCTAssertEqual(
+      AnalyzerSetup.commands(for: fix, state: other), ["trigger auto", "trace dBm"],
+      "the traces as recommended: nothing for them")
+  }
+
+  func testWhichCommandsMayChangeTheSetUp() {
+    for line in ["measure off", "mode input", "trigger normal", "marker 2", "marker 1 off", "pause", "load 1", "calc 2 maxh"] {
+      XCTAssertTrue(AnalyzerSetup.mayChange(line), line)
+    }
+    for line in ["measure", "marker", "status", "data 2", "sweep", "trigger", "menu 1", "level"] {
+      XCTAssertFalse(AnalyzerSetup.mayChange(line), line)
+    }
+  }
+}

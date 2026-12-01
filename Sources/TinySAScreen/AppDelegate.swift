@@ -29,6 +29,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var bands: BandController!
   /// The analyzer's four traces: the title bar's Trace buttons and View › Traces.
   private var traces: TraceController!
+  /// The analyzer's set-up, read and put as recommended (Reset, Trace 1 as it's found, programs' work).
+  private var setupKeeper: SetupKeeper!
+  /// The title bar's Reset: the analyzer set up as recommended.
+  private let resetButton = ToolbarButton()
+  /// A set-up under way (Reset, the analyzer found): not asked again meanwhile.
+  private var settingUp = false
+  /// The check at launch was made (or wasn't wanted): once a launch.
+  private var setupCheckedThisRun = false
+  /// The peaks' look the window had when Trace 1 stopped being live and the peaks went off: they come back when it's
+  /// live again, unless Peaks was chosen meanwhile.
+  private var peaksOffForTraceOne: PeakDisplay?
+  /// Whether Trace 1 was known not to be live as the set-up last changed.
+  private var traceOneWasNotLive = false
   /// Other programs' requests (the command line, scripts, AI agents), through the control socket.
   private var automation: Automation!
   private var control: ControlServer?
@@ -130,14 +143,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     bands.locked = { [weak self] in self?.programLock }  // a program holding the analyzer: Set and bands locked
     let viewMenu = NSApp.mainMenu?.items.first { $0.submenu?.title == "View" }?.submenu
     let tracesMenu = viewMenu?.items.first { $0.title == "Traces" }?.submenu
-    traces = TraceController(session: session, view: view, menuBarMenu: tracesMenu)
+    setupKeeper = SetupKeeper(session: session)
+    setupKeeper.onChange = { [weak self] _ in DispatchQueue.main.async { self?.setupChanged() } }
+    traces = TraceController(session: session, keeper: setupKeeper, view: view, menuBarMenu: tracesMenu)
     traces.locked = { [weak self] in self?.programLock }
     // Trace 3 while the analyzer's own markers hold their peaks on it, which the app turned on for them.
     traces.keptTrace = {
       Preferences.analyzerMarkers && Preferences.markersHoldTrace ? AnalyzerMarkers.holdTrace : nil
     }
-    traces.onChange = { [weak self] state in self?.tracesChanged(state) }
-    traces.onRead = { [weak self] state in self?.offerTraceSetUp(state) }
+    traces.onReset = { [weak self] in self?.resetSetup(nil) }
+    traces.onMakeTraceOneLive = { [weak self] in self?.makeTraceOneLive(then: nil) }
     gifs.onChange = { [weak self] in
       guard let self else { return }
       self.updateGIFControls()
@@ -159,6 +174,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     setUpToolbarButton(pointerButton, "Pointer", symbol: "cursorarrow.rays", action: #selector(togglePointer(_:)))
     setUpToolbarButton(penButton, "Pen", symbol: "pencil.tip", action: #selector(togglePen(_:)))
     setUpToolbarButton(waterfallButton, "Waterfall", symbol: "water.waves", action: #selector(toggleWaterfall(_:)))
+    setUpToolbarButton(resetButton, "Reset", symbol: "arrow.counterclockwise", action: #selector(resetSetup(_:)))
+    resetButton.toolTip = TraceController.resetTip + ". Settings › Recommended Setup lists them"
     setUpToolbarButton(peaksButton, "Peaks", symbol: "chart.xyaxis.line", action: #selector(showPeaksMenu(_:)))
     peaksButton.menuOnPress = Self.peaksMenu()
     peaksButton.setAccessibilityRole(.popUpButton)
@@ -253,7 +270,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       DispatchQueue.main.async {
         guard let self else { return }
         // The analyzer's own menu closed: TRACE may have been used there.
-        if self.view.cover == .menu, cover == .graph { self.traces.analyzerMenuClosed() }
+        if self.view.cover == .menu, cover == .graph {
+          self.setupKeeper.mayHaveChanged()
+          self.traces.read()
+        }
         self.view.cover = cover
         self.waterfallSeen(waterfall, at: time)
         // The analyzer's own markers count only where the app can turn them off (a tinySA Ultra on USB, a feeder that
@@ -610,7 +630,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if status.instrument == .nanoVNA { view.showPeaks(nil) }
     gifs.source = status.source
     bands.status = status
+    let wasAvailable = traces.available
     traces.status = status
+    if traces.available, !wasAvailable {
+      analyzerFound()
+    } else if !traces.available, wasAvailable {
+      setupKeeper.forget()
+    }
     view.say(status.note)
     view.controllable = status.controllable && Preferences.controlEnabled
     view.tapEcho = status.feeder != nil
@@ -644,7 +670,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       DispatchQueue.main.async { self?.view.flash(note) }
     }
     // Programs' peaks as the window holds them (Settings › Peak hold), and the window's own hold for screenshots.
-    automation.peakSettings = { Preferences.programPeaks }
+    Preferences.configure(automation)
     let windowHold = peakHold
     automation.windowPeaks = { Preferences.peakHold ? windowHold.state : nil }
     automation.onRecordingsChange = { [weak self] names in
@@ -659,18 +685,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       if Thread.isMainThread {
         MainActor.assumeIsolated {
           self?.updateSubtitle()
-          self?.traces?.lockChanged()
+          self?.traces?.refresh()
         }
       } else {
         DispatchQueue.main.async {
           self?.updateSubtitle()
-          self?.traces?.lockChanged()
+          self?.traces?.refresh()
         }
       }
     }
-    // A program's commands that may have changed the analyzer's traces: followed, or the traces read again.
-    automation.onCommandsSent = { [weak self] lines in
-      DispatchQueue.main.async { self?.traces?.followed(lines) }
+    // The window's own keeper of the analyzer's set-up, which programs' work sets up too; and what they put right
+    // said in the window.
+    automation.setup = setupKeeper
+    automation.onSetUp = { [weak self] outcome in
+      DispatchQueue.main.async { self?.setUpDone(outcome, by: .program) }
     }
     // A program closing the window a program opened (`--show`): never one the person opened or has turned to since,
     // and not while a recording, the editor or another program's session would be cut short.
@@ -887,15 +915,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    [.flexibleSpace, .pointer, .pen, .waterfall, .traces, .peaks, .clearPeaks, .band, .record, .lastGIF]
+    [.flexibleSpace, .pointer, .pen, .reset, .waterfall, .traces, .peaks, .clearPeaks, .band, .record, .lastGIF]
       + NSToolbarItem.Identifier.gaps
   }
 
   func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
     let gaps = NSToolbarItem.Identifier.gaps
     return [
-      .flexibleSpace, .pointer, gaps[0], .pen, gaps[6], .waterfall, gaps[1], .traces, gaps[7], .peaks, gaps[2], .band,
-      gaps[3], .record,
+      .flexibleSpace, .pointer, gaps[0], .pen, gaps[6], .reset, gaps[8], .waterfall, gaps[1], .traces, gaps[7], .peaks,
+      gaps[2], .band, gaps[3], .record,
     ]
   }
 
@@ -924,6 +952,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       item.label = "Waterfall"
       item.view = waterfallButton
       item.menuFormRepresentation = menuForm("Waterfall", #selector(toggleWaterfall(_:)))
+      item.visibilityPriority = .low
+    case .reset:
+      item.label = "Reset"
+      item.view = OutlinedToolbarItem(resetButton)
+      item.menuFormRepresentation = menuForm("Reset tinySA Setup", #selector(resetSetup(_:)))
       item.visibilityPriority = .low
     case .traces:
       item.label = "Traces"
@@ -1161,17 +1194,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if let lock = programLock, sender.tag == Self.ownMarkers || Preferences.analyzerMarkers {
       return view.flash(lock)
     }
+    peaksOffForTraceOne = nil  // chosen: not brought back with Trace 1
     if sender.tag == Self.ownMarkers {
       showOwnMarkers()
       return
     }
-    if Preferences.analyzerMarkers { hideOwnMarkers() }
     guard PeakDisplay.allCases.indices.contains(sender.tag) else {
+      if Preferences.analyzerMarkers { hideOwnMarkers() }
       Preferences.peakHold = false
       return
     }
-    Preferences.defaults.set(PeakDisplay.allCases[sender.tag].rawValue, forKey: Preferences.Key.peakDisplay)
-    Preferences.peakHold = true
+    let display = PeakDisplay.allCases[sender.tag]
+    // tinySA Screen's peaks follow Trace 1 live: made live first when it isn't (asked), else nothing changes.
+    let show = { [weak self] in
+      guard let self else { return }
+      if Preferences.analyzerMarkers { self.hideOwnMarkers() }
+      self.showPeaks(display)
+    }
+    if askForTraceOne(then: show) { return }
+    show()
   }
 
   /// Whether the analyzer's own markers can be had from here: turned on over USB, by the feeder that follows the
@@ -1228,7 +1269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       DispatchQueue.main.async {
         guard let self else { return }
         guard case let .failure(error) = result else {
-          self.traces.followed(commands)  // trace 3 on, held
+          self.setupKeeper.followed(commands)  // trace 3 on, held
           guard self.markersRequest == request, Preferences.analyzerMarkers else { return }
           Preferences.markersHoldTrace = holding
           self.scheduleMarkersStartOver()
@@ -1365,7 +1406,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let self else { return }
         if case .success = result {
           if holding, !Preferences.analyzerMarkers { Preferences.markersHoldTrace = false }
-          self.traces.followed(commands)  // trace 3 off again
+          self.setupKeeper.followed(commands)  // trace 3 off again
         }
         if case let .failure(error) = result {
           if case .unavailable = error, self.markersRequest == request, !Preferences.analyzerMarkers,
@@ -1497,8 +1538,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   @objc func togglePeakHold(_ sender: Any?) {
     // Turning the analyzer's markers off would reach an analyzer a program holds.
     if !Preferences.peakHold, Preferences.analyzerMarkers, let lock = programLock { return view.flash(lock) }
-    if !Preferences.peakHold, Preferences.analyzerMarkers { hideOwnMarkers() }
-    Preferences.peakHold.toggle()
+    peaksOffForTraceOne = nil
+    guard !Preferences.peakHold else {
+      Preferences.peakHold = false
+      return
+    }
+    let show = { [weak self] in
+      guard let self else { return }
+      if Preferences.analyzerMarkers { self.hideOwnMarkers() }
+      Preferences.peakHold = true
+    }
+    if askForTraceOne(then: show) { return }
+    show()
   }
 
   @objc func clearPeakHold(_ sender: Any?) {
@@ -1526,7 +1577,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   @objc func toggleWaterfall(_ sender: Any?) {
-    guard waterfallAvailable, let waterfall else {
+    guard waterfallAvailable, waterfall != nil else {
       NSSound.beep()
       if let programLock { view.flash(programLock) }
       updateWaterfallButton()
@@ -1537,9 +1588,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       updateWaterfallButton()
       return
     }
-    waterfallWanted = WaterfallAsking(on: waterfall == .off, at: Date())
-    pressWaterfall()
-    updateWaterfallButton()
+    // While the analyzer is paused, DISPLAY's second button is SINGLE SWEEP, not WATERFALL: not pressed then.
+    session.send(["status"]) { [weak self] result in
+      DispatchQueue.main.async {
+        guard let self else { return }
+        if case .success(let replies) = result, replies.first?.lowercased().contains("paused") == true {
+          self.view.flash(
+            "The tinySA is paused, and its WATERFALL button is SINGLE SWEEP while it is: PAUSE at the tinySA, or "
+              + "Reset, sets it sweeping")
+          return
+        }
+        guard self.waterfallWanted == nil, self.waterfallAvailable, let waterfall = self.waterfall else { return }
+        self.waterfallWanted = WaterfallAsking(on: waterfall == .off, at: Date())
+        self.pressWaterfall()
+        self.updateWaterfallButton()
+      }
+    }
   }
 
   /// A picture with the graph whole: its waterfall, and the next press where the one asked for isn't there yet (once a
@@ -1615,7 +1679,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     showList(on && Preferences.peakDisplay == .list)
     view.peakLabelColor = Preferences.peakLabelColor.color
     view.peakTimes24 = Preferences.peakTimes24
-    updateTraceNote()  // peaks on or off: the note while they wait for trace 1
     if peakList.hours24 != Preferences.peakTimes24 { peakList.hours24 = Preferences.peakTimes24 }
     let settings = (Preferences.peakWindow, Preferences.peakCount)
     if peakSettings.map({ $0.0 != settings.0 || $0.1 != settings.1 }) ?? true {
@@ -1639,44 +1702,182 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   // MARK: Traces
 
-  /// The analyzer's traces as read or changed: the window's peaks wait while trace 1 isn't live (off, or drawn as a
-  /// hold or an average: its yellow isn't each sweep's levels then), the window's note saying so, with its fix.
-  private func tracesChanged(_ state: AnalyzerTraces.State?) {
-    peakHold.paused = state.map { TraceController.peaksPausedNote($0[1]) != nil } ?? false
-    updateTraceNote()
+  /// The analyzer's set-up as read or changed: the trace buttons and menus, and the window's peaks with Trace 1.
+  private func setupChanged() {
+    traces.refresh()
+    followTraceOne()
   }
 
-  /// While the window's peaks wait for trace 1: why, and a button that makes it live.
-  private func updateTraceNote() {
-    guard Preferences.peakHold, let trace = traces?.state?[1], let note = TraceController.peaksPausedNote(trace) else {
-      return view.advise(nil)
+  /// Trace 1 stopped being live (changed at the analyzer, or by a program): the window's peaks go off, which follow
+  /// it live, with a note and its fix for a while (the Trace 1 button shows it after). Live again: they come back,
+  /// unless Peaks was chosen meanwhile.
+  private func followTraceOne() {
+    let problem = TraceController.traceOneProblem(traces.state?[1])
+    defer { traceOneWasNotLive = problem != nil }
+    if let problem, !traceOneWasNotLive {
+      guard Preferences.peakHold else { return }
+      peaksOffForTraceOne = Preferences.peakDisplay
+      Preferences.peakHold = false
+      let display = peaksOffForTraceOne
+      view.advise(
+        "Trace 1 is \(problem) on the tinySA, so tinySA Screen's peaks are off: they follow it live.",
+        fix: "Make Trace 1 Live", for: 20
+      ) { [weak self] in
+        self?.makeTraceOneLive { self?.showPeaks(display ?? Preferences.peakDisplay) }
+      }
+    } else if problem == nil, traceOneWasNotLive, traces.state != nil {
+      view.advise(nil)
+      guard let display = peaksOffForTraceOne, !Preferences.peakHold, !Preferences.analyzerMarkers else { return }
+      peaksOffForTraceOne = nil
+      showPeaks(display)
+      view.flash("Trace 1 is live again: tinySA Screen's peaks are back")
     }
-    view.advise(note, fix: "Make Trace 1 Live") { [weak self] in self?.traces.makeTraceOneLive() }
   }
 
-  /// Asked once, as the traces are first read: whether to set them up as tinySA Screen expects (unless they are
-  /// already). Not over another question, during a recording, or while a program holds the analyzer or opened the
-  /// window and the person hasn't turned to it: asked at a later read then.
-  private func offerTraceSetUp(_ state: AnalyzerTraces.State) {
-    guard !Preferences.tracesOffered, programLock == nil, window.attachedSheet == nil, window.isVisible,
-      !gifs.isRecording, !Self.openedInBackground || personTurnedToWindow
-    else { return }
-    Preferences.tracesOffered = true
-    let kept = traces.keptTrace()
-    guard !AnalyzerTraces.isSetUp(state, keeping: kept) else { return }
-    let now = (1...AnalyzerTraces.count).filter { $0 != kept }.map { "Trace \($0) \(state[$0].description)" }
+  /// The window's peaks on, shown `display`'s way.
+  private func showPeaks(_ display: PeakDisplay) {
+    Preferences.defaults.set(display.rawValue, forKey: Preferences.Key.peakDisplay)
+    Preferences.peakHold = true
+  }
+
+  /// Trace 1 live (on, CALC OFF, not frozen); `then` once it is.
+  private func makeTraceOneLive(then: (() -> Void)?) {
+    if let lock = programLock { return view.flash(lock) }
+    view.advise(nil)
+    traces.send(AnalyzerTraces.traceOneLive, then: then)
+  }
+
+  /// The window's peaks chosen while Trace 1 isn't live: asked whether to make it live first. Yes makes it live and
+  /// does `then` (the peaks on); Cancel leaves Peaks as it was. False when Trace 1 is live (or not known): go ahead.
+  private func askForTraceOne(then: @escaping () -> Void) -> Bool {
+    guard let problem = TraceController.traceOneProblem(traces.state?[1]) else { return false }
+    if let lock = programLock {
+      view.flash(lock)
+      return true
+    }
     let alert = NSAlert()
-    alert.messageText = "Set up the tinySA's traces for tinySA Screen?"
+    alert.messageText = "tinySA Screen's peaks need Trace 1 live"
     alert.informativeText =
-      "tinySA Screen's peaks follow Trace 1, the yellow, live. It suggests Trace 1 live; Trace 2, the green, in Max "
-      + "Decay (each peak held for a moment, then fading); and Traces 3 and 4 off.\n\n"
-      + "Now: \(now.joined(separator: ", ")).\n\n"
-      + "The Trace buttons in the toolbar change them any time; Reset Traces in their menus sets them up this way."
-    alert.addButton(withTitle: "Set Up Traces")
-    alert.addButton(withTitle: "Not Now")
+      "They follow Trace 1, the yellow, as each sweep draws it, and it's \(problem) on the tinySA now. Make it live "
+      + "(on, CALC OFF) and show the peaks?"
+    alert.addButton(withTitle: "Make Trace 1 Live")
+    alert.addButton(withTitle: "Cancel")
     alert.beginSheetModal(for: window) { [weak self] response in
       guard let self, response == .alertFirstButtonReturn else { return }
-      self.traces.resetTraces(nil)
+      self.makeTraceOneLive(then: then)
+    }
+    return true
+  }
+
+  /// Who set the analyzer up: Reset, the check at launch, a program's work.
+  private enum SetUpBy { case reset, launch, program }
+
+  /// The title bar's Reset, View › Traces › Reset tinySA Setup, each Trace menu's: the analyzer set up as recommended
+  /// (Settings › Recommended Setup), only what differs, Trace 1 unfrozen too.
+  @objc func resetSetup(_ sender: Any?) {
+    setUp(Preferences.setupItems, by: .reset)
+  }
+
+  private func setUp(_ items: Set<AnalyzerSetup.Item>, by: SetUpBy) {
+    if let lock = programLock { return view.flash(lock) }
+    if let reason = traces.unavailableReason { return view.flash(reason) }
+    guard !settingUp else { return }
+    settingUp = true
+    // MEASURE off sets marker 1 on, which goes off at once: not taken for the analyzer's own markers meanwhile.
+    markersOffUntil = max(markersOffUntil ?? .distantPast, Date().addingTimeInterval(8))
+    let keeper = setupKeeper!
+    let own = Preferences.analyzerMarkers
+    let kept = traces.keptTrace()
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      let outcome = keeper.setUp(items, ownMarkers: own, keeping: kept, fresh: true, unfreeze: true)
+      DispatchQueue.main.async {
+        self?.settingUp = false
+        self?.setUpDone(outcome, by: by)
+      }
+    }
+  }
+
+  /// What a set-up put right, said in the window; the analyzer's own markers placed again after MEASURE went off
+  /// (it resets them).
+  private func setUpDone(_ outcome: SetupKeeper.Outcome, by: SetUpBy) {
+    if let failure = outcome.failure { return view.flash("The tinySA couldn't be set up: \(failure)") }
+    if outcome.fixed.contains(where: { $0.item == .measure }), Preferences.analyzerMarkers {
+      placeOwnMarkersAgain()
+    }
+    let fixed = outcome.fixed.map(\.item.title).joined(separator: ", ")
+    let left = outcome.left.map(\.now).joined(separator: "; ")
+    switch by {
+    case .program:
+      guard !fixed.isEmpty else { return }
+      view.flash("Set up for a program's work: \(fixed)")
+    case .reset, .launch:
+      if fixed.isEmpty, left.isEmpty {
+        view.flash("The tinySA is set up as recommended")
+      } else if left.isEmpty {
+        view.flash("Set up: \(fixed)")
+      } else {
+        view.flash((fixed.isEmpty ? "" : "Set up: \(fixed). ") + "Still: \(left)")
+      }
+    }
+  }
+
+  /// The analyzer's own markers, as the Peaks menu has them, placed again (MEASURE off reset them).
+  private func placeOwnMarkersAgain() {
+    guard Preferences.analyzerMarkers, let sent = markersSent, programLock == nil, status.settable else { return }
+    let commands = AnalyzerMarkers.on(sent.count, holding: sent.holding, startingOver: false)
+    session.send(commands) { [weak self] _ in
+      DispatchQueue.main.async { self?.setupKeeper.followed(commands) }
+    }
+  }
+
+  /// The analyzer found (the app opened with it there, or it was plugged in): Trace 1 made live (and unfrozen)
+  /// without asking, said in the window when it wasn't; then, the first time each launch, the check of the rest.
+  private func analyzerFound() {
+    setupKeeper.mayHaveChanged()
+    guard programLock == nil, !settingUp else { return }
+    settingUp = true
+    let keeper = setupKeeper!
+    let own = Preferences.analyzerMarkers
+    let kept = traces.keptTrace()
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      let outcome = keeper.setUp(AnalyzerSetup.Item.required, ownMarkers: own, keeping: kept, fresh: true, unfreeze: true)
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.settingUp = false
+        if outcome.fixed.contains(where: { $0.item == .trace1 }) {
+          self.view.flash("Trace 1 set live: tinySA Screen's peaks follow it")
+        }
+        self.offerSetUp()
+      }
+    }
+  }
+
+  /// The check at launch: the first time the analyzer is found each launch (Settings' Check at launch on), what of
+  /// the recommended set-up differs, and whether to set it up. Not over another question, during a recording, while a
+  /// program holds the analyzer, or while a program opened the window and the person hasn't turned to it: at the next
+  /// time it's found then.
+  private func offerSetUp() {
+    guard !setupCheckedThisRun, Preferences.checkSetupAtLaunch, programLock == nil, window.attachedSheet == nil,
+      window.isVisible, !gifs.isRecording, !Self.openedInBackground || personTurnedToWindow
+    else { return }
+    setupCheckedThisRun = true
+    let differences = AnalyzerSetup.differences(
+      setupKeeper.state, items: Preferences.setupItems, keeping: traces.keptTrace(),
+      ownMarkers: Preferences.analyzerMarkers)
+    guard !differences.isEmpty else { return }
+    let alert = NSAlert()
+    alert.messageText = "Set up the tinySA as recommended?"
+    alert.informativeText =
+      differences.map { "• \($0.now)" }.joined(separator: "\n")
+      + "\n\nSet Up puts these as Settings › Recommended Setup has them. Reset in the toolbar does it any time."
+    alert.addButton(withTitle: "Set Up")
+    alert.addButton(withTitle: "Not Now")
+    alert.showsSuppressionButton = true
+    alert.suppressionButton?.title = "Don't ask when tinySA Screen opens"
+    alert.beginSheetModal(for: window) { [weak self] response in
+      guard let self else { return }
+      if alert.suppressionButton?.state == .on { Preferences.checkSetupAtLaunch = false }
+      if response == .alertFirstButtonReturn { self.setUp(Preferences.setupItems, by: .launch) }
     }
   }
 
@@ -1930,6 +2131,7 @@ extension NSToolbarItem.Identifier {
   /// The analyzer's waterfall on or off.
   static let waterfall = NSToolbarItem.Identifier("waterfall")
   static let traces = NSToolbarItem.Identifier("traces")
+  static let reset = NSToolbarItem.Identifier("reset")
   static let peaks = NSToolbarItem.Identifier("peaks")
   static let band = NSToolbarItem.Identifier("band")
   static let record = NSToolbarItem.Identifier("record")
@@ -1938,7 +2140,7 @@ extension NSToolbarItem.Identifier {
   static let clearPeaks = NSToolbarItem.Identifier("clearPeaks")
   /// The room between the buttons: before the link to the last GIF the fifth, before Clear Peaks the sixth, before the
   /// waterfall's the seventh.
-  static let gaps = (1...8).map { NSToolbarItem.Identifier("gap\($0)") }
+  static let gaps = (1...9).map { NSToolbarItem.Identifier("gap\($0)") }
 }
 
 /// The analyzer's waterfall asked on or off with its button, until a picture shows it so: each press of its own menu

@@ -1,12 +1,11 @@
 import AppKit
 import TinySAKit
 
-/// The analyzer's four traces from the title bar: a button for each (Trace 1 to Trace 4, with the trace's colour), its
-/// menu turning the trace off or showing it live or as one of the analyzer's calculations; Reset Traces puts the four
-/// as tinySA Screen expects them (Trace 1 live, Trace 2 in Max Decay, Traces 3 and 4 off). The same in View › Traces
-/// and in the title bar's overflow menu. What they are is read from the analyzer over USB (`AnalyzerTraces.read`): as
-/// it's found, after its own menu was open (TRACE may have been used there), as a Trace menu opens, and after a
-/// program's commands that may have changed them in a way not followed from the commands.
+/// The analyzer's four traces from the title bar: a button for each (Trace 1 to Trace 4, with the trace's colour) and
+/// its menu, the same in View › Traces and the title bar's overflow menu. Each menu starts with Reset tinySA Setup.
+/// Trace 1 is tinySA Screen's: its menu shows how it is, kept live by the app (Make Trace 1 Live when it isn't). Trace
+/// 2's menu marks Max Decay as recommended; Traces 3 and 4 are the person's. What the traces are comes from the set-up
+/// keeper (`SetupKeeper`): read as the analyzer is found, after its own menu closes, and as a Trace menu opens.
 @MainActor
 final class TraceController: NSObject, NSMenuDelegate {
   /// A trace's menu: in the title bar, the overflow menu, or View › Traces.
@@ -20,62 +19,40 @@ final class TraceController: NSObject, NSMenuDelegate {
     var mode: AnalyzerTraces.Mode?
   }
 
+  /// Items found again by their tags, to be updated in place (also while their menu is open).
+  private enum Tag {
+    static let note = 101
+    static let noteGap = 102
+    static let other = 103
+    static let makeLive = 104
+    static let reset = 105
+  }
+
   private let session: Session
+  private let keeper: SetupKeeper
   private let view: ScreenView
   /// The four buttons, Trace 1 first.
   private var buttons: [ToolbarButton] = []
   private var traceMenus: [TraceMenu] = []
-  /// View › Traces, and the overflow menu's Traces: each trace's menu, and Reset Traces.
+  /// View › Traces, and the overflow menu's Traces: each trace's menu, and Reset tinySA Setup.
   private var listMenus: [NSMenu] = []
-
-  /// The traces as last read or followed from the commands sent since; nil while not known.
-  private(set) var state: AnalyzerTraces.State? {
-    didSet {
-      guard state != oldValue else { return }
-      refresh()
-      onChange?(state)
-    }
-  }
   private var reading = false
-  /// When the latest read came back.
+  /// When the latest read asked here came back.
   private var readAt = Date.distantPast
-  /// A read asked for while one couldn't be made (a program holding the analyzer) or while one was on its way.
-  private var readWanted = false
 
   var status = Status(source: "", note: nil, controllable: false) {
     didSet {
-      guard status != oldValue else { return }
-      if !available {
-        state = nil
-        readWanted = true  // read again once it's there
-      } else if state == nil || readWanted {
-        read()
-      }
-      refresh()
+      if status != oldValue { refresh() }
     }
   }
   /// Why the traces can't be changed now though the analyzer is there: a program holds it.
   var locked: () -> String? = { nil }
   /// The trace the analyzer's own markers hold their peaks on, left as it is while they do (trace 3), or nil.
   var keptTrace: () -> Int? = { nil }
-  /// The traces as read or changed (nil: not known): the window's peaks follow trace 1.
-  var onChange: ((AnalyzerTraces.State?) -> Void)?
-  /// The traces as read from the analyzer, each time: for the question asked once.
-  var onRead: ((AnalyzerTraces.State) -> Void)?
-
-  /// Why the window's peaks wait, while trace 1 is known not to be live: off, or on in another mode (on, its mode not
-  /// read, isn't counted). Nil while it's live.
-  static func peaksPausedNote(_ trace: AnalyzerTraces.Trace) -> String? {
-    let now: String
-    if !trace.on {
-      now = "it's off"
-    } else if let mode = trace.mode, mode != .live {
-      now = "it's in \(mode.name)"
-    } else {
-      return nil
-    }
-    return "Peaks paused: they follow Trace 1 (yellow) live, and \(now) on the tinySA."
-  }
+  /// Reset tinySA Setup, chosen from a menu.
+  var onReset: (() -> Void)?
+  /// Make Trace 1 Live, chosen from its menu.
+  var onMakeTraceOneLive: (() -> Void)?
 
   /// The traces' colours, as the analyzer draws them: yellow, green, magenta, red.
   static let colours: [NSColor] = [(255, 255, 0), (64, 255, 64), (255, 0, 255), (255, 64, 64)].map {
@@ -83,8 +60,9 @@ final class TraceController: NSObject, NSMenuDelegate {
   }
   static let colourNames = ["yellow", "green", "magenta", "red"]
 
-  init(session: Session, view: ScreenView, menuBarMenu: NSMenu?) {
+  init(session: Session, keeper: SetupKeeper, view: ScreenView, menuBarMenu: NSMenu?) {
     self.session = session
+    self.keeper = keeper
     self.view = view
     super.init()
     for n in 1...AnalyzerTraces.count {
@@ -123,68 +101,68 @@ final class TraceController: NSObject, NSMenuDelegate {
     status.tunable && status.feeder == nil && status.note == nil && status.instrument != .nanoVNA
   }
 
+  /// The traces as last read or followed; nil while not known.
+  var state: AnalyzerTraces.State? { available ? keeper.state.traces : nil }
+
   /// Why the traces can't be set now, or nil.
-  private var unavailableReason: String? {
+  var unavailableReason: String? {
     if available { return locked() }
     if let feeder = status.feeder { return "\(feeder) has the tinySA: set its traces there" }
     if status.controllable { return "Traces need a tinySA Ultra" }
     return "Traces need the tinySA on USB here"
   }
 
+  /// Why the window's peaks can't follow trace 1 now: it's off, or on in another mode (on, its mode not read, isn't
+  /// counted). Nil while it's live or not known.
+  static func traceOneProblem(_ trace: AnalyzerTraces.Trace?) -> String? {
+    guard let trace else { return nil }
+    if !trace.on { return "off" }
+    if let mode = trace.mode, mode != .live { return "in \(mode.name)" }
+    return nil
+  }
+
   // MARK: Reading
 
-  /// The traces read from the analyzer: now, or once it can be (a program holding it, a read on its way).
+  /// The set-up read from the analyzer, off the main thread; its keeper tells what changed.
   func read() {
-    guard available, locked() == nil, !reading else {
-      readWanted = true
-      return
-    }
+    guard available, locked() == nil, !reading else { return }
     reading = true
-    readWanted = false
-    session.send(AnalyzerTraces.read) { [weak self] result in
+    let keeper = keeper
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      _ = keeper.read()
       DispatchQueue.main.async {
-        guard let self else { return }
-        self.reading = false
-        if case .success(let replies) = result, self.available, let state = AnalyzerTraces.state(from: replies) {
-          self.readAt = Date()
-          self.state = state
-          self.onRead?(state)
-        }
-        if self.readWanted { self.read() }
+        self?.reading = false
+        self?.readAt = Date()
       }
     }
   }
 
-  /// The analyzer's own menu closed: TRACE may have been used there.
-  func analyzerMenuClosed() {
-    read()
-  }
-
-  /// A program stopped holding the analyzer: a read it kept waiting is made.
-  func lockChanged() {
-    if readWanted, locked() == nil { read() }
-    refresh()
-  }
-
-  /// Commands that went to the analyzer (the app's own, or a program's): the traces followed from them, or read again
-  /// when they changed them another way.
-  func followed(_ commands: [String]) {
-    guard commands.contains(where: AnalyzerTraces.mayChange) else { return }
-    guard let state, let after = AnalyzerTraces.applying(commands, to: state) else { return read() }
-    self.state = after
-  }
-
   // MARK: Setting
 
-  /// Trace 1 live: the window's note's button while the peaks wait for it.
-  func makeTraceOneLive() {
-    send(AnalyzerTraces.traceOneLive)
-  }
-
-  /// The four as tinySA Screen expects them; trace 3 left as it is while the analyzer's markers hold their peaks on
-  /// it. Only what differs is sent (a decay already running isn't started over).
-  @objc func resetTraces(_ sender: Any?) {
-    send(AnalyzerTraces.setUp(from: state, keeping: keptTrace()))
+  /// Commands for the traces, the keeper following them; `then` once they went.
+  func send(_ commands: [String], then: (() -> Void)? = nil) {
+    if let reason = unavailableReason { return view.flash(reason) }
+    guard !commands.isEmpty else { return }
+    let keeper = keeper
+    session.send(commands) { [weak self] result in
+      DispatchQueue.main.async {
+        guard let self else { return }
+        switch result {
+        case .success(let replies):
+          if let refused = zip(commands, replies).lazy.compactMap({ AnalyzerConsole.refusal($1, to: $0) }).first {
+            self.view.flash("The tinySA's traces weren't all changed: \(refused.reason)")
+            keeper.mayHaveChanged()
+            self.read()
+          } else {
+            keeper.followed(commands)
+            then?()
+          }
+        case .failure(let error):
+          self.view.flash("The tinySA's traces couldn't be changed: \(error)")
+          keeper.mayHaveChanged()
+        }
+      }
+    }
   }
 
   @objc private func choose(_ sender: NSMenuItem) {
@@ -195,28 +173,8 @@ final class TraceController: NSObject, NSMenuDelegate {
     send(choice.mode.map { AnalyzerTraces.show(choice.trace, $0) } ?? AnalyzerTraces.off(choice.trace))
   }
 
-  private func send(_ commands: [String]) {
-    if let reason = unavailableReason { return view.flash(reason) }
-    guard !commands.isEmpty else { return }
-    session.send(commands) { [weak self] result in
-      DispatchQueue.main.async {
-        guard let self else { return }
-        switch result {
-        case .success(let replies):
-          let refused = zip(commands, replies).lazy.compactMap { AnalyzerConsole.refusal($1, to: $0) }.first
-          if let refused {
-            self.view.flash("The tinySA's traces weren't all changed: \(refused.reason)")
-            self.read()
-          } else {
-            self.followed(commands)
-          }
-        case .failure(let error):
-          self.view.flash("The tinySA's traces couldn't be changed: \(error)")
-          self.read()
-        }
-      }
-    }
-  }
+  @objc private func resetChosen(_ sender: Any?) { onReset?() }
+  @objc private func makeLiveChosen(_ sender: Any?) { onMakeTraceOneLive?() }
 
   // MARK: Menus and buttons
 
@@ -229,24 +187,40 @@ final class TraceController: NSObject, NSMenuDelegate {
     menu.trace = n
     menu.delegate = self
     menu.autoenablesItems = false
-    // Why it can't be set, or that the markers hold it: shown only then.
+    let reset = NSMenuItem(title: "Reset tinySA Setup", action: #selector(resetChosen(_:)), keyEquivalent: "")
+    reset.target = self
+    reset.tag = Tag.reset
+    reset.toolTip = Self.resetTip
+    menu.addItem(reset)
+    menu.addItem(.separator())
+    // Why it can't be set, that tinySA Screen keeps it live, or that the markers hold it: shown only then.
     let note = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     note.isEnabled = false
+    note.tag = Tag.note
     menu.addItem(note)
-    menu.addItem(.separator())
+    let gap = NSMenuItem.separator()
+    gap.tag = Tag.noteGap
+    menu.addItem(gap)
     menu.addItem(choiceItem("Off", Choice(trace: n, mode: nil)))
     menu.addItem(.separator())
-    for mode in AnalyzerTraces.Mode.offered { menu.addItem(choiceItem(mode.name, Choice(trace: n, mode: mode))) }
+    for mode in AnalyzerTraces.Mode.offered {
+      let recommended = n == 2 && mode == .maxDecay
+      menu.addItem(choiceItem(mode.name + (recommended ? " (Recommended)" : ""), Choice(trace: n, mode: mode)))
+    }
     // A mode set at the analyzer that the console can't set (a table): shown, chosen, while the trace has it.
     let other = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     other.isEnabled = false
     other.isHidden = true
+    other.tag = Tag.other
     menu.addItem(other)
-    menu.addItem(.separator())
-    let reset = NSMenuItem(title: "Reset Traces", action: #selector(resetTraces(_:)), keyEquivalent: "")
-    reset.target = self
-    reset.toolTip = Self.resetTip
-    menu.addItem(reset)
+    if n == 1 {
+      let makeLive = NSMenuItem(title: "Make Trace 1 Live", action: #selector(makeLiveChosen(_:)), keyEquivalent: "")
+      makeLive.target = self
+      makeLive.tag = Tag.makeLive
+      makeLive.toolTip = "On, CALC OFF, not frozen: tinySA Screen's peaks follow it"
+      makeLive.isHidden = true
+      menu.addItem(makeLive)
+    }
     traceMenus.append(menu)
     return menu
   }
@@ -266,30 +240,30 @@ final class TraceController: NSObject, NSMenuDelegate {
     return item
   }
 
-  /// View › Traces, or the overflow menu's: each trace's menu, then Reset Traces.
+  /// View › Traces, or the overflow menu's: Reset tinySA Setup, then each trace's menu.
   private func fillList(_ menu: NSMenu) {
     menu.removeAllItems()
+    let reset = NSMenuItem(title: "Reset tinySA Setup", action: #selector(resetChosen(_:)), keyEquivalent: "")
+    reset.target = self
+    reset.toolTip = Self.resetTip
+    menu.addItem(reset)
+    menu.addItem(.separator())
     for n in 1...AnalyzerTraces.count {
       let holder = NSMenuItem(title: "Trace \(n)", action: nil, keyEquivalent: "")
       holder.submenu = makeTraceMenu(n)
       menu.addItem(holder)
     }
-    menu.addItem(.separator())
-    let reset = NSMenuItem(title: "Reset Traces", action: #selector(resetTraces(_:)), keyEquivalent: "")
-    reset.target = self
-    reset.toolTip = Self.resetTip
-    menu.addItem(reset)
   }
 
-  private static let resetTip =
-    "Trace 1 live (yellow), Trace 2 in Max Decay (green), Traces 3 and 4 off: as tinySA Screen expects them. "
-    + "Only what differs is changed"
+  static let resetTip =
+    "Sets the tinySA up as recommended: what Settings › Recommended Setup checks (Trace 1 live always), only what "
+    + "differs"
 
-  /// A trace's menu is opening: its choices shown as the traces were, and the traces read again (unless just read: a
+  /// A trace's menu is opening: its choices shown as the traces were, and the set-up read again (unless just read: a
   /// trace's menu opening from View › Traces, say).
   func menuWillOpen(_ menu: NSMenu) {
     if let menu = menu as? TraceMenu { update(menu) }
-    if available, locked() == nil, !reading, Date().timeIntervalSince(readAt) > 2 { read() }
+    if Date().timeIntervalSince(readAt) > 2 { read() }
   }
 
   /// The menus and buttons as the traces are: filled now, not only as they open, so they read right to VoiceOver.
@@ -303,44 +277,64 @@ final class TraceController: NSObject, NSMenuDelegate {
     let trace = state?[n]
     let reason = unavailableReason
     let kept = keptTrace() == n
-    let note =
-      reason
-      ?? (kept ? "Holds the tinySA's own markers' peaks: the Peaks menu turns them off" : nil)
-    let items = menu.items
-    guard items.count >= 4 else { return }
-    items[0].title = note ?? ""
-    items[0].isHidden = note == nil
-    items[1].isHidden = note == nil
-    let settable = reason == nil && !kept
-    for item in items {
+    let problem = n == 1 ? Self.traceOneProblem(trace) : nil
+    let note: String?
+    if let reason {
+      note = reason
+    } else if kept {
+      note = "Holds the tinySA's own markers' peaks: the Peaks menu turns them off"
+    } else if n == 1 {
+      note = problem.map { "Trace 1 is \($0): tinySA Screen's peaks follow it live" }
+        ?? "Kept live by tinySA Screen: its peaks follow it"
+    } else {
+      note = nil
+    }
+    if let item = menu.item(withTag: Tag.note) {
+      item.title = note ?? ""
+      item.isHidden = note == nil
+    }
+    menu.item(withTag: Tag.noteGap)?.isHidden = note == nil
+    // Trace 1 is set only by Make Trace 1 Live; the others while the analyzer can be reached.
+    let settable = reason == nil && !kept && n != 1
+    for item in menu.items {
       guard let choice = item.representedObject as? Choice else { continue }
       item.isEnabled = settable
       let chosen = choice.mode == nil ? trace?.on == false : (trace?.on == true && trace?.mode == choice.mode)
       item.state = chosen ? .on : .off
     }
-    let other = items[items.count - 3]
-    if let trace, trace.on, let mode = trace.mode, mode.command == nil {
-      other.title = mode.name
-      other.toolTip = "Set at the tinySA: TRACE › CALC › \(mode.analyzerName)"
-      other.state = .on
-      other.isHidden = false
-    } else {
-      other.isHidden = true
+    if let other = menu.item(withTag: Tag.other) {
+      if let trace, trace.on, let mode = trace.mode, mode.command == nil {
+        other.title = mode.name
+        other.toolTip = "Set at the tinySA: TRACE › CALC › \(mode.analyzerName)"
+        other.state = .on
+        other.isHidden = false
+      } else {
+        other.isHidden = true
+      }
     }
-    items[items.count - 1].isEnabled = reason == nil
+    if let makeLive = menu.item(withTag: Tag.makeLive) {
+      makeLive.isHidden = problem == nil
+      makeLive.isEnabled = reason == nil
+    }
+    menu.item(withTag: Tag.reset)?.isEnabled = reason == nil
   }
 
   private func update(_ button: ToolbarButton, trace n: Int) {
     let trace = state?[n]
     let on = trace?.on == true
     if button.state != (on ? .on : .off) { button.state = on ? .on : .off }
-    let image = Self.glyph(n, on: on || trace == nil)
+    let problem = n == 1 ? Self.traceOneProblem(trace) : nil
+    let image = problem == nil ? Self.glyph(n, on: on || trace == nil) : Self.warning
     if button.image !== image { button.image = image }
     let now = trace.map { "is \($0.description)" } ?? "hasn't been read from the tinySA yet"
     var tip = "Trace \(n) (\(Self.colourNames[n - 1])) \(now)."
     switch n {
-    case 1: tip += " tinySA Screen's peaks follow it: keep it live."
-    case 2: tip += " tinySA Screen suggests it in Max Decay: each peak held for a moment, then fading."
+    case 1:
+      tip +=
+        problem == nil
+        ? " tinySA Screen keeps it live: its peaks follow it."
+        : " tinySA Screen's peaks follow it live: its menu's Make Trace 1 Live, or choosing them in Peaks, sets it."
+    case 2: tip += " Recommended in Max Decay: each peak held for a moment, then fading."
     case 3: tip += " The tinySA's own markers hold their peaks on it (Peaks › The tinySA's Own Markers)."
     default: break
     }
@@ -349,6 +343,18 @@ final class TraceController: NSObject, NSMenuDelegate {
     if button.toolTip != tip { button.toolTip = tip }
     button.setAccessibilityValue(trace?.description ?? "not read yet")
   }
+
+  /// Trace 1 not live: a warning in place of its colour.
+  private static let warning: NSImage = {
+    let symbol =
+      NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: "Not live")?
+      .withSymbolConfiguration(
+        NSImage.SymbolConfiguration(pointSize: ToolbarLook.textSize - 2, weight: .regular)
+          .applying(NSImage.SymbolConfiguration(paletteColors: [.black, .systemOrange])))
+      ?? NSImage()
+    symbol.isTemplate = false
+    return symbol
+  }()
 
   /// A little trace in the trace's colour, outlined so the yellow shows on a light title bar; fainter while it's off.
   private static func glyph(_ n: Int, on: Bool) -> NSImage {

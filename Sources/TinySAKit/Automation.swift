@@ -17,9 +17,18 @@ public final class Automation: @unchecked Sendable {
   public let build: String?
   /// Says something in the window: a recording starting or saved.
   public var announce: ((String) -> Void)?
-  /// A program's console commands that went (not refused), when one may have changed the analyzer's traces
-  /// (`AnalyzerTraces.mayChange`): told on the program's thread.
-  public var onCommandsSent: (([String]) -> Void)?
+  /// The analyzer's set-up, read and put as recommended (`AnalyzerSetup`): before a program's screenshots, recordings,
+  /// peaks and levels, and from the window (Reset, Trace 1 as the analyzer is found). The window gives its own.
+  public var setup: SetupKeeper
+  /// What the recommended set-up covers (Settings › Recommended Setup); Trace 1 always.
+  public var setupItems: () -> Set<AnalyzerSetup.Item> = { Set(AnalyzerSetup.Item.allCases) }
+  /// Whether the Peaks menu's choice is the analyzer's own markers (markers on are as they should be then), and the
+  /// trace those markers hold their peaks on (left as it is).
+  public var ownMarkersChosen: () -> Bool = { false }
+  public var keptTrace: () -> Int? = { nil }
+  /// A program's work set the analyzer up first: told what was put right, on the program's thread (the window
+  /// places its own markers again after MEASURE went off, and says what changed).
+  public var onSetUp: ((SetupKeeper.Outcome) -> Void)?
   /// The names of the programs recording now, for the window's subtitle.
   public var onRecordingsChange: (([String]) -> Void)?
   /// How long to wait for a live picture before giving up.
@@ -46,6 +55,38 @@ public final class Automation: @unchecked Sendable {
     self.isApp = isApp
     self.version = version
     self.build = build
+    setup = SetupKeeper(session: session)
+  }
+
+  /// Sessions whose programs changed the analyzer's settings themselves (`send`): their work isn't set up as
+  /// recommended, so their own settings stay (but Trace 1 for peaks and levels).
+  private var settingUpThemselves = Set<UUID>()
+
+  /// Before a program's work that shows or reads the analyzer (a screenshot, a recording, its peaks, its levels): the
+  /// analyzer set up as recommended where it differs (Settings › Recommended Setup), unless the request says `reset`
+  /// false or its session changed the analyzer's settings itself; Trace 1 made live for peaks and levels whatever it
+  /// says (`needsTraceOne`). Only over USB from a tinySA Ultra, never while another program holds the analyzer or the
+  /// person keeps it. What was put right comes back in the reply's `setUp`.
+  private func setUpFirst(_ request: ControlRequest, needsTraceOne: Bool, _ work: () -> ControlReply) -> ControlReply {
+    let fixed = setUp(for: request, needsTraceOne: needsTraceOne)
+    var reply = work()
+    if !fixed.isEmpty { reply.setUp = fixed }
+    return reply
+  }
+
+  private func setUp(for request: ControlRequest, needsTraceOne: Bool) -> [String] {
+    let status = session.status
+    guard status.tunable, status.feeder == nil, status.note == nil else { return [] }
+    let mine = request.session.flatMap(UUID.init(uuidString:))
+    if let holder = sessions.holder, holder.id != mine { return [] }
+    if sessions.keptByPerson { return [] }
+    let ownSettings = mine.map { id in lock.locked { settingUpThemselves.contains(id) } } ?? false
+    let items: Set<AnalyzerSetup.Item> =
+      request.reset == false || ownSettings ? (needsTraceOne ? AnalyzerSetup.Item.required : []) : setupItems()
+    guard !items.isEmpty else { return [] }
+    let outcome = setup.setUp(items, ownMarkers: ownMarkersChosen(), keeping: keptTrace())
+    if !outcome.fixed.isEmpty { onSetUp?(outcome) }
+    return outcome.fixed.map(\.item.title)
   }
 
   /// Carries out a request that came on a connection to the app (`ControlServer`): a session's further lines on it are
@@ -153,16 +194,24 @@ public final class Automation: @unchecked Sendable {
     stopped: () -> Bool = { false }
   ) -> ControlReply {
     switch request.command {
-    case "record": return record(request, cancelled: cancelled, stopped: stopped)
-    case "record-start": return recordStart(request, cancelled: cancelled)
+    case "record":
+      return setUpFirst(request, needsTraceOne: request.peaks != false) {
+        record(request, cancelled: cancelled, stopped: stopped)
+      }
+    case "record-start":
+      return setUpFirst(request, needsTraceOne: request.peaks != false) { recordStart(request, cancelled: cancelled) }
     case "record-stop": return recordStop(request, cancelled: cancelled)
     case "clear-peaks": return clearPeaks(request)
     case "capture": return capture(request, cancelled: cancelled)
-    case "screenshot": return screenshot(request, cancelled: cancelled)
+    case "screenshot":
+      return setUpFirst(request, needsTraceOne: request.peaks != false) { screenshot(request, cancelled: cancelled) }
     case "sweep": return sweep(request, cancelled: cancelled)
-    case "peaks" where request.follow != nil: return follow(request, cancelled: cancelled, send: line)
-    case "trace": return trace(request, cancelled: cancelled, send: line)
-    case "peaks": return peaks(request, cancelled: cancelled)
+    case "peaks" where request.follow == false: return follow(request, cancelled: cancelled, send: line)
+    case "peaks" where request.follow != nil:
+      return setUpFirst(request, needsTraceOne: true) { follow(request, cancelled: cancelled, send: line) }
+    case "trace" where request.follow == false: return trace(request, cancelled: cancelled, send: line)
+    case "trace": return setUpFirst(request, needsTraceOne: true) { trace(request, cancelled: cancelled, send: line) }
+    case "peaks": return setUpFirst(request, needsTraceOne: true) { peaks(request, cancelled: cancelled) }
     case "status": return status()
     case "send": return send(request, cancelled: cancelled)
     case "escape": return escape(cancelled: cancelled)
@@ -1225,7 +1274,13 @@ public final class Automation: @unchecked Sendable {
       return .failure(error.description, code: Self.code(error))
     case .success(let run):
       let went = run.sent.filter { AnalyzerConsole.refusal($0.reply, to: $0.command) == nil }.map(\.command)
-      if went.contains(where: AnalyzerTraces.mayChange) { onCommandsSent?(went) }
+      if went.contains(where: AnalyzerSetup.mayChange) {
+        // Followed (or read again before it's relied on); and the session's own settings kept from now on.
+        setup.followed(went)
+        if let mine = request.session.flatMap(UUID.init(uuidString:)) {
+          lock.locked { _ = settingUpThemselves.insert(mine) }
+        }
+      }
       return Self.reply(to: lines, run: run, keepingGoing: request.keepGoing == true)
     }
   }

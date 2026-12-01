@@ -139,6 +139,7 @@ enum CommandLineTool {
         request.minPlaying = seconds
       case "--peaks": request.peaks = true
       case "--no-peaks": request.peaks = false
+      case "--no-reset": request.reset = false
       case "--peak-hold":
         guard let text = value(), let seconds = Double(text), seconds >= 0 else {
           return fail("--peak-hold needs seconds (0 for until cleared)")
@@ -615,7 +616,7 @@ enum CommandLineTool {
       } else {
         let session = Session()
         let automation = Automation(session: session, isApp: false, version: version, build: build)
-        automation.peakSettings = { Preferences.programPeaks }
+        Preferences.configure(automation)
         session.start()
         own = (session, automation)
         sessionID = automation.openLocalSession(name: name, pid: getpid(), purpose: nil, hold: false)
@@ -837,7 +838,7 @@ enum CommandLineTool {
         #endif
         session.keepsAnalyzer = options.hold == true
         let automation = Automation(session: session, isApp: false, version: version, build: build)
-        automation.peakSettings = { Preferences.programPeaks }
+        Preferences.configure(automation)
         session.start()
         own = (session, automation)
         // A session of its own here too: its purpose for a recording's caption, its end commands, its recordings.
@@ -967,7 +968,7 @@ enum CommandLineTool {
     "seconds": "--seconds", "output": "--output", "scale": "--scale (--actual, --large)", "date": "--no-date",
     "time": "--no-time", "name": "--name", "start": "--start", "stop": "--stop", "restore": "--keep-span",
     "count": "--count", "lines": "the commands", "hold": "--hold", "purpose": "--purpose", "wait": "--wait",
-    "speed": "--speed", "fps": "--fps", "minPlaying": "--min-playing", "peaks": "--peaks or --no-peaks", "id": "--id",
+    "speed": "--speed", "fps": "--fps", "minPlaying": "--min-playing", "peaks": "--peaks or --no-peaks", "reset": "--no-reset", "id": "--id",
     "elapsed": "--no-elapsed", "progress": "--no-progress", "speedIndicator": "--no-speed-label",
     "caption": "--caption", "follow": "--follow", "events": "--events", "peakHold": "--peak-hold",
     "closeAtEnd": "--close-after", "keepGoing": "--keep-going",
@@ -1040,7 +1041,7 @@ enum CommandLineTool {
     }
     let session = Session()
     let automation = Automation(session: session, isApp: false, version: version, build: build)
-    automation.peakSettings = { Preferences.programPeaks }
+    Preferences.configure(automation)
     ownSession.set(session)
     session.start()
     let last = automation.handle(request, cancelled: { interrupted.isSet }) { line in
@@ -1122,7 +1123,7 @@ enum CommandLineTool {
     }
     let session = Session()
     let automation = Automation(session: session, isApp: false, version: version, build: build)
-    automation.peakSettings = { Preferences.programPeaks }
+    Preferences.configure(automation)
     ownSession.set(session)
     session.start()
     let last = automation.handle(request, cancelled: { interrupted.isSet }) { line in
@@ -1239,7 +1240,7 @@ enum CommandLineTool {
     // Commands and screenshots need no live screen here (no window): straight to the console, a capture when asked.
     session.live = !["send", "escape", "screenshot", "sweep"].contains(request.command)
     let automation = Automation(session: session, isApp: false, version: version, build: build)
-    automation.peakSettings = { Preferences.programPeaks }
+    Preferences.configure(automation)
     if request.command == "close" {
       var reply = ControlReply(ok: true)
       reply.note = "tinySA Screen's window isn't open"
@@ -1357,6 +1358,9 @@ enum CommandLineTool {
       }
     }
     lines += (reply.notes ?? []).map { "Note: \($0)" }
+    if let setUp = reply.setUp, !setUp.isEmpty {
+      lines.append("Set up first, as recommended: \(setUp.joined(separator: ", ")) (--no-reset leaves it as it is).")
+    }
     return lines.joined(separator: "\n")
   }
 

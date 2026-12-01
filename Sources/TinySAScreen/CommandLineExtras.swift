@@ -75,7 +75,7 @@ extension CommandLineTool {
       } else {
         let session = Session()
         let automation = Automation(session: session, isApp: false, version: version, build: build)
-        automation.peakSettings = { Preferences.programPeaks }
+        Preferences.configure(automation)
         session.start()
         defer { session.stop() }
         let last = automation.handle(follow, cancelled: { found.get() != nil || Date() >= deadline }) { line in
@@ -177,7 +177,7 @@ extension CommandLineTool {
         session.live = false
         session.keepsAnalyzer = options.hold == true
         let automation = Automation(session: session, isApp: false, version: version, build: build)
-        automation.peakSettings = { Preferences.programPeaks }
+        Preferences.configure(automation)
         session.start()
         let id = automation.openLocalSession(name: name, pid: getpid(), purpose: options.purpose, hold: options.hold == true)
         own = (session, automation, id)

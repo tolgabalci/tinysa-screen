@@ -21,7 +21,7 @@
       session.recorder.keepRecent = 60  // the last minute kept, as the window keeps it (capture)
       let automation = Automation(
         session: session, isApp: false, version: CommandLineTool.version, build: CommandLineTool.build)
-      automation.peakSettings = { Preferences.programPeaks }
+      Preferences.configure(automation)
       session.start()
       let server = ControlServer { request, connection in automation.handle(request, on: connection) }
       do {

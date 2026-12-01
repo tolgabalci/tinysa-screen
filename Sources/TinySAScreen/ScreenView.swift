@@ -290,15 +290,25 @@ final class ScreenView: NSView {
     flashTimer = timer
   }
 
-  /// A note that stays until it's taken back (nil), shown while the picture is live and no other note is, with a
-  /// button (`fix`) that puts right what it says. Said by VoiceOver as it comes.
-  func advise(_ note: String?, fix: String? = nil, _ action: (() -> Void)? = nil) {
+  /// A note that stays until it's taken back (nil), or for `seconds`, shown while the picture is live and no other
+  /// note is, with a button (`fix`) that puts right what it says. Said by VoiceOver as it comes.
+  func advise(_ note: String?, fix: String? = nil, for seconds: TimeInterval? = nil, _ action: (() -> Void)? = nil) {
     if let note, note != adviceNote { announce(note) }
     adviceNote = note
     adviceAction = note == nil ? nil : action
     if adviceButton.title != fix ?? "" { adviceButton.title = fix ?? "" }
+    adviceTimer?.invalidate()
+    adviceTimer = nil
+    if note != nil, let seconds {
+      let timer = Timer(timeInterval: seconds, repeats: false) { [weak self] _ in
+        MainActor.assumeIsolated { self?.advise(nil) }
+      }
+      RunLoop.main.add(timer, forMode: .common)
+      adviceTimer = timer
+    }
     updateNote()
   }
+  private var adviceTimer: Timer?
 
   @objc private func adviceClicked(_ sender: NSButton) {
     adviceAction?()

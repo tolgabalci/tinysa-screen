@@ -36,6 +36,7 @@ enum Help {
     "--min-playing": "--min-playing S     play at least S seconds (slower than --speed if need be, never under 1×)",
     "--no-peaks": "--no-peaks          no peaks over the screen (they're held and labelled as the window holds them,\n                    Settings › Peak hold, and listed in the reply)",
     "--peak-hold": "--peak-hold S       hold each level S seconds, so peaks fade (until cleared without it)",
+    "--no-reset": "--no-reset          leave the tinySA's settings as they are (it's set up first as Settings ›\n                    Recommended Setup has it, only what differs); Trace 1 is still made live for peaks",
     "--caption": "--caption TEXT      a line under the screen with these words",
     "--caption-purpose": "--caption-purpose   a line under the screen saying the session's purpose as it changes",
     "--no-strip": "--no-strip          nothing under the screen (or each part off: --no-date, --no-time, --no-elapsed\n                    (0:10 / 2:30), --no-progress (the bar), --no-speed-label (20×))",
@@ -80,7 +81,7 @@ enum Help {
         + "span of its own (--start, --stop) it needs its seconds, and puts the analyzer's span back afterwards, after "
         + "a first Control-C too.",
       options: ["--seconds", "--until-stopped", "--output", "--start", "--keep-span"] + gif
-        + ["--name", "--wait", "--show", "--dry-run", "--json"],
+        + ["--no-reset", "--name", "--wait", "--show", "--dry-run", "--json"],
       examples: [
         "tinysa-screen record -s 30 -o ~/Desktop/band.gif",
         "tinysa-screen record --until-stopped -o test.gif --speed 20",
@@ -90,7 +91,7 @@ enum Help {
       name: "record-start", synopsis: "record-start --output FILE.gif [--id ID] [options]",
       summary: "start recording, until record-stop",
       about: "Starts a recording that runs until record-stop with its id: through the open app, or in a session.",
-      options: ["--output", "--id"] + gif + ["--name", "--show", "--dry-run", "--json"],
+      options: ["--output", "--id"] + gif + ["--no-reset", "--name", "--show", "--dry-run", "--json"],
       examples: ["tinysa-screen record-start -o run.gif --id run1 --show"]),
     Command(
       name: "record-stop", synopsis: "record-stop --id ID [--json]",
@@ -112,7 +113,7 @@ enum Help {
       name: "screenshot", synopsis: "screenshot --output FILE.png [--scale 1|2] [--no-peaks] [--json]",
       summary: "save the screen as it is now",
       about: "Saves the analyzer's screen as it is now, as the commands before it left it, its peaks held over it.",
-      options: ["--output", "--scale", "--no-peaks", "--show", "--dry-run", "--json"],
+      options: ["--output", "--scale", "--no-peaks", "--no-reset", "--show", "--dry-run", "--json"],
       examples: ["tinysa-screen screenshot -o screen.png"]),
     Command(
       name: "sweep", synopsis: "sweep [--start F --stop F] [--json]",
@@ -130,8 +131,8 @@ enum Help {
         + "With --follow, the peaks as they change. --above keeps those at or above a level (is the band quiet?), "
         + "--until-above waits for one, --start and --stop keep those frequencies (the span stays as it is).",
       options: [
-        "--seconds", "--count", "--above", "--until-above", "--timeout", "--follow", "--events", "--peak-hold", "--show",
-        "--dry-run", "--json",
+        "--seconds", "--count", "--above", "--until-above", "--timeout", "--follow", "--events", "--peak-hold",
+        "--no-reset", "--show", "--dry-run", "--json",
       ],
       examples: [
         "tinysa-screen peaks -s 30 --json", "tinysa-screen peaks -s 10 --above -70 --json",
@@ -145,7 +146,8 @@ enum Help {
         + "seconds. With the window open the analyzer sweeps on, every sweep in the window; \"missed\" counts any gone "
         + "by unread.",
       options: [
-        "--sweeps", "--seconds", "--trace", "--peaks", "--count", "--peak-hold", "--show", "--dry-run", "--json", "--csv",
+        "--sweeps", "--seconds", "--trace", "--peaks", "--count", "--peak-hold", "--no-reset", "--show", "--dry-run",
+        "--json", "--csv",
       ],
       examples: ["tinysa-screen trace --sweeps 10 --csv > sweeps.csv", "tinysa-screen trace --peaks"]),
     Command(

@@ -348,7 +348,13 @@ final class MCPServer: @unchecked Sendable {
     "peaks": boolean("tinySA Screen's peaks held over the screen (true by default)."),
     "caption_purpose": boolean("A line under the screen saying the session's purpose (set_purpose) as it changes."),
     "caption": string("A line of text under the screen, the same all through (caption_purpose instead follows the purpose)."),
+    "reset": resetOption,
   ]
+
+  /// Whether a tool's work sets the analyzer up as recommended first.
+  static let resetOption = boolean(
+    "Set the tinySA up as recommended first, only what differs (true by default; Settings › Recommended Setup): "
+      + "false leaves its settings as they are, but Trace 1 is still made live for peaks.")
 
   /// The tools this server offers, as its limits allow.
   var tools: [Tool] {
@@ -365,7 +371,8 @@ final class MCPServer: @unchecked Sendable {
         properties: ["peaks": Self.boolean("Peaks labelled on it (true by default)."),
                      "scale": Self.integer(
                        "1: the screen's own size; 2: twice it (the default).", minimum: R.scale.lowerBound,
-                       maximum: R.scale.upperBound)],
+                       maximum: R.scale.upperBound),
+                     "reset": Self.resetOption],
         readOnly: true),
       Tool(
         name: "get_span", title: "Get the span",
@@ -386,6 +393,7 @@ final class MCPServer: @unchecked Sendable {
             maximum: R.count.upperBound),
           "above_dbm": Self.number("Only peaks at or above this level (dBm)."),
           "image": Self.boolean("Also a screenshot with them labelled."),
+          "reset": Self.resetOption,
         ], readOnly: true),
       Tool(
         name: "record", title: "Record a GIF",
@@ -432,6 +440,7 @@ final class MCPServer: @unchecked Sendable {
           + "asked.",
         properties: [
           "sweeps": Self.integer("How many (1 to 20; 1 by default).", minimum: 1, maximum: 20),
+          "reset": Self.resetOption,
           "levels": Self.boolean("Each sweep's levels too (dBm, one a point)."),
         ]),
       Tool(
@@ -624,6 +633,7 @@ final class MCPServer: @unchecked Sendable {
       request.fps = int("fps")
       request.minPlaying = number("min_playing")
       request.peaks = bool("peaks")
+      request.reset = bool("reset")
       if let text = arguments["caption"] as? String, !text.isEmpty { request.caption = text }
       if bool("caption_purpose") == true { request.caption = "purpose" }
     }
@@ -640,6 +650,7 @@ final class MCPServer: @unchecked Sendable {
       let file = newFile("screenshot", "png")
       var request = ControlRequest(command: "screenshot", output: file.path, scale: int("scale") ?? 2)
       request.peaks = bool("peaks") ?? true
+      request.reset = bool("reset")
       let reply = withProgress(progress, total: nil, every: 2) { ask(request, cancelled: cancelled) }
       guard reply.ok else { return failed(reply) }
       var out = result(reply, text: "The screen at \(Self.time(reply.t0)): \(file.path)", images: [file])
@@ -659,6 +670,7 @@ final class MCPServer: @unchecked Sendable {
       let seconds = number("seconds") ?? 10
       var request = ControlRequest(command: "peaks", seconds: seconds)
       request.count = int("count") ?? 5
+      request.reset = bool("reset")
       var reply = withProgress(progress, total: seconds, every: 1) { ask(request, cancelled: cancelled) }
       guard reply.ok else { return failed(reply) }
       if let above = number("above_dbm") { reply.peaks = reply.peaks?.filter { $0.level >= above } }
@@ -667,6 +679,7 @@ final class MCPServer: @unchecked Sendable {
         let file = newFile("peaks", "png")
         var shot = ControlRequest(command: "screenshot", output: file.path, scale: 2)
         shot.peaks = true
+        shot.reset = bool("reset")
         if ask(shot, cancelled: cancelled).ok { images.append(file) }
       }
       return result(reply, text: CommandLineTool.describe(reply, command: "peaks"), images: images)
@@ -759,6 +772,7 @@ final class MCPServer: @unchecked Sendable {
       var request = ControlRequest(command: "trace")
       request.sweeps = count
       request.peaks = true
+      request.reset = bool("reset")
       let ref = "mcp-\(UUID().uuidString.prefix(8))"
       request.ref = ref
       lock.locked { sweepEvents[ref] = [] }

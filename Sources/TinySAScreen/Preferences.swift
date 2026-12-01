@@ -21,7 +21,9 @@ enum Preferences {
     static let bandList = "bandList"
     static let analyzerMarkers = "analyzerMarkers"
     static let markersHoldTrace = "markersHoldTrace"
-    static let tracesOffered = "tracesOffered"
+    static let checkSetupAtLaunch = "checkSetupAtLaunch"
+    /// Each item of the recommended set-up but Trace 1 (always): "setup.trace2", "setup.waterfall"…
+    static func setup(_ item: AnalyzerSetup.Item) -> String { "setup.\(item.rawValue)" }
     static let peakTimes24 = "peakTimes24"
     static let inkSeconds = "inkSeconds"
     static let floatOnTop = "floatOnTop"
@@ -61,6 +63,9 @@ enum Preferences {
   /// The settings' defaults: a setting never changed has its default, peaks shown as labels in the window and in GIFs
   /// among them, whatever an earlier version had.
   static func register() {
+    var setUp: [String: Any] = [Key.checkSetupAtLaunch: true]
+    for item in AnalyzerSetup.Item.allCases { setUp[Key.setup(item)] = true }
+    defaults.register(defaults: setUp)
     defaults.register(defaults: [
       Key.controlEnabled: true,
       Key.keepRecent: true,
@@ -204,11 +209,27 @@ enum Preferences {
     set { defaults.set(newValue, forKey: Key.markersHoldTrace) }
   }
 
-  /// The question whether to set the analyzer's traces up as tinySA Screen expects was asked (or they were so as it
-  /// first read them): it's asked once.
-  static var tracesOffered: Bool {
-    get { defaults.bool(forKey: Key.tracesOffered) }
-    set { defaults.set(newValue, forKey: Key.tracesOffered) }
+  /// What Reset sets (Settings › Recommended Setup), and what programs' work and the check at launch set up: Trace 1
+  /// always, the rest as checked.
+  static var setupItems: Set<AnalyzerSetup.Item> {
+    Set(AnalyzerSetup.Item.allCases.filter { AnalyzerSetup.Item.required.contains($0) || defaults.bool(forKey: Key.setup($0)) })
+  }
+
+  /// Whether the app looks at the analyzer's set-up as it's found, the first time each launch, and offers to put what
+  /// differs as recommended.
+  static var checkSetupAtLaunch: Bool {
+    get { defaults.bool(forKey: Key.checkSetupAtLaunch) }
+    set { defaults.set(newValue, forKey: Key.checkSetupAtLaunch) }
+  }
+
+  /// Programs' work as the settings have it: their peaks' look, and the analyzer's recommended set-up.
+  static func configure(_ automation: Automation) {
+    automation.peakSettings = { Preferences.programPeaks }
+    automation.setupItems = { Preferences.setupItems }
+    automation.ownMarkersChosen = { Preferences.analyzerMarkers }
+    automation.keptTrace = {
+      Preferences.analyzerMarkers && Preferences.markersHoldTrace ? AnalyzerMarkers.holdTrace : nil
+    }
   }
 
   /// Seconds the peak hold keeps a level, or nil for until it is cleared.
