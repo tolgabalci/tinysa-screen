@@ -177,7 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     setUpToolbarButton(penButton, "Pen", symbol: "pencil.tip", action: #selector(togglePen(_:)))
     setUpToolbarButton(waterfallButton, "Waterfall", symbol: "water.waves", action: #selector(toggleWaterfall(_:)))
     setUpToolbarButton(resetButton, "Reset", symbol: "arrow.counterclockwise", action: #selector(resetSetup(_:)))
-    resetButton.toolTip = TraceController.resetTip + ". Settings › Recommended Setup lists them"
+    resetButton.toolTip = TraceController.resetTip + ", then says what it changed"
     setUpToolbarButton(peaksButton, "Peaks", symbol: "chart.xyaxis.line", action: #selector(showPeaksMenu(_:)))
     peaksButton.menuOnPress = Self.peaksMenu()
     peaksButton.setAccessibilityRole(.popUpButton)
