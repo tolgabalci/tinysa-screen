@@ -51,9 +51,12 @@ the screen, they can lack numbers while the screen's labels are read: the Mac's 
 time in a new process.
 
 Peaks have times. `read_sweeps` gives each sweep's own peaks, up to 5 found in its levels, with nothing held from the
-sweep before. `peaks` holds them over its own seconds only, and its picture shows those. A recording starts with the
-peaks tinySA Screen's window holds, as the window shows them, so a short GIF can list peaks from before it began. Each
-peak's `first` and `at` say when it came. `clear_peaks` just before a recording starts that one with none.
+sweep before. `peaks` holds them over its own seconds only, and its picture labels those. Its cyan line is the whole
+hold over those seconds, so it can show peaks the reply left out, unlabeled. A recording starts with the peaks tinySA
+Screen's window holds, as the window shows them, so a short GIF can list peaks from before it began. Each peak's
+`first` and `at` say when it came. `clear_peaks` just before a recording starts that one with none. Every picture also
+shows the analyzer's own green trace, Trace 2. The Recommended Setup puts it in Max Decay, which keeps a signal for a
+while after it's gone, so it can show one from before the call.
 
 `send` passes on only these commands: `version`, `info`, `sweep`, `frequencies`, `data`, `rbw`, `attenuate`,
 `ext_gain`, `sweeptime`, `marker`, `trace`, `vbat`, `status`, `waitscan`, `pause`, `calc`, `lna`, `spur`, `avg`, and
