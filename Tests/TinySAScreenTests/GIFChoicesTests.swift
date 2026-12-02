@@ -19,10 +19,11 @@ final class GIFChoicesTests: XCTestCase {
     defaults.removePersistentDomain(forName: suite)
   }
 
-  /// Nothing kept yet: Settings' choices, the GIF at its own speed with every frame, the hold time following the
-  /// window's, Settings' number of peaks.
-  func testNothingKeptStartsAsSettingsSay() {
+  /// Nothing kept yet: Settings' choices, the GIF at 10× with every frame, its 10 highest peaks held for the entire
+  /// recording, whatever the window's hold and number of peaks.
+  func testNothingKeptStartsAtTheDefaults() {
     defaults.set(7, forKey: Preferences.Key.peakCount)
+    defaults.set(30, forKey: Preferences.Key.peakWindow)
     let choices = GIFChoices.kept(in: defaults)
     XCTAssertEqual(choices.scale, 2)
     XCTAssertEqual(
@@ -32,10 +33,17 @@ final class GIFChoicesTests: XCTestCase {
     XCTAssertEqual(choices.pauseAtEnd, 3)
     XCTAssertEqual(choices.peaks, .labels)
     XCTAssertTrue(choices.freshPeaks)
-    XCTAssertEqual(choices.speed, 1)
+    XCTAssertEqual(choices.speed, 10)
     XCTAssertNil(choices.framesPerSecond)
-    XCTAssertNil(choices.holdSeconds, "the window's hold, until one is chosen")
-    XCTAssertEqual(choices.peakCount, 7, "Settings' number")
+    XCTAssertEqual(choices.holdSeconds, 0, "the entire recording, not the window's hold")
+    XCTAssertEqual(choices.peakCount, 10, "not Settings' number")
+    XCTAssertEqual(choices.hold, GIFHold(seconds: 0, fresh: true, count: 10))
+  }
+
+  /// The peak hold is on in the window from the start, shown as labels.
+  func testThePeakHoldStartsOnAsLabels() {
+    XCTAssertTrue(defaults.bool(forKey: Preferences.Key.peakHold))
+    XCTAssertEqual(defaults.string(forKey: Preferences.Key.peakDisplay), PeakDisplay.labels.rawValue)
   }
 
   func testChoicesKeptComeBackAsTheyWere() {
@@ -49,16 +57,15 @@ final class GIFChoicesTests: XCTestCase {
     XCTAssertEqual(GIFChoices.kept(in: defaults).peakCount, 12, "the GIF's own, once kept, whatever Settings says")
   }
 
-  /// A hold time never chosen is kept as none: the next recording's follows the window's again.
-  func testAHoldTimeNeverChosenStaysTheWindows() {
+  /// The entire recording is kept as chosen, like any other hold time.
+  func testTheEntireRecordingIsKeptLikeAnyHoldTime() {
     var choices = GIFChoices.kept(in: defaults)
     choices.holdSeconds = 300
     choices.keep(in: defaults)
     XCTAssertEqual(GIFChoices.kept(in: defaults).holdSeconds, 300)
-    choices.holdSeconds = nil
+    choices.holdSeconds = 0
     choices.keep(in: defaults)
-    XCTAssertNil(GIFChoices.kept(in: defaults).holdSeconds)
-    XCTAssertNil(defaults.object(forKey: Preferences.Key.gifHoldSeconds))
+    XCTAssertEqual(GIFChoices.kept(in: defaults).holdSeconds, 0)
   }
 
   /// Every frame (Full) is kept as such, and at its own speed a GIF shows every frame whatever is kept.
@@ -86,7 +93,7 @@ final class GIFChoicesTests: XCTestCase {
     let choices = GIFChoices.kept(in: defaults)
     XCTAssertEqual(choices.speed, 20)
     XCTAssertNil(choices.framesPerSecond)
-    XCTAssertNil(choices.holdSeconds, "not one of the choices")
+    XCTAssertEqual(choices.holdSeconds, 0, "not one of the choices: the entire recording")
     XCTAssertEqual(choices.peakCount, PeakHold.mostPeaks)
     XCTAssertEqual(choices.pauseAtEnd, 10)
     XCTAssertEqual(choices.peaks, .labels)
@@ -96,6 +103,7 @@ final class GIFChoicesTests: XCTestCase {
   /// count, nor in how long it plays, and it's kept for when it loops again.
   func testPlayedOnceItStopsOnItsLastFrame() {
     var choices = GIFChoices.kept(in: defaults)
+    choices.speed = 1
     choices.pauseAtEnd = 0
     choices.loops = false
     XCTAssertEqual(choices.options(hasPeaks: false).pauseAtEnd, 2, "long enough for END OF RECORDING")

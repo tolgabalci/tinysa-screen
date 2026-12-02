@@ -2,6 +2,15 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.6.1 (unreleased)
+
+### In the window
+
+- Peak hold starts on, showing labels. It was off until you clicked **Peaks**.
+- The recording editor starts with Speed at 10×, Number of peaks at 10 and Peak hold time at Entire recording. They
+  were 1×, Settings' number of peaks and the window's Peak hold time. Once you save or copy a GIF, the next one still
+  starts with the choices you made.
+
 ## 1.6.0 (2026-12-01)
 
 ### In the window

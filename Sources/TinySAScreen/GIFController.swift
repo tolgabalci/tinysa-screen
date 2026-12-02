@@ -130,7 +130,7 @@ final class GIFController {
       // As the editor would start it: the choices the last GIF saved or copied from it kept.
       let choices = GIFChoices.kept()
       save(
-        clip, trim: trim, options: choices.options(hasPeaks: clip.hasPeaks), hold: choices.hold(for: clip),
+        clip, trim: trim, options: choices.options(hasPeaks: clip.hasPeaks), hold: choices.hold,
         note: note.map { $0 + " " } ?? "")
     } else {
       edit(clip, began: began, trim: trim, note: note)
@@ -369,14 +369,6 @@ struct GIFHold: Hashable, Sendable {
     case 60: return "1 minute"
     default: return seconds < 60 ? "\(seconds) seconds" : "\(seconds / 60) minutes"
     }
-  }
-
-  /// The choice a GIF's hold starts at for a hold of `seconds` (the window's when the recording stopped): itself where
-  /// it's one, else the next longer (a minute for the window's 10 or 30 seconds); the entire recording for a hold
-  /// until cleared, or one longer than any.
-  static func choice(for seconds: Int) -> Int {
-    guard seconds > 0 else { return 0 }
-    return choices.first { $0 >= seconds } ?? 0
   }
 }
 

@@ -18,22 +18,21 @@ struct GIFChoices: Equatable {
   var peaks: GIFPeaks
   /// New peak capture at the start: the GIF's peak hold starts over where the GIF starts.
   var freshPeaks: Bool
-  /// How many times faster than real time it plays, 1 to 20.
+  /// How many times faster than real time it plays, 1 to 20: 10 until a GIF is saved with another.
   var speed: Double
   /// Frames a second at most when it plays faster, 1 to 10; nil: every frame.
   var framesPerSecond: Int?
-  /// How long the peak hold keeps each level (one of `GIFHold.choices`); nil until one is chosen: the choice nearest
-  /// the window's hold when the recording stopped.
-  var holdSeconds: Int?
-  /// How many of the highest peaks the GIF labels; Settings' number until a GIF is saved with another.
+  /// How long the peak hold keeps each level (one of `GIFHold.choices`): the entire recording (0) until a GIF is saved
+  /// with another, whatever the window's hold.
+  var holdSeconds: Int
+  /// How many of the highest peaks the GIF labels: 10 until a GIF is saved with another, whatever Settings' number.
   var peakCount: Int
 
   /// As the last GIF saved or copied from the editor left them; Settings' (or the defaults) for those never kept.
   static func kept(in defaults: UserDefaults = Preferences.defaults) -> GIFChoices {
     typealias Key = Preferences.Key
     let frames = defaults.integer(forKey: Key.gifFramesPerSecond)
-    let hold = defaults.object(forKey: Key.gifHoldSeconds) as? Int
-    let count = defaults.object(forKey: Key.gifPeakCount) as? Int ?? defaults.integer(forKey: Key.peakCount)
+    let hold = defaults.integer(forKey: Key.gifHoldSeconds)
     return GIFChoices(
       scale: defaults.integer(forKey: Key.gifScale) == 1 ? 1 : 2,
       showsDate: defaults.bool(forKey: Key.gifShowsDate), showsTime: defaults.bool(forKey: Key.gifShowsTime),
@@ -45,8 +44,8 @@ struct GIFChoices: Equatable {
       freshPeaks: defaults.bool(forKey: Key.gifFreshPeaks),
       speed: min(max(defaults.double(forKey: Key.gifSpeed), 1), 20).rounded(),
       framesPerSecond: (1...10).contains(frames) ? frames : nil,
-      holdSeconds: hold.flatMap { GIFHold.choices.contains($0) ? $0 : nil },
-      peakCount: min(max(count, 0), PeakHold.mostPeaks))
+      holdSeconds: GIFHold.choices.contains(hold) ? hold : 0,
+      peakCount: min(max(defaults.integer(forKey: Key.gifPeakCount), 0), PeakHold.mostPeaks))
   }
 
   /// Kept for the next GIF: a GIF saved or copied from the editor.
@@ -64,11 +63,7 @@ struct GIFChoices: Equatable {
     defaults.set(freshPeaks, forKey: Key.gifFreshPeaks)
     defaults.set(speed, forKey: Key.gifSpeed)
     defaults.set(framesPerSecond ?? 0, forKey: Key.gifFramesPerSecond)
-    if let holdSeconds {
-      defaults.set(holdSeconds, forKey: Key.gifHoldSeconds)
-    } else {
-      defaults.removeObject(forKey: Key.gifHoldSeconds)
-    }
+    defaults.set(holdSeconds, forKey: Key.gifHoldSeconds)
     defaults.set(peakCount, forKey: Key.gifPeakCount)
   }
 
@@ -97,14 +92,6 @@ struct GIFChoices: Equatable {
   /// A strip under the screen (the date, the time, the elapsed time or the progress bar).
   var hasCaption: Bool { options(hasPeaks: false).hasCaption }
 
-  /// The peak hold time for a GIF of `clip`: the one chosen, else the choice nearest the window's hold when the
-  /// recording stopped (Settings' where the hold was never on; a minute where that was shorter).
-  func holdSeconds(for clip: Clip) -> Int {
-    holdSeconds ?? GIFHold.choice(for: clip.lastHoldSeconds ?? Preferences.peakWindowSeconds)
-  }
-
-  /// How a GIF of `clip` holds its peaks.
-  func hold(for clip: Clip) -> GIFHold {
-    GIFHold(seconds: holdSeconds(for: clip), fresh: freshPeaks, count: peakCount)
-  }
+  /// How the GIF holds its peaks.
+  var hold: GIFHold { GIFHold(seconds: holdSeconds, fresh: freshPeaks, count: peakCount) }
 }

@@ -408,9 +408,8 @@ analyzer cut its sweep short, and a feeding program's pictures are all there is 
   keeps 2 of the screen's pixels from its peak, a label 4 (`PeakLabels.tagGap`, `labelGap`), so that a tag beside its
   peak can sit level with its top, and one at the graph's top finds room by it.
 - **A GIF's hold** (`Clip.peaksReplayed`): the recording's frames replayed through a hold of their own, with one period
-  for the whole GIF (the editor's Peak hold time: a minute to five, or the entire recording; the window's when the
-  recording stopped, a minute where that was shorter and the entire recording where it was longer, unless changed). With
-  New peak capture, it starts empty at the GIF's first frame, the frame showing then taken as coming in then; without,
+  for the whole GIF (the editor's Peak hold time: the entire recording unless changed, or a minute to five). With New
+  peak capture, it starts empty at the GIF's first frame, the frame showing then taken as coming in then; without,
   it starts from the hold the recording had at its start (`PeakHold.seed`: each column's level kept from when it came
   in, so the period lets go of it on time) and carries on. Each frame's labels say what the window's hold had read them
   to say just after it (they aren't read again), and a span it read only after a moment is known from its first frame: a

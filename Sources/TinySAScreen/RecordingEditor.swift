@@ -404,7 +404,9 @@ struct RecordingEditor: View {
           "Shows the speed on the GIF when it plays faster than real time. It appears left of the date, or in the "
             + "screen's top right corner when no labels are under the screen.")
     }
-    .help("Sets how many times faster than real time the GIF plays. At 10×, a minute plays in 6 seconds.")
+    .help(
+      "Sets how many times faster than real time the GIF plays. At 10×, a minute plays in 6 seconds. It starts at "
+        + "10×, or at the last saved GIF's speed.")
     group("Frames a second") {
       HStack(spacing: 8) {
         // 1 to 10, then Full: every frame.
@@ -466,8 +468,8 @@ struct RecordingEditor: View {
       }
       .disabled(!peaksShown)
       .help(
-        "Sets how many of the highest peaks the GIF labels, up to \(PeakHold.mostPeaks). It starts at the last saved "
-          + "GIF's number.")
+        "Sets how many of the highest peaks the GIF labels, up to \(PeakHold.mostPeaks). It starts at 10, or at the "
+          + "last saved GIF's number.")
       .accessibilityValue("\(model.peakCount) peaks")
     }
     group("Peak hold time") {
@@ -487,8 +489,8 @@ struct RecordingEditor: View {
     .disabled(!peaksShown)
     .help(
       "Sets how long the GIF holds each peak level, in recording time, from 1 to 5 minutes or the entire "
-        + "recording. It applies to the whole GIF. It starts at the time chosen for the last saved GIF, or else at the "
-        + "window's Peak hold time, rounded up.")
+        + "recording. It applies to the whole GIF. It starts at the entire recording, or at the time chosen for the "
+        + "last saved GIF.")
   }
 
   /// The labels in the strip under the screen, and how the GIF plays.
@@ -1107,10 +1109,9 @@ final class TrimModel: ObservableObject {
   /// (`GIFChoices.keep`) once this one is; Cancel keeps none.
   @Published var choices = GIFChoices.kept()
   /// How long the GIF's peak hold keeps each level, in seconds (0: the entire recording): the one chosen, here or for
-  /// the last GIF saved, else the choice nearest the window's period when the recording stopped; one period all
-  /// through.
+  /// the last GIF saved, else the entire recording; one period all through.
   var holdSeconds: Int {
-    get { choices.holdSeconds(for: clip) }
+    get { choices.holdSeconds }
     set { choices.holdSeconds = newValue }
   }
   /// How many of the highest peaks the GIF labels.
@@ -1120,7 +1121,7 @@ final class TrimModel: ObservableObject {
   }
 
   /// How the GIF holds the peaks.
-  var hold: GIFHold { choices.hold(for: clip) }
+  var hold: GIFHold { choices.hold }
 
   /// The recording with its peak hold made again as the GIF will have it, for the picture: made in the background a
   /// moment after the period, the choice or (for New peak capture) the start stops changing; nil until then, or

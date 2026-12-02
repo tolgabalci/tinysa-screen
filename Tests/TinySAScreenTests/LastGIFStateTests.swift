@@ -64,7 +64,7 @@ final class LastGIFStateTests: XCTestCase {
   }
 }
 
-/// A GIF's peak hold: a minute to five or the entire recording, starting at the window's period where it's one of them.
+/// A GIF's peak hold: a minute to five or the entire recording.
 final class GIFHoldTests: XCTestCase {
   func testTheChoicesAndTheirNames() {
     XCTAssertEqual(GIFHold.choices, [60, 120, 180, 240, 300, 0])
@@ -72,16 +72,6 @@ final class GIFHoldTests: XCTestCase {
     XCTAssertEqual(GIFHold.spoken(60), "1 minute")
     XCTAssertEqual(GIFHold.spoken(240), "4 minutes")
     XCTAssertEqual(GIFHold.spoken(0), "Entire recording")
-  }
-
-  func testAGIFStartsAtTheChoiceNearestTheWindowsPeriod() {
-    XCTAssertEqual(GIFHold.choice(for: 10), 60, "the window's 10 seconds: a minute")
-    XCTAssertEqual(GIFHold.choice(for: 30), 60)
-    XCTAssertEqual(GIFHold.choice(for: 60), 60)
-    XCTAssertEqual(GIFHold.choice(for: 90), 120)
-    XCTAssertEqual(GIFHold.choice(for: 300), 300)
-    XCTAssertEqual(GIFHold.choice(for: 0), 0, "until cleared: the entire recording")
-    XCTAssertEqual(GIFHold.choice(for: 600), 0, "longer than any: the entire recording")
   }
 }
 
@@ -100,12 +90,6 @@ final class WindowHoldTests: XCTestCase {
     XCTAssertEqual(SettingsView.holdingTitle(3600), "1 Hour")
     XCTAssertEqual(SettingsView.holdingTitle(7200), "2 Hours")
     XCTAssertTrue(Preferences.peakWindows.contains(60), "the default")
-  }
-
-  func testAGIFOfALongHoldHoldsTheEntireRecording() {
-    XCTAssertEqual(GIFHold.choice(for: 600), 0)
-    XCTAssertEqual(GIFHold.choice(for: 24 * 3600), 0)
-    XCTAssertEqual(GIFHold.choice(for: 120), 120)
   }
 }
 

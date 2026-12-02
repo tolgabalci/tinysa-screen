@@ -66,8 +66,9 @@ enum Preferences {
       look: PeakLook(color: peakColor.gifColor, readouts: .labels, labelColor: peakLabelColor.gifColor))
   }
 
-  /// The settings' defaults: a setting never changed has its default, peaks shown as labels in the window and in GIFs
-  /// among them, whatever an earlier version had.
+  /// The settings' defaults: a setting never changed has its default, whatever an earlier version had. Among them, the
+  /// peak hold is on and shown as labels, and the editor's GIFs play at 10× and label their 10 highest peaks, held for
+  /// the entire recording.
   static func register(in defaults: UserDefaults = Preferences.defaults) {
     var setUp: [String: Any] = [Key.checkSetupAtLaunch: true]
     for item in AnalyzerSetup.Item.allCases { setUp[Key.setup(item)] = true }
@@ -88,7 +89,7 @@ enum Preferences {
       Key.gifScale: 2,
       Key.inkSeconds: 3,
       Key.floatOnTop: false,
-      Key.peakHold: false,
+      Key.peakHold: true,
       Key.peakWindow: 60,  // the latest minute, as a monitor holds peaks; 0 keeps them until cleared
       Key.peakColor: PeakColor.cyan.rawValue,
       Key.peakCount: 5,
@@ -97,8 +98,10 @@ enum Preferences {
       Key.screenshotPeaks: true,
       Key.gifPeaks: GIFPeaks.labels.rawValue,
       Key.gifFreshPeaks: true,
-      Key.gifSpeed: 1,
+      Key.gifSpeed: 10,
       Key.gifFramesPerSecond: 0,  // every frame
+      Key.gifHoldSeconds: 0,  // the entire recording
+      Key.gifPeakCount: 10,
     ])
   }
 
