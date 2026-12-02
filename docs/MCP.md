@@ -27,7 +27,7 @@ do is the person's choice, made when adding it:
 | Tool | What it does | What it gives back |
 | --- | --- | --- |
 | `status` | what tinySA Screen sees: its window open or not, the analyzer, the span as last known, who holds the analyzer, programs waiting, the person keeping it or recording | the status, and a line of text |
-| `screenshot` `{peaks?, scale?, reset?}` | the screen now as a PNG, tinySA Screen's peaks labeled on it unless `peaks` is false; twice the screen's size unless `scale` is 1 | the image, its `file`, `t0`, `source`, `span` |
+| `screenshot` `{peaks?, scale?, reset?}` | the screen now as a PNG, tinySA Screen's held peaks labeled on it unless `peaks` is false (a running recording's, else the window's, so older than the call too); twice the screen's size unless `scale` is 1 | the image, its `file`, `t0`, `source`, `span` |
 | `get_span` | the span the analyzer sweeps | `start` and `stop` in hertz, `points`, `source` |
 | `set_span` `{start, stop}` | sets the span | `sweep` (after) and `previousSweep` |
 | `peaks` `{seconds?, count?, above_dbm?, image?, reset?}` | the highest peaks held over some seconds (10 unless told, up to 600), from the call's start only | `peaks` (frequency, level), `resolution`, `sweep`, `from`, `unread`, `labels`; with `image`, a PNG of the screen with those peaks labeled, held over the same seconds, and its `file` |

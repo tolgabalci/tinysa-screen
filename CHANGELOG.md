@@ -16,9 +16,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   stayed within 6 dB of its noise.
 - `record`, `record_start` and `clear_peaks` say that a recording starts with the peaks the window holds, and that
   `clear_peaks` just before starts it with none. The server's instructions say how old each tool's peaks can be.
+- `screenshot` says its labels are a running recording's or the window's held peaks, so they can be older than the
+  call.
 - `--read-only` no longer says the analyzer won't change. Its tools still apply the Recommended Setup first unless
   `reset` is false.
 - The server answers `resources/templates/list` with an empty list. Codex asked for it and logged an error.
+- Arguments that take a whole number refuse a fraction: `sweeps: 1.5` read one sweep, and `count: 1.5` was taken.
 
 ### For contributors
 

@@ -54,6 +54,7 @@ final class MCPServerTests: XCTestCase {
       XCTAssertTrue(description.contains("window") && description.contains("clear_peaks"), "\(name): \(description)")
     }
     XCTAssertTrue(tool("clear_peaks", in: all).description.contains("next recording"))
+    XCTAssertTrue(tool("screenshot", in: all).description.contains("older than the call"), "the window's or a recording's")
     let instructions = MCPServer.instructions(all.limits)
     XCTAssertTrue(instructions.contains("Peaks have times") && instructions.contains("clear_peaks"), instructions)
   }
@@ -107,6 +108,18 @@ final class MCPServerTests: XCTestCase {
       "commands: at most 50")
     XCTAssertNil(MCPServer.problem(with: ["commands": ["sweep", "data 2"]], for: tool("send", in: all)))
     XCTAssertNotNil(MCPServer.problem(with: ["hold": 1], for: tool("hold", in: all)), "1 isn't true")
+    // Whole numbers where the schema says integer: 1.5 refused, 2.0 taken (JSON Schema's integer), a boolean refused.
+    XCTAssertEqual(
+      MCPServer.problem(with: ["sweeps": 1.5], for: tool("read_sweeps", in: all)), "sweeps: should be a whole number")
+    XCTAssertEqual(
+      MCPServer.problem(with: ["seconds": 1, "count": 1.5], for: tool("peaks", in: all)), "count: should be a whole number")
+    XCTAssertNotNil(MCPServer.problem(with: ["scale": 1.5], for: tool("screenshot", in: all)))
+    XCTAssertNotNil(MCPServer.problem(with: ["fps": 2.5, "seconds": 5], for: tool("record", in: all)))
+    XCTAssertNotNil(MCPServer.problem(with: ["id": "a", "keyframes": 0.5], for: tool("record_stop", in: all)))
+    XCTAssertNil(MCPServer.problem(with: ["sweeps": NSNumber(value: 2.0)], for: tool("read_sweeps", in: all)))
+    XCTAssertEqual(
+      MCPServer.problem(with: ["seconds": 1, "count": true], for: tool("peaks", in: all)), "count: should be a whole number")
+    XCTAssertNil(MCPServer.problem(with: ["seconds": 1.5], for: tool("peaks", in: all)), "seconds may be a fraction")
   }
 
   /// The tools offer the numbers the app checks (`ControlRequest.Ranges`), so the two can't drift apart.

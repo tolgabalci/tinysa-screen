@@ -376,7 +376,9 @@ final class MCPServer: @unchecked Sendable {
         readOnly: true, idempotent: true),
       Tool(
         name: "screenshot", title: "Screenshot",
-        description: "The analyzer's screen now, as a PNG image with the held peaks labelled unless peaks is false.",
+        description: "The analyzer's screen now, as a PNG image with tinySA Screen's held peaks labelled unless peaks is "
+          + "false. They're a running recording's, else the window's while its peak hold is on, so they can be older "
+          + "than the call. For peaks held over seconds of your own, use peaks with image.",
         properties: ["peaks": Self.boolean("Labels the peaks (true by default)."),
                      "scale": Self.integer(
                        "1 for the screen's own size, 2 for twice it (the default).", minimum: R.scale.lowerBound,
@@ -617,12 +619,17 @@ final class MCPServer: @unchecked Sendable {
       let fits: Bool
       switch kind {
       case "boolean": fits = isBoolean(value)
-      case "integer", "number": fits = value is NSNumber && !isBoolean(value)
+      case "integer":  // 2.0 is a whole number too, as JSON Schema has it; 1.5 isn't
+        let number = isBoolean(value) ? nil : (value as? NSNumber)?.doubleValue
+        fits = number.map { $0.isFinite && $0.rounded() == $0 } ?? false
+      case "number": fits = value is NSNumber && !isBoolean(value)
       case "string": fits = value is String
       case "array": fits = value is [String]
       default: fits = true
       }
-      if !fits { return "\(key): should be \(kind == "array" ? "a list of text" : kind)" }
+      let said = ["boolean": "true or false", "integer": "a whole number", "number": "a number", "string": "text",
+                  "array": "a list of text"]
+      if !fits { return "\(key): should be \(said[kind] ?? kind)" }
       if let list = value as? [Any] {
         if let least = schema["minItems"] as? Int, list.count < least { return "\(key): at least \(least)" }
         if let most = schema["maxItems"] as? Int, list.count > most { return "\(key): at most \(most)" }

@@ -256,6 +256,8 @@ def run(folder: str) -> None:
     check('an unknown tool: usage', 'usage' in text(s.call('nope')))
     check('record of 0 s: usage, at least 1', 'at least 1' in text(s.call('record', {'seconds': 0})))
     check('an argument a tool doesn\'t take: usage', 'doesn\'t take it' in text(s.call('screenshot', {'x': 1})))
+    check('a fraction where a whole number goes: usage', 'should be a whole number' in text(s.call('read_sweeps', {'sweeps': 1.5}))
+          and 'should be a whole number' in text(s.call('peaks', {'seconds': 1, 'count': 1.5})))
 
     # The agent going away in the middle of a recording: it's finished and saved, then the server ends.
     leaving_files = os.path.join(folder, 'leaving')
