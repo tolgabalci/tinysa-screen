@@ -11,6 +11,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   were 1×, Settings' number of peaks and the window's Peak hold time. Once you save or copy a GIF, the next one still
   starts with the choices you made.
 
+### For contributors
+
+- The debug showcase also pictures Edit Band List (`TINYSA_SCREEN_SHOWCASE_BANDS`) and drags the editor's start back
+  before it plays (`TINYSA_SCREEN_SHOWCASE_DRAG_TO`), without a window on the screen.
+
 ## 1.6.0 (2026-12-01)
 
 ### In the window

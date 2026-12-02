@@ -268,8 +268,8 @@ private struct BandRow: View {
 @MainActor
 final class BandListWindow: NSObject, NSWindowDelegate {
   static let shared = BandListWindow()
-  private var window: NSWindow?
-  private var store: BandListStore?
+  private(set) var window: NSWindow?
+  private(set) var store: BandListStore?
   /// The analyzer's range, for the span picker opened from the list.
   private var device = AnalyzerRange.of("")
 
@@ -292,6 +292,9 @@ final class BandListWindow: NSObject, NSWindowDelegate {
     window.center()
     window.delegate = self
     self.window = window
+    #if DEBUG
+      if Showcase.bandsAsked { return }  // the README's picture: drawn, never shown
+    #endif
     window.makeKeyAndOrderFront(nil)
   }
 

@@ -16,8 +16,10 @@
   /// app's GIF out; _STILL adds `still.png`, the app's screenshot (⌘S) of the last frame. TINYSA_SCREEN_SHOWCASE_SPAN
   /// pictures Custom Span (`spanIfAsked`), and TINYSA_SCREEN_SHOWCASE_TOOLBAR checks the title bar at every width
   /// (`AppDelegate.toolbarSweep`). TINYSA_SCREEN_SHOWCASE_EDITOR_SIZES pictures the editor once at each content size
-  /// it lists instead of playing it. The windows are drawn without ever being shown: no window comes up on the screen, nor
-  /// an icon in the Dock.
+  /// it lists instead of playing it, and TINYSA_SCREEN_SHOWCASE_DRAG_TO drags its start back to that many seconds after
+  /// the first frame as soon as it's ready, then plays it from there. TINYSA_SCREEN_SHOWCASE_BANDS pictures Edit Band
+  /// List (`bandsIfAsked`). The windows are drawn without ever being shown: no window comes up on the screen, nor an
+  /// icon in the Dock.
   @MainActor
   enum Showcase {
     struct Frame {
@@ -35,6 +37,8 @@
     static var editorAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_EDITOR"] != nil }
     /// Custom Span's picture asked for (TINYSA_SCREEN_SHOWCASE_SPAN): its window is drawn, never shown.
     static var spanAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_SPAN"] != nil }
+    /// Edit Band List's picture asked for (TINYSA_SCREEN_SHOWCASE_BANDS): its window is drawn, never shown.
+    static var bandsAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_BANDS"] != nil }
     /// The title bar checked at every width (TINYSA_SCREEN_SHOWCASE_TOOLBAR, `AppDelegate.toolbarSweep`): the window
     /// is drawn, never shown.
     static var toolbarAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_TOOLBAR"] != nil }
@@ -219,7 +223,9 @@
       func finish() {
         print("Pictured \(frames.count) frames of the window, \(Int(window.frame.width)) × \(Int(window.frame.height))")
         if environment["TINYSA_SCREEN_SHOWCASE_STILL"] != nil, let last = frames.last, let state = hold.state {
-          let options = GIFOptions(scale: 2, showsDate: false, showsTime: false, peaks: look)
+          var shown = look
+          if display == .box { shown.readouts = .box }  // as the window showed them
+          let options = GIFOptions(scale: 2, showsDate: false, showsTime: false, peaks: shown)
           save(
             GIF.still(last.screen, caption: Caption(clock: last.time), options: options, peaks: state).image(),
             out.appendingPathComponent("still.png"))
@@ -319,33 +325,49 @@
           n += 1
         }
       }
-      let startDragged = model.trim.start.addingTimeInterval(-6)
-      let steps: [(TimeInterval, () -> Void)] = [
-        (2.5, { RunLoop.main.add(timer, forMode: .common) }),  // the estimate and the first frame's labels ready
-        (1.5, { model.play() }),
-        (9, { model.pause() }),
-        (0.8, { model.beginDrag() }),
-      ]
-        + (1...15).map { k in
-          // Each step a share of the way left: the last there.
-          (0.1, {
-            let left = startDragged.timeIntervalSince(model.trim.start)
-            model.moveStart(to: model.trim.start.addingTimeInterval(left / Double(16 - k)))
-          })
-        } + [
-          (0.1, { model.endDrag() }),
-          (2.5, { model.play() }),
-          (9, {
-            timer.invalidate()
-            picturing.sync {}  // the pictures still being taken
-            let size = editor.window.frame.size
-            let seconds = Date().timeIntervalSince(firstPicture ?? Date())
-            print(
-              "Pictured the editor \(n) times in \(String(format: "%.1f", seconds)) s (one each 0.2 s asked), "
-                + "\(Int(size.width)) × \(Int(size.height))")
-            exit(0)
-          }),
-        ]
+      func finish() {
+        timer.invalidate()
+        picturing.sync {}  // the pictures still being taken
+        let size = editor.window.frame.size
+        let seconds = Date().timeIntervalSince(firstPicture ?? Date())
+        print(
+          "Pictured the editor \(n) times in \(String(format: "%.1f", seconds)) s (one each 0.2 s asked), "
+            + "\(Int(size.width)) × \(Int(size.height))")
+        exit(0)
+      }
+      let ready: (TimeInterval, () -> Void) = (2.5, { RunLoop.main.add(timer, forMode: .common) })  // the estimate
+      // and the first frame's labels ready
+      let steps: [(TimeInterval, () -> Void)]
+      if let dragTo = Double(environment["TINYSA_SCREEN_SHOWCASE_DRAG_TO"] ?? ""), let first = frames.first {
+        // The start dragged back at once, far into what was kept before Record: eased, slow away and slow in, the
+        // picture showing the frame under the handle all the way; then played from there.
+        let from = model.trim.start
+        let back = first.time.addingTimeInterval(dragTo).timeIntervalSince(from)
+        let moves = 40
+        steps =
+          [ready, (1.5, { model.beginDrag() })]
+          + (1...moves).map { k in
+            (0.1, {
+              let x = Double(k) / Double(moves)
+              model.moveStart(to: from.addingTimeInterval(back * x * x * (3 - 2 * x)))
+            })
+          } + [
+            (0.1, { model.endDrag() }),
+            (1.2, { model.play() }),
+            (Double(environment["TINYSA_SCREEN_SHOWCASE_PLAY"] ?? "") ?? 8, finish),
+          ]
+      } else {
+        let startDragged = model.trim.start.addingTimeInterval(-6)
+        steps =
+          [ready, (1.5, { model.play() }), (9, { model.pause() }), (0.8, { model.beginDrag() })]
+          + (1...15).map { k in
+            // Each step a share of the way left: the last there.
+            (0.1, {
+              let left = startDragged.timeIntervalSince(model.trim.start)
+              model.moveStart(to: model.trim.start.addingTimeInterval(left / Double(16 - k)))
+            })
+          } + [(0.1, { model.endDrag() }), (2.5, { model.play() }), (9, finish)]
+      }
       func run(_ index: Int) {
         guard index < steps.count else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + steps[index].0) {
@@ -390,6 +412,40 @@
         save(picture(of: picker.window), URL(fileURLWithPath: folder).appendingPathComponent("span.png"))
         let size = picker.window.frame.size
         print("Pictured Custom Span, \(Int(size.width)) × \(Int(size.height))")
+        exit(0)
+      }
+      app.run()
+      return true
+    }
+
+    // MARK: The band list
+
+    /// Edit Band List as the README shows it (TINYSA_SCREEN_SHOWCASE_BANDS set to a folder): the built-in bands, the
+    /// 915 MHz one selected; pictured as `bands.png` there, and the app quits. True when asked.
+    static func bandsIfAsked() -> Bool {
+      guard let folder = environment["TINYSA_SCREEN_SHOWCASE_BANDS"] else { return false }
+      let app = NSApplication.shared
+      app.setActivationPolicy(.prohibited)  // nothing shown: no window, no icon in the Dock
+      app.appearance = NSAppearance(named: .darkAqua)  // as the README's pictures have it, whatever the Mac's is
+      Preferences.register()
+      let bands = BandListWindow.shared
+      bands.show(device: AnalyzerRange.of("tinySA ULTRA+ ZS406"))
+      guard let window = bands.window, let store = bands.store else { return true }
+      window.setContentSize(NSSize(width: 780, height: 614))  // every band in view, the line above it on one line
+      // On a Retina screen, if there is one, so that what's drawn in layers is drawn at two pixels a point.
+      if let retina = NSScreen.screens.first(where: { $0.backingScaleFactor >= 2 }) {
+        let frame = retina.visibleFrame
+        let size = window.frame.size
+        window.setFrameOrigin(NSPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2))
+      }
+      EditorDemo.drawInFront(window)
+      if let band = store.list.entries.first(where: { $0.band?.name.hasPrefix("915 MHz") == true }) {
+        store.selection = [band.id]
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+        save(picture(of: window), URL(fileURLWithPath: folder).appendingPathComponent("bands.png"))
+        let size = window.frame.size
+        print("Pictured Edit Band List, \(Int(size.width)) × \(Int(size.height))")
         exit(0)
       }
       app.run()
