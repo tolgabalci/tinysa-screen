@@ -179,8 +179,8 @@ for other languages.
 ## The MCP server
 
 `tinysa-screen mcp` is an [MCP](https://modelcontextprotocol.io) server. MCP, the Model Context Protocol, is how AI
-apps like Claude Code and Claude Desktop connect to tools. Register the server once, and you can ask your agent in
-plain words to look at the tinySA, set the span, watch for signals and record GIFs.
+apps like Claude, ChatGPT and Codex connect to tools. Register the server once, and you can ask your agent in plain
+words to look at the tinySA, set the span, watch for signals and record GIFs.
 
 ### What registering means
 
@@ -199,7 +199,14 @@ They talk over standard input and output, so nothing listens on your network. Th
 tinySA, tinySA Screen opens in the background and does the work. The server never opens the tinySA's USB port, so
 the window stays live while the agent works.
 
-### Claude Code
+### Adding it to your AI app
+
+Click your app for its steps. Where an app asks for the command, give it the full path that
+`command -v tinysa-screen` prints. Claude Code and Codex can also do it for you. Ask either one to add the tinySA
+Screen MCP server, read-only, and it finds the command itself.
+
+<details>
+<summary><strong>Claude Code</strong></summary>
 
 ```bash
 claude mcp add tinysa-screen -s user -- tinysa-screen mcp
@@ -208,17 +215,55 @@ claude mcp add tinysa-screen -s user -- tinysa-screen mcp
 `-s user` adds it for all your projects. Without it, Claude Code adds it only for the folder you're in.
 `claude mcp list` shows whether it connects, and `claude mcp remove tinysa-screen` removes it.
 
-### Claude Desktop and other apps
+</details>
 
-Apps that keep their MCP servers in a JSON file take the entry above. This prints it with the full path to
-`tinysa-screen` and your options in it:
+<details>
+<summary><strong>Claude Desktop</strong></summary>
+
+This prints the entry above with the full path to `tinysa-screen` and your options in it:
 
 ```bash
 tinysa-screen mcp --print-config
 ```
 
-For Claude Desktop, add it under `mcpServers` in `~/Library/Application Support/Claude/claude_desktop_config.json`,
-then quit and reopen Claude Desktop.
+Add it under `mcpServers` in `~/Library/Application Support/Claude/claude_desktop_config.json`, then quit and reopen
+Claude Desktop.
+
+</details>
+
+<details>
+<summary><strong>Codex</strong></summary>
+
+```bash
+codex mcp add tinysa-screen -- "$(command -v tinysa-screen)" mcp
+```
+
+That puts it in `~/.codex/config.toml` with the full path. Codex's IDE extension and the ChatGPT desktop app read the
+same file, so they have it too. `codex mcp list` lists it, and `codex mcp remove tinysa-screen` removes it.
+
+</details>
+
+<details>
+<summary><strong>ChatGPT desktop app</strong></summary>
+
+1. Open **Settings › Plugins**, choose **MCPs**, then **Add › Add MCP server**.
+2. For **Name**, enter `tinysa-screen`. For **Type**, choose **STDIO**.
+3. For **Command to launch**, enter the full path to `tinysa-screen`.
+4. Under **Arguments**, enter `mcp`. Click **Add argument** for each option, such as `--read-only`.
+5. Click **Save**, then the restart button beside **Servers**.
+
+Its tools work in Codex and Work chats. In plain Chat they didn't show up, and ChatGPT on the web doesn't read this
+local setup. The Codex command line and IDE extension read the same list, so they have it too.
+
+</details>
+
+<details>
+<summary><strong>Other AI apps</strong></summary>
+
+Other apps that support MCP servers, like Cursor and VS Code, take the same command and argument.
+`tinysa-screen mcp --print-config` prints them as JSON, for apps that keep an `mcpServers` list.
+
+</details>
 
 ### What the agent may do
 
@@ -232,14 +277,28 @@ You choose when you register it, with options after `mcp`:
 | `--allow-hold` | also hold the tinySA, so no other program changes it while the agent works |
 | `--save-to DIR` | save its screenshots and GIFs in DIR instead of `~/Pictures/tinySA Screen MCP` |
 
-For example, `claude mcp add tinysa-screen -s user -- tinysa-screen mcp --read-only`.
+For example, `claude mcp add tinysa-screen -s user -- tinysa-screen mcp --read-only`. In the ChatGPT desktop app, add
+each option as an argument of its own, after `mcp`.
 
 ### Things to ask
 
+- "Take a screenshot of the tinySA and tell me what you see."
+- "Which tinySA is connected, and what firmware is it running?"
+- "What are the five strongest signals right now?"
 - "Set the tinySA to 902–928 MHz and tell me the strongest signals over the next minute."
 - "Watch 433 MHz for five minutes and tell me if anything goes above −60 dBm."
+- "I'm about to press my key fob. Find the frequency it sends on."
+- "Hold the peaks for two minutes, then show me a picture with them labeled."
+- "Read 20 sweeps and tell me how much the noise floor moves."
 - "Record 30 seconds of the 2.4 GHz band as a GIF."
+- "Clear the peaks, then record 20 seconds with the caption 'Antenna B'."
+- "Start recording. Mark it each time I say 'now', and stop when I say 'done'."
 - "Make a GIF of the last two minutes."
+- "Close the menu that's open on the tinySA."
+- "Check the tinySA's battery voltage before we start."
+- "Hold the tinySA while you take a minute of readings, so nothing else changes it."
+
+The last two need `--allow-send` and `--allow-hold`.
 
 ### You come first
 

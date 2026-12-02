@@ -7,9 +7,16 @@ the window comes first, as with any program. The server never opens the analyzer
 
 ## Adding it
 
+The [README](../README.md#the-mcp-server) has the steps for Claude Code, Claude Desktop, Codex, the ChatGPT desktop
+app, and apps like Cursor and VS Code. From the command line:
+
 ```bash
-claude mcp add tinysa-screen -- tinysa-screen mcp
+claude mcp add tinysa-screen -s user -- tinysa-screen mcp
+codex mcp add tinysa-screen -- "$(command -v tinysa-screen)" mcp
 ```
+
+Codex, its IDE extension and the ChatGPT desktop app share one list of MCP servers, in `~/.codex/config.toml`. In the
+ChatGPT app, its tools work in Codex and Work chats. Claude Code and Codex can also add it themselves when asked.
 
 `tinysa-screen mcp --print-config` prints the same as JSON, for a client that's set up with a file. What the agent may
 do is the person's choice, made when adding it:

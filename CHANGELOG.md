@@ -27,6 +27,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - The server answers `resources/templates/list` with an empty list. Codex asked for it and logged an error.
 - Arguments that take a whole number refuse a fraction: `sweeps: 1.5` read one sweep, and `count: 1.5` was taken.
 
+### Documentation
+
+- The README's MCP section has steps for Claude Code, Claude Desktop, Codex and the ChatGPT desktop app, each in a
+  block that opens when clicked, and more things to ask. Codex and the ChatGPT app share one list of servers, and in
+  the ChatGPT app its tools work in Codex and Work chats. Claude Code and Codex can also add it themselves when asked.
+
 ### For contributors
 
 - A session's `peaks` request takes `above`, and `output` and `scale` for a picture of its own peaks.
