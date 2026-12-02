@@ -108,7 +108,7 @@ The same choices as the app's editor. The strip under the screen shows each of i
 | `--min-playing S` | Plays at least S seconds: slower than `--speed` if need be, never under 1×. |
 | `--no-peaks` | No peaks over the screen. With them (the default), they're held and labelled as the window holds them (Settings › Peak hold), and listed in the reply. |
 | `--peak-hold S` | Holds each level S seconds, so peaks fade. Without it a program's recording holds every peak until it's cleared. |
-| `--no-reset` | Leaves the tinySA's settings as they are. Without it, a recording (as screenshots, `peaks` and `trace`) first sets the tinySA up as recommended, only what differs (Settings › Recommended Setup; README: [The tinySA's setup](../README.md#the-tinysas-setup)), unless its session changed the analyzer's settings itself. Peaks and levels get Trace 1 live either way. |
+| `--no-reset` | Leaves the tinySA's settings as they are. Without it, a recording (as screenshots, `peaks` and `trace`) first sets the tinySA up as recommended, only what differs (Settings › Recommended Setup; guide: [The tinySA's setup](GUIDE.md#the-tinysas-setup)), unless its session changed the analyzer's settings itself. Peaks and levels get Trace 1 live either way. |
 | `--caption TEXT` | A line under the screen with these words. |
 | `--caption-purpose` | A line under the screen saying the session's purpose, changing where it changed. |
 | `--no-date`, `--no-time`, `--no-elapsed`, `--no-progress`, `--no-speed-label` | One part of the strip off: the date, the time, the elapsed time (0:10 / 2:30), the progress bar, the speed (20×). `--no-strip`: all of them, nothing under the screen. |
@@ -116,7 +116,7 @@ The same choices as the app's editor. The strip under the screen shows each of i
 ## Peaks
 
 `peaks` holds the live trace's peaks from the screen for N seconds (10 by default, at most 600) as the app's
-[peak hold](../README.md#peak-hold) does. The analyzer is asked nothing, so it works on fed pictures too. Up to
+[peak hold](GUIDE.md#peak-hold) does. The analyzer is asked nothing, so it works on fed pictures too. Up to
 `--count` peaks (5; at most 20), each at least 6 dB above its valleys and the noise. Their frequencies and levels come
 from the screen's labels, read by the Mac's text recognition. That's at once as a rule, but the first time after a
 macOS update it prepares itself for tinySA Screen first, which takes most of a minute. `peaks` waits up to 90 s for it,

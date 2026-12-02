@@ -11,6 +11,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   were 1×, Settings' number of peaks and the window's Peak hold time. Once you save or copy a GIF, the next one still
   starts with the choices you made.
 
+### Documentation
+
+- The README is shorter, with a picture for each part. A new section on the MCP server says what registering it means
+  and how to register it in Claude Code and Claude Desktop. Every menu, key and setting is in the new guide,
+  [docs/GUIDE.md](docs/GUIDE.md).
+
 ### For contributors
 
 - The debug showcase also pictures Edit Band List (`TINYSA_SCREEN_SHOWCASE_BANDS`) and drags the editor's start back
