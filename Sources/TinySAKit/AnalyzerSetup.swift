@@ -4,12 +4,13 @@ import Foundation
 /// follow it (and programs' `data 2` reads it). The rest is recommended, each item chosen in Settings: Trace 2 in Max
 /// Decay, Traces 3 and 4 off, the small waterfall, no MEASURE, no markers (but the analyzer's own markers as the Peaks
 /// menu's choice), sweeping (not paused, TRIGGER on AUTO), the spectrum analyzer (not the signal generator), levels in
-/// dBm. Read from the analyzer's console and its screen's left panel; put right with console commands, the waterfall
-/// with presses of DISPLAY › WATERFALL.
+/// dBm, the attenuation set by hand. Read from the analyzer's console and its screen's left panel; put right with
+/// console commands, the waterfall with presses of DISPLAY › WATERFALL.
 public enum AnalyzerSetup {
   /// What the recommended set-up covers.
   public enum Item: String, CaseIterable, Codable, Sendable {
     case trace1, trace2, trace3, trace4, waterfall, measure, markers, sweeping, analyzer, dBm, span, reference
+    case attenuation
 
     /// In Settings: what it sets, as the analyzer names it.
     public var title: String {
@@ -26,6 +27,7 @@ public enum AnalyzerSetup {
       case .dBm: return "Levels: dBm"
       case .span: return "Zero Span: Off"
       case .reference: return "Ref Level: Auto"
+      case .attenuation: return "Attenuation: Manual"
       }
     }
 
@@ -58,6 +60,9 @@ public enum AnalyzerSetup {
       case .reference:
         return "Sets the reference level to Auto, the tinySA's default (LEVEL › REF LEVEL › AUTO). A manual level can "
           + "push the trace off the graph."
+      case .attenuation:
+        return "Sets the attenuation by hand, to 0 dB when it's on AUTO (LEVEL › ATTENUATE › MANUAL). On AUTO the "
+          + "tinySA adds attenuation for a strong signal, so its noise and the whole trace jump up and back down."
       }
     }
 
@@ -78,10 +83,13 @@ public enum AnalyzerSetup {
     public var subtract = false
     /// The reference level set by hand (green in the panel; white when it's AUTO); nil when its colour can't be told.
     public var manualReference: Bool?
+    /// The attenuation set by hand (green in the panel; white on AUTO at 0 dB, red on AUTO above it); nil when its
+    /// colour can't be told.
+    public var manualAttenuation: Bool?
 
     public init(
       paused: Bool = false, armed: Bool = false, multiBand: Bool = false, measurement: String? = nil,
-      subtract: Bool = false, manualReference: Bool? = nil
+      subtract: Bool = false, manualReference: Bool? = nil, manualAttenuation: Bool? = nil
     ) {
       self.paused = paused
       self.armed = armed
@@ -89,6 +97,7 @@ public enum AnalyzerSetup {
       self.measurement = measurement
       self.subtract = subtract
       self.manualReference = manualReference
+      self.manualAttenuation = manualAttenuation
     }
   }
 
@@ -191,10 +200,36 @@ public enum AnalyzerSetup {
       let lines = LabelReader.lines(in: image, region: (0, 0, 31, 282), zoom: zoom)
       if var panel = panel(from: lines.map { ($0.top, $0.text) }) {
         panel.manualReference = manualReference(on: screen)
+        if let atten = lines.first(where: { word($0.text).hasPrefix("ATT") }) {
+          panel.manualAttenuation = manualAttenuation(on: screen, top: atten.top)
+        }
         return panel
       }
     }
     return nil
+  }
+
+  /// Whether "Atten:" and the value under it are drawn green, set by hand, or as AUTO draws them: white at 0 dB, red
+  /// above it (firmware v1.4-333's draw_cal_status). `top`: the row of "Atten:"'s top as read. Nil when the colour
+  /// can't be told.
+  static func manualAttenuation(on screen: Snapshot, top: Int) -> Bool? {
+    var green = 0
+    var auto = 0
+    // The label and its value, 8 rows apart: clear of the line above and of the one below ("Spur:", 24 rows down).
+    for y in max(0, top - 2)..<min(screen.height, top + 17) {
+      for x in 0..<30 {
+        let (r, g, b) = screen.rgb(x: x, y: y)
+        if g > 180, r < 120, b < 120 {
+          green += 1
+        } else if r > 180, g > 180, b > 180 {
+          auto += 1  // white
+        } else if r > 200, g < 170, b < 170, r - g > 60 {
+          auto += 1  // red, #FF8183 on the bench
+        }
+      }
+    }
+    guard green + auto >= 8 else { return nil }
+    return green > auto
   }
 
   /// Whether the reference level at the panel's top (and its unit under it) is drawn green, set by hand, or white, as
@@ -337,6 +372,10 @@ public enum AnalyzerSetup {
         if state.panel?.manualReference == true {
           found.append(Difference(item: item, now: "The reference level is set manually (REF LEVEL isn't AUTO)"))
         }
+      case .attenuation:
+        if state.panel?.manualAttenuation == false {
+          found.append(Difference(item: item, now: "The attenuation is on AUTO (LEVEL › ATTENUATE)"))
+        }
       }
     }
     return found
@@ -348,6 +387,8 @@ public enum AnalyzerSetup {
   /// `markers_reset` and `set_measurement`): both put back as they were wanted.
   /// SUBTRACT is undone by `trace 1 subtract 2`, a toggle (any second trace's): sent only with `toggles` (a panel
   /// just read), since on a SUBTRACT already off it would turn it on.
+  /// AUTO attenuation is turned off with `attenuate 1`, then `attenuate 0`: v1.4-333's `attenuate` acts only on a value
+  /// other than the one in use, so on AUTO at 0 dB `attenuate 0` alone leaves AUTO on.
   public static func commands(
     for differences: [Difference], state: State, ownMarkers: Bool = false, span lastSpan: SweepRange? = nil,
     toggles: Bool = true
@@ -368,6 +409,7 @@ public enum AnalyzerSetup {
     if items.contains(.sweeping) { commands.append("trigger auto") }  // un-pauses too, its holds kept
     if items.contains(.dBm) { commands.append("trace dBm") }
     if items.contains(.reference) { commands.append("trace reflevel auto") }
+    if items.contains(.attenuation) { commands += ["attenuate 1", "attenuate 0"] }
     if items.contains(.trace1), state.panel?.subtract == true, toggles { commands.append("trace 1 subtract 2") }
     let traces = Set((1...AnalyzerTraces.count).filter { items.contains(Item.allCases[$0 - 1]) })
     commands += AnalyzerTraces.setUp(from: state.traces, only: traces)
@@ -400,6 +442,9 @@ public enum AnalyzerSetup {
         state.unit = "dBm"
       case "trace" where words == ["trace", "reflevel", "auto"]:
         state.panel?.manualReference = false
+      case "attenuate" where words.count == 2:
+        // As the set-up's pair leaves it: by hand after `attenuate 1`, still after `attenuate 0`.
+        state.panel?.manualAttenuation = words[1] != "auto"
       case "measure" where words == ["measure", "off"]:
         state.panel?.measurement = nil
         state.markers = [1]  // MEASURE off sets marker 1 on (v1.4-333's markers_reset)
@@ -430,7 +475,7 @@ public enum AnalyzerSetup {
     let words = line.split(separator: " ").map { $0.lowercased() }
     switch words.first {
     // Alone, each prints its usage; `marker N` alone turns marker N on; `sweep A B` sets the span.
-    case "measure", "mode", "trigger", "output", "marker": return words.count > 1
+    case "measure", "mode", "trigger", "output", "marker", "attenuate": return words.count > 1
     case "sweep": return words.count > 2
     case "pause", "resume", "load", "recall", "restart": return true
     default: return false

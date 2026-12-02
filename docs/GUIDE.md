@@ -306,6 +306,7 @@ changing only what differs, and says what it changed. Settings › **Recommended
 | Levels | dBm | LEVEL › UNIT |
 | Zero span | Off: the last span tinySA Screen saw, or 0–800 MHz | FREQUENCY |
 | Ref level | Auto (set by hand, it can leave the trace above or below the graph) | LEVEL › REF LEVEL › AUTO |
+| Attenuation | Manual, 0 dB if it was on AUTO. On AUTO a strong signal lifts the noise and the whole trace until it goes | LEVEL › ATTENUATE › MANUAL |
 
 The first time the tinySA is found each launch, tinySA Screen compares it with the checked items and, if any differ,
 lists them and asks whether to set them up. **Don't ask again** stops the question (Settings › Recommended Setup ›

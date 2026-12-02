@@ -73,7 +73,8 @@ pass on anything that saves, tests or erases, or `resume` (tinySA Screen restart
 
 `screenshot`, `peaks`, `record`, `record_start` and `read_sweeps` set the tinySA up as recommended first, with
 `--read-only` too, only what differs (Settings › Recommended Setup in the app: Trace 2 in Max Decay, Traces 3 and 4 off, the small waterfall, no
-MEASURE, no markers, sweeping, the spectrum analyzer, dBm, a span, the reference level on AUTO), unless `reset` is
+MEASURE, no markers, sweeping, the spectrum analyzer, dBm, a span, the reference level on AUTO, the attenuation
+set by hand), unless `reset` is
 false; their reply's `setUp` says what was
 set. Peaks and sweeps get Trace 1 live either way: tinySA Screen's peaks and `data 2` read it. In a session, the setup
 is put right from what tinySA Screen knows, without reading the tinySA or pressing its waterfall mid-work.

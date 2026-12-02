@@ -32,8 +32,32 @@ final class AnalyzerSetupTests: XCTestCase {
     for (name, panel) in expected {
       var read = try XCTUnwrap(AnalyzerSetup.panel(on: try Fixture.screen(name)), name)
       read.manualReference = nil  // its own test below
+      read.manualAttenuation = nil  // and this one's
       XCTAssertEqual(read, panel, name)
     }
+  }
+
+  func testTheAttenuationsColourOnTheBenchScreens() throws {
+    // v1.4-333 draws "Atten:" and its value green when set by hand, white on AUTO at 0 dB and red on AUTO above it.
+    let expected: [(String, Bool)] = [
+      ("screen-915.png", true), ("screen-subtract.png", true), ("screen-measure-off.png", false),
+      ("screen-ref-manual.png", false), ("screen-zero-span-menu.png", false),
+      ("screen-measure-cp.png", false),  // a measurement's name above it: Atten 8 rows lower
+    ]
+    for (name, manual) in expected {
+      XCTAssertEqual(AnalyzerSetup.panel(on: try Fixture.screen(name))?.manualAttenuation, manual, name)
+    }
+
+    var state = AnalyzerSetup.State(traces: AnalyzerTraces.State(AnalyzerTraces.suggested), markers: [], paused: false)
+    state.panel = AnalyzerSetup.Panel(manualAttenuation: false)
+    let differences = AnalyzerSetup.differences(state, items: [.attenuation])
+    XCTAssertEqual(differences.map(\.now), ["The attenuation is on AUTO (LEVEL › ATTENUATE)"])
+    let commands = AnalyzerSetup.commands(for: differences, state: state)
+    XCTAssertEqual(commands, ["attenuate 1", "attenuate 0"], "on AUTO at 0 dB, attenuate 0 alone does nothing")
+    XCTAssertEqual(AnalyzerSetup.differences(AnalyzerSetup.assuming(state, after: commands), items: [.attenuation]), [])
+    XCTAssertEqual(AnalyzerSetup.differences(state, items: []), [], "unchecked: left on AUTO")
+    state.panel?.manualAttenuation = true
+    XCTAssertEqual(AnalyzerSetup.differences(state, items: [.attenuation]), [], "a level set by hand is left as it is")
   }
 
   func testTrace1SubtractAndAReferenceLevelSetByHandOnTheBenchScreens() throws {
@@ -179,7 +203,8 @@ final class AnalyzerSetupTests: XCTestCase {
           trace: "4: dBm 90.0 10.0", modes: ["OFF", "MAXD", "OFF", "TABLE"], marker: "1 449 22 5.60e+01\r\n2 10 9 -80.0",
           status: "Paused", sweep: "22 22 450")))
     state.unit = "dBmV"
-    state.panel = AnalyzerSetup.Panel(paused: true, measurement: "OIP3", subtract: true, manualReference: true)
+    state.panel = AnalyzerSetup.Panel(
+      paused: true, measurement: "OIP3", subtract: true, manualReference: true, manualAttenuation: false)
     state.waterfall = .small
     state.output = false
     let all = Set(AnalyzerSetup.Item.allCases)
@@ -223,6 +248,10 @@ final class AnalyzerSetupTests: XCTestCase {
     }
     XCTAssertEqual(SetupKeeper.following("trace 1 subtract 2", ours: true), .known)
     XCTAssertEqual(SetupKeeper.following("trace 1 subtract 2", ours: false), .readAgain)
+    XCTAssertEqual(SetupKeeper.following("attenuate 1", ours: true), .known)
+    XCTAssertEqual(SetupKeeper.following("attenuate 0", ours: false), .readAgain, "0 dB alone can leave AUTO on")
+    XCTAssertFalse(AnalyzerSetup.mayChange("attenuate"), "alone, it prints its usage and the level in use")
+    XCTAssertTrue(AnalyzerSetup.mayChange("attenuate auto"))
     XCTAssertEqual(SetupKeeper.following("trace 1 freeze off", ours: false), .known)
     XCTAssertEqual(SetupKeeper.following("marker 1 tracking", ours: false), .nothingKept)
     XCTAssertEqual(SetupKeeper.following("measure oip3", ours: false), .readAgain)

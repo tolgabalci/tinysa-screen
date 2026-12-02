@@ -4,6 +4,13 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ## 1.6.2 (unreleased)
 
+### In the window
+
+- **Attenuation: Manual** is in Settings › Recommended Setup, so Reset, the check at launch and programs' set-up turn
+  the tinySA's AUTO attenuation off, at 0 dB. On AUTO a strong signal makes the tinySA add attenuation, which lifts its
+  noise and the whole trace until the signal goes. Trace 2 and the waterfall jumped with it, and the peak hold caught
+  the raised noise as peaks.
+
 ### For AI agents
 
 - `read_sweeps` gives each sweep its own peaks, found in that sweep's levels. They were the peaks held since the call
@@ -32,6 +39,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - The README's MCP section has steps for Claude Code, Claude Desktop, Codex and the ChatGPT desktop app, each in a
   block that opens when clicked, and more things to ask. Codex and the ChatGPT app share one list of servers, and in
   the ChatGPT app its tools work in Codex and Work chats. Claude Code and Codex can also add it themselves when asked.
+
+### For programs and scripts
+
+- A set-up's `setUp` can list "Attenuation: Manual". tinySA Screen sends `attenuate 1`, then `attenuate 0`, since the
+  tinySA's `attenuate 0` leaves AUTO on while AUTO is at 0 dB. After a program's own `attenuate`, the setup is read
+  again.
 
 ### For contributors
 
