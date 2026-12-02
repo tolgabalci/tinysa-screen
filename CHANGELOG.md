@@ -2,7 +2,7 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## 1.6.2 (unreleased)
+## 1.6.2 (2026-12-02)
 
 ### In the window
 
