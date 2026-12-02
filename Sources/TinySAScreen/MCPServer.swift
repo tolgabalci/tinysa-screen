@@ -296,7 +296,9 @@ final class MCPServer: @unchecked Sendable {
       + "busy, held and keypad mean try again later, and usage means the arguments are wrong. Peaks have times. "
       + "read_sweeps gives each sweep's own peaks, and peaks holds them over its own seconds only. A recording starts "
       + "with the peaks tinySA Screen's window holds, so it can list peaks from before it began. Each peak's first "
-      + "and at say when it came, and clear_peaks just before a recording starts it with none."
+      + "and at say when it came, and clear_peaks just before a recording starts it with none. In any picture, the "
+      + "analyzer's own green trace, Trace 2 in Max Decay, can show signals from before the call, so green spikes "
+      + "without labels aren't missed peaks. status says the app's version and build."
     if limits.readOnly {
       text += " This server is read-only, with no set_span, escape, send or hold. Its screenshots, peaks, sweeps and "
         + "recordings still apply Settings › Recommended Setup first, changing only what differs, unless reset is "
@@ -378,7 +380,8 @@ final class MCPServer: @unchecked Sendable {
         name: "screenshot", title: "Screenshot",
         description: "The analyzer's screen now, as a PNG image with tinySA Screen's held peaks labelled unless peaks is "
           + "false. They're a running recording's, else the window's while its peak hold is on, so they can be older "
-          + "than the call. For peaks held over seconds of your own, use peaks with image.",
+          + "than the call. For peaks held over seconds of your own, use peaks with image. The analyzer's own green "
+          + "trace, Trace 2 in Max Decay, can also show older signals.",
         properties: ["peaks": Self.boolean("Labels the peaks (true by default)."),
                      "scale": Self.integer(
                        "1 for the screen's own size, 2 for twice it (the default).", minimum: R.scale.lowerBound,
@@ -403,7 +406,9 @@ final class MCPServer: @unchecked Sendable {
             "How many (5 by default, at most \(R.count.upperBound)).", minimum: R.count.lowerBound,
             maximum: R.count.upperBound),
           "above_dbm": Self.number("Only peaks at or above this level (dBm)."),
-          "image": Self.boolean("Also returns a picture of the screen with these peaks labelled, held over the same seconds."),
+          "image": Self.boolean(
+            "Also returns a picture of the screen with these peaks labelled, held over the same seconds. The analyzer's "
+              + "own green trace in it, Trace 2 in Max Decay, can still show signals from before the call."),
           "reset": Self.resetOption,
         ], readOnly: true),
       Tool(

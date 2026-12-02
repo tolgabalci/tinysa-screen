@@ -1379,10 +1379,10 @@ enum CommandLineTool {
     if reply.app == true {
       if reply.picture == true {
         lines.append(
-          "tinySA Screen \(reply.version ?? "") is open, showing \(reply.source ?? "a picture")"
+          "tinySA Screen \(reply.version ?? "")\(reply.build.map { " (build \($0))" } ?? "") is open, showing \(reply.source ?? "a picture")"
             + (reply.usb == true ? ", live over USB." : "."))
       } else {
-        lines.append("tinySA Screen \(reply.version ?? "") is open, with no picture. \(reply.note ?? "")")
+        lines.append("tinySA Screen \(reply.version ?? "")\(reply.build.map { " (build \($0))" } ?? "") is open, with no picture. \(reply.note ?? "")")
       }
       if let kept = reply.keptSeconds, kept > 0 {
         lines.append(

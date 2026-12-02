@@ -57,6 +57,13 @@ final class MCPServerTests: XCTestCase {
     XCTAssertTrue(tool("screenshot", in: all).description.contains("older than the call"), "the window's or a recording's")
     let instructions = MCPServer.instructions(all.limits)
     XCTAssertTrue(instructions.contains("Peaks have times") && instructions.contains("clear_peaks"), instructions)
+    // The analyzer's own green trace (Max Decay) in a picture isn't the call's peaks: an agent took its spikes for missed
+    // peaks.
+    let image = tool("peaks", in: all).properties["image"]?["description"] as? String ?? ""
+    XCTAssertTrue(image.contains("green trace") && image.contains("before the call"), image)
+    XCTAssertTrue(tool("screenshot", in: all).description.contains("green trace"))
+    XCTAssertTrue(instructions.contains("green spikes without labels aren't missed peaks"), instructions)
+    XCTAssertTrue(instructions.contains("status says the app's version and build"), instructions)
   }
 
   /// Read-only leaves out the tools that change the analyzer on purpose, and says the others still set it up first.

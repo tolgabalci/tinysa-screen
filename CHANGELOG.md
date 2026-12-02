@@ -18,6 +18,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   `clear_peaks` just before starts it with none. The server's instructions say how old each tool's peaks can be.
 - `screenshot` says its labels are a running recording's or the window's held peaks, so they can be older than the
   call.
+- The descriptions of `peaks` and `screenshot`, and the server's instructions, say the analyzer's own green trace, in
+  Max Decay, can show signals from before the call. An agent read its spikes as peaks the call had missed.
+- `status` says the app's build as well as its version, in its reply and its words, so an agent can tell which build
+  answers.
 - `--read-only` no longer says the analyzer won't change. Its tools still apply the Recommended Setup first unless
   `reset` is false.
 - The server answers `resources/templates/list` with an empty list. Codex asked for it and logged an error.

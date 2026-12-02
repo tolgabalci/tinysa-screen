@@ -2512,6 +2512,7 @@ public final class Automation: @unchecked Sendable {
     var reply = ControlReply(ok: true)
     reply.app = isApp
     reply.version = version
+    reply.build = build  // which build answers, for a program to tell
     reply.`protocol` = ControlReply.protocolVersion
     let instruments = DeviceFinder.instruments()
     reply.devices = instruments.map { "\($0.product) at \($0.path)" }

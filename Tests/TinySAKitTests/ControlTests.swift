@@ -460,6 +460,10 @@ final class ControlTests: XCTestCase {
     XCTAssertTrue(status.ok)
     XCTAssertEqual(status.app, false)
     XCTAssertEqual(status.version, "test")
+    XCTAssertNil(status.build, "none given")
+    // The build that answers, so a program (an MCP agent's status) can tell which one it talks to.
+    let built = Automation(session: Session(), isApp: false, version: "test", build: "324")
+    XCTAssertEqual(built.handle(ControlRequest(command: "status")).build, "324")
   }
 
   /// A span needs both ends, in order; and without the analyzer on USB, sweep says why.
