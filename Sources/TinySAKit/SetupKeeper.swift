@@ -136,9 +136,11 @@ public final class SetupKeeper: @unchecked Sendable {
     switch words.first {
     case "trace" where words.count == 4 && words[1] == "1" && words[2] == "subtract":
       return ours ? .known : .readAgain
-    // The set-up's own pair is followed. A program's `attenuate 0` alone can leave AUTO on, so it's read again.
+    // `attenuate auto` always leaves AUTO on, and the set-up's own pair is followed: a session's set-up doesn't read the
+    // analyzer, so it works from these. A program's `attenuate N` leaves AUTO on when AUTO is at N already, so it's read
+    // again.
     case "attenuate" where words.count == 2:
-      return ours ? .known : .readAgain
+      return ours || words[1] == "auto" ? .known : .readAgain
     case "trace" where words.count == 4 && Int(words[1]) != nil && ["view", "freeze"].contains(words[2]),
       "calc" where words.count == 3 && Int(words[1]) != nil,
       "marker" where words.count == 3 && ["on", "off"].contains(words[2]),

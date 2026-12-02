@@ -179,6 +179,18 @@ def run(folder: str) -> None:
     check('screenshot: a PNG with the reply, its file in the server\'s folder, its span',
           ok(shot) and 'image' in kinds(shot) and file.startswith(files) and os.path.exists(file)
           and (structured(shot).get('span') or {}).get('start') == 902_000_000, json.dumps(structured(shot))[:300])
+    # Another program turns the attenuation to AUTO: the session's next screenshot turns it off from what's known, as a
+    # session's set-up doesn't read the analyzer mid-work. (An agent's test of build 328 found it left on AUTO.)
+    other = subprocess.run([lc.binary, 'send', 'attenuate auto', '--name', 'another program', '--json'], env=env,
+                           capture_output=True, text=True, timeout=60)
+    after = s.call('screenshot')
+    check('screenshot after another program\'s attenuate auto: AUTO turned off, and setUp says so',
+          '"ok":true' in other.stdout.replace(' ', '') and ok(after)
+          and structured(after).get('setUp') == ['Attenuation: Manual'],
+          f'{other.stdout[-200:]} {json.dumps(structured(after))[:300]}')
+    settled = s.call('screenshot')
+    check('the screenshot after that: nothing more to set up', ok(settled) and not structured(settled).get('setUp'),
+          json.dumps(structured(settled))[:200])
     sweeps = s.call('read_sweeps', {'sweeps': 3})
     listed = structured(sweeps).get('sweeps') or []
     exact = all(sorted((p['frequency'], p['level']) for p in one.get('peaks', [])) == PEAKS for one in listed)

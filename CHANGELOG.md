@@ -43,8 +43,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 ### For programs and scripts
 
 - A set-up's `setUp` can list "Attenuation: Manual". tinySA Screen sends `attenuate 1`, then `attenuate 0`, since the
-  tinySA's `attenuate 0` leaves AUTO on while AUTO is at 0 dB. After a program's own `attenuate`, the setup is read
-  again.
+  tinySA's `attenuate 0` leaves AUTO on while AUTO is at 0 dB. After another program's `attenuate auto`, an agent's or
+  script's session turns AUTO off at its next set-up, though a session doesn't read the analyzer mid-work. After a
+  program's `attenuate` with a level, the setup is read again.
 
 ### For contributors
 

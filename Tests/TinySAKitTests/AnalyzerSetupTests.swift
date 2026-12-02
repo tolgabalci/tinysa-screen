@@ -37,6 +37,25 @@ final class AnalyzerSetupTests: XCTestCase {
     }
   }
 
+  /// Another program's `attenuate auto` while an agent's session works (an agent's test of build 328, which left AUTO on):
+  /// a session's set-up doesn't read the analyzer, so AUTO is followed from the command and put right from what's known.
+  func testAProgramsAttenuateAutoIsPutRightFromWhatsKnown() {
+    let keeper = SetupKeeper(session: Session())
+    var known = AnalyzerSetup.State(traces: AnalyzerTraces.State(AnalyzerTraces.suggested), markers: [], paused: false)
+    known.panel = AnalyzerSetup.Panel(manualAttenuation: true)
+    keeper.know(known, stale: false)
+    keeper.followed(["attenuate auto"])
+    XCTAssertEqual(keeper.state.panel?.manualAttenuation, false)
+    XCTAssertFalse(keeper.isStale, "followed, not left to a read")
+    let differences = AnalyzerSetup.differences(keeper.state, items: [.attenuation])
+    XCTAssertEqual(AnalyzerSetup.commands(for: differences, state: keeper.state), ["attenuate 1", "attenuate 0"])
+    keeper.followed(["attenuate 1", "attenuate 0"], ours: true)
+    XCTAssertEqual(keeper.state.panel?.manualAttenuation, true)
+    // A program's `attenuate 0` can leave AUTO on: read again before it's relied on.
+    keeper.followed(["attenuate 0"])
+    XCTAssertTrue(keeper.isStale)
+  }
+
   func testTheAttenuationsColourOnTheBenchScreens() throws {
     // v1.4-333 draws "Atten:" and its value green when set by hand, white on AUTO at 0 dB and red on AUTO above it.
     let expected: [(String, Bool)] = [
@@ -250,6 +269,7 @@ final class AnalyzerSetupTests: XCTestCase {
     XCTAssertEqual(SetupKeeper.following("trace 1 subtract 2", ours: false), .readAgain)
     XCTAssertEqual(SetupKeeper.following("attenuate 1", ours: true), .known)
     XCTAssertEqual(SetupKeeper.following("attenuate 0", ours: false), .readAgain, "0 dB alone can leave AUTO on")
+    XCTAssertEqual(SetupKeeper.following("attenuate auto", ours: false), .known, "AUTO whatever it was")
     XCTAssertFalse(AnalyzerSetup.mayChange("attenuate"), "alone, it prints its usage and the level in use")
     XCTAssertTrue(AnalyzerSetup.mayChange("attenuate auto"))
     XCTAssertEqual(SetupKeeper.following("trace 1 freeze off", ours: false), .known)
