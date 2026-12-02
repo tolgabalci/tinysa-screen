@@ -196,9 +196,33 @@ def run(folder: str) -> None:
     got = sorted((p['frequency'], p['level']) for p in structured(peaks).get('peaks') or [])
     check('peaks beside read_sweeps: from the reads, exact', ok(peaks) and structured(peaks).get('from') == 'data'
           and got == PEAKS, json.dumps(structured(peaks))[:300])
+    check('peaks beside read_sweeps: its text says the measured levels, not the screen',
+          'from the measured levels' in text(peaks) and 'read from the screen' not in text(peaks), text(peaks)[-200:])
     check('peaks beside read_sweeps: in its 4 s and a few more, progress told', peaks['took'] < 9
           and len(s.progress('p1')) >= 2, f'{peaks["took"]:.1f} s, {len(s.progress("p1"))} progress')
     check('read_sweeps beside peaks: 9 sweeps', len(structured(beside.get('sweeps', {})).get('sweeps') or []) == 9)
+    # With image, beside read_sweeps: one peak from the reads, the picture the app's (labelled with that one only);
+    # then a level none reaches. (The stand-in's screen is a fixed picture whose live trace is noise, at times with a
+    # menu over its labels: its peaks come from its levels.)
+    again: dict = {}
+    reader = threading.Thread(target=lambda: again.update(sweeps=s.call('read_sweeps', {'sweeps': 20})))
+    reader.start()
+    time.sleep(1.5)
+    pictured = s.call('peaks', {'seconds': 4, 'count': 1, 'image': True})
+    nothing = s.call('peaks', {'seconds': 3, 'above_dbm': 50, 'image': True})
+    reader.join(90)
+    picture = structured(pictured).get('file', '')
+    check('peaks with image beside read_sweeps: its one peak from the reads, the app\'s picture in the server\'s folder',
+          ok(pictured) and structured(pictured).get('from') == 'data' and len(structured(pictured).get('peaks') or []) == 1
+          and 'image' in kinds(pictured) and picture.startswith(files) and os.path.exists(picture),
+          json.dumps(structured(pictured))[:300])
+    check('peaks with none at or above the level: says so, not a quiet trace, and still a picture', ok(nothing)
+          and structured(nothing).get('from') == 'data' and structured(nothing).get('peaks') == []
+          and 'None at or above 50.0 dBm' in text(nothing) and 'within 6 dB' not in text(nothing)
+          and 'image' in kinds(nothing), json.dumps({'text': text(nothing), 'from': structured(nothing).get('from')}))
+    templates = s.request('resources/templates/list') or {}
+    check('resources/templates/list: an empty list', (templates.get('result') or {}).get('resourceTemplates') == [],
+          json.dumps(templates)[:200])
 
     record = s.call('record', {'seconds': 3, 'speed': 2}, progress='r1')
     gif = structured(record).get('file', '')
@@ -259,7 +283,9 @@ def run(folder: str) -> None:
 
     # 3. Read-only: nothing that changes the analyzer; reading as ever.
     ro = Server(env, '--read-only', '--save-to', files)
-    ro.initialize()
+    told = ro.initialize().get('instructions', '')
+    check('--read-only instructions: the setup still applied unless reset is false',
+          'no set_span, escape, send or hold' in told and 'unless reset is false' in told, told[-300:])
     names = set(ro.tools())
     check('--read-only: no set_span, escape, send or hold; read_sweeps still there',
           not names & {'set_span', 'escape', 'send', 'hold'} and 'read_sweeps' in names, str(sorted(names)))

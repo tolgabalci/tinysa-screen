@@ -2281,10 +2281,21 @@ public final class Automation: @unchecked Sendable {
   }
 
   /// The highest peaks of the live trace over some seconds (10 by default), held from the screen as the app's peak hold
-  /// does: without asking the analyzer anything, so it works on fed pictures too.
+  /// does: without asking the analyzer anything, so it works on fed pictures too. Only those at or above `above` when
+  /// given; with `output`, a picture of the screen labelled with them (`finish`).
   private func peaks(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
     let seconds = request.seconds ?? 10
     guard seconds >= 1, seconds <= 600 else { return .failure("seconds: 1 to 600", code: .usage) }
+    // The picture's path checked before the seconds go by.
+    let picture: URL?
+    if request.output == nil {
+      picture = nil
+    } else {
+      switch Self.output(request.output) {
+      case .success(let url): picture = url
+      case .failure(let message): return message
+      }
+    }
     if let failure = waitForPicture(cancelled: cancelled) { return failure }
     guard session.status.instrument != .nanoVNA else { return .failure("Peaks work only with a tinySA.", code: .unsupported) }
     let asked = Date()
@@ -2336,7 +2347,9 @@ public final class Automation: @unchecked Sendable {
         var reply = Self.peaks(from: read, span: span, points: points, count: hold.peakCount, seconds: seconds,
           source: session.status.source)
         reply.unread = 0
-        return reply
+        // A picture's peaks are the screen's, held over the same seconds: their labels read first.
+        let held = picture == nil ? nil : hold.labelsRead(by: Date().addingTimeInterval(Self.labelsWait), cancelled: cancelled).state
+        return finish(reply, picture: picture, held: held, request: request)
       }
     }
     // The labels are read in the background as the frames come: a read still under way is waited for (the first one
@@ -2358,7 +2371,7 @@ public final class Automation: @unchecked Sendable {
           : "Couldn't read the screen's labels, so frequencies and levels are unknown. A menu may be covering them."
       ]
       reply.labels = stillReading ? "reading" : "unreadable"  // no peaks given: unknown, not none
-      return reply
+      return finish(reply, picture: picture, held: state, request: request)
     }
     // Every sweep read, the span from the screen's labels (none read back): the peaks from the reads all the same.
     if everySweep, let points = read.points {
@@ -2367,7 +2380,7 @@ public final class Automation: @unchecked Sendable {
         count: hold.peakCount, seconds: seconds, source: session.status.source)
       fromData.labels = "read"
       fromData.unread = 0
-      return fromData
+      return finish(fromData, picture: picture, held: state, request: request)
     }
     reply.labels = "read"
     reply.from = "screen"
@@ -2392,7 +2405,72 @@ public final class Automation: @unchecked Sendable {
       guard let frequency = peak.frequency, let level = peak.level else { return nil }
       return PeakReading(frequency: frequency, level: (level * 10).rounded() / 10)
     }
+    return finish(reply, picture: picture, held: state, request: request)
+  }
+
+  /// A `peaks` reply as it goes: only its peaks at or above `above`, and with a picture asked for, the screen now with
+  /// the request's own hold (`held`, over its seconds) and exactly the reply's peaks labelled (`picturePeaks`). Never
+  /// the window's hold or a recording's, which go back further than the request.
+  private func finish(_ reply: ControlReply, picture: URL?, held: PeakHold.State?, request: ControlRequest) -> ControlReply {
+    var reply = reply
+    if let above = request.above { reply.peaks = reply.peaks?.filter { $0.level >= above } }
+    guard let picture else { return reply }
+    guard let (snapshot, time) = session.recorder.latestSnapshot() else {
+      reply.notes = (reply.notes ?? []) + ["No picture of the screen to label."]
+      return reply
+    }
+    var options = GIFOptions(scale: request.scale == 2 ? 2 : 1, showsDate: false, showsTime: false)  // as a screenshot's
+    options.peaks = peakSettings().look
+    let labelled = held.map { Self.picturePeaks($0, for: reply.peaks ?? []) }
+    let still = GIF.still(snapshot, caption: Caption(clock: time), options: options, peaks: labelled)
+    guard let png = still.png() else {
+      reply.notes = (reply.notes ?? []) + ["Couldn't make the picture."]
+      return reply
+    }
+    do {
+      try png.write(to: picture, options: .atomic)
+    } catch {
+      reply.notes = (reply.notes ?? []) + ["Couldn't write \(picture.path). \(error.localizedDescription)"]
+      return reply
+    }
+    reply.file = picture.path
     return reply
+  }
+
+  /// The peaks a `peaks` picture labels: exactly those its reply gives, with the reply's numbers, from the measured
+  /// levels or the screen alike, so the picture never shows a peak the reply doesn't. Each goes on the hold's line at
+  /// its frequency, at the line's highest point within two columns, where the screen draws the peak. Without the
+  /// screen's labels read there's nowhere to put them: the line alone.
+  static func picturePeaks(_ state: PeakHold.State, for returned: [PeakReading]) -> PeakHold.State {
+    var state = state
+    let graph = state.graph
+    guard let scale = state.scale, scale.stop > scale.start, graph.right - graph.left > 1 else {
+      state.peaks = []
+      return state
+    }
+    let columns = graph.right - graph.left - 1
+    state.peaks = returned.enumerated().compactMap { rank, reading in
+      let across = Double(reading.frequency - scale.start) / Double(scale.stop - scale.start) * Double(columns)
+      let center = graph.left + Int(across.rounded())
+      guard center >= graph.left, center < graph.right else { return nil }
+      var top: (column: Int, row: Int)?
+      for column in max(graph.left, center - 2)...min(graph.right - 1, center + 2) {
+        let i = column - graph.left
+        guard i < state.rows.count, let row = state.rows[i] else { continue }
+        if let found = top, found.row <= row { continue }
+        top = (column, row)
+      }
+      let column = top?.column ?? center
+      let level = Int(((reading.level - scale.level0) / scale.perRow).rounded())
+      let row = top?.row ?? min(max(level, graph.top), graph.bottom)
+      let i = column - graph.left
+      var peak = PeakHold.Peak(column: column, row: row, time: i < state.times.count ? state.times[i] : nil)
+      peak.number = rank + 1
+      peak.frequency = reading.frequency
+      peak.level = reading.level
+      return peak
+    }
+    return state
   }
 
   /// A `peaks` reply from the levels programs read over its seconds, every sweep: the peaks held at the end, highest

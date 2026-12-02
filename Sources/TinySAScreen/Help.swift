@@ -19,7 +19,7 @@ enum Help {
     "--until-stopped": "--until-stopped     record until Control-C or the end of the input, as without --seconds",
     "--output": "-o, --output FILE   where to save it, replacing an existing file (- for the standard output)\n                    Without it, the file goes to the Save-to folder, named for the date and time",
     "--dry-run": "--dry-run           check the request and show it without sending it",
-    "--read-only": "--read-only         leave out the tools that change the analyzer: set_span, escape, send and hold",
+    "--read-only": "--read-only         leave out set_span, escape, send and hold\n                    The other tools still apply the Recommended Setup first unless the agent says reset false",
     "--allow-send": "--allow-send        allow send, for console commands from a list of safe ones (docs/MCP.md)",
     "--allow-hold": "--allow-hold        allow hold, so the agent can hold the analyzer\n                    It ends after 10 minutes without a tool call, or when the person asks for it back",
     "--save-to": "--save-to DIR       the folder for its files, each with a new name (default: ~/Pictures/tinySA Screen MCP)",

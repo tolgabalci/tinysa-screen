@@ -7,7 +7,7 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   public var command: String
   /// How long to record; for capture, how many of the kept seconds (all of them when nil).
   public var seconds: Double?
-  /// Where to write the GIF or PNG: an absolute path.
+  /// Where to write the GIF or PNG: an absolute path. For peaks, a picture of the screen labelled with its own peaks.
   public var output: String?
   /// GIF pixels to each pixel of the screen: 1 or 2 (the default).
   public var scale: Int?
@@ -23,6 +23,8 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   public var restore: Bool?
   /// For peaks: how many of the highest (5 by default, at most 20).
   public var count: Int?
+  /// For peaks: only those at or above this level, in dBm, in the reply and in its picture.
+  public var above: Double?
   /// For send: the analyzer's console commands, one a line, sent in order (`AnalyzerConsole`).
   public var lines: [String]?
   /// For picture: a picture every so many sweeps a program runs, or every so many seconds (0 and 0: never), while
@@ -120,7 +122,7 @@ extension ControlRequest {
     "capture": strip.union(["seconds"]),
     "screenshot": ["output", "scale", "peaks", "reset"],
     "sweep": ["start", "stop"],
-    "peaks": ["seconds", "count", "follow", "events", "peakHold", "reset"],
+    "peaks": ["seconds", "count", "above", "output", "scale", "follow", "events", "peakHold", "reset"],
     "send": ["lines", "keepGoing"],
     "escape": [],
     "picture": ["sweeps", "every", "live"],
@@ -260,6 +262,8 @@ extension ControlRequest {
     if (start == nil) != (stop == nil) { return (start == nil ? "start" : "stop", "a span needs both a start and a stop") }
     if let start, let stop, !(start >= 0 && start < stop) { return ("start", "the span's start must be below its stop") }
     if events == true, follow == nil { return ("events", "goes with follow") }
+    if command == "peaks", follow != nil, output != nil { return ("output", "a picture goes with peaks over seconds, not followed") }
+    if command == "peaks", scale != nil, output == nil { return ("scale", "goes with output, the peaks' picture") }
     return nil
   }
 
@@ -1172,6 +1176,11 @@ public struct PeakReading: Codable, Equatable, Sendable {
 public struct Resolution: Codable, Equatable, Sendable {
   public var hertz: Int64
   public var decibels: Double
+
+  public init(hertz: Int64, decibels: Double) {
+    self.hertz = hertz
+    self.decibels = decibels
+  }
 }
 
 /// A connection's writing end in the app: lines, the spaces that say it's still at a request, and the space that tells

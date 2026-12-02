@@ -163,6 +163,8 @@ final class MCPServer: @unchecked Sendable {
   // MARK: Messages
 
   private let output = NSLock()
+  /// Where the messages go: standard output, or a test's own list.
+  var sink: (Data) -> Void = { FileHandle.standardOutput.write($0) }
 
   func write(_ message: [String: Any]) {
     var message = message
@@ -174,7 +176,7 @@ final class MCPServer: @unchecked Sendable {
     }
     guard let data = try? JSONSerialization.data(withJSONObject: message, options: [.withoutEscapingSlashes]) else { return }
     output.lock()
-    FileHandle.standardOutput.write(data + Data("\n".utf8))
+    sink(data + Data("\n".utf8))
     output.unlock()
   }
 
@@ -255,6 +257,8 @@ final class MCPServer: @unchecked Sendable {
       guard let id else { return }
       let uri = params["uri"] as? String ?? ""
       Thread { [self] in readResource(uri, id: id) }.start()
+    case "resources/templates/list":  // asked by clients that see resources; it has none
+      reply(id ?? NSNull(), ["resourceTemplates": [Any]()])
     default:
       if let id { fail(id, -32601, "No such method: \(method)") }
     }
@@ -289,9 +293,14 @@ final class MCPServer: @unchecked Sendable {
       + "wait or fail with held. They can also ask for it back, and then you let go. Read the screen with screenshot "
       + "and peaks, the span with get_span, and every sweep's levels with read_sweeps. Record GIFs with record, or "
       + "with record_start and record_stop. capture_last saves the seconds the app kept. Each failure has a code: "
-      + "busy, held and keypad mean try again later, and usage means the arguments are wrong."
+      + "busy, held and keypad mean try again later, and usage means the arguments are wrong. Peaks have times. "
+      + "read_sweeps gives each sweep's own peaks, and peaks holds them over its own seconds only. A recording starts "
+      + "with the peaks tinySA Screen's window holds, so it can list peaks from before it began. Each peak's first "
+      + "and at say when it came, and clear_peaks just before a recording starts it with none."
     if limits.readOnly {
-      text += " This server is read-only, with no tools that change the analyzer (no set_span, escape, send or hold)."
+      text += " This server is read-only, with no set_span, escape, send or hold. Its screenshots, peaks, sweeps and "
+        + "recordings still apply Settings › Recommended Setup first, changing only what differs, unless reset is "
+        + "false. Peaks and sweeps make Trace 1 live either way."
     }
     if !limits.allowSend { text += " Console commands (send) are off." }
     if !limits.allowHold { text += " Holding the analyzer (hold) is off." }
@@ -381,9 +390,9 @@ final class MCPServer: @unchecked Sendable {
       Tool(
         name: "peaks", title: "Peaks",
         description: "The highest peaks of the live trace held over some seconds, each with its frequency (Hz) and "
-          + "level (dBm), and how finely they're resolved. They come from the measured levels (from: data) when a "
-          + "program reads every sweep meanwhile, and otherwise from the screen (from: screen). When some sweeps "
-          + "weren't read, unread says how many.",
+          + "level (dBm), and how finely they're resolved. Only these seconds count, never peaks held before the "
+          + "call. They come from the measured levels (from: data) when a program reads every sweep meanwhile, and "
+          + "otherwise from the screen (from: screen). When some sweeps weren't read, unread says how many.",
         properties: [
           "seconds": Self.number(
             "How long to hold them (10 by default, up to \(Int(R.peaksSeconds.upperBound))).",
@@ -392,19 +401,22 @@ final class MCPServer: @unchecked Sendable {
             "How many (5 by default, at most \(R.count.upperBound)).", minimum: R.count.lowerBound,
             maximum: R.count.upperBound),
           "above_dbm": Self.number("Only peaks at or above this level (dBm)."),
-          "image": Self.boolean("Also returns a screenshot with the peaks labelled."),
+          "image": Self.boolean("Also returns a picture of the screen with these peaks labelled, held over the same seconds."),
           "reset": Self.resetOption,
         ], readOnly: true),
       Tool(
         name: "record", title: "Record a GIF",
         description: "Records the analyzer's screen as a GIF in the server's folder. Returns the file, a still of the "
-          + "last frame and every peak it held, and reports progress while recording.",
+          + "last frame and every peak it held, and reports progress while recording. While tinySA Screen's window "
+          + "holds peaks, the recording starts with them, so its list can have peaks from before it began. Each "
+          + "peak's first and at say when it came. Call clear_peaks just before to start with none.",
         properties: Self.gifOptions.merging([
           "seconds": Self.number("How long to record, in seconds (at least 1).", minimum: 1)
         ]) { a, _ in a }, required: ["seconds"]),
       Tool(
         name: "record_start", title: "Start recording",
-        description: "Starts recording a GIF until record_stop. Returns its id and file.",
+        description: "Starts recording a GIF until record_stop. Returns its id and file. Like record, it starts with "
+          + "the peaks tinySA Screen's window holds, unless clear_peaks comes just before.",
         properties: Self.gifOptions.merging(["id": Self.string("A name for the recording. One is made up if not given.")]) {
           a, _ in a
         }),
@@ -428,7 +440,7 @@ final class MCPServer: @unchecked Sendable {
       Tool(
         name: "clear_peaks", title: "Clear the peaks",
         description: "Clears the session's held peaks now, including its recordings' peaks or one recording's by id, "
-          + "and starts holding them again.",
+          + "and starts holding them again. The session's next recording then starts with no peaks, not the window's.",
         properties: ["id": Self.string("Clears only this recording's peaks.")]),
       Tool(
         name: "set_purpose", title: "Set the purpose",
@@ -437,7 +449,8 @@ final class MCPServer: @unchecked Sendable {
       Tool(
         name: "read_sweeps", title: "Read sweeps",
         description: "Reads each sweep's levels (data 2, the live trace) between sweeps. Returns when each sweep "
-          + "began and ended, its highest level, its peaks from the measured levels, and the levels when asked.",
+          + "began and ended, its highest level, up to 5 peaks found in that sweep's own levels, and the levels when "
+          + "asked. Nothing is held from one sweep to the next. For peaks held over time, use peaks.",
         properties: [
           "sweeps": Self.integer("How many (1 to 20, 1 by default).", minimum: 1, maximum: 20),
           "reset": Self.resetOption,
@@ -670,21 +683,32 @@ final class MCPServer: @unchecked Sendable {
       return result(reply, text: CommandLineTool.describe(reply, command: "sweep"))
     case "peaks":
       let seconds = number("seconds") ?? 10
+      let above = number("above_dbm")
       var request = ControlRequest(command: "peaks", seconds: seconds)
       request.count = int("count") ?? 5
       request.reset = bool("reset")
-      var reply = withProgress(progress, total: seconds, every: 1) { ask(request, cancelled: cancelled) }
-      guard reply.ok else { return failed(reply) }
-      if let above = number("above_dbm") { reply.peaks = reply.peaks?.filter { $0.level >= above } }
-      var images: [URL] = []
-      if bool("image") == true {
-        let file = newFile("peaks", "png")
-        var shot = ControlRequest(command: "screenshot", output: file.path, scale: 2)
-        shot.peaks = true
-        shot.reset = bool("reset")
-        if ask(shot, cancelled: cancelled).ok { images.append(file) }
+      request.above = above
+      // The picture is the app's: the screen labelled with these peaks, held over the same seconds, not a screenshot
+      // with the window's hold.
+      let picture = bool("image") == true ? newFile("peaks", "png") : nil
+      if let picture {
+        request.output = picture.path
+        request.scale = 2
       }
-      return result(reply, text: CommandLineTool.describe(reply, command: "peaks"), images: images)
+      var reply = withProgress(progress, total: seconds, every: 1) { ask(request, cancelled: cancelled) }
+      if !reply.ok, reply.code == ControlReply.Code.usage.rawValue, reply.error?.contains("doesn't go with peaks") == true {
+        // An app from before 1.6.2, still open after an update, takes neither: asked again without them (it refuses
+        // before its seconds start), with no picture.
+        request.above = nil
+        request.output = nil
+        request.scale = nil
+        reply = withProgress(progress, total: seconds, every: 1) { ask(request, cancelled: cancelled) }
+      }
+      guard reply.ok else { return failed(reply) }
+      if let above { reply.peaks = reply.peaks?.filter { $0.level >= above } }  // as the app does
+      let images = [picture].compactMap { $0 }.filter { FileManager.default.fileExists(atPath: $0.path) }
+      let text = CommandLineTool.describe(reply, command: "peaks", only: above.map { "at or above \($0) dBm" })
+      return result(reply, text: text, images: images)
     case "record":
       let seconds = number("seconds") ?? 10
       lock.locked { recordingUntil = max(recordingUntil, Date().addingTimeInterval(seconds + 120)) }
@@ -773,7 +797,6 @@ final class MCPServer: @unchecked Sendable {
       let count = int("sweeps") ?? 1
       var request = ControlRequest(command: "trace")
       request.sweeps = count
-      request.peaks = true
       request.reset = bool("reset")
       let ref = "mcp-\(UUID().uuidString.prefix(8))"
       request.ref = ref
@@ -805,13 +828,15 @@ final class MCPServer: @unchecked Sendable {
       let span = sweeps.last?.sweep
       let listed: [[String: Any]] = sweeps.map { sweep in
         var one: [String: Any] = ["n": sweep.n ?? 0, "t0": sweep.t0 ?? 0, "t1": sweep.t1 ?? 0]
+        let own = sweep.sweep ?? span
         if let values = sweep.levels, let top = values.indices.max(by: { values[$0] < values[$1] }) {
           var max: [String: Any] = ["level": values[top]]
-          if let frequency = Self.frequency(of: top, in: span, points: values.count) { max["frequency"] = frequency }
+          if let frequency = Self.frequency(of: top, in: own, points: values.count) { max["frequency"] = frequency }
           one["max"] = max
           if levels { one["levels"] = values }
         }
-        one["peaks"] = (sweep.peaks ?? []).map { ["frequency": $0.frequency, "level": $0.level] }
+        // The sweep's own peaks, never held from the sweeps before (the app's stream holds them: not asked for here).
+        one["peaks"] = sweep.levels.map { Self.peaks(in: $0, span: own) } ?? []
         return one
       }
       var structured: [String: Any] = ["sweeps": listed, "missed": ended?.missed ?? 0, "from": "data"]
@@ -845,6 +870,16 @@ final class MCPServer: @unchecked Sendable {
     structured.merge(fields) { _, new in new }
     result["structuredContent"] = structured
     return result
+  }
+
+  /// A sweep's own peaks, highest first, at most `count`: found in its levels by the screen's rules (`LevelHold.peaks`),
+  /// each with its level to 0.01 dB, as the analyzer gives it, and its frequency when the span is known.
+  static func peaks(in levels: [Double], span: SweepRange?, count: Int = 5) -> [[String: Any]] {
+    LevelHold.peaks(in: levels, count: count).map { point in
+      var peak: [String: Any] = ["level": (levels[point] * 100).rounded() / 100]
+      if let frequency = frequency(of: point, in: span, points: levels.count) { peak["frequency"] = frequency }
+      return peak
+    }
   }
 
   static func frequency(of point: Int, in span: SweepRange?, points: Int) -> Int64? {

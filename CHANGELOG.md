@@ -2,6 +2,29 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.6.2 (unreleased)
+
+### For AI agents
+
+- `read_sweeps` gives each sweep its own peaks, found in that sweep's levels. They were the peaks held since the call
+  began, so a strong burst stayed in every later sweep.
+- `peaks` with `image` returns a picture labelled with exactly the peaks it returned. It was a screenshot labelled with
+  the window's held peaks, older ones and ones the call left out too.
+- The words with `peaks` say the numbers came from the measured levels when they did. They said "read from the screen"
+  either way.
+- With `above_dbm`, or the command line's `--above`, an empty list says no peak reached that level. It said the trace
+  stayed within 6 dB of its noise.
+- `record`, `record_start` and `clear_peaks` say that a recording starts with the peaks the window holds, and that
+  `clear_peaks` just before starts it with none. The server's instructions say how old each tool's peaks can be.
+- `--read-only` no longer says the analyzer won't change. Its tools still apply the Recommended Setup first unless
+  `reset` is false.
+- The server answers `resources/templates/list` with an empty list. Codex asked for it and logged an error.
+
+### For contributors
+
+- A session's `peaks` request takes `above`, and `output` and `scale` for a picture of its own peaks.
+- `scripts/mcp-check.py` checks each of these against the stand-in analyzer.
+
 ## 1.6.1 (2026-12-01)
 
 ### In the window

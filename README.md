@@ -227,7 +227,7 @@ You choose when you register it, with options after `mcp`:
 | Option | The agent may |
 | --- | --- |
 | (none) | look at the screen, read peaks and sweeps, take screenshots, record GIFs, set the span and close menus on the tinySA |
-| `--read-only` | look and record only, with no `set_span`, `escape`, `send` or `hold` |
+| `--read-only` | look and record only, with no `set_span`, `escape`, `send` or `hold`. Its tools still apply the Recommended Setup first unless told not to |
 | `--allow-send` | also send the tinySA's console commands, from a list of safe ones |
 | `--allow-hold` | also hold the tinySA, so no other program changes it while the agent works |
 | `--save-to DIR` | save its screenshots and GIFs in DIR instead of `~/Pictures/tinySA Screen MCP` |

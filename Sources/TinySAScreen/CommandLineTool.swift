@@ -371,6 +371,7 @@ enum CommandLineTool {
     if command == "trace" { return traceSweeps(request, csv: csv) }
     var reply = carryOut(request)
     if opened { reply.opened = true }
+    var filtered: String?
     if command == "peaks", above != nil || range != nil {
       reply.peaks = reply.peaks?.filter { peak in
         (above.map { peak.level >= $0 } ?? true) && (range?.contains(peak.frequency) ?? true)
@@ -379,6 +380,7 @@ enum CommandLineTool {
         String(format: "from %.3f to %.3f MHz", Double($0.lowerBound) / 1e6, Double($0.upperBound) / 1e6)
       }].compactMap { $0 }.joined(separator: ", ")
       reply.notes = (reply.notes ?? []) + ["Only the peaks \(only)."]
+      filtered = only
     }
     if toStandardOutput { return deliverFile(reply, command: command) }
     if command == "version" {
@@ -388,7 +390,7 @@ enum CommandLineTool {
     if json {
       print(reply.line())
     } else if reply.ok {
-      print(describe(reply, command: request.command))
+      print(describe(reply, command: request.command, only: filtered))
     } else {
       if request.command == "send", let replies = reply.replies, !replies.isEmpty {
         print(describe(reply, command: "send"))  // the ones before the refusal
@@ -1274,7 +1276,9 @@ enum CommandLineTool {
     return reply
   }
 
-  static func describe(_ reply: ControlReply, command: String) -> String {
+  /// A reply in words. `only`: for peaks filtered after the reply came ("at or above -70.0 dBm"), so an empty list says
+  /// none passed the filter rather than none were found.
+  static func describe(_ reply: ControlReply, command: String, only: String? = nil) -> String {
     var lines: [String] = []
     switch command {
     case "status":
@@ -1296,12 +1300,16 @@ enum CommandLineTool {
           reply.labels == "unreadable"
             ? "Unknown, because the screen's labels can't be read now. A menu may be covering them."
             : "Unknown, because the screen's labels are still being read.")
+      } else if reply.peaks?.isEmpty == true, let only {
+        lines.append("None \(only).")
       } else if reply.peaks?.isEmpty == true, reply.resolution != nil {
         lines.append("None. The trace stayed within 6 dB of its noise.")
       }
       if let resolution = reply.resolution {
         lines.append(
-          "Resolution: \(Frequency.format(resolution.hertz)) and \(resolution.decibels) dB per pixel, read from the screen.")
+          reply.from == "data"
+            ? "Resolution: \(Frequency.format(resolution.hertz)) a point and \(resolution.decibels) dB, from the measured levels."
+            : "Resolution: \(Frequency.format(resolution.hertz)) and \(resolution.decibels) dB per pixel, read from the screen.")
       }
     case "sweep":
       if let now = reply.sweep {

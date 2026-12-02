@@ -143,4 +143,34 @@ final class CommandLineTests: XCTestCase {
     XCTAssertEqual(run("on-end", "marker", "1", "off"), 2)
     XCTAssertEqual(run("on-end", "marker 1 off", "menu"), 0)
   }
+
+  /// The peaks in words say where their numbers came from: a point of the sweep for the measured levels, a pixel only
+  /// for the screen.
+  func testThePeaksTextSaysWhereTheNumbersCameFrom() {
+    var reply = ControlReply(ok: true)
+    reply.seconds = 12
+    reply.peaks = [PeakReading(frequency: 903_795_100, level: -7.59)]
+    reply.from = "data"
+    reply.resolution = Resolution(hertz: 57_906, decibels: 0.01)
+    let data = CommandLineTool.describe(reply, command: "peaks")
+    XCTAssertTrue(data.contains("a point and 0.01 dB, from the measured levels"), data)
+    XCTAssertFalse(data.contains("read from the screen"), data)
+    reply.from = "screen"
+    reply.resolution = Resolution(hertz: 57_906, decibels: 0.42)
+    let screen = CommandLineTool.describe(reply, command: "peaks")
+    XCTAssertTrue(screen.contains("per pixel, read from the screen"), screen)
+  }
+
+  /// No peaks at or above a level isn't a quiet trace: with a filter, the empty list says only that none passed it.
+  func testNoPeaksAboveALevelIsntAQuietTrace() {
+    var reply = ControlReply(ok: true)
+    reply.seconds = 8
+    reply.peaks = []
+    reply.from = "screen"
+    reply.resolution = Resolution(hertz: 57_906, decibels: 0.42)
+    let filtered = CommandLineTool.describe(reply, command: "peaks", only: "at or above -60.0 dBm")
+    XCTAssertTrue(filtered.contains("None at or above -60.0 dBm."), filtered)
+    XCTAssertFalse(filtered.contains("within 6 dB"), filtered)
+    XCTAssertTrue(CommandLineTool.describe(reply, command: "peaks").contains("stayed within 6 dB of its noise"))
+  }
 }

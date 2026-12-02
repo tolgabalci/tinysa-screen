@@ -42,6 +42,56 @@ final class MCPServerTests: XCTestCase {
     XCTAssertTrue(peaks.contains("unread"), peaks)
   }
 
+  /// How old a tool's peaks can be is in its description and the server's instructions: a sweep's are its own, peaks'
+  /// are held over its own seconds, and a recording starts with the window's unless clear_peaks comes just before.
+  func testTheDescriptionsSayHowOldThePeaksCanBe() {
+    let all = server()
+    XCTAssertTrue(tool("read_sweeps", in: all).description.contains("Nothing is held from one sweep to the next"))
+    XCTAssertTrue(tool("peaks", in: all).description.contains("never peaks held before the call"))
+    XCTAssertTrue((tool("peaks", in: all).properties["image"]?["description"] as? String ?? "").contains("these peaks"))
+    for name in ["record", "record_start"] {
+      let description = tool(name, in: all).description
+      XCTAssertTrue(description.contains("window") && description.contains("clear_peaks"), "\(name): \(description)")
+    }
+    XCTAssertTrue(tool("clear_peaks", in: all).description.contains("next recording"))
+    let instructions = MCPServer.instructions(all.limits)
+    XCTAssertTrue(instructions.contains("Peaks have times") && instructions.contains("clear_peaks"), instructions)
+  }
+
+  /// Read-only leaves out the tools that change the analyzer on purpose, and says the others still set it up first.
+  func testTheReadOnlyInstructionsSayTheSetupStillApplies() {
+    let readOnly = MCPServer.instructions(server { $0.readOnly = true }.limits)
+    XCTAssertTrue(readOnly.contains("no set_span, escape, send or hold"), readOnly)
+    XCTAssertTrue(readOnly.contains("Recommended Setup") && readOnly.contains("unless reset is false"), readOnly)
+    XCTAssertFalse(readOnly.contains("no tools that change the analyzer"), "the setup still changes it")
+  }
+
+  /// A sweep's peaks are found in its own levels: a burst in one sweep isn't in the next sweep's.
+  func testEachSweepsPeaksAreItsOwn() {
+    let span = SweepRange(start: 902_000_000, stop: 928_000_000, points: 450)
+    var quiet = Array(repeating: -80.0, count: 450)
+    quiet[100] = -60
+    var burst = quiet
+    burst[30] = -7.59375
+    XCTAssertEqual(MCPServer.peaks(in: burst, span: span).compactMap { $0["level"] as? Double }, [-7.59, -60])
+    let after = MCPServer.peaks(in: quiet, span: span)
+    XCTAssertEqual(after.compactMap { $0["level"] as? Double }, [-60], "the burst isn't held into the next sweep")
+    XCTAssertEqual(after.first?["frequency"] as? Int64, MCPServer.frequency(of: 100, in: span, points: 450))
+    XCTAssertNil(MCPServer.peaks(in: quiet, span: nil).first?["frequency"], "no span, no frequency")
+  }
+
+  /// Clients that see resources ask for their templates too (Codex does): an empty list, not an unknown method.
+  func testTheResourceTemplatesAreAnEmptyList() throws {
+    let s = server()
+    var written = Data()
+    s.sink = { written.append($0) }
+    s.handle(["jsonrpc": "2.0", "id": 7, "method": "resources/templates/list"])
+    let reply = try XCTUnwrap(try JSONSerialization.jsonObject(with: written) as? [String: Any])
+    XCTAssertEqual(reply["id"] as? Int, 7)
+    XCTAssertNil(reply["error"])
+    XCTAssertEqual(((reply["result"] as? [String: Any])?["resourceTemplates"] as? [Any])?.count, 0)
+  }
+
   func testTheArgumentsEachToolTakes() {
     let all = server { $0.allowSend = true; $0.allowHold = true }
     XCTAssertEqual(MCPServer.problem(with: ["x": 1], for: tool("screenshot", in: all)), "x: screenshot doesn't take it")

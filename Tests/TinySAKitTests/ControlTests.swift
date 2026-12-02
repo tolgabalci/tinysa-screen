@@ -128,6 +128,19 @@ final class ControlTests: XCTestCase {
     XCTAssertEqual(try ControlRequest.parse(#"  {"command":"status","ref":"r"}"#).get().ref, "r", "spaces before it")
   }
 
+  /// peaks takes a level to filter by and a picture of its own peaks, but no picture with followed peaks.
+  func testPeaksTakeALevelAndAPicture() {
+    var picture = ControlRequest(command: "peaks", seconds: 5, output: "/tmp/peaks.png", scale: 2)
+    picture.above = -60
+    XCTAssertNil(picture.validate())
+    picture.follow = true
+    XCTAssertEqual(picture.validate()?.field, "output", "a picture goes with peaks over seconds")
+    var followed = ControlRequest(command: "peaks", seconds: 60)
+    followed.follow = true
+    followed.above = -60
+    XCTAssertNil(followed.validate())
+  }
+
   /// The checks every way in makes before anything is done: a field the command doesn't take, a value out of range, a
   /// span half given or upside down; the field named, the ref kept.
   func testRequestsAreCheckedTheSameEveryWayIn() {

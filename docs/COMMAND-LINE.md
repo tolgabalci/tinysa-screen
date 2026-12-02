@@ -332,8 +332,8 @@ claude mcp add tinysa-screen -- tinysa-screen mcp            # or: tinysa-screen
 - **Tools:** `status`, `screenshot`, `get_span` and `set_span`, `peaks`, `record`, `record_start` and `record_stop`,
   `capture_last`, `clear_peaks`, `set_purpose`, `mark`, `escape` and `read_sweeps`. With `--allow-send`, `send` takes
   console commands from a list of safe ones; with `--allow-hold`, `hold` holds the analyzer, let go after 10 minutes
-  without a tool call or once the person asks for it back. `--read-only` leaves out the tools that change the
-  analyzer: `set_span`, `escape`, `send` and `hold`.
+  without a tool call or once the person asks for it back. `--read-only` leaves out `set_span`, `escape`, `send` and
+  `hold`. The other tools still apply the Recommended Setup first unless the agent passes `reset: false`.
 - **Files** go to its own folder, `--save-to DIR` (`~/Pictures/tinySA Screen MCP`), each with a new name.
 - **One session** per server, named after the client, ended when the client goes.
 
@@ -442,7 +442,7 @@ Requests are read strictly: a field no request has, or one a command doesn't tak
 | `capture` | `seconds` and the GIF's |
 | `screenshot` | `output`, `scale`, `peaks` |
 | `sweep` | `start`, `stop` (hertz) |
-| `peaks` | `seconds`, `count`, `follow`, `events`, `peakHold` |
+| `peaks` | `seconds`, `count`, `above` (dBm: only peaks at or above it), `output` and `scale` (a PNG of the screen labelled with its own peaks, not with `follow`), `follow`, `events`, `peakHold` |
 | `trace` | `sweeps`, `seconds`, `follow`, `trace`, `peaks`, `count`, `peakHold` |
 | `send` | `lines`, `keepGoing` |
 | `session` | `hold`, `purpose`, `closeAtEnd`, `cwd` |

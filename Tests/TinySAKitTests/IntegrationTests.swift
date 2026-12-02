@@ -712,6 +712,56 @@ final class IntegrationTests: XCTestCase {
       "the burst's peak, as held with the picture: \(drawn.peaks.map { $0.frequency ?? 0 })")
   }
 
+  /// A `peaks` picture (`output`) is the screen labelled with the request's own peaks, held over its seconds. A
+  /// screenshot labels the window's hold, which goes back further: here the burst, gone from the screen before the
+  /// request.
+  func testAPeaksPictureLabelsItsOwnPeaks() throws {
+    let session = try feeding("screen-915-burst.png")
+    defer { session.stop() }
+    let automation = Automation(session: session, isApp: false, version: "test")
+    var screen: Snapshot?
+    let deadline = Date().addingTimeInterval(5)
+    while screen == nil, Date() < deadline {
+      screen = session.recorder.latestSnapshot()?.snapshot
+      Thread.sleep(forTimeInterval: 0.1)
+    }
+    let windowHold = PeakHold()
+    windowHold.add(try XCTUnwrap(screen), at: Date().addingTimeInterval(-10))
+    let burst = try XCTUnwrap(windowHold.labelsRead(by: Date().addingTimeInterval(90)).state?.peaks.first)
+    automation.windowPeaks = { windowHold.state }
+    try show("screen-915.png")
+    Thread.sleep(forTimeInterval: 1.5)  // the burst gone from the screen
+    /// The hold's cyan line drawn near the burst's peak.
+    func cyanAtTheBurst(_ file: URL) throws -> Int {
+      let source = try XCTUnwrap(CGImageSourceCreateWithURL(file as CFURL, nil))
+      let picture = try XCTUnwrap(Snapshot(try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))))
+      var count = 0
+      for y in max(0, burst.row - 3)...(burst.row + 3) where y < picture.height {
+        for x in max(0, burst.column - 3)...(burst.column + 3) where x < picture.width {
+          let (r, g, b) = Snapshot.rgb(picture.pixels[y * picture.width + x])
+          if r < 100 && g > 180 && b > 180 { count += 1 }
+        }
+      }
+      return count
+    }
+    let shot = home.appendingPathComponent("window.png")
+    XCTAssertTrue(automation.handle(ControlRequest(command: "screenshot", output: shot.path)).ok)
+    XCTAssertGreaterThan(try cyanAtTheBurst(shot), 0, "a screenshot: the window's hold, the burst in it")
+    let picture = home.appendingPathComponent("peaks.png")
+    var request = ControlRequest(command: "peaks", seconds: 1, output: picture.path)
+    request.above = -100
+    let reply = automation.handle(request)
+    XCTAssertTrue(reply.ok, reply.error ?? "")
+    XCTAssertEqual(reply.file, picture.path)
+    XCTAssertEqual(try cyanAtTheBurst(picture), 0, "the request's own hold: the burst went before it")
+    XCTAssertFalse(reply.peaks?.contains { abs(Double($0.frequency) - 902_231_000) < 100_000 } ?? true)
+    var none = ControlRequest(command: "peaks", seconds: 1)
+    none.above = 50
+    let above = automation.handle(none)
+    XCTAssertTrue(above.ok, above.error ?? "")
+    XCTAssertEqual(above.peaks?.count, 0, "nothing at or above +50 dBm")
+  }
+
   /// A feeder showing `name` now, as its next picture: put in place in one step, already dated now (as a feeder writes
   /// it), so the session never sees it with the fixture's old date.
   private func show(_ name: String) throws {
