@@ -294,7 +294,7 @@ public final class SetupKeeper: @unchecked Sendable {
       // The console can't tell a frozen Trace 1: as the pictures (or the commands sent) told it.
       if state.traceOneFrozen == nil { state.traceOneFrozen = current.traceOneFrozen }
       state.referenceHeld = current.referenceHeld  // the app's own hold, not the analyzer's to tell
-      if let span = state.span, state.zeroSpan == false { lastSpan = span }
+      if let span = AnalyzerSetup.spanSeen(state) { lastSpan = span }
       readAt = began.time
       defer {
         current = state

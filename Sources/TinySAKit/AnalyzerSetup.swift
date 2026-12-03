@@ -180,6 +180,13 @@ public enum AnalyzerSetup {
   /// The span Reset sets in place of zero span when none was seen before: the tinySA Ultra's own default, 0–800 MHz.
   public static let defaultSpan = SweepRange(start: 0, stop: 800_000_000)
 
+  /// The span a read shows, as one to go back to after zero span or MULTI BAND: not zero span's single frequency, nor
+  /// the span the analyzer reports in MULTI BAND (its bands', 10–170 Hz after a harmonic measurement of 20 Hz).
+  public static func spanSeen(_ state: State) -> SweepRange? {
+    guard let span = state.span, state.zeroSpan == false, state.panel?.multiBand != true else { return nil }
+    return span
+  }
+
   /// The markers a `marker` reply lists as on: "1 449 22 5.60e+01", a line each (number, point, Hz, level).
   static func markersOn(_ reply: String) -> [Int] {
     reply.split(whereSeparator: \.isNewline).compactMap { line in

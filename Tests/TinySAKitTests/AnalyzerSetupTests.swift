@@ -81,6 +81,15 @@ final class AnalyzerSetupTests: XCTestCase {
     XCTAssertEqual(AnalyzerSetup.commands(for: differences, state: state, span: band, toggles: false), [])
     state.panel?.multiBand = false
     XCTAssertEqual(AnalyzerSetup.differences(state, items: [.multiBand]).map(\.item), [])
+    // A read in MULTI BAND (its bands' span, 10–170 Hz on the bench) isn't a span to go back to.
+    var read = state
+    read.panel?.multiBand = true
+    read.span = SweepRange(start: 10, stop: 170)
+    XCTAssertNil(AnalyzerSetup.spanSeen(read))
+    read.panel?.multiBand = false
+    XCTAssertEqual(AnalyzerSetup.spanSeen(read), SweepRange(start: 10, stop: 170))
+    read.span = SweepRange(start: 915_000_000, stop: 915_000_000)
+    XCTAssertNil(AnalyzerSetup.spanSeen(read), "zero span")
     // With zero span too, the span is set once.
     state.panel?.multiBand = true
     state.span = SweepRange(start: 915_000_000, stop: 915_000_000)
