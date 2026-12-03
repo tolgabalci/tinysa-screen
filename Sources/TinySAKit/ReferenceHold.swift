@@ -102,10 +102,11 @@ public final class ReferenceHold: @unchecked Sendable {
     }
 
     /// A picture's look at `time`. `seconds`: how long the hold lasts after the last strong signal (nil or 0: off);
-    /// `recording`: a recording running (AUTO isn't put back on until it ends); `mayAct`: the analyzer is the app's to
-    /// set (over USB, no program in charge of the reference level).
+    /// `recording`: a recording running (AUTO isn't put back on until it ends); `mayAct`: commands can go to the
+    /// analyzer now (a tinySA on USB, its picture coming), else a hold waits; `taken`: a program's session set the
+    /// reference level itself, and has it until it ends.
     public mutating func step(
-      _ look: Look, at time: Date, holdFor seconds: TimeInterval?, recording: Bool, mayAct: Bool
+      _ look: Look, at time: Date, holdFor seconds: TimeInterval?, recording: Bool, mayAct: Bool, taken: Bool = false
     ) -> Outcome {
       let span = look.start...look.stop
       // A command on its way: the screen is believed once it shows it, or once it has had time to.
@@ -126,15 +127,18 @@ public final class ReferenceHold: @unchecked Sendable {
       if let level = held {
         if heldSpan == nil { heldSpan = span }  // resumed: the span it shows now
         // Changed another way (the tinySA's menu, a program, the tinySA restarted): the level stays as it is now.
-        if look.auto || abs(look.top - level) >= Self.tolerance || span != heldSpan {
-          let why = look.auto ? "AUTO is back on" : span != heldSpan ? "Another span" : "Another level was set by hand"
+        if look.auto || abs(look.top - level) >= Self.tolerance {
+          let why = look.auto ? "AUTO is back on" : "Another level was set by hand"
           endHold(look, span)
           return Outcome(note: "\(why): \(ReferenceHold.text(level)) dBm no longer held")
         }
-        guard mayAct else {
+        if taken {
           endHold(look, span)
-          return Outcome(note: "The reference level isn't the app's to set now: \(ReferenceHold.text(level)) dBm left as it is")
+          return Outcome(note: "A program set the reference level itself: \(ReferenceHold.text(level)) dBm left to it")
         }
+        guard mayAct else { return Outcome() }  // nothing sent until commands can go again
+        // Another span (a band chosen): the level held was for the last one's signals, so AUTO picks one for this.
+        if span != heldSpan { return release(look, span, at: time, why: "Another span") }
         guard let seconds, seconds > 0 else {
           return release(look, span, at: time, why: "The hold is off in Settings")
         }
@@ -167,7 +171,9 @@ public final class ReferenceHold: @unchecked Sendable {
       let sameSpan = lastSpan == span
       autoTop = look.auto ? look.top : nil
       lastSpan = span
-      guard look.auto, sameSpan, let before, look.top >= before + Self.tolerance, let seconds, seconds > 0, mayAct else {
+      guard look.auto, sameSpan, let before, look.top >= before + Self.tolerance, let seconds, seconds > 0, mayAct,
+        !taken
+      else {
         return Outcome()
       }
       held = look.top
@@ -208,8 +214,10 @@ public final class ReferenceHold: @unchecked Sendable {
   public var holdSeconds: @Sendable () -> TimeInterval? = { nil }
   /// Whether a recording is running (the window's or a program's): AUTO isn't put back on until none is.
   public var recording: @Sendable () -> Bool = { false }
-  /// Whether the analyzer's reference level is the app's to set now: over USB, and no program in charge of it.
+  /// Whether commands can go to the analyzer now: a tinySA on USB, its picture coming.
   public var mayAct: @Sendable () -> Bool = { false }
+  /// Whether a program's session set the reference level itself: it has it until the session ends.
+  public var taken: @Sendable () -> Bool = { false }
   /// Sends commands to the analyzer; `done(true)` once it took them.
   public var send: (@Sendable (_ commands: [String], _ done: @escaping @Sendable (Bool) -> Void) -> Void)?
   /// The level held now (nil: none), each time it changes.
@@ -255,10 +263,10 @@ public final class ReferenceHold: @unchecked Sendable {
     // The live trace's highest point matters only while holding.
     let holding = lock.locked { rules.held != nil }
     guard let look = Self.look(on: screen, graph: graph, scale: scale, manual: manual, highest: holding) else { return }
-    let (seconds, recording, mayAct) = (holdSeconds(), self.recording(), self.mayAct())
+    let (seconds, recording, mayAct, taken) = (holdSeconds(), self.recording(), self.mayAct(), self.taken())
     let (outcome, held, changed) = lock.locked { () -> (Outcome, Double?, Bool) in
       let before = rules.held
-      let outcome = rules.step(look, at: time, holdFor: seconds, recording: recording, mayAct: mayAct)
+      let outcome = rules.step(look, at: time, holdFor: seconds, recording: recording, mayAct: mayAct, taken: taken)
       return (outcome, rules.held, rules.held != before)
     }
     if let note = outcome.note { Self.log.notice("\(note, privacy: .public)") }

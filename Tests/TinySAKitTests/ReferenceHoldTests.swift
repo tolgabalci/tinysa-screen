@@ -113,19 +113,40 @@ final class ReferenceHoldTests: XCTestCase {
   }
 
   func testTheHoldEndsWhenTheLevelChangesAnotherWay() {
-    // AUTO back on (the tinySA's menu, a program, a restart), another level set by hand, another span: no command.
-    let changes = [look(20, auto: true), look(0, auto: false), look(20, auto: false, start: 88_000_000)]
-    for change in changes {
+    // AUTO back on (the tinySA's menu, a program, a restart), or another level set by hand: no command.
+    for change in [look(20, auto: true), look(0, auto: false)] {
       var rules = holding()
       let ended = rules.step(change, at: at(30), holdFor: minutes5, recording: false, mayAct: true)
       XCTAssertNil(ended.action)
       XCTAssertNotNil(ended.note)
       XCTAssertNil(rules.held)
     }
-    // A program that set the reference level itself is in charge of it.
+    // A program's session that set the reference level itself has it.
     var rules = holding()
-    XCTAssertNil(rules.step(look(20, auto: false), at: at(30), holdFor: minutes5, recording: false, mayAct: false).action)
+    let taken = rules.step(look(20, auto: false), at: at(30), holdFor: minutes5, recording: false, mayAct: true, taken: true)
+    XCTAssertNil(taken.action)
     XCTAssertNil(rules.held)
+    // Nor does a hold start meanwhile.
+    _ = rules.step(look(10, auto: true), at: at(40), holdFor: minutes5, recording: false, mayAct: true, taken: true)
+    XCTAssertNil(rules.step(look(20, auto: true), at: at(41), holdFor: minutes5, recording: false, mayAct: true, taken: true).action)
+  }
+
+  func testAnotherSpanPutsAUTOBackOnForIt() {
+    // A band chosen while holding: the level held was for the last span's signals. Even during a recording.
+    var rules = holding()
+    let other = look(20, auto: false, start: 88_000_000)
+    XCTAssertEqual(rules.step(other, at: at(30), holdFor: minutes5, recording: true, mayAct: true).action, .auto)
+    XCTAssertNil(rules.held)
+  }
+
+  func testAHoldWaitsWhileCommandsCantGo() {
+    // No picture over USB for a while (paused, a program feeding pictures): nothing sent, the level still held.
+    var rules = holding()
+    XCTAssertNil(rules.step(look(20, auto: false, highest: -70), at: at(400), holdFor: minutes5, recording: false, mayAct: false).action)
+    XCTAssertEqual(rules.held, 20)
+    XCTAssertEqual(
+      rules.step(look(20, auto: false, highest: -70), at: at(401), holdFor: minutes5, recording: false, mayAct: true).action,
+      .auto)
   }
 
   func testTurnedOffWhileHoldingPutsAUTOBackOnAtOnce() {

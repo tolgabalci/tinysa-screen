@@ -836,12 +836,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let automation: Automation? = automation
     hold.holdSeconds = { Preferences.refLevelHoldSeconds }
     hold.recording = { session.recorder.recordingCount > 0 }
-    // A tinySA on USB with its picture coming, and no program's session that set the reference level itself.
+    // A tinySA on USB with its picture coming; a program's session that set the reference level itself has it.
     hold.mayAct = {
       let status = session.status
       return status.instrument == .tinySA && status.controllable && status.feeder == nil && status.note == nil
-        && automation?.referenceTaken != true
     }
+    hold.taken = { automation?.referenceTaken == true }
     hold.send = { commands, done in
       session.send(commands) { result in
         var took = false
