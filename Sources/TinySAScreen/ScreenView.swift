@@ -1,6 +1,7 @@
 import AppKit
 import AudioToolbox
 import TinySAKit
+import os
 
 /// The analyzer's screen, as large as the window allows with its pixels kept sharp, a note over its bottom when the
 /// picture isn't live, and clicks turned into taps on the analyzer when it can take them. For presenting, the pointer
@@ -677,25 +678,32 @@ final class ScreenView: NSView {
     return gone.frame.insetBy(dx: -6, dy: -6).contains(point)
   }
 
+  private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "clicks")
+
   /// A touch down where the button went down, held at least `longPress` when `long`.
   private func press(_ event: NSEvent, long: Bool) {
     if stopsReplay?() == true {
+      Self.log.notice("press: ends the replay")
       replayPress = true
       return
     }
     let point = convert(event.locationInWindow, from: nil)
     if pressIsTheNotes(at: point) {
+      Self.log.notice("press: the note's")
       notePress = true
       return
     }
     guard controllable, let p = pixel(at: event) else {
+      Self.log.notice("press: not on the picture, or clicks off (controllable \(self.controllable, privacy: .public))")
       if pictureRect.rect.contains(point) { onUntappable?() }
       return
     }
     if claimsPress?(p.x, p.y) == true {
+      Self.log.notice("press at \(p.x, privacy: .public) \(p.y, privacy: .public): the window's (Custom Span)")
       claimed = true
       return
     }
+    Self.log.notice("press at \(p.x, privacy: .public) \(p.y, privacy: .public)\(long ? " (long)" : "", privacy: .public)")
     if let held = touching {  // a long press still down for its half second: let go of it first
       pressID += 1
       onTap?(held.x, held.y, true)

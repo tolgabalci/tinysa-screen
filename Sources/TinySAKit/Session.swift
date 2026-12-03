@@ -1580,6 +1580,7 @@ public final class Session {
   private func sendTaps() throws {
     while let line = lock.locked({ taps.first }) {
       let parts = line.split(separator: " ")
+      var heldFor: TimeInterval?
       if parts.count == 3, let x = Int(parts[1]), let y = Int(parts[2]) {
         // A release too soon after its touch, or a touch too soon after the release before it, waits. Over the live
         // screen it waits for a later turn, the stream read meanwhile: the analyzer looks for a touch only between its
@@ -1589,6 +1590,7 @@ public final class Session {
         var wait: TimeInterval = 0
         if parts[0] == "release", let touchedAt {
           let held = Date().timeIntervalSince(touchedAt)
+          heldFor = held
           wait = Self.shortestTouch - held
           if mode == .stream, wait <= 0, bursts.drawing, held < Self.longestHold { return }
         }
@@ -1606,6 +1608,10 @@ public final class Session {
       }
       lock.locked { _ = taps.removeFirst() }
       lastTap = Date()
+      // Said in the Mac's log, so a click that didn't take can be told from one that never went.
+      let held = heldFor.map { String(format: " after %.2f s", $0) } ?? ""
+      let drawing = bursts.drawing ? "while a drawing comes" : "between drawings"
+      Self.log.notice("tap: \(line, privacy: .public)\(held, privacy: .public), \(drawing, privacy: .public)")
       if mode == .stream {
         try port?.write(line + "\r")  // its echo comes back between regions, as text
       } else {
