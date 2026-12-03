@@ -61,6 +61,25 @@ public final class Automation: @unchecked Sendable {
   /// Sessions whose programs changed the analyzer's settings themselves (`send`): their work isn't set up as
   /// recommended, so their own settings stay (but Trace 1 for peaks and levels).
   private var settingUpThemselves = Set<UUID>()
+  /// Sessions that set the analyzer's reference level themselves (`trace reflevel`, `trace scale auto`): the app's
+  /// reference level hold leaves it to them until they end.
+  private var settingReference = Set<UUID>()
+
+  /// Whether a program's session in progress set the reference level itself.
+  public var referenceTaken: Bool {
+    let taking = lock.locked { settingReference }
+    return taking.contains { sessions.entry($0) != nil }
+  }
+
+  /// The level the app's reference level hold keeps, and when AUTO goes back on if nothing strong comes meanwhile, for
+  /// status; nil when none is held.
+  public var referenceHold: (@Sendable () -> (level: Double, autoAt: Date?)?)?
+
+  /// Whether a command sets the reference level: a level (AUTO off), AUTO, or the scale's AUTO (AUTO on).
+  public static func setsReference(_ line: String) -> Bool {
+    let words = line.split(separator: " ").map { $0.lowercased() }
+    return words.first == "trace" && ((words.count == 3 && words[1] == "reflevel") || words == ["trace", "scale", "auto"])
+  }
 
   /// Before a program's work that shows or reads the analyzer (a screenshot, a recording, its peaks, its levels): the
   /// analyzer set up as recommended where it differs (Settings › Recommended Setup), unless the request says `reset`
@@ -1027,6 +1046,7 @@ public final class Automation: @unchecked Sendable {
     }
     restartIfPaused(by: id, name: entry?.name)
     _ = sessions.remove(id)
+    lock.locked { _ = settingReference.remove(id) }
     syncHold()
     return (files, sent)
   }
@@ -1304,7 +1324,10 @@ public final class Automation: @unchecked Sendable {
         // Followed (or read again before it's relied on); and the session's own settings kept from now on.
         setup.followed(went)
         if let mine = request.session.flatMap(UUID.init(uuidString:)) {
-          lock.locked { _ = settingUpThemselves.insert(mine) }
+          lock.locked {
+            _ = settingUpThemselves.insert(mine)
+            if went.contains(where: Self.setsReference) { _ = settingReference.insert(mine) }
+          }
         }
       }
       return Self.reply(to: lines, run: run, keepingGoing: request.keepGoing == true)
@@ -2025,7 +2048,7 @@ public final class Automation: @unchecked Sendable {
     let recorder = session.recorder
     guard recorder.keepRecent > 0 else {
       return .failure(
-        "Keep in memory is off, so there's nothing to capture. Turn it on in tinySA Screen's Settings › Recording.",
+        "Instant replay memory is off, so there's nothing to capture. Turn it on in tinySA Screen's Settings › Recording.",
         code: .unavailable)
     }
     if let seconds = request.seconds, seconds < 1 { return .failure("Capture at least 1 second.", code: .usage) }
@@ -2554,6 +2577,10 @@ public final class Automation: @unchecked Sendable {
     reply.availableSeconds = (session.recorder.recentSeconds() * 10).rounded() / 10
     reply.recordings = session.recorder.recordingCount
     reply.editing = editing
+    if let hold = referenceHold?() {
+      reply.referenceHeld = hold.level
+      reply.referenceAutoAt = hold.autoAt.map(Self.seconds)
+    }
     return reply
   }
 

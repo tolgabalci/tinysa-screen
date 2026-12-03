@@ -2628,8 +2628,13 @@ public final class Session {
   }
   private var holdingActivity: NSObjectProtocol?
 
-  /// Lets go of the analyzer as it should: its live screen off (or its own sweeping back on, after polling), then the
-  /// port closed.
+  /// Called as the session lets go of the analyzer (quitting, lending it to another program, the analyzer gone), on
+  /// the session's thread with its live screen off: `send` sends a console command and says whether it was answered.
+  /// The reference level hold puts AUTO back on with it.
+  public var beforeLetGo: (@Sendable (_ send: (String) -> Bool) -> Void)?
+
+  /// Lets go of the analyzer as it should: its live screen off (or its own sweeping back on, after polling), commands
+  /// to leave it as it was (`beforeLetGo`), then the port closed.
   private func letGo() {
     guard let port else { return }
     publishControllable(false)
@@ -2656,6 +2661,7 @@ public final class Session {
     case .quiet:
       if analyzerPaused { restartIfPaused() }  // left paused by a program: sweeping again for whoever has it next
     }
+    beforeLetGo?({ line in (try? self.command(line, timeout: 2)) != nil })
     dropPort()
   }
 

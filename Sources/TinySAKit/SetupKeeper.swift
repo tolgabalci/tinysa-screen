@@ -148,13 +148,25 @@ public final class SetupKeeper: @unchecked Sendable {
       "sweep" where words.count >= 3 && Int64(words[1]) != nil && Int64(words[2]) != nil,
       "measure" where words == ["measure", "off"],
       "trigger" where words == ["trigger", "auto"],
-      "trace" where words == ["trace", "dbm"] || words == ["trace", "reflevel", "auto"]:
+      // `trace reflevel auto` turns AUTO on, a level turns it off (firmware v1.4-333's user_set_reflevel).
+      "trace" where words == ["trace", "dbm"] || (words.count == 3 && words[1] == "reflevel"):
       return .known
     case "marker" where words.count == 3 && ["tracking", "trace", "delta"].contains(words[2]):
       return .nothingKept
     default:
       return .readAgain
     }
+  }
+
+  /// The app's reference level hold (`ReferenceHold`) began or ended: a level it set by hand that counts as AUTO for
+  /// Ref Level: Auto.
+  public func referenceHeld(_ held: Bool) {
+    let changed = lock.locked { () -> AnalyzerSetup.State? in
+      guard current.referenceHeld != held else { return nil }
+      current.referenceHeld = held
+      return current
+    }
+    if let changed { onChange?(changed) }
   }
 
   /// Commands that went to the analyzer (the app's own, `ours`, or a program's): what each is known to do followed
@@ -281,6 +293,7 @@ public final class SetupKeeper: @unchecked Sendable {
       if state.waterfall == nil { state.waterfall = current.waterfall }
       // The console can't tell a frozen Trace 1: as the pictures (or the commands sent) told it.
       if state.traceOneFrozen == nil { state.traceOneFrozen = current.traceOneFrozen }
+      state.referenceHeld = current.referenceHeld  // the app's own hold, not the analyzer's to tell
       if let span = state.span, state.zeroSpan == false { lastSpan = span }
       readAt = began.time
       defer {

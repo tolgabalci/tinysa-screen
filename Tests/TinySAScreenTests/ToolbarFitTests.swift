@@ -37,7 +37,7 @@ final class ToolbarFitTests: XCTestCase {
     XCTAssertEqual(AppDelegate.gapWidth(.snugPictures), 4)
   }
 
-  /// Keep in memory and Stop recordings after go to 5 minutes once, whatever they were (Nothing too), and a choice made
+  /// Instant replay memory and Stop recording after go to 5 minutes once, whatever they were (Nothing too), and a choice made
   /// after that stays.
   func testRecordingsAreFiveMinutesOnceOnTheFirstRun() throws {
     let suite = "tinysa-screen-tests-\(UUID().uuidString)"

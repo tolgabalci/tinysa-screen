@@ -83,6 +83,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }()
   /// Every peak since the app started, listed beside the screen when Settings shows peaks so.
   private let peakList = PeakList()
+  /// Keeps the reference level where the tinySA's AUTO raised it for a strong signal, for a while (Settings ›
+  /// Recommended Setup › Ref level hold).
+  private let referenceHold = ReferenceHold()
   private lazy var listView: NSHostingView<PeakListView> = {
     let host = NSHostingView(rootView: PeakListView(list: peakList))
     if #available(macOS 13.0, *) { host.sizingOptions = [] }
@@ -405,6 +408,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       }
     #endif
     startControl()
+    startReferenceHold()
     session.delegate = self
     session.start()
     #if DEBUG
@@ -821,6 +825,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       keptByPerson: automation?.sessions.keptByPerson ?? false, waiting: automation?.sessions.waiting ?? [])
   }
 
+  // MARK: Reference level hold
+
+  /// The reference level hold: fed every frame, its commands sent as the app's own (the set-up follows them), the level
+  /// it keeps saved for the next launch, and AUTO put back on as the app lets go of the analyzer (quitting, lending it).
+  private func startReferenceHold() {
+    let hold = referenceHold
+    let session = session
+    let keeper: SetupKeeper = setupKeeper
+    let automation: Automation? = automation
+    hold.holdSeconds = { Preferences.refLevelHoldSeconds }
+    hold.recording = { session.recorder.recordingCount > 0 }
+    // A tinySA on USB with its picture coming, and no program's session that set the reference level itself.
+    hold.mayAct = {
+      let status = session.status
+      return status.instrument == .tinySA && status.controllable && status.feeder == nil && status.note == nil
+        && automation?.referenceTaken != true
+    }
+    hold.send = { commands, done in
+      session.send(commands) { result in
+        var took = false
+        if case .success(let replies) = result {
+          took = replies.count == commands.count
+            && zip(commands, replies).allSatisfy { AnalyzerConsole.refusal($1, to: $0) == nil }
+        }
+        if took { DispatchQueue.main.async { keeper.followed(commands, ours: true) } }
+        done(took)
+      }
+    }
+    hold.onChange = { level in
+      Preferences.referenceHeld = level
+      keeper.referenceHeld(level != nil)
+    }
+    session.beforeLetGo = { send in hold.lettingGo(send) }
+    // One left held as the app last quit without letting go: kept on while the tinySA still shows it.
+    if let level = Preferences.referenceHeld {
+      hold.resume(level)
+      keeper.referenceHeld(true)
+    }
+    _ = session.onFrame { snapshot, time in hold.seen(snapshot, at: time) }
+    automation?.referenceHold = {
+      hold.held.map { (level: $0, autoAt: hold.autoAt(holdFor: Preferences.refLevelHoldSeconds)) }
+    }
+  }
+
   // MARK: Other programs
 
   /// Answers the command line and other programs on the control socket; the window says what they record.
@@ -1216,13 +1264,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   // MARK: Replay
 
-  /// Replay (⌫), or Stop Replay: the seconds kept (Settings › Recording › Keep in memory) played in the picture's
+  /// Replay (⌫), or Stop Replay: the seconds kept (Settings › Recording › Instant replay memory) played in the picture's
   /// place at up to 20 times their speed, its title over the middle as it starts, then on through the pictures that
   /// came meanwhile to the live screen. Esc, ⌫ or a click on the picture stops it.
   @objc func toggleReplay(_ sender: Any?) {
     if let replay { return replay.stop() }
     guard session.recorder.keepRecent > 0 else {
-      return view.flash("Replay needs Keep in memory. Turn it on in Settings › Recording.", for: 4)
+      return view.flash("Replay needs Instant replay memory. Turn it on in Settings › Recording.", for: 4)
     }
     let replay = Replay(recorder: session.recorder)
     let seconds = replay.start(
@@ -1295,8 +1343,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       replay == nil
       ? (kept > 0
         ? "Replays the last \(TimeText.spoken(kept)) at up to 20 times normal speed (⌫), then returns to the live "
-          + "screen. To stop, press Esc or ⌫, or click the picture. Keep in memory in Settings › Recording sets how long."
-        : "Replay needs Keep in memory. Turn it on in Settings › Recording.")
+          + "screen. To stop, press Esc or ⌫, or click the picture. Instant replay memory in Settings › Recording sets how long."
+        : "Replay needs Instant replay memory. Turn it on in Settings › Recording.")
       : "Stops the replay and returns to the live screen (⌫ or Esc)."
   }
 

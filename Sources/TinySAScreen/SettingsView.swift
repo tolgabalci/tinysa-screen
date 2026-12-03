@@ -41,6 +41,7 @@ struct SettingsView: View {
   @AppStorage(Preferences.Key.setup(.attenuation)) private var setupAttenuation = true
   @AppStorage(Preferences.Key.setup(.multiBand)) private var setupMultiBand = true
   @AppStorage(Preferences.Key.checkSetupAtLaunch) private var checkSetupAtLaunch = true
+  @AppStorage(Preferences.Key.refLevelHold) private var refLevelHold = Preferences.refLevelHoldSameAsReplay
 
   /// How many bands the Band menu has (its list read again as it changes).
   private var bandCount: Int {
@@ -212,6 +213,16 @@ struct SettingsView: View {
       setupToggle(.span, $setupSpan)
       setupToggle(.multiBand, $setupMultiBand)
       setupToggle(.reference, $setupReference)
+      Picker("Ref level hold", selection: $refLevelHold) {
+        Text("Same as instant replay memory (\(Self.spoken(keepRecent ? keepRecentSeconds : 300)))")
+          .tag(Preferences.refLevelHoldSameAsReplay)
+        Divider()
+        Text("Off").tag(0)
+        ForEach(Self.refLevelHoldChoices, id: \.self) { Text(Self.spoken($0)).tag($0) }
+      }
+      .help(
+        "After the tinySA's AUTO raises the reference level for a strong signal, tinySA Screen keeps it there until "
+          + "nothing strong has come for this long and no recording is running, then turns AUTO back on")
       setupToggle(.attenuation, $setupAttenuation)
       Toggle("Check setup at launch", isOn: $checkSetupAtLaunch)
         .help(
@@ -245,7 +256,7 @@ struct SettingsView: View {
     let leadIns = Self.leadInChoices.filter { $0 <= kept }
     return Section {
       Picker(
-        "Keep in memory",
+        "Instant replay memory",
         selection: Binding(
           get: { kept },
           set: { seconds in
@@ -285,6 +296,9 @@ struct SettingsView: View {
       .fixedSize(horizontal: false, vertical: true)
     }
   }
+
+  /// How long Ref level hold can keep a level, besides Instant replay memory's length and off.
+  static let refLevelHoldChoices = [60, 120, 300, 600]
 
   /// The latest seconds Settings offers to keep, the lead-ins, and the longest recordings.
   static let keptChoices = [15, 30, 60, 120, 180, 300, 600]

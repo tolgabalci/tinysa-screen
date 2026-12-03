@@ -22,6 +22,10 @@ enum Preferences {
     static let analyzerMarkers = "analyzerMarkers"
     static let markersHoldTrace = "markersHoldTrace"
     static let checkSetupAtLaunch = "checkSetupAtLaunch"
+    /// Settings › Recommended Setup › Ref level hold: seconds, 0 for off, `sameAsReplay` for Instant replay memory's.
+    static let refLevelHold = "refLevelHold"
+    /// The reference level the hold kept as the app last ran, until it put AUTO back on: picked up at the next launch.
+    static let referenceHeld = "referenceHeld"
     /// Each item of the recommended set-up but Trace 1 (always): "setup.trace2", "setup.waterfall"…
     static func setup(_ item: AnalyzerSetup.Item) -> String { "setup.\(item.rawValue)" }
     static let peakTimes24 = "peakTimes24"
@@ -45,7 +49,7 @@ enum Preferences {
     static let saveFolderPath = "saveFolderPath"
     static let editorWidth = "editorWidth"
     static let editorHeight = "editorHeight"
-    /// Set once Keep in memory and Stop recordings after were put at 5 minutes (`useFiveMinutes`).
+    /// Set once Instant replay memory and Stop recording after were put at 5 minutes (`useFiveMinutes`).
     static let fiveMinutesSet = "fiveMinutesSet"
   }
 
@@ -72,6 +76,7 @@ enum Preferences {
   static func register(in defaults: UserDefaults = Preferences.defaults) {
     var setUp: [String: Any] = [Key.checkSetupAtLaunch: true]
     for item in AnalyzerSetup.Item.allCases { setUp[Key.setup(item)] = true }
+    setUp[Key.refLevelHold] = refLevelHoldSameAsReplay
     defaults.register(defaults: setUp)
     defaults.register(defaults: [
       Key.controlEnabled: true,
@@ -105,7 +110,7 @@ enum Preferences {
     ])
   }
 
-  /// Once, the first time a version from 1.6.0 on runs: Keep in memory and Stop recordings after at 5 minutes,
+  /// Once, the first time a version from 1.6.0 on runs: Instant replay memory and Stop recording after at 5 minutes,
   /// whatever they were (5 minutes is their default from 1.6.0, which also offers 10).
   static func useFiveMinutes(in defaults: UserDefaults = Preferences.defaults) {
     guard !defaults.bool(forKey: Key.fiveMinutesSet) else { return }
@@ -126,6 +131,29 @@ enum Preferences {
   static var keptSeconds: Int {
     defaults.bool(forKey: Key.keepRecent)
       ? min(max(defaults.integer(forKey: Key.keepRecentSeconds), 5), Int(FrameRecorder.longestAllowed)) : 0
+  }
+
+  /// Ref level hold's choice that follows Instant replay memory (its default).
+  static let refLevelHoldSameAsReplay = -1
+
+  /// How long the reference level hold keeps a level AUTO raised after the last strong signal: Instant replay memory's
+  /// length by default (5 minutes while that's off), so a replay never shows the graph drop back after a rise; nil
+  /// when the hold is off.
+  static var refLevelHoldSeconds: TimeInterval? {
+    let choice = defaults.integer(forKey: Key.refLevelHold)
+    if choice == refLevelHoldSameAsReplay { return TimeInterval(keptSeconds > 0 ? keptSeconds : 300) }
+    return choice > 0 ? TimeInterval(choice) : nil
+  }
+
+  /// The level the reference level hold keeps, saved as it changes: one left held when the app last quit without
+  /// letting go of the analyzer (a crash) is picked up at the next launch.
+  static var referenceHeld: Double? {
+    get { defaults.object(forKey: Key.referenceHeld) as? Double }
+    set {
+      if let newValue { defaults.set(newValue, forKey: Key.referenceHeld) } else {
+        defaults.removeObject(forKey: Key.referenceHeld)
+      }
+    }
   }
 
   /// The seconds a recording starts before Record is pressed, as far back as the seconds kept go.

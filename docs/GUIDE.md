@@ -146,7 +146,7 @@ peaks to scripts ([The command line](../README.md#the-command-line)).
 ## Replay
 
 **Replay** in the title bar (⌫) plays back what you just missed, right in the window. tinySA Screen keeps the last 5
-minutes of the screen in memory all the time (Settings › Recording › Keep in memory), and Replay plays them in the
+minutes of the screen in memory all the time (Settings › Recording › Instant replay memory), and Replay plays them in the
 picture's place: "5 minutes replay" in large letters as it starts, then each picture in turn at up to 20 times the speed
 it came at (a minute in about three seconds), the peaks as the window showed them then (labels, a box, or the list's
 numbers, whichever they were), and at the bottom, where "Live" comes as it ends, how fast it plays and how far behind
@@ -308,6 +308,18 @@ changing only what differs, and says what it changed. Settings › **Recommended
 | Multi band | Off: one span, the last one tinySA Screen saw. MEASURE › HARMONIC turns MULTI BAND on and MEASURE › OFF leaves it on | FREQUENCY › MULTI BAND |
 | Ref level | Auto (set by hand, it can leave the trace above or below the graph) | LEVEL › REF LEVEL › AUTO |
 | Attenuation | Manual, 0 dB if it was on AUTO. On AUTO a strong signal lifts the noise and the whole trace until it goes | LEVEL › ATTENUATE › MANUAL |
+
+**Ref level hold**, under Ref Level: Auto, keeps the graph from moving up and down with every strong signal. On AUTO
+the tinySA raises the reference level a division as soon as a signal comes near the top of the graph, and lowers it
+again as soon as the signal is gone, so bursts (a reader's inventory, a key fob) move the whole graph, and the
+waterfall's colours, each time. When AUTO raises it, tinySA Screen sets that same level by hand, which turns AUTO off,
+and does AUTO's job meanwhile: another division up for a stronger signal, and AUTO back on once nothing strong has come
+for the hold's time and no recording is running. A rise still shows at once, and a recording never shows the graph drop
+back. By default the hold lasts as long as Instant replay memory keeps (5 minutes while that's off), so a replay never
+shows it drop back after a rise either. While it holds, the reference level on the tinySA's own screen is green
+and REF LEVEL is on MANUAL. tinySA Screen puts AUTO back on before it quits or lends the tinySA to another program, and
+leaves the reference level alone when you change it on the tinySA or a program sets it. **Off** leaves AUTO to the
+tinySA.
 
 The first time the tinySA is found each launch, tinySA Screen compares it with the checked items and, if any differ,
 lists them and asks whether to set them up. **Don't ask again** stops the question (Settings › Recommended Setup ›

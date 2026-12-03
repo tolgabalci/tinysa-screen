@@ -124,6 +124,9 @@ public enum AnalyzerSetup {
     /// Trace 1 frozen (TRACE › FREEZE): the console can't read it, so it's told from the window's pictures
     /// (`FreezeWatch`) or from `trace 1 freeze on|off` sent; nil when neither has told.
     public var traceOneFrozen: Bool?
+    /// The reference level set by hand by the app's hold (`ReferenceHold`), where the tinySA's AUTO raised it: AUTO all
+    /// the same for Ref Level: Auto, so a set-up doesn't undo it.
+    public var referenceHeld = false
 
     public init(
       traces: AnalyzerTraces.State? = nil, markers: [Int]? = nil, paused: Bool? = nil, panel: Panel? = nil,
@@ -375,7 +378,7 @@ public enum AnalyzerSetup {
           found.append(Difference(item: item, now: "The tinySA is in zero span (CW \(Frequency.format(span.start)))"))
         }
       case .reference:
-        if state.panel?.manualReference == true {
+        if state.panel?.manualReference == true, !state.referenceHeld {
           found.append(Difference(item: item, now: "The reference level is set manually (REF LEVEL isn't AUTO)"))
         }
       case .attenuation:
@@ -456,8 +459,8 @@ public enum AnalyzerSetup {
         state.panel?.subtract.toggle()
       case "trace" where words == ["trace", "dbm"]:
         state.unit = "dBm"
-      case "trace" where words == ["trace", "reflevel", "auto"]:
-        state.panel?.manualReference = false
+      case "trace" where words.count == 3 && words[1] == "reflevel":
+        state.panel?.manualReference = words[2] != "auto"
       case "attenuate" where words.count == 2:
         // As the set-up's pair leaves it: by hand after `attenuate 1`, still after `attenuate 0`.
         state.panel?.manualAttenuation = words[1] != "auto"

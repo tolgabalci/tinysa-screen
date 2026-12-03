@@ -6,10 +6,23 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ### In the window
 
+- **Ref level hold**, in Settings › Recommended Setup, keeps the graph from moving up and down with every strong
+  signal. On AUTO the tinySA raised the reference level a division as a burst came near the top of the graph and
+  lowered it as soon as the burst was gone, so the whole graph and the waterfall's colours jumped with each one. Now
+  tinySA Screen keeps the level AUTO raised it to, raises it further for a stronger signal, and turns AUTO back on once
+  nothing strong has come for a while and no recording is running. By default that's as long as Instant replay memory
+  keeps, so neither a replay nor a recording shows the graph drop back after a rise. Off leaves AUTO to the tinySA.
 - **Multi Band: Off** is in Settings › Recommended Setup, so Reset and the check at launch turn the tinySA's MULTI
   BAND off and put back the last span tinySA Screen saw. MEASURE › HARMONIC turns MULTI BAND on and MEASURE › OFF
   leaves it on, so the tinySA kept sweeping the harmonics' bands, and neither Reset nor the Band menu could change it.
   A band chosen while it's on now turns it off first.
+- Settings › Recording's **Keep in memory** is now **Instant replay memory**.
+
+### For programs and scripts
+
+- `status` says when tinySA Screen holds the reference level, and when AUTO goes back on (`referenceHeld`,
+  `referenceAutoAt`). The setup counts the hold as AUTO, and a session that sets the reference level itself has it to
+  itself until it ends.
 
 ## 1.6.3 (2026-12-03)
 

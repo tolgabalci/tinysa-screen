@@ -1388,9 +1388,17 @@ enum CommandLineTool {
         lines.append(
           "The last \(Int(kept)) s are kept for Record and capture. \(Int(reply.availableSeconds ?? 0)) s kept so far.")
       } else {
-        lines.append("Keep in memory is off, so capture has nothing to save. Turn it on in Settings › Recording.")
+        lines.append("Instant replay memory is off, so capture has nothing to save. Turn it on in Settings › Recording.")
       }
       if let recordings = reply.recordings, recordings > 0 { lines.append("Recording now: \(recordings).") }
+      if let held = reply.referenceHeld {
+        let clock = DateFormatter()
+        clock.dateFormat = "HH:mm:ss"
+        let back = reply.referenceAutoAt.map { " AUTO goes back on at \(clock.string(from: Date(timeIntervalSince1970: $0)))" }
+        lines.append(
+          "Ref level held at \(ReferenceHold.text(held)) dBm, where the tinySA's AUTO raised it for a strong signal."
+            + (back.map { "\($0), later if another strong signal comes or a recording is running." } ?? ""))
+      }
       if let editing = reply.editing, editing > 0 {
         lines.append(
           editing == 1

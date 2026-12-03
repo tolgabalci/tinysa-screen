@@ -66,7 +66,7 @@ eval "$(tinysa-screen completions zsh)"
 | `record-start [--id ID]` | Starts a recording that runs until `record-stop` with its id: through the open app, or in a session. |
 | `record-stop --id ID` | Stops it: the GIF saved, and every peak it held listed. |
 | `clear-peaks --id ID` | Clears a recording's held peaks now: they're held afresh from here (in a session, all the session's without `--id`). |
-| `capture [--seconds N]` | Saves the last N seconds the open app keeps (Settings › Recording › Keep in memory), all of them without `--seconds`. For when something has just happened. Needs the app open. |
+| `capture [--seconds N]` | Saves the last N seconds the open app keeps (Settings › Recording › Instant replay memory), all of them without `--seconds`. For when something has just happened. Needs the app open. |
 | `screenshot` | Saves the screen as it is now, its peaks held over it (`--no-peaks`: without them), the tinySA set up as recommended first (`--no-reset`: as it is). |
 | `sweep [--start F --stop F]` | Says the span the analyzer sweeps, or sets it (a tinySA Ultra). |
 | `peaks [--seconds N]` | The highest peaks of the live trace held over N seconds (10), read from the screen. See [Peaks](#peaks). |
@@ -312,7 +312,9 @@ With `--json`, one line of JSON, the same as the control socket's reply:
 it), `waiting` (requests waiting for it, and what for), `personKeeps` and `personRecording` (the person at the
 window), `feeder` and `borrower`, and from the open app `source`, `picture`, `usb`, `note` (why there's no picture),
 `keptSeconds`, `availableSeconds`, `recordings` and `editing` (recordings stopped and open in the editor, not saved
-yet: quitting the app saves them as the editor shows them).
+yet: quitting the app saves them as the editor shows them), and while the app holds the reference level where the
+tinySA's AUTO raised it (Settings › Recommended Setup › Ref level hold), `referenceHeld` (its dBm) and
+`referenceAutoAt` (when AUTO goes back on if no strong signal comes and no recording runs, in seconds since 1970).
 
 `version --json` answers with `version` and `build` (the app's when it's open), `cli` (the command line's own),
 `protocol`, `commands`, `events`, `features` and `python`. When the open app is another copy than the command line
