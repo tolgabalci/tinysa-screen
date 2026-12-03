@@ -56,6 +56,39 @@ final class AnalyzerSetupTests: XCTestCase {
     XCTAssertTrue(keeper.isStale)
   }
 
+  func testMultiBandIsTurnedOffAndTheSpanPutBack() throws {
+    // The bench tinySA after MEASURE › HARMONIC (a fundamental of 20 Hz) and MEASURE › OFF: MULTI BAND still on, its
+    // bands at the harmonics, the span set from the Band menu without effect (2026-12-03).
+    let panel = try XCTUnwrap(AnalyzerSetup.panel(on: try Fixture.screen("screen-multi-band.png")))
+    XCTAssertTrue(panel.multiBand)
+    XCTAssertNil(panel.measurement)
+    XCTAssertEqual(AnalyzerSetup.panel(from: [(23, "10/"), (36, "MULTI"), (56, "Atten:")]), AnalyzerSetup.Panel(multiBand: true))
+
+    var state = AnalyzerSetup.State(traces: AnalyzerTraces.State(AnalyzerTraces.suggested), markers: [], paused: false)
+    state.panel = panel
+    let differences = AnalyzerSetup.differences(state, items: [.multiBand])
+    XCTAssertEqual(differences.map(\.item), [.multiBand])
+    XCTAssertEqual(differences.first?.now, "MULTI BAND is on (FREQUENCY › MULTI BAND)")
+    // FREQUENCY › MULTI BAND pressed and the menu closed, then the span tinySA Screen saw last (MULTI BAND off leaves
+    // its first band's few hertz).
+    let band = SweepRange(start: 902_000_000, stop: 928_000_000)
+    XCTAssertEqual(
+      AnalyzerSetup.commands(for: differences, state: state, span: band),
+      ["menu 3 6", "menu", "sweep 902000000 928000000"])
+    XCTAssertEqual(
+      AnalyzerSetup.commands(for: differences, state: state), ["menu 3 6", "menu", "sweep 0 800000000"], "none seen yet")
+    // A toggle: never pressed from what's known alone (a program's session at work), nor when it isn't on.
+    XCTAssertEqual(AnalyzerSetup.commands(for: differences, state: state, span: band, toggles: false), [])
+    state.panel?.multiBand = false
+    XCTAssertEqual(AnalyzerSetup.differences(state, items: [.multiBand]).map(\.item), [])
+    // With zero span too, the span is set once.
+    state.panel?.multiBand = true
+    state.span = SweepRange(start: 915_000_000, stop: 915_000_000)
+    let both = AnalyzerSetup.differences(state, items: [.multiBand, .span])
+    XCTAssertEqual(
+      AnalyzerSetup.commands(for: both, state: state, span: band), ["menu 3 6", "menu", "sweep 902000000 928000000"])
+  }
+
   func testTheAttenuationsColourOnTheBenchScreens() throws {
     // v1.4-333 draws "Atten:" and its value green when set by hand, white on AUTO at 0 dB and red on AUTO above it.
     let expected: [(String, Bool)] = [

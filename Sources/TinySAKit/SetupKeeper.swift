@@ -338,7 +338,7 @@ public final class SetupKeeper: @unchecked Sendable {
     state = withSessionSpan(state)
     // From what's known alone, nothing that redraws all of the screen or sets its span: not the waterfall's presses,
     // the spectrum analyzer's defaults, nor a span in place of zero span.
-    let allowed = mayRead ? items : items.subtracting([.waterfall, .analyzer, .span])
+    let allowed = mayRead ? items : items.subtracting([.waterfall, .analyzer, .span, .multiBand])
     var differences = AnalyzerSetup.differences(state, items: allowed, keeping: kept, ownMarkers: ownMarkers)
     let before = differences
     // The signal generator first: leaving it sets the analyzer's defaults, so it's read again after.

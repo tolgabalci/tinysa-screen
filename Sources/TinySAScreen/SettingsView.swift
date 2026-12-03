@@ -39,6 +39,7 @@ struct SettingsView: View {
   @AppStorage(Preferences.Key.setup(.span)) private var setupSpan = true
   @AppStorage(Preferences.Key.setup(.reference)) private var setupReference = true
   @AppStorage(Preferences.Key.setup(.attenuation)) private var setupAttenuation = true
+  @AppStorage(Preferences.Key.setup(.multiBand)) private var setupMultiBand = true
   @AppStorage(Preferences.Key.checkSetupAtLaunch) private var checkSetupAtLaunch = true
 
   /// How many bands the Band menu has (its list read again as it changes).
@@ -209,6 +210,7 @@ struct SettingsView: View {
       setupToggle(.analyzer, $setupAnalyzer)
       setupToggle(.dBm, $setupDBm)
       setupToggle(.span, $setupSpan)
+      setupToggle(.multiBand, $setupMultiBand)
       setupToggle(.reference, $setupReference)
       setupToggle(.attenuation, $setupAttenuation)
       Toggle("Check setup at launch", isOn: $checkSetupAtLaunch)

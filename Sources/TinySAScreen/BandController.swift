@@ -32,6 +32,9 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
   var screenSpan: () -> SweepRange? = { nil }
   /// Why the span can't be set now, though the analyzer is there: a program holds it (the window's reason to show).
   var locked: () -> String? = { nil }
+  /// Run before a band's span is set, off the main thread: the tinySA's MULTI BAND turned off when it's on (a span set
+  /// has no effect while it is).
+  var prepareSpan: (@Sendable () -> Void)?
 
   init(session: Session, view: ScreenView, window: NSWindow, menuBarMenu: NSMenu?) {
     self.session = session
@@ -249,9 +252,17 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     view.flash(
       lender.map { "Setting the tinySA to \(range.label) through \($0)…" }
         ?? "Setting the tinySA to \(range.label)…")
-    session.sweep(range) { [weak self] result in
-      DispatchQueue.main.async {
-        guard let self else { return }
+    let (session, prepare) = (session, prepareSpan)
+    DispatchQueue.global(qos: .userInitiated).async {
+      prepare?()
+      session.sweep(range) { [weak self] result in self?.applied(result, name: name, back: back) }
+    }
+  }
+
+  /// A band's span set (or not): said in the window, and kept to go back from.
+  private nonisolated func applied(_ result: Result<SweepChange, AnalyzerError>, name: String?, back: Bool) {
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
         self.busy = false
         switch result {
         case let .success(change):

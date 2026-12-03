@@ -2,6 +2,15 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.6.4 (unreleased)
+
+### In the window
+
+- **Multi Band: Off** is in Settings › Recommended Setup, so Reset and the check at launch turn the tinySA's MULTI
+  BAND off and put back the last span tinySA Screen saw. MEASURE › HARMONIC turns MULTI BAND on and MEASURE › OFF
+  leaves it on, so the tinySA kept sweeping the harmonics' bands, and neither Reset nor the Band menu could change it.
+  A band chosen while it's on now turns it off first.
+
 ## 1.6.3 (2026-12-03)
 
 ### In the window

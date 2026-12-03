@@ -305,6 +305,7 @@ changing only what differs, and says what it changed. Settings › **Recommended
 | Mode | Spectrum analyzer, not signal generator | MODE |
 | Levels | dBm | LEVEL › UNIT |
 | Zero span | Off: the last span tinySA Screen saw, or 0–800 MHz | FREQUENCY |
+| Multi band | Off: one span, the last one tinySA Screen saw. MEASURE › HARMONIC turns MULTI BAND on and MEASURE › OFF leaves it on | FREQUENCY › MULTI BAND |
 | Ref level | Auto (set by hand, it can leave the trace above or below the graph) | LEVEL › REF LEVEL › AUTO |
 | Attenuation | Manual, 0 dB if it was on AUTO. On AUTO a strong signal lifts the noise and the whole trace until it goes | LEVEL › ATTENUATE › MANUAL |
 
@@ -323,6 +324,10 @@ What tinySA Screen tells from the tinySA:
 - **The signal generator** (MODE › OUTPUT) draws no spectrum and sends no new screen, so the window says why its
   picture isn't updating, with **Switch to Spectrum Analyzer**, which then sets up the rest as Reset does. Going back sets
   the analyzer to its own defaults first (a span of 0 to 800 or 900 MHz among them), as the tinySA itself does.
+- **MULTI BAND** shows as a green "MULTI" in the panel. While it's on, the tinySA sweeps a list of bands and ignores
+  any span set, the Band menu's too. MEASURE › HARMONIC turns it on with a band at each harmonic, and MEASURE › OFF
+  leaves it on. The tinySA has no console command for it, so Reset presses FREQUENCY › MULTI BAND and then puts back
+  the last span tinySA Screen saw. A band chosen while it's on turns it off first.
 - **Paused**, or a **trigger** armed (NORMAL or SINGLE): the panel says PAUSED or ARMED, and Reset sets the tinySA
   sweeping again without starting its held traces over. While it's paused, the Waterfall button isn't pressed (the
   tinySA's WATERFALL button is SINGLE SWEEP then).

@@ -11,6 +11,7 @@ public enum AnalyzerSetup {
   public enum Item: String, CaseIterable, Codable, Sendable {
     case trace1, trace2, trace3, trace4, waterfall, measure, markers, sweeping, analyzer, dBm, span, reference
     case attenuation
+    case multiBand
 
     /// In Settings: what it sets, as the analyzer names it.
     public var title: String {
@@ -28,6 +29,7 @@ public enum AnalyzerSetup {
       case .span: return "Zero Span: Off"
       case .reference: return "Ref Level: Auto"
       case .attenuation: return "Attenuation: Manual"
+      case .multiBand: return "Multi Band: Off"
       }
     }
 
@@ -63,6 +65,9 @@ public enum AnalyzerSetup {
       case .attenuation:
         return "Sets the attenuation by hand, to 0 dB when it's on AUTO (LEVEL › ATTENUATE › MANUAL). On AUTO the "
           + "tinySA adds attenuation for a strong signal, so its noise and the whole trace jump up and back down."
+      case .multiBand:
+        return "Sweeps one span, not a list of bands (FREQUENCY › MULTI BAND). MEASURE › HARMONIC turns MULTI BAND on "
+          + "and MEASURE › OFF leaves it on, so the tinySA kept sweeping the harmonics and a band chosen had no effect."
       }
     }
 
@@ -75,7 +80,8 @@ public enum AnalyzerSetup {
     public var paused = false
     /// TRIGGER on NORMAL or SINGLE.
     public var armed = false
-    /// Several bands at once (a harmonic measurement's).
+    /// Several bands at once (FREQUENCY › MULTI BAND, "MULTI" in the panel): MEASURE › HARMONIC turns it on, and
+    /// MEASURE › OFF leaves it on.
     public var multiBand = false
     /// The measurement running, by its name ("OIP3"), or nil for none.
     public var measurement: String?
@@ -376,6 +382,10 @@ public enum AnalyzerSetup {
         if state.panel?.manualAttenuation == false {
           found.append(Difference(item: item, now: "The attenuation is on AUTO (LEVEL › ATTENUATE)"))
         }
+      case .multiBand:
+        if state.panel?.multiBand == true {
+          found.append(Difference(item: item, now: "MULTI BAND is on (FREQUENCY › MULTI BAND)"))
+        }
       }
     }
     return found
@@ -396,7 +406,13 @@ public enum AnalyzerSetup {
     let items = Set(differences.map(\.item))
     if items.contains(.analyzer) { return ["mode input"] }
     var commands: [String] = []
-    if items.contains(.span) {
+    // MULTI BAND off first: while it's on, the analyzer sweeps its bands and a span set has no effect. The firmware has
+    // no command for it, so its button is pressed (FREQUENCY › MULTI BAND, `menu 3 6`, in v1.4-333 and v1.4-345
+    // alike), then the menu closed. It's a toggle, pressed only on what was just read. It leaves the first band's span
+    // (a harmonic measurement's few hertz), so the span goes back after it.
+    let multiBandOff = items.contains(.multiBand) && state.panel?.multiBand == true && toggles
+    if multiBandOff { commands += ["menu 3 6", "menu"] }
+    if items.contains(.span) || multiBandOff {
       let span = lastSpan ?? defaultSpan
       commands.append("sweep \(span.start) \(span.stop)")
     }
