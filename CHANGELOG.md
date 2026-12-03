@@ -2,6 +2,16 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.6.3 (unreleased)
+
+### In the window
+
+- Clicks in the window reach the tinySA on every Mac again. Since 1.4.0 each click is held down for at least 0.4 s so
+  the tinySA sees it, and while it was held tinySA Screen stopped reading the live screen. On a Mac whose USB keeps
+  little of what the tinySA sends meanwhile, the tinySA's drawing waited, and the release came before it looked for
+  the touch, so clicks went missing, all but while it was paused. Now the live screen is read the whole time a click is
+  held, and the release waits until the drawing under way is done.
+
 ## 1.6.2 (2026-12-02)
 
 ### In the window

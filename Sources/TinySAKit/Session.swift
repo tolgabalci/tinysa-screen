@@ -273,6 +273,8 @@ public final class Session {
   /// The shortest time from a release to the next touch: while a touch is down the analyzer looks for its release every
   /// 20 ms (`touch_wait_release`), and a touch typed right after a release would make two quick clicks one long press.
   public static let shortestGap: TimeInterval = 0.1
+  /// The longest a release waits for the drawing its touch came into (a slow USB link, a whole-screen redraw).
+  static let longestHold: TimeInterval = 1.5
 
   private func tap(_ kind: String, _ x: Int, _ y: Int) {
     let command = "\(kind) \(x) \(y)"
@@ -973,7 +975,7 @@ public final class Session {
     do {
       try sendTaps()
       // A band waits while a keypad is open on the analyzer: its `sweep` would wait for a sweep, the console with it.
-      if touchHeld == nil, !lock.locked({ jobs.isEmpty }) {
+      if touchHeld == nil, lock.locked({ taps.isEmpty && !jobs.isEmpty }) {
         let keypad = ScreenState.of(screen.snapshot()).isKeypad
         if keypad, borrowAsked == nil, lock.locked({ jobs.contains { $0.job.isConsole } }) {
           try runJobs(keypadOpen: true)  // other programs' commands only: the rest wait for the keypad to close
@@ -1576,21 +1578,24 @@ public final class Session {
   }
 
   private func sendTaps() throws {
-    let lines = lock.locked { () -> [String] in
-      defer { taps.removeAll() }
-      return taps
-    }
-    if !lines.isEmpty { lastTap = Date() }
-    for line in lines {
+    while let line = lock.locked({ taps.first }) {
       let parts = line.split(separator: " ")
       if parts.count == 3, let x = Int(parts[1]), let y = Int(parts[2]) {
-        // A short wait here when a release would come too soon after its touch, or a touch after the release before it;
-        // the analyzer, its sweep stopped by the touch, draws little meanwhile.
+        // A release too soon after its touch, or a touch too soon after the release before it, waits. Over the live
+        // screen it waits for a later turn, the stream read meanwhile: the analyzer looks for a touch only between its
+        // drawings, and a drawing it sends while the stream isn't read finishes only once the Mac's USB driver has
+        // room for it. A release also waits while the drawing the touch came into is still coming (as read), so the
+        // analyzer has looked before the release clears the touch (`longestHold` at most).
         var wait: TimeInterval = 0
-        if parts[0] == "release", let touchedAt { wait = Self.shortestTouch - Date().timeIntervalSince(touchedAt) }
+        if parts[0] == "release", let touchedAt {
+          let held = Date().timeIntervalSince(touchedAt)
+          wait = Self.shortestTouch - held
+          if mode == .stream, wait <= 0, bursts.drawing, held < Self.longestHold { return }
+        }
         if parts[0] == "touch", touchHeld == nil, let releasedAt {
           wait = Self.shortestGap - Date().timeIntervalSince(releasedAt)
         }
+        if wait > 0, mode == .stream { return }
         if wait > 0 { Thread.sleep(forTimeInterval: wait) }
         if parts[0] == "touch", touchHeld == nil { touchedAt = Date() }
         touchHeld = parts[0] == "touch" ? (x, y) : nil
@@ -1599,6 +1604,8 @@ public final class Session {
           releasedAt = Date()
         }
       }
+      lock.locked { _ = taps.removeFirst() }
+      lastTap = Date()
       if mode == .stream {
         try port?.write(line + "\r")  // its echo comes back between regions, as text
       } else {

@@ -26,6 +26,10 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
 - SIGUSR1 presses PAUSE on its own screen (a pause the program doesn't know about), and again to sweep. SIGUSR2 opens a
   keypad on its screen, and again closes it: meanwhile it answers the sweep thread's commands (capture aside) with
   "keypad active", as the firmware does.
+- `touch X Y` and `release X Y` work as the firmware's remote touch (main.c cmd_touch and cmd_release, ui.c touch_check):
+  a press counts only if ui_process looks while it's still down, which it does at once while measuring or idle (the
+  sweep breaks off), but during a drawing only once the drawing is over. A release typed before then loses the press.
+  The log says "touch seen" or "touch lost" for each, so lost clicks can be counted with --usb-buffer 0.
 - --stale-every N: every Nth sweep's drawing comes 4 KB at once, its first regions with more behind them, as a reader
   that fell behind finds a drawing (from the graph's first cell, as each sweep's); with TINYSA_SCREEN_STALE_BYTES
   lowered, a debug build takes that drawing for too late to send a read with.
@@ -113,6 +117,8 @@ def main() -> None:
                         help='each sweep drawn as the recording\'s own, from the graph\'s first cell (30, 0) as the '
                              'analyzer does (146 to 184 KB), instead of --burst bytes of it')
     parser.add_argument('--stale-every', type=int, default=0)
+    parser.add_argument('--let-go-draw', type=int, default=0,
+                        help='bytes drawn as a tap takes effect (a menu opening), a drawing of its own')
     parser.add_argument('--echo', choices=('dropped', 'whole', 'pieces'), default='dropped')
     parser.add_argument('--shred-echo', action='store_true', help='--echo pieces')
     parser.add_argument('--resume-redraw', default='',
@@ -348,6 +354,46 @@ def main() -> None:
             return
         write((reply + '\r\n' if reply else '').encode() + b'ch> ')
 
+    def ui_look(now: float, why: str) -> None:
+        """ui_process with OP_TOUCH set: touch_check reads remote_mouse_down as it is now."""
+        if not state.get('op_touch'):
+            return
+        state['op_touch'] = False
+        if not state.get('ui_down'):
+            if state.get('remote') == 1:
+                state['ui_down'] = True
+                state['seen_at'] = now
+                note(event='touch seen', after=round(now - state['typed_at'], 3), at=why, sweep=state['sweep'])
+            elif state.get('typed_at') is not None:
+                note(event='touch lost', after=round(now - state['typed_at'], 3), at=why, sweep=state['sweep'],
+                     released_after=round(state.get('released_at', now) - state['typed_at'], 3))
+            state['typed_at'] = None if state.get('remote') != 1 else state.get('typed_at')
+        elif state.get('remote') != 1:
+            state['ui_down'] = False
+            note(event='touch let go', held=round(now - state['seen_at'], 3), sweep=state['sweep'])
+            if args.let_go_draw and state['stream'] and state['mode'] == 'measuring':
+                # what the firmware draws as the tap takes effect (a menu opening): a drawing of its own
+                state['mode'] = 'drawing'
+                state['drawn_from'] = now
+                state['drawing_now'] = state['draw'] = whole_graph[:args.let_go_draw]
+                state['quiet_until'] = now + args.let_go_draw / args.rate
+                note(event='let-go drawing', bytes=args.let_go_draw)
+            elif state['mode'] == 'measuring' and not state['paused']:
+                measure(now)
+
+    def tap(word: str, now: float) -> None:
+        state['remote'] = 1 if word == 'touch' else 2
+        if word == 'touch' and not state.get('ui_down'):
+            state['typed_at'] = now
+        if word == 'release':
+            state['released_at'] = now
+        state['op_touch'] = True
+        note(event=word + ' typed', mode=state['mode'], sweep=state['sweep'], down=bool(state.get('ui_down')))
+        # Looked at once while it measures (the sweep breaks off at its next point), while idle (paused), or while it
+        # waits for a release (touch_wait_release, every 20 ms); while a drawing is under way, once that's over.
+        if state.get('ui_down') or state['mode'] in ('measuring', 'idle'):
+            ui_look(now, state['mode'])
+
     def take(text: str) -> None:
         if not text.strip():
             write(b'ch> ')
@@ -356,6 +402,10 @@ def main() -> None:
         now = time.time()
         if word in SHELL:
             note(command=text, thread='shell', mode=state['mode'], sweep=state['sweep'])
+            if word in ('touch', 'release'):
+                tap(word, now)
+                write(b'ch> ')
+                return
             if word == 'refresh':
                 on = text.split()[1:2] == ['on']
                 if on and not state['stream']:
@@ -475,7 +525,8 @@ def main() -> None:
         # The sweep: measuring, then drawn (not while a capture's screen is on its way).
         sweeping = not state['paused'] or state['waitscan'] > 0
         held = args.keypad_stops_sweeps and state.get('keypad')
-        if sweeping and state['mode'] == 'measuring' and now >= state['until'] and 'slow' not in state and not held:
+        if sweeping and state['mode'] == 'measuring' and now >= state['until'] and 'slow' not in state and not held \
+                and not state.get('ui_down'):
             state['sweep'] += 1
             state['mode'] = 'drawing'
             state['drawn_from'] = now
@@ -549,6 +600,7 @@ def main() -> None:
                         state['mode'] = 'idle'
                 else:
                     measure(now + (len(out) - sent) / args.rate)  # sweeping, or a waitscan's sweeps to come
+                ui_look(now, 'drawing over')
                 if state.pop('redraw_after', False) and not state['paused']:
                     resume_redraw(now + (len(out) - sent) / args.rate)
         elif state['mode'] == 'idle' and (not state['paused'] or state['waitscan'] > 0):
