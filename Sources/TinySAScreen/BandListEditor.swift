@@ -134,7 +134,7 @@ struct BandListEditor: View {
           Label("Remove", systemImage: "trash")
         }
         .disabled(store.selection.isEmpty)
-        .help("Removes the selected bands and separators (Delete)")
+        .help(Shortcut.tip(.delete, "Removes the selected bands and separators"))
         Button {
           store.moveSelected(up: true)
         } label: {

@@ -214,17 +214,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     setUpToolbarButton(resetButton, "Reset", symbol: "arrow.counterclockwise", action: #selector(resetSetup(_:)))
     setUpToolbarButton(replayButton, "Replay", symbol: "backward", action: #selector(toggleReplay(_:)))
     updateReplayButton()
-    resetButton.toolTip = TraceController.resetTip + " Shows what changed."
+    resetButton.toolTip = Shortcut.tip(.reset, TraceController.resetTip + " Shows what changed.")
     setUpToolbarButton(peaksButton, "Peaks", symbol: "chart.xyaxis.line", action: #selector(showPeaksMenu(_:)))
     peaksButton.menuOnPress = Self.peaksMenu()
     peaksButton.setAccessibilityRole(.popUpButton)
     peaksButton.setAccessibilityLabel("Peaks")  // not its picture's name when it shows the picture alone
-    peaksButton.toolTip =
-      "Shows held peaks as labels, in a box or in a list. ⌥⌘P turns Peak hold on and off."
+    peaksButton.toolTip = Shortcut.tip(
+      [(.peakHold, "Turns Peak hold on or off")], "Shows held peaks as labels, in a box or in a list.")
     setUpToolbarButton(clearPeaksButton, "Clear Peaks", symbol: "eraser", action: #selector(clearPeakHold(_:)))
-    clearPeaksButton.toolTip =
-      "Clears the held peaks and starts again from the next sweep (⌥⌘⌫). With tinySA Markers, restarts "
-      + "Trace 3's Max Hold."
+    clearPeaksButton.toolTip = Shortcut.tip(
+      .clearPeaks,
+      "Clears the held peaks and starts again from the next sweep. With tinySA Markers, restarts Trace 3's Max Hold.")
     peakHold.onChange = { [weak self] state, frame in
       // When the hold had it: GIFs draw it from then. A frame's own time when a frame changed it (a feeder's picture
       // is dated when the analyzer drew it, before the app has it), so the GIF has it from that frame, not the next.
@@ -236,9 +236,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       button.imagePosition = .imageOnly
       button.setAccessibilityLabel(button.title)
     }
-    pointerButton.toolTip =
-      "Shows a red dot that follows the mouse over the picture, for people watching in a call (⌘L). Press Esc to stop."
-    penButton.toolTip = "Draws on the picture (⌘D). Strokes fade after a few seconds. Press Esc to stop."
+    pointerButton.toolTip = Shortcut.tip(
+      [(.pointer, "Turns the pointer on or off"), (.escape, "Turns it off")],
+      "Shows a red dot that follows the mouse over the picture, for people watching in a call.")
+    penButton.toolTip = Shortcut.tip(
+      [(.pen, "Turns the pen on or off"), (.escape, "Turns it off")],
+      "Draws on the picture. Strokes fade after a few seconds.")
     view.onEscape = { [weak self] in self?.escape(nil) }
     window.title = TitleBar.title(Bundle.main.infoDictionary)
     updateSubtitle()
@@ -1240,10 +1243,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       recordButton.title = optionDown ? "Stop & Save \(time)" : "Stop \(time)"
       recordButton.image = ToolbarLook.symbol("stop.fill")
       recordButton.contentTintColor = .systemRed
-      recordButton.toolTip =
-        "Stops recording and opens the editor to trim the GIF (⌘R). Option-click to save it to "
-        + "\(Preferences.saveFolderName) without trimming (⌥⌘R). Recording stops automatically "
-        + "\(TimeText.spoken(gifs.longest)) after you click Record."
+      recordButton.toolTip = Shortcut.tip(
+        [
+          (.record, "Stops and opens the editor"),
+          (.stopAndSave, "Stops and saves the GIF to \(Preferences.saveFolderName)"),
+          (.stopAndCopy, "Stops and copies the GIF"),
+        ],
+        "Stops recording and opens the editor to trim the GIF. Option-click to save it to "
+          + "\(Preferences.saveFolderName) without trimming. Recording stops automatically "
+          + "\(TimeText.spoken(gifs.longest)) after you click Record.")
       recordButton.setAccessibilityLabel(
         optionDown
           ? "Stop and save, \(TimeText.spoken(length))"
@@ -1255,9 +1263,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       let leadIn = gifs.leadIn
       let from =
         leadIn > 0 ? "It starts \(TimeText.spoken(leadIn)) before you click Record" : "It starts when you click Record"
-      recordButton.toolTip =
-        "Records a GIF of the screen (⌘R). \(from) and runs until you stop it, up to "
-        + "\(TimeText.spoken(gifs.longest))."
+      recordButton.toolTip = Shortcut.tip(
+        .record,
+        "Records a GIF of the screen. \(from) and runs until you stop it, up to \(TimeText.spoken(gifs.longest)).")
       recordButton.setAccessibilityLabel("Record a GIF")
     }
   }
@@ -1342,20 +1350,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     replayButton.toolTip =
       replay == nil
       ? (kept > 0
-        ? "Replays the last \(TimeText.spoken(kept)) at up to 20 times normal speed (⌫), then returns to the live "
-          + "screen. To stop, press Esc or ⌫, or click the picture. Instant replay memory in Settings › Recording sets how long."
-        : "Replay needs Instant replay memory. Turn it on in Settings › Recording.")
-      : "Stops the replay and returns to the live screen (⌫ or Esc)."
+        ? Shortcut.tip(
+          [(.replay, "Starts or stops the replay"), (.escape, "Stops the replay")],
+          "Replays the last \(TimeText.spoken(kept)) at up to 20 times normal speed, then returns to the live screen. "
+            + "A click on the picture stops it too. Instant replay memory in Settings › Recording sets how long.")
+        : Shortcut.tip(.replay, "Replay needs Instant replay memory. Turn it on in Settings › Recording."))
+      : Shortcut.tip(either: [.replay, .escape], "Stops the replay and returns to the live screen.")
   }
 
   /// Record, or Stop; ⌥-click Stop (or ⌥⌘R) to save the GIF as it is.
   @objc func toggleRecording(_ sender: Any?) {
-    gifs.toggleRecording(andSave: NSApp.currentEvent?.modifierFlags.contains(.option) ?? false)
+    gifs.toggleRecording(NSApp.currentEvent?.modifierFlags.contains(.option) == true ? .save : .edit)
   }
 
-  /// File › Stop and Save Recording (⌥⌘R), File › Record GIF's alternate: Record while not recording.
+  /// File › Stop & Save Recording (⌥⌘R), File › Record GIF's alternate: Record while not recording.
   @objc func stopAndSaveRecording(_ sender: Any?) {
-    gifs.toggleRecording(andSave: true)
+    gifs.toggleRecording(.save)
+  }
+
+  /// File › Stop & Copy Recording (⌥⌘C): the GIF made as it is and copied, to paste into a chat or an email.
+  @objc func stopAndCopyRecording(_ sender: Any?) {
+    guard gifs.isRecording else { return }
+    gifs.stopRecording(.copy)
   }
 
   /// ⌥ went down or up: Stop says whether it saves.
@@ -1400,7 +1416,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       showLastGIFItem(true)
     case .link(let url):
       lastGIFButton.setLink(lastGIFShort ? "GIF" : "Last recording")
-      lastGIFButton.toolTip = "Opens the last recording, \(url.lastPathComponent)."
+      lastGIFButton.toolTip = Shortcut.tip(.openLastRecording, "Opens the last recording, \(url.lastPathComponent).")
       lastGIFButton.setAccessibilityLabel("Open the last recording")
       showLastGIFItem(true)
       // Once the toolbar has put the link in its place.
@@ -2232,8 +2248,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let enabled = waterfallAvailable || waterfallWanted != nil
     if waterfallButton.isEnabled != enabled { waterfallButton.isEnabled = enabled }
     let tip =
-      "Turns the tinySA's waterfall on or off. The waterfall is the scrolling history of recent sweeps under the "
-      + "graph, the strongest signals brightest. On the tinySA, tap the screen and choose DISPLAY › WATERFALL."
+      Shortcut.tip(
+        .waterfall,
+        "Turns the tinySA's waterfall on or off. The waterfall is the scrolling history of recent sweeps under the "
+          + "graph, the strongest signals brightest. On the tinySA, tap the screen and choose DISPLAY › WATERFALL.")
       + (waterfallAvailable ? "" : (programLock.map { "\n\n" + $0 } ?? ""))
     if waterfallButton.toolTip != tip { waterfallButton.toolTip = tip }
   }
@@ -2847,6 +2865,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     case #selector(stopAndSaveRecording(_:)):
       item.title = gifs.isRecording ? "Stop & Save Recording" : "Record GIF"
       return gifs.canRecord
+    case #selector(stopAndCopyRecording(_:)):
+      return gifs.isRecording
+    case #selector(toggleWaterfall(_:)):
+      item.state = waterfallButton.state
+      return waterfallButton.isEnabled
     case #selector(actualSize(_:)), #selector(doubleSize(_:)), #selector(tripleSize(_:)):
       return !window.styleMask.contains(.fullScreen)
     case #selector(openLastGIF(_:)):

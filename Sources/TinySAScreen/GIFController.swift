@@ -74,9 +74,15 @@ final class GIFController {
 
   // MARK: Record
 
-  /// Record, or Stop: the editor opens, or with `andSave` (⌥), the GIF is saved as it is.
-  func toggleRecording(andSave: Bool = false) {
-    if isRecording { stopRecording(andSave: andSave) } else { startRecording() }
+  /// What Stop does with the recording: opens the editor with it, or makes its GIF as it is, with the choices the
+  /// last GIF was saved or copied with, and saves it (Stop & Save, ⌥) or copies it (Stop & Copy).
+  enum Finish {
+    case edit, save, copy
+  }
+
+  /// Record, or Stop: the editor opens, or the GIF is saved or copied as it is.
+  func toggleRecording(_ finish: Finish = .edit) {
+    if isRecording { stopRecording(finish) } else { startRecording() }
   }
 
   func startRecording() {
@@ -108,8 +114,8 @@ final class GIFController {
     }
   }
 
-  /// Stops the recording and opens the editor with its GIF, or with `andSave`, saves that GIF as it is.
-  func stopRecording(andSave: Bool = false, reachedLimit: Bool = false) {
+  /// Stops the recording and opens the editor with its GIF, or saves or copies that GIF as it is.
+  func stopRecording(_ finish: Finish = .edit, reachedLimit: Bool = false) {
     guard let (id, longest, leadIn) = recording else { return }
     recording = nil
     timer?.invalidate()
@@ -126,12 +132,16 @@ final class GIFController {
       clip.ending.map { $0 + "." }
       ?? (reachedLimit
         ? "Recording stopped at \(TimeText.duration(longest)), the limit set in Settings › Recording." : nil)
-    if andSave || window == nil {
+    if finish != .edit || window == nil {
       // As the editor would start it: the choices the last GIF saved or copied from it kept.
       let choices = GIFChoices.kept()
-      save(
-        clip, trim: trim, options: choices.options(hasPeaks: clip.hasPeaks), hold: choices.hold,
-        note: note.map { $0 + " " } ?? "")
+      let options = choices.options(hasPeaks: clip.hasPeaks)
+      let lead = note.map { $0 + " " } ?? ""
+      if finish == .copy {
+        copy(clip, trim: trim, options: options, hold: choices.hold, note: lead)
+      } else {
+        save(clip, trim: trim, options: options, hold: choices.hold, note: lead)
+      }
     } else {
       edit(clip, began: began, trim: trim, note: note)
     }
@@ -238,7 +248,7 @@ final class GIFController {
   /// Stops a recording and saves it, and saves the GIF each editor shows, then calls `done` once every GIF in the
   /// making is written: for quitting, so that no recording is lost to it.
   func finish(then done: @escaping () -> Void) {
-    if isRecording { stopRecording(andSave: true) }
+    if isRecording { stopRecording(.save) }
     for editor in editors { finishEditing(editor.model, .save) }
     if saving == 0 {
       done()
@@ -272,8 +282,8 @@ final class GIFController {
 
   /// Copies the GIF as a file, as Finder does, which chats and mail take as an animated GIF; and as GIF data for apps
   /// that take images.
-  private func copy(_ clip: Clip, trim: Trim, options: GIFOptions, hold: GIFHold) {
-    view.flash("Making the GIF…")
+  private func copy(_ clip: Clip, trim: Trim, options: GIFOptions, hold: GIFHold, note: String = "") {
+    view.flash(note + "Making the GIF…")
     onMaking?("Copying…")
     let start = clip.part(trim).start
     make(clip, trim: trim, options: options, hold: hold) { [weak self] result in
@@ -289,7 +299,7 @@ final class GIFController {
         item.setData(result.data, forType: NSPasteboard.PasteboardType("com.compuserve.gif"))
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects([item])
-        self.view.flash("GIF copied (\(Self.size(result.data.count))).")
+        self.view.flash(note + "GIF copied (\(Self.size(result.data.count))).")
         self.onMade?(url)
       } catch {
         self.view.flash("Couldn't copy the GIF. \(error.localizedDescription)")

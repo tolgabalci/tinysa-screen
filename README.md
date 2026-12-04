@@ -74,15 +74,20 @@ press. Click the start frequency under the graph for **Custom Span**.
 | --- | --- |
 | <kbd>⌘</kbd> <kbd>R</kbd> | Record, and again to stop |
 | <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>R</kbd> | Stop & Save, without the editor |
+| <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>C</kbd> | Stop & Copy, without the editor |
+| <kbd>⌘</kbd> <kbd>O</kbd> | Open the last recording |
 | <kbd>⌫</kbd> | Replay |
 | <kbd>Esc</kbd> | Back to the tinySA's main screen |
 | <kbd>⌘</kbd> <kbd>S</kbd> &nbsp; <kbd>⌘</kbd> <kbd>C</kbd> | Save or copy a screenshot |
 | <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>P</kbd> | Peak hold on or off |
 | <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>⌫</kbd> | Clear Peaks |
+| <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>W</kbd> | Waterfall on or off |
+| <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>R</kbd> | Reset the tinySA's setup |
 | <kbd>⌘</kbd> <kbd>L</kbd> &nbsp; <kbd>⌘</kbd> <kbd>D</kbd> | Pointer, Pen |
 | <kbd>⌘</kbd> <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> | Actual, Double or Triple Size |
 
-The [guide](docs/GUIDE.md) has every menu, key and setting.
+Each button's tooltip starts with its keys, and the menus in the title bar show them at the right. The
+[guide](docs/GUIDE.md) has every menu, key and setting.
 
 ## Peaks
 
@@ -119,7 +124,8 @@ where you can:
 - choose the labels under the screen and how the peaks show
 - save it, or copy it straight into a chat or an email
 
-Hold ⌥ and **Stop** becomes **Stop & Save**, which saves the GIF without the editor.
+Hold ⌥ and **Stop** becomes **Stop & Save**, which saves the GIF without the editor. ⌥⌘C stops and copies the GIF
+without the editor.
 
 ![A GIF made by tinySA Screen: 12 seconds of an RFID reader at 902–928 MHz, the peaks labeled as they came in, the date and time under the screen](docs/images/gif-915mhz-inventory.gif)
 

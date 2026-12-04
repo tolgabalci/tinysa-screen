@@ -294,7 +294,7 @@ struct RecordingEditor: View {
       "Preview at \(TimeText.clock(model.playhead))" + (outside.map { ", \($0.lowercased())" } ?? ""))
     .accessibilityAddTraits(.isButton)
     .accessibilityHint(model.isPlaying ? "Pauses the GIF" : "Plays the GIF")
-    .help(model.isPlaying ? "Pauses the GIF (Space)" : "Plays the GIF (Space)")
+    .help(Shortcut.tip(.space, model.isPlaying ? "Pauses the GIF" : "Plays the GIF"))
   }
 
   /// The GIF's start and end, and between them Play and where the playhead is in the GIF.
@@ -313,7 +313,7 @@ struct RecordingEditor: View {
           .frame(width: 30)
       }
       .buttonStyle(.borderless)
-      .help(model.isPlaying ? "Pauses the GIF (Space)" : "Plays the GIF (Space)")
+      .help(Shortcut.tip(.space, model.isPlaying ? "Pauses the GIF" : "Plays the GIF"))
       .accessibilityLabel(model.isPlaying ? "Pause" : "Play")
       Text("\(TimeText.precise(into)) / \(TimeText.precise(model.trim.duration))")
         .help("Elapsed and total time")
@@ -585,7 +585,7 @@ struct RecordingEditor: View {
         .buttonStyle(.borderedProminent)
         .tint(Color(nsColor: .systemGreen))
         .keyboardShortcut(typingFolder ? nil : KeyboardShortcut("c"))  // in the folder, ⌘C copies its text
-        .help("Copies the GIF to paste into a chat or an email (⌘C)")
+        .help(Shortcut.tip(.copyGIF, "Copies the GIF to paste into a chat or an email"))
         .fixedSize()
       if let note = folderNote {
         Text(note.text)
@@ -627,14 +627,16 @@ struct RecordingEditor: View {
       Button("Save") { save() }
         .keyboardShortcut(.defaultAction)
         .disabled(!model.canSave)
-        .help("Saves the GIF in \(model.folder.isEmpty ? "the folder" : model.folder) (Return)")
+        .help(
+          Shortcut.tip(
+            either: [.returnKey, .saveGIF], "Saves the GIF in \(model.folder.isEmpty ? "the folder" : model.folder)"))
         .fixedSize()
       Button("Cancel") {
         model.pause()
         model.confirmingDelete = true
       }
       .keyboardShortcut(.cancelAction)
-      .help("Deletes the recording without making a GIF (Esc)")
+      .help(Shortcut.tip(.escape, "Deletes the recording without making a GIF"))
       .fixedSize()
       // ⌘S saves too, as the screenshot's does in the app's window.
       Button("") { save() }

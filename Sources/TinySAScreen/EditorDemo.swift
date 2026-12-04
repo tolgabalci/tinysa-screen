@@ -193,7 +193,7 @@
           gifs.startRecording()
         }),
         (2, {
-          gifs.toggleRecording(andSave: true)
+          gifs.toggleRecording(.save)
           print("Stop & Save: editor \(gifs.isEditing), recording \(gifs.isRecording)")
         }),
         (3, {

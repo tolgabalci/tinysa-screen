@@ -47,6 +47,8 @@ by hand, since it switches the analyzer's live screen off as it quits.
 | File › Save Screenshot | ⌘S | The analyzer's screen as a PNG, at its own size (twice that with the peak hold over it), named `tinySA <date> at <time>.png`, on the Desktop or in the folder the GIF editor last saved to |
 | File › Record GIF | ⌘R | Records the screen, starting 5 seconds before you pressed it, until you stop it (⌘R again); Stop opens the editor ([Recording GIFs](#recording-gifs)) |
 | File › Stop & Save Recording | ⌥⌘R | Stops and saves the GIF as it is, without the editor |
+| File › Stop & Copy Recording | ⌥⌘C | Stops and copies the GIF as it is, without the editor, to paste into a chat or an email |
+| File › Open Last Recording | ⌘O | The latest GIF, to watch (**Last recording** in the title bar) |
 | Edit › Copy Screenshot | ⌘C | The screenshot, to paste anywhere |
 | View › Actual Size, Double Size, Triple Size | ⌘1, ⌘2, ⌘3 | The window at one, two or three of the Mac's points per analyzer pixel |
 | View › Send Clicks to the tinySA | ⌘K | Clicks become taps on the tinySA (on by default) |
@@ -56,8 +58,8 @@ by hand, since it switches the analyzer's live screen off as it quits.
 | View › Pointer | ⌘L | A red dot follows the mouse over the picture ([Presenting](#presenting)) |
 | View › Pen | ⌘D | Draw on the picture; strokes fade after a few seconds |
 | View › Replay | ⌫ | The last minutes kept, played in the window at up to 20×, then on to the live screen ([Replay](#replay)) |
-| Reset (title bar) | | Sets the tinySA up as recommended: what Settings › Recommended Setup checks, only what differs ([The tinySA's setup](#the-tinysas-setup)) |
-| Waterfall (title bar) | | The analyzer's waterfall on or off: on the tinySA, DISPLAY › WATERFALL ([The waterfall](#the-waterfall)) |
+| View › Waterfall | ⌥⌘W | The analyzer's waterfall on or off: on the tinySA, DISPLAY › WATERFALL ([The waterfall](#the-waterfall)) |
+| View › Reset tinySA Setup | ⌃⌘R | Sets the tinySA up as recommended: what Settings › Recommended Setup checks, only what differs ([The tinySA's setup](#the-tinysas-setup)) |
 | Trace 1 to Trace 4 (title bar), View › Traces | | Each of the analyzer's traces off, live, or held, decaying or averaged (TRACE › CALC); Trace 1 stays live |
 | View › Peak Hold | ⌥⌘P | The peak hold over the picture ([Peak hold](#peak-hold)) |
 | View › Clear Peaks | ⌥⌘⌫ | Starts the peak hold over (also Clear Peaks in the title bar) |
@@ -205,13 +207,13 @@ yellow handles:
 - Your choices are kept for the next GIF once you save or copy one: the next editor starts with them, all but the trim,
   and Stop & Save uses them. Cancel keeps none of the changes made.
 
-Hold ⌥ while recording and Stop becomes **Stop & Save**, which saves the GIF as it is without the editor (⌥⌘R too). A
-recording stops by itself 5 minutes after Record and opens the editor, and quitting saves a recording that's running
-or waiting in the editor.
+Hold ⌥ while recording and Stop becomes **Stop & Save**, which saves the GIF as it is without the editor (⌥⌘R too).
+**Stop & Copy** (⌥⌘C) copies it as it is instead, to paste into a chat or an email. A recording stops by itself 5
+minutes after Record and opens the editor, and quitting saves a recording that's running or waiting in the editor.
 
-**Last recording**, a link next to Record once you've made a GIF, opens the latest one to watch. It pulses for a few
-seconds when a GIF is saved, so you can see where it went. While a GIF is being written it says Saving… (or Copying…)
-instead, so it never opens the one before.
+**Last recording** (⌘O), a link next to Record once you've made a GIF, opens the latest one to watch. It pulses for a
+few seconds when a GIF is saved, so you can see where it went. While a GIF is being written it says Saving… (or
+Copying…) instead, so it never opens the one before.
 
 ![A GIF made by tinySA Screen: the 2.4 GHz band with Wi-Fi, its peaks labeled, the date and time ticking under the screen](images/gif-2400mhz-wifi.gif)
 
@@ -252,12 +254,12 @@ save a GIF in is kept, so the next editor starts with it, and Stop & Save and �
 
 ## The waterfall
 
-The **Waterfall** button in the title bar turns the analyzer's waterfall on and off: its history of the band under the
-graph, each sweep a line of colour scrolling down, the strongest signals brightest. The button is the analyzer's own
-menu pressed for you; on the tinySA it's DISPLAY › WATERFALL (tap the screen for the menu), each tap there the next
-size (small, big, biggest), then off. Its tooltip says so too. The button turns it on at the small size and presses
-on through the sizes to turn it off, and shows whether it's on from the picture. It works over USB with a tinySA Ultra,
-and not while a program holds the analyzer.
+The **Waterfall** button in the title bar (⌥⌘W) turns the analyzer's waterfall on and off: its history of the band under
+the graph, each sweep a line of colour scrolling down, the strongest signals brightest. The button is the analyzer's own
+menu pressed for you; on the tinySA it's DISPLAY › WATERFALL (tap the screen for the menu), each tap there the next size
+(small, big, biggest), then off. Its tooltip says so too. The button turns it on at the small size and presses on
+through the sizes to turn it off, and shows whether it's on from the picture. It works over USB with a tinySA Ultra, and
+not while a program holds the analyzer.
 
 ## The tinySA's setup
 
@@ -288,9 +290,10 @@ In a narrower window the title bar's buttons give way in steps, as far as each w
 never into a » menu: **Clear Peaks** says **Clear**, the Trace buttons say **T1** to **T4**, then the four become one
 **Traces** button (each trace's menu in it), the window's title goes, and then the buttons show their pictures alone,
 one at a time: Reset, Clear, Band, Replay, Record (its **Last recording** link saying **GIF**), Traces, and at the
-narrowest (Actual Size) Peaks. Each tooltip says what its button does.
+narrowest (Actual Size) Peaks. Each button's tooltip starts with its keys and then says what it does, and the menus in
+the title bar show their keys at the right, as the menu bar does.
 
-**Reset** in the title bar (also first in each Trace menu and in View › Traces) sets the tinySA up as recommended,
+**Reset** in the title bar (⌃⌘R, also first in each Trace menu and in View) sets the tinySA up as recommended,
 changing only what differs, and says what it changed. Settings › **Recommended Setup** chooses what it sets:
 
 | Setting | Recommended | On the tinySA |

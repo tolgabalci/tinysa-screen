@@ -262,6 +262,7 @@ final class TraceController: NSObject, NSMenuDelegate {
     menu.delegate = self
     menu.autoenablesItems = false
     let reset = NSMenuItem(title: "Reset tinySA Setup", action: #selector(resetChosen(_:)), keyEquivalent: "")
+    Shortcut.reset.apply(to: reset)
     reset.target = self
     reset.tag = Tag.reset
     reset.toolTip = Self.resetTip
@@ -318,6 +319,7 @@ final class TraceController: NSObject, NSMenuDelegate {
   private func fillList(_ menu: NSMenu) {
     menu.removeAllItems()
     let reset = NSMenuItem(title: "Reset tinySA Setup", action: #selector(resetChosen(_:)), keyEquivalent: "")
+    Shortcut.reset.apply(to: reset)
     reset.target = self
     reset.toolTip = Self.resetTip
     menu.addItem(reset)

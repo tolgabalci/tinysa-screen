@@ -17,6 +17,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   leaves it on, so the tinySA kept sweeping the harmonics' bands, and neither Reset nor the Band menu could change it.
   A band chosen while it's on now turns it off first.
 - Settings › Recording's **Keep in memory** is now **Instant replay memory**.
+- The menus in the title bar show their keyboard shortcuts at the right, as the menu bar does, and each button's
+  tooltip starts with its shortcuts. Where a button has several, each is on its own line with what it does.
+- **Stop & Copy Recording** (⌥⌘C) stops a recording and copies its GIF without the editor, as Stop & Save (⌥⌘R)
+  saves it.
+- New shortcuts for the buttons that had none: **Waterfall** (⌥⌘W), **Reset tinySA Setup** (⌃⌘R) and **Open Last
+  Recording** (⌘O), in the View and File menus too.
 
 ### For programs and scripts
 

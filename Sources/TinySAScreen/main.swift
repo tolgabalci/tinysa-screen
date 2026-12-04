@@ -1,7 +1,8 @@
 import AppKit
 
 /// The menu bar: the app (settings), File (a screenshot, GIFs), Edit (copy the screenshot), View (sizes, control, the
-/// presenter's pointer and pen, full screen), Band (the analyzer's span), Window (float on top), Help.
+/// presenter's pointer and pen, the peaks, the waterfall and traces, full screen), Band (the analyzer's span), Window
+/// (float on top), Help. The shortcuts the window's menus and tooltips show too are `Shortcut`'s.
 @MainActor
 func makeMenuBar() -> NSMenu {
   let bar = NSMenu()
@@ -21,9 +22,15 @@ func makeMenuBar() -> NSMenu {
     item.keyEquivalentModifierMask = modifiers
     return item
   }
+  /// One of the shortcuts the window's menus and tooltips show too.
+  func item(_ title: String, _ action: Selector, _ shortcut: Shortcut) -> NSMenuItem {
+    let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+    shortcut.apply(to: item)
+    return item
+  }
   /// Shown in place of the item before it while ⌥ is down.
-  func alternate(_ title: String, _ action: Selector, _ key: String, _ modifiers: NSEvent.ModifierFlags) -> NSMenuItem {
-    let alternate = item(title, action, key, modifiers)
+  func alternate(_ title: String, _ action: Selector, _ shortcut: Shortcut) -> NSMenuItem {
+    let alternate = item(title, action, shortcut)
     alternate.isAlternate = true
     return alternate
   }
@@ -51,10 +58,13 @@ func makeMenuBar() -> NSMenu {
   _ = menu(
     "File",
     [
-      item("Save Screenshot", #selector(AppDelegate.saveScreenshot(_:)), "s"),  // "to <the folder>" when shown
+      // "Save Screenshot to <the folder>" when shown.
+      item("Save Screenshot", #selector(AppDelegate.saveScreenshot(_:)), .saveScreenshot),
       .separator(),
-      item("Record GIF", #selector(AppDelegate.toggleRecording(_:)), "r"),
-      alternate("Stop & Save Recording", #selector(AppDelegate.stopAndSaveRecording(_:)), "r", [.command, .option]),
+      item("Record GIF", #selector(AppDelegate.toggleRecording(_:)), .record),
+      alternate("Stop & Save Recording", #selector(AppDelegate.stopAndSaveRecording(_:)), .stopAndSave),
+      item("Stop & Copy Recording", #selector(AppDelegate.stopAndCopyRecording(_:)), .stopAndCopy),
+      item("Open Last Recording", #selector(AppDelegate.openLastGIF(_:)), .openLastRecording),
       .separator(),
       item("Close", #selector(NSWindow.performClose(_:)), "w"),
     ])
@@ -66,7 +76,7 @@ func makeMenuBar() -> NSMenu {
       item("Redo", Selector(("redo:")), "z", [.command, .shift]),
       .separator(),
       item("Cut", #selector(NSText.cut(_:)), "x"),
-      item("Copy Screenshot", #selector(AppDelegate.copy(_:)), "c"),
+      item("Copy Screenshot", #selector(AppDelegate.copy(_:)), .copyScreenshot),
       item("Paste", #selector(NSText.paste(_:)), "v"),
       item("Select All", #selector(NSText.selectAll(_:)), "a"),
     ])
@@ -78,15 +88,15 @@ func makeMenuBar() -> NSMenu {
       item("Triple Size", #selector(AppDelegate.tripleSize(_:)), "3"),
       .separator(),
       item("Send Clicks to the tinySA", #selector(AppDelegate.toggleControl(_:)), "k"),
-      item("Back to the tinySA's Main Screen", #selector(AppDelegate.escape(_:)), "\u{1b}", []),
+      item("Back to the tinySA's Main Screen", #selector(AppDelegate.escape(_:)), .escape),
       item("Take the tinySA Back…", #selector(AppDelegate.takeBack(_:)), ""),
       item("Keep the tinySA to Myself", #selector(AppDelegate.toggleKeep(_:)), ""),
-      item("Pointer", #selector(AppDelegate.togglePointer(_:)), "l"),
-      item("Pen", #selector(AppDelegate.togglePen(_:)), "d"),
-      item("Replay", #selector(AppDelegate.toggleReplay(_:)), "\u{8}", []),
+      item("Pointer", #selector(AppDelegate.togglePointer(_:)), .pointer),
+      item("Pen", #selector(AppDelegate.togglePen(_:)), .pen),
+      item("Replay", #selector(AppDelegate.toggleReplay(_:)), .replay),
       .separator(),
-      item("Peak Hold", #selector(AppDelegate.togglePeakHold(_:)), "p", [.command, .option]),
-      item("Clear Peaks", #selector(AppDelegate.clearPeakHold(_:)), "\u{8}", [.command, .option]),
+      item("Peak Hold", #selector(AppDelegate.togglePeakHold(_:)), .peakHold),
+      item("Clear Peaks", #selector(AppDelegate.clearPeakHold(_:)), .clearPeaks),
       submenu(
         "Hold Peaks For",
         Preferences.peakWindows.map { seconds in
@@ -95,7 +105,9 @@ func makeMenuBar() -> NSMenu {
           return choice
         }),
       .separator(),
-      // Filled by the trace controller: each of the analyzer's traces, and Reset Traces.
+      item("Waterfall", #selector(AppDelegate.toggleWaterfall(_:)), .waterfall),
+      item("Reset tinySA Setup", #selector(AppDelegate.resetSetup(_:)), .reset),
+      // Filled by the trace controller: each of the analyzer's traces, and Reset tinySA Setup.
       submenu("Traces", []),
       .separator(),
       item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),

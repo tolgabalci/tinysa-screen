@@ -703,13 +703,20 @@ struct SpanPicker: View {
       // Once a band is saved the picker has done something: Close, not Cancel.
       Button(model.saved ? "Close" : "Cancel") { done(.cancel) }
         .keyboardShortcut(.cancelAction)
+        .help(
+          Shortcut.tip(
+            .escape,
+            model.saved
+              ? "Closes the picker" : model.purpose == .sweep ? "Closes the picker without setting the span"
+              : "Closes the picker without using the span"))
       Button(model.purpose == .sweep ? "Set Span on tinySA" : "Use Span") { setSpan() }
         .keyboardShortcut(.defaultAction)
         .modifier(DemoDefaultButton())
         .disabled(model.cantSet != nil)
         .help(
-          model.purpose == .sweep
-            ? "Sets the tinySA to sweep \(model.span.label) (Return)" : "Uses this span for the band (Return)")
+          Shortcut.tip(
+            .returnKey,
+            model.purpose == .sweep ? "Sets the tinySA to sweep \(model.span.label)" : "Uses this span for the band"))
     }
   }
 
