@@ -9,7 +9,7 @@
 
 tinySA Screen lets you view and control your [tinySA](https://tinysa.org) from your Mac.
 
-![tinySA Screen showing a tinySA Ultra+ on the 902–928 MHz band during an RFID inventory, the peak hold labeling each burst with its time, frequency and level](docs/images/hero.gif)
+![tinySA Screen showing ten minutes of RFID readers on the 902–928 MHz band at 20 times speed, the peak hold labeling each signal with its time, frequency and level as it comes in](docs/images/hero.gif)
 
 It holds the peaks and labels each one with its frequency, level and time. It replays the last 5 minutes with one
 click, and it makes animated GIFs of the screen.
