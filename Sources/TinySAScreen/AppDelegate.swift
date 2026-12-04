@@ -91,9 +91,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if #available(macOS 13.0, *) { host.sizingOptions = [] }
     return host
   }()
-  /// The screen, and the list at its right while it's shown.
-  private let screenAndList = NSView()
-  private var listWidth: NSLayoutConstraint!
+  /// The screen, and the list at its right while it's shown (out of the window while it isn't).
+  private lazy var screenAndList = ScreenAndList(screen: view, list: listView, listWidth: PeakListView.width)
   private var listShown = false
   private var peakFrames: UUID?
   private var peakSettings: (TimeInterval?, Int)?
@@ -246,22 +245,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     window.title = TitleBar.title(Bundle.main.infoDictionary)
     updateSubtitle()
     window.contentView = screenAndList
-    for part in [view, listView] as [NSView] {
-      part.translatesAutoresizingMaskIntoConstraints = false
-      screenAndList.addSubview(part)
-    }
-    listWidth = listView.widthAnchor.constraint(equalToConstant: 0)
-    NSLayoutConstraint.activate([
-      view.leadingAnchor.constraint(equalTo: screenAndList.leadingAnchor),
-      view.topAnchor.constraint(equalTo: screenAndList.topAnchor),
-      view.bottomAnchor.constraint(equalTo: screenAndList.bottomAnchor),
-      view.trailingAnchor.constraint(equalTo: listView.leadingAnchor),
-      listView.topAnchor.constraint(equalTo: screenAndList.topAnchor),
-      listView.bottomAnchor.constraint(equalTo: screenAndList.bottomAnchor),
-      listView.trailingAnchor.constraint(equalTo: screenAndList.trailingAnchor),
-      listWidth,
-    ])
-    listView.isHidden = true
     peakList.onHover = { [weak self] entry in
       self?.hoveredRow = entry?.id
       self?.ringHoveredRow()
@@ -724,8 +707,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func showList(_ shown: Bool) {
     guard shown != listShown else { return }
     listShown = shown
-    listView.isHidden = !shown
-    listWidth.constant = listSpace
+    screenAndList.listShown = shown
     updateWindowShape()
     guard !window.styleMask.contains(.fullScreen) else { return }
     let picture = pictureSize

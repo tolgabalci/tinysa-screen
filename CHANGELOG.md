@@ -6,6 +6,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ### In the window
 
+- Clicks on the right side of the picture reach the tinySA again. Since 1.4.0 the peak list stayed in the window while
+  hidden and took every click in a strip 150 points wide along its right edge, where the tinySA's menu buttons are:
+  only their left edges, PAUSE's check box say, still worked. A hidden list is now out of the window. 1.6.3's change to
+  how a click is held never reached these clicks.
 - **Ref level hold**, in Settings › Recommended Setup, keeps the graph from moving up and down with every strong
   signal. On AUTO the tinySA raised the reference level a division as a burst came near the top of the graph and
   lowered it as soon as the burst was gone, so the whole graph and the waterfall's colours jumped with each one. Now
