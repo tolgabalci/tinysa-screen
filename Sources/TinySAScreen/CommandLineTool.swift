@@ -1340,6 +1340,9 @@ enum CommandLineTool {
       lines.append(reply.note ?? (reply.holding == true ? "The session holds the tinySA." : "The session released the tinySA."))
     case "mark":
       lines.append(reply.note ?? "Marked.")
+    case "close":
+      lines.append(
+        reply.note ?? (reply.closed == true ? "Closed tinySA Screen's window." : "tinySA Screen's window stays open."))
     case "version":
       lines.append("tinySA Screen \(reply.version ?? version)" + (reply.build.map { " (build \($0))" } ?? ""))
       lines.append("Features: " + (reply.features ?? []).joined(separator: ", "))

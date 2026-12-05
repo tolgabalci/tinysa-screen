@@ -18,6 +18,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   in the same cases.
 - `close` works in a session. The window closes when the session ends, if a program opened it and nothing else is
   using it, and the reply says so. It used to wait 2 seconds and fail with `busy`, naming the session that asked.
+  Without `--json`, `close` now says what happened to the window. It printed a recording's line, "Saved : 0.0 s, 0
+  frames".
 
 ### For AI agents
 
