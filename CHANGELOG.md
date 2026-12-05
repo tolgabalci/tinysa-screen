@@ -35,6 +35,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ### For AI agents
 
+- A `record` call the client cancels saves the GIF with what it recorded, as a `record` does when the agent goes away.
 - After you quit tinySA Screen, an agent's next call opens it again without taking the focus, as its first call does,
   and the call's result says so. Until now the MCP server answered `unavailable` until you opened the app yourself. To
   keep an agent from the tinySA, stop the agent or remove the server from its app.

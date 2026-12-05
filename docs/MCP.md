@@ -146,7 +146,8 @@ status as JSON.
   tried again later (with a keypad, `escape` first). `usage` means the arguments; `unavailable`, no picture or no app;
   `refused`, the analyzer or the server said no; `unsupported`, not with this analyzer; `unanswered`, `failed`.
 - The long calls (`record`, `peaks`, `read_sweeps`, `screenshot`, `record_stop`, `capture_last`, `send`, `hold`)
-  report progress when the client asks for it. A call cancelled stops, with no answer.
+  report progress when the client asks for it. A call cancelled stops, with no answer. A `record` cancelled keeps what
+  it recorded: its GIF is saved in the server's folder.
 - What happens in the session meanwhile (the person keeping the analyzer or recording, a call that has to wait, a hold
   asked back or ended, the analyzer going off USB and coming back) comes to the client as log messages, and in the
   next result's `notes`.
