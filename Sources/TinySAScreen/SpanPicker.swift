@@ -97,7 +97,9 @@ final class SpanModel: ObservableObject {
     self.cantSet = purpose == .sweep ? cantSet : nil
     self.setNote = purpose == .sweep ? setNote : nil
     let first = span ?? SweepRange(start: 902_000_000, stop: 928_000_000)
-    (start, stop) = device.fitting(start: first.start, stop: first.stop)
+    let fitted = device.fitting(start: first.start, stop: first.stop)
+    start = fitted.start
+    stop = fitted.stop
     low = Double(device.low)
     high = Double(device.high)
     zoomToSpan()
@@ -182,7 +184,9 @@ final class SpanModel: ObservableObject {
 
   /// Both ends, kept in the analyzer's range and in order; the chart zoomed out as far as needed to show them.
   func setSpan(_ start: Int64, _ stop: Int64) {
-    (self.start, self.stop) = device.fitting(start: start, stop: stop)
+    let fitted = device.fitting(start: start, stop: stop)
+    self.start = fitted.start
+    self.stop = fitted.stop
     startSnap.release()
     stopSnap.release()
     if Double(self.start) < low || Double(self.stop) > high { zoomToSpan() }
