@@ -77,11 +77,22 @@ public enum AnalyzerConsole {
     }
   }
 
-  /// Whether a reply is a list of numbers and nothing else, one a line (a `data` read's levels): at least two.
-  public static func isNumberList(_ reply: String) -> Bool {
+  /// Whether a reply is a `data` read's numbers and nothing else, at least two lines of them. A tinySA lists a level
+  /// a line. A NanoVNA lists a point a line, its real and imaginary parts with a space between them (NanoVNA-D prints
+  /// "%f %f"), so from one each line is two numbers, never one.
+  public static func isNumberList(_ reply: String, from instrument: Instrument = .tinySA) -> Bool {
     let lines = reply.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
       .filter { !$0.isEmpty }
-    return lines.count >= 2 && lines.allSatisfy { Double($0) != nil }
+    guard lines.count >= 2 else { return false }
+    switch instrument {
+    case .tinySA:
+      return lines.allSatisfy { Double($0) != nil }
+    case .nanoVNA:
+      return lines.allSatisfy { line in
+        let numbers = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
+        return numbers.count == 2 && numbers.allSatisfy { Double($0) != nil }
+      }
+    }
   }
 
   /// Whether a command makes the analyzer sweep before it answers: refused while a keypad is open (it doesn't sweep

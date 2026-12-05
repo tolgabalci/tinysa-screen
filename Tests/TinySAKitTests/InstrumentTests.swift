@@ -22,6 +22,38 @@ final class InstrumentTests: XCTestCase {
     XCTAssertEqual(ScreenSize.of(nanoVNA: "NanoVNA-H"), .basic)
   }
 
+  /// A `data` reply read over the live screen is given to a program only when it's numbers and nothing else. A tinySA
+  /// lists a level a line. A NanoVNA lists a point a line, real then imaginary, as NanoVNA-D's source prints them
+  /// ("%f %f"). Each instrument's reply is taken only in its own form, so text from among the screen's regions is never
+  /// passed on as levels.
+  func testADataReplyIsNumbersAsItsInstrumentListsThem() {
+    let levels = "-7.862500e+01\r\n-7.900000e+01\r\n-8.012500e+01\r\n"
+    let points = "0.999512 -0.003418\r\n0.998047 -0.007324\r\n-0.512207 0.846191\r\n"
+    XCTAssertTrue(AnalyzerConsole.isNumberList(levels))
+    XCTAssertTrue(AnalyzerConsole.isNumberList(levels, from: .tinySA))
+    XCTAssertTrue(AnalyzerConsole.isNumberList(points, from: .nanoVNA))
+    XCTAssertFalse(AnalyzerConsole.isNumberList(points), "a tinySA's levels are one a line")
+    XCTAssertFalse(AnalyzerConsole.isNumberList(points, from: .tinySA))
+    XCTAssertFalse(AnalyzerConsole.isNumberList(levels, from: .nanoVNA), "a NanoVNA's points are two numbers a line")
+    // Neither takes what isn't numbers alone, a single line, or a line of another length.
+    for instrument in [Instrument.tinySA, .nanoVNA] {
+      XCTAssertFalse(AnalyzerConsole.isNumberList("", from: instrument))
+      XCTAssertFalse(AnalyzerConsole.isNumberList("usage: data [array]", from: instrument))
+      XCTAssertFalse(AnalyzerConsole.isNumberList("keypad active", from: instrument))
+      XCTAssertFalse(AnalyzerConsole.isNumberList("-7.5e+01\nbulk not a level\n", from: instrument))
+      XCTAssertFalse(AnalyzerConsole.isNumberList("0.5 -0.25\nbulk 0.5\n", from: instrument))
+      XCTAssertFalse(AnalyzerConsole.isNumberList("0.5 -0.25 0.125\n0.5 -0.25 0.125\n", from: instrument))
+    }
+    XCTAssertFalse(AnalyzerConsole.isNumberList("-7.862500e+01\n"), "one level alone")
+    XCTAssertFalse(AnalyzerConsole.isNumberList("0.999512 -0.003418\n", from: .nanoVNA), "one point alone")
+    XCTAssertFalse(AnalyzerConsole.isNumberList("0.5 -0.25\n0.5\n", from: .nanoVNA), "a point cut short")
+    XCTAssertTrue(AnalyzerConsole.isNumberList("0.5\t-0.25\n  0.5 -0.25  \n", from: .nanoVNA))
+    // What a program gets as `values` already counts the numbers a line.
+    let numbers = Automation.numbers(in: points, to: "data 0")
+    XCTAssertEqual(numbers?.columns, 2)
+    XCTAssertEqual(numbers?.values.count, 6)
+  }
+
   func testShortVersions() {
     XCTAssertEqual(Session.shortVersion("tinySA4_v1.4-252-g2b4aa51"), "v1.4-252")
     XCTAssertEqual(Session.shortVersion("1.2.52"), "v1.2.52")

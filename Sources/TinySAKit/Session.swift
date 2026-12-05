@@ -1956,6 +1956,10 @@ public final class Session {
     return run
   }
 
+  /// Whether a reply over the live screen is a `data` read's numbers and nothing else, as this connection's instrument
+  /// lists them: a tinySA's levels, or a NanoVNA's points (`AnalyzerConsole.isNumberList`).
+  private func isNumbers(_ reply: String) -> Bool { AnalyzerConsole.isNumberList(reply, from: instrument) }
+
   /// Another program's commands with the live screen on and the analyzer sweeping (unpaused), so the window, its GIFs
   /// and the program's own get every sweep without a capture, its echo and reply read from the live screen's text.
   /// - The shell's own commands (status, marker, frequencies, version…) are sent in the quiet between sweeps' drawings:
@@ -1994,7 +1998,7 @@ public final class Session {
     func disarm() {
       // A read whose reply never came (lost, the analyzer gone) or wasn't a sweep's levels: no longer on its way. One
       // answered with them is taken off as it's heard.
-      if liveAnswer.map(AnalyzerConsole.isNumberList) != true { lock.locked { readsInFlight.removeAll() } }
+      if liveAnswer.map(isNumbers) != true { lock.locked { readsInFlight.removeAll() } }
       sendAtDrawing = nil
       sentWith = nil
       answeredAfter = nil
@@ -2116,7 +2120,7 @@ public final class Session {
           // nothing), and after that the paused way.
           // A sweep's levels are numbers alone: anything else is text taken from among the regions, never a reply to
           // give (seen once on a busy Mac): sent again, as one lost.
-          func usable() -> Bool { !reads || liveAnswer.map(AnalyzerConsole.isNumberList) == true }
+          func usable() -> Bool { !reads || liveAnswer.map(isNumbers) == true }
           var came = try streamUntil(timeout: Self.replyWait(bursts.sweepTime), { liveAnswer != nil })
           // The drawing it went with still coming (held up: the Mac slow to read it, the analyzer waiting on USB):
           // its reply comes once it's over, so it's waited for, 30 s at most, rather than sent again meanwhile.
@@ -2159,7 +2163,7 @@ public final class Session {
       let cameAfter = answeredAfter
       disarm()
       guard answered, let reply else { return (run, i) }
-      if reads, !AnalyzerConsole.isNumberList(reply) { return (run, i) }  // never given as levels: the paused way
+      if reads, !isNumbers(reply) { return (run, i) }  // never given as levels: the paused way
       // Its reply after a later sweep's drawing began than the one it was sent with: it went with that one (the one it
       // was sent with read from what the Mac kept, over already), whose levels these are; the one it was sent with is
       // unread.

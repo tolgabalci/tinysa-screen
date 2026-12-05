@@ -18,8 +18,10 @@ A NanoVNA's console is the tinySA's ancestor: the same prompt, `capture`, and wi
 rle`, `refresh on`, `touch` and `release`. The differences the app knows: `version` says only the version ("1.2.52")
 and `info` the board on its first line ("Board: NanoVNA-H 4"); the screen's size comes from the USB name (480 × 320
 for the -H4, 320 × 240 for the others); each region of the live screen ends with the prompt and a new line
-(`ch> \r\n`), the new line being text between regions; and without the live screen there is no `waitscan`, so the
-app captures every half second, leaving the sweep alone.
+(`ch> \r\n`), the new line being text between regions; `data` lists a point a line, its real and imaginary parts
+(NanoVNA-D prints `%f %f`), where a tinySA lists a level a line, so a program's `data` over the live screen is taken
+as numbers in that form; and without the live screen there is no `waitscan`, so the app captures every half second,
+leaving the sweep alone.
 
 ## Connecting
 
