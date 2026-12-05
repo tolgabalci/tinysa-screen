@@ -1,6 +1,8 @@
 name: Release
 
-# Push a tag v<version> (matching the VERSION file, with a section in CHANGELOG.md) to publish a release with the app.
+# Push a tag v<version> (matching the VERSION file, with a section in CHANGELOG.md) to draft a release with the app.
+# The release stays a draft, which only maintainers see, until scripts/release.sh has put the notarized app in it and
+# publishes it. So the download is never the build made here, which is signed ad hoc and not notarized.
 on:
   push:
     tags: ['v*']
@@ -10,7 +12,7 @@ permissions:
 
 jobs:
   release:
-    name: Build and publish
+    name: Build and draft
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
@@ -24,11 +26,11 @@ jobs:
         run: python3 -m unittest discover -s integrations/python -v
       - name: Build the app
         run: scripts/build-app.sh --zip
-      - name: Publish
+      - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(cat VERSION)
           awk -v v="## $VERSION" 'index($0, v) == 1 {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
-          gh release create "$GITHUB_REF_NAME" "build/tinySA-Screen-$VERSION.zip" \
+          gh release create "$GITHUB_REF_NAME" "build/tinySA-Screen-$VERSION.zip" --draft \
             --title "tinySA Screen $VERSION" --notes-file notes.md

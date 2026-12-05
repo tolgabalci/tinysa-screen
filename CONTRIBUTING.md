@@ -150,13 +150,13 @@ line and its MCP server. The files, by part (`.swift` left out):
 ## Releasing (maintainers)
 
 1. Set `VERSION`, date the version's heading in `CHANGELOG.md`, commit, push, and see the CI pass.
-2. Push a tag `v<VERSION>`: the Release workflow tests, builds the app (signed ad hoc) and publishes the release with
-   the changelog's section as its notes.
+2. Push a tag `v<VERSION>`: the Release workflow tests, builds the app (signed ad hoc) and creates the release as a
+   draft, with the changelog's section as its notes. Only maintainers see a draft, so nobody downloads that build.
 3. On a Mac with a "Developer ID Application" certificate, an App Store Connect API key (`NOTARY_KEY_ID`,
    `NOTARY_ISSUER_ID` and `NOTARY_KEY`, in the environment or in `~/.config/tinysa-screen/notary.env`) and `gh` logged
    in, run `scripts/release.sh` from a clean checkout of the tag. It builds whatever is checked out, and refuses only
    uncommitted changes. It signs the build with the Developer ID and the hardened runtime, has Apple notarize it,
-   staples the ticket, replaces the release's zip with it, and updates the Homebrew cask in
+   staples the ticket, replaces the draft's zip with it, publishes the release, and updates the Homebrew cask in
    [tolgabalci/homebrew-tap](https://github.com/tolgabalci/homebrew-tap) (creating the tap the first time). Apple
    usually answers in minutes, sometimes in over an hour; if the wait is cut off, `NOTARY_SUBMISSION=<id>
    scripts/release.sh` carries on with the submission it printed.

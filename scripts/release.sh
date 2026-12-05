@@ -1,7 +1,10 @@
 #!/bin/bash
 # Publishes a release of tinySA Screen that opens without a security prompt: built, signed with a Developer ID,
-# notarized by Apple and stapled, zipped, put on the GitHub release v<VERSION> (made by the Release workflow when the tag
-# was pushed, or here), and the Homebrew cask brought up to date (tolgabalci/homebrew-tap).
+# notarized by Apple and stapled, zipped, put on the GitHub release v<VERSION> in place of the workflow's build, the
+# release published, and the Homebrew cask brought up to date (tolgabalci/homebrew-tap).
+#
+# The Release workflow drafts the release when the tag is pushed (or it's drafted here). A draft is seen only by
+# maintainers, so nobody downloads a build before the notarized one is in it. It's published here, after the upload.
 #
 #   scripts/release.sh
 #   NOTARY_SUBMISSION=<id> scripts/release.sh    carries on with a submission already sent (the build in build/ that was
@@ -64,13 +67,16 @@ spctl --assess --type execute --verbose=2 "$APP"
 rm -f "$ZIP"
 ditto -c -k --keepParent "$APP" "$ZIP"   # again, with the ticket stapled in
 
-echo "Publishing $ZIP"
+echo "Uploading $ZIP"
 if gh release view "$TAG" >/dev/null 2>&1; then
   gh release upload "$TAG" "$ZIP" --clobber
 else
   awk -v v="## $VERSION" 'index($0, v) == 1 {on=1; next} /^## / {on=0} on' CHANGELOG.md > build/notes.md
-  gh release create "$TAG" "$ZIP" --title "tinySA Screen $VERSION" --notes-file build/notes.md
+  gh release create "$TAG" "$ZIP" --draft --title "tinySA Screen $VERSION" --notes-file build/notes.md
 fi
+# Only now, with the notarized zip in it, is the release published (a release published already stays so).
+echo "Publishing the release"
+gh release edit "$TAG" --draft=false
 
 echo "Updating the Homebrew cask"
 SHA=$(shasum -a 256 "$ZIP" | cut -d' ' -f1)

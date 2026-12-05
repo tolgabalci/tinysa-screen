@@ -39,6 +39,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   and the call's result says so. Until now the MCP server answered `unavailable` until you opened the app yourself. To
   keep an agent from the tinySA, stop the agent or remove the server from its app.
 
+### For contributors
+
+- A release is a draft until the notarized app is in it. The Release workflow creates the release as a draft, and
+  `scripts/release.sh` uploads the notarized zip, publishes the release, then updates the Homebrew cask. For 1.6.4 the
+  workflow's build, signed ad hoc, was the download for 45 minutes.
+
 ## 1.6.4 (2026-12-05)
 
 ### In the window
