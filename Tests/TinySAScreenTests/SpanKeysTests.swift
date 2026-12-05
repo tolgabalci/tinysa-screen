@@ -17,6 +17,19 @@ final class SpanKeysTests: XCTestCase {
   private var right: NSEvent { key(124, "\u{F703}") }
   private var left: NSEvent { key(123, "\u{F702}") }
 
+  /// The picker opened at a span the tinySA sweeps above its model's range, or one typed there: slid back into the
+  /// range with its width, not shrunk to 1 Hz at the edge.
+  func testASpanAboveTheRangeKeepsItsWidth() {
+    let model = SpanModel(
+      device: AnalyzerRange.of("tinySA ULTRA+ ZS406"), span: SweepRange(start: 6_200_000_000, stop: 6_800_000_000),
+      cantSet: nil)
+    XCTAssertEqual(model.start, 5_400_000_000)
+    XCTAssertEqual(model.stop, 6_000_000_000)
+    model.setSpan(6_500_000_000, 6_600_000_000)
+    XCTAssertEqual(model.stop - model.start, 100_000_000, "typed above the range")
+    XCTAssertEqual(model.stop, 6_000_000_000)
+  }
+
   func testArrowsMoveALineAndIAndOSetTheEndsAtIt() throws {
     let model = SpanModel(
       device: AnalyzerRange.of("tinySA ULTRA"), span: SweepRange(start: 902_000_000, stop: 928_000_000), cantSet: nil)

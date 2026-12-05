@@ -19,7 +19,14 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
   private var savedBands: Data?
   var status = Status(source: "", note: nil, controllable: false) {
     didSet {
-      if status != oldValue { refresh() }
+      guard status != oldValue else { return }
+      // What the analyzer calls itself over USB, kept for when a program feeds its pictures (`device`).
+      if status.feeder == nil, !status.source.isEmpty, status.instrument != .nanoVNA,
+        Preferences.lastAnalyzerName != status.source
+      {
+        Preferences.lastAnalyzerName = status.source
+      }
+      refresh()
     }
   }
   /// The span before the first band was chosen, for Back.
@@ -158,12 +165,12 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
   // MARK: Custom Span
 
-  /// The analyzer's range by its model: as it names itself over USB, or its USB product when another program feeds
-  /// its pictures.
+  /// The analyzer's range by its model: as it names itself over USB. While another program feeds its pictures, its
+  /// USB product is all that's known ("tinySA4" for every tinySA Ultra), so what it last called itself here is used.
   var device: AnalyzerRange {
     if !status.source.hasPrefix("Pictures from"), !status.source.isEmpty { return AnalyzerRange.of(status.source) }
     let product = DeviceFinder.instruments().first { $0.instrument == .tinySA }?.product ?? ""
-    return AnalyzerRange.of(product)
+    return AnalyzerRange.fed(product: product, lastNamed: Preferences.lastAnalyzerName)
   }
 
   /// The span picker, at the span the analyzer sweeps now: read from it over USB; from the screen's labels while a

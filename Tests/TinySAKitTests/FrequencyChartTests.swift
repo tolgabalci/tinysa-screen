@@ -132,4 +132,43 @@ final class FrequencyChartTests: XCTestCase {
     XCTAssertEqual(Frequency.short(6_000_000_000), "6 GHz")
     XCTAssertEqual(Frequency.short(100_000), "100 kHz")
   }
+
+  /// A span brought into the analyzer's range for Custom Span. One wholly outside the range slides back in with its
+  /// width kept. It used to shrink to 1 Hz at the range's edge.
+  func testASpanOutsideTheRangeSlidesBackInWithItsWidth() {
+    let range = AnalyzerRange.of("tinySA ULTRA+ ZS406")  // 100 kHz to 6 GHz
+    func fit(_ start: Int64, _ stop: Int64) -> [Int64] {
+      let fitted = range.fitting(start: start, stop: stop)
+      return [fitted.start, fitted.stop]
+    }
+    XCTAssertEqual(fit(902_000_000, 928_000_000), [902_000_000, 928_000_000], "inside: as it is")
+    XCTAssertEqual(fit(6_200_000_000, 6_800_000_000), [5_400_000_000, 6_000_000_000], "above: slid down, 600 MHz wide")
+    XCTAssertEqual(fit(6_000_000_000, 6_100_000_000), [5_900_000_000, 6_000_000_000], "from the edge up")
+    XCTAssertEqual(fit(10_000, 60_000), [100_000, 150_000], "below: slid up, 50 kHz wide")
+    XCTAssertEqual(fit(5_900_000_000, 6_100_000_000), [5_900_000_000, 6_000_000_000], "reaching in: cut at the edge")
+    XCTAssertEqual(fit(50_000, 1_000_000), [100_000, 1_000_000])
+    XCTAssertEqual(fit(0, 9_000_000_000), [100_000, 6_000_000_000], "wider than the range: all of it")
+    XCTAssertEqual(fit(7_000_000_000, 20_000_000_000), [100_000, 6_000_000_000], "outside and wider: all of it")
+    XCTAssertEqual(fit(928_000_000, 902_000_000), [902_000_000, 928_000_000], "either order")
+    XCTAssertEqual(fit(915_000_000, 915_000_000), [915_000_000, 915_000_001], "never empty")
+    XCTAssertEqual(fit(6_500_000_000, 6_500_000_000), [5_999_999_999, 6_000_000_000])
+  }
+
+  /// A fed analyzer's range. Its USB product name is the same for every tinySA Ultra, so the name it last gave over
+  /// USB tells a ZS407, which goes to 7.3 GHz.
+  func testAFedAnalyzersRangeComesFromWhatItLastCalledItself() {
+    XCTAssertEqual(AnalyzerRange.fed(product: "tinySA4", lastNamed: nil).high, 6_000_000_000, "never seen over USB")
+    XCTAssertEqual(AnalyzerRange.fed(product: "tinySA4", lastNamed: "").high, 6_000_000_000)
+    XCTAssertEqual(
+      AnalyzerRange.fed(product: "tinySA4", lastNamed: "tinySA ULTRA+ ZS407 · v1.4-333").high, 7_300_000_000)
+    XCTAssertEqual(
+      AnalyzerRange.fed(product: "tinySA4", lastNamed: "tinySA ULTRA+ ZS406 · v1.4-333").model, "tinySA Ultra+ (ZS406)")
+    XCTAssertEqual(
+      AnalyzerRange.fed(product: "tinySA", lastNamed: "tinySA ULTRA+ ZS407 · v1.4-333").high, 960_000_000,
+      "another kind on USB now: its product")
+    XCTAssertEqual(AnalyzerRange.fed(product: "tinySA4", lastNamed: "tinySA_v1.3-400").model, "tinySA Ultra")
+    XCTAssertEqual(
+      AnalyzerRange.fed(product: "", lastNamed: "tinySA ULTRA+ ZS407 · v1.4-333").high, 7_300_000_000,
+      "none found on USB: what's remembered")
+  }
 }

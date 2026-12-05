@@ -284,6 +284,31 @@ public struct AnalyzerRange: Equatable, Sendable {
     if text.contains("TINYSA") { return AnalyzerRange(model: "tinySA", low: 100_000, high: 960_000_000) }
     return AnalyzerRange(model: "The tinySA", low: 100_000, high: 6_000_000_000)
   }
+
+  /// The range of an analyzer whose pictures another program feeds. All that's known of it then is its USB product
+  /// name, which is "tinySA4" for every tinySA Ultra, the ZS407 that goes to 7.3 GHz among them. So what the analyzer
+  /// last called itself here over USB (`lastNamed`) is used while it's of the same kind as the product on USB now.
+  public static func fed(product: String, lastNamed: String?) -> AnalyzerRange {
+    let byProduct = of(product)
+    guard let lastNamed, !lastNamed.isEmpty else { return byProduct }
+    let remembered = of(lastNamed)
+    let original = "tinySA"  // the first tinySA, to 960 MHz: never taken for an Ultra, nor an Ultra for it
+    if !product.isEmpty, (byProduct.model == original) != (remembered.model == original) { return byProduct }
+    return remembered
+  }
+
+  /// A span brought into the range. One that reaches into it is cut at its edges. One wholly outside it (a span set
+  /// on the tinySA above what its model is known to reach, say) slides back in with its width kept, as far as the
+  /// range is wide, so it never shrinks to a hertz at the edge.
+  public func fitting(start: Int64, stop: Int64) -> (start: Int64, stop: Int64) {
+    let (a, b) = (min(start, stop), max(start, stop))
+    if a < high, b > low {
+      let from = max(a, low)
+      return (from, max(min(b, high), from + 1))
+    }
+    let width = min(max(b - a, 1), high - low)
+    return a >= high ? (high - width, high) : (low, low + width)
+  }
 }
 
 

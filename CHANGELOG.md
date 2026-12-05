@@ -10,6 +10,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   tinySA Markers, with Peak hold off, two pictures after the tinySA was found, before the question about the
   recommended setup could be answered. Now the markers wait for the answer. Set Up turns them off and Peak hold carries
   on, and after Not Now the Peaks menu switches to tinySA Markers as before.
+- Custom Span keeps the width of a span that lies outside the tinySA's range, such as one set on the tinySA above
+  6 GHz, and slides it back into the range. It used to open as a span of 1 Hz at the range's edge, and so did a span
+  typed there.
+- While a program feeds the pictures, Custom Span takes the tinySA's range from the model it last named over USB, so a
+  ZS407's chart goes to 7.3 GHz. It used to go by the USB product name, which is the same for every tinySA Ultra, and
+  stopped at 6 GHz.
 
 ### For programs and scripts
 

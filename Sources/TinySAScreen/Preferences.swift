@@ -22,6 +22,7 @@ enum Preferences {
     static let analyzerMarkers = "analyzerMarkers"
     static let markersHoldTrace = "markersHoldTrace"
     static let checkSetupAtLaunch = "checkSetupAtLaunch"
+    static let lastAnalyzerName = "lastAnalyzerName"
     /// Settings › Recommended Setup › Ref level hold: seconds, 0 for off, `sameAsReplay` for Instant replay memory's.
     static let refLevelHold = "refLevelHold"
     /// The reference level the hold kept as the app last ran, until it put AUTO back on: picked up at the next launch.
@@ -235,6 +236,13 @@ enum Preferences {
   static var checkSetupAtLaunch: Bool {
     get { defaults.bool(forKey: Key.checkSetupAtLaunch) }
     set { defaults.set(newValue, forKey: Key.checkSetupAtLaunch) }
+  }
+
+  /// What the analyzer last called itself over USB ("tinySA ULTRA+ ZS407 · v1.4-333"), for its range while a program
+  /// feeds its pictures.
+  static var lastAnalyzerName: String? {
+    get { defaults.string(forKey: Key.lastAnalyzerName) }
+    set { defaults.set(newValue, forKey: Key.lastAnalyzerName) }
   }
 
   /// Programs' work as the settings have it: their peaks' look, and the analyzer's recommended set-up.

@@ -427,7 +427,9 @@ to move along. ← and → move a line along the chart (⇧ faster, ⌥ finer), 
 the GIF editor. Buttons show a stretch of the range at once, chips hide or show each kind of band, and the region switch
 shows the Americas' bands, Europe's, or both. **Set Span on tinySA** (Return) sweeps the span; **Save as Band** adds it
 to the Band menu under a name, and the picker stays open for the next one (**Cancel**, or Esc, becomes **Close**).
-The chart covers what your analyzer reaches, by its model: a tinySA Ultra+ goes further than a tinySA.
+The chart covers what your analyzer reaches, by its model: a tinySA Ultra+ goes further than a tinySA. While a program
+feeds the pictures, the model is the one the tinySA last named over USB here. A span the tinySA sweeps outside that
+range opens slid back into it, at the same width.
 
 ![Custom Span: the chart from 800 MHz to 1 GHz, the span 902–928 MHz between yellow handles, and the 915 MHz ISM band pointed at, with what uses it](images/custom-span.png)
 
