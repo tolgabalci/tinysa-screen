@@ -1058,14 +1058,14 @@ final class MCPServer: @unchecked Sendable {
     switch openWindow() {
     case .failure(let failure): return .failure(.failure(failure.message, code: .unavailable))
     case .success(let openedHere):
-      let quit = lock.locked { () -> Bool in
-        defer { appQuit = false }
-        return appQuit
+      // Opened here after a quit: said. Still closing, or opened by the person meanwhile: known once it answers.
+      let reopened = lock.locked { () -> Bool in
+        guard openedHere, appQuit else { return false }
+        appQuit = false
+        notes.append(Self.openedAgain)
+        return true
       }
-      if quit, openedHere {
-        lock.locked { notes.append(Self.openedAgain) }
-        say(Self.openedAgain)
-      }
+      if reopened { say(Self.openedAgain) }
     }
     let name = lock.locked { client }
     var opening = ControlRequest(command: "session", name: name)
@@ -1079,6 +1079,7 @@ final class MCPServer: @unchecked Sendable {
       lock.locked {
         sessionID = id
         link = connection
+        appQuit = false  // open again, by this call or by the person
       }
       if first.app == true, let appVersion = first.version,
         let warning = VersionInfo.mismatch(
