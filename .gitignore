@@ -13,3 +13,6 @@ __pycache__/
 
 # macOS
 .DS_Store
+
+# Local notes on pending work, shared by agents on one machine (see AGENTS.md)
+.pending/

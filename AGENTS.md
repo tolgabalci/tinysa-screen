@@ -4,6 +4,19 @@ These notes are for AI coding agents, and for anyone, working on tinySA Screen. 
 [CONTRIBUTING.md](CONTRIBUTING.md) first. It has the layout of the code, the build and test commands, and the release
 steps. This file adds what the code doesn't make obvious.
 
+## Pending work
+
+Keep notes on work in progress, decisions and hand-offs in a `.pending/` folder at the repository's root. Git ignores
+it, so it's never committed, and it stays the same whatever branch you're on. When it exists, read its `README.md`
+before you start, and add to it as you go:
+
+- one file per topic, saying at the top what it is, its status and the date;
+- when something is done, say so in its file (with the commit or release), or delete the file.
+
+From a git worktree, the folder is in the main working tree:
+`"$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.pending"`. Issues and pull requests on GitHub
+stay the place for what's public.
+
 ## Before you push
 
 - Run what CI runs (`.github/workflows/ci.yml`) on the commit you'll push:
