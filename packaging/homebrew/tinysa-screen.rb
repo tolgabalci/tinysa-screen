@@ -12,7 +12,7 @@ cask "tinysa-screen" do
     strategy :github_latest
   end
 
-  depends_on macos: ">= :ventura"
+  depends_on macos: :ventura
 
   app "tinySA Screen.app"
   binary "#{appdir}/tinySA Screen.app/Contents/MacOS/tinysa-screen"
