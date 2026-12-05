@@ -759,8 +759,10 @@ class StandIn:
     To shape a test:
     - `replies[command] = {...}` answers a request as given (a failure, say);
     - `emit('hold.wanted', by='window')` sends an event;
-    - `keypad = True`: a keypad open on the analyzer: console commands are refused ("keypad active", code
-      'keypad') but for those that only read its state (status, version, info, vbat); escape() closes it;
+    - `keypad = True`: a keypad open on the analyzer: the commands its firmware runs in its sweep thread (data, sweep,
+      trace, calc, rbw, vbat, menu...) are refused ("keypad active", code 'keypad'), and so are waitscan and wait, which
+      wait for a sweep; its shell's own (status, marker, frequencies, version, info...) are answered; escape() closes
+      it;
     - `go(reason='usb')` and `come_back()`: the analyzer off USB (requests that need it fail 'unavailable', and
       analyzer.gone / analyzer.back are sent);
     - `peaks = [{'frequency': 915_000_000, 'level': -40.0}, ...]`: the peaks recordings and `peaks` give;
@@ -780,8 +782,21 @@ class StandIn:
         'color', 'levelchange', 'modulation', 'ui', 'agc', 'lna2', 'direct', 'ultra', 'zero', 'repeat', 'actual_freq',
         'selftest', 'saveconfig', 'clearconfig', 'sd_list', 'sd_read', 'sd_delete', 'reset', 'dfu',
     }
-    #: What a keypad open on the analyzer doesn't stop.
-    UNDER_KEYPAD = {'status', 'version', 'info', 'vbat', 'help', 'threads'}
+    #: The commands firmware v1.4-333 runs in its sweep thread (CMD_WAIT_MUTEX in its command table). A keypad open on
+    #: the analyzer keeps that thread, so the firmware answers each of them "keypad active" at once. Not capture, which
+    #: it still runs there.
+    SWEEP_THREAD = {
+        'data', 'scan', 'scanraw', 'hop', 'channel', 'freq', 'zero', 'sweep', 'pause', 'restart', 'resume', 'recall',
+        'trace', 'measure', 'usart', 'usart_cfg', 'ui', 'vbat', 'actual_freq', 'freq_corr', 'attenuate', 'level',
+        'sweeptime', 'rbw', 'mode', 'spur', 'avoid', 'lna', 'direct', 'ultra', 'calc', 'menu', 'selftest', 'touchcal',
+        'touchtest', 'sd_list', 'sd_read', 'sd_delete', 'fwupdate',
+    }
+    #: What a keypad open on the analyzer stops: the sweep thread's commands, and waitscan and wait, which wait for a
+    #: sweep that doesn't come while it's open.
+    KEYPAD_STOPS = SWEEP_THREAD | {'waitscan', 'wait'}
+    #: What a keypad open on the analyzer doesn't stop: the commands the firmware's shell answers itself (status,
+    #: marker, frequencies, version, info...).
+    UNDER_KEYPAD = KNOWN - KEYPAD_STOPS
 
     REPLIES = {
         'version': 'tinySA4_v1.4-333-g347a1df\nHW Version:V0.4.6',
@@ -973,7 +988,7 @@ class StandIn:
         words = line.split()
         if not words:
             return ''
-        if self.keypad and words[0] not in self.UNDER_KEYPAD:
+        if self.keypad and words[0] in self.KEYPAD_STOPS and words[0] not in self.UNDER_KEYPAD:
             return 'keypad active'
         if self.sweep_seconds and words[0] in ('waitscan', 'scan'):
             time.sleep(self.sweep_seconds)

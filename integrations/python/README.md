@@ -18,7 +18,9 @@ next to your script, or add this folder to `PYTHONPATH`. It also comes with the 
     handlers (`on('hold.wanted', …)`) or a queue (`events()`).
   - `Session(stand_in=True)` answers in-process like an analyzer on firmware v1.4-333 would, for your program's tests
     with neither the app nor an analyzer (`StandIn`: set `replies[command]` to answer as given, and `emit(event)` to
-    send one; `keypad`, `go()` and `come_back()`, `peaks`, `data()`, `sent`). Its parts named with an underscore are
+    send one; `keypad`, `go()` and `come_back()`, `peaks`, `data()`, `sent`). With `keypad` set, it refuses what the
+    firmware refuses while a keypad is open, the commands of its sweep thread (`data`, `sweep`, `trace`, `vbat`…), and
+    answers the shell's own (`status`, `marker`, `frequencies`, `version`…). Its parts named with an underscore are
     its own, and change between versions: don't override or call them.
   - `cli=`, or `$TINYSA_SCREEN_CLI`, names the `tinysa-screen` it runs. Without either, it's the one on the `PATH`, or
     the app's.

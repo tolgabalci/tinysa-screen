@@ -1,5 +1,6 @@
 """Tests of tinysa_screen.Session against its StandIn (no app, no analyzer):
 python3 -m unittest discover -s integrations/python"""
+import importlib.util
 import os
 import tempfile
 import threading
@@ -145,8 +146,23 @@ class SessionTests(unittest.TestCase):
             with self.assertRaises(tinysa_screen.Keypad) as keypad:
                 s.send('data 2')
             self.assertTrue(keypad.exception.retry)
+            # The firmware runs these in its sweep thread, which the keypad keeps: each refused, vbat among them.
+            for line in ('vbat', 'sweep', 'trace', 'rbw', 'calc 2', 'attenuate 0', 'menu 1', 'pause'):
+                with self.assertRaises(tinysa_screen.Keypad, msg=line):
+                    s.send(line)
+            # waitscan and wait would wait for a sweep that doesn't come.
+            for line in ('waitscan 1', 'wait'):
+                with self.assertRaises(tinysa_screen.Keypad, msg=line):
+                    s.send(line)
+            # Its shell answers its own commands all the same.
+            for line in ('status', 'version', 'info', 'marker', 'frequencies', 'ext_gain', 'trigger auto', 'help'):
+                self.assertNotIn('code', s.send(line)[0], line)
+            self.assertEqual(len(s.send('frequencies')[0]['reply'].split()), 450)
+            with self.assertRaises(Refused):
+                s.send('nonsense')  # a command it doesn't know: "nonsense?", keypad or not
             s.escape()
             self.assertEqual(len(s.send('data 2')[0]['reply'].split()), 450, 'escape closed it')
+            self.assertEqual(s.send('vbat')[0]['reply'], '4259 mV')
             stand_in.go(reason='lent', note='The tinySA is lent to tinysa.py.')
             with self.assertRaises(tinysa_screen.Unavailable):
                 s.send('vbat')
@@ -162,6 +178,41 @@ class SessionTests(unittest.TestCase):
             self.assertEqual([(p['frequency'], p['level'], p['number']) for p in stopped['peaks']],
                              [(915_000_000, -35.5, 1), (920_000_000, -50.0, 2)])
             self.assertEqual(s.peaks()['peaks'][0]['frequency'], 915_000_000)
+
+    def test_both_stand_ins_go_by_the_firmwares_threads(self):
+        """What a keypad stops is what the firmware runs in its sweep thread: the commands with CMD_WAIT_MUTEX in
+        v1.4-333's command table (main.c at commit 347a1df), capture aside. vbat is one of them. The rest are its
+        shell's own. This module's StandIn and the stand-in analyzer of the live checks
+        (scripts/standin-analyzer.py) both go by that table, so a program's test and a live check see the same."""
+        sweep_thread = {
+            'freq', 'data', 'scan', 'hop', 'scanraw', 'zero', 'sweep', 'touchcal', 'touchtest', 'pause', 'restart',
+            'resume', 'recall', 'trace', 'channel', 'measure', 'usart', 'usart_cfg', 'capture', 'ui', 'vbat',
+            'actual_freq', 'freq_corr', 'attenuate', 'level', 'sweeptime', 'rbw', 'mode', 'spur', 'avoid', 'lna',
+            'direct', 'ultra', 'selftest', 'calc', 'menu', 'sd_list', 'sd_read', 'sd_delete', 'fwupdate',
+        }
+        shell = {
+            'version', 'reset', 'time', 'dac', 'sweep_voltage', 'nf', 'saveconfig', 'clearconfig', 'dump',
+            'frequencies', 'gamma', 'abort', 'test', 'wait', 'waitscan', 'repeat', 'status', 'caloutput', 'save',
+            'trigger', 'marker', 'line', 'refresh', 'touch', 'release', 'vbat_offset', 'help', 'info', 'color', 'if',
+            'if1', 'lna2', 'agc', 'leveloffset', 'levelchange', 'modulation', 'load', 'ext_gain', 'output', 'deviceid',
+            'correction', 'text', 'remark', 'usbdisk', 'threads',
+        }
+        self.assertFalse(sweep_thread & shell)
+        self.assertEqual(StandIn.SWEEP_THREAD, sweep_thread - {'capture'})
+        self.assertIn('vbat', StandIn.KEYPAD_STOPS)
+        self.assertFalse(StandIn.UNDER_KEYPAD & StandIn.KEYPAD_STOPS)
+        self.assertEqual(StandIn.UNDER_KEYPAD, StandIn.KNOWN - sweep_thread - {'waitscan', 'wait'} | {'capture'})
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'scripts', 'standin-analyzer.py')
+        if not os.path.exists(script):
+            self.skipTest('scripts/standin-analyzer.py comes with the repository only')
+        spec = importlib.util.spec_from_file_location('standin_analyzer', script)
+        analyzer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(analyzer)
+        self.assertFalse(analyzer.SHELL & sweep_thread, 'none of the sweep thread\'s answered as the shell\'s')
+        self.assertFalse(shell - analyzer.SHELL, 'each of the shell\'s answered as the shell\'s')
+        for word in sorted(sweep_thread | shell):
+            refused_there = word not in analyzer.SHELL and word != 'capture'
+            self.assertEqual(word in StandIn.SWEEP_THREAD, refused_there, word)
 
     def test_marks_in_a_recording(self):
         with Session(stand_in=True) as s:

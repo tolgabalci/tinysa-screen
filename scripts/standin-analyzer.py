@@ -63,8 +63,13 @@ import zlib
 here = os.path.dirname(os.path.abspath(__file__))
 fixtures = os.path.join(here, '..', 'Tests', 'TinySAKitTests', 'Fixtures')
 CALC_USAGE = 'usage: calc [{trace#}] off|minh|maxh|maxd|aver4|aver16|aver|quasi|log|lin'
+# The commands the firmware's shell answers itself (no CMD_WAIT_MUTEX in its command table): the rest are the sweep
+# thread's.
 SHELL = {'status', 'marker', 'frequencies', 'version', 'info', 'waitscan', 'wait', 'touch', 'release', 'refresh',
-         'ext_gain', 'leveloffset', 'correction', 'help', 'threads', 'deviceid', 'text', 'remark', 'trigger'}
+         'ext_gain', 'leveloffset', 'correction', 'help', 'threads', 'deviceid', 'text', 'remark', 'trigger',
+         'reset', 'time', 'dac', 'sweep_voltage', 'nf', 'saveconfig', 'clearconfig', 'dump', 'gamma', 'abort', 'test',
+         'repeat', 'caloutput', 'save', 'line', 'vbat_offset', 'color', 'if', 'if1', 'lna2', 'agc', 'levelchange',
+         'modulation', 'load', 'output', 'usbdisk'}
 POINTS = 450
 PEAKS = {100: -20.25, 300: -35.5}  # the same every sweep, at exact levels
 PTY_BUFFER = 1022  # what a macOS pseudo-terminal holds before a writer waits
