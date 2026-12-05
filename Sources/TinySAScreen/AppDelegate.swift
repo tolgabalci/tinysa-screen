@@ -293,7 +293,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return
       }
       self.stopEscape()  // a click takes the analyzer's screen back
-      if released { self.session.release(x: x, y: y) } else { self.session.touch(x: x, y: y) }
+      // Nothing is typed on the tinySA's touch calibration screen, where a click would save a wrong calibration.
+      switch released ? self.clicks.release(x: x, y: y) : self.clicks.press() {
+      case .send: if released { self.session.release(x: x, y: y) } else { self.session.touch(x: x, y: y) }
+      case .refuse(let why): self.view.flash(why, for: 5)
+      case .drop: break
+      }
     }
     view.onUntappable = { [weak self] in self?.untappable() }
     // A click on a replay ends it: the picture isn't the analyzer's now (the view keeps the rest of that click).
@@ -318,8 +323,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       // Beside the analyzer's menu too, where the graph still shows (and the app's hold is drawn); not under a keypad.
       let markers = !cover.isKeypad && AnalyzerMarkers.shown(on: snapshot, menuOpen: cover == .menu)
       let ultra = snapshot.width == 480 && snapshot.height == 320  // where markers are told for sure
+      let calibrating = cover == .graph && ScreenState.touchCalibration(snapshot) != nil
       DispatchQueue.main.async {
         guard let self else { return }
+        // The touch calibration screen gone: a release kept back while it showed is typed now.
+        if let late = self.clicks.picture(calibrating: calibrating) { self.session.release(x: late.x, y: late.y) }
         // The analyzer's own menu closed: TRACE may have been used there.
         if self.liveCover == .menu, cover == .graph {
           self.setupKeeper.mayHaveChanged()
@@ -794,14 +802,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     view.tapEcho = status.feeder != nil
   }
 
-  /// A click on the picture that can't tap the analyzer: why, for a moment, when clicks are on and the window's note
-  /// doesn't say it already (a feeder that doesn't pass taps on has the analyzer).
+  /// A click on the picture that can't tap the analyzer: why, for a moment, when the window's note doesn't say it
+  /// already (Send Clicks to the tinySA is off, or a feeder that doesn't pass taps on has the analyzer).
   private func untappable() {
-    guard Preferences.controlEnabled, !status.controllable, status.note == nil, let feeder = status.feeder else {
-      return
-    }
-    view.flash("\(feeder) is using the tinySA and doesn't pass clicks on.")
+    let why = ClickGate.untappable(
+      clicksOn: Preferences.controlEnabled, controllable: status.controllable, noteShown: status.note != nil,
+      feeder: status.feeder, shortcut: Shortcut.sendClicks.text)
+    if let why { view.flash(why) }
   }
+
+  /// Clicks kept from the tinySA's touch calibration screen.
+  private var clicks = ClickGate()
 
   /// The window's subtitle: the tagline, or who records the screen from outside while they do.
   private func updateSubtitle() {

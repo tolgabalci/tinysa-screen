@@ -80,6 +80,69 @@ public enum ScreenState: Equatable, Sendable {
     }
   }
 
+  /// A point the touch calibration screen asks for.
+  public enum CalibrationPoint: Equatable, Sendable {
+    case upperLeft, lowerRight
+  }
+
+  /// The touch calibration screen (CONFIG › TOUCH CAL, or `touchcal`), and the point it asks for: nil on any other
+  /// screen. The firmware (v1.4-333's `getTouchPoint`) clears the screen, draws a 9 × 9 mark 12 pixels in from the
+  /// upper left corner, then 21 in from the lower right, and "TOUCH UPPER LEFT *" or "TOUCH LOWER RIGHT *" across the
+  /// middle. It stores the next release as that point, and a touch typed over USB (`touch`, `release`) is taken with
+  /// the screen's own coordinates in place of the panel's readings, which saves a wrong calibration. So nothing is
+  /// typed there. `of` takes the screen for the graph (it's black), which Escape never touches either.
+  public static func touchCalibration(_ screen: Snapshot) -> CalibrationPoint? {
+    guard screen.width == 480, screen.height == 320 else { return nil }
+    let marks: [(point: CalibrationPoint, x: Int, y: Int)] = [(.upperLeft, 12, 12), (.lowerRight, 459, 299)]
+    guard let mark = marks.first(where: { calibrationMark(screen, x: $0.x, y: $0.y) }) else { return nil }
+    // The words across the middle, and black everywhere else.
+    let words = (x: 100...380, y: 140...180)
+    var lit = 0
+    for y in words.y {
+      for x in words.x where !dark(screen, x, y) { lit += 1 }
+    }
+    guard lit >= 40 else { return nil }
+    // Every pixel looked at (only once the mark is there, so not on the graph's pictures): a few strays allowed.
+    var strays = 0
+    for y in 0..<screen.height {
+      let inWords = words.y.contains(y)
+      let inMark = (mark.y - 2...mark.y + 10).contains(y)
+      for x in 0..<screen.width {
+        if inWords, words.x.contains(x) { continue }
+        if inMark, (mark.x - 2...mark.x + 10).contains(x) { continue }
+        if !dark(screen, x, y) {
+          strays += 1
+          if strays > 8 { return nil }
+        }
+      }
+    }
+    return mark.point
+  }
+
+  /// The firmware's `touch_bitmap`: the mark to touch, a row a line, the leftmost pixel the highest bit of nine.
+  static let calibrationMarkRows: [UInt16] = [
+    0b000010000, 0b010010010, 0b001010100, 0b000010000, 0b111101111, 0b000010000, 0b001010100, 0b010010010,
+    0b000010000,
+  ]
+
+  /// Whether the calibration mark is drawn with its top left at `x`, `y`: nearly all of its pixels lit, nearly all
+  /// of the others in its square dark.
+  static func calibrationMark(_ screen: Snapshot, x: Int, y: Int) -> Bool {
+    var lit = 0
+    var stray = 0
+    var count = 0
+    for (row, bits) in calibrationMarkRows.enumerated() {
+      for column in 0..<9 {
+        let set = bits & (1 << (8 - column)) != 0
+        let on = !dark(screen, x + column, y + row)
+        if set { count += 1 }
+        if set, on { lit += 1 }
+        if !set, on { stray += 1 }
+      }
+    }
+    return lit >= count - 3 && stray <= 4
+  }
+
   /// How long Escape holds a long press: the firmware takes 500 ms for one.
   public static let longPress: Double = 0.9
 

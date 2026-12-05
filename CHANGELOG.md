@@ -13,6 +13,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - Custom Span keeps the width of a span that lies outside the tinySA's range, such as one set on the tinySA above
   6 GHz, and slides it back into the range. It used to open as a span of 1 Hz at the range's edge, and so did a span
   typed there.
+- A click on the picture while Send Clicks to the tinySA is off says so, with its shortcut. Nothing happened, and
+  nothing said why.
+- Clicks are no longer sent to the tinySA's touch calibration screen (CONFIG › TOUCH CAL). The tinySA stores a click
+  sent over USB there as a calibration point, with the screen's coordinates in place of the panel's readings, and saves
+  a wrong calibration after the second one. The window now says to touch the marks on the tinySA itself, and clicks go
+  through again once that screen is gone.
 - While a program feeds the pictures, Custom Span takes the tinySA's range from the model it last named over USB, so a
   ZS407's chart goes to 7.3 GHz. It used to go by the USB product name, which is the same for every tinySA Ultra, and
   stopped at 6 GHz.

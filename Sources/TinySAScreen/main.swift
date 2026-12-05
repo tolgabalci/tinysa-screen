@@ -87,7 +87,7 @@ func makeMenuBar() -> NSMenu {
       item("Double Size", #selector(AppDelegate.doubleSize(_:)), "2"),
       item("Triple Size", #selector(AppDelegate.tripleSize(_:)), "3"),
       .separator(),
-      item("Send Clicks to the tinySA", #selector(AppDelegate.toggleControl(_:)), "k"),
+      item("Send Clicks to the tinySA", #selector(AppDelegate.toggleControl(_:)), Shortcut.sendClicks.key),
       item("Back to the tinySA's Main Screen", #selector(AppDelegate.escape(_:)), .escape),
       item("Take the tinySA Back…", #selector(AppDelegate.takeBack(_:)), ""),
       item("Keep the tinySA to Myself", #selector(AppDelegate.toggleKeep(_:)), ""),

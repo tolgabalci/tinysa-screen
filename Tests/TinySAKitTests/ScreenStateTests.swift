@@ -157,14 +157,56 @@ final class ScreenStateTests: XCTestCase {
     }
   }
 
-  func testTheTouchCalibrationScreenIsNeverTouched() {
-    let calibration = Self.screen { x, y in
-      let star = abs(x - 12) <= 4 && abs(y - 12) <= 4 && (x == 12 || y == 12 || abs(x - 12) == abs(y - 12))
-      let words = x >= 195 && x < 290 && y >= 156 && y < 163 && (x + y) % 3 == 0
-      return star || words ? Snapshot.pixel(r: 255, g: 255, b: 255) : Self.dark
+  /// The touch calibration screen as the firmware draws it (v1.4-333's `getTouchPoint`): black, its 9 × 9 mark with
+  /// the top left at `x`, `y`, and a line of small words across the middle.
+  static func calibration(markAt x: Int, _ y: Int) -> Snapshot {
+    screen { px, py in
+      let (column, row) = (px - x, py - y)
+      let mark =
+        (0..<9).contains(column) && (0..<9).contains(row)
+        && ScreenState.calibrationMarkRows[row] & (1 << (8 - column)) != 0
+      let words = px >= 195 && px < 290 && py >= 156 && py < 163 && (px + py) % 3 == 0
+      return mark || words ? Snapshot.pixel(r: 255, g: 255, b: 255) : dark
     }
+  }
+
+  func testTheTouchCalibrationScreenIsNeverTouched() {
+    let calibration = Self.calibration(markAt: 12, 12)
     let state = ScreenState.of(calibration)
     XCTAssertNil(state.escapeTouch(on: calibration), "\(state)")
+  }
+
+  /// The touch calibration screen is told by its mark and its words, for the window to keep its clicks from it: a
+  /// click there is stored as a calibration point. No other screen is taken for it.
+  func testTheTouchCalibrationScreenIsTold() throws {
+    let upperLeft = Self.calibration(markAt: 12, 12)
+    XCTAssertEqual(ScreenState.touchCalibration(upperLeft), .upperLeft)
+    XCTAssertEqual(ScreenState.touchCalibration(Self.calibration(markAt: 459, 299)), .lowerRight)
+    // In another colour (the firmware's `color` command), and with a few pixels of the mark lost.
+    var tinted = upperLeft
+    for i in tinted.pixels.indices where tinted.pixels[i] != Self.dark {
+      tinted.pixels[i] = Snapshot.pixel(r: 255, g: 255, b: 0)
+    }
+    tinted.pixels[12 * 480 + 16] = Self.dark
+    tinted.pixels[20 * 480 + 16] = Self.dark
+    XCTAssertEqual(ScreenState.touchCalibration(tinted), .upperLeft)
+
+    // Not it: a black screen, the words without the mark, the mark with something else on the screen, a mark
+    // elsewhere, and every screen the tinySA drew for these tests.
+    XCTAssertNil(ScreenState.touchCalibration(Self.screen { _, _ in Self.dark }))
+    XCTAssertNil(ScreenState.touchCalibration(Self.calibration(markAt: -100, -100)))
+    var busy = upperLeft
+    for x in 300..<340 { busy.pixels[60 * 480 + x] = Self.light }
+    XCTAssertNil(ScreenState.touchCalibration(busy))
+    XCTAssertNil(ScreenState.touchCalibration(Self.calibration(markAt: 240, 40)))
+    let smaller = Snapshot(width: 320, height: 240, pixels: Array(repeating: Self.dark, count: 320 * 240))
+    XCTAssertNil(ScreenState.touchCalibration(smaller), "another analyzer's screen")
+    let folder = try XCTUnwrap(Bundle.module.url(forResource: "Fixtures", withExtension: nil))
+    let screens = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter {
+      $0.hasPrefix("screen-") && $0.hasSuffix(".png")
+    }
+    XCTAssertGreaterThan(screens.count, 30)
+    for name in screens { XCTAssertNil(ScreenState.touchCalibration(try Fixture.screen(name)), name) }
   }
 
   /// Every screen the analyzer drew for the tests before these: as they were (the graph, menus, the number keypad).

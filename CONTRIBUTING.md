@@ -113,11 +113,11 @@ line and its MCP server. The files, by part (`.swift` left out):
 - **Other programs** (TinySAKit): `Integration` (borrowing and feeding), `Control` (the control socket's requests,
   replies, server and client), `Automation` (what programs can ask), `Sessions` and `SessionInput` (programs'
   sessions).
-- **The app** (TinySAScreen, and `TitleBar` in TinySAKit): `main` (the menu bar), `AppDelegate` (the window, its
-  toolbar and the menus' actions), `ScreenAndList`, `ScreenView` (the picture, its clicks sent as taps), `EscapeRun`,
-  `PeakOverlay`, `PeakListView`, `BandController`, `BandListEditor`, `SpanPicker`, `ScrubField`, `TraceController`,
-  `GIFController`, `RecordingEditor`, `GIFChoices`, `SettingsView`, `Preferences`, `Shortcut`, `ToolbarLook`,
-  `TitleBar`.
+- **The app** (TinySAScreen, and `TitleBar` in TinySAKit): `main` (the menu bar), `AppDelegate` (the window, its toolbar
+  and the menus' actions), `ScreenAndList`, `ScreenView` (the picture, its clicks sent as taps), `ClickGate` (clicks
+  kept from the tinySA), `EscapeRun`, `PeakOverlay`, `PeakListView`, `BandController`, `BandListEditor`, `SpanPicker`,
+  `ScrubField`, `TraceController`, `GIFController`, `RecordingEditor`, `GIFChoices`, `SettingsView`, `Preferences`,
+  `Shortcut`, `ToolbarLook`, `TitleBar`.
 - **The command line and MCP** (TinySAScreen): `CommandLineTool`, `CommandLineExtras` (waiting, the console, zsh
   completions), `Help`, `MCPServer`.
 - **Debug builds only** (TinySAScreen): `DebugHost` (`debug-host`, for `scripts/mcp-check.py`), `Showcase` (the

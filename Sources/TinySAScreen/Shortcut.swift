@@ -68,6 +68,7 @@ extension Shortcut {
   static let clearPeaks = Shortcut("\u{8}", [.command, .option])
   static let waterfall = Shortcut("w", [.command, .option])
   static let reset = Shortcut("r", [.command, .control])
+  static let sendClicks = Shortcut("k")
 
   // The editor's, the band list's and the span picker's: Space plays, Return and Esc are their default and cancel
   // buttons', Delete removes.
