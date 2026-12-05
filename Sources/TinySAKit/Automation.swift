@@ -770,6 +770,35 @@ public final class Automation: @unchecked Sendable {
 
   /// Programs' recordings running, by their session's key and id (`ProgramRecording.key`).
   private var programRecordings: [String: ProgramRecording] = [:]
+
+  /// A `record` under way. Its session's end and the app's quitting wait for it, so its GIF is whole before the
+  /// session says what it saved, or the app goes. Its file and `stopAsked` are read and set under the lock.
+  private final class RecordUnderWay: @unchecked Sendable {
+    let session: UUID?
+    let over = DispatchGroup()
+    /// The GIF it saved, once it has.
+    var file: String?
+    /// The app is quitting: stopped and saved now.
+    var stopAsked = false
+
+    init(session: UUID?) {
+      self.session = session
+      over.enter()
+    }
+  }
+
+  private var recordsUnderWay: [ObjectIdentifier: RecordUnderWay] = [:]
+
+  /// The `record`s under way that `mine` picks, waited for (`seconds` at most in all): the GIFs they saved.
+  private func recordsSaved(where mine: (RecordUnderWay) -> Bool, within seconds: TimeInterval) -> [String] {
+    let waited = lock.locked { recordsUnderWay.values.filter(mine) }
+    let deadline = DispatchTime.now() + seconds
+    var files: [String] = []
+    for record in waited where record.over.wait(timeout: deadline) == .success {
+      if let file = lock.locked({ record.file }) { files.append(file) }
+    }
+    return files
+  }
   /// Sessions closed (or closing): a recording of one that began just as it closed isn't left running.
   private var closedSessions = Set<UUID>()
   /// As long as a recording may run: for ever, near enough.
@@ -1024,6 +1053,9 @@ public final class Automation: @unchecked Sendable {
       let reply = finish(recording, labelsWait: quickly ? 3 : Self.labelsWait)
       if reply.ok, let file = reply.file { files.append(file) }
     }
+    // A `record` of its still under way stops as its session ends and is saved too: waited for, its GIF among the
+    // files, before the end commands go.
+    files += recordsSaved(where: { $0.session == id }, within: quickly ? 15 : 600)
     stopFollowing(id)
     lock.locked { tracing.removeValue(forKey: id)?.stopped = true }
     let entry = sessions.entry(id)
@@ -1521,7 +1553,9 @@ public final class Automation: @unchecked Sendable {
   // MARK: Commands
 
   /// A recording for its seconds, or until `stopped` says to stop early: its GIF saved either way, the span of its own
-  /// put back first. Cancelled (the asker gone), nothing is saved, the span put back all the same.
+  /// put back first. Its asker gone meanwhile (its program ended, its session closed, the app quitting), it stops there
+  /// and is saved with what it recorded, as a recording from `record-start` is. Cancelled before it began, nothing is
+  /// recorded.
   private func record(
     _ request: ControlRequest, cancelled: () -> Bool, stopped: () -> Bool = { false }
   ) -> ControlReply {
@@ -1573,22 +1607,28 @@ public final class Automation: @unchecked Sendable {
     }
     defer { putBack() }
     if stopped() { return .failure("Stopped before the recording began. Nothing was recorded.", code: .cancelled) }
+    if cancelled() { return .failure("Cancelled", code: .cancelled) }  // gone before it began: nothing recorded
     let recording = begin(request, id: "record \(UUID().uuidString.prefix(8))", output: output, seconds: seconds)
-    let name = recording.name
+    let scope = request.session.flatMap(UUID.init(uuidString:))
+    let underWay = RecordUnderWay(session: scope)
+    lock.locked { recordsUnderWay[ObjectIdentifier(underWay)] = underWay }
+    defer {
+      lock.locked { recordsUnderWay[ObjectIdentifier(underWay)] = nil }
+      underWay.over.leave()
+    }
     var lastNote: String?
     var end = recording.began.addingTimeInterval(seconds)
+    var askerGone = false
     while Date() < end {
-      // Asked to stop early (before going away, as a first Control-C does): stopped and saved.
-      if stopped() {
+      // Asked to stop early (before going away, as a first Control-C does), or its asker gone (its program ended, its
+      // session closed, the app quitting): stopped and saved with what it recorded.
+      let stop = stopped()
+      askerGone = !stop && (cancelled() || lock.locked { underWay.stopAsked })
+      if stop || askerGone {
         end = Date()
         let elapsed = (end.timeIntervalSince(recording.began) * 10).rounded() / 10
         notes.append("Stopped at \(elapsed) s of the \(Int(seconds)) s asked for.")
         break
-      }
-      if cancelled() {
-        discard(recording)
-        announce?("Recording for \(name) cancelled.")
-        return .failure("Cancelled", code: .cancelled)
       }
       let note = session.status.note
       if note != lastNote {
@@ -1601,7 +1641,17 @@ public final class Automation: @unchecked Sendable {
     // Over: levels that come now (the span put back first takes a sweep) are held only for sweeps it shows.
     recording.stopLevels()
     putBack()
-    return finish(recording, at: end, notes: notes, cancelled: cancelled)
+    let reply: ControlReply
+    if askerGone {
+      // Nobody waits for the reply, so `cancelled` doesn't cut the wait for the screen's labels short: as long as a
+      // session's end gives a recording from `record-start`, and only a moment while the app quits.
+      let quitting = lock.locked { underWay.stopAsked } || scope.flatMap(sessions.entry)?.closing == "app-quit"
+      reply = finish(recording, at: end, notes: notes, labelsWait: quitting ? 3 : Self.labelsWait)
+    } else {
+      reply = finish(recording, at: end, notes: notes, cancelled: cancelled)
+    }
+    if reply.ok { lock.locked { underWay.file = reply.file } }
+    return reply
   }
 
   /// A recording from now until `record-stop` (or the session's end), its GIF made then: no limit on how long, and
@@ -1665,13 +1715,16 @@ public final class Automation: @unchecked Sendable {
     syncHold()
   }
 
-  /// Every program's recording stopped and saved: as the app quits.
+  /// Every program's recording stopped and saved: as the app quits. A `record` still under way stops there and is
+  /// saved with what it recorded (15 s at most for them all).
   public func finishRecordings() {
     let running = lock.locked { () -> [ProgramRecording] in
       defer { programRecordings.removeAll() }
+      for record in recordsUnderWay.values { record.stopAsked = true }
       return Array(programRecordings.values)
     }
     for recording in running { _ = finish(recording) }
+    _ = recordsSaved(where: { _ in true }, within: 15)
   }
 
   /// With the window closed and the analyzer on USB here: the screen's scale from what it says of itself (its span,

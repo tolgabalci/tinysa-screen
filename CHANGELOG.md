@@ -11,6 +11,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   recommended setup could be answered. Now the markers wait for the answer. Set Up turns them off and Peak hold carries
   on, and after Not Now the Peaks menu switches to tinySA Markers as before.
 
+### For programs and scripts
+
+- A `record` still running when its program goes away, its session is interrupted or the app quits is saved with what
+  it recorded, and the session's `files` name it. It was thrown away, while recordings from `record-start` were saved
+  in the same cases.
+
 ### For AI agents
 
 - After you quit tinySA Screen, an agent's next call opens it again without taking the focus, as its first call does,

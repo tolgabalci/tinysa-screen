@@ -1216,6 +1216,65 @@ final class IntegrationTests: XCTestCase {
     XCTAssertTrue(byHand.notes?.contains { $0.hasPrefix("Stopped at") } == true, "\(byHand.notes ?? [])")
   }
 
+  /// A `record` whose asker goes away while it runs (its program ended, a Control-C in its session, the app quitting)
+  /// stops there and is saved with what it recorded, as a recording from `record-start` is. Up to 1.6.4 it was thrown
+  /// away. Its session's end waits for the GIF and names it among the files, and so does the app's quitting.
+  func testARecordWhoseAskerGoesIsSaved() throws {
+    let session = try feeding("screen-915.png")
+    defer { session.stop() }
+    let automation = Automation(session: session, isApp: true, version: "test")
+    func file(_ name: String) -> String { home.appendingPathComponent(name).path }
+    func began(_ name: String) {
+      let deadline = Date().addingTimeInterval(10)
+      while !automation.recordingsNow.contains(name), Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+      Thread.sleep(forTimeInterval: 1.5)  // a few pictures in it
+    }
+
+    // The program gone (its connection closed).
+    let gone = Flag()
+    DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) { gone.set() }
+    var request = ControlRequest(command: "record", seconds: 30, output: file("gone.gif"))
+    request.peaks = false
+    let reply = automation.handle(request, cancelled: { gone.isSet })
+    XCTAssertTrue(reply.ok, reply.error ?? "")
+    XCTAssertLessThan(try XCTUnwrap(reply.seconds), 10, "stopped long before its 30 s")
+    XCTAssertTrue(reply.notes?.contains { $0.hasPrefix("Stopped at") && $0.hasSuffix("of the 30 s asked for.") } == true)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: file("gone.gif")))
+    XCTAssertEqual(automation.recordingsNow, [], "no longer named in the window")
+
+    // Gone before it began: nothing is recorded, and no file is written.
+    request.output = file("never.gif")
+    XCTAssertEqual(automation.handle(request, cancelled: { true }).code, "cancelled")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: file("never.gif")))
+
+    // Its session ending under it: the end waits for the GIF, which is among the files the session saved.
+    let id = automation.openLocalSession(name: "a.py", pid: getpid(), purpose: nil, hold: false)
+    request.session = id
+    request.output = file("session.gif")
+    let ended = Flag()
+    let inSession = Locked<ControlReply?>(nil)
+    let asked = request
+    Thread { inSession.value = automation.handle(asked, cancelled: { ended.isSet }) }.start()
+    began("a.py")
+    ended.set()
+    let closed = automation.closeLocalSession(id, quickly: true)
+    XCTAssertEqual(closed.files, [file("session.gif")])
+    XCTAssertTrue(FileManager.default.fileExists(atPath: file("session.gif")))
+    XCTAssertEqual(inSession.value?.ok, true, "answered by the time its session has closed")
+
+    // The app quitting during one asked outside a session: stopped and saved before the app goes.
+    request.session = nil
+    request.name = "b.py"
+    request.output = file("quit.gif")
+    let quitting = request
+    let atQuit = Locked<ControlReply?>(nil)
+    Thread { atQuit.value = automation.handle(quitting) }.start()
+    began("b.py")
+    automation.finishRecordings()
+    XCTAssertTrue(FileManager.default.fileExists(atPath: file("quit.gif")))
+    XCTAssertLessThan(try XCTUnwrap(atQuit.value?.seconds), 10)
+  }
+
   /// A recording that begins just as its session closes (the program gone while its `record-start` waited for the
   /// first picture) is let go at once, not left running until the app quits.
   func testARecordingBegunAsItsSessionClosesIsLetGo() throws {

@@ -305,8 +305,8 @@ after `end` in the input is read. The command line exits 0 once it has the line.
 | `app-gone` | The app went away without a word (said by the command line). | 1 |
 | `interrupted` | Control-C, or another signal. Its recordings are saved all the same. | 130 (128 plus the signal) |
 
-Ended as `gone`, `app-quit` or `interrupted`, a session's `record` still running is thrown away: only recordings from
-`record-start` are saved.
+Ended as `gone`, `app-quit` or `interrupted`, a session's `record` still running stops there and is saved with what it
+recorded, as recordings from `record-start` are, and it's among `files`. Up to 1.6.4 it was thrown away.
 
 ## Waiting and timeouts
 
