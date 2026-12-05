@@ -108,11 +108,12 @@ enum Help {
       about: "Stops the recording and saves its GIF. The reply describes the GIF, including every peak it held.",
       options: ["--id", "--dry-run", "--json"], examples: ["tinysa-screen record-stop --id run1 --json"]),
     Command(
-      name: "clear-peaks", synopsis: "clear-peaks --id ID [--json]",
+      name: "clear-peaks", synopsis: "clear-peaks [--id ID] [--json]",
       summary: "clear a recording's peaks and start holding them again",
       about:
-        "Clears a recording's held peaks now. In a session, a {\"command\":\"clear-peaks\"} request without an id "
-        + "clears all of the session's peaks (help json).",
+        "Clears a recording's held peaks now. In a session (session -- COMMAND), without --id it clears all of the "
+        + "session's peaks, as a session's {\"command\":\"clear-peaks\"} request without an id does (help json). "
+        + "Outside a session it needs --id.",
       options: ["--id", "--dry-run", "--json"], examples: ["tinysa-screen clear-peaks --id run1"]),
     Command(
       name: "capture", synopsis: "capture [--seconds N] [--output FILE.gif] [options]",

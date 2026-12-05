@@ -229,7 +229,13 @@ enum CommandLineTool {
     if command == "record", request.seconds == nil, request.start != nil || request.stop != nil {
       return fail("A recording with a span of its own needs --seconds N")
     }
-    if ["record-stop", "clear-peaks"].contains(command), request.id == nil { return fail("Name the recording with --id ID") }
+    if command == "record-stop", request.id == nil { return fail("Name the recording with --id ID") }
+    // clear-peaks without an id clears all of a session's peaks, as the session's own request does: only in one.
+    if command == "clear-peaks", request.id == nil, sessionFromEnvironment == nil {
+      return fail(
+        "Name the recording with --id ID. Without --id, clear-peaks clears all of a session's peaks, so it works only "
+          + "in a session.")
+    }
     if command == "wait" {
       guard picture else { return fail("wait needs --picture. Usage: wait --picture [--timeout S]") }
       return waitForPicture(timeout: timeout ?? 30)
@@ -1323,6 +1329,11 @@ enum CommandLineTool {
           + (reply.source.map { ", \($0)" } ?? ""))
     case "record-start":
       lines.append("Recording \(reply.id ?? "") to \(reply.file ?? ""). Stop it with record-stop --id \(reply.id ?? "").")
+    case "clear-peaks":
+      let clock = DateFormatter()
+      clock.dateFormat = "HH:mm:ss"
+      lines.append(
+        "Peaks cleared" + (reply.t.map { " at \(clock.string(from: Date(timeIntervalSince1970: $0)))" } ?? "") + ".")
     case "send":
       for sent in reply.replies ?? [] {
         lines.append("> \(sent.command)")

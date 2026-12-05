@@ -92,6 +92,36 @@ final class CommandLineTests: XCTestCase {
     XCTAssertTrue(shown.text.contains(#""session":"8F2C-test""#), shown.text)
   }
 
+  /// In a session (`session -- COMMAND`), clear-peaks without --id clears all the session's peaks, as the session's
+  /// own request without an id does. Outside one it needs the recording's id, and record-stop always does.
+  func testClearPeaksWithoutAnIdClearsTheSessionsPeaks() {
+    let before = ProcessInfo.processInfo.environment["TINYSA_SCREEN_SESSION"]
+    unsetenv("TINYSA_SCREEN_SESSION")
+    defer {
+      if let before { setenv("TINYSA_SCREEN_SESSION", before, 1) } else { unsetenv("TINYSA_SCREEN_SESSION") }
+    }
+    XCTAssertEqual(printed(["clear-peaks", "--dry-run", "--json"]).status, 2, "outside a session, which recording?")
+    XCTAssertEqual(printed(["clear-peaks", "--id", "run1", "--dry-run", "--json"]).status, 0)
+    setenv("TINYSA_SCREEN_SESSION", "8F2C-test", 1)
+    let all = printed(["clear-peaks", "--dry-run", "--json"])
+    XCTAssertEqual(all.status, 0, all.text)
+    XCTAssertTrue(all.text.contains(#""session":"8F2C-test""#), all.text)
+    XCTAssertFalse(all.text.contains(#""id""#), all.text)
+    let one = printed(["clear-peaks", "--id", "run1", "--dry-run", "--json"])
+    XCTAssertEqual(one.status, 0, one.text)
+    XCTAssertTrue(one.text.contains(#""id":"run1""#) && one.text.contains(#""session":"8F2C-test""#), one.text)
+    XCTAssertEqual(printed(["record-stop", "--dry-run", "--json"]).status, 2, "a recording is stopped by its id")
+  }
+
+  /// clear-peaks in words says the peaks were cleared, and when.
+  func testClearPeaksSaysWhenThePeaksWereCleared() {
+    var reply = ControlReply(ok: true)
+    reply.t = 1_795_000_000
+    let words = CommandLineTool.describe(reply, command: "clear-peaks")
+    XCTAssertTrue(words.hasPrefix("Peaks cleared at "), words)
+    XCTAssertFalse(words.contains("Saved"), words)
+  }
+
   /// The open app's version for the other-copy warning: from the reply when it says it (a hello, status), else asked:
   /// `version`, then `status` for an app before 1.6.0 (which has no `version` request, and says no build).
   func testTheOpenAppsVersionIsFoundOlderAppsToo() {

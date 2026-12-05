@@ -334,6 +334,7 @@ tinysa-screen session --hold --name survey.sh --purpose "survey of 902–928 MHz
   the socket gives `"session"` the value of `TINYSA_SCREEN_SESSION` (`session=` in `ask()`).
 - Inside it, `tinysa-screen purpose TEXT`, `on-end COMMAND...`, `picture --quiet --sweeps 1` (or `--live`) and
   `hold --release` (or `hold` to take it back) change the session. Outside a session they're usage errors.
+- `tinysa-screen clear-peaks` without `--id` clears all the session's peaks, as the session's own request does.
 - `peaks --follow` and `trace` keep to their own connection, their lines on their own output.
 - SIGTERM and SIGHUP are passed on to the script; Control-C reaches it directly (the same process group).
 - When the script ends, so does the session: its recordings saved, its end commands sent. The exit status is the
