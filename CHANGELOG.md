@@ -10,6 +10,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   hidden and took every click in a strip 150 points wide along its right edge, where the tinySA's menu buttons are:
   only their left edges, PAUSE's check box say, still worked. A hidden list is now out of the window. 1.6.3's change to
   how a click is held never reached these clicks.
+- The pointer over the picture is the hand again after it comes back from the next screen. With the window's right
+  edge on the edge of a screen, a pointer coming back that landed in the last point before that edge, as a mouse moving
+  at an ordinary speed often does, got macOS's arrow there, and the arrow stayed over the whole picture until something
+  else made the window set its pointer again, the first peaks say. The picture's pointer area reached into the window's
+  resize band, where macOS shows its two-headed arrow; it now stops 4 points short of the window's edges.
 - **Ref level hold**, in Settings › Recommended Setup, keeps the graph from moving up and down with every strong
   signal. On AUTO the tinySA raised the reference level a division as a burst came near the top of the graph and
   lowered it as soon as the burst was gone, so the whole graph and the waterfall's colours jumped with each one. Now

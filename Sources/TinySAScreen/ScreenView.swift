@@ -514,11 +514,33 @@ final class ScreenView: NSView {
   }
 
   override func resetCursorRects() {
+    let rect = pointerRect
     switch tool {
-    case .pointer: addCursorRect(pictureRect.rect, cursor: Self.blankCursor)  // the red dot is the pointer
-    case .pen: addCursorRect(pictureRect.rect, cursor: .crosshair)
-    case .none: if controllable { addCursorRect(pictureRect.rect, cursor: .pointingHand) }
+    case .pointer: addCursorRect(rect, cursor: Self.blankCursor)  // the red dot is the pointer
+    case .pen: addCursorRect(rect, cursor: .crosshair)
+    case .none: if controllable { addCursorRect(rect, cursor: .pointingHand) }
     }
+  }
+
+  /// How far the window's resize band reaches inside its edges, and a little more: 2 to 3 points on macOS 26 and 27.
+  static let resizeBand: CGFloat = 4
+
+  /// The picture less the window's resize band. AppKit shows its two-headed arrow there, and a cursor rect that reached
+  /// into it lost to it: a pointer coming back from the next screen that landed in the last point before the window's
+  /// edge (a mouse moves in fractions of a point) got AppKit's arrow, and since it was already inside the rect, the hand
+  /// never came back. A rect clear of the band is entered only past the band, where nothing else sets the pointer.
+  var pointerRect: CGRect {
+    var rect = pictureRect.rect
+    guard let window else { return rect }
+    // The window's frame edges in this view's coordinates (the window's own coordinates start at its bottom left).
+    let bottomLeft = convert(NSPoint.zero, from: nil)
+    let right = convert(NSPoint(x: window.frame.width, y: 0), from: nil).x
+    let band = Self.resizeBand
+    let minX = max(rect.minX, bottomLeft.x + band)
+    let maxX = min(rect.maxX, right - band)
+    let minY = max(rect.minY, bottomLeft.y + band)
+    rect = CGRect(x: minX, y: minY, width: max(0, maxX - minX), height: max(0, rect.maxY - minY))
+    return rect
   }
 
   /// A click on the picture taps the analyzer (or points, or draws) even while another window is the active one, as in
