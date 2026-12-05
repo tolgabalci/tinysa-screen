@@ -319,6 +319,9 @@ public final class SetupKeeper: @unchecked Sendable {
     public var fixed: [AnalyzerSetup.Difference] = []
     public var left: [AnalyzerSetup.Difference] = []
     public var failure: String?
+    /// MULTI BAND left on because its button isn't pressed on the analyzer's firmware
+    /// (`AnalyzerSetup.pressesMultiBand`): what `left` says of it, for a band chosen meanwhile, which has no effect.
+    public var multiBandLeftOn: String?
 
     public init(fixed: [AnalyzerSetup.Difference] = [], left: [AnalyzerSetup.Difference] = [], failure: String? = nil) {
       self.fixed = fixed
@@ -365,8 +368,17 @@ public final class SetupKeeper: @unchecked Sendable {
       state = after
       differences = AnalyzerSetup.differences(state, items: items, keeping: kept, ownMarkers: ownMarkers)
     }
+    // MULTI BAND's button is pressed by its place in the menu, known for some firmware only: on another it's left on,
+    // and the outcome says so.
+    let multiBandOn = mayRead && differences.contains { $0.item == .multiBand }
+    let firmware = multiBandOn ? firmwareVersion() : nil
+    if multiBandOn, !AnalyzerSetup.pressesMultiBand(firmware: firmware) {
+      let version = firmware ?? "not known"
+      Self.log.notice("setup: MULTI BAND left on, its button's place not known on firmware \(version, privacy: .public)")
+    }
     var commands = AnalyzerSetup.commands(
-      for: differences, state: state, ownMarkers: ownMarkers, span: lock.locked { lastSpan }, toggles: mayRead)
+      for: differences, state: state, ownMarkers: ownMarkers, span: lock.locked { lastSpan }, toggles: mayRead,
+      firmware: firmware)
     if unfreeze, !commands.contains("trace 1 freeze off") { commands.insert("trace 1 freeze off", at: 0) }
     let sent = Date()
     Self.log.notice(
@@ -405,7 +417,22 @@ public final class SetupKeeper: @unchecked Sendable {
       left = AnalyzerSetup.differences(after, items: items, keeping: kept, ownMarkers: ownMarkers)
     }
     let leftItems = Set(left.map(\.item))
-    return Outcome(fixed: before.filter { !leftItems.contains($0.item) }, left: left)
+    var outcome = Outcome(fixed: before.filter { !leftItems.contains($0.item) }, left: left)
+    if multiBandOn, leftItems.contains(.multiBand), !AnalyzerSetup.pressesMultiBand(firmware: firmware) {
+      outcome.left = AnalyzerSetup.explaining(left, notPressedOn: firmware)
+      outcome.multiBandLeftOn = AnalyzerSetup.multiBandLeftOn(firmware: firmware)
+    }
+    return outcome
+  }
+
+  /// The firmware's version ("v1.4-333"), as the analyzer said it when it was found, or asked now while a feeding
+  /// program has it (lent for the question, as for the set-up's commands). Nil when it doesn't say.
+  private func firmwareVersion() -> String? {
+    if let known = session.analyzer?.firmware, !known.isEmpty { return known }
+    guard case .success(let replies) = send(["version"]),
+      let line = replies.first?.split(whereSeparator: \.isNewline).first
+    else { return nil }
+    return Session.shortVersion(String(line))
   }
 
   /// DISPLAY › WATERFALL pressed until the waterfall is small, the size recommended (each press the next size: off,

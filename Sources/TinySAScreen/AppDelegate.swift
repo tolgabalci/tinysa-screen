@@ -163,14 +163,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let tracesMenu = viewMenu?.items.first { $0.title == "Traces" }?.submenu
     setupKeeper = SetupKeeper(session: session)
     // A band chosen while the tinySA is in MULTI BAND (MEASURE › HARMONIC leaves it on) would have no effect: MULTI
-    // BAND is turned off first, as Reset does, when the latest picture's panel says it's on.
+    // BAND is turned off first, as Reset does, when the latest picture's panel says it's on. Left on where its button's
+    // place isn't known (another firmware), that's said in place of the band.
     let multiBandKeeper: SetupKeeper = setupKeeper
     let pictures = session.recorder
     bands.prepareSpan = {
       guard let latest = pictures.latestSnapshot(), AnalyzerSetup.panel(on: latest.snapshot)?.multiBand == true else {
-        return
+        return nil
       }
-      _ = multiBandKeeper.setUp([.multiBand], fresh: true)
+      return multiBandKeeper.setUp([.multiBand], fresh: true).multiBandLeftOn
     }
     setupKeeper.onChange = { [weak self] _ in DispatchQueue.main.async { self?.setupChanged() } }
     // A program's commands changed it in a way not followed: read again soon (at most every 3 s).

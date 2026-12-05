@@ -409,19 +409,22 @@ public enum AnalyzerSetup {
   /// just read), since on a SUBTRACT already off it would turn it on.
   /// AUTO attenuation is turned off with `attenuate 1`, then `attenuate 0`: v1.4-333's `attenuate` acts only on a value
   /// other than the one in use, so on AUTO at 0 dB `attenuate 0` alone leaves AUTO on.
+  /// MULTI BAND's button is pressed only on a `firmware` where its place in the menu is known (`pressesMultiBand`):
+  /// on another, or with none given, MULTI BAND is left as it is.
   public static func commands(
     for differences: [Difference], state: State, ownMarkers: Bool = false, span lastSpan: SweepRange? = nil,
-    toggles: Bool = true
+    toggles: Bool = true, firmware: String? = nil
   ) -> [String] {
     let items = Set(differences.map(\.item))
     if items.contains(.analyzer) { return ["mode input"] }
     var commands: [String] = []
     // MULTI BAND off first: while it's on, the analyzer sweeps its bands and a span set has no effect. The firmware has
-    // no command for it, so its button is pressed (FREQUENCY › MULTI BAND, `menu 3 6`, in v1.4-333 and v1.4-345
-    // alike), then the menu closed. It's a toggle, pressed only on what was just read. It leaves the first band's span
-    // (a harmonic measurement's few hertz), so the span goes back after it.
-    let multiBandOff = items.contains(.multiBand) && state.panel?.multiBand == true && toggles
-    if multiBandOff { commands += ["menu 3 6", "menu"] }
+    // no command for it, so its button is pressed by its place in the menu (FREQUENCY › MULTI BAND, `menu 3 6`), then
+    // the menu closed. It's a toggle, pressed only on what was just read. It leaves the first band's span (a harmonic
+    // measurement's few hertz), so the span goes back after it.
+    let multiBandOff =
+      items.contains(.multiBand) && state.panel?.multiBand == true && toggles && pressesMultiBand(firmware: firmware)
+    if multiBandOff { commands += multiBandPress }
     if items.contains(.span) || multiBandOff {
       let span = lastSpan ?? defaultSpan
       commands.append("sweep \(span.start) \(span.stop)")
@@ -444,6 +447,46 @@ public enum AnalyzerSetup {
     }
     if markersOff { commands += AnalyzerMarkers.off }
     return commands
+  }
+
+  // MARK: MULTI BAND's button
+
+  /// FREQUENCY › MULTI BAND pressed, then the menu closed: the top menu's third button, and the sixth of its menu.
+  static let multiBandPress = ["menu 3 6", "menu"]
+
+  /// The tinySA Ultra's firmware versions, by the number after "v1.4-", on which `multiBandPress` presses MULTI BAND
+  /// and closes the menu, as the firmware's source has it. The `menu` command came in v1.4-105 numbering a menu's
+  /// buttons from 0, so `menu 3 6` pressed a button of LEVEL's menu there. It numbers them from 1 since v1.4-106, and
+  /// since v1.4-109 it starts from the main screen, so `menu` alone closes a menu. From v1.4-109 to v1.4-345, the
+  /// newest when this was written, FREQUENCY is the top menu's third button and MULTI BAND its menu's sixth in every
+  /// version. Tried on a tinySA Ultra+ ZS406 with v1.4-333 and v1.4-345. A newer version joins once its menus have
+  /// been read: with a button added above it, the sixth would be ZERO SPAN, which opens a keypad.
+  public static let multiBandPressVersions = 109...345
+
+  /// Whether MULTI BAND's button is known to be where `multiBandPress` presses it on firmware `version`: "v1.4-333",
+  /// or as the analyzer says it, "tinySA4_v1.4-333-g347a1df". Not on a version outside `multiBandPressVersions`, nor
+  /// when the version isn't known.
+  public static func pressesMultiBand(firmware version: String?) -> Bool {
+    guard let version, let marker = version.range(of: "v1.4-") else { return false }
+    let digits = version[marker.upperBound...].prefix(while: { $0.isASCII && $0.isNumber })
+    guard let number = Int(digits) else { return false }
+    return multiBandPressVersions.contains(number)
+  }
+
+  /// What a set-up says of a MULTI BAND it left on because its button isn't pressed on firmware `version` (nil: not
+  /// known): what happened, then what to do.
+  public static func multiBandLeftOn(firmware version: String?) -> String {
+    let firmware = version.map { "on firmware \($0)" } ?? "on this tinySA's firmware"
+    return "MULTI BAND was left on, because the place of its button isn't known \(firmware). Turn it off on the "
+      + "tinySA with FREQUENCY › MULTI BAND"
+  }
+
+  /// What a set-up left as it was (`left`), a MULTI BAND whose button wasn't pressed on firmware `version` said so.
+  static func explaining(_ left: [Difference], notPressedOn version: String?) -> [Difference] {
+    left.map { difference in
+      guard difference.item == .multiBand, !pressesMultiBand(firmware: version) else { return difference }
+      return Difference(item: .multiBand, now: multiBandLeftOn(firmware: version))
+    }
   }
 
   /// The set-up as `commands` leave it, from `state`: each command's known effect (the traces shown and their

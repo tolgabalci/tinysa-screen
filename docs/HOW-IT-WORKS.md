@@ -350,7 +350,12 @@ Some items take more than a command:
   when that button is SINGLE SWEEP.
 - **MULTI BAND** has no command either. FREQUENCY › MULTI BAND is pressed (`menu 3 6`, `menu`) only when the panel
   just read shows it on, as it's a toggle, and the last span the app saw (or 0 to 800 MHz) is set again, as MULTI BAND
-  leaves the first band's span. A band chosen while the latest picture shows MULTI BAND turns it off first.
+  leaves the first band's span. A band chosen while the latest picture shows MULTI BAND turns it off first. The press
+  goes by the button's place in the menu, so it's made only on firmware where the source has it there
+  (`AnalyzerSetup.multiBandPressVersions`): `menu` numbered a menu's buttons from 0 when it came in v1.4-105, numbers
+  them from 1 since v1.4-106 and closes an open menu first since v1.4-109, and from there to v1.4-345 FREQUENCY is the
+  top menu's third button and MULTI BAND the sixth of its menu. On another version, or when the analyzer doesn't say
+  its version, nothing is pressed, and the setup's outcome says to turn MULTI BAND off on the tinySA.
 - **AUTO attenuation** is turned off with `attenuate 1`, then `attenuate 0`. Firmware v1.4-333 acts on `attenuate`
   only when the value differs from the one in use, so `attenuate 0` alone leaves AUTO on at 0 dB. The panel's Atten is
   green when set by hand, white on AUTO at 0 dB and red on AUTO above it.

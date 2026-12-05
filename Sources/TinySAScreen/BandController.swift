@@ -40,8 +40,13 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
   /// Why the span can't be set now, though the analyzer is there: a program holds it (the window's reason to show).
   var locked: () -> String? = { nil }
   /// Run before a band's span is set, off the main thread: the tinySA's MULTI BAND turned off when it's on (a span set
-  /// has no effect while it is).
-  var prepareSpan: (@Sendable () -> Void)?
+  /// has no effect while it is). Left on, it returns how the set-up says so (`SetupKeeper.Outcome.multiBandLeftOn`),
+  /// said in the window in place of the band.
+  var prepareSpan: (@Sendable () -> String?)?
+
+  /// What the window says for a band chosen while MULTI BAND stays on, from how the set-up says it was left on: the
+  /// band has no effect until it's off.
+  nonisolated static func bandWaits(_ leftOn: String) -> String { "\(leftOn), then choose the band again." }
 
   init(session: Session, view: ScreenView, window: NSWindow, menuBarMenu: NSMenu?) {
     self.session = session
@@ -261,13 +266,16 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         ?? "Setting the tinySA to \(range.label)…")
     let (session, prepare) = (session, prepareSpan)
     DispatchQueue.global(qos: .userInitiated).async {
-      prepare?()
-      session.sweep(range) { [weak self] result in self?.applied(result, name: name, back: back) }
+      let leftOn = prepare.flatMap { $0() }
+      session.sweep(range) { [weak self] result in self?.applied(result, name: name, back: back, leftOn: leftOn) }
     }
   }
 
-  /// A band's span set (or not): said in the window, and kept to go back from.
-  private nonisolated func applied(_ result: Result<SweepChange, AnalyzerError>, name: String?, back: Bool) {
+  /// A band's span set (or not): said in the window, and kept to go back from. `leftOn`: MULTI BAND stayed on, so the
+  /// span has no effect yet, and that's said in the band's place.
+  private nonisolated func applied(
+    _ result: Result<SweepChange, AnalyzerError>, name: String?, back: Bool, leftOn: String? = nil
+  ) {
     DispatchQueue.main.async {
       MainActor.assumeIsolated {
         self.busy = false
@@ -279,7 +287,11 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
             self.original = change.before
           }
           self.lastSpan = change.after
-          self.view.flash((name.map { "\($0): " } ?? (back ? "Back to " : "Span: ")) + change.after.label)
+          if let leftOn {
+            self.view.flash(Self.bandWaits(leftOn), for: 8)
+          } else {
+            self.view.flash((name.map { "\($0): " } ?? (back ? "Back to " : "Span: ")) + change.after.label)
+          }
         case let .failure(error):
           self.view.flash("Couldn't set the band. \(error)")
         }
