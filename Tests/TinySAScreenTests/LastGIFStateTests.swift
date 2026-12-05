@@ -122,7 +122,7 @@ final class WaterfallAskingTests: XCTestCase {
     XCTAssertEqual(asking.next(seen: .off, at: at(time + 1), now: at(time + 1)), .done)
   }
 
-  /// The review's case: with the waterfall off, two clicks in quick succession. The second, while the first press is
+  /// With the waterfall off, two clicks in quick succession. The second, while the first press is
   /// under way, asks for off; a picture from before the press (off) mustn't end the asking, or the press turns it on.
   func testASecondClickDuringAPressTurnsItBack() {
     var asking = WaterfallAsking(on: true, at: t0)

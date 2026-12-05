@@ -33,7 +33,7 @@ final class GIFTests: XCTestCase {
     for k in 0..<40 { moments.append((Double(k) * 0.5, Self.screen(blockAt: 10 + (k * 37) % 400))) }
     let clip = Self.clip(moments, end: 21)
     var options = GIFOptions(speed: 4)
-    options.comment = "a comment · at 18:04:12.250: sled 2 on"
+    options.comment = "a comment · at 18:04:12.250: antenna 2 on"
     let made = try XCTUnwrap(GIF.make(clip, options: options))
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("gif-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

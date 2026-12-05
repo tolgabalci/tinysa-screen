@@ -3,7 +3,7 @@ import XCTest
 @testable import TinySAKit
 
 /// The real replies of a tinySA Ultra+ (ZS406) on firmware v1.4-333 to the commands programs read it with, recorded
-/// at the bench on 2026-11-29 (Fixtures/firmware-v1.4-333): each is a reply, not a refusal, but the bare `correction`
+/// on 2026-11-29 (Fixtures/firmware-v1.4-333): each is a reply, not a refusal, but the bare `correction`
 /// (its usage alone); the setting reads give their values; the span, the version and the status read as tinySA Screen
 /// reads them.
 final class FirmwareRepliesTests: XCTestCase {

@@ -3,13 +3,13 @@ import XCTest
 @testable import TinySAKit
 
 /// How the live screen's drawings are told into sweeps, and a recording's sweeps into read and unread (`unread-exact`):
-/// the four cases a code review of build 207 found it said what the data didn't bear out. scripts/live-check.py has
-/// each of them on its stand-in analyzer too.
+/// the cases where an earlier build said what the data didn't bear out. scripts/live-check.py has each of them on
+/// its stand-in analyzer too.
 final class SweepAccountingTests: XCTestCase {
   /// A drawing begun within half a measuring of the one before it is taken for one read back to back with it only
   /// with a backlog behind it (what the Mac's USB driver kept): with nothing waiting, the gap is the analyzer's own,
   /// its measuring faster than the one learned (a wider RBW set at the analyzer, no program saying so), learned in
-  /// turn. Build 207 took any such gap for back to back, and never learned the faster measuring.
+  /// turn. An earlier build took any such gap for back to back, and never learned the faster measuring.
   func testABackToBackDrawingNeedsABacklogBehindIt() {
     XCTAssertFalse(Session.readBackToBack(gap: 0.45, measure: 1.0, behind: 0), "the measuring halved")
     XCTAssertFalse(Session.readBackToBack(gap: 0.45, measure: 1.0, behind: 2_000), "a moment's bytes behind")
@@ -20,7 +20,7 @@ final class SweepAccountingTests: XCTestCase {
 
   /// A region that isn't the graph's first cell, under 0.1 s after the drawing before's last, is that drawing's still,
   /// though the time going by closed it (the Mac held the reading up after a parse; the rest then came from its USB
-  /// driver's backlog, timed as it came). Build 207 began a sweep with it, one that isn't.
+  /// driver's backlog, timed as it came). An earlier build began a sweep with it, one that isn't.
   func testARegionSoonAfterAClosedDrawingContinuesIt() {
     XCTAssertTrue(Session.continuesDrawing(pause: 0.02, opens: false, measure: 0.5, unfinished: false))
     XCTAssertTrue(Session.continuesDrawing(pause: 0.02, opens: false, measure: nil, unfinished: false))
@@ -47,7 +47,7 @@ final class SweepAccountingTests: XCTestCase {
 
   /// A recording asks which sweeps it shows weren't read once its wait for the reads on their way is over: a sweep
   /// still on its way then (its reply lost, or not levels, sent again with another) is unread, its levels in nothing
-  /// it holds. Build 207 left any sweep on its way out of the unread, so a recording could say `unread: 0` and
+  /// it holds. An earlier build left any sweep on its way out of the unread, so a recording could say `unread: 0` and
   /// `from: "data"` without that sweep's levels.
   func testASweepWhoseReadIsStillOnItsWayIsUnread() {
     let session = Session()
@@ -63,7 +63,7 @@ final class SweepAccountingTests: XCTestCase {
 
   /// A read's reply heard: its levels go to those who want each sweep's first, and only then is its sweep read and no
   /// longer on its way, so a recording waiting for the reads on their way never finds one arrived whose levels aren't
-  /// in it yet. Build 207 marked it read first. A reply that isn't levels marks nothing read.
+  /// in it yet. An earlier build marked it read first. A reply that isn't levels marks nothing read.
   func testAReadCountsOnlyOnceItsLevelsAreHandedOn() {
     let session = Session()
     session.readsInFlight = [0]
@@ -99,7 +99,7 @@ final class SweepAccountingTests: XCTestCase {
     XCTAssertFalse(Session.readsInTime(behind: 143_780, drawn: 1_200, sizes: sizes, typical: typical), "144 KB behind")
     XCTAssertTrue(
       Session.readsInTime(behind: 18_000, drawn: 1_200, sizes: sizes, typical: typical),
-      "18 KB behind, as on the bench under load: still with its drawing")
+      "18 KB behind, as measured under load: still with its drawing")
     XCTAssertTrue(Session.readsInTime(behind: 9_000, drawn: 1_200, sizes: sizes, typical: typical), "near the stream")
     XCTAssertFalse(Session.readsInTime(behind: 165_000, drawn: 1_200, sizes: sizes, typical: typical), "all of it here")
     XCTAssertTrue(Session.readsInTime(behind: 2_000, drawn: 0, sizes: [], typical: nil), "no drawing known: near")
@@ -108,7 +108,7 @@ final class SweepAccountingTests: XCTestCase {
 
   /// The graph's left edge as a live screen starts over a picture with its grid hidden (a keypad, a menu): the edge
   /// found last on this connection, else the tinySA's own (x = 30 on both models), so a sweep's drawing still begins at
-  /// its first cell. Build 207 took an eighth of the screen (60 on a tinySA Ultra), and drawings read back to back
+  /// its first cell. Once it took an eighth of the screen (60 on a tinySA Ultra), and drawings read back to back
   /// were taken for one.
   func testTheGraphsLeftEdgeWithItsGridHidden() {
     XCTAssertEqual(Session.graphLeft(found: nil, last: nil, width: 480, tinySA: true), 30)
@@ -120,7 +120,7 @@ final class SweepAccountingTests: XCTestCase {
 
   /// A recording holds the levels of each sweep it shows, the one being drawn as it began among them: that sweep's
   /// read went with its drawing, so its levels are of a sweep done before the recording began, but the GIF shows its
-  /// trace drawn. A sweep over before it began isn't its, nor one whose drawing ended after it stopped. Build 213
+  /// trace drawn. A sweep over before it began isn't its, nor one whose drawing ended after it stopped. Once it
   /// dropped the first one's levels yet counted it read: `from: "data"` without the levels of a sweep it showed.
   func testARecordingHoldsTheLevelsOfEachSweepItShows() {
     let began = Date(timeIntervalSinceReferenceDate: 1000)
@@ -162,7 +162,7 @@ final class SweepAccountingTests: XCTestCase {
 
   /// A clear while the first sweep waits (its drawing paused, its end as the pause closed it, not noted anew yet): it
   /// waits behind that sweep, which is decided with the next sweep's levels on its last end, and is taken after it, in
-  /// order. Build 215 decided the first sweep at the clear, on the end as the pause closed it: `unread: 1` for a
+  /// order. An earlier build decided the first sweep at the clear, on the end as the pause closed it: `unread: 1` for a
   /// sweep that was read.
   func testAClearWaitsBehindTheFirstSweep() {
     let began = Date(timeIntervalSinceReferenceDate: 1000)
@@ -183,7 +183,7 @@ final class SweepAccountingTests: XCTestCase {
 
   /// Levels that come once a recording stopped, of another span than those it holds, are none of its: `record` puts
   /// its span back after it stops, and a read then sent the paused way takes the latest counted sweep's number, which
-  /// can be one it shows. Build 216 held them by that number: the levels of another span over its own.
+  /// can be one it shows. An earlier build held them by that number: the levels of another span over its own.
   func testLevelsOfTheSpanPutBackAreNoneOfIts() {
     let began = Date(timeIntervalSinceReferenceDate: 1000)
     func peak(at point: Int, _ level: Double) -> [Double] { (0..<450).map { $0 == point ? level : -90 } }
@@ -201,7 +201,7 @@ final class SweepAccountingTests: XCTestCase {
   }
 
   /// A recording's levels handler is taken before it begins: levels heard in between wait for its start, then are
-  /// decided as any are. Build 215 took its start first, and a reply handed on in between was never heard.
+  /// decided as any are. An earlier build took its start first, and a reply handed on in between was never heard.
   func testLevelsHeardBeforeTheStartWaitForIt() {
     let began = Date(timeIntervalSinceReferenceDate: 1000)
     let flat = [Double](repeating: -80, count: 450)
@@ -239,7 +239,7 @@ final class SweepAccountingTests: XCTestCase {
   }
 
   /// A sweep it shows whose levels came only after it stopped waiting for reads on their way (the session held up over
-  /// 2 s) is unread, though the session marks it read when its reply comes. Build 213 asked the session which sweeps
+  /// 2 s) is unread, though the session marks it read when its reply comes. Once it asked the session which sweeps
   /// were read once its labels were read (up to 90 s later), so it said `unread: 0` and `from: "data"` without that
   /// sweep's levels.
   func testASweepWhoseLevelsCameTooLateIsUnread() {
@@ -261,7 +261,7 @@ final class SweepAccountingTests: XCTestCase {
     XCTAssertEqual(session.sweepEnded(3), began.addingTimeInterval(2.4))
     XCTAssertEqual(
       session.sweeps(endedAfter: began, by: began.addingTimeInterval(3)).unread, 0,
-      "the session's count, which build 213's recordings asked, has it read")
+      "the session's count, which an earlier build's recordings asked, has it read")
   }
 
   /// The levels handed on say which sweep they are: the one the read went with, as `sweepsSeen` counts them (the
@@ -277,7 +277,7 @@ final class SweepAccountingTests: XCTestCase {
   }
 
   /// No measuring is learned from the gap after a drawing the Mac paused reading inside: its last regions were parsed
-  /// late, so the gap is short. Build 211 learned it, and two such within four sweeps lowered the measuring that tells
+  /// late, so the gap is short. Once it learned it, and two such within four sweeps lowered the measuring that tells
   /// a pause inside a drawing from a new sweep, so a later pause could split a drawing in two (`unread` one too many).
   func testNoMeasuringIsLearnedAfterADrawingPausedInside() {
     XCTAssertTrue(Session.learnsMeasure(gap: 0.45, backToBack: false, fellBehind: false, paused: false))
@@ -289,7 +289,7 @@ final class SweepAccountingTests: XCTestCase {
   }
 
   /// A recording of hours counts each sweep it shows: while it runs, the session keeps every sweep's end from its
-  /// first on, and only the latest 2,000 or so otherwise. Build 213 kept the latest 2,000 whatever ran, so a recording
+  /// first on, and only the latest 2,000 or so otherwise. Once it kept the latest 2,000 whatever ran, so a recording
   /// past 2,500 sweeps counted only its latest 2,000, an unread sweep before them forgotten.
   func testARecordingOfHoursKeepsEachSweepsEnd() {
     let start = Date(timeIntervalSinceReferenceDate: 1000)

@@ -973,7 +973,7 @@ final class WaterfallTests: XCTestCase {
     XCTAssertEqual(Waterfall.on(try Fixture.screen("screen-915.png")), .small, "24 rows a division")
     XCTAssertEqual(Waterfall.on(try Fixture.screen("screen-2400.png")), .small)
     XCTAssertEqual(Waterfall.on(try Fixture.screen("screen-915-big.png")), .big, "18 rows a division")
-    // The bench's tinySA Ultra+ after DISPLAY › WATERFALL pressed over USB (`menu 6 2`): the next sizes.
+    // A tinySA Ultra+ after DISPLAY › WATERFALL pressed over USB (`menu 6 2`): the next sizes.
     XCTAssertEqual(Waterfall.on(try Fixture.screen("screen-915-waterfall-biggest.png")), .biggest, "9 rows a division")
     XCTAssertEqual(Waterfall.on(try Fixture.screen("screen-915-no-waterfall.png")), .off, "31: down to the frequencies")
     XCTAssertNil(Waterfall.on(try Fixture.screen("screen-menu.png")), "a menu over the graph: not told")

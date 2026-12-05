@@ -180,7 +180,7 @@ def run(folder: str) -> None:
           ok(shot) and 'image' in kinds(shot) and file.startswith(files) and os.path.exists(file)
           and (structured(shot).get('span') or {}).get('start') == 902_000_000, json.dumps(structured(shot))[:300])
     # Another program turns the attenuation to AUTO: the session's next screenshot turns it off from what's known, as a
-    # session's set-up doesn't read the analyzer mid-work. (An agent's test of build 328 found it left on AUTO.)
+    # session's set-up doesn't read the analyzer mid-work. (It was once left on AUTO.)
     other = subprocess.run([lc.binary, 'send', 'attenuate auto', '--name', 'another program', '--json'], env=env,
                            capture_output=True, text=True, timeout=60)
     after = s.call('screenshot')

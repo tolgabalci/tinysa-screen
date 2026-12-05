@@ -42,7 +42,7 @@ final class LabelCacheTests: XCTestCase {
     XCTAssertNotEqual(graphA.labelPrint(on: a), graphB.labelPrint(on: b), "another span: other labels")
   }
 
-  /// The bench's screen (+10 dBm at the top, 10 dB a division, 902–928 MHz): what the analyzer says (sweep, trace)
+  /// A tinySA's screen (+10 dBm at the top, 10 dB a division, 902–928 MHz): what the analyzer says (sweep, trace)
   /// gives the scale its labels read.
   func testTheScaleFromWhatTheAnalyzerSays() throws {
     let snapshot = try screen("screen-915.png")

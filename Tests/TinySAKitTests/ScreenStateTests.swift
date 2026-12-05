@@ -11,7 +11,7 @@ final class ScreenStateTests: XCTestCase {
     Snapshot(width: 480, height: 320, pixels: (0..<320).flatMap { y in (0..<480).map { x in colour(x, y) } })
   }
 
-  /// The analyzer's graph, and its number keypad as it drew it tonight, START being typed: Escape taps the erase key.
+  /// The analyzer's graph, and its number keypad as it drew it, START being typed: Escape taps the erase key.
   func testTheGraphAndTheNumberKeypad() throws {
     for name in ["screen-915.png", "screen-915-big.png", "screen-433.png", "screen-915-burst.png"] {
       XCTAssertEqual(ScreenState.of(try Fixture.screen(name)), .graph, name)
@@ -36,7 +36,7 @@ final class ScreenStateTests: XCTestCase {
     }
   }
 
-  /// The TRACE menu (opened at the bench with `menu 5 1`): five buttons over the top half of the right edge, four in
+  /// The TRACE menu (opened with `menu 5 1`): five buttons over the top half of the right edge, four in
   /// the traces' colours, the first the live trace's yellow. Told for a menu, and the hold reads nothing under it:
   /// its yellow button's top was held as peaks.
   func testTheTraceMenuOfColouredButtons() throws {
@@ -84,7 +84,7 @@ final class ScreenStateTests: XCTestCase {
     XCTAssertNil(ScreenState.graph.escapeTouch(on: keys))
   }
 
-  /// The SD card's file browser as the analyzer drew it at the bench (STORAGE › LOAD CAPTURE with a file, LOAD CMD
+  /// The SD card's file browser as the analyzer drew it (STORAGE › LOAD CAPTURE with a file, LOAD CMD
   /// with none, and in DEL and REN modes): Escape taps its X, never a file. The analyzer sweeps meanwhile.
   func testTheFileBrowser() throws {
     for name in ["screen-browser.png", "screen-browser-empty.png", "screen-browser-del.png", "screen-browser-ren.png"] {
@@ -99,7 +99,7 @@ final class ScreenStateTests: XCTestCase {
     }
   }
 
-  /// The keyboard for a name (REN on a file, at the bench), with its name and once cleared: Escape holds ← to clear
+  /// The keyboard for a name (REN on a file), with its name and once cleared: Escape holds ← to clear
   /// the name, then presses it, and the keyboard closes with nothing changed.
   func testTheNameKeyboard() throws {
     for name in ["screen-name-keyboard.png", "screen-name-keyboard-empty.png"] {
@@ -116,7 +116,7 @@ final class ScreenStateTests: XCTestCase {
     XCTAssertGreaterThan(ScreenState.longPress, 0.5, "longer than the firmware's 500 ms")
   }
 
-  /// A file the browser couldn't show (0.bmp, at the bench): a box over a black screen, waiting for a touch. Escape
+  /// A file the browser couldn't show (0.bmp): a box over a black screen, waiting for a touch. Escape
   /// taps the middle third, which closes it; the analyzer doesn't sweep meanwhile.
   func testAFileTheBrowserCouldntShow() throws {
     let error = try Fixture.screen("screen-file-error.png")

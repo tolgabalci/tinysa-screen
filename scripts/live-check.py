@@ -376,8 +376,8 @@ def main() -> None:
                         help='what the stand-in does with an echo while it draws (dropped: as firmware v1.4-333 does)')
     parser.add_argument('--shred-echo', action='store_true', help='--echo pieces')
     parser.add_argument('--gif-starts', type=int, default=30,
-                        help='the RFID recorder\'s GIF start (the quiet bracket) this many times, each with reads')
-    parser.add_argument('--rate', type=int, default=600_000, help='bytes a second (the bench\'s USB: about 600 KB)')
+                        help='a recorder\'s GIF start (the quiet bracket) this many times, each with reads')
+    parser.add_argument('--rate', type=int, default=600_000, help='bytes a second (a tinySA Ultra\'s USB: about 600 KB)')
     parser.add_argument('--window-work', action='store_true',
                         help='the session does the window\'s own work on each frame (TINYSA_SCREEN_WINDOW_WORK): the '
                              'last minute of frames kept, what covers the graph, the analyzer\'s markers, a peak hold')
@@ -385,7 +385,7 @@ def main() -> None:
                         help='frames handled on the thread reading the analyzer, as before the frames queue '
                              '(TINYSA_SCREEN_SYNC_FRAMES): to show what the queue saves under load')
     parser.add_argument('--usb-buffer', type=int, default=0,
-                        help='bytes the stand-in\'s "USB driver" keeps while the session doesn\'t read (the bench\'s kept '
+                        help='bytes the stand-in\'s "USB driver" keeps while the session doesn\'t read (a Mac\'s kept '
                              '331 KB and more): its sweeps then come back to back')
     parser.add_argument('--session-stalls', default='',
                         help='the session process stopped now and then (SIGSTOP), as a reading thread the Mac doesn\'t '
@@ -396,13 +396,13 @@ def main() -> None:
                         help='the stand-in holds up every Nth sweep\'s drawing half way, 0.2, 0.3 or 0.45 s in turn (as '
                              'the analyzer waits on USB while the Mac doesn\'t read): each must stay one drawing')
     parser.add_argument('--resume-redraw', default='25000,150000',
-                        help='bytes of its waterfall the stand-in redraws as `menu 1` resumes it, in turn (the bench\'s: '
+                        help='bytes of its waterfall the stand-in redraws as `menu 1` resumes it, in turn (measured: '
                              'over by the time the live screen came on after most GIF starts, the rest of 25 to 36 KB '
                              'streamed after others)')
     parser.add_argument('--binary', help='another debug build of tinysa-screen (an optimized one, say)')
     parser.add_argument('--byte-log', help='the first session logs every byte to this file (TINYSA_SCREEN_BYTE_LOG)')
-    parser.add_argument('--no-review-cases', action='store_true', help='leave out the review cases')
-    parser.add_argument('--only-review-cases', action='store_true', help='the review cases alone')
+    parser.add_argument('--no-review-cases', action='store_true', help='leave out the edge cases')
+    parser.add_argument('--only-review-cases', action='store_true', help='the edge cases alone')
     parser.add_argument('--review-case', type=int, choices=range(1, 10), help='of the nine, this one alone')
     args = parser.parse_args()
     global binary
@@ -438,7 +438,7 @@ def state(s: tinysa_screen.Session) -> dict:
 
 
 def setup_from(found: dict) -> list[str]:
-    """The bench script's set-up, from what it found: the trace's unit and scale, the span, no marker."""
+    """A measuring script's set-up, from what it found: the trace's unit and scale, the span, no marker."""
     first = found['trace'].splitlines()[0].split() if found.get('trace') else []
     if len(first) < 4:
         fail_now(f'the state read came back wrong: {json.dumps(found)}')
@@ -448,14 +448,14 @@ def setup_from(found: dict) -> list[str]:
 
 
 def sweeping_again(s: tinysa_screen.Session, label: str) -> None:
-    """As the bench script and the recorder do after their sweep the paused way: menu 1 on "Paused", then Resumed."""
+    """As a measuring script and a recorder do after their sweep the paused way: menu 1 on "Paused", then Resumed."""
     if s.send('status')[0]['reply'].strip() == 'Paused':
         s.send('menu 1')
     check(f'{label}: sweeping again after the bracket', s.send('status')[0]['reply'].strip() == 'Resumed')
 
 
 def run(args, folder: str) -> None:
-    # 1. The bench script's order: a long recording throughout; the state read; the set-up as one job; the quiet
+    # 1. A measuring script's order: a long recording throughout; the state read; the set-up as one job; the quiet
     # bracket (picture live false, the set-up again, a sweep the paused way, menu 1 to sweep again, picture live
     # true); then a GIF recording and the live reads.
     os.makedirs(os.path.join(folder, 'a'))
@@ -480,8 +480,8 @@ def run(args, folder: str) -> None:
     s.picture(live=False, sweeps=1)
     s.send(*setup)
     bracket = s.send('waitscan 1', 'data 2')
-    check('bench order: the bracket\'s sweep whole, the paused way', whole([float(v) for v in bracket[1]['reply'].split()]))
-    sweeping_again(s, 'bench order')
+    check('script order: the bracket\'s sweep whole, the paused way', whole([float(v) for v in bracket[1]['reply'].split()]))
+    sweeping_again(s, 'script order')
     s.picture(live=True)
     gif = os.path.join(folder, 'reads.gif')
     recording = s.record_start(gif, id='g')  # its frames taken meanwhile, on the session's own thread
@@ -502,8 +502,8 @@ def run(args, folder: str) -> None:
     asker.start()
     # The session stopped now and then (--session-stalls): a read asked while it was stopped goes with the next sweep
     # it can, a sweep later, the one between unread (each GIF's count is checked against the stand-in's).
-    reads = read_pairs(s, args.reads, sweep, 'bench order', late=2 if stalled else 1, standin=a)
-    made = s.record_stop(recording)  # as the bench script stops it: right after its reads
+    reads = read_pairs(s, args.reads, sweep, 'script order', late=2 if stalled else 1, standin=a)
+    made = s.record_stop(recording)  # as such a script stops it: right after its reads
     asker.join(30)
     peaks = beside.get('reply') or {}
     listed = sorted((p['frequency'], p['level']) for p in peaks.get('peaks') or [])
@@ -512,7 +512,7 @@ def run(args, folder: str) -> None:
           f'{beside.get("error", "")} from {peaks.get("from")}: {listed}')
     check('peaks asked beside the reads: answered in its 4 s and 2 sweeps', beside.get('took', 99) < 4 + 2 * sweep,
           f'{beside.get("took", 99):.1f} s')
-    judge_reads(a, reads, since, {1, 2} if stalled else {1}, 'bench order')
+    judge_reads(a, reads, since, {1, 2} if stalled else {1}, 'script order')
     with open(gif, 'rb') as fh:
         head = fh.read(6)
     check('a recording meanwhile: its GIF made, a frame a sweep',
@@ -532,7 +532,7 @@ def run(args, folder: str) -> None:
     say(f'recording: {made.get("frames")} frames, {made.get("seconds")} s, peaks from {made.get("from")}: {listed}, '
         f'labels {made.get("labels")}')
 
-    # 1b. The RFID recorder's order at each GIF's start, in the same session: picture live false, calc 2 off, a sweep
+    # 1b. A recorder's order at each GIF's start, in the same session: picture live false, calc 2 off, a sweep
     # the paused way, calc 2 maxh, status and menu 1, picture live true, clear-peaks, record-start, the live reads.
     s.picture(live=False)
     s.send('calc 2 off')
@@ -555,10 +555,10 @@ def run(args, folder: str) -> None:
           json.dumps({k: stopped.get(k) for k in ('frames', 'seconds', 'from')}))
     check_unread_exact('the long recording', a, stopped)
 
-    # 1c. The RFID recorder's GIF start again and again, as a night runs it, each followed by reads, and a screenshot
+    # 1c. A recorder's GIF start again and again, as a long run has it, each followed by reads, and a screenshot
     # between reads now and then: the first read after the live screen comes back each time is a new whole sweep,
     # timed as a full one, and repeats no run of 20 points of the sweep before. The live screen comes back at once
-    # after `menu 1` or a while after (as the bench's program did: 0.16 to 0.57 s), so with the stand-in's redraw as it
+    # after `menu 1` or a while after (measured: 0.16 to 0.57 s), so with the stand-in's redraw as it
     # resumes still going (the rest of it streamed first) or over (the first sweep's own drawing first), or later, in the
     # middle of the first sweep's drawing (0.6 s: its start unseen, worked out).
     first_reads = []
@@ -799,36 +799,30 @@ def run(args, folder: str) -> None:
 
 
 def review_cases(args, folder: str) -> None:
-    """The cases code reviews of 1.6.0's reading found (2026-11-30), each on a stand-in of its own. In four, build 207
-    said what the data didn't bear out: a recording's `unread` and `from`, and a read's times, against the stand-in's
-    own log.
-    1. The measuring time halves mid-run with no program's setting (the person sets a wider RBW at the analyzer): 207
-       took each drawing after it for one read back to back, a measuring early, and never learned the new time.
+    """Edge cases where earlier builds said what the data didn't bear out, each on a stand-in of its own: a recording's
+    `unread` and `from`, and a read's times, against the stand-in's own log.
+    1. The measuring time halves mid-run with no program's setting (the person sets a wider RBW at the analyzer): each
+       drawing after it was taken for one read back to back, a measuring early, and the new time never learned.
     2. The Mac holds the reading thread up 0.3 s mid-drawing inside a job (TINYSA_SCREEN_HOLD_UP), the rest of the
-       drawing kept by its USB driver: 207's tick closed the drawing first, and the rest began a sweep that isn't one.
-    3. A read's reply lost, and one that isn't numbers, each sent again, a recording ending meanwhile: 207 counted those
-       sweeps as read, their levels never reaching the recording.
+       drawing kept by its USB driver: a tick closed the drawing first, and the rest began a sweep that isn't one.
+    3. A read's reply lost, and one that isn't numbers, each sent again, a recording ending meanwhile: those sweeps
+       were counted as read, their levels never reaching the recording.
     4. A keypad over the graph as the live screen starts (at connect, and at a restart after a hold), then the session
-       stopped 1.4 s three times, two drawings coming back to back: 207 lost the graph's left edge, so the second
+       stopped 1.4 s three times, two drawings coming back to back: the graph's left edge was lost, so the second
        drawing's first cell didn't begin a sweep, and two sweeps counted as one.
-    And one a second review found (of builds 211 and 212):
-    5. A recording started while a sweep is drawn, a session reading every sweep: 213 counted that sweep read but
-       dropped its levels, so a peak only it had was missing from a list `from: "data"` that said nothing was.
-    And one a third review found (of build 214):
-    6. As 5, the drawing held up half way, the recording begun during the pause: 214 took the sweep's end as the pause
-       closed the drawing, before the recording began, and dropped its levels: `unread: 1` for a sweep read.
-    And one a live check found (of 1.6.1's first build, in case 4, once in four runs):
+    5. A recording started while a sweep is drawn, a session reading every sweep: that sweep was counted read but its
+       levels dropped, so a peak only it had was missing from a list `from: "data"` that said nothing was.
+    6. As 5, the drawing held up half way, the recording begun during the pause: the sweep's end was taken as the pause
+       closed the drawing, before the recording began, and its levels dropped: `unread: 1` for a sweep read.
     7. The session stopped while it reads every sweep, its USB driver handing on what it kept slowly: the session took
        the first drawing kept for one still under way and sent the read armed for it, which reached the analyzer in
        the next sweep: measured, it cut that sweep (mixed levels given as a sweep's); drawn, it read it, and the
        session gave those levels the sweep before's number and times.
     8. As 7's drawn case, the reading thread held up between deciding to send a read and writing it
        (TINYSA_SCREEN_LATE_SEND): the read's reply comes after the next sweep's drawing, and is that sweep's.
-    And one the bench found (of 1.6.0's builds 310 and 311, `escape` after its touch):
     9. A capture asked while the screen as last seen draws no sweeps (a keypad's, the file browser's) and one sent with
-       a drawing is on its way (armed as the live screen came back on after the capture before): 310 and 311 took it
-       back and sent another, the two replies garbled each other, and the session started over ("The tinySA didn't
-       answer.")."""
+       a drawing is on its way (armed as the live screen came back on after the capture before): it was taken back and
+       another sent, the two replies garbled each other, and the session started over ("The tinySA didn't answer.")."""
     rate = str(args.rate)
     holds_up = b'TINYSA_SCREEN_HOLD_UP' in open(binary, 'rb').read()
     # A session takes what `open_session` set in this process's environment: none of the phases' before these.
@@ -864,7 +858,7 @@ def case_9(args, folder: str, rate: str) -> None:
     """A capture asked on a screen that draws no sweeps while one sent with a drawing is on its way: its screen sent
     over a second (--slow-capture), the second capture asked the moment the stand-in has the first."""
     os.makedirs(os.path.join(folder, 'r9'))
-    # The file browser's screen while the "keypad" is open: its buttons read as a grid from x = 0, as on the bench.
+    # The file browser's screen while the "keypad" is open: its buttons read as a grid from x = 0, as on a tinySA.
     r9 = StandIn(os.path.join(folder, 'r9'), '--whole-sweeps', '--rate', rate, '--keypad', '--keypad-stops-sweeps',
                  '--keypad-screen', 'screen-browser.rgb565.deflate', '--slow-capture', '1.0')
     s = open_session(r9, os.path.join(folder, 'home-r9'))

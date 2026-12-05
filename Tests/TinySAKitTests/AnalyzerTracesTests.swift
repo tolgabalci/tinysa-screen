@@ -2,7 +2,7 @@ import XCTest
 
 @testable import TinySAKit
 
-/// The analyzer's traces: read from its answers (as the bench tinySA Ultra, firmware v1.4-333, gave them), the
+/// The analyzer's traces: read from its answers (as a tinySA Ultra+ on firmware v1.4-333 gave them), the
 /// commands that change them, and the state those commands leave.
 final class AnalyzerTracesTests: XCTestCase {
   private let usage = "usage: calc [{trace#}] off|minh|maxh|maxd|aver4|aver16|aver|quasi|log|lin"
@@ -12,7 +12,7 @@ final class AnalyzerTracesTests: XCTestCase {
   }
 
   func testTheStateFromTheAnalyzersAnswers() throws {
-    // As the bench had it after the person's changes: only trace 4 on, in a table; trace 2's Max Decay kept, hidden.
+    // As a tinySA had it after changes made on it: only trace 4 on, in a table; trace 2's Max Decay kept, hidden.
     let state = try XCTUnwrap(
       AnalyzerTraces.state(from: replies("4: dBm 90.000000000 10.000000000", ["OFF", "MAXD", "OFF", "TABLE"])))
     XCTAssertEqual(state[1], AnalyzerTraces.Trace(on: false, mode: .live))
@@ -34,7 +34,7 @@ final class AnalyzerTracesTests: XCTestCase {
   }
 
   func testEveryModesWordAsTheAnalyzerAnswersIt() {
-    // `calc 3 <mode>` then `calc 3` on the bench: aver4 is answered with a space before it, aver16 as A16.
+    // `calc 3 <mode>` then `calc 3` on the tinySA: aver4 is answered with a space before it, aver16 as A16.
     let answers: [(String, AnalyzerTraces.Mode)] = [
       ("OFF", .live), ("MINH", .minHold), ("MAXH", .maxHold), ("MAXD", .maxDecay), (" AVER4", .average4),
       ("A16", .average16), ("AVER", .average), ("QUASI", .quasiPeak),
@@ -77,10 +77,10 @@ final class AnalyzerTracesTests: XCTestCase {
         "calc 3 off", "trace 3 freeze off", "trace 3 view off",
         "calc 4 off", "trace 4 freeze off", "trace 4 view off",
       ])
-    // The bench's: trace 2's decay isn't started over (it's in Max Decay, only hidden); trace 4 back to live, off.
-    let bench = try XCTUnwrap(
+    // As found: trace 2's decay isn't started over (it's in Max Decay, only hidden); trace 4 back to live, off.
+    let found = try XCTUnwrap(
       AnalyzerTraces.state(from: replies("4: dBm 90.000000000 10.000000000", ["OFF", "MAXD", "OFF", "TABLE"])))
-    let commands = AnalyzerTraces.setUp(from: bench)
+    let commands = AnalyzerTraces.setUp(from: found)
     XCTAssertEqual(
       commands,
       [
@@ -89,7 +89,7 @@ final class AnalyzerTracesTests: XCTestCase {
         "trace 3 freeze off",
         "calc 4 off", "trace 4 freeze off", "trace 4 view off",
       ])
-    let after = try XCTUnwrap(AnalyzerTraces.applying(commands, to: bench))
+    let after = try XCTUnwrap(AnalyzerTraces.applying(commands, to: found))
     XCTAssertTrue(AnalyzerTraces.isSetUp(after), "what the commands leave is the set-up")
     // Trace 3 held by the analyzer's markers: left as it is, and not counted.
     var held = after

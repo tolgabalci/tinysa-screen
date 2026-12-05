@@ -2,13 +2,13 @@ import XCTest
 
 @testable import TinySAKit
 
-/// Trace 1 frozen (TRACE › FREEZE), told from the pictures: the bench's screen, its trace kept or moved, its waterfall
+/// Trace 1 frozen (TRACE › FREEZE), told from the pictures: a tinySA's screen, its trace kept or moved, its waterfall
 /// going on.
 final class FreezeWatchTests: XCTestCase {
   private let yellow: UInt32 = 0xFF00_FFFF
   private let black: UInt32 = 0xFF00_0000
 
-  /// The bench's screen with a pixel of its waterfall in another blue each time: the analyzer drew a sweep.
+  /// The tinySA's screen with a pixel of its waterfall in another blue each time: the analyzer drew a sweep.
   private func swept(_ screen: Snapshot, _ k: Int) -> Snapshot {
     var screen = screen
     let graph = Graph.find(on: screen)!

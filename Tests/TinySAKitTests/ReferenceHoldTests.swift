@@ -203,7 +203,7 @@ final class ReferenceHoldTests: XCTestCase {
     XCTAssertEqual(commands.last?.0, 1_229 + 300)  // 5 minutes after the last burst's last strong second
   }
 
-  func testWhatTheBenchScreensShowTheHold() throws {
+  func testWhatTheRecordedScreensShowTheHold() throws {
     // The reference level at the top line, 10 dB a division, AUTO (white) or set by hand (green), and the live trace's
     // highest level: the noise on 915 MHz, a burst's top.
     let expected: [(name: String, top: Double, auto: Bool, highest: Double)] = [

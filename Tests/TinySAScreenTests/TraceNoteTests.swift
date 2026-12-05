@@ -119,7 +119,7 @@ final class TraceNoteTests: XCTestCase {
   }
 
   /// A click meant for the note, its button as its time runs out say, never reaches the analyzer as a touch on what's
-  /// under it (one changed the bench's frequency line): on the note, or where it was a moment ago, it's the window's.
+  /// under it (one changed the tinySA's frequency line): on the note, or where it was a moment ago, it's the window's.
   func testAClickOnTheNoteOrWhereItJustWasIsntATouch() throws {
     let view = ScreenView(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
     let box = try XCTUnwrap(find(NSButton.self, in: view)?.superview)
