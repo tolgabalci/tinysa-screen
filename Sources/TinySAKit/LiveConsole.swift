@@ -50,7 +50,9 @@ public struct Bursts: Equatable, Sendable {
       return
     }
     guard var burst = last else { return region(at: time) }
-    if before != nil, !intervals.isEmpty { intervals.removeLast() }  // the time from the one before it, taken back
+    // The time from the one before it, taken back until it closes again. One read back to back gave none as it closed:
+    // the latest time kept is then an earlier sweep's, and stays.
+    if before != nil, !burst.backToBack, !intervals.isEmpty { intervals.removeLast() }
     last = before
     before = nil
     count -= 1

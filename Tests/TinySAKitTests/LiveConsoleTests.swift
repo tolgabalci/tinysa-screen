@@ -100,6 +100,74 @@ final class LiveConsoleTests: XCTestCase {
       "the time before the first of them learned; none between those read back to back")
   }
 
+  /// A drawing read back to back with the one before it gives no time between them as it closes. Paused in the middle
+  /// and opened again, it has none to take back: the time learned from the sweeps before it stays, and so does how long
+  /// a sweep is taken to last. A drawing that came after a pause still takes its own time back while it's open again.
+  func testADrawingReadBackToBackAndOpenedAgainKeepsTheTimeLearnedBefore() {
+    var bursts = Bursts()
+    bursts.region(at: at(0), continuing: false, opens: true)
+    bursts.region(at: at(0.02), continuing: false, opens: false)
+    bursts.tick(at(0.2))
+    bursts.region(at: at(4.0), continuing: false, opens: true)  // the live screen off between: 4 s, no sweep's time
+    bursts.region(at: at(4.02), continuing: false, opens: false)
+    bursts.tick(at(4.2))
+    bursts.region(at: at(4.8), continuing: false, opens: true)  // the next sweep, 0.8 s after it
+    bursts.region(at: at(4.82), continuing: false, opens: false)
+    bursts.region(at: at(4.83), continuing: false, opens: true)  // one more the Mac kept, read back to back
+    bursts.region(at: at(4.84), continuing: false, opens: false)
+    XCTAssertEqual(bursts.sweepTime ?? 0, 0.8, accuracy: 0.001)
+    bursts.tick(at(5.0))  // paused in its middle: over, as far as the regions say
+    XCTAssertEqual(bursts.count, 4)
+    XCTAssertEqual(bursts.last?.backToBack, true)
+    XCTAssertEqual(bursts.sweepTime ?? 0, 0.8, accuracy: 0.001)
+    bursts.region(at: at(5.2), continuing: true, opens: false)  // its rest
+    XCTAssertEqual(bursts.count, 3, "opened again")
+    XCTAssertEqual(bursts.drawingSince, at(4.83))
+    XCTAssertEqual(bursts.sweepTime ?? 0, 0.8, accuracy: 0.001, "the 0.8 s before it kept, not 4 s")
+    XCTAssertFalse(bursts.quiet(since: at(5.2), now: at(5.25)))
+    bursts.tick(at(5.4))
+    XCTAssertEqual(bursts.count, 4, "counted once")
+    XCTAssertEqual(bursts.last, Bursts.Burst(start: at(4.83), end: at(5.2), backToBack: true))
+    XCTAssertEqual(bursts.sweepTime ?? 0, 0.8, accuracy: 0.001)
+    XCTAssertTrue(bursts.quiet(since: at(5.4), now: at(8.5)), "not sweeping after 3 s, as for sweeps of 0.8 s")
+    // Again and again, as in a long backlog: nothing more is lost.
+    for k in 0..<4 {
+      let from = 5.6 + Double(k)
+      bursts.region(at: at(from), continuing: true, opens: false)
+      bursts.tick(at(from + 0.3))
+    }
+    XCTAssertEqual(bursts.count, 4)
+    XCTAssertEqual(bursts.sweepTime ?? 0, 0.8, accuracy: 0.001)
+
+    // The only time learned so far, and a drawing read back to back opened again: still known.
+    var few = Bursts()
+    few.region(at: at(0), continuing: false, opens: true)
+    few.tick(at(0.2))
+    few.region(at: at(0.8), continuing: false, opens: true)
+    few.region(at: at(0.83), continuing: false, opens: true)  // back to back
+    few.tick(at(1.0))
+    few.region(at: at(1.2), continuing: true, opens: false)
+    XCTAssertEqual(few.sweepTime ?? 0, 0.8, accuracy: 0.001)
+    few.tick(at(1.4))
+    XCTAssertEqual(few.sweepTime ?? 0, 0.8, accuracy: 0.001)
+
+    // One that came after a pause takes its own time back while it's open again, and gives it again as it closes.
+    var plain = Bursts()
+    plain.region(at: at(0), continuing: false, opens: true)
+    plain.tick(at(0.2))
+    plain.region(at: at(0.8), continuing: false, opens: true)
+    plain.tick(at(1.0))
+    plain.region(at: at(1.3), continuing: false, opens: true)  // 0.5 s after it: the shortest so far
+    plain.tick(at(1.5))
+    XCTAssertEqual(plain.sweepTime ?? 0, 0.5, accuracy: 0.001)
+    plain.region(at: at(1.7), continuing: true, opens: false)
+    XCTAssertEqual(plain.count, 2)
+    XCTAssertEqual(plain.sweepTime ?? 0, 0.8, accuracy: 0.001, "its own time taken back")
+    plain.tick(at(1.9))
+    XCTAssertEqual(plain.count, 3)
+    XCTAssertEqual(plain.sweepTime ?? 0, 0.5, accuracy: 0.001, "and given again")
+  }
+
   /// How long a sweep takes, as drawn: the shortest time from one to the next, one with the live screen off between
   /// them longer. No sweep drawn for three sweeps' time (3 s at least) is an analyzer not sweeping, waiting from when
   /// it was asked; 5 s before how long a sweep takes is known.
