@@ -25,6 +25,7 @@ swift test                  # the tests: the screen formats, the live stream, th
 swift run tinysa-screen     # run it from the terminal (without its icon)
 scripts/build-app.sh        # build/tinySA Screen.app, universal, signed ad hoc
 scripts/install.sh          # the same, put in ~/Applications
+scripts/check.sh            # what CI runs, on a clean checkout of the last commit
 ```
 
 `Package.swift` opens in Xcode too. [AGENTS.md](AGENTS.md) has notes on the analyzer's firmware, the checks to run
@@ -124,8 +125,9 @@ line and its MCP server. The files, by part (`.swift` left out):
   README's pictures, drawn without a window), `EditorDemo`, `SpanDemo`.
 - `Tests/TinySAKitTests` (with recordings from a tinySA Ultra+ in `Fixtures`) and `Tests/TinySAScreenTests` (the app's
   own logic, with no window).
-- `scripts`: building, installing and releasing the app (`build-app.sh`, `install.sh`, `release.sh`), and the checks
-  with stand-ins (`live-check.py`, `mcp-check.py`, `standin-analyzer.py`, `standin-feeder.py`).
+- `scripts`: building, installing and releasing the app (`build-app.sh`, `install.sh`, `release.sh`), what CI runs on
+  a clean checkout of a commit (`check.sh`), and the checks with stand-ins (`live-check.py`, `mcp-check.py`,
+  `standin-analyzer.py`, `standin-feeder.py`).
 - `tools/make-icon.swift`: draws the app's icon.
 - `integrations/python`: the Python client for other programs, with examples.
 - `packaging/homebrew`: the Homebrew cask, as the tap starts from.
@@ -138,7 +140,7 @@ line and its MCP server. The files, by part (`.swift` left out):
 - One change per pull request, with a line in `CHANGELOG.md` under a heading for the next version, in its part: In the
   window, For programs and scripts, For AI agents, Documentation or For contributors.
 - What CI runs passes: `swift test`, `python3 -m unittest discover -s integrations/python -v`,
-  `scripts/build-app.sh --zip`.
+  `scripts/build-app.sh --zip`. `scripts/check.sh` runs all three from a clean checkout of your commit.
 - Match the code around you: Swift's standard style, two spaces, lines up to 120 characters (long strings and log lines
   may run over), a doc comment on what isn't obvious.
 - New behavior goes in `docs/GUIDE.md`, and a main feature in the README too. Formats and protocols go in

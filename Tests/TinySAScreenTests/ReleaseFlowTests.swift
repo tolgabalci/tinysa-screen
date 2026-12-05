@@ -10,6 +10,24 @@ final class ReleaseFlowTests: XCTestCase {
     return try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
   }
 
+  /// The scripts are public: none names a folder on anyone's own Mac, and the check script reads its steps from
+  /// the CI workflow, so the two can't drift apart.
+  func testTheScriptsNameNoHomeFolder() throws {
+    for script in ["check.sh", "build-app.sh", "install.sh", "release.sh", "live-check.py", "mcp-check.py",
+      "standin-analyzer.py", "standin-feeder.py"]
+    {
+      let body = try text("scripts/\(script)")
+      XCTAssertFalse(body.contains("/Users/"), script)
+      XCTAssertFalse(body.contains(".claude"), script)
+    }
+    let check = try text("scripts/check.sh")
+    XCTAssertTrue(check.contains(".github/workflows/ci.yml"))
+    for step in ["swift test", "scripts/build-app.sh --zip"] {
+      XCTAssertTrue(try text(".github/workflows/ci.yml").contains("run: \(step)"), step)
+      XCTAssertFalse(check.contains("\n\(step)\n"), "read from the workflow, not written again here")
+    }
+  }
+
   func testTheWorkflowDraftsTheRelease() throws {
     let workflow = try text(".github/workflows/release.yml")
     let creates = workflow.components(separatedBy: "gh release create").dropFirst()

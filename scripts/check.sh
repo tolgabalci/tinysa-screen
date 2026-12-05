@@ -1,0 +1,106 @@
+#!/bin/bash
+# Runs what CI runs, on a clean checkout of one commit: each `run:` step of .github/workflows/ci.yml as of that
+# commit, in order, then looks for the artifact CI uploads and for the release notes a tag would publish from
+# CHANGELOG.md. Run it on the commit you're about to push. Uncommitted changes aren't checked. Exits 0 only when
+# everything passed.
+#
+#   scripts/check.sh [COMMIT]    a branch, tag or hash of this repository (default: HEAD)
+#   CHECK_DIR=<folder> scripts/check.sh    where the throwaway checkout goes (default: the temporary folder)
+#
+# The checkout is a git worktree, removed afterwards. A failed step's log stays beside it, and the last lines say
+# where. It takes as long as a clean build and all the tests do.
+#
+# What it can't check: CI runs on GitHub's macos-15 runner, with an older Swift and a macOS whose text recognition
+# reads the screen's labels a little differently. Only GitHub's own run, on a pull request or a push to main, covers
+# that.
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 2
+ROOT=$(git rev-parse --show-toplevel) || { echo "Not in a git repository" >&2; exit 2; }
+cd "$ROOT" || exit 2
+COMMIT=$(git rev-parse --verify --quiet "${1:-HEAD}^{commit}") || { echo "No such commit: ${1:-HEAD}" >&2; exit 2; }
+WORKFLOW=.github/workflows/ci.yml
+STEPS=()
+while IFS= read -r step; do STEPS+=("$step"); done < <(git show "$COMMIT:$WORKFLOW" | sed -n -E 's/^[[:space:]]*(- )?run:[[:space:]]*//p')
+ARTIFACTS=()
+while IFS= read -r path; do ARTIFACTS+=("$path"); done < <(git show "$COMMIT:$WORKFLOW" | sed -n -E 's/^[[:space:]]*path:[[:space:]]*//p')
+[ ${#STEPS[@]} -gt 0 ] || { echo "No steps found in $WORKFLOW" >&2; exit 2; }
+for step in "${STEPS[@]}"; do
+  case "$step" in
+    '|'* | '>'*) echo "$WORKFLOW has a step of several lines, which this script doesn't read: update it" >&2; exit 2 ;;
+  esac
+done
+
+PLACE=${CHECK_DIR:-${TMPDIR:-/tmp}}
+WORK="${PLACE%/}/tinysa-screen-check-${COMMIT:0:7}"
+LOGS="$WORK-logs"
+git worktree remove --force "$WORK" 2>/dev/null
+rm -rf "$WORK" "$LOGS"
+mkdir -p "$LOGS" || exit 2
+git worktree add --detach --quiet "$WORK" "$COMMIT" || exit 2
+trap 'cd "$ROOT" && git worktree remove --force "$WORK" 2>/dev/null' EXIT
+
+echo "Checking $(git log -1 --format='%h %s' "$COMMIT")"
+echo "on macOS $(sw_vers -productVersion) (GitHub runs macOS 15), from a clean checkout in $WORK"
+failed=0
+n=0
+for step in "${STEPS[@]}"; do
+  n=$((n + 1))
+  start=$SECONDS
+  if (cd "$WORK" && bash -c "$step") >"$LOGS/$n.log" 2>&1; then
+    result="✓"
+  else
+    result="✗"
+    failed=1
+  fi
+  summary=$(for pattern in "Swift version" "EXECUTED" "^Ran [0-9]+ tests? in" "^(OK|FAILED)" "^Built "; do
+    if [ "$pattern" = EXECUTED ]; then
+      # swift test runs a bundle for each test target, each with its own count: add them up.
+      grep -A1 -E "Test Suite '.*\.xctest' (passed|failed)" "$LOGS/$n.log" | awk '/Executed/ {
+        match($0, /Executed [0-9]+/); e += substr($0, RSTART + 9, RLENGTH - 9)
+        if (match($0, /[0-9]+ tests? skipped/)) s += substr($0, RSTART, RLENGTH) + 0
+        if (match($0, /[0-9]+ failures?/)) f += substr($0, RSTART, RLENGTH) + 0
+        if (match($0, /[0-9]+ unexpected/)) u += substr($0, RSTART, RLENGTH) + 0
+        b++ }
+        END { if (b) printf "Executed %d tests in %d bundles, %d skipped, %d failures (%d unexpected)\n", e, b, s, f, u }'
+    else
+      grep -E "$pattern" "$LOGS/$n.log" | tail -1
+    fi
+  done | sed -E 's/^[[:space:]]+//' | paste -sd ' ' -)
+  echo "$result $step ($((SECONDS - start)) s)${summary:+: $summary}"
+  if [ "$result" = "✗" ]; then
+    echo "  What failed (all of it in $LOGS/$n.log):"
+    errors=$(grep -E "error:|failed \(|^(FAIL|ERROR):|Error:" "$LOGS/$n.log" | head -15)
+    if [ -n "$errors" ]; then echo "$errors"; else tail -25 "$LOGS/$n.log"; fi | sed -e "s#$WORK/##" -e 's/^/    /' | cut -c1-240
+  fi
+done
+for path in "${ARTIFACTS[@]}"; do
+  if compgen -G "$WORK/$path" >/dev/null; then
+    echo "✓ the artifact CI uploads: $(cd "$WORK" && ls -d $path | paste -sd ' ' -)"
+  else
+    echo "✗ no $path, the artifact CI uploads"
+    failed=1
+  fi
+done
+
+VERSION=$(cat "$WORK/VERSION")
+notes=$(awk -v v="## $VERSION" 'index($0, v) == 1 {on=1; next} /^## / {on=0} on' "$WORK/CHANGELOG.md" | grep -c '[^[:space:]]')
+git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null 2>&1
+case $? in
+  0) released="v$VERSION is already released" ;;
+  2) released="v$VERSION isn't released yet" ;;
+  *) released="couldn't ask the remote whether v$VERSION is out" ;;
+esac
+if [ "$notes" -gt 0 ]; then
+  echo "✓ CHANGELOG.md has the notes a release of $VERSION would publish ($notes lines; $released)"
+else
+  echo "✗ CHANGELOG.md has no notes for $VERSION, which a release would publish ($released)"
+  failed=1
+fi
+
+if [ $failed = 0 ]; then
+  rm -rf "$LOGS"
+  echo "All passed."
+else
+  echo "Something failed: its log is in $LOGS."
+fi
+exit $failed

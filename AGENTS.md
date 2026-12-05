@@ -19,7 +19,14 @@ stay the place for what's public.
 
 ## Before you push
 
-- Run what CI runs (`.github/workflows/ci.yml`) on the commit you'll push:
+- Run what CI runs (`.github/workflows/ci.yml`) on the commit you'll push. `scripts/check.sh` runs every step from
+  a clean checkout of a commit (HEAD, or the one you name), so nothing uncommitted is counted, and says what failed:
+
+  ```bash
+  scripts/check.sh
+  ```
+
+  The steps it runs are these:
 
   ```bash
   swift test

@@ -44,6 +44,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - A release is a draft until the notarized app is in it. The Release workflow creates the release as a draft, and
   `scripts/release.sh` uploads the notarized zip, publishes the release, then updates the Homebrew cask. For 1.6.4 the
   workflow's build, signed ad hoc, was the download for 45 minutes.
+- `scripts/check.sh` runs what CI runs, from a clean checkout of a commit: each step of the CI workflow, the artifact
+  it uploads, and the release notes a tag would publish.
 
 ## 1.6.4 (2026-12-05)
 
