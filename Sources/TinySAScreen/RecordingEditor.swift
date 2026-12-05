@@ -670,12 +670,15 @@ struct RecordingEditor: View {
     done(.save)
   }
 
-  private var estimateKey: SizeKey { SizeKey(start: model.trim.start, end: model.trim.end, options: options) }
+  private var estimateKey: SizeKey {
+    SizeKey(start: model.trim.start, end: model.trim.end, options: options, hold: model.hold)
+  }
 
   /// What the estimated size is measured again for: the part kept, the resolution, the speed and frames a second,
-  /// whether there's a strip under the screen, and how the peaks are drawn. Not the peak hold time or New peak capture,
-  /// a label more or less in a strip that stays, the speed shown, Loop or the pause at the end: they change the size a
-  /// little at most, and measuring again (the spinner) would say otherwise.
+  /// whether there's a strip under the screen, how the peaks are drawn and how many of them are labeled (past ten, the
+  /// box lists them in two columns). Not the peak hold time or New peak capture, a label more or less in a strip that
+  /// stays, the speed shown, Loop or the pause at the end: they change the size a little at most, and measuring again
+  /// (the spinner) would say otherwise.
   struct SizeKey: Equatable {
     let start: Date
     let end: Date
@@ -684,8 +687,10 @@ struct RecordingEditor: View {
     let framesPerSecond: Int?
     let strip: Bool
     let peaks: PeakLook?
+    /// Number of peaks, while the GIF draws them: nil without them, when the number changes nothing.
+    let peakCount: Int?
 
-    init(start: Date, end: Date, options: GIFOptions) {
+    init(start: Date, end: Date, options: GIFOptions, hold: GIFHold) {
       self.start = start
       self.end = end
       scale = options.scale
@@ -693,6 +698,7 @@ struct RecordingEditor: View {
       framesPerSecond = options.framesPerSecond
       strip = options.hasCaption
       peaks = options.peaks
+      peakCount = options.peaks == nil ? nil : hold.count
     }
   }
 

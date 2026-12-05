@@ -203,8 +203,8 @@ yellow handles:
   Recording, or less when the app hadn't been open that long.
 - **The estimated GIF size**, at the top right above the GIF's choices, in large type: green under 2 MB, orange to
   10 MB, red past that. It stays in view however far the choices are scrolled, and it's worked out again when a choice
-  changes the size noticeably: the trim, Resolution, Speed, Frames a second, the peaks shown or not, and the strip
-  under the screen there or not.
+  changes the size noticeably: the trim, Resolution, Speed, Frames a second, the peaks shown or not, Number of peaks,
+  and the strip under the screen there or not.
 - **Resolution**: Large (twice the screen, every pixel a 2 × 2 square, so the GIF isn't blurred where it's shown
   larger) or Actual (the screen's own size, a smaller file).
 - **Speed**: 10× unless you change it, from 1× to 20×. A minute at 10× plays in 6 seconds. **Show speed** puts it on

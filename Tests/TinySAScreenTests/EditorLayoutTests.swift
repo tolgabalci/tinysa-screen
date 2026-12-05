@@ -72,10 +72,14 @@ final class EditorLayoutTests: XCTestCase {
     let base = GIFOptions(
       scale: 2, showsDate: true, showsTime: true, showsElapsed: true, showsProgress: true, showsSpeed: true,
       loops: true, pauseAtEnd: 3, speed: 10, framesPerSecond: 5, peaks: PeakLook())
-    func key(_ change: (inout GIFOptions) -> Void = { _ in }, start: Date? = nil) -> RecordingEditor.SizeKey {
+    let ten = GIFHold(seconds: 0, fresh: false, count: 10)
+    func key(
+      _ change: (inout GIFOptions) -> Void = { _ in }, start: Date? = nil, hold: GIFHold? = nil
+    ) -> RecordingEditor.SizeKey {
       var options = base
       change(&options)
-      return RecordingEditor.SizeKey(start: start ?? end.addingTimeInterval(-60), end: end, options: options)
+      return RecordingEditor.SizeKey(
+        start: start ?? end.addingTimeInterval(-60), end: end, options: options, hold: hold ?? ten)
     }
     let same = key()
     // Not measured again.
@@ -84,7 +88,16 @@ final class EditorLayoutTests: XCTestCase {
     XCTAssertEqual(key { $0.showsSpeed = false }, same, "the speed shown")
     XCTAssertEqual(key { $0.loops = false }, same, "Loop")
     XCTAssertEqual(key { $0.pauseAtEnd = 10 }, same, "the pause at the end")
+    XCTAssertEqual(key(hold: GIFHold(seconds: 60, fresh: false, count: 10)), same, "the peak hold time")
+    XCTAssertEqual(key(hold: GIFHold(seconds: 0, fresh: true, count: 10)), same, "New peak capture")
+    XCTAssertEqual(
+      key({ $0.peaks = nil }, hold: GIFHold(seconds: 0, fresh: false, count: 20)), key { $0.peaks = nil },
+      "the number of peaks while none are drawn")
     // Measured again.
+    XCTAssertNotEqual(key(hold: GIFHold(seconds: 0, fresh: false, count: 9)), same, "a peak fewer")
+    XCTAssertNotEqual(
+      key(hold: GIFHold(seconds: 0, fresh: false, count: 11)), same, "a peak more: the box in two columns")
+    XCTAssertNotEqual(key(hold: GIFHold(seconds: 0, fresh: false, count: 0)), same, "no peak labeled")
     XCTAssertNotEqual(
       key {
         $0.showsDate = false
