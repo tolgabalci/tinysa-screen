@@ -342,7 +342,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if counts {
           self.analyzerMarkersShown(markers)
         } else {
-          self.markersSeen = 0
+          self.markersSeen.startOver()
         }
       }
     }
@@ -1765,7 +1765,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let peaksBefore = Preferences.peakHold
     markersRequest += 1
     let request = markersRequest
-    markersSeen = 0
+    markersSeen.startOver()
     markersOffUntil = nil  // an "off" asked before is superseded
     markersOffPending = false
     markersOffTries = 0
@@ -1896,7 +1896,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// that follows the window's choice is told, and turns every marker off.
   private func hideOwnMarkers() {
     markersRequest += 1
-    markersSeen = 0
+    markersSeen.startOver()
     markersOffPending = false
     markersOffTries = 0
     markersOffRetry = .distantPast
@@ -2003,7 +2003,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Until when markers on the analyzer's screen are taken for ones just turned off, not ones turned on there.
   private var markersGoneBy = Date.distantPast
   /// Pictures in a row with the analyzer's markers on its graph.
-  private var markersSeen = 0
+  private var markersSeen = MarkersSeen()
+  /// The check at launch is under way, from the analyzer found to its question answered (or none to ask): markers on
+  /// the screen aren't counted meanwhile, so Peak hold stays chosen while the question is open.
+  private var launchCheckOpen = false
   /// The measurement whose markers show (MEASURE on at the analyzer), while they do: not the person's own markers, so
   /// the Peaks menu stays as it is. Nil while none is known.
   private var markersMeasurement: String?
@@ -2044,38 +2047,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// feeder that follows the window's choice may take a few seconds to turn its markers off: they count once it says
   /// it has.
   private func analyzerMarkersShown(_ shown: Bool) {
-    // A program holding the analyzer places markers of its own: never counted against the window's choice.
-    if programLock != nil {
-      markersSeen = 0
-      return
-    }
-    // Counted only while the app's peaks are what's chosen: a count from before a choice never carries over.
-    guard Preferences.peakHold, !Preferences.analyzerMarkers else {
-      markersSeen = 0
-      return
-    }
+    let now = Date()
     // Markers the app waits for to go off (its own command, a following feeder's "off", through a borrow too), or still
     // means to turn off (an "off" to be sent again), aren't new ones.
-    if markersOffPending || markersOffUntil.map({ Date() < $0 }) == true
-      || markersIgnoredUntil.map({ Date() < $0 }) == true
-    {
-      markersSeen = 0
-      return
-    }
-    // Waited for only so long: a feeder still saying "on" well after the grace (its word late, or lost) mustn't let
-    // both show together.
-    if status.feeder != nil, let done = status.feederMarkers, done != "off",
-      Date() < markersGoneBy.addingTimeInterval(10)
-    {
-      markersSeen = 0
-      return
-    }
-    markersSeen = shown ? markersSeen + 1 : 0
-    if !shown { markersMeasurement = nil }
-    // Two pictures or more: markers that came during the grace and stayed count once it's over. A feeder that follows
-    // the window's choice and says its markers are off needs no grace: any seen now are new.
-    let graceOver = Date() > markersGoneBy || (status.feeder != nil && status.feederMarkers == "off")
-    guard markersSeen >= 2, Preferences.peakHold, !Preferences.analyzerMarkers, graceOver else { return }
+    let goingOff =
+      markersOffPending || markersOffUntil.map({ now < $0 }) == true || markersIgnoredUntil.map({ now < $0 }) == true
+    let verdict = markersSeen.count(
+      MarkersSeen.Picture(
+        shown: shown, programHolds: programLock != nil,
+        peaksChosen: Preferences.peakHold && !Preferences.analyzerMarkers, goingOff: goingOff,
+        launchCheckOpen: launchCheckOpen, fed: status.feeder != nil, feederSays: status.feederMarkers,
+        goneBy: markersGoneBy),
+      now: now)
+    if verdict != .passedOver, !shown { markersMeasurement = nil }
+    guard verdict == .own else { return }
     // A measurement's markers (MEASURE) aren't the person's choice of markers: said, the Peaks menu left as it is.
     // Told by the screen's left panel, read off the main thread.
     guard markersMeasurement == nil, !markersChecking else { return }
@@ -2088,7 +2073,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       DispatchQueue.main.async {
         guard let self else { return }
         self.markersChecking = false
-        guard self.markersSeen >= 2, Preferences.peakHold, !Preferences.analyzerMarkers else { return }
+        guard self.markersSeen.pictures >= 2, Preferences.peakHold, !Preferences.analyzerMarkers,
+          !self.launchCheckOpen
+        else { return }
         guard let measurement else { return self.switchToOwnMarkers() }
         self.markersMeasurement = measurement
         self.advise(
@@ -2451,10 +2438,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     setUp(Preferences.setupItems, by: .reset)
   }
 
-  private func setUp(_ items: Set<AnalyzerSetup.Item>, by: SetUpBy) {
-    if let lock = programLock { return view.flash(lock) }
-    if let reason = traces.unavailableReason { return view.flash(reason) }
-    guard !settingUp else { return }
+  /// Whether the set-up started (not while a program holds the analyzer, with no analyzer to set, or during another).
+  @discardableResult
+  private func setUp(_ items: Set<AnalyzerSetup.Item>, by: SetUpBy) -> Bool {
+    if let lock = programLock {
+      view.flash(lock)
+      return false
+    }
+    if let reason = traces.unavailableReason {
+      view.flash(reason)
+      return false
+    }
+    guard !settingUp else { return false }
     settingUp = true
     // MEASURE off sets marker 1 on, which goes off at once: not taken for the person's own markers meanwhile (the
     // window's peaks shown all the while: not `markersOffUntil`, which holds them back).
@@ -2467,10 +2462,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       DispatchQueue.main.async {
         guard let self else { return }
         self.settingUpEnded()
+        if by == .launch { self.launchCheckOpen = false }
         let back = self.followTraceOne(quiet: true)
         self.setUpDone(outcome, by: by, items: items, peaksBack: back)
       }
     }
+    return true
   }
 
   /// What a set-up put right, said in the window; the analyzer's own markers placed again after MEASURE went off
@@ -2530,6 +2527,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return
     }
     settingUp = true
+    // The check's question may follow: markers on the screen wait for its answer (`MarkersSeen`).
+    if !setupCheckedThisRun, Preferences.checkSetupAtLaunch { launchCheckOpen = true }
     let keeper = setupKeeper!
     let own = Preferences.analyzerMarkers
     let kept = traces.keptTrace()
@@ -2550,17 +2549,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The check at launch: the first time the analyzer is found each launch (Settings' Check at launch on), what of
   /// the recommended set-up differs, and whether to set it up. Not over another question, during a recording, while a
   /// program holds the analyzer, or while a program opened the window and the person hasn't turned to it: at the next
-  /// time it's found then.
+  /// time it's found then. While its question is open, markers on the tinySA's screen don't switch Peaks to tinySA
+  /// Markers (a tinySA at its defaults shows marker 1): Set Up turns them off and Peak hold carries on, and after Not
+  /// Now they count as markers turned on at the tinySA do.
   private func offerSetUp() {
     guard !setupCheckedThisRun, Preferences.checkSetupAtLaunch, programLock == nil, window.attachedSheet == nil,
       window.isVisible, !gifs.isRecording, !Self.openedInBackground || personTurnedToWindow,
       setupKeeper.state.traces != nil  // nothing read (the analyzer didn't answer): checked at the next find
-    else { return }
+    else {
+      // Not asked at this find. Once asked, the question may still be open (the tinySA plugged in again under it).
+      if !setupCheckedThisRun { launchCheckOpen = false }
+      return
+    }
     setupCheckedThisRun = true
     let differences = AnalyzerSetup.differences(
       setupKeeper.state, items: Preferences.setupItems, keeping: traces.keptTrace(),
       ownMarkers: Preferences.analyzerMarkers)
-    guard !differences.isEmpty else { return }
+    guard !differences.isEmpty else {
+      launchCheckOpen = false
+      return
+    }
     let alert = NSAlert()
     alert.messageText = "Set up the tinySA as recommended?"
     alert.informativeText =
@@ -2574,7 +2582,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     alert.beginSheetModal(for: window) { [weak self] response in
       guard let self else { return }
       if alert.suppressionButton?.state == .on { Preferences.checkSetupAtLaunch = false }
-      if response == .alertFirstButtonReturn { self.setUp(Preferences.setupItems, by: .launch) }
+      // Set Up: the markers it turns off show until it's done, so the check stays open until then.
+      let started = response == .alertFirstButtonReturn && self.setUp(Preferences.setupItems, by: .launch)
+      if !started { self.launchCheckOpen = false }
     }
   }
 

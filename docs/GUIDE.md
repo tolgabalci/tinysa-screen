@@ -352,7 +352,9 @@ tinySA.
 
 The first time the tinySA is found each launch, tinySA Screen compares it with the checked items and, if any differ,
 lists them and asks whether to set them up. **Don't ask again** stops the question (Settings › Recommended Setup ›
-Check setup at launch turns it back on).
+Check setup at launch turns it back on). A tinySA at its defaults shows marker 1. While the question is open Peak hold
+stays chosen, **Set Up** turns the markers off and Peak hold carries on, and after **Not Now** the markers switch Peaks
+to tinySA Markers, as markers turned on at the tinySA do.
 
 What tinySA Screen tells from the tinySA:
 

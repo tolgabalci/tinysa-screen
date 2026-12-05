@@ -2,6 +2,15 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.6.5 (unreleased)
+
+### In the window
+
+- Peak hold stays on at the first launch. A tinySA at its defaults shows marker 1, and the Peaks menu switched to
+  tinySA Markers, with Peak hold off, two pictures after the tinySA was found, before the question about the
+  recommended setup could be answered. Now the markers wait for the answer. Set Up turns them off and Peak hold carries
+  on, and after Not Now the Peaks menu switches to tinySA Markers as before.
+
 ## 1.6.4 (2026-12-05)
 
 ### In the window

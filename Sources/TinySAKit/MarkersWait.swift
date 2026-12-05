@@ -57,3 +57,81 @@ public struct MarkersWait: Equatable, Sendable {
     return false
   }
 }
+
+/// The pictures in a row that show the analyzer's markers while tinySA Screen's own peaks are chosen. After two, the
+/// markers are taken for ones turned on at the analyzer, and the Peaks menu switches to them. Markers on their way off,
+/// a program's own, and ones the check at launch is still asking about are never counted.
+public struct MarkersSeen: Equatable, Sendable {
+  /// What a picture is judged with.
+  public struct Picture: Equatable, Sendable {
+    /// The picture shows the analyzer's markers on its graph.
+    public var shown: Bool
+    /// A program holds the analyzer and places markers of its own.
+    public var programHolds: Bool
+    /// tinySA Screen's own peaks are what's chosen (Peak hold on, tinySA Markers not).
+    public var peaksChosen: Bool
+    /// Markers the app waits for to go off, still means to turn off, or that its own set-up turns on for a moment.
+    public var goingOff: Bool
+    /// The check at launch is under way: the set-up is being read, or its question is open and not answered yet. A
+    /// tinySA at its defaults shows marker 1, which Set Up turns off, so Peak hold stays chosen until the answer.
+    public var launchCheckOpen: Bool
+    /// A feeding program's pictures, and what a feeder that follows the window's choice says it did ("on", "off").
+    public var fed: Bool
+    public var feederSays: String?
+    /// The grace after a choice or a feeder's first pictures (`MarkersWait.goneBy`).
+    public var goneBy: Date
+
+    public init(
+      shown: Bool, programHolds: Bool = false, peaksChosen: Bool = true, goingOff: Bool = false,
+      launchCheckOpen: Bool = false, fed: Bool = false, feederSays: String? = nil, goneBy: Date = .distantPast
+    ) {
+      self.shown = shown
+      self.programHolds = programHolds
+      self.peaksChosen = peaksChosen
+      self.goingOff = goingOff
+      self.launchCheckOpen = launchCheckOpen
+      self.fed = fed
+      self.feederSays = feederSays
+      self.goneBy = goneBy
+    }
+  }
+
+  /// What a picture came to.
+  public enum Verdict: Equatable, Sendable {
+    /// Not counted, and the count starts over.
+    case passedOver
+    /// Counted, the markers not taken for the person's own yet (or none on the picture).
+    case counted
+    /// Two pictures or more with markers, past any grace: the person's own, turned on at the analyzer.
+    case own
+  }
+
+  /// Pictures in a row with the analyzer's markers on its graph.
+  public private(set) var pictures = 0
+
+  public init() {}
+
+  public mutating func startOver() { pictures = 0 }
+
+  public mutating func count(_ picture: Picture, now: Date) -> Verdict {
+    // A program holding the analyzer places markers of its own, and a count from before a choice never carries over.
+    // Markers going off aren't new ones, and neither are the ones the check at launch has yet to ask about.
+    guard !picture.programHolds, picture.peaksChosen, !picture.goingOff, !picture.launchCheckOpen else {
+      pictures = 0
+      return .passedOver
+    }
+    // Waited for only so long: a feeder still saying "on" well after the grace (its word late, or lost) mustn't let
+    // both show together.
+    if picture.fed, let said = picture.feederSays, said != "off",
+      now < picture.goneBy.addingTimeInterval(MarkersWait.longest)
+    {
+      pictures = 0
+      return .passedOver
+    }
+    pictures = picture.shown ? pictures + 1 : 0
+    // Two pictures or more: markers that came during the grace and stayed count once it's over. A feeder that follows
+    // the window's choice and says its markers are off needs no grace: any seen now are new.
+    let graceOver = now > picture.goneBy || (picture.fed && picture.feederSays == "off")
+    return pictures >= 2 && graceOver ? .own : .counted
+  }
+}
