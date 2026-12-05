@@ -320,7 +320,7 @@ public final class PeakHold: @unchecked Sendable {
 
   /// Numbers for the peaks found (highest first), as an analyzer's markers stay on their peaks: a peak within 2 % of
   /// the graph's width of one numbered before keeps its number (the nearest, each number once; half a megahertz of a
-  /// 26 MHz span, as the bench's monitor has it), a new one takes the lowest number free, the higher new peak first.
+  /// 26 MHz span), a new one takes the lowest number free, the higher new peak first.
   private func number(_ found: [Peak], width: Int) -> [Peak] {
     let numbers = Self.numbers(for: found.map(\.column), keeping: numbered.map { ($0.number, $0.column) }, width: width)
     let peaks = found.indices.map { k -> Peak in

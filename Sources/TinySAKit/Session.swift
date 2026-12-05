@@ -559,7 +559,7 @@ public final class Session {
   private var answeredAfter: (sweep: Int, began: Date?, ended: Date?)?
   /// When the sweep under way as the live screen was last started began: as the whole capture just before `refresh
   /// on` ended. The analyzer runs a capture in its sweep thread, breaking off the sweep it was making, and sweeps
-  /// afresh once the capture is sent (on the bench the first drawing came 0.57 s after `refresh on`, a whole sweep's
+  /// afresh once the capture is sent (measured: the first drawing came 0.57 s after `refresh on`, a whole sweep's
   /// measuring). A sweep with no drawing seen before it began then.
   private var streamStartedAt: Date?
   /// When the latest capture's last byte came.
@@ -590,11 +590,11 @@ public final class Session {
   private var refreshOnAt: Date?
   /// The first drawing after the live screen started, while it isn't known to be a sweep's own whole drawing: no read
   /// goes with it. It may be the tail of a drawing under way, or what the analyzer redraws as it resumes (its waterfall,
-  /// 25 to 36 KB on the bench when `refresh on` came during it): a read sent with one of those went before any new
+  /// 25 to 36 KB measured when `refresh on` came during it): a read sent with one of those went before any new
   /// sweep, or cut the next. (The bit it redraws as the live screen comes on, 88 bytes 30 ms after `refresh on`, isn't a
   /// drawing at all: a region of under 64 pixels doesn't begin the first.) Taken for a sweep's own (nil) when it begins
-  /// most of a sweep's measuring after the sweep under way began for sure (the first sweep after `menu 1`, on the bench
-  /// 0.75 to 0.86 s after it, 0.6 s measured). Otherwise counted as a sweep, and its end taken for the next sweep's
+  /// most of a sweep's measuring after the sweep under way began for sure (the first sweep after `menu 1`, measured
+  /// 0.75 to 0.86 s after it, a sweep 0.6 s). Otherwise counted as a sweep, and its end taken for the next sweep's
   /// start, only when it's as big as a sweep's drawing; one begun too soon for a sweep is never counted, the next sweep
   /// measured after it.
   private var partialBurst: Int?
@@ -615,7 +615,7 @@ public final class Session {
   private var drawingOver = 0
   /// Whether the first sweep's drawing was under way as the live screen came back (only its rest seen, its start not),
   /// and how big that drawing was the last time it was seen whole: after a resume the analyzer draws all of its graph
-  /// (287 KB on the bench, against 167 KB for a sweep).
+  /// (287 KB on a tinySA Ultra+, against 167 KB for a sweep).
   private var firstSweepTail = false
   private var firstSweepBytes: Int?
   /// Bytes a second the analyzer sends while it draws, as the latest four drawings of 20 KB or more say.
@@ -662,7 +662,7 @@ public final class Session {
   /// bracket), learned afresh after a longer one.
   private var streamOffAt: Date?
   /// Bytes of the smallest drawing taken for a sweep's: a sweep redraws its trace's part of the graph (167 KB with the
-  /// waterfall on the bench), far more than the bit the analyzer redraws as the live screen comes on.
+  /// waterfall on a tinySA Ultra+), far more than the bit the analyzer redraws as the live screen comes on.
   static let sweepDrawingBytes = 1_000
   /// Before a few drawings have been seen: bytes behind a drawing's first region past which it may be over.
   static let staleBytes = 16 << 10
@@ -1302,7 +1302,7 @@ public final class Session {
   }
 
   /// Whether a region is the graph's first cell (its top row, its left edge), where a tinySA draws a sweep from: on a
-  /// tinySA Ultra each sweep's drawing began with the cell at (30, 0), 32 by 32, in 186 of 186 on the bench.
+  /// tinySA Ultra each sweep's drawing began with the cell at (30, 0), 32 by 32, in 186 of 186 measured.
   private func opensDrawing(_ event: ScreenStream.Event) -> Bool {
     guard case let .bulk(x, y, width, height, _) = event else { return false }
     return y == 0 && abs(x - graphLeft) <= 2 && width >= 16 && height >= 16
@@ -2387,7 +2387,7 @@ public final class Session {
       }
       // Two drawings at most (the live screen's first one is no capture's), and the capture's own bytes. `atOnce`
       // (Escape after a touch), a moment and a half: what a touch leaves may give no drawing a capture can go with for
-      // seconds (8 after the file browser's X on the bench).
+      // seconds (8 after the file browser's X, as measured).
       let wait = atOnce ? Self.atOnceWait : 2 * Self.replyWait(bursts.sweepTime ?? knownSweepTime) + 2
       let came = try streamUntil(timeout: wait) { captureCame }
       if !came {
@@ -2409,7 +2409,7 @@ public final class Session {
   /// The paused way: the live screen off, a capture, the live screen on again soon. A capture already sent with a
   /// drawing (armed as the live screen came back on after a job), its screen on the way, is waited for instead (2 s at
   /// most): a second sent now, or that one's screen no longer looked for, garbles a reply, and the session starts over
-  /// (310's and 311's Escape after each touch). One armed and not yet sent is taken back.
+  /// (as Escape did after each touch). One armed and not yet sent is taken back.
   private func capturePaused(_ screen: Framebuffer) throws {
     if captureAtDrawing == nil, stream?.expectsCapture == true, try streamUntil(timeout: 2, { captureCame }) { return }
     captureAtDrawing = nil
@@ -2503,7 +2503,7 @@ public final class Session {
     // Found only where the screen shows the graph (or a menu beside it): the file browser's buttons and the name
     // keyboard's keys read as a grid from x = 0, and a live screen started over them never saw a sweep's drawing begin
     // at that first cell, so a capture waiting for one waited its time out (8 s; Escape after the browser's X took 10
-    // to 13 s on the bench), and the edge was kept as the one last found.
+    // to 13 s), and the edge was kept as the one last found.
     let snapshot = screen.snapshot()
     let found = Self.graphLeftShown(on: snapshot)
     graphLeft = Self.graphLeft(

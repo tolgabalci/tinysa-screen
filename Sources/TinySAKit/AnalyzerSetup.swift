@@ -240,7 +240,7 @@ public enum AnalyzerSetup {
         } else if r > 180, g > 180, b > 180 {
           auto += 1  // white
         } else if r > 200, g < 170, b < 170, r - g > 60 {
-          auto += 1  // red, #FF8183 on the bench
+          auto += 1  // red, #FF8183 on a tinySA Ultra+
         }
       }
     }

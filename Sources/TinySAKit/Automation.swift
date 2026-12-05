@@ -1463,7 +1463,7 @@ public final class Automation: @unchecked Sendable {
   }
 
   /// How long Escape looks again for a touch to be taken up before going on (the graph back after the browser's X
-  /// came 1.5 to 2.7 s after the touch on the bench).
+  /// came 1.5 to 2.7 s after the touch on a tinySA Ultra+).
   static let touchPatience: TimeInterval = 4
 
   /// The window's "back to the main screen", for programs: the analyzer's own touches, a number keypad's erase key or
@@ -2738,7 +2738,7 @@ public final class Automation: @unchecked Sendable {
   private func save(_ clip: Clip, options: GIFOptions, to output: URL, marks: [Mark] = []) -> ControlReply {
     var options = options
     let source = session.status.source
-    // The program's marks after the rest, each with its moment: "at 18:04:12.250: sled 2 on".
+    // The program's marks after the rest, each with its moment: "at 18:04:12.250: antenna 2 on".
     let clock = DateFormatter()
     clock.locale = Locale(identifier: "en_US_POSIX")
     clock.dateFormat = "HH:mm:ss.SSS"

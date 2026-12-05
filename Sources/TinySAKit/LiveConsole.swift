@@ -124,7 +124,7 @@ public struct Bursts: Equatable, Sendable {
 /// before the echo (a tap's echo, a prompt left over) is passed over.
 ///
 /// A command the analyzer's sweep thread runs, sent while a sweep is drawn, comes back without its echo: firmware
-/// v1.4-333 drops what its shell echoes while its USB output is full of the drawing (seen on the bench: none of the
+/// v1.4-333 drops what its shell echoes while its USB output is full of the drawing (as measured: none of the
 /// echo's characters, anywhere), and the reply comes once the drawing is over, the prompt after it. Made as it's sent
 /// (`echoOptional`), the text from then up to the prompt is its reply, any of the echo's first characters that got
 /// through left out.
