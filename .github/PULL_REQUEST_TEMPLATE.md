@@ -4,6 +4,7 @@
 
 ## Checked
 
-- [ ] `swift test` passes and `scripts/build-app.sh` builds the app
+- [ ] What CI runs passes: `swift test`, `python3 -m unittest discover -s integrations/python -v`,
+      `scripts/build-app.sh --zip`
 - [ ] Tried on a tinySA (model and firmware: …), if it changes how the app talks to the analyzer
 - [ ] A line in `CHANGELOG.md`; the README or `docs/` updated if behavior changes

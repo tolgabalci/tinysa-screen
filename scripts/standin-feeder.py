@@ -1,17 +1,21 @@
-"""A stand-in for tinySA Monitor (it follows the window's choice of the analyzer's markers, as toolkit issue #156 made
-it), for checking tinySA Screen's Peaks menu without an analyzer: while the window watches it feeds a recorded screen,
-with the analyzer's markers on it or not as the window's `markers` file says, and says what it did in state.json
-("markers"). While the CLICK file exists it shows markers anyway and still says "off", as if one had been turned on by
-a click on the window's picture. With STANDIN_DELAY=<seconds> it follows a new choice that much later, as a real
-feeder takes a second or two. With STANDIN_FOLLOWS=0 it's a feeder from before 1.6.0: it says nothing of the markers
-and feeds the clean screen (the marked one with STANDIN_SHOWS_MARKERS=1 or while CLICK exists, its markers its own). With STANDIN_LEND=<file>,
-while that file exists it lends the analyzer to another program ("lent" to record.py, no pictures); when it's gone it
-holds the analyzer again as tinySA Monitor does after a lend, starting over: it says "on", its markers showing (the
-other program left them on), until it reads the choice again STANDIN_RELOAD seconds later (2 by default). A picture
-every STANDIN_INTERVAL seconds (0.9 by default), each dated STANDIN_LAG seconds before it's written (0 by default), as a
-fast feeder's are dated when the analyzer drew them. It never opens a serial port, and keeps to HOME's feed folder.
+"""A stand-in for a program that feeds tinySA Screen its pictures and follows the window's choice of the analyzer's
+markers, for checking tinySA Screen's Peaks menu without an analyzer: while the window watches it feeds a recorded
+screen, with the analyzer's markers on it or not as the window's `markers` file says, and says what it did in
+state.json ("markers"). While the CLICK file exists it shows markers anyway and still says "off", as if one had been
+turned on by a click on the window's picture. With STANDIN_DELAY=<seconds> it follows a new choice that much later,
+as a real feeder takes a second or two. With STANDIN_FOLLOWS=0 it's a feeder from before 1.6.0: it says nothing of
+the markers and feeds the clean screen (the marked one with STANDIN_SHOWS_MARKERS=1 or while CLICK exists, its
+markers its own). With STANDIN_LEND=<file>, while that file exists it lends the analyzer to another program (its
+state.json says "lent", no pictures); when it's gone it holds the analyzer again as such a feeder does after a lend,
+starting over: it says "on", its markers showing (the other program left them on), until it reads the choice again
+STANDIN_RELOAD seconds later (2 by default). A picture every STANDIN_INTERVAL seconds (0.9 by default), each dated
+STANDIN_LAG seconds before it's written (0 by default), as a fast feeder's are dated when the analyzer drew them. It
+never opens a serial port, and keeps to HOME's feed folder.
 
-With a debug build, in a folder of its own so a real feeder and its analyzer are left alone:
+With a debug build, in a folder of its own so a real feeder and its analyzer are left alone. Run with no command,
+.build/debug/tinysa-screen starts the app, with a window that takes the focus, runs the check once the feeder's
+pictures come and quits (<out> is a folder for what it saw and its pictures). `defaults delete tinysa-screen` then
+wipes the debug build's settings.
 
     H=$(mktemp -d); F=Tests/TinySAKitTests/Fixtures
     python3 -I scripts/standin-feeder.py $H $F/screen-915-burst.png $F/screen-915.png $H/click &

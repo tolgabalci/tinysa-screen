@@ -6,6 +6,6 @@ In short: be kind and patient, welcome people of every background and level of e
 criticize ideas rather than people, and leave out harassment of any kind, in issues, pull requests and anywhere else
 the project is discussed.
 
-To report behavior that falls short of this, write to the maintainer through
-[GitHub](https://github.com/tolgabalci) or open a [private security advisory](https://github.com/tolgabalci/tinysa-screen/security/advisories/new),
-which only the maintainer sees. Reports are handled in confidence.
+To report behavior that falls short of this, open a
+[private security advisory](https://github.com/tolgabalci/tinysa-screen/security/advisories/new), which only the
+maintainer sees. Reports are handled in confidence.

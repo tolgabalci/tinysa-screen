@@ -1,5 +1,8 @@
 """Work alongside tinySA Screen (https://github.com/tolgabalci/tinysa-screen) from Python, standard library only.
 
+- Session(name): a session, the way to work with the analyzer through tinySA Screen, its window open or closed:
+  console commands, sweeps, GIFs and screenshots with peaks, a hold, events. Session(stand_in=True) answers in-process
+  instead (a StandIn), for a program's tests with neither the app nor an analyzer.
 - borrow(name): use the tinySA while tinySA Screen is open. tinySA Screen lets go of it for the `with` block and takes
   it back afterwards.
 - Feeder(name): your program keeps the tinySA, and its screen shows in tinySA Screen's window while the window is open;
@@ -12,8 +15,8 @@
 - ask(command, ...): asks the open app to record a GIF, save the seconds it keeps, save a screenshot, or say what it
   sees.
 
-The protocols are in docs/INTEGRATION.md and docs/COMMAND-LINE.md; example_borrow.py and example_feeder.py use the first
-four, example_record.py the last.
+The protocols are in docs/SESSIONS.md, docs/INTEGRATION.md and docs/COMMAND-LINE.md. example_borrow.py and
+example_feeder.py use borrow, Feeder, Console and LiveScreen, and example_record.py uses ask.
 """
 from __future__ import annotations
 
@@ -458,7 +461,7 @@ class Session:
             recording = s.record_start('/tmp/step1.gif', speed=20)
             for sweep in s.sweeps(count=10):
                 print(sweep.t0, max(sweep.levels))
-            print(s.record_stop(recording)['peaks'])
+            print(s.record_stop(recording).get('peaks'))
 
     name and purpose are shown in the window; hold keeps other programs from changing the analyzer meanwhile (waiting
     as long as `wait` seconds for it); show opens the window (without the focus) when it's closed, close_after closes
@@ -626,7 +629,7 @@ class Session:
         return self.request('capture', output=os.path.abspath(output), seconds=seconds, **options)
 
     def peaks(self, seconds: float | None = None, count: int | None = None) -> dict:
-        """The highest peaks on the screen now, or held over `seconds`."""
+        """The highest peaks on the screen, held over `seconds` (10 by default)."""
         return self.request('peaks', seconds=seconds, count=count)
 
     def follow(self, events: bool = False, count: int | None = None, peak_hold: float | None = None,
@@ -671,7 +674,8 @@ class Session:
         return self.request('hold', hold=False)
 
     def escape(self) -> dict:
-        """The analyzer back to its main screen: a number keypad or a menu closed."""
+        """The analyzer back to its main screen: a number keypad, a menu, the SD card's file browser or the keyboard
+        for a name closed."""
         return self.request('escape')
 
     def status(self) -> dict:
@@ -944,7 +948,7 @@ class StandIn:
             self._reply(request, {'ok': True, 'note': 'Back to the main screen'})
         elif command == 'mark':
             if not str(request.get('text') or '').strip():
-                self._reply(request, {'ok': False, 'code': 'usage', 'field': 'text', 'error': 'mark needs words, such as "sled 2 on".'})
+                self._reply(request, {'ok': False, 'code': 'usage', 'field': 'text', 'error': 'mark needs words, such as "transmitter on".'})
                 return
             for made in self.recordings.values():
                 made.setdefault('marks', []).append({'t': now, 'text': request['text']})

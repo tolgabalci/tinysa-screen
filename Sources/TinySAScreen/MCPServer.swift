@@ -9,13 +9,13 @@ import os
 /// the agent: each tool is one request through the open app (opened without the focus the first time a tool needs the
 /// analyzer), never the analyzer's USB port itself, so the person at the window comes first as with any program.
 ///
-/// What the person allows, as they register it: `--read-only` (no tool that changes the analyzer: no set_span, escape,
-/// send or hold; its pictures, GIFs and sweeps are read as ever), `--allow-send` (console commands, from a list of
-/// safe ones), `--allow-hold` (holding the analyzer: let go by itself after 10 minutes without a tool call, and once
-/// the window asks for it back: at once between calls, at the end of the one running), `--save-to DIR` (where its
-/// files go: never anywhere else, never over another file). A change waits 30 s at most for the person keeping the
-/// analyzer or another program holding it (`held`, `busy`), and tinySA Screen isn't opened again once the person quit
-/// it.
+/// What the person allows, as they register it: `--read-only` (no set_span, escape, send or hold, and its pictures,
+/// peaks, GIFs and sweeps still apply the Recommended Setup first unless `reset` is false), `--allow-send` (console
+/// commands, from a list of safe ones), `--allow-hold` (holding the analyzer: let go by itself after 10 minutes
+/// without a tool call, and once the window asks for it back: at once between calls, at the end of the one running),
+/// `--save-to DIR` (where its files go: never anywhere else, never over another file). A change waits 30 s at most for
+/// the person keeping the analyzer or another program holding it (`held`, `busy`), and tinySA Screen isn't opened
+/// again once the person quit it.
 final class MCPServer: @unchecked Sendable {
   struct Limits {
     var readOnly = false
@@ -27,7 +27,7 @@ final class MCPServer: @unchecked Sendable {
   /// The console commands `send` passes on (with --allow-send): reads, and the settings of a measurement. Not the
   /// screen's keys (touch, release, menu: `escape` covers what's needed), nothing that saves, tests or erases, no writes
   /// to the calibration (leveloffset, correction), and no `resume` (it starts the traces over: tinySA Screen restarts a
-  /// paused analyzer itself).
+  /// paused analyzer when the agent's session ends).
   static let sendable: Set<String> = [
     "version", "info", "sweep", "frequencies", "data", "rbw", "attenuate", "ext_gain", "sweeptime", "marker", "trace",
     "vbat", "status", "waitscan", "pause", "calc", "lna", "spur", "avg", "leveloffset", "correction",
@@ -290,10 +290,11 @@ final class MCPServer: @unchecked Sendable {
     var text =
       "tinySA Screen shows a tinySA spectrum analyzer's screen on the Mac and lets programs use the analyzer through "
       + "it. The person at its window comes first. They can keep the analyzer to themselves, and then your changes "
-      + "wait or fail with held. They can also ask for it back, and then you let go. Read the screen with screenshot "
-      + "and peaks, the span with get_span, and every sweep's levels with read_sweeps. Record GIFs with record, or "
-      + "with record_start and record_stop. capture_last saves the seconds the app kept. Each failure has a code: "
-      + "busy, held and keypad mean try again later, and usage means the arguments are wrong. Peaks have times. "
+      + "wait or fail with held. They can also ask for it back, and then this server lets go of your hold, at once "
+      + "between calls or as the running call ends. Read the screen with screenshot and peaks, the span with "
+      + "get_span, and each sweep's levels, 1 to 20 sweeps a call, with read_sweeps. Record GIFs with record, or with "
+      + "record_start and record_stop. capture_last saves the seconds the app kept. Each failure has a code: busy, "
+      + "held, keypad and timeout mean try again later, and usage means the arguments are wrong. Peaks have times. "
       + "read_sweeps gives each sweep's own peaks, and peaks holds them over its own seconds only. A recording starts "
       + "with the peaks tinySA Screen's window holds, so it can list peaks from before it began. Each peak's first "
       + "and at say when it came, and clear_peaks just before a recording starts it with none. In any picture, the "
@@ -380,8 +381,9 @@ final class MCPServer: @unchecked Sendable {
         name: "screenshot", title: "Screenshot",
         description: "The analyzer's screen now, as a PNG image with tinySA Screen's held peaks labelled unless peaks is "
           + "false. They're a running recording's, else the window's while its peak hold is on, so they can be older "
-          + "than the call. For peaks held over seconds of your own, use peaks with image. The analyzer's own green "
-          + "trace, Trace 2 in Max Decay, can also show older signals.",
+          + "than the call, else the screen's own peaks now. For peaks held over seconds of your own, use peaks with "
+          + "image. The analyzer's own green trace, Trace 2 in Max Decay, can also show older signals. "
+          + "It may apply Settings › Recommended Setup first, unless reset is false.",
         properties: ["peaks": Self.boolean("Labels the peaks (true by default)."),
                      "scale": Self.integer(
                        "1 for the screen's own size, 2 for twice it (the default).", minimum: R.scale.lowerBound,
@@ -397,7 +399,8 @@ final class MCPServer: @unchecked Sendable {
         description: "The highest peaks of the live trace held over some seconds, each with its frequency (Hz) and "
           + "level (dBm), and how finely they're resolved. Only these seconds count, never peaks held before the "
           + "call. They come from the measured levels (from: data) when a program reads every sweep meanwhile, and "
-          + "otherwise from the screen (from: screen). When some sweeps weren't read, unread says how many.",
+          + "otherwise from the screen (from: screen). When some sweeps weren't read, unread says how many. "
+          + "It may apply Settings › Recommended Setup first, unless reset is false.",
         properties: [
           "seconds": Self.number(
             "How long to hold them (10 by default, up to \(Int(R.peaksSeconds.upperBound))).",
@@ -416,14 +419,16 @@ final class MCPServer: @unchecked Sendable {
         description: "Records the analyzer's screen as a GIF in the server's folder. Returns the file, a still of the "
           + "last frame and every peak it held, and reports progress while recording. While tinySA Screen's window "
           + "holds peaks, the recording starts with them, so its list can have peaks from before it began. Each "
-          + "peak's first and at say when it came. Call clear_peaks just before to start with none.",
+          + "peak's first and at say when it came. Call clear_peaks just before to start with none. "
+          + "It may apply Settings › Recommended Setup first, unless reset is false.",
         properties: Self.gifOptions.merging([
           "seconds": Self.number("How long to record, in seconds (at least 1).", minimum: 1)
         ]) { a, _ in a }, required: ["seconds"]),
       Tool(
         name: "record_start", title: "Start recording",
         description: "Starts recording a GIF until record_stop. Returns its id and file. Like record, it starts with "
-          + "the peaks tinySA Screen's window holds, unless clear_peaks comes just before.",
+          + "the peaks tinySA Screen's window holds, unless clear_peaks comes just before. "
+          + "It may apply Settings › Recommended Setup first, unless reset is false.",
         properties: Self.gifOptions.merging(["id": Self.string("A name for the recording. One is made up if not given.")]) {
           a, _ in a
         }),
@@ -457,7 +462,8 @@ final class MCPServer: @unchecked Sendable {
         name: "read_sweeps", title: "Read sweeps",
         description: "Reads each sweep's levels (data 2, the live trace) between sweeps. Returns when each sweep "
           + "began and ended, its highest level, up to 5 peaks found in that sweep's own levels, and the levels when "
-          + "asked. Nothing is held from one sweep to the next. For peaks held over time, use peaks.",
+          + "asked. Nothing is held from one sweep to the next. For peaks held over time, use peaks. "
+          + "It may apply Settings › Recommended Setup first, unless reset is false.",
         properties: [
           "sweeps": Self.integer("How many (1 to 20, 1 by default).", minimum: 1, maximum: 20),
           "reset": Self.resetOption,
@@ -467,7 +473,7 @@ final class MCPServer: @unchecked Sendable {
         name: "mark", title: "Mark the moment",
         description: "Notes the moment in this session's running recordings (from record_start). The result of "
           + "record_stop lists the marks, and the GIF's comment includes them.",
-        properties: ["text": Self.string("What happened, such as \"tag 2 in the field\".")], required: ["text"]),
+        properties: ["text": Self.string("What happened, such as \"switched to antenna B\".")], required: ["text"]),
     ]
     if !limits.readOnly {
       list += [
@@ -488,7 +494,8 @@ final class MCPServer: @unchecked Sendable {
             name: "send", title: "Console commands",
             description: "Sends console commands to the analyzer in order, as typed there, and returns each reply and "
               + "its times. Stops at a command the analyzer refuses. Only reads and measurement settings are allowed: "
-              + Self.sendable.sorted().joined(separator: ", ") + ". leveloffset and correction can only be read.",
+              + Self.sendable.sorted().joined(separator: ", ") + ". leveloffset and correction can only be read. "
+              + "pause, or waitscan in the same call as a setting, leaves the analyzer paused until the session ends.",
             properties: [
               "commands": ["type": "array", "items": ["type": "string"], "minItems": 1, "maxItems": 50,
                            "description": "The commands, such as \"sweep\" and \"data 2\"."],

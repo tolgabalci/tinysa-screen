@@ -19,18 +19,23 @@ From Python, [integrations/python](../integrations/python)'s `Session` does it f
 `tinysa-screen version --json` says where (`"python"`).
 
 ```python
-import json, subprocess, sys
-folder = json.loads(subprocess.run(['tinysa-screen', 'version', '--json'], capture_output=True, text=True).stdout)['python']
-sys.path.insert(0, folder)
+import json, subprocess, sys, threading
+version = json.loads(subprocess.run(['tinysa-screen', 'version', '--json'], capture_output=True, text=True).stdout)
+if 'python' in version:  # none when built from source: then put tinysa_screen.py next to your script
+    sys.path.insert(0, version['python'])
 from tinysa_screen import Session
 
+wanted = threading.Event()  # someone asks for the analyzer: let go at the next safe point
 with Session(name='survey.py', purpose='step 1 of 3', hold=True, show=True, wait=600) as s:
-    s.on('hold.wanted', lambda event: stop_at_next_break.set())
+    s.on('hold.wanted', lambda event: wanted.set())
     s.on_end(['menu'])
     recording = s.record_start('/tmp/step1.gif', speed=20)
     for sweep in s.sweeps(count=100):  # waitscan 1, then data 2: each sweep's own levels
-        log(sweep.t0, sweep.t1, sweep.levels)
-    print(s.record_stop(recording)['peaks'])
+        print(sweep.n, sweep.t0, sweep.t1, max(sweep.levels))
+        if wanted.is_set():
+            s.let_go()
+            break
+    print(s.record_stop(recording).get('peaks'))  # no 'peaks' while they're unknown
 ```
 
 ## The lines
@@ -56,6 +61,7 @@ Each line also says when it was sent, `t`: seconds since 1970, to the ms, by the
 
 - `protocol` is this protocol's version. It changes only when a change would break a program written for it.
 - `app` says whether the session goes through the open app (true) or the command line's own (false).
+- `session` names the session: its id through the app, `"local"` with the window closed.
 - `version` and `build` are the app's, or with the window closed the command line's. In a session `send --stdin`
   runs, `cli` is the command line's own version and build beside them (a session made on the control socket has none).
 - `holder` is who holds the analyzer as the session begins, as everywhere: the session itself with `--hold`, another
@@ -91,8 +97,16 @@ The requests are those of the command line and the control socket ([COMMAND-LINE
   `every` seconds, while the analyzer sweeps, breaks off the sweep under way (with no live screen, a sweep's end can't
   be waited for), so it's only taken when asked.
 - `mark`: a note (`text`) in the session's recordings running now, listed in each one's reply and its GIF's comment.
-- `peaks` with `follow`, and `trace`: the peaks, or each sweep's levels, as events.
+- `peaks` with `follow`, and `trace`: the peaks, or each sweep's levels, as events. A session has one of each at a
+  time, and a new one replaces the old. `{"command":"peaks","follow":false}` stops the peaks followed, with no
+  `peaks.ended`. `{"command":"trace","follow":false}` stops the sweeps, and `sweeps.ended` says how many came.
 - `end`: end the session.
+
+`close` never closes the window while a session is open, its own included. Open the session with `--close-after`
+(`"closeAtEnd": true` in the session request) instead: the window its `--show` opened closes as the session ends.
+
+A recording's id belongs to its session: `record-stop` and `clear-peaks` in a session reach only the recordings started
+in it, and outside a session only those started outside one.
 
 The first request on a connection to the socket, `session`, makes the session ([On the control socket](#on-the-control-socket)).
 
@@ -156,10 +170,12 @@ given while its `labels` are still `"reading"`.
 The console work goes in order: console commands, `send`, `escape`, `sweep`, `screenshot` (its picture shows the
 screen as the commands before it left it), `picture`, `purpose`, `on-end` and `hold`.
 
-Requests that never use the analyzer's console run beside the console work when you give them a `ref`. Those are
-`record-stop`, `capture`, `peaks`, `status`, `version`, and `record` without a span of its own. Their replies come when
-they're done, matched by `ref`, and the lines after them carry on meanwhile. So making a GIF (up to a minute and a
-half when the screen's labels are read for the first time) doesn't hold up the analyzer's next sweep.
+Requests that use the analyzer's console little or not at all run beside the console work when you give them a `ref`.
+Those are `record-stop`, `capture`, `peaks`, `status`, `version`, and `record` without a span of its own. `record` and
+`peaks` may first set the tinySA up as recommended, and with the window closed, `peaks` asks `sweep` and `trace` once.
+Their replies come when they're done, matched by `ref`, and the lines after them carry on meanwhile. So making a GIF
+(up to a minute and a half when the screen's labels are read for the first time) doesn't hold up the analyzer's next
+sweep.
 
 A `screenshot` with a `ref` takes its picture in order, as the commands before it left the screen. When its peaks
 wait for the screen's labels (read for the first time, say), that wait and its file run beside, and its reply comes
@@ -173,6 +189,9 @@ program changes it meanwhile (they get `busy`, or wait as long as their `wait` s
 would reach it are locked. Inside a session:
 - `{"command":"hold","hold":false}` lets go of the hold. The session stays on.
 - `{"command":"hold","hold":true,"wait":600}` takes it back, waiting for it as any change would.
+
+A session's `wait` (`--wait`, or `wait` in the session request) is also the `wait` of each of its requests that doesn't
+give its own.
 
 Requests that wait go on in the order they came. One that comes just as the analyzer is let go waits behind those
 already waiting for it.
@@ -189,6 +208,11 @@ steps that must follow one another over a while, hold the analyzer.
 
 **Reading doesn't wait.** Requests that only look at the screen (`status`, `peaks`, `screenshot` from a fed picture)
 never wait for a hold.
+
+**The reference level.** While tinySA Screen holds the reference level where the tinySA's AUTO raised it for a strong
+signal (Settings › Recommended Setup › Ref level hold), setting the tinySA up as recommended counts the level held as
+AUTO. A session that sets the reference level itself (`trace reflevel …`, `trace scale auto`) has it to itself until
+it ends: tinySA Screen holds no level meanwhile.
 
 ## Speed, batching and quiet access
 
@@ -252,9 +276,9 @@ screen, and its reply would be lost among the drawing. So:
 - A `waitscan` in the same job as a setting is sent to the analyzer, which then stays paused, as the firmware leaves
   it. The session's later commands go the paused way too, with a picture at its rate, until the analyzer sweeps again
   (`status` says "Resumed": after `menu 1`, say).
-- If no sweep is drawn for three sweeps' time (3 s at least), the session asks `status` over the live screen. Paused
-  (on its own screen, say: its graph then stays still), the rest of the job goes the paused way. Sweeping (a slow
-  sweep), it waits on.
+- If no sweep is drawn for three sweeps' time (3 s at least, 5 s while a sweep's time isn't known yet), the session
+  asks `status` over the live screen. Paused (on its own screen, say: its graph then stays still), the rest of the job
+  goes the paused way. Sweeping (a slow sweep), it waits on.
 
 ## Ending
 
@@ -279,7 +303,10 @@ after `end` in the input is read. The command line exits 0 once it has the line.
 | `gone` | The program went away without ending it. Its recordings are saved and its end commands sent all the same. | None |
 | `app-quit` | The app quit. Quitting asks the person first while programs use the tinySA. | 1, at once |
 | `app-gone` | The app went away without a word (said by the command line). | 1 |
-| `interrupted` | Control-C, or another signal. Its recordings are saved first. | 130 (128 plus the signal) |
+| `interrupted` | Control-C, or another signal. Its recordings are saved all the same. | 130 (128 plus the signal) |
+
+Ended as `gone`, `app-quit` or `interrupted`, a session's `record` still running is thrown away: only recordings from
+`record-start` are saved.
 
 ## Waiting and timeouts
 
@@ -298,6 +325,10 @@ tinysa-screen session --hold --name survey.sh --purpose "survey of 902–928 MHz
 - The window is opened first if it's closed (without the focus): the script's calls reach the analyzer through it.
 - The script runs with `TINYSA_SCREEN_SESSION` set. Its own `tinysa-screen` calls (`send`, `sweep`, `record`,
   `record-start`, `screenshot`, `peaks`…) are then the session's: its hold lets them in, and the window names it.
+- `send --stdin` and `console` open sessions of their own, and so does Python's `Session`, which runs `send --stdin`.
+  Requests on the control socket, those of Python's `ask()` too, are in no session unless they say so. Under
+  `session --hold`, their changes get `busy`, as another program's would. To join the script's session, a request on
+  the socket gives `"session"` the value of `TINYSA_SCREEN_SESSION` (`session=` in `ask()`).
 - Inside it, `tinysa-screen purpose TEXT`, `on-end COMMAND...`, `picture --quiet --sweeps 1` (or `--live`) and
   `hold --release` (or `hold` to take it back) change the session. Outside a session they're usage errors.
 - `peaks --follow` and `trace` keep to their own connection, their lines on their own output.
@@ -337,15 +368,18 @@ v1.4-333 would, for a program's tests with neither the app nor an analyzer. Shap
 parts (`replies`, `emit`, `keypad`, `go` and `come_back`, `peaks`, `data`, `sent`). Its parts named with an
 underscore are its own, and change between versions: don't override or call them.
 
-**Bash: a coprocess.**
+**Bash: a coprocess.** `coproc` needs bash 4 or later, such as Homebrew's: macOS's own `/bin/bash` is 3.2, and zsh's
+`coproc` works another way. Copy the coprocess's file descriptors first, as below: bash closes its own once the command
+line exits, which can be before you've read its last line.
 
 ```bash
 coproc TSA { tinysa-screen send --stdin --name survey.sh --hold; }
-read -r hello <&"${TSA[0]}"                       # {"type":"hello",…}
-echo '{"command":"send","lines":["sweep"],"ref":"a"}' >&"${TSA[1]}"
-while read -r line <&"${TSA[0]}"; do             # events may come before the reply
+exec 3<&"${TSA[0]}" 4>&"${TSA[1]}"               # copies, still open after the command line exits
+read -r hello <&3                                # {"type":"hello",…}
+echo '{"command":"send","lines":["sweep"],"ref":"a"}' >&4
+while read -r line <&3; do                       # events may come before the reply
   case $line in *'"ref":"a"'*'"type":"reply"'*|*'"type":"reply"'*'"ref":"a"'*) echo "$line"; break ;; esac
 done
-echo '{"command":"end"}' >&"${TSA[1]}"
-while read -r line <&"${TSA[0]}"; do case $line in *session.closed*) break ;; esac; done
+echo '{"command":"end"}' >&4
+while read -r line <&3; do case $line in *session.closed*) break ;; esac; done
 ```

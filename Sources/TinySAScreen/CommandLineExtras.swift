@@ -1,7 +1,7 @@
 import Foundation
 import TinySAKit
 
-/// The command line's smaller commands for scripts and people at a terminal (review item 23): waiting for a picture or
+/// The command line's smaller commands for scripts and people at a terminal: waiting for a picture or
 /// a peak, the interactive console, and zsh completions.
 extension CommandLineTool {
   /// `wait --picture [--timeout S]`: until a picture of the analyzer's screen is there (the window's, or the command
@@ -278,7 +278,8 @@ extension CommandLineTool {
   /// `eval "$(tinysa-screen completions zsh)"`.
   static func completions(_ shell: String?) -> Int32 {
     guard shell == "zsh" else {
-      return fail("Use completions zsh, then add eval \"$(tinysa-screen completions zsh)\" to ~/.zshrc.")
+      return fail(
+        "Use completions zsh, then add eval \"$(tinysa-screen completions zsh)\" to ~/.zshrc, after compinit.")
     }
     func clean(_ text: String) -> String {
       text.replacingOccurrences(of: "'", with: "").replacingOccurrences(of: "[", with: "(")
@@ -286,7 +287,7 @@ extension CommandLineTool {
     }
     var script = """
       #compdef tinysa-screen
-      # tinySA Screen's command line. In ~/.zshrc: eval "$(tinysa-screen completions zsh)"
+      # tinySA Screen's command line. In ~/.zshrc, after compinit: eval "$(tinysa-screen completions zsh)"
       _tinysa_screen() {
         local -a commands
         commands=(

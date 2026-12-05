@@ -5,9 +5,10 @@
 /// every touch on the touch calibration screen is stored as calibration.
 ///
 /// The keypads matter beyond Escape: while one is open the analyzer doesn't sweep, so `waitscan` holds its console until
-/// the keypad closes (or its jog wheel moves), and a command the sweep runs (`sweep`, `menu`, `pause`, `data`) gives up
-/// after 20 s with "Command timeout" and no prompt; `touch`, `release`, `status` and `capture` still answer. A file the
-/// browser shows holds the sweep the same way.
+/// the keypad closes (or its jog wheel moves). A command the sweep runs (`sweep`, `menu`, `pause`, `data`) is refused
+/// at once with "keypad active" from firmware v1.4-260 on, and gave up after 20 s with "Command timeout" and no prompt
+/// before that. `touch`, `release`, `status` and `capture` still answer. A file the browser shows holds the sweep the
+/// same way.
 public enum ScreenState: Equatable, Sendable {
   case graph
   case menu

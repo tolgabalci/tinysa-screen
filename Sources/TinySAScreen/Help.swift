@@ -19,14 +19,20 @@ enum Help {
     "--until-stopped": "--until-stopped     record until Control-C or the end of the input, as without --seconds",
     "--output": "-o, --output FILE   where to save it, replacing an existing file (- for the standard output)\n                    Without it, the file goes to the Save-to folder, named for the date and time",
     "--dry-run": "--dry-run           check the request and show it without sending it",
-    "--read-only": "--read-only         leave out set_span, escape, send and hold\n                    The other tools still apply the Recommended Setup first unless the agent says reset false",
+    "--read-only": "--read-only         leave out set_span, escape, send and hold\n"
+      + "                    Screenshots, peaks, sweeps and recordings still apply the Recommended Setup first\n"
+      + "                    unless the agent says reset false",
     "--allow-send": "--allow-send        allow send, for console commands from a list of safe ones (docs/MCP.md)",
     "--allow-hold": "--allow-hold        allow hold, so the agent can hold the analyzer\n                    It ends after 10 minutes without a tool call, or when the person asks for it back",
     "--save-to": "--save-to DIR       the folder for its files, each with a new name (default: ~/Pictures/tinySA Screen MCP)",
     "--print-config": "--print-config      print the JSON for registering it with a client that uses a config file",
-    "--above": "--above L           only the peaks at or above L dBm, and with --start F --stop F, only in that range",
+    "--above": "--above L           only the peaks at or above L dBm (not with --follow)",
     "--until-above": "--until-above L     show the first peak at or above L dBm, within --start and --stop if given\n                    If none comes within --timeout S (60), exit 3",
     "--timeout": "--timeout S         how long to wait at most",
+    "--peaks-range": "--start F --stop F  only the peaks from F to F, the span left as it is (not with --follow)",
+    "--peaks-output":
+      "-o, --output FILE   also a PNG of the screen with the peaks labelled (not with --follow or --until-above)\n"
+      + "                    It labels every peak found, also those --above, --start and --stop leave out",
     "--picture": "--picture           wait for a picture of the analyzer's screen, or exit 3 after --timeout (30 s)",
     "--start": "--start F --stop F  the span, in hertz or with a unit: 902M, 2.4G, 433.92MHz, 915000000",
     "--keep-span": "--keep-span         with record, leave the tinySA on the span afterwards instead of setting it back",
@@ -35,7 +41,9 @@ enum Help {
     "--fps": "--fps N|full        at most N frames a second in a faster GIF (\(ControlRequest.Ranges.said(ControlRequest.Ranges.fps))), or full for every frame, the default",
     "--min-playing": "--min-playing S     play for at least S seconds, slower than --speed if needed but never below 1×",
     "--no-peaks": "--no-peaks          leave out the peaks, otherwise held and labelled as in the window (Settings › Peak hold)\n                    and listed in the reply",
-    "--peak-hold": "--peak-hold S       hold each level for S seconds so peaks fade (by default, until cleared)",
+    "--peak-hold":
+      "--peak-hold S       hold each level for S seconds so peaks fade (0: until cleared, as GIFs hold without it)\n"
+      + "                    Without it, peaks --follow and trace --peaks hold for Settings › Peak hold time",
     "--no-reset": "--no-reset          leave the tinySA's settings as they are, though Trace 1 is still made live for peaks\n                    Without it, settings that differ from Settings › Recommended Setup are changed first",
     "--caption": "--caption TEXT      a caption under the screen with this text",
     "--caption-purpose": "--caption-purpose   a caption showing the session's purpose as it changes",
@@ -52,7 +60,8 @@ enum Help {
     "--stdin": "--stdin             start a session that reads requests from the standard input, one per line (help json)",
     "--hold": "--hold              keep other programs from changing the analyzer while the session lasts",
     "--purpose": "--purpose TEXT      what it's for, shown in the window with the name",
-    "--wait": "--wait S            while the analyzer is held, wait up to S seconds instead of failing (busy, held)",
+    "--wait": "--wait S            while the analyzer is held, wait up to S seconds, then fail (busy, held)\n"
+      + "                    Without it, fail at once while a program holds it, and wait while the person has it",
     "--show": "--show              open the app's window if it's closed, without taking the focus, and work through it",
     "--close-after": "--close-after       with --show, close the window when the session ends, if this session opened it",
     "--name": "--name NAME         who's asking, shown in the window (by default, the program that ran this)",
@@ -88,7 +97,7 @@ enum Help {
         "tinysa-screen record -s 20 --start 2.4G --stop 2.4835G -o wifi.gif",
       ]),
     Command(
-      name: "record-start", synopsis: "record-start --output FILE.gif [--id ID] [options]",
+      name: "record-start", synopsis: "record-start [--output FILE.gif] [--id ID] [options]",
       summary: "start recording until record-stop",
       about: "Starts a recording that runs until record-stop with its id, through the open app or in a session.",
       options: ["--output", "--id"] + gif + ["--no-reset", "--name", "--show", "--dry-run", "--json"],
@@ -101,16 +110,18 @@ enum Help {
     Command(
       name: "clear-peaks", synopsis: "clear-peaks --id ID [--json]",
       summary: "clear a recording's peaks and start holding them again",
-      about: "Clears a recording's held peaks now. In a session without --id, it clears all of the session's peaks.",
+      about:
+        "Clears a recording's held peaks now. In a session, a {\"command\":\"clear-peaks\"} request without an id "
+        + "clears all of the session's peaks (help json).",
       options: ["--id", "--dry-run", "--json"], examples: ["tinysa-screen clear-peaks --id run1"]),
     Command(
-      name: "capture", synopsis: "capture [--seconds N] --output FILE.gif [options]",
+      name: "capture", synopsis: "capture [--seconds N] [--output FILE.gif] [options]",
       summary: "save the last seconds the open app kept",
       about: "Saves the seconds the app's window keeps (Settings › Recording) as a GIF, either all of them or the last N.",
       options: ["--seconds", "--output"] + gif + ["--dry-run", "--json"],
       examples: ["tinysa-screen capture -s 15 -o last15.gif --json"]),
     Command(
-      name: "screenshot", synopsis: "screenshot --output FILE.png [--scale 1|2] [--no-peaks] [--json]",
+      name: "screenshot", synopsis: "screenshot [--output FILE.png] [--scale 1|2] [--no-peaks] [--json]",
       summary: "save the screen as it is now",
       about: "Saves the analyzer's screen as the commands before it left it, with the held peaks drawn over it.",
       options: ["--output", "--scale", "--no-peaks", "--no-reset", "--show", "--dry-run", "--json"],
@@ -123,7 +134,8 @@ enum Help {
       examples: ["tinysa-screen sweep --json", "tinysa-screen sweep --start 902M --stop 928M"]),
     Command(
       name: "peaks",
-      synopsis: "peaks [--seconds N] [--count N] [--above L | --until-above L [--timeout S]] [--start F --stop F] [--follow [--events]] [--json]",
+      synopsis: "peaks [--seconds N] [--count N] [--above L | --until-above L [--timeout S]] [--start F --stop F]"
+        + " [-o FILE.png [--scale 2]] [--follow [--events]] [--json]",
       summary: "the highest peaks of the live trace",
       about:
         "Shows the highest peaks held over N seconds (10 by default), read from the screen, with their frequencies "
@@ -132,8 +144,8 @@ enum Help {
         + "to check whether a band is quiet. --until-above waits for such a peak. --start and --stop keep the peaks "
         + "in that range without changing the span.",
       options: [
-        "--seconds", "--count", "--above", "--until-above", "--timeout", "--follow", "--events", "--peak-hold",
-        "--no-reset", "--show", "--dry-run", "--json",
+        "--seconds", "--count", "--above", "--until-above", "--timeout", "--peaks-range", "--peaks-output", "--scale",
+        "--follow", "--events", "--peak-hold", "--no-reset", "--show", "--dry-run", "--json",
       ],
       examples: [
         "tinysa-screen peaks -s 30 --json", "tinysa-screen peaks -s 10 --above -70 --json",
@@ -178,8 +190,8 @@ enum Help {
         + "goes to the command itself. The exit status is the command's.",
       options: ["--name", "--purpose", "--hold", "--wait", "--session-close-after"],
       examples: [
-        "tinysa-screen session --hold --name bench --purpose 'survey' -- ./survey.sh",
-        "tinysa-screen session --hold -- python3 record.py --sleds 2",
+        "tinysa-screen session --hold --name survey --purpose '915 MHz band' -- ./survey.sh",
+        "tinysa-screen session --hold -- python3 survey.py --steps 3",
       ]),
     Command(
       name: "purpose", synopsis: "purpose TEXT...",
@@ -187,7 +199,7 @@ enum Help {
       about:
         "In a session (session -- COMMAND), shows the text in the window with the session's name. A GIF's caption can "
         + "show it too.",
-      options: [], examples: ["tinysa-screen purpose 'step 2 of 9: sled 2 sending'"]),
+      options: [], examples: ["tinysa-screen purpose 'step 2 of 9: 915 MHz'"]),
     Command(
       name: "on-end", synopsis: "on-end [COMMAND...]",
       summary: "console commands to send when the session ends (in a session)",
@@ -217,7 +229,7 @@ enum Help {
       about:
         "In a session, notes the text and the moment in each of the session's running recordings. The reply of "
         + "record-stop lists them as marks, and the GIF's comment includes them.",
-      options: [], examples: ["tinysa-screen mark 'sled 2 sending at 30 dBm'"]),
+      options: [], examples: ["tinysa-screen mark 'transmitter on at 30 dBm'"]),
     Command(
       name: "wait", synopsis: "wait --picture [--timeout S]",
       summary: "wait until there's a picture of the screen",
@@ -236,14 +248,15 @@ enum Help {
     Command(
       name: "completions", synopsis: "completions zsh",
       summary: "completions for zsh",
-      about: "Prints a completion script for zsh. In ~/.zshrc: eval \"$(tinysa-screen completions zsh)\"",
-      options: [], examples: ["eval \"$(tinysa-screen completions zsh)\""]),
+      about: "Prints a completion script for zsh. In ~/.zshrc, eval it after compinit, as the examples do.",
+      options: [], examples: ["autoload -Uz compinit && compinit", "eval \"$(tinysa-screen completions zsh)\""]),
     Command(
       name: "status", synopsis: "status [--json]",
       summary: "what tinySA Screen sees, and who has the analyzer",
       about:
-        "Shows the analyzer, its last known span, the programs using it or waiting for it, what the person is doing, "
-        + "and the kept seconds.",
+        "Shows whether the app is open and what it shows, the kept seconds, the tinySAs on USB, and a feeding or "
+        + "borrowing program. With --json, also the analyzer, its last known span, the programs using it or waiting, "
+        + "and what the person is doing.",
       options: ["--json"], examples: ["tinysa-screen status --json"]),
     Command(
       name: "escape", synopsis: "escape [--json]",
@@ -261,19 +274,23 @@ enum Help {
       name: "version", synopsis: "version [--json]",
       summary: "the version, and what this copy can do",
       about:
-        "Shows the version and build, the protocol, the requests and events, the features, and the Python module's "
-        + "folder.",
+        "Shows the version and build, the app's when it's open, and the features. With --json, also the command "
+        + "line's own version (cli), the protocol, the requests and events, and the Python module's folder (python).",
       options: ["--json"], examples: ["tinysa-screen version --json"]),
     Command(
       name: "mcp", synopsis: "mcp [--read-only] [--allow-send] [--allow-hold] [--save-to DIR] [--print-config]",
       summary: "an MCP server for AI agents",
       about:
         "Serves the Model Context Protocol on the standard input and output, giving an AI agent tools that work "
-        + "through the app, which opens without the focus when needed. The person comes first. Add it to an agent "
-        + "with `claude mcp add tinysa-screen -- tinysa-screen mcp`, or with the config that --print-config prints. "
-        + "While Keep the tinySA to Myself is on, a change waits 30 s, then fails with held. Once the person quits the "
-        + "app, it isn't opened again. Tools and rules: docs/MCP.md.",
-      options: ["--read-only", "--allow-send", "--allow-hold", "--save-to", "--print-config"], examples: ["tinysa-screen mcp --print-config", "claude mcp add tinysa-screen -- tinysa-screen mcp --allow-hold"]),
+        + "through the app, which opens without the focus when needed. The person comes first. While Keep the tinySA "
+        + "to Myself is on, a change waits 30 s, then fails with held. Once the person quits the app, it isn't opened "
+        + "again. Add it to Claude Code or Codex with the first two examples, or to Claude Desktop with the JSON that "
+        + "--print-config prints. Steps for each app, the tools and the rules: docs/MCP.md.",
+      options: ["--read-only", "--allow-send", "--allow-hold", "--save-to", "--print-config"],
+      examples: [
+        "claude mcp add tinysa-screen -s user -- tinysa-screen mcp",
+        "codex mcp add tinysa-screen -- \"$(command -v tinysa-screen)\" mcp", "tinysa-screen mcp --print-config",
+      ]),
   ]
 
   /// The command-line docs for this version (main when built from source).
@@ -341,8 +358,8 @@ enum Help {
 
     A failure has "ok": false, a "code" (usage, unavailable, busy, held, keypad, refused, timeout, unanswered,
     unsupported, cancelled, failed), "retry": true when asking again later can work, and "field" when the request
-    was wrong. Requests with a ref that don't use the console (record-stop, capture, peaks, status) run alongside
-    it, and so does a screenshot's wait for the screen's labels once its picture is taken.
+    was wrong. Requests with a ref that don't use the console (record without a span, record-stop, capture, peaks,
+    status, version) run alongside it, as does a screenshot's wait for the screen's labels once its picture is taken.
     {"command":"end"}, or the end of the input, ends the session. session.closed says how ("ended", "app-quit"…),
     with the files it saved and the end commands it sent.
 

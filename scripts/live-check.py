@@ -3,10 +3,10 @@ itself (TINYSA_SCREEN_LIVE_CLI: no app, no window, no Dock icon) and opens the s
 (scripts/standin-analyzer.py) in place of USB (TINYSA_SCREEN_STANDIN_PORT: no other port is looked at). A program's
 work goes through the Python client, as it would through the app.
 
-It runs a program's work in the orders the bench runs it: the bench script's (the set-up as one job, the quiet
-bracket, a long recording and a GIF recording meanwhile) and the RFID recorder's at each GIF's start (picture live
-false, calc 2 off, a sweep the paused way, calc 2 maxh, status and menu 1, picture live true, clear-peaks,
-record-start), each followed by the live reads.
+It runs a program's work in two orders, each followed by the live reads. One is a set-up as one job, a hold with the
+live screen off, and a long recording with a GIF recording meanwhile. The other comes at each GIF's start: picture
+live false, calc 2 off, a sweep the paused way, calc 2 maxh, status and menu 1, picture live true, clear-peaks,
+record-start.
 
 It stops at once if the session doesn't connect to the stand-in, and stops reading at the first read that takes
 longer than it should (a job over 3 sweeps, or a step between reads over 1.5). It passes if:
@@ -18,7 +18,7 @@ longer than it should (a job over 3 sweeps, or a step between reads over 1.5). I
 - a pause on the analyzer's own screen is handed over to the paused way in under 8 s, sweeps still whole;
 - the session ends with the analyzer sweeping again and the live screen off, and nothing is left running.
 
-    python3 -I scripts/live-check.py [--reads 60]
+    swift build && python3 -I scripts/live-check.py [--reads 60]
 """
 from __future__ import annotations
 

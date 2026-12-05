@@ -149,8 +149,8 @@ struct SettingsView: View {
         Text("Peak hold")
       } footer: {
         Text(
-          "Peak hold (⌥⌘P) reads the live trace from the tinySA's screen after each sweep and doesn't change the "
-            + "tinySA's settings. Levels are as precise as the screen's pixels, 0.5 dB at 10 dB per division."
+          "Peak hold (⌥⌘P) reads the live trace from the tinySA's screen after each sweep. Levels are as precise as "
+            + "the screen's pixels, about 0.4 dB at 10 dB per division."
         )
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)

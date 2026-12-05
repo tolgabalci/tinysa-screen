@@ -21,7 +21,7 @@ network.
 | [Feeding](#feeding) | keep the analyzer in your program all the time, and still show its screen | writes pictures to `~/Library/Caches/tinySA Screen/` while the window is open, can type its clicks as taps, lends the analyzer to tinySA Screen for a span, and can follow its choice of markers |
 | [Asking](#asking) | a GIF of the screen, the last seconds the app kept, a screenshot, what the app sees | runs `tinysa-screen record …`, or sends a line of JSON to the app's control socket |
 | [Sessions](SESSIONS.md) | work with the analyzer through tinySA Screen for as long as you need it, the window open or closed: commands, sweeps, GIFs with peaks, a hold, events | runs `tinysa-screen send --stdin` (or Python's `Session`) and talks JSON lines |
-| [MCP](MCP.md) | let an AI agent see and use the analyzer, within limits you set | is registered with the agent's client: `claude mcp add tinysa-screen -- tinysa-screen mcp` |
+| [MCP](MCP.md) | let an AI agent see and use the analyzer, within limits you set | is registered with Claude Code, Claude Desktop, Codex or the ChatGPT desktop app: [the steps for each](MCP.md#adding-it) |
 
 Python helpers for sessions, borrowing, feeding and asking are in [integrations/python](../integrations/python):
 `tinysa_screen.py` (standard library only) and three examples that run as they are. The MCP server needs none: the
@@ -70,9 +70,13 @@ with borrow('sweep-logger.py'):
 ```
 
 ```bash
+if [ -e ~/.tinysa-busy ] && kill -0 "$(cut -d' ' -f1 ~/.tinysa-busy)" 2>/dev/null; then
+  echo "In use: $(cat ~/.tinysa-busy)" >&2   # another program's note, its process still running
+  exit 1
+fi
 echo "$$ my-script" > ~/.tinysa-busy   # tinySA Screen lets go within half a second
 sleep 2
-my-tinysa-tool /dev/cu.usbmodem4001     # whatever needs the analyzer
+my-tinysa-tool /dev/cu.usbmodem1101     # whatever needs the analyzer, on its port
 rm ~/.tinysa-busy                      # tinySA Screen takes it back
 ```
 
@@ -127,8 +131,8 @@ a span ([Lending](#lending-the-analyzer-to-tinysa-screen)). Your program:
    it (the file's modification time: the app and its GIFs take a picture's time from it). Otherwise it needn't make
    pictures at all: no one is looking. tinySA Screen looks for a new picture ten times a second and shows one as live
    for three times the usual interval between your pictures (at least 6 seconds); after that its note says "No new
-   picture since …". A picture of the analyzer's keypad stays live however old it gets: the analyzer doesn't sweep
-   while its keypad is open and draws nothing until a key is pressed, so no picture comes after it.
+   picture from Band Monitor since …". A picture of the analyzer's keypad stays live however old it gets: the analyzer
+   doesn't sweep while its keypad is open and draws nothing until a key is pressed, so no picture comes after it.
 3. Writes `"state": "stopped"` as it exits.
 
 **A picture of every sweep.** The analyzer's live screen gives one: let the analyzer sweep on its own and turn it on
@@ -142,7 +146,8 @@ slower: the analyzer reads its screen back for it, about 0.4 s, so with a half-s
 every 1.1 s, not every sweep.
 
 With the Python helpers, `LiveScreen` does the live screen's part and `integrations/python/example_feeder.py` feeds a
-picture of every sweep in about forty lines.
+picture of every sweep, passes the window's clicks on, lends the analyzer and follows the window's choice of markers,
+in about sixty lines.
 
 **Keep the analyzer's traces.** Don't send `resume` to start the analyzer sweeping again: it recomputes the sweep's
 frequencies, which marks the settings changed, and its next sweep starts every max hold over (a max hold trace loses
@@ -183,8 +188,9 @@ held half a second is a long press (a right-click in the window is one). Your pr
    `menu` (which closes an open menu first), pulls the menu from under them.
 6. Minds the keypad. While the analyzer's keypad is open (a number being typed, light keys over its whole screen) it
    doesn't sweep: `waitscan` then holds the analyzer's console, taps included, until someone closes the keypad on the
-   analyzer itself (or moves its jog wheel), and a command the sweep has to run (`sweep`, `menu`, `pause`, `data`)
-   gives up after 20 s with "Command timeout" and no prompt. `touch`, `release`, `status` and `capture` still answer.
+   analyzer itself (or moves its jog wheel). A command the sweep has to run (`sweep`, `menu`, `pause`, `data`) is
+   refused at once with "keypad active" from firmware v1.4-260 on. Older firmware gives up on it after 20 s with
+   "Command timeout" and no prompt. `touch`, `release`, `status` and `capture` still answer.
    So don't take the missing sweeps for a failure while a keypad is open: keep the live screen on and keep passing
    taps (the window's Escape cancels a number keypad with its erase key).
 
@@ -224,14 +230,15 @@ tinySA Screen waits up to 10 seconds for you to lend the analyzer, and gives it 
 keypad is open on the analyzer when it gets it, it says so and gives the analyzer back at once, as the analyzer refuses
 a span then. A feeder should lend: one that has never lent is noticed the first time it doesn't. For a minute tinySA
 Screen then says at once that it can't set a span, and its Peaks menu grays out tinySA Markers until you lend
-it the analyzer (for a span, after that minute); one that has lent before is only told to try again. In a test with a
-feeder sending a picture a sweep, its pictures showed the new span 9 to 12 seconds after Set Span on tinySA, and the
-window showed the analyzer itself for the few seconds tinySA Screen had it. With the Python helpers,
+it the analyzer (for a span, after that minute); one that has lent before is only told to try again. With a feeder
+sending a picture a sweep, its pictures show the new span about 10 seconds after Set Span on tinySA, and the window
+shows the analyzer itself for the few seconds tinySA Screen has it. With the Python helpers,
 `feeder.lend_requested()` names the program that asked, and `example_feeder.py` lends.
 
 ### The analyzer's markers
 
-The window shows its Peak hold or the analyzer's own markers, never both, and its Peaks menu says which. A
+The window shows its Peak hold or the analyzer's own markers, and its Peaks menu says which. Over USB, when markers
+are turned on at the analyzer, the window's peak labels can show with them for a fraction of a second. A
 feeder that places markers of its own can follow that choice. tinySA Screen writes it to `markers` in the folder, as the
 window opens and whenever it changes, replacing the file in one step:
 
@@ -273,6 +280,11 @@ keeps its connection instead, its requests, replies and events all on it
 or a feeding program's pictures, and the window's subtitle says who is recording. Requests, replies and the rest are in
 [COMMAND-LINE.md](COMMAND-LINE.md); in Python, `ask('record', seconds=30, output='/tmp/band.gif')`; in Swift, the
 package's `TinySAKit` library (`ControlClient`).
+
+On a connection of its own, the request has to come within 5 seconds of connecting, and its `output` must be an
+absolute path (`~` is taken as your home folder). `peaks` with `follow`, and `trace`, answer with several lines: an
+`ok` reply first, then their events, numbered by `seq`, and `peaks.ended` or `sweeps.ended` once their seconds or
+sweeps are over.
 
 ## Which program has the analyzer
 

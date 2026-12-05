@@ -17,7 +17,7 @@
       app.setActivationPolicy(.regular)
       Preferences.register()
       let device = AnalyzerRange.of(environment["TINYSA_SCREEN_SPAN_MODEL"] ?? "tinySA ULTRA+ ZS406")
-      // As with tinySA Monitor feeding the pictures (TINYSA_SCREEN_SPAN_NOTE): what Set does said by the buttons.
+      // As with a program feeding the pictures (TINYSA_SCREEN_SPAN_NOTE): what Set does said by the buttons.
       SpanPickerWindow.demoInFront = true
       SpanPickerWindow.show(
         over: nil, device: device, span: SweepRange(start: 902_000_000, stop: 928_000_000), cantSet: nil,

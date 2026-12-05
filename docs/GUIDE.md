@@ -37,23 +37,32 @@ tinySA itself: a click on the word STOP switches the line to center and span and
 picks it. Peak hold isn't drawn over a keypad or a menu that covers the graph.
 
 When no live picture can come, a note over the picture says why: no tinySA on USB, another program using it, or the
-analyzer lent to a program for a while. Quit tinySA Screen before you unplug the analyzer or hand it to another program
-by hand, since it switches the analyzer's live screen off as it quits.
+analyzer lent to a program for a while. A click on a note isn't sent to the tinySA. Quit tinySA Screen before you
+unplug the analyzer or hand it to another program by hand, since it switches the analyzer's live screen off as it
+quits.
+
+While a program works through tinySA Screen, the title bar names it and what it's doing. While it holds the tinySA,
+clicks on the picture, Esc, Band, Custom Span's Set, Reset, the Trace menus, Make Trace 1 Live, Waterfall and tinySA
+Markers are locked, and each says which program has the tinySA. **View › Take the tinySA Back…** ends its hold. While
+you record, a program whose session started after you pressed Record waits to change the tinySA, and the title bar
+says it's waiting for your recording. With a program feeding the pictures, clicks reach the tinySA only if that program
+passes them on.
 
 ### Menus and keys
 
 | Menu | Keys | What it does |
 | --- | --- | --- |
-| File › Save Screenshot | ⌘S | The analyzer's screen as a PNG, at its own size (twice that with the peak hold over it), named `tinySA <date> at <time>.png`, on the Desktop or in the folder the GIF editor last saved to |
+| File › Save Screenshot to Desktop (or the folder's name) | ⌘S | The analyzer's screen as a PNG, at its own size (twice that with the peak hold over it), named `tinySA <date> at <time>.png`, on the Desktop or in the folder the GIF editor last saved to. It plays the Mac's screenshot sound and flashes the picture |
 | File › Record GIF | ⌘R | Records the screen, starting 5 seconds before you pressed it, until you stop it (⌘R again); Stop opens the editor ([Recording GIFs](#recording-gifs)) |
 | File › Stop & Save Recording | ⌥⌘R | Stops and saves the GIF as it is, without the editor |
 | File › Stop & Copy Recording | ⌥⌘C | Stops and copies the GIF as it is, without the editor, to paste into a chat or an email |
 | File › Open Last Recording | ⌘O | The latest GIF, to watch (**Last recording** in the title bar) |
-| Edit › Copy Screenshot | ⌘C | The screenshot, to paste anywhere |
+| File › Close | ⌘W | Closes the window and quits tinySA Screen. While programs use the tinySA, it asks first |
+| Edit › Copy Screenshot | ⌘C | The screenshot, to paste anywhere, with the same sound and flash |
 | View › Actual Size, Double Size, Triple Size | ⌘1, ⌘2, ⌘3 | The window at one, two or three of the Mac's points per analyzer pixel |
 | View › Send Clicks to the tinySA | ⌘K | Clicks become taps on the tinySA (on by default) |
 | View › Back to the tinySA's Main Screen | Esc | Closes what's open on the analyzer's screen |
-| View › Take the tinySA Back… | | Asks the program working through tinySA Screen to let go of the analyzer, and a minute later can end its hold ([Working with other programs](../README.md#working-with-other-programs)) |
+| View › Take the tinySA Back… | | Asks the program working through tinySA Screen to let go of the analyzer. A minute later the item becomes **End &lt;name&gt;'s Hold…**, which ends it ([Working with other programs](../README.md#working-with-other-programs)) |
 | View › Keep the tinySA to Myself | | Programs' changes to the analyzer wait until you turn it off; what only looks at it goes on |
 | View › Pointer | ⌘L | A red dot follows the mouse over the picture ([Presenting](#presenting)) |
 | View › Pen | ⌘D | Draw on the picture; strokes fade after a few seconds |
@@ -67,9 +76,13 @@ by hand, since it switches the analyzer's live screen off as it quits.
 | View › Enter Full Screen | ⌃⌘F | The picture as large as the screen allows |
 | Window › Zoom (or a double-click on the title bar) | | The window fills the screen, the picture as large as it fits; again, back as it was |
 | Band › (a band) | | Sets the analyzer to sweep that band ([Bands](#bands)) |
+| Band › Back to … | | Returns to the span the analyzer had before the first band you chose |
 | Band › Custom Span… | | Any span, picked on a chart of the bands in the analyzer's range |
-| Band › Edit Band List… | | Your own bands, in your order, with lines between groups |
+| Band › Save Current Span as a Band… | | Asks for a name, then puts the span the tinySA sweeps now at the top of the Band menu |
+| Band › Edit Band List… | | Your own bands, in your order, with separators between groups |
 | Window › Float on Top | | Keeps the window above other apps' windows |
+| Help › tinySA Screen on GitHub | | The project's page |
+| Help › Working with Other Programs | | How programs share the tinySA with tinySA Screen |
 | tinySA Screen › Settings… | ⌘, | Recording, GIFs, the peak hold, the recommended setup, the band list, clicks and the pen |
 
 ## Peak hold
@@ -85,7 +98,8 @@ chooses how they show, and ⌥⌘P turns it on and off:
   a label's edge, and no arrow crosses another or runs behind a label. Labels stay put from one sweep to the next: one
   moves only to make room for a new peak, or to go back right above its own when there's room again. They keep off the
   held line where they can, and they're edged in orange so they're never mistaken for it (Settings › Peak hold › Label
-  color chooses another colour).
+  color chooses another colour). Peaks that would read alike, at the same MHz and dBm, get one label, with the time the
+  signal began.
 - **Box**: a box over the graph, which finds itself an empty spot: the hold's period, then each peak by its number, in
   the order they came in. On the screen each number sits right above its peak, as a label would:
 
@@ -103,7 +117,8 @@ chooses how they show, and ⌥⌘P turns it on and off:
   screen, just as on the analyzer itself, and Peak hold off. As many as Settings labels, up to the
   analyzer's eight. They hold their peaks on the analyzer's trace 3, set to Max Hold (TRACE › CALC › MAX HOLD on the
   tinySA), which tinySA Screen starts over every Peak hold time, so the peaks go all at once rather than each a period
-  after it came; Until Cleared keeps them until Clear Peaks. The analyzer's own Max Decay can't be set over USB. With
+  after it came; Until Cleared keeps them until Clear Peaks. Max Decay's decay time can be set only on the tinySA, so
+  this trace uses Max Hold. With
   trace 3 already on at the analyzer, or a program feeding the pictures, the markers follow the live trace instead and
   nothing is held. Choosing any of the others turns the analyzer's markers off again, so the two never show at once, and
   the menu always says which is on. Turn markers on at the analyzer while Peak hold shows, and Peak hold pauses from
@@ -118,12 +133,12 @@ chooses how they show, and ⌥⌘P turns it on and off:
 
 **Clear Peaks**, next to Peaks while the hold is on (⌥⌘⌫), starts it over.
 
-It's all done on the Mac, from the analyzer's screen after each sweep, so the analyzer's own traces, markers and
-settings stay as they are, and it works on a feeding program's pictures too. The frequencies and levels come from the
-screen's own labels (the span under the graph, the levels at its right), read with the Mac's text recognition. They're
-as fine as the screen's pixels: a column of the graph (58 kHz across 26 MHz) and a row (half a decibel at 10 dB a
-division). On a sweep that caught a reader's burst, the peak hold read 902.23 MHz and −23 dBm where the analyzer's own
-marker said 902.231 MHz and −23.2 dBm.
+It's all done on the Mac, from the analyzer's screen after each sweep. It needs Trace 1 live and the tinySA's markers
+off, and leaves the rest of the analyzer's settings as they are. It works on a feeding program's pictures too. The
+frequencies and levels come from the screen's own labels (the span under the graph, the levels at its right), read
+with the Mac's text recognition. They're as fine as the screen's pixels: a column of the graph (58 kHz across 26 MHz)
+and a row (about 0.4 dB at 10 dB a division). On a sweep that caught a reader's burst, the peak hold read 902.23 MHz
+and −23 dBm where the analyzer's own marker said 902.231 MHz and −23.2 dBm.
 
 A peak is a top that stands at least 6 dB above the valleys around it and above the trace's noise. Each keeps its
 number while it's held, the way an analyzer's markers stay on their peaks: a higher one coming along doesn't renumber
@@ -140,9 +155,11 @@ the others, and a new peak takes the lowest number free. The analyzer's menus an
 - **Another span** (a band chosen) starts the hold over. A menu opened over the labels for a while doesn't lose what
   was held.
 
-Settings also chooses how many peaks to label (up to 20; past ten, the box lists them in two columns), and whether
-the peaks' times are on a 24-hour clock (17:05:32). Screenshots show the peak hold while it's on, at twice the
-screen's size so it can be read, and GIFs show it where it was on while recording. `tinysa-screen peaks` gives the same
+Settings also chooses how many peaks to label (5 unless you change it, up to 20; past ten, the box lists them in two
+columns), and whether the peaks' times are on a 24-hour clock (17:05:32). Screenshots show the peak hold while it's
+on, at twice the screen's size so it can be read (Settings › Peak hold › Include in screenshots turns that off), and
+GIFs show it where it was on while recording. With the list shown, a window near the screen's right edge moves left so
+the list fits. `tinysa-screen peaks` gives the same
 peaks to scripts ([The command line](../README.md#the-command-line)).
 
 ## Replay
@@ -155,8 +172,8 @@ numbers, whichever they were), and at the bottom, where "Live" comes as it ends,
 the live screen it is. It never plays faster than 20×, and where the Mac can't show the pictures that fast it plays them
 as fast as it can, leaving none out. As it reaches the end of what was kept it goes on through the pictures that came while
 it played, so it catches up with the live screen without missing any, and the window is live again. ⌫ again, Esc or a
-click on the picture stops it there and goes back to the live screen. Nothing is saved: Record and Stop & Save make a
-GIF of the same minute.
+click on the picture stops it there and goes back to the live screen. Nothing is saved. To keep what it showed, press
+Record, then Stop, and drag the GIF's start back in the editor.
 
 ## Recording GIFs
 
@@ -175,7 +192,8 @@ yellow handles:
   steps, and double-click a handle to take it all the way to the recording's start or end.
 - **Play** (Space, or a click on the picture) plays the GIF in a loop, as it will play.
 - **The keys are QuickTime Player's**: ← and → move the playhead a frame (⇧ for a second), ⌥← and ⌥→ go to the GIF's
-  start and end, I and O set the In and Out points (the GIF's start and end) at the playhead, and ⌘Z undoes. The top
+  start and end, ↑ or Home and ↓ or End go to them too, I and O set the In and Out points (the GIF's start and end) at
+  the playhead, and ⌘Z undoes. The top
   of the editor says so, and how far before Record the recording goes: 5 minutes unless you change it in Settings ›
   Recording, or less when the app hadn't been open that long.
 - **The estimated GIF size**, at the top right above the GIF's choices, in large type: green under 2 MB, orange to
@@ -203,7 +221,8 @@ yellow handles:
   tall window they go under the picture, in three columns or two, spread evenly and centered under it, so the picture
   can take the window's width.
 - **Copy** (⌘C) puts the GIF on the clipboard to paste into a chat or an email; **Save** (Return) writes it, as `tinySA
-  <date> at <time>.gif`, to the folder in **Save to**; **Cancel** (Esc) asks before it throws the recording away.
+  <date> at <time>.gif`, to the folder in **Save to** (⌘S does too); **Cancel** (Esc) asks before it throws the
+  recording away.
 - Your choices are kept for the next GIF once you save or copy one: the next editor starts with them, all but the trim,
   and Stop & Save uses them. Cancel keeps none of the changes made.
 
@@ -227,7 +246,8 @@ What's in a GIF:
   dithering and no blur: a tinySA's screen has fewer colours than a GIF can hold.
 - **A strip under the screen**: on the right the day, date and time ("SAT, Nov 28, 2026   10:15:32 PM", as your Mac's
   language writes them); on the left a bar that fills as the GIF plays, with "0:10 / 2:30" in it. Through a second when
-  no picture came from the analyzer, the times tick on in pink. Through the pause at the end, "END OF RECORDING" in red.
+  no picture came from the analyzer, the times tick on in pink. Through a pause at the end of 2 seconds or more, and on
+  the last frame of a GIF that plays once, "END OF RECORDING" in red.
   A GIF that plays faster than it happened says how much, "20×", left of the date; with nothing under the screen, in
   the graph's top right corner, clear of the analyzer's level labels.
 - **Small files**: only the rows of the screen that changed are stored, and a screen that keeps still costs nothing. A
@@ -236,9 +256,12 @@ What's in a GIF:
 - **Safe to post**: every image in the file is as wide as the GIF and has no transparent pixels, so forums that shrink
   GIFs frame by frame (groups.io does) still show the screen properly.
 
-**Settings › Recording** (⌘,) sets how much is kept in memory (15 seconds to 10 minutes, or nothing; 5 minutes unless
-you change it), how far before Record a GIF starts, and how long a recording runs at most after Record (1 to 10
-minutes; 5 unless you change it), so a GIF can be up to 20 minutes long.
+**Settings › Recording** (⌘,) sets **Instant replay memory**, how much is kept (15 seconds to 10 minutes, or nothing;
+5 minutes unless you change it), how far before Record a GIF starts, and how long a recording runs at most after
+Record (1 to 10 minutes; 5 unless you change it), so a GIF can be up to 20 minutes long.
+
+**Settings › GIFs** has the strip's labels, Speed, Resolution, Loop and Pause at the end. Stop & Save and Stop & Copy
+use them, and the editor starts with them.
 
 ### Where files go
 
@@ -250,7 +273,7 @@ save a GIF in is kept, so the next editor starts with it, and Stop & Save and �
 - While the folder can't be found (on a drive that's unplugged, say) or can't be written to, the file goes to the
   Desktop and the window says so. A recording is never lost for want of its folder.
 - Files are named after when they start and never replace each other: a second file from the same second gets " (2)".
-- The command line writes where its `--output` says.
+- The command line writes where its `--output` says. Without it, the file goes to this folder too.
 
 ## The waterfall
 
@@ -294,7 +317,9 @@ narrowest (Actual Size) Peaks. Each button's tooltip starts with its keys and th
 the title bar show their keys at the right, as the menu bar does.
 
 **Reset** in the title bar (⌃⌘R, also first in each Trace menu and in View) sets the tinySA up as recommended,
-changing only what differs, and says what it changed. Settings › **Recommended Setup** chooses what it sets:
+changing only what differs, and says what it changed. It starts the peak hold over too. With a program feeding the
+pictures, Reset, the Trace menus and Waterfall don't work, and the window says to set the traces in that program.
+Settings › **Recommended Setup** chooses what it sets:
 
 | Setting | Recommended | On the tinySA |
 | --- | --- | --- |
@@ -307,9 +332,9 @@ changing only what differs, and says what it changed. Settings › **Recommended
 | Sweeping | Not paused, TRIGGER on AUTO | PAUSE; TRIGGER |
 | Mode | Spectrum analyzer, not signal generator | MODE |
 | Levels | dBm | LEVEL › UNIT |
-| Zero span | Off: the last span tinySA Screen saw, or 0–800 MHz | FREQUENCY |
-| Multi band | Off: one span, the last one tinySA Screen saw. MEASURE › HARMONIC turns MULTI BAND on and MEASURE › OFF leaves it on | FREQUENCY › MULTI BAND |
-| Ref level | Auto (set by hand, it can leave the trace above or below the graph) | LEVEL › REF LEVEL › AUTO |
+| Zero Span | Off: the last span tinySA Screen saw, or 0–800 MHz | FREQUENCY |
+| Multi Band | Off: one span, the last one tinySA Screen saw. MEASURE › HARMONIC turns MULTI BAND on and MEASURE › OFF leaves it on | FREQUENCY › MULTI BAND |
+| Ref Level | Auto (set by hand, it can leave the trace above or below the graph) | LEVEL › REF LEVEL › AUTO |
 | Attenuation | Manual, 0 dB if it was on AUTO. On AUTO a strong signal lifts the noise and the whole trace until it goes | LEVEL › ATTENUATE › MANUAL |
 
 **Ref level hold**, under Ref Level: Auto, keeps the graph from moving up and down with every strong signal. On AUTO
@@ -319,7 +344,8 @@ waterfall's colours, each time. When AUTO raises it, tinySA Screen sets that sam
 and does AUTO's job meanwhile: another division up for a stronger signal, and AUTO back on once nothing strong has come
 for the hold's time and no recording is running. A rise still shows at once, and a recording never shows the graph drop
 back. By default the hold lasts as long as Instant replay memory keeps (5 minutes while that's off), so a replay never
-shows it drop back after a rise either. While it holds, the reference level on the tinySA's own screen is green
+shows it drop back after a rise either, and 1, 2, 5 or 10 minutes can be chosen instead. It works with the tinySA on
+USB, not with a feeding program's pictures. While it holds, the reference level on the tinySA's own screen is green
 and REF LEVEL is on MANUAL. tinySA Screen puts AUTO back on before it quits or lends the tinySA to another program, and
 leaves the reference level alone when you change it on the tinySA or a program sets it. **Off** leaves AUTO to the
 tinySA.
@@ -361,9 +387,12 @@ they do here:
 - A frozen Trace 2, 3 or 4 can't be told (Reset unfreezes Trace 1 every time), nor TRACE › NORMALIZE. Nor can a
   frozen Trace 1 when nothing else on the graph moves (the waterfall off and the other traces off), while a sweep
   takes over a second (its progress line drawn under the graph), or with the app closed (the command line alone).
+  While a program's session is open, a frozen Trace 1 is noticed only after the session ends.
 - DISPLAY › BIG NUMBER shrinks the graph as the waterfall does, so tinySA Screen takes it for the waterfall (the
-  Waterfall button turns it off as it presses through the sizes). If the picture still looks wrong, the tinySA's own
-PRESET › LOAD DEFAULTS sets everything back (it replaces its startup preset too).
+  Waterfall button turns it off as it presses through the sizes).
+
+If the picture still looks wrong, the tinySA's own PRESET › LOAD DEFAULTS sets everything back (it replaces its
+startup preset too).
 
 Programs get the same setup: a screenshot, a recording, peaks or levels from the command line or MCP first sets up
 what differs, unless they say `--no-reset` (MCP: `"reset": false`). A program's session that changes the analyzer's
@@ -394,16 +423,17 @@ The bar along the top is the analyzer's whole range, and its white box is the pa
 along, or click elsewhere on the bar. Pinch or scroll on the chart to zoom in and out, and drag outside the yellow span
 to move along. ← and → move a line along the chart (⇧ faster, ⌥ finer), and I and O set the start and stop at it, as in
 the GIF editor. Buttons show a stretch of the range at once, chips hide or show each kind of band, and the region switch
-shows the Americas' bands, Europe's, or both. **Set Span on tinySA** sweeps the span; **Save as Band** adds it to the
-Band menu under a name, and the picker stays open for the next one (Cancel becomes Close). The chart covers what your
-analyzer reaches, by its model: a tinySA Ultra+ goes further than a tinySA.
+shows the Americas' bands, Europe's, or both. **Set Span on tinySA** (Return) sweeps the span; **Save as Band** adds it
+to the Band menu under a name, and the picker stays open for the next one (**Cancel**, or Esc, becomes **Close**).
+The chart covers what your analyzer reaches, by its model: a tinySA Ultra+ goes further than a tinySA.
 
 ![Custom Span: the chart from 800 MHz to 1 GHz, the span 902–928 MHz between yellow handles, and the 915 MHz ISM band pointed at, with what uses it](images/custom-span.png)
 
 **Edit Band List** is the Band menu laid out to change: rename a band, type its frequencies or pick them on the chart,
-add bands and lines between groups, drag them into order, remove them, or go back to the built-in bands. A band just
-added has its name selected, ready to type over. **Save Current
-Span as a Band** puts the span the analyzer sweeps now at the top of the list.
+add bands and separators between groups (**Add Band**, **Add Separator**), drag them into order or move them with ↑
+and ↓, remove them (**Remove**, or Delete), or go back to the built-in bands (**Reset to Built-in Bands…**). A band
+just added has its name selected, ready to type over. **Band › Save Current Span as a Band…** asks for a name, then
+puts the span the analyzer sweeps now at the top of the list.
 
 ![Edit Band List: the built-in bands in four groups, each with its start and stop, the 915 MHz band selected](images/band-list.png)
 

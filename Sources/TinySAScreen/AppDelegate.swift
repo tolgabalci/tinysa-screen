@@ -3309,7 +3309,7 @@ final class LinkButton: NSButton {
       return (frames, together, which)
     }
 
-    /// 1.6.0's parts with a program feeding the pictures (tinySA Monitor on the bench), in debug builds only: with
+    /// 1.6.0's parts with a program feeding the pictures, in debug builds only: with
     /// TINYSA_SCREEN_LIVE_FED_CHECK set to a folder, once the feeder's pictures come the app opens the span picker as a
     /// user would, sets a span with it (borrowing the analyzer from the feeder), sees it on the feeder's next
     /// pictures, sets the span back, and with TINYSA_SCREEN_LIVE_FED_MARKERS set goes through the Peaks menu's two

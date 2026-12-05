@@ -4,19 +4,24 @@
 next to your script, or add this folder to `PYTHONPATH`. It also comes with the app, the same version as it:
 `tinysa-screen version --json` says where (`"python"`).
 
-- `Session(name, purpose=, hold=, show=, wait=)`: a session ([docs/SESSIONS.md](../../docs/SESSIONS.md)), the way to
-  work with the analyzer through tinySA Screen, with its window open or closed:
+- `Session(name, purpose=, hold=, show=, close_after=, wait=, cli=)`: a session
+  ([docs/SESSIONS.md](../../docs/SESSIONS.md)), the way to work with the analyzer through tinySA Screen, with its
+  window open or closed:
   - `send(*commands)`: console commands, and their replies. `values(*settings)` reads settings back.
-  - `sweeps(count)`: each sweep's levels, with its times.
+  - `sweeps(count)`: each sweep's levels, with its times. `sweep(start, stop)` reads the span, or sets it.
   - `record_start` and `record_stop` (or `record_stop_later`, its GIF made beside the work that follows), `record`,
-    `screenshot`, `peaks`, `follow`.
-  - `take_hold` and `let_go`, `on_end`, `set_purpose`, `mark`, `picture`, `escape`, `status`.
+    `capture`, `screenshot`, `peaks`, `follow` and `unfollow`, `clear_peaks`.
+  - `take_hold` and `let_go`, `on_end`, `set_purpose`, `mark`, `picture`, `escape`, `status`, `version`.
+  - `request(command, ...)`: any request, and its reply. `submit` sends one and gives its reply to come, a `Future`.
   - Failures are exceptions named by their code (`Busy`, `Held`, `Keypad`, `Refused`…; `retry` says whether to try
-    again). Events go to handlers (`on('hold.wanted', …)`) or a queue (`events()`).
+    again). A request made after the session has ended, or still waiting as it ends, raises `Closed`. Events go to
+    handlers (`on('hold.wanted', …)`) or a queue (`events()`).
   - `Session(stand_in=True)` answers in-process like an analyzer on firmware v1.4-333 would, for your program's tests
     with neither the app nor an analyzer (`StandIn`: set `replies[command]` to answer as given, and `emit(event)` to
-    send one; `keypad`, `go()` and `come_back()`, `peaks`). Its parts named with an underscore are its own, and change
-    between versions: don't override or call them.
+    send one; `keypad`, `go()` and `come_back()`, `peaks`, `data()`, `sent`). Its parts named with an underscore are
+    its own, and change between versions: don't override or call them.
+  - `cli=`, or `$TINYSA_SCREEN_CLI`, names the `tinysa-screen` it runs. Without either, it's the one on the `PATH`, or
+    the app's.
 
 - `borrow(name)`: use the tinySA for a `with` block while tinySA Screen is open.
 - `Feeder(name)`: keep the tinySA in your program and show its screen in tinySA Screen's window; with `taps=True` the

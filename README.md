@@ -16,8 +16,7 @@ click, and it makes animated GIFs of the screen.
 
 ![The recording editor: the GIF's start handle dragged from just before Record back a full minute, then played from there as an RFID reader starts up](docs/images/editor-drag.gif)
 
-Saw something and pressed Record too late? No problem. Drag the start of the recording back to before you pressed
-Record.
+Saw something and pressed Record too late? Drag the start of the recording back to before you pressed Record.
 
 On the go and need to monitor a spectrum range? Have your AI agent do it for you with tinySA Screen's
 [MCP server](#the-mcp-server).
@@ -91,8 +90,8 @@ Each button's tooltip starts with its keys, and the menus in the title bar show 
 
 ## Peaks
 
-**Peaks** in the title bar holds the highest level at each frequency and points out the highest peaks. Choose how
-they show:
+**Peaks** in the title bar holds the highest level at each frequency and points out the highest peaks. It's on from
+the start, as labels. Choose how they show:
 
 - **Labels**: the time, frequency and level above each peak
 - **Box**: each peak numbered, with its readings in a box over the graph
@@ -127,9 +126,9 @@ where you can:
 Hold ⌥ and **Stop** becomes **Stop & Save**, which saves the GIF without the editor. ⌥⌘C stops and copies the GIF
 without the editor.
 
-![A GIF made by tinySA Screen: 12 seconds of an RFID reader at 902–928 MHz, the peaks labeled as they came in, the date and time under the screen](docs/images/gif-915mhz-inventory.gif)
+![A GIF made by tinySA Screen: 11 seconds of an RFID reader at 902–928 MHz, the peaks labeled as they came in, the date and time under the screen](docs/images/gif-915mhz-inventory.gif)
 
-Every frame is the tinySA's screen exactly, with the date and time underneath. These 12 seconds take under 1 MB.
+Every frame is the tinySA's screen exactly, with the date and time underneath. These 11 seconds take under 1 MB.
 
 ## Bands
 
@@ -156,27 +155,30 @@ Otherwise, link it once:
 ln -s "/Applications/tinySA Screen.app/Contents/MacOS/tinysa-screen" /usr/local/bin/tinysa-screen
 ```
 
-```bash
-tinysa-screen record --seconds 30 --output band.gif     # record 30 seconds from now (as long as you like)
-tinysa-screen record -s 600 --speed 20 -o hour.gif      # ten minutes that play in 30 seconds, "20×" on them
-tinysa-screen capture --seconds 15 --output last.gif    # the last 15 seconds the open app kept
-tinysa-screen screenshot --output screen.png
-tinysa-screen record -s 20 --start 2.4G --stop 2.4835G -o wifi.gif   # a given band, then the span put back
-tinysa-screen sweep --start 902M --stop 928M            # set the span (sweep alone reads it)
-tinysa-screen peaks --seconds 30 --json                 # the highest peaks over 30 seconds, read from the screen
-tinysa-screen peaks --until-above -50 --timeout 60      # wait for a signal
-tinysa-screen trace --sweeps 100 --csv > sweeps.csv     # each sweep's levels, as it's drawn
-tinysa-screen send 'marker 1 off' sweeptime             # the tinySA's console commands
-tinysa-screen session --hold -- ./survey.sh             # a script working through tinySA Screen, holding the tinySA
-tinysa-screen status --json                             # what it sees, for programs
-```
+For a build of your own, link it from `~/Applications` instead.
+
+| Command | What it does |
+| --- | --- |
+| `tinysa-screen record --seconds 30 --output band.gif` | Records the next 30 seconds. Any length works. |
+| `tinysa-screen record -s 600 --speed 20 -o ten-minutes.gif` | Ten minutes that play in 30 seconds, with "20×" on them |
+| `tinysa-screen capture --seconds 15 --output last.gif` | The last 15 seconds the open app kept |
+| `tinysa-screen screenshot --output screen.png` | A screenshot |
+| `tinysa-screen record -s 20 --start 2.4G --stop 2.4835G -o wifi.gif` | A given band, then the span put back |
+| `tinysa-screen sweep --start 902M --stop 928M` | Sets the span (`sweep` alone reads it) |
+| `tinysa-screen peaks --seconds 30 --json` | The highest peaks over 30 seconds, read from the screen |
+| `tinysa-screen peaks --until-above -50 --timeout 60` | Waits for a signal |
+| `tinysa-screen trace --sweeps 100 --csv > sweeps.csv` | Each sweep's levels, as it's drawn |
+| `tinysa-screen send 'marker 1 off' sweeptime` | The tinySA's console commands |
+| `tinysa-screen session --hold -- ./survey.sh` | A script working through tinySA Screen, holding the tinySA |
+| `tinysa-screen status --json` | What it sees, for programs |
 
 With the app open, the app does the work and its window shows who's recording. Without the app, the command connects to
 the tinySA directly and shares it the same way. Results come back as a line of text, or as JSON with `--json`. A
 failure names its kind (`tinysa-screen: [busy] …`), and exit status 3 means try again later.
 `tinysa-screen help COMMAND` shows each command's options and examples.
 
-GIFs from the command line have the date, the time, the progress bar and the peaks, as the window shows them.
+GIFs from the command line have the date, the time, the elapsed time, the progress bar, the speed and the peaks,
+labeled in the window's colors.
 `--no-date`, `--no-time`, `--no-elapsed`, `--no-progress`, `--no-speed-label` and `--no-peaks` turn each off, and
 `--no-strip` the whole strip. Peaks build up over the whole recording unless `--peak-hold S` sets how long each one
 stays. [docs/COMMAND-LINE.md](docs/COMMAND-LINE.md) has every command and option, and the socket the app answers on,
@@ -258,8 +260,8 @@ same file, so they have it too. `codex mcp list` lists it, and `codex mcp remove
 4. Under **Arguments**, enter `mcp`. Click **Add argument** for each option, such as `--read-only`.
 5. Click **Save**, then the restart button beside **Servers**.
 
-Its tools work in Codex and Work chats. In plain Chat they didn't show up, and ChatGPT on the web doesn't read this
-local setup. The Codex command line and IDE extension read the same list, so they have it too.
+Its tools work in Codex and Work chats, not in plain Chat, and ChatGPT on the web doesn't read this local setup. The
+Codex command line and IDE extension read the same list, so they have it too.
 
 </details>
 
@@ -312,6 +314,8 @@ The last two need `--allow-send` and `--allow-hold`.
 - **View › Keep the tinySA to Myself** makes the agent wait. A change it asks for waits up to 30 seconds, then fails,
   and the agent can try again later.
 - **View › Take the tinySA Back…** ends the agent's hold.
+- While you record, an agent that started after you pressed Record waits to change the tinySA, and the window says
+  so.
 - Quit tinySA Screen and the agent can't open it again until you do.
 
 The server's tools are `status`, `screenshot`, `get_span`, `set_span`, `peaks`, `read_sweeps`, `record`,
@@ -322,8 +326,12 @@ The server's tools are `status`, `screenshot`, `get_span`, `set_span`, `peaks`, 
 
 Only one program at a time can use the tinySA's USB port. tinySA Screen shares it:
 
-- **Borrowing.** A script that needs the tinySA for a while writes its process ID and name to `~/.tinysa-busy`.
-  tinySA Screen lets go within about half a second and takes it back when the file is gone.
+- **Working through tinySA Screen.** This is where to start. A program uses the tinySA through tinySA Screen, with
+  the window open or closed, and the title bar names the program and what it's doing. While it holds the tinySA,
+  clicks on the picture and the controls that change the tinySA are locked, and **View › Take the tinySA Back…** ends
+  its hold.
+- **Borrowing.** A script that needs the USB port itself for a while writes its process ID and name to
+  `~/.tinysa-busy`. tinySA Screen lets go within about half a second and takes it back when the file is gone.
 
   ```bash
   echo "$$ my-script" > ~/.tinysa-busy   # tinySA Screen lets go of the tinySA
@@ -334,8 +342,8 @@ Only one program at a time can use the tinySA's USB port. tinySA Screen shares i
   ![tinySA Screen while a script has borrowed the tinySA](docs/images/window-lent.jpg)
 
 - **Feeding.** A program that keeps the tinySA all day, such as a logger, can show its screen in the window instead.
-- **Working through tinySA Screen.** A program can use the tinySA through tinySA Screen, with the window open or
-  closed, and the window shows what it's doing.
+
+Closing the window quits tinySA Screen. While programs use the tinySA, it asks first.
 
 [docs/SESSIONS.md](docs/SESSIONS.md) and [docs/INTEGRATION.md](docs/INTEGRATION.md) have the details, and
 [integrations/python](integrations/python) has Python helpers.
@@ -356,7 +364,7 @@ screen as it draws it. [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) covers the f
 | The peaks went off, and Trace 1 shows a warning | Trace 1 isn't live. Click **Make Trace 1 Live**, or choose Peaks again. |
 | The picture stands still | The tinySA is paused, waiting for a trigger, or in signal generator mode. **Reset** in the title bar sets it sweeping again. |
 | The whole graph jumps up and down with strong signals | The tinySA's AUTO reference level and AUTO attenuation move it. Settings › Recommended Setup has **Ref level hold**, on by default, which keeps the level where AUTO raised it, and **Attenuation: Manual**, which **Reset** sets. |
-| The peaks all went at once | The hold starts over when the span changes, on Clear Peaks, or when the hold time changes. The app's log says why: `/usr/bin/log show --predicate 'subsystem == "io.github.tolgabalci.tinysa-screen"' --last 1h`. Type the full path, because zsh has a `log` command of its own. |
+| The peaks all went at once | The hold starts over when the span changes, on Clear Peaks or Reset, when Peak hold is turned off and on, or when the hold time changes. The app's log says why: `/usr/bin/log show --predicate 'subsystem == "io.github.tolgabalci.tinysa-screen"' --last 1h`. Type the full path, because zsh has a `log` command of its own. |
 
 ### Updating the firmware
 

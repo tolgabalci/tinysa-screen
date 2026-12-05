@@ -7,19 +7,50 @@ the window comes first, as with any program. The server never opens the analyzer
 
 ## Adding it
 
-The [README](../README.md#the-mcp-server) has the steps for Claude Code, Claude Desktop, Codex, the ChatGPT desktop
-app, and apps like Cursor and VS Code. From the command line:
+Where an AI app asks for the command, give it the full path that `command -v tinysa-screen` prints. Claude Code and
+Codex can also add it themselves when asked. Apps like Cursor and VS Code take the same command, with the argument
+`mcp`. The [README](../README.md#the-mcp-server) has the same steps.
+
+### Claude Code
 
 ```bash
 claude mcp add tinysa-screen -s user -- tinysa-screen mcp
+```
+
+`-s user` adds it for all projects, not only the folder it's run in.
+
+### Claude Desktop
+
+```bash
+tinysa-screen mcp --print-config
+```
+
+That prints the entry as JSON, with the full path and any options given after `mcp`. Add it under `mcpServers` in
+`~/Library/Application Support/Claude/claude_desktop_config.json`, then quit and reopen Claude Desktop.
+
+### Codex
+
+```bash
 codex mcp add tinysa-screen -- "$(command -v tinysa-screen)" mcp
 ```
 
-Codex, its IDE extension and the ChatGPT desktop app share one list of MCP servers, in `~/.codex/config.toml`. In the
-ChatGPT app, its tools work in Codex and Work chats. Claude Code and Codex can also add it themselves when asked.
+That puts it in `~/.codex/config.toml`, with the full path. Codex's IDE extension and the ChatGPT desktop app read the
+same file, so they have it too.
 
-`tinysa-screen mcp --print-config` prints the same as JSON, for a client that's set up with a file. What the agent may
-do is the person's choice, made when adding it:
+### ChatGPT desktop app
+
+1. Open **Settings › Plugins**, choose **MCPs**, then **Add › Add MCP server**.
+2. For **Name**, enter `tinysa-screen`. For **Type**, choose **STDIO**.
+3. For **Command to launch**, enter the full path that `command -v tinysa-screen` prints.
+4. Under **Arguments**, enter `mcp`. Click **Add argument** for each option, such as `--read-only`.
+5. Click **Save**, then the restart button beside **Servers**.
+
+Its tools work in Codex and Work chats, not in plain Chat. The Codex command line and IDE extension read the same
+list, so they have it too.
+
+### What the agent may do
+
+The person chooses when adding the server, with options after `mcp`:
 
 | Option | What it allows |
 | --- | --- |
@@ -34,7 +65,7 @@ do is the person's choice, made when adding it:
 | Tool | What it does | What it gives back |
 | --- | --- | --- |
 | `status` | what tinySA Screen sees: its window open or not, its version and build, the analyzer, the span as last known, who holds the analyzer, programs waiting, the person keeping it or recording | the status, and a line of text |
-| `screenshot` `{peaks?, scale?, reset?}` | the screen now as a PNG, tinySA Screen's held peaks labeled on it unless `peaks` is false (a running recording's, else the window's, so older than the call too); twice the screen's size unless `scale` is 1 | the image, its `file`, `t0`, `source`, `span` |
+| `screenshot` `{peaks?, scale?, reset?}` | the screen now as a PNG, tinySA Screen's held peaks labeled on it unless `peaks` is false (a running recording's, else the window's, else the screen's own peaks now, so they can be older than the call); twice the screen's size unless `scale` is 1 | the image, its `file`, `t0`, `source`, `span` |
 | `get_span` | the span the analyzer sweeps | `start` and `stop` in hertz, `points`, `source` |
 | `set_span` `{start, stop}` | sets the span | `sweep` (after) and `previousSweep` |
 | `peaks` `{seconds?, count?, above_dbm?, image?, reset?}` | the highest peaks held over some seconds (10 unless told, up to 600), from the call's start only | `peaks` (frequency, level), `resolution`, `sweep`, `from`, `unread`, `labels`; with `image`, a PNG of the screen with those peaks labeled, held over the same seconds, and its `file` |
@@ -47,7 +78,7 @@ do is the person's choice, made when adding it:
 | `mark` `{text}` | notes the moment in the session's recordings running now | |
 | `escape` | closes a keypad, a menu, the SD card's file browser or the keyboard for a name on the analyzer (a keypad makes it refuse commands) | `note` |
 | `read_sweeps` `{sweeps?, levels?, reset?}` | 1 to 20 sweeps' levels (`data 2`, the live trace), read between the analyzer's sweeps | `start`, `stop`, `points`, `sweeps` (each `n`, `t0`, `t1`, `max`, its own `peaks`, and `levels` if asked), `missed` |
-| `send` `{commands, wait_seconds?}` | 1 to 50 console commands in order, stopping at one the analyzer refuses (with `--allow-send`) | `replies` (each `command`, `reply`, `t0`, `t1`, and `values` for `data` and `frequencies`), `stopped` |
+| `send` `{commands, wait_seconds?}` | 1 to 50 console commands in order, stopping at one the analyzer refuses (with `--allow-send`) | `replies` (each `command`, `reply`, `t0`, `t1`, `value` for a setting read back, and `values` for `data` and `frequencies`), `stopped` |
 | `hold` `{hold, wait_seconds?}` | holds the analyzer, or lets go (with `--allow-hold`) | `holding`, `holder`; when it couldn't, `waiting_for` |
 
 `peaks` says where its numbers came from. `from: data` means a program read each sweep's levels meanwhile (`data 2`, as
@@ -69,7 +100,13 @@ while after it's gone, so it can show one from before the call.
 `ext_gain`, `sweeptime`, `marker`, `trace`, `vbat`, `status`, `waitscan`, `pause`, `calc`, `lna`, `spur`, `avg`, and
 `leveloffset` and `correction` only to read them. It doesn't pass on `touch`, `release` or `menu`, which reach any
 button on the analyzer's own screen, its settings and self-test included (`escape` covers what's needed). Nor does it
-pass on anything that saves, tests or erases, or `resume` (tinySA Screen restarts a paused analyzer itself).
+pass on anything that saves, tests or erases, or `resume` (tinySA Screen restarts a paused analyzer when the session
+ends). So `pause`, or a `waitscan` in the same call as a setting, leaves the analyzer paused for the rest of the
+session.
+
+A call with any command off the list is refused, and nothing is sent. Once the analyzer has answered a command, a stop
+isn't a tool error. The result's `stopped` gives the `command`, its `code` and the `error`. A setting read back with
+the command alone (`rbw`, `sweeptime`) also gives its `value`.
 
 `screenshot`, `peaks`, `record`, `record_start` and `read_sweeps` set the tinySA up as recommended first, with
 `--read-only` too, only what differs (Settings › Recommended Setup in the app: Trace 2 in Max Decay, Traces 3 and 4 off, the small waterfall, no
@@ -91,25 +128,28 @@ status as JSON.
 
 - To tinySA Screen the server is one more program: the window names the agent while it works.
 - **Keep the tinySA to Myself:** a tool that would change the analyzer waits up to 30 seconds (`wait_seconds` sets
-  it), then fails with `held`. With another program holding the analyzer it's the same wait, then `busy`.
-- **Take Back,** or another program asking for the analyzer: a hold is let go at once when no tool call is running, or
-  at the end of the one that is. A hold is also let go after 10 minutes without a tool call.
+  it for `send` and `hold`), then fails with `held`. With another program holding the analyzer it's the same wait,
+  then `busy`.
+- **Take the tinySA Back…**, or another program asking for the analyzer: a hold is let go at once when no tool call is
+  running, or at the end of the one that is. A hold is also let go after 10 minutes without a tool call.
 - **Quitting tinySA Screen:** the server doesn't open it again. Its calls say `unavailable` until the person opens the
   app, and then go on.
 - **The agent going away:** when its client closes the server, the session ends: a `record` under way is finished and
-  saved, recordings from `record_start` are saved, a hold is let go, and tinySA Screen puts back a pause it left.
+  saved, recordings from `record_start` are saved, a hold is let go, and a tinySA the agent left paused sweeps again.
 
 ## Failures, progress and events
 
 - A failure comes back as a tool error: its code in a word, and why. `busy`, `held`, `keypad` and `timeout` can be
   tried again later (with a keypad, `escape` first). `usage` means the arguments; `unavailable`, no picture or no app;
   `refused`, the analyzer or the server said no; `unsupported`, not with this analyzer; `unanswered`, `failed`.
-- The long calls (`record`, `peaks`, `screenshot`, `record_stop`, `capture_last`, `send`, `hold`) report progress when
-  the client asks for it. A call cancelled stops, with no answer.
-- What happens in the session meanwhile (the person keeping the analyzer, a program waiting, the analyzer going off USB)
-  comes to the client as log messages, and in the next result's `notes`.
+- The long calls (`record`, `peaks`, `read_sweeps`, `screenshot`, `record_stop`, `capture_last`, `send`, `hold`)
+  report progress when the client asks for it. A call cancelled stops, with no answer.
+- What happens in the session meanwhile (the person keeping the analyzer or recording, a call that has to wait, a hold
+  asked back or ended, the analyzer going off USB and coming back) comes to the client as log messages, and in the
+  next result's `notes`.
 - With a protocol version older than 2025-06-18, results have text and images only: no structured content, and the GIF
-  named by its path.
+  named by its path. So `read_sweeps` gives no levels or per-sweep peaks, and `status` leaves out the span, the holder,
+  the programs waiting and the person keeping the analyzer or recording.
 
 ## Files
 

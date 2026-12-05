@@ -2,7 +2,7 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## 1.6.4 (2026-12-04)
+## 1.6.4 (2026-12-05)
 
 ### In the window
 
@@ -73,12 +73,13 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - `screenshot` says its labels are a running recording's or the window's held peaks, so they can be older than the
   call.
 - The descriptions of `peaks` and `screenshot`, and the server's instructions, say the analyzer's own green trace, in
-  Max Decay, can show signals from before the call. An agent read its spikes as peaks the call had missed.
+  Max Decay, can show signals from before the call.
 - `status` says the app's build as well as its version, in its reply and its words, so an agent can tell which build
   answers.
 - `--read-only` no longer says the analyzer won't change. Its tools still apply the Recommended Setup first unless
   `reset` is false.
-- The server answers `resources/templates/list` with an empty list. Codex asked for it and logged an error.
+- The server answers `resources/templates/list` with an empty list. Clients that see resources ask for it, and one
+  logged an error without it.
 - Arguments that take a whole number refuse a fraction: `sweeps: 1.5` read one sweep, and `count: 1.5` was taken.
 
 ### Documentation
@@ -93,11 +94,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   tinySA's `attenuate 0` leaves AUTO on while AUTO is at 0 dB. After another program's `attenuate auto`, an agent's or
   script's session turns AUTO off at its next set-up, though a session doesn't read the analyzer mid-work. After a
   program's `attenuate` with a level, the setup is read again.
+- A session's `peaks` request takes `above`, and `output` and `scale` for a picture of its own peaks.
 
 ### For contributors
 
-- A session's `peaks` request takes `above`, and `output` and `scale` for a picture of its own peaks.
-- `scripts/mcp-check.py` checks each of these against the stand-in analyzer.
+- `scripts/mcp-check.py` checks this release's MCP fixes against the stand-in analyzer.
 
 ## 1.6.1 (2026-12-01)
 
@@ -427,9 +428,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 - `scripts/live-check.py` checks reads over the live screen with no analyzer and no window, on a stand-in for the tinySA
   Ultra's firmware (`scripts/standin-analyzer.py`), and `scripts/mcp-check.py` checks the MCP server the same way,
-  through a debug build's own session behind the control socket. Tests never put a window on the screen. Its review
-  cases (`--review-case N`) are the ones reviews and live checks found, among them a USB driver handing on its backlog
-  slowly (`--hide-backlog`) and a read held up before it goes (`TINYSA_SCREEN_LATE_SEND`, debug builds).
+  through a debug build's own session behind the control socket. Tests never put a window on the screen. The live
+  check's edge cases (`--review-case N`) include a USB driver handing on its backlog slowly (`--hide-backlog`) and a
+  read held up before it goes (`TINYSA_SCREEN_LATE_SEND`, debug builds).
 - The editor demo (debug builds) can set the editor to given sizes and screenshot its window
   (`TINYSA_SCREEN_EDITOR_POSES`). It opens a window: never in a test.
 - The README's pictures come from the debug showcase (`TINYSA_SCREEN_SHOWCASE`, `_EDITOR` and `_SPAN`), which plays

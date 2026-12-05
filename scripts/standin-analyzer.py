@@ -2,19 +2,19 @@
 analyzer and no window: a debug build's command line opens it in place of USB when TINYSA_SCREEN_STANDIN_PORT names its
 port (scripts/live-check.py). It behaves as the firmware's source says (commit 347a1df):
 - Sweeping, it measures for --measure seconds (nothing drawn), then draws the sweep: a burst of real regions from a
-  recorded live screen (Tests/TinySAKitTests/Fixtures/stream.bin.deflate), at up to --rate bytes a second (the
-  analyzer's USB gives about 150 KB a second). As over USB, a reader that falls behind holds the drawing up: it's over
-  once its last byte is taken.
+  recorded live screen (Tests/TinySAKitTests/Fixtures/stream.bin.deflate), at up to --rate bytes a second (150 KB by
+  default, and live-check.py's 600 KB is about what a tinySA Ultra sends while it draws). As over USB, a reader that
+  falls behind holds the drawing up: it's over once its last byte is taken.
 - The shell echoes each character at once, and answers its own commands (status, marker, frequencies, version, info,
   waitscan…) at once. While a drawing fills its USB output, the echo is dropped (--echo dropped, the default: what
-  firmware v1.4-333 did on the bench, 2026-11-29, none of the echo's characters anywhere), lands whole in the middle of
-  a region (--echo whole), or a character at a time among the drawing (--echo pieces).
+  firmware v1.4-333 does on a tinySA Ultra, none of the echo's characters anywhere), lands whole in the middle of a
+  region (--echo whole), or a character at a time among the drawing (--echo pieces).
 - Commands for the sweep thread (data, vbat, a setting read back, capture, pause, menu…) run only when a sweep returns:
   sent while it measures, they break it off (a cut, logged, its first points in `data`'s levels, as measured[] is
   written in place); sent while it's drawn, they run after the drawing, the next sweep measuring nothing before (no
   cut). Either way the next sweep measures once the command's reply is sent, at --rate (the firmware runs the command
-  to its end in its sweep thread, its reply written over USB: on the bench the first drawing after a capture came a
-  whole sweep's measuring later), however slowly the program reads it.
+  to its end in its sweep thread, its reply written over USB: on a tinySA Ultra the first drawing after a capture came
+  a whole sweep's measuring later), however slowly the program reads it.
 - Paused after a completed sweep (waitscan) with the live screen on, it redraws without end; paused in the middle of
   one (pause, menu 1, PAUSE on its own screen), it draws nothing.
 - As the live screen comes on (`refresh on`), a few regions of its graph are redrawn 30 ms later (88 bytes, no sweep's

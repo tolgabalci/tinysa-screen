@@ -294,7 +294,7 @@ enum CommandLineTool {
         guard !words.isEmpty else { return fail("purpose needs words, such as tinysa-screen purpose 'step 2 of 9'") }
         request.purpose = words.joined(separator: " ")
       case "mark":
-        guard !words.isEmpty else { return fail("mark needs words, such as tinysa-screen mark 'sled 2 on'") }
+        guard !words.isEmpty else { return fail("mark needs words, such as tinysa-screen mark 'transmitter on'") }
         request.text = words.joined(separator: " ")
       case "on-end":
         if request.lines == nil { request.lines = [] }  // none: no end commands

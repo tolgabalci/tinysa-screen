@@ -296,7 +296,7 @@ final class AnalyzerSetupTests: XCTestCase {
     XCTAssertFalse(Automation.stillFinding(Status(source: "tinySA", note: nil, controllable: true, tunable: true)))
     // Live but not to be set up (the original tinySA, a NanoVNA, a feeder's pictures): nothing to wait for either.
     XCTAssertFalse(Automation.stillFinding(Status(source: "tinySA", note: nil, controllable: true, tunable: false)))
-    XCTAssertFalse(Automation.stillFinding(Status(source: "tinySA Monitor", note: nil, controllable: false, feeder: "x")))
+    XCTAssertFalse(Automation.stillFinding(Status(source: "A feeder", note: nil, controllable: false, feeder: "x")))
   }
 
   func testAProgramsCommandsAreFollowedOnlyInTheFormsKnown() {

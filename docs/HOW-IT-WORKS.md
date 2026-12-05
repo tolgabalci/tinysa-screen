@@ -26,6 +26,7 @@ app captures every half second, leaving the sweep alone.
 ```
 refresh off        a live screen left on by a viewer that crashed would pour in between replies
 (a blank line)     a clean prompt
+release            a touch a program left down let go (with none down, nothing)
 version            "tinySA4_v1.4-252-g2b4aa51": an Ultra (480 × 320), firmware v1.4-252
 info               the model on its first line: "tinySA ULTRA+ ZS406"
 capture rle        the whole screen, once
@@ -68,8 +69,9 @@ A sweep sends the graph's 32 × 32 cells that changed, the text it redraws, and,
 as the waterfall scrolls: about 150 KB a second with the small waterfall on. The analyzer keeps sweeping as usual.
 
 Commands still work meanwhile: their echoes and replies come between regions. A region the analyzer was sending when a
-command's echo went out can arrive with the echo inside it; the app checks that each region ends with the prompt and
-skips one that doesn't (that part of the screen is redrawn soon enough). `refresh off` stops the stream.
+command's echo went out can arrive with the echo inside it. An echo the app expects is taken out of the region, which
+is kept whole. Otherwise the app checks that each region ends with the prompt and skips one that doesn't (that part of
+the screen is redrawn soon enough). `refresh off` stops the stream.
 
 The stream goes on while no one reads it, so a viewer must turn it off as it lets go of the analyzer: tinySA Screen
 does when it quits, before it lends the analyzer, and on `kill`. Only a crash leaves it on, and the next connection
@@ -79,8 +81,8 @@ turns it off.
 
 - **Skipped regions.** A region skipped because a command's echo came inside it would leave that part of the copy
   stale until the analyzer happens to draw it again, which for a quiet corner may be never. When regions were skipped,
-  the app takes one whole capture (live screen off, `capture rle`, on again), at most once a second and never in the
-  middle of a tap.
+  the app takes one whole capture (live screen off and on again, then `capture rle` as the first sweep's drawing
+  begins), at most once a second and never in the middle of a tap.
 - **A quiet stream.** The analyzer turns its live screen off by itself when the USB link sleeps (the Mac sleeping, say),
   and nothing turns it on again. After 3 seconds without a byte the app sends `refresh on`: it runs beside the sweep
   without cutting it short, turns the live screen on if it was off, and its echo shows the console still answers. No
@@ -124,11 +126,21 @@ times a press from when it sees it, so 0.4 s stays a tap, short of its long pres
 after the release before it at least: while a touch is down the analyzer looks for its release every 20 ms
 (`touch_wait_release`), and a touch right after a release would make two quick clicks one long press.
 
+Over the live screen, a touch or a release that isn't due yet waits for a later turn, the stream read meanwhile: the
+analyzer looks for a touch only between its drawings, and a drawing it sends while the stream isn't read finishes only
+once the Mac's USB driver has room for it. A release also waits while the drawing its touch came into is still coming,
+1.5 s at most (`Session.longestHold`), so the analyzer has looked before the release clears the touch. Programs' jobs
+wait for the taps. While a program holds the analyzer, clicks on the picture are locked.
+
+The picture's pointer area stops 4 points inside the window's left, right and bottom edges (`ScreenView.pointerRect`),
+clear of the resize band, where macOS shows its two-headed arrow. The peak list, hidden, is out of the window
+(`ScreenAndList`), so it takes no clicks.
+
 While a feeding program has the analyzer, the app writes the same commands to `taps` in the feed folder, each with the
-time it was clicked, and the program types them (docs/INTEGRATION.md, Clicks as taps); it keeps each touch down as long
-as it was clicked, so a long press stays one when it reads a touch and its release together. A release is dated 0.4 s
-after its touch at least, and a touch 0.1 s after the release before it, so the program keeps quick clicks as far
-apart too.
+time it was clicked, and the program types them ([Clicks as taps](INTEGRATION.md#clicks-as-taps)); it keeps each
+touch down as long as it was clicked, so a long press stays one when it reads a touch and its release together. A
+release is dated 0.4 s after its touch at least, and a touch 0.1 s after the release before it, so the program keeps
+quick clicks as far apart too.
 
 **Where a tap lands** (the tinySA Ultra's firmware, `ui_process_touch`). Over a menu a tap picks the item under it, and
 a tap beside a menu closes it (a form menu ignores it). With no menu open the firmware tries, in this order: the SD card
@@ -138,18 +150,21 @@ drag; the line along the bottom, whose left part gives the jog wheel to START an
 there opening its keypad, while its middle (x from 310 to 410) switches between START/STOP and CENTER/SPAN; and the
 strip along the top (y under 25), which gives the jog wheel to the markers. The bottom line's part starts 10 pixels
 above the graph's bottom: y over 300 with no waterfall, but a waterfall shortens the graph (to 240 pixels with the
-small one, 180 with the big one), and everything below it counts as the bottom line, y over 230 or 170, the waterfall
-included: a tap on the waterfall at x 360 switches to CENTER/SPAN. Anywhere else opens the menu where it was last
-left: after a quick menu, a tap on the graph opens that quick menu again, not the top menu.
+small one, 180 with the big one, 90 with the biggest), and everything below it counts as the bottom line, y over 230,
+170 or 80, the waterfall included: a tap on the waterfall at x 360 switches to CENTER/SPAN. Anywhere else opens the
+menu where it was last left: after a quick menu, a tap on the graph opens that quick menu again, not the top menu.
 
 **The keypad.** A number is typed on a keypad that covers the analyzer's screen, and the firmware runs it as a loop of
 its own (`ui_process_keypad`): no sweep until it closes. `waitscan`, which waits on the console's own thread for a
-sweep to end, then holds the console until the keypad closes (or the jog wheel moves), and a command the sweep runs
-(`sweep`, `menu`, `pause`, `data`) gives up after 20 s (four waits of 5 s) with "Command timeout" and no prompt.
-Firmware v1.4-255 (2026-10-23) keeps the keypad as it was. The app reads what the screen shows (`ScreenState`: the
-graph, a menu, the number keypad, another keypad) from its pixels, and sends no such command while a keypad is open: a
-band waits, and older firmware's picture after each sweep becomes a picture every half second. Nothing is drawn until
-a key is pressed, so a feeder's picture of the keypad stays live however old it gets, with no "No new picture" note.
+sweep to end, then holds the console until the keypad closes (or the jog wheel moves). From firmware v1.4-260 a
+command the sweep runs (`sweep`, `menu`, `pause`, `data`) is refused at once with "keypad active" (a `keypad` failure
+for programs). Earlier firmware gave up on one after 20 s (four waits of 5 s) with "Command timeout" and no prompt.
+The app reads what the screen shows (`ScreenState`: the graph, a menu, the number keypad, the keyboard for a name, the
+SD card's file browser, a file it couldn't show, a form of large buttons, another screen) from its pixels, and sends
+no such command of its own while a keypad is open: a band waits, and older firmware's picture after each sweep becomes
+a picture every half second. Programs' commands still go, and get the analyzer's answer (the app refuses `waitscan`
+itself, as the analyzer isn't sweeping). Nothing is drawn until a key is pressed, so a feeder's picture of the keypad
+stays live however old it gets, with no "No new picture" note.
 
 **Escape** takes the analyzer back to its graph with the analyzer's own touches, one at a time:
 
@@ -185,7 +200,10 @@ there, as on the tinySA itself. Each picture is read for what covers the graph
 
 Other programs' console commands (`send`, a session's lines) go to the analyzer through the same connection the
 window uses, one job at a time, in the order they came. Commands written together are one job, each still answered
-on its own. A job goes one of two ways.
+on its own. A few are never passed on (`AnalyzerConsole.withheld`): `refresh` and `capture`, as the app keeps the live
+screen and reads captures its own way (`screenshot` stands in for `capture`), `scanraw`, whose reply is binary, and
+`reset`, `dfu`, `clearconfig`, `touchcal` and `touchtest`, which could put the analyzer out of reach or erase its
+calibration. A job goes one of two ways.
 
 **The paused way.** `refresh off`, the commands one after another (each reply up to its prompt), then the live screen
 on again 0.4 s later unless another job came meanwhile: a program's next command usually comes within that, and then
@@ -279,12 +297,13 @@ then a picture after every N sweeps it runs, or every S seconds, and no pausing 
 command.
 
 **Who goes first.** A request that would change the analyzer is let in only when no other program holds it and the
-person at the window isn't keeping it or recording. Another program's hold makes it fail at once with `busy`, unless it
-has a `wait`; the person keeping the analyzer or recording makes it wait as long as they do (with a `wait`, that long at
-most, then `held`). It waits in line, the window naming who waits, and requests go on in the order they came: one that
-comes as the analyzer is let go waits behind those already waiting. A session's hold is taken in the same step as the
-check that it's free, so two programs never both hold it. Programs that only look (`status`, `peaks`, a screenshot from
-a fed picture) never wait.
+person at the window isn't keeping it or recording (a session made before the recording began goes through, as the
+recording shows its work). Another program's hold makes it fail at once with `busy`, unless it has a `wait`; the
+person keeping the analyzer or recording makes it wait as long as they do (with a `wait`, that long at most, then
+`held`). It waits in line, the window naming who waits, and requests go on in the order they came: one that comes as
+the analyzer is let go waits behind those already waiting, and one that nothing holds back goes on past those still
+held back. A session's hold is taken in the same step as the check that it's free, so two programs never both hold it.
+Programs that only look (`status`, `peaks`, a screenshot from a fed picture) never wait.
 
 **Paused, then sweeping again.** `waitscan`, `wait`, `scan`, `pause` and a single trigger leave the analyzer paused.
 A session that found it sweeping (its `status` at its first console command) and leaves it paused has it sweeping
@@ -295,23 +314,75 @@ minimum holds and averages over.
 **The MCP server.** `tinysa-screen mcp` is one more program on the control socket: one session for the agent's whole
 time, named after its client, each tool one request in it. It never opens the analyzer's port. Its rules sit in the
 server, on top of the app's: the tools its options leave out aren't offered, `send` passes on only a list of safe
-commands, a change waits 30 s at most for the person (`wait`), and a hold the person asks back is let go at once when
-no call runs ([MCP.md](MCP.md)).
+commands (`MCPServer.sendable`), a change waits 30 s at most for the person (`wait`), and a hold the person asks back
+is let go between calls or as the running call ends. A hold is also let go by itself after 10 minutes without a call
+([MCP.md](MCP.md)).
+
+## The tinySA's setup
+
+Peak hold reads Trace 1, so the app wants it live: on, its calculation off, not frozen, no SUBTRACT. Changed at the
+analyzer, Peak hold goes off with a note and a button that makes it live again. The rest of Settings › Recommended
+Setup (`AnalyzerSetup.Item`) is put right only when asked, and only where it differs. The guide lists the items
+([The tinySA's setup](GUIDE.md#the-tinysas-setup)).
+
+`SetupKeeper` keeps track of the setup. It reads it (`AnalyzerSetup.read`: `trace`, `calc 1` to `calc 4`, `marker`,
+`status`, `level` and `sweep`, then the left panel and the waterfall of a picture drawn after them, the panel read with
+Vision), follows the commands sent through the app since, and reads it again once it may have changed another way.
+The window reads it as the tinySA is found and, once no program's session is open, as a Trace menu opens, after the
+analyzer's own menu closes (TRACE may have been used there), and a few seconds after a program's commands that may
+have changed it. The setup is put right:
+
+- As the tinySA is found: Trace 1 alone, without asking.
+- On Reset, and by the check at launch (the first time the tinySA is found each launch, when the person agrees).
+- Before a program's screenshot, recording, peaks or levels, over USB from a tinySA Ultra, unless the request says
+  `--no-reset` (MCP: `"reset": false`) or its session set the analyzer itself. Peaks and levels get Trace 1 live
+  anyway. Within a program's session the setup is put right from what's known, as a read would cut the sweeps the
+  program reads: nothing is read unless nothing is known yet, and the waterfall, the signal generator, zero span and
+  MULTI BAND are left alone. The command line alone reads the setup between sweeps as a session opens.
+
+Some items take more than a command:
+
+- **The waterfall** has no command. DISPLAY › WATERFALL is pressed (`menu 6 2`, then `menu`, which closes any menu
+  left open), each press the next size (small, big, biggest, off), four presses at most. Each press is judged from the
+  second picture drawn after it, as the first can be from before it. It isn't pressed while the analyzer is paused,
+  when that button is SINGLE SWEEP.
+- **MULTI BAND** has no command either. FREQUENCY › MULTI BAND is pressed (`menu 3 6`, `menu`) only when the panel
+  just read shows it on, as it's a toggle, and the last span the app saw (or 0 to 800 MHz) is set again, as MULTI BAND
+  leaves the first band's span. A band chosen while the latest picture shows MULTI BAND turns it off first.
+- **AUTO attenuation** is turned off with `attenuate 1`, then `attenuate 0`. Firmware v1.4-333 acts on `attenuate`
+  only when the value differs from the one in use, so `attenuate 0` alone leaves AUTO on at 0 dB. The panel's Atten is
+  green when set by hand, white on AUTO at 0 dB and red on AUTO above it.
+- **Trace 1 frozen** (TRACE › FREEZE) can't be read from the console. `FreezeWatch` tells it from the pictures: Trace 1
+  the same to the pixel through four sweeps over 2 s or more, while the waterfall or the other traces go on changing.
+- **The signal generator**: leaving it (`mode input`) sets the analyzer's own defaults, so the setup is read again
+  after it.
+- **Ref level hold** (`ReferenceHold`, over USB). On AUTO the tinySA raises the reference level a division as a signal
+  comes near the graph's top, and lowers it as soon as the signal is gone. When AUTO raises it, the app sets that level
+  by hand (`trace reflevel <dBm>`) and does AUTO's job meanwhile: a division up for a signal near the top, and
+  `trace reflevel auto` once nothing has come within a division and a half of the top for the hold's time. That time
+  follows Instant replay memory unless another is chosen (5 minutes while that's off). AUTO doesn't go back on while a
+  recording runs, and the app puts it back on as it lets go of the analyzer. The hold never touches a level someone
+  else set, and a program's session that sets the reference level itself has it until the session ends. `status` says
+  what's held (`referenceHeld`, `referenceAutoAt`).
+
+The Mac's log says what each read found and what each set-up sent (category "setup"), and what the reference level
+hold did and why ("reference hold").
 
 ## Bands
 
 A band is two commands, `sweep start <Hz>` and `sweep stop <Hz>`, sent with the live screen paused for a moment
-(`refresh off`, the commands, a whole capture, `refresh on`), and `sweep` before and after to read the span. They go one
-at a time in the order that keeps start below stop: the analyzer takes a start above the old stop as a zero span (start
-and stop meet), and switching to a zero span resets its sweep time. The firmware's own two-number form,
-`sweep <start> <stop>`, always sets start first, so it can do that when going up in frequency. `sweep` itself makes the
-analyzer cut its current sweep short, so the app reads the span only when a band is chosen, never to keep the menu up to
-date.
+(`refresh off`, the commands, `refresh on`, then a whole capture as the first sweep's drawing begins), and `sweep`
+before and after to read the span. They go one at a time in the order that keeps start below stop: the analyzer takes
+a start above the old stop as a zero span (start and stop meet), and switching to a zero span resets its sweep time.
+The firmware's own two-number form, `sweep <start> <stop>`, always sets start first, so it can do that when going up in
+frequency. `sweep` runs in the analyzer's sweep thread, so sent the paused way it cuts the sweep under way short: the
+app reads the span when a band is chosen and with the rest of the setup ([The tinySA's setup](#the-tinysas-setup)),
+never to keep the menu up to date.
 
 The Band menu is the user's band list (`BandList` in the defaults' `bandList`): bands and lines between groups, the
 built-in groups to start with, after any bands saved by earlier versions (`savedBands`, read once).
 
-- **The span picker** (`SpanPicker`, its arithmetic in `FrequencyChart`): the chart is logarithmic, a decade the
+- **The span picker** (`SpanPicker`, `FrequencyScale` and `EdgeSnap`): the chart is logarithmic, a decade the
   same width anywhere, as radio charts are drawn, so 100 kHz to 6 GHz fits and a 26 MHz band is still a hand's width
   when zoomed. Its bands (`ChartBand.all`), each with what it's for and where (Americas, Europe, worldwide), go in up
   to six lanes, the first free one in order of start, so overlapping bands stack. A box shows its band's symbol and
@@ -341,12 +412,15 @@ built-in groups to start with, after any bands saved by earlier versions (`saved
 
 ## Peak hold
 
-The peak hold reads the analyzer's screen, not the analyzer: `data`, which would give the trace's values, makes the
-analyzer cut its sweep short, and a feeding program's pictures are all there is when it has the analyzer.
+The window's peak hold reads the analyzer's screen, not the analyzer: the analyzer's own traces, markers and settings
+are left as they are, and a feeding program's pictures are all there is when it has the analyzer. When a program reads
+every sweep's levels (`data 2`), the peaks of a recording and of `peaks` come from those instead (`LevelHold`,
+`LevelPeaks`), to a sweep point and 0.01 dB, with `"from": "data"`. That needs every sweep they show read. Otherwise
+their peaks are the screen's, and `unread` says how many sweeps weren't read.
 
 - **The graph**: the horizontal grid lines are the rows where much of the width is the grid's grey, dotted; the
-  evenly spaced run of them is the graph's grid (24 rows a division with the small waterfall, 18 with the big one),
-  and its left edge is the first column with a grid line down it.
+  evenly spaced run of them is the graph's grid (24 rows a division with the small waterfall, 18 with the big one, 9
+  with the biggest), and its left edge is the first column with a grid line down it.
 - **The trace**: in each column of the graph, the highest pixel of trace 1's yellow, alone or where it's ORed with the
   grid or another trace (red and green full, blue not). One column a sweep point on a tinySA Ultra. The analyzer
   writes its markers' readouts ("1: 166.4MHz -55.4dBm") in the same yellow at the top of the graph; the trace is one
@@ -367,10 +441,11 @@ analyzer cut its sweep short, and a feeding program's pictures are all there is 
   been read) move each held level to its row on the new scale, at the graph's top or bottom when it's beyond them, its
   peak keeping its number and time. The first reading after a macOS update takes most of a minute: the text recognition
   compiles its models for the Mac's Neural Engine, once for each program and macOS version. The window shows the
-  frequencies and levels once that's done, and `tinysa-screen peaks` waits for it. What changes the hold wholesale
-  (starting over and why, other levels, labels changed or unreadable) goes to the Mac's log: `/usr/bin/log show
-  --predicate 'subsystem == "io.github.tolgabalci.tinysa-screen"' --last 1h` (the full path, as zsh has a `log` command
-  of its own).
+  frequencies and levels once that's done, and `tinysa-screen peaks` waits for it. Labels read once are kept in the
+  feed folder's `labels.json` (`LabelCache`), keyed by their pixels, so a later process (the command line, the app
+  opened again) knows them at once. What changes the hold wholesale (starting over and why, other levels, labels
+  changed or unreadable) goes to the Mac's log: `/usr/bin/log show --predicate
+  'subsystem == "io.github.tolgabalci.tinysa-screen"' --last 1h` (the full path, as zsh has a `log` command of its own).
 - **What covers the graph**: the analyzer's menu, its light buttons down the screen's right side, and its keypads,
   light over most of the screen, are told from the graph by their pixels (`ScreenState`, as Escape tells them). Under
   a menu nothing is read (its buttons and their edges read as levels at the top of the graph) and the graph stays the
@@ -378,7 +453,10 @@ analyzer cut its sweep short, and a feeding program's pictures are all there is 
   all (the analyzer doesn't sweep while one is).
 - **Peaks**: a top of the held trace that stands at least 6 dB above the valleys on either side (before the next
   higher ground) and above the trace's median, its noise. Each column's held level keeps the time of the sweep that
-  first reached it, so each peak has the time its level came in; the box lists the peaks in that order.
+  first reached it, so each peak has the time its level came in; the box lists the peaks in that order. Peaks a label
+  would show alike, at the same megahertz and decibels (a signal's two tips, or a signal that drifted a column or two),
+  are one peak (`PeakHold.together`): at their middle, at the highest one's level, timed from when the signal first
+  showed there.
 - **Drawn into a GIF or a screenshot** as the window draws it (`PeakPicture`): the line in the hold's colour edged in
   black, crisp; the tags, boxes and labels opaque, their words in eight shades over them, so a GIF's colours stay exact.
   The recorder keeps the hold's changes with the frames (and always the latest, so a recording knows it from its start),
@@ -401,7 +479,7 @@ analyzer cut its sweep short, and a feeding program's pictures are all there is 
   failing that, its labels go in a row in the order of their peaks across, where no two arrows can cross. Last frame's
   places (`LabelMemory`, by peak number while the peak is within three columns of where it was) are tried first and
   priced 80 lower, so a label stays put unless a new peak needs the room or a clearly better spot opens up. About 7 ms a
-  frame in the app as built, 20 at most in a busy RFID inventory. The labels' edges and the arrows are in a colour of
+  frame in the app as built, 20 at most in a busy 915 MHz band. The labels' edges and the arrows are in a colour of
   their own, orange unless chosen otherwise, so neither is taken for the held line. With the peaks listed (in a box, or
   in the list beside the screen), each peak's number goes in a small tag of the hold's colour, placed the same way:
   right above its peak where there's room, by the same rules where peaks crowd or the graph's top is too near. A tag
@@ -422,8 +500,11 @@ analyzer cut its sweep short, and a feeding program's pictures are all there is 
   frames in a third of a second): the editor replays a moment after the period or (for New peak capture) its start stops
   changing, and the size estimate and the GIF saved do the same.
 - **The analyzer's own markers** (`AnalyzerMarkers`, the Peaks menu's last choice): markers 1 to the number of peaks
-  labeled turned on, on trace 1, each tracking a peak, the rest off; the app's hold off. Any other choice sends `marker
-  n tracking off` and `marker n off` for all eight: a marker turned off keeps its tracking otherwise, and one turned on
+  labeled turned on (8 at most), each tracking a peak, the rest off; the app's hold off. They hold their peaks on
+  trace 3 (`trace 3 view on`, `calc 3 off`, `calc 3 maxh`), which the app starts over every Peak hold time and on
+  Clear Peaks, or follow trace 1, the live one, when trace 3 is on at the analyzer already or a feeder has the
+  analyzer. Any other choice sends `marker n tracking off` and `marker n off` for all eight (and `calc 3 off` and
+  `trace 3 view off` where they held on trace 3): a marker turned off keeps its tracking otherwise, and one turned on
   again later (at the analyzer, or by another program) would jump to a peak. The choice goes to a feeder in `markers` in
   the feed folder (`FeedMarkers`: `on` for these, `off` for anything else); one that follows it says what it did in its
   state.json (`"markers"`), and then shows its own markers for `on` and keeps every marker off for `off`, the app
@@ -466,8 +547,9 @@ behind (`ToolbarLook`). Band is such a button, its menu shown below it from a pr
 
 If `refresh on` gets `refresh?` (an unknown command), the app falls back to one picture after each sweep:
 `waitscan 1` (one sweep, then the analyzer pauses) and a capture, in turn. The analyzer's own screen shows PAUSED
-between them, and sweeps on its own again (`resume`) when the app lets go. `resume` also starts the analyzer's max
-holds over (it recomputes the sweep's frequencies); newer firmware, with the live screen, never needs it.
+between them. As the app lets go it asks `status`, and on "Paused" sends `menu 1` (the top menu's PAUSE, a toggle), so
+the analyzer sweeps on its own again with its max holds, minimum holds and averages kept: `resume` would start them
+over (it recomputes the sweep's frequencies).
 
 ## GIFs
 
@@ -484,12 +566,12 @@ capture when the firmware has no live screen. A frame the same as the one before
 
 ### Keeping the last minutes
 
-Frames are kept in memory packed with LZFSE, a few tens of kilobytes each. The last 5 minutes (or what Settings ›
-Recording says, up to ten) are kept all the time, from the screen as it was when it began, so a recording can start
-before Record is pressed: it holds on to its frames from as far back as those went, and the editor's GIF is a part of
-them. Past 256 MB of frames in memory (a program's recording of hours, say), the next frames go to a file in the
-temporary folder instead. The file is deleted as soon as it's opened, so it's gone with the frames in it, however the
-app ends. Short of that, nothing goes to the disk until a GIF is saved.
+Frames are kept in memory packed with LZFSE, a few tens of kilobytes each. The last 5 minutes are kept all the time
+(Settings › Recording › Instant replay memory: 15 seconds to 10 minutes, or off), from the screen as it was when it
+began, so a recording can start before Record is pressed: it holds on to its frames from as far back as those went,
+and the editor's GIF is a part of them. Past 256 MB of frames in memory (a program's recording of hours, say), the
+next frames go to a file in the temporary folder instead. The file is deleted as soon as it's opened, so it's gone
+with the frames in it, however the app ends. Short of that, nothing goes to the disk until a GIF is saved.
 
 ### The file
 
@@ -531,3 +613,45 @@ changes all over every sweep). The same frames with the waterfall's rows blanked
 rectangles with transparent pixels took 1.7 MB and 4.3 MB, and 121 KB and 303 KB: whole rows cost a fifth more with the
 waterfall and a half more without, the clock's ticks being most of that. Making either GIF takes a quarter of a second
 at most.
+
+## Threads
+
+- **The session's thread** (`Session`, "tinySA session") owns the analyzer's port: it reads and parses the live screen,
+  sends the taps and programs' jobs, one at a time, and takes the frames. The rest of each frame's work (packing it for
+  the minutes kept and for recordings, the window's peak hold, what covers the graph, the analyzer's markers) runs on
+  the frames queue, one frame after another, in order.
+- **Reading labels**: the peak hold and the reference level hold read the screen's labels with Vision on queues of
+  their own, at a low priority, never on the main thread. The setup is read and put right off the main thread too.
+- **The control socket** (`ControlServer`): a thread accepts connections, each connection gets a thread of its own,
+  and a session's requests are read on one more.
+- **GIFs** are made on a queue of their own (`GIFController`), and the editor's size estimate on another.
+- **A replay** plays on a thread of its own (`Replay`).
+- **The MCP server** is a process of its own, and answers each tool call and resource read on a thread of its own.
+
+## The Mac's log
+
+The app logs to the subsystem `io.github.tolgabalci.tinysa-screen`, in the categories "live console" (the connection,
+the live screen and programs' work), "clicks", "peak hold", "reference hold", "setup", "replay", "window" and "mcp".
+In zsh, `log` is a command of its own, so read it with `/usr/bin/log`:
+
+```bash
+/usr/bin/log show --style compact --info --last 10m \
+  --predicate 'subsystem == "io.github.tolgabalci.tinysa-screen" AND category == "clicks"'
+```
+
+## Known limits
+
+- On a Mac under heavy load the reading can fall behind the live screen, whole sweeps waiting in the Mac's USB driver.
+  Reads then go with later drawings, a few sweeps late, until the session has caught up.
+- A sweep's `t0` and `t1` are worked out from when its regions came, less the time the bytes behind them took at the
+  rate the analyzer sends. When the Mac stops the app's process in the middle of a drawing, or while a drawing is on
+  its way over USB, they can be off.
+- A read that falls back to the paused way is given the latest counted sweep's number.
+- A faster measuring (a wider RBW set at the analyzer, say) is learned late, as the median of the latest four gaps
+  between drawings, and not while the session is more than 16 KB behind the stream.
+- A frame is taken once a drawing's regions pause for 0.1 s. So a sweep that ended up to 0.1 s before a recording began
+  can show in its GIF as a frame after its start, while its levels are left out of a `"from": "data"` peaks list
+  without being counted as unread.
+- Over USB, when the tinySA's markers are turned on at the analyzer, the window can show its peak labels with them for
+  a fraction of a second: the window draws the screen as it comes, and the markers are looked for in each frame. GIFs
+  never show the two together.

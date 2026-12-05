@@ -1212,7 +1212,7 @@ public final class Automation: @unchecked Sendable {
       return .failure("mark works only in a session. It notes a moment in the session's recordings.", code: .usage)
     }
     guard let text = request.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
-      var missing = ControlReply.failure("mark needs words, such as \"sled 2 on\".", code: .usage)
+      var missing = ControlReply.failure("mark needs words, such as \"transmitter on\".", code: .usage)
       missing.field = "text"
       return missing
     }

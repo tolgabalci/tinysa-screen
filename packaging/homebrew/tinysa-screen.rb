@@ -1,4 +1,6 @@
 cask "tinysa-screen" do
+  # scripts/release.sh fills in version and sha256 in the tap's copy (tolgabalci/homebrew-tap) at each release. Any
+  # other change to this cask goes to the tap as well.
   version "1.1.0"
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
 

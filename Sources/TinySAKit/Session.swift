@@ -23,7 +23,7 @@ public struct Status: Equatable, Sendable {
   /// The program feeding the pictures, by name; nil when they come from the analyzer on USB (or none come).
   public var feeder: String?
   /// Whether the feeding program holds a tinySA Ultra and can lend it for a moment: a span or the analyzer's markers
-  /// set from here borrow it (`OwnBorrow`), as tinySA Monitor lends it to any program that asks.
+  /// set from here borrow it (`OwnBorrow`), as a feeder that lends the analyzer lets any program do.
   public var borrowable: Bool
   /// What a feeder that follows the window's choice of the analyzer's own markers has done ("on" or "off",
   /// `FeedMarkers`); nil from one that doesn't, or with no feeder.

@@ -4,7 +4,7 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: Thanks for the report. The window's title shows your tinySA's model and firmware.
+      value: Thanks for the report. `tinysa-screen status` names your tinySA's model and firmware.
   - type: input
     id: model
     attributes:
@@ -16,7 +16,7 @@ body:
     id: firmware
     attributes:
       label: Firmware
-      placeholder: v1.4-252
+      placeholder: v1.4-345
     validations:
       required: true
   - type: input
@@ -31,7 +31,7 @@ body:
     attributes:
       label: tinySA Screen version
       description: tinySA Screen › About tinySA Screen
-      placeholder: 1.0.0
+      placeholder: 1.6.4
   - type: textarea
     id: what
     attributes:
