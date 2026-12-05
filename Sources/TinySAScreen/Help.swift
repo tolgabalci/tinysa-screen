@@ -283,8 +283,8 @@ enum Help {
       about:
         "Serves the Model Context Protocol on the standard input and output, giving an AI agent tools that work "
         + "through the app, which opens without the focus when needed. The person comes first. While Keep the tinySA "
-        + "to Myself is on, a change waits 30 s, then fails with held. Once the person quits the app, it isn't opened "
-        + "again. Add it to Claude Code or Codex with the first two examples, or to Claude Desktop with the JSON that "
+        + "to Myself is on, a change waits 30 s, then fails with held. Once the person quits the app, the next call "
+        + "opens it again. Add it to Claude Code or Codex with the first two examples, or to Claude Desktop with the JSON that "
         + "--print-config prints. Steps for each app, the tools and the rules: docs/MCP.md.",
       options: ["--read-only", "--allow-send", "--allow-hold", "--save-to", "--print-config"],
       examples: [

@@ -317,7 +317,8 @@ The last two need `--allow-send` and `--allow-hold`.
 - **View › Take the tinySA Back…** ends the agent's hold.
 - While you record, an agent that started after you pressed Record waits to change the tinySA, and the window says
   so.
-- Quit tinySA Screen and the agent can't open it again until you do.
+- Quit tinySA Screen and the agent's next call opens it again, without taking the focus. To keep an agent from the
+  tinySA, stop the agent or remove the server from its app.
 
 The server's tools are `status`, `screenshot`, `get_span`, `set_span`, `peaks`, `read_sweeps`, `record`,
 `record_start`, `record_stop`, `capture_last`, `clear_peaks`, `mark`, `set_purpose`, `escape`, `send` and `hold`.

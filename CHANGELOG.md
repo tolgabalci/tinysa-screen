@@ -11,6 +11,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   recommended setup could be answered. Now the markers wait for the answer. Set Up turns them off and Peak hold carries
   on, and after Not Now the Peaks menu switches to tinySA Markers as before.
 
+### For AI agents
+
+- After you quit tinySA Screen, an agent's next call opens it again without taking the focus, as its first call does,
+  and the call's result says so. Until now the MCP server answered `unavailable` until you opened the app yourself. To
+  keep an agent from the tinySA, stop the agent or remove the server from its app.
+
 ## 1.6.4 (2026-12-05)
 
 ### In the window

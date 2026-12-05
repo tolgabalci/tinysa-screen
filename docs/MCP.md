@@ -133,8 +133,10 @@ status as JSON.
   then `busy`.
 - **Take the tinySA Back…**, or another program asking for the analyzer: a hold is let go at once when no tool call is
   running, or at the end of the one that is. A hold is also let go after 10 minutes without a tool call.
-- **Quitting tinySA Screen:** the server doesn't open it again. Its calls say `unavailable` until the person opens the
-  app, and then go on.
+- **Quitting tinySA Screen:** the agent's session ends, and its next call that needs the app opens it again without
+  the focus, as its first call did. That call's result says so in its notes. Up to 1.6.4 the server's calls said
+  `unavailable` until the person opened the app. To keep an agent from the tinySA, stop the agent or take the server
+  out of its app.
 - **The agent going away:** when its client closes the server, the session ends: a `record` under way is finished and
   saved, recordings from `record_start` are saved, a hold is let go, and a tinySA the agent left paused sweeps again.
 

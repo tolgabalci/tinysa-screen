@@ -354,16 +354,18 @@ def run(folder: str) -> None:
     time.sleep(0.5)
     check('read_sweeps once the keypad is closed', ok(s.call('read_sweeps', {'sweeps': 1})))
 
-    # 6. The person quits the app: not opened again for the agent; back once it's open.
+    # 6. The person quits the app: the next call goes to open it again, as a first call does. A check opens no app in
+    # its own home, so here the call says that, and the calls go on once the host is back.
     host.stdin.close()
     host.wait(40)
     time.sleep(1)
     quit_ = s.call('get_span', timeout=30)
-    check('after a quit: unavailable, not opened again', quit_.get('isError') is True and 'quit' in text(quit_)
-          and quit_['took'] < 10, f'{quit_["took"]:.1f} s: {text(quit_)[:200]}')
+    check('after a quit: the call goes to open the app again', quit_.get('isError') is True
+          and 'none is opened for a check' in text(quit_) and quit_['took'] < 10,
+          f'{quit_["took"]:.1f} s: {text(quit_)[:200]}')
     host, standin = start_host(os.path.join(folder, 'b'), env)
     back = s.call('get_span')
-    check('opened again by the person: the calls go on', ok(back), text(back)[:200])
+    check('open again: the calls go on', ok(back), text(back)[:200])
     for server in (s, a):
         server.close()
     host.stdin.close()

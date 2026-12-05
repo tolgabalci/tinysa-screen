@@ -196,6 +196,53 @@ final class MCPServerTests: XCTestCase {
     XCTAssertEqual(content.last?["text"] as? String, "The GIF: /tmp/a b.gif")
   }
 
+  /// The person quit tinySA Screen while an agent used it: the agent's next call opens it again without the focus, as
+  /// its first call did, and the call's result says so. Up to 1.6.4 the server refused until the person opened it.
+  func testACallOpensTheAppAgainAfterThePersonQuitIt() throws {
+    // A home of the test's own: no call here reaches an open tinySA Screen.
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent("mcp-\(UUID().uuidString.prefix(8))")
+    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    let saved = Integration.home
+    Integration.useHome(home)
+    defer {
+      Integration.useHome(saved)
+      try? FileManager.default.removeItem(at: home)
+    }
+    let s = server()
+    let written = Written()
+    s.sink = { written.add($0) }
+    let opened = Written()
+    s.openWindow = {
+      opened.add(Data())
+      return .failure(WindowFailure(message: "No window is opened in a test."))
+    }
+    var closed = ControlReply(ok: true)
+    closed.event = "session.closed"
+    closed.reason = "app-quit"
+    s.heard(closed)
+    let refused = s.ask(ControlRequest(command: "span"), cancelled: { false })
+    XCTAssertEqual(opened.count, 1, "the call tried to open the app")
+    XCTAssertEqual(refused.code, ControlReply.Code.unavailable.rawValue)
+    XCTAssertEqual(refused.error, "No window is opened in a test.", "the window's own failure, not a refusal")
+
+    // Opened by the call: said once, in a message to the client and in the next result's notes.
+    s.heard(closed)
+    s.openWindow = { .success(true) }
+    _ = s.ask(ControlRequest(command: "span"), cancelled: { false })  // no app answers in the test's home
+    XCTAssertTrue(written.text.contains(MCPServer.openedAgain), written.text)
+    let before = written.text.components(separatedBy: MCPServer.openedAgain).count
+    _ = s.ask(ControlRequest(command: "span"), cancelled: { false })
+    XCTAssertEqual(written.text.components(separatedBy: MCPServer.openedAgain).count, before, "not said again")
+
+    // Opened by the person meanwhile: nothing to say.
+    let quiet = Written()
+    s.sink = { quiet.add($0) }
+    s.heard(closed)
+    s.openWindow = { .success(false) }
+    _ = s.ask(ControlRequest(command: "span"), cancelled: { false })
+    XCTAssertFalse(quiet.text.contains(MCPServer.openedAgain), quiet.text)
+  }
+
   func testSpansAndTheLog() {
     XCTAssertEqual(
       MCPServer.flat(SweepRange(start: 902_000_000, stop: 928_000_000, points: 450)) as NSDictionary,
@@ -205,5 +252,29 @@ final class MCPServerTests: XCTestCase {
     XCTAssertTrue(MCPServer.logged(["commands": Array(repeating: "status", count: 200)]).hasSuffix("…"))
     XCTAssertEqual(MCPServer.frequency(of: 449, in: SweepRange(start: 902_000_000, stop: 928_000_000), points: 450), 928_000_000)
     XCTAssertNil(MCPServer.frequency(of: 3, in: nil, points: 450))
+  }
+}
+
+/// What a server wrote, from any thread.
+private final class Written: @unchecked Sendable {
+  private let lock = NSLock()
+  private var data: [Data] = []
+
+  func add(_ more: Data) {
+    lock.lock()
+    data.append(more)
+    lock.unlock()
+  }
+
+  var count: Int {
+    lock.lock()
+    defer { lock.unlock() }
+    return data.count
+  }
+
+  var text: String {
+    lock.lock()
+    defer { lock.unlock() }
+    return data.map { String(decoding: $0, as: UTF8.self) }.joined()
   }
 }

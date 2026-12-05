@@ -14,8 +14,8 @@ import os
 /// commands, from a list of safe ones), `--allow-hold` (holding the analyzer: let go by itself after 10 minutes
 /// without a tool call, and once the window asks for it back: at once between calls, at the end of the one running),
 /// `--save-to DIR` (where its files go: never anywhere else, never over another file). A change waits 30 s at most for
-/// the person keeping the analyzer or another program holding it (`held`, `busy`), and tinySA Screen isn't opened
-/// again once the person quit it.
+/// the person keeping the analyzer or another program holding it (`held`, `busy`). Once the person quit tinySA Screen,
+/// the next call that needs it opens it again without the focus, as the first one did.
 final class MCPServer: @unchecked Sendable {
   struct Limits {
     var readOnly = false
@@ -64,8 +64,12 @@ final class MCPServer: @unchecked Sendable {
   private var callsRunning = 0
   /// The protocol version agreed (`initialize`): older ones get no `structuredContent` and no resource links.
   var protocolVersion = "2025-06-18"
-  /// The person quit tinySA Screen: not opened again for the agent, until they open it.
+  /// The person quit tinySA Screen: the next call that needs it opens it again, and its result says so.
   private var appQuit = false
+  /// Opens the app's window without the focus when it's closed (another one in tests).
+  var openWindow: () -> Result<Bool, WindowFailure> = CommandLineTool.openWindow
+  /// What a result's notes say once a call opened tinySA Screen again after the person quit it.
+  static let openedAgain = "tinySA Screen was quit, and this call opened it again."
   /// The latest a `record` running now may end (its seconds, then its GIF made): let finish if the client goes.
   private var recordingUntil = Date.distantPast
   private var notes: [String] = []
@@ -1050,16 +1054,18 @@ final class MCPServer: @unchecked Sendable {
     opening.lock()
     defer { opening.unlock() }
     if let id = lock.locked({ sessionID }), lock.locked({ link?.endedByApp }) != true { return .success(id) }
-    // The person quit tinySA Screen: an agent doesn't open it again. Once they open it, the calls go on.
-    if lock.locked({ appQuit }) {
-      guard (try? ControlClient.send(ControlRequest(command: "status"), timeout: 3, quiet: nil)) != nil else {
-        return .failure(.failure("The person quit tinySA Screen. It won't open again until they open it.", code: .unavailable))
-      }
-      lock.locked { appQuit = false }
-    }
-    switch CommandLineTool.openWindow() {
+    // Opened without the focus when it's closed, after the person quit it too: the result's notes say so then.
+    switch openWindow() {
     case .failure(let failure): return .failure(.failure(failure.message, code: .unavailable))
-    case .success: break
+    case .success(let openedHere):
+      let quit = lock.locked { () -> Bool in
+        defer { appQuit = false }
+        return appQuit
+      }
+      if quit, openedHere {
+        lock.locked { notes.append(Self.openedAgain) }
+        say(Self.openedAgain)
+      }
     }
     let name = lock.locked { client }
     var opening = ControlRequest(command: "session", name: name)
@@ -1091,7 +1097,7 @@ final class MCPServer: @unchecked Sendable {
 
   /// An event in the session: the person asking for the analyzer back (let go at the end of the call), a stream's
   /// sweeps (for read_sweeps), the rest told to the client and noted for the next result.
-  private func heard(_ event: ControlReply) {
+  func heard(_ event: ControlReply) {
     let name = event.event ?? ""
     if let ref = event.ref, name == "sweep" || name == "sweeps.ended" {
       lock.locked { sweepEvents[ref]?.append(event) }
@@ -1122,7 +1128,7 @@ final class MCPServer: @unchecked Sendable {
         sessionID = nil
         link = nil
         holding = false
-        if event.reason == "app-quit" { appQuit = true }  // the person quit it: not opened again for the agent
+        if event.reason == "app-quit" { appQuit = true }  // the person quit it: said when a call opens it again
       }
     default: break
     }
