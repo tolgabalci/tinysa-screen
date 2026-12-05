@@ -102,8 +102,11 @@ The requests are those of the command line and the control socket ([COMMAND-LINE
   `peaks.ended`. `{"command":"trace","follow":false}` stops the sweeps, and `sweeps.ended` says how many came.
 - `end`: end the session.
 
-`close` never closes the window while a session is open, its own included. Open the session with `--close-after`
-(`"closeAtEnd": true` in the session request) instead: the window its `--show` opened closes as the session ends.
+`close` asked in a session closes the window as the session ends, not at once, since closing the window quits the app
+and would end the session under its program. Its reply has `"closed": false` and a note saying so. The window closes
+then if a program opened it, the person hasn't turned to it and nothing else is using it, as with `--close-after`
+(`"closeAtEnd": true` in the session request). Up to 1.6.4 `close` in a session failed with `busy`. Asked outside a
+session, `close` still leaves the window open while any session is.
 
 A recording's id belongs to its session: `record-stop` and `clear-peaks` in a session reach only the recordings started
 in it, and outside a session only those started outside one.

@@ -692,6 +692,60 @@ final class SessionsTests: XCTestCase {
     XCTAssertTrue(automation.sessions.all.isEmpty)
   }
 
+  /// `close` asked in a session: the window closes as the session ends, not at once (closing it quits the app, which
+  /// would end the session under its program). Up to 1.6.4 it waited 2 s for every session to end, its own among them,
+  /// then failed with busy, naming the session that asked.
+  func testCloseInASessionClosesTheWindowAsTheSessionEnds() throws {
+    let path = folder.appendingPathComponent("control.sock")
+    let automation = Automation(session: Session(), isApp: true, version: "test")
+    let closes = Locked(0)
+    automation.onClose = {
+      closes.value += 1
+      var reply = ControlReply(ok: true)
+      reply.closed = true
+      return reply
+    }
+    let server = ControlServer(path: path) { request, isOpen, send in
+      automation.handle(request, cancelled: { !isOpen() }, send: send)
+    }
+    try server.start()
+    defer { server.stop() }
+    let events = EventBox()
+    let opened = try XCTUnwrap(
+      try ControlClient.openSession(ControlRequest(command: "session", name: "a.py"), path: path, timeout: 5) {
+        events.add($0)
+      })
+    var close = ControlRequest(command: "close")
+    close.session = try XCTUnwrap(opened.first.session)
+    let asked = Date()
+    let reply = try XCTUnwrap(try ControlClient.send(close, path: path, timeout: 10))
+    XCTAssertTrue(reply.ok, reply.error ?? "")
+    XCTAssertEqual(reply.closed, false, "not yet")
+    XCTAssertEqual(reply.note?.contains("when this session ends"), true, reply.note ?? "")
+    XCTAssertLessThan(Date().timeIntervalSince(asked), 1.5, "answered at once, not after a wait for its own end")
+    XCTAssertEqual(closes.value, 0, "the window stays while the session goes on")
+    var end = ControlRequest(command: "end")
+    end.session = close.session
+    XCTAssertEqual(try ControlClient.send(end, path: path, timeout: 10)?.ok, true)
+    XCTAssertTrue(events.wait(for: "session.closed", timeout: 3))
+    XCTAssertEqual(events.all.last?.reason, "ended")
+    let deadline = Date().addingTimeInterval(3)
+    while closes.value == 0, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+    XCTAssertEqual(closes.value, 1, "closed as the session ended")
+
+    // A session that never asked leaves the window open.
+    let quiet = EventBox()
+    let second = try XCTUnwrap(
+      try ControlClient.openSession(ControlRequest(command: "session", name: "b.py"), path: path, timeout: 5) {
+        quiet.add($0)
+      })
+    end.session = second.first.session
+    XCTAssertEqual(try ControlClient.send(end, path: path, timeout: 10)?.ok, true)
+    XCTAssertTrue(quiet.wait(for: "session.closed", timeout: 3))
+    Thread.sleep(forTimeInterval: 0.3)
+    XCTAssertEqual(closes.value, 1)
+  }
+
   /// Quiet access: the session holding the analyzer turns the live screen off for its hold (pictures by its rate), the
   /// window saying so; it ends with the hold. Nobody else can.
   func testTheHolderTurnsTheLiveScreenOff() {

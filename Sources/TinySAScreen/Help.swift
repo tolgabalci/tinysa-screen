@@ -268,7 +268,9 @@ enum Help {
     Command(
       name: "close", synopsis: "close [--json]",
       summary: "close the app's window",
-      about: "Closes the window a program's --show opened, but never one the person opened or is using.",
+      about:
+        "Closes the window a program's --show opened, but never one the person opened or is using. In a session, "
+        + "the window closes when the session ends.",
       options: ["--json"], examples: ["tinysa-screen close"]),
     Command(
       name: "version", synopsis: "version [--json]",

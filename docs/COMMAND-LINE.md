@@ -80,7 +80,7 @@ eval "$(tinysa-screen completions zsh)"
 | `wait --picture [--timeout S]` | Waits until there's a picture of the analyzer's screen: 0 then, 3 when none came in time (30 s). |
 | `console` | The analyzer's console in a terminal: type a command, read its reply, in a session of its own. |
 | `status` | What tinySA Screen sees: whether the app is open and what it shows, the seconds kept, the tinySAs on USB, and a feeding or borrowing program. With `--json`, also the analyzer and its span, the programs using it and waiting, and the person at the window. |
-| `close` | Closes the window a program's `--show` opened: never one the person opened or is using. While a recording, a GIF open in the editor or a program's session would be cut short, it fails with `busy`. |
+| `close` | Closes the window a program's `--show` opened: never one the person opened or is using. While a recording, a GIF open in the editor or a program's session would be cut short, it fails with `busy`. Asked in a session (`session -- COMMAND`), the window closes when that session ends. |
 | `version` | The version and build (the app's, when it's open) and the [features](#feature-names). With `--json`, also the command line's own as `cli`, the protocol, the requests and events, and the Python module's folder. |
 | `mcp` | An MCP server for AI agents. See [For AI agents](#for-ai-agents). |
 | `completions zsh` | A completion script for zsh. |

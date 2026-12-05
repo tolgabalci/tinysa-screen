@@ -16,6 +16,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - A `record` still running when its program goes away, its session is interrupted or the app quits is saved with what
   it recorded, and the session's `files` name it. It was thrown away, while recordings from `record-start` were saved
   in the same cases.
+- `close` works in a session. The window closes when the session ends, if a program opened it and nothing else is
+  using it, and the reply says so. It used to wait 2 seconds and fail with `busy`, naming the session that asked.
 
 ### For AI agents
 

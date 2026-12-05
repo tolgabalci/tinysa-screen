@@ -255,6 +255,15 @@ public final class Automation: @unchecked Sendable {
         reply.note = "tinySA Screen's window isn't open."
         return reply
       }
+      // Asked in a session: closing the window quits the app, which would end the session under its program. The
+      // window closes as the session ends instead, as with `closeAtEnd` in its opening request.
+      if let mine = request.session.flatMap(UUID.init(uuidString:)), sessions.entry(mine) != nil {
+        _ = sessions.update(mine) { $0.closeAtEnd = true }
+        var reply = ControlReply(ok: true)
+        reply.closed = false
+        reply.note = Self.closesAtSessionEnd
+        return reply
+      }
       // A session that has just ended (its program gone a moment ago) is let go of first.
       let deadline = Date().addingTimeInterval(2)
       while !(sessions.all.isEmpty && recordingsNow.isEmpty), Date() < deadline, !cancelled() {
@@ -303,6 +312,10 @@ public final class Automation: @unchecked Sendable {
   /// The window closing at a program's request (`close`): set by the app, which closes only a window a program
   /// opened, and says no while a recording, the editor or another program would be cut short.
   public var onClose: (() -> ControlReply)?
+
+  /// What `close` answers in a session.
+  static let closesAtSessionEnd =
+    "tinySA Screen's window closes when this session ends, if a program opened it and nothing else is using it."
 
   /// The names of the programs recording through the app now.
   public var recordingsNow: [String] { lock.locked { recordingNames.values.sorted() } }
@@ -980,9 +993,13 @@ public final class Automation: @unchecked Sendable {
     let asked = sessions.entry(id)
     let reason = asked?.closing ?? "gone"
     let (files, onEnd) = closeSession(id, quickly: reason == "app-quit")
-    // The window its program's --show opened, closed as it ends (as close would, so not one the person turned to, nor
-    // while another program uses it).
-    if request.closeAtEnd == true, reason != "app-quit", sessions.all.isEmpty, recordingsNow.isEmpty { _ = onClose?() }
+    // The window its program's --show opened, or that it asked to close, closed as it ends (as close would, so not
+    // one the person turned to, nor while another program uses it).
+    if request.closeAtEnd == true || asked?.closeAtEnd == true, reason != "app-quit", sessions.all.isEmpty,
+      recordingsNow.isEmpty
+    {
+      _ = onClose?()
+    }
     var last = ControlReply(ok: true)
     last.event = "session.closed"
     last.reason = reason

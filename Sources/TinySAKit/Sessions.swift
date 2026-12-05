@@ -27,6 +27,8 @@ public final class Sessions: @unchecked Sendable {
     /// connection ends it then (`Automation.closeSession`).
     public var closing: String?
     public var closingRef: String?
+    /// It asked for the window to close (`close`): closed as it ends, as `closeAtEnd` in its opening request does.
+    public var closeAtEnd = false
     var events: [ControlReply] = []
 
     public var holder: Holder { Holder(name: name, pid: pid, purpose: purpose) }
