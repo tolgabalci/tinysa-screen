@@ -457,7 +457,9 @@ connect, send one request as a line of JSON, and read the reply line. A request 
 its seconds); the app writes a space every 10 s meanwhile, so a client can tell it's still at it. Closing the
 connection before the reply cancels it. A `record` stops early when the client writes the line `stop` after its
 request: its GIF is saved, its span put back, and the reply's notes say where it stopped. Nothing answering at the
-socket means the app isn't open. A client that closes its sending side after the request still gets the reply.
+socket means the app isn't open. A client that closes its sending side after the request still gets the reply. If it
+then closes the connection, the app finds out within 10 s, when its next space doesn't go, and the request ends as for
+any connection closed before the reply.
 
 ```json
 {"command":"record","seconds":30,"output":"/Users/me/band.gif","scale":2,"name":"my-script","ref":"r1"}

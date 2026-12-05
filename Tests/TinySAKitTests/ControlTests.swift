@@ -306,6 +306,86 @@ final class ControlTests: XCTestCase {
     wait(for: [left], timeout: 3)
   }
 
+  /// An asker that closed only its sending side still waits for its reply, however often it's asked about. Gone after
+  /// that, it's seen to go by the next write to it: the space written every few seconds while its request is worked
+  /// on. Once its sending side had been seen closed, it used to be taken to wait for good.
+  func testServerSeesAnAskerLeaveAfterItClosedItsSendingSide() throws {
+    let path = folder.appendingPathComponent("control.sock")
+    let closedItsSendingSide = DispatchSemaphore(value: 0)
+    let seenWaiting = DispatchSemaphore(value: 0)
+    let left = expectation(description: "the asker left")
+    let server = ControlServer(path: path, keepAlive: 0.1) { _, isOpen, _ in
+      _ = closedItsSendingSide.wait(timeout: .now() + 5)
+      var waits = true
+      for _ in 0..<10 {
+        waits = waits && isOpen()
+        Thread.sleep(forTimeInterval: 0.02)
+      }
+      XCTAssertTrue(waits, "its sending side closed: it still waits for the reply")
+      seenWaiting.signal()
+      let deadline = Date().addingTimeInterval(5)
+      while Date() < deadline {
+        if !isOpen() {
+          left.fulfill()
+          break
+        }
+        Thread.sleep(forTimeInterval: 0.02)
+      }
+      return ControlReply(ok: true)
+    }
+    try server.start()
+    defer { server.stop() }
+    let fd = try ControlClient.connect(path)
+    ControlClient.write(#"{"command":"record","seconds":30}"# + "\n", to: fd)
+    shutdown(fd, SHUT_WR)
+    closedItsSendingSide.signal()
+    XCTAssertEqual(seenWaiting.wait(timeout: .now() + 5), .success)
+    close(fd)
+    wait(for: [left], timeout: 6)
+  }
+
+  /// The same on a connection alone: a space tells an asker with its sending side closed from one that has gone, and
+  /// is written once. After that only a write that fails says it has gone, whether it closed its sending side alone or
+  /// shut the whole connection before closing it, as the command line does at a session's end. With the whole
+  /// connection shut, a space still goes on macOS 27, so it counts as waiting until it closes: either answer will do
+  /// there, as long as it's seen to go once it has closed.
+  func testAnAskerGoneAfterAHalfCloseIsFoundByAWrite() {
+    for how in [SHUT_WR, SHUT_RDWR] {
+      var ends: [Int32] = [0, 0]
+      XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends), 0)
+      var on: Int32 = 1
+      XCTAssertEqual(setsockopt(ends[0], SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size)), 0)
+      let writer = ConnectionWriter(fd: ends[0])
+      let connection = ControlConnection(fd: ends[0], writer: writer, buffered: [])
+      XCTAssertTrue(connection.isOpen())
+      shutdown(ends[1], how)
+      var waits = true
+      for _ in 0..<5 { waits = connection.isOpen() && waits }
+      if how == SHUT_WR {
+        XCTAssertTrue(waits, "it still waits for its reply")
+        var bytes = [UInt8](repeating: 0, count: 16)
+        XCTAssertEqual(recv(ends[1], &bytes, bytes.count, MSG_DONTWAIT), 1, "asked five times, one space written")
+        XCTAssertTrue(writer.write(" "), "still there: a space goes")
+        XCTAssertTrue(connection.isOpen())
+      }
+      close(ends[1])
+      XCTAssertFalse(connection.send(ControlReply(ok: true)), "gone: the line doesn't go")
+      XCTAssertFalse(connection.isOpen(), "and that says it has gone")
+      XCTAssertEqual(writer.peer(), .gone)
+      close(ends[0])
+    }
+    // One that never closed its sending side is asked each time, as ever.
+    var ends: [Int32] = [0, 0]
+    XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends), 0)
+    var on: Int32 = 1
+    XCTAssertEqual(setsockopt(ends[0], SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size)), 0)
+    let connection = ControlConnection(fd: ends[0], writer: ConnectionWriter(fd: ends[0]), buffered: [])
+    XCTAssertTrue(connection.isOpen())
+    close(ends[1])
+    XCTAssertFalse(connection.isOpen())
+    close(ends[0])
+  }
+
   /// Lines that come together in one read are each read, none lost: a session's events written at once (several
   /// peaks appearing in one frame, gone then back).
   func testLinesThatComeTogetherAreEachRead() throws {

@@ -1207,13 +1207,27 @@ final class ConnectionWriter: @unchecked Sendable {
   private let fd: Int32
   private let lock = NSLock()
   private var closed = false
+  /// A write to it failed and the other end was found gone.
+  private var gone = false
 
   init(fd: Int32) { self.fd = fd }
 
+  /// Writes `text`; false once the reply is written, or when the other end has gone. A write that fails tells that it
+  /// has, where asking can't any more (`ControlConnection.isOpen`, once it has closed its sending side).
   @discardableResult
-  func write(_ text: String) -> Bool { lock.locked { !closed && ControlClient.write(text, to: fd) } }
+  func write(_ text: String) -> Bool {
+    lock.locked { () -> Bool in
+      guard !closed else { return false }
+      let written = ControlClient.write(text, to: fd)
+      if !written, ControlClient.peer(fd) == .gone { gone = true }
+      return written
+    }
+  }
 
-  func peer() -> ControlClient.Peer { lock.locked { closed ? .gone : ControlClient.peer(fd) } }
+  func peer() -> ControlClient.Peer { lock.locked { closed || gone ? .gone : ControlClient.peer(fd) } }
+
+  /// Whether a write found the other end gone.
+  var foundGone: Bool { lock.locked { gone } }
 
   /// The last line written: nothing more (the connection is about to close, its number to be used again).
   func close() { lock.locked { closed = true } }
@@ -1262,10 +1276,14 @@ public final class ControlConnection: @unchecked Sendable {
     self.buffered = buffered
   }
 
-  /// Whether the program still waits. One that closed only its sending side still waits for the reply: once that's
-  /// known, it's open.
+  /// Whether the program still waits. One that closed only its sending side still waits for the reply. Once that's
+  /// known, asking again would write it a space each time, so it's taken to wait until a write to it fails: the space
+  /// every few seconds while its request is worked on (`ConnectionWriter.keepingAlive`), or a line of its session.
+  /// Without that, one that closed its sending side and went away a moment later (as the command line does when its
+  /// session ends: it shuts the connection, then closes it) was taken to wait for good, and what it had asked for ran
+  /// to its end for nobody.
   public func isOpen() -> Bool {
-    if halfClosed.isSet { return true }
+    if halfClosed.isSet { return !writer.foundGone }
     switch writer.peer() {
     case .open: return true
     case .halfClosed:
