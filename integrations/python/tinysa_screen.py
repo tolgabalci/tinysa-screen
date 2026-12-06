@@ -674,8 +674,8 @@ class Session:
         return self.request('hold', hold=False)
 
     def escape(self) -> dict:
-        """The analyzer back to its main screen: a number keypad, a menu, the SD card's file browser or the keyboard
-        for a name closed."""
+        """The analyzer back to its main screen: a number keypad, a menu, the SD card's file browser, the keyboard
+        for a name or its Version screen closed."""
         return self.request('escape')
 
     def status(self) -> dict:

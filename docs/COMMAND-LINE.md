@@ -76,7 +76,7 @@ eval "$(tinysa-screen completions zsh)"
 | `send --stdin` | A session for a program: requests on the standard input, replies and events as lines of JSON. See [docs/SESSIONS.md](SESSIONS.md). |
 | `session [options] -- COMMAND` | Runs a script in a session, and everything it runs. See [Sessions](#sessions). |
 | `purpose`, `on-end`, `picture`, `hold`, `mark` | Change the session they're run in. See [Sessions](#sessions). |
-| `escape` | Closes a number keypad (its value left as it was), a menu, the SD card's file browser or the keyboard for a name (nothing renamed or saved) on the analyzer. |
+| `escape` | Closes a number keypad (its value left as it was), a menu, the SD card's file browser, the keyboard for a name (nothing renamed or saved) or the tinySA Ultra's Version screen on the analyzer. |
 | `wait --picture [--timeout S]` | Waits until there's a picture of the analyzer's screen: 0 then, 3 when none came in time (30 s). |
 | `console` | The analyzer's console in a terminal: type a command, read its reply, in a session of its own. |
 | `status` | What tinySA Screen sees: whether the app is open and what it shows, the seconds kept, the tinySAs on USB, and a feeding or borrowing program. With `--json`, also the analyzer and its span, the programs using it and waiting, and the person at the window. |
@@ -268,7 +268,7 @@ A failure says what kind it is with a code, on the standard error as `tinysa-scr
 | `unavailable` | 1 | No analyzer to ask: none on USB, switched off, lent to another program, or a feeding program has it and doesn't lend it. |
 | `busy` | 3 | Another program holds the analyzer (its name in the error). |
 | `held` | 3 | The person at the window keeps the analyzer, or records with it. |
-| `keypad` | 3 | A keypad is open on the analyzer: it refuses until the keypad closes (`escape`). Or its screen shows no graph (its version): a touch closes that. |
+| `keypad` | 3 | A keypad is open on the analyzer: it refuses until the keypad closes (`escape`). Or its screen shows no graph (its Version screen): `escape` or a touch closes that. |
 | `timeout` | 3 | No answer in time. |
 | `refused` | 1 | The analyzer refused the command, or tinySA Screen doesn't pass it on. |
 | `unanswered` | 1 | The open app didn't answer: tinySA Screen itself, not the analyzer. |
@@ -402,7 +402,7 @@ version, so a program looks for the one it needs rather than a version number. W
 | `capture` | `capture`: a GIF of the seconds the open app kept |
 | `send` | `send`: the analyzer's console commands, each with its reply |
 | `send-stdin` | `send --stdin`: a session on the command line's input and output |
-| `escape` | `escape`: a keypad, a menu, the file browser or the name keyboard on the analyzer closed |
+| `escape` | `escape`: a keypad, a menu, the file browser, the name keyboard or the Version screen on the analyzer closed |
 | `picture` | `picture`: pictures while there's no live screen, after so many sweeps or seconds |
 | `version` | `version`: the versions, the protocol, the requests, the events and these names |
 | `error-codes` | a failure always has its `code` in a word (`busy`, `held`, `keypad`…), and the command line's exit status follows it |

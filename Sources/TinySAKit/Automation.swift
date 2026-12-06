@@ -1489,6 +1489,7 @@ public final class Automation: @unchecked Sendable {
     let t0 = Date()
     var touches = 0
     var nameCleared = false  // the name keyboard's name cleared (its ← held): the next ← closes it
+    var versionTouched = false  // the Version screen touched: once, never again
     var touched: (state: ScreenState, part: [UInt32], at: Date)?
     while true {
       // The screen now: over USB a capture, at once after a touch (what a touch leaves may draw nothing a capture could
@@ -1527,12 +1528,16 @@ public final class Automation: @unchecked Sendable {
         return reply
       case .form:
         return .failure("Escape can't close this screen on the tinySA. Close it on the tinySA.", code: .failed)
-      case .other:
+      case .other where versionTouched:
+        return .failure("The tinySA is still showing another screen. Close it on the tinySA.", code: .keypad)
+      case .other where state.escapeTouch(on: screen) == nil:
         return .failure("Escape can't close this screen on the tinySA. Close it on the tinySA.", code: .keypad)
-      case .numberKeypad, .nameKeyboard, .fileBrowser, .fileError, .menu:
+      case .numberKeypad, .nameKeyboard, .fileBrowser, .fileError, .menu, .other:
         if touches >= 24 || Date().timeIntervalSince(started) > 15 {
           return .failure("The tinySA is still showing another screen. Close it on the tinySA.", code: .failed)
         }
+        // The Version screen, the one screen with no graph Escape knows: touched once, as any touch closes it.
+        if state == .other { versionTouched = true }
         if cancelled() { return .failure("Cancelled", code: .cancelled) }
         guard let touch = state.escapeTouch(on: screen, cleared: nameCleared) else {
           return .failure("Nothing to tap", code: .failed)

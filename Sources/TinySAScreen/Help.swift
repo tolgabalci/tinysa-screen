@@ -263,8 +263,8 @@ enum Help {
       name: "escape", synopsis: "escape [--json]",
       summary: "back to the analyzer's main screen",
       about:
-        "Closes a number keypad (its value unchanged), a menu, the SD card's file browser or the keyboard for a name "
-        + "(nothing renamed or saved) on the analyzer.",
+        "Closes a number keypad (its value unchanged), a menu, the SD card's file browser, the keyboard for a name "
+        + "(nothing renamed or saved) or the Version screen on the analyzer.",
       options: ["--wait", "--dry-run", "--json"], examples: ["tinysa-screen escape"]),
     Command(
       name: "close", synopsis: "close [--json]",

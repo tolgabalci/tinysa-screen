@@ -364,28 +364,32 @@ def main() -> None:
         for y in range(320) for x in range(480))
     if args.keypad_screen:  # another screen that draws no sweeps: the file browser's, say
         keypad_screen = zlib.decompress(open(os.path.join(fixtures, args.keypad_screen), 'rb').read(), -15)
-    # The Version screen: the screen cleared, then lines of words from its top left, a region a character (7 by 13,
-    # as the firmware blits each); its last line the time, drawn again every 0.32 s.
+    # The Version screen in the firmware's form (show_version): the screen cleared, then lines of words from 5 pixels
+    # in at its top left, a region a character as the firmware blits each, the analyzer's name in its 10 by 14 font and
+    # the rest in 7 by 13; its last line the time, drawn again every 0.32 s.
     white, black = b'\xff\xff', b'\x00\x00'
 
-    def glyph(k: int) -> bytes:
-        return b''.join(white if (i * 3 + j * 5 + k) % 4 < 2 and 0 < i < 6 and 1 < j < 12 else black
-                        for j in range(13) for i in range(7))
+    def glyph(k: int, big: bool = False) -> bytes:
+        width, height = (10, 14) if big else (7, 13)
+        return b''.join(white if (i * 3 + j * 5 + k) % 4 < 2 and 0 < i < width - 1 and (big or 1 < j < 12) else black
+                        for j in range(height) for i in range(width))
 
-    def words(line: int, count: int, k: int = 0) -> list[tuple[int, int, bytes]]:
-        return [(5 + 8 * c, 5 + 15 * line, glyph(c + line + k)) for c in range(count)]
+    def words(line: int, count: int, k: int = 0) -> list[tuple[int, int, int, int, bytes]]:
+        if line == 0:
+            return [(5 + 11 * c, 5, 10, 14, glyph(c + k, big=True)) for c in range(count)]
+        return [(5 + 8 * c, 24 + 15 * (line - 1), 7, 13, glyph(c + line + k)) for c in range(count)]
 
     version_words = [w for line in range(16) for w in words(line, 14 + (line * 11) % 36)]
     TIME_LINE = 16
 
-    def as_regions(chars: list[tuple[int, int, bytes]]) -> bytes:
-        return b''.join(b'bulk\r\n' + struct.pack('<hhhh', x, y, 7, 13) + pixels + b'ch> ' for x, y, pixels in chars)
+    def as_regions(chars: list[tuple[int, int, int, int, bytes]]) -> bytes:
+        return b''.join(b'bulk\r\n' + struct.pack('<hhhh', x, y, w, h) + pixels + b'ch> ' for x, y, w, h, pixels in chars)
 
     def version_picture() -> bytes:
         rows = [bytearray(black * 480) for _ in range(320)]
-        for x, y, pixels in version_words + words(TIME_LINE, 30):
-            for j in range(13):
-                rows[y + j][2 * x:2 * x + 14] = pixels[14 * j:14 * j + 14]
+        for x, y, w, h, pixels in version_words + words(TIME_LINE, 30):
+            for j in range(h):
+                rows[y + j][2 * x:2 * x + 2 * w] = pixels[2 * w * j:2 * w * (j + 1)]
         return b''.join(bytes(r) for r in rows)
 
     change = [float(x) for x in args.measure_change.split(':')] if args.measure_change else None

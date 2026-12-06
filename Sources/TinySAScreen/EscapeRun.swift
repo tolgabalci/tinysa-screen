@@ -8,7 +8,7 @@ import TinySAKit
 /// which stays still while open; a menu's column, while the graph behind it sweeps on): through a feeder the next
 /// picture may still be a sweep's from before the touch was typed. After `patience` without a change, it looks again.
 /// At most `touches` touches in `limit` seconds, so a screen it doesn't know is never tapped on and on; a form or a
-/// screen it doesn't know isn't touched at all.
+/// screen it doesn't know isn't touched at all. The Version screen, which any touch closes, is touched once.
 @MainActor
 final class EscapeRun {
   static let touches = 24
@@ -29,6 +29,8 @@ final class EscapeRun {
   private var held: (x: Int, y: Int)?
   /// The name keyboard's name was cleared (its ← held): the next ← closes it.
   private var nameCleared = false
+  /// The Version screen was touched: never again.
+  private var versionTouched = false
 
   /// Starts from `current`, the picture in the window; `done` is told how it ended: nil back on the graph, else why
   /// not, for a moment's note.
@@ -64,20 +66,24 @@ final class EscapeRun {
       return
     }
     guard session.status.controllable, let (screen, _) = latest.get() else { return }
-    if let touched, Date().timeIntervalSince(touched.at) < Self.patience,
-      touched.state.touchedPart(of: screen) == touched.part
-    {
-      return  // not shown yet
-    }
     let state = ScreenState.of(screen, tinySA: session.status.instrument != .nanoVNA)
-    guard let touch = state.escapeTouch(on: screen, cleared: nameCleared) else {
+    // Not shown yet; or between two screens, or on the Version screen whose clock changes the picture: looked at again.
+    if let touched, Date().timeIntervalSince(touched.at) < Self.patience,
+      state == .other || touched.state.touchedPart(of: screen) == touched.part
+    {
+      return
+    }
+    guard let touch = state.escapeTouch(on: screen, cleared: nameCleared), !(state == .other && versionTouched) else {
       if state == .graph {
         finish(count == 0 ? "Nothing to close on the tinySA." : nil)
+      } else if versionTouched {
+        finish("The tinySA is still showing another screen. Close it on the tinySA.")
       } else {
         finish("Escape can't close this screen. Close it on the tinySA.")
       }
       return
     }
+    if state == .other { versionTouched = true }  // the Version screen: touched once
     session.touch(x: touch.x, y: touch.y)
     if touch.long {
       held = (touch.x, touch.y)

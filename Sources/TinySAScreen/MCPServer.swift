@@ -489,8 +489,8 @@ final class MCPServer: @unchecked Sendable {
           required: ["start", "stop"]),
         Tool(
           name: "escape", title: "Return to the main screen",
-          description: "Closes a number keypad, a menu, the SD card's file browser or the keyboard for a name on the "
-            + "analyzer. An open keypad makes the analyzer refuse commands."),
+          description: "Closes a number keypad, a menu, the SD card's file browser, the keyboard for a name or the "
+            + "Version screen on the analyzer. An open keypad makes the analyzer refuse commands."),
       ]
       if limits.allowSend {
         list.append(

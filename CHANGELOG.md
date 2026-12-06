@@ -14,6 +14,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   shows it, sends it nothing but your clicks, and draws no peaks over it. Click the picture to close the Version
   screen, as a touch on the tinySA does. The Band menu, Reset and the Trace menus wait until the graph is back, as
   they do while a keypad is open.
+- Esc, and `escape` for programs and AI agents, close the tinySA Ultra's Version screen with one tap on its first line.
+  Both said they couldn't close it. Escape still leaves alone every other screen it doesn't know, as a tap there can
+  act: on firmware v1.4-345 a tap on UPDATE FIRMWARE?'s button starts the update. The Version screen is told by its
+  form (lines of white words on black from one left edge, the first in a larger font), not by its words.
 - tinySA Screen quits while its question about the recommended setup is open, and answers it Not Now. Since 1.6.0, while
   that question was up, ⌘Q, a quit from another app or from macOS (logging out, a Homebrew upgrade) and `kill` did
   nothing, as macOS doesn't quit an app past an open sheet. The app had to be force quit. While the quit waits for
@@ -166,6 +170,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   cleared, the sweep stopped until a touch, `capture` answered, and any other command for the sweep held 20 seconds,
   then "Command timeout". `--wait-keeps-graph` makes it a screen that waits the same way with the graph still on it.
   `scripts/live-check.py --review-case 10` checks both.
+- The stand-in analyzer draws its Version screen in the firmware's form, the name in a larger font, and
+  `scripts/live-check.py --review-case 10` closes it with `escape`.
 - While a touch is down, the stand-in analyzer holds every command for the sweep, `capture` included, 20 seconds and
   then answers "Command timeout", as the firmware's touch_wait_release runs none of them. `scripts/live-check.py
   --review-case 12` checks that a touch a program leaves down is released.

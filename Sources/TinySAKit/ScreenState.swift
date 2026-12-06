@@ -91,7 +91,9 @@ public enum ScreenState: Equatable, Sendable {
   /// the number keypad's erase key (a character a press, then, with nothing typed, the keypad); the name keyboard's ←,
   /// held to clear the name, then pressed to close the keyboard (`cleared`: the name was cleared); the browser's X; the
   /// middle third of a file it couldn't show (its left third shows the file before, its right third the next); the
-  /// graph left of a menu. Nil on the graph, on a form and on a screen it doesn't know.
+  /// graph left of a menu; the Version screen's first line (`versionScreen`), which any touch closes. Nil on the graph,
+  /// on a form and on any other screen it doesn't know: a touch there can act (v1.4-345's UPDATE FIRMWARE? box starts
+  /// the update on a touch of its button, the USB DISK MODE screen ends on one).
   public func escapeTouch(on screen: Snapshot, cleared: Bool = false) -> (x: Int, y: Int, long: Bool)? {
     switch self {
     case .numberKeypad: return (Self.erase.x, Self.erase.y, false)
@@ -99,8 +101,65 @@ public enum ScreenState: Equatable, Sendable {
     case .fileBrowser: return (Self.browserClose.x, Self.browserClose.y, false)
     case .fileError: return (screen.width / 2, 250, false)
     case .menu: return (screen.width / 4, screen.height / 2, false)
-    case .graph, .form, .other: return nil
+    case .other: return Self.versionScreen(screen).map { ($0.x, $0.y, false) }
+    case .graph, .form: return nil
     }
+  }
+
+  /// The tinySA Ultra's Version screen (CONFIG › VERSION, the firmware's `show_version`): the screen cleared to black,
+  /// then lines of white words from 5 pixels in at its top left, all from that edge, the first (the analyzer's name) in
+  /// a larger font, down to a table of its threads and the time, redrawn every 0.32 s. The analyzer waits there for a
+  /// touch, any touch, with its sweep stopped. Told by its form, not by its words or its colours' exact values: two
+  /// tones, black and a light grey, with a few stray pixels allowed; ten lines of words at least, each 7 to 16 pixels
+  /// high, from one left edge near the screen's; the first at the top and taller than the rest; nothing else drawn.
+  /// The other screens that wait for a touch on a cleared screen have one line of words (the touch test, the touch
+  /// calibration screen) or five (USB DISK MODE). Where to touch it: the middle of its first line. Nil on any other
+  /// screen, and on another analyzer's (its own Version screen isn't known).
+  public static func versionScreen(_ screen: Snapshot) -> (x: Int, y: Int)? {
+    guard screen.width == 480, screen.height == 320, touchCalibration(screen) == nil else { return nil }
+    var light = 0
+    var odd = 0
+    // Each row's light pixels: how many, the leftmost and the rightmost.
+    var rows: [(count: Int, left: Int, right: Int)] = []
+    for y in 0..<screen.height {
+      var row = (count: 0, left: screen.width, right: -1)
+      for x in 0..<screen.width {
+        let (r, g, b) = screen.rgb(x: x, y: y)
+        let high = max(r, g, b)
+        let low = min(r, g, b)
+        if high < 64 { continue }
+        guard low >= 160, high - low <= 48 else {
+          odd += 1
+          continue
+        }
+        light += 1
+        row.count += 1
+        row.left = min(row.left, x)
+        row.right = max(row.right, x)
+      }
+      rows.append(row)
+    }
+    let all = screen.width * screen.height
+    guard odd <= all / 500, light >= all / 50, light <= all / 4 else { return nil }
+    // Lines of words: runs of rows with two light pixels or more.
+    var runs: [(top: Int, bottom: Int, left: Int, right: Int, ink: Int)] = []
+    for (y, row) in rows.enumerated() where row.count >= 2 {
+      if let last = runs.last, last.bottom == y - 1 {
+        runs[runs.count - 1] = (last.top, y, min(last.left, row.left), max(last.right, row.right), last.ink + row.count)
+      } else {
+        runs.append((y, y, row.left, row.right, row.count))
+      }
+    }
+    let lines = runs.filter { (7...16).contains($0.bottom - $0.top + 1) }
+    guard lines.count >= 10, let first = runs.first, first.top <= 12, lines.first?.top == first.top else { return nil }
+    // Nothing but the lines: a few stray pixels at most (a drawing on the touch test's screen is more).
+    guard lines.map(\.ink).reduce(0, +) * 100 >= light * 98 else { return nil }
+    let heights = lines.map { $0.bottom - $0.top + 1 }
+    guard heights[0] >= heights.dropFirst().max()! + 2 else { return nil }
+    let lefts = lines.map(\.left).sorted()
+    let edge = lefts[lefts.count / 2]
+    guard edge <= 12, lines.filter({ abs($0.left - edge) <= 3 }).count * 10 >= lines.count * 9 else { return nil }
+    return ((first.left + first.right) / 2, (first.top + first.bottom) / 2)
   }
 
   /// A point the touch calibration screen asks for.

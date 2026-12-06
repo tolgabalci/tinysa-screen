@@ -1020,8 +1020,8 @@ def case_12(args, folder: str, rate: str) -> None:
 
 def case_10(args, folder: str, rate: str, keeps_graph: bool) -> None:
     """A screen of the analyzer's that waits for a touch, its sweep stopped (SIGHUP), and the span asked meanwhile, as
-    the window asks it. Its Version screen, the screen cleared: nothing a sweep runs is sent into it, and a touch
-    typed closes it at once. Or one that keeps the graph on it (--wait-keeps-graph: a calibration's end, a picture from
+    the window asks it. Its Version screen, the screen cleared: nothing a sweep runs is sent into it, and Escape closes
+    it with one touch typed. Or one that keeps the graph on it (--wait-keeps-graph: a calibration's end, a picture from
     the SD card), which the session can't tell from the graph: the read goes, gets no answer, and the session keeps
     the analyzer all the same, its console answering again once the firmware has given the read up. Either way the
     session never connects again (no second `version`), and the span is read once the screen is closed."""
@@ -1075,11 +1075,13 @@ def case_10(args, folder: str, rate: str, keeps_graph: bool) -> None:
         os.kill(r.process.pid, signal.SIGHUP)
     else:
         try:
-            s.send('touch 240 160')  # held as a click is (the analyzer looks every 40 ms), then released
-            time.sleep(0.4)
-            s.send('release 240 160')
+            escaped = s.escape()  # the one screen with no graph Escape knows: a touch on its first line
+            note = escaped.get('note') or ''
         except tinysa_screen.Error as error:
-            check(f'{label}: a touch typed', False, str(error))
+            note = f'{type(error).__name__}: {error}'
+        touches = [e for e in r.entries(closing) if e.get('event') == 'touch typed']
+        check(f'{label}: Escape closes it with one touch', note == 'Back on the graph after 1 touch' and len(touches) == 1,
+              f'{note}; {json.dumps(touches)[:200]}')
     closed = r.wait_for(lambda e: e.get('event') == 'wait screen closed', 5, since=closing)
     check(f'{label}: closed {"on the analyzer" if keeps_graph else "by the touch typed"}',
           closed is not None and closed.get('by') == ('its screen' if keeps_graph else 'touch'), json.dumps(closed))

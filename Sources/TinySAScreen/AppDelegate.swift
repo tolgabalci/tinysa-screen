@@ -582,7 +582,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
           let sheet = self.window.attachedSheet
         else { return }
         timer.invalidate()
-        func buttons(_ view: NSView) -> [NSButton] {
+        @MainActor func buttons(_ view: NSView) -> [NSButton] {
           ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap(buttons)
         }
         let box = sheet.contentView.map(buttons)?.first { $0.title == "Don't ask again" }

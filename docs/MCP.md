@@ -77,7 +77,7 @@ The person chooses when adding the server, with options after `mcp`:
 | `clear_peaks` `{id?}` | the session's held peaks start over (its recordings' too, or one's), and its next recording starts with none | `t` |
 | `set_purpose` `{text}` | what the session is doing, shown in the window (and in a GIF's caption with `caption_purpose`) | |
 | `mark` `{text}` | notes the moment in the session's recordings running now | |
-| `escape` | closes a keypad, a menu, the SD card's file browser or the keyboard for a name on the analyzer (a keypad makes it refuse commands) | `note` |
+| `escape` | closes a keypad, a menu, the SD card's file browser, the keyboard for a name or the Version screen on the analyzer (a keypad makes it refuse commands) | `note` |
 | `read_sweeps` `{sweeps?, levels?, reset?}` | 1 to 20 sweeps' levels (`data 2`, the live trace), read between the analyzer's sweeps | `start`, `stop`, `points`, `sweeps` (each `n`, `t0`, `t1`, `max`, its own `peaks`, and `levels` if asked), `missed` |
 | `send` `{commands, wait_seconds?}` | 1 to 50 console commands in order, stopping at one the analyzer refuses (with `--allow-send`) | `replies` (each `command`, `reply`, `t0`, `t1`, `value` for a setting read back, and `values` for `data` and `frequencies`), `stopped` |
 | `hold` `{hold, wait_seconds?}` | holds the analyzer, or lets go (with `--allow-hold`) | `holding`, `holder`; when it couldn't, `waiting_for` |

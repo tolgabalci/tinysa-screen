@@ -77,13 +77,13 @@ begun while a sweep is drawn, by one program while another reads every sweep thr
 and the reading thread held up between deciding to send a read and writing it (`TINYSA_SCREEN_LATE_SEND`, debug builds).
 The ninth asks for a capture while the screen draws no sweeps (the file browser's, `--keypad-screen`) with one already
 on its way (`--slow-capture`), and the tenth opens a screen of the analyzer's that waits for a touch, its sweep stopped
-(SIGHUP: its Version screen, and with `--wait-keeps-graph` one with the graph still on it). The eleventh opens a keypad
-while a program waits for a sweep, the keypad not drawn over the live screen (`--keypad-stops-sweeps`, SIGUSR2): the
-stand-in's shell, as the firmware's, reads nothing while a `waitscan` waits for a sweep. The twelfth sends a program's
-`touch` with no release after it, which the stand-in, as the firmware, holds down with its sweep stopped and every
-command for the sweep held. Each GIF's unread sweeps are
-also matched one by one, by when each ended, against the session's own notice in the Mac's log. `--only-review-cases`
-runs them alone, `--review-case N` one of them, `--no-review-cases` leaves them out.
+(SIGHUP: its Version screen, closed with `escape`, and with `--wait-keeps-graph` one with the graph still on it). The
+eleventh opens a keypad while a program waits for a sweep, the keypad not drawn over the live screen
+(`--keypad-stops-sweeps`, SIGUSR2): the stand-in's shell, as the firmware's, reads nothing while a `waitscan` waits for
+a sweep. The twelfth sends a program's `touch` with no release after it, which the stand-in, as the firmware, holds down
+with its sweep stopped and every command for the sweep held. Each GIF's unread sweeps are also matched one by one, by
+when each ended, against the session's own notice in the Mac's log. `--only-review-cases` runs them alone,
+`--review-case N` one of them, `--no-review-cases` leaves them out.
 
 `scripts/mcp-check.py` checks the MCP server the same way, through a debug build's own session behind the control
 socket (`debug-host`). `scripts/standin-feeder.py` stands in for a program that feeds the window its pictures. A few

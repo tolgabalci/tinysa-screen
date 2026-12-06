@@ -206,10 +206,16 @@ for gone. The rest of a program's job for the sweep isn't sent after such a comm
   one at once.
 - On the box the browser shows for a file it can't open, the middle third of the screen, which closes it.
 - On a menu, a tap on the graph beside it (the firmware closes a menu on a touch outside it).
+- On the tinySA Ultra's Version screen (CONFIG › VERSION), one tap on its first line: any touch closes it. It's told
+  by its form, not its words: black and one light grey, ten lines of words at least from one left edge 5 pixels in,
+  the first (the analyzer's name) at the top in a larger font, and nothing else drawn. It's touched once, and if it
+  stays, Escape says so.
 
 Each touch waits until the part of the screen it touched has changed, as through a feeder the next picture may still
 be a sweep from before the touch was typed, and Escape stops at the graph, after 24 touches or after 15 s. A screen it
-doesn't know is never touched. That includes a form of large buttons (MODE, LEVEL CAL: black right of its buttons,
+doesn't know is never touched, as a touch there can act: on firmware v1.4-345 a firmware file opened from the SD card
+asks UPDATE FIRMWARE?, and a touch on its button starts the update, and a touch ends USB DISK MODE. That includes a
+form of large buttons (MODE, LEVEL CAL: black right of its buttons,
 where a menu has them), whose buttons can start a calibration, and the touch calibration screen, which stores every
 touch as calibration. Each of these screens is told from the firmware's own drawing: the browser's raised and sunk
 button edges along its bottom, the keyboard's keys every 48 pixels over the white line with the name, and the box's

@@ -212,10 +212,11 @@ final class ScreenStateTests: XCTestCase {
     XCTAssertEqual(ScreenState.of(Self.calibration(markAt: 459, 299)), .other)
   }
 
-  /// The Version screen (CONFIG › VERSION), drawn as the firmware's `show_version` draws it: the screen cleared, then
-  /// lines of white words from its top left (the name in a larger font, the versions, a table of its threads, the
-  /// time). The analyzer waits there for a touch, its sweep stopped, and the commands a sweep runs get no answer for
-  /// 20 s: it isn't the graph, so nothing is sent into it, no peak is drawn over it, and Escape leaves it alone.
+  /// A screen like the Version screen (CONFIG › VERSION, the firmware's `show_version`): the screen cleared, then lines
+  /// of white words from its top left. The analyzer waits there for a touch, its sweep stopped, and the commands a sweep
+  /// runs get no answer for 20 s: it isn't the graph, so nothing is sent into it and no peak is drawn over it. Its
+  /// lines are all of one height, with no larger first line, so it isn't the Version screen's form, and Escape leaves
+  /// it alone.
   func testAClearedScreenWithNoGraphIsntTheGraph() throws {
     let white = Snapshot.pixel(r: 255, g: 255, b: 255)
     let version = Self.screen { x, y in
@@ -231,6 +232,7 @@ final class ScreenStateTests: XCTestCase {
     XCTAssertFalse(state.drawsSweeps)
     XCTAssertEqual(state.peaksWidth(480), 0, "no peak over it")
     XCTAssertNil(state.escapeTouch(on: version), "Escape doesn't touch a screen it doesn't know")
+    XCTAssertNil(ScreenState.versionScreen(version), "lines of one height: not the Version screen's form")
     XCTAssertNil(Session.graphLeftShown(on: version))
     // A cleared screen alone (the moment before its words are drawn), and the touch test's: the same.
     XCTAssertEqual(ScreenState.of(Self.screen { _, _ in Self.dark }), .other)
@@ -249,6 +251,80 @@ final class ScreenStateTests: XCTestCase {
     XCTAssertEqual(ScreenState.of(small), .graph)
     XCTAssertEqual(ScreenState.of(version, tinySA: false), .graph)
     XCTAssertEqual(ScreenState.of(try Fixture.screen("screen-keypad.png"), tinySA: false), .numberKeypad)
+  }
+
+  /// The Version screen as a tinySA Ultra+ ZS406 on v1.4-345 drew it: a screenshot, and a capture decoded with its
+  /// white as 248, 252, 248, its clock 6 minutes apart. Told by its form, and Escape touches the middle of its first
+  /// line (any touch closes it). Every other screen is left alone, the ones a touch would act on among them.
+  func testTheVersionScreenIsToldByItsForm() throws {
+    for name in ["screen-version.png", "screen-version-other-white.png"] {
+      let screen = try Fixture.screen(name)
+      XCTAssertEqual(ScreenState.of(screen), .other, name)
+      let touch = try XCTUnwrap(ScreenState.versionScreen(screen), name)
+      XCTAssertEqual(touch.x, 111, name)  // the name "tinySA ULTRA+ ZS406", from 5 to 218
+      XCTAssertEqual(touch.y, 11, name)  // its rows, 5 to 18
+      let escape = try XCTUnwrap(ScreenState.other.escapeTouch(on: screen), name)
+      XCTAssertEqual(escape.x, touch.x)
+      XCTAssertFalse(escape.long, "a tap: the firmware closes it as the touch goes down")
+    }
+    let real = try Fixture.screen("screen-version.png")
+    func changed(_ change: (inout Snapshot) -> Void) -> Snapshot {
+      var screen = real
+      change(&screen)
+      return screen
+    }
+    let white = Snapshot.pixel(r: 255, g: 255, b: 255)
+    // Not by its clock, nor its words' exact colour.
+    XCTAssertNotNil(ScreenState.versionScreen(changed { screen in
+      for y in 233...241 { for x in 0..<480 { screen.pixels[y * 480 + x] = Self.dark } }
+    }), "the time line not drawn yet")
+    XCTAssertNotNil(ScreenState.versionScreen(changed { screen in
+      for i in screen.pixels.indices where screen.pixels[i] == white { screen.pixels[i] = Snapshot.pixel(r: 190, g: 200, b: 190) }
+    }), "words in another grey")
+    XCTAssertNotNil(ScreenState.versionScreen(changed { screen in
+      for i in [1_000, 50_000, 140_000] { screen.pixels[i] = Snapshot.pixel(r: 255, g: 0, b: 0) }
+    }), "a few stray pixels")
+    // Not when anything else is drawn on it: a stroke as the touch test draws one, a coloured box (UPDATE FIRMWARE?'s
+    // buttons), or words that don't start at its left edge.
+    XCTAssertNil(ScreenState.versionScreen(changed { screen in
+      for y in 40..<300 { for x in 400..<403 { screen.pixels[y * 480 + x] = white } }
+    }), "a stroke drawn down it")
+    XCTAssertNil(ScreenState.versionScreen(changed { screen in
+      for y in 194..<230 { for x in 60..<180 { screen.pixels[y * 480 + x] = Snapshot.pixel(r: 0, g: 80, b: 160) } }
+    }), "a coloured box")
+    XCTAssertNil(ScreenState.versionScreen(changed { screen in
+      for y in 0..<320 {
+        for x in stride(from: 479, through: 60, by: -1) { screen.pixels[y * 480 + x] = screen.pixels[y * 480 + x - 60] }
+        for x in 0..<60 { screen.pixels[y * 480 + x] = Self.dark }
+      }
+    }), "its words 65 pixels in")
+    XCTAssertNil(ScreenState.versionScreen(changed { screen in
+      for y in 0..<20 { for x in 0..<480 { screen.pixels[y * 480 + x] = Self.dark } }
+    }), "no larger first line")
+    // The other cleared screens that wait for a touch: USB DISK MODE's five lines from 10 pixels in, the touch test's
+    // one line at the bottom, the touch calibration screen.
+    let disk = Self.screen { x, y in
+      let line = [10, 36, 49, 75, 88].firstIndex { (($0)..<($0 + 10)).contains(y) }
+      guard let line, x >= 10, x < 200 + line * 40, (x * 7 + y * 3) % 5 < 2 else { return Self.dark }
+      return white
+    }
+    XCTAssertEqual(ScreenState.of(disk), .other)
+    XCTAssertNil(ScreenState.versionScreen(disk))
+    let touchTest = Self.screen { x, y in
+      y >= 306 && y < 316 && x >= 5 && x < 400 && (x * 7 + y * 3) % 5 < 2 ? white : Self.dark
+    }
+    XCTAssertNil(ScreenState.versionScreen(touchTest))
+    XCTAssertNil(ScreenState.versionScreen(Self.calibration(markAt: 12, 12)))
+    XCTAssertNil(ScreenState.other.escapeTouch(on: Self.calibration(markAt: 12, 12)))
+    // Nor any screen the tinySA drew for these tests, nor another analyzer's.
+    let folder = try XCTUnwrap(Bundle.module.url(forResource: "Fixtures", withExtension: nil))
+    let screens = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter {
+      $0.hasPrefix("screen-") && $0.hasSuffix(".png") && !$0.hasPrefix("screen-version")
+    }
+    XCTAssertGreaterThan(screens.count, 30)
+    for name in screens { XCTAssertNil(ScreenState.versionScreen(try Fixture.screen(name)), name) }
+    let small = Snapshot(width: 320, height: 240, pixels: [UInt32](repeating: Self.dark, count: 320 * 240))
+    XCTAssertNil(ScreenState.versionScreen(small))
   }
 
   /// A screen that isn't known is taken to wait, the session's work held back, until sweeps are seen drawn on it: a
