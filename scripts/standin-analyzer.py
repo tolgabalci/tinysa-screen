@@ -49,6 +49,15 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
   reached the program.
 - With a keypad open (SIGUSR2, or --keypad at its start), a capture is its screen with the keypad over the graph (the
   raw screen, as firmware answers `capture rle` with more colours than it packs), the grid hidden.
+- --number-keypad: the keypad is the tinySA Ultra's number keypad (FREQUENCY › CENTER, as tinySA Screen saw it:
+  Fixtures/screen-keypad-center.rgb565.deflate), drawn over the live screen as it opens, in rows as the firmware's
+  draw_keypad sends it, and given by a capture; no sweep comes while it's open (--keypad-stops-sweeps). A touch let go
+  on its erase key closes it, nothing being typed on it (ui.c num_keypad_click: KP_BS on an empty line cancels). The
+  screen is cleared as it closes, and the next sweep draws the whole graph (redraw_frame).
+- `text VALUE` works as the firmware's (main.c cmd_text, in the shell's own thread): with a keypad open it sets the
+  value (logged, `keypad set`) and closes the keypad; with none open it sets the last keypad's value all the same
+  (`text with no keypad`), and the next keypad opened closes at once, unset (`keypad closed at once`), as the
+  firmware's keypad loop finds remote_text still set. Anything but one argument does nothing.
 - SIGHUP opens its Version screen (CONFIG › VERSION, ui.c show_version), and again closes it, as a touch on the
   analyzer itself does: the screen cleared, lines of words drawn, then the time drawn again every 0.32 s, its sweep
   stopped until a touch (`touch X Y` closes it too: touch_check reads the remote touch every 40 ms, so a release
@@ -303,6 +312,9 @@ def main() -> None:
                              'file browser\'s, screen-browser.rgb565.deflate), in place of the keypad\'s')
     parser.add_argument('--keypad-stops-sweeps', action='store_true',
                         help='no sweep measured or drawn while a keypad is open, as the firmware')
+    parser.add_argument('--number-keypad', action='store_true',
+                        help='the keypad is the number keypad (CENTER), drawn over the live screen as it opens; its '
+                             'erase key closes it, and `text VALUE` sets it')
     parser.add_argument('--slow-capture', type=float, default=0,
                         help='SECONDS: a capture\'s screen sent over that long, nothing drawn meanwhile (a capture '
                              'still on its way when the next is asked)')
@@ -364,6 +376,16 @@ def main() -> None:
         for y in range(320) for x in range(480))
     if args.keypad_screen:  # another screen that draws no sweeps: the file browser's, say
         keypad_screen = zlib.decompress(open(os.path.join(fixtures, args.keypad_screen), 'rb').read(), -15)
+    if args.number_keypad:  # the number keypad, as the analyzer drew it for FREQUENCY › CENTER
+        with open(os.path.join(fixtures, 'screen-keypad-center.rgb565.deflate'), 'rb') as packed:
+            keypad_screen = zlib.decompress(packed.read(), -15)
+        args.keypad_stops_sweeps = True
+
+    def keypad_regions() -> bytes:
+        """The number keypad over the live screen: the whole screen in rows of 16 pixels, as bulk regions."""
+        rows = 16
+        return b''.join(b'bulk\r\n' + struct.pack('<hhhh', 0, y, 480, rows) + keypad_screen[y * 960:(y + rows) * 960]
+                        + b'ch> ' for y in range(0, 320, rows))
     # The Version screen in the firmware's form (show_version): the screen cleared, then lines of words from 5 pixels
     # in at its top left, a region a character as the firmware blits each, the analyzer's name in its 10 by 14 font and
     # the rest in 7 by 13; its last line the time, drawn again every 0.32 s.
@@ -586,6 +608,10 @@ def main() -> None:
         elif state.get('remote') != 1:
             state['ui_down'] = False
             note(event='touch let go', held=round(now - state['seen_at'], 3), sweep=state['sweep'])
+            x, y = state.get('touch_at', (0, 0))
+            if args.number_keypad and state.get('keypad') and 240 <= x < 360 and 216 <= y < 288:
+                state['keypad'] = False  # its erase key, nothing typed: the keypad cancelled
+                note(event='keypad cancelled', by='erase key', sweep=state['sweep'])
             if args.let_go_draw and state['stream'] and state['mode'] == 'measuring':
                 # what the firmware draws as the tap takes effect (a menu opening): a drawing of its own
                 state['mode'] = 'drawing'
@@ -641,6 +667,9 @@ def main() -> None:
         if word in SHELL:
             note(command=text, thread='shell', mode=state['mode'], sweep=state['sweep'])
             if word in ('touch', 'release'):
+                where = text.split()[1:3]
+                if len(where) == 2 and all(w.lstrip('-').isdigit() for w in where):
+                    state['touch_at'] = (int(where[0]), int(where[1]))
                 if word == 'touch' and state.get('wait_screen'):
                     state['wait_touch'] = now + 0.04  # touch_check in show_version's loop, every 40 ms
                 tap(word, now)
@@ -668,6 +697,15 @@ def main() -> None:
                 write(b'ch> ')
             elif word == 'status':
                 write(('Paused' if state['paused'] else 'Resumed').encode() + b'\r\nch> ')
+            elif word == 'text':
+                values = text.split()[1:]
+                if len(values) == 1 and state.get('keypad'):
+                    state['keypad'] = False  # the keypad loop breaks on remote_text, its value set
+                    note(event='keypad set', value=values[0], by='text', sweep=state['sweep'])
+                elif len(values) == 1:
+                    state['remote_text'] = True  # left set: the next keypad's loop ends at once
+                    note(event='text with no keypad', value=values[0], sweep=state['sweep'])
+                write(b'ch> ')
             elif word in ('waitscan', 'wait'):
                 n = int(text.split()[1]) if len(text.split()) > 1 else 1
                 state['waitscan'] = n  # fresh sweeps from now (pause_sweep, resume_once), then paused: the prompt after
@@ -728,6 +766,10 @@ def main() -> None:
 
     def keypad(*_):
         state['keypad'] = not state.get('keypad', False)
+        if state['keypad'] and state.get('remote_text'):
+            state['keypad'] = False  # an earlier `text` with no keypad: this one's loop ends at once
+            state['remote_text'] = False
+            state['closed_at_once'] = True
 
     signal.signal(signal.SIGUSR2, keypad)
 
@@ -830,6 +872,22 @@ def main() -> None:
                 note(event='capture sent', bytes=slow['total'])
         while later and later[0][0] <= now and state['stream'] and not state['draw'] and 'slow' not in state:
             write(later.pop(0)[1])  # never inside a region, nor a capture's screen
+        if state.pop('closed_at_once', False):
+            note(event='keypad closed at once', why='an earlier text', sweep=state['sweep'])
+        # The number keypad drawn as it opens, and the screen cleared as it closes (the whole graph drawn next), once
+        # the drawing under way is over.
+        if args.number_keypad and bool(state.get('keypad')) != bool(state.get('keypad_drawn')) \
+                and state['mode'] not in ('drawing', 'redrawing', 'resume-redraw') and 'slow' not in state:
+            state['keypad_drawn'] = bool(state.get('keypad'))
+            if state['keypad_drawn']:
+                if state['stream']:
+                    write(keypad_regions())
+                note(event='number keypad open', stream=state['stream'], sweep=state['sweep'])
+            else:
+                if state['stream']:
+                    write(b'fill\r\n' + struct.pack('<hhhhH', 0, 0, 480, 320, 0) + b'ch> ')
+                state['whole_next'] = True
+                note(event='number keypad closed', stream=state['stream'], sweep=state['sweep'])
         # The sweep: measuring, then drawn (not while a capture's screen is on its way).
         sweeping = not state['paused'] or state['waitscan'] > 0
         held = args.keypad_stops_sweeps and state.get('keypad')

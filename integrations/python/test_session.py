@@ -179,6 +179,27 @@ class SessionTests(unittest.TestCase):
                              [(915_000_000, -35.5, 1), (920_000_000, -50.0, 2)])
             self.assertEqual(s.peaks()['peaks'][0]['frequency'], 915_000_000)
 
+    def test_text_sets_an_open_keypads_value_and_closes_it(self):
+        """`text VALUE` as firmware v1.4-109 to v1.4-345 takes it (main.c cmd_text, in its shell's own thread): under a
+        keypad it's answered, sets the value and closes the keypad. With no keypad open it sets the last keypad's value
+        all the same, and the next keypad opened closes at once, unset."""
+        stand_in = StandIn()
+        with Session(stand_in=stand_in) as s:
+            stand_in.keypad = True
+            self.assertNotIn('code', s.send('text 915M')[0], 'answered under the keypad')
+            self.assertFalse(stand_in.keypad, 'the keypad closed')
+            self.assertEqual(stand_in.typed, ['915M'])
+            self.assertEqual(len(s.send('data 2')[0]['reply'].split()), 450, 'sweeping again')
+            s.send('text')  # no value: nothing done
+            s.send('text 1 2')  # two: nothing done
+            self.assertEqual(stand_in.typed, ['915M'])
+            s.send('text 52')  # no keypad open: set all the same, and left pending
+            self.assertEqual(stand_in.typed, ['915M', '52'])
+            stand_in.keypad = True
+            self.assertFalse(stand_in.keypad, 'the next keypad closed at once')
+            stand_in.keypad = True
+            self.assertTrue(stand_in.keypad, 'the one after it stays open')
+
     def test_the_stand_in_takes_the_firmwares_commands_and_only_those(self):
         """A command of v1.4-333's table is taken, as the firmware takes it (measure, restart and channel were answered
         "measure?" and the like), and a word the table lacks is refused as the firmware refuses it (avg, and dfu, whose

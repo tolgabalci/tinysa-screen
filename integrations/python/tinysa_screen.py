@@ -762,7 +762,9 @@ class StandIn:
     - `keypad = True`: a keypad open on the analyzer: the commands its firmware runs in its sweep thread (data, sweep,
       trace, calc, rbw, vbat, menu...) are refused ("keypad active", code 'keypad'), and so are waitscan and wait, which
       wait for a sweep; its shell's own (status, marker, frequencies, version, info...) are answered; escape() closes
-      it;
+      it, and so does `text VALUE`, which sets its value (`typed` lists the values set);
+    - `text VALUE` with no keypad open, as the firmware: it sets the last keypad's value all the same, and the next
+      keypad opened closes at once, unset (`keypad = True` then leaves it False);
     - `go(reason='usb')` and `come_back()`: the analyzer off USB (requests that need it fail 'unavailable', and
       analyzer.gone / analyzer.back are sent);
     - `peaks = [{'frequency': 915_000_000, 'level': -40.0}, ...]`: the peaks recordings and `peaks` give;
@@ -819,7 +821,9 @@ class StandIn:
         self.sweep_seconds = sweep_seconds
         self.peak_point = peak_point
         self.paused = False
-        self.keypad = False
+        self._keypad = False
+        self._remote_text = False  # an earlier `text` with no keypad open: the next keypad's loop ends at once
+        self.typed: list[str] = []
         self.gone: str | None = None
         self.peaks: list | None = None
         self.replies: dict[str, dict] = {}
@@ -830,6 +834,17 @@ class StandIn:
         self._seq = 0
         self._session = None
         self._lock = threading.Lock()
+
+    @property
+    def keypad(self) -> bool:
+        return self._keypad
+
+    @keypad.setter
+    def keypad(self, open_: bool) -> None:
+        if open_ and self._remote_text:
+            self._remote_text = False  # closed at once, as the firmware's keypad loop finds remote_text set
+            return
+        self._keypad = open_
 
     def connect(self, session: Session):
         self._session = session
@@ -1009,6 +1024,15 @@ class StandIn:
             return ''
         if words[0] == 'status':
             return 'Paused' if self.paused else 'Resumed'
+        if words[0] == 'text':
+            # main.c cmd_text, in the shell's own thread: one value or nothing done.
+            if len(words) == 2:
+                self.typed.append(words[1])
+                if self._keypad:
+                    self._keypad = False
+                else:
+                    self._remote_text = True
+            return ''
         if words[0] == 'sweep':
             if len(words) >= 3:
                 self.start, self.stop = int(float(words[1])), int(float(words[2]))
