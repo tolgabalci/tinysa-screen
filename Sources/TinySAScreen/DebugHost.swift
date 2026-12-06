@@ -52,11 +52,18 @@
 
   /// The window's own work on each frame, done headless in a debug build's session (TINYSA_SCREEN_WINDOW_WORK=1): the
   /// last minute of frames kept (each packed), what covers the graph and whether the analyzer's markers show, and the
-  /// window's peak hold. So live-check.py sees what the window costs the session under load, with no window.
+  /// window's peak hold. So live-check.py sees what the window costs the session under load, with no window. With
+  /// TINYSA_SCREEN_WINDOW_HOLD=60 the hold keeps each level that many seconds (0: until cleared) and the recorder
+  /// keeps its changes for GIFs, as the window's does (recording-memory.py: what a long recording keeps).
   enum WindowWork {
     static func attach(to session: Session) {
       session.recorder.keepRecent = 60
       let hold = PeakHold()
+      if let seconds = ProcessInfo.processInfo.environment["TINYSA_SCREEN_WINDOW_HOLD"].flatMap(Double.init) {
+        hold.window = seconds > 0 ? seconds : nil
+        let recorder = session.recorder
+        hold.onChange = { state, time in recorder.notePeaks(state, at: time ?? Date()) }
+      }
       _ = session.onFrame { snapshot, time in
         let cover = ScreenState.of(snapshot)
         _ = !cover.isKeypad && AnalyzerMarkers.shown(on: snapshot, menuOpen: cover == .menu)

@@ -51,6 +51,11 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
   typed meanwhile runs; or, the screen closed first, the command runs then. With --wait-keeps-graph the screen isn't
   cleared and nothing is drawn: a screen that waits the same way with the graph still on it (a calibration's end, a
   picture the file browser shows).
+- --trace quiet|busy: each sweep is a band's, made up (--seed), not the recording's: 450 levels, drawn as the analyzer
+  draws them (the graph's cells the trace is in or was in, from the first at (30, 0), then the waterfall's 71 rows),
+  given by `data 2`, and on the screen a capture gives. quiet: the noise floor, a little different every sweep. busy:
+  bursts hopping over 50 channels on it, in rounds with pauses between (scripts/recording-memory.py: what a long
+  recording keeps of each).
 It closes its own end of the device once it's set up (so no program but the one checked has it open), writes the
 port's path to PORT_FILE, and logs a JSON line for each command it took, each cut and each sweep to LOG.
 
@@ -63,6 +68,7 @@ import argparse
 import errno
 import json
 import os
+import random
 import select
 import signal
 import struct
@@ -107,6 +113,146 @@ def regions(stream: bytes) -> list[tuple[int, int, bytes]]:
             at = end + 4
         else:
             at = start + 1
+
+
+def unpacked(packed: bytes) -> bytes:
+    """A row of a `capture rle` screen, unpacked (PackBits)."""
+    out, i = bytearray(), 0
+    while i < len(packed):
+        n = packed[i]
+        if n < 128:
+            out += packed[i + 1:i + 2 + n]
+            i += 2 + n
+        elif n > 128:
+            out += packed[i + 1:i + 2] * (257 - n)
+            i += 2
+        else:
+            i += 1
+    return bytes(out)
+
+
+class Band:
+    """A band's sweeps, made up (--trace): each 450 levels in dBm. quiet: the noise floor alone. busy: on it, bursts
+    hopping over 50 channels half a megahertz apart (as an RFID reader's on 902 to 928 MHz: a sweep catches it on a
+    channel or two), in rounds of 20 to 60 sweeps with 5 to 20 quiet ones between."""
+    NOISE, DEVIATION = -78.0, 1.6
+
+    def __init__(self, kind: str, seed: int):
+        self.kind = kind
+        self.random = random.Random(seed)
+        self.made: dict[int, list[float]] = {}
+        self.round = 0  # sweeps left of the round under way (busy), or of the pause after it (below 0)
+
+    def levels(self, sweep: int) -> list[float]:
+        if sweep not in self.made:
+            for old in [n for n in self.made if n < sweep - 2]:
+                del self.made[old]
+            self.made[sweep] = self._sweep()
+        return self.made[sweep]
+
+    def _sweep(self) -> list[float]:
+        r = self.random
+        levels = [self.NOISE + r.gauss(0, self.DEVIATION) for _ in range(POINTS)]
+        if self.kind != 'busy':
+            return levels
+        if self.round == 0:
+            self.round = r.randint(20, 60)
+        if self.round > 0:
+            self.round -= 1
+            if self.round == 0:
+                self.round = -r.randint(5, 20)
+            for _ in range(r.choice((0, 1, 1, 1, 2, 2, 3))):  # the channels this sweep caught the reader on
+                at = (0.75 + 0.5 * r.randrange(50)) / 26 * (POINTS - 1)
+                top = r.gauss(-32, 4)
+                for point in range(max(0, int(at) - 12), min(POINTS, int(at) + 14)):
+                    level = top - 3 * ((point - at) / 2.6) ** 2  # 3 dB down 150 kHz either side
+                    levels[point] = max(levels[point], level)
+        else:
+            self.round += 1
+        return levels
+
+
+class Scene:
+    """The screen a made-up band's sweeps are drawn on (--trace): the recorded screen's graph without its traces, the
+    trace of each sweep in trace 1's yellow on it, and a waterfall under it; drawn as the analyzer draws a sweep."""
+    LEFT, WIDTH, HEIGHT, CELL = 30, 450, 240, 32
+    WATERFALL, ROWS = 240, 71
+    YELLOW, GRID, LABEL = 0xFFE0, 0x8410, 0xC638
+
+    def __init__(self, capture: bytes):
+        colours = int.from_bytes(capture[8:10], 'little') // 2
+        palette = [capture[10 + 2 * i] << 8 | capture[11 + 2 * i] for i in range(colours)]
+        at = 10 + 2 * colours
+        screen = []
+        for _ in range(320):
+            n = int.from_bytes(capture[at:at + 2], 'little')
+            screen.append([palette[i] for i in unpacked(capture[at + 2:at + 2 + n])])
+            at += 2 + n
+        self.screen = screen
+        # The graph without its traces: the grid, the same every 24 rows, and the levels' labels at its right edge.
+        self.base = []
+        for y in range(self.HEIGHT):
+            clear = screen[y % 24 + 24][self.LEFT:self.LEFT + self.WIDTH]
+            own = screen[y][self.LEFT:self.LEFT + self.WIDTH]
+            self.base.append([self.LABEL if own[x] == self.LABEL else self.GRID if clear[x] == self.GRID else 0
+                              for x in range(self.WIDTH)])
+        self.runs: list[tuple[int, int]] = []  # each column's rows of the trace now: its first and last
+        self.waterfall: list[bytes] = [bytes(2 * self.WIDTH)] * self.ROWS
+
+    @staticmethod
+    def row(level: float) -> int:
+        """+10 dBm at the top, 10 dB a division of 24 rows."""
+        return min(max(int(round((10 - level) * 2.4)), 0), Scene.HEIGHT - 1)
+
+    def draw(self, levels: list[float]) -> bytes:
+        rows = [self.row(level) for level in levels]
+        runs = [(min(rows[i], rows[min(i + 1, len(rows) - 1)]), max(rows[i], rows[min(i + 1, len(rows) - 1)]))
+                for i in range(self.WIDTH)]
+        # The cells the trace is in now, or was in: each drawn whole, the first at the graph's top left first.
+        cells = {(0, 0)}
+        for column, old, new in zip(range(self.WIDTH), self.runs or runs, runs):
+            for top, bottom in (old, new):
+                for cell in range(top // self.CELL, bottom // self.CELL + 1):
+                    cells.add((cell, column // self.CELL))
+        self.runs = runs
+        out = bytearray()
+        for cell_row, cell_column in sorted(cells):
+            x, y = cell_column * self.CELL, cell_row * self.CELL
+            width, height = min(self.CELL, self.WIDTH - x), min(self.CELL, self.HEIGHT - y)
+            pixels = [self.base[y + j][x:x + width] for j in range(height)]
+            for i in range(width):
+                top, bottom = runs[x + i]
+                for j in range(max(top, y) - y, min(bottom, y + height - 1) - y + 1):
+                    pixels[j][i] |= self.YELLOW
+            out += b'bulk\r\n' + struct.pack('<hhhh', self.LEFT + x, y, width, height)
+            out += b''.join(struct.pack(f'>{width}H', *line) for line in pixels) + b'ch> '
+        # The waterfall: this sweep's row at its top, the rows before a row down, all drawn again.
+        line = bytearray()
+        for level in levels:
+            strength = min(max((level + 90) / 60, 0), 1)
+            red, green, blue = int(31 * strength ** 2), int(8 + 55 * strength), int(18 + 13 * strength)
+            line += struct.pack('>H', red << 11 | green << 5 | blue)
+        self.waterfall = [bytes(line)] + self.waterfall[:-1]
+        for k, pixels in enumerate(self.waterfall):
+            out += b'bulk\r\n' + struct.pack('<hhhh', self.LEFT, self.WATERFALL + k, self.WIDTH, 1) + pixels + b'ch> '
+        return bytes(out)
+
+    def picture(self) -> bytes:
+        """The whole screen as it is now, for a capture: raw, as firmware sends a screen it can't pack."""
+        out = bytearray()
+        for y, row in enumerate(self.screen):
+            out += struct.pack(f'>{self.LEFT}H', *row[:self.LEFT])
+            if y < self.HEIGHT:
+                line = list(self.base[y])
+                for i, (top, bottom) in enumerate(self.runs):
+                    if top <= y <= bottom:
+                        line[i] |= self.YELLOW
+                out += struct.pack(f'>{self.WIDTH}H', *line)
+            elif y < self.WATERFALL + self.ROWS:
+                out += self.waterfall[y - self.WATERFALL]
+            else:
+                out += struct.pack(f'>{self.WIDTH}H', *row[self.LEFT:])
+        return bytes(out)
 
 
 def main() -> None:
@@ -161,6 +307,11 @@ def main() -> None:
     parser.add_argument('--redraw', choices=('every', 'alternate', 'never'), default='alternate',
                         help='the small redraw as the live screen comes on: after every `refresh on`, every other one '
                              '(the default: a tinySA showed it after some and not others), or never')
+    parser.add_argument('--trace', choices=('quiet', 'busy'), default='',
+                        help='each sweep a made-up band\'s, not the recording\'s: its graph and waterfall drawn as the '
+                             'analyzer draws them, its levels given by `data 2`; quiet: the noise floor; busy: bursts '
+                             'hopping over it')
+    parser.add_argument('--seed', type=int, default=1, help='--trace: which sweeps are made up')
     args = parser.parse_args()
 
     recorded = zlib.decompress(open(os.path.join(fixtures, 'stream.bin.deflate'), 'rb').read(), -15)
@@ -195,6 +346,8 @@ def main() -> None:
         return b'fill\r\n' + struct.pack('<hhhhH', x, y, 4, 4, colour & 0xFFFF) + b'ch> '
 
     capture = open(os.path.join(fixtures, 'capture-rle.bin'), 'rb').read()
+    band = Band(args.trace, args.seed) if args.trace else None
+    scene = Scene(capture) if args.trace else None
     # Its screen with a keypad open: dark, the keypad's keys over the whole graph, no grid (raw RGB565, high byte
     # first, as firmware sends a screen it can't pack).
     key, edge = struct.pack('>H', 0x18E3), struct.pack('>H', 0xFFFF)
@@ -283,6 +436,11 @@ def main() -> None:
     def data_reply() -> str:
         cut = state['levels_from']  # (points measured of the next sweep, its number) when a sweep was cut
         n = state['sweep']
+        if band:  # the band's own levels, as drawn
+            levels = [f'{x:.6e}' for x in band.levels(n)]
+            if cut:
+                levels[:cut[0]] = [f'{x:.6e}' for x in band.levels(cut[1])[:cut[0]]]
+            return '\r\n'.join(levels)
         levels = [level(n)] * POINTS
         if cut:
             k, nxt = cut
@@ -388,7 +546,8 @@ def main() -> None:
                     pause_now('menu 1')
         elif word == 'capture':
             waiting = state.get('wait_screen') and not args.wait_keeps_graph
-            screen = (version_picture() if waiting else keypad_screen if state.get('keypad') else capture) + b'ch> '
+            screen = (version_picture() if waiting else keypad_screen if state.get('keypad') else
+                      scene.picture() if scene else capture) + b'ch> '
             if args.slow_capture > 0:
                 # Sent over --slow-capture seconds, nothing drawn meanwhile, as the analyzer's sweep thread sends it.
                 state['slow'] = {'bytes': bytearray(screen), 'total': len(screen), 'from': time.time(), 'sent': 0}
@@ -656,8 +815,11 @@ def main() -> None:
             state['mode'] = 'drawing'
             state['drawn_from'] = now
             whole = state.pop('whole_next', False)
-            drawing = (whole_graph if whole else drawings[state['sweep'] % len(drawings)]) \
-                + fill(300, 120, state['sweep'] * 2654435761)
+            if scene and not whole:
+                drawing = scene.draw(band.levels(state['sweep']))
+            else:
+                drawing = (whole_graph if whole else drawings[state['sweep'] % len(drawings)]) \
+                    + fill(300, 120, state['sweep'] * 2654435761)
             state['drawing_now'] = drawing
             state['draw'] = drawing if state['stream'] else b''
             # With the live screen off it still takes its time, drawn on its own screen.
