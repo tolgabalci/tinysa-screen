@@ -194,14 +194,15 @@ final class TraceController: NSObject, NSMenuDelegate {
 
   // MARK: Reading
 
-  /// The set-up read from the analyzer, off the main thread; its keeper tells what changed.
-  func read() {
+  /// The set-up read from the analyzer, off the main thread; its keeper tells what changed. `why`: what asked for it,
+  /// in the log.
+  func read(for why: String) {
     // Put off while programs' sessions work (a program's hold too): read once they've all ended.
     guard available, !reading, !deferRead(), locked() == nil else { return }
     reading = true
     let keeper = keeper
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-      _ = keeper.read()
+      _ = keeper.read(for: why)
       DispatchQueue.main.async {
         self?.reading = false
         self?.readAt = Date()
@@ -224,7 +225,7 @@ final class TraceController: NSObject, NSMenuDelegate {
           if let refused = zip(commands, replies).lazy.compactMap({ AnalyzerConsole.refusal($1, to: $0) }).first {
             self.view.flash("Couldn't change all of the tinySA's traces. \(refused.reason)")
             keeper.mayHaveChanged()
-            self.read()
+            self.read(for: "a trace command refused")
           } else {
             keeper.followed(commands, ours: true)
             then?()
@@ -339,7 +340,7 @@ final class TraceController: NSObject, NSMenuDelegate {
   /// trace's menu opening from View › Traces, say).
   func menuWillOpen(_ menu: NSMenu) {
     if let menu = menu as? TraceMenu { update(menu) }
-    if Date().timeIntervalSince(readAt) > 2 { read() }
+    if Date().timeIntervalSince(readAt) > 2 { read(for: "a Trace menu opened") }
   }
 
   /// The menus and buttons as the traces are: filled now, not only as they open, so they read right to VoiceOver.

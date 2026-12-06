@@ -174,6 +174,47 @@ final class FreezeWatchTests: XCTestCase {
     XCTAssertFalse(keeper.keypadShown)
   }
 
+  /// The app opened onto the tinySA's Version screen (CONFIG › VERSION: white words on black, no graph), which waits
+  /// for a touch and answers nothing a sweep runs. The set-up made as the tinySA is found, a program's before its
+  /// screenshot, and a read were each sent and waited for 30 s in vain ("setup read: no answer", about once a minute on
+  /// a tinySA Ultra+ on v1.4-345). They're put off with nothing sent, the window told, and they go once the graph is back.
+  func testASetUpOnTheVersionScreenIsPutOffWithNothingSent() throws {
+    let session = Session()
+    let keeper = SetupKeeper(session: session)
+    let putOff = LockedValue(0)
+    keeper.onPutOff = { putOff.value += 1 }
+    let white = Snapshot.pixel(r: 255, g: 255, b: 255)
+    let version = Snapshot(
+      width: 480, height: 320,
+      pixels: (0..<320).flatMap { y in
+        (0..<480).map { x in (y - 5) % 15 < 11 && x >= 5 && x < 200 && (x * 7 + y * 3) % 5 < 2 ? white : self.black }
+      })
+    XCTAssertEqual(ScreenState.of(version), .other)
+    session.recorder.add(version, at: Date())
+    XCTAssertEqual(keeper.waitingScreen(), .other)
+    let asked = Date()
+    let found = keeper.setUp(AnalyzerSetup.Item.required, fresh: true, unfreeze: true, for: "the tinySA found")
+    let program = keeper.setUp(AnalyzerSetup.Item.required, mayRead: true, for: "a program's screenshot")
+    let inSession = keeper.setUp(AnalyzerSetup.Item.required, mayRead: false, for: "a program's peaks")
+    XCTAssertNil(keeper.read(for: "a Trace menu opened"))
+    XCTAssertLessThan(Date().timeIntervalSince(asked), 2, "nothing sent, so nothing waited for")
+    for outcome in [found, program, inSession] {
+      XCTAssertTrue(outcome.putOff)
+      XCTAssertEqual(outcome.failure, SetupKeeper.screenWaits)
+      XCTAssertEqual(outcome.fixed, [])
+    }
+    XCTAssertEqual(putOff.value, 4, "the window told each time")
+    XCTAssertFalse(keeper.readFailedLately, "the tinySA didn't fail to answer")
+    // Its graph back: nothing waits.
+    session.recorder.add(try Fixture.screen("screen-915.png"), at: Date().addingTimeInterval(0.1))
+    XCTAssertNil(keeper.waitingScreen())
+    // A menu beside the graph doesn't wait either; a keypad does.
+    session.recorder.add(try Fixture.screen("screen-menu.png"), at: Date().addingTimeInterval(0.2))
+    XCTAssertNil(keeper.waitingScreen())
+    session.recorder.add(try Fixture.screen("screen-keypad.png"), at: Date().addingTimeInterval(0.3))
+    XCTAssertEqual(keeper.waitingScreen(), .numberKeypad)
+  }
+
   func testTheSetUpKnowsAFrozenTraceOneAndUnfreezesIt() {
     let live = AnalyzerTraces.State([
       .init(on: true, mode: .live), .init(on: true, mode: .maxDecay), .init(on: false, mode: .live),

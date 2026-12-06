@@ -355,7 +355,11 @@ Setup (`AnalyzerSetup.Item`) is put right only when asked, and only where it dif
 Vision), follows the commands sent through the app since, and reads it again once it may have changed another way.
 The window reads it as the tinySA is found and, once no program's session is open, as a Trace menu opens, after the
 analyzer's own menu closes (TRACE may have been used there), and a few seconds after a program's commands that may
-have changed it. The setup is put right:
+have changed it. While the latest picture shows a screen where the analyzer waits for a touch (a keypad, or a screen
+with no graph on it such as CONFIG › VERSION), these reads, and the setup put right as the tinySA is found or before a
+program's work, are put off with nothing sent: the commands a read sends run in the sweep and get no answer there. The
+window makes them once its graph is back (`SetupReads`), and a program's work goes on at once, the setup left as it
+is. Each read's line in the log says what asked for it. The setup is put right:
 
 - As the tinySA is found: Trace 1 alone, without asking.
 - On Reset, and by the check at launch (the first time the tinySA is found each launch, when the person agrees).

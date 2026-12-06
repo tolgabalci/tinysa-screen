@@ -14,6 +14,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   shows it, sends it nothing but your clicks, and draws no peaks over it. Click the picture to close the Version
   screen, as a touch on the tinySA does. The Band menu, Reset and the Trace menus wait until the graph is back, as
   they do while a keypad is open.
+- Opened onto the tinySA's Version screen, or onto a keypad, tinySA Screen makes Trace 1 live and asks about the
+  recommended setup once the graph is back. It asked the tinySA for its setup at once, which that screen doesn't
+  answer, and after 30 seconds gave up on both until the tinySA was found again.
 - A command the tinySA doesn't answer no longer counts as a lost connection while its console still works. On a
   screen that waits for a touch with the graph still on it (the end of a calibration, a picture from the SD card),
   tinySA Screen now keeps the tinySA, says the tinySA didn't answer, and goes on once it answers again, 20 seconds
@@ -45,6 +48,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 - On a tinySA Ultra's screen with no graph on it, `waitscan` is refused with `keypad`, as while a keypad is open: the
   tinySA doesn't sweep there.
+- A screenshot, a recording, peaks or levels asked while the tinySA waits on its screen (a keypad, its Version screen)
+  go on at once, the tinySA's setup left as it is. Each first waited 30 seconds for a read of the setup that such a
+  screen doesn't answer.
 - A command for the tinySA's sweep (`data`, `sweep`, a setting) that gets no answer no longer ends with the tinySA
   taken for gone. Its reply says `timeout`, with how long it waited. The job's other commands for the sweep aren't
   sent, each with `timeout` and why, as each would hold the tinySA's console for 20 seconds; `status`, `marker` and

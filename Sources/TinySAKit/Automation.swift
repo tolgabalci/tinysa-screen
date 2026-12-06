@@ -110,7 +110,8 @@ public final class Automation: @unchecked Sendable {
     let inSession = mine.map { sessions.entry($0) != nil } ?? false
     let othersAtWork = sessions.all.contains { $0.id != mine }
     let outcome = setup.setUp(
-      items, ownMarkers: ownMarkersChosen(), keeping: keptTrace(), mayRead: !inSession && !othersAtWork)
+      items, ownMarkers: ownMarkersChosen(), keeping: keptTrace(), mayRead: !inSession && !othersAtWork,
+      for: "a program's \(request.command)")
     if !outcome.fixed.isEmpty { onSetUp?(outcome) }
     return outcome.fixed.map(\.item.title)
   }

@@ -43,8 +43,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// What covers the live picture's graph (a menu, a keypad), and the window's peaks as shown live: kept while a
   /// replay shows other pictures, and shown again as it ends.
   private var liveCover = ScreenState.graph
-  /// The analyzer's menu was left for the screen that isn't known showing now (`liveCover` is `other`).
-  private var menuLeftForOther = false
+  /// When the window reads the set-up as the analyzer's screen changes: its menu closed, the graph back after a read
+  /// was put off.
+  private var setupReads = SetupReads()
   private var livePeaks: PeakHold.State?
   /// How the peaks were shown, for a replay to draw them that way.
   private var peaksShown = PeaksShown(Preferences.peakDisplay)
@@ -173,11 +174,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       guard let latest = pictures.latestSnapshot(), AnalyzerSetup.panel(on: latest.snapshot)?.multiBand == true else {
         return nil
       }
-      return multiBandKeeper.setUp([.multiBand], fresh: true).multiBandLeftOn
+      return multiBandKeeper.setUp([.multiBand], fresh: true, for: "a band chosen in MULTI BAND").multiBandLeftOn
     }
     setupKeeper.onChange = { [weak self] _ in DispatchQueue.main.async { self?.setupChanged() } }
     // A program's commands changed it in a way not followed: read again soon (at most every 3 s).
     setupKeeper.onMayHaveChanged = { [weak self] in DispatchQueue.main.async { self?.readSetupSoon() } }
+    // A read or a set-up put off while the analyzer waits on its screen (its Version screen, a keypad): read once the
+    // graph is back.
+    setupKeeper.onPutOff = { [weak self] in DispatchQueue.main.async { self?.setupReads.readWasPutOff() } }
     traces = TraceController(session: session, keeper: setupKeeper, view: view, menuBarMenu: tracesMenu)
     traces.locked = { [weak self] in self?.programLock }
     // Trace 3 while the analyzer's own markers hold their peaks on it, which the app turned on for them.
@@ -332,13 +336,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let self else { return }
         // The touch calibration screen gone: a release kept back while it showed is typed now.
         if let late = self.clicks.picture(calibrating: calibrating) { self.session.release(x: late.x, y: late.y) }
-        // The analyzer's own menu closed: TRACE may have been used there. Left for a screen that isn't known (CONFIG ›
-        // VERSION: the analyzer waits there for a touch and answers no read), it's closed once the graph is back.
-        if cover == .graph, self.liveCover == .menu || (self.liveCover == .other && self.menuLeftForOther) {
+        // The analyzer's own menu closed (TRACE may have been used there), or the graph back after the set-up made as
+        // the analyzer was found, or a read, was put off while it waited on its screen (CONFIG › VERSION, a keypad).
+        switch self.setupReads.picture(cover) {
+        case .found?:
+          if self.traces.available { self.analyzerFound() }
+        case .read(let why)?:
           self.setupKeeper.mayHaveChanged()
-          self.traces.read()
+          self.traces.read(for: why)
+        case nil:
+          break
         }
-        self.menuLeftForOther = cover == .other && (self.liveCover == .menu || self.menuLeftForOther)
         self.liveCover = cover
         if self.replay == nil { self.view.cover = cover }
         self.waterfallSeen(waterfall, at: time)
@@ -802,6 +810,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       analyzerFound()
     } else if !traces.available, wasAvailable {
       setupKeeper.forget()
+      setupReads.forget()
     }
     view.say(status.note)
     view.controllable = status.controllable && Preferences.controlEnabled
@@ -2295,7 +2304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         self.setupReadAfterSessions = true
         return
       }
-      self.traces.read()
+      self.traces.read(for: "a program's commands")
     }
   }
 
@@ -2309,7 +2318,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     guard setupReadAfterSessions, automation?.sessions.all.isEmpty ?? true else { return }
     setupReadAfterSessions = false
-    traces.read()
+    traces.read(for: "programs' sessions ended")
   }
 
   /// The analyzer was found while a program held it (or a set-up was under way): what finding it does, done later.
@@ -2447,7 +2456,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   /// Who set the analyzer up: Reset, the check at launch, a program's work.
-  private enum SetUpBy { case reset, launch, program }
+  private enum SetUpBy {
+    case reset, launch, program
+
+    /// What asked for it, in the log.
+    var why: String {
+      switch self {
+      case .reset: return "Reset"
+      case .launch: return "Set Up, the check at launch"
+      case .program: return "a program"
+      }
+    }
+  }
 
   /// The title bar's Reset, View › Traces › Reset tinySA Setup, each Trace menu's: the analyzer set up as recommended
   /// (Settings › Recommended Setup), only what differs, Trace 1 unfrozen too.
@@ -2475,7 +2495,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let own = Preferences.analyzerMarkers
     let kept = traces.keptTrace()
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-      let outcome = keeper.setUp(items, ownMarkers: own, keeping: kept, fresh: true, unfreeze: true)
+      // Asked by the person: while the tinySA waits on its screen, it waits for that screen to close, as it did.
+      let outcome = keeper.setUp(
+        items, ownMarkers: own, keeping: kept, fresh: true, unfreeze: true, putOffWhileScreenWaits: false, for: by.why)
       DispatchQueue.main.async {
         guard let self else { return }
         self.settingUpEnded()
@@ -2550,10 +2572,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let own = Preferences.analyzerMarkers
     let kept = traces.keptTrace()
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-      let outcome = keeper.setUp(AnalyzerSetup.Item.required, ownMarkers: own, keeping: kept, fresh: true, unfreeze: true)
+      let outcome = keeper.setUp(
+        AnalyzerSetup.Item.required, ownMarkers: own, keeping: kept, fresh: true, unfreeze: true, for: "the tinySA found")
       DispatchQueue.main.async {
         guard let self else { return }
         self.settingUpEnded()
+        // The analyzer waits on its screen (its Version screen, say), and nothing was sent: Trace 1, then the check at
+        // launch, once its graph is back.
+        if outcome.putOff {
+          self.setupReads.foundWasPutOff()
+          if !self.setupCheckedThisRun { self.launchCheckOpen = false }
+          return
+        }
         if outcome.fixed.contains(where: { $0.item == .trace1 }) {
           self.view.flash("Made Trace 1 live for Peak hold.")
         }

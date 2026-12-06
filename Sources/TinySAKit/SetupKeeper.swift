@@ -31,6 +31,9 @@ public final class SetupKeeper: @unchecked Sendable {
   public var onChange: ((AnalyzerSetup.State) -> Void)?
   /// Told when commands changed the set-up in a way not followed from them: it's worth reading again.
   public var onMayHaveChanged: (() -> Void)?
+  /// Told when a read or a set-up was put off, the analyzer waiting on its screen (`waitingScreen`), on the thread it
+  /// was asked on: it's worth reading once the graph is back.
+  public var onPutOff: (() -> Void)?
 
   /// Its reads and set-ups, in the Mac's log (category "setup").
   private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "setup")
@@ -214,21 +217,28 @@ public final class SetupKeeper: @unchecked Sendable {
 
   /// The set-up read now: the console's replies, and the screen's panel and waterfall from a picture drawn at
   /// `since` or later (the `nth` such picture: the second is a whole sweep after `since`, its panel drawn again),
-  /// waiting for it up to `wait` seconds; else one captured now. Nil when the analyzer didn't answer.
+  /// waiting for it up to `wait` seconds; else one captured now. Nil when the analyzer didn't answer, or when it waits
+  /// on its screen (put off, `onPutOff` told; with `putOffWhileScreenWaits` false, sent all the same). `why`: what
+  /// asked for it, in the log.
   @discardableResult
-  public func read(pictureSince since: Date = .distantPast, nth: Int = 1, wait: TimeInterval = 3) -> AnalyzerSetup.State? {
+  public func read(
+    pictureSince since: Date = .distantPast, nth: Int = 1, wait: TimeInterval = 3, putOffWhileScreenWaits: Bool = true,
+    for why: String = "asked"
+  ) -> AnalyzerSetup.State? {
+    guard !putOffWhileScreenWaits || !putOff("setup read", for: why) else { return nil }
     // Commands followed while it read: what they left is newer than the read, so it reads once more (a set-up then
     // goes by what they left, not by what was before them).
-    guard let first = readOnce(pictureSince: since, nth: nth, wait: wait) else { return nil }
+    guard let first = readOnce(pictureSince: since, nth: nth, wait: wait, for: why) else { return nil }
     guard first.discarded else { return first.state }
-    return readOnce(pictureSince: Date(), nth: 1, wait: wait)?.state
+    return readOnce(pictureSince: Date(), nth: 1, wait: wait, for: why)?.state
   }
 
   /// The set-up read the way programs' reads go (`Session.console`): over the live screen each command is sent as a
   /// sweep's drawing begins, so none cuts a sweep short (`read` pauses the live screen and sends them as they come). A
   /// sweep a command, so slower: for the command line alone, before a program's session does its work.
-  public func readBetweenSweeps() -> AnalyzerSetup.State? {
-    guard !keypadShown else { return nil }  // refused, or held until it closes: read once its program has closed it
+  public func readBetweenSweeps(for why: String = "a session opening") -> AnalyzerSetup.State? {
+    // Refused, or held until it closes: read once its program has closed it.
+    guard !putOff("setup read", for: why) else { return nil }
     let session = session
     // Sweeps being drawn (a picture a moment ago, over the live screen): sent between them. None (a trigger armed, the
     // signal generator, paused): as `read` sends them, cutting nothing, rather than waiting for a sweep that won't come.
@@ -241,16 +251,44 @@ public final class SetupKeeper: @unchecked Sendable {
       }
     }
     let via = drawing ? between : nil
-    guard let first = readOnce(pictureSince: .distantPast, nth: 1, wait: 3, via: via) else { return nil }
+    guard let first = readOnce(pictureSince: .distantPast, nth: 1, wait: 3, via: via, for: why) else { return nil }
     guard first.discarded else { return first.state }
-    return readOnce(pictureSince: Date(), nth: 1, wait: 3, via: via)?.state  // commands came meanwhile: once more
+    return readOnce(pictureSince: Date(), nth: 1, wait: 3, via: via, for: why)?.state  // commands came meanwhile
   }
 
-  /// A keypad open on the analyzer's latest picture: a read would be refused (a program's commands) or held until it
-  /// closes (the set-up's own), so a program's session isn't set up by reading meanwhile; once its program closes it, it
-  /// is.
-  var keypadShown: Bool {
-    session.recorder.latestSnapshot().map { ScreenState.of($0.snapshot).isKeypad } ?? false
+  /// What the analyzer's latest picture shows where it waits for a touch, its sweep stopped (`ScreenState.isKeypad`): a
+  /// keypad, a file it couldn't show, or a screen with no graph on it (CONFIG › VERSION). Nil on the graph, beside a
+  /// menu, and with no picture. The commands a read and a set-up send run in the sweep, so they get no answer there:
+  /// the session holds the window's until the screen closes (30 s at most, then they're taken back), and the firmware
+  /// refuses a program's or holds it 20 s.
+  func waitingScreen() -> ScreenState? {
+    guard let latest = session.recorder.latestSnapshot() else { return nil }
+    let state = ScreenState.of(latest.snapshot, tinySA: session.status.instrument != .nanoVNA)
+    return state.isKeypad ? state : nil
+  }
+
+  /// A keypad, or another screen where the analyzer waits, on its latest picture (`waitingScreen`).
+  var keypadShown: Bool { waitingScreen() != nil }
+
+  /// Whether a read or a set-up (`what`) asked for `why` is put off, the analyzer waiting on its screen
+  /// (`waitingScreen`): said in the log, and told (`onPutOff`), so the window makes it once the graph is back. Just
+  /// found, the analyzer's first picture can come a moment after its status: waited for up to a second.
+  private func putOff(_ what: String, for why: String) -> Bool {
+    let deadline = Date().addingTimeInterval(1)
+    while session.recorder.latestSnapshot() == nil, session.status.note == nil, Date() < deadline {
+      Thread.sleep(forTimeInterval: 0.02)
+    }
+    guard let screen = waitingScreen() else { return false }
+    let shown =
+      switch screen {
+      case .other: "a screen with no graph"
+      case .fileError: "a file it couldn't show"
+      default: "a keypad"
+      }
+    Self.log.notice(
+      "\(what, privacy: .public) (\(why, privacy: .public)): put off, \(shown, privacy: .public) on the tinySA's screen")
+    onPutOff?()
+    return true
   }
 
   /// A read got no answer in the last minute: a program's session isn't set up by reading meanwhile (each try would
@@ -259,7 +297,7 @@ public final class SetupKeeper: @unchecked Sendable {
 
   private func readOnce(
     pictureSince since: Date, nth: Int, wait: TimeInterval,
-    via: (([String]) -> Result<[String], AnalyzerError>)? = nil
+    via: (([String]) -> Result<[String], AnalyzerError>)? = nil, for why: String
   ) -> (state: AnalyzerSetup.State, discarded: Bool)? {
     let began = (time: Date(), generation: lock.locked { generation })
     let asked = via.map { $0(AnalyzerSetup.read) } ?? send(AnalyzerSetup.read)
@@ -268,7 +306,8 @@ public final class SetupKeeper: @unchecked Sendable {
       // minute, each try cutting a sweep of its work.
       let refused = (try? asked.get())?.contains { $0.lowercased().contains("keypad active") } == true
       if !refused { lock.locked { readFailed = Date() } }
-      Self.log.notice("setup read: \(refused ? "a keypad is open" : "no answer", privacy: .public)")
+      Self.log.notice(
+        "setup read (\(why, privacy: .public)): \(refused ? "a keypad is open" : "no answer", privacy: .public)")
       return nil
     }
     // Paused, the analyzer draws nothing new: its latest picture as it is.
@@ -304,15 +343,18 @@ public final class SetupKeeper: @unchecked Sendable {
       return current != state
     }
     guard let changed = kept else {
-      Self.log.notice("setup read: commands came while it read; read again")
+      Self.log.notice("setup read (\(why, privacy: .public)): commands came while it read; read again")
       return (state, true)
     }
     if changed { onChange?(state) }
     let differences = AnalyzerSetup.differences(state, items: Set(AnalyzerSetup.Item.allCases)).map(\.now)
-    Self.log.notice(
-      "setup read: \(differences.isEmpty ? "as recommended" : differences.joined(separator: "; "), privacy: .public)")
+    let found = differences.isEmpty ? "as recommended" : differences.joined(separator: "; ")
+    Self.log.notice("setup read (\(why, privacy: .public)): \(found, privacy: .public)")
     return (state, false)
   }
+
+  /// Why a set-up was put off (`Outcome.putOff`), as the window says it.
+  public static let screenWaits = "A keypad or another screen covers the tinySA's graph. Close it, then try again."
 
   /// What `setUp` did: the items put right (as each was before), those it couldn't, and why it couldn't start.
   public struct Outcome: Sendable, Equatable {
@@ -322,6 +364,8 @@ public final class SetupKeeper: @unchecked Sendable {
     /// MULTI BAND left on because its button isn't pressed on the analyzer's firmware
     /// (`AnalyzerSetup.pressesMultiBand`): what `left` says of it, for a band chosen meanwhile, which has no effect.
     public var multiBandLeftOn: String?
+    /// Put off, nothing sent: the analyzer waits on its screen (`waitingScreen`), and `failure` says so.
+    public var putOff = false
 
     public init(fixed: [AnalyzerSetup.Difference] = [], left: [AnalyzerSetup.Difference] = [], failure: String? = nil) {
       self.fixed = fixed
@@ -335,20 +379,30 @@ public final class SetupKeeper: @unchecked Sendable {
   /// again to see what took. `kept`: the trace the analyzer's own markers hold their peaks on, left alone;
   /// `ownMarkers`: those markers are the Peaks menu's choice, so markers on are as they should be. `unfreeze`: Trace
   /// 1 unfrozen even when it looks live (a frozen trace can't be read). `mayRead` false: from what's known alone,
-  /// nothing read and the waterfall not pressed (a program's session at work, whose sweeps a read would cut).
+  /// nothing read and the waterfall not pressed (a program's session at work, whose sweeps a read would cut). While the
+  /// analyzer waits on its screen (a keypad, its Version screen), put off with nothing sent (`Outcome.putOff`), unless
+  /// `putOffWhileScreenWaits` is false: the person's Reset or Set Up, whose commands wait for the screen to close as
+  /// they did (the session holds them, 30 s at most). `why`: what asked for it, in the log.
   public func setUp(
     _ items: Set<AnalyzerSetup.Item>, ownMarkers: Bool = false, keeping kept: Int? = nil, fresh: Bool = false,
-    unfreeze: Bool = false, mayRead: Bool = true
+    unfreeze: Bool = false, mayRead: Bool = true, putOffWhileScreenWaits: Bool = true, for why: String = "asked"
   ) -> Outcome {
     working.lock()
     defer { working.unlock() }
+    let putsOff = putOffWhileScreenWaits
+    // Its commands, the read's too, would get no answer there: none sent, rather than each waited for in vain.
+    if putsOff, putOff("setup", for: why) {
+      var outcome = Outcome(failure: Self.screenWaits)
+      outcome.putOff = true
+      return outcome
+    }
     let known = state
     // Nothing known yet: read once all the same (a program's first request, the command line alone), but no more: the
     // waterfall's presses, the span and the read after still wait while a program's session is at work.
     // One that didn't answer isn't asked again in a session for a minute: each try cuts a sweep of the program's work.
-    let readFirst = mayRead || (known.traces == nil && !readFailedLately && !keypadShown)
+    let readFirst = mayRead || (known.traces == nil && !readFailedLately)
     let wanted = readFirst && (fresh || isStale || known.traces == nil)
-    guard var state = wanted ? read() : known else {
+    guard var state = wanted ? read(putOffWhileScreenWaits: putsOff, for: why) : known else {
       return Outcome(failure: "The tinySA didn't answer.")
     }
     state = withSessionSpan(state)
@@ -361,7 +415,8 @@ public final class SetupKeeper: @unchecked Sendable {
     if differences.contains(where: { $0.item == .analyzer }) {
       if case .failure(let error) = send(["mode input"]) { return failed(error, left: before) }
       Thread.sleep(forTimeInterval: 1)
-      guard let after = read(pictureSince: Date(), wait: 4) else {
+      let out = "\(why), out of the signal generator"
+      guard let after = read(pictureSince: Date(), wait: 4, putOffWhileScreenWaits: putsOff, for: out) else {
         mayHaveChanged()  // the signal generator left (or not): read again before it's relied on
         return Outcome(left: before, failure: "The tinySA didn't answer.")
       }
@@ -381,8 +436,9 @@ public final class SetupKeeper: @unchecked Sendable {
       firmware: firmware)
     if unfreeze, !commands.contains("trace 1 freeze off") { commands.insert("trace 1 freeze off", at: 0) }
     let sent = Date()
-    Self.log.notice(
-      "setup: \(items.map(\.rawValue).sorted().joined(separator: " "), privacy: .public): sending \(commands.joined(separator: "; "), privacy: .public)\(differences.contains { $0.item == .waterfall } ? " and the waterfall" : "", privacy: .public)")
+    let asked = items.map(\.rawValue).sorted().joined(separator: " ")
+    let sending = commands.joined(separator: "; ") + (differences.contains { $0.item == .waterfall } ? " and the waterfall" : "")
+    Self.log.notice("setup (\(why, privacy: .public)): \(asked, privacy: .public): sending \(sending, privacy: .public)")
     if !commands.isEmpty {
       if case .failure(let error) = send(commands) { return failed(error, left: before) }
       followed(commands, ours: true)  // what they did, known without reading
@@ -406,14 +462,16 @@ public final class SetupKeeper: @unchecked Sendable {
     let still =
       (state.paused == true || state.panel?.paused == true || state.panel?.armed == true)
       && !commands.contains("trigger auto")
+    let again = "\(why), after its commands"
     var after =
-      read(pictureSince: still ? .distantPast : sent.addingTimeInterval(0.2), nth: still ? 1 : 2, wait: still ? 0 : 8)
-      ?? state
+      read(
+        pictureSince: still ? .distantPast : sent.addingTimeInterval(0.2), nth: still ? 1 : 2, wait: still ? 0 : 8,
+        putOffWhileScreenWaits: putsOff, for: again) ?? state
     var left = AnalyzerSetup.differences(after, items: items, keeping: kept, ownMarkers: ownMarkers)
     // Something not put right yet: the tinySA may not have drawn its panel again. Once more, a moment later.
     if !left.isEmpty, !commands.isEmpty, !still {
       Thread.sleep(forTimeInterval: 1.5)
-      after = read(pictureSince: Date(), nth: 1, wait: 4) ?? after
+      after = read(pictureSince: Date(), nth: 1, wait: 4, putOffWhileScreenWaits: putsOff, for: again) ?? after
       left = AnalyzerSetup.differences(after, items: items, keeping: kept, ownMarkers: ownMarkers)
     }
     let leftItems = Set(left.map(\.item))

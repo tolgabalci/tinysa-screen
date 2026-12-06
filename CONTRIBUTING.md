@@ -130,7 +130,7 @@ line and its MCP server. The files, by part (`.swift` left out):
 - **The app** (TinySAScreen, and `TitleBar` in TinySAKit): `main` (the menu bar), `AppDelegate` (the window, its toolbar
   and the menus' actions), `ScreenAndList`, `ScreenView` (the picture, its clicks sent as taps), `ClickGate` (clicks
   kept from the tinySA), `EscapeRun`, `PeakOverlay`, `PeakListView`, `BandController`, `BandListEditor`, `SpanPicker`,
-  `ScrubField`, `TraceController`, `GIFController`, `RecordingEditor`, `GIFChoices`, `SettingsView`, `Preferences`,
+  `ScrubField`, `TraceController`, `SetupReads` (when the window reads the setup), `GIFController`, `RecordingEditor`, `GIFChoices`, `SettingsView`, `Preferences`,
   `Shortcut`, `ToolbarLook`, `TitleBar`.
 - **The command line and MCP** (TinySAScreen): `CommandLineTool`, `CommandLineExtras` (waiting, the console, zsh
   completions), `Help`, `MCPServer`.
