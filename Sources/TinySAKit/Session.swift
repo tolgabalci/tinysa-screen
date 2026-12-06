@@ -1653,8 +1653,11 @@ public final class Session {
 
   /// A value typed for a number keypad, once the taps before it are typed and no touch is down: `text VALUE`, written
   /// as a tap is (over the live screen its echo comes between regions), if the copy shows a number keypad still. The
-  /// keypad's loop ends on it at once, and the analyzer draws its graph again.
+  /// keypad's loop ends on it at once, and the analyzer draws its graph again. A tap just released may close the keypad
+  /// (its erase key with nothing typed, a unit key), so the value waits `typedAfterTap` after it, for the copy to show
+  /// what the tap did.
   private func sendTyped(_ screen: Framebuffer) throws {
+    if let releasedAt, Date().timeIntervalSince(releasedAt) < Self.typedAfterTap { return }
     guard touchHeld == nil,
       let (value, done) = lock.locked({ () -> (String, @Sendable (Bool) -> Void)? in
         guard taps.isEmpty, !typed.isEmpty else { return nil }
@@ -1678,6 +1681,10 @@ public final class Session {
     }
     done(true)
   }
+
+  /// How long a typed value waits after a tap's release: the analyzer acts on the release when its keypad next looks,
+  /// and a closed keypad's graph comes over the live screen in a tenth of a second or so.
+  static let typedAfterTap: TimeInterval = 0.5
 
   /// Values typed that won't go: the analyzer let go of, or a feeder's now.
   private func dropTyped() {
