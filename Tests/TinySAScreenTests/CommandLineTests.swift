@@ -143,6 +143,25 @@ final class CommandLineTests: XCTestCase {
         .contains("Set up first"))
   }
 
+  /// A trace that fails before its first sweep ends with a failure in place of sweeps.ended. Its exit status follows
+  /// the failure's code, as any failed request's does, through the open app as with the window closed.
+  func testATraceThatFailsBeforeItsFirstSweepDoesntExitZero() {
+    typealias Tool = CommandLineTool
+    let keypad = ControlReply.failure("keypad active", code: .keypad)
+    XCTAssertEqual(Tool.traceStatus(failure: keypad, ended: nil), 3, "try again later")
+    let unsupported = ControlReply.failure("Sweeps can be read only from a tinySA.", code: .unsupported)
+    XCTAssertEqual(Tool.traceStatus(failure: unsupported, ended: nil), 1)
+    let failed = ControlReply.failure("Couldn't read the tinySA's sweep.", code: .failed)
+    XCTAssertEqual(Tool.traceStatus(failure: failed, ended: nil), 1)
+    var ended = ControlReply(ok: true)
+    ended.event = "sweeps.ended"
+    ended.n = 10
+    XCTAssertEqual(Tool.traceStatus(failure: nil, ended: ended), 0, "its sweeps came")
+    ended.code = ControlReply.Code.keypad.rawValue
+    ended.note = "keypad active"
+    XCTAssertEqual(Tool.traceStatus(failure: nil, ended: ended), 1, "stopped on a problem after some sweeps")
+  }
+
   /// The open app's version for the other-copy warning: from the reply when it says it (a hello, status), else asked:
   /// `version`, then `status` for an app before 1.6.0 (which has no `version` request, and says no build).
   func testTheOpenAppsVersionIsFoundOlderAppsToo() {

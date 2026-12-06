@@ -270,9 +270,9 @@ A failure says what kind it is with a code, on the standard error as `tinysa-scr
 | `cancelled` | 1 | Given up: the asking program went away or was stopped, or the session ended meanwhile. |
 | `failed` | 1 | Anything else: the analyzer stopped answering, a file couldn't be written. |
 
-Exit status: 0 done, 1 failed, 2 usage error, 3 try again later. With the app open, a `trace` that fails before its
-first sweep prints the failure but exits 0. With the window closed it exits 1. `--dry-run` checks a request and shows
-it as it would go, sending nothing.
+Exit status: 0 done, 1 failed, 2 usage error, 3 try again later. A `trace` that fails before its first sweep exits by
+its failure's code, with the app open or the window closed, and one that stops on a problem after some sweeps exits 1.
+`--dry-run` checks a request and shows it as it would go, sending nothing.
 
 ## Events
 
@@ -397,7 +397,7 @@ version, so a program looks for the one it needs rather than a version number. W
 | `escape` | `escape`: a keypad, a menu, the file browser or the name keyboard on the analyzer closed |
 | `picture` | `picture`: pictures while there's no live screen, after so many sweeps or seconds |
 | `version` | `version`: the versions, the protocol, the requests, the events and these names |
-| `error-codes` | a failure always has its `code` in a word (`busy`, `held`, `keypad`…), and the command line's exit status follows it, except for a `trace` through the open app that fails before its first sweep (exit 0) |
+| `error-codes` | a failure always has its `code` in a word (`busy`, `held`, `keypad`…), and the command line's exit status follows it |
 | `command-times` | each console command's reply has `t0` and `t1`: when it went to the analyzer and when its prompt came back |
 | `session` | sessions: a first line, replies by `ref`, events, the program named in the window |
 | `hold` | holds: a session keeps other programs from changing the analyzer |

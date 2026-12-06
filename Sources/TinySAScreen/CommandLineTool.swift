@@ -1091,8 +1091,10 @@ enum CommandLineTool {
     let clock = DateFormatter()
     clock.dateFormat = "HH:mm:ss.SSS"
     let ended = ClosedBox()
+    let failed = ClosedBox()  // failed before its first sweep: a failure in place of sweeps.ended
     let say: @Sendable (ControlReply) -> Void = { line in
       if line.event == "sweeps.ended" { ended.set(line) }
+      if !line.ok { failed.set(line) }
       if json {
         print(line.line())
       } else if line.event == "sweep", let levels = line.levels {
@@ -1132,7 +1134,7 @@ enum CommandLineTool {
         guard first.ok else { return exitStatus(first) }
         connection.set(link)
         link.waitUntilEnded()
-        return ended.get()?.code == nil ? 0 : 1
+        return traceStatus(failure: failed.get(), ended: ended.get())
       }
     } catch {
       say(.failure("Couldn't read tinySA Screen's answer. \(error.localizedDescription)", code: .unanswered))
@@ -1149,7 +1151,15 @@ enum CommandLineTool {
     }
     session.stop()
     say(last)
-    return last.ok && last.code == nil ? 0 : 1
+    return traceStatus(failure: last.ok ? nil : last, ended: last.ok ? last : nil)
+  }
+
+  /// A trace's exit status. One that failed before its first sweep ends with a failure in place of sweeps.ended, and
+  /// exits by that failure's code, as any failed request does (`exitStatus`). One that stopped on a problem after some
+  /// sweeps (sweeps.ended with a code) exits 1. Else 0.
+  static func traceStatus(failure: ControlReply?, ended: ControlReply?) -> Int32 {
+    if let failure { return exitStatus(failure) }
+    return ended?.code == nil ? 0 : 1
   }
 
   /// A followed peaks' line as words: nil for one that says nothing new.
