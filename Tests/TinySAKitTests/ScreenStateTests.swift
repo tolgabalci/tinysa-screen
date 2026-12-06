@@ -253,11 +253,13 @@ final class ScreenStateTests: XCTestCase {
     XCTAssertEqual(ScreenState.of(try Fixture.screen("screen-keypad.png"), tinySA: false), .numberKeypad)
   }
 
-  /// The Version screen as a tinySA Ultra+ ZS406 on v1.4-345 drew it: a screenshot, and a capture decoded with its
-  /// white as 248, 252, 248, its clock 6 minutes apart. Told by its form, and Escape touches the middle of its first
-  /// line (any touch closes it). Every other screen is left alone, the ones a touch would act on among them.
+  /// The Version screen as a tinySA Ultra+ ZS406 on v1.4-345 drew it: a screenshot, a capture decoded with its white
+  /// as 248, 252, 248 six minutes before, and three screenshots 7 s apart nearly an hour later, its hardware line and
+  /// thread table changed. Told by its form, and Escape touches the middle of its first line (any touch closes it).
+  /// Every other screen is left alone, the ones a touch would act on among them.
   func testTheVersionScreenIsToldByItsForm() throws {
-    for name in ["screen-version.png", "screen-version-other-white.png"] {
+    let pictures = ["screen-version.png", "screen-version-other-white.png"] + (1...3).map { "screen-version-\($0).png" }
+    for name in pictures {
       let screen = try Fixture.screen(name)
       XCTAssertEqual(ScreenState.of(screen), .other, name)
       let touch = try XCTUnwrap(ScreenState.versionScreen(screen), name)
