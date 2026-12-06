@@ -90,6 +90,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   the control socket, noted it, so the other GIFs held the last screen without a word.
 - `trace` exits by its failure's code when it fails before its first sweep: 3 with a keypad open, say. Through the open
   app it printed the failure and exited 0, and with the window closed it exited 1 whatever the code.
+- `peaks --follow` exits by its failure's code, whether its first line failed or a later one did, as any failed command
+  does. Through the open app it exited 1 for any first line that failed and 0 after a later one, and with the window
+  closed 1 whatever the code.
 - `peaks --follow` refuses `--above`, `--start` and `--stop` as usage errors that point to `--until-above`. It took
   them and followed every peak all the same.
 - `peaks -o FILE.png` labels the peaks the reply lists: with `--above`, or `--start` and `--stop`, the other peaks are

@@ -300,6 +300,18 @@ final class CommandLineTests: XCTestCase {
     XCTAssertEqual(lines.said, [hello, event])
   }
 
+  /// `peaks --follow` exits by its failure's code, the first line's or a later one's, as any failed request does: 2
+  /// for a usage error the app finds (seconds under 1), 3 to try again later. Through the open app it exited 1 for any
+  /// first line that failed and 0 after a later one, and with the window closed 1 whatever the code.
+  func testAFollowExitsByItsFailuresCode() {
+    typealias Tool = CommandLineTool
+    XCTAssertEqual(Tool.followStatus(failure: .failure("Follow for at least 1 second.", code: .usage)), 2)
+    XCTAssertEqual(Tool.followStatus(failure: .failure("keypad active", code: .keypad)), 3, "try again later")
+    XCTAssertEqual(Tool.followStatus(failure: .failure("held", code: .held)), 3)
+    XCTAssertEqual(Tool.followStatus(failure: .failure("Peaks work only with a tinySA.", code: .unsupported)), 1)
+    XCTAssertEqual(Tool.followStatus(failure: nil), 0, "Control-C, or its seconds over")
+  }
+
   /// The open app's version for the other-copy warning: from the reply when it says it (a hello, status), else asked:
   /// `version`, then `status` for an app before 1.6.0 (which has no `version` request, and says no build).
   func testTheOpenAppsVersionIsFoundOlderAppsToo() {

@@ -1091,7 +1091,9 @@ enum CommandLineTool {
       return source
     }
     defer { withExtendedLifetime(signals) {} }
+    let failed = ClosedBox()  // its first failure: the first line's, or one after it
     let say: @Sendable (ControlReply) -> Void = { line in
+      if !line.ok, failed.get() == nil { failed.set(line) }
       if json {
         print(line.line())
       } else if let text = line.ok && line.event == nil
@@ -1105,10 +1107,10 @@ enum CommandLineTool {
       if let (first, link) = try ControlClient.openSession(request, timeout: 30, event: say) {
         warnIfOtherCopy(first)
         say(first)
-        guard first.ok else { return 1 }
+        guard first.ok else { return followStatus(failure: first) }
         connection.set(link)
         link.waitUntilEnded()
-        return 0
+        return followStatus(failure: failed.get())
       }
     } catch {
       say(.failure("Couldn't read tinySA Screen's answer. \(error.localizedDescription)", code: .unanswered))
@@ -1125,7 +1127,13 @@ enum CommandLineTool {
     }
     session.stop()
     say(last)
-    return last.ok ? 0 : 1
+    return followStatus(failure: failed.get())
+  }
+
+  /// `peaks --follow`'s exit status: by its failure's code, the first line's or a later one's, as any failed request's
+  /// (`exitStatus`). 0 when none failed: stopped by Control-C, or its seconds over.
+  static func followStatus(failure: ControlReply?) -> Int32 {
+    failure.map(exitStatus) ?? 0
   }
 
   /// `trace`: each sweep's levels as a line (text, JSON or CSV), from the open app or the command line's own session,

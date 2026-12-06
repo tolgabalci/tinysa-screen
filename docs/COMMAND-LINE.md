@@ -276,6 +276,8 @@ A failure says what kind it is with a code, on the standard error as `tinysa-scr
 
 Exit status: 0 done, 1 failed, 2 usage error, 3 try again later. A `trace` that fails before its first sweep exits by
 its failure's code, with the app open or the window closed, and one that stops on a problem after some sweeps exits 1.
+`peaks --follow` exits by its failure's code, whether its first line failed or a later one did, and 0 once stopped
+with Control-C or its seconds are over.
 `--dry-run` checks a request and shows it as it would go, sending nothing.
 
 ## Events
