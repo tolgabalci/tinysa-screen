@@ -124,6 +124,22 @@ class LiveScreenTests(unittest.TestCase):
                 self.assertEqual([self.pixel(x, 0) for x in range(4)], [b'\xab\xcd'] * 3 + [b'\x00\x00'])
                 self.assertEqual(self.live.damaged, 0)
 
+    def test_a_keypads_value_line_is_cleared_past_its_digits(self):
+        # Recorded on a tinySA Ultra+ (v1.4-345), 4 then 5 typed on FREQUENCY > CENTER's keypad: the line after the
+        # digits is cleared with fills that run 4 rows past the screen's bottom, which its LCD clips.
+        fixtures = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'Tests', 'TinySAKitTests',
+                                'Fixtures')
+        with open(os.path.join(fixtures, 'stream-keypad-v1.4-345.bin'), 'rb') as f:
+            self.feed(f.read(), 1024)
+        self.assertEqual({self.pixel(x, y) for x in range(100, 479) for y in range(292, 320)}, {b'\xff\xff'})
+        self.assertEqual(self.live.damaged, 0)
+        # Further past it, or a bulk past it, isn't what the firmware sends: damaged.
+        good = region(b'fill\r\n', 0, 0, 1, 1, b'\x01\x01')
+        self.feed(region(b'fill\r\n', 64, 292, 415, 33, b'\x12\x34') + good)
+        self.feed(region(b'bulk\r\n', 0, 318, 1, 3, bytes(6)) + good)
+        self.assertEqual(self.live.damaged, 2)
+        self.assertEqual(self.pixel(64, 319), b'\xff\xff')
+
     def test_a_reply_between_regions(self):
         extra = region(b'fill\r\n', 0, 0, 1, 1, b'\x01\x02') + b'-7.0e+01\r\n' + region(b'fill\r\n', 1, 0, 1, 1,
                                                                                           b'\x03\x04') + b'-6.5e+01\r\n'

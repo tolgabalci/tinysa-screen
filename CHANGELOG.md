@@ -49,6 +49,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   nothing said why.
 - Turning View › Send Clicks to the tinySA on or off (⌘K) says so over the picture, and so does the switch in
   Settings. Nothing in the window showed the change until a click on the picture.
+- A number typed on one of the tinySA's keypads shows alone in the window, as on the tinySA. The keypad's hint, such
+  as its range ("0 Hz to 12.072GHz"), stayed behind the digits. The tinySA clears the rest of the line with fills that
+  run 4 rows past the bottom of its screen, which its display cuts off. tinySA Screen took them for damaged regions and
+  dropped them. Measured on a tinySA Ultra+ ZS406 on v1.4-345.
 - Clicks are no longer sent to the tinySA's touch calibration screen (CONFIG › TOUCH CAL). The tinySA stores a click
   sent over USB there as a calibration point, with the screen's coordinates in place of the panel's readings, and saves
   a wrong calibration after the second one. The window now says to touch the marks on the tinySA itself, and clicks go
@@ -67,6 +71,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 - On a tinySA Ultra's screen with no graph on it, `waitscan` is refused with `keypad`, as while a keypad is open: the
   tinySA doesn't sweep there.
+- The Python library's `LiveScreen` draws a number typed on a keypad as the tinySA shows it. It counted the fills that
+  clear the rest of the line as damaged regions and dropped them, so the keypad's hint stayed behind the digits.
 - A screenshot, a recording, peaks or levels asked while the tinySA waits on its screen (a keypad, its Version screen)
   go on at once, the tinySA's setup left as it is. Each first waited 30 seconds for a read of the setup that such a
   screen doesn't answer.

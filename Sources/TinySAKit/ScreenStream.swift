@@ -6,8 +6,9 @@ import Foundation
 /// width × height of them for `bulk`, high byte first) and the prompt "ch> ".
 ///
 /// `feed` takes the bytes as they come, in pieces of any size, and hands out each region and each run of text between
-/// them, and a whole screen a capture sent over the live screen gives (`expectsCapture`). A header that doesn't fit the screen, or a region not followed by the prompt (a command's echo can land inside
-/// one), is skipped: the analyzer redraws that part of its screen soon enough.
+/// them, and a whole screen a capture sent over the live screen gives (`expectsCapture`). A header that doesn't fit the
+/// screen (a fill the firmware runs past its bottom aside, `region`), or a region not followed by the prompt (a
+/// command's echo can land inside one), is skipped: the analyzer redraws that part of its screen soon enough.
 public struct ScreenStream {
   public enum Event: Equatable {
     case fill(x: Int, y: Int, width: Int, height: Int, color: UInt16)
@@ -124,8 +125,8 @@ public struct ScreenStream {
       }
       guard buffer.count - start >= Self.headerLength else { return nil }
       let isFill = buffer[start] == UInt8(ascii: "f")
-      let (x, y, width, height) = (int16(at: start + 6), int16(at: start + 8), int16(at: start + 10), int16(at: start + 12))
-      guard x >= 0, y >= 0, width > 0, height > 0, x + width <= size.width, y + height <= size.height else {
+      let sent = (int16(at: start + 6), int16(at: start + 8), int16(at: start + 10), int16(at: start + 12))
+      guard let (x, y, width, height) = region(isFill: isFill, sent) else {
         // The echo in the header? All of it at once among the numbers (never the name's own bytes: the echo's
         // "\r\n" is in every name), the numbers then fitting the screen; or a few characters of it, the region
         // checked whole without them.
@@ -194,6 +195,23 @@ public struct ScreenStream {
     return .event(.capture(body))
   }
 
+  /// A header's numbers as a region on the screen, or nil when they aren't one: x, y, width and height as sent, as a
+  /// region that fits the screen, or a fill the firmware ran past its bottom, clipped to it. The firmware sends each
+  /// fill as its LCD is told it, with no clipping (ili9341.c ili9341_fill), and clears a keypad's value line with fills
+  /// 32 rows tall from 4 rows below the line's top (ui.c draw_numeric_input), which its LCD clips: on a tinySA Ultra+
+  /// on v1.4-345, typing on a keypad drew such fills and nothing else past an edge. Anything further is a header an
+  /// echo's characters landed among (`takePieces`, `takeEcho`), or a stray one.
+  private func region(isFill: Bool, _ sent: (Int, Int, Int, Int)) -> (x: Int, y: Int, width: Int, height: Int)? {
+    let (x, y, width, height) = sent
+    guard x >= 0, y >= 0, width > 0, height > 0, x + width <= size.width else { return nil }
+    if y + height <= size.height { return sent }
+    guard isFill, y < size.height, y + height <= size.height + Self.fillPastBottom else { return nil }
+    return (x, y, width, size.height - y)
+  }
+
+  /// How far past the screen's bottom a fill can run: a keypad's value line's 4 rows.
+  static let fillPastBottom = 4
+
   private func int16(at i: Int) -> Int {
     Int(Int16(bitPattern: UInt16(buffer[i]) | UInt16(buffer[i + 1]) << 8))
   }
@@ -257,8 +275,9 @@ public struct ScreenStream {
         for picks in Self.picks(Array(echo[0..<r]), in: buffer, from: fieldsStart, count: 8 + r) {
           let fields = (fieldsStart..<(fieldsStart + 8 + r)).filter { !picks.contains($0) }.map { buffer[$0] }
           func number(_ i: Int) -> Int { Int(Int16(bitPattern: UInt16(fields[i]) | UInt16(fields[i + 1]) << 8)) }
-          let (x, y, width, height) = (number(0), number(2), number(4), number(6))
-          guard x >= 0, y >= 0, width > 0, height > 0, x + width <= size.width, y + height <= size.height else { continue }
+          guard let (_, _, width, height) = region(isFill: isFill, (number(0), number(2), number(4), number(6))) else {
+            continue
+          }
           let bodyStart = fieldsStart + 8 + r
           let bodyLength = isFill ? 2 : width * height * 2
           let rest = Array(echo[r...])
@@ -379,8 +398,8 @@ public struct ScreenStream {
       rest.removeSubrange((found.lowerBound - start)..<(found.upperBound - start))
       guard rest.count >= Self.headerLength else { return false }
       func number(_ i: Int) -> Int { Int(Int16(bitPattern: UInt16(rest[i]) | UInt16(rest[i + 1]) << 8)) }
-      let (x, y, width, height) = (number(6), number(8), number(10), number(12))
-      guard x >= 0, y >= 0, width > 0, height > 0, x + width <= size.width, y + height <= size.height else { return false }
+      let isFill = rest[0] == UInt8(ascii: "f")
+      guard region(isFill: isFill, (number(6), number(8), number(10), number(12))) != nil else { return false }
     }
     buffer.removeSubrange(found)
     expectedEcho = nil

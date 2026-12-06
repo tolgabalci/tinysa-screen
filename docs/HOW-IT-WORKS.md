@@ -75,6 +75,12 @@ command's echo went out can arrive with the echo inside it. An echo the app expe
 is kept whole. Otherwise the app checks that each region ends with the prompt and skips one that doesn't (that part of
 the screen is redrawn soon enough). `refresh off` stops the stream.
 
+Every region starts on the screen, and nearly all of them end on it. The analyzer sends each one as it tells its
+display to draw it, without cutting it to the screen. A keypad's line of digits is cleared with fills 32 rows tall from
+4 rows below the line's top, so they run 4 rows past the screen's bottom, which the display cuts off. The app cuts
+them off the same way. Any other region that runs off the screen is taken for a damaged one, as its numbers can say
+anything when a command's echo came inside them.
+
 The stream goes on while no one reads it, so a viewer must turn it off as it lets go of the analyzer: tinySA Screen
 does when it quits, before it lends the analyzer, and on `kill`. Only a crash leaves it on, and the next connection
 turns it off.

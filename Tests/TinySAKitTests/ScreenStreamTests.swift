@@ -462,3 +462,71 @@ extension ScreenStreamTests {
     XCTAssertEqual(stream.skipped, 0)
   }
 }
+
+extension ScreenStreamTests {
+  /// A keypad's value line, typed into on a tinySA Ultra+ ZS406 (v1.4-345): FREQUENCY › CENTER's keypad open, 4 then
+  /// 5 touched on it, the live screen recorded from `refresh on` to `refresh off`. Drawn over the screen it showed
+  /// before, the recording gives the screen it showed after, pixel for pixel. The firmware clears the line around each
+  /// digit and after the last with fills 32 rows tall from 4 rows below the line's top (ui.c draw_numeric_input), so
+  /// they run 4 rows past the screen's bottom and its LCD clips them. Up to 1.6.4 they were taken for headers that
+  /// don't fit the screen and dropped, and the keypad's range ("0 Hz to 12.072GHz") stayed behind the digits.
+  func testAKeypadsValueLineIsClearedPastItsDigits() throws {
+    let screen = Framebuffer(size: .ultra)
+    let before = try Fixture.screen("screen-keypad-center.png")
+    screen.bulk(x: 0, y: 0, width: 480, height: 320, pixels: Self.rgb565(before))
+    var stream = ScreenStream(size: .ultra)
+    var fills: [ScreenStream.Event] = []
+    stream.feed(try Fixture.data("stream-keypad-v1.4-345.bin")) { event in
+      screen.apply(event)
+      if case let .fill(_, y, _, _, _) = event, y == 292 { fills.append(event) }
+    }
+    XCTAssertEqual(stream.skipped, 0)
+    XCTAssertEqual(fills.count, 5, "every fill of the value line")
+    for fill in fills {
+      guard case let .fill(x, y, width, height, _) = fill else { continue }
+      XCTAssertEqual(y + height, 320, "clipped at the bottom: \(x), \(y), \(width), \(height)")
+    }
+    let after = try Fixture.screen("screen-keypad-center-45.png")
+    let drawn = Self.rgb565(screen.snapshot())
+    let shown = Self.rgb565(after)
+    var wrong: [(x: Int, y: Int)] = []
+    for i in stride(from: 0, to: drawn.count, by: 2) where drawn[i] != shown[i] || drawn[i + 1] != shown[i + 1] {
+      wrong.append((i / 2 % 480, i / 2 / 480))
+    }
+    let first = wrong.first.map { "\($0.x), \($0.y)" } ?? ""
+    XCTAssertEqual(wrong.count, 0, "pixels unlike the tinySA's, the first at \(first)")
+  }
+
+  /// Only what the firmware sends past the screen's edge is a region: a fill whose top left is on the screen, 4 rows
+  /// past its bottom at most, clipped to it. A fill further past it, one past the right edge, or a bulk past any edge
+  /// isn't one, as before: the numbers of a header an echo's characters landed among can say anything.
+  func testOnlyTheFillsTheFirmwareSendsPastTheEdgeAreRegions() {
+    func fill(_ x: Int, _ y: Int, _ width: Int, _ height: Int) -> [UInt8] {
+      Array("fill\r\n".utf8) + Self.le16(x, y, width, height) + [0xFF, 0xFF] + Array("ch> ".utf8)
+    }
+    var stream = ScreenStream(size: .ultra)
+    var regions: [ScreenStream.Event] = []
+    stream.feed(fill(64, 292, 415, 32)) { regions.append($0) }
+    XCTAssertEqual(regions, [.fill(x: 64, y: 292, width: 415, height: 28, color: 0xFFFF)])
+    XCTAssertEqual(stream.skipped, 0)
+    var original = ScreenStream(size: .basic)  // the original tinySA's screen, 240 rows: the line's fills from 212
+    regions = []
+    original.feed(fill(64, 212, 255, 32)) { regions.append($0) }
+    XCTAssertEqual(regions, [.fill(x: 64, y: 212, width: 255, height: 28, color: 0xFFFF)])
+    for (x, y, width, height) in [(64, 292, 415, 33), (64, 320, 415, 4), (470, 0, 20, 1), (-1, 292, 415, 32)] {
+      XCTAssertEqual(events([fill(x, y, width, height)]).regions, 0, "fill \(x), \(y), \(width), \(height)")
+    }
+    let bulk = Self.bulk(x: 66, y: 300, width: 2, height: 22, pixels: Array(repeating: 0, count: 88))
+    XCTAssertEqual(events([bulk]).regions, 0, "a bulk past the bottom")
+  }
+
+  /// A screen's pixels as the tinySA sends them, RGB565 high byte first (each colour's top bits: the same whichever
+  /// way a picture spread the tinySA's colours out to 8 bits).
+  static func rgb565(_ screen: Snapshot) -> [UInt8] {
+    screen.pixels.flatMap { pixel -> [UInt8] in
+      let (r, g, b) = Snapshot.rgb(pixel)
+      let colour = UInt16(r >> 3) << 11 | UInt16(g >> 2) << 5 | UInt16(b >> 3)
+      return [UInt8(colour >> 8), UInt8(colour & 0xFF)]
+    }
+  }
+}

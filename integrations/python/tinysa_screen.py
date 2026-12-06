@@ -1199,6 +1199,10 @@ class LiveScreen:
 
     HEADERS = (b'fill\r\n', b'bulk\r\n')
     AFTER_REPLY = 0.02  # a reply's last byte, then quiet this soon
+    # How far past the screen's bottom a fill can run: the firmware clears a keypad's value line with fills 32 rows
+    # tall from 4 rows below the line's top (ui.c draw_numeric_input), sent unclipped. Any other region past an edge is
+    # a damaged one.
+    FILL_PAST_BOTTOM = 4
 
     def __init__(self, console: Console, timeout: float = 10):
         self.console = console
@@ -1362,9 +1366,11 @@ class LiveScreen:
             x, y, w, h = struct.unpack_from('<hhhh', buf, 6)
             fill = buf[0] == ord('f')
             end = 14 + (2 if fill else w * h * 2)
-            if x < 0 or y < 0 or w <= 0 or h <= 0 or x + w > self.width or y + h > self.height:
+            past = self.FILL_PAST_BOTTOM if fill and y < self.height else 0
+            if x < 0 or y < 0 or w <= 0 or h <= 0 or x + w > self.width or y + h > self.height + past:
                 self._skip()
                 continue
+            h = min(h, self.height - y)  # a fill run past the bottom, clipped as the analyzer's LCD clips it
             if len(buf) < end + len(PROMPT):
                 return
             if buf[end : end + len(PROMPT)] != PROMPT:
