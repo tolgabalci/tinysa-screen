@@ -3,7 +3,7 @@ import XCTest
 @testable import TinySAKit
 
 /// The analyzer's set-up as tinySA Screen recommends it: read from the console's replies and the screen's left panel
-/// (pictures of the bench tinySA Ultra+, firmware v1.4-333, in MEASURE's modes, paused and with a trigger armed),
+/// (pictures of a tinySA Ultra+, firmware v1.4-333, in MEASURE's modes, paused and with a trigger armed),
 /// what differs, and the commands that put it right.
 final class AnalyzerSetupTests: XCTestCase {
   private let usage = "usage: calc [{trace#}] off|minh|maxh|maxd|aver4|aver16|aver|quasi|log|lin"
@@ -15,7 +15,7 @@ final class AnalyzerSetupTests: XCTestCase {
     [trace] + modes.map { usage + "\n" + $0 } + [marker, status, level, sweep]
   }
 
-  func testTheLeftPanelSaysWhatRunsOnTheBenchScreens() throws {
+  func testTheLeftPanelSaysWhatRunsOnTheRecordedScreens() throws {
     let expected: [(String, AnalyzerSetup.Panel)] = [
       ("screen-measure-oip3.png", .init(measurement: "OIP3")),
       ("screen-measure-cp.png", .init(measurement: "Channel Power")),
@@ -37,7 +37,7 @@ final class AnalyzerSetupTests: XCTestCase {
     }
   }
 
-  /// Another program's `attenuate auto` while an agent's session works (an agent's test of build 328, which left AUTO on):
+  /// Another program's `attenuate auto` while a session works (it was once left on AUTO):
   /// a session's set-up doesn't read the analyzer, so AUTO is followed from the command and put right from what's known.
   func testAProgramsAttenuateAutoIsPutRightFromWhatsKnown() {
     let keeper = SetupKeeper(session: Session())
@@ -57,7 +57,7 @@ final class AnalyzerSetupTests: XCTestCase {
   }
 
   func testMultiBandIsTurnedOffAndTheSpanPutBack() throws {
-    // The bench tinySA after MEASURE › HARMONIC (a fundamental of 20 Hz) and MEASURE › OFF: MULTI BAND still on, its
+    // A tinySA after MEASURE › HARMONIC (a fundamental of 20 Hz) and MEASURE › OFF: MULTI BAND still on, its
     // bands at the harmonics, the span set from the Band menu without effect (2026-12-03).
     let panel = try XCTUnwrap(AnalyzerSetup.panel(on: try Fixture.screen("screen-multi-band.png")))
     XCTAssertTrue(panel.multiBand)
@@ -84,7 +84,7 @@ final class AnalyzerSetupTests: XCTestCase {
       AnalyzerSetup.commands(for: differences, state: state, span: band, toggles: false, firmware: firmware), [])
     state.panel?.multiBand = false
     XCTAssertEqual(AnalyzerSetup.differences(state, items: [.multiBand]).map(\.item), [])
-    // A read in MULTI BAND (its bands' span, 10–170 Hz on the bench) isn't a span to go back to.
+    // A read in MULTI BAND (its bands' span, 10–170 Hz as measured) isn't a span to go back to.
     var read = state
     read.panel?.multiBand = true
     read.span = SweepRange(start: 10, stop: 170)
@@ -155,7 +155,7 @@ final class AnalyzerSetupTests: XCTestCase {
     XCTAssertEqual(AnalyzerSetup.explaining(other, notPressedOn: nil), other)
   }
 
-  func testTheAttenuationsColourOnTheBenchScreens() throws {
+  func testTheAttenuationsColourOnTheRecordedScreens() throws {
     // v1.4-333 draws "Atten:" and its value green when set by hand, white on AUTO at 0 dB and red on AUTO above it.
     let expected: [(String, Bool)] = [
       ("screen-915.png", true), ("screen-subtract.png", true), ("screen-measure-off.png", false),
@@ -178,7 +178,7 @@ final class AnalyzerSetupTests: XCTestCase {
     XCTAssertEqual(AnalyzerSetup.differences(state, items: [.attenuation]), [], "a level set by hand is left as it is")
   }
 
-  func testTrace1SubtractAndAReferenceLevelSetByHandOnTheBenchScreens() throws {
+  func testTrace1SubtractAndAReferenceLevelSetByHandOnTheRecordedScreens() throws {
     // TRACE › SUBTRACT on Trace 1 (`trace 1 subtract 2`): "Norm." in the panel, below Atten.
     XCTAssertEqual(AnalyzerSetup.panel(on: try Fixture.screen("screen-subtract.png"))?.subtract, true)
     XCTAssertEqual(AnalyzerSetup.panel(on: try Fixture.screen("screen-915.png"))?.subtract, false)
@@ -204,12 +204,12 @@ final class AnalyzerSetupTests: XCTestCase {
   }
 
   func testThePanelsLinesAsTheyreRead() {
-    // As the reading gave them on the bench: a Cyrillic Ze for the 3, an H for SNR's N.
+    // As the reading gave them: a Cyrillic Ze for the 3, an H for SNR's N.
     let oip3 = [(-1, "+10"), (12, "dBm"), (23, "10/"), (35, "OIPЗ"), (56, "Atten:"), (64, "OdB"), (76, "Calc:")]
     XCTAssertEqual(AnalyzerSetup.panel(from: oip3), AnalyzerSetup.Panel(measurement: "OIP3"))
     XCTAssertEqual(
       AnalyzerSetup.panel(from: [(23, "10/"), (36, "SHR"), (56, "Atten:")]), AnalyzerSetup.Panel(measurement: "SNR"))
-    // SUBTRACT's "Norm." below Atten, as read on the bench ("Horm.", "Horm-").
+    // SUBTRACT's "Norm." below Atten, as read ("Horm.", "Horm-").
     XCTAssertEqual(AnalyzerSetup.panel(from: [(32, "10/"), (48, "Atten:"), (96, "Horm.")])?.subtract, true)
     XCTAssertEqual(AnalyzerSetup.panel(from: [(32, "10/"), (48, "Atten:"), (96, "Norm.")])?.subtract, true)
     XCTAssertEqual(AnalyzerSetup.panel(from: [(32, "10/"), (48, "Atten:"), (96, "RBW:")])?.subtract, false)
@@ -224,7 +224,7 @@ final class AnalyzerSetupTests: XCTestCase {
   }
 
   func testTheConsolesReplies() throws {
-    // The bench as the person had left it: every trace off, marker 1 on, in zero span.
+    // A tinySA as the person had left it: every trace off, marker 1 on, in zero span.
     let weird = try XCTUnwrap(
       AnalyzerSetup.state(from: replies(trace: "", modes: ["OFF", "OFF", "OFF", "OFF"], marker: "1 449 22 5.60e+01")))
     XCTAssertEqual(weird.markers, [1])
@@ -243,7 +243,7 @@ final class AnalyzerSetupTests: XCTestCase {
       AnalyzerSetup.state(from: replies(trace: "", modes: ["OFF", "OFF", "OFF", "OFF"], level: "usage: level -76..-6")))
     XCTAssertEqual(generator.output, true)
     XCTAssertEqual(usual.zeroSpan, false)
-    // The bench as the person left it: zero span at 22 Hz.
+    // A tinySA as the person left it: zero span at 22 Hz.
     let cw = try XCTUnwrap(AnalyzerSetup.state(from: replies(trace: "", modes: ["OFF", "OFF", "OFF", "OFF"], sweep: "22 22 450")))
     XCTAssertEqual(cw.zeroSpan, true)
     XCTAssertEqual(
@@ -255,7 +255,7 @@ final class AnalyzerSetupTests: XCTestCase {
     XCTAssertEqual(
       AnalyzerSetup.commands(for: AnalyzerSetup.differences(cw, items: [.span]), state: cw).first, "sweep 0 800000000",
       "none seen: the tinySA's own default")
-    // As the bench said it after `trace dBuV`: its µ is the font's character 0x1D.
+    // As the tinySA said it after `trace dBuV`: its µ is the font's character 0x1D.
     XCTAssertEqual(AnalyzerSetup.unit(from: "4: dB\u{1D}V 100.000000000 10.000000000"), "dBµV")
     XCTAssertNil(AnalyzerSetup.state(from: Array(replies(trace: "", modes: ["OFF", "OFF", "OFF", "OFF"]).dropLast())))
   }

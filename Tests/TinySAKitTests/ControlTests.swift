@@ -116,8 +116,8 @@ final class ControlTests: XCTestCase {
     XCTAssertEqual(
       try ControlRequest.parse(#"{"command":"purpose","text":"no","purpose":"yes"}"#).get().purpose, "yes",
       "purpose itself wins")
-    let mark = try ControlRequest.parse(#"{"command":"mark","text":"sled 2 on"}"#).get()
-    XCTAssertEqual(mark.text, "sled 2 on", "mark's words are its own")
+    let mark = try ControlRequest.parse(#"{"command":"mark","text":"antenna 2 on"}"#).get()
+    XCTAssertEqual(mark.text, "antenna 2 on", "mark's words are its own")
     XCTAssertNil(mark.purpose)
     XCTAssertNil(mark.problem())
     XCTAssertEqual(
@@ -469,7 +469,7 @@ final class ControlTests: XCTestCase {
     for other in ["sweep", "frequencies", "data 2", "sweeptime 0.1", "marker 1 off", "status"] {
       XCTAssertFalse(AnalyzerConsole.setsSpan(other), other)
     }
-    // What a sweep's measuring takes is kept through the RFID recorder's quiet bracket, learned afresh after a setting
+    // What a sweep's measuring takes is kept through a recorder's quiet bracket, learned afresh after a setting
     // that may change it.
     for keeps in ["calc 2 off", "calc 2 maxh", "waitscan 1", "data 2", "status", "menu 1", "marker 1 off", "trace dBm",
       "trace scale 10", "sweep", "rbw", "pause", "resume"]

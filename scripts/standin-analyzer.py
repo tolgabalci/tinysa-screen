@@ -111,7 +111,7 @@ def main() -> None:
                              'the analyzer waits on USB): for the --stalls seconds, in turn')
     parser.add_argument('--stalls', default='0.2,0.3,0.45')
     parser.add_argument('--usb-buffer', type=int, default=0,
-                        help='bytes the Mac\'s USB driver keeps for a reader that stops reading a while (the bench\'s '
+                        help='bytes the Mac\'s USB driver keeps for a reader that stops reading a while (a Mac\'s '
                              'kept 331 KB and more): up to that, it draws on at its rate, its sweeps waiting there to be '
                              'read back to back; 0, it waits on the reader as soon as the pseudo-terminal is full')
     parser.add_argument('--hide-backlog', type=float, default=0,
@@ -146,7 +146,7 @@ def main() -> None:
                         help='N:POINT:LEVEL: sweep N\'s levels (`data 2`) have a peak of their own at POINT, LEVEL dBm')
     parser.add_argument('--redraw', choices=('every', 'alternate', 'never'), default='alternate',
                         help='the small redraw as the live screen comes on: after every `refresh on`, every other one '
-                             '(the default: the bench showed it after some and not others), or never')
+                             '(the default: a tinySA showed it after some and not others), or never')
     args = parser.parse_args()
 
     recorded = zlib.decompress(open(os.path.join(fixtures, 'stream.bin.deflate'), 'rb').read(), -15)
@@ -172,8 +172,8 @@ def main() -> None:
                 break
     if not drawings:
         drawings.append(b''.join(burst))
-    # What the first sweep after a `menu 1` that resumed it draws: the whole graph, the biggest of them (the bench's
-    # analyzer drew 287,340 bytes then, each time).
+    # What the first sweep after a `menu 1` that resumed it draws: the whole graph, the biggest of them (a tinySA
+    # Ultra+ drew 287,340 bytes then, each time).
     whole_graph = max(drawings, key=len)
 
     def fill(x: int, y: int, colour: int) -> bytes:
@@ -197,7 +197,7 @@ def main() -> None:
                for name in ('version', 'info', 'trace', 'sweeptime', 'rbw', 'attenuate', 'ext_gain', 'vbat',
                             'frequencies', 'marker')}
 
-    # Each trace's calculation, as the bench has them: Trace 1 live (off), Trace 2 Max Decay, 3 and 4 off.
+    # Each trace's calculation, as recommended: Trace 1 live (off), Trace 2 Max Decay, 3 and 4 off.
     calc_modes = {'1': 'off', '2': 'maxd', '3': 'off', '4': 'off'}
 
     master, slave = os.openpty()
@@ -284,7 +284,7 @@ def main() -> None:
         return rows
 
     def resume_redraw(at: float) -> None:
-        """Its waterfall redrawn first, then the sweep (as the bench's analyzer does after PAUSE)."""
+        """Its waterfall redrawn first, then the sweep (as a tinySA Ultra+ does after PAUSE)."""
         rows = waterfall_rows(resume_redraws[state.get('resumes', 0) % len(resume_redraws)])
         state['resumes'] = state.get('resumes', 0) + 1
         state['mode'], state['drawn_from'], state['drawing_now'] = 'resume-redraw', at, rows
@@ -295,7 +295,7 @@ def main() -> None:
     def sweep_again(why: str) -> None:
         state['paused'], state['completed'] = False, False
         redraws = resume_redraws and why == 'menu 1'
-        # The first sweep after it draws the whole graph, the same size each time (the bench's: 287,340 bytes).
+        # The first sweep after it draws the whole graph, the same size each time (a tinySA Ultra+'s: 287,340 bytes).
         state['whole_next'] = bool(redraws)
         if state['mode'] in ('idle', 'redrawing'):
             if redraws:
@@ -418,7 +418,7 @@ def main() -> None:
                 if on and not state['stream'] and (args.redraw == 'every' or args.redraw == 'alternate'
                                                    and state['refreshes'] % 2 == 1):
                     # As the live screen comes on, a small region of the graph redrawn at once (88 bytes, 30 ms after
-                    # `refresh on`, on the bench, after 3 of 19 GIF starts): not a sweep's drawing.
+                    # `refresh on`, measured after 3 of 19 GIF starts): not a sweep's drawing.
                     later.append((now + 0.03, fill(220, 60, 0x1234) * 4))
                 if on and not state['stream'] and state['mode'] in ('drawing', 'resume-redraw') and not state['draw']:
                     # Turned on in the middle of a drawing: the regions it hasn't drawn yet come (whole ones).

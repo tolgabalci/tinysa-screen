@@ -129,12 +129,12 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(s.peaks()['peaks'][0]['level'], -40.0)
 
     def test_the_stand_in_takes_what_the_firmware_takes(self):
-        bench_setup = ['menu', 'trace dBm', 'trace reflevel auto', 'trace scale 10', 'sweep 902000000 928000000 450',
+        script_setup = ['menu', 'trace dBm', 'trace reflevel auto', 'trace scale 10', 'sweep 902000000 928000000 450',
                        'ext_gain -20', 'attenuate 0', 'rbw auto', 'trace 1 view on', 'calc 1 off', 'trace 2 view on',
                        'trace 2 freeze off', 'calc 2 off', 'calc 2 maxd', 'marker 1 off', 'menu 6 3', 'save 0']
         with Session(stand_in=True) as s:
-            replies = s.send(*bench_setup)
-            self.assertEqual([r['reply'] for r in replies], [''] * len(bench_setup), 'each taken: just the prompt')
+            replies = s.send(*script_setup)
+            self.assertEqual([r['reply'] for r in replies], [''] * len(script_setup), 'each taken: just the prompt')
             with self.assertRaises(Refused):
                 s.send('nonsense 1')
 
@@ -217,12 +217,12 @@ class SessionTests(unittest.TestCase):
     def test_marks_in_a_recording(self):
         with Session(stand_in=True) as s:
             recording = s.record_start(self.path('marked.gif'))
-            s.mark('sled 2 on')
-            s.mark('sled 2 off')
+            s.mark('antenna 2 on')
+            s.mark('antenna 2 off')
             with self.assertRaises(Usage):
                 s.mark('  ')
             stopped = s.record_stop(recording)
-        self.assertEqual([m['text'] for m in stopped['marks']], ['sled 2 on', 'sled 2 off'])
+        self.assertEqual([m['text'] for m in stopped['marks']], ['antenna 2 on', 'antenna 2 off'])
 
     def test_find_cli(self):
         old = os.environ.get('TINYSA_SCREEN_CLI')

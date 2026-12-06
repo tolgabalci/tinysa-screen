@@ -215,7 +215,7 @@ final class LiveConsoleTests: XCTestCase {
 
 extension LiveConsoleTests {
   /// Firmware v1.4-333 drops its shell's echo while its USB output is full of a drawing: a read sent then comes back
-  /// with no echo at all, its reply after the drawing, then the prompt (seen on the bench, 2026-11-29). Made as it's
+  /// with no echo at all, its reply after the drawing, then the prompt (seen on 2026-11-29). Made as it's
   /// sent, a reply is the text from then up to the prompt, with any of the echo's first characters left out.
   func testAReplyWithoutItsEcho() {
     var data = LiveReply(command: "data 2", echoOptional: true)
