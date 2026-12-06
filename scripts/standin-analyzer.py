@@ -34,7 +34,10 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
 - `touch X Y` and `release X Y` work as the firmware's remote touch (main.c cmd_touch and cmd_release, ui.c touch_check):
   a press counts only if ui_process looks while it's still down, which it does at once while measuring or idle (the
   sweep breaks off), but during a drawing only once the drawing is over. A release typed before then loses the press.
-  The log says "touch seen" or "touch lost" for each, so lost clicks can be counted with --usb-buffer 0.
+  The log says "touch seen" or "touch lost" for each, so lost clicks can be counted with --usb-buffer 0. While a press
+  is down the analyzer doesn't sweep, and its sweep thread waits for the release (ui.c touch_wait_release), running
+  none of its commands, capture included: each holds the shell as on the Version screen below, the release typed
+  after it run only once the command has timed out.
 - --stale-every N: every Nth sweep's drawing comes 4 KB at once, its first regions with more behind them, as a reader
   that fell behind finds a drawing (from the graph's first cell, as each sweep's); with TINYSA_SCREEN_STALE_BYTES
   lowered, a debug build takes that drawing for too late to send a read with.
@@ -679,6 +682,12 @@ def main() -> None:
             note(command=text, thread='sweep', mode='keypad', sweep=state['sweep'])
             write(b'keypad active\r\nch> ')  # the firmware's answer while a keypad is open
             return
+        if state.get('ui_down'):
+            # A press down: the sweep thread waits in touch_wait_release, which runs nothing pending, for the release
+            # the shell can't read until the command times out.
+            state['blocked'] = {'text': text, 'until': now + args.command_timeout}
+            note(command=text, thread='sweep', mode='held by a touch', sweep=state['sweep'])
+            return
         if state.get('wait_screen'):
             if word == 'capture':  # CMD_RUN_IN_UI: run from the screen's own loop (shell_run_pending(true))
                 note(command=text, thread='sweep', mode='waiting', sweep=state['sweep'])
@@ -797,7 +806,7 @@ def main() -> None:
             if state['stream'] and not args.wait_keeps_graph and len(out) < PTY_BUFFER:
                 write(as_regions(words(TIME_LINE, 30, int(now))))
         blocked = state.get('blocked')
-        if blocked and not state.get('wait_screen'):
+        if blocked and not state.get('wait_screen') and not state.get('ui_down'):
             note(command=blocked['text'], thread='sweep', mode='run late', sweep=state['sweep'])
             run_sweep_thread(blocked['text'])
             unblock()

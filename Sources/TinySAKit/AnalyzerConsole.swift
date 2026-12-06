@@ -110,6 +110,26 @@ public enum AnalyzerConsole {
     }
   }
 
+  /// A press of the analyzer's touch screen a program typed: `touch x y` puts it down (and moves it), `release` lets it
+  /// go. While it's down the analyzer stops sweeping and waits for the release (ui.c touch_wait_release).
+  public enum RemoteTouch: Equatable {
+    case down(x: Int, y: Int)
+    case up
+  }
+
+  /// `touch x y` or `release` (with its pixel or none); nil for any other line, `touchcal` and `touchtest` among them,
+  /// and for a `touch` without just its pixel, which the firmware ignores (v1.4-345, main.c cmd_touch).
+  public static func remoteTouch(_ line: String) -> RemoteTouch? {
+    let words = line.split(separator: " ")
+    switch words.first?.lowercased() {
+    case "touch":
+      guard words.count == 3, let x = Int(words[1]), let y = Int(words[2]) else { return nil }
+      return .down(x: x, y: y)
+    case "release": return .up
+    default: return nil
+    }
+  }
+
   /// Whether the firmware runs a command in its sweep thread (v1.4-333's CMD_WAIT_MUTEX), not its shell's. Such a
   /// command waits for the sweep running to break off after its current point, and runs once the sweep returns: sent
   /// while a sweep is measured, it cuts that sweep short, its first points already in the levels (written in place).

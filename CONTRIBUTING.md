@@ -66,7 +66,7 @@ stream the session was, and how much the drawings stretched: the stand-in sends 
 With `--usb-buffer N` the stand-in keeps up to N bytes for a session that doesn't read, drawing on meanwhile, as the
 Mac's USB driver does, and `--session-stalls 0.15,0.25,0.35` stops the session's process now and then (SIGSTOP), as a
 Mac that doesn't run its reading thread: each GIF's `unread` is then checked against the stand-in's own count of the
-sweeps no read returned. At its end come eleven edge cases, each on a stand-in of its own and each GIF's `unread`
+sweeps no read returned. At its end come twelve edge cases, each on a stand-in of its own and each GIF's `unread`
 checked against the stand-in's count: the measuring halved mid-run (`--measure-change`); the reading held up 0.3 s just
 after a parse mid-drawing inside a job (`TINYSA_SCREEN_HOLD_UP`, debug builds); a reply lost and one that isn't numbers
 with a recording ending meanwhile (`--lose-replies`, `--junk-replies`); a keypad over the graph as the live screen
@@ -79,7 +79,9 @@ The ninth asks for a capture while the screen draws no sweeps (the file browser'
 on its way (`--slow-capture`), and the tenth opens a screen of the analyzer's that waits for a touch, its sweep stopped
 (SIGHUP: its Version screen, and with `--wait-keeps-graph` one with the graph still on it). The eleventh opens a keypad
 while a program waits for a sweep, the keypad not drawn over the live screen (`--keypad-stops-sweeps`, SIGUSR2): the
-stand-in's shell, as the firmware's, reads nothing while a `waitscan` waits for a sweep. Each GIF's unread sweeps are
+stand-in's shell, as the firmware's, reads nothing while a `waitscan` waits for a sweep. The twelfth sends a program's
+`touch` with no release after it, which the stand-in, as the firmware, holds down with its sweep stopped and every
+command for the sweep held. Each GIF's unread sweeps are
 also matched one by one, by when each ended, against the session's own notice in the Mac's log. `--only-review-cases`
 runs them alone, `--review-case N` one of them, `--no-review-cases` leaves them out.
 

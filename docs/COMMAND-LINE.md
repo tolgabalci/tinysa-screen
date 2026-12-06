@@ -193,10 +193,12 @@ the Mac's time to the millisecond. Quote each command with its arguments: `send 
   `capture`, `scanraw`), and those that would reset the analyzer, put it out of reach or erase its settings (`reset`,
   `dfu`, `clearconfig`, `touchcal`, `touchtest`). Nor is an empty line, one with control characters, or one over 200
   characters.
-- `touch X Y` and `release X Y` tap the analyzer's screen at X, Y. Hold the touch about 0.4 s before its release, as
-  a click in the window does: `send 'touch 240 160'`, then `send 'release 240 160'` a moment later. The analyzer
-  looks for a touch only now and then, so a release sent straight after its touch can leave the tap unseen. Its
-  Version screen (CONFIG › VERSION) closes only on a touch it sees still down.
+- `touch X Y` and `release X Y` tap the analyzer's screen at X, Y. Send a touch and its release in one `send`, as in
+  `send 'touch 240 160' 'release 240 160'`, and a drag's touches with them. The release goes 0.4 s after its touch at
+  least, as a click in the window does, since the analyzer looks for a touch only now and then. A touch that a `send`
+  leaves down is released as the `send` ends, so `send 'touch 240 160'` alone is a tap too. While a touch is down the
+  analyzer doesn't sweep, and a release sent on its own could wait, or be refused while another program holds the
+  tinySA. The Version screen (CONFIG › VERSION) closes only on a touch it sees still down.
 
 With the window open, commands go between the live screen's sweeps:
 - Reads (`data`, `frequencies`, `status`, `vbat`) go over the live screen, the analyzer sweeping on. Those the analyzer

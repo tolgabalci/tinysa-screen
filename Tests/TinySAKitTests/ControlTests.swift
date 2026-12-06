@@ -445,6 +445,13 @@ final class ControlTests: XCTestCase {
     XCTAssertFalse(AnalyzerConsole.waitsForSweeps("wait 5"))
     XCTAssertEqual(AnalyzerConsole.timeout(for: "wait"), 30)
     XCTAssertEqual(AnalyzerConsole.timeout(for: "wait 5"), 15)
+    // A program's touches, let go as its request ends: `touch` with just its pixel, as the firmware takes it.
+    XCTAssertEqual(AnalyzerConsole.remoteTouch("touch 240 160"), .down(x: 240, y: 160))
+    XCTAssertEqual(AnalyzerConsole.remoteTouch("release 240 160"), .up)
+    XCTAssertEqual(AnalyzerConsole.remoteTouch("release"), .up)
+    for other in ["touch", "touch 240", "touch 240 160 1", "touchcal", "touchtest", "status"] {
+      XCTAssertNil(AnalyzerConsole.remoteTouch(other), other)
+    }
     // Over the live screen, only commands that read: a setting redraws the screen, its reply lost among the regions.
     let reads = ["data 2", "frequencies", "status", "vbat", "version", "info", "sweep", "rbw", "attenuate", "ext_gain"]
     for read in reads + ["sweeptime", "marker", "trace", "leveloffset", "correction"] {

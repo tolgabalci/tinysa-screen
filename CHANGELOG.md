@@ -64,9 +64,13 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - A screenshot, a recording, peaks or levels asked while the tinySA waits on its screen (a keypad, its Version screen)
   go on at once, the tinySA's setup left as it is. Each first waited 30 seconds for a read of the setup that such a
   screen doesn't answer.
-- [docs/COMMAND-LINE.md](docs/COMMAND-LINE.md) and [docs/SESSIONS.md](docs/SESSIONS.md) say to hold a `touch` about
-  0.4 seconds before its `release`, as a click in the window does. Sent back to back, the tap can go unseen, and the
-  Version screen stays.
+- A `touch` that a program's request leaves down is released as the request ends, 0.4 seconds after the touch at
+  least, so it's a tap. While a touch is down the tinySA doesn't sweep, and its release, sent in a request of its own,
+  could be refused while another program held the tinySA. The tinySA then stopped sweeping until a release went
+  through, and a program waiting for a sweep meanwhile got none. A `release` in the same request also goes 0.4 seconds
+  after its touch at least, as a click in the window does. Sent back to back, the tap could go unseen, and the Version
+  screen stayed. [docs/COMMAND-LINE.md](docs/COMMAND-LINE.md) and [docs/SESSIONS.md](docs/SESSIONS.md) say to send a
+  touch and its release in one request.
 - A command for the tinySA's sweep (`data`, `sweep`, a setting) that gets no answer no longer ends with the tinySA
   taken for gone. Its reply says `timeout`, with how long it waited. The job's other commands for the sweep aren't
   sent, each with `timeout` and why, as each would hold the tinySA's console for 20 seconds; `status`, `marker` and
@@ -162,6 +166,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   cleared, the sweep stopped until a touch, `capture` answered, and any other command for the sweep held 20 seconds,
   then "Command timeout". `--wait-keeps-graph` makes it a screen that waits the same way with the graph still on it.
   `scripts/live-check.py --review-case 10` checks both.
+- While a touch is down, the stand-in analyzer holds every command for the sweep, `capture` included, 20 seconds and
+  then answers "Command timeout", as the firmware's touch_wait_release runs none of them. `scripts/live-check.py
+  --review-case 12` checks that a touch a program leaves down is released.
 
 ## 1.6.4 (2026-12-05)
 

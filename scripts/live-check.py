@@ -403,7 +403,7 @@ def main() -> None:
     parser.add_argument('--byte-log', help='the first session logs every byte to this file (TINYSA_SCREEN_BYTE_LOG)')
     parser.add_argument('--no-review-cases', action='store_true', help='leave out the edge cases')
     parser.add_argument('--only-review-cases', action='store_true', help='the edge cases alone')
-    parser.add_argument('--review-case', type=int, choices=range(1, 12), help='of the eleven, this one alone')
+    parser.add_argument('--review-case', type=int, choices=range(1, 13), help='of the twelve, this one alone')
     args = parser.parse_args()
     global binary
     if args.binary:
@@ -832,7 +832,11 @@ def review_cases(args, folder: str) -> None:
        graph (the stand-in draws no keypad over the live screen): no sweep came, so the session sent the waitscan the
        paused way, which the firmware runs in its shell's own thread with no keypad check. The shell then read nothing
        until a touch on the tinySA closed the keypad (a bench run of build 388 on v1.4-345: trace exited with
-       "The tinySA didn't answer.", and the console stayed deaf). `wait` alone does the same."""
+       "The tinySA didn't answer.", and the console stayed deaf). `wait` alone does the same.
+    12. A program's `touch` with no `release` after it in the same request, as a bench run of build 394 had it: its
+       release, sent on its own, was refused while another program held the tinySA, so the touch stayed down, and
+       with it the tinySA's sweep (the firmware's touch_wait_release runs none of the sweep thread's commands) until a
+       release came two minutes later."""
     rate = str(args.rate)
     holds_up = b'TINYSA_SCREEN_HOLD_UP' in open(binary, 'rb').read()
     # A session takes what `open_session` set in this process's environment: none of the phases' before these.
@@ -867,6 +871,8 @@ def review_cases(args, folder: str) -> None:
         case_10(args, folder, rate, keeps_graph=True)
     if wanted(11):
         case_11(args, folder, rate)
+    if wanted(12):
+        case_12(args, folder, rate)
 
 
 def case_9(args, folder: str, rate: str) -> None:
@@ -966,6 +972,49 @@ def case_11(args, folder: str, rate: str) -> None:
               f'{len(levels)} levels')
     except tinysa_screen.Error as error:
         check(f'{label}: a whole sweep read once it\'s closed', False, f'{type(error).__name__}: {error}')
+    s.close()
+
+
+def case_12(args, folder: str, rate: str) -> None:
+    """A program's touch left down by its request, its release never sent: let go as the request ends, held long
+    enough to be seen (a tap), and the tinySA sweeps on. A touch and its release in one request: spaced so the touch is
+    seen, the release the program's own."""
+    label = 'case 12, a touch left down'
+    os.makedirs(os.path.join(folder, 'r12'))
+    r = StandIn(os.path.join(folder, 'r12'), '--whole-sweeps', '--rate', rate)
+    s = open_session(r, os.path.join(folder, 'home-r12'))
+    time.sleep(2.0)  # a few sweeps drawn
+    sent = time.time()
+    try:
+        s.send('touch 200 150')
+        check(f'{label}: the request answered', True)
+    except tinysa_screen.Error as error:
+        check(f'{label}: the request answered', False, f'{type(error).__name__}: {error}')
+    seen = r.wait_for(lambda e: e.get('event') == 'touch seen', 3, since=sent)
+    gone = r.wait_for(lambda e: e.get('event') == 'touch let go', 3, since=sent)
+    check(f'{label}: seen, and let go as its request ended', seen is not None and gone is not None
+          and gone.get('held', 0) >= 0.3, json.dumps(gone or seen))
+    try:
+        levels = s.send('waitscan 1', 'data 2')[-1].get('values') or []
+        check(f'{label}: a whole sweep read after it', len(levels) == SPAN[2] and whole(levels), f'{len(levels)} levels')
+    except tinysa_screen.Error as error:
+        check(f'{label}: a whole sweep read after it', False, f'{type(error).__name__}: {error}')
+    held = [e for e in r.entries(sent) if e.get('mode') == 'held by a touch' or e.get('event') == 'command timeout']
+    check(f'{label}: nothing held by the touch', not held, json.dumps(held)[:200])
+    both = time.time()
+    try:
+        s.send('touch 200 150', 'release 200 150')
+        check(f'{label}, with its release: answered', True)
+    except tinysa_screen.Error as error:
+        check(f'{label}, with its release: answered', False, f'{type(error).__name__}: {error}')
+    time.sleep(1.0)
+    events = r.entries(both)
+    taps = [e.get('event') for e in events if e.get('event', '').startswith('touch') or e.get('event') == 'release typed']
+    releases = [e for e in events if e.get('event') == 'release typed']
+    gone = [e for e in events if e.get('event') == 'touch let go']
+    check(f'{label}, with its release: seen, held long enough, released once',
+          'touch seen' in taps and 'touch lost' not in taps and len(releases) == 1 and len(gone) == 1
+          and gone[0].get('held', 0) >= 0.3, json.dumps(taps) + ' ' + json.dumps(gone))
     s.close()
 
 

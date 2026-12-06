@@ -205,9 +205,11 @@ Without a hold, another program's commands can come between two of yours: a sett
 and your read, say. The commands of one `send` always go together, so a short sequence can go as one request; for
 steps that must follow one another over a while, hold the analyzer.
 
-**A tap** is two commands, `touch X Y` and then `release X Y`. Send them as two requests about 0.4 s apart, as a click
-in the window holds its touch. In one `send` they go back to back, and the analyzer, which looks for a touch only now
-and then, can miss it. Its Version screen (CONFIG › VERSION) closes only on a touch it sees still down.
+**A tap** is two commands, `touch X Y` and then `release X Y`. Send them in one `send`, and a drag's touches with
+them. The release goes 0.4 s after its touch at least, as a click in the window holds its touch, since the analyzer
+looks for a touch only now and then. A touch that a request leaves down is released as the request ends. While a touch
+is down the analyzer doesn't sweep, and a release sent on its own waits, or is refused, while another program holds
+the analyzer. Its Version screen (CONFIG › VERSION) closes only on a touch it sees still down.
 
 **The person comes first:**
 - **Keep the tinySA to Myself** makes programs' changes wait. A request without `wait` waits as long as it's kept;

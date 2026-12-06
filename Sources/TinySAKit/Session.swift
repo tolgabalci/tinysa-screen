@@ -1943,6 +1943,12 @@ public final class Session {
     /// A command the analyzer's sweep never took (no answer until the firmware gave it up): the job's others for the
     /// sweep would each wait as long, the console deaf meanwhile, so they aren't sent.
     var unanswered: String?
+    /// A touch the job put down (`touch x y`, again as it moves) and hasn't let go of, from when: let go as the job
+    /// ends. While it's down the analyzer doesn't sweep, and the program's own release may never come (refused while
+    /// another program holds the analyzer, or the program gone).
+    var down: (x: Int, y: Int, at: Date)?
+    /// When the job's last touch was let go.
+    var upAt: Date?
     for (i, line) in lines.enumerated() where i >= from {
       if AnalyzerConsole.waitsForSweeps(line), try waits(on: screen) {
         if refused(i, .keypad, "A keypad is open on the tinySA, so it isn't sweeping. \"\(line)\" wasn't sent.") { break }
@@ -1967,6 +1973,18 @@ public final class Session {
       if let unanswered, AnalyzerConsole.runsInTheSweepThread(line) {
         if refused(i, .timeout, "The tinySA didn't answer \"\(unanswered)\". \"\(line)\" wasn't sent.") { break }
         continue
+      }
+      // Spaced as the window's taps are: the analyzer sees a touch only when its UI next looks, and a release that
+      // comes first takes the touch with it.
+      switch AnalyzerConsole.remoteTouch(line) {
+      case let .down(x, y)?:
+        if down == nil, let upAt { pause(Self.shortestGap - Date().timeIntervalSince(upAt)) }
+        down = (x, y, down?.at ?? Date())
+      case .up?:
+        if let down { pause(Self.shortestTouch - Date().timeIntervalSince(down.at)) }
+        down = nil
+        upAt = Date()
+      case nil: break
       }
       let t0 = Date()
       let reply: String
@@ -2006,6 +2024,22 @@ public final class Session {
         let rate = pictureRate
         if rate.sweeps > 0, sweepsSincePicture >= rate.sweeps { try takePicture() }
       }
+    }
+    // A touch the job left down, let go: a tap then. A program that drags or holds sends its touches and their release
+    // in one request.
+    if let held = down {
+      pause(Self.shortestTouch - Date().timeIntervalSince(held.at))
+      let release = "release \(held.x) \(held.y)"
+      let t0 = Date()
+      do {
+        _ = try command(release)
+      } catch Failure.noAnswer {
+        try findPrompt(sent: t0)
+      }
+      let after = String(format: "%.2f", t0.timeIntervalSince(held.at))
+      Self.log.notice(
+        "a program's touch let go as its request ended: \(release, privacy: .public), \(after, privacy: .public) s after"
+      )
     }
     // A span the program set (`sweep` with frequencies, `span`, `center`…) read back at once, while the job goes the
     // paused way: reads to come have their frequencies (`peaks`, a recording's) without the analyzer asked between them.

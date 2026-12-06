@@ -89,9 +89,11 @@ turns it off.
   and nothing turns it on again. After 3 seconds without a byte the app sends `refresh on`: it runs beside the sweep
   without cutting it short, turns the live screen on if it was off, and its echo shows the console still answers. No
   echo within 2 seconds, and the app connects to the analyzer again.
-- **A tap in progress.** While a touch is down the analyzer waits for its release with its sweep stopped, and a capture
-  wouldn't answer. The app sends the release before it lets go of the analyzer (a borrow, quitting), and a bare
-  `release` when it connects, in case a program ended mid-tap; with no touch down it does nothing.
+- **A tap in progress.** While a touch is down the analyzer waits for its release with its sweep stopped, and none of
+  the commands its sweep runs is answered, `capture` included. The app sends the release before it lets go of the
+  analyzer (a borrow, quitting), and a bare `release` when it connects, in case a program ended mid-tap; with no touch
+  down it does nothing. A touch a program's request leaves down is released as the request ends, 0.4 s after the
+  touch at least, and a release in the request waits as long.
 - **A busy Mac.** The thread reading the analyzer does as little as it can with each region. A command's echo, which the
   analyzer's shell drops while it draws, is looked for only where a region's name isn't whole: looked for through all
   the bytes not parsed yet at each region and each read, it took half the reading's time. The rest of the work on each
