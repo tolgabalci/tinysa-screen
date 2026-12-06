@@ -69,6 +69,9 @@ final class SpanModel: ObservableObject {
   let setNote: String?
   /// A band saved here: Cancel becomes Close, as the picker has done something.
   @Published private(set) var saved = false
+  /// The sheet naming a band to save (Save as Band…) is up: false again once it's gone, however it went (a quit ends it
+  /// from outside SwiftUI: `SpanPickerWindow.windowDidEndSheet`).
+  @Published var naming = false
   /// Counts the changes the pointer made (a drag on the chart, a band clicked, a width chosen, a box dragged): the
   /// boxes follow them, the one being typed in too, its typing set aside.
   @Published private(set) var pointerEdits = 0
@@ -394,7 +397,6 @@ final class SpanModel: ObservableObject {
 struct SpanPicker: View {
   @ObservedObject var model: SpanModel
   let done: (SpanModel.Action) -> Void
-  @State private var naming = false
   @State private var name = ""
   @State private var startText = ""
   @State private var stopText = ""
@@ -436,7 +438,7 @@ struct SpanPicker: View {
     .onChange(of: model.start) { _ in fill(except: editing) }
     .onChange(of: model.stop) { _ in fill(except: editing) }
     .onChange(of: model.pointerEdits) { _ in stopTyping() }
-    .sheet(isPresented: $naming) { nameSheet }
+    .sheet(isPresented: $model.naming) { nameSheet }
   }
 
   // MARK: Parts
@@ -684,7 +686,7 @@ struct SpanPicker: View {
           guard typedIsUsable() else { return }
           model.window?.makeFirstResponder(nil)  // a box typed in and not used yet: used first, as Set does
           name = model.suggestedName
-          naming = true
+          model.naming = true
         }
         .help("Adds this span to the Band menu under a name you choose. The window stays open.")
       }
@@ -748,7 +750,7 @@ struct SpanPicker: View {
         .onSubmit { saveNamed() }
       HStack {
         Spacer()
-        Button("Cancel") { naming = false }
+        Button("Cancel") { model.naming = false }
           .keyboardShortcut(.cancelAction)
         Button("Save") { saveNamed() }
           .keyboardShortcut(.defaultAction)
@@ -759,7 +761,7 @@ struct SpanPicker: View {
 
   private func saveNamed() {
     model.save(as: name)
-    naming = false
+    model.naming = false
   }
 
   // MARK: Typing
@@ -1395,6 +1397,11 @@ final class SpanPickerWindow: NSObject, NSWindowDelegate {
     case .cancel: done(nil)
     }
     window.close()
+  }
+
+  /// A sheet gone (the band's name, by its buttons or ended by a quit): SwiftUI's state as it is.
+  func windowDidEndSheet(_ notification: Notification) {
+    model.naming = false
   }
 
   func windowWillClose(_ notification: Notification) {

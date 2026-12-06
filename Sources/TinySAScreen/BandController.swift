@@ -43,6 +43,8 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
   /// has no effect while it is). Left on, it returns how the set-up says so (`SetupKeeper.Outcome.multiBandLeftOn`),
   /// said in the window in place of the band.
   var prepareSpan: (@Sendable () -> String?)?
+  /// The questions a quit settles: saving a band is answered Cancel by a quit.
+  var quitQuestions: QuitQuestions?
 
   /// What the window says for a band chosen while MULTI BAND stays on, from how the set-up says it was left on: the
   /// band has no effect until it's off.
@@ -338,8 +340,10 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     alert.addButton(withTitle: "Save")
     alert.addButton(withTitle: "Cancel")
     alert.window.initialFirstResponder = field
-    alert.beginSheetModal(for: window) { response in
-      guard response == .alertFirstButtonReturn else { return }
+    quitQuestions?.showing(alert, .change("the question about saving a band"), on: window)
+    alert.beginSheetModal(for: window) { [weak self] response in
+      self?.quitQuestions?.answered(alert)
+      guard let self, response == .alertFirstButtonReturn else { return }
       let name = field.stringValue.trimmingCharacters(in: .whitespaces)
       var list = Preferences.bandList
       list.addAtTop(BandPreset(name: name.isEmpty ? range.label : name, start: range.start, stop: range.stop))

@@ -155,6 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     gifs.drainFrames = { [session] in session.drainFrames() }
     let bandMenu = NSApp.mainMenu?.items.first { $0.submenu?.title == "Band" }?.submenu
     bands = BandController(session: session, view: view, window: window, menuBarMenu: bandMenu)
+    bands.quitQuestions = quitQuestions
     // The span the screen's labels say (read by the peak hold), for the picker while a feeder has the analyzer.
     // The hold's reading of the span while it's on (off, a frame taken as it went off may have left a state behind).
     bands.screenSpan = { [weak self] in
@@ -482,7 +483,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       alert.addButton(withTitle: "Ask to Release")
     }
     alert.addButton(withTitle: "Cancel")
+    quitQuestions.showing(alert, .change("Take the tinySA Back's question"), on: window)
     alert.beginSheetModal(for: window) { [weak self] response in
+      self?.quitQuestions.answered(alert)
       guard let self, response == .alertFirstButtonReturn else { return }
       if holder.wanted == nil {
         self.automation.sessions.askHolderToLetGo()
@@ -513,7 +516,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Closing the window quits the app: while programs use the tinySA through it, asked first.
   func windowShouldClose(_ sender: NSWindow) -> Bool {
     guard sender === window, !quitAgreed, let question = quitQuestion() else { return true }
-    quitQuestions.showing(question, .quit, on: window)
+    quitQuestions.showing(question, .closing, on: window)
     question.beginSheetModal(for: window) { [weak self] response in
       self?.quitQuestions.answered(question)
       guard let self, response == .alertFirstButtonReturn else { return }
@@ -546,6 +549,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
           try? said.write(to: folder.appendingPathComponent("question.txt"), atomically: true, encoding: .utf8)
           if let sheet = self.window.attachedSheet { self.window.endSheet(sheet, returnCode: .alertFirstButtonReturn) }
         }
+      }
+      // A question shown as the person's menu shows it, once `folder`/show names it, and a quit as ⌘Q asks it once
+      // `folder`/terminate appears (nothing answered here: what a quit settles is the app's own doing).
+      every(0.2) { [weak self] timer in
+        guard let self,
+          let what = try? String(contentsOf: folder.appendingPathComponent("show"), encoding: .utf8)
+        else { return }
+        timer.invalidate()
+        switch what.trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "take-back": self.takeBack(nil)
+        case "save-band": NSApp.sendAction(Selector(("saveCurrentSpan:")), to: self.bands, from: nil)
+        case "close": self.window.performClose(nil)
+        default: break
+        }
+        every(1.5) { [weak self] said in
+          said.invalidate()
+          guard let self else { return }
+          let sheet = self.window.attachedSheet.map { _ in "a sheet open" } ?? "no sheet"
+          let asked = what.trimmingCharacters(in: .whitespacesAndNewlines)
+          Self.log.notice("check: \(asked, privacy: .public) asked, \(sheet, privacy: .public)")
+        }
+      }
+      every(0.2) { timer in
+        guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("terminate").path) else { return }
+        timer.invalidate()
+        NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
       }
     }
   #endif
@@ -2464,7 +2493,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       + "live (on, CALC OFF) and show the peaks?"
     alert.addButton(withTitle: "Make Trace 1 Live")
     alert.addButton(withTitle: "Cancel")
+    quitQuestions.showing(alert, .change("the question about Trace 1"), on: window)
     alert.beginSheetModal(for: window) { [weak self] response in
+      self?.quitQuestions.answered(alert)
       guard let self, response == .alertFirstButtonReturn else { return }
       self.makeTraceOneLive(then: then)
     }

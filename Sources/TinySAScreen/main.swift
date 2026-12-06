@@ -148,8 +148,8 @@ MainActor.assumeIsolated {
   let delegate = AppDelegate()
   app.delegate = delegate
   (app as? TinySAApplication)?.beforeQuitting = { [weak delegate] in
-    if delegate?.quitQuestions.answerBeforeQuitting() == true {
-      AppDelegate.log.notice("the check at launch's question answered Not Now, for a quit")
+    for answered in delegate?.quitQuestions.answerBeforeQuitting(otherSheetsOn: NSApp.windows) ?? [] {
+      AppDelegate.log.notice("for a quit, \(answered, privacy: .public)")
     }
   }
   // Drawing the README's pictures, the app shows nothing: no window, no icon in the Dock.

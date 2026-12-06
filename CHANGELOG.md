@@ -17,6 +17,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - tinySA Screen quits while its question about the recommended setup is open, and answers it Not Now. Since 1.6.0,
   while that question was up, ⌘Q, a quit from another app or from macOS (logging out, a Homebrew upgrade) and `kill`
   did nothing, as macOS doesn't quit an app past an open sheet. The app had to be force quit.
+- A quit also goes through while any other question of tinySA Screen's is open, and answers it Cancel, so nothing
+  changes. That's Take the tinySA Back's questions, Band › Save Current Span as a Band, Peak hold's question about
+  Trace 1, and in their own windows the editor's question about deleting the recording, Band List's reset and Custom
+  Span's band name. Each held every quit until it was answered, as the question about the recommended setup did. The
+  question about quitting while programs use the tinySA, asked as you close the window, is asked again for the quit, so
+  logging out waits for your answer as it does for any quit while programs use the tinySA.
 - The question about quitting while programs use the tinySA goes, and tinySA Screen quits, once they've all gone. It
   stayed up after the program it named had ended.
 - Opened onto the tinySA's Version screen, or onto a keypad, tinySA Screen makes Trace 1 live and asks about the

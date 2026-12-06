@@ -45,7 +45,8 @@ that screen is gone.
 When no live picture can come, a note over the picture says why: no tinySA on USB, another program using it, or the
 analyzer lent to a program for a while. A click on a note isn't sent to the tinySA. Quit tinySA Screen before you
 unplug the analyzer or hand it to another program by hand, since it switches the analyzer's live screen off as it
-quits.
+quits. A quit answers any question tinySA Screen has open with Cancel, or Not Now, and goes on. While programs use the
+tinySA, it asks about them first.
 
 While a program works through tinySA Screen, the title bar names it and what it's doing. While it holds the tinySA,
 clicks on the picture, Esc, Band, Custom Span's Set, Reset, the Trace menus, Make Trace 1 Live, Waterfall and tinySA

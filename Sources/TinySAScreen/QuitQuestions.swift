@@ -1,14 +1,30 @@
 import AppKit
 
-/// The window's questions that a quit settles. AppKit doesn't quit while a window shows a sheet: `terminate` logs "App
-/// termination blocked by modal sheet" and goes no further, without asking the app's delegate. So a question nobody is
-/// there to answer holds every quit: ⌘Q, another app's or the system's (logging out, a Homebrew upgrade) and SIGTERM.
-/// - The check at launch's question ("Set up the tinySA as recommended?") comes up by itself: a quit answers it Not
-///   Now (`TinySAApplication`), and goes on.
-/// - The quit question (programs using the tinySA) is answered Quit once no program is left to ask about.
+/// The questions that a quit settles. AppKit doesn't quit while a window shows a sheet with a choice in it: `terminate`
+/// logs "App termination blocked by modal sheet" and goes no further, without asking the app's delegate. So a question
+/// nobody is there to answer holds every quit: ⌘Q, another app's or the system's (logging out, a Homebrew upgrade) and
+/// SIGTERM. A quit is no answer to any of them, so each is answered the way that changes nothing, and the quit goes on
+/// (`TinySAApplication`):
+/// - the check at launch's question ("Set up the tinySA as recommended?"): Not Now;
+/// - a question before a change (Take the tinySA Back's two, saving a band, making Trace 1 live): Cancel;
+/// - the quit question asked as the window closes: Cancel, and the quit asks it again as a quit, so logging out or
+///   `kill` waits for its answer as any quit does while a program uses the tinySA;
+/// - any other sheet, as SwiftUI shows them (the editor's Delete, Band List's Reset, Custom Span's band name): ended
+///   as cancelled. A file panel holds no quit (measured: AppKit quits past one) and is left alone.
+/// The quit question asked by a quit is the person's to answer while a program uses the tinySA, and is answered Quit
+/// once no program is left to ask about.
 @MainActor
 final class QuitQuestions {
-  enum Kind { case launchCheck, quit }
+  enum Kind: Equatable {
+    /// The check at launch's question: Not Now.
+    case launchCheck
+    /// A question before a change, named for the log: Cancel.
+    case change(String)
+    /// The quit question asked as the window closes: Cancel, and the quit asks it again.
+    case closing
+    /// The quit question asked by a quit.
+    case quit
+  }
 
   private var shown: [(kind: Kind, alert: NSAlert, window: SheetHost)] = []
 
@@ -22,22 +38,46 @@ final class QuitQuestions {
     shown.removeAll { $0.alert === alert }
   }
 
-  /// A quit asked: the check at launch's question answered Not Now, its sheet gone, so the quit goes on. Whether there
-  /// was one.
+  /// A quit asked: each question it settles answered and its sheet gone, then any other sheet on `windows` ended as
+  /// cancelled, so the quit goes on. What was answered, for the log.
   @discardableResult
-  func answerBeforeQuitting() -> Bool {
-    end(.launchCheck, with: .alertSecondButtonReturn)
+  func answerBeforeQuitting(otherSheetsOn windows: [SheetHost] = []) -> [String] {
+    var said: [String] = []
+    for open in shown where open.kind != .quit {
+      switch open.kind {
+      case .launchCheck:
+        if end(open, with: .alertSecondButtonReturn) { said.append("the check at launch's question: Not Now") }
+      case let .change(name):
+        if end(open, with: .alertSecondButtonReturn) { said.append("\(name): Cancel") }
+      case .closing:
+        if end(open, with: .alertSecondButtonReturn) {
+          said.append("the quit question, as the window closed: asked again")
+        }
+      case .quit: break
+      }
+    }
+    let kept = Set(shown.map { ObjectIdentifier($0.alert.window) })
+    for window in windows {
+      guard let sheet = window.attachedSheet, !kept.contains(ObjectIdentifier(sheet)), !(sheet is NSSavePanel) else {
+        continue
+      }
+      window.endSheet(sheet, returnCode: .cancel)
+      said.append("a sheet (\(sheet.title.isEmpty ? String(describing: type(of: sheet)) : sheet.title)): cancelled")
+    }
+    return said
   }
 
   /// No program uses the tinySA any more: the quit question answered Quit, as nothing's left that it asks about.
   /// Whether there was one.
   @discardableResult
   func noProgramLeft() -> Bool {
-    end(.quit, with: .alertFirstButtonReturn)
+    let ended = shown.filter { $0.kind == .quit || $0.kind == .closing }.map { end($0, with: .alertFirstButtonReturn) }
+    return ended.contains(true)
   }
 
-  private func end(_ kind: Kind, with response: NSApplication.ModalResponse) -> Bool {
-    guard let open = shown.first(where: { $0.kind == kind }) else { return false }
+  private func end(_ open: (kind: Kind, alert: NSAlert, window: SheetHost), with response: NSApplication.ModalResponse)
+    -> Bool
+  {
     answered(open.alert)
     guard open.window.attachedSheet === open.alert.window else { return false }
     open.window.endSheet(open.alert.window, returnCode: response)
@@ -54,7 +94,7 @@ protocol SheetHost: AnyObject {
 
 extension NSWindow: SheetHost {}
 
-/// The app, whose quit first settles the window's questions (`QuitQuestions`): AppKit doesn't quit past a sheet.
+/// The app, whose quit first settles the questions (`QuitQuestions`): AppKit doesn't quit past a sheet.
 final class TinySAApplication: NSApplication {
   /// Called as a quit is asked, before AppKit looks for sheets.
   var beforeQuitting: (() -> Void)?
