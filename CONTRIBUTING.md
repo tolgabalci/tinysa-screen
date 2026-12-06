@@ -109,8 +109,9 @@ line and its MCP server. The files, by part (`.swift` left out):
   `LevelHold` and `LevelPeaks` (peaks from levels read with `data 2`).
 - **Spans** (TinySAKit): `Band` (spans and frequencies), `FrequencyChart` (the span picker's scale, the band list, the
   analyzer's range, its markers and its waterfall), `ChartBands` (the span picker's bands).
-- **Recordings** (TinySAKit): `FrameRecorder` (the frames kept), `Replay`, `Trim`, `GIF/` (the encoder, its LZW, the
-  strip under the screen and the peaks drawn in), `GIFViewer`, `SaveFolder`.
+- **Recordings** (TinySAKit): `FrameRecorder` (the frames kept), `PictureLog` (when the picture stopped and came back),
+  `Replay`, `Trim`, `GIF/` (the encoder, its LZW, the strip under the screen and the peaks drawn in), `GIFViewer`,
+  `SaveFolder`.
 - **Other programs** (TinySAKit): `Integration` (borrowing and feeding), `Control` (the control socket's requests,
   replies, server and client), `Automation` (what programs can ask), `Sessions` and `SessionInput` (programs'
   sessions).

@@ -445,6 +445,9 @@ version, so a program looks for the one it needs rather than a version number. W
 | `no-app-nap` | while the app holds the analyzer, the Mac doesn't slow it down when its window can't be seen (behind others, the display asleep, the screen locked) |
 | `setup` | screenshots, recordings, `peaks` and `trace` set the tinySA up as recommended first, only what differs (`reset` false: as it is, but Trace 1 live for peaks and levels; not in a session that changed the settings itself; in a session, from what tinySA Screen knows, nothing read and the waterfall not pressed), their reply's `setUp` saying what was set |
 | `unread-exact` | a recording's and `peaks`' `unread` and `from` hold through a Mac held up in the middle of a drawing, a read lost or answered with what isn't levels and sent again, a measuring the analyzer makes faster without a program's setting (once learned, from a few sweeps the Mac reads under 16 KB behind), a keypad or menu over the graph as the live screen starts, a recording started while a sweep is drawn, and a recording of hours: a sweep counts as read only once its levels reached the recording |
+| `peaks-range` | `peaks` takes `start` and `stop`, in hertz: only the peaks from one to the other, in the reply and in its picture, the span left as it is |
+| `record-kept` | a `record` still running when its program goes away, its session is interrupted or the app quits is saved with what it recorded, and is among the session's `files` |
+| `session-close` | `close` asked in a session closes the window as the session ends, under the same rules as `closeAtEnd` |
 
 ## The control socket
 

@@ -32,6 +32,28 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   using it, and the reply says so. It used to wait 2 seconds and fail with `busy`, naming the session that asked.
   Without `--json`, `close` now says what happened to the window. It printed a recording's line, "Saved : 0.0 s, 0
   frames".
+- `clear-peaks` without `--id` clears all the session's peaks inside `session -- COMMAND`, as a session's own request
+  without an id does. The command line refused it there with "Name the recording with --id ID". In words it now says
+  "Peaks cleared at" and the time, where it printed an empty "Saved" line.
+- `record` on the span as it is says what it set up on the tinySA first: `setUp` with `--json`, and "Set up first as
+  recommended" in words. It set the tinySA up, but only a `record` with `--start` and `--stop` said so.
+- A recording's `notes` say when the picture stopped, why, and when it came back, for `record`, for a recording stopped
+  with `record-stop`, and for the seconds `capture` saves. Only a `record` with a span of its own, or one asked for on
+  the control socket, noted it, so the other GIFs held the last screen without a word.
+- `trace` exits by its failure's code when it fails before its first sweep: 3 with a keypad open, say. Through the open
+  app it printed the failure and exited 0, and with the window closed it exited 1 whatever the code.
+- `peaks --follow` refuses `--above`, `--start` and `--stop` as usage errors that point to `--until-above`. It took
+  them and followed every peak all the same.
+- `peaks -o FILE.png` labels the peaks the reply lists: with `--above`, or `--start` and `--stop`, the other peaks are
+  left out of the picture too. The command line left them out of the reply only, after the app had made the picture. A
+  `peaks` request takes `start` and `stop` for this, in hertz, the span left as it is.
+- `send --stdin` stopped by Control-C or another signal before its hello says so in a reply with `cancelled`, its only
+  line. It printed `session.closed` as its first line, with the window closed while the tinySA's setup was read, and
+  with `--hold` while it waited for the hold. An event can no longer come before the hello either.
+- `record --json` on the span as it is no longer has `"id":"record"`, the command line's own name for its recording.
+  `peaks -o FILE.png` says in words where the PNG was saved, and its reply has the picture's `width`, `height` and
+  `bytes`.
+- `version` lists three new feature names: `peaks-range`, `record-kept` and `session-close`.
 
 ### For AI agents
 
