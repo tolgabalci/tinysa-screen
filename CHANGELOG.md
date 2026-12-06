@@ -19,6 +19,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   sent over USB there as a calibration point, with the screen's coordinates in place of the panel's readings, and saves
   a wrong calibration after the second one. The window now says to touch the marks on the tinySA itself, and clicks go
   through again once that screen is gone.
+- The GIF editor works out its **Estimated GIF size** again when **Number of peaks** changes. It kept the size measured
+  for the number before, though each label adds to the file and an eleventh peak puts the box in two columns.
+- Reset, the check at launch and the Band menu turn the tinySA's MULTI BAND off only on firmware where its button's
+  place in the menu is known, v1.4-109 to v1.4-345. They pressed FREQUENCY › MULTI BAND by its place whatever the
+  firmware, and on a version with another menu that press would have hit another button. On any other version MULTI
+  BAND is left on, and the window says to turn it off on the tinySA.
 - While a program feeds the pictures, Custom Span takes the tinySA's range from the model it last named over USB, so a
   ZS407's chart goes to 7.3 GHz. It used to go by the USB product name, which is the same for every tinySA Ultra, and
   stopped at 6 GHz.
@@ -54,6 +60,18 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   `peaks -o FILE.png` says in words where the PNG was saved, and its reply has the picture's `width`, `height` and
   `bytes`.
 - `version` lists three new feature names: `peaks-range`, `record-kept` and `session-close`.
+- A program's `data` from a NanoVNA is read over the live screen at the first try. NanoVNA-D lists a point a line as two
+  numbers, which was taken for text from among the screen's regions, so each read was sent twice and then done with the
+  live screen paused. Not tried on a NanoVNA yet.
+- tinySA Screen keeps the sweep time it has learned when the Mac falls behind on the live screen. A drawing read back to
+  back with the one before it and then held up took a good time away each time it went on, so a sweep could be taken to
+  last several times longer: a paused tinySA was then noticed later, and a lost reply waited for longer.
+- A program that closes its sending side on the control socket and then goes away is noticed within 10 s. Once it had
+  been seen with its sending side closed, tinySA Screen took it to be waiting for good, so a long `record` or a wait for
+  a hold ran to its end with its session and hold kept. The command line's own sessions could meet this as they ended.
+- The Python `StandIn` with `keypad` set refuses `vbat`, as firmware v1.4-333 does, and answers the commands the
+  firmware's shell answers under a keypad (`marker`, `frequencies`, `ext_gain`, `trigger`…). It answered `vbat` and
+  refused those.
 
 ### For AI agents
 
@@ -69,6 +87,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   workflow's build, signed ad hoc, was the download for 45 minutes.
 - `scripts/check.sh` runs what CI runs, from a clean checkout of a commit: each step of the CI workflow, the artifact
   it uploads, and the release notes a tag would publish.
+- `scripts/standin-analyzer.py` answers all of the firmware's shell commands as its shell does, and a test holds it
+  and the Python `StandIn` to the firmware's command table.
 
 ## 1.6.4 (2026-12-05)
 
