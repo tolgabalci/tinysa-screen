@@ -1207,8 +1207,13 @@ def case_4(args, folder: str, rate: str) -> None:
     for where in ('at connect', 'at a restart'):
         if where == 'at a restart':
             s.picture(live=False, sweeps=1)
+            opened = time.time()
             os.kill(r4.process.pid, signal.SIGUSR2)  # the keypad open as the hold's picture is taken
-            s.send('waitscan 1')
+            # Taken by a screenshot: the firmware runs no sweep under a keypad, so a `waitscan` there is refused
+            # (8708d6b), and `capture` is answered.
+            s.screenshot(os.path.join(folder, 'r4-keypad.png'), peaks=False)
+            check('case 4, at a restart: the hold\'s picture taken with the keypad open',
+                  any(e.get('command', '').startswith('capture') for e in r4.entries(opened)), '')
             os.kill(r4.process.pid, signal.SIGUSR2)  # and closed before the live screen comes back
             sweeping_again(s, 'case 4')
             s.picture(live=True)
