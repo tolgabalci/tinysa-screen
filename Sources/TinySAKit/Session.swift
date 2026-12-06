@@ -1784,6 +1784,14 @@ public final class Session {
           return failing.map(\.job)
         }
         for job in later { job.fail("The tinySA didn't answer.") }
+        // A command of the window's own that got no answer isn't the analyzer gone while its console answers again
+        // once the firmware has given the command up: its sweep took none (a screen that waits for a touch with the
+        // graph still on it: a calibration's end, a picture from the SD card). The work failed, the session goes on.
+        if case Failure.noAnswer = error, !job.isConsole, try consoleAnswersAgain() {
+          Self.log.notice("a command got no answer, the console answers again: the analyzer kept")
+          if mode == .stream { try holdStream() } else { changed() }
+          return
+        }
         throw error
       }
     }
@@ -1857,7 +1865,7 @@ public final class Session {
       // sweeps asked first (a paused analyzer redraws its graph without end): paused, the session's next commands go
       // the paused way at once.
       try pauseStream()
-      try findPrompt()
+      try findPrompt(sent: Date())
       if let status = try? command("status", timeout: 2) { _ = noted("status", status) }
       if !asked, !AnalyzerConsole.onlyReads(lines[rest]), !AnalyzerConsole.waitsForSweeps(lines[rest]) {
         run.stopped = (
@@ -1878,9 +1886,16 @@ public final class Session {
       run.refused[i] = (code, reason)
       return !keepGoing
     }
+    /// A command the analyzer's sweep never took (no answer until the firmware gave it up): the job's others for the
+    /// sweep would each wait as long, the console deaf meanwhile, so they aren't sent.
+    var unanswered: String?
     for (i, line) in lines.enumerated() where i >= from {
       if AnalyzerConsole.waitsForSweeps(line), ScreenState.of(screen.snapshot()).isKeypad {
         if refused(i, .keypad, "A keypad is open on the tinySA, so it isn't sweeping. \"\(line)\" wasn't sent.") { break }
+        continue
+      }
+      if let unanswered, AnalyzerConsole.runsInTheSweepThread(line) {
+        if refused(i, .timeout, "The tinySA didn't answer \"\(unanswered)\". \"\(line)\" wasn't sent.") { break }
         continue
       }
       let t0 = Date()
@@ -1889,8 +1904,10 @@ public final class Session {
         reply = try command(line, timeout: AnalyzerConsole.timeout(for: line)).replacingOccurrences(of: "\r", with: "")
       } catch Failure.noAnswer {
         // No prompt in time: the console found again (a return, its prompt), and the session goes on.
-        try findPrompt()
-        if refused(i, .timeout, "No answer to \"\(line)\" within \(Int(AnalyzerConsole.timeout(for: line))) s.") { break }
+        let waited = Date().timeIntervalSince(t0)
+        try findPrompt(sent: t0)
+        if AnalyzerConsole.runsInTheSweepThread(line) { unanswered = line }
+        if refused(i, .timeout, "No answer to \"\(line)\" within \(Int(waited.rounded())) s.") { break }
         continue
       }
       let sent = ConsoleRun.Sent(command: line, reply: reply, t0: t0, t1: Date())
@@ -2432,14 +2449,38 @@ public final class Session {
   }
 
   /// After a reply that never came: what's pending dropped, a return, and the prompt waited for (5 s); without one the
-  /// analyzer is taken for gone.
-  private func findPrompt() throws {
+  /// analyzer is taken for gone. After a command `sent` to the firmware's sweep, the prompt is waited for as long as
+  /// the firmware holds the command (`firmwareGivesUp` after it was sent, and a moment): while its sweep takes none
+  /// (a screen that waits for a touch), its shell holds the command, deaf to what's typed meanwhile, then gives it up
+  /// with "Command timeout" and no prompt, and runs what was typed: this return among it. A reply that comes late
+  /// after all (the screen closed first) is let pass, so its prompt isn't taken for the next command's.
+  private func findPrompt(sent: Date? = nil) throws {
     guard let port else { throw Failure.noAnswer }
     pending.removeAll()
     try port.write("\r")
-    _ = try readUntil(Self.prompt, timeout: 5)
+    let held = sent.map { $0.addingTimeInterval(Self.firmwareGivesUp + 2).timeIntervalSinceNow } ?? 0
+    _ = try readUntil(Self.prompt, timeout: max(5, held))
+    _ = try readFor(0.2)
     pending.removeAll()
   }
+
+  /// How long the firmware's shell holds a command for its sweep before giving it up with "Command timeout" (four
+  /// waits of 5 s: main.c, `VNAShell_executeLine`).
+  static let firmwareGivesUp: TimeInterval = 20
+
+  /// Whether the console answers again after a command with no answer, the firmware given its time to give the
+  /// command up (`findPrompt`): false when it doesn't (the analyzer gone).
+  private func consoleAnswersAgain() throws -> Bool {
+    do {
+      try findPrompt(sent: lastCommandAt)
+      return true
+    } catch Failure.noAnswer {
+      return false
+    }
+  }
+
+  /// When the latest command was written (`command`).
+  private var lastCommandAt = Date.distantPast
 
   /// The span before, then set to `target` and read back.
   private func changeSweep(_ target: SweepRange?) throws -> SweepChange {
@@ -2534,8 +2575,9 @@ public final class Session {
   private func command(_ line: String, timeout: TimeInterval = 3) throws -> String {
     guard let port else { throw Failure.noAnswer }
     pending.removeAll()
+    lastCommandAt = Date()
     try port.write(line + "\r")
-    let end = try readUntil(Self.prompt, timeout: timeout)
+    let end = try readUntil(Self.prompt, timeout: timeout, gaveUp: true)
     // A sweep-thread command breaks off the sweep under way, and the analyzer sweeps afresh once it's done.
     if AnalyzerConsole.runsInTheSweepThread(line) { sweepRestartedAt = Date() }
     var reply = String(decoding: pending[0..<(end - Self.prompt.count)], as: UTF8.self)
@@ -2580,12 +2622,19 @@ public final class Session {
   /// The most text taken for an echo or a prompt left before a capture's echo.
   static let strayBeforeCapture = 256
 
-  /// Reads into `pending` until it holds `marker`: the index just past it.
-  private func readUntil(_ marker: [UInt8], timeout: TimeInterval) throws -> Int {
+  /// What the firmware's shell says as it gives a command up, its sweep not having taken it in 20 s; no prompt after.
+  static let commandTimeout = Array("Command timeout".utf8)
+
+  /// Reads into `pending` until it holds `marker`: the index just past it. `gaveUp`: no answer at once when the
+  /// firmware says it gave the command up ("Command timeout", no prompt after it), however long the wait still is.
+  private func readUntil(_ marker: [UInt8], timeout: TimeInterval, gaveUp: Bool = false) throws -> Int {
     guard let port else { throw Failure.noAnswer }
     let deadline = Date() + timeout
     while true {
       if let found = pending.firstRange(of: marker) { return found.upperBound }
+      if gaveUp, pending.count >= Self.commandTimeout.count, pending.firstRange(of: Self.commandTimeout) != nil {
+        throw Failure.noAnswer
+      }
       guard Date() < deadline else { throw Failure.noAnswer }
       try checkYield()
       pending += try port.read(timeout: 0.05)

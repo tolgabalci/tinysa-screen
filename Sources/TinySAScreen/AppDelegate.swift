@@ -43,6 +43,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// What covers the live picture's graph (a menu, a keypad), and the window's peaks as shown live: kept while a
   /// replay shows other pictures, and shown again as it ends.
   private var liveCover = ScreenState.graph
+  /// The analyzer's menu was left for the screen that isn't known showing now (`liveCover` is `other`).
+  private var menuLeftForOther = false
   private var livePeaks: PeakHold.State?
   /// How the peaks were shown, for a replay to draw them that way.
   private var peaksShown = PeaksShown(Preferences.peakDisplay)
@@ -324,16 +326,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       // Beside the analyzer's menu too, where the graph still shows (and the app's hold is drawn); not under a keypad.
       let markers = !cover.isKeypad && AnalyzerMarkers.shown(on: snapshot, menuOpen: cover == .menu)
       let ultra = snapshot.width == 480 && snapshot.height == 320  // where markers are told for sure
-      let calibrating = cover == .graph && ScreenState.touchCalibration(snapshot) != nil
+      // A screen with no graph on it is one that isn't known (`other`): the touch calibration screen is one of them.
+      let calibrating = cover == .other && ScreenState.touchCalibration(snapshot) != nil
       DispatchQueue.main.async {
         guard let self else { return }
         // The touch calibration screen gone: a release kept back while it showed is typed now.
         if let late = self.clicks.picture(calibrating: calibrating) { self.session.release(x: late.x, y: late.y) }
-        // The analyzer's own menu closed: TRACE may have been used there.
-        if self.liveCover == .menu, cover == .graph {
+        // The analyzer's own menu closed: TRACE may have been used there. Left for a screen that isn't known (CONFIG ›
+        // VERSION: the analyzer waits there for a touch and answers no read), it's closed once the graph is back.
+        if cover == .graph, self.liveCover == .menu || (self.liveCover == .other && self.menuLeftForOther) {
           self.setupKeeper.mayHaveChanged()
           self.traces.read()
         }
+        self.menuLeftForOther = cover == .other && (self.liveCover == .menu || self.menuLeftForOther)
         self.liveCover = cover
         if self.replay == nil { self.view.cover = cover }
         self.waterfallSeen(waterfall, at: time)

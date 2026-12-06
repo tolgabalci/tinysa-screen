@@ -133,7 +133,7 @@ Two spellings are taken as well: `"text"` for a `purpose` request's words, and `
 | `unavailable` | No analyzer: not on USB, lent, or no picture coming. |
 | `busy` | Another program holds the analyzer; the holder is named in `holder`. |
 | `held` | The person keeps the analyzer, is recording, or ended your hold. |
-| `keypad` | A keypad is open on the analyzer. |
+| `keypad` | A keypad is open on the analyzer, or a screen of its own with no graph on it (its version). |
 | `refused` | The analyzer refused the command, or tinySA Screen doesn't pass it on. |
 | `timeout` | The analyzer didn't answer in time. |
 | `unanswered` | tinySA Screen itself didn't answer. |

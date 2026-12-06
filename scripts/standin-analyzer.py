@@ -41,6 +41,14 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
   reached the program.
 - With a keypad open (SIGUSR2, or --keypad at its start), a capture is its screen with the keypad over the graph (the
   raw screen, as firmware answers `capture rle` with more colours than it packs), the grid hidden.
+- SIGHUP opens its Version screen (CONFIG › VERSION, ui.c show_version), and again closes it, as a touch on the
+  analyzer itself does: the screen cleared, lines of words drawn, then the time drawn again every 0.32 s, its sweep
+  stopped until a touch (`touch X Y` closes it too: touch_check reads the remote touch). Meanwhile the sweep thread
+  runs only `capture` (CMD_RUN_IN_UI). Any other of its commands holds the shell 20 s (--command-timeout), nothing
+  typed meanwhile echoed or run, then "Command timeout" with no prompt (main.c VNAShell_executeLine), and what was
+  typed meanwhile runs; or, the screen closed first, the command runs then. With --wait-keeps-graph the screen isn't
+  cleared and nothing is drawn: a screen that waits the same way with the graph still on it (a calibration's end, a
+  picture the file browser shows).
 It closes its own end of the device once it's set up (so no program but the one checked has it open), writes the
 port's path to PORT_FILE, and logs a JSON line for each command it took, each cut and each sweep to LOG.
 
@@ -144,6 +152,10 @@ def main() -> None:
                              'still on its way when the next is asked)')
     parser.add_argument('--peak-in-sweep', default='',
                         help='N:POINT:LEVEL: sweep N\'s levels (`data 2`) have a peak of their own at POINT, LEVEL dBm')
+    parser.add_argument('--command-timeout', type=float, default=20,
+                        help='seconds the shell waits for the sweep thread to take a command (the firmware: 4 x 5 s)')
+    parser.add_argument('--wait-keeps-graph', action='store_true',
+                        help='SIGHUP\'s screen that waits for a touch keeps the graph on it (nothing cleared or drawn)')
     parser.add_argument('--redraw', choices=('every', 'alternate', 'never'), default='alternate',
                         help='the small redraw as the live screen comes on: after every `refresh on`, every other one '
                              '(the default: a tinySA showed it after some and not others), or never')
@@ -189,6 +201,30 @@ def main() -> None:
         for y in range(320) for x in range(480))
     if args.keypad_screen:  # another screen that draws no sweeps: the file browser's, say
         keypad_screen = zlib.decompress(open(os.path.join(fixtures, args.keypad_screen), 'rb').read(), -15)
+    # The Version screen: the screen cleared, then lines of words from its top left, a region a character (7 by 13,
+    # as the firmware blits each); its last line the time, drawn again every 0.32 s.
+    white, black = b'\xff\xff', b'\x00\x00'
+
+    def glyph(k: int) -> bytes:
+        return b''.join(white if (i * 3 + j * 5 + k) % 4 < 2 and 0 < i < 6 and 1 < j < 12 else black
+                        for j in range(13) for i in range(7))
+
+    def words(line: int, count: int, k: int = 0) -> list[tuple[int, int, bytes]]:
+        return [(5 + 8 * c, 5 + 15 * line, glyph(c + line + k)) for c in range(count)]
+
+    version_words = [w for line in range(16) for w in words(line, 14 + (line * 11) % 36)]
+    TIME_LINE = 16
+
+    def as_regions(chars: list[tuple[int, int, bytes]]) -> bytes:
+        return b''.join(b'bulk\r\n' + struct.pack('<hhhh', x, y, 7, 13) + pixels + b'ch> ' for x, y, pixels in chars)
+
+    def version_picture() -> bytes:
+        rows = [bytearray(black * 480) for _ in range(320)]
+        for x, y, pixels in version_words + words(TIME_LINE, 30):
+            for j in range(13):
+                rows[y + j][2 * x:2 * x + 14] = pixels[14 * j:14 * j + 14]
+        return b''.join(bytes(r) for r in rows)
+
     change = [float(x) for x in args.measure_change.split(':')] if args.measure_change else None
     lose = {int(x) for x in args.lose_replies.split(',') if x}
     junk = {int(x) for x in args.junk_replies.split(',') if x}
@@ -349,7 +385,8 @@ def main() -> None:
                 else:
                     pause_now('menu 1')
         elif word == 'capture':
-            screen = (keypad_screen if state.get('keypad') else capture) + b'ch> '
+            waiting = state.get('wait_screen') and not args.wait_keeps_graph
+            screen = (version_picture() if waiting else keypad_screen if state.get('keypad') else capture) + b'ch> '
             if args.slow_capture > 0:
                 # Sent over --slow-capture seconds, nothing drawn meanwhile, as the analyzer's sweep thread sends it.
                 state['slow'] = {'bytes': bytearray(screen), 'total': len(screen), 'from': time.time(), 'sent': 0}
@@ -386,6 +423,25 @@ def main() -> None:
             elif state['mode'] == 'measuring' and not state['paused']:
                 measure(now)
 
+    def open_wait(now: float) -> None:
+        """Its Version screen opened (show_version): the sweep stopped where it was, the screen cleared and drawn."""
+        state['wait_screen'], state['wait_from'] = True, now
+        state['mode'], state['draw'] = 'waiting', b''
+        state['wait_tick'] = now + 0.32
+        if state['stream'] and not args.wait_keeps_graph:
+            write(b'fill\r\n' + struct.pack('<hhhhH', 0, 0, 480, 320, 0) + b'ch> ' + as_regions(version_words))
+        note(event='wait screen', sweep=state['sweep'], stream=state['stream'], keeps_graph=args.wait_keeps_graph)
+
+    def close_wait(now: float, why: str) -> None:
+        """Left (a touch, here or typed): ui_mode_normal and redraw_frame, the whole graph drawn by the next sweep."""
+        state['wait_screen'] = False
+        state['whole_next'] = True
+        note(event='wait screen closed', by=why, after=round(now - state['wait_from'], 3), sweep=state['sweep'])
+        if state['paused'] and state['waitscan'] == 0:
+            state['mode'] = 'idle'
+        else:
+            measure(now)
+
     def tap(word: str, now: float) -> None:
         state['remote'] = 1 if word == 'touch' else 2
         if word == 'touch' and not state.get('ui_down'):
@@ -408,6 +464,8 @@ def main() -> None:
         if word in SHELL:
             note(command=text, thread='shell', mode=state['mode'], sweep=state['sweep'])
             if word in ('touch', 'release'):
+                if word == 'touch' and state.get('wait_screen'):
+                    close_wait(now, 'touch')  # touch_check in show_version's loop: any touch leaves it
                 tap(word, now)
                 write(b'ch> ')
                 return
@@ -415,8 +473,8 @@ def main() -> None:
                 on = text.split()[1:2] == ['on']
                 if on and not state['stream']:
                     state['refreshes'] = state.get('refreshes', 0) + 1
-                if on and not state['stream'] and (args.redraw == 'every' or args.redraw == 'alternate'
-                                                   and state['refreshes'] % 2 == 1):
+                if on and not state['stream'] and not state.get('wait_screen') and (
+                        args.redraw == 'every' or args.redraw == 'alternate' and state['refreshes'] % 2 == 1):
                     # As the live screen comes on, a small region of the graph redrawn at once (88 bytes, 30 ms after
                     # `refresh on`, measured after 3 of 19 GIF starts): not a sweep's drawing.
                     later.append((now + 0.03, fill(220, 60, 0x1234) * 4))
@@ -449,6 +507,15 @@ def main() -> None:
             note(command=text, thread='sweep', mode='keypad', sweep=state['sweep'])
             write(b'keypad active\r\nch> ')  # the firmware's answer while a keypad is open
             return
+        if state.get('wait_screen'):
+            if word == 'capture':  # CMD_RUN_IN_UI: run from the screen's own loop (shell_run_pending(true))
+                note(command=text, thread='sweep', mode='waiting', sweep=state['sweep'])
+                run_sweep_thread(text)
+                return
+            # Any other waits for the sweep loop, the shell with it: 20 s, then "Command timeout" and no prompt.
+            state['blocked'] = {'text': text, 'until': now + args.command_timeout}
+            note(command=text, thread='sweep', mode='held', sweep=state['sweep'])
+            return
         # The sweep thread's: at once while paused; while measuring, the sweep cut; while drawing, after it.
         sweeping = not state['paused'] or state['waitscan'] > 0
         if not sweeping or state['mode'] in ('idle', 'redrawing'):
@@ -478,6 +545,32 @@ def main() -> None:
         state['keypad'] = not state.get('keypad', False)
 
     signal.signal(signal.SIGUSR2, keypad)
+
+    def version_screen(*_):
+        state['wait_signal'] = True
+
+    signal.signal(signal.SIGHUP, version_screen)
+    typed_ahead = bytearray()  # typed while the shell waits for the sweep thread: not echoed, not run yet
+
+    def typed(data: bytes) -> None:
+        for at, byte in enumerate(data):
+            if state.get('blocked'):
+                typed_ahead.extend(data[at:])
+                return
+            if byte == 0x0D:
+                echo(b'\r\n')
+                text = line.decode(errors='replace')
+                line.clear()
+                take(text)
+            elif byte >= 0x20:
+                line.append(byte)
+                echo(bytes([byte]))  # echoed at once, wherever the stream is
+
+    def unblock() -> None:
+        del state['blocked']
+        waiting = bytes(typed_ahead)
+        typed_ahead.clear()
+        typed(waiting)
     with open(args.port_file + '.tmp', 'w') as fh:
         fh.write(path)
     os.replace(args.port_file + '.tmp', args.port_file)
@@ -505,16 +598,29 @@ def main() -> None:
                 data = None
             if not data:
                 time.sleep(0.005)  # nobody has the device open: nothing comes
-            for byte in data or b'':
-                if byte == 0x0D:
-                    echo(b'\r\n')
-                    text = line.decode(errors='replace')
-                    line.clear()
-                    take(text)
-                elif byte >= 0x20:
-                    line.append(byte)
-                    echo(bytes([byte]))  # echoed at once, wherever the stream is
+            typed(data or b'')
         now = time.time()
+        # Its Version screen: opened once the drawing under way is over (SIGHUP), closed by SIGHUP again; its time
+        # drawn again every 0.32 s; a command the shell holds for the sweep thread given up, or run once it's closed.
+        if state.get('wait_signal') and (state.get('wait_screen') or state['mode'] in ('measuring', 'idle')):
+            del state['wait_signal']
+            if state.get('wait_screen'):
+                close_wait(now, 'its screen')
+            else:
+                open_wait(now)
+        if state.get('wait_screen') and now >= state['wait_tick']:
+            state['wait_tick'] = now + 0.32
+            if state['stream'] and not args.wait_keeps_graph and len(out) < PTY_BUFFER:
+                write(as_regions(words(TIME_LINE, 30, int(now))))
+        blocked = state.get('blocked')
+        if blocked and not state.get('wait_screen'):
+            note(command=blocked['text'], thread='sweep', mode='run late', sweep=state['sweep'])
+            run_sweep_thread(blocked['text'])
+            unblock()
+        elif blocked and now >= blocked['until']:
+            note(event='command timeout', command=blocked['text'], sweep=state['sweep'])
+            write(b'Command timeout\r\n')
+            unblock()
         slow = state.get('slow')
         if slow is not None:  # --slow-capture: the capture's screen so far
             due = int(min(1.0, (now - slow['from']) / args.slow_capture) * slow['total']) - slow['sent']

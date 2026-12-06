@@ -57,28 +57,29 @@ It runs a program's work in the orders a real one does (a set-up, a hold with th
 reads), and stops at once if its session doesn't connect to the stand-in, leaving nothing running. The stand-in drops
 the echo of a command sent while it draws, as firmware v1.4-333 does (`--echo whole` or `--echo pieces` put it in the
 drawing instead), and draws a sweep as a tinySA Ultra does with its waterfall on (`--whole-sweeps`, `--rate`);
-`--binary` checks another debug build (an optimized one: `swift build -c release -Xswiftc -DDEBUG`), and
-`--byte-log FILE` has it keep every byte to and from the stand-in (`TINYSA_SCREEN_BYTE_LOG`, debug builds only), written
-when its session ends. With `--window-work` the session also does the window's own work on each frame (the last minute
-kept, what covers the graph, the markers, a peak hold: `TINYSA_SCREEN_WINDOW_WORK`), and with `--sync-frames` it does
-that on the thread reading the stand-in, as before the frames queue (`TINYSA_SCREEN_SYNC_FRAMES`). A run says how far
-behind the stream the session was, and how much the drawings stretched: the stand-in sends at its rate while the session
-keeps up. With `--usb-buffer N` the stand-in keeps up to N bytes for a session that doesn't read, drawing on meanwhile,
-as the Mac's USB driver does, and `--session-stalls 0.15,0.25,0.35` stops the session's process now and then (SIGSTOP),
-as a Mac that doesn't run its reading thread: each GIF's `unread` is then checked against the stand-in's own count of
-the sweeps no read returned. At its end come nine edge cases, each on a stand-in of its own and each GIF's `unread`
-checked against the stand-in's count: the measuring halved mid-run (`--measure-change`); the reading held up 0.3 s just
-after a parse mid-drawing inside a job (`TINYSA_SCREEN_HOLD_UP`, debug builds); a reply lost and one that isn't numbers
-with a recording ending meanwhile (`--lose-replies`, `--junk-replies`); a keypad over the graph as the live screen
-starts (`--keypad`, SIGUSR2) with the session stopped long enough for two drawings to come back to back; a recording
-begun while a sweep is drawn, by one program while another reads every sweep through a debug build's own session
+`--binary` checks another debug build (an optimized one: `swift build -c release -Xswiftc -DDEBUG`), and `--byte-log
+FILE` has it keep every byte to and from the stand-in (`TINYSA_SCREEN_BYTE_LOG`, debug builds only), written when its
+session ends. With `--window-work` the session also does the window's own work on each frame (the last minute kept, what
+covers the graph, the markers, a peak hold: `TINYSA_SCREEN_WINDOW_WORK`), and with `--sync-frames` it does that on the
+thread reading the stand-in, as before the frames queue (`TINYSA_SCREEN_SYNC_FRAMES`). A run says how far behind the
+stream the session was, and how much the drawings stretched: the stand-in sends at its rate while the session keeps up.
+With `--usb-buffer N` the stand-in keeps up to N bytes for a session that doesn't read, drawing on meanwhile, as the
+Mac's USB driver does, and `--session-stalls 0.15,0.25,0.35` stops the session's process now and then (SIGSTOP), as a
+Mac that doesn't run its reading thread: each GIF's `unread` is then checked against the stand-in's own count of the
+sweeps no read returned. At its end come ten edge cases, each on a stand-in of its own and each GIF's `unread` checked
+against the stand-in's count: the measuring halved mid-run (`--measure-change`); the reading held up 0.3 s just after a
+parse mid-drawing inside a job (`TINYSA_SCREEN_HOLD_UP`, debug builds); a reply lost and one that isn't numbers with a
+recording ending meanwhile (`--lose-replies`, `--junk-replies`); a keypad over the graph as the live screen starts
+(`--keypad`, SIGUSR2) with the session stopped long enough for two drawings to come back to back; a recording begun
+while a sweep is drawn, by one program while another reads every sweep through a debug build's own session
 (`debug-host`), with a peak only that sweep has (`--peak-in-sweep`), and again with that drawing held up half way
 (`--stall-every`); the session stopped while the stand-in's USB driver hands on what it kept slowly (`--hide-backlog`);
 and the reading thread held up between deciding to send a read and writing it (`TINYSA_SCREEN_LATE_SEND`, debug builds).
 The ninth asks for a capture while the screen draws no sweeps (the file browser's, `--keypad-screen`) with one already
-on its way (`--slow-capture`). Each GIF's unread sweeps are also matched one by one, by when each ended, against the
-session's own notice in the Mac's log. `--only-review-cases` runs them alone, `--review-case N` one of them,
-`--no-review-cases` leaves them out.
+on its way (`--slow-capture`), and the tenth opens a screen of the analyzer's that waits for a touch, its sweep stopped
+(SIGHUP: its Version screen, and with `--wait-keeps-graph` one with the graph still on it). Each GIF's unread sweeps are
+also matched one by one, by when each ended, against the session's own notice in the Mac's log. `--only-review-cases`
+runs them alone, `--review-case N` one of them, `--no-review-cases` leaves them out.
 
 `scripts/mcp-check.py` checks the MCP server the same way, through a debug build's own session behind the control
 socket (`debug-host`). `scripts/standin-feeder.py` stands in for a program that feeds the window its pictures. A few

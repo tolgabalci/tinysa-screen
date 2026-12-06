@@ -21,7 +21,9 @@ public enum ScreenState: Equatable, Sendable {
   case fileError
   /// A form of large buttons (MODE, LEVEL CAL and the like): black at the right edge, where a menu has its buttons.
   case form
-  /// Another screen over the graph, mostly light, that isn't known.
+  /// Another screen that isn't known: over the graph and mostly light, or, on a tinySA Ultra, with no graph on it. The
+  /// analyzer clears its screen for its version (CONFIG › VERSION), its touch test and the like, and waits there for a
+  /// touch with its sweep stopped: a command the sweep runs gets no answer there, only "Command timeout" 20 s later.
   case other
 
   public static func of(_ screen: Snapshot) -> ScreenState {
@@ -38,7 +40,26 @@ public enum ScreenState: Equatable, Sendable {
       if nameKeyboard(screen) { return .nameKeyboard }
       return .other
     }
-    return menuOpen(screen) ? .menu : .graph
+    if menuOpen(screen) { return .menu }
+    return graphShown(screen) ? .graph : .other
+  }
+
+  /// Whether the graph is on a tinySA Ultra's screen: its grid's lines (grey, a pixel in two), three of them at least
+  /// with a quarter of their dots or more showing, so a trace, a waterfall or a menu can hide the rest. A screen the
+  /// analyzer cleared for its version or its touch test has none: white words on black, no grey line.
+  static func graphShown(_ screen: Snapshot) -> Bool {
+    let from = screen.width / 16
+    let to = screen.width * 15 / 16
+    var lines = 0
+    for y in 0..<screen.height {
+      var grey = 0
+      for x in from..<to where Graph.isGrid(screen.pixels[y * screen.width + x]) { grey += 1 }
+      if grey > (to - from) / 8 {
+        lines += 1
+        if lines >= 3 { return true }
+      }
+    }
+    return false
   }
 
   /// Whether the analyzer draws its sweeps on the screen in this state: on the graph, and beside a menu. A keypad, the
@@ -46,7 +67,7 @@ public enum ScreenState: Equatable, Sendable {
   public var drawsSweeps: Bool { self == .graph || self == .menu }
 
   /// Whether the analyzer waits on a keypad (or a file the browser shows), not sweeping. A screen that isn't known is
-  /// taken to wait too.
+  /// taken to wait too: with no graph on it, it shows no sweep, and the commands a sweep runs get no answer there.
   public var isKeypad: Bool {
     switch self {
     case .numberKeypad, .nameKeyboard, .fileError, .other: return true
@@ -90,7 +111,8 @@ public enum ScreenState: Equatable, Sendable {
   /// upper left corner, then 21 in from the lower right, and "TOUCH UPPER LEFT *" or "TOUCH LOWER RIGHT *" across the
   /// middle. It stores the next release as that point, and a touch typed over USB (`touch`, `release`) is taken with
   /// the screen's own coordinates in place of the panel's readings, which saves a wrong calibration. So nothing is
-  /// typed there. `of` takes the screen for the graph (it's black), which Escape never touches either.
+  /// typed there. `of` takes it for a screen it doesn't know (`other`: no graph on it), which Escape never
+  /// touches either.
   public static func touchCalibration(_ screen: Snapshot) -> CalibrationPoint? {
     guard screen.width == 480, screen.height == 320 else { return nil }
     let marks: [(point: CalibrationPoint, x: Int, y: Int)] = [(.upperLeft, 12, 12), (.lowerRight, 459, 299)]

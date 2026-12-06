@@ -6,6 +6,18 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ### In the window
 
+- The tinySA's Version screen (CONFIG › VERSION) no longer makes tinySA Screen lose the tinySA. While that screen
+  shows, the tinySA waits for a touch with its sweep stopped, and a command its sweep runs gets no answer for 20
+  seconds. tinySA Screen took the screen for the graph and asked for the tinySA's set-up as its menu closed. It took
+  the missing answer for a lost connection, and then said "The tinySA doesn't answer over USB. Switch it off and on",
+  again each time it found the tinySA, until the tinySA was restarted. Now it knows a screen with no graph on it: it
+  shows it, sends it nothing but your clicks, and draws no peaks over it. Click the picture to close the Version
+  screen, as a touch on the tinySA does. The Band menu, Reset and the Trace menus wait until the graph is back, as
+  they do while a keypad is open.
+- A command the tinySA doesn't answer no longer counts as a lost connection while its console still works. On a
+  screen that waits for a touch with the graph still on it (the end of a calibration, a picture from the SD card),
+  tinySA Screen now keeps the tinySA, says the tinySA didn't answer, and goes on once it answers again, 20 seconds
+  later at most. The picture stands still meanwhile.
 - Peak hold stays on at the first launch. A tinySA at its defaults shows marker 1, and the Peaks menu switched to
   tinySA Markers, with Peak hold off, two pictures after the tinySA was found, before the question about the
   recommended setup could be answered. Now the markers wait for the answer. Set Up turns them off and Peak hold carries
@@ -31,6 +43,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ### For programs and scripts
 
+- On a tinySA Ultra's screen with no graph on it, `waitscan` is refused with `keypad`, as while a keypad is open: the
+  tinySA doesn't sweep there.
+- A command for the tinySA's sweep (`data`, `sweep`, a setting) that gets no answer no longer ends with the tinySA
+  taken for gone. Its reply says `timeout`, with how long it waited. The job's other commands for the sweep aren't
+  sent, each with `timeout` and why, as each would hold the tinySA's console for 20 seconds; `status`, `marker` and
+  the like are still sent.
 - A `record` still running when its program goes away, its session is interrupted or the app quits is saved with what
   it recorded, and the session's `files` name it. It was thrown away, while recordings from `record-start` were saved
   in the same cases.
@@ -89,6 +107,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   it uploads, and the release notes a tag would publish.
 - `scripts/standin-analyzer.py` answers all of the firmware's shell commands as its shell does, and a test holds it
   and the Python `StandIn` to the firmware's command table.
+- The stand-in analyzer opens the tinySA's Version screen on SIGHUP, as the firmware's source has it: the screen
+  cleared, the sweep stopped until a touch, `capture` answered, and any other command for the sweep held 20 seconds,
+  then "Command timeout". `--wait-keeps-graph` makes it a screen that waits the same way with the graph still on it.
+  `scripts/live-check.py --review-case 10` checks both.
 
 ## 1.6.4 (2026-12-05)
 

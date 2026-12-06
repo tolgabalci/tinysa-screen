@@ -403,7 +403,7 @@ def main() -> None:
     parser.add_argument('--byte-log', help='the first session logs every byte to this file (TINYSA_SCREEN_BYTE_LOG)')
     parser.add_argument('--no-review-cases', action='store_true', help='leave out the edge cases')
     parser.add_argument('--only-review-cases', action='store_true', help='the edge cases alone')
-    parser.add_argument('--review-case', type=int, choices=range(1, 10), help='of the nine, this one alone')
+    parser.add_argument('--review-case', type=int, choices=range(1, 11), help='of the ten, this one alone')
     args = parser.parse_args()
     global binary
     if args.binary:
@@ -822,7 +822,12 @@ def review_cases(args, folder: str) -> None:
        (TINYSA_SCREEN_LATE_SEND): the read's reply comes after the next sweep's drawing, and is that sweep's.
     9. A capture asked while the screen as last seen draws no sweeps (a keypad's, the file browser's) and one sent with
        a drawing is on its way (armed as the live screen came back on after the capture before): it was taken back and
-       another sent, the two replies garbled each other, and the session started over ("The tinySA didn't answer.")."""
+       another sent, the two replies garbled each other, and the session started over ("The tinySA didn't answer.").
+    10. The analyzer's Version screen (CONFIG › VERSION), as a forum report of 1.6.4 on firmware v1.4-345 had it: its
+       screen cleared, its sweep stopped until a touch, a command the sweep runs held 20 s by its shell and given up
+       with "Command timeout". 1.6.4 took the screen for the graph, sent its set-up read into it, took the missing
+       answer for the analyzer gone, and couldn't connect again while the shell held the command ("The tinySA doesn't
+       answer over USB. Switch it off and on")."""
     rate = str(args.rate)
     holds_up = b'TINYSA_SCREEN_HOLD_UP' in open(binary, 'rb').read()
     # A session takes what `open_session` set in this process's environment: none of the phases' before these.
@@ -852,6 +857,9 @@ def review_cases(args, folder: str) -> None:
         case_8(args, folder, rate)
     if wanted(9):
         case_9(args, folder, rate)
+    if wanted(10):
+        case_10(args, folder, rate, keeps_graph=False)
+        case_10(args, folder, rate, keeps_graph=True)
 
 
 def case_9(args, folder: str, rate: str) -> None:
@@ -897,6 +905,87 @@ def case_9(args, folder: str, rate: str) -> None:
     kept = (status.get('analyzer') or {}).get('port') == r9.path and 'disconnected' not in str(status.get('note'))
     check('case 9: the session kept the analyzer', answered and took < 4 and kept,
           f'{took:.1f} s, {json.dumps(status)[:200]}')
+    s.close()
+
+
+def case_10(args, folder: str, rate: str, keeps_graph: bool) -> None:
+    """A screen of the analyzer's that waits for a touch, its sweep stopped (SIGHUP), and the span asked meanwhile, as
+    the window asks it. Its Version screen, the screen cleared: nothing a sweep runs is sent into it, and a touch
+    typed closes it at once. Or one that keeps the graph on it (--wait-keeps-graph: a calibration's end, a picture from
+    the SD card), which the session can't tell from the graph: the read goes, gets no answer, and the session keeps
+    the analyzer all the same, its console answering again once the firmware has given the read up. Either way the
+    session never connects again (no second `version`), and the span is read once the screen is closed."""
+    label = 'case 10, a screen that waits with the graph on it' if keeps_graph else 'case 10, the Version screen'
+    name = 'r10g' if keeps_graph else 'r10'
+    os.makedirs(os.path.join(folder, name))
+    r = StandIn(os.path.join(folder, name), '--whole-sweeps', '--rate', rate,
+                *(['--wait-keeps-graph'] if keeps_graph else []))
+    s = open_session(r, os.path.join(folder, 'home-' + name))
+    time.sleep(2.5)  # a few sweeps drawn
+    opened = time.time()
+    os.kill(r.process.pid, signal.SIGHUP)
+    if not check(f'{label}: shown by the stand-in',
+                 r.wait_for(lambda e: e.get('event') == 'wait screen', 5, since=opened) is not None):
+        s.close()
+        return
+    time.sleep(1.0)  # its words read, a frame taken
+
+    def connects() -> int:
+        return len([e for e in r.entries(opened) if e.get('command') == 'version'])
+
+    def kept() -> tuple[bool, str]:
+        status = s.status()
+        analyzer = status.get('analyzer') or {}
+        return analyzer.get('port') == r.path and not status.get('note') and connects() == 0, json.dumps(status)[:300]
+
+    asked = time.time()
+    try:
+        s.sweep()
+        outcome = 'answered'
+    except tinysa_screen.Error as error:
+        outcome = f'{type(error).__name__}: {error}'
+    took = time.time() - asked
+    held = [e['command'] for e in r.entries(opened) if e.get('mode') == 'held']
+    if keeps_graph:
+        check(f'{label}: the span read went, and got no answer', held == ['sweep'] and outcome != 'answered',
+              f'{held}, {outcome}')
+        # The firmware gives the read up 20 s after it came, then answers again: the session there all the while.
+        gave_up = r.wait_for(lambda e: e.get('event') == 'command timeout', 25, since=opened)
+        check(f'{label}: the stand-in gave the read up after 20 s', gave_up is not None)
+        time.sleep(1.0)
+    else:
+        check(f'{label}: nothing a sweep runs is sent into it', not held, f'{held}')
+        check(f'{label}: the span read waits for it to close, then says so', outcome.startswith('Timeout'),
+              f'{outcome} after {took:.1f} s')
+    ok, detail = kept()
+    check(f'{label}: the session kept the analyzer', ok, f'{connects()} connections since; {detail}')
+    # Closed: a touch typed (a click on the picture), or on the analyzer itself.
+    closing = time.time()
+    if keeps_graph:
+        os.kill(r.process.pid, signal.SIGHUP)
+    else:
+        try:
+            s.send('touch 240 160', 'release 240 160')
+        except tinysa_screen.Error as error:
+            check(f'{label}: a touch typed', False, str(error))
+    closed = r.wait_for(lambda e: e.get('event') == 'wait screen closed', 5, since=closing)
+    check(f'{label}: closed {"on the analyzer" if keeps_graph else "by the touch typed"}',
+          closed is not None and closed.get('by') == ('its screen' if keeps_graph else 'touch'), json.dumps(closed))
+    swept = r.wait_for(lambda e: e.get('event') == 'sweep', 5, since=closing)
+    check(f'{label}: sweeping again', swept is not None)
+    time.sleep(1.5)
+    try:
+        span = s.sweep().get('sweep') or {}
+        check(f'{label}: the span read once it\'s closed', (span.get('start'), span.get('stop')) == SPAN[:2],
+              json.dumps(span))
+        reads = s.send('waitscan 1', 'data 2')
+        levels = reads[-1].get('values') or []
+        check(f'{label}: a whole sweep read once it\'s closed', len(levels) == SPAN[2] and whole(levels),
+              f'{len(levels)} levels')
+    except tinysa_screen.Error as error:
+        check(f'{label}: reads once it\'s closed', False, f'{type(error).__name__}: {error}')
+    ok, detail = kept()
+    check(f'{label}: the session never connected again', ok, f'{connects()} connections since; {detail}')
     s.close()
 
 

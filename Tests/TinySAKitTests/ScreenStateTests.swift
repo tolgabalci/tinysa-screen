@@ -207,6 +207,46 @@ final class ScreenStateTests: XCTestCase {
     }
     XCTAssertGreaterThan(screens.count, 30)
     for name in screens { XCTAssertNil(ScreenState.touchCalibration(try Fixture.screen(name)), name) }
+    // A screen with no graph on it, so taken for one that isn't known: the window looks for the marks there.
+    XCTAssertEqual(ScreenState.of(upperLeft), .other)
+    XCTAssertEqual(ScreenState.of(Self.calibration(markAt: 459, 299)), .other)
+  }
+
+  /// The Version screen (CONFIG › VERSION), drawn as the firmware's `show_version` draws it: the screen cleared, then
+  /// lines of white words from its top left (the name in a larger font, the versions, a table of its threads, the
+  /// time). The analyzer waits there for a touch, its sweep stopped, and the commands a sweep runs get no answer for
+  /// 20 s: it isn't the graph, so nothing is sent into it, no peak is drawn over it, and Escape leaves it alone.
+  func testAClearedScreenWithNoGraphIsntTheGraph() throws {
+    let white = Snapshot.pixel(r: 255, g: 255, b: 255)
+    let version = Self.screen { x, y in
+      // A line of words every 15 rows, 11 high, down to the time; each a different length, a gap every few pixels.
+      let line = (y - 5) / 15
+      guard y >= 5, line < 17, (y - 5) % 15 < 11, x >= 5, x < 120 + (line * 53) % 300 else { return Self.dark }
+      return (x * 7 + y * 3) % 5 < 2 ? white : Self.dark
+    }
+    let state = ScreenState.of(version)
+    XCTAssertEqual(state, .other)
+    XCTAssertNil(ScreenState.touchCalibration(version), "clicks go through to it: a touch closes it")
+    XCTAssertTrue(state.isKeypad, "taken to wait, as a keypad does: nothing a sweep runs is sent")
+    XCTAssertFalse(state.drawsSweeps)
+    XCTAssertEqual(state.peaksWidth(480), 0, "no peak over it")
+    XCTAssertNil(state.escapeTouch(on: version), "Escape doesn't touch a screen it doesn't know")
+    XCTAssertNil(Session.graphLeftShown(on: version))
+    // A cleared screen alone (the moment before its words are drawn), and the touch test's: the same.
+    XCTAssertEqual(ScreenState.of(Self.screen { _, _ in Self.dark }), .other)
+    // The graph still is one with most of each grid line hidden (a trace filling the graph, say), where the peak hold
+    // finds no graph any more: three lines with a quarter of their dots showing are enough.
+    var busy = try Fixture.screen("screen-915-no-waterfall.png")
+    let graph = try XCTUnwrap(Graph.find(on: busy))
+    for y in graph.top...graph.bottom {
+      for x in 180..<400 { busy.pixels[y * 480 + x] = Snapshot.pixel(r: 255, g: 255, b: 0) }
+    }
+    XCTAssertNil(Graph.find(on: busy))
+    XCTAssertEqual(ScreenState.of(busy), .graph)
+    // Another analyzer's screen (a tinySA's 320 × 240, a NanoVNA's) is told as before: its graph, unless a menu or a
+    // keypad shows.
+    let small = Snapshot(width: 320, height: 240, pixels: [UInt32](repeating: Self.dark, count: 320 * 240))
+    XCTAssertEqual(ScreenState.of(small), .graph)
   }
 
   /// Every screen the analyzer drew for the tests before these: as they were (the graph, menus, the number keypad).
@@ -218,7 +258,9 @@ final class ScreenStateTests: XCTestCase {
       "screen-measure-cp.png", "screen-measure-off.png", "screen-measure-oip3.png", "screen-measure-pass.png",
       "screen-measure-snr.png",
     ]
-    for name in graphs { XCTAssertEqual(ScreenState.of(try Fixture.screen(name)), .graph, name) }
+    for name in graphs + ["screen-multi-band.png"] {
+      XCTAssertEqual(ScreenState.of(try Fixture.screen(name)), .graph, name)
+    }
     for name in ["screen-menu.png", "screen-menu-frequency.png", "screen-menu-speed.png", "screen-menu-trace.png",
       "screen-zero-span-menu.png"]
     {

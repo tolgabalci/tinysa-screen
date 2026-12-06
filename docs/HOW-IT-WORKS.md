@@ -168,6 +168,22 @@ a picture every half second. Programs' commands still go, and get the analyzer's
 itself, as the analyzer isn't sweeping). Nothing is drawn until a key is pressed, so a feeder's picture of the keypad
 stays live however old it gets, with no "No new picture" note.
 
+**A screen that waits for a touch.** CONFIG › VERSION clears the screen, writes the versions, and waits in a loop of
+its own for a touch or the jog button (`show_version`), drawing the time again every 0.32 s. TOUCH TEST (until the
+jog button is pressed), a calibration's end ("Touch screen to continue") and a picture the file browser shows wait
+the same way. No sweep runs meanwhile, and of the commands the sweep runs only `capture` is answered (firmware
+v1.4-333 runs it from the wait itself). Any other holds the shell for 20 s, deaf to everything typed meanwhile, a
+touch too; then the shell says "Command timeout", with no prompt, and runs what was typed. No "keypad active" is said
+there, as the source of firmware v1.4-333 and v1.4-345 has it.
+
+So the app takes a tinySA Ultra's screen with no graph on it for one that waits (`ScreenState.other`: none of the
+grid's grey lines, three of which, a quarter of their dots showing, make a graph). Its own work waits as for a
+keypad, the peak hold isn't drawn, and a click is typed as ever, which closes the Version screen. Where the graph is
+still on the screen (a calibration's end, a picture from the SD card), the app can't tell and the command goes. With
+no answer, it waits for the prompt as long as the firmware holds the command (20 s from when it was sent, and 2 s),
+fails the work, and keeps the analyzer: only a console that still doesn't answer then is taken for gone. The rest of
+a program's job for the sweep isn't sent after such a command.
+
 **Escape** takes the analyzer back to its graph with the analyzer's own touches, one at a time:
 
 - On the number keypad, its erase key (`touch 300 252`). Each press erases a character, and with nothing typed the
