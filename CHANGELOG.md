@@ -51,6 +51,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - A screenshot, a recording, peaks or levels asked while the tinySA waits on its screen (a keypad, its Version screen)
   go on at once, the tinySA's setup left as it is. Each first waited 30 seconds for a read of the setup that such a
   screen doesn't answer.
+- [docs/COMMAND-LINE.md](docs/COMMAND-LINE.md) and [docs/SESSIONS.md](docs/SESSIONS.md) say to hold a `touch` about
+  0.4 seconds before its `release`, as a click in the window does. Sent back to back, the tap can go unseen, and the
+  Version screen stays.
 - A command for the tinySA's sweep (`data`, `sweep`, a setting) that gets no answer no longer ends with the tinySA
   taken for gone. Its reply says `timeout`, with how long it waited. The job's other commands for the sweep aren't
   sent, each with `timeout` and why, as each would hold the tinySA's console for 20 seconds; `status`, `marker` and
