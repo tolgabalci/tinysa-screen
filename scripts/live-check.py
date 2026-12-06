@@ -965,7 +965,9 @@ def case_10(args, folder: str, rate: str, keeps_graph: bool) -> None:
         os.kill(r.process.pid, signal.SIGHUP)
     else:
         try:
-            s.send('touch 240 160', 'release 240 160')
+            s.send('touch 240 160')  # held as a click is (the analyzer looks every 40 ms), then released
+            time.sleep(0.4)
+            s.send('release 240 160')
         except tinysa_screen.Error as error:
             check(f'{label}: a touch typed', False, str(error))
     closed = r.wait_for(lambda e: e.get('event') == 'wait screen closed', 5, since=closing)

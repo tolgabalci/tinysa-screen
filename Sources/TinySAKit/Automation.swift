@@ -1506,7 +1506,7 @@ public final class Automation: @unchecked Sendable {
         screen = latest
         time = at
       }
-      let state = ScreenState.of(screen)
+      let state = ScreenState.of(screen, tinySA: session.status.instrument != .nanoVNA)
       if let last = touched, Date().timeIntervalSince(last.at) < Self.touchPatience,
         state == .other || state == .form || last.state.touchedPart(of: screen) == last.part
       {

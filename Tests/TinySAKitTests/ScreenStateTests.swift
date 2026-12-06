@@ -244,9 +244,11 @@ final class ScreenStateTests: XCTestCase {
     XCTAssertNil(Graph.find(on: busy))
     XCTAssertEqual(ScreenState.of(busy), .graph)
     // Another analyzer's screen (a tinySA's 320 × 240, a NanoVNA's) is told as before: its graph, unless a menu or a
-    // keypad shows.
+    // keypad shows. A NanoVNA-H4's is 480 × 320 too, and a Smith chart alone has no grid across it.
     let small = Snapshot(width: 320, height: 240, pixels: [UInt32](repeating: Self.dark, count: 320 * 240))
     XCTAssertEqual(ScreenState.of(small), .graph)
+    XCTAssertEqual(ScreenState.of(version, tinySA: false), .graph)
+    XCTAssertEqual(ScreenState.of(try Fixture.screen("screen-keypad.png"), tinySA: false), .numberKeypad)
   }
 
   /// A screen that isn't known is taken to wait, the session's work held back, until sweeps are seen drawn on it: a

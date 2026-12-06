@@ -43,7 +43,9 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
   raw screen, as firmware answers `capture rle` with more colours than it packs), the grid hidden.
 - SIGHUP opens its Version screen (CONFIG › VERSION, ui.c show_version), and again closes it, as a touch on the
   analyzer itself does: the screen cleared, lines of words drawn, then the time drawn again every 0.32 s, its sweep
-  stopped until a touch (`touch X Y` closes it too: touch_check reads the remote touch). Meanwhile the sweep thread
+  stopped until a touch (`touch X Y` closes it too: touch_check reads the remote touch every 40 ms, so a release
+  typed before its next look takes the touch with it, and the screen stays). Closed, the screen is cleared and the
+  graph drawn again (redraw_frame). Meanwhile the sweep thread
   runs only `capture` (CMD_RUN_IN_UI). Any other of its commands holds the shell 20 s (--command-timeout), nothing
   typed meanwhile echoed or run, then "Command timeout" with no prompt (main.c VNAShell_executeLine), and what was
   typed meanwhile runs; or, the screen closed first, the command runs then. With --wait-keeps-graph the screen isn't
@@ -433,9 +435,13 @@ def main() -> None:
         note(event='wait screen', sweep=state['sweep'], stream=state['stream'], keeps_graph=args.wait_keeps_graph)
 
     def close_wait(now: float, why: str) -> None:
-        """Left (a touch, here or typed): ui_mode_normal and redraw_frame, the whole graph drawn by the next sweep."""
+        """Left (a touch, here or typed): ui_mode_normal and redraw_frame, the screen cleared, the whole graph drawn by
+        the next sweep."""
         state['wait_screen'] = False
         state['whole_next'] = True
+        state.pop('wait_touch', None)
+        if state['stream'] and not args.wait_keeps_graph:
+            write(b'fill\r\n' + struct.pack('<hhhhH', 0, 0, 480, 320, 0) + b'ch> ')
         note(event='wait screen closed', by=why, after=round(now - state['wait_from'], 3), sweep=state['sweep'])
         if state['paused'] and state['waitscan'] == 0:
             state['mode'] = 'idle'
@@ -465,7 +471,7 @@ def main() -> None:
             note(command=text, thread='shell', mode=state['mode'], sweep=state['sweep'])
             if word in ('touch', 'release'):
                 if word == 'touch' and state.get('wait_screen'):
-                    close_wait(now, 'touch')  # touch_check in show_version's loop: any touch leaves it
+                    state['wait_touch'] = now + 0.04  # touch_check in show_version's loop, every 40 ms
                 tap(word, now)
                 write(b'ch> ')
                 return
@@ -608,6 +614,14 @@ def main() -> None:
                 close_wait(now, 'its screen')
             else:
                 open_wait(now)
+        if state.get('wait_screen') and state.get('wait_touch') and now >= state['wait_touch']:
+            del state['wait_touch']
+            if state.get('remote') == 1:  # still down as the screen looks: it closes, the touch held until released
+                close_wait(now, 'touch')
+                state['ui_down'], state['seen_at'], state['op_touch'] = True, now, False
+                note(event='touch seen', after=round(now - state['typed_at'], 3), at='waiting', sweep=state['sweep'])
+            else:
+                note(event='touch lost', after=round(now - state['typed_at'], 3), at='waiting', sweep=state['sweep'])
         if state.get('wait_screen') and now >= state['wait_tick']:
             state['wait_tick'] = now + 0.32
             if state['stream'] and not args.wait_keeps_graph and len(out) < PTY_BUFFER:

@@ -69,7 +69,7 @@ final class EscapeRun {
     {
       return  // not shown yet
     }
-    let state = ScreenState.of(screen)
+    let state = ScreenState.of(screen, tinySA: session.status.instrument != .nanoVNA)
     guard let touch = state.escapeTouch(on: screen, cleared: nameCleared) else {
       if state == .graph {
         finish(count == 0 ? "Nothing to close on the tinySA." : nil)

@@ -182,7 +182,9 @@ keypad, the peak hold isn't drawn, and a click is typed as ever, which closes th
 draws no sweep, so the live screen has the last word: two sweeps' drawings in a row begun at the graph's first cell
 while the copy shows such a screen say the analyzer sweeps (the copy gone stale while the live screen was off, a grid
 in a colour the picture isn't told by). The app's work then goes as on the graph, and one whole capture puts the copy
-right.
+right. With no live screen the copy is the last picture taken, so before work is held back for what it shows, a
+picture is taken now, a second apart at most. A NanoVNA's screen isn't judged this way (a NanoVNA-H4's is 480 × 320
+too, and a Smith chart alone has no grid across it).
 
 Where the graph is still on the screen (a calibration's end, a picture from the SD card), the app can't tell and the
 command goes. With no answer, it waits for the prompt as long as the firmware holds the command (20 s from when it

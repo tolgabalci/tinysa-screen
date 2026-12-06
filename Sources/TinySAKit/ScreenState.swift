@@ -26,7 +26,9 @@ public enum ScreenState: Equatable, Sendable {
   /// touch with its sweep stopped: a command the sweep runs gets no answer there, only "Command timeout" 20 s later.
   case other
 
-  public static func of(_ screen: Snapshot) -> ScreenState {
+  /// `tinySA` false for a NanoVNA's screen (a NanoVNA-H4's is 480 × 320 too): one with no grid across it (a Smith
+  /// chart alone) is its graph all the same.
+  public static func of(_ screen: Snapshot, tinySA: Bool = true) -> ScreenState {
     guard screen.width == 480, screen.height == 320 else {
       // Another analyzer's screen: a menu, or a keypad left to its own keys.
       if keypadOpen(screen) { return .other }
@@ -41,7 +43,7 @@ public enum ScreenState: Equatable, Sendable {
       return .other
     }
     if menuOpen(screen) { return .menu }
-    return graphShown(screen) ? .graph : .other
+    return !tinySA || graphShown(screen) ? .graph : .other
   }
 
   /// Whether the graph is on a tinySA Ultra's screen: its grid's lines (grey, a pixel in two), three of them at least

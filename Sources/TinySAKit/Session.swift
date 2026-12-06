@@ -985,7 +985,7 @@ public final class Session {
       try sendTaps()
       // A band waits while a keypad is open on the analyzer: its `sweep` would wait for a sweep, the console with it.
       if touchHeld == nil, lock.locked({ taps.isEmpty && !jobs.isEmpty }) {
-        let keypad = waits(on: screen)
+        let keypad = try waits(on: screen)
         if keypad, borrowAsked == nil, lock.locked({ jobs.contains { $0.job.isConsole } }) {
           try runJobs(keypadOpen: true)  // other programs' commands only: the rest wait for the keypad to close
         } else if !keypad {
@@ -1662,7 +1662,7 @@ public final class Session {
 
   /// A sweep's drawing begun, at the graph's first cell (`opensDrawing`), the copy as it was before it.
   private func sweepOpened(on screen: Framebuffer) {
-    guard ScreenState.of(screen.snapshot()) == .other else {
+    guard state(of: screen) == .other else {
       sweepsOnUnknown = 0
       return
     }
@@ -1673,10 +1673,22 @@ public final class Session {
     }
   }
 
+  /// What the copy shows over the graph (`ScreenState`), as this connection's instrument draws it.
+  private func state(of screen: Framebuffer) -> ScreenState {
+    ScreenState.of(screen.snapshot(), tinySA: instrument != .nanoVNA)
+  }
+
   /// Whether the analyzer waits on the screen the copy shows, no sweep running: a keypad, a file it couldn't show, or
-  /// a screen that isn't known, unless sweeps are seen drawn on it (`sweepsOnUnknown`).
-  private func waits(on screen: Framebuffer) -> Bool {
-    Self.waits(ScreenState.of(screen.snapshot()), sweepsDrawnOnIt: sweepsOnUnknown)
+  /// a screen that isn't known, unless sweeps are seen drawn on it (`sweepsOnUnknown`). With no live screen the copy is
+  /// the last picture taken, which nothing draws on: before work is held back for what it shows, a picture is taken
+  /// now (a capture is answered on these screens), a second apart at most, so a screen closed since doesn't hold it.
+  private func waits(on screen: Framebuffer) throws -> Bool {
+    var shown = state(of: screen)
+    if shown.isKeypad, mode == .quiet, Date().timeIntervalSince(lastPicture) >= 1 {
+      try takePicture()
+      shown = state(of: screen)
+    }
+    return Self.waits(shown, sweepsDrawnOnIt: sweepsOnUnknown)
   }
 
   static func waits(_ state: ScreenState, sweepsDrawnOnIt sweeps: Int) -> Bool {
@@ -1932,7 +1944,7 @@ public final class Session {
     /// sweep would each wait as long, the console deaf meanwhile, so they aren't sent.
     var unanswered: String?
     for (i, line) in lines.enumerated() where i >= from {
-      if AnalyzerConsole.waitsForSweeps(line), waits(on: screen) {
+      if AnalyzerConsole.waitsForSweeps(line), try waits(on: screen) {
         if refused(i, .keypad, "A keypad is open on the tinySA, so it isn't sweeping. \"\(line)\" wasn't sent.") { break }
         continue
       }
@@ -1981,7 +1993,10 @@ public final class Session {
     }
     // A span the program set (`sweep` with frequencies, `span`, `center`…) read back at once, while the job goes the
     // paused way: reads to come have their frequencies (`peaks`, a recording's) without the analyzer asked between them.
-    if lock.locked({ lastSpan == nil }), lines.contains(where: AnalyzerConsole.setsSpan) { _ = try? readSweep() }
+    // (Not after a command the sweep never took: the read back would hold the console as long again, unwaited for.)
+    if unanswered == nil, lock.locked({ lastSpan == nil }), lines.contains(where: AnalyzerConsole.setsSpan) {
+      _ = try? readSweep()
+    }
     if changesTiming, onlySpans, let spanBefore, lock.locked({ lastSpan?.span == spanBefore }) {
       (measureGaps, burstSizes) = timing  // the span as it was: sweeps measure and draw as they did
     }
@@ -2116,7 +2131,7 @@ public final class Session {
     for (i, line) in lines.enumerated() {
       let word = line.split(separator: " ").first?.lowercased() ?? ""
       if analyzerPaused { return (run, i) }  // said paused (its `status`): the rest the paused way
-      if AnalyzerConsole.waitsForSweeps(line), waits(on: screen) {
+      if AnalyzerConsole.waitsForSweeps(line), try waits(on: screen) {
         if refused(i, .keypad, "A keypad is open on the tinySA, so it isn't sweeping. \"\(line)\" wasn't sent.") { break }
         continue
       }
@@ -2444,7 +2459,7 @@ public final class Session {
       // The screen as last seen draws no sweeps (a keypad, the file browser, a form), the live screen on or held off
       // after a job: no drawing comes to capture with, so the paused way at once (waiting for one took 8 s, Escape
       // 13 s). With a keypad open no sweep is under way; elsewhere a sweep may be cut, which nothing draws or reads.
-      if !ScreenState.of(screen.snapshot()).drawsSweeps {
+      if !state(of: screen).drawsSweeps {
         try capturePaused(screen)
         return screen.snapshot()
       }
