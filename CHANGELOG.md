@@ -118,6 +118,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - A program that closes its sending side on the control socket and then goes away is noticed within 10 s. Once it had
   been seen with its sending side closed, tinySA Screen took it to be waiting for good, so a long `record` or a wait for
   a hold ran to its end with its session and hold kept. The command line's own sessions could meet this as they ended.
+- The Python `StandIn` takes the commands firmware v1.4-333's command table has, and only those. It answered
+  "measure?" to `measure`, and the same to `restart`, `channel` and 21 others the tinySA takes, and it took `avg` and
+  `dfu`, which the tinySA answers with "avg?" and "dfu?".
 - The Python `StandIn` with `keypad` set refuses `vbat`, as firmware v1.4-333 does, and answers the commands the
   firmware's shell answers under a keypad (`marker`, `frequencies`, `ext_gain`, `trigger`…). It answered `vbat` and
   refused those.

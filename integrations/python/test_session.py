@@ -179,6 +179,17 @@ class SessionTests(unittest.TestCase):
                              [(915_000_000, -35.5, 1), (920_000_000, -50.0, 2)])
             self.assertEqual(s.peaks()['peaks'][0]['frequency'], 915_000_000)
 
+    def test_the_stand_in_takes_the_firmwares_commands_and_only_those(self):
+        """A command of v1.4-333's table is taken, as the firmware takes it (measure, restart and channel were answered
+        "measure?" and the like), and a word the table lacks is refused as the firmware refuses it (avg, and dfu, whose
+        reset is `reset dfu`)."""
+        with Session(stand_in=StandIn()) as s:
+            for line in ('measure', 'restart', 'channel 1', 'touchtest', 'if1', 'line', 'text'):
+                self.assertNotIn('code', s.send(line)[0], line)
+            for line in ('avg', 'dfu'):
+                with self.assertRaises(Refused, msg=line):
+                    s.send(line)
+
     def test_both_stand_ins_go_by_the_firmwares_threads(self):
         """What a keypad stops is what the firmware runs in its sweep thread: the commands with CMD_WAIT_MUTEX in
         v1.4-333's command table (main.c at commit 347a1df), capture aside. vbat is one of them. The rest are its
@@ -198,6 +209,8 @@ class SessionTests(unittest.TestCase):
             'correction', 'text', 'remark', 'usbdisk', 'threads',
         }
         self.assertFalse(sweep_thread & shell)
+        self.assertEqual(StandIn.KNOWN, sweep_thread | shell, 'every command of the table known, and nothing else')
+        self.assertEqual(StandIn.SHELL, shell)
         self.assertEqual(StandIn.SWEEP_THREAD, sweep_thread - {'capture'})
         self.assertIn('vbat', StandIn.KEYPAD_STOPS)
         self.assertFalse(StandIn.UNDER_KEYPAD & StandIn.KEYPAD_STOPS)
@@ -210,6 +223,7 @@ class SessionTests(unittest.TestCase):
         spec.loader.exec_module(analyzer)
         self.assertFalse(analyzer.SHELL & sweep_thread, 'none of the sweep thread\'s answered as the shell\'s')
         self.assertFalse(shell - analyzer.SHELL, 'each of the shell\'s answered as the shell\'s')
+        self.assertEqual(StandIn.SHELL, analyzer.SHELL, 'both stand-ins answer the same commands as the shell\'s')
         for word in sorted(sweep_thread | shell):
             refused_there = word not in analyzer.SHELL and word != 'capture'
             self.assertEqual(word in StandIn.SWEEP_THREAD, refused_there, word)

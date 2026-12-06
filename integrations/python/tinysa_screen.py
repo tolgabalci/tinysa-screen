@@ -772,16 +772,6 @@ class StandIn:
     Its parts named with an underscore are its own and change between versions: a test shouldn't override or call
     them."""
 
-    #: Console commands the firmware takes (v1.4-333): with values they set, alone most read or act; anything else
-    #: answers "word?".
-    KNOWN = {
-        'version', 'info', 'help', 'sweep', 'frequencies', 'data', 'scan', 'scanraw', 'hop', 'rbw', 'attenuate',
-        'ext_gain', 'sweeptime', 'leveloffset', 'correction', 'marker', 'trace', 'calc', 'vbat', 'status', 'pause',
-        'resume', 'waitscan', 'wait', 'menu', 'touch', 'release', 'refresh', 'capture', 'time', 'save', 'recall',
-        'spur', 'lna', 'avg', 'mode', 'freq', 'level', 'output', 'if', 'trigger', 'threads', 'deviceid', 'remark',
-        'color', 'levelchange', 'modulation', 'ui', 'agc', 'lna2', 'direct', 'ultra', 'zero', 'repeat', 'actual_freq',
-        'selftest', 'saveconfig', 'clearconfig', 'sd_list', 'sd_read', 'sd_delete', 'reset', 'dfu',
-    }
     #: The commands firmware v1.4-333 runs in its sweep thread (CMD_WAIT_MUTEX in its command table). A keypad open on
     #: the analyzer keeps that thread, so the firmware answers each of them "keypad active" at once. Not capture, which
     #: it still runs there.
@@ -791,6 +781,19 @@ class StandIn:
         'sweeptime', 'rbw', 'mode', 'spur', 'avoid', 'lna', 'direct', 'ultra', 'calc', 'menu', 'selftest', 'touchcal',
         'touchtest', 'sd_list', 'sd_read', 'sd_delete', 'fwupdate',
     }
+    #: The commands firmware v1.4-333's shell answers itself (no CMD_WAIT_MUTEX in its command table): a keypad open on
+    #: the analyzer doesn't stop them, but for waitscan and wait.
+    SHELL = {
+        'version', 'reset', 'time', 'dac', 'sweep_voltage', 'nf', 'saveconfig', 'clearconfig', 'dump', 'frequencies',
+        'gamma', 'abort', 'test', 'wait', 'waitscan', 'repeat', 'status', 'caloutput', 'save', 'trigger', 'marker',
+        'line', 'refresh', 'touch', 'release', 'vbat_offset', 'help', 'info', 'color', 'if', 'if1', 'lna2', 'agc',
+        'leveloffset', 'levelchange', 'modulation', 'load', 'ext_gain', 'output', 'deviceid', 'correction', 'text',
+        'remark', 'usbdisk', 'threads',
+    }
+    #: Console commands the firmware takes, its command table as v1.4-333 has it (main.c at commit 347a1df): its
+    #: shell's own, its sweep thread's, and capture. With values they set, alone most read or act; anything else
+    #: answers "word?" (avg and dfu among them: a DFU reset is `reset dfu`).
+    KNOWN = SHELL | SWEEP_THREAD | {'capture'}
     #: What a keypad open on the analyzer stops: the sweep thread's commands, and waitscan and wait, which wait for a
     #: sweep that doesn't come while it's open.
     KEYPAD_STOPS = SWEEP_THREAD | {'waitscan', 'wait'}
