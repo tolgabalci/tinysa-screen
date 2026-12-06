@@ -39,6 +39,31 @@ final class PeaksPictureTests: XCTestCase {
     XCTAssertEqual(both.peaks.map(\.number), [1, 2])
   }
 
+  /// A level and a range of frequencies leave the other peaks out of the reply, and so out of the picture.
+  func testALevelAndFrequenciesLeaveTheOtherPeaksOutOfBoth() {
+    let first = scale.frequency(column: 60, of: graph)
+    let second = scale.frequency(column: 210, of: graph)
+    let found = [PeakReading(frequency: first, level: -15), PeakReading(frequency: second, level: -35)]
+    var request = ControlRequest(command: "peaks")
+    XCTAssertEqual(Automation.wanted(found, by: request), found, "nothing asked: all of them")
+    request.above = -20
+    XCTAssertEqual(Automation.wanted(found, by: request).map(\.frequency), [first])
+    request.above = -35
+    XCTAssertEqual(Automation.wanted(found, by: request).count, 2, "at the level counts")
+    request.above = nil
+    request.start = second - 1_000_000
+    request.stop = second + 1_000_000
+    let inRange = Automation.wanted(found, by: request)
+    XCTAssertEqual(inRange.map(\.frequency), [second])
+    XCTAssertEqual(
+      Automation.picturePeaks(held(scale: scale), for: inRange).peaks.map(\.column), [210],
+      "the picture labels the one the reply lists, though the screen's hold has two tops")
+    request.stop = second
+    XCTAssertEqual(Automation.wanted(found, by: request).count, 1, "at the stop counts")
+    request.above = -20
+    XCTAssertTrue(Automation.wanted(found, by: request).isEmpty, "the level and the frequencies both hold")
+  }
+
   func testWithoutTheLabelsReadTheLineAlone() {
     let unread = Automation.picturePeaks(held(scale: nil), for: [PeakReading(frequency: 903_000_000, level: -15)])
     XCTAssertTrue(unread.peaks.isEmpty)

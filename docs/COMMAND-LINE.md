@@ -135,7 +135,7 @@ focus), and through it the text recognition is ready.
 | `--above L` | Only the peaks at or above L dBm. Is the band quiet? `peaks -s 10 --above -70 --json`, and no peaks. Not with `--follow`, which refuses it. |
 | `--until-above L [--timeout S]` | Follows the peaks until one is at or above L dBm: that one, and exit 0. None within S seconds (60): exit 3, `[timeout]`. |
 | `--start F --stop F` | Only the peaks from F to F, alone or with `--above` or `--until-above` (the span stays as it is). Not with `--follow`, which refuses them. |
-| `-o FILE.png [--scale 2]` | Also saves a PNG of the screen with the peaks labelled, held over the same seconds, at the screen's own size or twice it. Not with `--follow` or `--until-above`. With `--above`, or `--start` and `--stop`, it labels every peak found, also those the reply then leaves out. |
+| `-o FILE.png [--scale 2]` | Also saves a PNG of the screen with the peaks labelled, held over the same seconds, at the screen's own size or twice it. Not with `--follow` or `--until-above`. It labels the peaks the reply lists: with `--above`, or `--start` and `--stop`, only those. |
 | `--follow [--events]` | The peaks as they change, a line each time, until Control-C (or `--seconds`). With `--events`: a line each time a peak appears, rises or leaves. Until the screen's labels are first read, its lines say so (or that they can't be read), without peaks. It shows every peak, so `--above`, `--start` and `--stop` with it are usage errors: `--until-above` waits for a peak at a level or in a range. |
 
 **How a held peak is judged.** A recording's reply lists every peak it held, each with:
@@ -472,7 +472,7 @@ Requests are read strictly: a field no request has, or one a command doesn't tak
 | `capture` | `seconds` and the GIF's |
 | `screenshot` | `output`, `scale`, `peaks` |
 | `sweep` | `start`, `stop` (hertz) |
-| `peaks` | `seconds`, `count`, `above` (dBm: only peaks at or above it), `output` and `scale` (a PNG of the screen labelled with its own peaks, not with `follow`), `follow`, `events`, `peakHold` |
+| `peaks` | `seconds`, `count`, `above` (dBm: only peaks at or above it), `start` and `stop` (hertz: only peaks from one to the other, the span left as it is, not with `follow`; since 1.6.5), `output` and `scale` (a PNG of the screen labelled with the peaks the reply lists, not with `follow`), `follow`, `events`, `peakHold` |
 | `trace` | `sweeps`, `seconds`, `follow`, `trace`, `peaks`, `count`, `peakHold` |
 | `send` | `lines`, `keepGoing` |
 | `session` | `hold`, `purpose`, `closeAtEnd`, `cwd` |

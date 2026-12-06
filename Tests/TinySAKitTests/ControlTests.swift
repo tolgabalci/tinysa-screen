@@ -141,6 +141,25 @@ final class ControlTests: XCTestCase {
     XCTAssertNil(followed.validate())
   }
 
+  /// peaks takes the frequencies wanted as start and stop (the span stays as it is): both, in order, and not with
+  /// followed peaks.
+  func testPeaksTakeTheFrequenciesWanted() {
+    var ranged = ControlRequest(command: "peaks", seconds: 5, start: 902_000_000, stop: 915_000_000)
+    ranged.above = -60
+    XCTAssertNil(ranged.validate())
+    ranged.output = "/tmp/peaks.png"
+    XCTAssertNil(ranged.validate(), "with a picture too")
+    ranged.follow = true
+    ranged.output = nil
+    XCTAssertEqual(ranged.validate()?.field, "start", "followed peaks come as they change, every one")
+    let half = ControlRequest(command: "peaks", start: 902_000_000)
+    XCTAssertEqual(half.validate()?.field, "stop")
+    XCTAssertEqual(half.validate()?.error, "stop: the frequencies need both a start and a stop")
+    let upsideDown = ControlRequest(command: "peaks", start: 915_000_000, stop: 902_000_000)
+    XCTAssertEqual(upsideDown.validate()?.error, "start: the start must be below the stop")
+    XCTAssertFalse(Automation.changesAnalyzer(ranged), "it only looks, so a hold never keeps it out")
+  }
+
   /// The checks every way in makes before anything is done: a field the command doesn't take, a value out of range, a
   /// span half given or upside down; the field named, the ref kept.
   func testRequestsAreCheckedTheSameEveryWayIn() {

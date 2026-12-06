@@ -178,6 +178,50 @@ final class CommandLineTests: XCTestCase {
     XCTAssertTrue(refused.text.contains("--above") && refused.text.contains(#""code":"usage""#), refused.text)
   }
 
+  /// peaks over seconds sends its level and its frequencies with the request, as the MCP server sends its level, so
+  /// the peaks are left out where they're held and a picture labels the ones the reply lists. Followed peaks
+  /// (--until-above) are looked through by the command line, and send neither.
+  func testPeaksSendTheirLevelAndFrequenciesWithTheRequest() {
+    let shown = printed([
+      "peaks", "-s", "5", "--above", "-60", "--start", "902M", "--stop", "915M", "-o", output + ".png", "--dry-run",
+      "--json",
+    ])
+    XCTAssertEqual(shown.status, 0, shown.text)
+    XCTAssertTrue(shown.text.contains(#""above":-60"#), shown.text)
+    XCTAssertTrue(shown.text.contains(#""start":902000000"#) && shown.text.contains(#""stop":915000000"#), shown.text)
+    let until = printed(["peaks", "--until-above", "-50", "--start", "902M", "--stop", "915M", "--dry-run", "--json"])
+    XCTAssertEqual(until.status, 0, until.text)
+    XCTAssertFalse(until.text.contains(#""start""#) || until.text.contains(#""above""#), until.text)
+    let half = printed(["peaks", "--start", "902M", "--dry-run", "--json"])
+    XCTAssertEqual(half.status, 2, half.text)
+  }
+
+  /// An open app from before it took a level or frequencies for peaks (an update installed while it ran) refuses
+  /// them by name. It's asked again without what it refused, and no other refusal is asked again.
+  func testAnOlderAppIsAskedForItsPeaksWithoutWhatItRefuses() throws {
+    var request = ControlRequest(
+      command: "peaks", seconds: 5, output: "/tmp/peaks.png", start: 902_000_000, stop: 915_000_000)
+    request.above = -60
+    var refusal = ControlReply.failure("start: doesn't go with peaks", code: .usage)
+    refusal.field = "start"
+    let again = try XCTUnwrap(CommandLineTool.withoutRefusedFilter(request, refused: refusal))
+    XCTAssertNil(again.start)
+    XCTAssertNil(again.stop)
+    XCTAssertEqual(again.above, -60, "it took the level")
+    XCTAssertEqual(again.output, "/tmp/peaks.png")
+    refusal = ControlReply.failure("above: doesn't go with peaks", code: .usage)
+    refusal.field = "above"
+    let older = try XCTUnwrap(CommandLineTool.withoutRefusedFilter(request, refused: refusal))
+    XCTAssertNil(older.above)
+    XCTAssertNil(older.start)
+    var other = ControlReply.failure("seconds: 1 to 600, or any length with follow", code: .usage)
+    other.field = "seconds"
+    XCTAssertNil(CommandLineTool.withoutRefusedFilter(request, refused: other))
+    XCTAssertNil(CommandLineTool.withoutRefusedFilter(request, refused: ControlReply(ok: true)))
+    XCTAssertNil(
+      CommandLineTool.withoutRefusedFilter(ControlRequest(command: "sweep", start: 1, stop: 2), refused: refusal))
+  }
+
   /// The open app's version for the other-copy warning: from the reply when it says it (a hello, status), else asked:
   /// `version`, then `status` for an app before 1.6.0 (which has no `version` request, and says no build).
   func testTheOpenAppsVersionIsFoundOlderAppsToo() {

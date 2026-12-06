@@ -32,7 +32,7 @@ enum Help {
     "--peaks-range": "--start F --stop F  only the peaks from F to F, the span left as it is (not with --follow)",
     "--peaks-output":
       "-o, --output FILE   also a PNG of the screen with the peaks labelled (not with --follow or --until-above)\n"
-      + "                    It labels every peak found, also those --above, --start and --stop leave out",
+      + "                    It labels the peaks the reply lists, none that --above, --start and --stop leave out",
     "--picture": "--picture           wait for a picture of the analyzer's screen, or exit 3 after --timeout (30 s)",
     "--start": "--start F --stop F  the span, in hertz or with a unit: 902M, 2.4G, 433.92MHz, 915000000",
     "--keep-span": "--keep-span         with record, leave the tinySA on the span afterwards instead of setting it back",

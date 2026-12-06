@@ -247,8 +247,12 @@ enum CommandLineTool {
         return fail("Give the frequencies with --start F --stop F, the start below the stop")
       }
       range = low...high
-      request.start = nil
-      request.stop = nil
+      // Followed peaks are looked through here (--until-above). Peaks over seconds go with their frequencies, and
+      // are left out where they're held, so that a picture labels the ones the reply lists.
+      if request.follow == true || untilAbove != nil {
+        request.start = nil
+        request.stop = nil
+      }
     }
     if command == "peaks" {
       if above != nil, untilAbove != nil { return fail("--above or --until-above, not both") }
@@ -265,6 +269,7 @@ enum CommandLineTool {
             + "two frequencies, use --until-above L --start F --stop F.")
       }
       if timeout != nil, untilAbove == nil { return fail("--timeout goes with --until-above") }
+      if request.follow != true, untilAbove == nil { request.above = above }  // with the request, as the frequencies
     }
     // Where it's saved: --output, or the Save-to folder with a name of the moment; -o -, the standard output.
     let kind = command == "screenshot" ? "png" : "gif"
@@ -346,8 +351,8 @@ enum CommandLineTool {
       return fail("--seconds: 1 to 600, or any length with --follow")
     }
     if (request.start == nil) != (request.stop == nil) { return fail("A span needs both --start and --stop") }
-    if (request.start != nil || request.restore != nil), !["record", "sweep"].contains(command) {
-      return fail("--start, --stop and --keep-span go with record and sweep")
+    if (request.start != nil || request.restore != nil), !["record", "sweep", "peaks"].contains(command) {
+      return fail("--start and --stop go with record, sweep and peaks, and --keep-span with record")
     }
     // A dry run: the request as it would go, checked, nothing sent.
     if dryRun {
@@ -387,9 +392,18 @@ enum CommandLineTool {
     }
     if command == "trace" { return traceSweeps(request, csv: csv) }
     var reply = carryOut(request)
+    // An open app from before it took a level or frequencies for peaks: asked again without what it refused. The peaks
+    // are looked through here all the same, but the app's picture labels those it wasn't told to leave out.
+    var labelsMore = false
+    if let plain = withoutRefusedFilter(request, refused: reply) {
+      reply = carryOut(plain)
+      labelsMore = reply.ok && reply.file != nil
+    }
     if opened { reply.opened = true }
     var filtered: String?
     if command == "peaks", above != nil || range != nil {
+      // The app leaves the others out already, of its reply and of its picture. Looked through here too, for an
+      // older app's reply.
       reply.peaks = reply.peaks?.filter { peak in
         (above.map { peak.level >= $0 } ?? true) && (range?.contains(peak.frequency) ?? true)
       }
@@ -397,6 +411,10 @@ enum CommandLineTool {
         String(format: "from %.3f to %.3f MHz", Double($0.lowerBound) / 1e6, Double($0.upperBound) / 1e6)
       }].compactMap { $0 }.joined(separator: ", ")
       reply.notes = (reply.notes ?? []) + ["Only the peaks \(only)."]
+      if labelsMore {
+        reply.notes = (reply.notes ?? [])
+          + ["The picture labels other peaks too, because the open tinySA Screen is an older copy. Quit and reopen it."]
+      }
       filtered = only
     }
     if toStandardOutput { return deliverFile(reply, command: command) }
@@ -415,6 +433,21 @@ enum CommandLineTool {
       complain(reply)
     }
     return exitStatus(reply)
+  }
+
+  /// A `peaks` request for an open app that refuses its frequencies or its level: a copy from before it took them,
+  /// still open after an update. The request to ask again with, without what was refused, or nil when the reply
+  /// isn't such a refusal.
+  static func withoutRefusedFilter(_ request: ControlRequest, refused reply: ControlReply) -> ControlRequest? {
+    guard request.command == "peaks", !reply.ok, reply.code == ControlReply.Code.usage.rawValue,
+      let field = reply.field, ["above", "start", "stop"].contains(field),
+      reply.error?.contains("doesn't go with peaks") == true
+    else { return nil }
+    var plain = request
+    plain.start = nil
+    plain.stop = nil
+    if field == "above" { plain.above = nil }
+    return plain
   }
 
   /// The open app another copy than this command line (an update installed while it ran): said on the standard

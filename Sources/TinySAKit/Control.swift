@@ -16,7 +16,8 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   public var time: Bool?
   /// Who asks, shown in the window while it records ("Recording 30 s for my-script").
   public var name: String?
-  /// The span to sweep, in hertz: for sweep, to set it; for record, while recording.
+  /// The span to sweep, in hertz: for sweep, to set it; for record, while recording. For peaks, only those from start
+  /// to stop, in the reply and in its picture (the span stays as it is).
   public var start: Int64?
   public var stop: Int64?
   /// For record with a span: put the analyzer's own span back afterwards (the default).
@@ -122,7 +123,7 @@ extension ControlRequest {
     "capture": strip.union(["seconds"]),
     "screenshot": ["output", "scale", "peaks", "reset"],
     "sweep": ["start", "stop"],
-    "peaks": ["seconds", "count", "above", "output", "scale", "follow", "events", "peakHold", "reset"],
+    "peaks": ["seconds", "count", "above", "start", "stop", "output", "scale", "follow", "events", "peakHold", "reset"],
     "send": ["lines", "keepGoing"],
     "escape": [],
     "picture": ["sweeps", "every", "live"],
@@ -259,9 +260,21 @@ extension ControlRequest {
       if let sweeps, sweeps < 1 { return ("sweeps", "1 or more") }
       if let trace, !(0...2).contains(trace) { return ("trace", "0, 1 or 2, where 2 is the live trace") }
     }
-    if (start == nil) != (stop == nil) { return (start == nil ? "start" : "stop", "a span needs both a start and a stop") }
-    if let start, let stop, !(start >= 0 && start < stop) { return ("start", "the span's start must be below its stop") }
+    // For peaks, start and stop are the frequencies wanted, not a span to set.
+    let wanted = command == "peaks"
+    if (start == nil) != (stop == nil) {
+      return (
+        start == nil ? "start" : "stop",
+        wanted ? "the frequencies need both a start and a stop" : "a span needs both a start and a stop"
+      )
+    }
+    if let start, let stop, !(start >= 0 && start < stop) {
+      return ("start", wanted ? "the start must be below the stop" : "the span's start must be below its stop")
+    }
     if events == true, follow == nil { return ("events", "goes with follow") }
+    if wanted, follow != nil, start != nil {
+      return ("start", "frequencies go with peaks over seconds, not followed")
+    }
     if command == "peaks", follow != nil, output != nil { return ("output", "a picture goes with peaks over seconds, not followed") }
     if command == "peaks", scale != nil, output == nil { return ("scale", "goes with output, the peaks' picture") }
     return nil

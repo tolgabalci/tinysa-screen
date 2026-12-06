@@ -2380,8 +2380,8 @@ public final class Automation: @unchecked Sendable {
   }
 
   /// The highest peaks of the live trace over some seconds (10 by default), held from the screen as the app's peak hold
-  /// does: without asking the analyzer anything, so it works on fed pictures too. Only those at or above `above` when
-  /// given; with `output`, a picture of the screen labelled with them (`finish`).
+  /// does: without asking the analyzer anything, so it works on fed pictures too. Only those at or above `above` and
+  /// from `start` to `stop` when given; with `output`, a picture of the screen labelled with them (`finish`).
   private func peaks(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
     let seconds = request.seconds ?? 10
     guard seconds >= 1, seconds <= 600 else { return .failure("seconds: 1 to 600", code: .usage) }
@@ -2507,12 +2507,13 @@ public final class Automation: @unchecked Sendable {
     return finish(reply, picture: picture, held: state, request: request)
   }
 
-  /// A `peaks` reply as it goes: only its peaks at or above `above`, and with a picture asked for, the screen now with
-  /// the request's own hold (`held`, over its seconds) and exactly the reply's peaks labelled (`picturePeaks`). Never
-  /// the window's hold or a recording's, which go back further than the request.
+  /// A `peaks` reply as it goes: only the peaks its request wants (`wanted`: at or above `above`, from `start` to
+  /// `stop`), and with a picture asked for, the screen now with the request's own hold (`held`, over its seconds) and
+  /// exactly the reply's peaks labelled (`picturePeaks`). Never the window's hold or a recording's, which go back
+  /// further than the request.
   private func finish(_ reply: ControlReply, picture: URL?, held: PeakHold.State?, request: ControlRequest) -> ControlReply {
     var reply = reply
-    if let above = request.above { reply.peaks = reply.peaks?.filter { $0.level >= above } }
+    reply.peaks = reply.peaks.map { Self.wanted($0, by: request) }
     guard let picture else { return reply }
     guard let (snapshot, time) = session.recorder.latestSnapshot() else {
       reply.notes = (reply.notes ?? []) + ["No picture of the screen to label."]
@@ -2534,6 +2535,18 @@ public final class Automation: @unchecked Sendable {
     }
     reply.file = picture.path
     return reply
+  }
+
+  /// The peaks a `peaks` request wants, of those found: at or above its level (`above`) and from its `start` to its
+  /// `stop`. The reply lists these and the picture labels these, so the two never differ.
+  static func wanted(_ peaks: [PeakReading], by request: ControlRequest) -> [PeakReading] {
+    peaks.filter { peak in
+      if let above = request.above, peak.level < above { return false }
+      if let start = request.start, let stop = request.stop, peak.frequency < start || peak.frequency > stop {
+        return false
+      }
+      return true
+    }
   }
 
   /// The peaks a `peaks` picture labels: exactly those its reply gives, with the reply's numbers, from the measured
