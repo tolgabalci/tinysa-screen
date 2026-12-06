@@ -162,6 +162,22 @@ final class CommandLineTests: XCTestCase {
     XCTAssertEqual(Tool.traceStatus(failure: nil, ended: ended), 1, "stopped on a problem after some sweeps")
   }
 
+  /// peaks --follow shows every peak as it changes. A level or a range of frequencies given with it was left out
+  /// without a word, and is now a usage failure that names the option.
+  func testFollowedPeaksRefuseALevelAndARange() {
+    func run(_ words: String...) -> Int32 { CommandLineTool.run(["tinysa-screen"] + words + ["--dry-run"]) }
+    XCTAssertEqual(run("peaks", "--follow", "--above", "-60"), 2)
+    XCTAssertEqual(run("peaks", "--follow", "--events", "--above", "-60"), 2)
+    XCTAssertEqual(run("peaks", "--follow", "--start", "902M", "--stop", "915M"), 2)
+    XCTAssertEqual(run("peaks", "--follow"), 0)
+    XCTAssertEqual(run("peaks", "--follow", "--events", "--seconds", "30"), 0)
+    XCTAssertEqual(run("peaks", "--above", "-60"), 0, "over seconds, a level is taken")
+    XCTAssertEqual(run("peaks", "--above", "-60", "--start", "902M", "--stop", "915M"), 0)
+    XCTAssertEqual(run("peaks", "--until-above", "-50", "--start", "902M", "--stop", "915M"), 0)
+    let refused = printed(["peaks", "--follow", "--above", "-60", "--dry-run", "--json"])
+    XCTAssertTrue(refused.text.contains("--above") && refused.text.contains(#""code":"usage""#), refused.text)
+  }
+
   /// The open app's version for the other-copy warning: from the reply when it says it (a hello, status), else asked:
   /// `version`, then `status` for an app before 1.6.0 (which has no `version` request, and says no build).
   func testTheOpenAppsVersionIsFoundOlderAppsToo() {

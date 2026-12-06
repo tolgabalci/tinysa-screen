@@ -253,6 +253,17 @@ enum CommandLineTool {
     if command == "peaks" {
       if above != nil, untilAbove != nil { return fail("--above or --until-above, not both") }
       if untilAbove != nil, request.follow == true { return fail("--until-above follows the peaks itself, so it doesn't take --follow") }
+      // Followed peaks come as they change, every one: a level or a range would be left out without a word.
+      if request.follow == true, above != nil {
+        return fail(
+          "--follow shows every peak as it changes, so it doesn't take --above. To wait for a peak at or above a "
+            + "level, use --until-above L.")
+      }
+      if request.follow == true, range != nil {
+        return fail(
+          "--follow shows every peak as it changes, so it doesn't take --start and --stop. To wait for a peak between "
+            + "two frequencies, use --until-above L --start F --stop F.")
+      }
       if timeout != nil, untilAbove == nil { return fail("--timeout goes with --until-above") }
     }
     // Where it's saved: --output, or the Save-to folder with a name of the moment; -o -, the standard output.
