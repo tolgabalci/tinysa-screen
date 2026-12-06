@@ -14,6 +14,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   shows it, sends it nothing but your clicks, and draws no peaks over it. Click the picture to close the Version
   screen, as a touch on the tinySA does. The Band menu, Reset and the Trace menus wait until the graph is back, as
   they do while a keypad is open.
+- tinySA Screen quits while its question about the recommended setup is open, and answers it Not Now. Since 1.6.0,
+  while that question was up, ⌘Q, a quit from another app or from macOS (logging out, a Homebrew upgrade) and `kill`
+  did nothing, as macOS doesn't quit an app past an open sheet. The app had to be force quit.
+- The question about quitting while programs use the tinySA goes, and tinySA Screen quits, once they've all gone. It
+  stayed up after the program it named had ended.
 - Opened onto the tinySA's Version screen, or onto a keypad, tinySA Screen makes Trace 1 live and asks about the
   recommended setup once the graph is back. It asked the tinySA for its setup at once, which that screen doesn't
   answer, and after 30 seconds gave up on both until the tinySA was found again.

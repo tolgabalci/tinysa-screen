@@ -63,7 +63,7 @@ passes them on.
 | File › Stop & Save Recording | ⌥⌘R | Stops and saves the GIF as it is, without the editor |
 | File › Stop & Copy Recording | ⌥⌘C | Stops and copies the GIF as it is, without the editor, to paste into a chat or an email |
 | File › Open Last Recording | ⌘O | The latest GIF, to watch (**Last recording** in the title bar) |
-| File › Close | ⌘W | Closes the window and quits tinySA Screen. While programs use the tinySA, it asks first |
+| File › Close | ⌘W | Closes the window and quits tinySA Screen. While programs use the tinySA, it asks first, and quits once they've all gone |
 | Edit › Copy Screenshot | ⌘C | The screenshot, to paste anywhere, with the same sound and flash |
 | View › Actual Size, Double Size, Triple Size | ⌘1, ⌘2, ⌘3 | The window at one, two or three of the Mac's points per analyzer pixel |
 | View › Send Clicks to the tinySA | ⌘K | Clicks become taps on the tinySA (on by default) |
@@ -360,7 +360,7 @@ The first time the tinySA is found each launch, tinySA Screen compares it with t
 lists them and asks whether to set them up. **Don't ask again** stops the question (Settings › Recommended Setup ›
 Check setup at launch turns it back on). A tinySA at its defaults shows marker 1. While the question is open Peak hold
 stays chosen, **Set Up** turns the markers off and Peak hold carries on, and after **Not Now** the markers switch Peaks
-to tinySA Markers, as markers turned on at the tinySA do.
+to tinySA Markers, as markers turned on at the tinySA do. Quitting while the question is open answers it Not Now.
 
 What tinySA Screen tells from the tinySA:
 

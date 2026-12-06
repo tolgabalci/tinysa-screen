@@ -101,7 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var peakSettings: (TimeInterval?, Int)?
   private var keptSeconds = -1
 
-  private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "window")
+  static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "window")
 
   /// The window seen or covered, the app shown or not, active or not, the display asleep or not, the screen locked or
   /// not: in the Mac's log.
@@ -513,7 +513,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Closing the window quits the app: while programs use the tinySA through it, asked first.
   func windowShouldClose(_ sender: NSWindow) -> Bool {
     guard sender === window, !quitAgreed, let question = quitQuestion() else { return true }
+    quitQuestions.showing(question, .quit, on: window)
     question.beginSheetModal(for: window) { [weak self] response in
+      self?.quitQuestions.answered(question)
       guard let self, response == .alertFirstButtonReturn else { return }
       self.quitAgreed = true
       self.window.close()
@@ -551,6 +553,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The question shown now, for a check of it.
   private var shownQuestion: NSAlert?
 
+  /// The window's questions that a quit settles: the check at launch's answered Not Now as the quit is asked, the quit
+  /// question answered Quit once no program is left.
+  let quitQuestions = QuitQuestions()
+
   /// What to ask before quitting while programs use the tinySA through the app: nil when none does.
   private func quitQuestion() -> NSAlert? {
     let using = automation?.sessions.all ?? []
@@ -574,9 +580,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// A recording in progress is stopped and saved (and the GIF the editor shows saved), and GIFs being made are
   /// written, before the app quits (at most 15 seconds). While programs use the tinySA through it, asked first.
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    let programs = automation?.sessions.all.count ?? 0
+    let sheet = window.attachedSheet == nil ? "no sheet" : "a sheet open"
+    Self.log.notice("quit asked: \(programs, privacy: .public) programs' sessions, \(sheet, privacy: .public)")
     if !quitAgreed, let question = quitQuestion(), window.isVisible {
+      quitQuestions.showing(question, .quit, on: window)
       question.beginSheetModal(for: window) { [weak self] response in
         guard let self else { return }
+        self.quitQuestions.answered(question)
         guard response == .alertFirstButtonReturn else {
           NSApp.reply(toApplicationShouldTerminate: false)
           return
@@ -609,6 +620,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   func applicationWillTerminate(_ notification: Notification) {
+    Self.log.notice("quitting")
     control?.stop()
     // Each program's session told (session.closed, "app-quit") and ended by its connection: its recordings saved, its
     // end commands sent, as its own end would (20 s at most, for long GIFs); then any recording left.
@@ -905,15 +917,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     automation.sessions.onChange = { [weak self] in
       // At once from the window's own menus (Keep, Take Back); from a program's thread, on the main one soon.
       if Thread.isMainThread {
-        MainActor.assumeIsolated {
-          self?.updateSubtitle()
-          self?.sessionsChangedForSetup()
-        }
+        MainActor.assumeIsolated { self?.sessionsChanged() }
       } else {
-        DispatchQueue.main.async {
-          self?.updateSubtitle()
-          self?.sessionsChangedForSetup()
-        }
+        DispatchQueue.main.async { self?.sessionsChanged() }
       }
     }
     // The window's own keeper of the analyzer's set-up, which programs' work sets up too; and what they put right
@@ -2308,6 +2314,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
   }
 
+  /// Programs' sessions changed: the subtitle, the set-up, and the quit question once none is left.
+  private func sessionsChanged() {
+    updateSubtitle()
+    sessionsChangedForSetup()
+    // The quit question asks about programs using the tinySA: with none left, the quit it held goes on.
+    if automation?.sessions.all.isEmpty ?? true, quitQuestions.noProgramLeft() {
+      Self.log.notice("the quit question answered Quit: no program uses the tinySA any more")
+    }
+  }
+
   /// Programs' sessions changed: a read put off while they worked is made once they've all ended.
   private func sessionsChangedForSetup() {
     traces.refresh()
@@ -2626,8 +2642,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     alert.addButton(withTitle: "Not Now")
     alert.showsSuppressionButton = true
     alert.suppressionButton?.title = "Don't ask again"
+    Self.log.notice("the check at launch asks: \(differences.map(\.now).joined(separator: "; "), privacy: .public)")
+    quitQuestions.showing(alert, .launchCheck, on: window)
     alert.beginSheetModal(for: window) { [weak self] response in
       guard let self else { return }
+      self.quitQuestions.answered(alert)
+      let answer = response == .alertFirstButtonReturn ? "Set Up" : "Not Now"
+      Self.log.notice("the check at launch answered: \(answer, privacy: .public)")
       if alert.suppressionButton?.state == .on { Preferences.checkSetupAtLaunch = false }
       // Set Up: the markers it turns off show until it's done, so the check stays open until then.
       let started = response == .alertFirstButtonReturn && self.setUp(Preferences.setupItems, by: .launch)

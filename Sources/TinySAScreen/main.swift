@@ -143,19 +143,29 @@ if CommandLineTool.isAsked(CommandLine.arguments) {
 #endif
 
 MainActor.assumeIsolated {
-  let app = NSApplication.shared
+  // The first to ask for the app, so it's a TinySAApplication: a quit settles the window's questions first.
+  let app = TinySAApplication.shared
   let delegate = AppDelegate()
   app.delegate = delegate
+  (app as? TinySAApplication)?.beforeQuitting = { [weak delegate] in
+    if delegate?.quitQuestions.answerBeforeQuitting() == true {
+      AppDelegate.log.notice("the check at launch's question answered Not Now, for a quit")
+    }
+  }
   // Drawing the README's pictures, the app shows nothing: no window, no icon in the Dock.
   app.setActivationPolicy(AppDelegate.neverShown ? .prohibited : .regular)
   app.mainMenu = makeMenuBar()
 
   // Quit as from the menu on `kill` or Control-C too, so the analyzer's live screen is turned off: left on, it would go
-  // on sending to no one, and the next program to open the analyzer would find its console full of it.
+  // on sending to no one, and the next program to open the analyzer would find its console full of it. Asked from the
+  // run loop, as the menu's Quit is, not from this main-queue block: while the quit waits for the quit question's
+  // answer, AppKit would hold the main queue, and with it the news that the last program has gone.
   let quitSignals = [SIGTERM, SIGINT, SIGHUP].map { number -> DispatchSourceSignal in
     signal(number, SIG_IGN)
     let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
-    source.setEventHandler { NSApp.terminate(nil) }
+    source.setEventHandler {
+      NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0, inModes: [.common])
+    }
     source.resume()
     return source
   }
