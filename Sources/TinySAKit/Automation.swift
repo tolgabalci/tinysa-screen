@@ -1975,6 +1975,9 @@ public final class Automation: @unchecked Sendable {
     guard var clip = ended else { return .failure("Nothing was recorded. No picture came from the tinySA.", code: .unavailable) }
     clip.notes = recording.notes
     var notes = notes
+    // The picture stopping and coming back meanwhile: a `record` request notes it as it goes (its `notes`), the
+    // recordings begun with record-start here, from what the session kept.
+    if recording.request.command != "record" { notes += session.pictureNotes(from: clip.start, to: clip.end) }
     if let ending = clip.ending { notes.append(ending) }
     let letGo = session.framesLetGo(from: clip.start, to: clip.end)
     if letGo > 0 { notes.append("The Mac fell behind and dropped \(letGo) pictures. The GIF skips them.") }
@@ -2151,6 +2154,9 @@ public final class Automation: @unchecked Sendable {
       if !held.notes.isEmpty { reply.notes = held.notes }
     }
     if reply.ok {
+      // The picture stopping and coming back over the seconds it saves, as a recording's notes say it.
+      let stops = session.pictureNotes(from: clip.start, to: clip.end)
+      if !stops.isEmpty { reply.notes = (reply.notes ?? []) + stops }
       if let seconds = request.seconds, seconds > clip.duration + 0.5 {
         reply.notes = (reply.notes ?? []) + ["Only \(Int(clip.duration)) seconds were kept."]
       }

@@ -242,10 +242,9 @@ the whole protocol. From the command line:
 A recording or screenshot starts only from a live picture. When the picture isn't coming (no tinySA on USB, another
 program has it, a feeding program has gone quiet), the command waits up to 15 seconds for it, then fails with the reason
 the window would show. It never records an old picture as if it were live. If the picture stops while recording, the
-GIF holds the last screen. For `record` with `--start` and `--stop`, and for a program's `record` request, the reply's
-`notes` say when the picture stopped and came back. `record` on the span as it is, `record-start` and `capture` don't
-note it. A recording running as the screen's size changes (another analyzer) ends there, its frames kept, and its
-notes say so.
+GIF holds the last screen, and the reply's `notes` say when the picture stopped, why, and when it came back. That goes
+for `record`, for a recording begun with `record-start`, and for the seconds `capture` saves. A recording running as
+the screen's size changes (another analyzer) ends there, its frames kept, and its notes say so.
 
 ## Waiting, failing, and trying again
 
@@ -314,7 +313,7 @@ With `--json`, one line of JSON, the same as the control socket's reply:
 | `playing`, `speed` | How long it plays, at what speed. |
 | `frames`, `images` | Frames of the screen in the GIF (one a picture), and images in the file (frames, and the time ticking on). |
 | `source` | Where the picture came from: the analyzer and its firmware, or the feeding program. |
-| `notes` | What a viewer should know: the span it swept, where it stopped, and for a `record` request the picture stopping and coming back, with times. |
+| `notes` | What a viewer should know: the span it swept, where it stopped, and the picture stopping and coming back, with times. |
 | `setUp` | What was set up first, as recommended ("Trace 2: Max Decay", "Waterfall: Small"): given when something was. |
 | `peaks`, `from`, `clears`, `holdSeconds`, `resolution`, `unread` | The peaks it held, and how ([Peaks](#peaks)). |
 | `framesLetGo` | Pictures a recording or `capture` let go over its seconds, the Mac far behind (40 waiting to be stored): its GIF skips them. 0 when none. |

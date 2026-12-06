@@ -242,6 +242,13 @@ public final class Session {
     lock.locked { currentStatus } ?? Status(source: "", note: "Starting…", controllable: false)
   }
 
+  /// What a recording or a capture from `start` to `end` says of the picture: each time it stopped, in the window's
+  /// words, and each time it came back (`PictureLog`).
+  public func pictureNotes(from start: Date, to end: Date) -> [String] {
+    lock.locked { pictureLog }.notes(from: start, to: end)
+  }
+  private var pictureLog = PictureLog()
+
   // MARK: The main thread's side
 
   public func start() {
@@ -2930,7 +2937,10 @@ public final class Session {
   private func publish(_ status: Status) {
     guard status != lastStatus else { return }
     lastStatus = status
-    lock.locked { currentStatus = status }
+    lock.locked {
+      currentStatus = status
+      pictureLog.add(status.note)
+    }
     guard delegate != nil else { return }
     DispatchQueue.main.async { [weak self] in
       guard let self else { return }
