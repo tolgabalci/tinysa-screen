@@ -222,6 +222,39 @@ final class CommandLineTests: XCTestCase {
       CommandLineTool.withoutRefusedFilter(ControlRequest(command: "sweep", start: 1, stop: 2), refused: refusal))
   }
 
+  /// A record on the span as it is names its recording itself, to stop it by ("record"). That id is the command
+  /// line's own, so the record's reply leaves it out, as a `record` request's reply has none.
+  func testARecordsReplyLeavesOutTheIdTheCommandLineMadeUp() {
+    var begun = ControlReply(ok: true)
+    begun.id = "record"
+    var stopped = ControlReply(ok: true)
+    stopped.id = "record"
+    stopped.file = "/tmp/band.gif"
+    let reply = CommandLineTool.recorded(begun: begun, stopped: stopped)
+    XCTAssertNil(reply.id)
+    XCTAssertFalse(reply.line().contains(#""id""#), reply.line())
+    XCTAssertEqual(reply.file, "/tmp/band.gif")
+  }
+
+  /// peaks with a picture says in words where the PNG went, as a screenshot does, with its size when the app gives it.
+  func testThePeaksTextSaysWhereThePictureWent() {
+    var reply = ControlReply(ok: true)
+    reply.seconds = 10
+    reply.peaks = [PeakReading(frequency: 903_795_100, level: -7.6)]
+    reply.from = "screen"
+    reply.resolution = Resolution(hertz: 57_906, decibels: 0.42)
+    XCTAssertFalse(CommandLineTool.describe(reply, command: "peaks").contains("Saved"), "no picture asked for")
+    reply.file = "/tmp/peaks.png"
+    reply.width = 480
+    reply.height = 320
+    let words = CommandLineTool.describe(reply, command: "peaks")
+    XCTAssertTrue(words.contains("Saved /tmp/peaks.png: 480 × 320"), words)
+    reply.width = nil
+    reply.height = nil
+    let older = CommandLineTool.describe(reply, command: "peaks")
+    XCTAssertTrue(older.contains("Saved /tmp/peaks.png") && !older.contains("×"), older)
+  }
+
   /// A session's first line is its hello, or a reply saying why there's none. A signal that comes before it (while
   /// the set-up is read, or the hold waited for) gets such a reply as the session's only line, never session.closed.
   func testASignalBeforeTheHelloIsntASessionClosing() {

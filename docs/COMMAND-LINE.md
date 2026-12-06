@@ -135,7 +135,7 @@ focus), and through it the text recognition is ready.
 | `--above L` | Only the peaks at or above L dBm. Is the band quiet? `peaks -s 10 --above -70 --json`, and no peaks. Not with `--follow`, which refuses it. |
 | `--until-above L [--timeout S]` | Follows the peaks until one is at or above L dBm: that one, and exit 0. None within S seconds (60): exit 3, `[timeout]`. |
 | `--start F --stop F` | Only the peaks from F to F, alone or with `--above` or `--until-above` (the span stays as it is). Not with `--follow`, which refuses them. |
-| `-o FILE.png [--scale 2]` | Also saves a PNG of the screen with the peaks labelled, held over the same seconds, at the screen's own size or twice it. Not with `--follow` or `--until-above`. It labels the peaks the reply lists: with `--above`, or `--start` and `--stop`, only those. |
+| `-o FILE.png [--scale 2]` | Also saves a PNG of the screen with the peaks labelled, held over the same seconds, at the screen's own size or twice it. Not with `--follow` or `--until-above`. It labels the peaks the reply lists: with `--above`, or `--start` and `--stop`, only those. The result says where it was saved, and its size (`file`, `width`, `height`, `bytes`). |
 | `--follow [--events]` | The peaks as they change, a line each time, until Control-C (or `--seconds`). With `--events`: a line each time a peak appears, rises or leaves. Until the screen's labels are first read, its lines say so (or that they can't be read), without peaks. It shows every peak, so `--above`, `--start` and `--stop` with it are usage errors: `--until-above` waits for a peak at a level or in a range. |
 
 **How a held peak is judged.** A recording's reply lists every peak it held, each with:

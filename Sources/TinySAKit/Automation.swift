@@ -2534,6 +2534,9 @@ public final class Automation: @unchecked Sendable {
       return reply
     }
     reply.file = picture.path
+    reply.bytes = png.count
+    reply.width = still.width
+    reply.height = still.height
     return reply
   }
 

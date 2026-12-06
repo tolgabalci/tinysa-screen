@@ -747,10 +747,12 @@ enum CommandLineTool {
   }
 
   /// A `record`'s reply, from its record-start's and its record-stop's: the stop says what was recorded, and the
-  /// start what the tinySA was set up as first (`setUp`).
+  /// start what the tinySA was set up as first (`setUp`). The recording's id is left out: the command line made it
+  /// up to stop the recording by, and a `record` has none.
   static func recorded(begun: ControlReply, stopped: ControlReply) -> ControlReply {
     var reply = stopped
     if reply.setUp == nil { reply.setUp = begun.setUp }
+    reply.id = nil
     return reply
   }
 
@@ -1390,6 +1392,12 @@ enum CommandLineTool {
           reply.from == "data"
             ? "Resolution: \(Frequency.format(resolution.hertz)) a point and \(resolution.decibels) dB, from the measured levels."
             : "Resolution: \(Frequency.format(resolution.hertz)) and \(resolution.decibels) dB per pixel, read from the screen.")
+      }
+      // Its picture (-o FILE.png), said as a screenshot's is. An app before 1.6.5 gives no size.
+      if let file = reply.file {
+        var saved = "Saved \(file)"
+        if let width = reply.width, let height = reply.height { saved += ": \(width) × \(height)" }
+        lines.append(saved)
       }
     case "sweep":
       if let now = reply.sweep {
