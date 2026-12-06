@@ -576,6 +576,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         timer.invalidate()
         NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
       }
+      // The window's sheet answered as the person would, once `folder`/answer names the button: "first" or "second".
+      every(0.2) { [weak self] timer in
+        let file = folder.appendingPathComponent("answer")
+        guard let self, let which = try? String(contentsOf: file, encoding: .utf8) else { return }
+        try? FileManager.default.removeItem(at: file)
+        guard let sheet = self.window.attachedSheet else { return }
+        let first = which.trimmingCharacters(in: .whitespacesAndNewlines) == "first"
+        self.window.endSheet(sheet, returnCode: first ? .alertFirstButtonReturn : .alertSecondButtonReturn)
+      }
     }
   #endif
 
@@ -606,6 +615,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     return alert
   }
 
+  /// The quit question answered Cancel: what waited for the quit goes on. The check at launch's Not Now, given by the
+  /// quit, now counts the tinySA's markers, as the person's own Not Now does.
+  private func quitCancelled() {
+    guard launchCheckHeldForQuit else { return }
+    launchCheckHeldForQuit = false
+    launchCheckOpen = false
+    Self.log.notice("the quit cancelled: the check at launch's Not Now stands, the tinySA's markers count")
+  }
+
   /// A recording in progress is stopped and saved (and the GIF the editor shows saved), and GIFs being made are
   /// written, before the app quits (at most 15 seconds). While programs use the tinySA through it, asked first.
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -619,6 +637,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         self.quitQuestions.answered(question)
         guard response == .alertFirstButtonReturn else {
           NSApp.reply(toApplicationShouldTerminate: false)
+          self.quitCancelled()
           return
         }
         self.quitAgreed = true
@@ -2068,6 +2087,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The check at launch is under way, from the analyzer found to its question answered (or none to ask): markers on
   /// the screen aren't counted meanwhile, so Peak hold stays chosen while the question is open.
   private var launchCheckOpen = false
+  /// The check at launch answered Not Now by a quit: the markers go on waiting while the quit does (a quit question
+  /// open while programs use the tinySA), and count once that's cancelled, as after the person's own Not Now.
+  private var launchCheckHeldForQuit = false
   /// The measurement whose markers show (MEASURE on at the analyzer), while they do: not the person's own markers, so
   /// the Peaks menu stays as it is. Nil while none is known.
   private var markersMeasurement: String?
@@ -2678,12 +2700,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     alert.beginSheetModal(for: window) { [weak self] response in
       guard let self else { return }
       self.quitQuestions.answered(alert)
+      let forQuit = self.quitQuestions.answeredForQuit(alert)
       let answer = response == .alertFirstButtonReturn ? "Set Up" : "Not Now"
-      Self.log.notice("the check at launch answered: \(answer, privacy: .public)")
+      let by = forQuit ? ", for a quit: the tinySA's markers wait while it quits" : ""
+      Self.log.notice("the check at launch answered: \(answer, privacy: .public)\(by, privacy: .public)")
       if alert.suppressionButton?.state == .on { Preferences.checkSetupAtLaunch = false }
       // Set Up: the markers it turns off show until it's done, so the check stays open until then.
       let started = response == .alertFirstButtonReturn && self.setUp(Preferences.setupItems, by: .launch)
-      if !started { self.launchCheckOpen = false }
+      if !started, forQuit {
+        self.launchCheckHeldForQuit = true  // the markers wait while the quit does
+      } else if !started {
+        self.launchCheckOpen = false
+      }
     }
   }
 

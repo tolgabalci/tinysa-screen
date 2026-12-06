@@ -54,6 +54,8 @@ final class QuitQuestionsTests: XCTestCase {
     XCTAssertNil(answer)
     XCTAssertEqual(questions.answerBeforeQuitting(), ["the check at launch's question: Not Now"])
     XCTAssertEqual(answer, .alertSecondButtonReturn, "Not Now")
+    XCTAssertTrue(questions.answeredForQuit(alert), "a quit's Not Now: the markers wait while it quits")
+    XCTAssertFalse(questions.answeredForQuit(alert), "once")
     XCTAssertNil(window.attachedSheet, "nothing left for AppKit to stop the quit at")
     XCTAssertEqual(questions.answerBeforeQuitting(), [], "once")
     XCTAssertFalse(alert.window.isVisible, "never on the screen")
@@ -82,6 +84,7 @@ final class QuitQuestionsTests: XCTestCase {
     let launch = ask("Set Up", "Not Now", on: window, .launchCheck, of: questions) { answer = $0 }
     window.endSheet(launch.window, returnCode: .alertFirstButtonReturn)  // Set Up, by the person
     XCTAssertEqual(answer, .alertFirstButtonReturn)
+    XCTAssertFalse(questions.answeredForQuit(launch), "the person's answer")
     XCTAssertEqual(questions.answerBeforeQuitting(otherSheetsOn: [window]), [])
     XCTAssertFalse(questions.noProgramLeft())
     XCTAssertEqual(answer, .alertFirstButtonReturn, "as the person answered it")

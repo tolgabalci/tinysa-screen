@@ -27,6 +27,8 @@ final class QuitQuestions {
   }
 
   private var shown: [(kind: Kind, alert: NSAlert, window: SheetHost)] = []
+  /// The questions a quit answered, until their own handlers ask (`answeredForQuit`).
+  private var forQuit: Set<ObjectIdentifier> = []
 
   /// `alert` about to be shown as a sheet on `window`.
   func showing(_ alert: NSAlert, _ kind: Kind, on window: SheetHost) {
@@ -44,6 +46,7 @@ final class QuitQuestions {
   func answerBeforeQuitting(otherSheetsOn windows: [SheetHost] = []) -> [String] {
     var said: [String] = []
     for open in shown where open.kind != .quit {
+      if open.window.attachedSheet === open.alert.window { forQuit.insert(ObjectIdentifier(open.alert)) }
       switch open.kind {
       case .launchCheck:
         if end(open, with: .alertSecondButtonReturn) { said.append("the check at launch's question: Not Now") }
@@ -65,6 +68,13 @@ final class QuitQuestions {
       said.append("a sheet (\(sheet.title.isEmpty ? String(describing: type(of: sheet)) : sheet.title)): cancelled")
     }
     return said
+  }
+
+  /// Whether a quit answered `alert`, not the person (once: its handler asks). A quit that's then cancelled leaves
+  /// the answer as given, but what it means may wait for the quit: the check at launch's Not Now, given by a quit,
+  /// doesn't count the tinySA's markers as the person's choice unless the quit is cancelled.
+  func answeredForQuit(_ alert: NSAlert) -> Bool {
+    forQuit.remove(ObjectIdentifier(alert)) != nil
   }
 
   /// No program uses the tinySA any more: the quit question answered Quit, as nothing's left that it asks about.
