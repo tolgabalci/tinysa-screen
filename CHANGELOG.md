@@ -78,8 +78,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   answers.
 - `--read-only` no longer says the analyzer won't change. Its tools still apply the Recommended Setup first unless
   `reset` is false.
-- The server answers `resources/templates/list` with an empty list. Clients that see resources ask for it, and one
-  logged an error without it.
+- The server answers `resources/templates/list` with an empty list. Codex asks for it, and logged an error without it.
 - Arguments that take a whole number refuse a fraction: `sweeps: 1.5` read one sweep, and `count: 1.5` was taken.
 
 ### Documentation

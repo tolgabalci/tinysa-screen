@@ -116,7 +116,7 @@ never reads half of one.
 | --- | --- |
 | `state` | `holding`: you have the analyzer, and pictures come while someone watches. `lent`: you lent it to `program` for a while. `waiting`: you're waiting for the analyzer (switched off or unplugged). `stopped`: you're done (write it as you exit). |
 | `pid` | Your process ID. tinySA Screen uses your pictures only while this process runs, so a crash can't leave the window showing an old picture as if live. |
-| `name` | Your program's name, for the window's notes ("No new picture from Band Monitor since …") and `tinysa-screen status` ("Pictures from Band Monitor"). |
+| `name` | Your program's name, for the window's notes ("No new picture from Band Monitor since …") and `tinysa-screen status` ("Pictures fed by Band Monitor."). |
 | `program` | Who has the analyzer, when `state` is `lent`. |
 | `since` | When the state began (seconds since 1970); optional. |
 | `taps` | `true` when you pass the window's clicks on to the analyzer as taps ([below](#clicks-as-taps)); optional. |

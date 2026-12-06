@@ -7,8 +7,8 @@ other programs to share the analyzer. Changes that keep it that way are the easi
 
 [Open an issue](https://github.com/tolgabalci/tinysa-screen/issues/new/choose) with:
 
-- your tinySA model and firmware (`tinysa-screen status` names both, or `version` on the console), and tinySA
-  Screen's version (the window's title),
+- your tinySA model and firmware (`tinysa-screen status` names both while the app shows the tinySA, or `version` on the
+  console), and tinySA Screen's version (the window's title),
 - your macOS version and Mac (Apple silicon or Intel),
 - what you did, what you expected, and what happened; a screenshot (⌘S) helps.
 

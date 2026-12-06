@@ -4,7 +4,7 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: Thanks for the report. `tinysa-screen status` names your tinySA's model and firmware.
+      value: Thanks for the report. With tinySA Screen open and showing your tinySA, `tinysa-screen status` names its model and firmware.
   - type: input
     id: model
     attributes:

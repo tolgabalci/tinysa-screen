@@ -25,8 +25,9 @@ claude mcp add tinysa-screen -s user -- tinysa-screen mcp
 tinysa-screen mcp --print-config
 ```
 
-That prints the entry as JSON, with the full path and any options given after `mcp`. Add it under `mcpServers` in
-`~/Library/Application Support/Claude/claude_desktop_config.json`, then quit and reopen Claude Desktop.
+That prints the setting as JSON, with the full path and any options given after `mcp`. Copy its `tinysa-screen` entry
+into the `mcpServers` list in `~/Library/Application Support/Claude/claude_desktop_config.json`, then quit and reopen
+Claude Desktop. If that file doesn't exist yet, the printed JSON is the whole file.
 
 ### Codex
 

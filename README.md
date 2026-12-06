@@ -234,8 +234,9 @@ This prints the entry above with the full path to `tinysa-screen` and your optio
 tinysa-screen mcp --print-config
 ```
 
-Add it under `mcpServers` in `~/Library/Application Support/Claude/claude_desktop_config.json`, then quit and reopen
-Claude Desktop.
+Copy its `tinysa-screen` entry into the `mcpServers` list in
+`~/Library/Application Support/Claude/claude_desktop_config.json`, then quit and reopen Claude Desktop. If that file
+doesn't exist yet, the printed JSON is the whole file.
 
 </details>
 

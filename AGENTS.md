@@ -91,8 +91,9 @@ version string (after `-g`). The repository's default branch is far older than t
 - With attenuation on AUTO at 0 dB, `attenuate 0` does nothing. `attenuate 1` and then `attenuate 0` sets 0 dB by hand.
   A reset or a change of mode turns AUTO on again. The panel's Atten value is green when set by hand, white on AUTO at
   0 dB and red on AUTO above it.
-- On AUTO, the reference level goes up a division when a peak comes within 5 dB of the top and back down when the peak
-  is 15 dB under it, with no hold. The app's Ref level hold (Settings › Recommended Setup) keeps the raised level.
+- On AUTO, the reference level goes up a division when a peak comes within half a division of the top and back down when
+  the peaks are a division and a half under it (5 and 15 dB at 10 dB a division), with no hold. The app's Ref level hold
+  (Settings › Recommended Setup) keeps the raised level.
 
 ## Reading the screen's text
 
@@ -115,10 +116,10 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   tooltips and messages sentence case. Explanations go in tooltips or the README, never in a note under a control.
   Messages say what happened, then what to do. Avoid colons joining two clauses, semicolons, em dashes,
   personification and asides in parentheses.
-- **Peaks.** Peaks that read the same (second, MHz and dBm) get one label, timed from when the signal began
-  (`PeakHold.together`). A label goes right above its peak, or else higher with an arrow, shifted, beside or below.
-  Arrows start at the middle of a side and never cross or run behind a label, and labels stay put unless they must move
-  (`PeakLabels`). Test a placement change by replaying real recordings, and require zero faults.
+- **Peaks.** Peaks that read the same MHz and dBm, as the screen shows them, get one label, timed from when the signal
+  began (`PeakHold.together`). A label goes right above its peak, or else higher with an arrow, shifted, beside or
+  below. Arrows start at the middle of a side and never cross or run behind a label, and labels stay put unless they
+  must move (`PeakLabels`). Test a placement change by replaying real recordings, and require zero faults.
 - **Traces.** Trace 1 belongs to tinySA Screen, whose peak hold reads it. Trace 2 is recommended in Max Decay, and
   Traces 3 and 4 are the user's. Reset and Settings › Recommended Setup set these, and the check at launch offers to.
 - **Adaptive over fixed.** When one of the analyzer's AUTO features misbehaves, keep it automatic and calm it with a
@@ -128,8 +129,8 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
 - **App Nap.** The session holds an activity with `.latencyCritical` while the port is open. Without it, macOS slows
   every thread 30 seconds after launch while the window can't be seen, as with the display asleep. Test throughput
   that way.
-- **Nothing hidden covers the picture.** Up to 1.6.3 the hidden peak list took the clicks along the window's right
-  edge. The picture's cursor area stops 4 points short of the window's edges, out of the resize band.
+- **Nothing hidden covers the picture.** Up to 1.6.3 the hidden peak list took the clicks along the window's right edge.
+  The picture's cursor area stops 4 points short of the window's left, right and bottom edges, out of the resize band.
 
 ## Diagnosing
 

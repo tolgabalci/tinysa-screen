@@ -260,8 +260,8 @@ What's in a GIF:
 5 minutes unless you change it), how far before Record a GIF starts, and how long a recording runs at most after
 Record (1 to 10 minutes; 5 unless you change it), so a GIF can be up to 20 minutes long.
 
-**Settings › GIFs** has the strip's labels, Speed, Resolution, Loop and Pause at the end. Stop & Save and Stop & Copy
-use them, and the editor starts with them.
+**Settings › GIFs** has the strip's labels (Date, Time, Elapsed and total time, Progress bar, Speed), Resolution, Loop
+and Pause at the end. Stop & Save and Stop & Copy use them, and the editor starts with them.
 
 ### Where files go
 
@@ -430,9 +430,9 @@ The chart covers what your analyzer reaches, by its model: a tinySA Ultra+ goes 
 ![Custom Span: the chart from 800 MHz to 1 GHz, the span 902–928 MHz between yellow handles, and the 915 MHz ISM band pointed at, with what uses it](images/custom-span.png)
 
 **Edit Band List** is the Band menu laid out to change: rename a band, type its frequencies or pick them on the chart,
-add bands and separators between groups (**Add Band**, **Add Separator**), drag them into order or move them with ↑
-and ↓, remove them (**Remove**, or Delete), or go back to the built-in bands (**Reset to Built-in Bands…**). A band
-just added has its name selected, ready to type over. **Band › Save Current Span as a Band…** asks for a name, then
+add bands and separators between groups (**Add Band**, **Add Separator**), drag them into order or move them with the ↑
+and ↓ buttons, remove them (**Remove**, or Delete), or go back to the built-in bands (**Reset to Built-in Bands…**). A
+band just added has its name selected, ready to type over. **Band › Save Current Span as a Band…** asks for a name, then
 puts the span the analyzer sweeps now at the top of the list.
 
 ![Edit Band List: the built-in bands in four groups, each with its start and stop, the 915 MHz band selected](images/band-list.png)
