@@ -122,6 +122,27 @@ final class CommandLineTests: XCTestCase {
     XCTAssertFalse(words.contains("Saved"), words)
   }
 
+  /// A record on the span as it is goes as record-start and record-stop. What the tinySA was set up as first is in the
+  /// start's reply only, so the record's own reply takes it from there.
+  func testARecordSaysWhatWasSetUpFirst() {
+    var begun = ControlReply(ok: true)
+    begun.id = "record"
+    begun.setUp = ["Trace 2: Max Decay", "Waterfall: Small"]
+    var stopped = ControlReply(ok: true)
+    stopped.file = "/tmp/band.gif"
+    stopped.seconds = 30
+    let reply = CommandLineTool.recorded(begun: begun, stopped: stopped)
+    XCTAssertEqual(reply.setUp, ["Trace 2: Max Decay", "Waterfall: Small"])
+    XCTAssertEqual(reply.file, "/tmp/band.gif", "the rest is the stop's")
+    let words = CommandLineTool.describe(reply, command: "record")
+    XCTAssertTrue(words.contains("Set up first as recommended: Trace 2: Max Decay, Waterfall: Small."), words)
+    begun.setUp = nil
+    XCTAssertNil(CommandLineTool.recorded(begun: begun, stopped: stopped).setUp, "nothing was set up")
+    XCTAssertFalse(
+      CommandLineTool.describe(CommandLineTool.recorded(begun: begun, stopped: stopped), command: "record")
+        .contains("Set up first"))
+  }
+
   /// The open app's version for the other-copy warning: from the reply when it says it (a hello, status), else asked:
   /// `version`, then `status` for an app before 1.6.0 (which has no `version` request, and says no build).
   func testTheOpenAppsVersionIsFoundOlderAppsToo() {

@@ -683,7 +683,7 @@ enum CommandLineTool {
     }
     var stopping = ControlRequest(command: "record-stop")
     stopping.id = begun.id
-    var reply = ask(stopping)
+    var reply = recorded(begun: begun, stopped: ask(stopping))
     let elapsed = (Date().timeIntervalSince(began) * 10).rounded() / 10
     if stop.stopped, reply.ok {
       reply.notes = (reply.notes ?? [])
@@ -700,6 +700,14 @@ enum CommandLineTool {
       complain(reply)
     }
     return exitStatus(reply)
+  }
+
+  /// A `record`'s reply, from its record-start's and its record-stop's: the stop says what was recorded, and the
+  /// start what the tinySA was set up as first (`setUp`).
+  static func recorded(begun: ControlReply, stopped: ControlReply) -> ControlReply {
+    var reply = stopped
+    if reply.setUp == nil { reply.setUp = begun.setUp }
+    return reply
   }
 
   /// A console command's argument on its own (a number, on, off, auto): not a command.
