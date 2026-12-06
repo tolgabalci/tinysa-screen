@@ -56,13 +56,18 @@ struct ClickGate: Equatable {
     return late
   }
 
+  /// Said as Send Clicks to the tinySA is turned on or off: from its menu item, its shortcut or Settings.
+  static func turned(on: Bool, shortcut: String) -> String {
+    on ? "Send Clicks to the tinySA is on." : "Send Clicks to the tinySA is off. Press \(shortcut) to turn it on."
+  }
+
   /// Why a click on the picture can't reach the tinySA, to say in the window. Nil when a note over the picture says
   /// it already, or the click could go.
   static func untappable(clicksOn: Bool, controllable: Bool, noteShown: Bool, feeder: String?, shortcut: String) -> String? {
     guard !noteShown else { return nil }
     if !clicksOn {
       // Said only where turning clicks on would help.
-      return controllable ? "Send Clicks to the tinySA is off. Press \(shortcut) to turn it on." : nil
+      return controllable ? turned(on: false, shortcut: shortcut) : nil
     }
     guard !controllable, let feeder else { return nil }
     return "\(feeder) is using the tinySA and doesn't pass clicks on."

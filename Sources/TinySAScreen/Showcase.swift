@@ -18,8 +18,9 @@
   /// (`AppDelegate.toolbarSweep`). TINYSA_SCREEN_SHOWCASE_EDITOR_SIZES pictures the editor once at each content size
   /// it lists instead of playing it, and TINYSA_SCREEN_SHOWCASE_DRAG_TO drags its start back to that many seconds after
   /// the first frame as soon as it's ready, then plays it from there. TINYSA_SCREEN_SHOWCASE_BANDS pictures Edit Band
-  /// List (`bandsIfAsked`). The windows are drawn without ever being shown: no window comes up on the screen, nor an
-  /// icon in the Dock.
+  /// List (`bandsIfAsked`). TINYSA_SCREEN_SHOWCASE_CLICKS pictures the window's note as Send Clicks to the tinySA is
+  /// turned off and on. The windows are drawn without ever being shown: no window comes up on the screen, nor an icon
+  /// in the Dock.
   @MainActor
   enum Showcase {
     struct Frame {
@@ -210,7 +211,7 @@
       hold.window = 300
       hold.peakCount = count
       func step(_ i: Int) {
-        guard i < frames.count else { return finish() }
+        guard i < frames.count else { return environment["TINYSA_SCREEN_SHOWCASE_CLICKS"] == nil ? finish() : clicks() }
         let frame = frames[i]
         show(frame.image)
         hold.add(frame.screen, at: frame.time, labels: labels.scale(of: frame.screen))
@@ -219,6 +220,43 @@
           save(picture(of: window), pictures.appendingPathComponent(String(format: "%04d.png", i)))
           step(i + 1)
         }
+      }
+      // Send Clicks to the tinySA turned off and on each way the person can (TINYSA_SCREEN_SHOWCASE_CLICKS): its
+      // shortcut, its menu item, then Settings' switch, which writes the setting; a picture after each, `clicks-N.png`,
+      // its note over the picture. Put back as it was.
+      func clicks() {
+        let was = Preferences.controlEnabled
+        let menu = NSApp.mainMenu
+        let item = menu?.items.compactMap(\.submenu).flatMap(\.items).first {
+          $0.action == #selector(AppDelegate.toggleControl(_:))
+        }
+        let key = Shortcut.sendClicks
+        let event = NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+          windowNumber: window.windowNumber, context: nil, characters: key.key, charactersIgnoringModifiers: key.key,
+          isARepeat: false, keyCode: 40)
+        let ways: [(String, () -> Void)] = [
+          ("its shortcut", { print("handled: \(event.map { menu?.performKeyEquivalent(with: $0) == true } == true)") }),
+          (
+            "its menu item",
+            { if let item, let menu = item.menu { menu.performActionForItem(at: menu.index(of: item)) } }
+          ),
+          ("Settings", { Preferences.controlEnabled.toggle() }),
+        ]
+        func way(_ i: Int) {
+          guard i < ways.count else {
+            Preferences.controlEnabled = was
+            return finish()
+          }
+          ways[i].1()
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            let now = Preferences.controlEnabled ? "on" : "off"
+            print("clicks-\(i + 1).png: by \(ways[i].0), Send Clicks to the tinySA \(now)")
+            save(picture(of: window), pictures.appendingPathComponent("clicks-\(i + 1).png"))
+            way(i + 1)
+          }
+        }
+        way(0)
       }
       func finish() {
         print("Pictured \(frames.count) frames of the window, \(Int(window.frame.width)) × \(Int(window.frame.height))")

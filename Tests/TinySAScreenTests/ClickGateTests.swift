@@ -62,4 +62,13 @@ final class ClickGateTests: XCTestCase {
     XCTAssertNil(why(clicksOn: true, controllable: true), "nothing in the way")
     XCTAssertEqual(Shortcut.sendClicks.text, "⌘K")
   }
+
+  /// Send Clicks to the tinySA turned on or off says so over the picture, as nothing else there shows it: ⌘K changed
+  /// nothing to be seen until 1.6.5. Turned off, it says what a click on the picture then says.
+  func testTurningClicksOnOrOffSaysSo() {
+    XCTAssertEqual(ClickGate.turned(on: true, shortcut: "⌘K"), "Send Clicks to the tinySA is on.")
+    XCTAssertEqual(
+      ClickGate.turned(on: false, shortcut: "⌘K"),
+      ClickGate.untappable(clicksOn: false, controllable: true, noteShown: false, feeder: nil, shortcut: "⌘K"))
+  }
 }

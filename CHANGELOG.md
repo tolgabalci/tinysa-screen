@@ -47,6 +47,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   typed there.
 - A click on the picture while Send Clicks to the tinySA is off says so, with its shortcut. Nothing happened, and
   nothing said why.
+- Turning View › Send Clicks to the tinySA on or off (⌘K) says so over the picture, and so does the switch in
+  Settings. Nothing in the window showed the change until a click on the picture.
 - Clicks are no longer sent to the tinySA's touch calibration screen (CONFIG › TOUCH CAL). The tinySA stores a click
   sent over USB there as a calibration point, with the screen's coordinates in place of the panel's readings, and saves
   a wrong calibration after the second one. The window now says to touch the marks on the tinySA itself, and clicks go

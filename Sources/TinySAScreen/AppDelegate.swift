@@ -1177,7 +1177,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// Settings changed (here or in the Settings window): the seconds kept are what they say, clicks tap or don't.
   @objc private func preferencesChanged() {
-    view.controllable = status.controllable && Preferences.controlEnabled
+    let clicksOn = Preferences.controlEnabled
+    view.controllable = status.controllable && clicksOn
+    // Send Clicks to the tinySA turned on or off (its menu item, its shortcut, Settings): said over the picture, where
+    // nothing else shows it.
+    if let before = clicksOnBefore, before != clicksOn {
+      view.flash(ClickGate.turned(on: clicksOn, shortcut: Shortcut.sendClicks.text))
+    }
+    clicksOnBefore = clicksOn
     view.inkSeconds = TimeInterval(Preferences.inkSeconds)
     updatePeakHold()
     followMarkersSettings()
@@ -1191,6 +1198,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     updateGIFControls()
     updateReplayButton()
   }
+
+  /// Send Clicks to the tinySA as the settings last said, to tell when it's turned on or off.
+  private var clicksOnBefore: Bool?
 
   @objc func showSettings(_ sender: Any?) {
     SettingsWindow.shared.show()

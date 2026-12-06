@@ -38,10 +38,10 @@ tinySA itself: a click on the word STOP switches the line to center and span and
 picks it. Peak hold isn't drawn over a keypad or a menu that covers the graph, nor over a screen of the tinySA's with no
 graph on it (CONFIG › VERSION, say: click the picture to close that one).
 
-With **View › Send Clicks to the tinySA** off (⌘K), a click on the picture says so. Clicks are never sent to the
-tinySA's touch calibration screen (CONFIG › TOUCH CAL): the tinySA would store a click there as a calibration point and
-save a wrong calibration, so touch its marks on the tinySA itself. The window says so, and clicks go through again once
-that screen is gone.
+Turning **View › Send Clicks to the tinySA** on or off (⌘K) says so over the picture, and while it's off a click on the
+picture says so. Clicks are never sent to the tinySA's touch calibration screen (CONFIG › TOUCH CAL): the tinySA would
+store a click there as a calibration point and save a wrong calibration, so touch its marks on the tinySA itself. The
+window says so, and clicks go through again once that screen is gone.
 
 When no live picture can come, a note over the picture says why: no tinySA on USB, another program using it, or the
 analyzer lent to a program for a while. A click on a note isn't sent to the tinySA. Quit tinySA Screen before you
