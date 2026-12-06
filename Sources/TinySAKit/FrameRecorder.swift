@@ -104,18 +104,76 @@ final class SpillFile: @unchecked Sendable {
   }
 }
 
-/// The peak hold from a moment on, until the next: nil while it was off.
+/// The peak hold from a moment on, until the next: nil while it was off. Its state is in memory, or for a long
+/// recording in a file (`SpillFile`, `MomentList`), read back when it's asked for; what a recording's end asks of every
+/// moment (whether the hold was on, its period, what its labels said) stays beside it.
 public struct PeakMoment: Sendable {
   public let time: Date
-  public let state: PeakHold.State?
   /// The window held its peaks back then (a feeding program's markers still going off): the hold held on, but nothing
   /// was drawn, nor is in a GIF.
   public let hidden: Bool
+  /// The hold was on then: `state` isn't nil.
+  public let isOn: Bool
+  /// Its state's period and labels (`state?.window`, `state?.scale`), without reading the state back.
+  public let window: TimeInterval?
+  public let scale: GraphScale?
+  private let storage: Storage
+
+  private enum Storage: Sendable {
+    case off
+    indirect case memory(PeakHold.State)
+    case disk(SpillFile, offset: UInt64, count: Int)
+  }
 
   public init(time: Date, state: PeakHold.State?, hidden: Bool = false) {
     self.time = time
-    self.state = state
     self.hidden = hidden
+    isOn = state != nil
+    window = state?.window
+    scale = state?.scale
+    storage = state.map { .memory($0) } ?? .off
+  }
+
+  private init(_ moment: PeakMoment, time: Date, storage: Storage) {
+    self.time = time
+    hidden = moment.hidden
+    isOn = moment.isOn
+    window = moment.window
+    scale = moment.scale
+    self.storage = storage
+  }
+
+  /// The hold then: nil while it was off.
+  public var state: PeakHold.State? {
+    switch storage {
+    case .off: return nil
+    case .memory(let state): return state
+    case .disk(let file, let offset, let count):
+      return file.read(at: offset, count: count).flatMap(PeakHold.State.init(packed:))
+    }
+  }
+
+  /// The same moment at another time, its state where it is.
+  func at(_ time: Date) -> PeakMoment { PeakMoment(self, time: time, storage: storage) }
+
+  /// Bytes its state takes in memory: none once it's in a file, or while the hold was off.
+  var size: Int {
+    if case .memory(let state) = storage { return state.size }
+    return 0
+  }
+
+  /// Its state is in a file (`spilled`).
+  var onDisk: Bool {
+    if case .disk = storage { return true }
+    return false
+  }
+
+  /// The same moment, its state moved to `file`: itself if it can't be written there (or has none in memory).
+  func spilled(to file: SpillFile) -> PeakMoment {
+    guard case .memory(let state) = storage else { return self }
+    let packed = state.packed
+    guard let offset = file.append(packed) else { return self }
+    return PeakMoment(self, time: time, storage: .disk(file, offset: offset, count: packed.count))
   }
 }
 
@@ -209,13 +267,13 @@ public struct Clip: Sendable {
   }
 
   /// The peak hold was on at some time of it, for a GIF to draw.
-  public var hasPeaks: Bool { peaks.contains { $0.state != nil } }
+  public var hasPeaks: Bool { peaks.contains(where: \.isOn) }
 
   /// How long the recording's peak hold held each level when it ended, the last period it had: seconds, 0 for until
   /// cleared; nil when the hold was never on.
   public var lastHoldSeconds: Int? {
-    guard let state = peaks.last(where: { $0.state != nil })?.state else { return nil }
-    return state.window.map { Int($0.rounded()) } ?? 0
+    guard let last = peaks.last(where: \.isOn) else { return nil }
+    return last.window.map { Int($0.rounded()) } ?? 0
   }
 
   /// The clip with its peak hold made again from its frames, each level held `window` seconds (nil: until cleared)
@@ -224,9 +282,11 @@ public struct Clip: Sendable {
   /// pressed there; else it starts from what the recording's hold held at the clip's start, which lasts as the period
   /// lets it. Clear Peaks pressed while it recorded starts it over there too, and while the hold was off there's none.
   /// Each frame's frequencies and levels are its labels as the recording's hold had read them then (not read again); a
-  /// span it read only after a moment is known from its first frame.
+  /// span it read only after a moment is known from its first frame. With `inMemory`, only that many seconds of its
+  /// states stay in memory behind the one being made, the older ones in a file (`MomentList`): a recording of hours.
   public func peaksReplayed(
-    window: TimeInterval?, from start: Date? = nil, fresh: Bool, count: Int, passingOverMarkers: Bool = false
+    window: TimeInterval?, from start: Date? = nil, fresh: Bool, count: Int, passingOverMarkers: Bool = false,
+    inMemory: TimeInterval? = nil
   ) -> Clip {
     guard hasPeaks else { return self }
     let from = fresh ? max(start ?? self.start, self.start) : self.start
@@ -235,12 +295,12 @@ public struct Clip: Sendable {
     var stops: [(at: Date, until: Date)] = []
     var period: TimeInterval??
     for (k, moment) in peaks.enumerated() {
-      if let state = moment.state {
-        period = .some(state.window)
+      if moment.isOn {
+        period = .some(moment.window)
         continue
       }
-      let next = peaks[(k + 1)...].first { $0.state != nil }
-      if case .some(let before) = period, let after = next, let state = after.state, state.window != before,
+      let next = peaks[(k + 1)...].first(where: \.isOn)
+      if case .some(let before) = period, let after = next, after.window != before,
         after.time.timeIntervalSince(moment.time) < 3
       {
         continue
@@ -254,13 +314,14 @@ public struct Clip: Sendable {
     // Each span as the recording's hold first had it read, with the labels on the screen then: known from the start.
     var before: GraphScale?
     for moment in peaks {
-      let scale = moment.state?.scale
+      let scale = moment.scale
       defer { before = scale }
       guard let scale, scale != before, let screen = frame(at: moment.time)?.snapshot() else { continue }
       hold.know(scale, for: screen)
     }
     if !fresh, let then = held(at: from)?.state { hold.seed(then) }  // held back from the window or not
-    var moments = [PeakMoment(time: self.start, state: nil)]
+    var moments = MomentList(seconds: inMemory)
+    moments.append(PeakMoment(time: self.start, state: nil))
     var stop = stops.startIndex
     var off: Date?  // the hold off, or just cleared, until then
     while stop < stops.endIndex, stops[stop].at <= from {
@@ -280,7 +341,7 @@ public struct Clip: Sendable {
       else { return }
       off = nil
       let noted = held(at: until)
-      hold.add(screen, at: until, labels: noted?.state?.scale)
+      hold.add(screen, at: until, labels: noted?.scale)
       let state = hold.state
       let hidden = noted?.hidden ?? false
       if moments.last?.state != state || moments.last?.hidden != hidden {
@@ -301,7 +362,7 @@ public struct Clip: Sendable {
       }
       guard let screen = frames[i].snapshot() else { continue }
       while after < peaks.endIndex, peaks[after].time < next { after += 1 }
-      hold.add(screen, at: time, labels: after > peaks.startIndex ? peaks[after - 1].state?.scale : nil)
+      hold.add(screen, at: time, labels: after > peaks.startIndex ? peaks[after - 1].scale : nil)
       let state = hold.state
       // Held back from the window then (as noted just after this frame, as its labels are): the GIF's hold holds on
       // all the same, its peaks not drawn.
@@ -311,7 +372,7 @@ public struct Clip: Sendable {
       }
     }
     while stop < stops.endIndex, stops[stop].at <= end { clear(before: end) }
-    var clip = Clip(frames: frames, from: self.start, to: end, arrivals: arrivals, peaks: moments) ?? self
+    var clip = Clip(frames: frames, from: self.start, to: end, arrivals: arrivals, peaks: moments.all) ?? self
     clip.notes = notes
     return clip
   }
@@ -335,6 +396,10 @@ public final class FrameRecorder: @unchecked Sendable {
   public static let longestAllowed: TimeInterval = 600
   /// Bytes of frames kept in memory at most: past this, new frames go to a file (`SpillFile`) until frames are let go.
   public var memoryLimit = 256 << 20
+  /// How long a frame, and a state of the peak hold, stays in memory whoever keeps it: as long as the window may keep
+  /// or record (`longestAllowed`). Older than that, and before the window's own recordings running, only another
+  /// program's recording still wants it, which reads it once, as it ends: it goes to the file (`SpillFile`).
+  public var secondsInMemory = FrameRecorder.longestAllowed
   /// A frame within this of the one before replaces it: a new frame every 50 ms is more than a GIF can show.
   static let closest: TimeInterval = 0.05
 
@@ -346,20 +411,26 @@ public final class FrameRecorder: @unchecked Sendable {
   /// none came in.
   private var arrivals: [Date] = []
   /// The peak hold's changes while frames are kept, and always the latest, so a recording knows it from its start.
-  private var peakMoments: [PeakMoment] = []
+  private var peakMoments = MomentList()
   private var keepSeconds: TimeInterval = 0
   private struct Recording {
     /// Where its clip starts: when it began, or before, as far back as the seconds kept then went.
     var from: Date
     var began: Date
     var longest: TimeInterval
+    /// Another program's, as long as it asks: its frames are read once, as it ends (the window's are trimmed and
+    /// played in the editor).
+    var uncapped: Bool
   }
   private var recordings: [UUID: Recording] = [:]
   /// Recordings ended by another screen's size, their clips kept for whoever ends them.
   private var cut: [UUID: (clip: Clip?, began: Date)] = [:]
-  /// Where frames go past the memory limit: made when first needed, let go with the frames in it.
+  /// Where frames go past the memory limit, or once only a program's recording wants them: made when first needed,
+  /// let go with the frames in it.
   private var spill: SpillFile?
   private var inMemory = 0
+  /// The frames before this one are in the file (`fileOld`).
+  private var filed = 0
 
   public init() {}
 
@@ -391,7 +462,7 @@ public final class FrameRecorder: @unchecked Sendable {
         for (id, recording) in recordings {
           var clip = Clip(
             frames: frames, from: recording.from, to: min(time, recording.began.addingTimeInterval(recording.longest)),
-            arrivals: arrivals, peaks: peakMoments)
+            arrivals: arrivals, peaks: peakMoments.all)
           clip?.ending =
             "Recording stopped at \(clock.string(from: time)) because the screen size changed"
           cut[id] = (clip, recording.began)
@@ -399,6 +470,7 @@ public final class FrameRecorder: @unchecked Sendable {
         recordings.removeAll()
         frames.removeAll()
         inMemory = 0
+        filed = 0
         spill = nil
       }
       latest = (snapshot, time, false)
@@ -440,7 +512,7 @@ public final class FrameRecorder: @unchecked Sendable {
       let back = min(max(before, 0), keepSeconds)
       recordings[id] = Recording(
         from: time.addingTimeInterval(-back), began: time,
-        longest: uncapped ? max(longest, 1) : min(max(longest, 1), Self.longestAllowed))
+        longest: uncapped ? max(longest, 1) : min(max(longest, 1), Self.longestAllowed), uncapped: uncapped)
       storeLatest()
       return id
     }
@@ -466,7 +538,7 @@ public final class FrameRecorder: @unchecked Sendable {
       if let ended = cut.removeValue(forKey: id) { return ended.clip }  // ended by another screen's size
       guard let recording = recordings.removeValue(forKey: id) else { return nil }
       let end = min(time, recording.began.addingTimeInterval(recording.longest))
-      let clip = Clip(frames: frames, from: recording.from, to: end, arrivals: arrivals, peaks: peakMoments)
+      let clip = Clip(frames: frames, from: recording.from, to: end, arrivals: arrivals, peaks: peakMoments.all)
       prune(now: time)
       return clip
     }
@@ -478,7 +550,7 @@ public final class FrameRecorder: @unchecked Sendable {
       guard keepSeconds > 0 else { return nil }
       let span = min(seconds ?? keepSeconds, keepSeconds)
       return Clip(
-        frames: frames, from: time.addingTimeInterval(-span), to: time, arrivals: arrivals, peaks: peakMoments)
+        frames: frames, from: time.addingTimeInterval(-span), to: time, arrivals: arrivals, peaks: peakMoments.all)
     }
   }
 
@@ -492,6 +564,28 @@ public final class FrameRecorder: @unchecked Sendable {
 
   /// Bytes the kept frames take in memory (not those in a file).
   public var memory: Int { lock.locked { inMemory } }
+
+  /// Bytes the peak hold's states kept take in memory (not those in a file), about.
+  public var peaksMemory: Int { lock.locked { peakMoments.memory } }
+
+  /// What only a program's recording still wants goes to the file: the frames and the hold's states no longer on the
+  /// screen `secondsInMemory` ago, nor at the start of a recording of the window's own. Under the lock.
+  private func fileOld(now: Date) {
+    guard recordings.values.contains(where: \.uncapped) else { return }
+    var horizon = now.addingTimeInterval(-secondsInMemory)
+    for recording in recordings.values where !recording.uncapped { horizon = min(horizon, recording.from) }
+    while filed + 1 < frames.count, frames[filed + 1].time <= horizon {
+      if frames[filed].size > 0 {
+        if spill == nil { spill = SpillFile() }
+        guard let spill else { break }
+        inMemory -= frames[filed].size
+        frames[filed] = frames[filed].spilled(to: spill)
+        inMemory += frames[filed].size  // still there if it couldn't be written
+      }
+      filed += 1
+    }
+    peakMoments.file(before: horizon)
+  }
 
   private func storeLatest() {
     guard let current = latest, !current.stored else { return }
@@ -524,6 +618,7 @@ public final class FrameRecorder: @unchecked Sendable {
     guard let from else {
       frames.removeAll()
       inMemory = 0
+      filed = 0
       spill = nil  // gone with the last frame in it (a clip still made from it keeps it)
       arrivals.removeAll()
       if peakMoments.count > 1 { peakMoments.removeFirst(peakMoments.count - 1) }
@@ -533,10 +628,12 @@ public final class FrameRecorder: @unchecked Sendable {
     if let i = frames.lastIndex(where: { $0.time <= from }), i > 0 {
       inMemory -= frames[..<i].reduce(0) { $0 + $1.size }
       frames.removeFirst(i)
+      filed = max(0, filed - i)
       if !frames.contains(where: \.onDisk) { spill = nil }  // none in the file now: a new one when needed
     }
     let earliest = from.addingTimeInterval(-Clip.arrivalsBefore)
     if let i = arrivals.firstIndex(where: { $0 >= earliest }), i > 0 { arrivals.removeFirst(i) }
-    if let i = peakMoments.lastIndex(where: { $0.time <= from }), i > 0 { peakMoments.removeFirst(i) }
+    if let i = peakMoments.all.lastIndex(where: { $0.time <= from }), i > 0 { peakMoments.removeFirst(i) }
+    fileOld(now: now)
   }
 }

@@ -622,6 +622,43 @@ final class IntegrationTests: XCTestCase {
     }
   }
 
+  /// A program's recording with its frames, every state of its hold and of the hold made again for its GIF in the
+  /// file (as a recording of hours has them): its peaks listed and its GIF made all the same.
+  func testAProgramsRecordingWithItsHoldInAFile() throws {
+    let session = try feeding("screen-915-burst.png")
+    defer { session.stop() }
+    session.recorder.secondsInMemory = 0
+    let automation = Automation(session: session, isApp: false, version: "test")
+    let id = automation.openLocalSession(name: "record.py", pid: getpid(), purpose: nil, hold: false)
+    defer { automation.closeLocalSession(id) }
+    let output = home.appendingPathComponent("filed.gif")
+    var start = ControlRequest(command: "record-start", output: output.path)
+    start.session = id
+    start.id = "long"
+    start.peakHold = 1  // each level a second: the hold changes as the burst goes
+    XCTAssertTrue(automation.handle(start).ok)
+    Thread.sleep(forTimeInterval: 1.5)
+    try show("screen-915.png")
+    Thread.sleep(forTimeInterval: 2.5)
+    try show("screen-915-burst.png")
+    Thread.sleep(forTimeInterval: 1.5)
+    var stop = ControlRequest(command: "record-stop")
+    stop.id = "long"
+    stop.session = id
+    let reply = automation.handle(stop)
+    XCTAssertTrue(reply.ok, reply.error ?? "")
+    XCTAssertEqual(reply.labels, "read", "\(reply.notes ?? [])")
+    XCTAssertEqual(reply.from, "screen")
+    XCTAssertEqual(reply.holdSeconds, 1)
+    // The burst's peak, 902.231 MHz at −23.2 dBm, on the screen again as it ended.
+    let bursts = (reply.peaks ?? []).filter { abs(Double($0.frequency) - 902_231_000) < 60_000 }
+    XCTAssertFalse(bursts.isEmpty, "\(reply.peaks ?? [])")
+    XCTAssertEqual(bursts.last?.held, true)
+    for burst in bursts { XCTAssertEqual(burst.level, -23.2, accuracy: 0.5) }
+    let gif = try DecodedGIF(Data(contentsOf: output))
+    XCTAssertGreaterThan(gif.images.count, 2)
+  }
+
   /// A screenshot with peaks: the screen's peaks held and labelled as the window draws them, in the hold's colour.
   func testAScreenshotWithPeaks() throws {
     try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)

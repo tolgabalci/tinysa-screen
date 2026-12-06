@@ -49,6 +49,16 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   taken for gone. Its reply says `timeout`, with how long it waited. The job's other commands for the sweep aren't
   sent, each with `timeout` and why, as each would hold the tinySA's console for 20 seconds; `status`, `marker` and
   the like are still sent.
+- A long recording's memory stops growing after its first ten minutes. While a program records (`record-start`,
+  `record --seconds`), the frames older than ten minutes, which is as far back as the window can ask, go to a file in
+  the temporary folder, and the peak hold's history with them; both are read back as the recording ends. Before,
+  frames stayed in memory until 256 MB of them were counted, an hour and a half in, and took half as much again as
+  was counted; and every change of the peak hold stayed for good, 16 KB at nearly every sweep while the hold has a
+  period. A recording grew by 5 MB a minute at first and by more than 1 MB a minute for as long as it ran. Its GIF and
+  its peaks are the same, and recordings of ten minutes or less are kept as before.
+- Saving a long recording's GIF takes about 20 MB more as it's made, where a 30-minute recording's took 150 MB more.
+  The GIF's bytes are let go of as they're written to its file, and the peak hold made again for it keeps only its
+  last ten minutes in memory.
 - A `record` still running when its program goes away, its session is interrupted or the app quits is saved with what
   it recorded, and the session's `files` name it. It was thrown away, while recordings from `record-start` were saved
   in the same cases.

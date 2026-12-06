@@ -53,6 +53,41 @@ final class GIFTests: XCTestCase {
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["written.gif"])
   }
 
+  /// A big GIF written to its file holds none of its bytes once it's written: each image's bytes, and each piece of
+  /// them copied into the file at the end, are let go of as they're written, not when the caller's autorelease pool
+  /// drains. Before, they were still in use after `write` returned: 11.8 MB for this one of 11 MB, the file's size
+  /// again. What malloc has in use is measured (the footprint also counts memory freed but not yet given back to
+  /// macOS, which depends on what ran before).
+  func testWritingABigGIFHoldsNoneOfItsBytes() throws {
+    // Screens of noise in 64 colours, which packs badly: about 100 KB an image.
+    var seed: UInt64 = 42
+    var moments: [(TimeInterval, Snapshot)] = []
+    for k in 0..<80 {
+      let pixels = (0..<(480 * 320)).map { _ -> UInt32 in
+        seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+        let shade = UInt8((seed >> 40) % 64) * 4
+        return Snapshot.pixel(r: shade, g: shade, b: 255 - shade)
+      }
+      moments.append((Double(k), Snapshot(width: 480, height: 320, pixels: pixels)))
+    }
+    let clip = Self.clip(moments, end: 80, live: false)
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("gif-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    func inUse() -> Int {
+      var statistics = malloc_statistics_t()
+      malloc_zone_statistics(nil, &statistics)
+      return Int(statistics.size_in_use)
+    }
+    let options = GIFOptions(scale: 1, showsDate: false, showsTime: false, framesPerSecond: 1)
+    let before = inUse()
+    let written = try XCTUnwrap(try GIF.write(clip, options: options, to: folder.appendingPathComponent("big.gif")))
+    let held = inUse() - before
+    XCTAssertGreaterThan(written.bytes, 6 << 20, "a GIF of megabytes")
+    let still = String(format: "%.1f", Double(held) / 1_048_576)
+    XCTAssertLessThan(held, written.bytes / 2, "\(still) MB in use after writing a GIF of \(written.bytes >> 20) MB")
+  }
+
   /// A GIF no longer wanted (the editor's size, its handles moved on) stops being made.
   func testStopsWhenTold() {
     let clip = Self.clip([(0, Self.screen(blockAt: 10)), (1, Self.screen(blockAt: 50))], end: 2)

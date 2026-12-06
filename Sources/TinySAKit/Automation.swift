@@ -695,14 +695,16 @@ public final class Automation: @unchecked Sendable {
     var hold: PeakHold?
     var token: UUID?
     private let lock = NSLock()
-    private var moments: [PeakMoment] = []
+    /// Its hold's changes: their states older than `secondsInMemory`, in a file (`MomentList`).
+    private var moments: MomentList
     private var purposes: [ClipNote] = []
     private var noted: [Mark] = []
 
     init(
       id: String, frames: UUID, began: Date, output: URL, request: ControlRequest, session: UUID?, name: String,
-      settings: PeakSettings
+      settings: PeakSettings, secondsInMemory: TimeInterval = FrameRecorder.longestAllowed
     ) {
+      moments = MomentList(seconds: secondsInMemory)
       self.id = id
       self.began = began
       self.frames = frames
@@ -747,7 +749,7 @@ public final class Automation: @unchecked Sendable {
 
     var levels: LevelPeaks? { kept?.peaks }
 
-    var held: [PeakMoment] { lock.locked { moments } }
+    var held: [PeakMoment] { lock.locked { moments.all } }
     var notes: [ClipNote] { lock.locked { purposes } }
 
     /// Its id within its session's (or among those of no session): another program's recording of the same id is
@@ -1804,7 +1806,7 @@ public final class Automation: @unchecked Sendable {
       if state?.scale != nil { held = held.peaksReplayed(window: window, fresh: true, count: settings.count) }
     }
     // The clip's latest moment with its labels read: the peaks have their numbers from those moments.
-    guard let known = held.peaks.last(where: { $0.state?.scale != nil })?.state,
+    guard let known = held.peaks.last(where: { $0.scale != nil })?.state,
       let resolution = Self.resolution(of: known)
     else {
       return HeldPeaks(
@@ -1838,8 +1840,7 @@ public final class Automation: @unchecked Sendable {
       let before = moments.filter { $0.time <= clip.end }
       return before + [PeakMoment(time: clip.end, state: before.last?.state)]
     }
-    return moments.map { PeakMoment(time: min($0.time, clip.end), state: $0.state, hidden: $0.hidden) }
-      + [PeakMoment(time: clip.end, state: state)]
+    return moments.map { $0.at(min($0.time, clip.end)) } + [PeakMoment(time: clip.end, state: state)]
   }
 
   /// How long a program's peaks hold each level: until cleared, unless it asks for a period.
@@ -1914,7 +1915,7 @@ public final class Automation: @unchecked Sendable {
     let frames = session.recorder.begin(at: now, longest: seconds ?? Self.unlimited, uncapped: true)
     let recording = ProgramRecording(
       id: id, frames: frames, began: now, output: output, request: request, session: mine, name: name,
-      settings: settings)
+      settings: settings, secondsInMemory: session.recorder.secondsInMemory)
     recording.kept = kept
     recording.levelsToken = levelsToken
     recording.sweepEndsKept = sweepEndsKept
@@ -1998,14 +1999,18 @@ public final class Automation: @unchecked Sendable {
       let (state, stillReading) = hold.labelsRead(by: Date().addingTimeInterval(labelsWait), cancelled: cancelled)
       // Labels its hold read late, the screen having moved on (the first reading by a new process takes most of a
       // minute): known to the replay all the same, so what was held before another layout isn't lost with it.
-      let moments = Self.within(clip, recording.held, ending: state).map { moment -> PeakMoment in
-        guard var known = moment.state, known.scale == nil, let screen = clip.frame(at: moment.time)?.snapshot(),
-          let scale = hold.knownScale(for: screen)
-        else { return moment }
+      var moments = MomentList(seconds: session.recorder.secondsInMemory)
+      for moment in Self.within(clip, recording.held, ending: state) {
+        guard moment.isOn, moment.scale == nil, var known = moment.state,
+          let screen = clip.frame(at: moment.time)?.snapshot(), let scale = hold.knownScale(for: screen)
+        else {
+          moments.append(moment)
+          continue
+        }
         known.scale = scale
-        return PeakMoment(time: moment.time, state: known, hidden: moment.hidden)
+        moments.append(PeakMoment(time: moment.time, state: known, hidden: moment.hidden))
       }
-      let held = clip.with(peaks: moments)
+      let held = clip.with(peaks: moments.all)
       // The clip's latest moment with its labels read: the peaks it lists have their numbers from those moments (a
       // hold cleared at the end, nothing since, still has them).
       var known: PeakHold.State?
@@ -2013,11 +2018,13 @@ public final class Automation: @unchecked Sendable {
         clip =
           state?.scale == nil
           ? held
-          : held.peaksReplayed(window: Self.holdWindow(recording.request), fresh: false, count: recording.settings.count)
+          : held.peaksReplayed(
+            window: Self.holdWindow(recording.request), fresh: false, count: recording.settings.count,
+            inMemory: session.recorder.secondsInMemory)
         look = recording.settings.look
         let tally = PeakTally.tally(of: clip)
         clears = tally.clears
-        known = clip.peaks.last { $0.state?.scale != nil }?.state
+        known = clip.peaks.last { $0.scale != nil }?.state
         if let known, let resolved = Self.resolution(of: known) {
           peaks = tally.entries
           resolution = resolved
@@ -2899,7 +2906,7 @@ final class FrameOrder: @unchecked Sendable {
 /// A hold's moments, noted as it changes (on whichever thread), in order.
 final class MomentBox: @unchecked Sendable {
   private let lock = NSLock()
-  private var moments: [PeakMoment] = []
+  private var moments = MomentList()
 
   func add(_ moment: PeakMoment) {
     lock.locked {
@@ -2908,7 +2915,7 @@ final class MomentBox: @unchecked Sendable {
     }
   }
 
-  var all: [PeakMoment] { lock.locked { moments } }
+  var all: [PeakMoment] { lock.locked { moments.all } }
 }
 
 /// Lines to send, added on one thread and taken on another, in order.

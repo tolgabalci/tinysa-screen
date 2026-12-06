@@ -599,9 +599,16 @@ capture when the firmware has no live screen. A frame the same as the one before
 Frames are kept in memory packed with LZFSE, a few tens of kilobytes each. The last 5 minutes are kept all the time
 (Settings › Recording › Instant replay memory: 15 seconds to 10 minutes, or off), from the screen as it was when it
 began, so a recording can start before Record is pressed: it holds on to its frames from as far back as those went,
-and the editor's GIF is a part of them. Past 256 MB of frames in memory (a program's recording of hours, say), the
-next frames go to a file in the temporary folder instead. The file is deleted as soon as it's opened, so it's gone
-with the frames in it, however the app ends. Short of that, nothing goes to the disk until a GIF is saved.
+and the editor's GIF is a part of them.
+
+Another program's recording runs as long as it asks, hours if it likes, and reads its frames only once, as it ends. So
+a frame older than ten minutes (the most the window keeps or records), and older than any recording of the window's own
+still running, goes to a file in the temporary folder while a program records. The peak hold's history goes with it:
+with a period the hold has a new state at nearly every sweep, a row and a time for each column of the graph, 16 KB on
+a tinySA Ultra. Both are read back as the recording ends, for its peaks and its GIF. So a long recording's memory
+stops growing after its first ten minutes. New frames past 256 MB in memory go to the file too. The file is deleted
+as soon as it's opened, so it's gone with what's in it, however the app ends. Short of that, nothing goes to the disk
+until a GIF is saved.
 
 ### The file
 

@@ -93,6 +93,17 @@ tests run only when asked:
 - The Python helpers' `RealCommandLineTests`, with `TINYSA_SCREEN_CLI` set to a debug build and `TINYSA_SCREEN_HOME`
   to a stand-in feeder's home.
 
+`scripts/recording-memory.py` measures the memory a long recording takes, the same way, on an optimized debug build.
+The stand-in sweeps a made-up band (`--trace quiet` or `busy`: its graph and waterfall drawn as the analyzer draws
+them, different every sweep), a program records for `--minutes`, and the session's memory is written down every ten
+seconds, with what's in its heap at `--heap-at` minutes. A long recording's memory stops growing after its first ten
+minutes.
+
+```bash
+swift build -c release -Xswiftc -DDEBUG
+python3 -I scripts/recording-memory.py --band busy --minutes 30 --heap-at 5,15,29 --out /tmp/busy
+```
+
 ## Layout
 
 `Sources/TinySAKit` is everything about the tinySA, with no window. `Sources/TinySAScreen` is the Mac app, its command
@@ -110,9 +121,9 @@ line and its MCP server. The files, by part (`.swift` left out):
   `LevelHold` and `LevelPeaks` (peaks from levels read with `data 2`).
 - **Spans** (TinySAKit): `Band` (spans and frequencies), `FrequencyChart` (the span picker's scale, the band list, the
   analyzer's range, its markers and its waterfall), `ChartBands` (the span picker's bands).
-- **Recordings** (TinySAKit): `FrameRecorder` (the frames kept), `PictureLog` (when the picture stopped and came back),
-  `Replay`, `Trim`, `GIF/` (the encoder, its LZW, the strip under the screen and the peaks drawn in), `GIFViewer`,
-  `SaveFolder`.
+- **Recordings** (TinySAKit): `FrameRecorder` (the frames kept), `PeakMoments` (what a long recording keeps in a
+  file), `PictureLog` (when the picture stopped and came back), `Replay`, `Trim`, `GIF/` (the encoder, its LZW, the
+  strip under the screen and the peaks drawn in), `GIFViewer`, `SaveFolder`.
 - **Other programs** (TinySAKit): `Integration` (borrowing and feeding), `Control` (the control socket's requests,
   replies, server and client), `Automation` (what programs can ask), `Sessions` and `SessionInput` (programs'
   sessions).
@@ -127,9 +138,9 @@ line and its MCP server. The files, by part (`.swift` left out):
   README's pictures, drawn without a window), `EditorDemo`, `SpanDemo`.
 - `Tests/TinySAKitTests` (with recordings from a tinySA Ultra+ in `Fixtures`) and `Tests/TinySAScreenTests` (the app's
   own logic, with no window).
-- `scripts`: building, installing and releasing the app (`build-app.sh`, `install.sh`, `release.sh`), what CI runs on
-  a clean checkout of a commit (`check.sh`), and the checks with stand-ins (`live-check.py`, `mcp-check.py`,
-  `standin-analyzer.py`, `standin-feeder.py`).
+- `scripts`: building, installing and releasing the app (`build-app.sh`, `install.sh`, `release.sh`), what CI runs on a
+  clean checkout of a commit (`check.sh`), the checks with stand-ins (`live-check.py`, `mcp-check.py`,
+  `standin-analyzer.py`, `standin-feeder.py`), and a long recording's memory measured (`recording-memory.py`).
 - `tools/make-icon.swift`: draws the app's icon.
 - `integrations/python`: the Python client for other programs, with examples.
 - `packaging/homebrew`: the Homebrew cask, as the tap starts from.

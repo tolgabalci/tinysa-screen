@@ -206,9 +206,13 @@ public enum GIF {
     var count = 0
     var width = 0
     var failure: Error?
+    // Each write, and each piece read back below, in a pool of its own: Foundation's copies are let go of as they're
+    // written, not when the caller's pool drains (until then they took as much again as the file).
     func put(_ image: Image, next: TimeInterval) {
       guard failure == nil else { return }
-      do { try sink.write(contentsOf: bytes(of: image, next: next, width: width)) } catch { failure = error }
+      do {
+        try autoreleasepool { try sink.write(contentsOf: bytes(of: image, next: next, width: width)) }
+      } catch { failure = error }
     }
     let made = render(clip, options: options, progress: progress, stop: stop) { image in
       if let before = pending { put(before, next: image.time) }
@@ -234,7 +238,11 @@ public enum GIF {
       let out = try FileHandle(forWritingTo: partial)
       try out.seekToEnd()
       let source = try FileHandle(forReadingFrom: images)
-      while let chunk = try source.read(upToCount: 1 << 20), !chunk.isEmpty { try out.write(contentsOf: chunk) }
+      while try autoreleasepool(invoking: {
+        guard let chunk = try source.read(upToCount: 1 << 20), !chunk.isEmpty else { return false }
+        try out.write(contentsOf: chunk)
+        return true
+      }) {}
       try source.close()
       try out.write(contentsOf: Data([0x3B]))
       try out.close()
