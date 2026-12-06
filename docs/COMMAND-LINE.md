@@ -262,7 +262,7 @@ A failure says what kind it is with a code, on the standard error as `tinysa-scr
 | `unavailable` | 1 | No analyzer to ask: none on USB, switched off, lent to another program, or a feeding program has it and doesn't lend it. |
 | `busy` | 3 | Another program holds the analyzer (its name in the error). |
 | `held` | 3 | The person at the window keeps the analyzer, or records with it. |
-| `keypad` | 3 | A keypad is open on the analyzer: it refuses until the keypad closes (`escape`). |
+| `keypad` | 3 | A keypad is open on the analyzer: it refuses until the keypad closes (`escape`). Or its screen shows no graph (its version): a touch closes that. |
 | `timeout` | 3 | No answer in time. |
 | `refused` | 1 | The analyzer refused the command, or tinySA Screen doesn't pass it on. |
 | `unanswered` | 1 | The open app didn't answer: tinySA Screen itself, not the analyzer. |

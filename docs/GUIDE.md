@@ -34,7 +34,8 @@ through even while the call's window is the active one.
 One click is the app's own: the start frequency, at the left under the graph, opens **Custom Span** ([Bands](#bands))
 instead of the analyzer's number keypad. ⌥-click for the keypad. The rest of that line is the analyzer's, as on the
 tinySA itself: a click on the word STOP switches the line to center and span and back, and one on the stop frequency
-picks it. Peak hold isn't drawn over a keypad or a menu that covers the graph.
+picks it. Peak hold isn't drawn over a keypad or a menu that covers the graph, nor over a screen of the tinySA's with no
+graph on it (CONFIG › VERSION, say: click the picture to close that one).
 
 With **View › Send Clicks to the tinySA** off (⌘K), a click on the picture says so. Clicks are never sent to the
 tinySA's touch calibration screen (CONFIG › TOUCH CAL): the tinySA would store a click there as a calibration point and
