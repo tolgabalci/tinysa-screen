@@ -249,6 +249,24 @@ final class ScreenStateTests: XCTestCase {
     XCTAssertEqual(ScreenState.of(small), .graph)
   }
 
+  /// A screen that isn't known is taken to wait, the session's work held back, until sweeps are seen drawn on it: a
+  /// screen that waits draws none, so two in a row say the analyzer sweeps whatever the picture shows (the picture
+  /// gone stale, a grid in a colour the picture isn't told by). One alone may be the graph drawn again as such a
+  /// screen closes. A keypad is a keypad however many sweeps were counted before it opened.
+  func testSweepsDrawnOnAScreenThatIsntKnownSayItSweeps() {
+    XCTAssertTrue(Session.waits(.other, sweepsDrawnOnIt: 0))
+    XCTAssertTrue(Session.waits(.other, sweepsDrawnOnIt: 1))
+    XCTAssertFalse(Session.waits(.other, sweepsDrawnOnIt: 2))
+    XCTAssertFalse(Session.waits(.other, sweepsDrawnOnIt: 40))
+    for state in [ScreenState.numberKeypad, .nameKeyboard, .fileError] {
+      XCTAssertTrue(Session.waits(state, sweepsDrawnOnIt: 0), "\(state)")
+      XCTAssertTrue(Session.waits(state, sweepsDrawnOnIt: 5), "\(state)")
+    }
+    for state in [ScreenState.graph, .menu, .fileBrowser, .form] {
+      XCTAssertFalse(Session.waits(state, sweepsDrawnOnIt: 0), "\(state)")
+    }
+  }
+
   /// Every screen the analyzer drew for the tests before these: as they were (the graph, menus, the number keypad).
   func testTheScreensBeforeAreAsThey() throws {
     let graphs = [

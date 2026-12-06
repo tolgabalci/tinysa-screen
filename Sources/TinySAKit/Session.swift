@@ -901,6 +901,8 @@ public final class Session {
       holdingAnalyzer(true)
       instrument = device.instrument
       graphLeftFound = nil  // this connection's screen: its grid found afresh
+      sweepsOnUnknown = 0
+      copyStale = false
       yieldAsked = false
       try greet()
       let version = try command("version").split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
@@ -983,7 +985,7 @@ public final class Session {
       try sendTaps()
       // A band waits while a keypad is open on the analyzer: its `sweep` would wait for a sweep, the console with it.
       if touchHeld == nil, lock.locked({ taps.isEmpty && !jobs.isEmpty }) {
-        let keypad = ScreenState.of(screen.snapshot()).isKeypad
+        let keypad = waits(on: screen)
         if keypad, borrowAsked == nil, lock.locked({ jobs.contains { $0.job.isConsole } }) {
           try runJobs(keypadOpen: true)  // other programs' commands only: the rest wait for the keypad to close
         } else if !keypad {
@@ -1256,6 +1258,8 @@ public final class Session {
               )
             }
           }
+          // After what's due with the drawing went: the copy as it was before this drawing, sweeping or not.
+          if bursts.started > before, opens { sweepOpened(on: screen) }
         }
       case .capture:
         // The whole screen, after its drawing: the next sweep began as it ended.
@@ -1644,6 +1648,41 @@ public final class Session {
     pending.removeAll()
   }
 
+  /// Sweeps' drawings begun, one after another, while the copy showed a screen that isn't known (`ScreenState.other`).
+  /// Such a screen is taken to wait for a touch, no sweep running, and none is drawn on one that does (the analyzer's
+  /// version: words, no cell of the graph). So sweeps drawn there say the graph is on the analyzer's screen whatever
+  /// the copy shows: the copy is stale (the analyzer left that screen unseen: the live screen off, the Mac asleep), or
+  /// its graph isn't told from the picture (a grid in another colour).
+  private var sweepsOnUnknown = 0
+  /// The copy shows a screen that isn't known while sweeps are drawn: a whole capture is due (`checkStream`), once.
+  private var copyStale = false
+  /// How many sweeps drawn on a screen that isn't known say the analyzer sweeps. The first may be the graph drawn
+  /// again as that screen closes, the copy cleared a moment before.
+  static let sweepsThatSayItSweeps = 2
+
+  /// A sweep's drawing begun, at the graph's first cell (`opensDrawing`), the copy as it was before it.
+  private func sweepOpened(on screen: Framebuffer) {
+    guard ScreenState.of(screen.snapshot()) == .other else {
+      sweepsOnUnknown = 0
+      return
+    }
+    sweepsOnUnknown += 1
+    if sweepsOnUnknown == Self.sweepsThatSayItSweeps {
+      copyStale = true
+      Self.log.notice("sweeps are drawn on a screen with no graph on it: the analyzer sweeps, a whole capture due")
+    }
+  }
+
+  /// Whether the analyzer waits on the screen the copy shows, no sweep running: a keypad, a file it couldn't show, or
+  /// a screen that isn't known, unless sweeps are seen drawn on it (`sweepsOnUnknown`).
+  private func waits(on screen: Framebuffer) -> Bool {
+    Self.waits(ScreenState.of(screen.snapshot()), sweepsDrawnOnIt: sweepsOnUnknown)
+  }
+
+  static func waits(_ state: ScreenState, sweepsDrawnOnIt sweeps: Int) -> Bool {
+    state.isKeypad && !(state == .other && sweeps >= sweepsThatSayItSweeps)
+  }
+
   /// Looks after the live screen every second (not in the middle of a tap). A region skipped (a command's echo landed
   /// inside it) leaves that part of the copy stale until the analyzer happens to draw it again: a whole capture puts it
   /// right. A stream quiet for 3 s may be a paused analyzer or a slow sweep, but also one whose live screen went off (it
@@ -1660,6 +1699,9 @@ public final class Session {
       return
     }
     if stream.skipped > skippedSeen {
+      try resync()
+    } else if copyStale {
+      copyStale = false
       try resync()
     } else if now.timeIntervalSince(lastData) >= 3 {
       try port.write("refresh on\r")
@@ -1890,7 +1932,7 @@ public final class Session {
     /// sweep would each wait as long, the console deaf meanwhile, so they aren't sent.
     var unanswered: String?
     for (i, line) in lines.enumerated() where i >= from {
-      if AnalyzerConsole.waitsForSweeps(line), ScreenState.of(screen.snapshot()).isKeypad {
+      if AnalyzerConsole.waitsForSweeps(line), waits(on: screen) {
         if refused(i, .keypad, "A keypad is open on the tinySA, so it isn't sweeping. \"\(line)\" wasn't sent.") { break }
         continue
       }
@@ -2074,7 +2116,7 @@ public final class Session {
     for (i, line) in lines.enumerated() {
       let word = line.split(separator: " ").first?.lowercased() ?? ""
       if analyzerPaused { return (run, i) }  // said paused (its `status`): the rest the paused way
-      if AnalyzerConsole.waitsForSweeps(line), ScreenState.of(screen.snapshot()).isKeypad {
+      if AnalyzerConsole.waitsForSweeps(line), waits(on: screen) {
         if refused(i, .keypad, "A keypad is open on the tinySA, so it isn't sweeping. \"\(line)\" wasn't sent.") { break }
         continue
       }

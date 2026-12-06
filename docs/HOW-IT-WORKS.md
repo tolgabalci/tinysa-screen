@@ -178,11 +178,16 @@ there, as the source of firmware v1.4-333 and v1.4-345 has it.
 
 So the app takes a tinySA Ultra's screen with no graph on it for one that waits (`ScreenState.other`: none of the
 grid's grey lines, three of which, a quarter of their dots showing, make a graph). Its own work waits as for a
-keypad, the peak hold isn't drawn, and a click is typed as ever, which closes the Version screen. Where the graph is
-still on the screen (a calibration's end, a picture from the SD card), the app can't tell and the command goes. With
-no answer, it waits for the prompt as long as the firmware holds the command (20 s from when it was sent, and 2 s),
-fails the work, and keeps the analyzer: only a console that still doesn't answer then is taken for gone. The rest of
-a program's job for the sweep isn't sent after such a command.
+keypad, the peak hold isn't drawn, and a click is typed as ever, which closes the Version screen. A screen that waits
+draws no sweep, so the live screen has the last word: two sweeps' drawings in a row begun at the graph's first cell
+while the copy shows such a screen say the analyzer sweeps (the copy gone stale while the live screen was off, a grid
+in a colour the picture isn't told by). The app's work then goes as on the graph, and one whole capture puts the copy
+right.
+
+Where the graph is still on the screen (a calibration's end, a picture from the SD card), the app can't tell and the
+command goes. With no answer, it waits for the prompt as long as the firmware holds the command (20 s from when it
+was sent, and 2 s), fails the work, and keeps the analyzer: only a console that still doesn't answer then is taken
+for gone. The rest of a program's job for the sweep isn't sent after such a command.
 
 **Escape** takes the analyzer back to its graph with the analyzer's own touches, one at a time:
 
