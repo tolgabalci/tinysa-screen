@@ -440,6 +440,11 @@ final class ControlTests: XCTestCase {
     XCTAssertEqual(AnalyzerConsole.timeout(for: "marker 1 on"), 10)
     XCTAssertTrue(AnalyzerConsole.waitsForSweeps("waitscan 1"))
     XCTAssertFalse(AnalyzerConsole.waitsForSweeps("sweeptime"))
+    // `wait` alone waits for a sweep in the firmware's shell, as waitscan does; `wait 5` waits 5 seconds.
+    XCTAssertTrue(AnalyzerConsole.waitsForSweeps("wait"))
+    XCTAssertFalse(AnalyzerConsole.waitsForSweeps("wait 5"))
+    XCTAssertEqual(AnalyzerConsole.timeout(for: "wait"), 30)
+    XCTAssertEqual(AnalyzerConsole.timeout(for: "wait 5"), 15)
     // Over the live screen, only commands that read: a setting redraws the screen, its reply lost among the regions.
     let reads = ["data 2", "frequencies", "status", "vbat", "version", "info", "sweep", "rbw", "attenuate", "ext_gain"]
     for read in reads + ["sweeptime", "marker", "trace", "leveloffset", "correction"] {

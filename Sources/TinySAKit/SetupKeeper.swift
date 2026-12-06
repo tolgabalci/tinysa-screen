@@ -438,7 +438,9 @@ public final class SetupKeeper: @unchecked Sendable {
     let sent = Date()
     let asked = items.map(\.rawValue).sorted().joined(separator: " ")
     let sending = commands.joined(separator: "; ") + (differences.contains { $0.item == .waterfall } ? " and the waterfall" : "")
-    Self.log.notice("setup (\(why, privacy: .public)): \(asked, privacy: .public): sending \(sending, privacy: .public)")
+    // The items checked, then what was sent for them: nothing, when what's known is as recommended.
+    let said = sending.isEmpty ? "nothing to send" : "sending \(sending)"
+    Self.log.notice("setup (\(why, privacy: .public)): \(asked, privacy: .public): \(said, privacy: .public)")
     if !commands.isEmpty {
       if case .failure(let error) = send(commands) { return failed(error, left: before) }
       followed(commands, ours: true)  // what they did, known without reading

@@ -164,9 +164,11 @@ for programs). Earlier firmware gave up on one after 20 s (four waits of 5 s) wi
 The app reads what the screen shows (`ScreenState`: the graph, a menu, the number keypad, the keyboard for a name, the
 SD card's file browser, a file it couldn't show, a form of large buttons, another screen) from its pixels, and sends
 no such command of its own while a keypad is open: a band waits, and older firmware's picture after each sweep becomes
-a picture every half second. Programs' commands still go, and get the analyzer's answer (the app refuses `waitscan`
-itself, as the analyzer isn't sweeping). Nothing is drawn until a key is pressed, so a feeder's picture of the keypad
-stays live however old it gets, with no "No new picture" note.
+a picture every half second. Programs' commands still go, and get the analyzer's answer. The app refuses `waitscan`,
+and `wait` alone, itself, as the analyzer isn't sweeping. A keypad can open before the picture shows it, so before the
+app sends either one it asks the analyzer `sweep`, which it refuses at once while a keypad is open. Nothing is drawn
+until a key is pressed, so a feeder's picture of the keypad stays live however old it gets, with no "No new picture"
+note.
 
 **A screen that waits for a touch.** CONFIG › VERSION clears the screen, writes the versions, and waits in a loop of
 its own for a touch or the jog button (`show_version`), drawing the time again every 0.32 s. TOUCH TEST (until the

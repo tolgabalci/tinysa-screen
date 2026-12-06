@@ -1948,6 +1948,22 @@ public final class Session {
         if refused(i, .keypad, "A keypad is open on the tinySA, so it isn't sweeping. \"\(line)\" wasn't sent.") { break }
         continue
       }
+      // The copy can lag the tinySA's screen (a keypad opened as the live screen went off, or not drawn yet), and a
+      // wait for sweeps sent under a keypad leaves the console deaf until a touch on the tinySA: the tinySA's own word
+      // first (`keypadOpen`).
+      if AnalyzerConsole.waitsForSweeps(line), instrument == .tinySA {
+        let open = try keypadOpen()
+        if open == true {
+          let reason = "A keypad is open on the tinySA, so it isn't sweeping. \"\(line)\" wasn't sent."
+          if refused(i, .keypad, reason) { break }
+          continue
+        }
+        if open == nil {
+          unanswered = "sweep"
+          if refused(i, .timeout, "The tinySA didn't answer \"sweep\". \"\(line)\" wasn't sent.") { break }
+          continue
+        }
+      }
       if let unanswered, AnalyzerConsole.runsInTheSweepThread(line) {
         if refused(i, .timeout, "The tinySA didn't answer \"\(unanswered)\". \"\(line)\" wasn't sent.") { break }
         continue
@@ -2124,6 +2140,9 @@ public final class Session {
         }
         if done() { return true }
         if bursts.endless() || Date() >= deadline { return false }
+        // A keypad (or another screen that waits) come up meanwhile: no sweep comes until it closes. The paused way
+        // then, where the tinySA refuses at once what its sweep would run.
+        if try waits(on: screen) { return false }
         asked = true
         guard try sweepsNow() == true else { return false }
       }
@@ -2135,6 +2154,9 @@ public final class Session {
         if refused(i, .keypad, "A keypad is open on the tinySA, so it isn't sweeping. \"\(line)\" wasn't sent.") { break }
         continue
       }
+      // `wait` alone, the firmware's own wait for a sweep: the paused way, where the tinySA is asked about a keypad
+      // first.
+      if AnalyzerConsole.waitsForSweeps(line), word != "waitscan" { return (run, i) }
       if word == "waitscan" {
         // N sweeps from now, each whole once its drawing begins (one being drawn ended before it was asked).
         let count = max(1, Int(line.split(separator: " ").dropFirst().first ?? "1") ?? 1)
@@ -2505,6 +2527,27 @@ public final class Session {
     try Capture.apply(capture(screen.size), to: screen)
     changed()
     try holdStream()
+  }
+
+  /// Whether the tinySA says a keypad is open, asked with the console free (the live screen off): `sweep` alone, a
+  /// command for its sweep thread, which the firmware answers "keypad active" at once while one is, before anything
+  /// else (v1.4-345, main.c VNAShell_executeLine), and otherwise with its span. Nil when it didn't answer (another
+  /// screen that waits holds it 20 s, then "Command timeout").
+  private func keypadOpen() throws -> Bool? {
+    let t0 = Date()
+    do {
+      let reply = try command("sweep", timeout: AnalyzerConsole.timeout(for: "sweep"))
+        .replacingOccurrences(of: "\r", with: "")
+      if AnalyzerConsole.refusal(reply, to: "sweep")?.code == .keypad {
+        Self.log.notice("a keypad open on the tinySA, though not on the copy: a wait for its sweep not sent")
+        return true
+      }
+      _ = noted("sweep", reply)  // its span, known
+      return false
+    } catch Failure.noAnswer {
+      try findPrompt(sent: t0)
+      return nil
+    }
   }
 
   /// After a reply that never came: what's pending dropped, a return, and the prompt waited for (5 s); without one the

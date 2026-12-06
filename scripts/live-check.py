@@ -403,7 +403,7 @@ def main() -> None:
     parser.add_argument('--byte-log', help='the first session logs every byte to this file (TINYSA_SCREEN_BYTE_LOG)')
     parser.add_argument('--no-review-cases', action='store_true', help='leave out the edge cases')
     parser.add_argument('--only-review-cases', action='store_true', help='the edge cases alone')
-    parser.add_argument('--review-case', type=int, choices=range(1, 11), help='of the ten, this one alone')
+    parser.add_argument('--review-case', type=int, choices=range(1, 12), help='of the eleven, this one alone')
     args = parser.parse_args()
     global binary
     if args.binary:
@@ -827,7 +827,12 @@ def review_cases(args, folder: str) -> None:
        screen cleared, its sweep stopped until a touch, a command the sweep runs held 20 s by its shell and given up
        with "Command timeout". 1.6.4 took the screen for the graph, sent its set-up read into it, took the missing
        answer for the analyzer gone, and couldn't connect again while the shell held the command ("The tinySA doesn't
-       answer over USB. Switch it off and on")."""
+       answer over USB. Switch it off and on").
+    11. A keypad that opens while a program waits for a sweep (`waitscan 1`, then `data 2`), the copy still showing the
+       graph (the stand-in draws no keypad over the live screen): no sweep came, so the session sent the waitscan the
+       paused way, which the firmware runs in its shell's own thread with no keypad check. The shell then read nothing
+       until a touch on the tinySA closed the keypad (a bench run of build 388 on v1.4-345: trace exited with
+       "The tinySA didn't answer.", and the console stayed deaf). `wait` alone does the same."""
     rate = str(args.rate)
     holds_up = b'TINYSA_SCREEN_HOLD_UP' in open(binary, 'rb').read()
     # A session takes what `open_session` set in this process's environment: none of the phases' before these.
@@ -860,6 +865,8 @@ def review_cases(args, folder: str) -> None:
     if wanted(10):
         case_10(args, folder, rate, keeps_graph=False)
         case_10(args, folder, rate, keeps_graph=True)
+    if wanted(11):
+        case_11(args, folder, rate)
 
 
 def case_9(args, folder: str, rate: str) -> None:
@@ -905,6 +912,60 @@ def case_9(args, folder: str, rate: str) -> None:
     kept = (status.get('analyzer') or {}).get('port') == r9.path and 'disconnected' not in str(status.get('note'))
     check('case 9: the session kept the analyzer', answered and took < 4 and kept,
           f'{took:.1f} s, {json.dumps(status)[:200]}')
+    s.close()
+
+
+def case_11(args, folder: str, rate: str) -> None:
+    """A keypad that opens while a program waits for a sweep, the copy still showing the graph: the waitscan and a
+    `wait` alone are refused with keypad, never sent where the firmware's shell would wait for the keypad to close, and
+    the console answers all along."""
+    label = 'case 11, a keypad the copy doesn\'t show'
+    os.makedirs(os.path.join(folder, 'r11'))
+    r = StandIn(os.path.join(folder, 'r11'), '--whole-sweeps', '--rate', rate, '--keypad-stops-sweeps')
+    s = open_session(r, os.path.join(folder, 'home-r11'))
+    time.sleep(2.0)  # a few sweeps drawn
+    try:
+        levels = s.send('waitscan 1', 'data 2')[-1].get('values') or []
+        check(f'{label}: a sweep read before it opens', len(levels) == SPAN[2], f'{len(levels)} levels')
+    except tinysa_screen.Error as error:
+        check(f'{label}: a sweep read before it opens', False, f'{type(error).__name__}: {error}')
+    opened = time.time()
+    os.kill(r.process.pid, signal.SIGUSR2)  # the keypad, as a touch on FREQUENCY › START opens it
+
+    def asked(lines: tuple[str, ...]) -> tuple[str, float]:
+        t0 = time.time()
+        try:
+            s.send(*lines)
+            return 'answered', time.time() - t0
+        except tinysa_screen.Error as error:
+            return f'{type(error).__name__}: {error}', time.time() - t0
+
+    for lines in (('waitscan 1', 'data 2'), ('wait',)):
+        outcome, took = asked(lines)
+        check(f'{label}: {" then ".join(lines)} refused with keypad', outcome.startswith('Keypad'),
+              f'{outcome} after {took:.1f} s')
+    held = [e for e in r.entries(opened) if e.get('event') == 'shell waits for a sweep under a keypad']
+    check(f'{label}: no wait for a sweep sent under the keypad', not held, json.dumps(held)[:200])
+    try:
+        check(f'{label}: the console answers under the keypad', s.send('status')[0].get('reply') == 'Resumed')
+    except tinysa_screen.Error as error:
+        check(f'{label}: the console answers under the keypad', False, f'{type(error).__name__}: {error}')
+    status = s.status()
+    connects = [e for e in r.entries(opened) if e.get('command') == 'version']
+    check(f'{label}: the session kept the analyzer',
+          (status.get('analyzer') or {}).get('port') == r.path and not status.get('note') and not connects,
+          f'{len(connects)} connections since; {json.dumps(status)[:200]}')
+    closing = time.time()
+    os.kill(r.process.pid, signal.SIGUSR2)  # closed on the analyzer
+    check(f'{label}: sweeping again once it\'s closed',
+          r.wait_for(lambda e: e.get('event') == 'sweep', 5, since=closing) is not None)
+    time.sleep(1.5)
+    try:
+        levels = s.send('waitscan 1', 'data 2')[-1].get('values') or []
+        check(f'{label}: a whole sweep read once it\'s closed', len(levels) == SPAN[2] and whole(levels),
+              f'{len(levels)} levels')
+    except tinysa_screen.Error as error:
+        check(f'{label}: a whole sweep read once it\'s closed', False, f'{type(error).__name__}: {error}')
     s.close()
 
 

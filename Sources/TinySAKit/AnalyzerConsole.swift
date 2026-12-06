@@ -37,6 +37,8 @@ public enum AnalyzerConsole {
     case "waitscan":
       let sweeps = words.count > 1 ? max(1, Int(words[1]) ?? 1) : 1
       return 30 * Double(sweeps)
+    case "wait" where words.count == 1: return 30  // a sweep, as waitscan 1
+    case "wait": return (Double(words[1]) ?? 0) + 10  // that many seconds, the shell answering after them
     case "data", "frequencies", "scan": return 30
     default: return 10
     }
@@ -95,10 +97,17 @@ public enum AnalyzerConsole {
     }
   }
 
-  /// Whether a command makes the analyzer sweep before it answers: refused while a keypad is open (it doesn't sweep
-  /// then, and the console would wait for the keypad to close).
+  /// Whether a command makes the analyzer sweep before it answers: `waitscan`, and `wait` alone (one sweep; `wait N`
+  /// waits N seconds). The firmware runs both in its shell's own thread, with no keypad check, until the sweep pauses
+  /// again (v1.4-345, main.c cmd_waitscan and cmd_wait). With a keypad open no sweep runs, so the shell reads nothing
+  /// more, its console deaf until a touch on the tinySA closes the keypad: refused then.
   public static func waitsForSweeps(_ line: String) -> Bool {
-    line.split(separator: " ").first?.lowercased() == "waitscan"
+    let words = line.split(separator: " ")
+    switch words.first?.lowercased() {
+    case "waitscan": return true
+    case "wait": return words.count == 1
+    default: return false
+    }
   }
 
   /// Whether the firmware runs a command in its sweep thread (v1.4-333's CMD_WAIT_MUTEX), not its shell's. Such a

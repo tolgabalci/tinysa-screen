@@ -17,6 +17,11 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
   a whole sweep's measuring later), however slowly the program reads it.
 - Paused after a completed sweep (waitscan) with the live screen on, it redraws without end; paused in the middle of
   one (pause, menu 1, PAUSE on its own screen), it draws nothing.
+- `waitscan N`, and `wait` alone (one sweep), run in the shell's own thread (main.c cmd_waitscan and cmd_wait): the
+  sweep paused, N fresh sweeps run, the prompt once they're done. Meanwhile the shell reads nothing: what's typed isn't
+  echoed or run until then. With a keypad open and --keypad-stops-sweeps no sweep comes, so the shell reads nothing
+  until the keypad closes, as firmware v1.4-345 leaves its console deaf until a touch closes the keypad or the lever
+  is pressed (no keypad check for the shell's own commands, and the wait ends only on a pause or the lever).
 - As the live screen comes on (`refresh on`), a few regions of its graph are redrawn 30 ms later (88 bytes, no sweep's
   drawing), after every other `refresh on` (--redraw); turned on in the middle of a drawing, the rest of it comes.
 - `data 2` gives each point of sweep n the level -(50 + n % 40) but two peaks, the same every sweep (point 100 at
@@ -659,6 +664,8 @@ def main() -> None:
             elif word in ('waitscan', 'wait'):
                 n = int(text.split()[1]) if len(text.split()) > 1 else 1
                 state['waitscan'] = n  # fresh sweeps from now (pause_sweep, resume_once), then paused: the prompt after
+                if args.keypad_stops_sweeps and state.get('keypad'):
+                    note(event='shell waits for a sweep under a keypad', command=text, sweep=state['sweep'])
                 state['completed'] = False
                 if state['mode'] in ('idle', 'measuring'):
                     measure(now)  # a drawing under way is finished first
@@ -715,11 +722,11 @@ def main() -> None:
         state['wait_signal'] = True
 
     signal.signal(signal.SIGHUP, version_screen)
-    typed_ahead = bytearray()  # typed while the shell waits for the sweep thread: not echoed, not run yet
+    typed_ahead = bytearray()  # typed while the shell waits (the sweep thread, a waitscan): not echoed, not run yet
 
     def typed(data: bytes) -> None:
         for at, byte in enumerate(data):
-            if state.get('blocked'):
+            if state.get('blocked') or state['waitscan'] > 0:
                 typed_ahead.extend(data[at:])
                 return
             if byte == 0x0D:
@@ -731,11 +738,15 @@ def main() -> None:
                 line.append(byte)
                 echo(bytes([byte]))  # echoed at once, wherever the stream is
 
-    def unblock() -> None:
-        del state['blocked']
+    def shell_free() -> None:
+        """The shell reading again: what was typed meanwhile, in order."""
         waiting = bytes(typed_ahead)
         typed_ahead.clear()
         typed(waiting)
+
+    def unblock() -> None:
+        del state['blocked']
+        shell_free()
     with open(args.port_file + '.tmp', 'w') as fh:
         fh.write(path)
     os.replace(args.port_file + '.tmp', args.port_file)
@@ -843,6 +854,9 @@ def main() -> None:
                 if state['waitscan'] == 0:
                     state['paused'], state['completed'] = True, True
                     write(b'ch> ')  # waitscan's prompt, as the shell polls (drawing or not)
+                    if typed_ahead:
+                        note(event='shell reads again', held=len(typed_ahead), sweep=state['sweep'])
+                    shell_free()
         if state['mode'] in ('drawing', 'redrawing', 'resume-redraw') and 'slow' not in state:
             # What it may send by now at its rate: what it couldn't send while the pseudo-terminal was full is kept a
             # moment (a few ms' worth), so a reader that keeps up gets the drawing at the rate, as the analyzer's USB

@@ -111,6 +111,15 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   `peaks -o FILE.png` says in words where the PNG was saved, and its reply has the picture's `width`, `height` and
   `bytes`.
 - `version` lists three new feature names: `peaks-range`, `record-kept` and `session-close`.
+- A keypad opened on the tinySA while a program waits for a sweep no longer stops the tinySA's console from answering.
+  The tinySA runs `waitscan` and `wait` in its console's own thread, which doesn't check for a keypad, and with one open
+  no sweep comes, so the console answered nothing more, `status` included, until the keypad was closed on the tinySA.
+  tinySA Screen sent the wait when no sweep came and its picture didn't show the keypad yet, as when it opened during a
+  `trace`, which then said "The tinySA didn't answer." Now it first asks the tinySA with `sweep`, which the tinySA
+  refuses at once while a keypad is open, and refuses the wait with `keypad`. 1.6.4 sent the wait even with the keypad
+  in the picture.
+- A program's `wait N` gets N seconds and 10 more for its answer. It got 10 in all, so a longer wait ended with
+  `timeout`.
 - A screenshot asked just after another command no longer waits about 10 seconds now and then. As the live screen
   comes back on after a command, tinySA Screen has the tinySA send a picture of its screen. A screenshot asked while
   that picture was on its way asked for one of its own, which came whole but went unseen about one time in six. The
