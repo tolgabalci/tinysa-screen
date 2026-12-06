@@ -17,8 +17,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - tinySA Screen quits while its question about the recommended setup is open, and answers it Not Now. Since 1.6.0, while
   that question was up, ⌘Q, a quit from another app or from macOS (logging out, a Homebrew upgrade) and `kill` did
   nothing, as macOS doesn't quit an app past an open sheet. The app had to be force quit. While the quit waits for
-  programs that use the tinySA, the tinySA's markers don't switch Peaks to tinySA Markers, as you didn't choose them.
-  They do if the quit is cancelled, as after your own Not Now.
+  programs that use the tinySA, the tinySA's markers don't switch Peaks to tinySA Markers, as you didn't choose them,
+  and Don't ask again isn't saved. If the quit is cancelled, the question is asked again.
 - A quit also goes through while any other question of tinySA Screen's is open, and answers it Cancel, so nothing
   changes. That's Take the tinySA Back's questions, Band › Save Current Span as a Band, Peak hold's question about
   Trace 1, and in their own windows the editor's question about deleting the recording, Band List's reset and Custom

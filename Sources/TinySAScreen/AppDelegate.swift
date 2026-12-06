@@ -576,6 +576,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         timer.invalidate()
         NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
       }
+      // Don't ask again ticked on the window's sheet, as the person would, once `folder`/tick appears.
+      every(0.2) { [weak self] timer in
+        guard let self, FileManager.default.fileExists(atPath: folder.appendingPathComponent("tick").path),
+          let sheet = self.window.attachedSheet
+        else { return }
+        timer.invalidate()
+        func buttons(_ view: NSView) -> [NSButton] {
+          ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap(buttons)
+        }
+        let box = sheet.contentView.map(buttons)?.first { $0.title == "Don't ask again" }
+        box?.state = .on
+        Self.log.notice("check: Don't ask again \(box == nil ? "not found" : "ticked", privacy: .public)")
+      }
       // The window's sheet answered as the person would, once `folder`/answer names the button: "first" or "second".
       every(0.2) { [weak self] timer in
         let file = folder.appendingPathComponent("answer")
@@ -615,13 +628,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     return alert
   }
 
-  /// The quit question answered Cancel: what waited for the quit goes on. The check at launch's Not Now, given by the
-  /// quit, now counts the tinySA's markers, as the person's own Not Now does.
+  /// The quit question answered Cancel: what waited for the quit goes on. The check at launch, answered Not Now by the
+  /// quit and not by the person, is asked again, the tinySA read afresh (it may have changed meanwhile), its markers
+  /// waiting for the answer as they did.
   private func quitCancelled() {
     guard launchCheckHeldForQuit else { return }
     launchCheckHeldForQuit = false
-    launchCheckOpen = false
-    Self.log.notice("the quit cancelled: the check at launch's Not Now stands, the tinySA's markers count")
+    setupCheckedThisRun = false
+    Self.log.notice("the quit cancelled: the check at launch asked again")
+    analyzerFound(for: "the check at launch asked again")
   }
 
   /// A recording in progress is stopped and saved (and the GIF the editor shows saved), and GIFs being made are
@@ -2088,8 +2103,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// the screen aren't counted meanwhile, so Peak hold stays chosen while the question is open.
   private var launchCheckOpen = false
   /// The check at launch answered Not Now by a quit: the markers go on waiting while the quit does (a quit question
-  /// open while programs use the tinySA), and count once that's cancelled, as after the person's own Not Now.
+  /// open while programs use the tinySA), and the check is asked again if that's cancelled (`quitCancelled`).
   private var launchCheckHeldForQuit = false
+  /// Don't ask again ticked on the check at launch's question that a quit answered: not saved, as the person didn't
+  /// answer, but ticked again when it's asked again.
+  private var launchCheckTicked = false
   /// The measurement whose markers show (MEASURE on at the analyzer), while they do: not the person's own markers, so
   /// the Peaks menu stays as it is. Nil while none is known.
   private var markersMeasurement: String?
@@ -2627,8 +2645,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   /// The analyzer found (the app opened with it there, or it was plugged in): Trace 1 made live (and unfrozen)
-  /// without asking, said in the window when it wasn't; then, the first time each launch, the check of the rest.
-  private func analyzerFound() {
+  /// without asking, said in the window when it wasn't; then, the first time each launch, the check of the rest. `why`:
+  /// for the log.
+  private func analyzerFound(for why: String = "the tinySA found") {
     setupKeeper.mayHaveChanged()
     guard programLock == nil, !settingUp else {
       analyzerFoundWaiting = true
@@ -2642,7 +2661,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let kept = traces.keptTrace()
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       let outcome = keeper.setUp(
-        AnalyzerSetup.Item.required, ownMarkers: own, keeping: kept, fresh: true, unfreeze: true, for: "the tinySA found")
+        AnalyzerSetup.Item.required, ownMarkers: own, keeping: kept, fresh: true, unfreeze: true, for: why)
       DispatchQueue.main.async {
         guard let self else { return }
         self.settingUpEnded()
@@ -2667,7 +2686,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// program holds the analyzer, or while a program opened the window and the person hasn't turned to it: at the next
   /// time it's found then. While its question is open, markers on the tinySA's screen don't switch Peaks to tinySA
   /// Markers (a tinySA at its defaults shows marker 1): Set Up turns them off and Peak hold carries on, and after Not
-  /// Now they count as markers turned on at the tinySA do.
+  /// Now they count as markers turned on at the tinySA do. A quit's Not Now isn't the person's: the markers wait while
+  /// it quits, and the question is asked again if the quit is cancelled.
   private func offerSetUp() {
     guard !setupCheckedThisRun, Preferences.checkSetupAtLaunch, programLock == nil, window.attachedSheet == nil,
       window.isVisible, !gifs.isRecording, !Self.openedInBackground || personTurnedToWindow,
@@ -2695,16 +2715,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     alert.addButton(withTitle: "Not Now")
     alert.showsSuppressionButton = true
     alert.suppressionButton?.title = "Don't ask again"
-    Self.log.notice("the check at launch asks: \(differences.map(\.now).joined(separator: "; "), privacy: .public)")
+    alert.suppressionButton?.state = launchCheckTicked ? .on : .off  // as it was when a quit answered it
+    let ticked = launchCheckTicked ? ", Don't ask again ticked as a quit left it" : ""
+    launchCheckTicked = false
+    Self.log.notice(
+      "the check at launch asks\(ticked, privacy: .public): \(differences.map(\.now).joined(separator: "; "), privacy: .public)"
+    )
     quitQuestions.showing(alert, .launchCheck, on: window)
     alert.beginSheetModal(for: window) { [weak self] response in
       guard let self else { return }
       self.quitQuestions.answered(alert)
       let forQuit = self.quitQuestions.answeredForQuit(alert)
       let answer = response == .alertFirstButtonReturn ? "Set Up" : "Not Now"
-      let by = forQuit ? ", for a quit: the tinySA's markers wait while it quits" : ""
+      let by = forQuit ? ", for a quit: the tinySA's markers wait while it quits, asked again if it's cancelled" : ""
       Self.log.notice("the check at launch answered: \(answer, privacy: .public)\(by, privacy: .public)")
-      if alert.suppressionButton?.state == .on { Preferences.checkSetupAtLaunch = false }
+      // Don't ask again is the person's answer only with their own click: a quit's leaves the check on.
+      if alert.suppressionButton?.state == .on {
+        if forQuit { self.launchCheckTicked = true } else { Preferences.checkSetupAtLaunch = false }
+      }
       // Set Up: the markers it turns off show until it's done, so the check stays open until then.
       let started = response == .alertFirstButtonReturn && self.setUp(Preferences.setupItems, by: .launch)
       if !started, forQuit {

@@ -70,9 +70,9 @@ final class QuitQuestions {
     return said
   }
 
-  /// Whether a quit answered `alert`, not the person (once: its handler asks). A quit that's then cancelled leaves
-  /// the answer as given, but what it means may wait for the quit: the check at launch's Not Now, given by a quit,
-  /// doesn't count the tinySA's markers as the person's choice unless the quit is cancelled.
+  /// Whether a quit answered `alert`, not the person (once: its handler asks). Such an answer means nothing of the
+  /// person's: the check at launch's Not Now, given by a quit, doesn't count the tinySA's markers as their choice or
+  /// save Don't ask again, and the check is asked again if the quit is cancelled.
   func answeredForQuit(_ alert: NSAlert) -> Bool {
     forQuit.remove(ObjectIdentifier(alert)) != nil
   }

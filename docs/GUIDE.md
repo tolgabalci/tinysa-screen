@@ -361,8 +361,8 @@ The first time the tinySA is found each launch, tinySA Screen compares it with t
 lists them and asks whether to set them up. **Don't ask again** stops the question (Settings › Recommended Setup ›
 Check setup at launch turns it back on). A tinySA at its defaults shows marker 1. While the question is open Peak hold
 stays chosen, **Set Up** turns the markers off and Peak hold carries on, and after **Not Now** the markers switch Peaks
-to tinySA Markers, as markers turned on at the tinySA do. Quitting while the question is open answers it Not Now,
-and Peaks stays as it is unless the quit is cancelled.
+to tinySA Markers, as markers turned on at the tinySA do. Quitting while the question is open answers it Not Now
+for the quit alone. Peaks stays as it is, and if the quit is cancelled the question is asked again.
 
 What tinySA Screen tells from the tinySA:
 
