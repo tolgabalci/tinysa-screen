@@ -407,3 +407,58 @@ extension ScreenStreamTests {
     XCTAssertEqual(screen.snapshot().pixels, whole.snapshot().pixels, "drawn as the capture itself")
   }
 }
+
+extension ScreenStreamTests {
+  /// Case 9 of live-check, without its timing: a picture asked while a capture sent with a drawing is on its way arms
+  /// its own. The first one's screen and the next drawing's first region come in one piece, so the armed one goes with
+  /// that drawing as the first is taken. The picture is the armed one's screen, seen whole. Taken for the armed one, the
+  /// first had the stream stop looking for captures before the armed one went, its screen came unseen, and the picture
+  /// waited its time out and captured the paused way (12.1 s, about one run in six).
+  func testACaptureArmedWhileAnotherIsOnItsWayIsTheOneSeen() throws {
+    let capture = [UInt8](try Fixture.data("capture-rle.bin")) + Array("ch> ".utf8)
+    let opening = Self.bulk(x: 0, y: 0, width: 2, height: 1, pixels: [1, 2, 3, 4])  // a drawing's first region
+    let more = Self.bulk(x: 100, y: 50, width: 2, height: 1, pixels: [5, 6, 7, 8])
+    var stream = ScreenStream(size: .ultra)
+    var captures = LiveCaptures()
+    var drawing = 2
+    var sentWith: [Int] = []
+    var seen = 0
+    // As the session's `draw`: a drawing's first region sends the armed one, and a capture's screen is the armed one's
+    // or one sent before it was armed.
+    func feed(_ bytes: [UInt8]) {
+      stream.feed(bytes) { event in
+        switch event {
+        case let .bulk(x, y, _, _, _) where x == 0 && y == 0:
+          drawing += 1
+          if captures.goes(with: drawing) {
+            captures.sent()
+            sentWith.append(drawing)
+          }
+        case .capture:
+          seen += 1
+          captures.arrived()
+        default: break
+        }
+      }
+      if captures.takeLookAgain() { stream.expectsCapture = true }
+    }
+
+    // The live screen back on: one armed, sent with drawing 2, its screen on its way.
+    captures.arm(after: 1)
+    stream.expectsCapture = true
+    captures.sent()
+    // The picture asked, the copy showing sweeps: its own armed, to go with the next drawing.
+    captures.arm(after: drawing)
+    stream.expectsCapture = true
+
+    feed(capture + opening)  // the first one's screen, and drawing 3's first region with it
+    XCTAssertEqual(sentWith, [3], "the armed one went with drawing 3")
+    XCTAssertFalse(captures.came, "the first one's screen isn't the picture's")
+    XCTAssertTrue(stream.expectsCapture, "the armed one's screen looked for")
+
+    feed(more + capture)  // the rest of drawing 3, then the armed one's screen after it
+    XCTAssertEqual(seen, 2, "both screens seen whole")
+    XCTAssertTrue(captures.came, "the picture's screen came")
+    XCTAssertEqual(stream.skipped, 0)
+  }
+}

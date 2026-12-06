@@ -111,9 +111,10 @@ line and its MCP server. The files, by part (`.swift` left out):
 
 - **The analyzer** (TinySAKit): `SerialPort` (finding it on USB, a NanoVNA too, and opening its port), `Session` (the
   thread that keeps the connection: the live screen, taps, programs' jobs), `ScreenStream` (the live screen's regions),
-  `LiveConsole` (the sweeps the live screen shows), `Capture` (whole-screen captures), `Framebuffer` and `Snapshot`
-  (the copy of the screen), `ScreenState` (what covers the graph), `AnalyzerConsole` (what programs may send, and how
-  the analyzer refuses a command).
+  `LiveConsole` (the sweeps the live screen shows), `Capture` (whole-screen captures), `LiveCaptures` (captures sent
+  with a drawing, and the one a picture waits for), `Framebuffer` and `Snapshot` (the copy of the screen),
+  `ScreenState` (what covers the graph), `AnalyzerConsole` (what programs may send, and how the analyzer refuses a
+  command).
 - **The setup** (TinySAKit): `AnalyzerSetup`, `AnalyzerTraces`, `SetupKeeper`, `FreezeWatch` (Trace 1 frozen),
   `ReferenceHold` (Ref level hold).
 - **Peaks** (TinySAKit): `Graph` (the graph, its trace and its labels, read with Vision), `LabelCache`, `PeakHold`,

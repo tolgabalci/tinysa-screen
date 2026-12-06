@@ -576,9 +576,8 @@ public final class Session {
   private var sweepRestartedAt: Date?
   /// A capture waiting to go as a drawing after `after` begins, as reads go: it runs after that drawing, before the
   /// next sweep measures anything, so it cuts no sweep (one sent while a sweep is measured breaks it off, its first
-  /// points already in the traces, a max hold's among them). Whether the latest one sent has come.
-  private var captureAtDrawing: Int?
-  private var captureCame = false
+  /// points already in the traces, a max hold's among them). Whether the latest one armed has come.
+  private var captures = LiveCaptures()
   /// How long a sweep took, as last learned (kept as the live screen starts over, its drawings learned afresh).
   private var knownSweepTime: TimeInterval?
   /// How long a sweep measures, from one drawing's end to the next's start, as the latest four say (kept as the live
@@ -1215,7 +1214,7 @@ public final class Session {
           burstBytes += Self.headerBytes + Self.promptBytes + Self.pixelBytes(event)
           // The first region of a drawing after the one wanted, the drawing still going on: what's due to go with it
           // sent now (a capture, a read: both together, the capture first), to run after this drawing.
-          let capture = captureAtDrawing.map { bursts.started > $0 } ?? false
+          let capture = captures.goes(with: bursts.started)
           let read = sendAtDrawing.map { bursts.started > $0.after } ?? false
           if capture || read, bursts.started > before, bursts.started != partialBurst, let port {
             // Behind it: what's seen waiting, or what the analyzer may have drawn of it while the reading thread was
@@ -1226,8 +1225,7 @@ public final class Session {
             if inTime(behind: behind) {
               var lines: [String] = []
               if capture {
-                captureAtDrawing = nil  // (the stream looks for its screen since it was armed: `armCapture`)
-                captureCame = false
+                captures.sent()  // (the stream looks for its screen since it was armed: `armCapture`)
                 lines.append("capture rle")
               }
               let pending = read ? sendAtDrawing : nil
@@ -1262,8 +1260,9 @@ public final class Session {
           if bursts.started > before, opens { sweepOpened(on: screen) }
         }
       case .capture:
-        // The whole screen, after its drawing: the next sweep began as it ended.
-        captureCame = true
+        // The whole screen, after its drawing: the next sweep began as it ended. The armed one's, or one sent before it
+        // was armed (`LiveCaptures`).
+        captures.arrived()
         captureEnded = cameAt(behind: unparsed)
         drawingOver = bursts.started
       case .text: break
@@ -1271,6 +1270,8 @@ public final class Session {
       screen.apply(event)
       changed()
     }
+    // One came before the armed one went (with a drawing begun in this same piece, perhaps): its screen looked for.
+    if captures.takeLookAgain() { stream?.expectsCapture = true }
   }
 
   static let headerBytes = 14
@@ -1787,8 +1788,7 @@ public final class Session {
   /// A capture made ready to go as a drawing after `after` begins: the stream looks for its whole screen from now on,
   /// and for its echo (unless a read's is the one looked for). Never from the parsing itself (the stream is busy then).
   private func armCapture(after: Int) {
-    captureAtDrawing = after
-    captureCame = false
+    captures.arm(after: after)
     stream?.expectsCapture = true
     if sendAtDrawing == nil { stream?.expectedEcho = Array("capture rle\r\n".utf8) }
   }
@@ -2474,7 +2474,7 @@ public final class Session {
       // (Escape after a touch), a moment and a half: what a touch leaves may give no drawing a capture can go with for
       // seconds (8 after the file browser's X, as measured).
       let wait = atOnce ? Self.atOnceWait : 2 * Self.replyWait(bursts.sweepTime ?? knownSweepTime) + 2
-      let came = try streamUntil(timeout: wait) { captureCame }
+      let came = try streamUntil(timeout: wait) { captures.came }
       if !came {
         // No drawing in time (the analyzer paused, a keypad open: no sweep under way to cut): the paused way.
         try capturePaused(screen)
@@ -2496,8 +2496,10 @@ public final class Session {
   /// most): a second sent now, or that one's screen no longer looked for, garbles a reply, and the session starts over
   /// (as Escape did after each touch). One armed and not yet sent is taken back.
   private func capturePaused(_ screen: Framebuffer) throws {
-    if captureAtDrawing == nil, stream?.expectsCapture == true, try streamUntil(timeout: 2, { captureCame }) { return }
-    captureAtDrawing = nil
+    if captures.dueAfter == nil, stream?.expectsCapture == true, try streamUntil(timeout: 2, { captures.came }) {
+      return
+    }
+    captures.takeBack()
     stream?.expectsCapture = false
     try pauseStream()
     try Capture.apply(capture(screen.size), to: screen)
@@ -2607,7 +2609,7 @@ public final class Session {
     lastAway = nil
     drawingSweeps = [:]
     drawingsEnded = 0
-    captureAtDrawing = nil  // one due goes with this stream's drawings, armed afresh
+    captures.takeBack()  // one due goes with this stream's drawings, armed afresh
     lastReadSweep = -1
     // Found only where the screen shows the graph (or a menu beside it): the file browser's buttons and the name
     // keyboard's keys read as a grid from x = 0, and a live screen started over them never saw a sweep's drawing begin

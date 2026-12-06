@@ -102,6 +102,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   `peaks -o FILE.png` says in words where the PNG was saved, and its reply has the picture's `width`, `height` and
   `bytes`.
 - `version` lists three new feature names: `peaks-range`, `record-kept` and `session-close`.
+- A screenshot asked just after another command no longer waits about 10 seconds now and then. As the live screen
+  comes back on after a command, tinySA Screen has the tinySA send a picture of its screen. A screenshot asked while
+  that picture was on its way asked for one of its own, which came whole but went unseen about one time in six. The
+  screenshot then waited 8 to 11 seconds and paused the sweep for a picture. Now it takes the one it asked for.
 - A program's `data` from a NanoVNA is read over the live screen at the first try. NanoVNA-D lists a point a line as two
   numbers, which was taken for text from among the screen's regions, so each read was sent twice and then done with the
   live screen paused. Not tried on a NanoVNA yet.
