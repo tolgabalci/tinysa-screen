@@ -455,8 +455,9 @@ The command line talks to the open app through a Unix-domain socket in the app's
 `~/Library/Caches/tinySA Screen/control.sock`, which only your user can open. Any language can use it the same way:
 connect, send one request as a line of JSON, and read the reply line. A request runs as long as it takes (a recording,
 its seconds); the app writes a space every 10 s meanwhile, so a client can tell it's still at it. Closing the
-connection before the reply cancels it. A `record` stops early when the client writes the line `stop` after its
-request: its GIF is saved, its span put back, and the reply's notes say where it stopped. Nothing answering at the
+connection before the reply cancels it, but for a `record`, which stops there and saves its GIF with what it recorded.
+A `record` stops early when the client writes the line `stop` after its request: its GIF is saved, its span put back,
+and the reply's notes say where it stopped. Nothing answering at the
 socket means the app isn't open. A client that closes its sending side after the request still gets the reply. If it
 then closes the connection, the app finds out within 10 s, when its next space doesn't go, and the request ends as for
 any connection closed before the reply.
