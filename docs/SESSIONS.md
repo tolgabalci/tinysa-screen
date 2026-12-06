@@ -70,7 +70,9 @@ Each line also says when it was sent, `t`: seconds since 1970, to the ms, by the
 - `commands`, `events` and `features` list what this copy of tinySA Screen does.
 
 When the session can't start, the first line is a reply with `ok` false instead: `busy` when another program holds the
-analyzer, say. A session opened with `--hold` waits for the hold (as long as `--wait` says) before its hello.
+analyzer, say. A session opened with `--hold` waits for the hold (as long as `--wait` says) before its hello. Stopped
+by Control-C or another signal before its hello, `send --stdin` says so in such a reply, with `cancelled`, as its only
+line, and exits with 128 plus the signal. An event never comes before the hello.
 
 If the open app is another copy than the command line (an update installed while it ran), the command line says so on
 its standard error, once: quit and reopen tinySA Screen. Any command does, as soon as it has the app's answer.
@@ -306,7 +308,7 @@ after `end` in the input is read. The command line exits 0 once it has the line.
 | `gone` | The program went away without ending it. Its recordings are saved and its end commands sent all the same. | None |
 | `app-quit` | The app quit. Quitting asks the person first while programs use the tinySA. | 1, at once |
 | `app-gone` | The app went away without a word (said by the command line). | 1 |
-| `interrupted` | Control-C, or another signal. Its recordings are saved all the same. | 130 (128 plus the signal) |
+| `interrupted` | Control-C, or another signal, after the hello. Its recordings are saved all the same. | 130 (128 plus the signal) |
 
 Ended as `gone`, `app-quit` or `interrupted`, a session's `record` still running stops there and is saved with what it
 recorded, as recordings from `record-start` are, and it's among `files`. Up to 1.6.4 it was thrown away.

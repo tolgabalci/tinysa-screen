@@ -828,6 +828,10 @@ enum CommandLineTool {
       source.setEventHandler {
         interrupted.set()
         ending.set()
+        // Before the session's first line (its set-up still being read, or its hold waited for), no session began
+        // that could be closed: a reply saying so is its only line then, as when a session can't start.
+        let begun = out.interrupt(
+          saying: .failure("Stopped by a signal before the session began.", code: .cancelled))
         connection.get()?.end()  // the app ends the session (its recordings saved, its end commands sent)
         // Here: its recordings saved (those being stopped too) and its end commands sent, 20 s at most, then the
         // analyzer let go of properly.
@@ -848,7 +852,9 @@ enum CommandLineTool {
           _ = done.wait(timeout: deadline)
           ended = result.get().map { ($0.files ?? [], $0.onEnd ?? []) }
         }
-        out.line(closing("interrupted", files: ended?.files, onEnd: ended?.onEnd, note: "Stopped by a signal."))
+        if begun {
+          out.line(closing("interrupted", files: ended?.files, onEnd: ended?.onEnd, note: "Stopped by a signal."))
+        }
         ownSession.get()?.stop()
         exit(128 + number)
       }
@@ -873,7 +879,10 @@ enum CommandLineTool {
         if opened { line.opened = true }
         if first.type == "hello" { line.cli = VersionInfo(version: version, build: build) }  // beside the app's
         warnIfOtherCopy(first)
-        out.line(line)
+        guard out.first(line) else {  // a signal came first: its handler says so, and ends the process
+          waitIfInterrupted(interrupted)
+          return 1
+        }
         guard first.ok else { return exitStatus(first) }
         sessionID = first.session
         alone = !takesRequests(first)
@@ -910,7 +919,10 @@ enum CommandLineTool {
         automation.learnSetUpBeforeASession()  // its program's set-ups then never read in the middle of its work
         var line = automation.hello(session: "local")
         line.cli = VersionInfo(version: version, build: build)
-        out.line(line)
+        guard out.first(line) else {  // a signal came while the set-up was read: its handler says so
+          waitIfInterrupted(interrupted)
+          return 1
+        }
         // Its events (peaks it follows), and the analyzer going off USB and coming back, numbered as the app's are.
         let watchID = sessionID
         let watcher = Thread {
@@ -926,7 +938,7 @@ enum CommandLineTool {
         watcher.start()
       }
     } catch {
-      out.line(.failure("Couldn't read tinySA Screen's answer. \(error.localizedDescription)", code: .unanswered))
+      out.first(.failure("Couldn't read tinySA Screen's answer. \(error.localizedDescription)", code: .unanswered))
       return 1
     }
 
@@ -1534,14 +1546,66 @@ struct WindowFailure: Error {
   var message: String
 }
 
-/// Lines of JSON out, one at a time from any thread (replies, and a session's events as they come).
+/// A session's lines of JSON out, one at a time from any thread (replies, and its events as they come). Its first line
+/// is its hello, or a reply saying why there's none: a line that comes before it waits and follows it, and a signal
+/// that comes before it gets a reply saying so as the only line, never session.closed.
 final class Printer: @unchecked Sendable {
   private let lock = NSLock()
+  private let write: (ControlReply) -> Void
+  /// The first line is out.
+  private var begun = false
+  /// A signal came before the first line: its reply said, nothing after it.
+  private var over = false
+  private var early: [ControlReply] = []
+
+  init(
+    write: @escaping (ControlReply) -> Void = {
+      print($0.line())
+      fflush(stdout)
+    }
+  ) {
+    self.write = write
+  }
+
+  /// The session's first line, then the lines that came before it. False when a signal came first: it isn't said.
+  @discardableResult
+  func first(_ line: ControlReply) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    guard !over else { return false }
+    write(line)
+    if !begun {
+      begun = true
+      early.forEach(write)
+      early.removeAll()
+    }
+    return true
+  }
+
+  /// A line after the first. One that comes before it (an event the app sent right behind its hello, read on another
+  /// thread) waits for it.
   func line(_ reply: ControlReply) {
     lock.lock()
     defer { lock.unlock() }
-    print(reply.line())
-    fflush(stdout)
+    guard !over else { return }
+    guard begun else {
+      early.append(reply)
+      return
+    }
+    write(reply)
+  }
+
+  /// A signal ends the session. True when it had begun, its first line out: session.closed follows. Before that,
+  /// `refusal` is said as its first and only line, and false.
+  func interrupt(saying refusal: ControlReply) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    if begun { return true }
+    if !over {
+      over = true
+      write(refusal)
+    }
+    return false
   }
 }
 

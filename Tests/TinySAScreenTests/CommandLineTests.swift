@@ -222,6 +222,51 @@ final class CommandLineTests: XCTestCase {
       CommandLineTool.withoutRefusedFilter(ControlRequest(command: "sweep", start: 1, stop: 2), refused: refusal))
   }
 
+  /// A session's first line is its hello, or a reply saying why there's none. A signal that comes before it (while
+  /// the set-up is read, or the hold waited for) gets such a reply as the session's only line, never session.closed.
+  func testASignalBeforeTheHelloIsntASessionClosing() {
+    final class Lines: @unchecked Sendable {
+      private let lock = NSLock()
+      private var all: [ControlReply] = []
+      func add(_ line: ControlReply) { lock.lock(); all.append(line); lock.unlock() }
+      var said: [ControlReply] { lock.lock(); defer { lock.unlock() }; return all }
+    }
+    var hello = ControlReply(ok: true)
+    hello.type = "hello"
+    var closed = ControlReply(ok: true)
+    closed.event = "session.closed"
+    closed.reason = "interrupted"
+    let stopped = ControlReply.failure("Stopped by a signal before the session began.", code: .cancelled)
+
+    // The signal first: the reply saying so is the only line, the hello and what follows unsaid.
+    var lines = Lines()
+    var out = Printer { [lines] in lines.add($0) }
+    XCTAssertFalse(out.interrupt(saying: stopped), "no session began, so none is closed")
+    XCTAssertFalse(out.first(hello), "the hello comes too late")
+    out.line(closed)
+    XCTAssertEqual(lines.said, [stopped])
+    XCTAssertFalse(out.interrupt(saying: stopped), "a second signal says nothing more")
+    XCTAssertEqual(lines.said.count, 1)
+
+    // The hello first: a signal after it ends the session with its session.closed, as it always did.
+    lines = Lines()
+    out = Printer { [lines] in lines.add($0) }
+    XCTAssertTrue(out.first(hello))
+    XCTAssertTrue(out.interrupt(saying: stopped))
+    out.line(closed)
+    XCTAssertEqual(lines.said, [hello, closed])
+
+    // An event the app sent right behind its hello, read on another thread before the hello is printed: after it.
+    lines = Lines()
+    out = Printer { [lines] in lines.add($0) }
+    var event = ControlReply(ok: true)
+    event.event = "hold.granted"
+    out.line(event)
+    XCTAssertEqual(lines.said, [], "nothing before the first line")
+    XCTAssertTrue(out.first(hello))
+    XCTAssertEqual(lines.said, [hello, event])
+  }
+
   /// The open app's version for the other-copy warning: from the reply when it says it (a hello, status), else asked:
   /// `version`, then `status` for an app before 1.6.0 (which has no `version` request, and says no build).
   func testTheOpenAppsVersionIsFoundOlderAppsToo() {
