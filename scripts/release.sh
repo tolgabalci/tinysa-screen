@@ -1,7 +1,8 @@
 #!/bin/bash
-# Publishes a release of tinySA Screen that opens without a security prompt: built, signed with a Developer ID,
-# notarized by Apple and stapled, zipped, put on the GitHub release v<VERSION> in place of the workflow's build, the
-# release published, and the Homebrew cask brought up to date (tolgabalci/homebrew-tap).
+# Publishes a release of tinySA Screen that macOS opens after asking once, as for any app from the internet, saying
+# Apple checked it: built, signed with a Developer ID, notarized by Apple and stapled, zipped, put on the GitHub release
+# v<VERSION> in place of the workflow's build, the release published, and the Homebrew cask brought up to date
+# (tolgabalci/homebrew-tap).
 #
 # The Release workflow drafts the release when the tag is pushed (or it's drafted here). A draft is seen only by
 # maintainers, so nobody downloads a build before the notarized one is in it. It's published here, after the upload.
