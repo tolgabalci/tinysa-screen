@@ -1,0 +1,196 @@
+import AppKit
+import ImageIO
+import TinySAKit
+import XCTest
+
+@testable import TinySAScreen
+
+/// Typing on the tinySA's number keypad from the Mac's keyboard: which keys count, and what the window does with them,
+/// with no window and no analyzer.
+@MainActor
+final class KeypadTypingTests: XCTestCase {
+  /// The keypad FREQUENCY › CENTER opens, as a tinySA Ultra+ drew it (v1.4-345), its range shown as help.
+  static func center() throws -> Snapshot {
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent("TinySAKitTests/Fixtures/screen-keypad-center.png")
+    let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
+    return try XCTUnwrap(Snapshot(try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))))
+  }
+
+  /// A digit, a period or comma, a minus, a letter, µ (⌥M), ⌫ and ⌦, Return and Enter; nothing with ⌘ or ⌃, nor
+  /// Escape (the window's own), nor other keys with ⌥.
+  func testWhichKeysCount() {
+    func key(_ characters: String?, _ code: UInt16 = 0, _ modifiers: NSEvent.ModifierFlags = []) -> KeypadTyping.Key? {
+      KeypadTyping.key(characters: characters, keyCode: code, modifiers: modifiers)
+    }
+    XCTAssertEqual(key("5"), .character("5"))
+    XCTAssertEqual(key("."), .character("."))
+    XCTAssertEqual(key(","), .character(","))
+    XCTAssertEqual(key("-"), .character("-"))
+    XCTAssertEqual(key("M", 46, .shift), .character("M"))
+    XCTAssertEqual(key("µ", 46, .option), .character("µ"))
+    XCTAssertEqual(key("\r", 36), .enter)
+    XCTAssertEqual(key("\u{3}", 76), .enter)
+    XCTAssertEqual(key("\u{7f}", 51), .erase)
+    XCTAssertEqual(key(nil, 117), .erase)
+    XCTAssertNil(key("\u{1b}", 53), "Escape is the window's")
+    XCTAssertNil(key("s", 1, .command))
+    XCTAssertNil(key("\u{7f}", 51, .command), "⌘⌫")
+    XCTAssertNil(key("\r", 36, .option))
+    XCTAssertNil(key("å", 0, .option))
+    XCTAssertNil(key(" ", 49))
+    XCTAssertNil(key("/", 44))
+  }
+
+  /// What the window was asked to do: a value sent, the erase key tapped, a beep, a note, the line shown.
+  final class Told {
+    var sent: [String] = []
+    var erased = 0
+    var beeps = 0
+    var notes: [String] = []
+    var lines: [CGImage?] = []
+    var refusal: String?
+  }
+
+  static func typing(_ told: Told) -> KeypadTyping {
+    let typing = KeypadTyping()
+    typing.refusal = { told.refusal }
+    typing.send = { told.sent.append($0) }
+    typing.tapErase = { told.erased += 1 }
+    typing.beep = { told.beeps += 1 }
+    typing.flash = { told.notes.append($0) }
+    typing.show = { told.lines.append($0) }
+    return typing
+  }
+
+  /// 915m and Return on CENTER's keypad: the line drawn as typed, M taken for MHz, `text 915M` sent once; keys after
+  /// Return beep, and the keypad closing in the picture ends it all.
+  func testAValueTypedAndSent() throws {
+    let screen = try Self.center()
+    let told = Told()
+    let typing = Self.typing(told)
+    for c in "915m" { XCTAssertTrue(typing.key(.character(c), on: screen, cover: .numberKeypad)) }
+    XCTAssertEqual(typing.typedText, "915M")
+    XCTAssertEqual(typing.keypad?.layout, .frequency)
+    XCTAssertEqual(told.lines.count, 4)
+    XCTAssertNotNil(told.lines.last ?? nil)
+    XCTAssertTrue(typing.key(.character("x"), on: screen, cover: .numberKeypad), "a letter the keypad has no key for")
+    XCTAssertTrue(typing.key(.character("-"), on: screen, cover: .numberKeypad), "no minus key")
+    XCTAssertEqual(told.beeps, 2)
+    XCTAssertTrue(typing.key(.enter, on: screen, cover: .numberKeypad))
+    XCTAssertEqual(told.sent, ["915M"])
+    XCTAssertTrue(typing.key(.character("1"), on: screen, cover: .numberKeypad), "on its way: kept")
+    XCTAssertTrue(typing.key(.enter, on: screen, cover: .numberKeypad))
+    XCTAssertEqual(told.sent, ["915M"], "sent once")
+    XCTAssertEqual(told.beeps, 4)
+    typing.sent(true)
+    typing.picture(cover: .numberKeypad)
+    XCTAssertEqual(typing.typedText, "915M", "shown until the keypad closes")
+    typing.picture(cover: .graph)
+    XCTAssertNil(typing.typedText)
+    XCTAssertNil(told.lines.last ?? nil, "the line taken away")
+    XCTAssertTrue(told.notes.isEmpty)
+    // The keypad gone, keys are the window's again.
+    XCTAssertFalse(typing.key(.character("5"), on: screen, cover: .graph))
+  }
+
+  /// ⌫ erases what was typed, the line going once nothing is; with nothing typed it taps the keypad's own erase key.
+  /// Return with nothing typed beeps (the tinySA's ×1 on an empty line would set 0).
+  func testEraseAndAnEmptyReturn() throws {
+    let screen = try Self.center()
+    let told = Told()
+    let typing = Self.typing(told)
+    XCTAssertTrue(typing.key(.enter, on: screen, cover: .numberKeypad))
+    XCTAssertEqual(told.beeps, 1)
+    XCTAssertTrue(told.sent.isEmpty)
+    XCTAssertTrue(typing.key(.erase, on: screen, cover: .numberKeypad))
+    XCTAssertEqual(told.erased, 1, "nothing typed: the keypad's erase key")
+    for c in "45" { XCTAssertTrue(typing.key(.character(c), on: screen, cover: .numberKeypad)) }
+    XCTAssertTrue(typing.key(.erase, on: screen, cover: .numberKeypad))
+    XCTAssertEqual(typing.typedText, "4")
+    XCTAssertTrue(typing.key(.erase, on: screen, cover: .numberKeypad))
+    XCTAssertNil(typing.typedText)
+    XCTAssertNil(told.lines.last ?? nil, "nothing typed: the tinySA's own line")
+    XCTAssertEqual(told.erased, 1)
+    let later = Date() + 1
+    typing.picture(cover: .numberKeypad, now: later)  // the first tap's picture
+    XCTAssertTrue(typing.key(.erase, on: screen, cover: .numberKeypad, now: later))
+    XCTAssertEqual(told.erased, 2)
+  }
+
+  /// ⌫ with nothing typed taps the erase key once at a time: not again while held down, nor before a picture after
+  /// the tap's release shows what it did (or 1.5 s with none).
+  func testTheEraseKeyOnceAtATime() throws {
+    let screen = try Self.center()
+    let told = Told()
+    let typing = Self.typing(told)
+    let t0 = Date()
+    XCTAssertTrue(typing.key(.erase, on: screen, cover: .numberKeypad, now: t0))
+    XCTAssertTrue(typing.key(.erase, on: screen, cover: .numberKeypad, repeated: true, now: t0 + 0.6))
+    XCTAssertTrue(typing.key(.erase, on: screen, cover: .numberKeypad, now: t0 + 0.2))
+    typing.picture(cover: .numberKeypad, now: t0 + 0.3)  // the key drawn pressed: before the release
+    XCTAssertTrue(typing.key(.erase, on: screen, cover: .numberKeypad, now: t0 + 0.4))
+    XCTAssertEqual(told.erased, 1)
+    typing.picture(cover: .numberKeypad, now: t0 + 0.6)  // a digit of its own erased
+    XCTAssertTrue(typing.key(.erase, on: screen, cover: .numberKeypad, now: t0 + 0.7))
+    XCTAssertEqual(told.erased, 2)
+    XCTAssertTrue(typing.key(.erase, on: screen, cover: .numberKeypad, now: t0 + 1.0))
+    XCTAssertEqual(told.erased, 2, "no picture since")
+    XCTAssertTrue(typing.key(.erase, on: screen, cover: .numberKeypad, now: t0 + 0.7 + KeypadTyping.eraseAgain))
+    XCTAssertEqual(told.erased, 3, "none came: again after a while")
+  }
+
+  /// A click on the picture, or Escape, drops what was typed.
+  func testDropped() throws {
+    let screen = try Self.center()
+    let told = Told()
+    let typing = Self.typing(told)
+    XCTAssertTrue(typing.key(.character("7"), on: screen, cover: .numberKeypad))
+    typing.drop()
+    XCTAssertNil(typing.typedText)
+    XCTAssertNil(told.lines.last ?? nil)
+    XCTAssertTrue(typing.key(.character("8"), on: screen, cover: .numberKeypad))
+    XCTAssertEqual(typing.typedText, "8", "typed afresh")
+  }
+
+  /// Where typing can't reach the tinySA (clicks off, a program holding it, old firmware), the keypad's first key says
+  /// why, once; its digits and letters are kept from the window, ⌫ and Return are left to it.
+  func testRefused() throws {
+    let screen = try Self.center()
+    let told = Told()
+    told.refusal = "Typing a value needs the tinySA on USB. Click the keypad's keys."
+    let typing = Self.typing(told)
+    XCTAssertTrue(typing.key(.character("1"), on: screen, cover: .numberKeypad))
+    XCTAssertTrue(typing.key(.character("2"), on: screen, cover: .numberKeypad))
+    XCTAssertEqual(told.notes, [told.refusal])
+    XCTAssertFalse(typing.key(.erase, on: screen, cover: .numberKeypad))
+    XCTAssertFalse(typing.key(.enter, on: screen, cover: .numberKeypad))
+    XCTAssertNil(typing.typedText)
+    XCTAssertTrue(told.sent.isEmpty)
+    typing.picture(cover: .graph)
+    XCTAssertTrue(typing.key(.character("1"), on: screen, cover: .numberKeypad))
+    XCTAssertEqual(told.notes.count, 2, "said again on the next keypad")
+  }
+
+  /// The value not sent (the keypad closed first), or the keypad still open 3 s after Return: the window says so.
+  func testNotSentAndKeptOpen() throws {
+    let screen = try Self.center()
+    let told = Told()
+    let typing = Self.typing(told)
+    for c in "52" { _ = typing.key(.character(c), on: screen, cover: .numberKeypad) }
+    _ = typing.key(.enter, on: screen, cover: .numberKeypad)
+    typing.sent(false)
+    XCTAssertEqual(told.notes, [KeypadTyping.notSent])
+    XCTAssertNil(typing.typedText)
+
+    for c in "52" { _ = typing.key(.character(c), on: screen, cover: .numberKeypad) }
+    _ = typing.key(.enter, on: screen, cover: .numberKeypad)
+    typing.sent(true)
+    let sentAt = try XCTUnwrap(typing.sentAt)
+    typing.check(now: sentAt.addingTimeInterval(1))
+    XCTAssertEqual(told.notes.count, 1, "not yet")
+    typing.check(now: sentAt.addingTimeInterval(KeypadTyping.closeWithin))
+    XCTAssertEqual(told.notes.last, KeypadTyping.keptOpen)
+    XCTAssertNil(typing.typedText)
+  }
+}

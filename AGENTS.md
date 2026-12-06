@@ -71,6 +71,8 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
   or editor (`TINYSA_SCREEN_SHOWCASE_EDITOR=<frames>`) and saves a picture of each step to
   `TINYSA_SCREEN_EDITOR_SNAPSHOTS`. It never shows a window. A window that is never put on screen still draws whole when
   drawn through its frame view, which `Showcase.picture(of:)` does, and `ShowcasePictureTests` checks it.
+  `TINYSA_SCREEN_SHOWCASE_TYPING=2433.5m` types those keys on the last frame (a number keypad's picture, such as
+  `Tests/TinySAKitTests/Fixtures/screen-keypad-center.png`) as the window gets them, a picture after each.
 - Don't use `cacheDisplay`, which blurs the analyzer's pixels. On macOS 27, `CGWindowListCreateImage` returns blank
   pictures of the app's own windows.
 - The other demos (`TINYSA_SCREEN_EDITOR_DEMO`, `TINYSA_SCREEN_RECORD_DEMO`, `TINYSA_SCREEN_WINDOW_DEMO`,
@@ -95,6 +97,11 @@ version string (after `-g`). The repository's default branch is far older than t
 - Never send `resume`, which starts the max holds, min holds and averages over. To restart a paused analyzer, send
   `status`, then `menu 1` (PAUSE is a toggle) only if it says Paused.
 - While a keypad is open, the analyzer doesn't sweep and refuses `menu 1` ("keypad active").
+- `text VALUE` sets an open number keypad's value and closes it, as its unit or ×1 key does. It runs in the shell
+  thread from v1.4-107 and is the same from v1.4-109 to v1.4-345 (v1.4-231 bounds its copy). Sent with no keypad open,
+  it sets the last keypad's value anyway and leaves `remote_text` set, so the next keypad anyone opens closes at once.
+  A keypad opened by `menu` returns at once under `in_menu_command`, so `menu` and then `text` leaves it set too. The
+  window sends `text` only while the picture shows a number keypad.
 - With attenuation on AUTO at 0 dB, `attenuate 0` does nothing. `attenuate 1` and then `attenuate 0` sets 0 dB by hand.
   A reset or a change of mode turns AUTO on again. The panel's Atten value is green when set by hand, white on AUTO at
   0 dB and red on AUTO above it.

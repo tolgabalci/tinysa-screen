@@ -1,6 +1,7 @@
 #if DEBUG
   import Foundation
   import TinySAKit
+  import os
 
   /// `tinysa-screen debug-host`, in debug builds only: the command line's own session behind the control socket, as
   /// the app's is, with no window, for checks of the programs that ask the app (scripts/mcp-check.py: the MCP server).
@@ -68,6 +69,57 @@
         let cover = ScreenState.of(snapshot)
         _ = !cover.isKeypad && AnalyzerMarkers.shown(on: snapshot, menuOpen: cover == .menu)
         hold.add(snapshot, at: time)
+      }
+    }
+  }
+
+  /// A value typed for the tinySA's number keypad, the window's way, in a debug build's session with no window
+  /// (TINYSA_SCREEN_TYPE_ON_KEYPAD=915M, for live-check.py): once the graph shows, a value sent with no keypad open,
+  /// which the session mustn't type; then, as the first number keypad comes up, the keypad read from the picture (its
+  /// layout), the value typed key by key as `KeypadTyping` takes them, and sent. Keypads after it are left alone.
+  /// Each said in the Mac's log ("typing").
+  enum TypingCheck {
+    private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "typing")
+
+    static func attach(to session: Session, value: String) {
+      let state = Seen()
+      _ = session.onFrame { snapshot, _ in
+        let keypad = NumberKeypad.of(snapshot)
+        let (probe, opened) = state.next(graph: ScreenState.of(snapshot) == .graph, keypad: keypad != nil)
+        if probe {
+          session.enter("1M") { went in
+            log.notice("typing: 1M with no keypad open \(went ? "sent" : "not sent", privacy: .public)")
+          }
+        }
+        guard opened, let keypad else { return }
+        var entry = KeypadEntry(layout: keypad.layout)
+        let refused = value.filter { !entry.type($0) }
+        let layout = keypad.layout.rawValue
+        let typed = entry.text + (refused.isEmpty ? "" : ", refused \(refused)")
+        log.notice("typing: a \(layout, privacy: .public) keypad, \(value, privacy: .public) typed as \(typed, privacy: .public)")
+        guard entry.command != nil else { return }
+        let text = entry.text
+        session.enter(text) { went in
+          log.notice("typing: \(text, privacy: .public) \(went ? "sent" : "not sent", privacy: .public)")
+        }
+      }
+    }
+
+    /// Whether the value with no keypad was tried, and whether a keypad showed in the picture before.
+    private final class Seen: @unchecked Sendable {
+      private let lock = NSLock()
+      private var probed = false
+      private var typed = false
+
+      /// For a picture: whether to try the value with no keypad now, and whether the first keypad has come up.
+      func next(graph: Bool, keypad: Bool) -> (probe: Bool, opened: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        let probe = !probed && graph
+        let opened = keypad && !typed
+        probed = probed || probe
+        typed = typed || opened
+        return (probe, opened)
       }
     }
   }

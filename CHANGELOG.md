@@ -2,6 +2,34 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.7.0 (unreleased)
+
+### In the window
+
+- Type a value on the Mac's keyboard while the tinySA's number keypad is open, and press Return: `915M` on FREQUENCY ›
+  CENTER, `-30` on REF LEVEL. The value shows on the keypad's line as you type, in the tinySA's own digits, and Return
+  sets it and closes the keypad, as the keypad's own unit key does. The units are the keypad's (on a frequency keypad m
+  is MHz), and a key the keypad doesn't have beeps. ⌫ erases what you typed, and with nothing typed it's the keypad's
+  erase key. It needs a tinySA Ultra on USB with firmware v1.4-109 or later
+  ([Typing a value](docs/GUIDE.md#typing-a-value-on-the-tinysas-keypad)).
+
+### For programs and scripts
+
+- The Python helpers' `StandIn` takes `text VALUE` as the firmware does: it sets an open keypad's value and closes it
+  (`typed` lists the values), and with no keypad open the next keypad opened closes at once.
+
+### Documentation
+
+- The command line's `send 'text 915M'` sets an open keypad's value, and what it does with no keypad open
+  ([The analyzer's console](docs/COMMAND-LINE.md#the-analyzers-console)). MCP's `send` doesn't pass `text` on.
+
+### For contributors
+
+- The stand-in analyzer draws the tinySA's own number keypad over its live screen and takes `text` as the firmware
+  does (`--number-keypad`). `scripts/live-check.py` has a thirteenth edge case, a value typed for the keypad the
+  window's way (`TINYSA_SCREEN_TYPE_ON_KEYPAD`). The showcase types keys on a keypad's picture
+  (`TINYSA_SCREEN_SHOWCASE_TYPING`).
+
 ## 1.6.5 (2026-12-06)
 
 ### In the window

@@ -19,6 +19,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var image: CGImage?
   /// Escape's way back to the analyzer's graph, while it runs.
   private var escapeRun: EscapeRun?
+  /// A value typed on the Mac's keyboard for the tinySA's number keypad.
+  private let typing = KeypadTyping()
+  private var typingTimer: Timer?
+  /// The firmware typing is judged for, in place of the analyzer's: the showcase's, with no analyzer.
+  private var typingFirmware: String?
   private var status = Status(source: "", note: nil, controllable: false)
   /// Shared in a call, the window often sits behind the call's own window, where App Nap would slow the app down and
   /// the picture would freeze.
@@ -301,6 +306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return
       }
       self.stopEscape()  // a click takes the analyzer's screen back
+      if !released { self.typing.drop() }  // the tinySA's own entry shows again
       // Nothing is typed on the tinySA's touch calibration screen, where a click would save a wrong calibration.
       switch released ? self.clicks.release(x: x, y: y) : self.clicks.press() {
       case .send: if released { self.session.release(x: x, y: y) } else { self.session.touch(x: x, y: y) }
@@ -309,6 +315,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       }
     }
     view.onUntappable = { [weak self] in self?.untappable() }
+    setUpTyping()
     // A click on a replay ends it: the picture isn't the analyzer's now (the view keeps the rest of that click).
     view.stopsReplay = { [weak self] in
       guard let replay = self?.replay else { return false }
@@ -349,6 +356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
           break
         }
         self.liveCover = cover
+        self.typing.picture(cover: cover)
         if self.replay == nil { self.view.cover = cover }
         self.waterfallSeen(waterfall, at: time)
         if let waterfall { self.setupKeeper.waterfallSeen(waterfall) }
@@ -397,6 +405,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             // The window's alone: told the session's way, the window would look for the analyzer and set it up.
             self?.status = status
             self?.updateWaterfallButton()
+          },
+          type: { [weak self] event in
+            // A key typed on the picture as it shows now (no session judges the frames here), as with v1.4-345.
+            guard let self, let screen = self.image.flatMap(Snapshot.init) else { return }
+            self.typingFirmware = "v1.4-345"
+            self.liveCover = ScreenState.of(screen)
+            self.view.cover = self.liveCover
+            print("typed \(event.characters ?? ""): \(self.keypadKey(event) ? "the keypad's" : "the window's")")
           })
         return
       }
@@ -2914,6 +2930,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Escape (the key, or View › Back to the tinySA's Main Screen): the pointer or the pen ends when one is on, else the
   /// analyzer goes back to its graph by its own touches (`EscapeRun`): a number being typed cancelled, a menu closed.
   @objc func escape(_ sender: Any?) {
+    typing.drop()  // what was typed for a keypad goes, and the keypad is cancelled below
     if let replay {
       replay.stop()
       return
@@ -2941,6 +2958,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func stopEscape() {
     escapeRun?.stop()
     escapeRun = nil
+  }
+
+  // MARK: Typing on the tinySA's keypad
+
+  /// Keys typed in the window while the picture shows the tinySA's number keypad go to it (`KeypadTyping`), before the
+  /// menus' (⌫ is Replay's elsewhere) and whatever view has the focus (the peak list's).
+  private func setUpTyping() {
+    typing.refusal = { [weak self] in self?.typingRefusal() }
+    typing.send = { [weak self] value in
+      guard let self else { return }
+      self.stopEscape()
+      let typing = self.typing
+      let went = self.session.enter(value) { went in
+        DispatchQueue.main.async { MainActor.assumeIsolated { typing.sent(went) } }
+      }
+      if !went { typing.sent(false) }
+      self.typingTimer?.invalidate()
+      let timer = Timer(timeInterval: KeypadTyping.closeWithin, repeats: false) { [weak self] _ in
+        MainActor.assumeIsolated { self?.typing.check() }
+      }
+      RunLoop.main.add(timer, forMode: .common)
+      self.typingTimer = timer
+    }
+    typing.tapErase = { [weak self] in
+      guard let self, let screen = self.image.flatMap(Snapshot.init),
+        let touch = ScreenState.numberKeypad.escapeTouch(on: screen)
+      else { return }
+      self.stopEscape()
+      self.session.touch(x: touch.x, y: touch.y)
+      self.session.release(x: touch.x, y: touch.y)
+    }
+    typing.flash = { [weak self] note in self?.view.flash(note, for: 4) }
+    typing.show = { [weak self] line in
+      guard let self else { return }
+      self.view.showTyped(line, text: self.typing.typedText)
+    }
+    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+      guard let self, event.window === self.window, self.keypadKey(event) else { return event }
+      return nil
+    }
+  }
+
+  /// A key typed in the window, taken by the tinySA's number keypad (true) or left to the window: only while the live
+  /// picture shows one, no sheet is open and no text field is being edited.
+  private func keypadKey(_ event: NSEvent) -> Bool {
+    guard window.attachedSheet == nil, replay == nil, liveCover == .numberKeypad,
+      !(window.firstResponder is NSText),
+      let key = KeypadTyping.key(characters: event.characters, keyCode: event.keyCode, modifiers: event.modifierFlags)
+    else { return false }
+    return typing.key(key, on: image.flatMap(Snapshot.init), cover: liveCover, repeated: event.isARepeat)
+  }
+
+  /// Why a value typed for the tinySA's keypad can't reach it now, said on the keypad's first key; nil when it can.
+  private func typingRefusal() -> String? {
+    if let lock = programLock { return lock }
+    guard Preferences.controlEnabled else {
+      return "Typing on the keypad needs clicks turned on. Turn on View › Send Clicks to the tinySA."
+    }
+    if status.feeder != nil { return "Typing a value needs the tinySA on USB. Click the keypad's keys." }
+    guard status.controllable, status.instrument == .tinySA else { return "The tinySA isn't connected over USB." }
+    guard NumberKeypad.takesTypedValues(firmware: typingFirmware ?? session.analyzer?.firmware) else {
+      return "Typing a value needs tinySA firmware v1.4-109 or later. Update the firmware, or click the keypad's keys."
+    }
+    return nil
   }
 
   @objc func openRepository(_ sender: Any?) {

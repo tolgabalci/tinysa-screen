@@ -19,8 +19,9 @@
   /// it lists instead of playing it, and TINYSA_SCREEN_SHOWCASE_DRAG_TO drags its start back to that many seconds after
   /// the first frame as soon as it's ready, then plays it from there. TINYSA_SCREEN_SHOWCASE_BANDS pictures Edit Band
   /// List (`bandsIfAsked`). TINYSA_SCREEN_SHOWCASE_CLICKS pictures the window's note as Send Clicks to the tinySA is
-  /// turned off and on. The windows are drawn without ever being shown: no window comes up on the screen, nor an icon
-  /// in the Dock.
+  /// turned off and on. TINYSA_SCREEN_SHOWCASE_TYPING types its characters on the Mac's keyboard after the frames (a
+  /// number keypad's picture, say: "2433.5m"), a picture after each key, `typing-N.png`. The windows are drawn without
+  /// ever being shown: no window comes up on the screen, nor an icon in the Dock.
   @MainActor
   enum Showcase {
     struct Frame {
@@ -167,7 +168,8 @@
     /// then the GIF the editor would make of them all (New peak capture from the first), and the app quits.
     static func window(
       _ window: NSWindow, frames folder: URL, show: @escaping (CGImage) -> Void, made: @escaping (URL) -> Void,
-      peaks: @escaping (PeakHold.State?) -> Void, say: @escaping (String?) -> Void, status: (Status) -> Void
+      peaks: @escaping (PeakHold.State?) -> Void, say: @escaping (String?) -> Void, status: (Status) -> Void,
+      type: @escaping (NSEvent) -> Void = { _ in }
     ) {
       guard let out = environment["TINYSA_SCREEN_EDITOR_SNAPSHOTS"].map({ URL(fileURLWithPath: $0) }) else { exit(1) }
       let frames = frames(in: folder)
@@ -211,7 +213,7 @@
       hold.window = 300
       hold.peakCount = count
       func step(_ i: Int) {
-        guard i < frames.count else { return environment["TINYSA_SCREEN_SHOWCASE_CLICKS"] == nil ? finish() : clicks() }
+        guard i < frames.count else { return typing() }
         let frame = frames[i]
         show(frame.image)
         hold.add(frame.screen, at: frame.time, labels: labels.scale(of: frame.screen))
@@ -220,6 +222,25 @@
           save(picture(of: window), pictures.appendingPathComponent(String(format: "%04d.png", i)))
           step(i + 1)
         }
+      }
+      // Keys typed on the Mac's keyboard over the last frame (TINYSA_SCREEN_SHOWCASE_TYPING), as the window gets them:
+      // a picture after each, `typing-N.png`.
+      func typing() {
+        let keys = Array(environment["TINYSA_SCREEN_SHOWCASE_TYPING"] ?? "")
+        func key(_ i: Int) {
+          guard i < keys.count else { return environment["TINYSA_SCREEN_SHOWCASE_CLICKS"] == nil ? finish() : clicks() }
+          let characters = String(keys[i])
+          let event = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: characters,
+            charactersIgnoringModifiers: characters, isARepeat: false, keyCode: 0)
+          if let event { type(event) }
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            save(picture(of: window), pictures.appendingPathComponent("typing-\(i + 1).png"))
+            key(i + 1)
+          }
+        }
+        key(0)
       }
       // Send Clicks to the tinySA turned off and on each way the person can (TINYSA_SCREEN_SHOWCASE_CLICKS): its
       // shortcut, its menu item, then Settings' switch, which writes the setting; a picture after each, `clicks-N.png`,

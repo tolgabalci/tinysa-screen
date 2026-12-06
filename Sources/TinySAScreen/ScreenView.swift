@@ -56,6 +56,9 @@ final class ScreenView: NSView {
   private var claimed = false
 
   private let picture = CALayer()
+  /// A value typed on the Mac for the tinySA's number keypad, drawn on its value line (`KeypadTyping`): a picture the
+  /// screen's size, clear but for that line, laid over the picture the same way, pixel for pixel.
+  private let typed = CALayer()
   private var pictureSize = CGSize(width: 480, height: 320)
   private let pointer = CALayer()
   private let ink = CALayer()
@@ -101,6 +104,11 @@ final class ScreenView: NSView {
     picture.magnificationFilter = .nearest  // the analyzer's pixels, sharp, as on its own screen
     picture.minificationFilter = .trilinear
     layer?.addSublayer(picture)
+    typed.contentsGravity = .resizeAspect
+    typed.magnificationFilter = .nearest
+    typed.minificationFilter = .trilinear
+    typed.isHidden = true
+    layer?.addSublayer(typed)
     layer?.addSublayer(peaks.layer)
     layer?.addSublayer(ink)
     pointer.bounds = CGRect(x: 0, y: 0, width: 18, height: 18)
@@ -250,6 +258,7 @@ final class ScreenView: NSView {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     picture.frame = bounds
+    typed.frame = bounds
     ink.frame = bounds
     for stroke in strokes { stroke.layer.path = path(stroke.points) }
     CATransaction.commit()
@@ -375,6 +384,22 @@ final class ScreenView: NSView {
     }
   }
 
+  /// The tinySA's number keypad's value line with a value typed on the Mac (`text`, for VoiceOver), or nothing (nil).
+  func showTyped(_ line: CGImage?, text: String?) {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    typed.contents = line
+    typed.isHidden = line == nil
+    CATransaction.commit()
+    typedText = line == nil ? nil : text
+    setAccessibilityValue(accessibilityText)
+  }
+  private var typedText: String?
+  #if DEBUG
+    /// The typed value's line shown over the picture (the tests).
+    var typedLine: CGImage? { typed.isHidden ? nil : typed.contents.map { $0 as! CGImage } }
+  #endif
+
   /// Why the picture isn't live, or nil.
   func say(_ note: String?) {
     if let note, note != statusNote { announce(note) }
@@ -480,6 +505,7 @@ final class ScreenView: NSView {
 
   private var accessibilityText: String {
     var text = statusNote ?? adviceNote ?? "Live"
+    if let typedText { text += ", \(typedText) typed on the tinySA's keypad" }
     switch tool {
     case .pointer: text += ", pointer on"
     case .pen: text += ", pen on"

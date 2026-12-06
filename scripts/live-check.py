@@ -403,7 +403,7 @@ def main() -> None:
     parser.add_argument('--byte-log', help='the first session logs every byte to this file (TINYSA_SCREEN_BYTE_LOG)')
     parser.add_argument('--no-review-cases', action='store_true', help='leave out the edge cases')
     parser.add_argument('--only-review-cases', action='store_true', help='the edge cases alone')
-    parser.add_argument('--review-case', type=int, choices=range(1, 13), help='of the twelve, this one alone')
+    parser.add_argument('--review-case', type=int, choices=range(1, 14), help='of the thirteen, this one alone')
     args = parser.parse_args()
     global binary
     if args.binary:
@@ -836,12 +836,18 @@ def review_cases(args, folder: str) -> None:
     12. A program's `touch` with no `release` after it in the same request, as a bench run of build 394 had it: its
        release, sent on its own, was refused while another program held the tinySA, so the touch stayed down, and
        with it the tinySA's sweep (the firmware's touch_wait_release runs none of the sweep thread's commands) until a
-       release came two minutes later."""
+       release came two minutes later.
+    13. A value typed on the Mac for the tinySA's number keypad, the window's way (TINYSA_SCREEN_TYPE_ON_KEYPAD): sent
+       with no keypad open it must never reach the firmware, which would set the last keypad's value and close the next
+       keypad at once; with the keypad open (FREQUENCY › CENTER drawn over the live screen), `text 915M` once, which
+       sets it and closes the keypad, and sweeps drawn again. A program's own `text` under the keypad goes as sent.
+       Then Escape on the keypad: one touch on its erase key."""
     rate = str(args.rate)
     holds_up = b'TINYSA_SCREEN_HOLD_UP' in open(binary, 'rb').read()
     # A session takes what `open_session` set in this process's environment: none of the phases' before these.
     for name in ('TINYSA_SCREEN_STALE_BYTES', 'TINYSA_SCREEN_HOLD_UP', 'TINYSA_SCREEN_WINDOW_WORK',
-                 'TINYSA_SCREEN_SYNC_FRAMES', 'TINYSA_SCREEN_BYTE_LOG', 'TINYSA_SCREEN_LATE_SEND'):
+                 'TINYSA_SCREEN_SYNC_FRAMES', 'TINYSA_SCREEN_BYTE_LOG', 'TINYSA_SCREEN_LATE_SEND',
+                 'TINYSA_SCREEN_TYPE_ON_KEYPAD'):
         os.environ.pop(name, None)
 
     def wanted(n: int) -> bool:
@@ -873,6 +879,8 @@ def review_cases(args, folder: str) -> None:
         case_11(args, folder, rate)
     if wanted(12):
         case_12(args, folder, rate)
+    if wanted(13):
+        case_13(args, folder, rate)
 
 
 def case_9(args, folder: str, rate: str) -> None:
@@ -1015,6 +1023,88 @@ def case_12(args, folder: str, rate: str) -> None:
     check(f'{label}, with its release: seen, held long enough, released once',
           'touch seen' in taps and 'touch lost' not in taps and len(releases) == 1 and len(gone) == 1
           and gone[0].get('held', 0) >= 0.3, json.dumps(taps) + ' ' + json.dumps(gone))
+    s.close()
+
+
+def case_13(args, folder: str, rate: str) -> None:
+    """A value typed for the number keypad through the session's own path, as the window sends it: never with no keypad
+    on the screen, once with it, the keypad closed by it and sweeps drawn again; then Escape cancels a keypad with one
+    touch on its erase key."""
+    label = 'case 13, a value typed for the keypad'
+    os.makedirs(os.path.join(folder, 'r13'))
+    r = StandIn(os.path.join(folder, 'r13'), '--whole-sweeps', '--rate', rate, '--number-keypad')
+    s = open_session(r, os.path.join(folder, 'home-r13'), TINYSA_SCREEN_TYPE_ON_KEYPAD='915M')
+    os.environ.pop('TINYSA_SCREEN_TYPE_ON_KEYPAD', None)  # this case's alone
+    time.sleep(2.0)  # sweeps drawn, the value tried with no keypad open
+
+    def texts(since: float = 0) -> list[dict]:
+        return [e for e in r.entries(since) if str(e.get('command', '')).startswith('text')]
+
+    check(f'{label}: nothing typed with no keypad open', not texts(), json.dumps(texts())[:200])
+    opened = time.time()
+    os.kill(r.process.pid, signal.SIGUSR2)  # the keypad, as a touch on FREQUENCY › CENTER opens it
+    drawn = r.wait_for(lambda e: e.get('event') == 'number keypad open', 5, since=opened)
+    check(f'{label}: the keypad drawn over the live screen', drawn is not None and drawn.get('stream') is True,
+          json.dumps(drawn))
+    set_to = r.wait_for(lambda e: e.get('event') == 'keypad set', 8, since=opened)
+    sent = texts(opened)
+    check(f'{label}: 915M typed once, in the shell\'s thread, the keypad open',
+          set_to is not None and set_to.get('value') == '915M' and [e['command'] for e in sent] == ['text 915M']
+          and sent[0].get('thread') == 'shell', json.dumps(sent)[:200])
+    closed = r.wait_for(lambda e: e.get('event') == 'number keypad closed', 5, since=opened)
+    check(f'{label}: the keypad closed by it', closed is not None)
+    swept = r.wait_for(lambda e: e.get('event') == 'sweep', 5, since=closed['t'] if closed else opened)
+    check(f'{label}: sweeping again', swept is not None)
+    stale = [e for e in r.entries(opened) if e.get('event') in ('text with no keypad', 'keypad closed at once')]
+    check(f'{label}: no text with no keypad open, none left set', not stale and not texts()[len(sent):],
+          json.dumps(stale)[:200])
+    time.sleep(1.5)
+    try:
+        levels = s.send('waitscan 1', 'data 2')[-1].get('values') or []
+        check(f'{label}: a whole sweep read after it', len(levels) == SPAN[2] and whole(levels),
+              f'{len(levels)} levels')
+    except tinysa_screen.Error as error:
+        check(f'{label}: a whole sweep read after it', False, f'{type(error).__name__}: {error}')
+    # A program's own `text` under the keypad, opened again (the hook types on the first only): passed on as sent.
+    third = time.time()
+    os.kill(r.process.pid, signal.SIGUSR2)
+    if r.wait_for(lambda e: e.get('event') == 'number keypad open', 5, since=third) is None:
+        check(f'{label}: the keypad open again', False)
+        s.close()
+        return
+    time.sleep(1.0)  # drawn, and in the session's copy
+    try:
+        reply = s.send('text 2.4G')[0]
+        answered = 'code' not in reply
+    except tinysa_screen.Error as error:
+        answered, reply = False, {'error': f'{type(error).__name__}: {error}'}
+    set_to = r.wait_for(lambda e: e.get('event') == 'keypad set', 5, since=third)
+    check(f'{label}: a program\'s `text 2.4G` under the keypad answered, and sets it',
+          answered and set_to is not None and set_to.get('value') == '2.4G', json.dumps(reply)[:200])
+    closed = r.wait_for(lambda e: e.get('event') == 'number keypad closed', 5, since=third)
+    check(f'{label}: the keypad closed by the program\'s', closed is not None)
+    time.sleep(1.0)
+    # Escape on the keypad, opened again: its erase key touched once.
+    again = time.time()
+    os.kill(r.process.pid, signal.SIGUSR2)
+    if r.wait_for(lambda e: e.get('event') == 'number keypad open', 5, since=again) is None:
+        check(f'{label}: the keypad open again', False)
+        s.close()
+        return
+    time.sleep(1.0)  # drawn, and in the session's copy
+    try:
+        note = s.escape().get('note') or ''
+    except tinysa_screen.Error as error:
+        note = f'{type(error).__name__}: {error}'
+    cancelled = r.wait_for(lambda e: e.get('event') == 'keypad cancelled', 3, since=again)
+    touches = [e for e in r.entries(again) if e.get('event') == 'touch typed']
+    check(f'{label}: Escape cancels the keypad with one touch on its erase key',
+          cancelled is not None and len(touches) == 1 and not texts(again), f'{note}; {json.dumps(touches)[:200]}')
+    status = s.status()
+    connects = [e for e in r.entries(opened) if e.get('command') == 'version']
+    check(f'{label}: the session kept the analyzer',
+          (status.get('analyzer') or {}).get('port') == r.path and not status.get('note') and not connects,
+          f'{len(connects)} connections since; {json.dumps(status)[:200]}')
     s.close()
 
 

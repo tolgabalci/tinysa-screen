@@ -56,6 +56,26 @@ you record, a program whose session started after you pressed Record waits to ch
 says it's waiting for your recording. With a program feeding the pictures, clicks reach the tinySA only if that program
 passes them on.
 
+### Typing a value on the tinySA's keypad
+
+When the tinySA's number keypad is open (FREQUENCY › CENTER, LEVEL › REF LEVEL, any value it asks for), type the value
+on the Mac's keyboard and press Return. As you type, the value shows on the keypad's line in the tinySA's own digits,
+where the tinySA shows what's typed on its keys. Return sets it and closes the keypad, as the keypad's own unit key does.
+
+- Digits, a period (or a comma), and a minus on a keypad that has one.
+- A unit letter last, one the keypad has a key for: G, M and k for a frequency (m is taken for M there), m and µ (⌥M,
+  or u) for a level or a time, n, µ and m on SCALE. Case doesn't matter.
+- With no unit the value is the ×1 key's, as on the tinySA: 52 on a frequency keypad is 52 Hz. Type 52M for 52 MHz.
+- ⌫ erases the last character you typed. With nothing typed, it's the keypad's own erase key.
+- Esc cancels, as always. A click on the picture drops what you typed and goes to the tinySA as ever.
+- A character the keypad has no key for, a second period or a 13th character beeps, and so does Return with nothing
+  typed.
+
+A value out of the tinySA's range does what it does when typed on its own keys. Typing needs a tinySA Ultra on USB with
+firmware v1.4-109 or later, and Send Clicks to the tinySA on. It isn't sent through a program that feeds the pictures,
+nor while a program holds the tinySA. The keyboard for a name still takes clicks only. Screenshots and recordings show
+the tinySA's own screen, without the value you're typing.
+
 ### Menus and keys
 
 | Menu | Keys | What it does |
@@ -74,7 +94,7 @@ passes them on.
 | View › Keep the tinySA to Myself | | Programs' changes to the analyzer wait until you turn it off; what only looks at it goes on |
 | View › Pointer | ⌘L | A red dot follows the mouse over the picture ([Presenting](#presenting)) |
 | View › Pen | ⌘D | Draw on the picture; strokes fade after a few seconds |
-| View › Replay | ⌫ | The last minutes kept, played in the window at up to 20×, then on to the live screen ([Replay](#replay)) |
+| View › Replay | ⌫ | The last minutes kept, played in the window at up to 20×, then on to the live screen ([Replay](#replay)). While the tinySA's number keypad is open, ⌫ erases instead ([Typing a value](#typing-a-value-on-the-tinysas-keypad)) |
 | View › Waterfall | ⌥⌘W | The analyzer's waterfall on or off: on the tinySA, DISPLAY › WATERFALL ([The waterfall](#the-waterfall)) |
 | View › Reset tinySA Setup | ⌃⌘R | Sets the tinySA up as recommended: what Settings › Recommended Setup checks, only what differs ([The tinySA's setup](#the-tinysas-setup)) |
 | Trace 1 to Trace 4 (title bar), View › Traces | | Each of the analyzer's traces off, live, or held, decaying or averaged (TRACE › CALC); Trace 1 stays live |

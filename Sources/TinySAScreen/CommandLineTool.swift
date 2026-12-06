@@ -906,6 +906,9 @@ enum CommandLineTool {
           // the live screen as the window's would. No app, no window, no Dock icon.
           if ProcessInfo.processInfo.environment["TINYSA_SCREEN_LIVE_CLI"] == "1" { session.live = true }
           if ProcessInfo.processInfo.environment["TINYSA_SCREEN_WINDOW_WORK"] == "1" { WindowWork.attach(to: session) }
+          if let value = ProcessInfo.processInfo.environment["TINYSA_SCREEN_TYPE_ON_KEYPAD"] {
+            TypingCheck.attach(to: session, value: value)
+          }
         #endif
         session.keepsAnalyzer = options.hold == true
         let automation = Automation(session: session, isApp: false, version: version, build: build)

@@ -199,6 +199,10 @@ the Mac's time to the millisecond. Quote each command with its arguments: `send 
   leaves down is released as the `send` ends, so `send 'touch 240 160'` alone is a tap too. While a touch is down the
   analyzer doesn't sweep, and a release sent on its own could wait, or be refused while another program holds the
   tinySA. The Version screen (CONFIG › VERSION) closes only on a touch it sees still down.
+- `text VALUE` sets the value of the number keypad open on the analyzer and closes it, as the keypad's own unit key
+  would: `send 'text 915M'` with FREQUENCY › CENTER's keypad open sets the center to 915 MHz, `text -30` on REF
+  LEVEL's sets -30 dBm. Firmware v1.4-109 and later take it while a keypad is open. Send it only then: with no keypad
+  open the firmware sets the last keypad's value all the same, and the next keypad anyone opens closes at once, unset.
 
 With the window open, commands go between the live screen's sweeps:
 - Reads (`data`, `frequencies`, `status`, `vbat`) go over the live screen, the analyzer sweeping on. Those the analyzer

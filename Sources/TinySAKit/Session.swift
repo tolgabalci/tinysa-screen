@@ -271,6 +271,21 @@ public final class Session {
   public func touch(x: Int, y: Int) { tap("touch", x, y) }
   public func release(x: Int, y: Int) { tap("release", x, y) }
 
+  /// A value typed in the window for the tinySA's open number keypad ("915M"): `text VALUE` typed on its console after
+  /// the taps clicked before it, which sets the value as the keypad's own unit key would and closes the keypad
+  /// (`NumberKeypad`). Typed only while the copy of the screen shows a number keypad as it goes: sent with none open,
+  /// the firmware would set the last keypad's value and close the next keypad opened at once. `done` says whether it
+  /// went, on the session's thread. False at once (and `done` never told) while a feeder has the analyzer: its taps
+  /// file is for touches.
+  @discardableResult
+  public func enter(_ value: String, done: @escaping @Sendable (Bool) -> Void) -> Bool {
+    lock.locked {
+      guard !feedTaps else { return false }
+      typed.append((value, done))
+      return true
+    }
+  }
+
   /// The shortest a touch is held. The analyzer sees a touch only when its UI next looks, once its sweep has stopped for
   /// it and its screen is drawn, which with the live screen on takes up to a few tenths of a second, and a release that
   /// comes first takes the touch with it. On a tinySA Ultra with firmware v1.4-333, taps over USB typed back to back (as
@@ -460,6 +475,8 @@ public final class Session {
   private var currentStatus: Status?
   private var stopping = false
   private var taps: [String] = []
+  /// Values typed for a number keypad (`enter`), sent once the taps before them are.
+  private var typed: [(value: String, done: @Sendable (Bool) -> Void)] = []
   /// Whether taps go to the feeder: its pictures show, and it passes taps on.
   private var feedTaps = false
   /// A touch given to the feeder and not released yet: released when taps stop going there. When it went down, and when
@@ -804,6 +821,7 @@ public final class Session {
         let passing = feed.state == "holding" && feed.taps == true
         passTaps(passing)
         lock.locked { taps.removeAll() }  // clicked as the feeder came: never typed later, on a port
+        dropTyped()
         showFeed(feed, taps: passing)
         // Ten times a second: a feeder may put two pictures a moment apart (a sweep's, then the same screen with
         // PAUSED), and each is a frame.
@@ -982,6 +1000,7 @@ public final class Session {
     guard let port, let screen else { return }
     do {
       try sendTaps()
+      try sendTyped(screen)
       // A band waits while a keypad is open on the analyzer: its `sweep` would wait for a sweep, the console with it.
       if touchHeld == nil, lock.locked({ taps.isEmpty && !jobs.isEmpty }) {
         let keypad = try waits(on: screen)
@@ -1630,6 +1649,43 @@ public final class Session {
         _ = try command(line)  // its echo and prompt read here: no live screen to carry them
       }
     }
+  }
+
+  /// A value typed for a number keypad, once the taps before it are typed and no touch is down: `text VALUE`, written
+  /// as a tap is (over the live screen its echo comes between regions), if the copy shows a number keypad still. The
+  /// keypad's loop ends on it at once, and the analyzer draws its graph again.
+  private func sendTyped(_ screen: Framebuffer) throws {
+    guard touchHeld == nil,
+      let (value, done) = lock.locked({ () -> (String, @Sendable (Bool) -> Void)? in
+        guard taps.isEmpty, !typed.isEmpty else { return nil }
+        let first = typed.removeFirst()
+        return (first.value, first.done)
+      })
+    else { return }
+    guard ScreenState.of(screen.snapshot()) == .numberKeypad else {
+      Self.log.notice("typed: text \(value, privacy: .public) not sent, no number keypad on the copy")
+      done(false)
+      return
+    }
+    let line = "text " + value
+    lastTap = Date()
+    let drawing = bursts.drawing ? "while a drawing comes" : "between drawings"
+    Self.log.notice("typed: \(line, privacy: .public), \(drawing, privacy: .public)")
+    if mode == .stream {
+      try port?.write(line + "\r")
+    } else {
+      _ = try command(line)
+    }
+    done(true)
+  }
+
+  /// Values typed that won't go: the analyzer let go of, or a feeder's now.
+  private func dropTyped() {
+    let dropped = lock.locked { () -> [@Sendable (Bool) -> Void] in
+      defer { typed.removeAll() }
+      return typed.map(\.done)
+    }
+    for done in dropped { done(false) }
   }
 
   // MARK: The console
@@ -2896,6 +2952,7 @@ public final class Session {
     touchedAt = nil
     releasedAt = nil
     lock.locked { taps.removeAll() }  // clicks made while letting go aren't replayed on the next connection
+    dropTyped()
   }
 
   // MARK: Feeding

@@ -67,7 +67,8 @@ On a call, share the **tinySA Screen** window. It keeps updating while the call'
 ### Mouse and keys
 
 The picture is the tinySA's touch screen. Click to tap, hold the button to keep touching, and right-click for a long
-press. Click the start frequency under the graph for **Custom Span**.
+press. Click the start frequency under the graph for **Custom Span**. When the tinySA's number keypad is open, type the
+value on the Mac's keyboard (`915M`, `-30`) and press Return.
 
 | Keys | |
 | --- | --- |
@@ -75,7 +76,7 @@ press. Click the start frequency under the graph for **Custom Span**.
 | <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>R</kbd> | Stop & Save, without the editor |
 | <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>C</kbd> | Stop & Copy, without the editor |
 | <kbd>⌘</kbd> <kbd>O</kbd> | Open the last recording |
-| <kbd>⌫</kbd> | Replay |
+| <kbd>⌫</kbd> | Replay, or on the tinySA's keypad erase |
 | <kbd>Esc</kbd> | Back to the tinySA's main screen |
 | <kbd>⌘</kbd> <kbd>S</kbd> &nbsp; <kbd>⌘</kbd> <kbd>C</kbd> | Save or copy a screenshot |
 | <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>P</kbd> | Peak hold on or off |

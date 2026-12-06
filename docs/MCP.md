@@ -99,8 +99,9 @@ while after it's gone, so it can show one from before the call.
 
 `send` passes on only these commands: `version`, `info`, `sweep`, `frequencies`, `data`, `rbw`, `attenuate`,
 `ext_gain`, `sweeptime`, `marker`, `trace`, `vbat`, `status`, `waitscan`, `pause`, `calc`, `lna`, `spur`, `avg`, and
-`leveloffset` and `correction` only to read them. It doesn't pass on `touch`, `release` or `menu`, which reach any
-button on the analyzer's own screen, its settings and self-test included (`escape` covers what's needed). Nor does it
+`leveloffset` and `correction` only to read them. It doesn't pass on `touch`, `release`, `menu` or `text`, which reach
+any button or keypad on the analyzer's own screen, its settings and self-test included (`escape` covers what's
+needed). Nor does it
 pass on anything that saves, tests or erases, or `resume` (tinySA Screen restarts a paused analyzer when the session
 ends). So `pause`, or a `waitscan` in the same call as a setting, leaves the analyzer paused for the rest of the
 session.
