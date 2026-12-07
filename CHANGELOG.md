@@ -30,8 +30,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 ### For contributors
 
 - The stand-in analyzer draws the tinySA's own number keypad over its live screen and takes `text` as the firmware
-  does (`--number-keypad`), and goes back to a form after a keypad the form opened (`--keypad-in-form`).
-  `scripts/live-check.py` has a thirteenth edge case, a value typed for the keypad the window's way
+  does (`--number-keypad`), and goes back to a form after a keypad the form opened (`--keypad-in-form`). Its keys work
+  as the firmware's, typed digits drawn on its line, and a signal touches a key as on the analyzer's own screen
+  (`--device-key`).
+  `scripts/live-check.py` has a thirteenth edge case, values typed and keys clicked on the keypad the window's way
   (`TINYSA_SCREEN_TYPE_ON_KEYPAD`). The showcase types keys on a keypad's picture
   (`TINYSA_SCREEN_SHOWCASE_TYPING`).
 

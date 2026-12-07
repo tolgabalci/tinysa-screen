@@ -73,53 +73,162 @@
     }
   }
 
-  /// A value typed for the tinySA's number keypad, the window's way, in a debug build's session with no window
-  /// (TINYSA_SCREEN_TYPE_ON_KEYPAD=915M, for live-check.py): once the graph shows, a value sent with no keypad open,
-  /// which the session mustn't type; then, as the first number keypad comes up, the keypad read from the picture (its
-  /// layout), the value typed key by key as `KeypadTyping` takes them, and sent. Keypads after it are left alone.
-  /// Each said in the Mac's log ("typing").
+  /// Values typed and keys clicked for the tinySA's number keypads, the window's way (`KeypadInput`), in a debug
+  /// build's session with no window (TINYSA_SCREEN_TYPE_ON_KEYPAD, for live-check.py): once the graph shows, a value
+  /// sent with no keypad open, which the session mustn't type; then each number keypad that comes up gets the next of
+  /// its scripts, split by `|`, and keypads after them are left alone. A script's steps: a character typed (a digit, a
+  /// letter, `.`, `,`, `-`), `<` for ⌫, `>` for Return, `[K]` a click on the key showing K (`[5]`, `[.]`, `[<]` the
+  /// erase key, `[M]`, `[x1]` for ×1 or ENT, `[line]` the value line), `~` a wait until the pictures show the clicks
+  /// passed on (3 s at most), and `_` a second's wait. A click passed on goes as the window's touch and release. Each step said in the
+  /// Mac's log ("typing").
   enum TypingCheck {
     private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "typing")
 
     static func attach(to session: Session, value: String) {
-      let state = Seen()
+      let state = Typing(
+        session: session, scripts: value.split(separator: "|", omittingEmptySubsequences: false).map(String.init))
       _ = session.onFrame { snapshot, _ in
-        let keypad = NumberKeypad.of(snapshot)
-        let (probe, opened) = state.next(graph: ScreenState.of(snapshot) == .graph, keypad: keypad != nil)
-        if probe {
+        let cover = ScreenState.of(snapshot)
+        if state.probe(graph: cover == .graph) {
           session.enter("1M") { went in
             log.notice("typing: 1M with no keypad open \(went ? "sent" : "not sent", privacy: .public)")
           }
         }
-        guard opened, let keypad else { return }
-        var entry = KeypadEntry(layout: keypad.layout)
-        let refused = value.filter { !entry.type($0) }
-        let layout = keypad.layout.rawValue
-        let typed = entry.text + (refused.isEmpty ? "" : ", refused \(refused)")
-        log.notice("typing: a \(layout, privacy: .public) keypad, \(value, privacy: .public) typed as \(typed, privacy: .public)")
-        guard entry.command != nil else { return }
-        let text = entry.text
-        session.enter(text) { went in
-          log.notice("typing: \(text, privacy: .public) \(went ? "sent" : "not sent", privacy: .public)")
-        }
+        guard let script = state.picture(snapshot, cover: cover) else { return }
+        Thread { run(script, state: state) }.start()
       }
     }
 
-    /// Whether the value with no keypad was tried, and whether a keypad showed in the picture before.
-    private final class Seen: @unchecked Sendable {
-      private let lock = NSLock()
-      private var probed = false
-      private var typed = false
+    /// A script's steps, one after another, on a thread of its own.
+    private static func run(_ script: String, state: Typing) {
+      let session = state.session
+      log.notice("typing: a \(state.layout, privacy: .public) keypad, \(script, privacy: .public)")
+      var rest = Substring(script)
+      while let first = rest.first {
+        rest = rest.dropFirst()
+        let step: String
+        let action: KeypadInput.Action?
+        switch first {
+        case "[":
+          let name = String(rest.prefix { $0 != "]" })
+          rest = rest.dropFirst(name.count + 1)
+          step = "[\(name)]"
+          guard let at = state.position(of: name) else {
+            log.notice("typing: \(step, privacy: .public) is no key of this keypad")
+            continue
+          }
+          action = state.click(x: at.x, y: at.y)
+          if action == .pass {
+            session.touch(x: at.x, y: at.y)
+            session.release(x: at.x, y: at.y)
+          }
+        case "_":
+          Thread.sleep(forTimeInterval: 1)
+          continue
+        case "~":
+          let until = Date() + 3
+          while !state.caughtUp, Date() < until { Thread.sleep(forTimeInterval: 0.05) }
+          log.notice("typing: ~ \(state.caughtUp ? "shown" : "not shown in 3 s", privacy: .public)")
+          continue
+        case "<":
+          step = "⌫"
+          action = state.key(.erase)
+        case ">":
+          step = "Return"
+          action = state.key(.enter)
+        default:
+          step = String(first)
+          action = state.key(.character(first))
+        }
+        let said: String
+        switch action {
+        case .send(let value)?:
+          said = "sends \(value)"
+          session.enter(value) { went in
+            log.notice("typing: \(value, privacy: .public) \(went ? "sent" : "not sent", privacy: .public)")
+          }
+        case .tapErase?:
+          said = "taps the erase key"
+          let erase = (x: 300, y: 252)
+          session.touch(x: erase.x, y: erase.y)
+          session.release(x: erase.x, y: erase.y)
+        case let other?:
+          said = "\(other)"
+        case nil:
+          said = "not the keypad's"
+        }
+        log.notice("typing: \(step, privacy: .public) \(said, privacy: .public), shown \(state.shown, privacy: .public)")
+        Thread.sleep(forTimeInterval: first == "[" ? 0.1 : 0.25)
+      }
+    }
 
-      /// For a picture: whether to try the value with no keypad now, and whether the first keypad has come up.
-      func next(graph: Bool, keypad: Bool) -> (probe: Bool, opened: Bool) {
+    /// The keypad's input as the window keeps it, and which script is whose, under a lock: pictures come on the
+    /// frames queue, steps on a script's thread.
+    private final class Typing: @unchecked Sendable {
+      let session: Session
+      private let lock = NSLock()
+      private var input = KeypadInput()
+      private var latest: Snapshot?
+      private var scripts: [String]
+      private var probed = false
+      /// The keypad on the screen has its script.
+      private var started = false
+
+      init(session: Session, scripts: [String]) {
+        self.session = session
+        self.scripts = scripts
+      }
+
+      private func locked<T>(_ body: () -> T) -> T {
         lock.lock()
         defer { lock.unlock() }
-        let probe = !probed && graph
-        let opened = keypad && !typed
-        probed = probed || probe
-        typed = typed || opened
-        return (probe, opened)
+        return body()
+      }
+
+      /// Whether to try a value with no keypad open now: once, as the graph first shows.
+      func probe(graph: Bool) -> Bool {
+        locked {
+          defer { probed = probed || graph }
+          return graph && !probed
+        }
+      }
+
+      /// A picture: the script for a number keypad that has come up whole, if it's the next to get one.
+      func picture(_ snapshot: Snapshot, cover: ScreenState) -> String? {
+        locked {
+          latest = snapshot
+          if input.picture(snapshot, cover: cover) == .changed {
+            TypingCheck.log.notice("typing: the line changed on the tinySA, the value typed dropped")
+          }
+          if cover != .numberKeypad { started = false }
+          guard !started, input.keypad != nil, !scripts.isEmpty else { return nil }
+          started = true
+          return scripts.removeFirst()
+        }
+      }
+
+      var layout: String { locked { input.keypad?.layout.rawValue ?? "unread" } }
+      var shown: String { locked { input.shown.map { "\"\($0)\"" } ?? "the tinySA's own line" } }
+      var caughtUp: Bool { locked { input.caughtUp } }
+
+      func key(_ key: KeypadInput.Key) -> KeypadInput.Action? { locked { input.key(key, on: latest) } }
+      func click(x: Int, y: Int) -> KeypadInput.Action { locked { input.click(x: x, y: y, on: latest) } }
+
+      /// The middle of the key showing `name` ("5", "M", "x1" for ×1 or ENT, "<" the erase key), or of the value line.
+      func position(of name: String) -> (x: Int, y: Int)? {
+        locked {
+          if name == "line" { return (240, 304) }
+          guard let layout = input.keypad?.layout else { return nil }
+          let wanted: NumberKeypad.Key =
+            name == "x1" ? .unit(nil) : name == "<" ? .erase
+            : "GMkmun".contains(name) && name.count == 1 ? .unit(name.first) : .characters(name)
+          for row in 0..<4 {
+            for column in 0..<4 where layout.key(atX: column * 120 + 60, y: row * 72 + 36) == wanted {
+              return (column * 120 + 60, row * 72 + 36)
+            }
+          }
+          return nil
+        }
       }
     }
   }

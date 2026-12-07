@@ -52,8 +52,12 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
 - --number-keypad: the keypad is the tinySA Ultra's number keypad (FREQUENCY › CENTER, as tinySA Screen saw it:
   Fixtures/screen-keypad-center.rgb565.deflate), drawn over the live screen as it opens, in rows as the firmware's
   draw_keypad sends it, and given by a capture; no sweep comes while it's open (--keypad-stops-sweeps). A touch let go
-  on its erase key closes it, nothing being typed on it (ui.c num_keypad_click: KP_BS on an empty line cancels). The
+  on a key works as ui.c's num_keypad_click: a digit or the period goes on its line (12 characters at most), drawn as
+  draw_numeric_input draws it, in the glyphs of its own keys; the erase key takes the last one off, or with none
+  cancels the keypad; G, M, k and ×1 set the value (logged, `keypad set` by `key`) and close it. The
   screen is cleared as it closes, and the next sweep draws the whole graph (redraw_frame).
+- --device-key KEY: SIGWINCH touches KEY on the open number keypad as a finger on the analyzer's own screen would
+  (`keypad key` by `tinySA`), with nothing typed on its console.
 - --keypad-in-form: the number keypad is one a form opened (a large-button menu: in v1.4-345 the generator's, such as
   LOW OUTPUT's LEVEL, and the level correction tables). As it closes, the form is drawn again in its place (ui.c
   ui_process_keypad: ui_mode_menu after a form's keypad) and stays, a capture giving it, and no sweep is drawn while it
@@ -319,6 +323,8 @@ def main() -> None:
     parser.add_argument('--number-keypad', action='store_true',
                         help='the keypad is the number keypad (CENTER), drawn over the live screen as it opens; its '
                              'erase key closes it, and `text VALUE` sets it')
+    parser.add_argument('--device-key', default='7',
+                        help='the key SIGWINCH touches on the open number keypad, as on the analyzer\'s own screen')
     parser.add_argument('--keypad-in-form', action='store_true',
                         help='the number keypad opened from a form: the form drawn again as it closes, and kept, no '
                              'sweep drawn under it (implies --number-keypad)')
@@ -402,6 +408,46 @@ def main() -> None:
 
     form_screen = b''.join(form_pixel(x, y) for y in range(320) for x in range(480)) if args.keypad_in_form else b''
 
+    # The number keypad's keys (ui.c keypads_freq, CENTER's), by column and row: 7 8 9 G / 4 5 6 M / 1 2 3 k / 0 . < x1.
+    KEYS = {(c, r): k for r, row in enumerate(['789G', '456M', '123k', '0.<x']) for c, k in enumerate(row)}
+
+    def pixel(screen: bytes, x: int, y: int) -> int:
+        return struct.unpack_from('>H', screen, (y * 480 + x) * 2)[0]
+
+    def key_glyph(key: str) -> list[bool]:
+        """A key's glyph, 16 by 22 where draw_keypad_button centres it, as ink: the number font a typed value is drawn
+        with too."""
+        c, r = next(at for at, k in KEYS.items() if k == key)
+        x0, y0 = c * 120 + 52, r * 72 + 25
+        face = pixel(keypad_screen, c * 120 + 6, r * 72 + 6)
+        return [pixel(keypad_screen, x0 + i, y0 + j) != face for j in range(22) for i in range(16)]
+
+    glyphs = {k: key_glyph(k) for k in '0123456789.'} if args.number_keypad else {}
+    LINE_TOP = 292  # draw_numeric_input: from x 64, typed characters from y 292 down to the screen's bottom
+    line_ink, line_paper = struct.pack('>H', 0x0000), struct.pack('>H', 0xFFFF)
+
+    def line_region(typed: str, screen: bytes) -> bytes:
+        """The value line right of the keypad's name with `typed` on it, as draw_numeric_input draws it: 2 pixels before
+        each character, 12 before each group of three digits counted from the period; with nothing typed, as the keypad
+        opened (its help)."""
+        if not typed:
+            return b''.join(screen[(y * 480 + 64) * 2:(y * 480 + 480) * 2] for y in range(LINE_TOP, 320))
+        rows = [bytearray(line_paper * 416) for _ in range(LINE_TOP, 320)]
+        period = typed.find('.') if '.' in typed else len(typed)
+        groups = (0b00100100100100100 >> (2 - period % 3)) & ~1
+        x = 64
+        for ch in typed:
+            if ch == '.':
+                groups <<= 4
+            x += 12 if groups & 1 else 2
+            groups >>= 1
+            for j in range(22):
+                for i in range(16):
+                    if glyphs[ch][j * 16 + i]:
+                        rows[j][(x - 64 + i) * 2:(x - 64 + i) * 2 + 2] = line_ink
+            x += 16
+        return b''.join(bytes(r) for r in rows)
+
     def keypad_regions(screen: bytes = b'') -> bytes:
         """The number keypad (or `screen`) over the live screen: the whole screen in rows of 16 pixels, as bulk
         regions."""
@@ -460,7 +506,7 @@ def main() -> None:
 
     now = time.time()
     state = {'stream': False, 'paused': False, 'completed': False, 'sweep': 0, 'mode': 'measuring', 'drawing_now': b'',
-             'keypad': args.keypad,
+             'keypad': args.keypad, 'kp': '',
              'quiet_until': 0.0,
              'until': now + args.measure, 'measure_from': now, 'draw': b'', 'drawn_from': None, 'pending': [],
              'waitscan': 0, 'levels_from': None,
@@ -603,7 +649,7 @@ def main() -> None:
                     pause_now('menu 1')
         elif word == 'capture':
             waiting = state.get('wait_screen') and not args.wait_keeps_graph
-            screen = (version_picture() if waiting else keypad_screen if state.get('keypad') else
+            screen = (version_picture() if waiting else typed_screen() if state.get('keypad') else
                       form_screen if state.get('form') else scene.picture() if scene else capture) + b'ch> '
             if args.slow_capture > 0:
                 # Sent over --slow-capture seconds, nothing drawn meanwhile, as the analyzer's sweep thread sends it.
@@ -613,6 +659,46 @@ def main() -> None:
                 write(screen)
             return
         write((reply + '\r\n' if reply else '').encode() + b'ch> ')
+
+    def typed_screen() -> bytes:
+        """The keypad's screen with its line as typed on."""
+        if not args.number_keypad or not state['kp']:
+            return keypad_screen
+        screen = bytearray(keypad_screen)
+        region = line_region(state['kp'], keypad_screen)
+        for j in range(320 - LINE_TOP):
+            screen[((LINE_TOP + j) * 480 + 64) * 2:((LINE_TOP + j) * 480 + 480) * 2] = region[j * 832:(j + 1) * 832]
+        return bytes(screen)
+
+    def keypad_key(key, by: str) -> None:
+        """A key of the open number keypad touched (ui.c num_keypad_click), or the line or nothing (None)."""
+        typed = state['kp']
+        if key is None:
+            note(event='keypad key', key=None, by=by, line=typed, sweep=state['sweep'])
+            return
+        if key in 'GMkx':
+            value = typed + ('' if key == 'x' else key)
+            state['keypad'] = False  # KP_DONE: its value set, the keypad closed
+            note(event='keypad key', key=key, by=by, line=typed, sweep=state['sweep'])
+            note(event='keypad set', value=value, by='key', sweep=state['sweep'])
+            return
+        if key == '<':
+            if not typed:
+                state['keypad'] = False  # KP_BS on an empty line: the keypad cancelled
+                note(event='keypad key', key=key, by=by, line=typed, sweep=state['sweep'])
+                note(event='keypad cancelled', by='erase key', sweep=state['sweep'])
+                return
+            typed = typed[:-1]
+        elif key == '.':
+            if '.' not in typed and len(typed) < 12:
+                typed += key
+        elif len(typed) < 12:
+            typed += key
+        state['kp'] = typed
+        if state['stream'] and state.get('keypad_drawn'):
+            write(b'bulk\r\n' + struct.pack('<hhhh', 64, LINE_TOP, 416, 320 - LINE_TOP)
+                  + line_region(typed, keypad_screen) + b'ch> ')
+        note(event='keypad key', key=key, by=by, line=typed, sweep=state['sweep'])
 
     def ui_look(now: float, why: str) -> None:
         """ui_process with OP_TOUCH set: touch_check reads remote_mouse_down as it is now."""
@@ -632,9 +718,8 @@ def main() -> None:
             state['ui_down'] = False
             note(event='touch let go', held=round(now - state['seen_at'], 3), sweep=state['sweep'])
             x, y = state.get('touch_at', (0, 0))
-            if args.number_keypad and state.get('keypad') and 240 <= x < 360 and 216 <= y < 288:
-                state['keypad'] = False  # its erase key, nothing typed: the keypad cancelled
-                note(event='keypad cancelled', by='erase key', sweep=state['sweep'])
+            if args.number_keypad and state.get('keypad'):
+                keypad_key(KEYS.get((x // 120, y // 72)) if 0 <= x < 480 and 0 <= y < 288 else None, 'touch')
             if args.let_go_draw and state['stream'] and state['mode'] == 'measuring':
                 # what the firmware draws as the tap takes effect (a menu opening): a drawing of its own
                 state['mode'] = 'drawing'
@@ -796,6 +881,11 @@ def main() -> None:
 
     signal.signal(signal.SIGUSR2, keypad)
 
+    def device_key(*_):
+        state['device_key'] = True
+
+    signal.signal(signal.SIGWINCH, device_key)
+
     def version_screen(*_):
         state['wait_signal'] = True
 
@@ -903,6 +993,7 @@ def main() -> None:
                 and state['mode'] not in ('drawing', 'redrawing', 'resume-redraw') and 'slow' not in state:
             state['keypad_drawn'] = bool(state.get('keypad'))
             if state['keypad_drawn']:
+                state['kp'] = ''  # a keypad opens empty
                 if state['stream']:
                     write(keypad_regions())
                 note(event='number keypad open', stream=state['stream'], sweep=state['sweep'])
@@ -916,6 +1007,8 @@ def main() -> None:
                     write(b'fill\r\n' + struct.pack('<hhhhH', 0, 0, 480, 320, 0) + b'ch> ')
                 state['whole_next'] = True
                 note(event='number keypad closed', stream=state['stream'], sweep=state['sweep'])
+        if state.pop('device_key', False) and args.number_keypad and state.get('keypad') and state.get('keypad_drawn'):
+            keypad_key(args.device_key, 'tinySA')  # a finger on its own screen: let go at once
         # The sweep: measuring, then drawn (not while a capture's screen is on its way).
         sweeping = not state['paused'] or state['waitscan'] > 0
         held = args.keypad_stops_sweeps and state.get('keypad') or state.get('form')
