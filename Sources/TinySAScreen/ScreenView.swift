@@ -395,10 +395,6 @@ final class ScreenView: NSView {
     setAccessibilityValue(accessibilityText)
   }
   private var typedText: String?
-  #if DEBUG
-    /// The typed value's line shown over the picture (the tests).
-    var typedLine: CGImage? { typed.isHidden ? nil : typed.contents.map { $0 as! CGImage } }
-  #endif
 
   /// Why the picture isn't live, or nil.
   func say(_ note: String?) {

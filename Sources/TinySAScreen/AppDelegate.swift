@@ -863,6 +863,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   func session(_ session: Session, status: Status) {
     // When the picture stopped coming, for GIFs: they end there rather than show it as live.
     if let note = status.note {
+      typing.drop()  // a value typed for a keypad can't go now
       gifs.notLive = (note, gifs.notLive?.since ?? Date())
     } else {
       gifs.notLive = nil
@@ -1383,6 +1384,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     guard session.recorder.keepRecent > 0 else {
       return view.flash("Replay needs Instant replay memory. Turn it on in Settings › Recording.", for: 4)
     }
+    typing.drop()  // a value being typed for a keypad isn't drawn over the replay
     let replay = Replay(recorder: session.recorder)
     let seconds = replay.start(
       show: { [weak self] frame, done in
@@ -3003,7 +3005,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// A key typed in the window, taken by the tinySA's number keypad (true) or left to the window: only while the live
   /// picture shows one, no sheet is open and no text field is being edited.
   private func keypadKey(_ event: NSEvent) -> Bool {
-    guard window.attachedSheet == nil, replay == nil, liveCover == .numberKeypad,
+    guard window.attachedSheet == nil, replay == nil, liveCover == .numberKeypad, status.instrument != .nanoVNA,
       !(window.firstResponder is NSText),
       let key = KeypadTyping.key(characters: event.characters, keyCode: event.keyCode, modifiers: event.modifierFlags)
     else { return false }
@@ -3016,8 +3018,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     guard Preferences.controlEnabled else {
       return "Typing on the keypad needs clicks turned on. Turn on View › Send Clicks to the tinySA."
     }
-    if status.feeder != nil { return "Typing a value needs the tinySA on USB. Click the keypad's keys." }
-    guard status.controllable, status.instrument == .tinySA else { return "The tinySA isn't connected over USB." }
+    guard status.feeder == nil, status.controllable, status.instrument == .tinySA else {
+      return "Typing a value needs the tinySA on USB. Click the keypad's keys."
+    }
     guard NumberKeypad.takesTypedValues(firmware: typingFirmware ?? session.analyzer?.firmware) else {
       return "Typing a value needs tinySA firmware v1.4-109 or later. Update the firmware, or click the keypad's keys."
     }
