@@ -133,6 +133,10 @@ final class NumberKeypadTests: XCTestCase {
     XCTAssertTrue(entry.isEmpty)
     XCTAssertNil(entry.command)
 
+    var hertz = KeypadEntry(layout: .frequency)
+    for c in "915" { XCTAssertTrue(hertz.type(c)) }
+    XCTAssertEqual(hertz.command, "text 915", "no unit: the ×1 key's, 915 Hz on CENTER")
+
     var long = KeypadEntry(layout: .level)
     for _ in 0..<11 { XCTAssertTrue(long.type("1")) }
     XCTAssertTrue(long.type("-"), "the sign, the twelfth character")

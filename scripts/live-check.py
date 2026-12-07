@@ -841,7 +841,9 @@ def review_cases(args, folder: str) -> None:
        with no keypad open it must never reach the firmware, which would set the last keypad's value and close the next
        keypad at once; with the keypad open (FREQUENCY › CENTER drawn over the live screen), `text 915M` once, which
        sets it and closes the keypad, and sweeps drawn again. A program's own `text` under the keypad goes as sent.
-       Then Escape on the keypad: one touch on its erase key."""
+       Then Escape on the keypad: one touch on its erase key. And a keypad a form opened (the generator's, such as
+       LOW OUTPUT's LEVEL, which a bench kept to the analyzer can't open): the value sent once, the form drawn again,
+       and nothing more sent into it."""
     rate = str(args.rate)
     holds_up = b'TINYSA_SCREEN_HOLD_UP' in open(binary, 'rb').read()
     # A session takes what `open_session` set in this process's environment: none of the phases' before these.
@@ -881,6 +883,7 @@ def review_cases(args, folder: str) -> None:
         case_12(args, folder, rate)
     if wanted(13):
         case_13(args, folder, rate)
+        case_13_form(args, folder, rate)
 
 
 def case_9(args, folder: str, rate: str) -> None:
@@ -1100,6 +1103,43 @@ def case_13(args, folder: str, rate: str) -> None:
     touches = [e for e in r.entries(again) if e.get('event') == 'touch typed']
     check(f'{label}: Escape cancels the keypad with one touch on its erase key',
           cancelled is not None and len(touches) == 1 and not texts(again), f'{note}; {json.dumps(touches)[:200]}')
+    status = s.status()
+    connects = [e for e in r.entries(opened) if e.get('command') == 'version']
+    check(f'{label}: the session kept the analyzer',
+          (status.get('analyzer') or {}).get('port') == r.path and not status.get('note') and not connects,
+          f'{len(connects)} connections since; {json.dumps(status)[:200]}')
+    s.close()
+
+
+def case_13_form(args, folder: str, rate: str) -> None:
+    """A value typed for a number keypad a form opened, the window's way: sent once, the keypad closed and the form
+    drawn again in its place (the firmware's ui_mode_menu after a form's keypad), and nothing more sent into the form,
+    neither the value again, nor a touch, nor a menu."""
+    label = 'case 13, a value typed for a form\'s keypad'
+    os.makedirs(os.path.join(folder, 'r13f'))
+    r = StandIn(os.path.join(folder, 'r13f'), '--whole-sweeps', '--rate', rate, '--keypad-in-form')
+    s = open_session(r, os.path.join(folder, 'home-r13f'), TINYSA_SCREEN_TYPE_ON_KEYPAD='433.92M')
+    os.environ.pop('TINYSA_SCREEN_TYPE_ON_KEYPAD', None)
+    time.sleep(2.0)
+    opened = time.time()
+    os.kill(r.process.pid, signal.SIGUSR2)  # the keypad, as a touch on the form's LEVEL opens it
+    if r.wait_for(lambda e: e.get('event') == 'number keypad open', 5, since=opened) is None:
+        check(f'{label}: the keypad open', False)
+        s.close()
+        return
+    set_to = r.wait_for(lambda e: e.get('event') == 'keypad set', 8, since=opened)
+    sent = [e for e in r.entries(opened) if str(e.get('command', '')).startswith('text')]
+    check(f'{label}: 433.92M typed once, in the shell\'s thread',
+          set_to is not None and set_to.get('value') == '433.92M' and [e['command'] for e in sent] == ['text 433.92M']
+          and sent[0].get('thread') == 'shell', json.dumps(sent)[:200])
+    closed = r.wait_for(lambda e: e.get('event') == 'number keypad closed', 5, since=opened)
+    check(f'{label}: the keypad closed, the form drawn again', closed is not None and closed.get('to') == 'form',
+          json.dumps(closed))
+    time.sleep(3.0)  # the form in the session's copy a while, no sweep drawn under it
+    after = [e for e in r.entries(closed['t'] if closed else opened)
+             if str(e.get('command', '')).split(' ')[0] in ('text', 'touch', 'release', 'menu')
+             or e.get('event') in ('touch typed', 'text with no keypad')]
+    check(f'{label}: nothing more sent into the form', not after, json.dumps(after)[:200])
     status = s.status()
     connects = [e for e in r.entries(opened) if e.get('command') == 'version']
     check(f'{label}: the session kept the analyzer',

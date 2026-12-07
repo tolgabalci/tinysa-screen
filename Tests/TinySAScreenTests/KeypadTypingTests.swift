@@ -94,6 +94,25 @@ final class KeypadTypingTests: XCTestCase {
     XCTAssertFalse(typing.key(.character("5"), on: screen, cover: .graph))
   }
 
+  /// A keypad a form opened (the generator's LEVEL, say): the form drawn again after Return ends the typing as the
+  /// graph does, the line taken away and nothing said, and keys on the form are the window's.
+  func testAKeypadAFormOpened() throws {
+    let screen = try Self.center()
+    let told = Told()
+    let typing = Self.typing(told)
+    for c in "52" { _ = typing.key(.character(c), on: screen, cover: .numberKeypad) }
+    XCTAssertTrue(typing.key(.enter, on: screen, cover: .numberKeypad))
+    XCTAssertEqual(told.sent, ["52"])
+    typing.sent(true)
+    typing.picture(cover: .form)
+    XCTAssertNil(typing.typedText)
+    XCTAssertNil(told.lines.last ?? nil)
+    typing.check(now: Date() + KeypadTyping.closeWithin)
+    XCTAssertTrue(told.notes.isEmpty, "closed, nothing to say")
+    XCTAssertFalse(typing.key(.character("5"), on: screen, cover: .form))
+    XCTAssertFalse(typing.key(.enter, on: screen, cover: .form))
+  }
+
   /// ⌫ erases what was typed, the line going once nothing is; with nothing typed it taps the keypad's own erase key.
   /// Return with nothing typed beeps (the tinySA's ×1 on an empty line would set 0).
   func testEraseAndAnEmptyReturn() throws {

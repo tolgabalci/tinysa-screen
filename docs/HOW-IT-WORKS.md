@@ -179,23 +179,24 @@ until a key is pressed, so a feeder's picture of the keypad stays live however o
 note.
 
 **Typing a value.** While the picture shows the number keypad, the window takes the keys typed on the Mac
-(`KeypadTyping`) and keeps the value itself. The tinySA would show nothing of it until it's set. The keypad is read
-from the picture once, as typing starts (`NumberKeypad`): its right column says which keypad it is (G, M and k for a
-frequency; µ, m and a minus for a level; three blank keys for a plain number; m alone for a time; n, µ and m with SCALE's
-1-2-5 keys), so a unit typed is taken as that keypad's (m is MHz on a frequency keypad, milli elsewhere), and a key it
-doesn't have is refused. Its keys' glyphs are the very bitmaps the firmware draws a typed value with (its 16 × 22 number
-font, `draw_keypad_button` and `draw_numeric_input`), so the window draws the value from them on a layer over the
-picture: the line right of the keypad's name in the line's own background, then each character where the firmware
-places what's typed, from x 64, 2 pixels apart and 12 before each group of three digits counted from the period. Laid
-over CENTER's keypad, "45" comes out as the tinySA drew it when 4 and 5 were typed on its keys, every pixel. Return
-sends `text VALUE` (firmware `cmd_text`, in the shell's own thread): it fills the keypad's buffer, sets the value as
-the keypad's unit or ×1 key does (`set_numeric_value`, so a value out of range does what it does there), and the
-keypad's loop ends on the flag it sets (`remote_text`), the graph drawn again. It's typed as a tap is, after the taps
-clicked before it, and only while the session's copy shows a number keypad as it goes: sent with no keypad open, the
-firmware sets the last keypad's value and leaves the flag set, so the next keypad anyone opens closes at once. `text`
-came in v1.4-105, waiting for the sweep thread then. It runs in the shell's thread and ends the keypad from v1.4-107,
-and is the same from v1.4-109 to v1.4-345 but for v1.4-231, which bounds its copy into the 14-byte buffer. The window
-keeps a value to 12 characters and a unit, the keypad's own limit, and types nothing on older firmware.
+(`KeypadTyping`) and keeps the value itself. The tinySA would show nothing of it until it's set. The keypad is read from
+the picture once, as typing starts (`NumberKeypad`): its right column says which keypad it is (G, M and k for a
+frequency; µ, m and a minus for a level; three blank keys for a plain number; m alone for a time; n, µ and m with
+SCALE's 1-2-5 keys), so a unit typed is taken as that keypad's (m is MHz on a frequency keypad, milli elsewhere), and a
+key it doesn't have is refused. Its keys' glyphs are the very bitmaps the firmware draws a typed value with (its 16 × 22
+number font, `draw_keypad_button` and `draw_numeric_input`), so the window draws the value from them on a layer over the
+picture: the line right of the keypad's name in the line's own background, then each character where the firmware places
+what's typed, from x 64, 2 pixels apart and 12 before each group of three digits counted from the period. Laid over
+CENTER's keypad, "45" comes out as the tinySA drew it when 4 and 5 were typed on its keys, every pixel. Return sends
+`text VALUE` (firmware `cmd_text`, in the shell's own thread): it fills the keypad's buffer, sets the value as the
+keypad's unit or ×1 key does (`set_numeric_value`, so a value out of range does what it does there), and the keypad's
+loop ends on the flag it sets (`remote_text`), the graph drawn again, or the form that opened the keypad. It's typed as
+a tap is, after the taps clicked before it, and only while the session's copy shows a number keypad as it goes: sent
+with no keypad open, the firmware sets the last keypad's value and leaves the flag set, so the next keypad anyone opens
+closes at once. `text` came in v1.4-105, waiting for the sweep thread then. It runs in the shell's thread and ends the
+keypad from v1.4-107, and is the same from v1.4-109 to v1.4-345 but for v1.4-231, which bounds its copy into the 14-byte
+buffer. The window keeps a value to 12 characters and a unit, the keypad's own limit, and types nothing on older
+firmware.
 
 **A screen that waits for a touch.** CONFIG › VERSION clears the screen, writes the versions, and waits in a loop of
 its own for a touch or the jog button (`show_version`), drawing the time again every 0.32 s. TOUCH TEST (until the

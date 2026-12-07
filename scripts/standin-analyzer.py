@@ -54,6 +54,10 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
   draw_keypad sends it, and given by a capture; no sweep comes while it's open (--keypad-stops-sweeps). A touch let go
   on its erase key closes it, nothing being typed on it (ui.c num_keypad_click: KP_BS on an empty line cancels). The
   screen is cleared as it closes, and the next sweep draws the whole graph (redraw_frame).
+- --keypad-in-form: the number keypad is one a form opened (a large-button menu: in v1.4-345 the generator's, such as
+  LOW OUTPUT's LEVEL, and the level correction tables). As it closes, the form is drawn again in its place (ui.c
+  ui_process_keypad: ui_mode_menu after a form's keypad) and stays, a capture giving it, and no sweep is drawn while it
+  shows. Implies --number-keypad.
 - `text VALUE` works as the firmware's (main.c cmd_text, in the shell's own thread): with a keypad open it sets the
   value (logged, `keypad set`) and closes the keypad; with none open it sets the last keypad's value all the same
   (`text with no keypad`), and the next keypad opened closes at once, unset (`keypad closed at once`), as the
@@ -315,6 +319,9 @@ def main() -> None:
     parser.add_argument('--number-keypad', action='store_true',
                         help='the keypad is the number keypad (CENTER), drawn over the live screen as it opens; its '
                              'erase key closes it, and `text VALUE` sets it')
+    parser.add_argument('--keypad-in-form', action='store_true',
+                        help='the number keypad opened from a form: the form drawn again as it closes, and kept, no '
+                             'sweep drawn under it (implies --number-keypad)')
     parser.add_argument('--slow-capture', type=float, default=0,
                         help='SECONDS: a capture\'s screen sent over that long, nothing drawn meanwhile (a capture '
                              'still on its way when the next is asked)')
@@ -376,15 +383,31 @@ def main() -> None:
         for y in range(320) for x in range(480))
     if args.keypad_screen:  # another screen that draws no sweeps: the file browser's, say
         keypad_screen = zlib.decompress(open(os.path.join(fixtures, args.keypad_screen), 'rb').read(), -15)
+    if args.keypad_in_form:
+        args.number_keypad = True
     if args.number_keypad:  # the number keypad, as the analyzer drew it for FREQUENCY › CENTER
         with open(os.path.join(fixtures, 'screen-keypad-center.rgb565.deflate'), 'rb') as packed:
             keypad_screen = zlib.decompress(packed.read(), -15)
         args.keypad_stops_sweeps = True
 
-    def keypad_regions() -> bytes:
-        """The number keypad over the live screen: the whole screen in rows of 16 pixels, as bulk regions."""
+    # A form, as the firmware draws one: black, its first row a title, then buttons from x 30 to 449 in rows of 35
+    # pixels, each 34 high, white with a grey edge and dark words.
+    def form_pixel(x: int, y: int) -> bytes:
+        row = y // 35
+        if row == 0 or x < 30 or x >= 450 or y % 35 >= 34:
+            return b'\x00\x00'
+        if y % 35 == 0 or x in (30, 449):
+            return struct.pack('>H', 0x8410)
+        return b'\x00\x00' if 40 < x < 120 and 12 < y % 35 < 24 else struct.pack('>H', 0xFFFF)
+
+    form_screen = b''.join(form_pixel(x, y) for y in range(320) for x in range(480)) if args.keypad_in_form else b''
+
+    def keypad_regions(screen: bytes = b'') -> bytes:
+        """The number keypad (or `screen`) over the live screen: the whole screen in rows of 16 pixels, as bulk
+        regions."""
         rows = 16
-        return b''.join(b'bulk\r\n' + struct.pack('<hhhh', 0, y, 480, rows) + keypad_screen[y * 960:(y + rows) * 960]
+        screen = screen or keypad_screen
+        return b''.join(b'bulk\r\n' + struct.pack('<hhhh', 0, y, 480, rows) + screen[y * 960:(y + rows) * 960]
                         + b'ch> ' for y in range(0, 320, rows))
     # The Version screen in the firmware's form (show_version): the screen cleared, then lines of words from 5 pixels
     # in at its top left, a region a character as the firmware blits each, the analyzer's name in its 10 by 14 font and
@@ -581,7 +604,7 @@ def main() -> None:
         elif word == 'capture':
             waiting = state.get('wait_screen') and not args.wait_keeps_graph
             screen = (version_picture() if waiting else keypad_screen if state.get('keypad') else
-                      scene.picture() if scene else capture) + b'ch> '
+                      form_screen if state.get('form') else scene.picture() if scene else capture) + b'ch> '
             if args.slow_capture > 0:
                 # Sent over --slow-capture seconds, nothing drawn meanwhile, as the analyzer's sweep thread sends it.
                 state['slow'] = {'bytes': bytearray(screen), 'total': len(screen), 'from': time.time(), 'sent': 0}
@@ -883,6 +906,11 @@ def main() -> None:
                 if state['stream']:
                     write(keypad_regions())
                 note(event='number keypad open', stream=state['stream'], sweep=state['sweep'])
+            elif args.keypad_in_form:
+                if state['stream']:
+                    write(keypad_regions(form_screen))  # the form it was opened from, drawn again
+                state['form'] = True
+                note(event='number keypad closed', to='form', stream=state['stream'], sweep=state['sweep'])
             else:
                 if state['stream']:
                     write(b'fill\r\n' + struct.pack('<hhhhH', 0, 0, 480, 320, 0) + b'ch> ')
@@ -890,7 +918,7 @@ def main() -> None:
                 note(event='number keypad closed', stream=state['stream'], sweep=state['sweep'])
         # The sweep: measuring, then drawn (not while a capture's screen is on its way).
         sweeping = not state['paused'] or state['waitscan'] > 0
-        held = args.keypad_stops_sweeps and state.get('keypad')
+        held = args.keypad_stops_sweeps and state.get('keypad') or state.get('form')
         if sweeping and state['mode'] == 'measuring' and now >= state['until'] and 'slow' not in state and not held \
                 and not state.get('ui_down'):
             state['sweep'] += 1
