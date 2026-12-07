@@ -125,11 +125,11 @@ peaks tinySA Screen held. It's for `record` and `record-start`, and `cleanStart`
 1. It waits for a quiet spell on the live trace (Trace 1, each sweep's own levels): 2 seconds with no signal, a
    signal being a point 15 dB or more above the sweep's noise floor (its median level). `--quiet-for S` sets how long
    (0: no wait), `--quiet-below L` counts a point at or above L dBm as a signal instead, and `--quiet-wait S` how long
-   it waits at most (60 s) before it starts anyway. A band with a carrier that never stops, 15 dB or more above the
-   floor, never goes quiet that way: give `--quiet-below` a level above the carrier, or `--quiet-for 0`. The spell
-   is short on purpose, to wait out a transmitter that keeps on (a reader hopping through an inventory) rather than
-   every lone burst, so a burst from a neighbour (a utility meter's, say) can still land in a recording's first
-   seconds.
+   it waits at most (60 s; 0: no wait) before it starts anyway. A band with a carrier that never stops, 15 dB or more
+   above the floor, never goes quiet that way: give `--quiet-below` a level above the carrier, or `--quiet-for 0`. The
+   spell is short on purpose, to wait out a transmitter that keeps on (a reader hopping through an inventory) rather
+   than every lone burst, so a burst from a neighbour (a utility meter's, say) can still land in a recording's first
+   seconds. A paused tinySA, or one waiting for its trigger, draws no sweep to wait on, so it starts at once.
 2. It clears the tinySA's held traces at once, without waiting for Trace 2's decay to fade. It sends `calc 2` with
    Trace 2's own mode, which the tinySA takes as a clear, so no mode changes: Max Decay as recommended, and with
    `--no-reset` a Trace 2 in Max Hold stays in Max Hold. The tinySA has no clear for one trace, so every trace in a
@@ -141,11 +141,14 @@ tinysa-screen record -s 30 --clean-start -o run.gif
 ```
 
 The reply says what it did: `tracesCleared` lists the traces shown that were cleared (`[2]`, or `[]` when none held
-anything), `quiet` whether a quiet spell came, and `quietWaited` how long it waited, in seconds. When the traces
-couldn't be cleared (a keypad open on the tinySA, another program feeding the pictures), it records all the same,
-without `tracesCleared`, and a note says why. It needs a tinySA Ultra on USB. As it changes the tinySA, it waits while
-another program holds the analyzer, or while the person at the window keeps it or records, as a recording with a span
-of its own does.
+anything), `quiet` whether a quiet spell came, and `quietWaited` how long it waited, in seconds. Both are left out when
+no sweep was read for a quiet spell. When the traces couldn't be cleared (a keypad open on the tinySA, another program
+feeding the pictures), it records all the same, without `tracesCleared`, and a note says why. It needs a tinySA Ultra
+on USB. As it changes the tinySA, it waits while another program holds the analyzer, or while the person at the window
+keeps it or records, as a recording with a span of its own does. It checks again just before it clears, as the quiet
+spell can take a while: another program's hold then fails it with `busy` (`--wait` waits for it instead), and the
+person keeping the tinySA or recording makes it wait, then wait for a fresh quiet spell. Control-C while it waits
+stops it there, with nothing cleared and nothing recorded.
 
 ## Peaks
 

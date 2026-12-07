@@ -44,4 +44,25 @@ final class QuietSpellTests: XCTestCase {
     var unread = QuietSpell(seconds: 0.5)
     XCTAssertFalse(unread.add([], from: at(0), to: at(1)), "no levels, no spell")
   }
+
+  /// A sweep the reads missed could have held a signal: the spell starts over at the sweep read after it. As in an RFID
+  /// reader's inventory on the bench (sweeps about 1 s apart, 0.58 s each), where sweeps 59 and 61 missed the reader
+  /// and 60 caught it: with 60 unread, 59 and 61 alone would span 2.63 s, a spell of 2 s inside the inventory.
+  func testASweepGoneByUnreadStartsTheSpellOver() {
+    let t = Date(timeIntervalSince1970: 2_000)
+    func at(_ s: Double) -> Date { t.addingTimeInterval(s) }
+    var missed = QuietSpell(seconds: 2)
+    XCTAssertFalse(missed.add(sweep(), from: at(0), to: at(0.58)), "59: quiet")
+    XCTAssertFalse(missed.add(sweep(), from: at(2.05), to: at(2.63), afterUnread: true), "61, after 60 unread")
+    XCTAssertEqual(missed.since, at(2.05), "started over at 61")
+    var read = QuietSpell(seconds: 2)
+    XCTAssertFalse(read.add(sweep(), from: at(0), to: at(0.58)))
+    XCTAssertFalse(read.add(sweep(peak: (200, 1.4)), from: at(1.02), to: at(1.6)), "60: the reader, at +1.4 dBm")
+    XCTAssertFalse(read.add(sweep(), from: at(2.05), to: at(2.63)))
+    XCTAssertEqual(read.since, at(2.05), "read, 60 starts it over too")
+    var steady = QuietSpell(seconds: 2)
+    XCTAssertFalse(steady.add(sweep(), from: at(0), to: at(0.58)))
+    XCTAssertFalse(steady.add(sweep(), from: at(1.02), to: at(1.6)))
+    XCTAssertTrue(steady.add(sweep(), from: at(2.05), to: at(2.63)), "three quiet sweeps in a row: 2.63 s")
+  }
 }

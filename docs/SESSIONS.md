@@ -383,8 +383,8 @@ connection's lines to its standard output. With the window closed there's no soc
 wants them; requests can then be made from any thread. That's what `Session` in
 [integrations/python](../integrations/python) does. With `stand_in=True` it answers in-process like an analyzer on
 v1.4-333 would, for a program's tests with neither the app nor an analyzer. Shape a test with the stand-in's public
-parts (`replies`, `emit`, `keypad`, `typed`, `go` and `come_back`, `peaks`, `data`, `sent`). Its parts named with an
-underscore are its own, and change between versions: don't override or call them.
+parts (`replies`, `emit`, `keypad`, `typed`, `go` and `come_back`, `peaks`, `data`, `sent`, `clean_starts`). Its parts
+named with an underscore are its own, and change between versions: don't override or call them.
 
 **Bash: a coprocess.** `coproc` needs bash 4 or later, such as Homebrew's: macOS's own `/bin/bash` is 3.2, and zsh's
 `coproc` works another way. Copy the coprocess's file descriptors first, as below: bash closes its own once the command

@@ -8,7 +8,10 @@ import Foundation
 public struct QuietSpell: Sendable {
   /// How far above a sweep's noise floor a point is a signal, in dB.
   public static let margin = 15.0
-  /// How long a spell lasts unless asked otherwise, and how long one is waited for at most, in seconds.
+  /// How long a spell lasts unless asked otherwise, and how long one is waited for at most, in seconds. Two seconds is
+  /// three quiet sweeps in a row at 902–928 MHz and RBW 300 kHz (a sweep about every second). An RFID reader's
+  /// minute-long inventory there left single sweeps without it, 5 of 57 and never two in a row, so no spell came inside
+  /// it, and one came 2.6 s after it stopped. A spell of two sweeps would let quiet pairs through.
   public static let seconds: TimeInterval = 2
   public static let longest: TimeInterval = 60
 
@@ -24,8 +27,10 @@ public struct QuietSpell: Sendable {
   }
 
   /// A sweep's levels, measured from `t0` to `t1`: whether the spell has lasted long enough with it. A sweep with a
-  /// signal starts it over.
-  public mutating func add(_ levels: [Double], from t0: Date, to t1: Date) -> Bool {
+  /// signal starts it over. So does one that came after sweeps gone by unread (`afterUnread`): a sweep the reads
+  /// missed could have held a signal, and a reader between two quiet sweeps would go unseen.
+  public mutating func add(_ levels: [Double], from t0: Date, to t1: Date, afterUnread: Bool = false) -> Bool {
+    if afterUnread { since = nil }
     guard !levels.isEmpty, Self.signal(in: levels, below: below) == nil else {
       since = nil
       return false

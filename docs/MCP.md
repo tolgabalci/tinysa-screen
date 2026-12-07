@@ -56,7 +56,7 @@ The person chooses when adding the server, with options after `mcp`:
 | Option | What it allows |
 | --- | --- |
 | (none) | the screen, the span, peaks and sweeps read; GIFs and screenshots; the span set; Escape on the analyzer |
-| `--read-only` | no `set_span`, `escape`, `send` or `hold`. Screenshots, peaks, sweeps and GIFs still work, and still apply the Recommended Setup first unless `reset` is false |
+| `--read-only` | no `set_span`, `escape`, `send`, `hold` or `clean_start`. Screenshots, peaks, sweeps and GIFs still work, and still apply the Recommended Setup first unless `reset` is false |
 | `--allow-send` | `send`: the analyzer's console commands, from a list of safe ones |
 | `--allow-hold` | `hold`: the agent may hold the analyzer, so no other program changes it |
 | `--save-to DIR` | where its files go (`~/Pictures/tinySA Screen MCP` unless told) |
@@ -101,7 +101,8 @@ while after it's gone, so it can show one from before the call.
 for a quiet spell on the live trace (2 s with nothing 15 dB or more above the noise floor, `quiet_for` and
 `quiet_below_dbm` to change it, up to `quiet_wait`, 60 s), clear the tinySA's held traces, which clears Traces 3 and 4
 too, and begin with the fresh sweep after. The result's `tracesCleared` lists the traces cleared, `quiet` says whether
-a quiet spell came, and `quietWaited` how long that took ([Starting clean](COMMAND-LINE.md#starting-clean)).
+a quiet spell came, and `quietWaited` how long that took ([Starting clean](COMMAND-LINE.md#starting-clean)). A
+read-only server doesn't offer `clean_start`, as clearing changes the person's traces.
 
 `send` passes on only these commands: `version`, `info`, `sweep`, `frequencies`, `data`, `rbw`, `attenuate`,
 `ext_gain`, `sweeptime`, `marker`, `trace`, `vbat`, `status`, `waitscan`, `pause`, `calc`, `lna`, `spur`, `avg`, and

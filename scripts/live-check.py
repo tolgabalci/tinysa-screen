@@ -851,7 +851,10 @@ def review_cases(args, folder: str) -> None:
     14. Recordings that start clean on a band whose bursts Trace 2 holds in Max Decay long after they're over: each
        waits for a quiet spell on the live trace, clears the held traces with Trace 2's own `calc` once, and its first
        frame shows nothing held from before, as one begun without it does. Asked during the bursts, it waits them out;
-       with a short wait and signals all along, it starts anyway and says so; Trace 2 in Max Hold stays in Max Hold."""
+       with a short wait and signals all along, it starts anyway and says so; Trace 2 in Max Hold stays in Max Hold.
+       Beside others, through the app's request handling (debug-host): the person keeping the tinySA, or another
+       program taking the hold, while one waits for its quiet spell gets nothing cleared; Control-C while one waits
+       ends it there, with no GIF; a paused tinySA isn't waited on."""
     rate = str(args.rate)
     holds_up = b'TINYSA_SCREEN_HOLD_UP' in open(binary, 'rb').read()
     # A session takes what `open_session` set in this process's environment: none of the phases' before these.
@@ -899,6 +902,7 @@ def review_cases(args, folder: str) -> None:
             say('case 13, a value typed after a release held up: skipped, no TINYSA_SCREEN_LATE_RELEASE in this build')
     if wanted(14):
         case_14(args, folder, rate)
+        case_14_beside(args, folder, rate)
 
 
 def case_9(args, folder: str, rate: str) -> None:
@@ -1433,6 +1437,156 @@ def case_13_late(args, folder: str, rate: str) -> None:
           and not texts and len(touches) == 4 and not stale,
           json.dumps({'end': end, 'texts': texts, 'touches': len(touches), 'stale': stale})[:300])
     s.close()
+
+
+def case_14_beside(args, folder: str, rate: str) -> None:
+    """Clean starts beside the person and other programs, through the app's request handling with no window
+    (debug-host), on a band made busy and quiet in turn. A recording waiting for its quiet spell as the person keeps the
+    tinySA (SIGUSR1, as Keep the tinySA to Myself) clears nothing while they keep it, then waits for a fresh quiet spell
+    before it clears. One whose quiet spell comes while another program holds the tinySA is refused busy, nothing
+    cleared. A paused tinySA isn't waited on: cleared at once, its reply saying so. And a `record` stopped with
+    Control-C while it waits ends there, nothing cleared and no GIF, through the app and through the command line's
+    own session."""
+    label = 'case 14, a clean start beside others'
+    # In /tmp: the control socket sits in the home's Library/Caches/tinySA Screen, and a Unix socket's path can't pass
+    # 104 bytes (the system's temporary folder is too deep).
+    place = tempfile.mkdtemp(prefix='tsa-r14b-', dir='/tmp')
+    busy = os.path.join(place, 'busy')
+    open(busy, 'w').close()
+    r = StandIn(place, '--trace', 'busy', '--bursts-while', busy, '--rate', rate)
+    names = ('TINYSA_SCREEN_HOME', 'TINYSA_SCREEN_SESSION', 'TINYSA_SCREEN_BACKGROUND', 'TINYSA_SCREEN_LIVE_CLI',
+             'TINYSA_SCREEN_CLI', 'TINYSA_SCREEN_STANDIN_PORT')
+    saved = {name: os.environ.pop(name, None) for name in names}
+    os.environ.update(TINYSA_SCREEN_HOME=os.path.join(place, 'home'), TINYSA_SCREEN_STANDIN_PORT=r.path)
+    opened = time.time()
+    host = subprocess.Popen([binary, 'debug-host'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, env=dict(os.environ), text=True)
+    running.append(host)
+
+    def calcs(since: float) -> list[str]:
+        return [e['command'] for e in r.entries(since)
+                if str(e.get('command', '')).startswith('calc ') and len(e['command'].split()) == 3]
+
+    def gif(name: str) -> str:
+        return os.path.join(folder, name + '.gif')
+
+    def said(reply: dict) -> str:
+        return json.dumps({k: reply.get(k) for k in ('tracesCleared', 'quiet', 'quietWaited', 'notes')})
+
+    def reading(since: float) -> dict | None:
+        """The first sweep read for a quiet spell since then: the wait under way (a loaded Mac can take a while to
+        set a recording up first)."""
+        found = r.wait_for(lambda e: e.get('command') == 'data 2', 600, since=since)
+        check(f'{label}: it waits for its quiet spell, reading sweeps', found is not None)
+        return found
+
+    def interrupted(how: str, name: str, **env: str) -> None:
+        """`record --clean-start` as a person runs it, Control-C once it reads sweeps for its quiet spell."""
+        open(busy, 'w').close()
+        asked = time.time()
+        cli = subprocess.Popen([binary, 'record', '--clean-start', '-s', '3', '-o', gif(name), '--no-peaks'],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=dict(os.environ, **env))
+        running.append(cli)
+        waits = r.wait_for(lambda e: e.get('command') == 'data 2', 600, since=asked)
+        time.sleep(1)
+        cli.send_signal(signal.SIGINT)
+        try:
+            _, err = cli.communicate(timeout=120)
+        except subprocess.TimeoutExpired:
+            cli.kill()
+            _, err = cli.communicate()
+        check(f'{label}: Control-C while record waits for quiet, {how}: stopped there, nothing cleared, no GIF',
+              waits is not None and cli.returncode == 1 and 'Stopped before the recording began' in err
+              and 'stopping before the recording begins' in err and calcs(asked) == []
+              and not os.path.exists(gif(name)),
+              f'exit {cli.returncode}, {err.strip()[-300:]!r}, {calcs(asked)}')
+
+    try:
+        if host.stdout.readline().strip() != 'ready' or not r.wait_for(
+                lambda e: e.get('command') == 'refresh on', 900, since=opened):
+            check(f'{label}: the debug host live on the stand-in', False)
+            return
+        recorder = tinysa_screen.Session(name='recorder', cli=binary)
+        holder = tinysa_screen.Session(name='holder', cli=binary)
+        sessions.extend((recorder, holder))
+        for s in (recorder, holder):
+            s.open()
+        time.sleep(3)  # bursts, held in Trace 2
+
+        # The person keeps the tinySA while one waits: nothing cleared while they keep it, then a fresh quiet spell.
+        asked = time.time()
+        waiting = recorder.submit('record-start', output=gif('kept'), id='kept', scale=1, peaks=False, cleanStart=True)
+        first = reading(asked)
+        os.kill(host.pid, signal.SIGUSR1)  # Keep the tinySA to Myself
+        os.remove(busy)
+        time.sleep(max(5.0, 8 * sweep_time(r)))  # its quiet spell over, and more
+        while_kept = calcs(asked)
+        os.kill(host.pid, signal.SIGUSR1)  # let go
+        released = time.time()
+        began = waiting.result(timeout=600)
+        calc = next((e for e in r.entries(asked) if e.get('command') == 'calc 2 maxd'), None)
+        check(f'{label}: kept by the person when its quiet spell came, it clears nothing until they let go, then '
+              f'waits for a fresh quiet spell',
+              while_kept == [] and calc is not None and calc['t'] >= released + 1.8,
+              f'{while_kept} while kept, calc {calc and calc["t"] - released:.2f} s after they let go')
+        check(f'{label}: then Trace 2 cleared after quiet, said in the reply',
+              began.get('tracesCleared') == [2] and began.get('quiet') is True
+              and began.get('quietWaited', 0) >= released - (first['t'] if first else asked)
+              and not began.get('notes'), said(began))
+        recorder.record_stop('kept')
+
+        # Another program takes the hold while one waits: refused busy as the quiet spell comes, nothing cleared.
+        open(busy, 'w').close()
+        time.sleep(1.5)
+        asked = time.time()
+        waiting = recorder.submit('record-start', output=gif('busy'), id='busy', scale=1, peaks=False, cleanStart=True)
+        reading(asked)
+        holder.take_hold()
+        os.remove(busy)
+        try:
+            outcome = f'answered {said(waiting.result(timeout=600))}'
+        except tinysa_screen.Error as error:
+            outcome = f'{type(error).__name__}: {error}'
+        check(f'{label}: held by another program when its quiet spell came, it\'s refused busy and clears nothing',
+              outcome.startswith('Busy') and 'holder' in outcome and calcs(asked) == []
+              and not os.path.exists(gif('busy')), f'{outcome}, {calcs(asked)}')
+        holder.let_go()
+
+        # Paused: no sweep comes to wait on, so none is waited for, bursts or not.
+        open(busy, 'w').close()
+        recorder.send('pause')
+        asked = time.time()
+        reply = recorder.record(gif('paused'), 1, scale=1, peaks=False, clean_start=True)
+        reads = [e for e in r.entries(asked) if e.get('command') == 'data 2']
+        check(f'{label}: a paused tinySA isn\'t waited on: cleared at once, its reply saying so',
+              'quiet' not in reply and reply.get('tracesCleared') == [2] and calcs(asked) == ['calc 2 maxd']
+              and any('paused' in note for note in reply.get('notes') or []) and not reads,
+              f'{said(reply)}, {calcs(asked)}, {len(reads)} reads')
+        if 'paused' in recorder.send('status')[0].get('reply', '').lower():
+            recorder.send('menu 1')  # sweeping again (never resume)
+
+        interrupted('through the app', 'stopped-app')
+        for s in (recorder, holder):
+            s.close()
+        host.stdin.close()
+        try:
+            host.wait(40)
+        except subprocess.TimeoutExpired:
+            host.kill()
+        # The command line's own session, the app gone: it opens the stand-in itself.
+        interrupted('in the command line\'s own session', 'stopped-own', TINYSA_SCREEN_LIVE_CLI='1')
+    finally:
+        if host.poll() is None:
+            host.stdin.close()
+            try:
+                host.wait(40)
+            except subprocess.TimeoutExpired:
+                host.kill()
+        for name in ('TINYSA_SCREEN_HOME', 'TINYSA_SCREEN_STANDIN_PORT'):
+            os.environ.pop(name, None)
+        os.environ.update({name: value for name, value in saved.items() if value is not None})
+        if not problems:
+            shutil.rmtree(place, ignore_errors=True)  # kept, with the stand-in's log, when anything failed
 
 
 def case_10(args, folder: str, rate: str, keeps_graph: bool) -> None:

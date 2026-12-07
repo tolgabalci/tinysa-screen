@@ -183,6 +183,25 @@ final class ControlTests: XCTestCase {
     var negative = record
     negative.quietFor = -1
     XCTAssertEqual(negative.validate()?.field, "quietFor")
+    // Finite: a wait without end, or no number at all, isn't seconds or a level (the command line parses "inf").
+    for (field, value) in [("quietFor", Double.infinity), ("quietWait", .infinity), ("quietWait", .nan),
+                           ("quietBelow", -.infinity), ("quietBelow", .nan)] {
+      var endless = record
+      switch field {
+      case "quietFor": endless.quietFor = value
+      case "quietWait": endless.quietWait = value
+      default: endless.quietBelow = value
+      }
+      XCTAssertEqual(endless.validate()?.field, field, "\(field) \(value)")
+    }
+    // Only a record, or a record-start that starts clean, reads a stop on its connection: the clean start's wait
+    // ends there.
+    XCTAssertTrue(Automation.readsStop(record))
+    var plainStart = ControlRequest(command: "record-start")
+    XCTAssertFalse(Automation.readsStop(plainStart))
+    plainStart.cleanStart = true
+    XCTAssertTrue(Automation.readsStop(plainStart))
+    XCTAssertFalse(Automation.readsStop(ControlRequest(command: "peaks", seconds: 5)))
     var peaks = ControlRequest(command: "peaks", seconds: 5)
     peaks.cleanStart = true
     XCTAssertEqual(peaks.validate()?.error, "cleanStart: doesn't go with peaks")

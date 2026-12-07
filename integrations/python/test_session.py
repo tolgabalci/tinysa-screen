@@ -269,6 +269,10 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(began['tracesCleared'], [2])
             self.assertNotIn('quiet', began, 'no quiet spell waited for')
             s.record_stop('now')
+            began = s.request('record-start', output=self.path('at-once.gif'), id='at-once', clean_start=True,
+                              quiet_wait=0)
+            self.assertNotIn('quiet', began, 'no time to wait for one')
+            s.record_stop('at-once')
             stand_in.keypad = True
             refused = s.request('record-start', output=self.path('keypad.gif'), id='keypad', clean_start=True)
             self.assertNotIn('tracesCleared', refused)
@@ -277,7 +281,8 @@ class SessionTests(unittest.TestCase):
             s.record_stop('keypad')
             plain = s.record(self.path('plain.gif'), 0)
             self.assertNotIn('tracesCleared', plain)
-        self.assertEqual([r['command'] for r in stand_in.clean_starts], ['record', 'record-start', 'record-start'])
+        self.assertEqual([r['command'] for r in stand_in.clean_starts],
+                         ['record', 'record-start', 'record-start', 'record-start'])
         self.assertEqual(stand_in.clean_starts[1]['quietFor'], 0, 'in the protocol\'s spelling')
 
     def test_find_cli(self):

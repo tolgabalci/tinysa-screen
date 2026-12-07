@@ -168,8 +168,14 @@ final class CommandLineTests: XCTestCase {
     XCTAssertEqual(reply.notes, ["The tinySA is paused, so its traces clear with its next sweep.", "The picture stopped."])
     words = CommandLineTool.describe(reply, command: "record")
     XCTAssertTrue(
-      words.contains("Started clean without a quiet spell. Signals kept coming for 60 s. Traces 2, 3 and 4 were cleared first."),
+      words.contains(
+        "Started clean without a quiet spell, after waiting 60 s for one. Traces 2, 3 and 4 were cleared first."),
       words)
+    // No sweep read for one (--quiet-wait 0, a paused tinySA): no wait is said, not "0 s".
+    begun.quietWaited = nil
+    words = CommandLineTool.describe(CommandLineTool.recorded(begun: begun, stopped: stopped), command: "record")
+    XCTAssertTrue(words.contains("Started clean. Traces 2, 3 and 4 were cleared first."), words)
+    XCTAssertFalse(words.contains("for 0 s") || words.contains("after 0 s"), words)
     begun.quiet = nil
     begun.quietWaited = nil
     begun.tracesCleared = []
@@ -186,6 +192,12 @@ final class CommandLineTests: XCTestCase {
     XCTAssertEqual(run("record", "-s", "5", "--quiet-for", "3", "-o", output + ".gif"), 2, "a quiet spell goes with --clean-start")
     XCTAssertEqual(run("peaks", "--clean-start"), 2)
     XCTAssertEqual(run("record-start", "--clean-start", "--quiet-for", "-1"), 2)
+    // No number of seconds or level: a wait without end, or none at all.
+    let endless = [("--quiet-for", "inf"), ("--quiet-wait", "inf"), ("--quiet-wait", "nan"), ("--quiet-below", "-inf")]
+    for (option, value) in endless {
+      XCTAssertEqual(run("record-start", "--clean-start", option, value), 2, "\(option) \(value)")
+    }
+    XCTAssertEqual(run("record-start", "--clean-start", "--quiet-wait", "0"), 0, "0: no wait")
   }
 
   /// A trace that fails before its first sweep ends with a failure in place of sweeps.ended. Its exit status follows

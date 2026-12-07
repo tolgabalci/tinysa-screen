@@ -255,8 +255,14 @@ extension ControlRequest {
     if let sweeps, sweeps < 0 { return ("sweeps", "0 or more") }
     if let every, every < 0 { return ("every", "0 or more seconds") }
     if let wait, wait < 0 { return ("wait", "0 or more seconds") }
-    if let quietFor, quietFor < 0 { return ("quietFor", "0 or more seconds, 0 not to wait for a quiet spell") }
-    if let quietWait, quietWait < 0 { return ("quietWait", "0 or more seconds") }
+    // Finite too: a wait without end (inf) or none at all (nan) is no number of seconds.
+    if let quietFor, !(quietFor >= 0 && quietFor.isFinite) {
+      return ("quietFor", "0 or more seconds, 0 not to wait for a quiet spell")
+    }
+    if let quietBelow, !quietBelow.isFinite { return ("quietBelow", "a level in dBm") }
+    if let quietWait, !(quietWait >= 0 && quietWait.isFinite) {
+      return ("quietWait", "0 or more seconds, 0 not to wait for a quiet spell")
+    }
     for (field, given) in [("quietFor", quietFor), ("quietBelow", quietBelow), ("quietWait", quietWait)]
     where given != nil && cleanStart != true {
       return (field, "goes with cleanStart")

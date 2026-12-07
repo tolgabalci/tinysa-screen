@@ -9,13 +9,13 @@ import os
 /// the agent: each tool is one request through the open app (opened without the focus the first time a tool needs the
 /// analyzer), never the analyzer's USB port itself, so the person at the window comes first as with any program.
 ///
-/// What the person allows, as they register it: `--read-only` (no set_span, escape, send or hold, and its pictures,
-/// peaks, GIFs and sweeps still apply the Recommended Setup first unless `reset` is false), `--allow-send` (console
-/// commands, from a list of safe ones), `--allow-hold` (holding the analyzer: let go by itself after 10 minutes
-/// without a tool call, and once the window asks for it back: at once between calls, at the end of the one running),
-/// `--save-to DIR` (where its files go: never anywhere else, never over another file). A change waits 30 s at most for
-/// the person keeping the analyzer or another program holding it (`held`, `busy`). Once the person quit tinySA Screen,
-/// the next call that needs it opens it again without the focus, as the first one did.
+/// What the person allows, as they register it: `--read-only` (no set_span, escape, send, hold or clean start, and its
+/// pictures, peaks, GIFs and sweeps still apply the Recommended Setup first unless `reset` is false), `--allow-send`
+/// (console commands, from a list of safe ones), `--allow-hold` (holding the analyzer: let go by itself after 10
+/// minutes without a tool call, and once the window asks for it back: at once between calls, at the end of the one
+/// running), `--save-to DIR` (where its files go: never anywhere else, never over another file). A change waits 30 s at
+/// most for the person keeping the analyzer or another program holding it (`held`, `busy`). Once the person quit tinySA
+/// Screen, the next call that needs it opens it again without the focus, as the first one did.
 final class MCPServer: @unchecked Sendable {
   struct Limits {
     var readOnly = false
@@ -303,12 +303,16 @@ final class MCPServer: @unchecked Sendable {
       + "with the peaks tinySA Screen's window holds, so it can list peaks from before it began. Each peak's first "
       + "and at say when it came, and clear_peaks just before a recording starts it with none. In any picture, the "
       + "analyzer's own green trace, Trace 2 in Max Decay, can show signals from before the call, so green spikes "
-      + "without labels aren't missed peaks. record and record_start with clean_start wait for a quiet spell, clear "
-      + "that trace and start with no peaks from before. status says the app's version and build."
+      + "without labels aren't missed peaks."
+    if !limits.readOnly {
+      text += " record and record_start with clean_start wait for a quiet spell, clear that trace and start with no "
+        + "peaks from before."
+    }
+    text += " status says the app's version and build."
     if limits.readOnly {
-      text += " This server is read-only, with no set_span, escape, send or hold. Its screenshots, peaks, sweeps and "
-        + "recordings still apply Settings › Recommended Setup first, changing only what differs, unless reset is "
-        + "false. Peaks and sweeps make Trace 1 live either way."
+      text += " This server is read-only, with no set_span, escape, send, hold or clean_start. Its screenshots, peaks, "
+        + "sweeps and recordings still apply Settings › Recommended Setup first, changing only what differs, unless "
+        + "reset is false. Peaks and sweeps make Trace 1 live either way."
     }
     if !limits.allowSend { text += " Console commands (send) are off." }
     if !limits.allowHold { text += " Holding the analyzer (hold) is off." }
@@ -382,6 +386,16 @@ final class MCPServer: @unchecked Sendable {
     "quiet_wait": number("With clean_start, how long to wait for the quiet spell before starting anyway, in seconds.", minimum: 0),
   ]
 
+  /// A read-only server's refusal of a clean start, which its recordings take otherwise: it clears the tinySA's held
+  /// traces, the person's Traces 3 and 4 too. Nil when the arguments ask for none, or the server isn't read-only.
+  static func readOnlyProblem(with arguments: [String: Any], for tool: String, readOnly: Bool) -> String? {
+    guard readOnly, ["record", "record_start"].contains(tool),
+      let key = cleanStartOptions.keys.sorted().first(where: { arguments[$0] != nil })
+    else { return nil }
+    return "\(key): this server is read-only, so it doesn't clear the tinySA's traces. To start a recording with no "
+      + "peaks from before, call clear_peaks just before it."
+  }
+
   /// Whether a tool's work sets the analyzer up as recommended first.
   static let resetOption = boolean(
     "Applies Settings › Recommended Setup first, changing only what differs (true by default). With false, the "
@@ -438,20 +452,22 @@ final class MCPServer: @unchecked Sendable {
         description: "Records the analyzer's screen as a GIF in the server's folder. Returns the file, a still of the "
           + "last frame and every peak it held, and reports progress while recording. While tinySA Screen's window "
           + "holds peaks, the recording starts with them, so its list can have peaks from before it began. Each "
-          + "peak's first and at say when it came. Call clear_peaks just before to start with none, or use "
-          + "clean_start to also clear the analyzer's own held traces, such as its green Trace 2. "
+          + "peak's first and at say when it came. Call clear_peaks just before to start with none"
+          + (limits.readOnly
+            ? ". " : ", or use clean_start to also clear the analyzer's own held traces, such as its green Trace 2. ")
           + "It may apply Settings › Recommended Setup first, unless reset is false.",
         properties: Self.gifOptions.merging(
           ["seconds": Self.number("How long to record, in seconds (at least 1).", minimum: 1)], uniquingKeysWith: { a, _ in a }
-        ).merging(Self.cleanStartOptions) { a, _ in a }, required: ["seconds"]),
+        ).merging(limits.readOnly ? [:] : Self.cleanStartOptions) { a, _ in a }, required: ["seconds"]),
       Tool(
         name: "record_start", title: "Start recording",
         description: "Starts recording a GIF until record_stop. Returns its id and file. Like record, it starts with "
-          + "the peaks tinySA Screen's window holds, unless clear_peaks comes just before or clean_start is true. "
+          + "the peaks tinySA Screen's window holds, unless clear_peaks comes just before"
+          + (limits.readOnly ? ". " : " or clean_start is true. ")
           + "It may apply Settings › Recommended Setup first, unless reset is false.",
         properties: Self.gifOptions.merging(
           ["id": Self.string("A name for the recording. One is made up if not given.")], uniquingKeysWith: { a, _ in a }
-        ).merging(Self.cleanStartOptions) { a, _ in a }),
+        ).merging(limits.readOnly ? [:] : Self.cleanStartOptions) { a, _ in a }),
       Tool(
         name: "record_stop", title: "Stop recording",
         description: "Stops a recording and makes its GIF. Returns the file, a still (and keyframes if asked) and every "
@@ -556,7 +572,9 @@ final class MCPServer: @unchecked Sendable {
     }
     var result: [String: Any]
     if let tool = tools.first(where: { $0.name == name }) {
-      if let problem = Self.problem(with: arguments, for: tool) {
+      if let problem = Self.readOnlyProblem(with: arguments, for: name, readOnly: limits.readOnly)
+        ?? Self.problem(with: arguments, for: tool)
+      {
         result = error(problem, code: "usage")
       } else {
         // The analyzer asked for back and not let go yet: before this call, not after it.

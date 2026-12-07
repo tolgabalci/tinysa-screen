@@ -89,8 +89,9 @@ then a program's own `text`, then Escape on the keypad, and once for a keypad a 
 own ×1 and erase key, and a key touched on the stand-in's own screen under a value typed (`--device-key`), and a value
 typed after clicks with the session held up after each release (`TINYSA_SCREEN_LATE_RELEASE`). The fourteenth records
 clean starts on a made-up band whose bursts the stand-in's Trace 2 holds in Max Decay (`--trace busy --bursts-while`),
-and looks at each GIF's first frame. Each GIF's unread sweeps are also matched one by one, by when each ended, against
-the session's own notice in the Mac's log. `--only-review-cases` runs them alone, `--review-case N` one of them,
+and looks at each GIF's first frame, then starts them beside a hold, the person keeping the tinySA, a paused tinySA and
+Control-C, through `debug-host`. Each GIF's unread sweeps are also matched one by one, by when each ended, against the
+session's own notice in the Mac's log. `--only-review-cases` runs them alone, `--review-case N` one of them,
 `--no-review-cases` leaves them out.
 
 `scripts/mcp-check.py` checks the MCP server the same way, through a debug build's own session behind the control

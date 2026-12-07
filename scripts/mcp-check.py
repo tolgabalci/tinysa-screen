@@ -299,12 +299,18 @@ def run(folder: str) -> None:
     ro = Server(env, '--read-only', '--save-to', files)
     told = ro.initialize().get('instructions', '')
     check('--read-only instructions: the setup still applied unless reset is false',
-          'no set_span, escape, send or hold' in told and 'unless reset is false' in told, told[-300:])
+          'no set_span, escape, send, hold or clean_start' in told and 'unless reset is false' in told, told[-300:])
     names = set(ro.tools())
     check('--read-only: no set_span, escape, send or hold; read_sweeps still there',
           not names & {'set_span', 'escape', 'send', 'hold'} and 'read_sweeps' in names, str(sorted(names)))
     refused = ro.call('set_span', {'start': 905_000_000, 'stop': 925_000_000})
     check('--read-only: set_span refused', refused.get('isError') is True and 'No tool set_span' in text(refused))
+    # A clean start clears the tinySA's held traces, the person's Traces 3 and 4 too: refused, nothing sent.
+    asked = time.time()
+    refused = ro.call('record_start', {'clean_start': True})
+    check('--read-only: clean_start refused, nothing cleared',
+          refused.get('isError') is True and 'read-only' in text(refused)
+          and not [e for e in standin.entries(asked) if str(e.get('command', '')).startswith('calc ')], text(refused))
     ro.close()
 
     # 4. Console commands and holds, the person first.

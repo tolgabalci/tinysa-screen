@@ -142,12 +142,14 @@ enum CommandLineTool {
       case "--no-reset": request.reset = false
       case "--clean-start": request.cleanStart = true
       case "--quiet-for", "--quiet-wait":
-        guard let text = value(), let seconds = Double(text), seconds >= 0 else {
-          return fail(arg == "--quiet-for" ? "--quiet-for needs seconds, or 0 not to wait" : "--quiet-wait needs seconds")
+        guard let text = value(), let seconds = Double(text), seconds >= 0, seconds.isFinite else {
+          return fail("\(arg) needs seconds, or 0 not to wait")
         }
         if arg == "--quiet-for" { request.quietFor = seconds } else { request.quietWait = seconds }
       case "--quiet-below":
-        guard let text = value(), let level = Double(text) else { return fail("--quiet-below needs a level in dBm, such as -70") }
+        guard let text = value(), let level = Double(text), level.isFinite else {
+          return fail("--quiet-below needs a level in dBm, such as -70")
+        }
         request.quietBelow = level
       case "--peak-hold":
         guard let text = value(), let seconds = Double(text), seconds >= 0 else {
@@ -692,12 +694,17 @@ enum CommandLineTool {
       return 1
     }
     signals.stopIsRead(here: own != nil)
-    func ask(_ request: ControlRequest) -> ControlReply {
+    /// A request in the session. With `stoppable`, the first Control-C reaches it as it waits: a clean start's wait for
+    /// a quiet spell ends there, and nothing is recorded.
+    func ask(_ request: ControlRequest, stoppable: Bool = false) -> ControlReply {
       var request = request
       request.session = sessionID
       request.name = name
-      if let own { return own.automation.handle(request, cancelled: { signals.saveNow.isSet }) }
-      return (try? ControlClient.send(request, timeout: answerTime(request)))
+      if let own {
+        return own.automation.handle(
+          stoppable: request, cancelled: { signals.saveNow.isSet }, stopped: { stoppable && stop.stopped })
+      }
+      return (try? ControlClient.send(request, timeout: answerTime(request), stopper: stoppable ? stop : nil))
         ?? .failure("tinySA Screen closed before answering.", code: .unanswered)
     }
     func end() {
@@ -717,7 +724,9 @@ enum CommandLineTool {
     start.seconds = nil
     start.restore = nil
     start.id = joined ? "record-\(getpid())" : "record"  // in a session shared with others, one of its own
-    let begun = ask(start)
+    signals.waitsToBegin(start.cleanStart == true)
+    let begun = ask(start, stoppable: start.cleanStart == true)
+    signals.waitsToBegin(false)
     guard begun.ok else {
       end()
       json ? print(begun.line()) : complain(begun)
@@ -1506,15 +1515,16 @@ enum CommandLineTool {
   }
 
   /// What a clean start did (`tracesCleared`, `quiet`), as a line: nil without one, or when nothing was cleared (the
-  /// notes say why).
+  /// notes say why). `quiet` false says only that no quiet spell came in the time waited, which can be too short for
+  /// one, not that signals kept coming.
   static func cleanStartText(_ reply: ControlReply) -> String? {
     guard let cleared = reply.tracesCleared else { return nil }
-    let waited = reply.quietWaited.map { String(format: "%g", $0) } ?? "0"
+    let waited = reply.quietWaited.map { String(format: "%g", $0) }
     let start =
-      switch reply.quiet {
-      case true?: "Started clean once the tinySA was quiet, after \(waited) s."
-      case false?: "Started clean without a quiet spell. Signals kept coming for \(waited) s."
-      case nil: "Started clean."
+      switch (reply.quiet, waited) {
+      case (true?, let waited?): "Started clean once the tinySA was quiet, after \(waited) s."
+      case (false?, let waited?): "Started clean without a quiet spell, after waiting \(waited) s for one."
+      default: "Started clean."
       }
     switch cleared.count {
     case 0: return start + " No trace on the tinySA held anything to clear."
@@ -1809,6 +1819,7 @@ final class RecordingSignals: @unchecked Sendable {
   private var count = 0
   private var read = false
   private var here = false
+  private var beforeItBegins = false
   private var sources: [DispatchSourceSignal] = []
 
   /// What a signal does.
@@ -1832,6 +1843,13 @@ final class RecordingSignals: @unchecked Sendable {
     lock.unlock()
   }
 
+  /// Whether the recording waits to begin (a clean start's wait for a quiet spell): a stop then records nothing.
+  func waitsToBegin(_ waiting: Bool) {
+    lock.lock()
+    beforeItBegins = waiting
+    lock.unlock()
+  }
+
   /// The `count`th signal's step (from 1).
   static func step(_ count: Int, read: Bool, here: Bool) -> Step {
     guard read else { return .quit }
@@ -1845,12 +1863,13 @@ final class RecordingSignals: @unchecked Sendable {
   private func signalled(_ number: Int32) {
     lock.lock()
     count += 1
-    let (count, read, here) = (count, read, here)
+    let (count, read, here, early) = (count, read, here, beforeItBegins)
     lock.unlock()
     func say(_ words: String) { FileHandle.standardError.write(Data("tinysa-screen: \(words)\n".utf8)) }
     switch Self.step(count, read: read, here: here) {
     case .stop:
       stopper.stop()
+      if early { return say("stopping before the recording begins. Nothing is recorded.") }
       say(
         here
           ? "stopping and saving. Press Control-C again to save without waiting for the screen's labels."

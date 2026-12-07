@@ -772,7 +772,8 @@ class StandIn:
     - `data(trace)` makes a sweep's levels (noise near -80 dBm, a peak at `peak_point`);
     - `sent`: the console commands it was sent, in order;
     - `clean_starts`: the recordings asked to start clean (clean_start=True), each its request; their replies say Trace
-      2 was cleared after a quiet spell (none waited for with quiet_for=0), or with a keypad open why it wasn't.
+      2 was cleared after a quiet spell (none waited for with quiet_for=0 or quiet_wait=0), or with a keypad open why
+      it wasn't.
 
     Its parts named with an underscore are its own and change between versions: a test shouldn't override or call
     them."""
@@ -1057,7 +1058,7 @@ class StandIn:
 
     def _clean_start(self, request: dict) -> dict:
         """What a recording that starts clean adds to its reply, as tinySA Screen's: Trace 2 cleared after a quiet spell
-        (taken as quiet at once), or why it wasn't."""
+        (taken as quiet at once; none waited for with quietFor or quietWait 0), or why it wasn't."""
         if not request.get('cleanStart'):
             return {}
         self.clean_starts.append(dict(request))
@@ -1065,7 +1066,8 @@ class StandIn:
             return {'notes': ["Didn't clear the tinySA's traces. A keypad or another screen covers the tinySA's graph. "
                               'Close it, then try again.']}
         spell = request.get('quietFor', 2)
-        return {'tracesCleared': [2], **({'quiet': True, 'quietWaited': float(spell)} if spell > 0 else {})}
+        waits = spell > 0 and request.get('quietWait', 60) > 0
+        return {'tracesCleared': [2], **({'quiet': True, 'quietWaited': float(spell)} if waits else {})}
 
     def _stop(self, recording: str) -> dict:
         made = self.recordings.pop(recording)

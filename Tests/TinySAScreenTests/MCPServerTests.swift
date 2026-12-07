@@ -31,7 +31,8 @@ final class MCPServerTests: XCTestCase {
     XCTAssertTrue(Set(server { $0.allowSend = true; $0.allowHold = true }.tools.map(\.name)).isSuperset(of: ["send", "hold"]))
     // Marked read-only (the client may call them without asking the person): the four that only read.
     XCTAssertEqual(Set(server().tools.filter(\.readOnly).map(\.name)), ["status", "screenshot", "get_span", "peaks"])
-    XCTAssertTrue(MCPServer.instructions(server { $0.readOnly = true }.limits).contains("no set_span, escape, send or hold"))
+    let told = MCPServer.instructions(server { $0.readOnly = true }.limits)
+    XCTAssertTrue(told.contains("no set_span, escape, send, hold or clean_start"), told)
   }
 
   /// What the peaks and recordings say of their numbers' source is in their descriptions too, as agents read them:
@@ -84,10 +85,38 @@ final class MCPServerTests: XCTestCase {
     XCTAssertTrue(instructions.contains("clean_start"), instructions)
   }
 
+  /// A read-only server doesn't start recordings clean: that clears the tinySA's held traces, the person's Traces 3
+  /// and 4 too. Not offered, and refused, saying why and what to do instead.
+  func testAReadOnlyServerDoesntStartClean() {
+    let readOnly = server { $0.readOnly = true }
+    for name in ["record", "record_start"] {
+      let recording = tool(name, in: readOnly)
+      for key in ["clean_start", "quiet_for", "quiet_below_dbm", "quiet_wait"] {
+        XCTAssertNil(recording.properties[key], "\(name): \(key)")
+      }
+      XCTAssertFalse(recording.description.contains("clean_start"), recording.description)
+      XCTAssertTrue(recording.description.contains("clear_peaks"), recording.description)
+      let refusal = MCPServer.readOnlyProblem(with: ["seconds": 5, "clean_start": true], for: name, readOnly: true)
+      XCTAssertEqual(
+        refusal,
+        "clean_start: this server is read-only, so it doesn't clear the tinySA's traces. To start a recording with no "
+          + "peaks from before, call clear_peaks just before it.")
+      XCTAssertEqual(
+        MCPServer.readOnlyProblem(with: ["quiet_wait": 5], for: name, readOnly: true)?.hasPrefix("quiet_wait: "), true)
+      XCTAssertNil(MCPServer.readOnlyProblem(with: ["clean_start": true], for: name, readOnly: false))
+      XCTAssertNil(MCPServer.readOnlyProblem(with: ["seconds": 5], for: name, readOnly: true))
+    }
+    XCTAssertNil(
+      MCPServer.readOnlyProblem(with: ["clean_start": true], for: "peaks", readOnly: true), "not a recording")
+    let instructions = MCPServer.instructions(readOnly.limits)
+    XCTAssertTrue(instructions.contains("no set_span, escape, send, hold or clean_start"), instructions)
+    XCTAssertFalse(instructions.contains("with clean_start wait"), instructions)
+  }
+
   /// Read-only leaves out the tools that change the analyzer on purpose, and says the others still set it up first.
   func testTheReadOnlyInstructionsSayTheSetupStillApplies() {
     let readOnly = MCPServer.instructions(server { $0.readOnly = true }.limits)
-    XCTAssertTrue(readOnly.contains("no set_span, escape, send or hold"), readOnly)
+    XCTAssertTrue(readOnly.contains("no set_span, escape, send, hold or clean_start"), readOnly)
     XCTAssertTrue(readOnly.contains("Recommended Setup") && readOnly.contains("unless reset is false"), readOnly)
     XCTAssertFalse(readOnly.contains("no tools that change the analyzer"), "the setup still changes it")
   }

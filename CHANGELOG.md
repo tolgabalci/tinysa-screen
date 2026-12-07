@@ -23,9 +23,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   ([#13](https://github.com/tolgabalci/tinysa-screen/issues/13)). It waits for a quiet spell on the live trace (2 s
   with nothing 15 dB above the noise floor, up to 60 s: `--quiet-for`, `--quiet-below`, `--quiet-wait`), clears the
   tinySA's held traces, Trace 2's Max Decay among them, and begins with the fresh sweep after, holding its peaks from
-  there. The tinySA has no clear for one trace, so Traces 3 and 4 start over too. The reply's `tracesCleared`, `quiet`
-  and `quietWaited` say what it did. Requests take `cleanStart`, `quietFor`, `quietBelow` and `quietWait`
-  ([Starting clean](docs/COMMAND-LINE.md#starting-clean)).
+  there. The tinySA has no clear for one trace, so Traces 3 and 4 start over too. Another program's hold, or the
+  person keeping the tinySA, is checked again just before the clear, and Control-C during the wait stops it with
+  nothing recorded. The reply's `tracesCleared`, `quiet` and `quietWaited` say what it did. Requests take
+  `cleanStart`, `quietFor`, `quietBelow` and `quietWait` ([Starting clean](docs/COMMAND-LINE.md#starting-clean)).
 - The Python helpers' `StandIn` takes `text VALUE` as the firmware does: it sets an open keypad's value and closes it
   (`typed` lists the values), and with no keypad open the next keypad opened closes at once. It answers a clean start
   as the app does (`clean_starts` lists them).
@@ -33,7 +34,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 ### For AI agents
 
 - `record` and `record_start` take `clean_start`, with `quiet_for`, `quiet_below_dbm` and `quiet_wait`, so a GIF starts
-  without the green trace's peaks from before ([For AI agents](docs/MCP.md)).
+  without the green trace's peaks from before ([For AI agents](docs/MCP.md)). A read-only server doesn't offer it.
 
 ### Documentation
 

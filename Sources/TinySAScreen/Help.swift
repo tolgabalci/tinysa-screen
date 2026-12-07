@@ -46,13 +46,15 @@ enum Help {
       + "                    Without it, peaks --follow and trace --peaks hold for Settings › Peak hold time",
     "--no-reset": "--no-reset          leave the tinySA's settings as they are, though Trace 1 is still made live for peaks\n                    Without it, settings that differ from Settings › Recommended Setup are changed first",
     "--clean-start": "--clean-start       clear the tinySA's held traces first, such as Trace 2 in Max Decay, and hold no peaks\n"
-      + "                    from before. The tinySA clears every held trace at once, Traces 3 and 4 too\n"
+      + "                    from before. The tinySA clears every held trace at once, Traces 3 and 4 too.\n"
       + "                    It waits first for \(Int(QuietSpell.seconds)) s with no signal on the tinySA, up to "
       + "\(Int(QuietSpell.longest)) s, then starts anyway",
     "--quiet-for": "--quiet-for S       with --clean-start, the quiet spell to wait for, in seconds (0 not to wait)\n"
       + "                    A signal is a point \(Int(QuietSpell.margin)) dB or more above the sweep's noise floor",
     "--quiet-below": "--quiet-below L     with --clean-start, a signal is a point at or above L dBm instead",
-    "--quiet-wait": "--quiet-wait S      with --clean-start, how long to wait for the quiet spell before starting anyway",
+    "--quiet-wait":
+      "--quiet-wait S      with --clean-start, how long to wait for the quiet spell before starting anyway\n"
+      + "                    (0 not to wait)",
     "--caption": "--caption TEXT      a caption under the screen with this text",
     "--caption-purpose": "--caption-purpose   a caption showing the session's purpose as it changes",
     "--no-strip": "--no-strip          nothing under the screen. To turn off one part: --no-date, --no-time, --no-elapsed\n                    (0:10 / 2:30), --no-progress (the bar), --no-speed-label (20×)",
