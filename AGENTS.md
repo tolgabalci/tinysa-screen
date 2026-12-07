@@ -97,6 +97,9 @@ version string (after `-g`). The repository's default branch is far older than t
 - Never send `resume`, which starts the max holds, min holds and averages over. To restart a paused analyzer, send
   `status`, then `menu 1` (PAUSE is a toggle) only if it says Paused.
 - While a keypad is open, the analyzer doesn't sweep and refuses `menu 1` ("keypad active").
+- On a number keypad every touch above the value line lands on a key, four columns of 120 pixels and four rows of 72,
+  and acts as it's let go. The line and blank keys do nothing. A unit key, ×1 or ENT sets the value and closes the
+  keypad, and so does the erase key with nothing typed, which cancels it.
 - `text VALUE` sets an open number keypad's value and closes it, as its unit or ×1 key does. It runs in the shell
   thread from v1.4-107 and is the same from v1.4-109 to v1.4-345 (v1.4-231 bounds its copy). Sent with no keypad open,
   it sets the last keypad's value anyway and leaves `remote_text` set, so the next keypad anyone opens closes at once.

@@ -10,8 +10,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   CENTER, `-30` on REF LEVEL. The value shows on the keypad's line as you type, in the tinySA's own digits, and Return
   sets it and closes the keypad, as the keypad's own unit key does. The units are the keypad's (on a frequency keypad m
   is MHz), and a key the keypad doesn't have beeps. ⌫ erases what you typed, and with nothing typed it's the keypad's
-  erase key. It needs a tinySA Ultra on USB with firmware v1.4-109 or later
+  erase key. Enter on the number pad works as Return. It needs a tinySA Ultra on USB with firmware v1.4-109 or later
   ([Typing a value](docs/GUIDE.md#typing-a-value-on-the-tinysas-keypad)).
+- Finish a typed value with a click on the keypad's unit key in the window, as on the tinySA: type 52 and click M for
+  52 MHz. Once you've typed, the keypad's other keys in the window work on your value too, and keys you clicked before
+  typing count: click 5, type 2 and press Return for 52. A double click on a unit key sets the value once, and a value
+  changed on the tinySA itself while you type takes the place of yours.
 
 ### For programs and scripts
 

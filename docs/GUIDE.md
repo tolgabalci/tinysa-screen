@@ -59,17 +59,27 @@ passes them on.
 ### Typing a value on the tinySA's keypad
 
 When the tinySA's number keypad is open (FREQUENCY › CENTER, LEVEL › REF LEVEL, any value it asks for), type the value
-on the Mac's keyboard and press Return. As you type, the value shows on the keypad's line in the tinySA's own digits,
-where the tinySA shows what's typed on its keys. Return sets it and closes the keypad, as the keypad's own unit key does.
+on the Mac's keyboard and press Return, or Enter on the number pad. As you type, the value shows on the keypad's line in
+the tinySA's own digits, where the tinySA shows what's typed on its keys. Return sets it and closes the keypad, as the
+keypad's own ×1 key does. Or finish with a click on a unit key in the window, as on the tinySA. Type 52 and click M for
+52 MHz.
 
 - Digits, a period (or a comma), and a minus on a keypad that has one.
 - A unit letter last, one the keypad has a key for: G, M and k for a frequency (m is taken for M there), m and µ (⌥M,
-  or u) for a level, m for a time, n, µ and m on SCALE. Case doesn't matter.
+  or u) for a level, m for a time, n, µ and m on SCALE. Case doesn't matter. A unit you type waits for Return, so a
+  wrong one can still be erased.
 - With no unit the value is the ×1 key's, as on the tinySA: 52 on a frequency keypad is 52 Hz. Type 52M for 52 MHz.
-- ⌫ erases the last character you typed. With nothing typed, it's the keypad's own erase key.
-- Esc cancels, as always. A click on the picture drops what you typed and goes to the tinySA as ever.
+- Once you've typed, the keypad's keys in the window work on your value. Digits, the period, the minus and the erase
+  key change it, and a unit key, ×1 or ENT sets it with its own unit, in place of one you typed. A click on a blank key
+  or on the line does nothing, as on the tinySA.
+- Keys you click before you type count. Click 5, type 2 and press Return for 52. Until you type, clicks go to the
+  tinySA as ever.
+- ⌫ erases the last character. With nothing typed, it's the keypad's own erase key.
+- Esc cancels, as always.
 - A character the keypad has no key for, a second period or a 13th character beeps, and so does Return with nothing
   typed.
+- If the value is changed on the tinySA itself while you type, the window drops what you typed, shows the tinySA's
+  value and says so. Typing goes on from it.
 
 A value out of the tinySA's range does what it does when typed on its own keys. Typing needs a tinySA Ultra on USB with
 firmware v1.4-109 or later, and Send Clicks to the tinySA on. It isn't sent through a program that feeds the pictures,

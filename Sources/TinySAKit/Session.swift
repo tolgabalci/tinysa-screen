@@ -1686,6 +1686,10 @@ public final class Session {
   /// and a closed keypad's graph comes over the live screen in a tenth of a second or so.
   static let typedAfterTap: TimeInterval = 0.5
 
+  /// Values typed for a keypad and not yet typed on the console, taken back (Escape, the keypad gone from the picture):
+  /// each one's `done` told it didn't go.
+  public func withdrawTyped() { dropTyped() }
+
   /// Values typed that won't go: the analyzer let go of, or a feeder's now.
   private func dropTyped() {
     let dropped = lock.locked { () -> [@Sendable (Bool) -> Void] in

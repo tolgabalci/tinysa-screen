@@ -198,6 +198,24 @@ keypad from v1.4-107, and is the same from v1.4-109 to v1.4-345 but for v1.4-231
 buffer. The window keeps a value to 12 characters and a unit, the keypad's own limit, and types nothing on older
 firmware.
 
+**Clicks and keys in one value.** On a number keypad every touch above the value line lands on a key, four columns of
+120 pixels and four rows of 72 (`keypad_apply_touch`), and the firmware acts on it as it's let go (`num_keypad_click`):
+a digit or the period goes on the line, the minus turns the sign, the erase key takes the last character off or, with
+none, cancels the keypad, and a unit key, ×1 or ENT sets the value with its suffix and closes the keypad. A blank key
+and the line itself do nothing. The window keeps to that (`KeypadInput`). Until a key is typed, clicks go to the tinySA
+as touches, and the window follows its line: read from each picture in the keypad's own glyphs where
+`draw_numeric_input` puts them (anything else on the line, half drawn or not read right, isn't taken), with each click
+passed on applied as the firmware applies it, so a key typed right after a click goes on from it before the picture
+shows it. From the first key typed the window holds the value, started from that line and drawn over it, and the
+keypad's keys work on it: digits, the period, the minus and the erase key edit it, a unit key sends it with that key's
+suffix in place of one typed, and none of those clicks reaches the tinySA. As `text` replaces the tinySA's own line,
+what's drawn is what's set, a tap the tinySA missed included. A change on the tinySA's line that the window's clicks
+don't explain (a touch on its own screen, its jog button) drops the value typed and shows the tinySA's. ⌫ past
+characters of the tinySA's own cancels the keypad as Escape does, its erase key tapped until the keypad closes. Once a
+value is sent, or a click that closes the keypad passed on, clicks for the next second are the window's, so a double
+click's second can't land on the graph behind the closing keypad. A value sent and not yet typed when the keypad leaves
+the picture is taken back, and the window says it wasn't sent. The keypad is read only once drawn whole, its line last.
+
 **A screen that waits for a touch.** CONFIG › VERSION clears the screen, writes the versions, and waits in a loop of
 its own for a touch or the jog button (`show_version`), drawing the time again every 0.32 s. TOUCH TEST (until the
 jog button is pressed), a calibration's end ("Touch screen to continue") and a picture the file browser shows wait

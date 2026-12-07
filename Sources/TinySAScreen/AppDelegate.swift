@@ -22,6 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// A value typed on the Mac's keyboard for the tinySA's number keypad.
   private let typing = KeypadTyping()
   private var typingTimer: Timer?
+  /// The press on the picture was the keypad's (`keypadClick`): its release is too.
+  private var keypadPress = false
   /// The firmware typing is judged for, in place of the analyzer's: the showcase's, with no analyzer.
   private var typingFirmware: String?
   private var status = Status(source: "", note: nil, controllable: false)
@@ -306,7 +308,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return
       }
       self.stopEscape()  // a click takes the analyzer's screen back
-      if !released { self.typing.drop() }  // the tinySA's own entry shows again
       // Nothing is typed on the tinySA's touch calibration screen, where a click would save a wrong calibration.
       switch released ? self.clicks.release(x: x, y: y) : self.clicks.press() {
       case .send: if released { self.session.release(x: x, y: y) } else { self.session.touch(x: x, y: y) }
@@ -323,11 +324,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return true
     }
     // The start frequency under the graph: the span picker, not the analyzer's keypad (⌥ for the keypad all the same).
+    // A click on the tinySA's number keypad once a value is typed for it: the window's (`KeypadTyping`).
     view.claimsPress = { [weak self] x, y in
       guard let self, self.replay == nil else { return false }
-      return self.opensCustomSpan(x, y)
+      self.keypadPress = self.keypadClick(x, y)
+      return self.keypadPress || self.opensCustomSpan(x, y)
     }
-    view.onClaimedClick = { [weak self] in self?.bands.chooseSpan(nil) }  // its Set locked while a program holds
+    view.onClaimedClick = { [weak self] in
+      guard let self else { return }
+      if self.keypadPress {
+        self.keypadPress = false
+      } else {
+        self.bands.chooseSpan(nil)  // its Set locked while a program holds
+      }
+    }
     // What covers the analyzer's graph in each picture (its keypad, a menu), for the peak hold not to be drawn over it.
     let keeper: SetupKeeper = setupKeeper  // made above
     _ = session.onFrame { [weak self] snapshot, time in
@@ -356,7 +366,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
           break
         }
         self.liveCover = cover
-        self.typing.picture(cover: cover)
+        self.typing.picture(snapshot, cover: cover)
         if self.replay == nil { self.view.cover = cover }
         self.waterfallSeen(waterfall, at: time)
         if let waterfall { self.setupKeeper.waterfallSeen(waterfall) }
@@ -2960,6 +2970,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func stopEscape() {
     escapeRun?.stop()
     escapeRun = nil
+    typing.cancelEnded()  // a cancel of the keypad's, stopped
+  }
+
+  /// The number keypad cancelled with its erase key, tapped until it closes (Escape's way, the keypad alone): ⌫ with a
+  /// blank line drawn over characters of the tinySA's.
+  private func cancelKeypad() {
+    escapeRun?.stop()
+    guard status.controllable else { return typing.cancelEnded() }
+    escapeRun = EscapeRun(session: session, current: image.flatMap { Snapshot($0) }, keypadOnly: true) {
+      [weak self] message in
+      self?.escapeRun = nil
+      self?.typing.cancelEnded()
+      if let message { self?.view.flash(message) }
+    }
   }
 
   // MARK: Typing on the tinySA's keypad
@@ -2983,6 +3007,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       RunLoop.main.add(timer, forMode: .common)
       self.typingTimer = timer
     }
+    typing.withdraw = { [weak self] in self?.session.withdrawTyped() }
+    typing.cancel = { [weak self] in self?.cancelKeypad() }
     typing.tapErase = { [weak self] in
       guard let self, let screen = self.image.flatMap(Snapshot.init),
         let touch = ScreenState.numberKeypad.escapeTouch(on: screen)
@@ -3010,6 +3036,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       let key = KeypadTyping.key(characters: event.characters, keyCode: event.keyCode, modifiers: event.modifierFlags)
     else { return false }
     return typing.key(key, on: image.flatMap(Snapshot.init), cover: liveCover, repeated: event.isARepeat)
+  }
+
+  /// A press on the picture while it shows the tinySA's number keypad, taken by it (true: nothing of it goes to the
+  /// tinySA) or left to go on as a touch. A program holding the tinySA leaves it to the tap's own refusal.
+  private func keypadClick(_ x: Int, _ y: Int) -> Bool {
+    guard programLock == nil, liveCover == .numberKeypad, status.instrument != .nanoVNA else { return false }
+    return typing.click(x: x, y: y, on: image.flatMap(Snapshot.init), cover: liveCover)
   }
 
   /// Why a value typed for the tinySA's keypad can't reach it now, said on the keypad's first key; nil when it can.

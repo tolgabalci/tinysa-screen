@@ -8,7 +8,8 @@ import TinySAKit
 /// which stays still while open; a menu's column, while the graph behind it sweeps on): through a feeder the next
 /// picture may still be a sweep's from before the touch was typed. After `patience` without a change, it looks again.
 /// At most `touches` touches in `limit` seconds, so a screen it doesn't know is never tapped on and on; a form or a
-/// screen it doesn't know isn't touched at all. The Version screen, which any touch closes, is touched once.
+/// screen it doesn't know isn't touched at all. The Version screen, which any touch closes, is touched once. With
+/// `keypadOnly` it ends quietly once the number keypad has gone (⌫ cancelling a keypad: what's behind it stays).
 @MainActor
 final class EscapeRun {
   static let touches = 24
@@ -31,11 +32,14 @@ final class EscapeRun {
   private var nameCleared = false
   /// The Version screen was touched: never again.
   private var versionTouched = false
+  /// The number keypad alone.
+  private let keypadOnly: Bool
 
   /// Starts from `current`, the picture in the window; `done` is told how it ended: nil back on the graph, else why
   /// not, for a moment's note.
-  init(session: Session, current: Snapshot?, done: @escaping (String?) -> Void) {
+  init(session: Session, current: Snapshot?, keypadOnly: Bool = false, done: @escaping (String?) -> Void) {
     self.session = session
+    self.keypadOnly = keypadOnly
     self.done = done
     if let current { latest.set(current, at: Date.distantPast) }
     let box = latest
@@ -71,6 +75,10 @@ final class EscapeRun {
     if let touched, Date().timeIntervalSince(touched.at) < Self.patience,
       state == .other || touched.state.touchedPart(of: screen) == touched.part
     {
+      return
+    }
+    if keypadOnly, state != .numberKeypad {
+      finish(nil)
       return
     }
     guard let touch = state.escapeTouch(on: screen, cleared: nameCleared), !(state == .other && versionTouched) else {

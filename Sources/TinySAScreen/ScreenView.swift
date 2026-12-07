@@ -49,7 +49,8 @@ final class ScreenView: NSView {
   /// A click on the picture that can't tap the analyzer.
   var onUntappable: (() -> Void)?
   /// Whether a press at a pixel of the analyzer's screen is the app's, not the analyzer's (its start frequency, which
-  /// would open its keypad: the span picker opens instead), and what to do when it's let go.
+  /// would open its keypad: the span picker opens instead; a key of its number keypad once a value is typed for it),
+  /// and what to do when it's let go.
   var claimsPress: ((_ x: Int, _ y: Int) -> Bool)?
   var onClaimedClick: (() -> Void)?
   /// A press the app took: nothing goes to the analyzer until it's let go.

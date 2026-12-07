@@ -82,6 +82,76 @@ public struct NumberKeypad: Equatable, Sendable {
       }
       return units.firstIndex(of: character).map { (3, $0) }
     }
+
+    /// What a touch at a pixel of the screen lands on, as the firmware's keypad_apply_touch finds the key: four
+    /// columns of 120 pixels, four rows of 72, and the value line below them, which takes no touch.
+    public func key(atX x: Int, y: Int) -> Key {
+      guard x >= 0, y >= 0, x < 4 * NumberKeypad.keyWidth, y < NumberKeypad.lineTop else { return .none }
+      let column = x / NumberKeypad.keyWidth
+      let row = y / NumberKeypad.keyHeight
+      switch (column, row) {
+      case (0, 3): return .characters("0")
+      case (1, 3): return .characters(".")
+      case (2, 3): return .erase
+      case (3, 3): return .unit(nil)
+      case (3, _):
+        switch (self, row) {
+        case (.frequency, 0): return .unit("G")
+        case (.frequency, 1), (.ppb, 0): return .unit("M")
+        case (.frequency, 2), (.ppb, 1): return .unit("k")
+        case (.level, 0), (.scale, 1): return .unit("u")
+        case (.level, 1), (.time, 2), (.scale, 2): return .unit("m")
+        case (.scale, 0): return .unit("n")
+        case (.level, 2), (.ppb, 2): return .characters("-")
+        default: return .none
+        }
+      default:
+        let keys = self == .scale ? ["100", "200", "500", "10", "20", "50", "1", "2", "5"] : Array("789456123").map(String.init)
+        return .characters(keys[row * 3 + column])
+      }
+    }
+  }
+
+  /// A key of a number keypad, as its firmware takes a touch on it.
+  public enum Key: Equatable, Sendable {
+    /// A digit, the period or the minus, or SCALE's 10 to 500: the characters it adds to the line.
+    case characters(String)
+    /// The erase key: the line's last character, or with none the keypad cancelled.
+    case erase
+    /// A unit key, which ends the typing with its suffix (k, M, G, m, u, n), or ×1 and ENT (nil) with none.
+    case unit(Character?)
+    /// A blank key, or the value line: nothing.
+    case none
+  }
+
+  /// What the tinySA's own line holds after a key of its keypad is touched, as its num_keypad_click changes it: digits
+  /// up to 12 characters (SCALE's 10 to 500 without that check), one period, the minus turning the sign: nil when the
+  /// key closes the keypad (a unit key, ×1 or ENT, the erase key on an empty line).
+  public static func after(_ key: Key, on line: String) -> String? {
+    var line = line
+    let full = line.count >= KeypadEntry.longest
+    switch key {
+    case .none:
+      break
+    case .unit:
+      return nil
+    case .erase:
+      if line.isEmpty { return nil }
+      line.removeLast()
+    case .characters("."):
+      if !full, !line.contains(".") { line.append(".") }
+    case .characters("-"):
+      if full {
+        break
+      } else if line.hasPrefix("-") {
+        line.removeFirst()
+      } else {
+        line.insert("-", at: line.startIndex)
+      }
+    case .characters(let digits):
+      if digits.count > 1 || !full { line += digits }
+    }
+    return line
   }
 
   public let layout: Layout
@@ -106,10 +176,11 @@ public struct NumberKeypad: Equatable, Sendable {
   static let typedLeft = 64
   static let typedTop = lineTop + 4
 
-  /// The keypad the screen shows, or nil when it shows no number keypad. `known`: glyphs kept from keypads read
-  /// before, for characters this one has no key for (SCALE's 3, 4, 6 to 9).
+  /// The keypad the screen shows, or nil when it shows no number keypad, or one still being drawn (the firmware draws
+  /// its keys, then its value line). `known`: glyphs kept from keypads read before, for characters this one has no key
+  /// for (SCALE's 3, 4, 6 to 9).
   public static func of(_ screen: Snapshot, known: [Character: [Bool]] = [:]) -> NumberKeypad? {
-    guard ScreenState.of(screen) == .numberKeypad else { return nil }
+    guard ScreenState.of(screen) == .numberKeypad, lineDrawn(screen) else { return nil }
     let right = (0..<3).map { ink(on: screen, column: 3, row: $0) }
     let layout: Layout
     if right.allSatisfy({ $0 == nil }) {
@@ -224,6 +295,22 @@ public struct NumberKeypad: Equatable, Sendable {
     return count >= 6 ? mask : nil
   }
 
+  /// Whether the value line is drawn: most of it one light colour, its background (before, the graph's bottom shows
+  /// there, mostly black).
+  static func lineDrawn(_ screen: Snapshot) -> Bool {
+    var counts: [UInt32: Int] = [:]
+    var total = 0
+    for y in stride(from: lineTop + 1, to: screen.height, by: 2) {
+      for x in stride(from: 0, to: screen.width, by: 2) {
+        counts[screen.pixels[y * screen.width + x], default: 0] += 1
+        total += 1
+      }
+    }
+    guard let (colour, count) = counts.max(by: { $0.value < $1.value }) else { return false }
+    let (r, g, b) = Snapshot.rgb(colour)
+    return count * 10 >= total * 7 && r > 150 && g > 150 && b > 150
+  }
+
   /// The value line's background (its commonest colour right of the name) and its words' colour (the commonest of
   /// the others, in the name at its left), black when there are none.
   static func lineColours(_ screen: Snapshot) -> (background: UInt32, ink: UInt32) {
@@ -278,14 +365,70 @@ public struct NumberKeypad: Equatable, Sendable {
     return placed.map { (character: $0.0, x: $0.1) }
   }
 
+  /// What the tinySA's own value line shows typed, read from the picture in the keypad's glyphs where its
+  /// draw_numeric_input puts them: "" when nothing is (its help may show, from x 82 on), nil when the line isn't one
+  /// it would draw (half drawn, or not read right). Its name's end, which can reach past x 64, is cleared from y 292
+  /// down as typed characters are drawn, so the line is read from there.
+  public func typed(on screen: Snapshot) -> String? {
+    guard screen.width == 480, screen.height == 320 else { return nil }
+    let shapes = glyphs.filter { "0123456789.-".contains($0.key) }
+    func inked(_ x: Int, _ y: Int) -> Bool { Self.far(screen.pixels[y * screen.width + x], background) }
+    func cell(at left: Int) -> [Bool]? {
+      guard left + Self.glyphWidth <= screen.width else { return nil }
+      var mask = [Bool](repeating: false, count: Self.glyphWidth * Self.glyphHeight)
+      for y in 0..<Self.glyphHeight {
+        for x in 0..<Self.glyphWidth { mask[y * Self.glyphWidth + x] = inked(left + x, Self.typedTop + y) }
+      }
+      return mask
+    }
+    var text = ""
+    var x = Self.typedLeft
+    reading: while text.count < KeypadEntry.longest {
+      for gap in [2, 12] {
+        if let mask = cell(at: x + gap), let match = shapes.first(where: { $0.value == mask }) {
+          text.append(match.key)
+          x += gap + Self.glyphWidth
+          continue reading
+        }
+      }
+      break
+    }
+    // Drawn there, that alone: the line right of the name as the firmware draws `text`.
+    let width = screen.width - Self.typedLeft
+    var expected = [Bool](repeating: false, count: width * (screen.height - Self.typedTop))
+    for (character, left) in Self.positions(text) {
+      guard let glyph = glyphs[character] else { return nil }
+      for gy in 0..<Self.glyphHeight {
+        for gx in 0..<Self.glyphWidth where glyph[gy * Self.glyphWidth + gx] && left + gx < screen.width {
+          expected[gy * width + left + gx - Self.typedLeft] = true
+        }
+      }
+    }
+    var same = true
+    lines: for y in Self.typedTop..<screen.height {
+      let row = (y - Self.typedTop) * width - Self.typedLeft
+      for x in Self.typedLeft..<screen.width where inked(x, y) != expected[row + x] {
+        same = false
+        break lines
+      }
+    }
+    if same { return text }
+    // Nothing typed, the help shown: nothing where a first character would go.
+    let first = Self.typedLeft..<(Self.typedLeft + 2 + Self.glyphWidth)
+    if text.isEmpty, (Self.typedTop..<screen.height).allSatisfy({ y in first.allSatisfy { !inked($0, y) } }) {
+      return ""
+    }
+    return nil
+  }
+
   /// The value line with `text` typed, as a picture the size of the screen (`width` × `height`), clear but for the
-  /// line right of the keypad's name: its background, and the value in the keypad's glyphs and the line's ink, where
-  /// the firmware would draw it. Laid over the picture, the keypad looks as if typed on. Characters with no glyph are
-  /// left out.
+  /// line right of the keypad's name, from where the firmware draws typed characters down: its background, and the
+  /// value in the keypad's glyphs and the line's ink, where the firmware would draw it. Laid over the picture, the
+  /// keypad looks as if typed on. Characters with no glyph are left out.
   public func overlay(_ text: String, width: Int = 480, height: Int = 320) -> CGImage? {
-    guard width >= Self.typedLeft, height > Self.lineTop else { return nil }
+    guard width >= Self.typedLeft, height > Self.typedTop else { return nil }
     var pixels = [UInt32](repeating: 0, count: width * height)  // clear
-    for y in Self.lineTop..<height {
+    for y in Self.typedTop..<height {
       for x in Self.typedLeft..<width { pixels[y * width + x] = background }
     }
     for (character, left) in Self.positions(text) {
@@ -325,6 +468,13 @@ public struct KeypadEntry: Equatable, Sendable {
     self.layout = layout
   }
 
+  /// What the keypad's own line holds (`NumberKeypad.typed`), to go on typing from: nil when it holds what couldn't be
+  /// typed here.
+  public init?(layout: NumberKeypad.Layout, typed line: String) {
+    self.init(layout: layout)
+    for character in line where !type(character) { return nil }
+  }
+
   /// The value as the console takes it ("915M", "-30", "2.5m").
   public var text: String { unit.map { number + String($0) } ?? number }
   public var isEmpty: Bool { number.isEmpty && unit == nil }
@@ -354,6 +504,20 @@ public struct KeypadEntry: Equatable, Sendable {
       unit = suffix
     }
     return true
+  }
+
+  /// A key of the keypad clicked: its characters ("7", ".", "-", SCALE's "100") typed, all or none.
+  public mutating func click(_ characters: String) -> Bool {
+    var after = self
+    for character in characters where !after.type(character) { return false }
+    self = after
+    return true
+  }
+
+  /// The value a unit key sets (nil: ×1 or ENT), its unit in place of one typed: nil with no digit typed.
+  public func value(unit: Character?) -> String? {
+    guard number.contains(where: \.isNumber) else { return nil }
+    return unit.map { number + String($0) } ?? number
   }
 
   /// The last character erased (the unit first): false when nothing's typed.
