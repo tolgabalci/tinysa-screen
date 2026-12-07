@@ -269,7 +269,7 @@ final class PeakHoldTests: XCTestCase {
 
   /// Holding their peaks: trace 3 turned on and held at its highest from now, the markers on it; started over by
   /// setting its calc off and back; put back off with them. Trace 3 in use (listed by `trace`) is left alone.
-  func testTheAnalyzersMarkersHoldTheirPeaksOnTrace3() {
+  func testTheAnalyzersMarkersHoldTheirPeaksOnTrace3() throws {
     let on = AnalyzerMarkers.on(12, holding: true)
     XCTAssertEqual(Array(on.prefix(3)), ["trace 3 view on", "calc 3 off", "calc 3 maxh"])
     XCTAssertEqual(on.filter { $0.hasSuffix(" trace 3") }.count, 8, "eight markers at most, each on the held trace")
@@ -281,7 +281,16 @@ final class PeakHoldTests: XCTestCase {
     XCTAssertFalse(another.contains { $0.hasPrefix("calc") || $0.hasPrefix("trace") }, "another count keeps what's held")
     XCTAssertEqual(another.filter { $0.hasSuffix(" trace 3") }.count, 4)
     XCTAssertEqual(Array(AnalyzerMarkers.off(holding: true).suffix(2)), ["calc 3 off", "trace 3 view off"])
-    XCTAssertEqual(AnalyzerMarkers.off(holding: false), AnalyzerMarkers.off)
+    XCTAssertEqual(AnalyzerMarkers.off(holding: false), AnalyzerMarkers.off, "the person's own markers' traces kept")
+    // Put back off, each marker goes back to the live trace once it's off: one turned on later from the tinySA's
+    // MARKER menu keeps its trace, and on the hidden trace 3 it was drawn nowhere (a tinySA Ultra+ on v1.4-345).
+    let off = AnalyzerMarkers.off(holding: true)
+    for n in 1...AnalyzerMarkers.count {
+      let back = try XCTUnwrap(off.firstIndex(of: "marker \(n) trace 1"), "marker \(n)")
+      XCTAssertGreaterThan(back, try XCTUnwrap(off.firstIndex(of: "marker \(n) off")), "marker \(n), once it's off")
+      XCTAssertLessThan(back, try XCTUnwrap(off.firstIndex(of: "trace 3 view off")), "marker \(n)")
+    }
+    XCTAssertFalse(AnalyzerMarkers.off.contains { $0.contains(" trace ") })
     let reply = "1: dBm 10.000000000 10.000000000 \n2: dBm 10.000000000 10.000000000"
     XCTAssertTrue(AnalyzerMarkers.traceOn(2, in: reply))
     XCTAssertFalse(AnalyzerMarkers.traceOn(3, in: reply))

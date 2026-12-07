@@ -30,6 +30,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   with none on (`marker`), so a marker the picture can't tell keeps Peaks as it is. tinySA Markers chosen in the Peaks
   menu go back the same way, also when trace 3, which holds their peaks, is turned off, as their markers don't show
   then ([Peak hold](docs/GUIDE.md#peak-hold)).
+- A marker turned on at the tinySA after tinySA Markers shows again. Turning tinySA Markers off left each marker on
+  trace 3, which goes off with them, and the tinySA keeps a marker's trace when its MARKER menu turns it on again, so
+  the marker was drawn nowhere. They're now put back on trace 1 as they go off.
 
 ### For programs and scripts
 

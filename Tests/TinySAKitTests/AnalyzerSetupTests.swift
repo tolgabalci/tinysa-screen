@@ -422,4 +422,27 @@ final class AnalyzerSetupTests: XCTestCase {
     XCTAssertEqual(sent.value.first, AnalyzerSetup.read)
     XCTAssertTrue(sent.value.dropFirst().joined().contains("trace 3 view off"), "\(sent.value)")
   }
+
+  /// The app's markers put back off with their held trace 3: each marker back on trace 1 once it's off. The set-up
+  /// follows the commands without taking `marker N trace 1` for a marker turned on (the firmware's `marker N trace M`
+  /// only sets its trace): none on, and trace 3 off, as recommended.
+  func testPuttingTheMarkersBackOnTraceOneTurnsNoneOn() {
+    var traces = AnalyzerTraces.State(AnalyzerTraces.suggested)
+    traces[3] = AnalyzerTraces.Trace(on: true, mode: .maxHold)
+    let held = AnalyzerSetup.State(traces: traces, markers: [1, 2, 3], paused: false)
+    let off = AnalyzerMarkers.off(holding: true)
+    let after = AnalyzerSetup.assuming(held, after: off)
+    XCTAssertEqual(after.markers, [])
+    XCTAssertEqual(after.traces, AnalyzerTraces.State(AnalyzerTraces.suggested))
+    XCTAssertTrue(AnalyzerSetup.differences(after, items: [.trace3, .markers]).isEmpty)
+    let none = AnalyzerSetup.State(traces: traces, markers: [], paused: false)
+    XCTAssertEqual(AnalyzerSetup.assuming(none, after: ["marker 1 trace 1", "marker 8 trace 1"]).markers, [])
+    XCTAssertNotEqual(SetupKeeper.following("marker 1 trace 1", ours: true), .known, "not a marker turned on")
+
+    let keeper = SetupKeeper(session: Session())
+    keeper.know(held, stale: false)
+    keeper.followed(off, ours: true)
+    XCTAssertEqual(keeper.state.markers, [])
+    XCTAssertEqual(keeper.state.traces?[3].on, false)
+  }
 }

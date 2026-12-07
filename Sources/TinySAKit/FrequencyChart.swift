@@ -352,9 +352,13 @@ public enum AnalyzerMarkers {
   /// and a marker turned on again later (at the analyzer, or by another program) would jump to a peak.
   public static let off: [String] = (1...count).flatMap(stop)
 
-  /// The same, and the held trace put back off where the markers had it (`holding`).
+  /// The same, and the held trace put back off where the markers had it (`holding`), each marker put back on the live
+  /// trace once it's off. The firmware keeps a marker's trace when it's turned off, and when the tinySA's MARKER menu
+  /// turns it on again: one turned on there later would sit on the hidden trace 3, drawn nowhere. Without the held
+  /// trace, the markers' traces are left as they are (the person's own, turned on at the tinySA).
   public static func off(holding: Bool) -> [String] {
-    off + (holding ? ["calc \(holdTrace) off", "trace \(holdTrace) view off"] : [])
+    guard holding else { return off }
+    return off + (1...count).map { "marker \($0) trace 1" } + ["calc \(holdTrace) off", "trace \(holdTrace) view off"]
   }
 
   /// Whether the analyzer's `trace` reply lists trace `n` as on: a line "3: dBm 10.0 10.0" for each one that is.
