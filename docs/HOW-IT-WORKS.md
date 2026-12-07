@@ -469,12 +469,13 @@ hold did and why ("reference hold").
 A recording that starts clean (`cleanStart`) first waits for a quiet spell (`QuietSpell`). It reads each sweep's own
 levels as the live screen draws them (`waitscan 1`, then `data 2`, which cuts nothing), never Trace 2's held ones, and a
 sweep is quiet when no point is 15 dB or more above its median level, or at a level given. The spell is the seconds from
-the first quiet sweep's start to the last one's end. A sweep the reads missed starts it over, as it could have held a
-signal. The 2 s it waits for by default are three quiet sweeps in a row at 902–928 MHz and RBW 300 kHz. On the bench
-there, an RFID reader's minute-long inventory left single sweeps without it (5 of 57), never two in a row, so no spell
-came inside it, and a spell came 2.6 s after it ended. A `status` first says whether the analyzer is paused, and its
-panel as last read whether a trigger is armed: either way no sweep comes on its own, and a read would make it sweep, or
-wait for the trigger until it gave up, so there's no wait.
+the first quiet sweep's start to the last one's end. A sweep the reads missed isn't counted as quiet, as it could have
+held a signal, but the quiet seen before it still is: reads that fall behind (a busy Mac, fast sweeps) make a spell of
+the sweeps they saw rather than none. The 2 s it waits for by default are three quiet sweeps in a row at 902–928 MHz and
+RBW 300 kHz. On the bench there, an RFID reader's minute-long inventory left single sweeps without it (5 of 57), never
+two in a row, so no spell came inside it, and a spell came 2.6 s after it ended. A `status` first says whether the
+analyzer is paused, and its panel as last read whether a trigger is armed: either way no sweep comes on its own, and a
+read would make it sweep, or wait for the trigger until it gave up, so there's no wait.
 
 The wait can be long, so the request is let change the analyzer again just before the clear, as when it came: another
 program's hold that began meanwhile fails it, and the person keeping the analyzer or recording makes it wait, then wait

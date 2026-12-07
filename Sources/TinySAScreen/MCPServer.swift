@@ -397,14 +397,30 @@ final class MCPServer: @unchecked Sendable {
     "quiet_wait": number("With clean_start, how long to wait for the quiet spell before starting anyway, in seconds.", minimum: 0),
   ]
 
-  /// A read-only server's refusal of a clean start, which its recordings take otherwise: it clears the tinySA's held
-  /// traces, the person's Traces 3 and 4 too. Nil when the arguments ask for none, or the server isn't read-only.
-  static func readOnlyProblem(with arguments: [String: Any], for tool: String, readOnly: Bool) -> String? {
-    guard readOnly, ["record", "record_start"].contains(tool),
-      let key = cleanStartOptions.keys.sorted().first(where: { arguments[$0] != nil })
-    else { return nil }
-    return "\(key): this server is read-only, so it doesn't clear the tinySA's traces. To start a recording with no "
-      + "peaks from before, call clear_peaks just before it."
+  /// A read-only server's recording arguments: a clean start asked for (`clean_start` true) refused, as it clears the
+  /// tinySA's held traces, the person's Traces 3 and 4 too. Asked not to (false), or only its quiet spell's options
+  /// given, it changes nothing, so they're left out and the rest goes on as given. Any other tool's, or a server that
+  /// isn't read-only, as given.
+  static func readOnlyArguments(_ arguments: [String: Any], for tool: String, readOnly: Bool)
+    -> Result<[String: Any], Problem>
+  {
+    guard readOnly, ["record", "record_start"].contains(tool) else { return .success(arguments) }
+    if let asked = arguments["clean_start"] {
+      guard isBoolean(asked) else { return .failure(Problem("clean_start: should be true or false")) }
+      if asked as? Bool == true {
+        return .failure(
+          Problem(
+            "clean_start: this server is read-only, so it doesn't clear the tinySA's traces. To start a recording "
+              + "with no peaks from before, call clear_peaks just before it."))
+      }
+    }
+    return .success(arguments.filter { cleanStartOptions[$0.key] == nil })
+  }
+
+  /// Why a tool's arguments are refused.
+  struct Problem: Error, Equatable {
+    let message: String
+    init(_ message: String) { self.message = message }
   }
 
   /// Whether a tool's work sets the analyzer up as recommended first.
@@ -585,9 +601,13 @@ final class MCPServer: @unchecked Sendable {
     }
     var result: [String: Any]
     if let tool = tools.first(where: { $0.name == name }) {
-      if let problem = Self.readOnlyProblem(with: arguments, for: name, readOnly: limits.readOnly)
-        ?? Self.problem(with: arguments, for: tool)
-      {
+      var arguments = arguments
+      var refused: String?
+      switch Self.readOnlyArguments(arguments, for: name, readOnly: limits.readOnly) {
+      case .success(let left): arguments = left
+      case .failure(let problem): refused = problem.message
+      }
+      if let problem = refused ?? Self.problem(with: arguments, for: tool) {
         result = error(problem, code: "usage")
       } else {
         // The analyzer asked for back and not let go yet: before this call, not after it.

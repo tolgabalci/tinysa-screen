@@ -20,6 +20,11 @@ public struct QuietSpell: Sendable {
   public let below: Double?
   /// When the quiet sweeps one after another began (the first one's start); nil while the latest had a signal.
   public private(set) var since: Date?
+  /// How long it has been seen quiet since then, in seconds: the time from the first quiet sweep's start to the last
+  /// one's end, less any sweeps gone by unread between them.
+  public private(set) var lasted: TimeInterval = 0
+  /// The last quiet sweep's end.
+  private var lastEnd: Date?
 
   public init(seconds: TimeInterval = QuietSpell.seconds, below: Double? = nil) {
     self.seconds = seconds
@@ -27,17 +32,25 @@ public struct QuietSpell: Sendable {
   }
 
   /// A sweep's levels, measured from `t0` to `t1`: whether the spell has lasted long enough with it. A sweep with a
-  /// signal starts it over. So does one that came after sweeps gone by unread (`afterUnread`): a sweep the reads
-  /// missed could have held a signal, and a reader between two quiet sweeps would go unseen.
+  /// signal starts it over. One that came after sweeps gone by unread (`afterUnread`) adds only its own time: what the
+  /// reads missed could have held a signal, so it isn't counted as quiet, though what was seen quiet before it still
+  /// is. Two quiet sweeps either side of one the reads missed, a reader caught in it, then never make a spell of three
+  /// sweeps' time, and reads that fall behind (a busy Mac, fast sweeps) still make one, of the sweeps they saw.
   public mutating func add(_ levels: [Double], from t0: Date, to t1: Date, afterUnread: Bool = false) -> Bool {
-    if afterUnread { since = nil }
     guard !levels.isEmpty, Self.signal(in: levels, below: below) == nil else {
       since = nil
+      lasted = 0
+      lastEnd = nil
       return false
     }
-    let start = since ?? t0
-    since = start
-    return t1.timeIntervalSince(start) >= seconds
+    if let lastEnd, !afterUnread {
+      lasted += t1.timeIntervalSince(lastEnd)  // the sweep, and the moment between it and the one before
+    } else {
+      lasted += t1.timeIntervalSince(t0)  // the sweep alone
+    }
+    since = since ?? t0
+    lastEnd = t1
+    return lasted >= seconds
   }
 
   /// A sweep's noise floor: the median of its levels.

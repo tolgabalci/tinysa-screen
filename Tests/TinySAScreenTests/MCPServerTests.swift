@@ -86,9 +86,19 @@ final class MCPServerTests: XCTestCase {
   }
 
   /// A read-only server doesn't start recordings clean: that clears the tinySA's held traces, the person's Traces 3
-  /// and 4 too. Not offered, and refused, saying why and what to do instead.
-  func testAReadOnlyServerDoesntStartClean() {
+  /// and 4 too. Not offered, and refused when asked for (true), saying why and what to do instead. Asked not to
+  /// (false), or the quiet spell's options alone, change nothing: left out, the recording goes on.
+  func testAReadOnlyServerDoesntStartClean() throws {
     let readOnly = server { $0.readOnly = true }
+    func arguments(_ given: [String: Any], for name: String, readOnly: Bool = true)
+      -> Result<[String: Any], MCPServer.Problem>
+    {
+      MCPServer.readOnlyArguments(given, for: name, readOnly: readOnly)
+    }
+    func refusal(_ given: [String: Any], for name: String) -> String? {
+      if case .failure(let problem) = arguments(given, for: name) { return problem.message }
+      return nil
+    }
     for name in ["record", "record_start"] {
       let recording = tool(name, in: readOnly)
       for key in ["clean_start", "quiet_for", "quiet_below_dbm", "quiet_wait"] {
@@ -96,18 +106,20 @@ final class MCPServerTests: XCTestCase {
       }
       XCTAssertFalse(recording.description.contains("clean_start"), recording.description)
       XCTAssertTrue(recording.description.contains("clear_peaks"), recording.description)
-      let refusal = MCPServer.readOnlyProblem(with: ["seconds": 5, "clean_start": true], for: name, readOnly: true)
       XCTAssertEqual(
-        refusal,
+        refusal(["seconds": 5, "clean_start": true], for: name),
         "clean_start: this server is read-only, so it doesn't clear the tinySA's traces. To start a recording with no "
           + "peaks from before, call clear_peaks just before it.")
-      XCTAssertEqual(
-        MCPServer.readOnlyProblem(with: ["quiet_wait": 5], for: name, readOnly: true)?.hasPrefix("quiet_wait: "), true)
-      XCTAssertNil(MCPServer.readOnlyProblem(with: ["clean_start": true], for: name, readOnly: false))
-      XCTAssertNil(MCPServer.readOnlyProblem(with: ["seconds": 5], for: name, readOnly: true))
+      XCTAssertEqual(refusal(["clean_start": "yes"], for: name), "clean_start: should be true or false")
+      let own: [String: Any] = name == "record" ? ["seconds": 5, "peaks": false] : ["peaks": false]
+      for harmless: [String: Any] in [["clean_start": false, "quiet_wait": 5], ["quiet_for": 0], [:]] {
+        let left = try arguments(harmless.merging(own) { a, _ in a }, for: name).get()
+        XCTAssertEqual(Set(left.keys), Set(own.keys), "\(name) \(harmless): left out")
+        XCTAssertNil(MCPServer.problem(with: left, for: recording), "\(name) \(harmless)")
+      }
+      XCTAssertEqual(try arguments(["clean_start": true], for: name, readOnly: false).get().count, 1, "not read-only")
     }
-    XCTAssertNil(
-      MCPServer.readOnlyProblem(with: ["clean_start": true], for: "peaks", readOnly: true), "not a recording")
+    XCTAssertEqual(try arguments(["clean_start": true], for: "peaks").get().count, 1, "not a recording: as given")
     let instructions = MCPServer.instructions(readOnly.limits)
     XCTAssertTrue(instructions.contains("no set_span, escape, send, hold or clean_start"), instructions)
     XCTAssertFalse(instructions.contains("with clean_start wait"), instructions)

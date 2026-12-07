@@ -1504,7 +1504,7 @@ def case_14_beside(args, folder: str, rate: str) -> None:
             _, err = cli.communicate()
         check(f'{label}: Control-C while record waits for quiet, {how}: stopped there, nothing cleared, no GIF',
               waits is not None and cli.returncode == 1 and 'Stopped before the recording began' in err
-              and 'stopping before the recording begins' in err and calcs(asked) == []
+              and "If the recording has begun, it's saved" in err and calcs(asked) == []
               and not os.path.exists(gif(name)),
               f'exit {cli.returncode}, {err.strip()[-300:]!r}, {calcs(asked)}')
 
@@ -1536,10 +1536,16 @@ def case_14_beside(args, folder: str, rate: str) -> None:
               f'waits for a fresh quiet spell',
               while_kept == [] and calc is not None and calc['t'] >= released + 1.8,
               f'{while_kept} while kept, calc {calc and calc["t"] - released:.2f} s after they let go')
-        check(f'{label}: then Trace 2 cleared after quiet, said in the reply',
-              began.get('tracesCleared') == [2] and began.get('quiet') is True
-              and began.get('quietWaited', 0) >= released - (first['t'] if first else asked)
-              and not began.get('notes'), said(began))
+        # quietWaited counts the waits for quiet alone; a note says how long the person held it back.
+        notes = began.get('notes') or []
+        kept_for = [float(m.group(1)) for m in (re.match(
+            r'Waited ([0-9.]+) s while the person using tinySA Screen kept the tinySA to themselves\.$', note)
+            for note in notes) if m]
+        waited = began.get('quietWaited', 0)
+        check(f'{label}: then Trace 2 cleared after quiet, said in the reply, the time held back apart',
+              began.get('tracesCleared') == [2] and began.get('quiet') is True and len(notes) == 1
+              and len(kept_for) == 1 and kept_for[0] >= 1 and waited >= 1.8 and calc is not None and first is not None
+              and waited + kept_for[0] <= calc['t'] - first['t'] + 2, said(began))
         recorder.record_stop('kept')
 
         # Another program takes the hold while one waits: refused busy as the quiet spell comes, nothing cleared.

@@ -738,9 +738,9 @@ enum CommandLineTool {
     start.seconds = nil
     start.restore = nil
     start.id = joined ? "record-\(getpid())" : "record"  // in a session shared with others, one of its own
-    signals.waitsToBegin(start.cleanStart == true)
+    signals.mayNotHaveBegun(start.cleanStart == true)
     let begun = ask(start, stoppable: start.cleanStart == true)
-    signals.waitsToBegin(false)
+    signals.mayNotHaveBegun(false)
     guard begun.ok else {
       end()
       json ? print(begun.line()) : complain(begun)
@@ -1349,7 +1349,9 @@ enum CommandLineTool {
     // A recording's GIF takes a while to make when it's long, its peaks' labels too the first time; a wait for the
     // analyzer (--wait) as long as asked.
     let making: TimeInterval = ["record", "record-stop", "screenshot", "capture"].contains(request.command) ? 600 : 120
-    // A clean start's wait for a quiet spell, and its clear.
+    // A clean start's wait for a quiet spell, and its clear. One held back after it (the person keeping the tinySA)
+    // waits for another, as long as it's held: the app's spaces carry those, and only an app from before 1.6.0 writes
+    // none, which doesn't take cleanStart.
     let clean = request.cleanStart == true ? (request.quietWait ?? QuietSpell.longest) + 30 : 0
     return (request.seconds ?? 0) + commands + making + (request.wait ?? 0) + clean
   }
@@ -1360,6 +1362,8 @@ enum CommandLineTool {
   static func carryOut(_ request: ControlRequest) -> ControlReply {
     let signals = request.command == "record" ? RecordingSignals() : nil
     defer { withExtendedLifetime(signals) {} }
+    // Starting clean, it waits for a quiet spell first, in the app: whether it has begun isn't known here.
+    if request.cleanStart == true { signals?.mayNotHaveBegun(true) }
     if let signals, let app = try? ControlClient.send(ControlRequest(command: "version"), timeout: 3, quiet: nil) {
       if app.features?.contains("record-stop-line") == true { signals.stopIsRead(here: false) }
       warnIfOtherCopy(app)
@@ -1835,7 +1839,7 @@ final class RecordingSignals: @unchecked Sendable {
   private var count = 0
   private var read = false
   private var here = false
-  private var beforeItBegins = false
+  private var unsure = false
   private var sources: [DispatchSourceSignal] = []
 
   /// What a signal does.
@@ -1859,10 +1863,11 @@ final class RecordingSignals: @unchecked Sendable {
     lock.unlock()
   }
 
-  /// Whether the recording waits to begin (a clean start's wait for a quiet spell): a stop then records nothing.
-  func waitsToBegin(_ waiting: Bool) {
+  /// Whether the recording may not have begun yet (a clean start's wait for a quiet spell, which the app may end any
+  /// moment): a stop then records nothing, unless it has begun after all, so the first Control-C promises neither.
+  func mayNotHaveBegun(_ maybe: Bool) {
     lock.lock()
-    beforeItBegins = waiting
+    unsure = maybe
     lock.unlock()
   }
 
@@ -1876,25 +1881,32 @@ final class RecordingSignals: @unchecked Sendable {
     }
   }
 
+  /// What a step says on the standard error: nil for quitting. `unsure`: the recording may not have begun yet.
+  static func words(for step: Step, here: Bool, unsure: Bool) -> String? {
+    switch step {
+    case .stop:
+      let stopping = unsure ? "stopping. If the recording has begun, it's saved." : "stopping and saving."
+      return here
+        ? "\(stopping) Press Control-C again to save without waiting for the screen's labels."
+        : "\(stopping) Press Control-C again to quit at once."
+    case .saveNow: return "saving now, without waiting for the screen's labels. Press Control-C again to quit at once."
+    case .quit: return nil
+    }
+  }
+
   private func signalled(_ number: Int32) {
     lock.lock()
     count += 1
-    let (count, read, here, early) = (count, read, here, beforeItBegins)
+    let (count, read, here, unsure) = (count, read, here, unsure)
     lock.unlock()
-    func say(_ words: String) { FileHandle.standardError.write(Data("tinysa-screen: \(words)\n".utf8)) }
-    switch Self.step(count, read: read, here: here) {
-    case .stop:
-      stopper.stop()
-      if early { return say("stopping before the recording begins. Nothing is recorded.") }
-      say(
-        here
-          ? "stopping and saving. Press Control-C again to save without waiting for the screen's labels."
-          : "stopping and saving. Press Control-C again to quit at once.")
-    case .saveNow:
-      saveNow.set()
-      say("saving now, without waiting for the screen's labels. Press Control-C again to quit at once.")
-    case .quit:
-      exit(128 + number)
+    let step = Self.step(count, read: read, here: here)
+    switch step {
+    case .stop: stopper.stop()
+    case .saveNow: saveNow.set()
+    case .quit: exit(128 + number)
+    }
+    if let words = Self.words(for: step, here: here, unsure: unsure) {
+      FileHandle.standardError.write(Data("tinysa-screen: \(words)\n".utf8))
     }
   }
 }

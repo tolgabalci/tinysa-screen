@@ -407,6 +407,18 @@ final class CommandLineTests: XCTestCase {
     XCTAssertEqual((1...3).map { Signals.step($0, read: true, here: false) }, [.stop, .quit, .quit], "the app's")
     XCTAssertEqual((1...3).map { Signals.step($0, read: true, here: true) }, [.stop, .saveNow, .quit], "here")
     XCTAssertEqual(Signals.step(1, read: false, here: false), .quit, "an app that doesn't read the stop")
+    XCTAssertEqual(
+      Signals.words(for: .stop, here: false, unsure: false),
+      "stopping and saving. Press Control-C again to quit at once.")
+    // A clean start's wait: the recording may not have begun, so nothing is promised either way.
+    XCTAssertEqual(
+      Signals.words(for: .stop, here: false, unsure: true),
+      "stopping. If the recording has begun, it's saved. Press Control-C again to quit at once.")
+    XCTAssertEqual(
+      Signals.words(for: .stop, here: true, unsure: true),
+      "stopping. If the recording has begun, it's saved. Press Control-C again to save without waiting for the "
+        + "screen's labels.")
+    XCTAssertNil(Signals.words(for: .quit, here: true, unsure: false))
   }
 
   /// A word that can't be a command alone ("1", "off") is a command's arguments given unquoted: refused for on-end as

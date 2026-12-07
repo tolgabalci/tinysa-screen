@@ -142,14 +142,15 @@ tinysa-screen record -s 30 --clean-start -o run.gif
 ```
 
 The reply says what it did: `tracesCleared` lists the traces shown that were cleared (`[2]`, or `[]` when none held
-anything), `quiet` whether a quiet spell came, and `quietWaited` how long it waited, in seconds. Both are left out when
-no sweep was read for a quiet spell. When the traces couldn't be cleared (a keypad open on the tinySA, another program
-feeding the pictures), it records all the same, without `tracesCleared`, and a note says why. It needs a tinySA Ultra
-on USB. As it changes the tinySA, it waits while another program holds the analyzer, or while the person at the window
-keeps it or records, as a recording with a span of its own does. It checks again just before it clears, as the quiet
-spell can take a while: another program's hold then fails it with `busy` (`--wait` waits for it instead), and the
-person keeping the tinySA or recording makes it wait, then wait for a fresh quiet spell. Control-C while it waits
-stops it there, with nothing cleared and nothing recorded.
+anything), `quiet` whether a quiet spell came, and `quietWaited` how long it waited for quiet, in seconds. Both are left
+out when no sweep was read for a quiet spell. Time held back by others, below, isn't in `quietWaited`: a note says how
+long it was. When the traces couldn't be cleared (a keypad open on the tinySA, another program feeding the pictures), it
+records all the same, without `tracesCleared`, and a note says why. It needs a tinySA Ultra on USB. As it changes the
+tinySA, it waits while another program holds the analyzer, or while the person at the window keeps it or records, as a
+recording with a span of its own does. It checks again just before it clears, as the quiet spell can take a while:
+another program's hold then fails it with `busy` (`--wait` waits for it instead), and the person keeping the tinySA or
+recording makes it wait, then wait for a fresh quiet spell. Control-C while it waits stops it there, with nothing
+cleared and nothing recorded.
 
 ## Peaks
 

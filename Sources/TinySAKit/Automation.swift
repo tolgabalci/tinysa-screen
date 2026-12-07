@@ -873,24 +873,26 @@ public final class Automation: @unchecked Sendable {
     admission(request, cancelled: cancelled, taking: taking).refusal
   }
 
-  /// `admit`'s answer, and whether it had to wait for it (held back, or in line behind others).
+  /// `admit`'s answer, whether it had to wait for it (held back, or in line behind others), and what held it back last
+  /// (nil when nothing did).
   private func admission(_ request: ControlRequest, cancelled: () -> Bool, taking: Sessions.Entry? = nil)
-    -> (refusal: ControlReply?, waited: Bool)
+    -> (refusal: ControlReply?, waited: Bool, heldBy: Sessions.WaitingFor?)
   {
     guard Self.changesAnalyzer(request) || (["session", "hold"].contains(request.command) && request.hold == true)
-    else { return (nil, false) }
+    else { return (nil, false, nil) }
     let mine = request.session.flatMap(UUID.init(uuidString:)) ?? taking?.id
     let entry = request.session.flatMap(UUID.init(uuidString:)).flatMap(sessions.entry) ?? taking
     if entry?.ended == true {
       return (
         .failure("The person using tinySA Screen took the tinySA back. This session's hold has ended.", code: .held),
-        false
+        false, nil
       )
     }
     let deadline = request.wait.map { Date().addingTimeInterval(max(0, $0)) }
     var place: UUID?
     var told: Sessions.WaitingFor?
     var waited = false
+    var heldBy: Sessions.WaitingFor?
     defer { if let place { sessions.stopWaiting(place) } }
     while true {
       let holder = sessions.holder.flatMap { $0.id == mine ? nil : $0 }
@@ -899,10 +901,10 @@ public final class Automation: @unchecked Sendable {
       // In turn: a request just come (no place in line yet) goes after those already waiting that could go now too.
       let first = sessions.isFirst(place)
       if holder == nil, !kept, !recording, first {
-        guard let taking else { return (nil, waited) }
+        guard let taking else { return (nil, waited, heldBy) }
         if sessions.addIfFree(taking) == nil {
           syncHold()
-          return (nil, waited)  // it holds the analyzer now
+          return (nil, waited, heldBy)  // it holds the analyzer now
         }
         continue  // another took it a moment before: in line for it
       }
@@ -911,7 +913,7 @@ public final class Automation: @unchecked Sendable {
           "\(holder.name)\(holder.pid.map { " (process \($0))" } ?? "") is holding the tinySA"
             + (holder.purpose.map { " for \($0)" } ?? "") + ".", code: .busy)
         reply.holder = holder.holder
-        return (reply, waited)
+        return (reply, waited, heldBy)
       }
       if holder == nil, kept || recording, let deadline, Date() > deadline {
         let refusal = ControlReply.failure(
@@ -919,7 +921,7 @@ public final class Automation: @unchecked Sendable {
             ? "The person using tinySA Screen is keeping the tinySA to themselves."
             : "The person using tinySA Screen is recording. Changes to the tinySA wait until the recording ends.",
           code: .held)
-        return (refusal, waited)
+        return (refusal, waited, heldBy)
       }
       // In line, for the holder, the person or their recording, or (nothing holding it back) behind the requests that
       // came first, for what they wait for: the window names who waits, and they go on in turn.
@@ -927,6 +929,7 @@ public final class Automation: @unchecked Sendable {
       let why: Sessions.WaitingFor =
         holder.map { .holder($0.name) }
         ?? (kept ? .person : recording ? .recording : sessions.waiting.first?.why ?? .person)
+      if held { heldBy = why }
       if let place {
         if held { sessions.waits(place, for: why) }
       } else {
@@ -939,7 +942,7 @@ public final class Automation: @unchecked Sendable {
         told = why
         sessions.queue(Self.waiting(request, for: why, holder: holder), for: mine)
       }
-      if cancelled() { return (.failure("Cancelled", code: .cancelled), waited) }
+      if cancelled() { return (.failure("Cancelled", code: .cancelled), waited, heldBy) }
       waited = true
       Thread.sleep(forTimeInterval: 0.2)
     }
@@ -1687,6 +1690,11 @@ public final class Automation: @unchecked Sendable {
       if let refusal = started.refused { return refusal }
     }
     let recording = begin(request, id: "record \(UUID().uuidString.prefix(8))", output: output, seconds: seconds)
+    // Stopped as it began: let go, nothing recorded, as before it began.
+    if stopped() {
+      discard(recording)
+      return .failure(Self.stoppedBeforeItBegan, code: .cancelled)
+    }
     let scope = request.session.flatMap(UUID.init(uuidString:))
     let underWay = RecordUnderWay(session: scope)
     lock.locked { recordsUnderWay[ObjectIdentifier(underWay)] = underWay }
@@ -1778,36 +1786,46 @@ public final class Automation: @unchecked Sendable {
     let limit = request.quietWait ?? QuietSpell.longest
     var still: Stillness?
     var wait: (came: Bool, sweeps: Int, problem: String?)?
+    // The time spent waiting for quiet spells (`quietWaited`), and apart from it the time held back meanwhile.
+    var waitedForQuiet: TimeInterval = 0
+    var held: (seconds: TimeInterval, by: Sessions.WaitingFor?)?
+    let unreadable = "Couldn't read the tinySA's sweeps to wait for a quiet spell."
     while true {
       still = stillness()
       wait = nil
       if spell > 0, limit > 0, still == nil, !setup.keypadShown {
         let name = request.session.flatMap(UUID.init(uuidString:)).flatMap(sessions.entry)?.name ?? request.name
         announce?("Waiting for a quiet moment to record for \(name ?? "another program")…")
+        let began = Date()
         let quiet = waitForQuiet(
           QuietSpell(seconds: spell, below: request.quietBelow), within: limit, cancelled: cancelled)
+        waitedForQuiet += Date().timeIntervalSince(began)
         wait = quiet
-        if let problem = quiet.problem {
-          outcome.notes.append("Couldn't read the tinySA's sweeps to wait for a quiet spell. \(problem)")
+        if let problem = quiet.problem {  // said once, as the last wait found it
+          outcome.notes.removeAll { $0.hasPrefix(unreadable) }
+          outcome.notes.append("\(unreadable) \(problem)")
         }
         if cancelled() { return outcome }
         if session.paused { still = .paused }  // paused meanwhile, as a read found
       }
       // Let change the analyzer again, as the request was when it came: waited for, or refused, as it would be now.
       // After a wait, the quiet spell is waited for again.
+      let before = Date()
       let admitted = admission(request, cancelled: cancelled)
       if let refusal = admitted.refusal {
         outcome.refused = refusal
         return outcome
       }
       if !admitted.waited { break }
+      held = ((held?.seconds ?? 0) + Date().timeIntervalSince(before), admitted.heldBy ?? held?.by)
       Self.log.notice("clean start: waited to change the tinySA, so the quiet spell is waited for again")
     }
     // Whether a quiet spell came, as the sweeps read said: nothing said when none was read, nor when a read failed.
     if let wait, wait.sweeps > 0 {
       outcome.quiet = wait.problem == nil ? wait.came : nil
-      outcome.waited = (Date().timeIntervalSince(asked) * 10).rounded() / 10
+      outcome.waited = Self.tenths(waitedForQuiet)
     }
+    if let held { outcome.notes.append(Self.heldBack(held.seconds, by: held.by)) }
     switch setup.startHoldsOver(for: "a program's clean start") {
     case .failed(let why):
       outcome.notes.append("\(didnt) \(why)")
@@ -1846,6 +1864,21 @@ public final class Automation: @unchecked Sendable {
       "clean start: traces \(outcome.cleared?.map(String.init).joined(separator: ", ") ?? "", privacy: .public) cleared, the screen captured after a fresh sweep, \(Date().timeIntervalSince(asked), format: .fixed(precision: 2)) s after it was asked"
     )
     return outcome
+  }
+
+  /// Seconds to a tenth, as replies give them.
+  static func tenths(_ seconds: TimeInterval) -> Double { (seconds * 10).rounded() / 10 }
+
+  /// A clean start's note when it was held back after its quiet spell, for how long and by what: its `quietWaited`
+  /// counts only the waits for quiet.
+  static func heldBack(_ seconds: TimeInterval, by why: Sessions.WaitingFor?) -> String {
+    let waited = "Waited \(String(format: "%g", tenths(seconds))) s"
+    switch why {
+    case .person?: return "\(waited) while the person using tinySA Screen kept the tinySA to themselves."
+    case .recording?: return "\(waited) while the person using tinySA Screen recorded."
+    case .holder(let name)?: return "\(waited) while \(name) held the tinySA."
+    case nil: return "\(waited) for other programs' changes to the tinySA."
+    }
   }
 
   /// Whether the analyzer draws no sweep of its own: paused, as its `status` says now (as last known when it doesn't
@@ -1934,6 +1967,12 @@ public final class Automation: @unchecked Sendable {
       if let refusal = started.refused { return refusal }
     }
     let recording = begin(request, id: id, output: output, seconds: nil)
+    // Stopped as it began (a Control-C during the clean start's last moments): let go, nothing recorded, as the
+    // command line said once the stop was asked.
+    if stopped() {
+      discard(recording)
+      return .failure(Self.stoppedBeforeItBegan, code: .cancelled)
+    }
     // Its session closed while it began (the program gone meanwhile): let go, not left running until the app quits.
     let added = lock.locked { () -> Bool in
       if let scope, closedSessions.contains(scope) { return false }
