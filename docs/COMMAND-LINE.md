@@ -112,7 +112,7 @@ The same choices as the app's editor. The strip under the screen shows each of i
 | `--min-playing S` | Plays at least S seconds: slower than `--speed` if need be, never under 1×. |
 | `--no-peaks` | No peaks over the screen. With them (the default), they're held and labelled as the window holds them (Settings › Peak hold), and listed in the reply. Through the open app, a recording starts with the peaks the window holds (peak hold is on by default), so it can list peaks from before it began: `first` says when each came. In a session, `{"command":"clear-peaks"}` just before `record-start` starts it with none, and so does `--clean-start`. |
 | `--peak-hold S` | Holds each level S seconds, so peaks fade. Without it a program's recording holds every peak until it's cleared. |
-| `--min-height DB`, `--relative-height P` | Which peaks get labels, for this GIF: as for [peaks](#peaks). Without them, Settings › Peak hold's. |
+| `--min-height DB`, `--relative-height P` | Which peaks get labels in this GIF, as for [peaks](#peaks). Without them, Settings › Peak hold's. |
 | `--no-reset` | Leaves the tinySA's settings as they are. Without it, a recording (as screenshots, `peaks` and `trace`) first sets the tinySA up as recommended, only what differs (Settings › Recommended Setup; guide: [The tinySA's setup](GUIDE.md#the-tinysas-setup)), unless its session changed the analyzer's settings itself. Peaks and levels get Trace 1 live either way. |
 | `--caption TEXT` | A line under the screen with these words. |
 | `--caption-purpose` | A line under the screen saying the session's purpose, changing where it changed. |

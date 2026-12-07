@@ -231,6 +231,10 @@ final class CommandLineTests: XCTestCase {
     XCTAssertEqual(run("peaks", "--above", "-60"), 0, "over seconds, a level is taken")
     XCTAssertEqual(run("peaks", "--above", "-60", "--start", "902M", "--stop", "915M"), 0)
     XCTAssertEqual(run("peaks", "--until-above", "-50", "--start", "902M", "--stop", "915M"), 0)
+    XCTAssertEqual(run("peaks", "--min-height", "8", "--relative-height", "50%"), 0)
+    XCTAssertEqual(run("peaks", "--min-height", "nan"), 2, "not a number")
+    XCTAssertEqual(run("peaks", "--relative-height", "nan%"), 2, "not a number")
+    XCTAssertEqual(run("peaks", "--min-height", "inf"), 2)
     let refused = printed(["peaks", "--follow", "--above", "-60", "--dry-run", "--json"])
     XCTAssertTrue(refused.text.contains("--above") && refused.text.contains(#""code":"usage""#), refused.text)
   }

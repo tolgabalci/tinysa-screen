@@ -99,6 +99,19 @@ final class GIFChoicesTests: XCTestCase {
     XCTAssertEqual(choices.peaks, .labels)
   }
 
+  /// Settings › Peak hold's heights set by hand: brought within their ranges, and the standard ones for a value that
+  /// isn't a number, which `min` and `max` would let through.
+  func testPeakHeightsSetByHand() {
+    XCTAssertEqual(Preferences.peakRule(in: defaults), .standard)
+    defaults.set(0.2, forKey: Preferences.Key.peakMinHeight)
+    defaults.set(500.0, forKey: Preferences.Key.peakRelativeHeight)
+    XCTAssertEqual(Preferences.peakRule(in: defaults), PeakRule(minimumHeight: 1, relativeHeight: 90))
+    defaults.set(Double.nan, forKey: Preferences.Key.peakMinHeight)
+    defaults.set(-Double.infinity, forKey: Preferences.Key.peakRelativeHeight)
+    XCTAssertEqual(Preferences.peakRule(in: defaults), .standard)
+    XCTAssertEqual(GIFChoices.kept(in: defaults).rule, .standard)
+  }
+
   /// Played once (Loop off), the GIF stops on its last frame with END OF RECORDING under it: the pause chosen doesn't
   /// count, nor in how long it plays, and it's kept for when it loops again.
   func testPlayedOnceItStopsOnItsLastFrame() {

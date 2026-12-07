@@ -623,7 +623,9 @@ public final class PeakHold: @unchecked Sendable {
 
   /// The held trace's other peaks, those without labels (a few columns clear of those with): tops that a label beside its
   /// own peak mustn't seem to belong to. Every top 6 dB over the floor and its valleys, the ones the rising bar left
-  /// unlabelled among them (`PeakRule.allTops`).
+  /// unlabelled among them (`PeakRule.allTops`). It stays at 6 dB whatever Settings' minimum height: a higher minimum
+  /// labels fewer tops, but those it leaves unlabelled still look like peaks, and a label beside them still mustn't
+  /// seem to be theirs.
   public static func unlabelled(in state: State) -> [Peak] {
     let labelled = state.peaks.map(\.column)
     return peaks(in: state, count: state.rows.count, rule: .allTops).filter { peak in
@@ -640,10 +642,10 @@ public final class PeakHold: @unchecked Sendable {
     guard count > 0, !rows.isEmpty else { return [] }
     let minimum: Int
     if let scale = state.scale, scale.perRow != 0 {
-      minimum = max(2, Int((rule.minimumHeight / abs(scale.perRow)).rounded()))
+      minimum = max(2, Int((rule.minimum / abs(scale.perRow)).rounded()))
     } else {
       let division = state.graph.gridRows.count > 1 ? state.graph.gridRows[1] - state.graph.gridRows[0] : 10
-      minimum = max(2, Int((rule.minimumHeight / 10 * Double(division)).rounded()))
+      minimum = max(2, Int((rule.minimum / 10 * Double(division)).rounded()))
     }
     let seen = rows.compactMap { $0 }.sorted()
     guard !seen.isEmpty else { return [] }
@@ -695,9 +697,11 @@ public final class PeakHold: @unchecked Sendable {
       found.append(peak)
     }
     // The bar rises with the strong peaks: their heights over the floor in rows (the levels' scale is the same for
-    // all, so a share of rows is a share of decibels).
+    // all, so a share of rows is a share of decibels). It's worked out over the tops as found, before those a label
+    // would show alike are joined, as `LevelHold.peaks` works it out over the levels' tops: the same bar from the
+    // pixels as from the levels, and the same before the labels are read (when nothing is joined) as after.
+    let bar = rule.bar(over: found.map { Double(noise - $0.row) }.sorted(by: >))
     let merged = together(found, in: state).sorted { $0.row < $1.row }
-    let bar = rule.bar(over: merged.map { Double(noise - $0.row) })
     return Array(merged.filter { Double(noise - $0.row) >= bar }.prefix(count))
   }
 

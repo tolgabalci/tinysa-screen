@@ -96,7 +96,7 @@ public struct LevelHold: Sendable {
   /// highest, highest first, at most `count`.
   public static func peaks(in levels: [Double], count: Int, rule: PeakRule = .standard) -> [Int] {
     guard count > 0, !levels.isEmpty else { return [] }
-    let prominence = rule.minimumHeight
+    let prominence = rule.minimum
     let noise = levels.sorted()[levels.count / 2]
     var found: [Int] = []
     for i in levels.indices {
@@ -131,6 +131,8 @@ public struct LevelHold: Sendable {
       guard level - base >= prominence, level - noise >= prominence else { continue }
       found.append(i)
     }
+    // The bar over the tops as found, as on the screen's pixels (`PeakHold.peaks`), where tops a label would show
+    // alike are joined only after.
     let highest = found.sorted { levels[$0] > levels[$1] }
     let bar = rule.bar(over: highest.map { levels[$0] - noise })
     return Array(highest.filter { levels[$0] - noise >= bar }.prefix(count))

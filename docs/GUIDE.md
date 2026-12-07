@@ -180,9 +180,9 @@ and a row (about 0.4 dB at 10 dB a division). On a sweep that caught a reader's 
 and −23 dBm where the analyzer's own marker said 902.231 MHz and −23.2 dBm.
 
 A peak is a top that stands at least 6 dB above the valleys around it and above the noise floor, the middle level of the
-held trace (Settings › Peak hold › **Minimum height**). Strong signals raise the bar: a labeled peak also rises at least
-a third of the way from the floor up to the strong peaks, the average of the highest three quarters of the 20 highest
-(**Relative height**, 33%). Next to an RFID reader's hops at +8 dBm over a floor at −73 dBm, the noise 7 to 11 dB over
+held trace (Settings › Peak hold › **Minimum height**). Next to strong signals, a labeled peak also rises at least a
+third of the way from the floor up to the strong peaks, the average of the highest three quarters of the 20 highest
+(**Relative height**, 33%). With an RFID reader's hops at +8 dBm over a floor at −73 dBm, the noise 7 to 11 dB over
 the floor goes unlabeled, and the reader's skirts 14 dB and more over it keep their labels. On a quiet band the minimum
 decides, so a signal 6 dB over the floor still gets one. A few very high peaks are averaged with the next ones, so they
 don't hide a signal well over the floor. The held line still shows every top, labeled or not. Each keeps its number

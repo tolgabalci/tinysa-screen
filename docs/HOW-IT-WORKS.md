@@ -580,14 +580,15 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   the 20 highest tops, the most a hold labels, so the bar doesn't depend on how many labels are asked for. With nothing
   strong on air, the minimum decides. Strong signals raise the bar, so the noise near the floor beside them goes
   unlabeled. Averaging the strong peaks with the next ones keeps a few very high peaks from hiding a signal well over
-  the floor: against the single strongest, a third of the way up from a floor at −73 dBm to a reader at +8 dBm would
+  the floor. Against the single strongest, a third of the way up from a floor at −73 dBm to a reader at +8 dBm would
   hide everything under −46 dBm. Measured on 409 GIFs' worth of an RFID bench's sweeps (266 with a strong peak), the
   labels under 11 dB over the floor went from 409 to 33, and 5 of 3,368 labels 20 dB or more over it went too, beside
-  12 or more peaks 60 dB over. The limit: with three or more peaks near the top of the screen and almost nothing else,
-  the bar reaches a third of theirs, about 26 dB. The same rule judges the levels read with `data 2`
-  (`LevelHold.peaks`), and Settings › Peak hold sets both values, which a program's request can change for itself
-  (`minHeight`, `relativeHeight`). Each column's held level keeps the time of the sweep that
-  first reached it, so each peak has the time its level came in; the box lists the peaks in that order. Peaks a label
+  12 or more peaks 60 dB over. With three or more peaks near the top of the screen and almost nothing else, the bar
+  reaches a third of theirs, about 26 dB. The same rule judges the levels read with `data 2` (`LevelHold.peaks`), the
+  bar worked out over the tops as found on both, before peaks a label would show alike are joined. Settings › Peak
+  hold sets both values, which a program's request can change for itself (`minHeight`, `relativeHeight`). Each
+  column's held level keeps the time of the sweep that first reached it, so each peak has the time its level came in;
+  the box lists the peaks in that order. Peaks a label
   would show alike, at the same megahertz and decibels (a signal's two tips, or a signal that drifted a column or two),
   are one peak (`PeakHold.together`): at their middle, at the highest one's level, timed from when the signal first
   showed there.

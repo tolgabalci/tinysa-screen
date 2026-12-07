@@ -93,6 +93,47 @@ final class PeakRuleTests: XCTestCase {
     XCTAssertEqual(PeakHold.peaks(in: state, count: 20, rule: .allTops).count, 9)
   }
 
+  /// The screen's pixels and the levels get the same bar: it's worked out over the tops as found, before the screen
+  /// joins those a label would show alike (a signal's two tips at the same MHz and dBm). Here a signal 60 dB over the
+  /// floor has two tips at 908 MHz, −70 dBm. Counted once on the pixels and twice in the levels, the bars would be
+  /// 9.1 and 11.2 dB, and the top 10 dB over the floor would keep its label in the window but not in `peaks`.
+  func testThePixelsAndTheLevelsGetTheSameBar() {
+    // Levels: a floor at −130 dBm, the twin tips at points 100 and 104 with a dip 15 dB under them, and tops 20, 18,
+    // 12 and 10 dB over the floor.
+    var levels = [Double](repeating: -130, count: 450)
+    for (point, level) in [(100, -70.0), (101, -77.5), (102, -85), (103, -77.5), (104, -70), (200, -110), (250, -112),
+      (300, -118), (350, -120)] {
+      levels[point] = level
+    }
+    let fromLevels = LevelHold.peaks(in: levels, count: 20)
+    XCTAssertEqual(Set(fromLevels), [100, 104, 200, 250, 300], "both tips, and not the top 10 dB over")
+    // The same on the screen at 0.5 dB a row, the floor at row 200 (−130 dBm), a column a point.
+    let graph = Graph(left: 30, right: 480, top: 0, bottom: 240, gridRows: Array(stride(from: 0, through: 240, by: 40)))
+    let scale = GraphScale(level0: -30, perRow: -0.5, start: 902_000_000, stop: 928_000_000)
+    let rows: [Int?] = levels.map { 200 - Int((($0 + 130) / 0.5).rounded()) }
+    let state = PeakHold.State(graph: graph, rows: rows, scale: scale, peaks: [], since: Date(), window: nil)
+    let fromPixels = PeakHold.peaks(in: state, count: 20)
+    XCTAssertEqual(fromPixels.map(\.column), [132, 230, 280, 330], "the tips joined, at their middle")
+    XCTAssertEqual(fromPixels.map { $0.level ?? .nan }, [-70, -110, -112, -118])
+    XCTAssertEqual(PeakRule.standard.bar(over: [60, 60, 20, 18, 12, 10]), 0.33 * 34, accuracy: 0.001)
+  }
+
+  /// A minimum or relative height that isn't a number (a setting edited by hand) neither stops the peaks nor hides
+  /// them all: the minimum is the standard one, and there's no bar.
+  func testHeightsThatArentNumbers() {
+    let nan = PeakRule(minimumHeight: .nan, relativeHeight: .nan)
+    XCTAssertEqual(labelled([18, 14, 10, 8, 5.5], rule: nan), [18, 14, 10, 8])
+    XCTAssertEqual(PeakRule(relativeHeight: .infinity).bar(over: w3), 0)
+    let graph = Graph(left: 30, right: 480, top: 0, bottom: 240, gridRows: Array(stride(from: 0, through: 240, by: 40)))
+    let scale = GraphScale(level0: -30, perRow: -0.25, start: 902_000_000, stop: 928_000_000)
+    var rows = [Int?](repeating: 200, count: 450)
+    rows[50] = 150
+    let state = PeakHold.State(graph: graph, rows: rows, scale: scale, peaks: [], since: Date(), window: nil)
+    XCTAssertEqual(PeakHold.peaks(in: state, count: 20, rule: nan).map(\.column), [80])
+    let unread = PeakHold.State(graph: graph, rows: rows, scale: nil, peaks: [], since: Date(), window: nil)
+    XCTAssertEqual(PeakHold.peaks(in: unread, count: 20, rule: nan).map(\.column), [80], "before the labels are read")
+  }
+
   /// Picked again by another rule (a screenshot with its own), the peaks still picked keep their numbers.
   func testPickedAgainKeepsNumbers() {
     let graph = Graph(left: 30, right: 480, top: 0, bottom: 240, gridRows: Array(stride(from: 0, through: 240, by: 40)))
@@ -125,6 +166,13 @@ final class PeakRuleTests: XCTestCase {
     request.minHeight = 10
     request.relativeHeight = 95
     XCTAssertEqual(request.problem()?.field, "relativeHeight")
+    request.relativeHeight = .nan
+    XCTAssertEqual(request.problem()?.field, "relativeHeight", "not a number")
+    request.relativeHeight = 50
+    request.minHeight = .nan
+    XCTAssertEqual(request.problem()?.field, "minHeight", "not a number")
+    request.minHeight = .infinity
+    XCTAssertEqual(request.problem()?.field, "minHeight")
     XCTAssertEqual(ControlRequest(command: "sweep", start: 1, stop: 2).withRule.problem()?.field, "minHeight")
   }
 }
