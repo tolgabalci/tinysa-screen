@@ -46,6 +46,14 @@ final class GIFChoicesTests: XCTestCase {
     XCTAssertEqual(defaults.string(forKey: Preferences.Key.peakDisplay), PeakDisplay.labels.rawValue)
   }
 
+  /// Peaks › tinySA Markers chosen before 1.7.0, which didn't keep what came before it: once the tinySA's markers are
+  /// gone, Peaks goes back to the window's peaks. Kept once known: None stays None.
+  func testPeaksGoBackToThePeakHoldUnlessNoneWasKept() {
+    XCTAssertTrue(defaults.bool(forKey: Preferences.Key.peaksBeforeMarkers))
+    defaults.set(false, forKey: Preferences.Key.peaksBeforeMarkers)
+    XCTAssertFalse(defaults.bool(forKey: Preferences.Key.peaksBeforeMarkers))
+  }
+
   func testChoicesKeptComeBackAsTheyWere() {
     let chosen = GIFChoices(
       scale: 1, showsDate: false, showsTime: true, showsElapsed: false, showsProgress: true, showsSpeed: false,

@@ -34,6 +34,10 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     didSet { refresh() }
   }
   private var busy = false
+  /// A span being set or read here.
+  var settingSpan: Bool { busy }
+  /// Told each time a span set here is done (set or not), on the main thread.
+  var spanSet: (() -> Void)?
   /// The span the screen's labels say, when they've been read: the picker opens there while a feeder has the analyzer,
   /// rather than borrowing it just to read its span.
   var screenSpan: () -> SweepRange? = { nil }
@@ -281,6 +285,7 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     DispatchQueue.main.async {
       MainActor.assumeIsolated {
         self.busy = false
+        self.spanSet?()
         switch result {
         case let .success(change):
           if back {

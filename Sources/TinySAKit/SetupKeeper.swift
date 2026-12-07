@@ -377,15 +377,18 @@ public final class SetupKeeper: @unchecked Sendable {
   /// The set-up put as recommended for `items` (Trace 1 always), only what differs: read first unless what's known is
   /// fresh (`fresh` asks for a read all the same), then the console's commands, the waterfall pressed on, and read
   /// again to see what took. `kept`: the trace the analyzer's own markers hold their peaks on, left alone;
-  /// `ownMarkers`: those markers are the Peaks menu's choice, so markers on are as they should be. `unfreeze`: Trace
+  /// `ownMarkers`: those markers are the Peaks menu's choice, so markers on are as they should be. Both are asked once
+  /// the set-up is read, so a choice made while it read counts (its commands came meanwhile: read again, they show in
+  /// it, and its Trace 3 is left on). `unfreeze`: Trace
   /// 1 unfrozen even when it looks live (a frozen trace can't be read). `mayRead` false: from what's known alone,
   /// nothing read and the waterfall not pressed (a program's session at work, whose sweeps a read would cut). While the
   /// analyzer waits on its screen (a keypad, its Version screen), put off with nothing sent (`Outcome.putOff`), unless
   /// `putOffWhileScreenWaits` is false: the person's Reset or Set Up, whose commands wait for the screen to close as
   /// they did (the session holds them, 30 s at most). `why`: what asked for it, in the log.
   public func setUp(
-    _ items: Set<AnalyzerSetup.Item>, ownMarkers: Bool = false, keeping kept: Int? = nil, fresh: Bool = false,
-    unfreeze: Bool = false, mayRead: Bool = true, putOffWhileScreenWaits: Bool = true, for why: String = "asked"
+    _ items: Set<AnalyzerSetup.Item>, ownMarkers chosen: @autoclosure () -> Bool = false,
+    keeping keptNow: @autoclosure () -> Int? = nil, fresh: Bool = false, unfreeze: Bool = false, mayRead: Bool = true,
+    putOffWhileScreenWaits: Bool = true, for why: String = "asked"
   ) -> Outcome {
     working.lock()
     defer { working.unlock() }
@@ -406,6 +409,8 @@ public final class SetupKeeper: @unchecked Sendable {
       return Outcome(failure: "The tinySA didn't answer.")
     }
     state = withSessionSpan(state)
+    let ownMarkers = chosen()
+    let kept = keptNow()
     // From what's known alone, nothing that redraws all of the screen or sets its span: not the waterfall's presses,
     // the spectrum analyzer's defaults, nor a span in place of zero span.
     let allowed = mayRead ? items : items.subtracting([.waterfall, .analyzer, .span, .multiBand])
@@ -565,8 +570,16 @@ public final class SetupKeeper: @unchecked Sendable {
   /// Commands sent with the live screen paused for a moment, waited for; taken back if they haven't started within
   /// 30 s (they never go later, unasked).
   private func send(_ commands: [String]) -> Result<[String], AnalyzerError> {
-    session.send(commands, timeout: 30)
+    #if DEBUG
+      if let standIn { return standIn(commands) }
+    #endif
+    return session.send(commands, timeout: 30)
   }
+
+  #if DEBUG
+    /// Answers the commands in place of the analyzer (the tests): each batch sent, read or set-up.
+    var standIn: (([String]) -> Result<[String], AnalyzerError>)?
+  #endif
 
   /// The `nth` picture drawn at `since` or later: the live screen's, waited for up to `wait` seconds; else one
   /// captured now (the command line alone, no live screen; a paused analyzer), else the latest.

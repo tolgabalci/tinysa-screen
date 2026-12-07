@@ -387,4 +387,39 @@ final class AnalyzerSetupTests: XCTestCase {
       XCTAssertFalse(AnalyzerSetup.mayChange(line), line)
     }
   }
+
+  /// Peaks › tinySA Markers chosen while a program's set-up reads the analyzer (a screenshot without --no-reset, on a
+  /// tinySA Ultra+ on v1.4-333): the choice's commands came during the read, so it read again, and found Trace 3 held
+  /// and the markers on. The choice was taken from before the read, so the set-up turned Trace 3 off, and the markers
+  /// on it went with it. Asked once the read is done, the choice keeps them; asked before, it wouldn't have.
+  func testTinySAMarkersChosenDuringAProgramsSetUpReadKeepTheirTrace() {
+    let session = Session()
+    // Not a tinySA Ultra's screen: no panel to read, and the read waits for no picture.
+    session.recorder.add(Snapshot(width: 8, height: 8, pixels: Array(repeating: 0xFF00_0000, count: 64)), at: Date())
+    let keeper = SetupKeeper(session: session)
+    let chosen = LockedValue(false)
+    let sent = LockedValue<[[String]]>([])
+    keeper.standIn = { commands in
+      sent.value.append(commands)
+      guard commands == AnalyzerSetup.read else { return .failure(.failed("not answered in this test")) }
+      chosen.value = true  // chosen as it reads: Trace 3 held, markers 1 to 3 on
+      return .success(
+        self.replies(
+          trace: "1: dBm 10.0 10.0\n2: dBm 10.0 10.0\n3: dBm 10.0 10.0", modes: ["OFF", "MAXD", "MAXH", "OFF"],
+          marker: "1 120 903000000 -4.10e+01\n2 300 915000000 -3.20e+01\n3 400 922000000 -5.50e+01"))
+    }
+    let items: Set<AnalyzerSetup.Item> = [.trace3, .markers]
+    let asked = keeper.setUp(
+      items, ownMarkers: chosen.value, keeping: chosen.value ? AnalyzerMarkers.holdTrace : nil, fresh: true,
+      for: "a program's screenshot")
+    XCTAssertEqual(asked, SetupKeeper.Outcome(), "nothing to put right")
+    XCTAssertEqual(sent.value, [AnalyzerSetup.read], "only the read sent")
+
+    // The same choice taken before the read: Trace 3 and the markers turned off.
+    sent.value = []
+    let before = (own: false, kept: Int?.none)
+    _ = keeper.setUp(items, ownMarkers: before.own, keeping: before.kept, fresh: true, for: "a program's screenshot")
+    XCTAssertEqual(sent.value.first, AnalyzerSetup.read)
+    XCTAssertTrue(sent.value.dropFirst().joined().contains("trace 3 view off"), "\(sent.value)")
+  }
 }

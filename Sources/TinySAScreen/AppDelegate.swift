@@ -170,6 +170,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return self?.peakHold.state?.scale.map { SweepRange(start: $0.start, stop: $0.stop) }
     }
     bands.locked = { [weak self] in self?.programLock }  // a program holding the analyzer: Set and bands locked
+    // A span set: the analyzer's markers drawn on it are waited for a moment before none count as gone.
+    bands.spanSet = { [weak self] in self?.markersSettled() }
     let viewMenu = NSApp.mainMenu?.items.first { $0.submenu?.title == "View" }?.submenu
     let tracesMenu = viewMenu?.items.first { $0.title == "Traces" }?.submenu
     setupKeeper = SetupKeeper(session: session)
@@ -386,6 +388,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         } else {
           self.markersSeen.startOver()
         }
+        // The analyzer's markers chosen, and none on its graph: deleted there, and the Peaks menu goes back.
+        self.ownMarkersGone(markers, cover: cover, ultra: ultra)
       }
     }
     LabelCache.enabled = true  // labels read before, by an earlier run or a command, known at once
@@ -1861,6 +1865,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     // A choice made (not one cancelled) isn't brought back with Trace 1.
     if sender.tag == Self.ownMarkers {
+      // What Peaks goes back to once the markers are gone (deleted at the tinySA): the window's peaks, also when they
+      // were off only for Trace 1, or None. Not this same choice again.
+      if !Preferences.analyzerMarkers {
+        Preferences.peaksBeforeMarkers = Preferences.peakHold || peaksOffForTraceOne != nil
+      }
       peaksOffForTraceOne = nil
       showOwnMarkers()
       return
@@ -1901,6 +1910,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     markersRequest += 1
     let request = markersRequest
     markersSeen.startOver()
+    markersGone.startOver()
     markersOffUntil = nil  // an "off" asked before is superseded
     markersOffPending = false
     markersOffTries = 0
@@ -1914,13 +1924,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return turnOnOwnMarkers(holding: false, request: request, peaksBefore: peaksBefore, quietly: true)
     }
     // Trace 3 holds the markers' peaks unless it's on at the analyzer already (someone's own), or held for them before.
-    session.send(["trace"]) { [weak self] listed in
-      DispatchQueue.main.async {
-        guard let self, self.markersRequest == request, Preferences.analyzerMarkers else { return }
-        let reply = (try? listed.get())?.joined(separator: "\n") ?? ""
-        let holding = Preferences.markersHoldTrace || !AnalyzerMarkers.traceOn(AnalyzerMarkers.holdTrace, in: reply)
-        self.turnOnOwnMarkers(holding: holding, request: request, peaksBefore: peaksBefore)
-      }
+    sendForMarkers(["trace"]) { [weak self] listed in
+      guard let self, self.markersRequest == request, Preferences.analyzerMarkers else { return }
+      let reply = (try? listed.get())?.joined(separator: "\n") ?? ""
+      let holding = Preferences.markersHoldTrace || !AnalyzerMarkers.traceOn(AnalyzerMarkers.holdTrace, in: reply)
+      self.turnOnOwnMarkers(holding: holding, request: request, peaksBefore: peaksBefore)
     }
   }
 
@@ -1933,31 +1941,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     markersSent = (count, holding)
     if holding { Preferences.markersHoldTrace = true }
     let commands = AnalyzerMarkers.on(count, holding: holding)
-    session.send(commands) { [weak self] result in
-      DispatchQueue.main.async {
-        guard let self else { return }
-        guard case let .failure(error) = result else {
-          self.setupKeeper.followed(commands, ours: true)  // trace 3 on, held
-          guard self.markersRequest == request, Preferences.analyzerMarkers else { return }
-          Preferences.markersHoldTrace = holding
-          self.scheduleMarkersStartOver()
-          self.updatePeakHold()  // Clear Peaks for the held trace
-          if !holding, !quietly {
-            self.view.flash(
-              "Trace 3 is already in use on the tinySA, so the markers follow the live trace and don't hold peaks.")
-          } else if count > AnalyzerMarkers.count {
-            self.view.flash("The tinySA has \(AnalyzerMarkers.count) markers, so only its 8 highest peaks are marked.")
-          }
-          return
-        }
-        self.view.flash("Couldn't turn on the tinySA's markers. \(error)")
-        // Not on: the menu mustn't say they are, with nothing showing. The app's peaks as they were, unless another
-        // choice came meanwhile (even this same one again).
+    sendForMarkers(commands) { [weak self] result in
+      guard let self else { return }
+      guard case let .failure(error) = result else {
+        self.setupKeeper.followed(commands, ours: true)  // trace 3 on, held
         guard self.markersRequest == request, Preferences.analyzerMarkers else { return }
-        Preferences.analyzerMarkers = false
-        Preferences.peakHold = peaksBefore
-        FeedMarkers.want(false)
+        Preferences.markersHoldTrace = holding
+        self.scheduleMarkersStartOver()
+        self.updatePeakHold()  // Clear Peaks for the held trace
+        if !holding, !quietly {
+          self.view.flash(
+            "Trace 3 is already in use on the tinySA, so the markers follow the live trace and don't hold peaks.")
+        } else if count > AnalyzerMarkers.count {
+          self.view.flash("The tinySA has \(AnalyzerMarkers.count) markers, so only its 8 highest peaks are marked.")
+        }
+        return
       }
+      self.view.flash("Couldn't turn on the tinySA's markers. \(error)")
+      // Not on: the menu mustn't say they are, with nothing showing. The app's peaks as they were, unless another
+      // choice came meanwhile (even this same one again).
+      guard self.markersRequest == request, Preferences.analyzerMarkers else { return }
+      Preferences.analyzerMarkers = false
+      Preferences.peakHold = peaksBefore
+      FeedMarkers.want(false)
     }
   }
 
@@ -1982,7 +1988,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       if sent.count != count, programLock == nil, status.settable {
         markersSent = (count, sent.holding)
         // Another count: the markers again, the held trace kept with what it holds.
-        session.send(AnalyzerMarkers.on(count, holding: sent.holding, startingOver: false)) { _ in }
+        sendForMarkers(AnalyzerMarkers.on(count, holding: sent.holding, startingOver: false))
         if count > AnalyzerMarkers.count {
           view.flash("The tinySA has \(AnalyzerMarkers.count) markers, so only its 8 highest peaks are marked.")
         }
@@ -2023,7 +2029,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     guard Preferences.analyzerMarkers, Preferences.markersHoldTrace, programLock == nil, status.settable,
       status.feederMarkers == nil, status.feeder == nil
     else { return }
-    session.send(AnalyzerMarkers.startOver) { _ in }
+    sendForMarkers(AnalyzerMarkers.startOver)
   }
 
   /// The analyzer's markers off: the app's peaks, or none, in their place. A moment's grace, as its next pictures may
@@ -2032,6 +2038,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func hideOwnMarkers() {
     markersRequest += 1
     markersSeen.startOver()
+    markersGone.startOver()
     markersOffPending = false
     markersOffTries = 0
     markersOffRetry = .distantPast
@@ -2139,6 +2146,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var markersGoneBy = Date.distantPast
   /// Pictures in a row with the analyzer's markers on its graph.
   private var markersSeen = MarkersSeen()
+  /// Pictures in a row with none of the analyzer's markers while they're chosen, and the question to the analyzer.
+  private var markersGone = MarkersGone()
+  /// The app's own commands for the markers on their way (`sendForMarkers`), and until when the next sweep may still
+  /// draw them as they left them.
+  private var markerCommandsOut = 0
+  private var markersBackBy = Date.distantPast
   /// The check at launch is under way, from the analyzer found to its question answered (or none to ask): markers on
   /// the screen aren't counted meanwhile, so Peak hold stays chosen while the question is open.
   private var launchCheckOpen = false
@@ -2227,12 +2240,117 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
   }
 
-  /// The person's own markers on at the analyzer: the Peaks menu switches to them, the window's peaks off.
+  /// The person's own markers on at the analyzer: the Peaks menu switches to them, the window's peaks off, to come back
+  /// once the markers are gone (`ownMarkersGone`).
   private func switchToOwnMarkers() {
+    Preferences.peaksBeforeMarkers = Preferences.peakHold
+    markersGone.startOver()
     Preferences.peakHold = false
     Preferences.analyzerMarkers = true
     FeedMarkers.want(true)
     view.flash("The tinySA's markers are on, so Peak hold is off. To turn it back on, use the Peaks menu.")
+  }
+
+  /// The pictures in a row with none of the analyzer's markers while they're chosen (`MarkersGone`). Only over USB on a
+  /// tinySA Ultra's screen, the app in charge (no program holding the analyzer or at work in a session, no feeder, no
+  /// set-up or check at launch under way, no span being set), the graph shown whole (no menu or keypad over it, not
+  /// zero span or the signal generator as last read), and not while the app's own marker commands are on their way or
+  /// were sent a moment ago (`sendForMarkers`), nor while markers go off. After two, the analyzer is asked.
+  private func ownMarkersGone(_ shown: Bool, cover: ScreenState, ultra: Bool) {
+    let now = Date()
+    guard Preferences.analyzerMarkers else {
+      _ = markersGone.count(MarkersGone.Picture(shown: shown, markersChosen: false), now: now)
+      return
+    }
+    let known = setupKeeper.state
+    let inCharge =
+      ultra && status.instrument != .nanoVNA && status.feeder == nil && status.feederMarkers == nil && status.tunable
+      && status.note == nil && programLock == nil && (automation?.sessions.all.isEmpty ?? true) && !settingUp
+      && !launchCheckOpen && !launchCheckHeldForQuit && !bands.settingSpan
+    let settling =
+      markerCommandsOut > 0 || now < markersBackBy || now < markersGoneBy || markersOffPending
+      || markersOffUntil.map({ now < $0 }) == true || markersIgnoredUntil.map({ now < $0 }) == true
+    let verdict = markersGone.count(
+      MarkersGone.Picture(
+        shown: shown, graphWhole: cover == .graph && known.zeroSpan != true && known.output != true,
+        markersChosen: Preferences.analyzerMarkers, inCharge: inCharge, settling: settling),
+      now: now)
+    guard verdict == .ask, let ask = markersGone.asking else { return }
+    // Which markers are on, from the analyzer itself (`marker` cuts no sweep): a marker the picture can't tell (at the
+    // graph's edge, say) keeps the menu as it is. With the app's markers holding their peaks on its Trace 3, whether
+    // that trace is on too (`trace`).
+    let request = markersRequest
+    let holding = Preferences.markersHoldTrace
+    let commands = holding ? ["marker", "trace"] : ["marker"]
+    session.send(commands) { [weak self] result in
+      DispatchQueue.main.async {
+        guard let self, self.markersGone.wants(ask) else { return }
+        guard self.markersRequest == request, Preferences.analyzerMarkers, self.programLock == nil else {
+          return self.markersGone.startOver()
+        }
+        let replies = (try? result.get()) ?? []
+        let answer =
+          replies.count == commands.count
+          ? MarkersGone.answer(marker: replies[0], trace: holding ? replies[1] : nil) : .unknown
+        Self.log.notice(
+          "the tinySA's markers chosen, none on the graph for two pictures: the tinySA says \(String(describing: answer), privacy: .public)\(answer == .noneOn || answer == .hidden ? ", Peaks goes back" : "", privacy: .public)"
+        )
+        switch answer {
+        case .noneOn: self.switchBackFromOwnMarkers(hidden: false)
+        case .hidden: self.switchBackFromOwnMarkers(hidden: true)
+        case .stillOn, .unknown: self.markersGone.stays(ask, now: Date())
+        }
+      }
+    }
+  }
+
+  /// The analyzer's markers chosen in the Peaks menu are gone from it (deleted at the tinySA, or on its Trace 3 turned
+  /// off: `hidden`): Peaks goes back to what it was before them (`peaksBeforeMarkers`), as choosing that does, and the
+  /// window says so. Their held trace is put back off, and every marker left off and not tracking. The window's peaks
+  /// wait for Trace 1 when it isn't live, as they do when chosen.
+  private func switchBackFromOwnMarkers(hidden: Bool) {
+    let peaksBack = Preferences.peaksBeforeMarkers
+    peaksOffForTraceOne = nil
+    hideOwnMarkers()
+    guard peaksBack else {
+      Preferences.peakHold = false
+      return view.flash(MarkersGone.note(hidden: hidden, peaksBack: false), for: 6)
+    }
+    let display = Preferences.peakDisplay
+    if let problem = traces.traceOneProblem {
+      peaksOffForTraceOne = display  // back once Trace 1 is live (`followTraceOne`)
+      let what = hidden ? "The tinySA's markers don't show with Trace 3 off" : "The tinySA's markers are off"
+      advise(.traceOne, "\(what), and Trace 1 is \(problem), so Peak hold is off.", fix: "Make Trace 1 Live") {
+        [weak self] in
+        self?.makeTraceOneLive { self?.showPeaks(display) }
+      }
+      return
+    }
+    showPeaks(display)
+    view.flash(MarkersGone.note(hidden: hidden, peaksBack: true), for: 6)
+  }
+
+  /// Commands for the analyzer's markers while they're chosen (turned on, placed again, their held trace started over):
+  /// while they're on their way, and a moment after (`MarkersGone.settle`: the next sweep draws the markers as they
+  /// left them), pictures with none don't count as the markers gone. `done` gets the replies, on the main thread.
+  private func sendForMarkers(
+    _ commands: [String], done: @escaping (Result<[String], AnalyzerError>) -> Void = { _ in }
+  ) {
+    markerCommandsOut += 1
+    session.send(commands) { [weak self] result in
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.markerCommandsOut -= 1
+        self.markersSettled()
+        done(result)
+      }
+    }
+  }
+
+  /// The analyzer's markers may be drawn again a moment from now (the app's commands done, a span set): pictures with
+  /// none don't count as the markers gone until then.
+  private func markersSettled() {
+    markersBackBy = max(markersBackBy, Date().addingTimeInterval(MarkersGone.settle))
   }
 
   @objc func togglePeakHold(_ sender: Any?) {
@@ -2681,9 +2799,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func placeOwnMarkersAgain() {
     guard Preferences.analyzerMarkers, let sent = markersSent, programLock == nil, status.settable else { return }
     let commands = AnalyzerMarkers.on(sent.count, holding: sent.holding, startingOver: false)
-    session.send(commands) { [weak self] _ in
-      DispatchQueue.main.async { self?.setupKeeper.followed(commands, ours: true) }
-    }
+    sendForMarkers(commands) { [weak self] _ in self?.setupKeeper.followed(commands, ours: true) }
   }
 
   /// The analyzer found (the app opened with it there, or it was plugged in): Trace 1 made live (and unfrozen)

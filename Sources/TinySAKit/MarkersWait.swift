@@ -135,3 +135,160 @@ public struct MarkersSeen: Equatable, Sendable {
     return pictures >= 2 && graceOver ? .own : .counted
   }
 }
+
+/// The pictures in a row that show none of the analyzer's markers while they're what's chosen (Peaks › tinySA
+/// Markers): deleted at the analyzer (MARKER › MODIFY MARKERS › DELETE), say. After two, the analyzer is asked which
+/// are on (`marker`, which cuts no sweep), and with none, or with the app's own on its Trace 3 turned off (markers on a
+/// hidden trace aren't drawn), the Peaks menu goes back to what it was before them. The mirror of `MarkersSeen`, and
+/// as narrow as the pictures allow: only the graph shown whole (no menu or keypad over it, not zero span nor another
+/// mode), over USB, the app in charge of the analyzer, its own marker commands done a moment ago. Markers deleted one
+/// at a time show until the last one goes, and a picture with any starts the count over.
+public struct MarkersGone: Equatable, Sendable {
+  /// What a picture is judged with.
+  public struct Picture: Equatable, Sendable {
+    /// The picture shows the analyzer's markers on its graph (beside a menu too).
+    public var shown: Bool
+    /// The graph shown whole: no menu, keypad or other screen over it, a sweep of a span (not zero span) in the
+    /// spectrum analyzer (not another mode).
+    public var graphWhole: Bool
+    /// The analyzer's own markers are what's chosen (Peaks › tinySA Markers).
+    public var markersChosen: Bool
+    /// The app is in charge of the analyzer: a tinySA Ultra live over USB (no feeder, no NanoVNA), no program holding
+    /// it or at work in a session, no set-up, check at launch or span change under way.
+    public var inCharge: Bool
+    /// The app's own marker commands are on their way or were sent a moment ago (turned on, placed again, their held
+    /// trace started over), or markers are going off: the next sweep draws them as they are.
+    public var settling: Bool
+
+    public init(
+      shown: Bool, graphWhole: Bool = true, markersChosen: Bool = true, inCharge: Bool = true, settling: Bool = false
+    ) {
+      self.shown = shown
+      self.graphWhole = graphWhole
+      self.markersChosen = markersChosen
+      self.inCharge = inCharge
+      self.settling = settling
+    }
+  }
+
+  /// What a picture came to.
+  public enum Verdict: Equatable, Sendable {
+    /// Not counted (another screen, the app not in charge, markers settling), and the count starts over.
+    case passedOver
+    /// Counted: markers on it, or the first with none.
+    case counted
+    /// The second in a row with none: ask the analyzer (`asks` names the question).
+    case ask
+  }
+
+  /// What the analyzer's answer to `marker` (and `trace`, for the app's markers on its Trace 3) comes to.
+  public enum Answer: Equatable, Sendable {
+    /// No marker on: the Peaks menu goes back.
+    case noneOn
+    /// The app's markers are on, but its Trace 3, which they hold their peaks on, is off: none is drawn, so the menu
+    /// goes back all the same (showing the app's peaks beats showing nothing).
+    case hidden
+    /// Markers are on (drawn where the picture can't tell them, or on a trace of the person's turned off): the menu
+    /// stays, and the count waits.
+    case stillOn
+    /// No answer, or not the analyzer's: the menu stays, and the count waits.
+    case unknown
+  }
+
+  /// How long a moment after the app's own marker commands is: the next sweep draws the markers as they left them.
+  public static let settle: TimeInterval = 4
+  /// How long the count waits after an answer that leaves the menu as it is, unless a picture shows markers sooner:
+  /// the analyzer isn't asked over and over while its markers are on where no picture shows them.
+  public static let waitAfterAnswer: TimeInterval = 60
+
+  /// Pictures in a row with no markers on the graph shown whole.
+  public private(set) var pictures = 0
+  /// The latest question to the analyzer, by number, while its answer is awaited.
+  public private(set) var asking: Int?
+  /// Counts the questions: a late answer to one that a picture or a choice has made moot is passed over.
+  public private(set) var asks = 0
+  /// Until when nothing is counted, after an answer that left the menu as it is.
+  public private(set) var waitsUntil: Date?
+
+  public init() {}
+
+  /// A choice made, a switch made, markers seen: the count, and any question, start over.
+  public mutating func startOver() {
+    pictures = 0
+    asking = nil
+    waitsUntil = nil
+  }
+
+  public mutating func count(_ picture: Picture, now: Date) -> Verdict {
+    guard picture.markersChosen, picture.inCharge, !picture.settling else {
+      pictures = 0
+      asking = nil
+      return .passedOver
+    }
+    // Markers on it: none are gone. A wait after an answer ends here too: what the analyzer said is out of date.
+    if picture.shown {
+      startOver()
+      return .counted
+    }
+    // A menu or keypad may hide markers, and another screen has none to show: nothing told, and two more needed.
+    guard picture.graphWhole else {
+      pictures = 0
+      asking = nil
+      return .passedOver
+    }
+    if asking != nil { return .counted }  // asked already: its answer comes
+    if let until = waitsUntil, now < until { return .passedOver }
+    waitsUntil = nil
+    pictures += 1
+    guard pictures >= 2 else { return .counted }
+    pictures = 0
+    asks += 1
+    asking = asks
+    return .ask
+  }
+
+  /// Whether the answer to question `ask` is still wanted: nothing has made it moot since.
+  public func wants(_ ask: Int) -> Bool { asking == ask }
+
+  /// The analyzer's answer to question `ask` that leaves the menu as it is: the count waits a while, unless a picture
+  /// shows markers sooner.
+  public mutating func stays(_ ask: Int, now: Date) {
+    guard asking == ask else { return }
+    asking = nil
+    pictures = 0
+    waitsUntil = now.addingTimeInterval(Self.waitAfterAnswer)
+  }
+
+  /// The markers a `marker` reply lists as on ("1 449 22 5.60e+01", a line each: number, point, Hz, level), none for
+  /// an empty one; nil for a reply with any other line in it (a refusal, a usage: not the analyzer's list).
+  public static func listed(_ reply: String) -> [Int]? {
+    var on: [Int] = []
+    for line in reply.split(whereSeparator: \.isNewline) {
+      let words = line.split(whereSeparator: \.isWhitespace)
+      guard !words.isEmpty else { continue }
+      guard words.count >= 4, let n = Int(words[0]), (1...AnalyzerMarkers.count).contains(n) else { return nil }
+      on.append(n)
+    }
+    return on
+  }
+
+  /// What the replies to `marker`, and to `trace` when the app's markers hold their peaks on its Trace 3 (`trace`
+  /// nil otherwise), come to. A `trace` reply lists every trace on, Trace 1 always among them (tinySA Screen keeps it
+  /// live): one without it isn't taken for Trace 3 off.
+  public static func answer(marker: String, trace: String?) -> Answer {
+    guard let on = listed(marker) else { return .unknown }
+    guard !on.isEmpty else { return .noneOn }
+    guard let trace else { return .stillOn }
+    guard AnalyzerMarkers.traceOn(1, in: trace) else { return .unknown }
+    return AnalyzerMarkers.traceOn(AnalyzerMarkers.holdTrace, in: trace) ? .stillOn : .hidden
+  }
+
+  /// What the window says as the Peaks menu goes back: `hidden`, the markers' Trace 3 was off; `peaksBack`, the
+  /// window's peaks are what was chosen before (else None).
+  public static func note(hidden: Bool, peaksBack: Bool) -> String {
+    let what = hidden ? "The tinySA's markers don't show with Trace 3 off" : "The tinySA's markers are off"
+    return peaksBack
+      ? "\(what), so Peak hold is back on. To choose the markers again, use the Peaks menu."
+      : "\(what), so Peaks is back to None. To show peaks, use the Peaks menu."
+  }
+}

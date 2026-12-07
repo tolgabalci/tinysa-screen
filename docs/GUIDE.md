@@ -162,6 +162,10 @@ chooses how they show, and ⌥⌘P turns it on and off:
   nothing is held. Choosing any of the others turns the analyzer's markers off again, so the two never show at once, and
   the menu always says which is on. Turn markers on at the analyzer while Peak hold shows, and Peak hold pauses from
   the first picture with the markers, and the menu says the analyzer's are on. The Peaks menu brings Peak hold back.
+  Over USB, deleting every marker at the analyzer (MARKER › MODIFY MARKERS › DELETE) brings it back too: once two
+  pictures of the whole graph show none and the tinySA lists none on, Peaks goes back to what it was before tinySA
+  Markers, Peak hold or None, and the window says so. The same when trace 3 is turned off under the markers holding
+  their peaks on it, as markers on a hidden trace don't show.
   Choose another while a program borrows the analyzer, and the markers go off once tinySA Screen has it back. A
   program feeding the pictures is told the choice: its markers show only when you choose these, and are all off while
   Peak hold shows. A program that neither follows the choice nor lends the analyzer keeps its own markers. Once it has

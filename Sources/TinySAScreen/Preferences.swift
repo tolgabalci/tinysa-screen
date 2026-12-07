@@ -21,6 +21,7 @@ enum Preferences {
     static let bandList = "bandList"
     static let analyzerMarkers = "analyzerMarkers"
     static let markersHoldTrace = "markersHoldTrace"
+    static let peaksBeforeMarkers = "peaksBeforeMarkers"
     static let checkSetupAtLaunch = "checkSetupAtLaunch"
     static let lastAnalyzerName = "lastAnalyzerName"
     /// Settings › Recommended Setup › Ref level hold: seconds, 0 for off, `sameAsReplay` for Instant replay memory's.
@@ -101,6 +102,7 @@ enum Preferences {
       Key.inkSeconds: 3,
       Key.floatOnTop: false,
       Key.peakHold: true,
+      Key.peaksBeforeMarkers: true,
       Key.peakWindow: 60,  // the latest minute, as a monitor holds peaks; 0 keeps them until cleared
       Key.peakColor: PeakColor.cyan.rawValue,
       Key.peakCount: 5,
@@ -223,6 +225,14 @@ enum Preferences {
   static var analyzerMarkers: Bool {
     get { defaults.bool(forKey: Key.analyzerMarkers) }
     set { defaults.set(newValue, forKey: Key.analyzerMarkers) }
+  }
+
+  /// What the Peaks menu had before tinySA Markers, to go back to once the tinySA's markers are gone: the window's peaks
+  /// (shown the kept way, `peakDisplay`), or None. Kept across launches, as the choice is; the window's peaks when not
+  /// known (chosen before 1.7.0).
+  static var peaksBeforeMarkers: Bool {
+    get { defaults.bool(forKey: Key.peaksBeforeMarkers) }
+    set { defaults.set(newValue, forKey: Key.peaksBeforeMarkers) }
   }
 
   /// The analyzer's markers hold their peaks on its trace 3, which the app turned on for them (it was off), to be put

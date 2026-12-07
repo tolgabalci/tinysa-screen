@@ -23,7 +23,18 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   signal well over the floor. Settings › Peak hold sets both, **Minimum height** (6 dB) and **Relative height** (33%),
   for the window, GIFs, `peaks`, `trace --peaks` and MCP ([Peak hold](docs/GUIDE.md#peak-hold)).
 
+- Deleting the tinySA's markers at the tinySA (MARKER › MODIFY MARKERS › DELETE) brings Peaks back to what it was
+  before tinySA Markers, Peak hold or None, and the window says so. Markers turned on at the tinySA switch Peaks to
+  tinySA Markers and turn Peak hold off, and nothing switched it back, so once they were deleted neither showed, even
+  after a relaunch. Over USB, it takes two pictures of the whole graph with no marker on it, and the tinySA's own list
+  with none on (`marker`), so a marker the picture can't tell keeps Peaks as it is. tinySA Markers chosen in the Peaks
+  menu go back the same way, also when trace 3, which holds their peaks, is turned off, as their markers don't show
+  then ([Peak hold](docs/GUIDE.md#peak-hold)).
+
 ### For programs and scripts
+
+- A program's set-up no longer turns off trace 3, and the markers holding their peaks on it, when Peaks › tinySA
+  Markers is chosen while the set-up reads the tinySA. It goes by the Peaks menu as it is once the read is done.
 
 - `record --clean-start` and `record-start --clean-start` start a recording with nothing from before
   ([#13](https://github.com/tolgabalci/tinysa-screen/issues/13)). It waits for a quiet spell on the live trace (2 s
