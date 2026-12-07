@@ -19,8 +19,21 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ### For programs and scripts
 
+- `record --clean-start` and `record-start --clean-start` start a recording with nothing from before
+  ([#13](https://github.com/tolgabalci/tinysa-screen/issues/13)). It waits for a quiet spell on the live trace (2 s
+  with nothing 15 dB above the noise floor, up to 60 s: `--quiet-for`, `--quiet-below`, `--quiet-wait`), clears the
+  tinySA's held traces, Trace 2's Max Decay among them, and begins with the fresh sweep after, holding its peaks from
+  there. The tinySA has no clear for one trace, so Traces 3 and 4 start over too. The reply's `tracesCleared`, `quiet`
+  and `quietWaited` say what it did. Requests take `cleanStart`, `quietFor`, `quietBelow` and `quietWait`
+  ([Starting clean](docs/COMMAND-LINE.md#starting-clean)).
 - The Python helpers' `StandIn` takes `text VALUE` as the firmware does: it sets an open keypad's value and closes it
-  (`typed` lists the values), and with no keypad open the next keypad opened closes at once.
+  (`typed` lists the values), and with no keypad open the next keypad opened closes at once. It answers a clean start
+  as the app does (`clean_starts` lists them).
+
+### For AI agents
+
+- `record` and `record_start` take `clean_start`, with `quiet_for`, `quiet_below_dbm` and `quiet_wait`, so a GIF starts
+  without the green trace's peaks from before ([For AI agents](docs/MCP.md)).
 
 ### Documentation
 
@@ -36,6 +49,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   `scripts/live-check.py` has a thirteenth edge case, values typed and keys clicked on the keypad the window's way
   (`TINYSA_SCREEN_TYPE_ON_KEYPAD`), also with the session held up after each release
   (`TINYSA_SCREEN_LATE_RELEASE`). The showcase types keys on a keypad's picture (`TINYSA_SCREEN_SHOWCASE_TYPING`).
+- The stand-in analyzer draws Trace 2 in Max Decay over its made-up band (`--trace`), held as the firmware holds it,
+  and starts every trace's hold over after a `calc`, as the firmware does. `--bursts-while FILE` makes the busy band
+  quiet whenever the file isn't there. `scripts/live-check.py`'s fourteenth edge case records clean starts on it and
+  looks at each GIF's first frame.
 
 ## 1.6.5 (2026-12-06)
 

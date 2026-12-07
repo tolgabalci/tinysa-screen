@@ -45,6 +45,14 @@ enum Help {
       "--peak-hold S       hold each level for S seconds so peaks fade (0: until cleared, as GIFs hold without it)\n"
       + "                    Without it, peaks --follow and trace --peaks hold for Settings › Peak hold time",
     "--no-reset": "--no-reset          leave the tinySA's settings as they are, though Trace 1 is still made live for peaks\n                    Without it, settings that differ from Settings › Recommended Setup are changed first",
+    "--clean-start": "--clean-start       clear the tinySA's held traces first, such as Trace 2 in Max Decay, and hold no peaks\n"
+      + "                    from before. The tinySA clears every held trace at once, Traces 3 and 4 too\n"
+      + "                    It waits first for \(Int(QuietSpell.seconds)) s with no signal on the tinySA, up to "
+      + "\(Int(QuietSpell.longest)) s, then starts anyway",
+    "--quiet-for": "--quiet-for S       with --clean-start, the quiet spell to wait for, in seconds (0 not to wait)\n"
+      + "                    A signal is a point \(Int(QuietSpell.margin)) dB or more above the sweep's noise floor",
+    "--quiet-below": "--quiet-below L     with --clean-start, a signal is a point at or above L dBm instead",
+    "--quiet-wait": "--quiet-wait S      with --clean-start, how long to wait for the quiet spell before starting anyway",
     "--caption": "--caption TEXT      a caption under the screen with this text",
     "--caption-purpose": "--caption-purpose   a caption showing the session's purpose as it changes",
     "--no-strip": "--no-strip          nothing under the screen. To turn off one part: --no-date, --no-time, --no-elapsed\n                    (0:10 / 2:30), --no-progress (the bar), --no-speed-label (20×)",
@@ -73,6 +81,8 @@ enum Help {
     "--session-close-after": "--close-after       close the window when the session ends, if the session opened it",
   ]
 
+  static let clean = ["--clean-start", "--quiet-for", "--quiet-below", "--quiet-wait"]
+
   static let gif = [
     "--scale", "--speed", "--fps", "--min-playing", "--no-peaks", "--peak-hold", "--caption", "--caption-purpose",
     "--no-strip",
@@ -88,20 +98,25 @@ enum Help {
         + "the app still saves the GIF. With the window closed, a second Control-C saves at once without waiting for "
         + "the screen's labels, and a third quits. Peaks are held over the GIF as in the window, and the reply lists "
         + "each one. With its own span (--start, --stop), it needs --seconds, and it sets the analyzer's span back "
-        + "afterwards, even after a Control-C.",
-      options: ["--seconds", "--until-stopped", "--output", "--start", "--keep-span"] + gif
+        + "afterwards, even after a Control-C. With --clean-start, it waits for a quiet spell on the tinySA, clears its "
+        + "held traces, and begins with the fresh sweep after that, with no peaks from before.",
+      options: ["--seconds", "--until-stopped", "--output", "--start", "--keep-span"] + clean + gif
         + ["--no-reset", "--name", "--wait", "--show", "--dry-run", "--json"],
       examples: [
         "tinysa-screen record -s 30 -o ~/Desktop/band.gif",
+        "tinysa-screen record -s 30 --clean-start -o run.gif",
         "tinysa-screen record --until-stopped -o test.gif --speed 20",
         "tinysa-screen record -s 20 --start 2.4G --stop 2.4835G -o wifi.gif",
       ]),
     Command(
       name: "record-start", synopsis: "record-start [--output FILE.gif] [--id ID] [options]",
       summary: "start recording until record-stop",
-      about: "Starts a recording that runs until record-stop with its id, through the open app or in a session.",
-      options: ["--output", "--id"] + gif + ["--no-reset", "--name", "--show", "--dry-run", "--json"],
-      examples: ["tinysa-screen record-start -o run.gif --id run1 --show"]),
+      about:
+        "Starts a recording that runs until record-stop with its id, through the open app or in a session. With "
+        + "--clean-start, it waits for a quiet spell on the tinySA, clears its held traces, and begins with the fresh "
+        + "sweep after that.",
+      options: ["--output", "--id"] + clean + gif + ["--no-reset", "--name", "--show", "--dry-run", "--json"],
+      examples: ["tinysa-screen record-start -o run.gif --id run1 --show", "tinysa-screen record-start --clean-start --id run2"]),
     Command(
       name: "record-stop", synopsis: "record-stop --id ID [--json]",
       summary: "stop a recording and save its GIF",
@@ -361,8 +376,9 @@ enum Help {
 
     A failure has "ok": false, a "code" (usage, unavailable, busy, held, keypad, refused, timeout, unanswered,
     unsupported, cancelled, failed), "retry": true when asking again later can work, and "field" when the request
-    was wrong. Requests with a ref that don't use the console (record without a span, record-stop, capture, peaks,
-    status, version) run alongside it, as does a screenshot's wait for the screen's labels once its picture is taken.
+    was wrong. Requests with a ref that don't use the console (record without a span or a clean start, record-stop,
+    capture, peaks, status, version) run alongside it, as does a screenshot's wait for the screen's labels once its
+    picture is taken.
     {"command":"end"}, or the end of the input, ends the session. session.closed says how ("ended", "app-quit"…),
     with the files it saved and the end commands it sent.
 

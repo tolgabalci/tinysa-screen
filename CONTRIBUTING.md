@@ -66,7 +66,7 @@ stream the session was, and how much the drawings stretched: the stand-in sends 
 With `--usb-buffer N` the stand-in keeps up to N bytes for a session that doesn't read, drawing on meanwhile, as the
 Mac's USB driver does, and `--session-stalls 0.15,0.25,0.35` stops the session's process now and then (SIGSTOP), as a
 Mac that doesn't run its reading thread: each GIF's `unread` is then checked against the stand-in's own count of the
-sweeps no read returned. At its end come thirteen edge cases, each on a stand-in of its own and each GIF's `unread`
+sweeps no read returned. At its end come fourteen edge cases, each on a stand-in of its own and each GIF's `unread`
 checked against the stand-in's count: the measuring halved mid-run (`--measure-change`); the reading held up 0.3 s just
 after a parse mid-drawing inside a job (`TINYSA_SCREEN_HOLD_UP`, debug builds); a reply lost and one that isn't numbers
 with a recording ending meanwhile (`--lose-replies`, `--junk-replies`); a keypad over the graph as the live screen
@@ -87,9 +87,11 @@ live screen and takes `text` as the firmware does (`--number-keypad`): never sen
 then a program's own `text`, then Escape on the keypad, and once for a keypad a form opened, which goes back to its form
 (`--keypad-in-form`). Then values finished with a click on a unit key, keys clicked and typed in one value, the tinySA's
 own ×1 and erase key, and a key touched on the stand-in's own screen under a value typed (`--device-key`), and a value
-typed after clicks with the session held up after each release (`TINYSA_SCREEN_LATE_RELEASE`). Each GIF's
-unread sweeps are also matched one by one, by when each ended, against the session's own notice in the Mac's log.
-`--only-review-cases` runs them alone, `--review-case N` one of them, `--no-review-cases` leaves them out.
+typed after clicks with the session held up after each release (`TINYSA_SCREEN_LATE_RELEASE`). The fourteenth records
+clean starts on a made-up band whose bursts the stand-in's Trace 2 holds in Max Decay (`--trace busy --bursts-while`),
+and looks at each GIF's first frame. Each GIF's unread sweeps are also matched one by one, by when each ended, against
+the session's own notice in the Mac's log. `--only-review-cases` runs them alone, `--review-case N` one of them,
+`--no-review-cases` leaves them out.
 
 `scripts/mcp-check.py` checks the MCP server the same way, through a debug build's own session behind the control
 socket (`debug-host`). `scripts/standin-feeder.py` stands in for a program that feeds the window its pictures. A few

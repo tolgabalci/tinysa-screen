@@ -608,7 +608,8 @@ class Session:
 
     def record(self, output: str, seconds: float, **options) -> dict:
         """A GIF of the next `seconds` (speed=, fps=, min_playing=, peaks=, caption='purpose', start=/stop= for a
-        span of its own...): its file, frames, playing time and every peak it held."""
+        span of its own, clean_start=True to wait for a quiet spell and clear the tinySA's held traces first...): its
+        file, frames, playing time and every peak it held."""
         return self.request('record', output=os.path.abspath(output), seconds=seconds, **options)
 
     def record_start(self, output: str, id: str | None = None, **options) -> str:
@@ -769,7 +770,9 @@ class StandIn:
       analyzer.gone / analyzer.back are sent);
     - `peaks = [{'frequency': 915_000_000, 'level': -40.0}, ...]`: the peaks recordings and `peaks` give;
     - `data(trace)` makes a sweep's levels (noise near -80 dBm, a peak at `peak_point`);
-    - `sent`: the console commands it was sent, in order.
+    - `sent`: the console commands it was sent, in order;
+    - `clean_starts`: the recordings asked to start clean (clean_start=True), each its request; their replies say Trace
+      2 was cleared after a quiet spell (none waited for with quiet_for=0), or with a keypad open why it wasn't.
 
     Its parts named with an underscore are its own and change between versions: a test shouldn't override or call
     them."""
@@ -828,6 +831,7 @@ class StandIn:
         self.peaks: list | None = None
         self.replies: dict[str, dict] = {}
         self.sent: list[str] = []
+        self.clean_starts: list[dict] = []
         self.on_end: list[str] = []
         self.recordings: dict[str, dict] = {}
         self._out: queue.Queue = queue.Queue()
@@ -941,17 +945,19 @@ class StandIn:
             self._reply(request, reply)
         elif command == 'record-start':
             recording = request.get('id') or f'r{len(self.recordings) + 1}'
+            clean = self._clean_start(request)
             self.recordings[recording] = {'file': request.get('output'), 't0': now, 'marks': []}
-            self._reply(request, {'ok': True, 'id': recording, 'file': request.get('output'), 't0': now})
+            self._reply(request, {'ok': True, 'id': recording, 'file': request.get('output'), 't0': now, **clean})
         elif command == 'record-stop':
             if request.get('id') not in self.recordings:
                 self._reply(request, {'ok': False, 'code': 'usage', 'error': f'No recording with the id {request.get("id")} is running.'})
                 return
             self._reply(request, self._stop(request['id']))
         elif command == 'record':
+            clean = self._clean_start(request)
             time.sleep(min(float(request.get('seconds') or 0), 30))
             self.recordings['_record'] = {'file': request.get('output'), 't0': now}
-            self._reply(request, self._stop('_record'))
+            self._reply(request, {**self._stop('_record'), **clean})
         elif command == 'screenshot':
             with open(request['output'], 'wb') as fh:
                 fh.write(_png(1, 1, 0, b'\x00\x00'))
@@ -1048,6 +1054,18 @@ class StandIn:
         if words[0] in self.KNOWN:
             return ''  # a setting taken, or a command done: the firmware answers with just its prompt
         return f'{words[0]}?'
+
+    def _clean_start(self, request: dict) -> dict:
+        """What a recording that starts clean adds to its reply, as tinySA Screen's: Trace 2 cleared after a quiet spell
+        (taken as quiet at once), or why it wasn't."""
+        if not request.get('cleanStart'):
+            return {}
+        self.clean_starts.append(dict(request))
+        if self.keypad:
+            return {'notes': ["Didn't clear the tinySA's traces. A keypad or another screen covers the tinySA's graph. "
+                              'Close it, then try again.']}
+        spell = request.get('quietFor', 2)
+        return {'tracesCleared': [2], **({'quiet': True, 'quietWaited': float(spell)} if spell > 0 else {})}
 
     def _stop(self, recording: str) -> dict:
         made = self.recordings.pop(recording)

@@ -403,7 +403,7 @@ def main() -> None:
     parser.add_argument('--byte-log', help='the first session logs every byte to this file (TINYSA_SCREEN_BYTE_LOG)')
     parser.add_argument('--no-review-cases', action='store_true', help='leave out the edge cases')
     parser.add_argument('--only-review-cases', action='store_true', help='the edge cases alone')
-    parser.add_argument('--review-case', type=int, choices=range(1, 14), help='of the thirteen, this one alone')
+    parser.add_argument('--review-case', type=int, choices=range(1, 15), help='of the fourteen, this one alone')
     args = parser.parse_args()
     global binary
     if args.binary:
@@ -847,7 +847,11 @@ def review_cases(args, folder: str) -> None:
        clicks that do nothing, the tinySA's own ×1 and erase key, Return pressed right after M, and a key touched on
        the tinySA's own screen under a value typed: each sets what it should, once, with the touches it should. And a
        value typed after clicks, the reading thread held up after each release (TINYSA_SCREEN_LATE_RELEASE, debug
-       builds): nothing typed into the keypad M closed."""
+       builds): nothing typed into the keypad M closed.
+    14. Recordings that start clean on a band whose bursts Trace 2 holds in Max Decay long after they're over: each
+       waits for a quiet spell on the live trace, clears the held traces with Trace 2's own `calc` once, and its first
+       frame shows nothing held from before, as one begun without it does. Asked during the bursts, it waits them out;
+       with a short wait and signals all along, it starts anyway and says so; Trace 2 in Max Hold stays in Max Hold."""
     rate = str(args.rate)
     holds_up = b'TINYSA_SCREEN_HOLD_UP' in open(binary, 'rb').read()
     # A session takes what `open_session` set in this process's environment: none of the phases' before these.
@@ -893,6 +897,8 @@ def review_cases(args, folder: str) -> None:
             case_13_late(args, folder, rate)
         else:
             say('case 13, a value typed after a release held up: skipped, no TINYSA_SCREEN_LATE_RELEASE in this build')
+    if wanted(14):
+        case_14(args, folder, rate)
 
 
 def case_9(args, folder: str, rate: str) -> None:
@@ -1219,6 +1225,180 @@ def case_13_clicks(args, folder: str, rate: str) -> None:
     check(f'{label}: the session kept the analyzer',
           (status.get('analyzer') or {}).get('port') == r.path and not status.get('note') and len(connects) <= 1,
           f'{len(connects)} connections; {json.dumps(status)[:200]}')
+
+
+def first_frame(path: str) -> tuple[int, int, bytes, list[tuple[int, int, int]]]:
+    """A GIF's first image, decoded: its width, its first row, its pixels (colour indices) and the colours. tinySA
+    Screen's GIFs have a global colour table and images of whole rows, the first one the whole screen."""
+    data = open(path, 'rb').read()
+    flags = data[10]
+    size = 3 << ((flags & 7) + 1) if flags & 0x80 else 0
+    colours = [tuple(data[13 + i:16 + i]) for i in range(0, size, 3)]
+    at = 13 + size
+    while data[at] == 0x21:  # extensions, their blocks passed over
+        at += 2
+        while data[at]:
+            at += data[at] + 1
+        at += 1
+    if data[at] != 0x2C:
+        raise ValueError('no image')
+    top = int.from_bytes(data[at + 3:at + 5], 'little')
+    width = int.from_bytes(data[at + 5:at + 7], 'little')
+    code_size = data[at + 10]
+    at += 11
+    stream = bytearray()
+    while data[at]:
+        stream += data[at + 1:at + 1 + data[at]]
+        at += data[at] + 1
+    clear, end = 1 << code_size, (1 << code_size) + 1
+    table: list[bytes] = []
+    out = bytearray()
+    bits = nbits = 0
+    width_bits = code_size + 1
+    previous: bytes | None = None
+    for byte in stream:
+        bits |= byte << nbits
+        nbits += 8
+        while nbits >= width_bits:
+            code = bits & ((1 << width_bits) - 1)
+            bits >>= width_bits
+            nbits -= width_bits
+            if code == clear:
+                table = [bytes([i]) for i in range(clear)] + [b'', b'']
+                width_bits, previous = code_size + 1, None
+                continue
+            if code == end:
+                return width, top, bytes(out), colours
+            if code < len(table):
+                entry = table[code]
+                if previous is not None:
+                    table.append(previous + entry[:1])
+            elif previous is not None:
+                entry = previous + previous[:1]
+                table.append(entry)
+            else:
+                raise ValueError('a code before any')
+            out += entry
+            previous = entry
+            if len(table) == 1 << width_bits and width_bits < 12:
+                width_bits += 1
+    return width, top, bytes(out), colours
+
+
+def held_from_before(path: str) -> int:
+    """In a GIF's first frame, the stand-in's Trace 2 (pure green) at -60 dBm or higher in its graph: a burst held in
+    the green Max Decay, where the band's quiet noise (-78 dBm) never reaches."""
+    width, top, pixels, colours = first_frame(path)
+    scale = max(width // 480, 1)
+    rows = (10 + 60) * 2.4  # the stand-in's graph: +10 dBm at the top, 24 rows a 10 dB division
+    count = 0
+    for y in range(top, int(rows) * scale):
+        for x in range(30 * scale, width):
+            r, g, b = colours[pixels[(y - top) * width + x]]
+            if g > 180 and r < 60 and b < 60:
+                count += 1
+    return count // (scale * scale)
+
+
+def case_14(args, folder: str, rate: str) -> None:
+    """Recordings that start clean (cleanStart) on a band made busy and quiet in turn (--trace busy --bursts-while),
+    Trace 2 holding the bursts in Max Decay long after: each waits for a quiet spell on the live trace, sends
+    `calc 2 maxd` once, and its GIF's first frame shows nothing Trace 2 held from before. One begun without it, for
+    contrast, shows the bursts held. One asked while the bursts go on waits until they're over; one with a short
+    `quietWait` starts anyway and says so; one with Trace 2 in Max Hold and `reset` false keeps Max Hold."""
+    label = 'case 14, a clean start'
+    os.makedirs(os.path.join(folder, 'r14'))
+    busy = os.path.join(folder, 'r14', 'busy')
+    open(busy, 'w').close()
+    r = StandIn(os.path.join(folder, 'r14'), '--trace', 'busy', '--bursts-while', busy, '--rate', rate)
+    s = open_session(r, os.path.join(folder, 'home-r14'))
+
+    def quiet_sweeps(since: float, count: int, timeout: float = 30) -> dict | None:
+        """The first sweep of `count` without bursts one after another, all of them drawn after `since`."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            run: list[dict] = []
+            for entry in r.entries(since):
+                if entry.get('event') == 'sweep':
+                    run = run + [entry] if not entry.get('bursts') else []
+                    if len(run) >= count:
+                        return run[0]
+            time.sleep(0.1)
+        check(f'{label}: the band went quiet', False)
+        return None
+
+    def calcs(since: float) -> list[str]:
+        return [e['command'] for e in r.entries(since)
+                if str(e.get('command', '')).startswith('calc ') and len(e['command'].split()) == 3]
+
+    def gif(name: str) -> str:
+        return os.path.join(folder, name + '.gif')
+
+    def said(reply: dict) -> str:
+        return json.dumps({k: reply.get(k) for k in ('tracesCleared', 'quiet', 'quietWaited', 'notes')})
+
+    time.sleep(3)  # bursts, held in Trace 2
+    os.remove(busy)
+    quiet_sweeps(time.time(), 2)
+    s.record(gif('plain'), 2, scale=1, peaks=False)
+    before = held_from_before(gif('plain'))
+    check(f'{label}: begun without it, the first frame shows Trace 2 holding the bursts', before > 50, f'{before} pixels')
+
+    asked = time.time()
+    reply = s.record(gif('clean'), 2, scale=1, peaks=False, clean_start=True)
+    fresh = [e for e in r.entries(asked) if e.get('event') == 'sweep' and e.get('fresh')]
+    check(f'{label}: record sends calc 2 maxd once, a fresh sweep after it',
+          calcs(asked) == ['calc 2 maxd'] and len(fresh) == 1, f'{calcs(asked)}, {len(fresh)} fresh')
+    check(f'{label}: record says it waited for quiet and cleared Trace 2',
+          reply.get('tracesCleared') == [2] and reply.get('quiet') is True and reply.get('quietWaited', 0) >= 1
+          and not reply.get('notes'), said(reply))
+    after = held_from_before(gif('clean'))
+    check(f'{label}: record\'s first frame shows nothing held from before', after == 0, f'{after} pixels')
+
+    # Bursts again, and a recording asked meanwhile: it waits them out, then 2 s of quiet sweeps.
+    open(busy, 'w').close()
+    time.sleep(3)
+    asked = time.time()
+    waiting = s.submit('record-start', output=gif('started'), id='clean', scale=1, peaks=False, cleanStart=True)
+    time.sleep(3)
+    calmed = time.time()
+    os.remove(busy)
+    began = waiting.result()
+    first_quiet = quiet_sweeps(calmed, 1, timeout=1)
+    calc = next((e for e in r.entries(asked) if e.get('command') == 'calc 2 maxd'), None)
+    check(f'{label}: record-start waits through the bursts, then 2 s of quiet sweeps, before it clears',
+          calc is not None and first_quiet is not None and calc['t'] >= first_quiet['measured_from'] + 1.8,
+          f'calc at {calc and calc["t"]}, quiet from {first_quiet and first_quiet["measured_from"]}')
+    check(f'{label}: record-start says it waited for quiet and cleared Trace 2',
+          began.get('tracesCleared') == [2] and began.get('quiet') is True and began.get('quietWaited', 0) >= 3
+          and not began.get('notes'), said(began))
+    time.sleep(1.5)
+    s.record_stop('clean')
+    after = held_from_before(gif('started'))
+    check(f'{label}: record-start\'s first frame shows nothing held from before', after == 0, f'{after} pixels')
+
+    open(busy, 'w').close()
+    time.sleep(1.5)
+    asked = time.time()
+    reply = s.record(gif('restless'), 1, scale=1, peaks=False, clean_start=True, quiet_wait=3)
+    # The reads stop at the wait's end: at most a sweep's each over its 3 s, and the one under way (a loaded Mac
+    # holds the drawings up, so a read can take seconds).
+    calc_at = next((e['t'] for e in r.entries(asked) if e.get('command') == 'calc 2 maxd'), time.time())
+    reads = [e for e in r.entries(asked) if e.get('command') == 'data 2' and e.get('mode') != 'drawing'
+             and e['t'] <= calc_at]
+    most = int(3 / sweep_time(r)) + 2
+    check(f'{label}: with signals all along, it starts anyway after quietWait and says so',
+          reply.get('quiet') is False and reply.get('quietWaited', 0) >= 3 and len(reads) <= most
+          and reply.get('tracesCleared') == [2] and calcs(asked) == ['calc 2 maxd'],
+          f'{said(reply)}, {calcs(asked)}, {len(reads)} reads, {most} at most')
+    os.remove(busy)
+
+    s.send('calc 2 maxh')
+    asked = time.time()
+    reply = s.record(gif('maxhold'), 1, scale=1, peaks=False, clean_start=True, quiet_for=0, reset=False)
+    check(f'{label}: Trace 2 in Max Hold with reset false is cleared in Max Hold, with no wait',
+          calcs(asked) == ['calc 2 maxh'] and reply.get('tracesCleared') == [2] and 'quiet' not in reply,
+          f'{calcs(asked)}, {said(reply)}')
     s.close()
 
 

@@ -160,6 +160,34 @@ final class ControlTests: XCTestCase {
     XCTAssertFalse(Automation.changesAnalyzer(ranged), "it only looks, so a hold never keeps it out")
   }
 
+  /// A clean start goes with record and record-start, its quiet spell's fields with it only; it changes the analyzer
+  /// (its held traces cleared), so a hold keeps it out as it keeps out a span of a recording's own.
+  func testACleanStartGoesWithRecordings() throws {
+    var record = ControlRequest(command: "record", seconds: 10, output: "/tmp/a.gif")
+    record.cleanStart = true
+    XCTAssertNil(record.validate())
+    XCTAssertTrue(Automation.changesAnalyzer(record))
+    var started = try ControlRequest.parse(
+      #"{"command":"record-start","cleanStart":true,"quietFor":0,"quietBelow":-70,"quietWait":30}"#
+    ).get()
+    XCTAssertNil(started.validate())
+    XCTAssertEqual(started.quietBelow, -70)
+    XCTAssertTrue(Automation.changesAnalyzer(started))
+    started.cleanStart = nil
+    XCTAssertEqual(started.validate()?.error, "quietFor: goes with cleanStart")
+    started.quietFor = nil
+    XCTAssertEqual(started.validate()?.error, "quietBelow: goes with cleanStart")
+    started.quietBelow = nil
+    started.quietWait = nil
+    XCTAssertFalse(Automation.changesAnalyzer(started), "a recording alone only looks")
+    var negative = record
+    negative.quietFor = -1
+    XCTAssertEqual(negative.validate()?.field, "quietFor")
+    var peaks = ControlRequest(command: "peaks", seconds: 5)
+    peaks.cleanStart = true
+    XCTAssertEqual(peaks.validate()?.error, "cleanStart: doesn't go with peaks")
+  }
+
   /// The checks every way in makes before anything is done: a field the command doesn't take, a value out of range, a
   /// span half given or upside down; the field named, the ref kept.
   func testRequestsAreCheckedTheSameEveryWayIn() {

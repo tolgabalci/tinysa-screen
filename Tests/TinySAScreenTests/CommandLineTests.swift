@@ -143,6 +143,51 @@ final class CommandLineTests: XCTestCase {
         .contains("Set up first"))
   }
 
+  /// A clean start is said in the record-start's reply, so a record on the span as it is takes it from there, its
+  /// notes before the stop's, and says it in words.
+  func testARecordSaysItStartedClean() {
+    var begun = ControlReply(ok: true)
+    begun.id = "record"
+    begun.tracesCleared = [2]
+    begun.quiet = true
+    begun.quietWaited = 3.4
+    var stopped = ControlReply(ok: true)
+    stopped.file = "/tmp/band.gif"
+    stopped.notes = ["The picture stopped."]
+    var reply = CommandLineTool.recorded(begun: begun, stopped: stopped)
+    XCTAssertEqual(reply.tracesCleared, [2])
+    XCTAssertEqual(reply.quiet, true)
+    XCTAssertEqual(reply.quietWaited, 3.4)
+    var words = CommandLineTool.describe(reply, command: "record")
+    XCTAssertTrue(words.contains("Started clean once the tinySA was quiet, after 3.4 s. Trace 2 was cleared first."), words)
+    begun.quiet = false
+    begun.quietWaited = 60
+    begun.tracesCleared = [2, 3, 4]
+    begun.notes = ["The tinySA is paused, so its traces clear with its next sweep."]
+    reply = CommandLineTool.recorded(begun: begun, stopped: stopped)
+    XCTAssertEqual(reply.notes, ["The tinySA is paused, so its traces clear with its next sweep.", "The picture stopped."])
+    words = CommandLineTool.describe(reply, command: "record")
+    XCTAssertTrue(
+      words.contains("Started clean without a quiet spell. Signals kept coming for 60 s. Traces 2, 3 and 4 were cleared first."),
+      words)
+    begun.quiet = nil
+    begun.quietWaited = nil
+    begun.tracesCleared = []
+    XCTAssertTrue(
+      CommandLineTool.describe(CommandLineTool.recorded(begun: begun, stopped: stopped), command: "record")
+        .contains("Started clean. No trace on the tinySA held anything to clear."))
+    begun.tracesCleared = nil
+    XCTAssertFalse(
+      CommandLineTool.describe(CommandLineTool.recorded(begun: begun, stopped: stopped), command: "record")
+        .contains("Started clean"), "not cleared: the notes say why")
+    func run(_ words: String...) -> Int32 { CommandLineTool.run(["tinysa-screen"] + words + ["--dry-run"]) }
+    XCTAssertEqual(run("record", "-s", "5", "--clean-start", "--quiet-for", "0", "-o", output + ".gif"), 0)
+    XCTAssertEqual(run("record-start", "--clean-start", "--quiet-below", "-70", "--quiet-wait", "20"), 0)
+    XCTAssertEqual(run("record", "-s", "5", "--quiet-for", "3", "-o", output + ".gif"), 2, "a quiet spell goes with --clean-start")
+    XCTAssertEqual(run("peaks", "--clean-start"), 2)
+    XCTAssertEqual(run("record-start", "--clean-start", "--quiet-for", "-1"), 2)
+  }
+
   /// A trace that fails before its first sweep ends with a failure in place of sweeps.ended. Its exit status follows
   /// the failure's code, as any failed request's does, through the open app as with the window closed.
   func testATraceThatFailsBeforeItsFirstSweepDoesntExitZero() {

@@ -461,6 +461,26 @@ Some items take more than a command:
 The Mac's log says what each read found and what each set-up sent (category "setup"), and what the reference level
 hold did and why ("reference hold").
 
+### A clean start
+
+A recording that starts clean (`cleanStart`) first waits for a quiet spell (`QuietSpell`). It reads each sweep's own
+levels as the live screen draws them (`waitscan 1`, then `data 2`, which cuts nothing), never Trace 2's held ones, and
+a sweep is quiet when no point is 15 dB or more above its median level, or at a level given. The spell is the
+seconds from the first quiet sweep's start to the last one's end.
+
+Then it sends `calc 2` with Trace 2's own mode, after the setup. Firmware v1.4-345's `set_average` sets `dirty` each
+time a trace's CALC is chosen, the same mode too ("Clear calc on second click" in `sa_core.c`), and the sweep after it
+is a first pass with new settings: every trace that isn't frozen takes that sweep's level, Max Decay's ages start over,
+and so do the holds and averages of the other traces. There's no command that clears one trace alone. On a tinySA
+Ultra+ ZS406 on v1.4-345, Trace 2 in Max Decay held a burst at -10 dBm, and the first sweep after `calc 2 maxd` read
+-73.9 dBm at most (`data 1`), the noise floor. `calc` runs in
+the sweep thread and breaks off the sweep under way, so the sweep after it is the fresh one. The command goes with the
+live screen off for a moment, and the analyzer meanwhile draws sweeps on its own screen alone, redrawing only the cells
+that changed there. Its drawings over USB could then leave cells of the old traces in the Mac's copy, so the recording
+waits for a whole capture sent with the first sweep drawn after the command (`Session.screenNow`), and begins with the
+frame of it. While the analyzer is paused or waits for its trigger there's no fresh sweep, and the reply says the
+traces clear with its next one.
+
 ## Bands
 
 A band is two commands, `sweep start <Hz>` and `sweep stop <Hz>`, sent with the live screen paused for a moment

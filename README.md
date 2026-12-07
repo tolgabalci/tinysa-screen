@@ -165,6 +165,7 @@ For a build of your own, link it from `~/Applications` instead.
 | `tinysa-screen capture --seconds 15 --output last.gif` | The last 15 seconds the open app kept |
 | `tinysa-screen screenshot --output screen.png` | A screenshot |
 | `tinysa-screen record -s 20 --start 2.4G --stop 2.4835G -o wifi.gif` | A given band, then the span put back |
+| `tinysa-screen record -s 30 --clean-start -o run.gif` | Waits for a quiet moment, clears the tinySA's Max Decay, then records |
 | `tinysa-screen sweep --start 902M --stop 928M` | Sets the span (`sweep` alone reads it) |
 | `tinysa-screen peaks --seconds 30 --json` | The highest peaks over 30 seconds, read from the screen |
 | `tinysa-screen peaks --until-above -50 --timeout 60` | Waits for a signal |

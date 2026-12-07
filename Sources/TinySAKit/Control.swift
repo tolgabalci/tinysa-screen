@@ -81,6 +81,16 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   /// For a screenshot, a recording, peaks and trace: false leaves the analyzer's settings as they are, not set up as
   /// recommended first (Trace 1 is still made live for peaks and levels).
   public var reset: Bool?
+  /// For record and record-start: start clean. The analyzer's held traces start over (Trace 2's Max Decay, and Traces 3
+  /// and 4 with it: the tinySA has no clear of one trace) and the recording's first frame comes after a fresh sweep,
+  /// its peaks held from then on only.
+  public var cleanStart: Bool?
+  /// For a clean start: first wait for a quiet spell on the live trace, `quietFor` seconds with no signal in it
+  /// (`QuietSpell`: 2 by default, 0 not to wait), at most `quietWait` seconds (60 by default), then start anyway. A
+  /// signal is a point at or above `quietBelow` dBm when given, else one well above the sweep's noise floor.
+  public var quietFor: Double?
+  public var quietBelow: Double?
+  public var quietWait: Double?
 
   public init(
     command: String, seconds: Double? = nil, output: String? = nil, scale: Int? = nil, date: Bool? = nil,
@@ -115,9 +125,10 @@ extension ControlRequest {
     "output", "scale", "date", "time", "speed", "fps", "minPlaying", "peaks", "elapsed", "progress", "speedIndicator",
     "caption", "peakHold",
   ]
+  static let clean: Set<String> = ["cleanStart", "quietFor", "quietBelow", "quietWait"]
   static let takes: [String: Set<String>] = [
-    "record": strip.union(["seconds", "start", "stop", "restore", "reset"]),
-    "record-start": strip.union(["id", "reset"]),
+    "record": strip.union(["seconds", "start", "stop", "restore", "reset"]).union(clean),
+    "record-start": strip.union(["id", "reset"]).union(clean),
     "record-stop": ["id"],
     "clear-peaks": ["id"],
     "capture": strip.union(["seconds"]),
@@ -244,6 +255,12 @@ extension ControlRequest {
     if let sweeps, sweeps < 0 { return ("sweeps", "0 or more") }
     if let every, every < 0 { return ("every", "0 or more seconds") }
     if let wait, wait < 0 { return ("wait", "0 or more seconds") }
+    if let quietFor, quietFor < 0 { return ("quietFor", "0 or more seconds, 0 not to wait for a quiet spell") }
+    if let quietWait, quietWait < 0 { return ("quietWait", "0 or more seconds") }
+    for (field, given) in [("quietFor", quietFor), ("quietBelow", quietBelow), ("quietWait", quietWait)]
+    where given != nil && cleanStart != true {
+      return (field, "goes with cleanStart")
+    }
     if let seconds {
       switch command {
       case "record" where seconds < 1: return ("seconds", "at least 1")
@@ -335,6 +352,13 @@ public struct ControlReply: Codable, Equatable, Sendable {
   /// What the analyzer was set up as first (recommended, as Settings › Recommended Setup has it), each item as it is
   /// now ("Trace 2: Max Decay"): given when something was.
   public var setUp: [String]?
+  /// For a recording that started clean (cleanStart): the traces shown whose holds started over as it began, by
+  /// number; empty when none held anything. Not given when they couldn't be cleared (the notes say why).
+  public var tracesCleared: [Int]?
+  /// For a clean start that waited for a quiet spell: whether one came (false: it started anyway, the wait over), and
+  /// how long it waited, in seconds.
+  public var quiet: Bool?
+  public var quietWaited: Double?
   /// The span the analyzer sweeps (after a change), and the one before a change.
   public var sweep: SweepRange?
   public var previousSweep: SweepRange?

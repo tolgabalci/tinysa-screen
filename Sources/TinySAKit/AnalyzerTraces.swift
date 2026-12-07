@@ -176,6 +176,23 @@ public enum AnalyzerTraces {
     return ["trace \(n) view on", "trace \(n) freeze off", "calc \(n) \(word)"]
   }
 
+  /// The traces shown that hold what they drew (a hold, a decay, an average), by number.
+  public static func holding(_ state: State) -> [Int] {
+    (1...count).filter { state[$0].on && state[$0].mode?.holds == true }
+  }
+
+  /// The command that starts the traces' holds over, a clean start's: `calc N` with trace N's own mode, Trace 2's
+  /// where it can be set. The firmware takes a trace's CALC chosen again as a clear (v1.4-345, sa_core.c set_average:
+  /// "Clear calc on second click"), and the sweep after it starts every trace's calculation over, not only that one's
+  /// (a frozen trace keeps its picture). Nil when no trace shown holds anything.
+  public static func startOver(_ state: State) -> String? {
+    guard !holding(state).isEmpty else { return nil }
+    for n in [2, 1, 3, 4] {
+      if let word = state[n].mode?.command { return "calc \(n) \(word)" }
+    }
+    return nil
+  }
+
   /// The commands that make trace 1 live: the window's one-click fix while its peaks wait for it.
   public static let traceOneLive = show(1, .live)
 

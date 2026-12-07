@@ -123,4 +123,32 @@ final class AnalyzerTracesTests: XCTestCase {
       XCTAssertFalse(AnalyzerTraces.mayChange(line), line)
     }
   }
+
+  /// A clean start sends `calc N` with trace N's own mode, Trace 2's first: the firmware takes it as a clear, and its
+  /// next sweep starts every trace's hold over. No mode changes, so what's known stays as it was.
+  func testACleanStartClearsWithEachTracesOwnMode() {
+    func state(_ traces: [(Bool, AnalyzerTraces.Mode)]) -> AnalyzerTraces.State {
+      AnalyzerTraces.State(traces.map { AnalyzerTraces.Trace(on: $0.0, mode: $0.1) })
+    }
+    let recommended = AnalyzerTraces.State(AnalyzerTraces.suggested)
+    XCTAssertEqual(AnalyzerTraces.holding(recommended), [2])
+    XCTAssertEqual(AnalyzerTraces.startOver(recommended), "calc 2 maxd")
+    let maxHold = state([(true, .live), (true, .maxHold), (false, .live), (false, .live)])
+    XCTAssertEqual(AnalyzerTraces.startOver(maxHold), "calc 2 maxh", "--no-reset keeps Max Hold")
+    // Trace 2 live, Trace 3 holding: Trace 2's own word all the same, which clears Trace 3 with every other.
+    let threeHolds = state([(true, .live), (true, .live), (true, .maxHold), (false, .live)])
+    XCTAssertEqual(AnalyzerTraces.holding(threeHolds), [3])
+    XCTAssertEqual(AnalyzerTraces.startOver(threeHolds), "calc 2 off")
+    let table = state([(true, .live), (true, .other("TABLE")), (true, .average16), (true, .maxDecay)])
+    XCTAssertEqual(AnalyzerTraces.holding(table), [3, 4], "a table isn't a hold")
+    XCTAssertEqual(AnalyzerTraces.startOver(table), "calc 1 off", "a table can't be set from the console")
+    // Nothing shown holds anything (a hidden Max Decay doesn't show): nothing to send.
+    let hidden = state([(true, .live), (false, .maxDecay), (false, .live), (false, .live)])
+    XCTAssertEqual(AnalyzerTraces.holding(hidden), [])
+    XCTAssertNil(AnalyzerTraces.startOver(hidden))
+    for known in [recommended, maxHold, threeHolds, table] {
+      let command = AnalyzerTraces.startOver(known)!
+      XCTAssertEqual(AnalyzerTraces.applying([command], to: known), known, command)
+    }
+  }
 }

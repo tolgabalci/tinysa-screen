@@ -140,6 +140,15 @@ enum CommandLineTool {
       case "--peaks": request.peaks = true
       case "--no-peaks": request.peaks = false
       case "--no-reset": request.reset = false
+      case "--clean-start": request.cleanStart = true
+      case "--quiet-for", "--quiet-wait":
+        guard let text = value(), let seconds = Double(text), seconds >= 0 else {
+          return fail(arg == "--quiet-for" ? "--quiet-for needs seconds, or 0 not to wait" : "--quiet-wait needs seconds")
+        }
+        if arg == "--quiet-for" { request.quietFor = seconds } else { request.quietWait = seconds }
+      case "--quiet-below":
+        guard let text = value(), let level = Double(text) else { return fail("--quiet-below needs a level in dBm, such as -70") }
+        request.quietBelow = level
       case "--peak-hold":
         guard let text = value(), let seconds = Double(text), seconds >= 0 else {
           return fail("--peak-hold needs seconds, or 0 to hold until cleared")
@@ -336,6 +345,10 @@ enum CommandLineTool {
     // The checks every way in makes (the socket's too), named as the options are here; a session's options are its own.
     if !stdin, let (field, message) = request.problem() {
       let flag = flags[field] ?? field
+      // "goes with follow": the field it goes with named as its option too.
+      if message.hasPrefix("goes with "), let other = flags[String(message.dropFirst("goes with ".count))] {
+        return fail("\(flag) goes with \(other)")
+      }
       return fail(message.hasPrefix("doesn't") ? "\(flag) \(message)" : "\(flag): \(message)")
     }
     if command == "send" {
@@ -747,12 +760,18 @@ enum CommandLineTool {
   }
 
   /// A `record`'s reply, from its record-start's and its record-stop's: the stop says what was recorded, and the
-  /// start what the tinySA was set up as first (`setUp`). The recording's id is left out: the command line made it
-  /// up to stop the recording by, and a `record` has none.
+  /// start what the tinySA was set up as first (`setUp`), the traces it cleared to start clean and what it noted of
+  /// that, first. The recording's id is left out: the command line made it up to stop the recording by, and a
+  /// `record` has none.
   static func recorded(begun: ControlReply, stopped: ControlReply) -> ControlReply {
     var reply = stopped
     if reply.setUp == nil { reply.setUp = begun.setUp }
     reply.id = nil
+    guard reply.ok else { return reply }
+    if reply.tracesCleared == nil { reply.tracesCleared = begun.tracesCleared }
+    if reply.quiet == nil { reply.quiet = begun.quiet }
+    if reply.quietWaited == nil { reply.quietWaited = begun.quietWaited }
+    if let notes = begun.notes, !notes.isEmpty { reply.notes = notes + (reply.notes ?? []) }
     return reply
   }
 
@@ -1049,14 +1068,15 @@ enum CommandLineTool {
     "speed": "--speed", "fps": "--fps", "minPlaying": "--min-playing", "peaks": "--peaks or --no-peaks", "reset": "--no-reset", "id": "--id",
     "elapsed": "--no-elapsed", "progress": "--no-progress", "speedIndicator": "--no-speed-label",
     "caption": "--caption", "follow": "--follow", "events": "--events", "peakHold": "--peak-hold",
-    "closeAtEnd": "--close-after", "keepGoing": "--keep-going",
+    "closeAtEnd": "--close-after", "keepGoing": "--keep-going", "cleanStart": "--clean-start",
+    "quietFor": "--quiet-for", "quietBelow": "--quiet-below", "quietWait": "--quiet-wait",
   ]
 
   /// Options that take a value (the word after them is theirs, not a command): every one the help shows with a value.
   static let valued: Set<String> = [
     "-s", "--seconds", "-o", "--output", "--name", "--start", "--stop", "--count", "--purpose", "--wait", "--speed",
     "--fps", "--min-playing", "--caption", "--id", "--peak-hold", "--sweeps", "--trace", "--scale", "--above",
-    "--until-above", "--timeout", "--every", "--save-to",
+    "--until-above", "--timeout", "--every", "--save-to", "--quiet-for", "--quiet-below", "--quiet-wait",
   ]
 
   /// Where the command is among the arguments: the first that isn't an option or an option's value (-h, --help and
@@ -1304,7 +1324,9 @@ enum CommandLineTool {
     // A recording's GIF takes a while to make when it's long, its peaks' labels too the first time; a wait for the
     // analyzer (--wait) as long as asked.
     let making: TimeInterval = ["record", "record-stop", "screenshot", "capture"].contains(request.command) ? 600 : 120
-    return (request.seconds ?? 0) + commands + making + (request.wait ?? 0)
+    // A clean start's wait for a quiet spell, and its clear.
+    let clean = request.cleanStart == true ? (request.quietWait ?? QuietSpell.longest) + 30 : 0
+    return (request.seconds ?? 0) + commands + making + (request.wait ?? 0) + clean
   }
 
   /// The open app's answer, or the command line's own. A recording (with a span of its own: the others go as a
@@ -1422,6 +1444,7 @@ enum CommandLineTool {
           + (reply.source.map { ", \($0)" } ?? ""))
     case "record-start":
       lines.append("Recording \(reply.id ?? "") to \(reply.file ?? ""). Stop it with record-stop --id \(reply.id ?? "").")
+      if let cleared = cleanStartText(reply) { lines.append(cleared) }
     case "clear-peaks":
       let clock = DateFormatter()
       clock.dateFormat = "HH:mm:ss"
@@ -1459,6 +1482,7 @@ enum CommandLineTool {
       lines.append(
         "Saved \(reply.file ?? ""): \(seconds) s" + (reply.source.map { " of \($0)" } ?? "")
           + ", \(reply.frames ?? 0) frames\(faster), \(reply.width ?? 0) × \(reply.height ?? 0), \(size)")
+      if let cleared = cleanStartText(reply) { lines.append(cleared) }
       if let peaks = reply.peaks {
         let hold = reply.holdSeconds.map { $0 > 0 ? ", each level held \(Int($0)) s" : ", held until cleared" } ?? ""
         lines.append(peaks.isEmpty ? "No peaks held." : "Peaks held\(hold):")
@@ -1479,6 +1503,26 @@ enum CommandLineTool {
         "Set up first as recommended: \(setUp.joined(separator: ", ")). Use --no-reset to leave the settings as they are.")
     }
     return lines.joined(separator: "\n")
+  }
+
+  /// What a clean start did (`tracesCleared`, `quiet`), as a line: nil without one, or when nothing was cleared (the
+  /// notes say why).
+  static func cleanStartText(_ reply: ControlReply) -> String? {
+    guard let cleared = reply.tracesCleared else { return nil }
+    let waited = reply.quietWaited.map { String(format: "%g", $0) } ?? "0"
+    let start =
+      switch reply.quiet {
+      case true?: "Started clean once the tinySA was quiet, after \(waited) s."
+      case false?: "Started clean without a quiet spell. Signals kept coming for \(waited) s."
+      case nil: "Started clean."
+      }
+    switch cleared.count {
+    case 0: return start + " No trace on the tinySA held anything to clear."
+    case 1: return start + " Trace \(cleared[0]) was cleared first."
+    default:
+      let names = cleared.dropLast().map(String.init).joined(separator: ", ") + " and \(cleared.last!)"
+      return start + " Traces \(names) were cleared first."
+    }
   }
 
   static func statusText(_ reply: ControlReply) -> String {

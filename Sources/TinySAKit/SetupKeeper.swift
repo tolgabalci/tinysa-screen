@@ -485,6 +485,50 @@ public final class SetupKeeper: @unchecked Sendable {
     return outcome
   }
 
+  /// What `startHoldsOver` did: the traces shown whose holds started over (none held anything: empty, nothing sent),
+  /// and when the analyzer took the command; or why nothing was sent.
+  public enum HoldsOver: Equatable, Sendable {
+    case started(traces: [Int], at: Date)
+    case failed(String)
+  }
+
+  /// The analyzer's held traces started over, for a recording that starts clean: `calc N` sent again with trace N's
+  /// own mode (`AnalyzerTraces.startOver`), which the firmware takes as a clear. Its next sweep starts every trace's
+  /// hold over, not only that one's, and no mode changes. The traces read first unless what's known is fresh.
+  /// Nothing is sent when no trace shown holds anything, nor while the analyzer waits on its screen (a keypad refuses
+  /// it).
+  public func startHoldsOver(for why: String) -> HoldsOver {
+    working.lock()
+    defer { working.unlock() }
+    if putOff("holds started over", for: why) { return .failed(Self.screenWaits) }
+    var traces = isStale ? nil : state.traces
+    if traces == nil {
+      guard case .success(let replies) = send(AnalyzerTraces.read), let read = AnalyzerTraces.state(from: replies)
+      else { return .failed("The tinySA didn't answer.") }
+      traces = read
+    }
+    guard let traces, let command = AnalyzerTraces.startOver(traces) else {
+      Self.log.notice("holds started over (\(why, privacy: .public)): no trace shown holds anything, nothing sent")
+      return .started(traces: [], at: Date())
+    }
+    switch send([command]) {
+    case .failure(let error):
+      mayHaveChanged()
+      return .failed(error.description)
+    case .success(let replies):
+      if replies.contains(where: { $0.lowercased().contains("keypad active") }) {
+        onPutOff?()
+        return .failed(Self.screenWaits)
+      }
+    }
+    let took = Date()
+    followed([command], ours: true)
+    let held = AnalyzerTraces.holding(traces)
+    let said = held.map { "\($0)" }.joined(separator: ", ")
+    Self.log.notice("holds started over (\(why, privacy: .public)): \(command, privacy: .public), traces \(said, privacy: .public)")
+    return .started(traces: held, at: took)
+  }
+
   /// The firmware's version ("v1.4-333"), as the analyzer said it when it was found, or asked now while a feeding
   /// program has it (lent for the question, as for the set-up's commands). Nil when it doesn't say.
   private func firmwareVersion() -> String? {

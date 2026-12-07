@@ -303,7 +303,8 @@ final class MCPServer: @unchecked Sendable {
       + "with the peaks tinySA Screen's window holds, so it can list peaks from before it began. Each peak's first "
       + "and at say when it came, and clear_peaks just before a recording starts it with none. In any picture, the "
       + "analyzer's own green trace, Trace 2 in Max Decay, can show signals from before the call, so green spikes "
-      + "without labels aren't missed peaks. status says the app's version and build."
+      + "without labels aren't missed peaks. record and record_start with clean_start wait for a quiet spell, clear "
+      + "that trace and start with no peaks from before. status says the app's version and build."
     if limits.readOnly {
       text += " This server is read-only, with no set_span, escape, send or hold. Its screenshots, peaks, sweeps and "
         + "recordings still apply Settings › Recommended Setup first, changing only what differs, unless reset is "
@@ -367,6 +368,20 @@ final class MCPServer: @unchecked Sendable {
     "reset": resetOption,
   ]
 
+  /// Whether a recording starts clean, and how it waits for a quiet spell first.
+  static let cleanStartOptions: [String: [String: Any]] = [
+    "clean_start": boolean(
+      "Clears the analyzer's held traces first, such as Trace 2 in Max Decay, and starts with no peaks from before. "
+        + "The tinySA clears every held trace at once, Traces 3 and 4 too. Before clearing, it waits for "
+        + "\(Int(QuietSpell.seconds)) s with no signal on the live trace, up to \(Int(QuietSpell.longest)) s. The "
+        + "result's tracesCleared lists the traces shown that were cleared, and quiet says whether a quiet spell came."),
+    "quiet_for": number("With clean_start, the quiet spell to wait for, in seconds (0 not to wait).", minimum: 0),
+    "quiet_below_dbm": number(
+      "With clean_start, a signal is a point at or above this level. Without it, one \(Int(QuietSpell.margin)) dB or "
+        + "more above the sweep's noise floor."),
+    "quiet_wait": number("With clean_start, how long to wait for the quiet spell before starting anyway, in seconds.", minimum: 0),
+  ]
+
   /// Whether a tool's work sets the analyzer up as recommended first.
   static let resetOption = boolean(
     "Applies Settings › Recommended Setup first, changing only what differs (true by default). With false, the "
@@ -423,19 +438,20 @@ final class MCPServer: @unchecked Sendable {
         description: "Records the analyzer's screen as a GIF in the server's folder. Returns the file, a still of the "
           + "last frame and every peak it held, and reports progress while recording. While tinySA Screen's window "
           + "holds peaks, the recording starts with them, so its list can have peaks from before it began. Each "
-          + "peak's first and at say when it came. Call clear_peaks just before to start with none. "
+          + "peak's first and at say when it came. Call clear_peaks just before to start with none, or use "
+          + "clean_start to also clear the analyzer's own held traces, such as its green Trace 2. "
           + "It may apply Settings › Recommended Setup first, unless reset is false.",
-        properties: Self.gifOptions.merging([
-          "seconds": Self.number("How long to record, in seconds (at least 1).", minimum: 1)
-        ]) { a, _ in a }, required: ["seconds"]),
+        properties: Self.gifOptions.merging(
+          ["seconds": Self.number("How long to record, in seconds (at least 1).", minimum: 1)], uniquingKeysWith: { a, _ in a }
+        ).merging(Self.cleanStartOptions) { a, _ in a }, required: ["seconds"]),
       Tool(
         name: "record_start", title: "Start recording",
         description: "Starts recording a GIF until record_stop. Returns its id and file. Like record, it starts with "
-          + "the peaks tinySA Screen's window holds, unless clear_peaks comes just before. "
+          + "the peaks tinySA Screen's window holds, unless clear_peaks comes just before or clean_start is true. "
           + "It may apply Settings › Recommended Setup first, unless reset is false.",
-        properties: Self.gifOptions.merging(["id": Self.string("A name for the recording. One is made up if not given.")]) {
-          a, _ in a
-        }),
+        properties: Self.gifOptions.merging(
+          ["id": Self.string("A name for the recording. One is made up if not given.")], uniquingKeysWith: { a, _ in a }
+        ).merging(Self.cleanStartOptions) { a, _ in a }),
       Tool(
         name: "record_stop", title: "Stop recording",
         description: "Stops a recording and makes its GIF. Returns the file, a still (and keyframes if asked) and every "
@@ -672,6 +688,10 @@ final class MCPServer: @unchecked Sendable {
       request.minPlaying = number("min_playing")
       request.peaks = bool("peaks")
       request.reset = bool("reset")
+      request.cleanStart = bool("clean_start")
+      request.quietFor = number("quiet_for")
+      request.quietBelow = number("quiet_below_dbm")
+      request.quietWait = number("quiet_wait")
       if let text = arguments["caption"] as? String, !text.isEmpty { request.caption = text }
       if bool("caption_purpose") == true { request.caption = "purpose" }
     }
@@ -734,7 +754,8 @@ final class MCPServer: @unchecked Sendable {
       return result(reply, text: text, images: images)
     case "record":
       let seconds = number("seconds") ?? 10
-      lock.locked { recordingUntil = max(recordingUntil, Date().addingTimeInterval(seconds + 120)) }
+      let quietWait = bool("clean_start") == true ? (number("quiet_wait") ?? QuietSpell.longest) : 0
+      lock.locked { recordingUntil = max(recordingUntil, Date().addingTimeInterval(seconds + quietWait + 120)) }
       let file = newFile("recording", "gif")
       var request = ControlRequest(command: "record", seconds: seconds, output: file.path)
       gif(&request)
@@ -747,7 +768,10 @@ final class MCPServer: @unchecked Sendable {
       gif(&request)
       let reply = ask(request, cancelled: cancelled)
       guard reply.ok else { return failed(reply) }
-      return result(reply, text: "Recording \(reply.id ?? "") to \(reply.file ?? ""). Stop it with record_stop.")
+      let started = "Recording \(reply.id ?? "") to \(reply.file ?? ""). Stop it with record_stop."
+      let notes = (reply.notes ?? []).map { "\nNote: \($0)" }.joined()
+      return result(
+        reply, text: started + (CommandLineTool.cleanStartText(reply).map { "\n" + $0 } ?? "") + notes)
     case "record_stop":
       var request = ControlRequest(command: "record-stop")
       request.id = arguments["id"] as? String

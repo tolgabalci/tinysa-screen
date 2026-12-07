@@ -63,8 +63,8 @@ eval "$(tinysa-screen completions zsh)"
 
 | Command | What it does |
 | --- | --- |
-| `record [--seconds N \| --until-stopped]` | Records the screen from now as an animated GIF: for N seconds, or until Control-C. A first Control-C stops and saves it, and so does the end of its input (Control-D, a pipe that closes) without `--start` and `--stop`. Through the open app a second quits at once, the app still saving the GIF and putting the span back; with the window closed a second saves it at once, without waiting for the screen's labels (its peaks may then lack their numbers), and a third quits. With `--start F --stop F` it sweeps that span while recording (it needs its seconds then), and puts the analyzer's span back after, a first Control-C too (an app before 1.6.0 doesn't read that stop: there the first quits, and the GIF is lost). `--keep-span` leaves the analyzer on the recording's span instead. |
-| `record-start [--id ID]` | Starts a recording that runs until `record-stop` with its id: through the open app, or in a session. |
+| `record [--seconds N \| --until-stopped]` | Records the screen from now as an animated GIF: for N seconds, or until Control-C. A first Control-C stops and saves it, and so does the end of its input (Control-D, a pipe that closes) without `--start` and `--stop`. Through the open app a second quits at once, the app still saving the GIF and putting the span back; with the window closed a second saves it at once, without waiting for the screen's labels (its peaks may then lack their numbers), and a third quits. With `--start F --stop F` it sweeps that span while recording (it needs its seconds then), and puts the analyzer's span back after, a first Control-C too (an app before 1.6.0 doesn't read that stop: there the first quits, and the GIF is lost). `--keep-span` leaves the analyzer on the recording's span instead. With `--clean-start` it [starts clean](#starting-clean). |
+| `record-start [--id ID]` | Starts a recording that runs until `record-stop` with its id: through the open app, or in a session. With `--clean-start` it [starts clean](#starting-clean). |
 | `record-stop --id ID` | Stops it: the GIF saved, and every peak it held listed. |
 | `clear-peaks [--id ID]` | Clears a recording's held peaks now: they're held afresh from here. In a session (`session -- COMMAND`, or the request `{"command":"clear-peaks"}`), without an id it clears all the session's. Outside a session it needs `--id`. |
 | `capture [--seconds N]` | Saves the last N seconds the open app keeps (Settings › Recording › Instant replay memory), all of them without `--seconds`. N is 1 to 600. For when something has just happened. Needs the app open. |
@@ -110,12 +110,42 @@ The same choices as the app's editor. The strip under the screen shows each of i
 | `--speed N` | Plays N times faster than it happened (1 to 20). It says so on the GIF ("20×", left of the date). |
 | `--fps N\|full` | A faster GIF's frames a second at most (1 to 10); `full`, or without it, every frame (every picture that came). |
 | `--min-playing S` | Plays at least S seconds: slower than `--speed` if need be, never under 1×. |
-| `--no-peaks` | No peaks over the screen. With them (the default), they're held and labelled as the window holds them (Settings › Peak hold), and listed in the reply. Through the open app, a recording starts with the peaks the window holds (peak hold is on by default), so it can list peaks from before it began: `first` says when each came. In a session, `{"command":"clear-peaks"}` just before `record-start` starts it with none. |
+| `--no-peaks` | No peaks over the screen. With them (the default), they're held and labelled as the window holds them (Settings › Peak hold), and listed in the reply. Through the open app, a recording starts with the peaks the window holds (peak hold is on by default), so it can list peaks from before it began: `first` says when each came. In a session, `{"command":"clear-peaks"}` just before `record-start` starts it with none, and so does `--clean-start`. |
 | `--peak-hold S` | Holds each level S seconds, so peaks fade. Without it a program's recording holds every peak until it's cleared. |
 | `--no-reset` | Leaves the tinySA's settings as they are. Without it, a recording (as screenshots, `peaks` and `trace`) first sets the tinySA up as recommended, only what differs (Settings › Recommended Setup; guide: [The tinySA's setup](GUIDE.md#the-tinysas-setup)), unless its session changed the analyzer's settings itself. Peaks and levels get Trace 1 live either way. |
 | `--caption TEXT` | A line under the screen with these words. |
 | `--caption-purpose` | A line under the screen saying the session's purpose, changing where it changed. |
 | `--no-date`, `--no-time`, `--no-elapsed`, `--no-progress`, `--no-speed-label` | One part of the strip off: the date, the time, the elapsed time (0:10 / 2:30), the progress bar, the speed (20×). `--no-strip`: all of them, nothing under the screen. |
+
+### Starting clean
+
+`--clean-start` starts a recording with nothing in it from before: nothing the tinySA's traces held, and none of the
+peaks tinySA Screen held. It's for `record` and `record-start`, and `cleanStart` in a request. In this order:
+
+1. It waits for a quiet spell on the live trace (Trace 1, each sweep's own levels): 2 seconds with no signal, a
+   signal being a point 15 dB or more above the sweep's noise floor (its median level). `--quiet-for S` sets how long
+   (0: no wait), `--quiet-below L` counts a point at or above L dBm as a signal instead, and `--quiet-wait S` how long
+   it waits at most (60 s) before it starts anyway. A band with a carrier that never stops, 15 dB or more above the
+   floor, never goes quiet that way: give `--quiet-below` a level above the carrier, or `--quiet-for 0`. The spell
+   is short on purpose, to wait out a transmitter that keeps on (a reader hopping through an inventory) rather than
+   every lone burst, so a burst from a neighbour (a utility meter's, say) can still land in a recording's first
+   seconds.
+2. It clears the tinySA's held traces at once, without waiting for Trace 2's decay to fade. It sends `calc 2` with
+   Trace 2's own mode, which the tinySA takes as a clear, so no mode changes: Max Decay as recommended, and with
+   `--no-reset` a Trace 2 in Max Hold stays in Max Hold. The tinySA has no clear for one trace, so every trace in a
+   hold, a decay or an average starts over with it, Traces 3 and 4 too. A frozen trace keeps what it shows.
+3. The recording begins with the first sweep the tinySA draws after that, and holds its peaks from there.
+
+```bash
+tinysa-screen record -s 30 --clean-start -o run.gif
+```
+
+The reply says what it did: `tracesCleared` lists the traces shown that were cleared (`[2]`, or `[]` when none held
+anything), `quiet` whether a quiet spell came, and `quietWaited` how long it waited, in seconds. When the traces
+couldn't be cleared (a keypad open on the tinySA, another program feeding the pictures), it records all the same,
+without `tracesCleared`, and a note says why. It needs a tinySA Ultra on USB. As it changes the tinySA, it waits while
+another program holds the analyzer, or while the person at the window keeps it or records, as a recording with a span
+of its own does.
 
 ## Peaks
 
@@ -327,6 +357,7 @@ With `--json`, one line of JSON, the same as the control socket's reply:
 | `source` | Where the picture came from: the analyzer and its firmware, or the feeding program. |
 | `notes` | What a viewer should know: the span it swept, where it stopped, and the picture stopping and coming back, with times. |
 | `setUp` | What was set up first, as recommended ("Trace 2: Max Decay", "Waterfall: Small"): given when something was. |
+| `tracesCleared`, `quiet`, `quietWaited` | For a recording that [started clean](#starting-clean): the traces shown that were cleared, whether a quiet spell came first, and how long it waited, in seconds. |
 | `peaks`, `from`, `clears`, `holdSeconds`, `resolution`, `unread` | The peaks it held, and how ([Peaks](#peaks)). |
 | `framesLetGo` | Pictures a recording or `capture` let go over its seconds, the Mac far behind (40 waiting to be stored): its GIF skips them. 0 when none. |
 | `labels` | How the screen's labels read, which give the peaks' frequencies and levels: `"read"`, `"reading"` (the Mac's text recognition still at them) or `"unreadable"` (a menu over them, say). Until they're read there's no `peaks` from the screen at all: the peaks are unknown, which isn't the same as none (`"peaks": []`). Peaks from the analyzer's own levels (`"from": "data"`) need no labels: a recording's are given while its `labels` are still `"reading"`. |
@@ -460,6 +491,7 @@ version, so a program looks for the one it needs rather than a version number. W
 | `peaks-range` | `peaks` takes `start` and `stop`, in hertz: only the peaks from one to the other, in the reply and in its picture, the span left as it is |
 | `record-kept` | a `record` still running when its program goes away, its session is interrupted or the app quits is saved with what it recorded, and is among the session's `files` |
 | `session-close` | `close` asked in a session closes the window as the session ends, under the same rules as `closeAtEnd` |
+| `clean-start` | `record` and `record-start` take `cleanStart`: a quiet spell waited for (`quietFor`, `quietBelow`, `quietWait`), the tinySA's held traces cleared, the recording begun with the fresh sweep after, its reply's `tracesCleared`, `quiet` and `quietWaited` saying what was done |
 
 ## The control socket
 
@@ -484,8 +516,8 @@ Requests are read strictly: a field no request has, or one a command doesn't tak
 
 | Command | Takes |
 | --- | --- |
-| `record` | `seconds`, `start`, `stop`, `restore` (false: keep the span), and the GIF's: `output`, `scale`, `date`, `time`, `elapsed`, `progress`, `speedIndicator`, `speed`, `fps`, `minPlaying`, `peaks`, `peakHold`, `caption` |
-| `record-start` | `id` and the GIF's |
+| `record` | `seconds`, `start`, `stop`, `restore` (false: keep the span), the clean start's (`cleanStart`, `quietFor`, `quietBelow`, `quietWait`), and the GIF's: `output`, `scale`, `date`, `time`, `elapsed`, `progress`, `speedIndicator`, `speed`, `fps`, `minPlaying`, `peaks`, `peakHold`, `caption` |
+| `record-start` | `id`, the clean start's and the GIF's |
 | `record-stop`, `clear-peaks` | `id` |
 | `capture` | `seconds` and the GIF's |
 | `screenshot` | `output`, `scale`, `peaks` |

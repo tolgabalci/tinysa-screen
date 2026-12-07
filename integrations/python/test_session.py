@@ -259,6 +259,27 @@ class SessionTests(unittest.TestCase):
             stopped = s.record_stop(recording)
         self.assertEqual([m['text'] for m in stopped['marks']], ['antenna 2 on', 'antenna 2 off'])
 
+    def test_a_recording_that_starts_clean(self):
+        stand_in = StandIn()
+        with Session(stand_in=stand_in) as s:
+            made = s.record(self.path('clean.gif'), 0, clean_start=True)
+            self.assertEqual(made['tracesCleared'], [2])
+            self.assertTrue(made['quiet'])
+            began = s.request('record-start', output=self.path('now.gif'), id='now', clean_start=True, quiet_for=0)
+            self.assertEqual(began['tracesCleared'], [2])
+            self.assertNotIn('quiet', began, 'no quiet spell waited for')
+            s.record_stop('now')
+            stand_in.keypad = True
+            refused = s.request('record-start', output=self.path('keypad.gif'), id='keypad', clean_start=True)
+            self.assertNotIn('tracesCleared', refused)
+            self.assertIn('keypad', refused['notes'][0])
+            stand_in.keypad = False
+            s.record_stop('keypad')
+            plain = s.record(self.path('plain.gif'), 0)
+            self.assertNotIn('tracesCleared', plain)
+        self.assertEqual([r['command'] for r in stand_in.clean_starts], ['record', 'record-start', 'record-start'])
+        self.assertEqual(stand_in.clean_starts[1]['quietFor'], 0, 'in the protocol\'s spelling')
+
     def test_find_cli(self):
         old = os.environ.get('TINYSA_SCREEN_CLI')
         os.environ['TINYSA_SCREEN_CLI'] = '/x/tinysa-screen'

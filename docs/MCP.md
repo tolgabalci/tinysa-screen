@@ -70,8 +70,8 @@ The person chooses when adding the server, with options after `mcp`:
 | `get_span` | the span the analyzer sweeps | `start` and `stop` in hertz, `points`, `source` |
 | `set_span` `{start, stop}` | sets the span | `sweep` (after) and `previousSweep` |
 | `peaks` `{seconds?, count?, above_dbm?, image?, reset?}` | the highest peaks held over some seconds (10 unless told, up to 600), from the call's start only | `peaks` (frequency, level), `resolution`, `sweep`, `from`, `unread`, `labels`; with `image`, a PNG of the screen with those peaks labeled, held over the same seconds, and its `file` |
-| `record` `{seconds, speed?, fps?, min_playing?, peaks?, caption?, caption_purpose?, reset?}` | records a GIF for as many seconds as asked (1 at least), starting with the window's held peaks | the reply, a still of its last frame, a link to the GIF file; progress while it records |
-| `record_start` `{id?, …}` | starts a recording, until `record_stop` (or the session's end, which saves it) | `id`, `file`, `t0` |
+| `record` `{seconds, speed?, fps?, min_playing?, peaks?, caption?, caption_purpose?, reset?, clean_start?, quiet_for?, quiet_below_dbm?, quiet_wait?}` | records a GIF for as many seconds as asked (1 at least), starting with the window's held peaks, or with `clean_start` with nothing from before | the reply, a still of its last frame, a link to the GIF file; progress while it records; with `clean_start`, `tracesCleared`, `quiet`, `quietWaited` |
+| `record_start` `{id?, …}` | starts a recording, until `record_stop` (or the session's end, which saves it) | `id`, `file`, `t0`; with `clean_start`, `tracesCleared`, `quiet`, `quietWaited` |
 | `record_stop` `{id, keyframes?}` | stops it and makes the GIF | as `record`, with up to 4 stills from along it |
 | `capture_last` `{seconds?}` | a GIF of the seconds the window kept (all of them, or the last ones asked) | as `record` |
 | `clear_peaks` `{id?}` | the session's held peaks start over (its recordings' too, or one's), and its next recording starts with none | `t` |
@@ -96,6 +96,12 @@ Screen's window holds, as the window shows them, so a short GIF can list peaks f
 `first` and `at` say when it came. `clear_peaks` just before a recording starts that one with none. Every picture also
 shows the analyzer's own green trace, Trace 2. The Recommended Setup puts it in Max Decay, which keeps a signal for a
 while after it's gone, so it can show one from before the call.
+
+`record` and `record_start` with `clean_start` start with nothing from before, the green trace included. They wait
+for a quiet spell on the live trace (2 s with nothing 15 dB or more above the noise floor, `quiet_for` and
+`quiet_below_dbm` to change it, up to `quiet_wait`, 60 s), clear the tinySA's held traces, which clears Traces 3 and 4
+too, and begin with the fresh sweep after. The result's `tracesCleared` lists the traces cleared, `quiet` says whether
+a quiet spell came, and `quietWaited` how long that took ([Starting clean](COMMAND-LINE.md#starting-clean)).
 
 `send` passes on only these commands: `version`, `info`, `sweep`, `frequencies`, `data`, `rbw`, `attenuate`,
 `ext_gain`, `sweeptime`, `marker`, `trace`, `vbat`, `status`, `waitscan`, `pause`, `calc`, `lna`, `spur`, `avg`, and

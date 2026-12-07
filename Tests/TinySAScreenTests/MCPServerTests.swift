@@ -66,6 +66,24 @@ final class MCPServerTests: XCTestCase {
     XCTAssertTrue(instructions.contains("status says the app's version and build"), instructions)
   }
 
+  /// record and record_start start clean when asked, waiting for a quiet spell first, and say so where agents read.
+  func testRecordingsCanStartClean() {
+    let all = server()
+    for name in ["record", "record_start"] {
+      let recording = tool(name, in: all)
+      for key in ["clean_start", "quiet_for", "quiet_below_dbm", "quiet_wait"] {
+        XCTAssertNotNil(recording.properties[key], "\(name): \(key)")
+      }
+      XCTAssertTrue(recording.description.contains("clean_start"), recording.description)
+      let asked: [String: Any] = ["seconds": 5, "clean_start": true, "quiet_for": 0, "quiet_below_dbm": -70, "quiet_wait": 30]
+      XCTAssertNil(MCPServer.problem(with: name == "record" ? asked : asked.filter { $0.key != "seconds" }, for: recording))
+      let below: [String: Any] = name == "record" ? ["seconds": 5, "quiet_for": -1] : ["quiet_for": -1]
+      XCTAssertEqual(MCPServer.problem(with: below, for: recording), "quiet_for: at least 0.0", "no wait below 0")
+    }
+    let instructions = MCPServer.instructions(all.limits)
+    XCTAssertTrue(instructions.contains("clean_start"), instructions)
+  }
+
   /// Read-only leaves out the tools that change the analyzer on purpose, and says the others still set it up first.
   func testTheReadOnlyInstructionsSayTheSetupStillApplies() {
     let readOnly = MCPServer.instructions(server { $0.readOnly = true }.limits)

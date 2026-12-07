@@ -221,12 +221,15 @@ public final class Automation: @unchecked Sendable {
     stopped: () -> Bool = { false }
   ) -> ControlReply {
     switch request.command {
+    // Trace 1 live for the peaks, and for a clean start's quiet spell, read from its levels.
     case "record":
-      return setUpFirst(request, needsTraceOne: request.peaks != false) {
+      return setUpFirst(request, needsTraceOne: request.peaks != false || request.cleanStart == true) {
         record(request, cancelled: cancelled, stopped: stopped)
       }
     case "record-start":
-      return setUpFirst(request, needsTraceOne: request.peaks != false) { recordStart(request, cancelled: cancelled) }
+      return setUpFirst(request, needsTraceOne: request.peaks != false || request.cleanStart == true) {
+        recordStart(request, cancelled: cancelled)
+      }
     case "record-stop": return recordStop(request, cancelled: cancelled)
     case "clear-peaks": return clearPeaks(request)
     case "capture": return capture(request, cancelled: cancelled)
@@ -285,7 +288,8 @@ public final class Automation: @unchecked Sendable {
   public static func runsBeside(_ request: ControlRequest) -> Bool {
     switch request.command {
     case "record-stop", "capture", "status", "version": return true
-    case "record": return request.start == nil && request.stop == nil
+    // Starting clean sends a command, in order with the session's others.
+    case "record": return request.start == nil && request.stop == nil && request.cleanStart != true
     case "peaks": return request.follow == nil
     default: return false
     }
@@ -308,7 +312,7 @@ public final class Automation: @unchecked Sendable {
     "setting-values", "quiet-access", "peak-keys", "person-events", "trace", "data-peaks", "live-whole-reads",
     "session-requests", "session-wrapper", "mark", "live-reads-unechoed", "send-values", "sweeps-dropped",
     "record-stop-line", "first-sweep-read", "data-peaks-exact", "frames-let-go", "no-app-nap", "unread-exact", "setup",
-    "peaks-range", "record-kept", "session-close",
+    "peaks-range", "record-kept", "session-close", "clean-start",
   ]
 
   /// The window closing at a program's request (`close`): set by the app, which closes only a window a program
@@ -827,7 +831,10 @@ public final class Automation: @unchecked Sendable {
   static func changesAnalyzer(_ request: ControlRequest) -> Bool {
     switch request.command {
     case "send", "escape", "picture": return true
-    case "sweep", "record": return request.start != nil || request.stop != nil
+    case "sweep": return request.start != nil || request.stop != nil
+    // Starting clean clears the analyzer's held traces.
+    case "record": return request.start != nil || request.stop != nil || request.cleanStart == true
+    case "record-start": return request.cleanStart == true
     default: return false
     }
   }
@@ -1634,6 +1641,14 @@ public final class Automation: @unchecked Sendable {
     defer { putBack() }
     if stopped() { return .failure("Stopped before the recording began. Nothing was recorded.", code: .cancelled) }
     if cancelled() { return .failure("Cancelled", code: .cancelled) }  // gone before it began: nothing recorded
+    var clean: CleanStart?
+    if request.cleanStart == true {
+      let started = cleanStart(for: request, cancelled: { cancelled() || stopped() })
+      clean = started
+      notes += started.notes
+      if stopped() { return .failure("Stopped before the recording began. Nothing was recorded.", code: .cancelled) }
+      if cancelled() { return .failure("Cancelled", code: .cancelled) }
+    }
     let recording = begin(request, id: "record \(UUID().uuidString.prefix(8))", output: output, seconds: seconds)
     let scope = request.session.flatMap(UUID.init(uuidString:))
     let underWay = RecordUnderWay(session: scope)
@@ -1677,7 +1692,129 @@ public final class Automation: @unchecked Sendable {
       reply = finish(recording, at: end, notes: notes, cancelled: cancelled)
     }
     if reply.ok { lock.locked { underWay.file = reply.file } }
-    return reply
+    var answer = reply
+    if answer.ok { clean?.put(in: &answer) }
+    return answer
+  }
+
+  /// What a clean start did, for the recording's reply: the traces shown that were cleared (nil when they couldn't be),
+  /// whether a quiet spell came first and how long it was waited for (nil when none was waited for), and notes.
+  struct CleanStart {
+    var cleared: [Int]?
+    var quiet: Bool?
+    var waited: Double?
+    var notes: [String] = []
+
+    func put(in reply: inout ControlReply) {
+      reply.tracesCleared = cleared
+      reply.quiet = quiet
+      reply.quietWaited = waited
+    }
+  }
+
+  /// A recording that starts clean (`cleanStart`), just before it begins. First a quiet spell on the live trace waited
+  /// for (`QuietSpell`), unless asked not to. Then the analyzer's held traces started over
+  /// (`SetupKeeper.startHoldsOver`), and the screen as the first sweep after that drew it, captured whole onto the
+  /// Mac's copy and kept as a frame: the recording's first. Captured whole, because the live screen is off for the command
+  /// and the analyzer redraws only what changed on its own screen, so its drawings alone could leave cells of the old
+  /// traces in the copy. The notes say why the traces couldn't be cleared, and when the first frames may still show
+  /// what they held.
+  private func cleanStart(for request: ControlRequest, cancelled: () -> Bool) -> CleanStart {
+    let status = session.status
+    let didnt = "Didn't clear the tinySA's traces."
+    if let feeder = status.feeder { return CleanStart(notes: ["\(didnt) \(feeder) is using the tinySA."]) }
+    guard status.tunable, status.instrument != .nanoVNA else {
+      return CleanStart(notes: ["\(didnt) Starting clean works only on a tinySA Ultra connected to this Mac."])
+    }
+    acquireLive()
+    defer { releaseLive() }
+    var outcome = CleanStart()
+    let asked = Date()
+    let spell = request.quietFor ?? QuietSpell.seconds
+    if spell > 0, !setup.keypadShown {
+      let name = request.session.flatMap(UUID.init(uuidString:)).flatMap(sessions.entry)?.name ?? request.name
+      announce?("Waiting for a quiet moment to record for \(name ?? "another program")…")
+      let quiet = waitForQuiet(
+        QuietSpell(seconds: spell, below: request.quietBelow), within: request.quietWait ?? QuietSpell.longest,
+        cancelled: cancelled)
+      outcome.quiet = quiet.came
+      outcome.waited = (Date().timeIntervalSince(asked) * 10).rounded() / 10
+      if let problem = quiet.problem {
+        outcome.quiet = nil
+        outcome.notes.append("Couldn't read the tinySA's sweeps to wait for a quiet spell. \(problem)")
+      }
+      if cancelled() { return outcome }
+    }
+    switch setup.startHoldsOver(for: "a program's clean start") {
+    case .failed(let why):
+      outcome.notes.append("\(didnt) \(why)")
+      return outcome
+    case .started(let traces, _): outcome.cleared = traces
+    }
+    guard outcome.cleared?.isEmpty == false else { return outcome }
+    let known = setup.state
+    if known.paused == true || known.panel?.paused == true {
+      outcome.notes.append("The tinySA is paused, so its traces clear with its next sweep.")
+      return outcome
+    }
+    if known.panel?.armed == true {
+      outcome.notes.append("The tinySA waits for its trigger, so its traces clear with its next sweep.")
+      return outcome
+    }
+    if session.quiet {
+      outcome.notes.append(
+        "The live screen is off for the session's hold, so the first frames may show the traces uncleared.")
+      return outcome
+    }
+    guard case .success(let screen)? = session.screenNow(timeout: 15) else {
+      outcome.notes.append(
+        "The tinySA drew no sweep after its traces were cleared, so the first frames may show them uncleared.")
+      return outcome
+    }
+    // That picture kept as a frame (once the screen rests a moment), for `begin` to start from.
+    let captured = Date()
+    let deadline = captured.addingTimeInterval(1)
+    while Date() < deadline, !cancelled() {
+      session.drainFrames()
+      if let latest = session.recorder.latestSnapshot(), latest.time >= captured || latest.snapshot == screen { break }
+      Thread.sleep(forTimeInterval: 0.02)
+    }
+    Self.log.notice(
+      "clean start: traces \(outcome.cleared?.map(String.init).joined(separator: ", ") ?? "", privacy: .public) cleared, the screen captured after a fresh sweep, \(Date().timeIntervalSince(asked), format: .fixed(precision: 2)) s after it was asked"
+    )
+    return outcome
+  }
+
+  /// A quiet spell waited for, each sweep's levels read as the live screen draws it (`waitscan 1`, then `data 2`), for
+  /// `within` seconds at most: whether it came, or why the sweeps couldn't be read.
+  private func waitForQuiet(_ spell: QuietSpell, within limit: TimeInterval, cancelled: () -> Bool)
+    -> (came: Bool, problem: String?)
+  {
+    var spell = spell
+    let deadline = Date().addingTimeInterval(limit)
+    var sweeps = 0
+    var loudest: (level: Double, floor: Double)?
+    defer {
+      let heard = loudest.map { String(format: ", the last signal %.1f dBm over a floor of %.1f", $0.level, $0.floor) } ?? ""
+      Self.log.notice("clean start: \(sweeps) sweeps read for a quiet spell of \(spell.seconds) s\(heard, privacy: .public)")
+    }
+    while Date() < deadline, !cancelled() {
+      switch session.console(["waitscan 1", "data 2"]) {
+      case .failure(let error): return (false, error.description)
+      case .success(let run):
+        guard run.stopped == nil, run.sent.count == 2, let levels = LevelHold.levels(run.sent[1].reply) else {
+          return (false, run.stopped?.reason ?? "The tinySA didn't answer.")
+        }
+        sweeps += 1
+        // The sweep's own times over the live screen (the one read), else the wait's (the one it ran).
+        let timing = run.sent[1].sweep != nil ? run.sent[1] : run.sent[0]
+        if let signal = QuietSpell.signal(in: levels, below: spell.below) {
+          loudest = (signal.level, QuietSpell.floor(levels))
+        }
+        if spell.add(levels, from: timing.t0, to: timing.t1) { return (true, nil) }
+      }
+    }
+    return (false, nil)
   }
 
   /// A recording from now until `record-stop` (or the session's end), its GIF made then: no limit on how long, and
@@ -1696,6 +1833,15 @@ public final class Automation: @unchecked Sendable {
     }
     if clash { return .failure("A recording with the id \(id) or the file \(output.path) is already running.", code: .usage) }
     if let failure = waitForPicture(cancelled: cancelled) { return failure }
+    // Frames wanted from the clean start on (the command line's own session is quiet for commands): `begin` keeps the
+    // live screen on from there.
+    acquireLive()
+    defer { releaseLive() }
+    var clean: CleanStart?
+    if request.cleanStart == true {
+      clean = cleanStart(for: request, cancelled: cancelled)
+      if cancelled() { return .failure("Cancelled", code: .cancelled) }
+    }
     let recording = begin(request, id: id, output: output, seconds: nil)
     // Its session closed while it began (the program gone meanwhile): let go, not left running until the app quits.
     let added = lock.locked { () -> Bool in
@@ -1712,6 +1858,8 @@ public final class Automation: @unchecked Sendable {
     reply.file = output.path
     reply.start = Self.iso(recording.began)
     reply.t0 = Self.seconds(recording.began)
+    clean?.put(in: &reply)
+    if let notes = clean?.notes, !notes.isEmpty { reply.notes = notes }
     return reply
   }
 
@@ -1935,8 +2083,8 @@ public final class Automation: @unchecked Sendable {
       hold.window = Self.holdWindow(request)
       hold.peakCount = recording.settings.count
       // Begun while the window holds peaks: they're carried in, as the window has them; not after the session
-      // cleared its peaks (it starts each recording clean that way).
-      if entry?.cleared != true, let carried = windowPeaks?() {
+      // cleared its peaks (it starts each recording clean that way), nor when it starts clean.
+      if entry?.cleared != true, request.cleanStart != true, let carried = windowPeaks?() {
         hold.seed(carried)
         recording.noteHold(carried, at: now)
       }

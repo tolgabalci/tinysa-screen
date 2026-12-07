@@ -113,6 +113,11 @@ session, `close` still leaves the window open while any session is.
 A recording's id belongs to its session: `record-stop` and `clear-peaks` in a session reach only the recordings started
 in it, and outside a session only those started outside one.
 
+A recording asked with `"cleanStart": true` starts with nothing from before: it waits for a quiet spell on the live
+trace, clears the tinySA's held traces (Trace 2's Max Decay among them) and begins with the fresh sweep after, its
+peaks held from there ([Starting clean](COMMAND-LINE.md#starting-clean)). The clear goes in order with the session's
+console work.
+
 The first request on a connection to the socket, `session`, makes the session ([On the control socket](#on-the-control-socket)).
 
 **Requests are read strictly.** A field no request has, or one the command doesn't take, is refused before anything
@@ -176,7 +181,8 @@ The console work goes in order: console commands, `send`, `escape`, `sweep`, `sc
 screen as the commands before it left it), `picture`, `purpose`, `on-end` and `hold`.
 
 Requests that use the analyzer's console little or not at all run beside the console work when you give them a `ref`.
-Those are `record-stop`, `capture`, `peaks`, `status`, `version`, and `record` without a span of its own. `record` and
+Those are `record-stop`, `capture`, `peaks`, `status`, `version`, and `record` without a span of its own or a clean
+start (`cleanStart`). `record` and
 `peaks` may first set the tinySA up as recommended, and with the window closed, `peaks` asks `sweep` and `trace` once.
 Their replies come when they're done, matched by `ref`, and the lines after them carry on meanwhile. So making a GIF
 (up to a minute and a half when the screen's labels are read for the first time) doesn't hold up the analyzer's next

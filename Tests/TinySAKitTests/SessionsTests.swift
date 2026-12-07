@@ -849,6 +849,9 @@ final class SessionsTests: XCTestCase {
       XCTAssertFalse(Automation.runsBeside(ControlRequest(command: command)), command)
     }
     XCTAssertFalse(Automation.runsBeside(ControlRequest(command: "record", start: 902_000_000, stop: 928_000_000)))
+    var clean = ControlRequest(command: "record", seconds: 10)
+    clean.cleanStart = true
+    XCTAssertFalse(Automation.runsBeside(clean), "a clean start's clear goes in order with the console work")
     var follow = ControlRequest(command: "peaks")
     follow.follow = true
     XCTAssertFalse(Automation.runsBeside(follow), "following starts in order")
