@@ -17,13 +17,13 @@ import Foundation
 public struct NumberKeypad: Equatable, Sendable {
   /// The number keypads, by the keys in their right column (v1.4-345's keypads_* tables). Every one has 0 to 9, the
   /// period and the erase key in its first three columns (SCALE has 1, 2, 5, 10, 20, 50, 100, 200 and 500 for 1 to 9)
-  /// and ×1 at the bottom right.
+  /// and ×1 at the bottom right (ENT on the plain ones, which sets the value the same way).
   public enum Layout: String, Equatable, Sendable, CaseIterable {
     /// G, M and k: frequencies (START, STOP, CENTER, SPAN, a marker's, a band's).
     case frequency
     /// µ, m and −: levels (REF LEVEL, ACTUAL POWER, a trigger's, OUTPUT LEVEL, EXT GAIN).
     case level
-    /// Three blank keys: plain numbers (ATTENUATE, SAMPLE DELAY, DECAY, SAMPLE REPEAT).
+    /// Three blank keys and ENT: plain numbers (ATTENUATE, SAMPLE DELAY, DECAY, SAMPLE REPEAT).
     case plain
     /// Two blank keys and m: times (SWEEP SECONDS, MARKER TIME).
     case time

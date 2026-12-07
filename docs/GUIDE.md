@@ -64,7 +64,7 @@ where the tinySA shows what's typed on its keys. Return sets it and closes the k
 
 - Digits, a period (or a comma), and a minus on a keypad that has one.
 - A unit letter last, one the keypad has a key for: G, M and k for a frequency (m is taken for M there), m and µ (⌥M,
-  or u) for a level or a time, n, µ and m on SCALE. Case doesn't matter.
+  or u) for a level, m for a time, n, µ and m on SCALE. Case doesn't matter.
 - With no unit the value is the ×1 key's, as on the tinySA: 52 on a frequency keypad is 52 Hz. Type 52M for 52 MHz.
 - ⌫ erases the last character you typed. With nothing typed, it's the keypad's own erase key.
 - Esc cancels, as always. A click on the picture drops what you typed and goes to the tinySA as ever.

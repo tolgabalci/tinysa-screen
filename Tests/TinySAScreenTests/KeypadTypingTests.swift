@@ -10,9 +10,12 @@ import XCTest
 @MainActor
 final class KeypadTypingTests: XCTestCase {
   /// The keypad FREQUENCY › CENTER opens, as a tinySA Ultra+ drew it (v1.4-345), its range shown as help.
-  static func center() throws -> Snapshot {
+  static func center() throws -> Snapshot { try keypad("screen-keypad-center.png") }
+
+  /// A keypad's picture from TinySAKitTests' fixtures.
+  static func keypad(_ name: String) throws -> Snapshot {
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-      .appendingPathComponent("TinySAKitTests/Fixtures/screen-keypad-center.png")
+      .appendingPathComponent("TinySAKitTests/Fixtures/\(name)")
     let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
     return try XCTUnwrap(Snapshot(try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))))
   }
@@ -92,6 +95,27 @@ final class KeypadTypingTests: XCTestCase {
     XCTAssertTrue(told.notes.isEmpty)
     // The keypad gone, keys are the window's again.
     XCTAssertFalse(typing.key(.character("5"), on: screen, cover: .graph))
+  }
+
+  /// REF LEVEL's keypad, as a tinySA Ultra+ drew it: the minus turns the sign wherever it's typed, m and µ are its
+  /// units and k beeps. ATTENUATE's takes digits alone.
+  func testLevelAndPlainKeypads() throws {
+    let level = try Self.keypad("screen-keypad-ref-level.png")
+    let told = Told()
+    let typing = Self.typing(told)
+    for c in "30-k" { XCTAssertTrue(typing.key(.character(c), on: level, cover: .numberKeypad)) }
+    XCTAssertEqual(typing.keypad?.layout, .level)
+    XCTAssertEqual(typing.typedText, "-30")
+    XCTAssertEqual(told.beeps, 1, "no k key")
+    XCTAssertTrue(typing.key(.character("m"), on: level, cover: .numberKeypad))
+    XCTAssertTrue(typing.key(.enter, on: level, cover: .numberKeypad))
+    XCTAssertEqual(told.sent, ["-30m"])
+
+    let attenuate = try Self.keypad("screen-keypad-attenuate.png")
+    let plain = Self.typing(Told())
+    for c in "1m-0" { XCTAssertTrue(plain.key(.character(c), on: attenuate, cover: .numberKeypad)) }
+    XCTAssertEqual(plain.keypad?.layout, .plain)
+    XCTAssertEqual(plain.typedText, "10")
   }
 
   /// A keypad a form opened (the generator's LEVEL, say): the form drawn again after Return ends the typing as the

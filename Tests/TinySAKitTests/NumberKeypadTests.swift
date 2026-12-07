@@ -50,37 +50,66 @@ final class NumberKeypadTests: XCTestCase {
     XCTAssertEqual(NumberKeypad.positions("915M").map(\.character), Array("915M"))
   }
 
-  /// The other keypads, from the frequency keypad's picture with its right column redrawn as theirs (blank keys, a
-  /// minus, a lower-case glyph off the font's top, SCALE's "100"): told apart by their keys alone.
-  func testLayoutsByTheirRightColumn() throws {
-    let frequency = try Fixture.screen("screen-keypad.png")
-    let k = Self.glyph(frequency, column: 3, row: 2)
-    let m = Self.glyph(frequency, column: 3, row: 1)
-    let low = Self.lowered(k)  // a lower-case letter's place: below the font's top
-    let bar = (0..<(16 * 22)).map { i in (10...12).contains(i / 16) && (2...13).contains(i % 16) }
-
-    let plain = Self.keys(frequency, [(3, 0, nil), (3, 1, nil), (3, 2, nil)])
-    let time = Self.keys(frequency, [(3, 0, nil), (3, 1, nil), (3, 2, low)])
-    let level = Self.keys(frequency, [(3, 0, low), (3, 1, low), (3, 2, bar)])
-    let ppb = Self.keys(frequency, [(3, 0, m), (3, 1, k), (3, 2, bar)])
-    var scale = Self.keys(frequency, [(3, 0, low), (3, 1, low), (3, 2, low)])
-    for x in 40..<80 { scale.pixels[36 * 480 + x] = Snapshot.pixel(r: 0, g: 0, b: 0) }  // "100", wider than a digit
-    let expected: [(Snapshot, NumberKeypad.Layout)] = [
-      (frequency, .frequency), (plain, .plain), (time, .time), (level, .level), (ppb, .ppb), (scale, .scale),
+  /// A keypad of each layout but PPB's, as a tinySA Ultra+ drew them (v1.4-345), told apart by their right column:
+  /// CENTER (G, M, k), REF LEVEL (µ, m, −), ATTENUATE (three blank keys, ENT at the bottom right), SWEEP SECONDS (two
+  /// blank keys, m) and SCALE (n, µ, m, with 100 to 500 and 10 to 50 in a smaller font where 7 to 4 are elsewhere).
+  func testRealKeypadsOfEveryLayout() throws {
+    let expected: [(name: String, layout: NumberKeypad.Layout, characters: String)] = [
+      ("screen-keypad-center.png", .frequency, ".0123456789GMk"),
+      ("screen-keypad-ref-level.png", .level, "-.0123456789mu"),
+      ("screen-keypad-attenuate.png", .plain, ".0123456789"),
+      ("screen-keypad-sweep-time.png", .time, ".0123456789m"),
+      ("screen-keypad-scale.png", .scale, ".0125mnu"),
     ]
-    for (screen, layout) in expected {
-      XCTAssertEqual(ScreenState.of(screen), .numberKeypad, "\(layout)")
-      XCTAssertEqual(NumberKeypad.of(screen)?.layout, layout)
+    var seen: [Character: [Bool]] = [:]
+    var keypads: [NumberKeypad.Layout: NumberKeypad] = [:]
+    for (name, layout, characters) in expected {
+      let screen = try Fixture.screen(name)
+      XCTAssertEqual(ScreenState.of(screen), .numberKeypad, name)
+      let keypad = try XCTUnwrap(NumberKeypad.of(screen), name)
+      XCTAssertEqual(keypad.layout, layout, name)
+      XCTAssertEqual(Set(keypad.glyphs.keys), Set(characters), name)
+      // One font: a character's glyph is the same on every keypad with a key for it.
+      for (character, glyph) in keypad.glyphs {
+        if let earlier = seen[character] { XCTAssertEqual(glyph, earlier, "\(name): \(character)") }
+        seen[character] = glyph
+      }
+      keypads[layout] = keypad
     }
-    // A minus on the keypads with one, its glyph from its key.
-    XCTAssertTrue(NumberKeypad.of(level)?.draws("-30m") == true)
-    XCTAssertTrue(NumberKeypad.of(plain)?.draws("12.5") == true)
+    // µ sits on the line, below the font's top, which M reaches.
+    let level = try Fixture.screen("screen-keypad-ref-level.png")
+    let frequency = try Fixture.screen("screen-keypad-center.png")
+    XCTAssertGreaterThan(try XCTUnwrap(NumberKeypad.ink(on: level, column: 3, row: 0)).top, 25)
+    XCTAssertEqual(try XCTUnwrap(NumberKeypad.ink(on: frequency, column: 3, row: 1)).top, 25)
+
+    XCTAssertTrue(keypads[.level]?.draws("-30m") == true)
+    XCTAssertTrue(keypads[.level]?.draws("12.5u") == true)
+    XCTAssertFalse(keypads[.level]?.draws("30k") == true)
+    XCTAssertTrue(keypads[.plain]?.draws("10") == true)
+    XCTAssertFalse(keypads[.plain]?.draws("10m") == true)
+    XCTAssertFalse(keypads[.plain]?.draws("-10") == true)
+    XCTAssertTrue(keypads[.time]?.draws("250m") == true)
     // SCALE has keys for 0, 1, 2 and 5 only: the rest drawn with glyphs known from a keypad read before.
+    let scale = try Fixture.screen("screen-keypad-scale.png")
     let alone = try XCTUnwrap(NumberKeypad.of(scale))
     XCTAssertFalse(alone.draws("3"))
-    XCTAssertTrue(alone.draws("25"))
-    let known = try XCTUnwrap(NumberKeypad.of(frequency)).glyphs
-    XCTAssertTrue(try XCTUnwrap(NumberKeypad.of(scale, known: known)).draws("3"))
+    XCTAssertTrue(alone.draws("25m"))
+    XCTAssertTrue(try XCTUnwrap(NumberKeypad.of(scale, known: try XCTUnwrap(keypads[.frequency]).glyphs)).draws("3"))
+  }
+
+  /// PPB's keypad, never drawn on the bench (its CONFIG menu is the calibration's): REF LEVEL's with CENTER's M and k
+  /// in place of µ and m, as its keypad table has them. M reaching the font's top tells it from a level's.
+  func testThePPBKeypad() throws {
+    let frequency = try Fixture.screen("screen-keypad-center.png")
+    let level = try Fixture.screen("screen-keypad-ref-level.png")
+    let m = Self.glyph(frequency, column: 3, row: 1)
+    let k = Self.glyph(frequency, column: 3, row: 2)
+    let ppb = Self.keys(level, [(3, 0, m), (3, 1, k)])
+    XCTAssertEqual(ScreenState.of(ppb), .numberKeypad)
+    let keypad = try XCTUnwrap(NumberKeypad.of(ppb))
+    XCTAssertEqual(keypad.layout, .ppb)
+    XCTAssertTrue(keypad.draws("-12k"))
+    XCTAssertEqual(keypad.glyphs["M"], m)
   }
 
   /// The units a letter typed stands for, keypad by keypad: m is M (MHz) on a frequency keypad and milli elsewhere.
@@ -174,11 +203,6 @@ final class NumberKeypadTests: XCTestCase {
   /// A key's glyph as ink, from the screen.
   static func glyph(_ screen: Snapshot, column: Int, row: Int) -> [Bool] {
     NumberKeypad.glyph(on: screen, column: column, row: row)!
-  }
-
-  /// A glyph moved 4 rows down, off the font's top.
-  static func lowered(_ glyph: [Bool]) -> [Bool] {
-    (0..<(16 * 22)).map { i in i / 16 >= 4 && glyph[i - 4 * 16] }
   }
 
   /// The screen with keys redrawn: each one's glyph cleared to its face, then `ink` drawn in black (nil: blank).
