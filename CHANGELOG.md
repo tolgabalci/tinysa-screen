@@ -16,6 +16,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   52 MHz. Once you've typed, the keypad's other keys in the window work on your value too, and keys you clicked before
   typing count: click 5, type 2 and press Return for 52. A double click on a unit key sets the value once, and a value
   changed on the tinySA itself while you type takes the place of yours.
+- Peaks near the noise floor no longer get labels next to strong signals. A peak still needs 6 dB over the floor, and
+  now also a third of the way up to the strong peaks, the average of the highest three quarters of the 20 highest. In
+  an RFID GIF whose reader peaked at +8 dBm over a floor at −73 dBm, the labels from −62 dBm down went, and the
+  reader's skirts from −59 dBm up stayed. On a quiet band nothing changes, and a few very high peaks don't hide a
+  signal well over the floor. Settings › Peak hold sets both, **Minimum height** (6 dB) and **Relative height** (33%),
+  for the window, GIFs, `peaks`, `trace --peaks` and MCP ([Peak hold](docs/GUIDE.md#peak-hold)).
 
 ### For programs and scripts
 
@@ -27,6 +33,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   person keeping the tinySA, is checked again just before the clear, and Control-C during the wait stops it with
   nothing recorded. The reply's `tracesCleared`, `quiet` and `quietWaited` say what it did. Requests take
   `cleanStart`, `quietFor`, `quietBelow` and `quietWait` ([Starting clean](docs/COMMAND-LINE.md#starting-clean)).
+
+- `--min-height DB` and `--relative-height P` change which peaks get labels for one command (`peaks`, `trace
+  --peaks`, recordings, `capture`, `screenshot`), as `minHeight` and `relativeHeight` do in a request. `version` lists
+  `peak-heights`.
+
 - The Python helpers' `StandIn` takes `text VALUE` as the firmware does: it sets an open keypad's value and closes it
   (`typed` lists the values), and with no keypad open the next keypad opened closes at once. It answers a clean start
   as the app does (`clean_starts` lists them).
@@ -35,6 +46,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 - `record` and `record_start` take `clean_start`, with `quiet_for`, `quiet_below_dbm` and `quiet_wait`, so a GIF starts
   without the green trace's peaks from before ([For AI agents](docs/MCP.md)). A read-only server doesn't offer it.
+- `screenshot`, `peaks`, `record`, `record_start`, `capture_last` and `read_sweeps` take `min_height_db` and
+  `relative_height_percent`, which change which peaks get labels for one call ([MCP](docs/MCP.md)).
 
 ### Documentation
 

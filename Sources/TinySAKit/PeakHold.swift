@@ -84,6 +84,7 @@ public final class PeakHold: @unchecked Sendable {
   private let lock = NSLock()
   private var holdWindow: TimeInterval?
   private var count = 5
+  private var labelRule = PeakRule.standard
   private var current: State?
   /// The highest rows of each second (or one bucket for the whole hold), under the labels `rowsScale` was read from.
   private var buckets: [Bucket] = []
@@ -190,6 +191,12 @@ public final class PeakHold: @unchecked Sendable {
   public var peakCount: Int {
     get { lock.locked { count } }
     set { lock.locked { count = max(0, min(newValue, Self.mostPeaks)) } }
+  }
+
+  /// Which tops get labels (`PeakRule`): from the next frame, as the count.
+  public var rule: PeakRule {
+    get { lock.locked { labelRule } }
+    set { lock.locked { labelRule = newValue } }
   }
 
   public var state: State? { lock.locked { current } }
@@ -480,7 +487,7 @@ public final class PeakHold: @unchecked Sendable {
         quietSpot: Self.quietSpot(
           screen, graph: graph, size: Self.readoutSize(peaks: count),
           staying: current?.graph == graph ? current?.quietSpot : nil))
-      state.peaks = number(Self.peaks(in: state, count: count), width: graph.right - graph.left)
+      state.peaks = number(Self.peaks(in: state, count: count, rule: labelRule), width: graph.right - graph.left)
       current = state
       return state
     }
@@ -554,7 +561,7 @@ public final class PeakHold: @unchecked Sendable {
     (state.rows, state.times) = Self.highest(buckets, count: state.rows.count)
     state.since = heldSince ?? state.since
     state.scale = scale
-    state.peaks = number(Self.peaks(in: state, count: count), width: job.graph.right - job.graph.left)
+    state.peaks = number(Self.peaks(in: state, count: count, rule: labelRule), width: job.graph.right - job.graph.left)
     current = state
     return state
   }
@@ -598,27 +605,45 @@ public final class PeakHold: @unchecked Sendable {
     return best
   }
 
+  /// `state` with its peaks picked again by `rule`, at most `count`: those still picked keep their numbers (as a hold
+  /// numbers them), a new one takes the lowest number free.
+  public static func picked(_ state: State, count: Int, rule: PeakRule) -> State {
+    var state = state
+    let found = peaks(in: state, count: count, rule: rule)
+    let numbers = numbers(
+      for: found.map(\.column), keeping: state.peaks.map { ($0.number, $0.column) },
+      width: state.graph.right - state.graph.left)
+    state.peaks = found.indices.map { k in
+      var peak = found[k]
+      peak.number = numbers[k]
+      return peak
+    }
+    return state
+  }
+
   /// The held trace's other peaks, those without labels (a few columns clear of those with): tops that a label beside its
-  /// own peak mustn't seem to belong to.
+  /// own peak mustn't seem to belong to. Every top 6 dB over the floor and its valleys, the ones the rising bar left
+  /// unlabelled among them (`PeakRule.allTops`).
   public static func unlabelled(in state: State) -> [Peak] {
     let labelled = state.peaks.map(\.column)
-    return peaks(in: state, count: state.rows.count).filter { peak in
+    return peaks(in: state, count: state.rows.count, rule: .allTops).filter { peak in
       !labelled.contains { abs($0 - peak.column) <= 3 }
     }
   }
 
   /// The highest peaks of the held trace: each the highest point between the higher ground on either side, standing at
-  /// least 6 dB above the lower of the two valleys around it and above the held noise (the trace's median), highest
-  /// first. Before the labels are read, 6 dB is taken as six tenths of a grid division (10 dB a division, the usual).
-  public static func peaks(in state: State, count: Int) -> [Peak] {
+  /// least the rule's minimum height (6 dB) above the lower of the two valleys around it and above the held noise (the
+  /// trace's median, the floor), and the rule's relative height of the way up to the strong peaks (`PeakRule`), highest
+  /// first. Before the labels are read, 10 dB is taken as a grid division (the usual).
+  public static func peaks(in state: State, count: Int, rule: PeakRule = .standard) -> [Peak] {
     let rows = state.rows
     guard count > 0, !rows.isEmpty else { return [] }
     let minimum: Int
     if let scale = state.scale, scale.perRow != 0 {
-      minimum = max(2, Int((6 / abs(scale.perRow)).rounded()))
+      minimum = max(2, Int((rule.minimumHeight / abs(scale.perRow)).rounded()))
     } else {
       let division = state.graph.gridRows.count > 1 ? state.graph.gridRows[1] - state.graph.gridRows[0] : 10
-      minimum = max(2, Int((0.6 * Double(division)).rounded()))
+      minimum = max(2, Int((rule.minimumHeight / 10 * Double(division)).rounded()))
     }
     let seen = rows.compactMap { $0 }.sorted()
     guard !seen.isEmpty else { return [] }
@@ -669,7 +694,11 @@ public final class PeakHold: @unchecked Sendable {
       }
       found.append(peak)
     }
-    return Array(together(found, in: state).sorted { $0.row < $1.row }.prefix(count))
+    // The bar rises with the strong peaks: their heights over the floor in rows (the levels' scale is the same for
+    // all, so a share of rows is a share of decibels).
+    let merged = together(found, in: state).sorted { $0.row < $1.row }
+    let bar = rule.bar(over: merged.map { Double(noise - $0.row) })
+    return Array(merged.filter { Double(noise - $0.row) >= bar }.prefix(count))
   }
 
   /// Peaks a label would show alike, at the same megahertz and decibels, as one: a signal's two tips, or a signal that

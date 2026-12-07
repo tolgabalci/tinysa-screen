@@ -343,18 +343,20 @@ extension SaveFolder.Saved {
 
 /// How a GIF holds the peaks: each level for `seconds` (0: until cleared) all through it, however the window's hold
 /// changed while it recorded; from the GIF's start with nothing held before (New peak capture) when `fresh`; its
-/// `count` highest peaks.
+/// `count` highest peaks, by `rule`.
 struct GIFHold: Hashable, Sendable {
   var seconds: Int
   var fresh: Bool
   var count: Int
+  var rule = PeakRule.standard
 
   var window: TimeInterval? { seconds > 0 ? TimeInterval(seconds) : nil }
 
   /// The part of `clip` that `trim` keeps, its hold made again so (from the whole recording, so that what was held
   /// before the GIF's start is there when the hold carries on).
   func apply(to clip: Clip, trim: Trim) -> Clip {
-    clip.peaksReplayed(window: window, from: trim.start, fresh: fresh, count: count, passingOverMarkers: true)
+    clip.peaksReplayed(
+      window: window, from: trim.start, fresh: fresh, count: count, rule: rule, passingOverMarkers: true)
       .part(trim)
   }
 

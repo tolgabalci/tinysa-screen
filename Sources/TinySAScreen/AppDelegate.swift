@@ -2389,6 +2389,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       peakHold.peakCount = settings.1
       peakHold.window = settings.0
     }
+    peakHold.rule = Preferences.peakRule()  // from the next frame, as the count
     if on, peakFrames == nil {
       peakHold.reset()  // nothing from before it went off (a frame it took just as it did)
       let hold = peakHold
@@ -3589,7 +3590,8 @@ final class LinkButton: NSButton {
       guard let clip = session.recorder.recent() else { return (0, 0, []) }
       let window = Preferences.peakWindow
       let replayed = clip.peaksReplayed(
-        window: window, fresh: false, count: Preferences.peakCount, passingOverMarkers: true)
+        window: window, fresh: false, count: Preferences.peakCount, rule: Preferences.peakRule(),
+        passingOverMarkers: true)
       var frames = 0
       var together = 0
       var which: [String] = []

@@ -27,6 +27,8 @@ struct GIFChoices: Equatable {
   var holdSeconds: Int
   /// How many of the highest peaks the GIF labels: 10 until a GIF is saved with another, whatever Settings' number.
   var peakCount: Int
+  /// Which tops get labels: Settings' (Minimum height, Relative height), never kept with the GIF's own choices.
+  var rule = PeakRule.standard
 
   /// As the last GIF saved or copied from the editor left them; Settings' (or the defaults) for those never kept.
   static func kept(in defaults: UserDefaults = Preferences.defaults) -> GIFChoices {
@@ -45,7 +47,8 @@ struct GIFChoices: Equatable {
       speed: min(max(defaults.double(forKey: Key.gifSpeed), 1), 20).rounded(),
       framesPerSecond: (1...10).contains(frames) ? frames : nil,
       holdSeconds: GIFHold.choices.contains(hold) ? hold : 0,
-      peakCount: min(max(defaults.integer(forKey: Key.gifPeakCount), 0), PeakHold.mostPeaks))
+      peakCount: min(max(defaults.integer(forKey: Key.gifPeakCount), 0), PeakHold.mostPeaks),
+      rule: Preferences.peakRule(in: defaults))
   }
 
   /// Kept for the next GIF: a GIF saved or copied from the editor.
@@ -93,5 +96,5 @@ struct GIFChoices: Equatable {
   var hasCaption: Bool { options(hasPeaks: false).hasCaption }
 
   /// How the GIF holds its peaks.
-  var hold: GIFHold { GIFHold(seconds: holdSeconds, fresh: freshPeaks, count: peakCount) }
+  var hold: GIFHold { GIFHold(seconds: holdSeconds, fresh: freshPeaks, count: peakCount, rule: rule) }
 }

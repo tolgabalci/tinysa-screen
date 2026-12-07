@@ -131,8 +131,8 @@ line and its MCP server. The files, by part (`.swift` left out):
 - **The setup** (TinySAKit): `AnalyzerSetup`, `AnalyzerTraces`, `SetupKeeper`, `FreezeWatch` (Trace 1 frozen),
   `ReferenceHold` (Ref level hold).
 - **Peaks** (TinySAKit): `Graph` (the graph, its trace and its labels, read with Vision), `LabelCache`, `PeakHold`,
-  `PeakLabels`, `MarkersWait`, `PeakLog` (the list beside the screen), `PeakTally` (a recording's peaks), and
-  `LevelHold` and `LevelPeaks` (peaks from levels read with `data 2`).
+  `PeakRule` (which tops get labels), `PeakLabels`, `MarkersWait`, `PeakLog` (the list beside the screen), `PeakTally`
+  (a recording's peaks), and `LevelHold` and `LevelPeaks` (peaks from levels read with `data 2`).
 - **Spans** (TinySAKit): `Band` (spans and frequencies), `FrequencyChart` (the span picker's scale, the band list, the
   analyzer's range, its markers and its waterfall), `ChartBands` (the span picker's bands).
 - **Recordings** (TinySAKit): `FrameRecorder` (the frames kept), `PeakMoments` (what a long recording keeps in a

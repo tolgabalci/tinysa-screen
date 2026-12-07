@@ -179,9 +179,15 @@ with the Mac's text recognition. They're as fine as the screen's pixels: a colum
 and a row (about 0.4 dB at 10 dB a division). On a sweep that caught a reader's burst, the peak hold read 902.23 MHz
 and −23 dBm where the analyzer's own marker said 902.231 MHz and −23.2 dBm.
 
-A peak is a top that stands at least 6 dB above the valleys around it and above the trace's noise. Each keeps its
-number while it's held, the way an analyzer's markers stay on their peaks: a higher one coming along doesn't renumber
-the others, and a new peak takes the lowest number free. The analyzer's menus and keypads aren't taken for the trace.
+A peak is a top that stands at least 6 dB above the valleys around it and above the noise floor, the middle level of the
+held trace (Settings › Peak hold › **Minimum height**). Strong signals raise the bar: a labeled peak also rises at least
+a third of the way from the floor up to the strong peaks, the average of the highest three quarters of the 20 highest
+(**Relative height**, 33%). Next to an RFID reader's hops at +8 dBm over a floor at −73 dBm, the noise 7 to 11 dB over
+the floor goes unlabeled, and the reader's skirts 14 dB and more over it keep their labels. On a quiet band the minimum
+decides, so a signal 6 dB over the floor still gets one. A few very high peaks are averaged with the next ones, so they
+don't hide a signal well over the floor. The held line still shows every top, labeled or not. Each keeps its number
+while it's held, the way an analyzer's markers stay on their peaks: a higher one coming along doesn't renumber the
+others, and a new peak takes the lowest number free. The analyzer's menus and keypads aren't taken for the trace.
 
 - **How long**: each level stays a minute after the trace last reached it, then goes, the way a monitoring hold keeps
   the last minute. **View › Hold Peaks For** (or Settings › Peak hold time) makes that anything from 10 seconds to 24
@@ -195,11 +201,11 @@ the others, and a new peak takes the lowest number free. The analyzer's menus an
   was held.
 
 Settings also chooses how many peaks to label (5 unless you change it, up to 20; past ten, the box lists them in two
-columns), and whether the peaks' times are on a 24-hour clock (17:05:32). Screenshots show the peak hold while it's
-on, at twice the screen's size so it can be read (Settings › Peak hold › Include in screenshots turns that off), and
-GIFs show it where it was on while recording. With the list shown, a window near the screen's right edge moves left so
-the list fits. `tinysa-screen peaks` gives the same
-peaks to scripts ([The command line](../README.md#the-command-line)).
+columns), the two heights above, and whether the peaks' times are on a 24-hour clock (17:05:32). Screenshots show the
+peak hold while it's on, at twice the screen's size so it can be read (Settings › Peak hold › Include in screenshots
+turns that off), and GIFs show it where it was on while recording. With the list shown, a window near the screen's right
+edge moves left so the list fits. `tinysa-screen peaks` gives the same peaks to scripts
+([The command line](../README.md#the-command-line)).
 
 ## Replay
 

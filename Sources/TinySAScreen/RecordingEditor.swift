@@ -1158,7 +1158,7 @@ final class TrimModel: ObservableObject {
     let clip = clip
     let work = DispatchWorkItem { [weak self] in
       let made = clip.peaksReplayed(
-        window: key.hold.window, from: key.start, fresh: key.hold.fresh, count: key.hold.count,
+        window: key.hold.window, from: key.start, fresh: key.hold.fresh, count: key.hold.count, rule: key.hold.rule,
         passingOverMarkers: true)
       DispatchQueue.main.async {
         MainActor.assumeIsolated {

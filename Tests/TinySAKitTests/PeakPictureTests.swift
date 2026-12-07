@@ -30,13 +30,14 @@ final class PeakPictureTests: XCTestCase {
   }
 
   /// The hold of `screens` (each at its seconds from `start`), its labels as if read: 900 to 930 MHz across the
-  /// graph, +10 dBm at the top, 10 dB a division of 24 rows; its peaks numbered highest first.
+  /// graph, +10 dBm at the top, 10 dB a division of 24 rows; its peaks numbered highest first, every top 6 dB over the
+  /// floor among them (the placement is what these tests check, not which tops get labels).
   func held(_ screens: [(Snapshot, TimeInterval)]) throws -> PeakHold.State {
     let hold = PeakHold()
     for (screen, seconds) in screens { hold.add(screen, at: start.addingTimeInterval(seconds)) }
     var state = try XCTUnwrap(hold.state)
     state.scale = GraphScale(level0: 10, perRow: -10.0 / 24, start: 900_000_000, stop: 930_000_000)
-    state.peaks = PeakHold.peaks(in: state, count: 5).enumerated().map { i, peak in
+    state.peaks = PeakHold.peaks(in: state, count: 5, rule: .allTops).enumerated().map { i, peak in
       var peak = peak
       peak.number = i + 1
       return peak

@@ -192,6 +192,20 @@ enum CommandLineTool {
           return fail("--count needs a number from 1 to \(ControlRequest.Ranges.count.upperBound)")
         }
         request.count = count
+      case "--min-height":
+        let range = ControlRequest.Ranges.minHeight
+        guard let text = value(), let decibels = Double(text), range.contains(decibels) else {
+          return fail("--min-height needs decibels from \(ControlRequest.Ranges.said(range))")
+        }
+        request.minHeight = decibels
+      case "--relative-height":
+        let range = ControlRequest.Ranges.relativeHeight
+        guard let text = value(), let percent = Double(text.hasSuffix("%") ? String(text.dropLast()) : text),
+          range.contains(percent)
+        else {
+          return fail("--relative-height needs a percent from \(ControlRequest.Ranges.said(range)), 0 for none")
+        }
+        request.relativeHeight = percent
       case "--json": break  // seen above
       case "--csv" where command == "trace": csv = true
       case "--live" where command == "picture": request.live = true
@@ -1079,6 +1093,7 @@ enum CommandLineTool {
     "caption": "--caption", "follow": "--follow", "events": "--events", "peakHold": "--peak-hold",
     "closeAtEnd": "--close-after", "keepGoing": "--keep-going", "cleanStart": "--clean-start",
     "quietFor": "--quiet-for", "quietBelow": "--quiet-below", "quietWait": "--quiet-wait",
+    "minHeight": "--min-height", "relativeHeight": "--relative-height",
   ]
 
   /// Options that take a value (the word after them is theirs, not a command): every one the help shows with a value.
@@ -1086,6 +1101,7 @@ enum CommandLineTool {
     "-s", "--seconds", "-o", "--output", "--name", "--start", "--stop", "--count", "--purpose", "--wait", "--speed",
     "--fps", "--min-playing", "--caption", "--id", "--peak-hold", "--sweeps", "--trace", "--scale", "--above",
     "--until-above", "--timeout", "--every", "--save-to", "--quiet-for", "--quiet-below", "--quiet-wait",
+    "--min-height", "--relative-height",
   ]
 
   /// Where the command is among the arguments: the first that isn't an option or an option's value (-h, --help and

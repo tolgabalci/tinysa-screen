@@ -25,8 +25,8 @@ public struct PeakTally: Sendable {
     public var segment = 0
     public var since = Date.distantPast
     /// Why it's no longer held: the hold cleared (Clear Peaks, clear-peaks), or no longer a peak by the rules (the held
-    /// noise, or a neighbour, risen round it as the hold learned more; with a hold period, its level faded); nil while
-    /// it's held.
+    /// noise, or a neighbour, risen round it as the hold learned more; stronger peaks raising the bar past it,
+    /// `PeakRule`; with a hold period, its level faded); nil while it's held.
     public var why: Why?
 
     public enum Why: String, Sendable {

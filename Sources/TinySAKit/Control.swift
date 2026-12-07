@@ -26,6 +26,10 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   public var count: Int?
   /// For peaks: only those at or above this level, in dBm, in the reply and in its picture.
   public var above: Double?
+  /// Which tops get labels (`PeakRule`), for this request only, Settings' otherwise: the decibels a top needs over the
+  /// floor and its valleys, and the percent of the way up to the strong peaks.
+  public var minHeight: Double?
+  public var relativeHeight: Double?
   /// For send: the analyzer's console commands, one a line, sent in order (`AnalyzerConsole`).
   public var lines: [String]?
   /// For picture: a picture every so many sweeps a program runs, or every so many seconds (0 and 0: never), while
@@ -123,7 +127,7 @@ extension ControlRequest {
   static let common: Set<String> = ["command", "name", "session", "ref", "wait", "pid"]
   static let strip: Set<String> = [
     "output", "scale", "date", "time", "speed", "fps", "minPlaying", "peaks", "elapsed", "progress", "speedIndicator",
-    "caption", "peakHold",
+    "caption", "peakHold", "minHeight", "relativeHeight",
   ]
   static let clean: Set<String> = ["cleanStart", "quietFor", "quietBelow", "quietWait"]
   static let takes: [String: Set<String>] = [
@@ -132,13 +136,18 @@ extension ControlRequest {
     "record-stop": ["id"],
     "clear-peaks": ["id"],
     "capture": strip.union(["seconds"]),
-    "screenshot": ["output", "scale", "peaks", "reset"],
+    "screenshot": ["output", "scale", "peaks", "reset", "minHeight", "relativeHeight"],
     "sweep": ["start", "stop"],
-    "peaks": ["seconds", "count", "above", "start", "stop", "output", "scale", "follow", "events", "peakHold", "reset"],
+    "peaks": [
+      "seconds", "count", "above", "start", "stop", "output", "scale", "follow", "events", "peakHold", "reset",
+      "minHeight", "relativeHeight",
+    ],
     "send": ["lines", "keepGoing"],
     "escape": [],
     "picture": ["sweeps", "every", "live"],
-    "trace": ["sweeps", "seconds", "follow", "trace", "peaks", "count", "peakHold", "reset"],
+    "trace": [
+      "sweeps", "seconds", "follow", "trace", "peaks", "count", "peakHold", "reset", "minHeight", "relativeHeight",
+    ],
     "session": ["hold", "purpose", "closeAtEnd", "cwd"],
     "hold": ["hold"],
     "purpose": ["purpose"],
@@ -251,6 +260,12 @@ extension ControlRequest {
     }
     if let peakHold, peakHold < 0 { return ("peakHold", "seconds, 0 for until cleared") }
     if let count, !Ranges.count.contains(count) { return ("count", Ranges.said(Ranges.count)) }
+    if let minHeight, !Ranges.minHeight.contains(minHeight) {
+      return ("minHeight", Ranges.said(Ranges.minHeight) + " dB")
+    }
+    if let relativeHeight, !Ranges.relativeHeight.contains(relativeHeight) {
+      return ("relativeHeight", Ranges.said(Ranges.relativeHeight) + " percent")
+    }
     if let scale, !Ranges.scale.contains(scale) { return ("scale", "1 or 2") }
     if let sweeps, sweeps < 0 { return ("sweeps", "0 or more") }
     if let every, every < 0 { return ("every", "0 or more seconds") }
@@ -309,6 +324,8 @@ extension ControlRequest {
     public static let speed: ClosedRange<Double> = 1...20
     public static let fps: ClosedRange<Int> = 1...10
     public static let count: ClosedRange<Int> = 1...PeakHold.mostPeaks
+    public static let minHeight = PeakRule.minimumHeights
+    public static let relativeHeight = PeakRule.relativeHeights
     public static let scale: ClosedRange<Int> = 1...2
     public static let peaksSeconds: ClosedRange<Double> = 1...600
     public static let captureSeconds: ClosedRange<Double> = 1...FrameRecorder.longestAllowed
@@ -318,6 +335,12 @@ extension ControlRequest {
     public static func said(_ range: ClosedRange<Double>) -> String {
       "\(Int(range.lowerBound)) to \(Int(range.upperBound))"
     }
+  }
+
+  /// Which tops get labels for this request: `settings`, with the request's own minimum or relative height.
+  public func rule(over settings: PeakRule) -> PeakRule {
+    PeakRule(
+      minimumHeight: minHeight ?? settings.minimumHeight, relativeHeight: relativeHeight ?? settings.relativeHeight)
   }
 
   /// `problem()` as a reply, with the request's ref.

@@ -22,6 +22,8 @@ struct SettingsView: View {
   @AppStorage(Preferences.Key.peakWindow) private var peakWindow = 60
   @AppStorage(Preferences.Key.peakColor) private var peakColor = PeakColor.cyan.rawValue
   @AppStorage(Preferences.Key.peakCount) private var peakCount = 5
+  @AppStorage(Preferences.Key.peakMinHeight) private var peakMinHeight = Int(PeakRule.standard.minimumHeight)
+  @AppStorage(Preferences.Key.peakRelativeHeight) private var peakRelativeHeight = Int(PeakRule.standard.relativeHeight)
   @AppStorage(Preferences.Key.peakTimes24) private var peakTimes24 = false
   @AppStorage(Preferences.Key.peakDisplay) private var peakDisplay = PeakDisplay.labels.rawValue
   @AppStorage(Preferences.Key.peakLabelColor) private var peakLabelColor = PeakColor.orange.rawValue
@@ -121,6 +123,30 @@ struct SettingsView: View {
         .help(
           "Sets how many of the highest peaks are labeled, up to \(PeakHold.mostPeaks). The tinySA has "
             + "\(AnalyzerMarkers.count) markers.")
+        Stepper(value: $peakMinHeight, in: Self.whole(PeakRule.minimumHeights)) {
+          HStack {
+            Text("Minimum height")
+            Spacer()
+            Text("\(peakMinHeight) dB").monospacedDigit().foregroundStyle(.secondary)
+          }
+        }
+        .accessibilityValue("\(peakMinHeight) decibels")
+        .help(
+          "Labels a peak only when it stands at least this high over the noise floor and over the dips beside it. "
+            + "The noise floor is the middle level of the held trace.")
+        Stepper(value: $peakRelativeHeight, in: Self.whole(PeakRule.relativeHeights)) {
+          HStack {
+            Text("Relative height")
+            Spacer()
+            Text(peakRelativeHeight == 0 ? "Off" : "\(peakRelativeHeight)%").monospacedDigit()
+              .foregroundStyle(.secondary)
+          }
+        }
+        .accessibilityValue(peakRelativeHeight == 0 ? "Off" : "\(peakRelativeHeight) percent")
+        .help(
+          "Labels a peak only when it rises at least this share of the way from the noise floor to the strong peaks, "
+            + "the average of the highest three quarters of the 20 highest. Strong signals raise the bar, so noise near "
+            + "the floor beside them goes unlabeled. With no strong signal, the minimum height decides.")
         Toggle("24-hour time", isOn: $peakTimes24)
           .help("Shows peak times on a 24-hour clock (17:05:32) in labels, the box, the list, screenshots and GIFs")
         Picker("Show peaks as", selection: $peakDisplay) {
@@ -193,6 +219,11 @@ struct SettingsView: View {
     }
     .formStyle(.grouped)
     .frame(minWidth: 460, idealWidth: 480, maxWidth: 640, minHeight: 320, idealHeight: 620)
+  }
+
+  /// A setting's range in whole numbers, for its stepper.
+  private static func whole(_ range: ClosedRange<Double>) -> ClosedRange<Int> {
+    Int(range.lowerBound)...Int(range.upperBound)
   }
 
   /// What Reset sets, the check at launch and programs' work: Trace 1 always, the rest as checked.

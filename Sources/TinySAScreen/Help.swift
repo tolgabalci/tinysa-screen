@@ -60,6 +60,12 @@ enum Help {
     "--no-strip": "--no-strip          nothing under the screen. To turn off one part: --no-date, --no-time, --no-elapsed\n                    (0:10 / 2:30), --no-progress (the bar), --no-speed-label (20×)",
     "--id": "--id ID             the recording's id (made up by record-start if not given)",
     "--count": "--count N           how many peaks (5 by default, \(ControlRequest.Ranges.count.upperBound) at most)",
+    "--min-height":
+      "--min-height DB     label only peaks at least DB over the noise floor and the dips beside them\n"
+      + "                    Without it, Settings › Peak hold › Minimum height (6 dB by default)",
+    "--relative-height":
+      "--relative-height P label only peaks at least P% of the way from the noise floor up to the strong peaks\n"
+      + "                    0 turns it off. Without it, Settings › Peak hold › Relative height (33% by default)",
     "--follow": "--follow            follow the peaks as they change, until Control-C or --seconds",
     "--events": "--events            with --follow, a line each time a peak appears, rises or leaves",
     "--sweeps": "--sweeps N          how many sweeps (by default, until Control-C or --seconds)",
@@ -86,8 +92,8 @@ enum Help {
   static let clean = ["--clean-start", "--quiet-for", "--quiet-below", "--quiet-wait"]
 
   static let gif = [
-    "--scale", "--speed", "--fps", "--min-playing", "--no-peaks", "--peak-hold", "--caption", "--caption-purpose",
-    "--no-strip",
+    "--scale", "--speed", "--fps", "--min-playing", "--no-peaks", "--peak-hold", "--min-height", "--relative-height",
+    "--caption", "--caption-purpose", "--no-strip",
   ]
 
   static let commands: [Command] = [
@@ -142,7 +148,10 @@ enum Help {
       name: "screenshot", synopsis: "screenshot [--output FILE.png] [--scale 1|2] [--no-peaks] [--json]",
       summary: "save the screen as it is now",
       about: "Saves the analyzer's screen as the commands before it left it, with the held peaks drawn over it.",
-      options: ["--output", "--scale", "--no-peaks", "--no-reset", "--show", "--dry-run", "--json"],
+      options: [
+        "--output", "--scale", "--no-peaks", "--min-height", "--relative-height", "--no-reset", "--show", "--dry-run",
+        "--json",
+      ],
       examples: ["tinysa-screen screenshot -o screen.png"]),
     Command(
       name: "sweep", synopsis: "sweep [--start F --stop F] [--json]",
@@ -163,7 +172,8 @@ enum Help {
         + "in that range without changing the span.",
       options: [
         "--seconds", "--count", "--above", "--until-above", "--timeout", "--peaks-range", "--peaks-output", "--scale",
-        "--follow", "--events", "--peak-hold", "--no-reset", "--show", "--dry-run", "--json",
+        "--follow", "--events", "--peak-hold", "--min-height", "--relative-height", "--no-reset", "--show", "--dry-run",
+        "--json",
       ],
       examples: [
         "tinysa-screen peaks -s 30 --json", "tinysa-screen peaks -s 10 --above -70 --json",
@@ -177,8 +187,8 @@ enum Help {
         + "sweeps or S seconds. With the window open, the analyzer keeps sweeping and the window shows every sweep. "
         + "\"missed\" counts the sweeps that went by unread.",
       options: [
-        "--sweeps", "--seconds", "--trace", "--peaks", "--count", "--peak-hold", "--no-reset", "--show", "--dry-run",
-        "--json", "--csv",
+        "--sweeps", "--seconds", "--trace", "--peaks", "--count", "--peak-hold", "--min-height", "--relative-height",
+        "--no-reset", "--show", "--dry-run", "--json", "--csv",
       ],
       examples: ["tinysa-screen trace --sweeps 10 --csv > sweeps.csv", "tinysa-screen trace --peaks"]),
     Command(

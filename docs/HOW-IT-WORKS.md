@@ -570,8 +570,19 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   a menu nothing is read (its buttons and their edges read as levels at the top of the graph) and the graph stays the
   one held (found beside the menu it's narrower, and the hold would start over); with a keypad open nothing is read at
   all (the analyzer doesn't sweep while one is).
-- **Peaks**: a top of the held trace that stands at least 6 dB above the valleys on either side (before the next
-  higher ground) and above the trace's median, its noise. Each column's held level keeps the time of the sweep that
+- **Peaks**: a top of the held trace that stands at least the minimum height (6 dB) above the valleys on either side
+  (before the next higher ground) and above the trace's median, its noise floor, and at least the relative height (33%)
+  of the way from the floor up to the strong peaks (`PeakRule`): the average height of the highest three quarters of
+  the 20 highest tops, the most a hold labels, so the bar doesn't depend on how many labels are asked for. With nothing
+  strong on air, the minimum decides. Strong signals raise the bar, so the noise near the floor beside them goes
+  unlabeled. Averaging the strong peaks with the next ones keeps a few very high peaks from hiding a signal well over
+  the floor: against the single strongest, a third of the way up from a floor at −73 dBm to a reader at +8 dBm would
+  hide everything under −46 dBm. Measured on 409 GIFs' worth of an RFID bench's sweeps (266 with a strong peak), the
+  labels under 11 dB over the floor went from 409 to 33, and 5 of 3,368 labels 20 dB or more over it went too, beside
+  12 or more peaks 60 dB over. The limit: with three or more peaks near the top of the screen and almost nothing else,
+  the bar reaches a third of theirs, about 26 dB. The same rule judges the levels read with `data 2`
+  (`LevelHold.peaks`), and Settings › Peak hold sets both values, which a program's request can change for itself
+  (`minHeight`, `relativeHeight`). Each column's held level keeps the time of the sweep that
   first reached it, so each peak has the time its level came in; the box lists the peaks in that order. Peaks a label
   would show alike, at the same megahertz and decibels (a signal's two tips, or a signal that drifted a column or two),
   are one peak (`PeakHold.together`): at their middle, at the highest one's level, timed from when the signal first
@@ -586,7 +597,7 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   length (four to six times that for a shallow arrow); beside the peak, 300 or 400; below it, 600. Each column of the
   held line a label covers adds 2. A label right by its peak needs no arrow unless another peak's top is right by it
   too, or, for one beside its peak, right under it: there it would read as that peak's label, labeled or not (the held
-  line's other peaks, `PeakHold.unlabelled`, the same 6 dB tall as those labeled). No label covers a peak's top, labeled
+  line's other peaks, `PeakHold.unlabelled`: every top 6 dB tall, the ones the rising bar left unlabeled among them). No label covers a peak's top, labeled
   or not. An arrow is at least 5 times the gap a label keeps from its peak, so its line shows as well as its head, and
   passes by no other labeled peak's top. An arrow starts at the middle of the label's edge facing the peak: its bottom
   for a label above the peak, its top for one below, the side for one beside it. Labels are placed in groups of

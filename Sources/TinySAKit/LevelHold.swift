@@ -71,10 +71,12 @@ public struct LevelHold: Sendable {
   /// Each point's held level.
   public var levels: [Double] { held }
 
-  /// The held peaks, highest first, at most `count`: each with its point, frequency (with the span known), level and
-  /// when that level came.
-  public func peaks(count: Int) -> [(point: Int, frequency: Int64?, level: Double, at: Date)] {
-    Self.peaks(in: held, count: count).map { point in
+  /// The held peaks, highest first, at most `count`, by `rule`: each with its point, frequency (with the span known),
+  /// level and when that level came.
+  public func peaks(count: Int, rule: PeakRule = .standard)
+    -> [(point: Int, frequency: Int64?, level: Double, at: Date)]
+  {
+    Self.peaks(in: held, count: count, rule: rule).map { point in
       (point, frequency(of: point), held[point], heldAt[point])
     }
   }
@@ -88,11 +90,13 @@ public struct LevelHold: Sendable {
   }
 
   /// The screen's rules on levels (`PeakHold.peaks`, there on pixel rows): a top (the first of a flat one, no higher
-  /// point beside it) at least `prominence` dB above the valleys around it (the lowest ground on each side before
-  /// higher ground; a side that reaches the edge doesn't hold it down) and above the median level (the noise). The
-  /// points of the highest, highest first, at most `count`.
-  public static func peaks(in levels: [Double], count: Int, prominence: Double = 6) -> [Int] {
+  /// point beside it) at least the rule's minimum height above the valleys around it (the lowest ground on each side
+  /// before higher ground; a side that reaches the edge doesn't hold it down) and above the median level (the noise,
+  /// the floor), and the rule's relative height of the way up to the strong peaks (`PeakRule`). The points of the
+  /// highest, highest first, at most `count`.
+  public static func peaks(in levels: [Double], count: Int, rule: PeakRule = .standard) -> [Int] {
     guard count > 0, !levels.isEmpty else { return [] }
+    let prominence = rule.minimumHeight
     let noise = levels.sorted()[levels.count / 2]
     var found: [Int] = []
     for i in levels.indices {
@@ -127,7 +131,9 @@ public struct LevelHold: Sendable {
       guard level - base >= prominence, level - noise >= prominence else { continue }
       found.append(i)
     }
-    return Array(found.sorted { levels[$0] > levels[$1] }.prefix(count))
+    let highest = found.sorted { levels[$0] > levels[$1] }
+    let bar = rule.bar(over: highest.map { levels[$0] - noise })
+    return Array(highest.filter { levels[$0] - noise >= bar }.prefix(count))
   }
 
   /// A `data` reply's levels: one number a line (or a space between), dBm.

@@ -108,6 +108,10 @@ the start, as labels. Choose how they show:
 Peaks stay for a minute. **View › Hold Peaks For** sets anything from 10 seconds to 24 hours, or until you click
 **Clear Peaks**.
 
+A peak gets a label when it stands at least 6 dB over the noise floor. Strong signals raise the bar: next to them, a
+peak also needs a third of the way up to them, so the noise near the floor goes unlabeled while a quiet band's weak
+signals keep their labels. **Settings › Peak hold** sets both, **Minimum height** and **Relative height**.
+
 ## Replay
 
 **Replay** (⌫) plays the last 5 minutes back in the window, up to 20 times faster, with the peaks as they were. Then it

@@ -321,7 +321,7 @@ public final class Automation: @unchecked Sendable {
     "setting-values", "quiet-access", "peak-keys", "person-events", "trace", "data-peaks", "live-whole-reads",
     "session-requests", "session-wrapper", "mark", "live-reads-unechoed", "send-values", "sweeps-dropped",
     "record-stop-line", "first-sweep-read", "data-peaks-exact", "frames-let-go", "no-app-nap", "unread-exact", "setup",
-    "peaks-range", "record-kept", "session-close", "clean-start",
+    "peaks-range", "record-kept", "session-close", "clean-start", "peak-heights",
   ]
 
   /// The window closing at a program's request (`close`): set by the app, which closes only a window a program
@@ -444,10 +444,11 @@ public final class Automation: @unchecked Sendable {
     // The labels' scale learned first, as `peaks` does (with the window closed, the analyzer asked its span and scale
     // once), unless a program reads every sweep's levels now: asking would take sweeps from its reads.
     if !session.levelsReadEverySweep { learnScale() }
-    let settings = peakSettings()
+    let settings = peakSettings(for: request)
     let hold = PeakHold()
     hold.window = request.peakHold.map { $0 > 0 ? $0 : nil } ?? settings.window  // the window's period, so peaks leave
     hold.peakCount = request.count.map { min(max($0, 1), PeakHold.mostPeaks) } ?? settings.count
+    hold.rule = settings.rule
     let followed = Following(hold: hold, events: request.events == true, ref: request.ref)
     if let mine {
       stopFollowing(mine)
@@ -522,7 +523,7 @@ public final class Automation: @unchecked Sendable {
     guard session.status.instrument == .tinySA else {
       return .failure("Sweeps can be read only from a tinySA.", code: .unsupported)
     }
-    let stream = Tracing(request: request, settings: peakSettings())
+    let stream = Tracing(request: request, settings: peakSettings(for: request))
     if let mine {
       lock.locked {
         tracing[mine]?.stopped = true
@@ -567,10 +568,12 @@ public final class Automation: @unchecked Sendable {
     var stopped = false
     var hold: LevelHold?
     let count: Int
+    let rule: PeakRule
 
     init(request: ControlRequest, settings: PeakSettings) {
       self.request = request
       count = request.count.map { min(max($0, 1), PeakHold.mostPeaks) } ?? settings.count
+      rule = settings.rule
       if request.peaks == true {
         hold = LevelHold(window: request.peakHold.map { $0 > 0 ? $0 : nil } ?? settings.window)
       }
@@ -626,7 +629,7 @@ public final class Automation: @unchecked Sendable {
           hold.span = line.sweep
           hold.add(levels, at: timing.t1)
           stream.hold = hold
-          line.peaks = hold.peaks(count: stream.count).enumerated().map { rank, peak in
+          line.peaks = hold.peaks(count: stream.count, rule: stream.rule).enumerated().map { rank, peak in
             // From the levels themselves: to a hundredth of a dB, as the analyzer gives them.
             var reading = PeakReading(frequency: peak.frequency ?? 0, level: (peak.level * 100).rounded() / 100)
             reading.number = rank + 1
@@ -676,20 +679,31 @@ public final class Automation: @unchecked Sendable {
     return sessions.takeEvents(mine)
   }
 
-  /// How programs' GIFs and screenshots hold the peaks: the window's period and count (Settings › Peak hold), drawn as
-  /// labels in the window's colours. The app and the command line set it from Settings.
+  /// How programs' GIFs and screenshots hold the peaks: the window's period, count and rule for labels (Settings › Peak
+  /// hold), drawn as labels in the window's colours. The app and the command line set it from Settings.
   public struct PeakSettings: Sendable {
     public var window: TimeInterval?
     public var count: Int
     public var look: PeakLook
+    /// Which tops get labels (Settings' minimum and relative height): every way peaks are found takes it, a request's
+    /// own values over it (`ControlRequest.rule(over:)`).
+    public var rule: PeakRule
 
-    public init(window: TimeInterval?, count: Int, look: PeakLook) {
+    public init(window: TimeInterval?, count: Int, look: PeakLook, rule: PeakRule = .standard) {
       self.window = window
       self.count = count
       self.look = look
+      self.rule = rule
     }
   }
   public var peakSettings: () -> PeakSettings = { PeakSettings(window: 60, count: 5, look: PeakLook(readouts: .labels)) }
+
+  /// Settings' peak settings with a request's own rule for labels.
+  func peakSettings(for request: ControlRequest) -> PeakSettings {
+    var settings = peakSettings()
+    settings.rule = request.rule(over: settings.rule)
+    return settings
+  }
   /// The window's own peak hold, while it's on: a screenshot's peaks when no recording of a program holds any.
   public var windowPeaks: (() -> PeakHold.State?)?
 
@@ -779,9 +793,9 @@ public final class Automation: @unchecked Sendable {
     private let lock = NSLock()
     private var shown: ShownLevels
 
-    init(first: Int, window: TimeInterval?, count: Int) {
+    init(first: Int, window: TimeInterval?, count: Int, rule: PeakRule) {
       self.first = first
-      shown = ShownLevels(first: first, window: window, count: count)
+      shown = ShownLevels(first: first, window: window, count: count, rule: rule)
     }
 
     /// The recording began at `time`, its handler taken a moment before (so that no read's levels come between).
@@ -2011,17 +2025,18 @@ public final class Automation: @unchecked Sendable {
   /// A clip's peaks held over it as a program's recording holds them: the window's hold carried in from its start where
   /// the window's was on, else a hold made over its frames now, its labels read (as `peaks` waits for them).
   private func peaksOver(_ clip: Clip, request: ControlRequest, cancelled: () -> Bool) -> HeldPeaks {
-    let settings = peakSettings()
+    let settings = peakSettings(for: request)
     let window = Self.holdWindow(request)
     var held: Clip
     var stillReading: Bool
     if clip.hasPeaks {
-      held = clip.peaksReplayed(window: window, fresh: false, count: settings.count)
+      held = clip.peaksReplayed(window: window, fresh: false, count: settings.count, rule: settings.rule)
       stillReading = true  // its labels unread then: the window reads them as they come
     } else {
       let hold = PeakHold()
       hold.window = window
       hold.peakCount = settings.count
+      hold.rule = settings.rule
       let moments = MomentBox()
       hold.onChange = { state, time in moments.add(PeakMoment(time: time ?? Date(), state: state)) }
       for frame in clip.frames {
@@ -2034,7 +2049,9 @@ public final class Automation: @unchecked Sendable {
         return HeldPeaks(
           clip: clip, labels: reading ? "reading" : "unreadable", notes: ["No graph to hold peaks on. A menu may be covering it."])
       }
-      if state?.scale != nil { held = held.peaksReplayed(window: window, fresh: true, count: settings.count) }
+      if state?.scale != nil {
+        held = held.peaksReplayed(window: window, fresh: true, count: settings.count, rule: settings.rule)
+      }
     }
     // The clip's latest moment with its labels read: the peaks have their numbers from those moments.
     guard let known = held.peaks.last(where: { $0.scale != nil })?.state,
@@ -2122,7 +2139,7 @@ public final class Automation: @unchecked Sendable {
     let name = entry?.name ?? request.name ?? "another program"
     // Frames want the live screen (the command line's own session is quiet for commands): on while it records.
     acquireLive()
-    let settings = peakSettings()
+    let settings = peakSettings(for: request)
     let holdsPeaks = (request.peaks ?? true) && session.status.instrument != .nanoVNA
     // The sweep counted before it begins: the one being drawn as it begins is this one or a later one.
     let first = session.sweepsSeen
@@ -2133,7 +2150,8 @@ public final class Automation: @unchecked Sendable {
     var levelsToken: UUID?
     var sweepEndsKept: UUID?
     if holdsPeaks {
-      let levels = RecordingLevels(first: first, window: Self.holdWindow(request), count: settings.count)
+      let levels = RecordingLevels(
+        first: first, window: Self.holdWindow(request), count: settings.count, rule: settings.rule)
       sweepEndsKept = session.keepSweepEnds(from: first)
       let session = self.session
       levelsToken = session.onLevels { read, done, span, sweep in
@@ -2159,6 +2177,7 @@ public final class Automation: @unchecked Sendable {
       let hold = PeakHold()
       hold.window = Self.holdWindow(request)
       hold.peakCount = recording.settings.count
+      hold.rule = recording.settings.rule
       // Begun while the window holds peaks: they're carried in, as the window has them; not after the session
       // cleared its peaks (it starts each recording clean that way), nor when it starts clean.
       if entry?.cleared != true, request.cleanStart != true, let carried = windowPeaks?() {
@@ -2251,7 +2270,7 @@ public final class Automation: @unchecked Sendable {
           ? held
           : held.peaksReplayed(
             window: Self.holdWindow(recording.request), fresh: false, count: recording.settings.count,
-            inMemory: session.recorder.secondsInMemory)
+            rule: recording.settings.rule, inMemory: session.recorder.secondsInMemory)
         look = recording.settings.look
         let tally = PeakTally.tally(of: clip)
         clears = tally.clears
@@ -2429,6 +2448,7 @@ public final class Automation: @unchecked Sendable {
     var held: PeakHold.State?
     var hold: PeakHold?
     var count = 5
+    var rule = PeakRule.standard
 
     /// Whether its peaks wait for the screen's labels.
     var waits: Bool { hold != nil && held != nil && held?.scale == nil }
@@ -2470,8 +2490,10 @@ public final class Automation: @unchecked Sendable {
       span: session.spanRead?.span)
     guard request.peaks ?? true, session.status.instrument != .nanoVNA else { return .success(shot) }
     learnScale()
-    let settings = peakSettings()
+    let settings = peakSettings(for: request)
     shot.look = settings.look
+    shot.count = settings.count
+    shot.rule = settings.rule
     let mine = request.session.flatMap(UUID.init(uuidString:))
     session.drainFrames()  // the holds as of the frames taken up to the picture
     let holds = lock.locked { programRecordings.values.filter { $0.hold != nil }.sorted { $0.began < $1.began } }
@@ -2479,16 +2501,23 @@ public final class Automation: @unchecked Sendable {
       shot.hold = hold
       shot.held = hold.state
       shot.count = hold.peakCount
+      shot.rule = hold.rule
     } else if let state = windowPeaks?() {
       shot.held = state
+      shot.rule = peakSettings().rule
     } else {
       let hold = PeakHold()
       hold.window = settings.window
       hold.peakCount = settings.count
+      hold.rule = settings.rule
       hold.add(snapshot, at: time)
       shot.hold = hold
       shot.held = hold.state
-      shot.count = settings.count
+    }
+    // A rule of the request's own: the held tops picked again by it, their numbers kept.
+    if request.minHeight != nil || request.relativeHeight != nil, shot.rule != settings.rule, let held = shot.held {
+      shot.held = PeakHold.picked(held, count: shot.count, rule: settings.rule)
+      shot.rule = settings.rule
     }
     return .success(shot)
   }
@@ -2508,6 +2537,7 @@ public final class Automation: @unchecked Sendable {
     let labelled = PeakHold(readsLabels: false)
     labelled.window = held.window
     labelled.peakCount = shot.count
+    labelled.rule = shot.rule
     labelled.seed(held)
     labelled.add(shot.snapshot, at: shot.time, labels: scale)
     return labelled.state?.scale == nil ? held : labelled.state
@@ -2642,10 +2672,11 @@ public final class Automation: @unchecked Sendable {
     if !session.levelsReadEverySweep { learnScale() }
     let hold = PeakHold()
     hold.peakCount = min(max(request.count ?? 5, 1), PeakHold.mostPeaks)
+    hold.rule = peakSettings(for: request).rule
     // The screen as it is now first (a slow sweep may not finish within the seconds asked), then every frame; and the
     // levels programs read meanwhile (`data 2`): when every sweep is read, the peaks come from those, exact.
     let token = feed(hold)
-    let levels = LevelsWatch(count: hold.peakCount)
+    let levels = LevelsWatch(count: hold.peakCount, rule: hold.rule)
     let sweepsAtStart = session.sweepsSeen
     // Each sweep's end over its seconds kept, however many come, to count them all.
     let sweepEndsKept = session.keepSweepEnds(from: sweepsAtStart)
@@ -2850,8 +2881,8 @@ public final class Automation: @unchecked Sendable {
     private let lock = NSLock()
     private var peaks: LevelPeaks
 
-    init(count: Int) {
-      peaks = LevelPeaks(window: nil, count: count)
+    init(count: Int, rule: PeakRule) {
+      peaks = LevelPeaks(window: nil, count: count, rule: rule)
     }
 
     func add(_ levels: [Double], at time: Date, span: SweepRange?) {

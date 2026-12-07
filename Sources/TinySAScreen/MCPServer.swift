@@ -358,6 +358,17 @@ final class MCPServer: @unchecked Sendable {
   static func boolean(_ description: String) -> [String: Any] { ["type": "boolean", "description": description] }
   static func string(_ description: String) -> [String: Any] { ["type": "string", "description": description] }
 
+  /// Which peaks get labels, for one call: Settings › Peak hold's Minimum height and Relative height otherwise.
+  static let ruleOptions: [String: [String: Any]] = [
+    "min_height_db": number(
+      "Labels only peaks at least this many dB over the noise floor and the dips beside them (Settings › Peak hold › "
+        + "Minimum height, 6 by default).", minimum: R.minHeight.lowerBound, maximum: R.minHeight.upperBound),
+    "relative_height_percent": number(
+      "Labels only peaks at least this share of the way from the noise floor up to the strong peaks, 0 for none "
+        + "(Settings › Peak hold › Relative height, 33 by default).", minimum: R.relativeHeight.lowerBound,
+      maximum: R.relativeHeight.upperBound),
+  ]
+
   static let gifOptions: [String: [String: Any]] = [
     "speed": number(
       "Playback speed as a multiple of real time (\(R.said(R.speed)), 1 by default).", minimum: R.speed.lowerBound,
@@ -370,7 +381,7 @@ final class MCPServer: @unchecked Sendable {
     "caption_purpose": boolean("Shows the session's purpose (set_purpose) in a caption under the screen as it changes."),
     "caption": string("A fixed caption under the screen. To follow the purpose instead, use caption_purpose."),
     "reset": resetOption,
-  ]
+  ].merging(ruleOptions) { a, _ in a }
 
   /// Whether a recording starts clean, and how it waits for a quiet spell first.
   static let cleanStartOptions: [String: [String: Any]] = [
@@ -417,11 +428,13 @@ final class MCPServer: @unchecked Sendable {
           + "than the call, else the screen's own peaks now. For peaks held over seconds of your own, use peaks with "
           + "image. The analyzer's own green trace, Trace 2 in Max Decay, can also show older signals. "
           + "It may apply Settings › Recommended Setup first, unless reset is false.",
-        properties: ["peaks": Self.boolean("Labels the peaks (true by default)."),
-                     "scale": Self.integer(
-                       "1 for the screen's own size, 2 for twice it (the default).", minimum: R.scale.lowerBound,
-                       maximum: R.scale.upperBound),
-                     "reset": Self.resetOption],
+        properties: [
+          "peaks": Self.boolean("Labels the peaks (true by default)."),
+          "scale": Self.integer(
+            "1 for the screen's own size, 2 for twice it (the default).", minimum: R.scale.lowerBound,
+            maximum: R.scale.upperBound),
+          "reset": Self.resetOption,
+        ].merging(Self.ruleOptions) { a, _ in a },
         readOnly: true),
       Tool(
         name: "get_span", title: "Get the span",
@@ -446,7 +459,7 @@ final class MCPServer: @unchecked Sendable {
             "Also returns a picture of the screen with these peaks labelled, held over the same seconds. The analyzer's "
               + "own green trace in it, Trace 2 in Max Decay, can still show signals from before the call."),
           "reset": Self.resetOption,
-        ], readOnly: true),
+        ].merging(Self.ruleOptions) { a, _ in a }, readOnly: true),
       Tool(
         name: "record", title: "Record a GIF",
         description: "Records the analyzer's screen as a GIF in the server's folder. Returns the file, a still of the "
@@ -484,7 +497,7 @@ final class MCPServer: @unchecked Sendable {
           "seconds": Self.number(
             "How many of the kept seconds (\(R.said(R.captureSeconds))).", minimum: R.captureSeconds.lowerBound,
             maximum: R.captureSeconds.upperBound)
-        ]),
+        ].merging(Self.ruleOptions) { a, _ in a }),
       Tool(
         name: "clear_peaks", title: "Clear the peaks",
         description: "Clears the session's held peaks now, including its recordings' peaks or one recording's by id, "
@@ -504,7 +517,7 @@ final class MCPServer: @unchecked Sendable {
           "sweeps": Self.integer("How many (1 to 20, 1 by default).", minimum: 1, maximum: 20),
           "reset": Self.resetOption,
           "levels": Self.boolean("Also returns each sweep's levels (dBm, one per point)."),
-        ]),
+        ].merging(Self.ruleOptions) { a, _ in a }),
       Tool(
         name: "mark", title: "Mark the moment",
         description: "Notes the moment in this session's running recordings (from record_start). The result of "
@@ -700,7 +713,12 @@ final class MCPServer: @unchecked Sendable {
     func number(_ key: String) -> Double? { (arguments[key] as? NSNumber)?.doubleValue }
     func int(_ key: String) -> Int? { (arguments[key] as? NSNumber)?.intValue }
     func bool(_ key: String) -> Bool? { arguments[key].flatMap { Self.isBoolean($0) ? ($0 as? Bool) : nil } }
+    func rule(_ request: inout ControlRequest) {
+      request.minHeight = number("min_height_db")
+      request.relativeHeight = number("relative_height_percent")
+    }
     func gif(_ request: inout ControlRequest) {
+      rule(&request)
       request.speed = number("speed")
       request.fps = int("fps")
       request.minPlaying = number("min_playing")
@@ -727,6 +745,7 @@ final class MCPServer: @unchecked Sendable {
       var request = ControlRequest(command: "screenshot", output: file.path, scale: int("scale") ?? 2)
       request.peaks = bool("peaks") ?? true
       request.reset = bool("reset")
+      rule(&request)
       let reply = withProgress(progress, total: nil, every: 2) { ask(request, cancelled: cancelled) }
       guard reply.ok else { return failed(reply) }
       var out = result(reply, text: "The screen at \(Self.time(reply.t0)): \(file.path)", images: [file])
@@ -749,6 +768,7 @@ final class MCPServer: @unchecked Sendable {
       request.count = int("count") ?? 5
       request.reset = bool("reset")
       request.above = above
+      rule(&request)
       // The picture is the app's: the screen labelled with these peaks, held over the same seconds, not a screenshot
       // with the window's hold.
       let picture = bool("image") == true ? newFile("peaks", "png") : nil
@@ -800,9 +820,9 @@ final class MCPServer: @unchecked Sendable {
         images: stills(file, keyframes: int("keyframes") ?? 0), gif: file)
     case "capture_last":
       let file = newFile("capture", "gif")
-      let reply = withProgress(progress, total: nil, every: 2) {
-        ask(ControlRequest(command: "capture", seconds: number("seconds"), output: file.path), cancelled: cancelled)
-      }
+      var request = ControlRequest(command: "capture", seconds: number("seconds"), output: file.path)
+      rule(&request)
+      let reply = withProgress(progress, total: nil, every: 2) { ask(request, cancelled: cancelled) }
       guard reply.ok else { return failed(reply) }
       return result(reply, text: CommandLineTool.describe(reply, command: "capture"), images: stills(file, keyframes: 0), gif: file)
     case "clear_peaks":
@@ -891,6 +911,9 @@ final class MCPServer: @unchecked Sendable {
       }
       let levels = bool("levels") == true
       let span = sweeps.last?.sweep
+      var asked = ControlRequest(command: "trace")
+      rule(&asked)
+      let peakRule = asked.rule(over: Preferences.peakRule())
       let listed: [[String: Any]] = sweeps.map { sweep in
         var one: [String: Any] = ["n": sweep.n ?? 0, "t0": sweep.t0 ?? 0, "t1": sweep.t1 ?? 0]
         let own = sweep.sweep ?? span
@@ -901,7 +924,7 @@ final class MCPServer: @unchecked Sendable {
           if levels { one["levels"] = values }
         }
         // The sweep's own peaks, never held from the sweeps before (the app's stream holds them: not asked for here).
-        one["peaks"] = sweep.levels.map { Self.peaks(in: $0, span: own) } ?? []
+        one["peaks"] = sweep.levels.map { Self.peaks(in: $0, span: own, rule: peakRule) } ?? []
         return one
       }
       var structured: [String: Any] = ["sweeps": listed, "missed": ended?.missed ?? 0, "from": "data"]
@@ -937,10 +960,12 @@ final class MCPServer: @unchecked Sendable {
     return result
   }
 
-  /// A sweep's own peaks, highest first, at most `count`: found in its levels by the screen's rules (`LevelHold.peaks`),
-  /// each with its level to 0.01 dB, as the analyzer gives it, and its frequency when the span is known.
-  static func peaks(in levels: [Double], span: SweepRange?, count: Int = 5) -> [[String: Any]] {
-    LevelHold.peaks(in: levels, count: count).map { point in
+  /// A sweep's own peaks, highest first, at most `count`: found in its levels by the screen's rules (`LevelHold.peaks`,
+  /// `rule`), each with its level to 0.01 dB, as the analyzer gives it, and its frequency when the span is known.
+  static func peaks(
+    in levels: [Double], span: SweepRange?, count: Int = 5, rule: PeakRule = .standard
+  ) -> [[String: Any]] {
+    LevelHold.peaks(in: levels, count: count, rule: rule).map { point in
       var peak: [String: Any] = ["level": (levels[point] * 100).rounded() / 100]
       if let frequency = frequency(of: point, in: span, points: levels.count) { peak["frequency"] = frequency }
       return peak

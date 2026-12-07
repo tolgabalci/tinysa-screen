@@ -35,6 +35,10 @@ enum Preferences {
     static let peakHold = "peakHold"
     static let peakWindow = "peakWindow"
     static let peakCount = "peakCount"
+    /// Which tops get labels (`PeakRule`): whole decibels over the floor, whole percent of the way up to the strong
+    /// peaks.
+    static let peakMinHeight = "peakMinHeight"
+    static let peakRelativeHeight = "peakRelativeHeight"
     static let peakColor = "peakColor"
     static let peakDisplay = "peakDisplay"
     static let peakListOrder = "peakListOrder"
@@ -68,7 +72,8 @@ enum Preferences {
   static var programPeaks: Automation.PeakSettings {
     Automation.PeakSettings(
       window: peakWindow, count: peakCount,
-      look: PeakLook(color: peakColor.gifColor, readouts: .labels, labelColor: peakLabelColor.gifColor))
+      look: PeakLook(color: peakColor.gifColor, readouts: .labels, labelColor: peakLabelColor.gifColor),
+      rule: peakRule())
   }
 
   /// The settings' defaults: a setting never changed has its default, whatever an earlier version had. Among them, the
@@ -99,6 +104,8 @@ enum Preferences {
       Key.peakWindow: 60,  // the latest minute, as a monitor holds peaks; 0 keeps them until cleared
       Key.peakColor: PeakColor.cyan.rawValue,
       Key.peakCount: 5,
+      Key.peakMinHeight: Int(PeakRule.standard.minimumHeight),
+      Key.peakRelativeHeight: Int(PeakRule.standard.relativeHeight),
       Key.peakDisplay: PeakDisplay.labels.rawValue,
       Key.peakLabelColor: PeakColor.orange.rawValue,
       Key.screenshotPeaks: true,
@@ -265,6 +272,18 @@ enum Preferences {
   static var peakWindowSeconds: Int { max(defaults.integer(forKey: Key.peakWindow), 0) }
 
   static var peakCount: Int { min(max(defaults.integer(forKey: Key.peakCount), 0), PeakHold.mostPeaks) }
+
+  /// Which tops get labels, as Settings › Peak hold has it (Minimum height, Relative height): the window, its GIFs
+  /// and programs' peaks. The defaults where nothing is set, each within its range.
+  static func peakRule(in defaults: UserDefaults = Preferences.defaults) -> PeakRule {
+    func value(_ key: String, _ range: ClosedRange<Double>, _ standard: Double) -> Double {
+      guard defaults.object(forKey: key) != nil else { return standard }
+      return min(max(defaults.double(forKey: key), range.lowerBound), range.upperBound)
+    }
+    return PeakRule(
+      minimumHeight: value(Key.peakMinHeight, PeakRule.minimumHeights, PeakRule.standard.minimumHeight),
+      relativeHeight: value(Key.peakRelativeHeight, PeakRule.relativeHeights, PeakRule.standard.relativeHeight))
+  }
 
   /// How long the peak hold can keep a level, in seconds (0: until cleared), for the menu and Settings: 10 seconds to
   /// 24 hours.

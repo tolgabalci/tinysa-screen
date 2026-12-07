@@ -17,11 +17,13 @@ public struct LevelPeaks: Sendable {
   private var tally = PeakTally()
   private var numbered: [(number: Int, column: Int)] = []
   private let count: Int
+  private let rule: PeakRule
 
-  /// A hold of `window` seconds (nil: until cleared), its `count` highest peaks.
-  public init(window: TimeInterval?, count: Int) {
+  /// A hold of `window` seconds (nil: until cleared), its `count` highest peaks by `rule`.
+  public init(window: TimeInterval?, count: Int, rule: PeakRule = .standard) {
     hold = LevelHold(window: window)
     self.count = count
+    self.rule = rule
   }
 
   /// A sweep's levels, read at `time` (when the sweep was done), of `span` when that's known. Levels of another span
@@ -34,7 +36,7 @@ public struct LevelPeaks: Sendable {
     if let span { self.span = span }
     reads += 1
     hold.add(levels, at: time)
-    let found = hold.peaks(count: count)
+    let found = hold.peaks(count: count, rule: rule)
     let numbers = PeakHold.numbers(for: found.map(\.point), keeping: numbered, width: levels.count)
     numbered = found.indices.map { (numbers[$0], found[$0].point) }
     // The hold as the screen's would be, a point a column: a point stands for its frequency until the span is known.
@@ -110,10 +112,10 @@ struct ShownLevels: Sendable {
     }
   }
 
-  init(first: Int, began: Date? = nil, window: TimeInterval?, count: Int) {
+  init(first: Int, began: Date? = nil, window: TimeInterval?, count: Int, rule: PeakRule = .standard) {
     self.first = first
     self.began = began
-    peaks = LevelPeaks(window: window, count: count)
+    peaks = LevelPeaks(window: window, count: count, rule: rule)
   }
 
   /// It began at `time`: what was heard since its handler was taken is decided now.

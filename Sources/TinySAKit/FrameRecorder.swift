@@ -277,7 +277,7 @@ public struct Clip: Sendable {
   }
 
   /// The clip with its peak hold made again from its frames, each level held `window` seconds (nil: until cleared)
-  /// all through, its `count` highest peaks: a GIF holds for one period however the window's changed while it
+  /// all through, its `count` highest peaks by `rule`: a GIF holds for one period however the window's changed while it
   /// recorded. With `fresh`, nothing is held before `start` (its own start unless given), as if Clear Peaks had been
   /// pressed there; else it starts from what the recording's hold held at the clip's start, which lasts as the period
   /// lets it. Clear Peaks pressed while it recorded starts it over there too, and while the hold was off there's none.
@@ -285,8 +285,8 @@ public struct Clip: Sendable {
   /// span it read only after a moment is known from its first frame. With `inMemory`, only that many seconds of its
   /// states stay in memory behind the one being made, the older ones in a file (`MomentList`): a recording of hours.
   public func peaksReplayed(
-    window: TimeInterval?, from start: Date? = nil, fresh: Bool, count: Int, passingOverMarkers: Bool = false,
-    inMemory: TimeInterval? = nil
+    window: TimeInterval?, from start: Date? = nil, fresh: Bool, count: Int, rule: PeakRule = .standard,
+    passingOverMarkers: Bool = false, inMemory: TimeInterval? = nil
   ) -> Clip {
     guard hasPeaks else { return self }
     let from = fresh ? max(start ?? self.start, self.start) : self.start
@@ -310,6 +310,7 @@ public struct Clip: Sendable {
     let hold = PeakHold(readsLabels: false)
     hold.window = window
     hold.peakCount = count
+    hold.rule = rule
     hold.passesOverMarkers = passingOverMarkers  // a window recording's, as the window's hold does
     // Each span as the recording's hold first had it read, with the labels on the screen then: known from the start.
     var before: GraphScale?
