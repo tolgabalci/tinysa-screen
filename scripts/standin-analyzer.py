@@ -80,7 +80,12 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
   draws them (the graph's cells the trace is in or was in, from the first at (30, 0), then the waterfall's 71 rows),
   given by `data 2`, and on the screen a capture gives. quiet: the noise floor, a little different every sweep. busy:
   bursts hopping over 50 channels on it, in rounds with pauses between (scripts/recording-memory.py: what a long
-  recording keeps of each).
+  recording keeps of each). Trace 2 is drawn too, in green, while its calc is maxd or maxh (Max Decay, as
+  recommended, by default): held as v1.4-345's sweep() holds it, a level kept 20 sweeps (setting.decay) and then
+  falling 0.5 dB a sweep. `calc N MODE` sets dirty every time, the same mode too (sa_core.c set_average, "Clear calc
+  on second click"), so the next sweep starts every trace's calculation over (scandirty): Trace 2 is that sweep's
+  levels, and its log line says `fresh`. --bursts-while FILE: the busy band's bursts only while FILE is there, each
+  sweep's log line saying whether it had them (`bursts`), so a check makes the band quiet and busy as it goes.
 It closes its own end of the device once it's set up (so no program but the one checked has it open), writes the
 port's path to PORT_FILE, and logs a JSON line for each command it took, each cut and each sweep to LOG.
 
@@ -156,14 +161,34 @@ def unpacked(packed: bytes) -> bytes:
     return bytes(out)
 
 
+def packed(row: bytes) -> bytes:
+    """A row packed (PackBits) as `capture rle` packs it: runs of 3 or more, the rest as they are."""
+    out, i = bytearray(), 0
+    while i < len(row):
+        j = i + 1
+        while j < len(row) and j - i < 128 and row[j] == row[i]:
+            j += 1
+        if j - i >= 3:
+            out += bytes([257 - (j - i), row[i]])
+            i = j
+            continue
+        j = i
+        while j < len(row) and j - i < 128 and not (j + 2 < len(row) and row[j] == row[j + 1] == row[j + 2]):
+            j += 1
+        out += bytes([j - i - 1]) + row[i:j]
+        i = j
+    return bytes(out)
+
+
 class Band:
     """A band's sweeps, made up (--trace): each 450 levels in dBm. quiet: the noise floor alone. busy: on it, bursts
     hopping over 50 channels half a megahertz apart (as an RFID reader's on 902 to 928 MHz: a sweep catches it on a
     channel or two), in rounds of 20 to 60 sweeps with 5 to 20 quiet ones between."""
     NOISE, DEVIATION = -78.0, 1.6
 
-    def __init__(self, kind: str, seed: int):
+    def __init__(self, kind: str, seed: int, bursts_while: str = ''):
         self.kind = kind
+        self.bursts_while = bursts_while  # busy: bursts only while this file is there (all the time without one)
         self.random = random.Random(seed)
         self.made: dict[int, list[float]] = {}
         self.round = 0  # sweeps left of the round under way (busy), or of the pause after it (below 0)
@@ -172,21 +197,28 @@ class Band:
         if sweep not in self.made:
             for old in [n for n in self.made if n < sweep - 2]:
                 del self.made[old]
-            self.made[sweep] = self._sweep()
+            self.made[sweep] = self._sweep(quiet=bool(self.bursts_while) and not os.path.exists(self.bursts_while))
         return self.made[sweep]
 
-    def _sweep(self) -> list[float]:
+    def bursting(self, sweep: int) -> bool:
+        """Whether a sweep's levels have bursts in them, more than 15 dB over the noise."""
+        return max(self.levels(sweep)) > self.NOISE + 15
+
+    def _sweep(self, quiet: bool = False) -> list[float]:
         r = self.random
         levels = [self.NOISE + r.gauss(0, self.DEVIATION) for _ in range(POINTS)]
-        if self.kind != 'busy':
+        if self.kind != 'busy' or quiet:
             return levels
         if self.round == 0:
             self.round = r.randint(20, 60)
+        if self.bursts_while:
+            self.round = 1  # while the file is there, bursts in every sweep: no pauses between rounds
         if self.round > 0:
             self.round -= 1
             if self.round == 0:
                 self.round = -r.randint(5, 20)
-            for _ in range(r.choice((0, 1, 1, 1, 2, 2, 3))):  # the channels this sweep caught the reader on
+            caught = (1, 1, 2, 2, 3) if self.bursts_while else (0, 1, 1, 1, 2, 2, 3)
+            for _ in range(r.choice(caught)):  # the channels this sweep caught the reader on
                 at = (0.75 + 0.5 * r.randrange(50)) / 26 * (POINTS - 1)
                 top = r.gauss(-32, 4)
                 for point in range(max(0, int(at) - 12), min(POINTS, int(at) + 14)):
@@ -202,7 +234,8 @@ class Scene:
     trace of each sweep in trace 1's yellow on it, and a waterfall under it; drawn as the analyzer draws a sweep."""
     LEFT, WIDTH, HEIGHT, CELL = 30, 450, 240, 32
     WATERFALL, ROWS = 240, 71
-    YELLOW, GRID, LABEL = 0xFFE0, 0x8410, 0xC638
+    YELLOW, GREEN, GRID, LABEL = 0xFFE0, 0x07E0, 0x8410, 0xC638
+    DECAY = 20  # setting.decay's default: sweeps a level is held before it falls 0.5 dB a sweep
 
     def __init__(self, capture: bytes):
         colours = int.from_bytes(capture[8:10], 'little') // 2
@@ -222,6 +255,9 @@ class Scene:
             self.base.append([self.LABEL if own[x] == self.LABEL else self.GRID if clear[x] == self.GRID else 0
                               for x in range(self.WIDTH)])
         self.runs: list[tuple[int, int]] = []  # each column's rows of the trace now: its first and last
+        self.held: list[float] | None = None  # Trace 2's levels, while it holds (maxd, maxh)
+        self.ages: list[int] = []
+        self.held_runs: list[tuple[int, int]] = []  # its rows, as the trace's
         self.waterfall: list[bytes] = [bytes(2 * self.WIDTH)] * self.ROWS
 
     @staticmethod
@@ -229,32 +265,58 @@ class Scene:
         """+10 dBm at the top, 10 dB a division of 24 rows."""
         return min(max(int(round((10 - level) * 2.4)), 0), Scene.HEIGHT - 1)
 
-    def draw(self, levels: list[float]) -> bytes:
-        rows = [self.row(level) for level in levels]
-        runs = [(min(rows[i], rows[min(i + 1, len(rows) - 1)]), max(rows[i], rows[min(i + 1, len(rows) - 1)]))
-                for i in range(self.WIDTH)]
-        # The cells the trace is in now, or was in: each drawn whole, the first at the graph's top left first.
+    @classmethod
+    def runs_of(cls, levels: list[float]) -> list[tuple[int, int]]:
+        rows = [cls.row(level) for level in levels]
+        return [(min(rows[i], rows[min(i + 1, len(rows) - 1)]), max(rows[i], rows[min(i + 1, len(rows) - 1)]))
+                for i in range(cls.WIDTH)]
+
+    def hold(self, levels: list[float], mode: str, fresh: bool) -> None:
+        """Trace 2 after this sweep, as sweep() computes it: the sweep's levels on the first pass after dirty, the higher
+        of the two after, Max Decay's falling 0.5 dB a sweep once a level is DECAY sweeps old."""
+        if mode not in ('maxd', 'maxh'):
+            self.held = None
+            return
+        if fresh or self.held is None:
+            self.held, self.ages = list(levels), [0] * len(levels)
+            return
+        for i, level in enumerate(levels):
+            if self.held[i] < level:
+                self.held[i], self.ages[i] = level, 0
+            elif mode == 'maxd':
+                if self.ages[i] > self.DECAY:
+                    self.held[i] -= 0.5
+                else:
+                    self.ages[i] += 1
+
+    def draw(self, levels: list[float], trace2: str = 'off', fresh: bool = False) -> bytes:
+        runs = self.runs_of(levels)
+        self.hold(levels, trace2, fresh)
+        held_runs = self.runs_of(self.held) if self.held else []
+        # The cells either trace is in now, or was in: each drawn whole, the first at the graph's top left first.
         cells = {(0, 0)}
-        for column, old, new in zip(range(self.WIDTH), self.runs or runs, runs):
-            for top, bottom in (old, new):
-                for cell in range(top // self.CELL, bottom // self.CELL + 1):
-                    cells.add((cell, column // self.CELL))
-        self.runs = runs
+        for before, now in ((self.runs, runs), (self.held_runs, held_runs)):
+            for column in range(self.WIDTH):
+                for run in (before[column] if before else None, now[column] if now else None):
+                    for cell in range(run[0] // self.CELL, run[1] // self.CELL + 1) if run else ():
+                        cells.add((cell, column // self.CELL))
+        self.runs, self.held_runs = runs, held_runs
         out = bytearray()
         for cell_row, cell_column in sorted(cells):
             x, y = cell_column * self.CELL, cell_row * self.CELL
             width, height = min(self.CELL, self.WIDTH - x), min(self.CELL, self.HEIGHT - y)
             pixels = [self.base[y + j][x:x + width] for j in range(height)]
-            for i in range(width):
-                top, bottom = runs[x + i]
-                for j in range(max(top, y) - y, min(bottom, y + height - 1) - y + 1):
-                    pixels[j][i] |= self.YELLOW
+            for colour, drawn in ((self.GREEN, held_runs), (self.YELLOW, runs)):
+                for i in range(width if drawn else 0):
+                    top, bottom = drawn[x + i]
+                    for j in range(max(top, y) - y, min(bottom, y + height - 1) - y + 1):
+                        pixels[j][i] |= colour
             out += b'bulk\r\n' + struct.pack('<hhhh', self.LEFT + x, y, width, height)
             out += b''.join(struct.pack(f'>{width}H', *line) for line in pixels) + b'ch> '
         # The waterfall: this sweep's row at its top, the rows before a row down, all drawn again.
         line = bytearray()
         for level in levels:
-            strength = min(max((level + 90) / 60, 0), 1)
+            strength = round(min(max((level + 90) / 60, 0), 1) * 31) / 31  # 32 colours, as a palette has
             red, green, blue = int(31 * strength ** 2), int(8 + 55 * strength), int(18 + 13 * strength)
             line += struct.pack('>H', red << 11 | green << 5 | blue)
         self.waterfall = [bytes(line)] + self.waterfall[:-1]
@@ -263,20 +325,32 @@ class Scene:
         return bytes(out)
 
     def picture(self) -> bytes:
-        """The whole screen as it is now, for a capture: raw, as firmware sends a screen it can't pack."""
-        out = bytearray()
+        """The whole screen as it is now, for a capture: packed as firmware packs a screen of 256 colours or fewer
+        (main.c capture_rle8: a header, the palette, each row's indices packed), else raw."""
+        rows = []
         for y, row in enumerate(self.screen):
-            out += struct.pack(f'>{self.LEFT}H', *row[:self.LEFT])
+            line = list(row[:self.LEFT])
             if y < self.HEIGHT:
-                line = list(self.base[y])
-                for i, (top, bottom) in enumerate(self.runs):
-                    if top <= y <= bottom:
-                        line[i] |= self.YELLOW
-                out += struct.pack(f'>{self.WIDTH}H', *line)
+                graph = list(self.base[y])
+                for colour, drawn in ((self.GREEN, self.held_runs), (self.YELLOW, self.runs)):
+                    for i, (top, bottom) in enumerate(drawn):
+                        if top <= y <= bottom:
+                            graph[i] |= colour
+                line += graph
             elif y < self.WATERFALL + self.ROWS:
-                out += self.waterfall[y - self.WATERFALL]
+                line += struct.unpack(f'>{self.WIDTH}H', self.waterfall[y - self.WATERFALL])
             else:
-                out += struct.pack(f'>{self.WIDTH}H', *row[self.LEFT:])
+                line += row[self.LEFT:]
+            rows.append(line)
+        palette = sorted({colour for line in rows for colour in line})
+        if len(palette) > 256:
+            return b''.join(struct.pack(f'>{len(line)}H', *line) for line in rows)
+        index = {colour: i for i, colour in enumerate(palette)}
+        out = bytearray(struct.pack('<HHHBB', 0x4D42, len(rows[0]), len(rows), 8, 1))
+        out += struct.pack('<H', 2 * len(palette)) + struct.pack(f'>{len(palette)}H', *palette)
+        for line in rows:
+            row = packed(bytes(index[colour] for colour in line))
+            out += struct.pack('<H', len(row)) + row
         return bytes(out)
 
 
@@ -345,6 +419,8 @@ def main() -> None:
                              'analyzer draws them, its levels given by `data 2`; quiet: the noise floor; busy: bursts '
                              'hopping over it')
     parser.add_argument('--seed', type=int, default=1, help='--trace: which sweeps are made up')
+    parser.add_argument('--bursts-while', default='',
+                        help='--trace busy: bursts only while this file is there (all the time without it)')
     args = parser.parse_args()
 
     recorded = zlib.decompress(open(os.path.join(fixtures, 'stream.bin.deflate'), 'rb').read(), -15)
@@ -379,7 +455,7 @@ def main() -> None:
         return b'fill\r\n' + struct.pack('<hhhhH', x, y, 4, 4, colour & 0xFFFF) + b'ch> '
 
     capture = open(os.path.join(fixtures, 'capture-rle.bin'), 'rb').read()
-    band = Band(args.trace, args.seed) if args.trace else None
+    band = Band(args.trace, args.seed, args.bursts_while) if args.trace else None
     scene = Scene(capture) if args.trace else None
     # Its screen with a keypad open: dark, the keypad's keys over the whole graph, no grid (raw RGB565, high byte
     # first, as firmware sends a screen it can't pack).
@@ -637,6 +713,7 @@ def main() -> None:
                 reply = CALC_USAGE + '\r\n' + calc_modes[words[1]].upper()
             else:
                 calc_modes[words[1]] = words[2]
+                state['scandirty'] = True  # set_average: dirty every time, so the next sweep starts every calc over
         elif word == 'pause':
             pause_now('pause')
         elif word == 'resume':
@@ -1018,8 +1095,9 @@ def main() -> None:
             state['mode'] = 'drawing'
             state['drawn_from'] = now
             whole = state.pop('whole_next', False)
+            fresh = state.pop('scandirty', False)
             if scene and not whole:
-                drawing = scene.draw(band.levels(state['sweep']))
+                drawing = scene.draw(band.levels(state['sweep']), calc_modes['2'], fresh)
             else:
                 drawing = (whole_graph if whole else drawings[state['sweep'] % len(drawings)]) \
                     + fill(300, 120, state['sweep'] * 2654435761)
@@ -1034,7 +1112,8 @@ def main() -> None:
                 write(state['draw'][:STALE_BLOCK])
                 state['draw'] = state['draw'][STALE_BLOCK:]
             note(event='sweep', n=state['sweep'], measured_from=round(state['measure_from'], 4),
-                 drawn_from=round(now, 4), stale=stale, bytes=len(drawing))
+                 drawn_from=round(now, 4), stale=stale, bytes=len(drawing), **({'fresh': True} if fresh else {}),
+                 **({'bursts': band.bursting(state['sweep'])} if band and band.bursts_while else {}))
             state.pop('stall_at', None)
             state.pop('stalled_until', None)
             if args.stall_every and state['stream'] and state['sweep'] % args.stall_every == 0:
