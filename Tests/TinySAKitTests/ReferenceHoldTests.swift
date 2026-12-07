@@ -206,9 +206,10 @@ final class ReferenceHoldTests: XCTestCase {
   func testWhatTheRecordedScreensShowTheHold() throws {
     // The reference level at the top line, 10 dB a division, AUTO (white) or set by hand (green), and the live trace's
     // highest level: the noise on 915 MHz, a burst's top.
-    let expected: [(name: String, top: Double, auto: Bool, highest: Double)] = [
-      ("screen-ref-auto.png", 10, true, -73.3), ("screen-ref-manual.png", 60, false, -39.4),
-      ("screen-433.png", 0, true, -87.1), ("screen-915-burst.png", 10, true, -23.3),
+    // The pixels a division takes, as the waterfall leaves the graph (the big one, the small one).
+    let expected: [(name: String, top: Double, auto: Bool, highest: Double, rows: Double)] = [
+      ("screen-ref-auto.png", 10, true, -73.3, 18), ("screen-ref-manual.png", 60, false, -39.4, 18),
+      ("screen-433.png", 0, true, -87.1, 24), ("screen-915-burst.png", 10, true, -23.3, 18),
     ]
     for screenshot in expected {
       let screen = try Fixture.screen(screenshot.name)
@@ -221,7 +222,285 @@ final class ReferenceHoldTests: XCTestCase {
       XCTAssertEqual(look.division, 10, screenshot.name)
       XCTAssertEqual(look.auto, screenshot.auto, screenshot.name)
       XCTAssertEqual(look.highest ?? 0, screenshot.highest, accuracy: 1, screenshot.name)
+      XCTAssertEqual(look.divisionRows, screenshot.rows, screenshot.name)
+      XCTAssertEqual(look.symbolRows, 14, screenshot.name)
     }
+  }
+
+  // MARK: Room for the tinySA's marker readouts
+
+  /// A picture of the 902–928 MHz graph at 10 dB a division, `pixels` a division (24: the small waterfall).
+  private func graph(_ top: Double, auto: Bool, highest: Double? = nil, pixels: Double? = 24) -> ReferenceHold.Look {
+    ReferenceHold.Look(
+      top: top, division: 10, auto: auto, highest: highest, start: 902_000_000, stop: 928_000_000, divisionRows: pixels)
+  }
+
+  /// `count` markers as the tinySA lists them, the first at `level` and the rest on the noise.
+  private func markers(_ count: Int, at level: Double, rest: Double = -72) -> ReferenceHold.Readouts {
+    ReferenceHold.Readouts(
+      levels: (0..<count).map { $0 == 0 ? level : rest }, frequencies: (0..<count).map { 905_000_000 + Int64($0) * 2_000_000 })
+  }
+
+  func testReadoutsTakeARowForEveryTwoMarkers() {
+    XCTAssertEqual((0...9).map(ReferenceHold.Readouts.rows(markers:)), [0, 1, 1, 2, 2, 3, 3, 4, 4, 4])
+    XCTAssertEqual(markers(7, at: -10).rows, 4)
+  }
+
+  func testTheRoomEachRowCountTakes() {
+    typealias Readouts = ReferenceHold.Readouts
+    // A marker's point under its readouts' rows and its symbol: 16 pixels a row, then 14 (10 on a tinySA's screen).
+    XCTAssertEqual((0...4).map { Readouts.clearance(rows: $0) }, [0, 26, 42, 58, 74])
+    XCTAssertEqual((1...4).map { Readouts.clearance(rows: $0, symbol: Readouts.tinySASymbol) }, [22, 38, 54, 70])
+    // In decibels at 10 dB a division, more the more rows, and more the shorter the graph: no waterfall (31 pixels a
+    // division), the small one (24), the big one (18), the biggest (9, half the graph at most).
+    let rooms: [(pixels: Double, dB: [Double])] = [
+      (31, [8.39, 13.55, 18.71, 23.87]), (24, [10.83, 17.5, 24.17, 30.83]), (18, [14.44, 23.33, 32.22, 41.11]),
+      (9, [28.89, 46.67, 50, 50]),
+    ]
+    for (pixels, dB) in rooms {
+      XCTAssertEqual([1, 3, 5, 7].map { markers($0, at: -10).room(graph(10, auto: true, pixels: pixels)) }, dB, "\(pixels)")
+    }
+    XCTAssertNil(markers(0, at: -10).room(graph(10, auto: true)), "no markers, no readouts")
+    XCTAssertNil(markers(8, at: -10).room(graph(10, auto: true, pixels: nil)), "pixels not known")
+  }
+
+  func testTheRoomOnARecordedScreen() throws {
+    // Five markers on the green: their readouts in three rows, each 16 pixels down from the last and 9 high as drawn
+    // (11 with the font's blank rows), and the symbols of the four near the top 13 and 14 pixels above their points,
+    // their plates a pixel or two under the readouts: just clear, as the room says.
+    let burst = try Fixture.screen("screen-915-burst.png")
+    let graph = try XCTUnwrap(Graph.find(on: burst))
+    func isGreen(_ pixel: UInt32) -> Bool {
+      let (r, g, b) = Snapshot.rgb(pixel)
+      return g > 200 && r < 0x90 && b < 0x90
+    }
+    let plates = graph.markerSymbols(on: burst, colour: isGreen)
+    let firstPlate = try XCTUnwrap(plates.map(\.y).min())
+    let inked = (graph.top..<firstPlate).filter { y in
+      (graph.left..<graph.right).contains { isGreen(burst.pixels[y * burst.width + $0]) }
+    }
+    XCTAssertEqual(inked, Array(2...10) + Array(18...26) + Array(34...42))
+    let rows = ReferenceHold.Readouts.rows(markers: 5)
+    XCTAssertLessThan(inked.max() ?? 0, 16 * rows - 4, "the readouts' text ends 16 × rows − 5 down")
+    let points = plates.map { $0.y + 13 - graph.top }
+    XCTAssertEqual(points, [59, 60, 60, 60, 118])
+    XCTAssertTrue(points.allSatisfy { $0 >= ReferenceHold.Readouts.clearance(rows: rows) })
+    // The levels the readouts say, the highest marker 4's −23.0 dBm, under +10 dBm at 18 pixels a division: just clear
+    // of the 32.22 dB three rows take.
+    let scale = try XCTUnwrap(GraphScale.read(graph, on: burst))
+    let look = try XCTUnwrap(ReferenceHold.look(on: burst, graph: graph, scale: scale, manual: false, highest: false))
+    let listed = ReferenceHold.Readouts(
+      levels: [-23.5, -23.2, -23.1, -23.0, -55.5],
+      frequencies: [912_017_000, 902_231_000, 906_169_000, 914_391_000, 908_427_000])
+    XCTAssertTrue(listed.fits(look))
+    XCTAssertEqual(listed.room(look), 32.22)
+    var rules = ReferenceHold.Rules()
+    XCTAssertNil(rules.step(look, at: t0, holdFor: minutes5, recording: false, mayAct: true, readouts: listed).action)
+    // Two decibels higher, its symbol would reach the readouts' last row: a division up.
+    var higher = listed
+    higher.levels[3] = -21
+    XCTAssertEqual(rules.step(look, at: at(1), holdFor: minutes5, recording: false, mayAct: true, readouts: higher).action, .hold(20))
+  }
+
+  func testMarkersInTheirReadoutsRaiseTheLevelJustEnoughByWholeDivisions() {
+    // AUTO at +10 dBm with the small waterfall: a reader's marker at −10 dBm needs nothing for one or two rows, and
+    // whole divisions for three or four. One at 0 dBm needs a little for one row, and the most for four.
+    for (level, raised) in [(-10.0, [nil, nil, nil, nil, 20, 20, 30, 30]), (0, [20, 20, 20, 20, 30, 30, 40, 40])] as [(Double, [Double?])] {
+      let actions = (1...8).map { count -> ReferenceHold.Action? in
+        var rules = ReferenceHold.Rules()
+        return rules.step(
+          graph(10, auto: true), at: t0, holdFor: minutes5, recording: false, mayAct: true,
+          readouts: markers(count, at: level)
+        ).action
+      }
+      XCTAssertEqual(actions, raised.map { $0.map(ReferenceHold.Action.hold) }, "\(level) dBm")
+    }
+    var rules = ReferenceHold.Rules()
+    let raised = rules.step(
+      graph(10, auto: true), at: t0, holdFor: minutes5, recording: false, mayAct: true, readouts: markers(8, at: -10))
+    XCTAssertEqual(raised.action?.command, "trace reflevel 30")
+    XCTAssertEqual(rules.held, 30)
+    XCTAssertNotNil(raised.note)
+  }
+
+  func testHoldingRaisesAsFarAsTheMarkersNeed() {
+    // Held at +20 for AUTO's rise: eight markers' readouts with one at −10 dBm need +30.
+    var rules = holding()
+    XCTAssertEqual(
+      rules.step(graph(20, auto: false, highest: -70), at: at(10), holdFor: minutes5, recording: false, mayAct: true,
+        readouts: markers(8, at: -10)).action, .hold(30))
+    // A signal near the top raises a division, or as far as the markers need when that's higher.
+    rules = holding()
+    XCTAssertEqual(
+      rules.step(graph(20, auto: false, highest: 16), at: at(10), holdFor: minutes5, recording: false, mayAct: true,
+        readouts: markers(4, at: 16)).action, .hold(40))
+    rules = holding()
+    XCTAssertEqual(
+      rules.step(graph(20, auto: false, highest: 16), at: at(10), holdFor: minutes5, recording: false, mayAct: true,
+        readouts: markers(2, at: -30)).action, .hold(30))
+  }
+
+  func testTheMarkersKeepItUntilTheyAreWellUnderTheirReadouts() {
+    var rules = ReferenceHold.Rules()
+    let eight = markers(8, at: -10)
+    XCTAssertEqual(
+      rules.step(graph(10, auto: true), at: t0, holdFor: minutes5, recording: false, mayAct: true, readouts: eight).action,
+      .hold(30))
+    // Held while the marker stays within a division of the readouts (+30 − 30.83 − 10 = −10.83 dBm), the live trace
+    // quiet.
+    for second in stride(from: 1.0, through: 600, by: 1) {
+      XCTAssertNil(
+        rules.step(graph(30, auto: false, highest: -70), at: at(second), holdFor: minutes5, recording: false, mayAct: true,
+          readouts: eight).action, "\(second)")
+    }
+    // The held trace starts over and the reader has stopped: AUTO back on the hold's time later.
+    let quiet = markers(8, at: -72)
+    XCTAssertNil(
+      rules.step(graph(30, auto: false, highest: -70), at: at(899), holdFor: minutes5, recording: false, mayAct: true,
+        readouts: quiet).action)
+    let back = rules.step(
+      graph(30, auto: false, highest: -70), at: at(900), holdFor: minutes5, recording: false, mayAct: true, readouts: quiet)
+    XCTAssertEqual(back.action, .auto)
+    XCTAssertNil(rules.held)
+    // AUTO picks its level: markers clear of their readouts there are left alone.
+    XCTAssertNil(rules.step(graph(10, auto: true), at: at(901), holdFor: minutes5, recording: false, mayAct: true, readouts: quiet).action)
+    XCTAssertNil(rules.step(graph(10, auto: true), at: at(902), holdFor: minutes5, recording: false, mayAct: true, readouts: quiet).action)
+  }
+
+  func testTheMarkersWaitAMinuteAfterAHoldThatEndedAnotherWay() {
+    let eight = markers(8, at: -10)
+    // The level never showed (refused, say): given up, and not raised again for a minute.
+    var rules = ReferenceHold.Rules()
+    XCTAssertEqual(
+      rules.step(graph(10, auto: true), at: t0, holdFor: minutes5, recording: false, mayAct: true, readouts: eight).action,
+      .hold(30))
+    XCTAssertNotNil(
+      rules.step(graph(10, auto: true), at: at(6), holdFor: minutes5, recording: false, mayAct: true, readouts: eight).note)
+    XCTAssertNil(rules.held)
+    for second in stride(from: 7.0, to: 66, by: 1) {
+      XCTAssertNil(
+        rules.step(graph(10, auto: true), at: at(second), holdFor: minutes5, recording: false, mayAct: true, readouts: eight)
+          .action, "\(second)")
+    }
+    XCTAssertEqual(
+      rules.step(graph(10, auto: true), at: at(66), holdFor: minutes5, recording: false, mayAct: true, readouts: eight).action,
+      .hold(30))
+    // AUTO turned back on at the tinySA while holding: the same minute.
+    rules = ReferenceHold.Rules()
+    _ = rules.step(graph(10, auto: true), at: t0, holdFor: minutes5, recording: false, mayAct: true, readouts: eight)
+    _ = rules.step(graph(30, auto: false), at: at(1), holdFor: minutes5, recording: false, mayAct: true, readouts: eight)
+    XCTAssertEqual(rules.held, 30)
+    XCTAssertNil(rules.step(graph(10, auto: true), at: at(30), holdFor: minutes5, recording: false, mayAct: true, readouts: eight).action)
+    XCTAssertNil(rules.held)
+    XCTAssertNil(rules.step(graph(10, auto: true), at: at(31), holdFor: minutes5, recording: false, mayAct: true, readouts: eight).action)
+    XCTAssertEqual(
+      rules.step(graph(10, auto: true), at: at(90), holdFor: minutes5, recording: false, mayAct: true, readouts: eight).action,
+      .hold(30))
+  }
+
+  func testTheRoomIsKeptOnlyWhereTheHoldMayAct() {
+    let eight = markers(8, at: -10)
+    // Ref level hold off, a level set by hand, a program's level, no commands now, or the pixels not known: nothing.
+    let cases: [(look: ReferenceHold.Look, seconds: TimeInterval?, mayAct: Bool, taken: Bool)] = [
+      (graph(10, auto: true), nil, true, false), (graph(10, auto: true), 0, true, false),
+      (graph(10, auto: false), minutes5, true, false), (graph(10, auto: true), minutes5, true, true),
+      (graph(10, auto: true), minutes5, false, false), (graph(10, auto: true, pixels: nil), minutes5, true, false),
+    ]
+    for (i, c) in cases.enumerated() {
+      var rules = ReferenceHold.Rules()
+      XCTAssertNil(
+        rules.step(c.look, at: t0, holdFor: c.seconds, recording: false, mayAct: c.mayAct, taken: c.taken, readouts: eight)
+          .action, "case \(i)")
+      XCTAssertNil(rules.held, "case \(i)")
+    }
+  }
+
+  func testReaderBurstsUnderEightMarkersAreOneRiseAndOneFall() {
+    // A reader's inventory at −10 dBm for 30 s each minute, for 20 minutes, under eight markers on the tinySA's held
+    // trace (its peaks gone when it starts over, every 30 s): AUTO stays at +10 dBm, which leaves the marker in the
+    // readouts' third row. Held, it rises once and falls once, 5 minutes after the last burst.
+    var rules = ReferenceHold.Rules()
+    var commands: [(TimeInterval, ReferenceHold.Action)] = []
+    for second in stride(from: 0.0, through: 1_800, by: 1) {
+      let burst = second >= 60 && second < 1_260 && Int(second) % 60 < 30
+      let shown = graph(rules.held ?? 10, auto: rules.held == nil, highest: burst ? -10 : -72)
+      let listed = markers(8, at: burst ? -10 : -72)
+      if let action = rules.step(
+        shown, at: at(second), holdFor: minutes5, recording: false, mayAct: true, readouts: listed
+      ).action {
+        commands.append((second, action))
+      }
+    }
+    XCTAssertEqual(commands.map(\.1), [.hold(30), .auto])
+    XCTAssertEqual(commands.first?.0, 60)
+    XCTAssertEqual(commands.last?.0, 1_229 + 300)
+  }
+
+  func testTheMarkersAsTheTinySAListsThem() {
+    let listed = ReferenceHold.Readouts.listed("1 233 919149000 -5.39e+01\r\n2 117 911253000 -6.80e+01\r\n")
+    XCTAssertEqual(listed?.levels, [-53.9, -68])
+    XCTAssertEqual(listed?.frequencies, [919_149_000, 911_253_000])
+    XCTAssertEqual(ReferenceHold.Readouts.listed("")?.rows, 0, "none on")
+    XCTAssertNil(ReferenceHold.Readouts.listed("marker?"))
+    XCTAssertNil(ReferenceHold.Readouts.listed("usage: marker [n] [on|off|{index}]"))
+    // A list read under another span isn't this graph's.
+    XCTAssertTrue(listed?.fits(graph(10, auto: true)) == true)
+    let other = ReferenceHold.Look(top: 10, division: 10, auto: true, highest: nil, start: 433_050_000, stop: 434_790_000)
+    XCTAssertFalse(listed?.fits(other) == true)
+  }
+
+  func testTheHoldListsTheMarkersAndRaisesForThem() throws {
+    // Pictures of a graph at +10 dBm on AUTO, 18 pixels a division, with tinySA Markers chosen: the tinySA asked for
+    // its list once (the graph doesn't change), eight markers with one at −10 dBm, whose four rows take 41.11 dB. Up
+    // three divisions, to +40 dBm.
+    let burst = try Fixture.screen("screen-915-burst.png")
+    let hold = ReferenceHold()
+    let asked = LockedValue<[String]>([])
+    let sent = LockedValue<[String]>([])
+    let list = (1...8).map { "\($0) 100 \(904_000_000 + $0 * 2_000_000) \($0 == 1 ? "-1.00e+01" : "-7.20e+01")" }
+    hold.holdSeconds = { 300 }
+    hold.mayAct = { true }
+    hold.markersChosen = { true }
+    hold.ask = { command in
+      asked.locked { asked.value.append(command) }
+      return list.joined(separator: "\r\n") + "\r\n"
+    }
+    hold.send = { commands, done in
+      sent.locked { sent.value += commands }
+      done(true)
+    }
+    var time = t0
+    let deadline = Date().addingTimeInterval(120)  // the labels read first (Vision)
+    while sent.locked({ sent.value.isEmpty }), Date() < deadline {
+      hold.seen(burst, at: time)
+      time += 0.5
+      Thread.sleep(forTimeInterval: 0.02)
+    }
+    XCTAssertEqual(sent.locked { sent.value }, ["trace reflevel 40"])
+    XCTAssertEqual(hold.held, 40)
+    for _ in 0..<10 {
+      hold.seen(burst, at: time)
+      time += 1
+    }
+    XCTAssertEqual(asked.locked { asked.value }, ["marker"])
+    // The recorded picture never shows +40 dBm: given up, and not sent again within a minute.
+    XCTAssertNil(hold.held)
+    XCTAssertEqual(sent.locked { sent.value }, ["trace reflevel 40"])
+  }
+
+  func testTheMarkersAreListedAgainOnlyWhenTheGraphChanges() throws {
+    // A tinySA paused at its menu redraws the same graph, its markers where they were: the same print. A pixel of the
+    // graph changed is another; one of the waterfall under it isn't.
+    let screen = try Fixture.screen("screen-915.png")
+    let graph = try XCTUnwrap(Graph.find(on: screen))
+    let print = ReferenceHold.graphPrint(screen, graph)
+    XCTAssertEqual(ReferenceHold.graphPrint(screen, graph), print)
+    var changed = screen
+    changed.pixels[100 * screen.width + 200] ^= 0xFF
+    XCTAssertNotEqual(ReferenceHold.graphPrint(changed, graph), print)
+    var waterfall = screen
+    waterfall.pixels[(graph.bottom + 20) * screen.width + 200] ^= 0xFF
+    XCTAssertEqual(ReferenceHold.graphPrint(waterfall, graph), print)
   }
 
   func testLevelsAsCommandsSayThem() {

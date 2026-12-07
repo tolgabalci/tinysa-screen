@@ -13,6 +13,13 @@ import os
 ///
 /// It never touches a level someone else set by hand, holds only a rise (AUTO lowering the level on its own is left
 /// alone), and ends when the level changes another way: AUTO back on, another level set, another span.
+///
+/// With Peaks › tinySA Markers, the tinySA writes each marker's readout at the top of its graph, two to a row, with
+/// nothing behind them, and firmware v1.4-345 has no way to hide them. A strong peak's marker runs into them and neither
+/// can be read. So while they're chosen the hold also keeps the markers' points, as the tinySA lists them (`marker`),
+/// under the rows their readouts take (`Readouts`): it raises the level by whole divisions, just enough, and keeps it
+/// while a marker is within a division of the rows. AUTO goes back on as before, once neither has come for the hold's
+/// time.
 public final class ReferenceHold: @unchecked Sendable {
   /// What a picture of the graph shows.
   public struct Look: Equatable, Sendable {
@@ -26,14 +33,90 @@ public final class ReferenceHold: @unchecked Sendable {
     /// The span the graph shows, in hertz.
     public var start: Int64
     public var stop: Int64
+    /// The screen's pixel rows a division takes (31 with no waterfall, 24 with the small one, 18 with the big one), nil
+    /// when not known, and those a marker's symbol takes above its point: the markers' readouts are drawn in pixels.
+    public var divisionRows: Double?
+    public var symbolRows: Int
 
-    public init(top: Double, division: Double, auto: Bool, highest: Double?, start: Int64, stop: Int64) {
+    public init(
+      top: Double, division: Double, auto: Bool, highest: Double?, start: Int64, stop: Int64,
+      divisionRows: Double? = nil, symbolRows: Int = Readouts.ultraSymbol
+    ) {
       self.top = top
       self.division = division
       self.auto = auto
       self.highest = highest
       self.start = start
       self.stop = stop
+      self.divisionRows = divisionRows
+      self.symbolRows = symbolRows
+    }
+  }
+
+  /// The tinySA's markers while Peaks › tinySA Markers is chosen, as the tinySA lists them (`marker`). The firmware
+  /// writes each one's readout ("1T 911.583MHz -11.0dBm") at the top of the graph, two to a row: row j's text starts
+  /// 1 + 16 j pixels down and is 11 high (plot.c, `cell_draw_marker_info`). It draws each marker's symbol right above
+  /// the marker's point, 14 pixels high on a tinySA Ultra's screen (`Y_MARKER_OFFSET`, a 13-pixel plate and its black
+  /// border) and 10 on a tinySA's. Measured on a tinySA Ultra+ ZS406 with v1.4-345: eight markers' readouts in rows 2–10,
+  /// 18–26, 34–42 and 50–58, and each plate's top 13 pixels above its point.
+  public struct Readouts: Equatable, Sendable {
+    /// Each marker's level and frequency (hertz), as listed.
+    public var levels: [Double]
+    public var frequencies: [Int64]
+
+    /// A marker's symbol's height on a tinySA Ultra's screen and on a tinySA's.
+    public static let ultraSymbol = 14
+    public static let tinySASymbol = 10
+    /// The most room kept, in divisions: half the graph, so the peaks always keep the other half. Only the biggest
+    /// waterfall's graph (9 pixels a division) needs more, for three or four rows.
+    public static let mostDivisions = 5.0
+
+    public init(levels: [Double], frequencies: [Int64] = []) {
+      self.levels = levels
+      self.frequencies = frequencies
+    }
+
+    /// The rows the readouts take.
+    public var rows: Int { Self.rows(markers: levels.count) }
+
+    /// Two readouts to a row: one or two markers take one row, seven or eight (the most) four.
+    public static func rows(markers: Int) -> Int { (min(max(markers, 0), AnalyzerMarkers.count) + 1) / 2 }
+
+    /// How far under the graph's top line, in pixels, a marker's point must be for its symbol, `symbol` pixels high
+    /// above the point, to clear `rows` rows of readouts. The rows' text ends 16 × rows − 5 down, so on a tinySA
+    /// Ultra the point must be 26 pixels down for one row, 42 for two, 58 for three and 74 for four.
+    public static func clearance(rows: Int, symbol: Int = ultraSymbol) -> Int {
+      rows > 0 ? 16 * rows - 4 + symbol : 0
+    }
+
+    /// The levels under `look`'s reference level that the readouts take, as the picture's pixels make them (half the
+    /// graph at most); nil when they take none or the pixels aren't known.
+    public func room(_ look: Look) -> Double? {
+      guard rows > 0, let pixels = look.divisionRows, pixels > 0, look.division > 0 else { return nil }
+      let divisions = min(Double(Self.clearance(rows: rows, symbol: look.symbolRows)) / pixels, Self.mostDivisions)
+      return (divisions * look.division).rounded(toPlaces: 2)
+    }
+
+    /// Whether every marker is in the span `look` shows: a list read under another span isn't this graph's.
+    public func fits(_ look: Look) -> Bool {
+      let slack = max((look.stop - look.start) / 100, 1)
+      return frequencies.allSatisfy { $0 >= look.start - slack && $0 <= look.stop + slack }
+    }
+
+    /// The list in a `marker` reply, a line each: number, point, hertz and level ("1 233 919149000 -5.39e+01"). An
+    /// empty reply lists none; one with any other line (a refusal, a usage) isn't the tinySA's list, and gives nil.
+    public static func listed(_ reply: String) -> Readouts? {
+      var list = Readouts(levels: [])
+      for line in reply.split(whereSeparator: \.isNewline) {
+        let words = line.split(whereSeparator: \.isWhitespace)
+        guard !words.isEmpty else { continue }
+        guard words.count >= 4, let n = Int(words[0]), (1...AnalyzerMarkers.count).contains(n),
+          let hertz = Int64(words[2]), let level = Double(words[3]), level.isFinite
+        else { return nil }
+        list.levels.append(level)
+        list.frequencies.append(hertz)
+      }
+      return list
     }
   }
 
@@ -67,7 +150,8 @@ public final class ReferenceHold: @unchecked Sendable {
   public struct Rules: Equatable, Sendable {
     /// The level held (set by hand by the hold); nil when none is.
     public private(set) var held: Double?
-    /// When a level within a division and a half of the top last showed while holding.
+    /// When a level within a division and a half of the top, or a marker within a division of its readouts, last
+    /// showed while holding.
     public private(set) var strongAt: Date?
     /// The span the hold began under; nil after `resume` until a picture shows it.
     private var heldSpan: ClosedRange<Int64>?
@@ -79,6 +163,8 @@ public final class ReferenceHold: @unchecked Sendable {
     private var lastSpan: ClosedRange<Int64>?
     /// Waiting for a recording to end before AUTO goes back on (said once).
     private var waitingForRecording = false
+    /// No raise for the markers before then: a hold that didn't show, or AUTO turned back on another way.
+    private var markersWaitUntil: Date?
 
     /// How long a command may take to show on the screen before the screen is believed instead.
     public static let patience: TimeInterval = 5
@@ -88,6 +174,12 @@ public final class ReferenceHold: @unchecked Sendable {
     public static let keepWithin = 1.5
     /// Levels closer than this are the same (the labels read to a tenth of a decibel or better).
     public static let tolerance = 0.1
+    /// Held while a marker is within a division of its readouts' rows: the same division between raising and keeping
+    /// as AUTO's own margins have.
+    public static let markersKeepWithin = 1.0
+    /// How long the markers wait to raise the level again after a hold that didn't show, or AUTO turned back on at the
+    /// tinySA or by a program: not a raise every few pictures.
+    public static let markersWait: TimeInterval = 60
 
     public init() {}
 
@@ -104,11 +196,14 @@ public final class ReferenceHold: @unchecked Sendable {
     /// A picture's look at `time`. `seconds`: how long the hold lasts after the last strong signal (nil or 0: off);
     /// `recording`: a recording running (AUTO isn't put back on until it ends); `mayAct`: commands can go to the
     /// analyzer now (a tinySA on USB, its picture coming), else a hold waits; `taken`: a program's session set the
-    /// reference level itself, and has it until it ends.
+    /// reference level itself, and has it until it ends; `readouts`: the tinySA's markers, chosen in the Peaks menu and
+    /// listed under this span (nil otherwise), whose points are kept under their readouts.
     public mutating func step(
-      _ look: Look, at time: Date, holdFor seconds: TimeInterval?, recording: Bool, mayAct: Bool, taken: Bool = false
+      _ look: Look, at time: Date, holdFor seconds: TimeInterval?, recording: Bool, mayAct: Bool, taken: Bool = false,
+      readouts: Readouts? = nil
     ) -> Outcome {
       let span = look.start...look.stop
+      let markers = Self.markers(readouts, under: look)
       // A command on its way: the screen is believed once it shows it, or once it has had time to.
       if let action = pending {
         let shows: Bool
@@ -121,6 +216,7 @@ public final class ReferenceHold: @unchecked Sendable {
         pendingAt = nil
         if !shows, case .hold(let level) = action, held != nil {
           endHold(look, span)
+          markersWaitUntil = time.addingTimeInterval(Self.markersWait)
           return Outcome(note: "\(ReferenceHold.text(level)) dBm didn't show on the tinySA: hold given up")
         }
       }
@@ -130,6 +226,7 @@ public final class ReferenceHold: @unchecked Sendable {
         if look.auto || abs(look.top - level) >= Self.tolerance {
           let why = look.auto ? "AUTO is back on" : "Another level was set by hand"
           endHold(look, span)
+          if look.auto { markersWaitUntil = time.addingTimeInterval(Self.markersWait) }
           return Outcome(note: "\(why): \(ReferenceHold.text(level)) dBm no longer held")
         }
         if taken {
@@ -142,19 +239,27 @@ public final class ReferenceHold: @unchecked Sendable {
         guard let seconds, seconds > 0 else {
           return release(look, span, at: time, why: "The hold is off in Settings")
         }
-        if let highest = look.highest {
-          if highest > look.top - Self.raiseWithin * look.division {
-            let raised = (look.top + look.division).rounded(toPlaces: 2)
-            held = raised
-            strongAt = time
-            pending = .hold(raised)
-            pendingAt = time
-            return Outcome(
-              action: .hold(raised),
-              note: "A signal at \(ReferenceHold.text(highest)) dBm near the top: raised to \(ReferenceHold.text(raised)) dBm and held")
-          }
-          if highest >= look.top - Self.keepWithin * look.division { strongAt = time }
+        // Up a division for a signal near the top, as AUTO would, or as far as the markers need, whichever is higher.
+        var raise: (level: Double, note: String)?
+        if let highest = look.highest, highest > look.top - Self.raiseWithin * look.division {
+          let raised = (look.top + look.division).rounded(toPlaces: 2)
+          raise = (
+            raised,
+            "A signal at \(ReferenceHold.text(highest)) dBm near the top: raised to \(ReferenceHold.text(raised)) dBm and held"
+          )
         }
+        if let markers, let cleared = markers.cleared(look), cleared > raise?.level ?? look.top {
+          raise = (cleared, markers.raised(to: cleared))
+        }
+        if let raise {
+          held = raise.level
+          strongAt = time
+          pending = .hold(raise.level)
+          pendingAt = time
+          return Outcome(action: .hold(raise.level), note: raise.note)
+        }
+        if let highest = look.highest, highest >= look.top - Self.keepWithin * look.division { strongAt = time }
+        if let markers, markers.near(look) { strongAt = time }
         guard let strongAt, time.timeIntervalSince(strongAt) >= seconds else {
           waitingForRecording = false
           return Outcome()
@@ -166,24 +271,61 @@ public final class ReferenceHold: @unchecked Sendable {
         }
         return release(look, span, at: time, why: "Quiet for \(ReferenceHold.text(seconds)) s")
       }
-      // Not holding: AUTO's rise (a higher top on AUTO, under the same span) is held there.
+      // Not holding: AUTO's rise (a higher top on AUTO, under the same span) is held there, and a level on AUTO that
+      // leaves a marker in its readouts is raised and held, never one set by hand.
       let before = autoTop
       let sameSpan = lastSpan == span
       autoTop = look.auto ? look.top : nil
       lastSpan = span
-      guard look.auto, sameSpan, let before, look.top >= before + Self.tolerance, let seconds, seconds > 0, mayAct,
-        !taken
-      else {
+      guard look.auto, let seconds, seconds > 0, mayAct, !taken else { return Outcome() }
+      let level: Double
+      let note: String
+      if let markers, let cleared = markers.cleared(look), markersWaitUntil.map({ time >= $0 }) ?? true {
+        level = cleared
+        note = markers.raised(to: cleared)
+      } else if sameSpan, let before, look.top >= before + Self.tolerance {
+        level = look.top
+        note = "AUTO raised the reference level from \(ReferenceHold.text(before)) to \(ReferenceHold.text(level)) dBm: held there"
+      } else {
         return Outcome()
       }
-      held = look.top
+      held = level
       heldSpan = span
       strongAt = time
-      pending = .hold(look.top)
+      pending = .hold(level)
       pendingAt = time
-      return Outcome(
-        action: .hold(look.top),
-        note: "AUTO raised the reference level from \(ReferenceHold.text(before)) to \(ReferenceHold.text(look.top)) dBm: held there")
+      return Outcome(action: .hold(level), note: note)
+    }
+
+    /// The markers' highest point and the room their readouts take under `look`'s top: nil without any.
+    struct Markers {
+      var highest: Double
+      var room: Double
+      var count: Int
+      var rows: Int
+
+      /// The lowest level, whole divisions above `look`'s, that keeps the highest marker clear of the readouts; nil
+      /// when it is clear already. Whole divisions, as AUTO and the hold move it: the grid's levels stay round, and
+      /// each new level is one more set of labels to read.
+      func cleared(_ look: Look) -> Double? {
+        let short = highest + room - look.top
+        guard short > Rules.tolerance / 2 else { return nil }
+        let divisions = max(1, (short / look.division - 1e-6).rounded(.up))
+        return (look.top + divisions * look.division).rounded(toPlaces: 2)
+      }
+
+      /// A marker within a division of the readouts: AUTO going back on could bring it into them again.
+      func near(_ look: Look) -> Bool { highest >= look.top - room - Rules.markersKeepWithin * look.division }
+
+      func raised(to level: Double) -> String {
+        "The tinySA's \(count) markers' readouts take \(rows) \(rows == 1 ? "row" : "rows") (\(ReferenceHold.text(room)) dB): "
+          + "a marker at \(ReferenceHold.text(highest)) dBm reached them, raised to \(ReferenceHold.text(level)) dBm and held"
+      }
+    }
+
+    static func markers(_ readouts: Readouts?, under look: Look) -> Markers? {
+      guard let readouts, let room = readouts.room(look), let highest = readouts.levels.max() else { return nil }
+      return Markers(highest: highest, room: room, count: readouts.levels.count, rows: readouts.rows)
     }
 
     /// The hold ended without a command: the level stays as the screen shows it.
@@ -222,13 +364,36 @@ public final class ReferenceHold: @unchecked Sendable {
   public var send: (@Sendable (_ commands: [String], _ done: @escaping @Sendable (Bool) -> Void) -> Void)?
   /// The level held now (nil: none), each time it changes.
   public var onChange: (@Sendable (Double?) -> Void)?
+  /// Whether the tinySA's own markers are chosen (Peaks › tinySA Markers): their points are then kept under their
+  /// readouts. Asked at each picture.
+  public var markersChosen: @Sendable () -> Bool = { false }
+  /// Asks the analyzer `command` (`marker`, which runs in its shell thread and cuts no sweep) and waits for its reply,
+  /// nil when none came. Called on a queue of the hold's own.
+  public var ask: (@Sendable (_ command: String) -> String?)?
+
+  /// How often the markers are listed while they're chosen and the hold may act. Their held peaks change only as
+  /// stronger ones come and as their trace starts over, and a rise a second or two late is soon enough.
+  public static let listEvery: TimeInterval = 2
+  /// A list asked for this long ago with no reply yet doesn't hold up the next.
+  static let listGivenUp: TimeInterval = 10
 
   private let lock = NSLock()
   private var rules = Rules()
+  /// The markers' last list, when it was asked for, and when the next may be; the print of the graph it was asked
+  /// over (`graphPrint`); the span the pictures show, and since when: a list asked for before then was another span's.
+  private var listed: (readouts: Readouts, asked: Date)?
+  private var listAsked: Date?
+  private var nextList = Date.distantPast
+  private var listedOver: UInt64?
+  private var shownSpan: ClosedRange<Int64>?
+  private var spanSince = Date.distantPast
+  /// The room last said in the log, so it's said again only when it changes.
+  private var roomSaid: String?
   /// The labels read for each fingerprint (`Graph.labelPrint`), and whether a read is under way.
   private var scales: [Int: GraphScale] = [:]
   private var reading = false
   private let readingQueue = DispatchQueue(label: "tinySA Screen reference hold labels", qos: .utility)
+  private let listingQueue = DispatchQueue(label: "tinySA Screen reference hold markers", qos: .utility)
 
   static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "reference hold")
 
@@ -264,11 +429,16 @@ public final class ReferenceHold: @unchecked Sendable {
     let holding = lock.locked { rules.held != nil }
     guard let look = Self.look(on: screen, graph: graph, scale: scale, manual: manual, highest: holding) else { return }
     let (seconds, recording, mayAct, taken) = (holdSeconds(), self.recording(), self.mayAct(), self.taken())
+    let readouts = markers(
+      for: look, at: time, chosen: markersChosen(), mayList: mayAct && !taken && (seconds ?? 0) > 0,
+      print: Self.graphPrint(screen, graph))
     let (outcome, held, changed) = lock.locked { () -> (Outcome, Double?, Bool) in
       let before = rules.held
-      let outcome = rules.step(look, at: time, holdFor: seconds, recording: recording, mayAct: mayAct, taken: taken)
+      let outcome = rules.step(
+        look, at: time, holdFor: seconds, recording: recording, mayAct: mayAct, taken: taken, readouts: readouts)
       return (outcome, rules.held, rules.held != before)
     }
+    sayRoom(readouts, look)
     if let note = outcome.note { Self.log.notice("\(note, privacy: .public)") }
     if changed { onChange?(held) }
     guard let action = outcome.action, let send else { return }
@@ -283,6 +453,80 @@ public final class ReferenceHold: @unchecked Sendable {
     }
   }
 
+  /// The markers' list for `look` while they're chosen: asked for again every `listEvery` seconds while `mayList`
+  /// and the graph has changed since (`print`: a tinySA paused at its menu redraws the same graph, its markers where
+  /// they were), nil until one asked for under the span the pictures show has come.
+  private func markers(for look: Look, at time: Date, chosen: Bool, mayList: Bool, print: @autoclosure () -> UInt64)
+    -> Readouts?
+  {
+    let span = look.start...look.stop
+    let (readouts, due) = lock.locked { () -> (Readouts?, Bool) in
+      if span != shownSpan {
+        shownSpan = span
+        spanSince = time
+      }
+      guard chosen else {
+        listed = nil
+        listedOver = nil
+        return (nil, false)
+      }
+      let waiting = listAsked.map { time.timeIntervalSince($0) < Self.listGivenUp } == true
+      var due = mayList && !waiting && time >= nextList
+      if due {
+        nextList = time.addingTimeInterval(Self.listEvery)
+        let print = print()
+        if print == listedOver, listed.map({ $0.asked >= spanSince }) == true {
+          due = false
+        } else {
+          listAsked = time
+          listedOver = print
+        }
+      }
+      guard let listed, listed.asked >= spanSince, listed.readouts.fits(look) else { return (nil, due) }
+      return (listed.readouts, due)
+    }
+    if due, let ask {
+      listingQueue.async { [weak self] in
+        let readouts = ask("marker").flatMap(Readouts.listed)
+        guard let self else { return }
+        self.lock.locked {
+          if self.listAsked == time { self.listAsked = nil }
+          if let readouts { self.listed = (readouts, time) } else { self.listedOver = nil }  // asked again next time
+        }
+      }
+    }
+    return readouts
+  }
+
+  /// A print of the graph's pixels, the same while nothing on it changes.
+  static func graphPrint(_ screen: Snapshot, _ graph: Graph) -> UInt64 {
+    var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+    for y in graph.top...min(graph.bottom, screen.height - 1) {
+      let row = y * screen.width
+      for x in graph.left..<min(graph.right, screen.width) {
+        hash = (hash ^ UInt64(screen.pixels[row + x])) &* 0x100_0000_01b3
+      }
+    }
+    return hash
+  }
+
+  /// The room the markers' readouts take, said in the log as it changes.
+  private func sayRoom(_ readouts: Readouts?, _ look: Look) {
+    let said = readouts.flatMap { readouts in
+      readouts.room(look).map { room in
+        "tinySA Markers: \(readouts.levels.count) on, their readouts take \(readouts.rows) "
+          + "\(readouts.rows == 1 ? "row" : "rows"), so markers are kept \(ReferenceHold.text(room)) dB under the reference "
+          + "level (\(Readouts.clearance(rows: readouts.rows, symbol: look.symbolRows)) pixels at "
+          + "\(ReferenceHold.text(look.divisionRows ?? 0)) a division)"
+      }
+    }
+    let changed = lock.locked { () -> Bool in
+      defer { roomSaid = said }
+      return said != nil && said != roomSaid
+    }
+    if changed, let said { Self.log.notice("\(said, privacy: .public)") }
+  }
+
   /// What a picture shows, from its graph, its labels as read and its reference level's colour (`manual`: set by
   /// hand); with `highest`, the live trace's highest level too. Nil when the grid's divisions can't be told.
   public static func look(on screen: Snapshot, graph: Graph, scale: GraphScale, manual: Bool, highest: Bool) -> Look? {
@@ -290,10 +534,12 @@ public final class ReferenceHold: @unchecked Sendable {
     let division = -scale.perRow * Double(graph.gridRows[1] - graph.gridRows[0])
     guard division > 0 else { return nil }
     let top = highest ? graph.traceRows(on: screen).compactMap { $0 }.min() : nil
+    let symbol = Graph.MarkerSymbol.on(screen)
     return Look(
       top: scale.level(atRow: Double(graph.top)).rounded(toPlaces: 2), division: division.rounded(toPlaces: 2),
       auto: !manual, highest: highest ? top.map { scale.level(atRow: Double($0)).rounded(toPlaces: 1) } : nil,
-      start: scale.start, stop: scale.stop)
+      start: scale.start, stop: scale.stop, divisionRows: Double(graph.gridRows[1] - graph.gridRows[0]),
+      symbolRows: symbol.rows.count + (symbol.bordered ? 1 : 0))
   }
 
   /// The app is letting go of the analyzer (quitting, lending it to another program, the analyzer gone), with `send`

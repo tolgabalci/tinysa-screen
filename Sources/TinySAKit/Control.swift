@@ -447,9 +447,9 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public var availableSeconds: Double?
   /// Recordings running, the window's Record among them.
   public var recordings: Int?
-  /// The reference level the app holds where the tinySA's AUTO raised it for a strong signal (Settings › Recommended
-  /// Setup › Ref level hold), in dBm, and when AUTO goes back on (seconds since 1970) if no strong signal comes and no
-  /// recording runs meanwhile; nil when none is held.
+  /// The reference level the app holds up for a strong signal (Settings › Recommended Setup › Ref level hold), in dBm,
+  /// and when AUTO goes back on (seconds since 1970) if no strong signal comes and no recording runs meanwhile; nil when
+  /// none is held.
   public var referenceHeld: Double?
   public var referenceAutoAt: Double?
   /// Recordings stopped and open in the editor, not saved yet: quitting the app saves them as the editor shows them.

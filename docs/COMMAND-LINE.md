@@ -390,9 +390,8 @@ programs using it, and the one holding it), `waiting` (requests waiting for it, 
 `usb`, `note` (why there's no picture), `labels` (with the window's peak hold on: `"read"`, or `"reading"` while it
 reads the screen's labels), `keptSeconds`, `availableSeconds`, `recordings` and `editing` (recordings stopped and open
 in the editor, not saved yet: quitting the app saves them as the editor shows them), and while the app holds the
-reference level where the tinySA's AUTO raised it (Settings › Recommended Setup › Ref level hold), `referenceHeld` (its
-dBm) and `referenceAutoAt` (when AUTO goes back on if no strong signal comes and no recording runs, in seconds since
-1970).
+reference level up for a strong signal (Settings › Recommended Setup › Ref level hold), `referenceHeld` (its dBm) and
+`referenceAutoAt` (when AUTO goes back on if no strong signal comes and no recording runs, in seconds since 1970).
 
 `version --json` answers with `version` and `build` (the app's when it's open), `cli` (the command line's own),
 `protocol`, `commands`, `events`, `features` and `python`. When the open app is another copy than the command line

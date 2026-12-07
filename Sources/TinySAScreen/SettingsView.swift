@@ -122,8 +122,9 @@ struct SettingsView: View {
         }
         .accessibilityValue("\(peakCount) peaks")
         .help(
-          "Sets how many of the highest peaks are labeled, up to \(PeakHold.mostPeaks). The tinySA has "
-            + "\(AnalyzerMarkers.count) markers.")
+          "Sets how many of the highest peaks are labeled, up to \(PeakHold.mostPeaks). tinySA Markers marks "
+            + "\(AnalyzerMarkers.count) at most, their readouts two to a row at the top of the tinySA's screen, so fewer "
+            + "markers leave more room above the peaks.")
         Stepper(value: $peakMinHeight, in: Self.whole(PeakRule.minimumHeights)) {
           HStack {
             Text("Minimum height")

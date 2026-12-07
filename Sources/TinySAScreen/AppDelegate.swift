@@ -100,8 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }()
   /// Every peak since the app started, listed beside the screen when Settings shows peaks so.
   private let peakList = PeakList()
-  /// Keeps the reference level where the tinySA's AUTO raised it for a strong signal, for a while (Settings ›
-  /// Recommended Setup › Ref level hold).
+  /// Keeps the reference level up for a strong signal, for a while (Settings › Recommended Setup › Ref level hold).
   private let referenceHold = ReferenceHold()
   private lazy var listView: NSHostingView<PeakListView> = {
     let host = NSHostingView(rootView: PeakListView(list: peakList))
@@ -984,6 +983,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     hold.onChange = { level in
       Preferences.referenceHeld = level
       keeper.referenceHeld(level != nil)
+    }
+    // With Peaks › tinySA Markers, their points are kept under their readouts at the top of the tinySA's graph, from
+    // the tinySA's own list of them (`marker`: its shell thread, so it goes between drawings, the live screen kept on
+    // and no sweep cut, as the set-up's reads do).
+    hold.markersChosen = { Preferences.analyzerMarkers }
+    hold.ask = { command in
+      guard case .success(let run) = session.console([command], timeout: 5, reads: true), run.stopped == nil else {
+        return nil
+      }
+      return run.sent.first?.reply
     }
     session.beforeLetGo = { send in hold.lettingGo(send) }
     // One left held as the app last quit without letting go: kept on while the tinySA still shows it.

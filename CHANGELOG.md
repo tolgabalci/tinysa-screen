@@ -22,6 +22,14 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   reader's skirts from −59 dBm up stayed. On a quiet band nothing changes, and a few very high peaks don't hide a
   signal well over the floor. Settings › Peak hold sets both, **Minimum height** (6 dB) and **Relative height** (33%),
   for the window, GIFs, `peaks`, `trace --peaks` and MCP ([Peak hold](docs/GUIDE.md#peak-hold)).
+- With Peaks › tinySA Markers, a strong peak's marker no longer runs into the markers' readouts at the top of the
+  tinySA's graph, where neither could be read. The tinySA writes the readouts two to a row, one row for one or two
+  markers and four for eight, with nothing behind them, and they can't be hidden. tinySA Screen now raises the
+  reference level by whole divisions, as far as the highest marker needs, and puts AUTO back on once the markers have
+  stayed more than a division under the readouts for Ref level hold's time. With eight markers and the small
+  waterfall, the readouts take the graph's top 74 pixels, about 31 dB at 10 dB a division, so a reader's marker at
+  −10 dBm under AUTO's +10 dBm takes the level to +30 dBm. Fewer markers, set by Settings › Peak hold › Number of
+  peaks, leave more room ([Peak hold](docs/GUIDE.md#peak-hold)).
 
 - Deleting the tinySA's markers at the tinySA (MARKER › MODIFY MARKERS › DELETE) brings Peaks back to what it was
   before tinySA Markers, Peak hold or None, and the window says so. Markers turned on at the tinySA switch Peaks to

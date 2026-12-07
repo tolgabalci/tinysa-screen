@@ -130,10 +130,9 @@ false; their reply's `setUp` says what was
 set. Peaks and sweeps get Trace 1 live either way: tinySA Screen's peaks and `data 2` read it. In a session, the setup
 is put right from what tinySA Screen knows, without reading the tinySA or pressing its waterfall mid-work.
 
-While tinySA Screen holds the reference level where the tinySA's AUTO raised it for a strong signal (Settings ›
-Recommended Setup › Ref level hold), the setup counts it as AUTO, and `status` says the level held and when AUTO goes
-back on. A session that sets the reference level itself (`trace reflevel`, `trace scale auto`) has it to itself until it
-ends: no hold starts meanwhile.
+While tinySA Screen holds the reference level up for a strong signal (Settings › Recommended Setup › Ref level hold),
+the setup counts it as AUTO, and `status` says the level held and when AUTO goes back on. A session that sets the
+reference level itself (`trace reflevel`, `trace scale auto`) has it to itself until it ends: no hold starts meanwhile.
 
 There are two resources as well: `tinysa://screen`, the screen now as a PNG with the peaks, and `tinysa://status`, the
 status as JSON.

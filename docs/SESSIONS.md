@@ -226,10 +226,10 @@ the analyzer. Its Version screen (CONFIG › VERSION) closes only on a touch it 
 **Reading doesn't wait.** Requests that only look at the screen (`status`, `peaks`, `screenshot` from a fed picture)
 never wait for a hold.
 
-**The reference level.** While tinySA Screen holds the reference level where the tinySA's AUTO raised it for a strong
-signal (Settings › Recommended Setup › Ref level hold), setting the tinySA up as recommended counts the level held as
-AUTO. A session that sets the reference level itself (`trace reflevel …`, `trace scale auto`) has it to itself until
-it ends: tinySA Screen holds no level meanwhile.
+**The reference level.** While tinySA Screen holds the reference level up for a strong signal (Settings › Recommended
+Setup › Ref level hold), setting the tinySA up as recommended counts the level held as AUTO. A session that sets the
+reference level itself (`trace reflevel …`, `trace scale auto`) has it to itself until it ends: tinySA Screen holds no
+level meanwhile.
 
 ## Speed, batching and quiet access
 

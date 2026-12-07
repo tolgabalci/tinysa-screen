@@ -1577,7 +1577,7 @@ enum CommandLineTool {
         clock.dateFormat = "HH:mm:ss"
         let back = reply.referenceAutoAt.map { " AUTO goes back on at \(clock.string(from: Date(timeIntervalSince1970: $0)))" }
         lines.append(
-          "Ref level held at \(ReferenceHold.text(held)) dBm, where the tinySA's AUTO raised it for a strong signal."
+          "Ref level held at \(ReferenceHold.text(held)) dBm, raised for a strong signal."
             + (back.map { "\($0), later if another strong signal comes or a recording is running." } ?? ""))
       }
       if let editing = reply.editing, editing > 0 {
