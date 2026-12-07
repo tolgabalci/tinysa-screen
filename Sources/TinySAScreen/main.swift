@@ -97,13 +97,18 @@ func makeMenuBar() -> NSMenu {
       .separator(),
       item("Peak Hold", #selector(AppDelegate.togglePeakHold(_:)), .peakHold),
       item("Clear Peaks", #selector(AppDelegate.clearPeakHold(_:)), .clearPeaks),
-      submenu(
-        "Hold Peaks For",
-        Preferences.peakWindows.map { seconds in
-          let choice = item(SettingsView.holdingTitle(seconds), #selector(AppDelegate.setPeakWindow(_:)))
-          choice.tag = seconds
-          return choice
-        }),
+      {
+        let holder = submenu(
+          "Hold Peaks For",
+          Preferences.peakWindows.map { seconds in
+            let choice = item(SettingsView.holdingTitle(seconds), #selector(AppDelegate.setPeakWindow(_:)))
+            choice.tag = seconds
+            choice.toolTip = SettingsView.peakHoldTimeTip
+            return choice
+          })
+        holder.toolTip = SettingsView.peakHoldTimeTip
+        return holder
+      }(),
       .separator(),
       item("Waterfall", #selector(AppDelegate.toggleWaterfall(_:)), .waterfall),
       item("Reset tinySA Setup", #selector(AppDelegate.resetSetup(_:)), .reset),

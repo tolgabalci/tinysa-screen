@@ -99,6 +99,71 @@ final class AnalyzerTracesTests: XCTestCase {
     XCTAssertFalse(AnalyzerTraces.setUp(from: nil, keeping: 3).contains { $0.contains(" 3 ") })
   }
 
+  /// The owner's rule (2026-12-07): Trace 2 is hidden only while peaks are kept (Peak hold, or the tinySA's own
+  /// markers) and Peak hold time is under a minute. A minute or more, until cleared (0), or no peaks kept: shown.
+  func testTraceTwoIsHiddenOnlyWhilePeaksAreKeptForUnderAMinute() {
+    for seconds in [10, 30, 59] {
+      XCTAssertTrue(AnalyzerTraces.hidesTraceTwo(peaksKept: true, holdSeconds: seconds), "\(seconds) s")
+      XCTAssertFalse(AnalyzerTraces.hidesTraceTwo(peaksKept: false, holdSeconds: seconds), "\(seconds) s, no peaks")
+    }
+    for seconds in [60, 120, 600, 24 * 3600, 0] {
+      XCTAssertFalse(AnalyzerTraces.hidesTraceTwo(peaksKept: true, holdSeconds: seconds), "\(seconds) s")
+    }
+    XCTAssertFalse(AnalyzerTraces.hidesTraceTwo(peaksKept: true, holdSeconds: -1), "not a hold time")
+    XCTAssertEqual(AnalyzerTraces.suggested(hidingTraceTwo: false), AnalyzerTraces.suggested)
+    XCTAssertEqual(
+      AnalyzerTraces.suggested(hidingTraceTwo: true)[1], AnalyzerTraces.Trace(on: false, mode: .maxDecay),
+      "hidden, still in Max Decay for data 1")
+  }
+
+  /// Hidden, Trace 2 keeps its Max Decay: only its view changes, so its decay isn't started over either way, and a
+  /// Trace 2 that isn't in Max Decay is put in it, hidden. Its mode counts while it's hidden (programs read it), as
+  /// an off Trace 3's doesn't.
+  func testAHiddenTraceTwoKeepsItsMaxDecay() throws {
+    let shown = AnalyzerTraces.State(AnalyzerTraces.suggested)
+    let hidden = AnalyzerTraces.State(AnalyzerTraces.suggested(hidingTraceTwo: true))
+    XCTAssertEqual(
+      AnalyzerTraces.setUp(from: shown, only: [2], hidingTraceTwo: true), ["trace 2 freeze off", "trace 2 view off"])
+    XCTAssertEqual(
+      AnalyzerTraces.setUp(from: hidden, only: [2], hidingTraceTwo: false), ["trace 2 view on", "trace 2 freeze off"])
+    XCTAssertEqual(
+      AnalyzerTraces.applying(["trace 2 freeze off", "trace 2 view off"], to: shown), hidden, "followed, not read")
+    XCTAssertEqual(
+      AnalyzerTraces.setUp(from: nil, hidingTraceTwo: true),
+      [
+        "trace 1 view on", "trace 1 freeze off", "calc 1 off",
+        "calc 2 maxd", "trace 2 freeze off", "trace 2 view off",
+        "calc 3 off", "trace 3 freeze off", "trace 3 view off",
+        "calc 4 off", "trace 4 freeze off", "trace 4 view off",
+      ])
+    XCTAssertTrue(AnalyzerTraces.isSetUp(hidden, hidingTraceTwo: true))
+    XCTAssertFalse(AnalyzerTraces.isSetUp(shown, hidingTraceTwo: true))
+    XCTAssertFalse(AnalyzerTraces.isSetUp(hidden), "with a longer hold it's shown")
+    XCTAssertTrue(AnalyzerTraces.isSetUp(shown))
+    // Off with its calculation off (the tinySA's defaults): not as recommended, put in Max Decay without showing it.
+    var defaults = hidden
+    defaults[2] = AnalyzerTraces.Trace(on: false, mode: .live)
+    XCTAssertFalse(AnalyzerTraces.isSetUp(defaults, hidingTraceTwo: true))
+    XCTAssertEqual(AnalyzerTraces.differs(defaults[2], 2, hidingTraceTwo: true), "Trace 2 is off with CALC OFF")
+    XCTAssertEqual(
+      AnalyzerTraces.setUp(from: defaults, only: [2], hidingTraceTwo: true), ["calc 2 maxd", "trace 2 freeze off"])
+    var maxHold = hidden
+    maxHold[2] = AnalyzerTraces.Trace(on: false, mode: .maxHold)
+    XCTAssertEqual(AnalyzerTraces.differs(maxHold[2], 2, hidingTraceTwo: true), "Trace 2 is off in Max Hold")
+    XCTAssertEqual(AnalyzerTraces.differs(shown[2], 2, hidingTraceTwo: true), "Trace 2 is on in Max Decay")
+    XCTAssertEqual(AnalyzerTraces.differs(hidden[2], 2), "Trace 2 is off")
+    // Its mode not read: not counted, as the set-up goes only by what's known.
+    var unread = hidden
+    unread[2] = AnalyzerTraces.Trace(on: false, mode: nil)
+    XCTAssertTrue(AnalyzerTraces.isSetUp(unread, hidingTraceTwo: true))
+    // An off Trace 3's mode still doesn't count.
+    var three = hidden
+    three[3] = AnalyzerTraces.Trace(on: false, mode: .maxHold)
+    XCTAssertTrue(AnalyzerTraces.isSetUp(three, hidingTraceTwo: true))
+    // Hidden, it's no held trace a clean start clears: nothing shown from before.
+    XCTAssertNil(AnalyzerTraces.startOver(hidden))
+  }
+
   func testCommandsAreFollowedOrTheTracesReadAgain() throws {
     let start = AnalyzerTraces.State(AnalyzerTraces.suggested)
     let markers = try XCTUnwrap(AnalyzerTraces.applying(AnalyzerMarkers.on(5, holding: true), to: start))

@@ -33,6 +33,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - A marker turned on at the tinySA after tinySA Markers shows again. Turning tinySA Markers off left each marker on
   trace 3, which goes off with them, and the tinySA keeps a marker's trace when its MARKER menu turns it on again, so
   the marker was drawn nowhere. They're now put back on trace 1 as they go off.
+- The tinySA's Trace 2 is hidden while peaks are kept for under a minute (Peak hold or tinySA Markers, with a Peak hold
+  time of 10 or 30 seconds). Its Max Decay holds a peak about 20 seconds and then fades, so beside a 30-second hold the
+  green started fading just before the label went, which looked like a fault. It stays in Max Decay for programs
+  (`data 1`), and a hold of 1 minute or more, Until Cleared or Peaks › None shows it again. The window hides or shows it
+  as you change these, and Reset, the check at launch and programs' set-ups go by the same rule
+  ([The tinySA's setup](docs/GUIDE.md#the-tinysas-setup)).
 
 ### For programs and scripts
 

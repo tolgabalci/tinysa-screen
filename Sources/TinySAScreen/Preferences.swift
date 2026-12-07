@@ -266,10 +266,23 @@ enum Preferences {
   static func configure(_ automation: Automation) {
     automation.peakSettings = { Preferences.programPeaks }
     automation.setupItems = { Preferences.setupItems }
+    automation.setup.hidesTraceTwo = { Preferences.hidesTraceTwo }
     automation.ownMarkersChosen = { Preferences.analyzerMarkers }
     automation.keptTrace = {
       Preferences.analyzerMarkers && Preferences.markersHoldTrace ? AnalyzerMarkers.holdTrace : nil
     }
+  }
+
+  /// Whether the recommended set-up hides the tinySA's Trace 2 now (`AnalyzerTraces.hidesTraceTwo`): peaks kept, by
+  /// Peak hold or the tinySA's own markers, for under a minute (Peak hold time). Programs' set-ups and the command
+  /// line's go by it; the window counts its peaks off for Trace 1 as kept too.
+  static var hidesTraceTwo: Bool { hidesTraceTwo() }
+
+  /// The same from `defaults`, the peaks counted as kept also when `alsoKept` (the window's, off while Trace 1 isn't
+  /// live).
+  static func hidesTraceTwo(in defaults: UserDefaults = Preferences.defaults, alsoKept: Bool = false) -> Bool {
+    let kept = alsoKept || defaults.bool(forKey: Key.peakHold) || defaults.bool(forKey: Key.analyzerMarkers)
+    return AnalyzerTraces.hidesTraceTwo(peaksKept: kept, holdSeconds: max(defaults.integer(forKey: Key.peakWindow), 0))
   }
 
   /// Seconds the peak hold keeps a level, or nil for until it is cleared.

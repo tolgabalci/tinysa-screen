@@ -109,12 +109,13 @@ public final class Automation: @unchecked Sendable {
     // commands sent.
     let inSession = mine.map { sessions.entry($0) != nil } ?? false
     let othersAtWork = sessions.all.contains { $0.id != mine }
-    // The Peaks menu's choice asked once the set-up is read: tinySA Markers chosen meanwhile keeps its Trace 3.
+    // The Peaks menu's choice asked once the set-up is read: tinySA Markers chosen meanwhile keeps its Trace 3. Trace 2
+    // as the keeper's settings have it then (`SetupKeeper.hidesTraceTwo`).
     let outcome = setup.setUp(
       items, ownMarkers: self.ownMarkersChosen(), keeping: self.keptTrace(), mayRead: !inSession && !othersAtWork,
       for: "a program's \(request.command)")
     if !outcome.fixed.isEmpty { onSetUp?(outcome) }
-    return outcome.fixed.map(\.item.title)
+    return outcome.fixedTitles
   }
 
   /// Carries out a request that came on a connection to the app (`ControlServer`): a session's further lines on it are

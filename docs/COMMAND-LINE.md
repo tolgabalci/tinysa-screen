@@ -134,7 +134,9 @@ peaks tinySA Screen held. It's for `record` and `record-start`, and `cleanStart`
 2. It clears the tinySA's held traces at once, without waiting for Trace 2's decay to fade. It sends `calc 2` with
    Trace 2's own mode, which the tinySA takes as a clear, so no mode changes: Max Decay as recommended, and with
    `--no-reset` a Trace 2 in Max Hold stays in Max Hold. The tinySA has no clear for one trace, so every trace in a
-   hold, a decay or an average starts over with it, Traces 3 and 4 too. A frozen trace keeps what it shows.
+   hold, a decay or an average starts over with it, Traces 3 and 4 too. A frozen trace keeps what it shows. With
+   Trace 2 hidden, as recommended while peaks are kept for under a minute, and no other trace shown holding anything,
+   nothing shows from before, and nothing is sent.
 3. The recording begins with the first sweep the tinySA draws after that, and holds its peaks from there.
 
 ```bash
@@ -217,7 +219,7 @@ from its levels, judged as the screen's are (`--count`, `--min-height`, `--relat
 
 With the window open the analyzer sweeps on, and every sweep shows in the window. `missed` counts any sweep that went
 by unread. `--trace 0|1|2` chooses the analyzer's array: `data 2` (the default) is the live trace, `data 1` Trace 2,
-the green one (Max Decay as recommended), `data 0` Trace 4.
+the green one (Max Decay as recommended, read whether it's shown or hidden), `data 0` Trace 4.
 
 ## The analyzer's console
 
@@ -366,7 +368,7 @@ With `--json`, one line of JSON, the same as the control socket's reply:
 | `frames`, `images` | Frames of the screen in the GIF (one a picture), and images in the file (frames, and the time ticking on). |
 | `source` | Where the picture came from: the analyzer and its firmware, or the feeding program. |
 | `notes` | What a viewer should know: the span it swept, where it stopped, and the picture stopping and coming back, with times. |
-| `setUp` | What was set up first, as recommended ("Trace 2: Max Decay", "Waterfall: Small"): given when something was. |
+| `setUp` | What was set up first, as recommended ("Trace 2: Max Decay", "Trace 2: Max Decay, Hidden", "Waterfall: Small"): given when something was. |
 | `tracesCleared`, `quiet`, `quietWaited` | For a recording that [started clean](#starting-clean): the traces shown that were cleared, whether a quiet spell came first, and how long it waited, in seconds. |
 | `peaks`, `from`, `clears`, `holdSeconds`, `resolution`, `unread` | The peaks it held, and how ([Peaks](#peaks)). |
 | `framesLetGo` | Pictures a recording or `capture` let go over its seconds, the Mac far behind (40 waiting to be stored): its GIF skips them. 0 when none. |

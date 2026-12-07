@@ -195,7 +195,8 @@ others, and a new peak takes the lowest number free. The analyzer's menus and ke
 
 - **How long**: each level stays a minute after the trace last reached it, then goes, the way a monitoring hold keeps
   the last minute. **View › Hold Peaks For** (or Settings › Peak hold time) makes that anything from 10 seconds to 24
-  hours, or until cleared.
+  hours, or until cleared. Under a minute, the tinySA's Trace 2 is hidden while peaks are kept
+  ([The tinySA's setup](#the-tinysas-setup)).
 - **Its colour**: cyan, the one colour none of the analyzer's own traces use (they're yellow, green, red and magenta),
   so the held line never passes for one of them. Settings › Peak hold › Line color chooses another.
 - **When the levels change**, by hand or by the analyzer's automatic reference level as strong signals come and go,
@@ -353,6 +354,16 @@ Trace 1's menu shows its mode without changing it. Trace 2's marks **Max Decay (
 for a moment, then lets it fade, so recent signals stay in sight beside the live trace. Traces 3 and 4 are yours (Trace 3
 holds tinySA Markers' peaks while Peaks has them). Each tooltip says where the setting is on the tinySA.
 
+**Trace 2 is hidden while peaks are kept for under a minute**, by Peak hold (Labels, Box or List) or tinySA Markers
+with a Peak hold time of 10 or 30 seconds. The tinySA's Max Decay holds a level about 20 sweeps, about 20 seconds while
+tinySA Screen shows its screen, then lets it fall 0.5 dB a sweep, so beside a 30-second hold the green would start
+fading just before the peak's label goes, and beside a 10-second one it would outlast it. Its decay time is set only on
+the tinySA. Hidden, Trace 2 stays in Max Decay (TRACE › TRACE 2 › ENABLE off), so programs still read it
+(`data 1`), and showing it again starts nothing over. A Peak hold time of 1 minute or more, Until Cleared, or Peaks ›
+None shows it again. tinySA Screen hides or shows it as you change these, and says so over the picture, while the
+tinySA is on USB, no program holds it, and Trace 2 is in Max Decay and checked in Settings › Recommended Setup. Reset,
+the check at launch and programs' set-ups go by the same rule.
+
 A double-click on the title bar (or Window › Zoom) fills the screen with the window, the picture as large as it fits
 (black either side on a wide screen), the list beside it while it's shown; another puts the window back as it was.
 Dragging an edge or a corner keeps the picture's shape; once the window is as tall as the screen it can still be dragged
@@ -373,7 +384,7 @@ Settings › **Recommended Setup** chooses what it sets:
 | Setting | Recommended | On the tinySA |
 | --- | --- | --- |
 | Trace 1 | Live, always: on, CALC OFF, not frozen, no SUBTRACT | TRACE › TRACE 1 › ENABLE, CALC › OFF |
-| Trace 2 | Max Decay | TRACE › TRACE 2 › CALC › MAX DECAY |
+| Trace 2 | Max Decay, hidden while peaks are kept for under a minute | TRACE › TRACE 2 › CALC › MAX DECAY, ENABLE |
 | Traces 3 and 4 | Off, their calculation off | TRACE › TRACE 3 (4) |
 | Waterfall | Small (each tap of WATERFALL the next size: small, big, biggest, off) | DISPLAY › WATERFALL |
 | MEASURE | Off | MEASURE › OFF |

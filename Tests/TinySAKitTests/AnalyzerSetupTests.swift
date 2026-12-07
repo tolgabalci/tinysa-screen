@@ -423,6 +423,119 @@ final class AnalyzerSetupTests: XCTestCase {
     XCTAssertTrue(sent.value.dropFirst().joined().contains("trace 3 view off"), "\(sent.value)")
   }
 
+  /// The check at launch and Reset with peaks kept for under a minute: Trace 2 hidden in Max Decay is as recommended,
+  /// so it isn't offered to be shown, and with a longer hold a shown Trace 2 isn't offered to be hidden. What a set-up
+  /// put right says it hid Trace 2.
+  func testTheLaunchCheckTakesTraceTwoAsTheRuleHasIt() {
+    let all = Set(AnalyzerSetup.Item.allCases)
+    func state(_ traces: [AnalyzerTraces.Trace]) -> AnalyzerSetup.State {
+      var state = AnalyzerSetup.State(traces: AnalyzerTraces.State(traces), markers: [], paused: false)
+      state.panel = AnalyzerSetup.Panel(manualReference: false, manualAttenuation: true)
+      state.waterfall = .small
+      state.output = false
+      state.unit = "dBm"
+      return state
+    }
+    let hidden = state(AnalyzerTraces.suggested(hidingTraceTwo: true))
+    let shown = state(AnalyzerTraces.suggested)
+    XCTAssertEqual(AnalyzerSetup.differences(hidden, items: all, hidingTraceTwo: true), [], "hidden is as recommended")
+    XCTAssertEqual(AnalyzerSetup.differences(shown, items: all, hidingTraceTwo: false), [], "shown, with a longer one")
+    XCTAssertEqual(
+      AnalyzerSetup.differences(shown, items: all, hidingTraceTwo: true).map(\.now), ["Trace 2 is on in Max Decay"])
+    XCTAssertEqual(AnalyzerSetup.differences(hidden, items: all, hidingTraceTwo: false).map(\.now), ["Trace 2 is off"])
+    // Not checked in Settings › Recommended Setup: left as it is either way.
+    XCTAssertEqual(AnalyzerSetup.differences(shown, items: all.subtracting([.trace2]), hidingTraceTwo: true), [])
+    // The commands: only its view, its decay kept.
+    let hide = AnalyzerSetup.differences(shown, items: all, hidingTraceTwo: true)
+    XCTAssertEqual(
+      AnalyzerSetup.commands(for: hide, state: shown, hidingTraceTwo: true), ["trace 2 freeze off", "trace 2 view off"])
+    let show = AnalyzerSetup.differences(hidden, items: all, hidingTraceTwo: false)
+    XCTAssertEqual(AnalyzerSetup.commands(for: show, state: hidden), ["trace 2 view on", "trace 2 freeze off"])
+    XCTAssertEqual(
+      AnalyzerSetup.differences(
+        AnalyzerSetup.assuming(shown, after: AnalyzerSetup.commands(for: hide, state: shown, hidingTraceTwo: true)),
+        items: all, hidingTraceTwo: true), [])
+    XCTAssertEqual(AnalyzerSetup.Item.trace2.title(hidingTraceTwo: true), "Trace 2: Max Decay, Hidden")
+    XCTAssertEqual(AnalyzerSetup.Item.trace2.title(hidingTraceTwo: false), "Trace 2: Max Decay")
+    XCTAssertEqual(AnalyzerSetup.Item.trace3.title(hidingTraceTwo: true), "Trace 3: Off")
+    var outcome = SetupKeeper.Outcome(fixed: hide)
+    outcome.hidingTraceTwo = true
+    XCTAssertEqual(outcome.fixedTitles, ["Trace 2: Max Decay, Hidden"])
+    XCTAssertTrue(AnalyzerSetup.Item.trace2.help.contains("under a minute"))
+  }
+
+  /// A keeper that answers in place of the analyzer, its latest picture not a tinySA's screen (no panel to read, no
+  /// wait for one), and what it was sent.
+  private func standInKeeper(answering read: [String]) -> (SetupKeeper, LockedValue<[[String]]>) {
+    let session = Session()
+    session.recorder.add(Snapshot(width: 8, height: 8, pixels: Array(repeating: 0xFF00_0000, count: 64)), at: Date())
+    let keeper = SetupKeeper(session: session)
+    let sent = LockedValue<[[String]]>([])
+    keeper.standIn = { commands in
+      sent.value.append(commands)
+      return .success(commands == AnalyzerSetup.read ? read : commands.map { _ in "" })
+    }
+    return (keeper, sent)
+  }
+
+  /// Peaks › Labels to a Peak hold time of 30 s and back to 10 minutes: Trace 2 hidden, then shown, by its view alone.
+  /// The keeper follows what it sent. A Trace 2 that isn't in Max Decay was set on purpose and is left alone.
+  func testTheRulesSwitchHidesAndShowsOnlyAMaxDecayTraceTwo() {
+    let (keeper, sent) = standInKeeper(
+      answering: replies(trace: "1: dBm 10.0 10.0\n2: dBm 10.0 10.0", modes: ["OFF", "MAXD", "OFF", "OFF"]))
+    // Not known yet: read first.
+    XCTAssertEqual(keeper.traceTwo(hidden: true, for: "a test"), .switched)
+    XCTAssertEqual(sent.value, [AnalyzerSetup.read, ["trace 2 freeze off", "trace 2 view off"]])
+    XCTAssertEqual(keeper.state.traces?[2], AnalyzerTraces.Trace(on: false, mode: .maxDecay))
+    XCTAssertFalse(keeper.isStale)
+    sent.value = []
+    XCTAssertEqual(keeper.traceTwo(hidden: true, for: "a test"), .already)
+    XCTAssertEqual(sent.value, [], "known and fresh: nothing sent, nothing read")
+    XCTAssertEqual(keeper.traceTwo(hidden: false, for: "a test"), .switched)
+    XCTAssertEqual(sent.value, [["trace 2 view on", "trace 2 freeze off"]])
+    XCTAssertEqual(keeper.state.traces?[2], AnalyzerTraces.Trace(on: true, mode: .maxDecay))
+
+    // Trace 2 in Max Hold, set on purpose: left as it is.
+    let (own, ownSent) = standInKeeper(
+      answering: replies(trace: "1: dBm 10.0 10.0\n2: dBm 10.0 10.0", modes: ["OFF", "MAXH", "OFF", "OFF"]))
+    XCTAssertEqual(own.traceTwo(hidden: true, for: "a test"), .leftAlone(.init(on: true, mode: .maxHold)))
+    XCTAssertEqual(ownSent.value, [AnalyzerSetup.read])
+
+    // A keypad open refuses it: said, and what's known read again before it's relied on.
+    let (keypad, _) = standInKeeper(answering: [])
+    keypad.know(
+      AnalyzerSetup.State(traces: AnalyzerTraces.State(AnalyzerTraces.suggested), markers: [], paused: false),
+      stale: false)
+    keypad.standIn = { commands in .success(commands.map { _ in "keypad active" }) }
+    guard case .failed(let reason) = keypad.traceTwo(hidden: true, for: "a test") else {
+      return XCTFail("refused")
+    }
+    XCTAssertTrue(reason.contains("keypad"), reason)
+    XCTAssertTrue(keypad.isStale)
+  }
+
+  /// A program's set-up (no window given) hides Trace 2 as the app's settings have it (`hidesTraceTwo`), and says so in
+  /// its reply's setUp; the window's own set-ups give theirs.
+  func testAProgramsSetUpGoesByTheRule() {
+    let (keeper, sent) = standInKeeper(answering: [])
+    let shown = AnalyzerSetup.State(
+      traces: AnalyzerTraces.State(AnalyzerTraces.suggested), markers: [], paused: false)
+    keeper.know(shown, stale: false)
+    keeper.hidesTraceTwo = { true }
+    let outcome = keeper.setUp([.trace2], mayRead: false, for: "a program's screenshot")
+    XCTAssertEqual(sent.value, [["trace 2 freeze off", "trace 2 view off"]])
+    XCTAssertEqual(outcome.fixedTitles, ["Trace 2: Max Decay, Hidden"])
+    XCTAssertEqual(keeper.state.traces?[2], AnalyzerTraces.Trace(on: false, mode: .maxDecay))
+    // Again: as recommended, nothing sent.
+    sent.value = []
+    XCTAssertEqual(keeper.setUp([.trace2], mayRead: false, for: "a program's screenshot"), SetupKeeper.Outcome())
+    XCTAssertEqual(sent.value, [])
+    // The window's own, with a longer hold: shown again, whatever the settings' closure says.
+    let back = keeper.setUp([.trace2], hidingTraceTwo: false, mayRead: false, for: "Reset")
+    XCTAssertEqual(sent.value, [["trace 2 view on", "trace 2 freeze off"]])
+    XCTAssertEqual(back.fixedTitles, ["Trace 2: Max Decay"])
+  }
+
   /// The app's markers put back off with their held trace 3: each marker back on trace 1 once it's off. The set-up
   /// follows the commands without taking `marker N trace 1` for a marker turned on (the firmware's `marker N trace M`
   /// only sets its trace): none on, and trace 3 off, as recommended.

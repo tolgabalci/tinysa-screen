@@ -65,6 +65,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var peaksOffForTraceOne: PeakDisplay?
   /// Whether Trace 1 was known not to be live as the set-up last changed.
   private var traceOneWasNotLive = false
+  /// Whether Trace 2 should be hidden (peaks kept for under a minute) as the window last acted on it, or saw it at
+  /// launch: `followTraceTwoRule` hides or shows it when the person's choices change it.
+  private var traceTwoRule: Bool?
+  /// A look at the rule asked for: once the settings written together (Peaks' choice and Peak hold) have all changed.
+  private var traceTwoRuleDue = false
   /// Other programs' requests (the command line, scripts, AI agents), through the control socket.
   private var automation: Automation!
   private var control: ControlServer?
@@ -175,6 +180,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let viewMenu = NSApp.mainMenu?.items.first { $0.submenu?.title == "View" }?.submenu
     let tracesMenu = viewMenu?.items.first { $0.title == "Traces" }?.submenu
     setupKeeper = SetupKeeper(session: session)
+    // Programs' set-ups hide Trace 2 or show it by the settings (the window gives its own set-ups its own view).
+    setupKeeper.hidesTraceTwo = { Preferences.hidesTraceTwo }
     // A band chosen while the tinySA is in MULTI BAND (MEASURE › HARMONIC leaves it on) would have no effect: MULTI
     // BAND is turned off first, as Reset does, when the latest picture's panel says it's on. Left on where its button's
     // place isn't known (another firmware), that's said in place of the band.
@@ -1221,6 +1228,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     view.inkSeconds = TimeInterval(Preferences.inkSeconds)
     updatePeakHold()
     followMarkersSettings()
+    // Peaks' choice or Peak hold time changed: Trace 2 hidden or shown, once the settings written together have all
+    // changed (tinySA Markers turns Peak hold off, then the markers on). At launch, only noted.
+    if traceTwoRule == nil {
+      traceTwoRule = traceTwoHidden
+    } else if !traceTwoRuleDue {
+      traceTwoRuleDue = true
+      DispatchQueue.main.async { [weak self] in
+        self?.traceTwoRuleDue = false
+        self?.followTraceTwoRule()
+      }
+    }
     // For a feeder that follows it: the analyzer's markers only when they're chosen, so they never show with the
     // app's peaks (written when it changes).
     FeedMarkers.want(Preferences.analyzerMarkers)
@@ -2572,6 +2590,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// A set-up over: the analyzer found meanwhile is set up now (unless a program holds it: then once it's done).
   private func settingUpEnded() {
     settingUp = false
+    followTraceTwoRule()  // Peaks or Peak hold time changed while it set up
     guard analyzerFoundWaiting, programLock == nil else { return }
     analyzerFoundWaiting = false
     DispatchQueue.main.async { [weak self] in self?.analyzerFound() }
@@ -2601,6 +2620,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       "The tinySA is in signal generator mode (MODE › OUTPUT), so the picture isn't updating. tinySA Screen shows "
         + "only the spectrum analyzer.", fix: "Switch to Spectrum Analyzer", for: nil
     ) { [weak self] in self?.setUp(Preferences.setupItems.union([.analyzer]), by: .reset) }
+  }
+
+  /// Whether the recommended set-up hides Trace 2 now, as the window has it: peaks kept for under a minute
+  /// (`AnalyzerTraces.hidesTraceTwo`), the peaks off only while Trace 1 isn't live counted as kept (they come back).
+  private var traceTwoHidden: Bool { Preferences.hidesTraceTwo(alsoKept: peaksOffForTraceOne != nil) }
+
+  /// Peaks' choice, Peak hold or Peak hold time changed whether Trace 2 should be hidden: the tinySA's Trace 2 hidden
+  /// or shown (`SetupKeeper.traceTwo`), and said over the picture. Only while the window is in charge of the analyzer (a
+  /// tinySA Ultra over USB, no program holding it, no set-up under way: looked at again once it's over), with Trace 2
+  /// in Settings › Recommended Setup, and only a Trace 2 in Max Decay. A program's own Trace 2 is never put back
+  /// after it: this follows the person's choices alone.
+  private func followTraceTwoRule() {
+    let hidden = traceTwoHidden
+    guard hidden != traceTwoRule, !settingUp else { return }
+    traceTwoRule = hidden
+    guard Preferences.setupItems.contains(.trace2), traces.unavailableReason == nil else { return }
+    let keeper = setupKeeper!
+    let why = hidden ? "peaks kept for under a minute" : "peaks not kept for under a minute"
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      let done = keeper.traceTwo(hidden: hidden, for: why)
+      DispatchQueue.main.async {
+        guard let self else { return }
+        switch done {
+        case .switched:
+          self.view.flash(
+            hidden
+              ? "Trace 2 is hidden while peaks are held for under a minute. To show it, set Peak hold time to 1 "
+                + "minute or more."
+              : "Trace 2 is shown again.", for: hidden ? 6 : 2.5)
+        case .failed(let reason):
+          let next =
+            reason == SetupKeeper.screenWaits
+            ? "A keypad or another screen covers the tinySA's graph. Close it, then click Reset."
+            : reason + " Click Reset to try again."
+          self.view.flash("Couldn't \(hidden ? "hide" : "show") Trace 2. \(next)", for: 6)
+        case .already, .leftAlone:
+          break
+        }
+      }
+    }
   }
 
   /// Trace 1 stopped being live (changed at the analyzer, or by a program): the window's peaks go off, which follow
@@ -2741,10 +2800,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let keeper = setupKeeper!
     let own = Preferences.analyzerMarkers
     let kept = traces.keptTrace()
+    // Trace 2 as the window has it now: what the rule's switch goes on from (`followTraceTwoRule`).
+    let hidden = traceTwoHidden
+    if items.contains(.trace2) { traceTwoRule = hidden }
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       // Asked by the person: while the tinySA waits on its screen, it waits for that screen to close, as it did.
       let outcome = keeper.setUp(
-        items, ownMarkers: own, keeping: kept, fresh: true, unfreeze: true, putOffWhileScreenWaits: false, for: by.why)
+        items, ownMarkers: own, keeping: kept, hidingTraceTwo: hidden, fresh: true, unfreeze: true,
+        putOffWhileScreenWaits: false, for: by.why)
       DispatchQueue.main.async {
         guard let self else { return }
         self.settingUpEnded()
@@ -2766,7 +2829,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if outcome.fixed.contains(where: { $0.item == .measure }), Preferences.analyzerMarkers {
       placeOwnMarkersAgain()
     }
-    let fixed = outcome.fixed.map(\.item.title).joined(separator: ", ")
+    let fixed = outcome.fixedTitles.joined(separator: ", ")
     let left = outcome.left.map(\.now).joined(separator: ". ")
     switch by {
     case .program:
@@ -2780,7 +2843,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       // own defaults, the waterfall off and Traces 2 to 4 among them).
       let others = AnalyzerSetup.differences(
         setupKeeper.state, items: Preferences.setupItems.subtracting(items), keeping: traces.keptTrace(),
-        ownMarkers: Preferences.analyzerMarkers
+        ownMarkers: Preferences.analyzerMarkers, hidingTraceTwo: traceTwoHidden
       ).filter { $0.item != .trace1 }.map(\.now)  // Trace 1's said with what was set up
       let rest =
         (peaksBack ? " Peak hold is back on." : by == .reset && Preferences.peakHold ? " Peak hold cleared." : "")
@@ -2856,9 +2919,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return
     }
     setupCheckedThisRun = true
+    // Trace 2 hidden while peaks are kept for under a minute is as recommended: not offered to be shown, nor hidden
+    // with a longer hold.
     let differences = AnalyzerSetup.differences(
       setupKeeper.state, items: Preferences.setupItems, keeping: traces.keptTrace(),
-      ownMarkers: Preferences.analyzerMarkers)
+      ownMarkers: Preferences.analyzerMarkers, hidingTraceTwo: traceTwoHidden)
     guard !differences.isEmpty else {
       launchCheckOpen = false
       return

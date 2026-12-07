@@ -96,9 +96,10 @@ Screen's window holds, as the window shows them, so a short GIF can list peaks f
 `first` and `at` say when it came. `clear_peaks` just before a recording starts that one with none. Which peaks count
 is tinySA Screen's Settings › Peak hold: at least 6 dB over the noise floor (Minimum height) and, next to strong
 signals, a third of the way up to them (Relative height), so the noise near the floor beside a strong signal isn't
-listed. `min_height_db` and `relative_height_percent` change them for one call. Every picture also
-shows the analyzer's own green trace, Trace 2. The Recommended Setup puts it in Max Decay, which keeps a signal for a
-while after it's gone, so it can show one from before the call.
+listed. `min_height_db` and `relative_height_percent` change them for one call. A picture can also
+show the analyzer's own green trace, Trace 2. The Recommended Setup puts it in Max Decay, which keeps a signal for a
+while after it's gone, so it can show one from before the call. It's hidden while tinySA Screen keeps peaks for under
+a minute (Settings › Peak hold time), still in Max Decay.
 
 `record` and `record_start` with `clean_start` start with nothing from before, the green trace included. They wait
 for a quiet spell on the live trace (2 s with nothing 15 dB or more above the noise floor, `quiet_for` and
@@ -121,7 +122,7 @@ isn't a tool error. The result's `stopped` gives the `command`, its `code` and t
 the command alone (`rbw`, `sweeptime`) also gives its `value`.
 
 `screenshot`, `peaks`, `record`, `record_start` and `read_sweeps` set the tinySA up as recommended first, with
-`--read-only` too, only what differs (Settings › Recommended Setup in the app: Trace 2 in Max Decay, Traces 3 and 4 off, the small waterfall, no
+`--read-only` too, only what differs (Settings › Recommended Setup in the app: Trace 2 in Max Decay, hidden while peaks are kept for under a minute, Traces 3 and 4 off, the small waterfall, no
 MEASURE, no markers, sweeping, the spectrum analyzer, dBm, a span, MULTI BAND off, the reference level on AUTO, the
 attenuation set by hand), unless `reset` is
 false; their reply's `setUp` says what was

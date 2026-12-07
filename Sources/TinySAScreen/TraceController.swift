@@ -454,7 +454,10 @@ final class TraceController: NSObject, NSMenuDelegate {
         problem == nil
         ? " Kept live for Peak hold."
         : " Peak hold needs it live. To make it live, choose Make Trace 1 Live from its menu, or turn on Peak hold."
-    case 2: tip += " Max Decay is recommended. It holds each peak for a moment, then lets it fade."
+    case 2:
+      tip +=
+        " Max Decay is recommended. It holds each peak for a moment, then lets it fade. It's hidden while peaks are "
+        + "held for under a minute."
     case 3: tip += " The tinySA's markers hold their peaks on it when Peaks › tinySA Markers is chosen."
     default: break
     }

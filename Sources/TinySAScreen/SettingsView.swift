@@ -102,6 +102,7 @@ struct SettingsView: View {
             Text(Self.holding(seconds)).tag(seconds)
           }
         }
+        .help(Self.peakHoldTimeTip)
         Picker("Line color", selection: $peakColor) {
           ForEach(PeakColor.allCases) { color in
             Label {
@@ -341,6 +342,12 @@ struct SettingsView: View {
     guard seconds >= 60, seconds % 60 == 0 else { return seconds == 1 ? "1 second" : "\(seconds) seconds" }
     return seconds == 60 ? "1 minute" : "\(seconds / 60) minutes"
   }
+
+  /// Peak hold time's tooltip, in Settings and on View › Hold Peaks For.
+  static let peakHoldTimeTip =
+    "Keeps each level this long after the trace last reached it, or until you clear the peaks. Under 1 minute, the "
+    + "tinySA's Trace 2 (Max Decay) is hidden while peaks are kept, as its own hold and fade would be out of step with "
+    + "them."
 
   /// Peak hold time's choices: "Until Cleared", "10 seconds", "1 minute", "2 hours"…
   static func holding(_ seconds: Int) -> String {

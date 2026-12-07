@@ -3,8 +3,8 @@ import Foundation
 /// The analyzer's four traces (a tinySA Ultra's TRACE menu): each shown or not, and drawn live or as one of its
 /// calculations (CALC: a hold, a decay, an average). tinySA Screen's peaks follow trace 1, the yellow, and want it
 /// live. The set-up the app suggests also holds trace 2, the green, in Max Decay (each peak held for a moment, then
-/// fading), and leaves traces 3 and 4 off: trace 3 is the analyzer's own markers' while they hold their peaks
-/// (`AnalyzerMarkers.holdTrace`).
+/// fading), hidden while peaks are kept for under a minute (`hidesTraceTwo`), and leaves traces 3 and 4 off: trace 3 is
+/// the analyzer's own markers' while they hold their peaks (`AnalyzerMarkers.holdTrace`).
 public enum AnalyzerTraces {
   /// How many traces a tinySA Ultra has.
   public static let count = 4
@@ -202,27 +202,63 @@ public enum AnalyzerTraces {
     Trace(on: false, mode: .live),
   ]
 
-  /// Whether `state` is the suggested set-up: each trace on or off as suggested, those on in their mode (an off
-  /// trace's mode doesn't show). Trace 3 isn't counted while it's `kept` (the analyzer's own markers hold their peaks
-  /// on it).
-  public static func isSetUp(_ state: State, keeping kept: Int? = nil) -> Bool {
-    (1...count).allSatisfy { n in
-      let want = suggested[n - 1]
-      let have = state[n]
-      return n == kept || (have.on == want.on && (!want.on || have.mode == want.mode))
-    }
+  /// The longest Peak hold time, in seconds, under which the suggested set-up hides trace 2.
+  public static let shortHold = 60
+
+  /// Whether the suggested set-up hides trace 2 (`suggested(hidingTraceTwo:)`): while peaks are kept (the window's Peak
+  /// hold, or the analyzer's own markers holding theirs) for under a minute, `holdSeconds` being the Peak hold time (0
+  /// for until cleared). Max Decay holds a level about 20 sweeps (about 20 s while the live screen streams, firmware
+  /// v1.4-345's default DECAY), then lets it fall 0.5 dB a sweep, so with a 30 s hold the green starts fading just
+  /// before its peak's label goes, which looks like a fault. The console can't set DECAY.
+  public static func hidesTraceTwo(peaksKept: Bool, holdSeconds: Int) -> Bool {
+    peaksKept && holdSeconds > 0 && holdSeconds < shortHold
+  }
+
+  /// The suggested set-up, trace 2 hidden (`hidden`) or shown. Hidden, it stays in Max Decay: the firmware calculates
+  /// every trace that isn't frozen, shown or not (v1.4-345, sa_core.c), so `data 1` still reads its decay, and
+  /// `trace 2 view off|on` starts nothing over (it sets the trace's flag, not `dirty`).
+  public static func suggested(hidingTraceTwo hidden: Bool) -> [Trace] {
+    var traces = suggested
+    if hidden { traces[1].on = false }
+    return traces
+  }
+
+  /// Whether trace `n` is `have` as suggested: on or off, and its mode where that shows or counts (a trace on, and a
+  /// hidden trace 2, whose decay `data 1` reads; one not read isn't counted). An off trace 3 or 4's mode doesn't show.
+  public static func isSuggested(_ have: Trace, _ n: Int, hidingTraceTwo hidden: Bool = false) -> Bool {
+    let want = suggested(hidingTraceTwo: hidden)[n - 1]
+    guard have.on == want.on else { return false }
+    if want.on { return have.mode == want.mode }
+    return n != 2 || have.mode == nil || have.mode == want.mode
+  }
+
+  /// How trace `n` is, said where it isn't as suggested ("Trace 2 is off"). A trace wanted hidden in a mode (trace 2)
+  /// says that it's on, or the mode it's off in: "Trace 2 is on in Max Decay", "Trace 2 is off with CALC OFF".
+  public static func differs(_ have: Trace, _ n: Int, hidingTraceTwo hidden: Bool = false) -> String {
+    guard n == 2, hidden else { return "Trace \(n) is \(have.description)" }
+    let mode = have.mode.map { $0 == .live ? " with CALC OFF" : " in \($0.name)" } ?? ""
+    return "Trace \(n) is \(have.on ? "on" : "off")\(mode)"
+  }
+
+  /// Whether `state` is the suggested set-up: each trace on or off as suggested, in its mode where that shows or counts
+  /// (`isSuggested`). Trace 3 isn't counted while it's `kept` (the analyzer's own markers hold their peaks on it).
+  public static func isSetUp(_ state: State, keeping kept: Int? = nil, hidingTraceTwo hidden: Bool = false) -> Bool {
+    (1...count).allSatisfy { n in n == kept || isSuggested(state[n], n, hidingTraceTwo: hidden) }
   }
 
   /// The commands that put the traces as suggested from `state`, all of them when it isn't known; trace `kept` left
   /// as it is. A trace already as suggested is only unfrozen: a decay already running isn't started over. Traces off
-  /// get their calc off too, so ENABLE at the analyzer brings them back live.
-  public static func setUp(from state: State?, keeping kept: Int? = nil) -> [String] {
-    setUp(from: state, only: Set((1...count).filter { $0 != kept }))
+  /// get their calc off too, so ENABLE at the analyzer brings them back live; a hidden trace 2 keeps its Max Decay.
+  public static func setUp(from state: State?, keeping kept: Int? = nil, hidingTraceTwo hidden: Bool = false)
+    -> [String]
+  {
+    setUp(from: state, only: Set((1...count).filter { $0 != kept }), hidingTraceTwo: hidden)
   }
 
   /// The same for `traces` alone (by number), the others left as they are.
-  public static func setUp(from state: State?, only traces: Set<Int>) -> [String] {
+  public static func setUp(from state: State?, only traces: Set<Int>, hidingTraceTwo hidden: Bool = false) -> [String] {
     var commands: [String] = []
+    let suggested = suggested(hidingTraceTwo: hidden)
     for n in 1...count where traces.contains(n) {
       let want = suggested[n - 1]
       let have = state?[n]
@@ -231,7 +267,7 @@ public enum AnalyzerTraces {
         commands.append("trace \(n) freeze off")
         if have?.mode != want.mode, let word = want.mode?.command { commands.append("calc \(n) \(word)") }
       } else {
-        if have?.mode != .live { commands.append("calc \(n) off") }
+        if have?.mode != want.mode, let word = want.mode?.command { commands.append("calc \(n) \(word)") }
         commands.append("trace \(n) freeze off")
         if have?.on != false { commands.append("trace \(n) view off") }
       }
