@@ -2999,11 +2999,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     typing.send = { [weak self] value in
       guard let self else { return }
       self.stopEscape()
-      self.typingTimer?.invalidate()
       let went = self.session.enter(value) { [weak self] went in
         DispatchQueue.main.async { MainActor.assumeIsolated { self?.typedValueSent(went) } }
       }
-      if !went { self.typedValueSent(false) }
+      if went { self.checkTyping(after: KeypadTyping.writeWithin) } else { self.typedValueSent(false) }
     }
     typing.withdraw = { [weak self] in self?.session.withdrawTyped() }
     typing.cancel = { [weak self] in self?.cancelKeypad() }
@@ -3030,9 +3029,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// `closeWithin` later, or not sent.
   private func typedValueSent(_ went: Bool) {
     typing.sent(went)
-    guard went, typing.writtenAt != nil else { return }
     typingTimer?.invalidate()
-    let timer = Timer(timeInterval: KeypadTyping.closeWithin, repeats: false) { [weak self] _ in
+    guard went, typing.writtenAt != nil else { return }
+    checkTyping(after: KeypadTyping.closeWithin)
+  }
+
+  /// The value typed for the keypad looked at again (`KeypadTyping.check`) `seconds` from now.
+  private func checkTyping(after seconds: TimeInterval) {
+    typingTimer?.invalidate()
+    let timer = Timer(timeInterval: seconds, repeats: false) { [weak self] _ in
       MainActor.assumeIsolated { self?.typing.check() }
     }
     RunLoop.main.add(timer, forMode: .common)

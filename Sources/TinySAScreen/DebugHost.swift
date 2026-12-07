@@ -144,8 +144,11 @@
         switch action {
         case .send(let value)?:
           said = "sends \(value)"
+          // What the window says if it doesn't go (`KeypadTyping.sent`): nothing after a click that closed the keypad.
+          let window = state.closingPassed ? "the window says nothing" : "the window says it wasn't sent"
           session.enter(value) { went in
-            log.notice("typing: \(value, privacy: .public) \(went ? "sent" : "not sent", privacy: .public)")
+            let result = went ? "sent" : "not sent, \(window)"
+            log.notice("typing: \(value, privacy: .public) \(result, privacy: .public)")
           }
         case .tapErase?:
           said = "taps the erase key"
@@ -210,6 +213,7 @@
       var layout: String { locked { input.keypad?.layout.rawValue ?? "unread" } }
       var shown: String { locked { input.shown.map { "\"\($0)\"" } ?? "the tinySA's own line" } }
       var caughtUp: Bool { locked { input.caughtUp } }
+      var closingPassed: Bool { locked { input.closingPassed } }
 
       func key(_ key: KeypadInput.Key) -> KeypadInput.Action? { locked { input.key(key, on: latest) } }
       func click(x: Int, y: Int) -> KeypadInput.Action { locked { input.click(x: x, y: y, on: latest) } }

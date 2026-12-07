@@ -194,11 +194,12 @@ loop ends on the flag it sets (`remote_text`), the graph drawn again, or the for
 a tap is, after the taps clicked before it, and only while the session's copy shows a number keypad as it goes: sent
 with no keypad open, the firmware sets the last keypad's value and leaves the flag set, so the next keypad anyone opens
 closes at once. After a tap's release the copy is trusted once it holds what the analyzer did with it: half a second on,
-a read of the live screen that finds nothing more coming (or a capture). The analyzer acts on a release at once, and a
-Mac held up past the half second has read nothing of the graph it drew as the keypad closed. `text` came in v1.4-105,
-waiting for the sweep thread then. It runs in the shell's thread and ends the keypad from v1.4-107, and is the same from
-v1.4-109 to v1.4-345 but for v1.4-231, which bounds its copy into the 14-byte buffer. The window keeps a value to 12
-characters and a unit, the keypad's own limit, and types nothing on older firmware.
+a read of the live screen that finds nothing more coming (or a capture, taken for it while the live screen is off). The
+analyzer acts on a release at once, and a Mac held up past the half second has read nothing of the graph it drew as the
+keypad closed. `text` came in v1.4-105, waiting for the sweep thread then. It runs in the shell's thread and ends the
+keypad from v1.4-107, and is the same from v1.4-109 to v1.4-345 but for v1.4-231, which bounds its copy into the 14-byte
+buffer. The window keeps a value to 12 characters and a unit, the keypad's own limit, and types nothing on older
+firmware.
 
 **Clicks and keys in one value.** On a number keypad every touch above the value line lands on a key, four columns of
 120 pixels and four rows of 72 (`keypad_apply_touch`), and the firmware acts on it as it's let go (`num_keypad_click`):
@@ -215,11 +216,13 @@ what's drawn is what's set, a tap the tinySA missed included. A change on the ti
 don't explain (a touch on its own screen, its jog button) drops the value typed and shows the tinySA's. ⌫ past
 characters of the tinySA's own cancels the keypad as Escape does, its erase key tapped until the keypad closes. Once a
 value is sent, clicks are the window's and keys beep until the keypad closes. After a click that closes the keypad is
-passed on, the same holds for a second, so a double click's second can't land on the graph behind the closing keypad,
-and Return pressed out of habit after a unit key doesn't send the value again. A value sent and not yet typed when the
-keypad leaves the picture is taken back, and the window says it wasn't sent. If the keypad is still open 3 seconds after
-the value was typed on the console, the window says the tinySA kept it open. The keypad is read only once drawn whole,
-its line last.
+passed on, clicks are the window's for a second, so a double click's second can't land on the graph behind the closing
+keypad, and keys beep for 3 seconds, so Return pressed out of habit after a unit key doesn't send the value again. Keys
+wait longer because the click's tap may wait behind taps clicked before it. A value sent and not yet typed when the
+keypad leaves the picture is taken back, and the window says it wasn't sent, unless a click passed on before it closed
+the keypad, which then shows what that click set. One not typed 5 seconds after Return is taken back too, and the window
+says it wasn't sent in time. If the keypad is still open 3 seconds after the value was typed on the console, the window
+says the tinySA kept it open. The keypad is read only once drawn whole, its line last.
 
 **A screen that waits for a touch.** CONFIG › VERSION clears the screen, writes the versions, and waits in a loop of
 its own for a touch or the jog button (`show_version`), drawing the time again every 0.32 s. TOUCH TEST (until the

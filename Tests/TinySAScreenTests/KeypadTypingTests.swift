@@ -162,7 +162,7 @@ final class KeypadTypingTests: XCTestCase {
     XCTAssertEqual(told.beeps, 2, "the keypad closing")
     XCTAssertNil(typing.typedText)
     // The tap missed: the keypad still open a second later.
-    let later = t0 + KeypadInput.closing
+    let later = t0 + KeypadInput.closingKeys
     typing.picture(nil, cover: .numberKeypad, now: later)
     for c in "45" { XCTAssertTrue(typing.key(.character(c), on: screen, cover: .numberKeypad, now: later)) }
     XCTAssertTrue(typing.key(.erase, on: screen, cover: .numberKeypad, now: later))
@@ -333,6 +333,64 @@ final class KeypadTypingTests: XCTestCase {
     XCTAssertEqual(told.beeps, 1)
     typing.cancelEnded()
     XCTAssertNil(told.lines.last ?? nil)
+  }
+
+  /// A value sent after a click that closes the keypad was passed on (9 1 5 and M clicked, Return 3 s later, M's tap
+  /// still behind the others): it doesn't go, as M closed the keypad, with what it set, and the window says nothing.
+  func testAfterAClickThatClosedTheKeypad() throws {
+    let screen = try Self.center()
+    let keys = [(x: 300, y: 36), (x: 60, y: 180), (x: 180, y: 108), (x: 420, y: 108)]  // 9, 1, 5, M
+    let t0 = Date()
+    for closing in [false, true] {
+      let told = Told()
+      let typing = Self.typing(told)
+      typing.picture(screen, cover: .numberKeypad, now: t0)
+      for key in keys { XCTAssertFalse(typing.click(x: key.x, y: key.y, on: screen, cover: .numberKeypad, now: t0)) }
+      XCTAssertEqual(typing.input.line, "915")
+      XCTAssertTrue(typing.key(.enter, on: screen, cover: .numberKeypad, now: t0 + 1))
+      XCTAssertEqual(told.beeps, 1, "the keypad closing")
+      XCTAssertTrue(typing.key(.enter, on: screen, cover: .numberKeypad, now: t0 + KeypadInput.closingKeys))
+      XCTAssertEqual(told.sent, ["915"])
+      if closing {
+        // The keypad leaving the picture first: the value taken back.
+        typing.picture(screen, cover: .graph, now: t0 + 4)
+        XCTAssertEqual(told.withdrawn, 1)
+      }
+      typing.sent(false)  // the session's answer: no keypad on its copy, or taken back
+      XCTAssertTrue(told.notes.isEmpty, "M closed it: nothing to say")
+      XCTAssertNil(typing.typedText)
+    }
+  }
+
+  /// A value the session holds back (no picture since a tap that shows what it did): taken back `writeWithin` after
+  /// Return, and the window says it wasn't sent in time. If the session had it on its way, it went.
+  func testHeldBackTooLong() throws {
+    let screen = try Self.center()
+    let told = Told()
+    let typing = Self.typing(told)
+    for c in "52" { _ = typing.key(.character(c), on: screen, cover: .numberKeypad) }
+    _ = typing.key(.enter, on: screen, cover: .numberKeypad)
+    let sentAt = try XCTUnwrap(typing.sentAt)
+    typing.check(now: sentAt + KeypadTyping.writeWithin - 0.1)
+    XCTAssertEqual(told.withdrawn, 0)
+    typing.check(now: sentAt + KeypadTyping.writeWithin)
+    XCTAssertEqual(told.withdrawn, 1)
+    typing.check(now: sentAt + KeypadTyping.writeWithin + 1)
+    XCTAssertEqual(told.withdrawn, 1, "once")
+    typing.sent(false)  // the session's answer: taken back
+    XCTAssertEqual(told.notes, [KeypadTyping.notInTime])
+    XCTAssertNil(typing.typedText)
+
+    for c in "52" { _ = typing.key(.character(c), on: screen, cover: .numberKeypad) }
+    _ = typing.key(.enter, on: screen, cover: .numberKeypad)
+    let again = try XCTUnwrap(typing.sentAt)
+    typing.check(now: again + KeypadTyping.writeWithin)
+    XCTAssertEqual(told.withdrawn, 2)
+    let written = again + KeypadTyping.writeWithin + 0.1
+    typing.sent(true, now: written)  // typed as it was taken back
+    XCTAssertEqual(told.notes.count, 1)
+    typing.check(now: written + KeypadTyping.closeWithin)
+    XCTAssertEqual(told.notes.last, KeypadTyping.keptOpen, "and the keypad still open")
   }
 
   /// The value not sent (the keypad closed first), or the keypad still open 3 s after the value was typed on the

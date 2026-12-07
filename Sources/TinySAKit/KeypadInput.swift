@@ -79,10 +79,13 @@ public struct KeypadInput: Sendable {
   public static let eraseShown: TimeInterval = 0.45
   public static let eraseAgain: TimeInterval = 1.5
   /// How long after a click that closes the keypad (or ⌫'s tap) more clicks are the window's (the second of a double
-  /// click), so they don't land on the graph behind it, and keys are refused, so Return pressed after a unit key
-  /// doesn't send the value again into a keypad that's closing. Long enough for the keypad to close, short enough to
-  /// click again if the tinySA missed the tap.
+  /// click), so they don't land on the graph behind it. Long enough for the keypad to close, short enough to click
+  /// again if the tinySA missed the tap.
   public static let closing: TimeInterval = 1
+  /// How long after such a click keys are refused, so Return pressed after a unit key doesn't send the value again
+  /// into a keypad that's closing: longer, as the click's tap may wait behind taps clicked before it (half a second
+  /// each) to reach the tinySA. The keypad leaving the picture ends it sooner.
+  public static let closingKeys: TimeInterval = 3
   /// How long a click passed on with the keypad not read may take to show on the line.
   public static let untracked: TimeInterval = 2
 
@@ -93,6 +96,10 @@ public struct KeypadInput: Sendable {
 
   /// Whether the pictures have shown every click passed on to the tinySA.
   public var caughtUp: Bool { pending.isEmpty && untrackedAt == nil }
+
+  /// Whether a click that closes the keypad was passed on (or ⌫'s tap on its erase key): a value sent after it that
+  /// doesn't go found the keypad closed by it, with what it set.
+  public var closingPassed: Bool { closingAt != nil }
 
   /// What the window draws over the keypad's line: the value it holds, "" for a blank line over characters of the
   /// tinySA's own it doesn't hold, nil for the tinySA's own line.
@@ -176,7 +183,7 @@ public struct KeypadInput: Sendable {
     if sentAt != nil || cancelling { return .beep }  // the keypad closing
     // A click that closes the keypad just passed on: the keypad is closing, a key typed now would be lost, and Return
     // would send the value its unit key set again, to a keypad that's gone by the time it's written.
-    if let closingAt, now.timeIntervalSince(closingAt) < Self.closing { return repeated ? .kept : .beep }
+    if let closingAt, now.timeIntervalSince(closingAt) < Self.closingKeys { return repeated ? .kept : .beep }
     defer { settle() }
     let keypad = read(screen)
     switch key {

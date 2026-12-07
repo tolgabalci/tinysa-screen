@@ -1408,14 +1408,15 @@ def case_14(args, folder: str, rate: str) -> None:
 
 def case_13_late(args, folder: str, rate: str) -> None:
     """A value typed after clicks passed on, the session's reading thread held up after each release, as a busy Mac
-    holds it (TINYSA_SCREEN_LATE_RELEASE): 9, 1, 5 and M clicked, and Return a second later, before the taps have gone.
-    M sets 915 MHz and closes the keypad as it's let go, and the session, held up past the half second a value waits
-    after a release, still has the keypad on its copy. The value waits for a read that shows what the analyzer did, so
-    nothing is typed into the keypad M closed."""
+    holds it (TINYSA_SCREEN_LATE_RELEASE): 9, 1, 5 and M clicked, and Return 4 s later (keys are refused for 3 s after
+    a click that closes the keypad), before M's tap has gone. M sets 915 MHz and closes the keypad as it's let go, and
+    the session, held up past the half second a value waits after a release, still has the keypad on its copy. The
+    value waits for a read that shows what the analyzer did, so nothing is typed into the keypad M closed, and the
+    window says nothing of it: M's click closed the keypad, with what it set."""
     label = 'case 13, a value typed after a release held up'
     os.makedirs(os.path.join(folder, 'r13l'))
     r = StandIn(os.path.join(folder, 'r13l'), '--whole-sweeps', '--rate', rate, '--number-keypad')
-    s = open_session(r, os.path.join(folder, 'home-r13l'), TINYSA_SCREEN_TYPE_ON_KEYPAD='[9][1][5][M]_>',
+    s = open_session(r, os.path.join(folder, 'home-r13l'), TINYSA_SCREEN_TYPE_ON_KEYPAD='[9][1][5][M]____>',
                      TINYSA_SCREEN_LATE_RELEASE='1.5')
     for name in ('TINYSA_SCREEN_TYPE_ON_KEYPAD', 'TINYSA_SCREEN_LATE_RELEASE'):
         os.environ.pop(name, None)
@@ -1436,6 +1437,12 @@ def case_13_late(args, folder: str, rate: str) -> None:
           end is not None and end['event'] == 'keypad set' and end.get('value') == '915M' and end.get('by') == 'key'
           and not texts and len(touches) == 4 and not stale,
           json.dumps({'end': end, 'texts': texts, 'touches': len(touches), 'stale': stale})[:300])
+    typing = f'subsystem == "io.github.tolgabalci.tinysa-screen" AND category == "typing" AND processID == {s._process.pid}'
+    said = subprocess.run(['/usr/bin/log', 'show', '--last', '2m', '--style', 'compact', '--predicate', typing],
+                          capture_output=True, text=True).stdout
+    answers = [line.split('typing: ', 1)[1] for line in said.splitlines() if 'typing: 915 ' in line]
+    check(f'{label}: Return sent 915, which didn\'t go, and the window says nothing of it',
+          answers == ['915 not sent, the window says nothing'], json.dumps(answers)[:300])
     s.close()
 
 

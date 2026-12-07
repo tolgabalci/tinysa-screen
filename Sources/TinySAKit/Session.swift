@@ -1667,15 +1667,23 @@ public final class Session {
   /// to hold what the analyzer did with it: a read of the live screen from then on that finds nothing more coming (or
   /// a capture). Held up longer than that (a busy Mac), the session's copy is still the keypad as it was, while the
   /// analyzer closed it as the release came and waits on USB to send its graph: `text` would reach a closed keypad,
-  /// setting the last one's value and closing the next one opened at once.
+  /// setting the last one's value and closing the next one opened at once. With no live screen (quiet, or off after a
+  /// job and kept off while another waits for the keypad to close), no read comes: a picture is taken for it.
   private func sendTyped(_ screen: Framebuffer) throws {
     guard touchHeld == nil, lock.locked({ taps.isEmpty && !typed.isEmpty }) else { return }
     if let releasedAt {
       let after = releasedAt + Self.typedAfterTap
       guard Date() >= after else { return }
       if (copiedAt ?? .distantPast) < after {
-        guard mode == .quiet else { return }  // read on this turn: the live screen, or a picture polled
-        try takePicture()  // with no live screen, the copy is the last picture taken
+        switch mode {
+        case .quiet:
+          try takePicture()
+        case .stream where streamOff:
+          try Capture.apply(capture(screen.size), to: screen)
+          changed()
+        case .stream, .poll:
+          return  // read on this turn: the live screen, or a picture polled
+        }
         guard (copiedAt ?? .distantPast) >= after else { return }
       }
     }
