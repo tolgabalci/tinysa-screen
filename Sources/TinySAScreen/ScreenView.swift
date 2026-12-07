@@ -48,10 +48,10 @@ final class ScreenView: NSView {
   private var replayPress = false
   /// A click on the picture that can't tap the analyzer.
   var onUntappable: (() -> Void)?
-  /// Whether a press at a pixel of the analyzer's screen is the app's, not the analyzer's (its start frequency, which
-  /// would open its keypad: the span picker opens instead; a key of its number keypad once a value is typed for it),
-  /// and what to do when it's let go.
-  var claimsPress: ((_ x: Int, _ y: Int) -> Bool)?
+  /// Whose a press at a pixel of the analyzer's screen is when it's the app's, not the analyzer's, for the log (its
+  /// start frequency, which would open its keypad: the span picker opens instead; a key of its number keypad once a
+  /// value is typed for it), or nil; and what to do when it's let go.
+  var claimsPress: ((_ x: Int, _ y: Int) -> String?)?
   var onClaimedClick: (() -> Void)?
   /// A press the app took: nothing goes to the analyzer until it's let go.
   private var claimed = false
@@ -743,8 +743,9 @@ final class ScreenView: NSView {
       if pictureRect.rect.contains(point) { onUntappable?() }
       return
     }
-    if claimsPress?(p.x, p.y) == true {
-      Self.log.notice("press at \(p.x, privacy: .public) \(p.y, privacy: .public): the window's (Custom Span)")
+    if let owner = claimsPress?(p.x, p.y) {
+      Self.log.notice(
+        "press at \(p.x, privacy: .public) \(p.y, privacy: .public): the window's (\(owner, privacy: .public))")
       claimed = true
       return
     }

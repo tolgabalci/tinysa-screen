@@ -326,9 +326,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // The start frequency under the graph: the span picker, not the analyzer's keypad (⌥ for the keypad all the same).
     // A click on the tinySA's number keypad once a value is typed for it: the window's (`KeypadTyping`).
     view.claimsPress = { [weak self] x, y in
-      guard let self, self.replay == nil else { return false }
+      guard let self, self.replay == nil else { return nil }
       self.keypadPress = self.keypadClick(x, y)
-      return self.keypadPress || self.opensCustomSpan(x, y)
+      if self.keypadPress { return "the keypad's typed value" }
+      return self.opensCustomSpan(x, y) ? "Custom Span" : nil
     }
     view.onClaimedClick = { [weak self] in
       guard let self else { return }
@@ -3415,10 +3416,10 @@ final class LinkButton: NSButton {
       }))
       // The frequencies under the graph.
       steps.append((2, {
-        let start = self.view.claimsPress?(100, 315) ?? false
-        let toggle = self.view.claimsPress?(380, 315) ?? false
-        let stop = self.view.claimsPress?(440, 315) ?? false
-        let graph = self.view.claimsPress?(200, 100) ?? false
+        let start = self.view.claimsPress?(100, 315) != nil
+        let toggle = self.view.claimsPress?(380, 315) != nil
+        let stop = self.view.claimsPress?(440, 315) != nil
+        let graph = self.view.claimsPress?(200, 100) != nil
         say("taps: start \(start), STOP switch \(toggle), stop value \(stop), on the graph \(graph) (want true false false false)")
         self.view.onClaimedClick?()
       }))
