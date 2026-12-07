@@ -86,7 +86,8 @@ window's way (`TINYSA_SCREEN_TYPE_ON_KEYPAD`, debug builds), on a stand-in that 
 live screen and takes `text` as the firmware does (`--number-keypad`): never sent with no keypad open, once with it,
 then a program's own `text`, then Escape on the keypad, and once for a keypad a form opened, which goes back to its form
 (`--keypad-in-form`). Then values finished with a click on a unit key, keys clicked and typed in one value, the tinySA's
-own ×1 and erase key, and a key touched on the stand-in's own screen under a value typed (`--device-key`). Each GIF's
+own ×1 and erase key, and a key touched on the stand-in's own screen under a value typed (`--device-key`), and a value
+typed after clicks with the session held up after each release (`TINYSA_SCREEN_LATE_RELEASE`). Each GIF's
 unread sweeps are also matched one by one, by when each ended, against the session's own notice in the Mac's log.
 `--only-review-cases` runs them alone, `--review-case N` one of them, `--no-review-cases` leaves them out.
 

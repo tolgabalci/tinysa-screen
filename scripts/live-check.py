@@ -842,10 +842,12 @@ def review_cases(args, folder: str) -> None:
        keypad at once; with the keypad open (FREQUENCY › CENTER drawn over the live screen), `text 915M` once, which
        sets it and closes the keypad, and sweeps drawn again. A program's own `text` under the keypad goes as sent.
        Then Escape on the keypad: one touch on its erase key. And a keypad a form opened (the generator's, such as
-       LOW OUTPUT's LEVEL, which a bench kept to the analyzer can't open): the value sent once, the form drawn again,
-       and nothing more sent into it. And values finished with a click on a unit key, keys clicked and typed in one
-       value, clicks that do nothing, the tinySA's own ×1 and erase key, and a key touched on the tinySA's own screen
-       under a value typed: each sets what it should, once, with the touches it should."""
+       LOW OUTPUT's LEVEL, which a receive-only test shouldn't open): the value sent once, the form drawn again, and
+       nothing more sent into it. And values finished with a click on a unit key, keys clicked and typed in one value,
+       clicks that do nothing, the tinySA's own ×1 and erase key, Return pressed right after M, and a key touched on
+       the tinySA's own screen under a value typed: each sets what it should, once, with the touches it should. And a
+       value typed after clicks, the reading thread held up after each release (TINYSA_SCREEN_LATE_RELEASE, debug
+       builds): nothing typed into the keypad M closed."""
     rate = str(args.rate)
     holds_up = b'TINYSA_SCREEN_HOLD_UP' in open(binary, 'rb').read()
     # A session takes what `open_session` set in this process's environment: none of the phases' before these.
@@ -887,6 +889,10 @@ def review_cases(args, folder: str) -> None:
         case_13(args, folder, rate)
         case_13_form(args, folder, rate)
         case_13_clicks(args, folder, rate)
+        if b'TINYSA_SCREEN_LATE_RELEASE' in open(binary, 'rb').read():
+            case_13_late(args, folder, rate)
+        else:
+            say('case 13, a value typed after a release held up: skipped, no TINYSA_SCREEN_LATE_RELEASE in this build')
 
 
 def case_9(args, folder: str, rate: str) -> None:
@@ -1156,8 +1162,9 @@ def case_13_clicks(args, folder: str, rate: str) -> None:
     a keypad): each keypad opened in turn, and what reached the stand-in checked. A unit key clicked after typing sets
     the value typed with its unit, by `text`, with no touch; digits clicked after typing edit it; digits clicked first
     go as touches and typing goes on from them; a click on the value line does nothing; a double click on M sets once;
-    ×1 and ⌫ with nothing typed are the tinySA's own touch; and a key touched on the tinySA's own screen under a value
-    typed drops it, Return then setting what the tinySA shows."""
+    ×1 and ⌫ with nothing typed are the tinySA's own touch; Return pressed right after M, clicked with nothing typed,
+    sends nothing more; and a key touched on the tinySA's own screen under a value typed drops it, Return then setting
+    what the tinySA shows."""
     label = 'case 13, clicks and keys'
     cases = [
         ('52[M]', 'typed, then M clicked', {'set': '52M', 'by': 'text', 'touches': 0}),
@@ -1168,6 +1175,7 @@ def case_13_clicks(args, folder: str, rate: str) -> None:
         ('52[line][M]', 'the value line clicked', {'set': '52M', 'by': 'text', 'touches': 0}),
         ('52[M][M]', 'M double-clicked', {'set': '52M', 'by': 'text', 'touches': 0}),
         ('[x1]', '×1 with nothing typed', {'set': '', 'by': 'key', 'touches': 1}),
+        ('[9][1][5][M]>', 'clicked with M, then Return at once', {'set': '915M', 'by': 'key', 'touches': 4}),
         ('<', '⌫ with nothing typed', {'cancelled': True, 'touches': 1}),
         ('8____>', 'typed, then 7 touched on the tinySA itself', {'set': '7', 'by': 'text', 'touches': 0,
                                                                   'device': True}),
@@ -1211,6 +1219,39 @@ def case_13_clicks(args, folder: str, rate: str) -> None:
     check(f'{label}: the session kept the analyzer',
           (status.get('analyzer') or {}).get('port') == r.path and not status.get('note') and len(connects) <= 1,
           f'{len(connects)} connections; {json.dumps(status)[:200]}')
+    s.close()
+
+
+def case_13_late(args, folder: str, rate: str) -> None:
+    """A value typed after clicks passed on, the session's reading thread held up after each release, as a busy Mac
+    holds it (TINYSA_SCREEN_LATE_RELEASE): 9, 1, 5 and M clicked, and Return a second later, before the taps have gone.
+    M sets 915 MHz and closes the keypad as it's let go, and the session, held up past the half second a value waits
+    after a release, still has the keypad on its copy. The value waits for a read that shows what the analyzer did, so
+    nothing is typed into the keypad M closed."""
+    label = 'case 13, a value typed after a release held up'
+    os.makedirs(os.path.join(folder, 'r13l'))
+    r = StandIn(os.path.join(folder, 'r13l'), '--whole-sweeps', '--rate', rate, '--number-keypad')
+    s = open_session(r, os.path.join(folder, 'home-r13l'), TINYSA_SCREEN_TYPE_ON_KEYPAD='[9][1][5][M]_>',
+                     TINYSA_SCREEN_LATE_RELEASE='1.5')
+    for name in ('TINYSA_SCREEN_TYPE_ON_KEYPAD', 'TINYSA_SCREEN_LATE_RELEASE'):
+        os.environ.pop(name, None)
+    time.sleep(2.0)  # sweeps drawn, the value tried with no keypad open
+    opened = time.time()
+    os.kill(r.process.pid, signal.SIGUSR2)  # the keypad, as a touch on FREQUENCY › CENTER opens it
+    if r.wait_for(lambda e: e.get('event') == 'number keypad open', 5, since=opened) is None:
+        check(f'{label}: the keypad open', False)
+        s.close()
+        return
+    end = r.wait_for(lambda e: e.get('event') in ('keypad set', 'keypad cancelled'), 20, since=opened)
+    time.sleep(4.0)  # the value, if it went, came 1.5 s after M's release
+    events = r.entries(opened)
+    texts = [e['command'] for e in events if str(e.get('command', '')).startswith('text')]
+    touches = [e for e in events if e.get('event') == 'touch typed']
+    stale = [e for e in r.entries() if e.get('event') in ('text with no keypad', 'keypad closed at once')]
+    check(f'{label}: M set 915 MHz, and nothing was typed after it',
+          end is not None and end['event'] == 'keypad set' and end.get('value') == '915M' and end.get('by') == 'key'
+          and not texts and len(touches) == 4 and not stale,
+          json.dumps({'end': end, 'texts': texts, 'touches': len(touches), 'stale': stale})[:300])
     s.close()
 
 

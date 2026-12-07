@@ -75,9 +75,10 @@ keypad's own ×1 key does. Or finish with a click on a unit key in the window, a
 - Keys you click before you type count. Click 5, type 2 and press Return for 52. Until you type, clicks go to the
   tinySA as ever.
 - ⌫ erases the last character. With nothing typed, it's the keypad's own erase key.
+- Return with nothing typed sets what the tinySA's line shows, as ×1 does.
 - Esc cancels, as always.
-- A character the keypad has no key for, a second period or a 13th character beeps, and so does Return with nothing
-  typed.
+- A character the keypad has no key for, a second period or a 13th character beeps. So do Return on an empty line, and
+  keys in the second after a click that closes the keypad, such as on M.
 - If the value is changed on the tinySA itself while you type, the window drops what you typed, shows the tinySA's
   value and says so. Typing goes on from it.
 

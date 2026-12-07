@@ -738,6 +738,10 @@ public final class Session {
   private var touchHeld: (x: Int, y: Int)?
   private var touchedAt: Date?
   private var releasedAt: Date?
+  /// When the copy last held all the analyzer had sent: a read of the live screen that found nothing more coming, a
+  /// tenth of a second (`Bursts.gap`) after its last bytes, or a whole capture asked. A value typed after a tap waits
+  /// for one (`sendTyped`).
+  private var copiedAt: Date?
   /// When the live screen last brought bytes: a stream that has gone quiet is checked (a Mac that slept turns it off).
   private var lastData = Date.distantPast
   /// The last feeder seen, and when: a moment's unreadable state.json doesn't end its turn.
@@ -1044,6 +1048,8 @@ public final class Session {
         if !bytes.isEmpty {
           lastData = Date()
           draw(bytes)
+        } else if !streamOff, let read = streamReadAt, read.timeIntervalSince(lastData) >= Bursts.gap {
+          copiedAt = read  // nothing more on its way: the copy holds all the analyzer drew
         }
         watch.parsed()
         bursts.tick(Date())
@@ -1648,17 +1654,32 @@ public final class Session {
       } else {
         _ = try command(line)  // its echo and prompt read here: no live screen to carry them
       }
+      #if DEBUG
+        if parts.first == "release" { lateReleaseIfAsked() }
+      #endif
     }
   }
 
   /// A value typed for a number keypad, once the taps before it are typed and no touch is down: `text VALUE`, written
   /// as a tap is (over the live screen its echo comes between regions), if the copy shows a number keypad still. The
   /// keypad's loop ends on it at once, and the analyzer draws its graph again. A tap just released may close the keypad
-  /// (its erase key with nothing typed, a unit key), so the value waits `typedAfterTap` after it, for the copy to show
-  /// what the tap did.
+  /// (its erase key with nothing typed, a unit key), so the value waits `typedAfterTap` after it, and then for the copy
+  /// to hold what the analyzer did with it: a read of the live screen from then on that finds nothing more coming (or
+  /// a capture). Held up longer than that (a busy Mac), the session's copy is still the keypad as it was, while the
+  /// analyzer closed it as the release came and waits on USB to send its graph: `text` would reach a closed keypad,
+  /// setting the last one's value and closing the next one opened at once.
   private func sendTyped(_ screen: Framebuffer) throws {
-    if let releasedAt, Date().timeIntervalSince(releasedAt) < Self.typedAfterTap { return }
-    guard touchHeld == nil,
+    guard touchHeld == nil, lock.locked({ taps.isEmpty && !typed.isEmpty }) else { return }
+    if let releasedAt {
+      let after = releasedAt + Self.typedAfterTap
+      guard Date() >= after else { return }
+      if (copiedAt ?? .distantPast) < after {
+        guard mode == .quiet else { return }  // read on this turn: the live screen, or a picture polled
+        try takePicture()  // with no live screen, the copy is the last picture taken
+        guard (copiedAt ?? .distantPast) >= after else { return }
+      }
+    }
+    guard
       let (value, done) = lock.locked({ () -> (String, @Sendable (Bool) -> Void)? in
         guard taps.isEmpty, !typed.isEmpty else { return nil }
         let first = typed.removeFirst()
@@ -2523,6 +2544,23 @@ public final class Session {
       return (seconds, max(1, Int(parts.count > 1 ? parts[1] : 1)))
     }()
 
+    /// TINYSA_SCREEN_LATE_RELEASE=SECONDS (debug builds, for live-check.py): the reading thread held up SECONDS right
+    /// after writing each release: a Mac that stops running it just then, the copy not read again before a value typed
+    /// for the keypad is due.
+    private static let lateRelease: TimeInterval? = {
+      guard let text = ProcessInfo.processInfo.environment["TINYSA_SCREEN_LATE_RELEASE"], let seconds = Double(text),
+        seconds > 0
+      else { return nil }
+      return seconds
+    }()
+
+    private func lateReleaseIfAsked() {
+      guard let seconds = Self.lateRelease else { return }
+      Self.log.notice(
+        "held up \(seconds, format: .fixed(precision: 2)) s after a release (TINYSA_SCREEN_LATE_RELEASE)")
+      Thread.sleep(forTimeInterval: seconds)
+    }
+
     private func lateSendIfAsked() {
       guard let late = Self.lateSend, bursts.started % late.every == 0 else { return }
       Self.log.notice(
@@ -2794,6 +2832,7 @@ public final class Session {
     guard let port else { throw Failure.noAnswer }
     let echo = Array("capture rle\r\n".utf8)
     pending.removeAll()
+    let asked = Date()
     try port.write("capture rle\r")
     let deadline = Date() + 10
     var length: Int?
@@ -2817,6 +2856,7 @@ public final class Session {
       pending += try port.read(timeout: 0.1)
     }
     captureEnded = Date()
+    copiedAt = asked  // the screen as it was when asked, or later
     let data = Data(pending[echo.count..<(echo.count + length!)])
     pending.removeAll()
     return data
@@ -2962,6 +3002,7 @@ public final class Session {
     touchHeld = nil
     touchedAt = nil
     releasedAt = nil
+    copiedAt = nil
     lock.locked { taps.removeAll() }  // clicks made while letting go aren't replayed on the next connection
     dropTyped()
   }

@@ -1213,6 +1213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       view.flash(ClickGate.turned(on: clicksOn, shortcut: Shortcut.sendClicks.text))
     }
     clicksOnBefore = clicksOn
+    if !clicksOn, typing.holdsValue { typing.drop() }  // a value typed for a keypad can't go now
     view.inkSeconds = TimeInterval(Preferences.inkSeconds)
     updatePeakHold()
     followMarkersSettings()
@@ -2425,6 +2426,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Programs' sessions changed: the subtitle, the set-up, and the quit question once none is left.
   private func sessionsChanged() {
     updateSubtitle()
+    if programLock != nil, typing.holdsValue { typing.drop() }  // a value typed for a keypad can't go now
     sessionsChangedForSetup()
     // The quit question asks about programs using the tinySA: with none left, the quit it held goes on.
     if automation?.sessions.all.isEmpty ?? true, quitQuestions.noProgramLeft() {
@@ -2996,17 +2998,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     typing.send = { [weak self] value in
       guard let self else { return }
       self.stopEscape()
-      let typing = self.typing
-      let went = self.session.enter(value) { went in
-        DispatchQueue.main.async { MainActor.assumeIsolated { typing.sent(went) } }
-      }
-      if !went { typing.sent(false) }
       self.typingTimer?.invalidate()
-      let timer = Timer(timeInterval: KeypadTyping.closeWithin, repeats: false) { [weak self] _ in
-        MainActor.assumeIsolated { self?.typing.check() }
+      let went = self.session.enter(value) { [weak self] went in
+        DispatchQueue.main.async { MainActor.assumeIsolated { self?.typedValueSent(went) } }
       }
-      RunLoop.main.add(timer, forMode: .common)
-      self.typingTimer = timer
+      if !went { self.typedValueSent(false) }
     }
     typing.withdraw = { [weak self] in self?.session.withdrawTyped() }
     typing.cancel = { [weak self] in self?.cancelKeypad() }
@@ -3027,6 +3023,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       guard let self, event.window === self.window, self.keypadKey(event) else { return event }
       return nil
     }
+  }
+
+  /// The session's answer for a value typed for the tinySA's keypad: typed on its console, and the keypad looked at
+  /// `closeWithin` later, or not sent.
+  private func typedValueSent(_ went: Bool) {
+    typing.sent(went)
+    guard went, typing.writtenAt != nil else { return }
+    typingTimer?.invalidate()
+    let timer = Timer(timeInterval: KeypadTyping.closeWithin, repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated { self?.typing.check() }
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    typingTimer = timer
   }
 
   /// A key typed in the window, taken by the tinySA's number keypad (true) or left to the window: only while the live

@@ -514,10 +514,12 @@ public struct KeypadEntry: Equatable, Sendable {
     return true
   }
 
-  /// The value a unit key sets (nil: ×1 or ENT), its unit in place of one typed: nil with no digit typed.
-  public func value(unit: Character?) -> String? {
-    guard number.contains(where: \.isNumber) else { return nil }
-    return unit.map { number + String($0) } ?? number
+  /// A unit key clicked (nil: ×1 or ENT): its unit in place of one typed, so `text` is the value it sets. False, and
+  /// nothing changed, with no digit typed.
+  public mutating func finish(unit: Character?) -> Bool {
+    guard number.contains(where: \.isNumber) else { return false }
+    self.unit = unit
+    return true
   }
 
   /// The last character erased (the unit first): false when nothing's typed.

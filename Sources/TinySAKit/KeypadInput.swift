@@ -62,7 +62,8 @@ public struct KeypadInput: Sendable {
   private var untrackedAt: Date?
   /// When the value went (Return, a unit key), until the keypad closes.
   public private(set) var sentAt: Date?
-  /// When a click that closes the keypad (a unit key, the erase key on an empty line) was passed on.
+  /// When a click that closes the keypad (a unit key, the erase key on an empty line), or ⌫'s tap on that erase key,
+  /// was passed on.
   private var closingAt: Date?
   /// The keypad being cancelled with its erase key.
   public private(set) var cancelling = false
@@ -77,9 +78,10 @@ public struct KeypadInput: Sendable {
   /// keypad closed by one tap, the next would land on the graph and open a menu.
   public static let eraseShown: TimeInterval = 0.45
   public static let eraseAgain: TimeInterval = 1.5
-  /// How long after a click that closes the keypad more clicks are the window's (the second of a double click), so
-  /// they don't land on the graph behind it. Long enough for the keypad to close, short enough to click again if the
-  /// tinySA missed the tap.
+  /// How long after a click that closes the keypad (or ⌫'s tap) more clicks are the window's (the second of a double
+  /// click), so they don't land on the graph behind it, and keys are refused, so Return pressed after a unit key
+  /// doesn't send the value again into a keypad that's closing. Long enough for the keypad to close, short enough to
+  /// click again if the tinySA missed the tap.
   public static let closing: TimeInterval = 1
   /// How long a click passed on with the keypad not read may take to show on the line.
   public static let untracked: TimeInterval = 2
@@ -172,6 +174,9 @@ public struct KeypadInput: Sendable {
   /// as it would). `repeated`: held down, the Mac repeating it.
   public mutating func key(_ key: Key, on screen: Snapshot?, repeated: Bool = false, now: Date = Date()) -> Action? {
     if sentAt != nil || cancelling { return .beep }  // the keypad closing
+    // A click that closes the keypad just passed on: the keypad is closing, a key typed now would be lost, and Return
+    // would send the value its unit key set again, to a keypad that's gone by the time it's written.
+    if let closingAt, now.timeIntervalSince(closingAt) < Self.closing { return repeated ? .kept : .beep }
     defer { settle() }
     let keypad = read(screen)
     switch key {
@@ -247,9 +252,10 @@ public struct KeypadInput: Sendable {
     case .erase:
       return self.key(.erase, on: screen, now: now) ?? .kept
     case .unit(let unit):
-      guard let value = typed.value(unit: unit) else { return .beep }
+      guard typed.finish(unit: unit) else { return .beep }
+      entry = typed  // drawn and read out as it's set
       sentAt = now
-      return .send(value)
+      return .send(typed.text)
     case .none:
       return .kept  // as on the tinySA: nothing
     }

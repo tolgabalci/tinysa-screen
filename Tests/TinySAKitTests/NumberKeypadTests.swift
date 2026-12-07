@@ -298,9 +298,14 @@ final class NumberKeypadTests: XCTestCase {
 
     var typed = try XCTUnwrap(KeypadEntry(layout: .frequency, typed: "52"))
     XCTAssertTrue(typed.type("k"))
-    XCTAssertEqual(typed.value(unit: "M"), "52M", "the key clicked, not the unit typed")
-    XCTAssertEqual(typed.value(unit: nil), "52", "×1")
-    XCTAssertNil(KeypadEntry(layout: .level, typed: "-")?.value(unit: "m"), "no digit")
+    var clicked = typed
+    XCTAssertTrue(clicked.finish(unit: "M"))
+    XCTAssertEqual(clicked.text, "52M", "the key clicked, not the unit typed")
+    XCTAssertTrue(typed.finish(unit: nil))
+    XCTAssertEqual(typed.text, "52", "×1")
+    var minus = try XCTUnwrap(KeypadEntry(layout: .level, typed: "-"))
+    XCTAssertFalse(minus.finish(unit: "m"), "no digit")
+    XCTAssertEqual(minus.text, "-", "left as it was")
   }
 
   // MARK: Pictures

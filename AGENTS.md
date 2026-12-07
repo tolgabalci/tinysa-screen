@@ -105,8 +105,8 @@ version string (after `-g`). The repository's default branch is far older than t
   it sets the last keypad's value anyway and leaves `remote_text` set, so the next keypad anyone opens closes at once.
   A keypad opened by `menu` returns at once under `in_menu_command`, so `menu` and then `text` leaves it set too. The
   window sends `text` only while the picture shows a number keypad. A keypad a form opened goes back to its form. In
-  v1.4-345 every such keypad is in the generator's forms or the level correction tables, out of an analyzer-only
-  bench's reach, so the stand-in's `--keypad-in-form` tests that path.
+  v1.4-345 every such keypad is in the generator's forms or the level correction tables, which a receive-only test
+  shouldn't open, so the stand-in's `--keypad-in-form` tests that path.
 - With attenuation on AUTO at 0 dB, `attenuate 0` does nothing. `attenuate 1` and then `attenuate 0` sets 0 dB by hand.
   A reset or a change of mode turns AUTO on again. The panel's Atten value is green when set by hand, white on AUTO at
   0 dB and red on AUTO above it.

@@ -34,8 +34,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   as the firmware's, typed digits drawn on its line, and a signal touches a key as on the analyzer's own screen
   (`--device-key`).
   `scripts/live-check.py` has a thirteenth edge case, values typed and keys clicked on the keypad the window's way
-  (`TINYSA_SCREEN_TYPE_ON_KEYPAD`). The showcase types keys on a keypad's picture
-  (`TINYSA_SCREEN_SHOWCASE_TYPING`).
+  (`TINYSA_SCREEN_TYPE_ON_KEYPAD`), also with the session held up after each release
+  (`TINYSA_SCREEN_LATE_RELEASE`). The showcase types keys on a keypad's picture (`TINYSA_SCREEN_SHOWCASE_TYPING`).
 
 ## 1.6.5 (2026-12-06)
 

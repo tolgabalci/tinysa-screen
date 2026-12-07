@@ -58,10 +58,14 @@ final class KeypadTyping {
   private var refusalSaid = false
   /// A value sent, its answer (`sent`) not come yet.
   private var queued = false
+  /// When the session said it typed the value on the tinySA's console: the keypad closes soon after.
+  private(set) var writtenAt: Date?
   /// What's drawn over the line (`KeypadInput.shown`): drawn again only when it changes.
   private var drawn: String?
 
-  /// How long the keypad may stay open after the value went before the window says it didn't close.
+  /// How long the keypad may stay open after the value was typed on the tinySA's console before the window says it
+  /// didn't close. Counted from then, not from Return: the session may still be busy with taps clicked before it, the
+  /// wait after a tap's release, or another program's command.
   static let closeWithin: TimeInterval = 3
   static let keptOpen = "The tinySA kept its keypad open. Type the value again, or click its keys."
   static let notSent = "The value wasn't sent because the keypad closed. Open it again and type the value."
@@ -103,6 +107,7 @@ final class KeypadTyping {
       beep()
     case .send(let value):
       queued = true
+      writtenAt = nil
       send(value)
     case .tapErase:
       tapErase()
@@ -127,6 +132,7 @@ final class KeypadTyping {
       break
     case .gone:
       refusalSaid = false
+      writtenAt = nil
       if queued { withdraw() }
     case .changed:
       flash(Self.changedThere)
@@ -134,34 +140,43 @@ final class KeypadTyping {
     redraw()
   }
 
-  /// What's typed dropped, quietly: Escape, a replay, the picture stopping. A value sent and not yet typed is taken
-  /// back.
+  /// What's typed dropped, quietly: Escape, a replay, the picture stopping, clicks turned off, a program taking hold. A
+  /// value sent and not yet typed is taken back.
   func drop() {
     if queued {
       queued = false
       withdraw()
     }
+    writtenAt = nil
     input.drop()
     refusalSaid = false
     redraw()
   }
 
-  /// Whether the value went: if it didn't (the keypad closed first, the analyzer gone), the window says so.
-  func sent(_ went: Bool) {
+  /// Whether the value went: if it didn't (the keypad closed first, the analyzer gone), the window says so. If it did,
+  /// `check` looks again `closeWithin` after `now`.
+  func sent(_ went: Bool, now: Date = Date()) {
     guard queued else { return }
     queued = false
-    guard !went else { return }
+    guard !went else {
+      writtenAt = now
+      return
+    }
     input.drop()
     redraw()
     flash(Self.notSent)
   }
 
-  /// A look after the value went: the keypad still open `closeWithin` after it, the window says so and drops it.
+  /// A look after the value was typed on the tinySA's console: the keypad still open `closeWithin` after that, the
+  /// window says so and drops it.
   func check(now: Date = Date()) {
-    guard let sentAt = input.sentAt, now.timeIntervalSince(sentAt) >= Self.closeWithin else { return }
+    guard input.sentAt != nil, let writtenAt, now.timeIntervalSince(writtenAt) >= Self.closeWithin else { return }
     drop()
     flash(Self.keptOpen)
   }
+
+  /// Whether the window holds a value for the keypad: typed, on its way, or the keypad being cancelled.
+  var holdsValue: Bool { input.entry != nil || queued }
 
   /// The keypad's cancel is over (it closed, or Escape's limits stopped it): the tinySA's own line shows again.
   func cancelEnded() {

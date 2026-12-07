@@ -23,8 +23,8 @@ final class KeypadInputTests: XCTestCase {
   }
 
   /// A value typed, then a unit key clicked: set with that key's unit, the touch kept from the tinySA, and the clicked
-  /// unit in place of one typed. A double click's second click and keys after it do nothing more, and the keypad
-  /// closing in the picture ends it.
+  /// unit in place of one typed, as sent and as shown. A double click's second click and keys after it do nothing
+  /// more, and the keypad closing in the picture ends it.
   func testAUnitKeyClickedAfterTyping() throws {
     let center = try Self.center()
     var input = KeypadInput()
@@ -37,7 +37,8 @@ final class KeypadInputTests: XCTestCase {
     XCTAssertEqual(click(&input, Self.at(0, 0), on: center), .kept)
     XCTAssertEqual(input.key(.character("1"), on: center), .beep)
     XCTAssertEqual(input.key(.enter, on: center), .beep)
-    XCTAssertEqual(input.shown, "52", "shown until the keypad closes")
+    XCTAssertEqual(input.shown, "52M", "shown as set until the keypad closes")
+    XCTAssertEqual(input.typedText, "52M")
     XCTAssertEqual(input.picture(try Fixture.screen("screen-915.png"), cover: .graph), .gone)
     XCTAssertNil(input.entry)
     XCTAssertNil(input.sentAt)
@@ -46,6 +47,8 @@ final class KeypadInputTests: XCTestCase {
       var again = KeypadInput()
       for c in typed { _ = again.key(.character(c), on: center) }
       XCTAssertEqual(click(&again, key, on: center), .send(value), typed)
+      XCTAssertEqual(again.shown, value, "\(typed): the unit clicked shown, not the one typed")
+      XCTAssertEqual(again.typedText, value)
     }
     var nothing = KeypadInput()
     XCTAssertEqual(nothing.key(.character("-"), on: center), .beep, "no minus key")
@@ -190,8 +193,8 @@ final class KeypadInputTests: XCTestCase {
   }
 
   /// A unit key, ×1, or the erase key on an empty line clicked with nothing typed: the tinySA's own, a touch as before
-  /// (×1 sets 0 there). The second click of a double click is kept from the graph behind the closing keypad, for a
-  /// second.
+  /// (×1 sets 0 there). For a second, the second click of a double click is kept from the graph behind the closing
+  /// keypad, and keys are refused: Return pressed out of habit after 9 1 5 and M clicked sends nothing.
   func testClosingClicksWithNothingTyped() throws {
     let center = try Self.center()
     let t0 = Date()
@@ -202,6 +205,21 @@ final class KeypadInputTests: XCTestCase {
       XCTAssertEqual(click(&input, key, on: center, now: t0 + 0.3), .kept)
       XCTAssertEqual(click(&input, key, on: center, now: t0 + KeypadInput.closing), .pass, "the tap missed: again")
     }
+    var habit = KeypadInput()
+    _ = habit.picture(center, cover: .numberKeypad, now: t0)
+    for key in [Self.at(2, 0), Self.at(0, 2), Self.at(1, 1)] {
+      XCTAssertEqual(click(&habit, key, on: center, now: t0), .pass)
+    }
+    XCTAssertEqual(habit.line, "915")
+    XCTAssertEqual(click(&habit, Self.at(3, 1), on: center, now: t0 + 0.5), .pass, "M")
+    XCTAssertEqual(habit.key(.enter, on: center, now: t0 + 0.8), .beep)
+    XCTAssertEqual(habit.key(.enter, on: center, repeated: true, now: t0 + 0.9), .kept, "held down: quiet")
+    XCTAssertEqual(habit.key(.character("1"), on: center, now: t0 + 1.2), .beep)
+    XCTAssertEqual(habit.key(.erase, on: center, now: t0 + 1.4), .beep)
+    XCTAssertNil(habit.entry, "nothing typed")
+    XCTAssertNil(habit.sentAt, "nothing sent")
+    XCTAssertEqual(habit.key(.character("1"), on: center, now: t0 + 0.5 + KeypadInput.closing), .kept, "M missed")
+
     // The erase key on a line of the tinySA's own: a character off, no closing.
     var input = KeypadInput()
     _ = input.picture(try Self.center("45"), cover: .numberKeypad, now: t0)
@@ -237,15 +255,19 @@ final class KeypadInputTests: XCTestCase {
     XCTAssertNil(input.entry)
     XCTAssertFalse(input.cancelling)
 
-    // Nothing on either line: ⌫ is the keypad's erase key, once at a time.
-    var empty = KeypadInput()
+    // Nothing on either line: ⌫ is the keypad's erase key, which cancels it, keys refused while it closes. Return
+    // beeps: ×1 on an empty line would set 0.
     let center = try Self.center()
     let t0 = Date()
+    var blank = KeypadInput()
+    _ = blank.picture(center, cover: .numberKeypad, now: t0)
+    XCTAssertEqual(blank.key(.enter, on: center, now: t0), .beep)
+    var empty = KeypadInput()
     _ = empty.picture(center, cover: .numberKeypad, now: t0)
     XCTAssertEqual(empty.key(.erase, on: center, now: t0), .tapErase)
     XCTAssertEqual(empty.key(.erase, on: center, repeated: true, now: t0 + 0.6), .kept)
-    XCTAssertEqual(empty.key(.erase, on: center, now: t0 + 0.2), .kept)
-    XCTAssertEqual(empty.key(.enter, on: center, now: t0 + 0.2), .beep, "×1 on an empty line would set 0")
+    XCTAssertEqual(empty.key(.erase, on: center, now: t0 + 0.2), .beep)
+    XCTAssertEqual(empty.key(.character("7"), on: center, now: t0 + 0.2), .beep)
     // A value typed and erased to nothing, over an empty line: nothing held, clicks the tinySA's again.
     var gone = KeypadInput()
     _ = gone.picture(center, cover: .numberKeypad)
