@@ -312,9 +312,9 @@ class Feeder:
 def ask(command: str, **fields) -> dict | None:
     """Asks the open tinySA Screen: 'record' (seconds=, output=, and start=, stop= in hertz for a given band),
     'capture' (output=, seconds=), 'screenshot' (output=), 'sweep' (start=, stop= to set the span), 'peaks' (seconds=,
-    count=) or 'status'; also
-    scale=1 or 2, date=, time=, name=. Its reply as a dict ('ok', and 'error' or 'file', 'seconds'...), or None when the
-    app isn't open. Waits as long as the request takes; output paths must be absolute."""
+    count=) or 'status'; also scale=1 or 2, date=, time=, name=, and minHeight=, relativeHeight= for which peaks
+    count. Its reply as a dict ('ok', and 'error' or 'file', 'seconds'...), or None when the app isn't open. Waits as
+    long as the request takes; output paths must be absolute."""
     request = {'command': command, **fields}
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         try:
@@ -601,15 +601,17 @@ class Session:
         """The span (hertz): the one swept, or with start and stop, set (its 'previousSweep' too)."""
         return self.request('sweep', start=start, stop=stop)
 
-    def screenshot(self, output: str, peaks: bool | None = None, scale: int | None = None) -> dict:
+    def screenshot(self, output: str, peaks: bool | None = None, scale: int | None = None,
+                   min_height: float | None = None, relative_height: float | None = None) -> dict:
         """The analyzer's screen as the commands before left it, as a PNG (tinySA Screen's peaks on it unless
-        peaks=False)."""
-        return self.request('screenshot', output=os.path.abspath(output), peaks=peaks, scale=scale)
+        peaks=False; min_height and relative_height as for peaks)."""
+        return self.request('screenshot', output=os.path.abspath(output), peaks=peaks, scale=scale,
+                            min_height=min_height, relative_height=relative_height)
 
     def record(self, output: str, seconds: float, **options) -> dict:
-        """A GIF of the next `seconds` (speed=, fps=, min_playing=, peaks=, caption='purpose', start=/stop= for a
-        span of its own, clean_start=True to wait for a quiet spell and clear the tinySA's held traces first...): its
-        file, frames, playing time and every peak it held."""
+        """A GIF of the next `seconds` (speed=, fps=, min_playing=, peaks=, min_height=, relative_height=,
+        caption='purpose', start=/stop= for a span of its own, clean_start=True to wait for a quiet spell and clear
+        the tinySA's held traces first...): its file, frames, playing time and every peak it held."""
         return self.request('record', output=os.path.abspath(output), seconds=seconds, **options)
 
     def record_start(self, output: str, id: str | None = None, **options) -> str:
@@ -629,17 +631,22 @@ class Session:
         """A GIF of the seconds the open app keeps (all of them, or the last `seconds`)."""
         return self.request('capture', output=os.path.abspath(output), seconds=seconds, **options)
 
-    def peaks(self, seconds: float | None = None, count: int | None = None) -> dict:
-        """The highest peaks on the screen, held over `seconds` (10 by default)."""
-        return self.request('peaks', seconds=seconds, count=count)
+    def peaks(self, seconds: float | None = None, count: int | None = None, min_height: float | None = None,
+              relative_height: float | None = None) -> dict:
+        """The highest peaks on the screen, held over `seconds` (10 by default). Which peaks count: at least min_height
+        dB over the noise floor and the dips beside them, and relative_height percent of the way up to the strong
+        peaks (0 for none). Without them, Settings › Peak hold's (6 dB and 33% unless changed there)."""
+        return self.request('peaks', seconds=seconds, count=count, min_height=min_height,
+                            relative_height=relative_height)
 
     def follow(self, events: bool = False, count: int | None = None, peak_hold: float | None = None,
-               seconds: float | None = None) -> dict:
+               seconds: float | None = None, min_height: float | None = None,
+               relative_height: float | None = None) -> dict:
         """The peaks followed from now as events: peaks.changed (no 'peaks' in it while the screen's labels are still
         being read: they're unknown until then), or with events=True peak.appeared, peak.rose and peak.left, each with
-        its key. With seconds, until they're over: then peaks.ended."""
+        its key. With seconds, until they're over: then peaks.ended. min_height and relative_height as for peaks."""
         return self.request('peaks', follow=True, events=events or None, count=count, peakHold=peak_hold,
-                            seconds=seconds)
+                            seconds=seconds, min_height=min_height, relative_height=relative_height)
 
     def unfollow(self) -> dict:
         return self.request('peaks', follow=False)

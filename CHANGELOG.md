@@ -35,8 +35,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   `cleanStart`, `quietFor`, `quietBelow` and `quietWait` ([Starting clean](docs/COMMAND-LINE.md#starting-clean)).
 
 - `--min-height DB` and `--relative-height P` change which peaks get labels for one command (`peaks`, `trace
-  --peaks`, recordings, `capture`, `screenshot`), as `minHeight` and `relativeHeight` do in a request. `version` lists
-  `peak-heights`.
+  --peaks`, recordings, `capture`, `screenshot`), as `minHeight` and `relativeHeight` do in a request and
+  `min_height` and `relative_height` in the Python helpers' `peaks`, `follow`, `screenshot` and recordings.
+  `version` lists `peak-heights`.
 
 - The Python helpers' `StandIn` takes `text VALUE` as the firmware does: it sets an open keypad's value and closes it
   (`typed` lists the values), and with no keypad open the next keypad opened closes at once. It answers a clean start

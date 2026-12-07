@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 import tinysa_screen
 from tinysa_screen import Busy, Closed, Refused, Session, StandIn, Usage
@@ -178,6 +179,22 @@ class SessionTests(unittest.TestCase):
             self.assertEqual([(p['frequency'], p['level'], p['number']) for p in stopped['peaks']],
                              [(915_000_000, -35.5, 1), (920_000_000, -50.0, 2)])
             self.assertEqual(s.peaks()['peaks'][0]['frequency'], 915_000_000)
+
+    def test_which_peaks_count_by_name(self):
+        """peaks, follow and screenshot take min_height and relative_height, sent as the protocol's minHeight and
+        relativeHeight (0 too: no relative height). Left out, they aren't sent, and Settings › Peak hold decides."""
+        with Session(stand_in=StandIn()) as s:
+            with mock.patch.object(s, '_send_line', wraps=s._send_line) as sending:
+                s.peaks(seconds=1, min_height=8, relative_height=50)
+                s.follow(events=True, min_height=10)
+                s.unfollow()
+                s.screenshot(self.path('shot.png'), relative_height=0)
+                s.peaks()
+            sent = [call.args[0] for call in sending.call_args_list]
+        rule = [{key: line[key] for key in ('minHeight', 'relativeHeight') if key in line} for line in sent]
+        self.assertEqual(rule, [{'minHeight': 8, 'relativeHeight': 50}, {'minHeight': 10}, {}, {'relativeHeight': 0},
+                                {}])
+        self.assertTrue(sent[1]['follow'])
 
     def test_text_sets_an_open_keypads_value_and_closes_it(self):
         """`text VALUE` as firmware v1.4-109 to v1.4-345 takes it (main.c cmd_text, in its shell's own thread): under a
