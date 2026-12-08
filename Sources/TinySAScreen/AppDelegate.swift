@@ -211,6 +211,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // A read or a set-up put off while the analyzer waits on its screen (its Version screen, a keypad): read once the
     // graph is back.
     setupKeeper.onPutOff = { [weak self] in DispatchQueue.main.async { self?.setupReads.readWasPutOff() } }
+    setupKeeper.onMarkerList = { [weak self] reply, asked, span in
+      DispatchQueue.main.async { self?.markersListed(reply, asked: asked, span: span) }
+    }
     traces = TraceController(session: session, keeper: setupKeeper, view: view, menuBarMenu: tracesMenu)
     traces.locked = { [weak self] in self?.programLock }
     // Trace 2 while the analyzer's own markers hold their peaks on it, which the app took for them (Trace 3 from before
@@ -1068,11 +1071,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // the tinySA's own list of them (`marker`: its shell thread, so it goes between drawings, the live screen kept on
     // and no sweep cut, as the set-up's reads do).
     hold.markersChosen = { Preferences.analyzerMarkers }
-    hold.ask = { command in
+    hold.ask = { [weak self] command in
+      let asked = Date()
       guard case .success(let run) = session.console([command], timeout: 5, reads: true), run.stopped == nil else {
         return nil
       }
-      return run.sent.first?.reply
+      let reply = run.sent.first?.reply
+      // The same list tells a press on the graph where the markers are (`KnownMarkers`), with no question of its own.
+      if command == "marker", let reply { DispatchQueue.main.async { self?.markersListed(reply, asked: asked) } }
+      return reply
     }
     // The markers the app placed follow the peaks themselves again, and AUTO comes back on.
     let markers = heldMarkers
@@ -1392,15 +1399,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var markerPress: (x: Int, y: Int)?
   private var markerDragging = false
   private var touchIsDown = false
+  /// Where the tinySA's markers are, as last listed by anyone (`markersListed`), for a press on the graph.
+  private var knownMarkers = KnownMarkers()
+
+  /// A list of the tinySA's markers (`marker`'s reply), asked for at `asked` over `span` (the set-up's, unless the read
+  /// says), whoever asked: what a press on the graph goes by while it's fresh (`KnownMarkers`).
+  private func markersListed(_ reply: String, asked: Date, span: SweepRange?? = nil) {
+    guard let listed = DragPickup.Listed.from(reply) else { return }
+    knownMarkers.listed(.init(markers: listed, at: asked, span: span ?? setupKeeper.state.span))
+  }
 
   /// Where a press on the picture goes (`ScreenView.routePress`). On the tinySA's graph, read from the latest picture
   /// (`DragPickup`): a marker or the trigger line under it is the tinySA's at once, as before, and anywhere else on that
   /// screen (the grid, the panel, the readouts at the top, the frequencies and the waterfall) it waits to be a click or
   /// a drag. Markers the picture can't show (on a hidden trace, a symbol under another's: more on, by what's known of
-  /// the set-up, than symbols seen, or not known) are asked of the tinySA first (`marker`, which runs in its shell
-  /// thread and cuts no sweep). Menus, keypads and the tinySA's other screens are the tinySA's at once. For the click that brings the window forward (`activating`),
-  /// which only a drag acts on, what the tinySA picks up counts over USB with nothing else holding it; with a feeder's
-  /// pictures or a program holding the tinySA, its drag moves the window.
+  /// the set-up, than symbols seen, or not known) are taken from what's known of them without asking (`KnownMarkers`:
+  /// the latest list of them, whoever asked, and the app's own placement), while that's fresher than 3 seconds. Else
+  /// the tinySA is asked (`marker`, which runs in its shell thread and cuts no sweep), and a press beyond every marker
+  /// point last known moves the window at once if dragged meanwhile. Menus, keypads and the tinySA's other screens are
+  /// the tinySA's at once. For the click that brings the window forward (`activating`), which only a drag acts on, what
+  /// the tinySA picks up counts over USB with nothing else holding it; with a feeder's pictures or a program holding
+  /// the tinySA, its drag moves the window.
   private func routePress(_ x: Int, _ y: Int, activating: Bool) -> ScreenView.PressRoute {
     markerPress = nil
     // The click that brings the window forward drags on the tinySA only where it's the window's own: over USB with
@@ -1420,8 +1439,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // panel picks nothing up.
     guard traces.available, programLock == nil, pickup.columns.contains(x) else { return .waits }
     if let on = setupKeeper.state.markers?.count, on <= pickup.markers.count { return .waits }
+    let span = setupKeeper.state.span
+    let points = span?.points
+    let placed = heldMarkers.placedMarkers
+    let under = { (listed: [DragPickup.Listed]) in
+      DragPickup(screen: screen, listed: listed, points: points)?.pickup(x: x, y: y) == .marker
+    }
+    // Known without asking: a list or a placement fresher than 3 seconds.
+    if let known = knownMarkers.at(Date(), span: span, placed: placed) {
+      let marker = under(known)
+      Self.clickLog.notice(
+        "press at \(x, privacy: .public) \(y, privacy: .public): markers known, \(known.count, privacy: .public) on, \(marker ? "one under it" : "none under it", privacy: .public)")
+      guard marker else { return .waits }
+      markerPress = (x, y)
+      return .picksUp
+    }
+    // Else asked. Beyond every marker point last known, its drag is the window's meanwhile.
+    let beyond = knownMarkers.lastKnown(span: span, placed: placed).map { !under($0) } ?? false
+    let lately = knownMarkers.list.map { list in
+      "listed \(Int(Date().timeIntervalSince(list.at))) s ago\(KnownMarkers.same(list.span, span) ? "" : " over another span")"
+    }
+    Self.clickLog.notice(
+      "press at \(x, privacy: .public) \(y, privacy: .public): markers \(lately ?? "never listed", privacy: .public)\(beyond ? ", beyond every one last known" : "", privacy: .public)")
     let session = session
-    let points = setupKeeper.state.span?.points
     let asked = Date()
     DispatchQueue.global(qos: .userInteractive).async { [weak self] in
       var reply: String?
@@ -1431,17 +1471,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       DispatchQueue.main.async {
         guard let self else { return }
         let took = Int(Date().timeIntervalSince(asked) * 1000)
+        if let reply { self.markersListed(reply, asked: asked) }
         // Not known (no answer, not the list): the tinySA's, as a marker might be there.
         let listed = reply.flatMap(DragPickup.Listed.from)
-        let marker =
-          listed.map { DragPickup(screen: screen, listed: $0, points: points)?.pickup(x: x, y: y) == .marker } ?? true
+        let marker = listed.map(under) ?? true
         Self.clickLog.notice(
           "markers asked for a press in \(took, privacy: .public) ms: \(listed.map { "\($0.count) on" } ?? "no list", privacy: .public), \(marker ? "one under it" : "none under it", privacy: .public)")
         if marker { self.markerPress = (x, y) }
         self.view.pressAnswered(marker: marker)
       }
     }
-    return .asks
+    return beyond ? .waitsAsking : .asks
   }
 
   /// A press that picked up a marker let go at the screen's column `x`: which marker it was, from the tinySA's list
@@ -1451,11 +1491,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let session = session
     let points = setupKeeper.state.span?.points
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      let asked = Date()
       guard case .success(let run) = session.console(["marker"], timeout: 5, reads: true), run.stopped == nil,
-        let listed = run.sent.first.flatMap({ DragPickup.Listed.from($0.reply) }),
-        let n = DragPickup(screen: screen, listed: listed, points: points)?.nearestListed(x: x)
+        let reply = run.sent.first?.reply, let listed = DragPickup.Listed.from(reply)
       else { return }
-      DispatchQueue.main.async { self?.markerDragged(n) }
+      let n = DragPickup(screen: screen, listed: listed, points: points)?.nearestListed(x: x)
+      DispatchQueue.main.async {
+        self?.markersListed(reply, asked: asked)
+        if let n { self?.markerDragged(n) }
+      }
     }
   }
 

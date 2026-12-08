@@ -729,8 +729,9 @@ final class ScreenView: NSView {
   /// the window and sends nothing (`DragPickup`). `asks`: held, the tinySA asked meanwhile whether a marker is under it
   /// (`pressAnswered`), and the window not moved before the answer, so a marker's drag never moves the window.
   /// `picksUp`: at once too, a marker or the trigger line under it, which the click that brings the window forward
-  /// drags as well.
-  enum PressRoute: Equatable { case now, picksUp, waits, asks }
+  /// drags as well. `waitsAsking`: held and asked about as `asks`, but beyond every marker point last known, so a drag
+  /// moves the window at once; a marker found under it before it's moved is touched all the same.
+  enum PressRoute: Equatable { case now, picksUp, waits, asks, waitsAsking }
   /// The route of a press at the screen's pixel `x`, `y`, `activating` for the click that brings the window forward
   /// (picking up only where the tinySA is the window's own: no feeder, no program holding it); nil: at once, as before.
   var routePress: ((_ x: Int, _ y: Int, _ activating: Bool) -> PressRoute)?
@@ -746,16 +747,18 @@ final class ScreenView: NSView {
   /// How long a held press stays still before it's a touch held, as before (the tinySA times a long press from then).
   static let holdStill: TimeInterval = 0.5
 
-  /// A press held: its mouse-down, where (in the view and on the screen), whether an answer is still to come, whether
-  /// it moved past `dragDistance` meanwhile, and whether it only says why a click can't tap (clicks off). `activating`:
-  /// the click that brings the window forward, which sends nothing unless it's a drag the tinySA takes (`picksUp`: on a
-  /// marker or the trigger line, a menu, a form, a keypad, as a press in the window in front would).
+  /// A press held: its mouse-down, where (in the view and on the screen), whether an answer is still to come
+  /// (`answerDue`) and the window's drag waits for it (`asking`), whether it moved past `dragDistance` meanwhile, and
+  /// whether it only says why a click can't tap (clicks off). `activating`: the click that brings the window forward,
+  /// which sends nothing unless it's a drag the tinySA takes (`picksUp`: on a marker or the trigger line, a menu, a
+  /// form, a keypad, as a press in the window in front would).
   private struct Held {
     var down: NSEvent
     var point: NSPoint
     var x: Int
     var y: Int
     var asking: Bool
+    var answerDue = false
     var moved = false
     var untappable = false
     var activating = false
@@ -765,14 +768,16 @@ final class ScreenView: NSView {
   private var held: Held?
   private var heldCount = 0
 
-  private func hold(_ event: NSEvent, x: Int, y: Int, asking: Bool, untappable: Bool = false) {
+  private func hold(_ event: NSEvent, x: Int, y: Int, asking: Bool, answerDue: Bool, untappable: Bool = false) {
     heldCount += 1
     let id = heldCount
     held = Held(
       down: event, point: convert(event.locationInWindow, from: nil), x: x, y: y, asking: asking,
-      untappable: untappable, id: id)
-    Self.log.notice(
-      "press at \(x, privacy: .public) \(y, privacy: .public): held\(asking ? ", the tinySA asked for its markers" : "", privacy: .public)")
+      answerDue: answerDue, untappable: untappable, id: id)
+    let asked =
+      asking
+      ? ", the tinySA asked for its markers" : answerDue ? ", the tinySA asked for its markers, its drag the window's" : ""
+    Self.log.notice("press at \(x, privacy: .public) \(y, privacy: .public): held\(asked, privacy: .public)")
     guard !untappable else { return }
     DispatchQueue.main.asyncAfter(deadline: .now() + Self.holdStill) { [weak self] in
       guard let self, let held = self.held, held.id == id, !held.moved else { return }
@@ -790,12 +795,14 @@ final class ScreenView: NSView {
     onTap?(press.x, press.y, false)
   }
 
-  /// The answer to a held press's question (`PressRoute.asks`): a marker under it (`marker`), whose drag is the
-  /// tinySA's, so it's touched now; else it waits on, and a drag that came meanwhile moves the window at the next move.
+  /// The answer to a held press's question (`PressRoute.asks` or `waitsAsking`): a marker under it (`marker`), whose
+  /// drag is the tinySA's, so it's touched now; else it waits on, and a drag that came meanwhile moves the window at
+  /// the next move. One whose drag already moved the window isn't held any more.
   func pressAnswered(marker: Bool) {
-    guard var press = held, press.asking else { return }
+    guard var press = held, press.answerDue else { return }
     Self.log.notice("held press answered: \(marker ? "a marker" : "no marker", privacy: .public)")
     press.asking = false
+    press.answerDue = false
     // The click that brings the window forward touches a marker only once it's dragged.
     if marker, press.activating, !press.moved {
       press.picksUp = true
@@ -815,7 +822,8 @@ final class ScreenView: NSView {
   /// where the tinySA takes a press at once (`PressRoute.now` or `picksUp`: a marker or the trigger line, its menus,
   /// forms and keypads; over USB with nothing else holding it), the tinySA's drag, touched where it went down (it
   /// slides a value, moves a marker); with the pen or the pointer, a stroke or the pointer; elsewhere on the graph's
-  /// screen (the panel, the readouts, the frequencies and the waterfall too), the window's drag. On a note, the replay or off the picture, nothing at all.
+  /// screen (the panel, the readouts, the frequencies and the waterfall too), the window's drag. On a note, the replay
+  /// or off the picture, nothing at all.
   private func activatingPress(_ event: NSEvent) {
     let point = convert(event.locationInWindow, from: nil)
     guard !event.modifierFlags.contains(.control) else { return }
@@ -831,7 +839,8 @@ final class ScreenView: NSView {
     let route = controllable ? routePress?(p.x, p.y, true) ?? .now : .waits
     heldCount += 1
     held = Held(
-      down: event, point: point, x: p.x, y: p.y, asking: route == .asks, activating: true,
+      down: event, point: point, x: p.x, y: p.y, asking: route == .asks,
+      answerDue: route == .asks || route == .waitsAsking, activating: true,
       picksUp: route == .picksUp || route == .now, id: heldCount)
     Self.log.notice(
       "the click that brings the window forward, at \(p.x, privacy: .public) \(p.y, privacy: .public): held\(route == .picksUp ? ", on what the tinySA picks up" : "", privacy: .public)")
@@ -907,7 +916,9 @@ final class ScreenView: NSView {
     guard controllable, let p = pixel(at: event) else {
       Self.log.notice("press: not on the picture, or clicks off (controllable \(self.controllable, privacy: .public))")
       // Clicks off: a drag on the picture moves the window, and a click says why it doesn't tap.
-      if !long, let p = pixel(at: event) { return hold(event, x: p.x, y: p.y, asking: false, untappable: true) }
+      if !long, let p = pixel(at: event) {
+        return hold(event, x: p.x, y: p.y, asking: false, answerDue: false, untappable: true)
+      }
       if pictureRect.rect.contains(point) { onUntappable?() }
       return
     }
@@ -918,8 +929,8 @@ final class ScreenView: NSView {
       return
     }
     // On the tinySA's graph, a press that picks nothing up waits to be a click or a drag (a long press goes at once).
-    if !long, let route = routePress?(p.x, p.y, false), route == .waits || route == .asks {
-      return hold(event, x: p.x, y: p.y, asking: route == .asks)
+    if !long, let route = routePress?(p.x, p.y, false), [.waits, .asks, .waitsAsking].contains(route) {
+      return hold(event, x: p.x, y: p.y, asking: route == .asks, answerDue: route != .waits)
     }
     Self.log.notice("press at \(p.x, privacy: .public) \(p.y, privacy: .public)\(long ? " (long)" : "", privacy: .public)")
     if let held = touching {  // a long press still down for its half second: let go of it first

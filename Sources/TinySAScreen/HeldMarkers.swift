@@ -143,6 +143,19 @@ final class HeldMarkers: @unchecked Sendable {
   /// hasn't placed them yet (as it starts, a relaunch after it quit with none on).
   var noneOn: Bool { locked { running && (placement.placed == nil || placement.noneOn) } }
 
+  /// The markers the app last placed, by number and point, when they went and over what span (`KnownMarkers`, for a
+  /// press on the graph): nil while it hasn't placed them, or what's on the tinySA isn't known.
+  var placedMarkers: KnownMarkers.Known? {
+    locked {
+      guard running, let placed = placement.placed, let span else { return nil }
+      let markers = placed.enumerated().compactMap { i, spot in
+        spot.map { DragPickup.Listed(number: i + 1, index: $0.point) }
+      }
+      return KnownMarkers.Known(
+        markers: markers, at: placedAt, span: SweepRange(start: span.start, stop: span.stop, points: span.points))
+    }
+  }
+
   /// Started (on the main thread), with Settings as they are, or its settings followed while it runs.
   @MainActor func run(_ settings: Settings) {
     let (start, changed) = locked { () -> (Bool, Settings?) in

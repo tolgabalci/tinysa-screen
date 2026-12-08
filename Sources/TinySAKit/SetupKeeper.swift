@@ -34,6 +34,9 @@ public final class SetupKeeper: @unchecked Sendable {
   /// Told when a read or a set-up was put off, the analyzer waiting on its screen (`waitingScreen`), on the thread it
   /// was asked on: it's worth reading once the graph is back.
   public var onPutOff: (() -> Void)?
+  /// Told of each list of the markers a read got (`marker`'s reply), with when the read began and the span it read, on
+  /// the thread it read on: a press on the window's graph goes by it too (`KnownMarkers`).
+  public var onMarkerList: ((_ reply: String, _ asked: Date, _ span: SweepRange?) -> Void)?
   /// Whether the recommended set-up hides Max Decay's trace now (`AnalyzerTraces.hidesDecay`: peaks kept for under a
   /// minute), as the app's settings have it: for a program's set-up, and what each read logs as differing. Asked on the
   /// thread that sets up or reads. The window gives its own to its set-ups.
@@ -329,6 +332,9 @@ public final class SetupKeeper: @unchecked Sendable {
       Self.log.notice(
         "setup read (\(why, privacy: .public)): \(refused ? "a keypad is open" : "no answer", privacy: .public)")
       return nil
+    }
+    if let i = AnalyzerSetup.read.firstIndex(of: "marker"), i < replies.count {
+      onMarkerList?(replies[i], began.time, state.span)
     }
     // Paused, the analyzer draws nothing new: its latest picture as it is.
     let frozen = state.paused == true

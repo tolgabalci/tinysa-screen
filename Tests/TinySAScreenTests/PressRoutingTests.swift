@@ -105,6 +105,51 @@ final class PressRoutingTests: XCTestCase {
     XCTAssertEqual(drags.count, 1, "no other window drag")
   }
 
+  /// Asked, but beyond every marker point last known: a drag moves the window at once, and an answer after it does
+  /// nothing. A marker found under a press not yet moved is touched all the same, and the drag follows on the tinySA.
+  func testBeyondEveryMarkerKnownADragMovesTheWindowWhileAsked() throws {
+    view.routePress = { _, _, _ in .waitsAsking }
+    try down(middle)
+    try drag(NSPoint(x: 500, y: 320))
+    XCTAssertEqual(drags.count, 1, "at once, before the answer")
+    view.pressAnswered(marker: true)  // late: the window's drag already
+    try up(NSPoint(x: 500, y: 320))
+    XCTAssertTrue(taps.isEmpty, "\(taps)")
+
+    try down(middle)
+    view.pressAnswered(marker: true)
+    XCTAssertEqual(taps.map(\.released), [false], "a marker under it after all: touched where it was pressed")
+    Thread.sleep(forTimeInterval: 0.05)
+    try drag(NSPoint(x: 520, y: 320))
+    try up(NSPoint(x: 520, y: 320))
+    XCTAssertEqual(taps.map(\.released), [false, false, true])
+    XCTAssertEqual(drags.count, 1, "no other window drag")
+
+    try down(middle)
+    view.pressAnswered(marker: false)
+    try up(middle)
+    XCTAssertEqual(taps.map(\.released), [false, false, true, false, true], "none: a click taps as it's let go")
+  }
+
+  /// The click that brings the window forward, beyond every marker known while asked: its drag moves the window at
+  /// once; a marker found under it before it moves is the tinySA's drag.
+  func testTheClickThatBringsTheWindowForwardBeyondEveryMarkerKnownMovesIt() throws {
+    view.routePress = { _, _, _ in .waitsAsking }
+    try activatingDown(middle)
+    try drag(NSPoint(x: 500, y: 320))
+    try up(NSPoint(x: 500, y: 320))
+    XCTAssertEqual(drags.count, 1)
+    XCTAssertTrue(taps.isEmpty)
+
+    try activatingDown(middle)
+    view.pressAnswered(marker: true)
+    XCTAssertTrue(taps.isEmpty, "not moved yet: nothing")
+    try drag(NSPoint(x: 500, y: 320))
+    try up(NSPoint(x: 500, y: 320))
+    XCTAssertEqual(taps.map(\.released), [false, true], "dragged: the marker touched")
+    XCTAssertEqual(drags.count, 1)
+  }
+
   func testAClickLetGoBeforeTheAnswerTaps() throws {
     view.routePress = { _, _, _ in .asks }
     try down(middle)
