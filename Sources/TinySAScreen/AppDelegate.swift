@@ -328,7 +328,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       guard let self else { return }
       // A program holding the analyzer: clicks don't reach it (a tap could open a menu and stall its sweeps).
       if let lock = self.programLock {
-        if !released { self.view.flash(lock) }
+        if !released { self.view.flash(lock) } else { self.touchEnded() }
         return
       }
       self.stopEscape()  // a click takes the analyzer's screen back
@@ -351,8 +351,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self.markerPress = nil
           }
         }
-      case .refuse(let why): self.view.flash(why, for: 5)
-      case .drop: break
+      case .refuse(let why):
+        self.view.flash(why, for: 5)
+        if released { self.touchEnded() }
+      case .drop:
+        if released { self.touchEnded() }
       }
     }
     view.onUntappable = { [weak self] in self?.untappable() }
@@ -1399,6 +1402,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var markerPress: (x: Int, y: Int)?
   private var markerDragging = false
   private var touchIsDown = false
+
+  /// A release that didn't go to the tinySA (refused, dropped, or a program holding it): the touch is over all the same,
+  /// so the next one going down is told apart again, and no marker's drag is named for it.
+  private func touchEnded() {
+    touchIsDown = false
+    markerDragging = false
+  }
   /// Where the tinySA's markers are, as last listed by anyone (`markersListed`), for a press on the graph.
   private var knownMarkers = KnownMarkers()
 
