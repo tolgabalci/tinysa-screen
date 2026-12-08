@@ -918,3 +918,9 @@ In zsh, `log` is a command of its own, so read it with `/usr/bin/log`:
   back are dropped when the span changes, or a setting that may have been the span, unless a probe still out shows
   the trace kept its levels: the trace may have been unfrozen meanwhile and started over in the new span. Those points
   keep the lower levels written to them until the trace is cleared.
+- The window finds the trigger line where 16 or more of its blue pixels show in a row. A line the traces cover almost
+  all along isn't found, so a press on it waits to be a click or moves the window instead of dragging the trigger
+  level.
+- Whether the tinySA is in MULTI BAND, which decides whether the trigger line counts across the whole graph or each
+  band's line only over its band, is as the panel was last read. Changed at the tinySA since, a press near a band's
+  line can be taken the other way until the next read.
