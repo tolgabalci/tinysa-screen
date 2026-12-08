@@ -55,6 +55,9 @@ public struct RollingHold: Equatable, Sendable {
   public private(set) var held: [Double] = []
   /// When the held trace was last read exactly.
   public private(set) var readAt: Date?
+  /// When the live trace last came back to each point's held level (within `tolerance`), as far as the model knows:
+  /// for the log, how long a level was held before it was lowered (`heldFor`).
+  public private(set) var seenAt: [Date] = []
   /// The live trace's highest level at each point, a bucket a second (or a stretch of seconds for a long hold,
   /// `HoldBuckets`): what each point is lowered to, and whether the live trace came back to its level.
   private var buckets: [Bucket] = []
@@ -86,6 +89,7 @@ public struct RollingHold: Equatable, Sendable {
   /// Everything forgotten: the next exact read starts it again (Clear Peaks, another span, the markers turned off).
   public mutating func clear() {
     held = []
+    seenAt = []
     buckets = []
     lastWrites = []
     readAt = nil
@@ -123,6 +127,7 @@ public struct RollingHold: Equatable, Sendable {
       case .unknown:
         levels[i] = held[i]
       }
+      if levels[i] >= held[i] - Self.tolerance { seenAt[i] = time }
     }
     add(levels, at: time)
   }
@@ -132,6 +137,7 @@ public struct RollingHold: Equatable, Sendable {
   public mutating func comeBack(at time: Date) {
     guard started else { return }
     add(held, at: time)
+    seenAt = Array(repeating: time, count: held.count)
   }
 
   /// The longest gap between pictures that leaves no sweep unseen: three sweeps' time as the latest pictures came, 3 s
@@ -151,6 +157,7 @@ public struct RollingHold: Equatable, Sendable {
     guard levels.count > 1 else { return [] }
     guard levels.count == held.count else {
       held = levels
+      seenAt = Array(repeating: time, count: levels.count)
       buckets = []
       lastWrites = []
       lastPicture = nil
@@ -164,6 +171,7 @@ public struct RollingHold: Equatable, Sendable {
     for i in levels.indices where levels[i] > held[i] + Self.missed {
       missedLevels[i] = levels[i]
       anyMissed = true
+      seenAt[i] = time
     }
     held = levels
     if anyMissed { add(missedLevels, at: time) }
@@ -195,6 +203,12 @@ public struct RollingHold: Equatable, Sendable {
   /// Whether any point is due at `time` (`due`).
   public func anyDue(at time: Date) -> Bool { !due(at: time, limit: 1).isEmpty }
 
+  /// How long point `i`'s level had been held at `time` since the live trace last came back to it (a lowered level's
+  /// from when it was written), as far as the pictures and reads tell.
+  public func heldFor(_ i: Int, at time: Date) -> TimeInterval? {
+    i < seenAt.count ? time.timeIntervalSince(seenAt[i]) : nil
+  }
+
   /// How long the model goes without an exact read at most: a level the pictures missed (a burst while they didn't
   /// come) is found by then, and let go a hold time later. The hold time, 15 s at least; a minute until cleared.
   public var readEvery: TimeInterval { max(15, window ?? 60) }
@@ -210,7 +224,10 @@ public struct RollingHold: Equatable, Sendable {
   /// of the hold time, or one put back).
   public mutating func wrote(_ writes: [Write], at time: Date) {
     guard !writes.isEmpty else { return }
-    for write in writes where write.point < held.count { held[write.point] = write.level }
+    for write in writes where write.point < held.count {
+      held[write.point] = write.level
+      seenAt[write.point] = time
+    }
     lastWrites = writes
   }
 
@@ -256,6 +273,9 @@ public struct RollingHold: Equatable, Sendable {
     self.window = window
     buckets = []
     lastWrites = []
-    if started { add(held, at: time) }
+    if started {
+      add(held, at: time)
+      seenAt = Array(repeating: time, count: held.count)
+    }
   }
 }

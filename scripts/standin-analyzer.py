@@ -86,6 +86,8 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
   on second click"), so the next sweep starts every trace's calculation over (scandirty): Trace 2 is that sweep's
   levels, and its log line says `fresh`. --bursts-while FILE: the busy band's bursts only while FILE is there, each
   sweep's log line saying whether it had them (`bursts`), so a check makes the band quiet and busy as it goes.
+  `data 1` gives Trace 2's levels while it holds, and `trace 2 value I LEVEL` sets one (main.c cmd_trace: the hold
+  carries on from it).
 It closes its own end of the device once it's set up (so no program but the one checked has it open), writes the
 port's path to PORT_FILE, and logs a JSON line for each command it took, each cut and each sweep to LOG.
 
@@ -697,8 +699,20 @@ def main() -> None:
         if fated == 'junk':
             write(b'-7.500000e+01\r\nbulk not a level\r\nch> ')
             return
-        if word == 'data':
+        if word == 'data' and words[1:2] == ['1'] and scene and scene.held:
+            reply = '\r\n'.join(f'{x:.6e}' for x in scene.held)  # Trace 2, holding
+        elif word == 'data':
             reply = data_reply()
+        elif word == 'trace' and len(words) == 5 and words[2] == 'value':
+            # A point of a trace's levels set (main.c cmd_trace: measured[t][i] = v); Trace 2's, while it holds.
+            try:
+                i, value = int(words[3]), float(words[4])
+            except ValueError:
+                i, value = -1, 0.0
+            if words[1] == '2' and scene and scene.held and 0 <= i < len(scene.held):
+                scene.held[i] = value
+            elif not 0 <= i < POINTS:
+                reply = 'trace {%s}' % 'copy|freeze|subtract|view|value'  # its usage
         elif word == 'vbat':
             reply = replies['vbat'].strip()
         elif word == 'sweep' and len(words) == 1:

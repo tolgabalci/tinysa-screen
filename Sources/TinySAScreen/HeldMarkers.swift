@@ -59,6 +59,10 @@ final class HeldMarkers: @unchecked Sendable {
   var maySend: @Sendable () -> Bool = { false }
   /// The markers were set (on the main thread): the next pictures draw them as they are now.
   var placed: (@MainActor () -> Void)?
+  /// Trace 2 was read in another mode than Max Hold (a program's set-up, say), on the main thread: put back in Max Hold
+  /// as Clear Peaks does, a minute apart at most.
+  var notMaxHold: (@MainActor () -> Void)?
+  private var putBackAt = Date.distantPast
 
   init(session: Session) {
     self.session = session
@@ -263,6 +267,10 @@ final class HeldMarkers: @unchecked Sendable {
       return (model.exact(levels, at: now), note)
     }
     if let note { Self.log.notice("\(note, privacy: .public)") }
+    if locked({ otherMode != nil && running && now.timeIntervalSince(putBackAt) >= 60 }), let notMaxHold {
+      locked { putBackAt = now }
+      DispatchQueue.main.async { MainActor.assumeIsolated { notMaxHold() } }
+    }
     if !back.isEmpty, locked({ otherMode == nil }) { write(back, putBack: true) }
     return true
   }
@@ -275,9 +283,10 @@ final class HeldMarkers: @unchecked Sendable {
   }
 
   private func write(_ writes: [RollingHold.Write], putBack: Bool) {
-    guard mayAct() else { return }
+    guard locked({ running }), mayAct() else { return }
     let trace = AnalyzerMarkers.holdTrace
     let lines = writes.map { $0.command(trace: trace) }
+    let summary = locked { span.map { Self.summary(writes, model: model, span: $0, at: Date()) } ?? "" }
     guard case .success(let replies) = session.between(lines, timeout: 10) else { return }
     let refused = zip(lines, replies).first { AnalyzerConsole.refusal($1, to: $0) != nil || !$1.isEmpty }
     if let refused {
@@ -288,10 +297,35 @@ final class HeldMarkers: @unchecked Sendable {
       tally.writes += writes.count
       tally.batches += 1
     }
-    if putBack {
-      Self.log.notice(
-        "\(writes.count) of Trace 2's points put back: the live trace reached them in the sweep their lowering went with")
+    Self.log.notice(
+      "\(putBack ? "Put back" : "Lowered", privacy: .public) \(writes.count) of Trace 2's points\(putBack ? " the live trace reached in the sweep their lowering went with" : "", privacy: .public): \(summary, privacy: .public)")
+  }
+
+  /// For the log: the points written, a run of neighbours at a time (four at most): their frequencies, their highest
+  /// level before and after, and the shortest time a level among them had been held.
+  static func summary(_ writes: [RollingHold.Write], model: RollingHold, span: MarkerPlacement.Span, at time: Date)
+    -> String
+  {
+    let sorted = writes.sorted { $0.point < $1.point }
+    var runs: [[RollingHold.Write]] = []
+    for write in sorted {
+      if let last = runs.last?.last, write.point == last.point + 1 {
+        runs[runs.count - 1].append(write)
+      } else {
+        runs.append([write])
+      }
     }
+    let texts = runs.prefix(4).map { run -> String in
+      let first = run[0].point
+      let last = run[run.count - 1].point
+      let from = run.map { $0.point < model.held.count ? model.held[$0.point] : -.infinity }.max() ?? 0
+      let to = run.map(\.level).max() ?? 0
+      let held = run.compactMap { model.heldFor($0.point, at: time) }.min() ?? 0
+      return String(
+        format: "%.3f–%.3f MHz (points %d–%d) %.1f → %.1f, held %.0f s", Double(span.frequency(of: first)) / 1e6,
+        Double(span.frequency(of: last)) / 1e6, first, last, from, to, held)
+    }
+    return texts.joined(separator: "; ") + (runs.count > 4 ? "; and \(runs.count - 4) runs more" : "")
   }
 
   /// The markers set on the hold's peaks where they changed.
@@ -301,7 +335,7 @@ final class HeldMarkers: @unchecked Sendable {
       peak.frequency.map { MarkerPlacement.Peak(number: peak.number, frequency: $0, time: peak.time) }
     }
     let plan = locked { () -> (commands: [String], spots: Int)? in
-      guard let span, let settings, model.started else { return nil }
+      guard running, let span, let settings, model.started else { return nil }
       let count = min(max(settings.count, 1), AnalyzerMarkers.count)
       let signature = peaks.map { span.point(nearest: $0.frequency) }
       if let placedFor, placement.placed != nil, placedFor.signature == signature, placedFor.count == count,
@@ -314,7 +348,8 @@ final class HeldMarkers: @unchecked Sendable {
       placedFor = (signature, count, settings.order)
       return (placement.commands(for: spots, span: span), spots.count)
     }
-    guard let plan, !plan.commands.isEmpty else { return }
+    // Turned off meanwhile (the markers' own commands turn them off): nothing sent after those.
+    guard let plan, !plan.commands.isEmpty, locked({ running }) else { return }
     let result = session.console(plan.commands, timeout: 5, reads: true)
     guard case .success(let run) = result, run.stopped == nil else {
       locked {
@@ -324,7 +359,7 @@ final class HeldMarkers: @unchecked Sendable {
       Self.log.notice("Couldn't set the tinySA's markers: \(String(describing: result), privacy: .public)")
       return
     }
-    Self.log.info("\(plan.spots) markers placed: \(plan.commands.joined(separator: "; "), privacy: .public)")
+    Self.log.notice("\(plan.spots) markers placed: \(plan.commands.joined(separator: "; "), privacy: .public)")
     if let placed { DispatchQueue.main.async { MainActor.assumeIsolated { placed() } } }
   }
 

@@ -1208,6 +1208,7 @@ public final class Session {
             }
           }
           if bursts.started > before {
+            betweenTimed(now)
             // How long sweeps measure: from a sweep's drawing's end to the next one's start (none with a capture
             // between them, which the next sweep waits for; none read back to back, behind or after a pause inside
             // the drawing, whose times say nothing of it).
@@ -2258,7 +2259,13 @@ public final class Session {
       return .failure(.unavailable("The tinySA drew no sweep."))
     }
     let came = try streamUntil(timeout: wait + 0.05 * Double(lines.count)) { liveAnswer != nil }
-    if came, let answer = liveAnswer, let replies = LiveReply.replies(answer, to: lines) { return .success(replies) }
+    if came, let answer = liveAnswer, let replies = LiveReply.replies(answer, to: lines) {
+      if let with = sentWith, let began = with.ended {
+        let word = lines[0].split(separator: " ").first.map(String.init) ?? ""
+        betweenSent = (with.sweep, began, lines.count, word, bursts.sweepTime)
+      }
+      return .success(replies)
+    }
     Self.log.notice(
       "No whole reply to \(lines.count) lines sent together with sweep \(self.sentWith?.sweep ?? -1)'s drawing (\(lines[0], privacy: .public) first): text since: \(Self.shown(self.liveReply?.received ?? ""), privacy: .public)"
     )
@@ -2268,6 +2275,23 @@ public final class Session {
     try findPrompt(sent: Date())
     try holdStream()
     return .failure(.failed("The tinySA's reply was lost."))
+  }
+
+  /// The latest lines sent together with a drawing (`between`): that drawing's number and start, how many and the first
+  /// one's word, and how far apart sweeps were drawn before, to log when the next drawing began (`betweenTimed`).
+  private var betweenSent: (sweep: Int, began: Date, lines: Int, word: String, sweepTime: TimeInterval?)?
+
+  /// A drawing began at `now`: after lines sent together with the one before it, how long after that one, for the log.
+  /// The analyzer runs them after that drawing and the next sweep then measures whole: the time between the two
+  /// drawings is a sweep's and what they took. A sweep they cut would take a sweep's measuring more.
+  private func betweenTimed(_ now: Date) {
+    guard let sent = betweenSent, bursts.started > sent.sweep else { return }
+    betweenSent = nil
+    guard bursts.started == sent.sweep + 1 else { return }
+    let gap = now.timeIntervalSince(sent.began)
+    Self.log.notice(
+      "\(sent.lines) lines (\(sent.word, privacy: .public)) sent with sweep \(sent.sweep)'s drawing: the next drawing began \(gap, format: .fixed(precision: 3)) s after it, sweeps \(sent.sweepTime ?? 0, format: .fixed(precision: 3)) s apart before"
+    )
   }
 
   /// Another program's commands with the live screen on and the analyzer sweeping (unpaused), so the window, its GIFs

@@ -162,7 +162,8 @@ chooses how they show, and ⌥⌘P turns it on and off:
   every burst in every sweep, and tinySA Screen lowers each of Trace 2's points once the live trace hasn't come back to
   it for the Peak hold time, to the highest the live trace reached in that time. So each peak stays its whole hold
   time wherever it lands, as a label does, and goes on its own. Until Cleared keeps them until Clear Peaks, which starts
-  Trace 2 over. tinySA Screen reads and writes Trace 2 as a sweep's drawing begins, so no sweep is cut, and not while
+  Trace 2 over. A program that leaves Trace 2 in another mode has it put back in Max Hold, every trace starting
+  over. tinySA Screen reads and writes Trace 2 as a sweep's drawing begins, so no sweep is cut, and not while
   a program has a session open, so a program reading every sweep misses none. Meanwhile, and once tinySA Screen quits
   or lends the tinySA, the markers follow the peaks themselves, as the tinySA's own tracking does, and Trace 2 keeps
   every level until tinySA Screen is back. Max Decay's decay time can be set only on the tinySA, so this trace uses

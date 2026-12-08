@@ -43,6 +43,8 @@ final class RollingHoldTests: XCTestCase {
     XCTAssertEqual(due.first?.point, 3, "the most out of date first")
     XCTAssertEqual(due.first?.level, -90)
     XCTAssertEqual(due.first?.command(trace: 2), "trace 2 value 3 -90.00")
+    XCTAssertEqual(hold.heldFor(3, at: at(36.2)) ?? 0, 31.2, accuracy: 0.001, "held since the burst at 5 s")
+    XCTAssertEqual(hold.heldFor(0, at: at(36.2)) ?? 0, 0.2, accuracy: 0.001, "noise, seen every sweep")
   }
 
   /// The owner's case: a burst landing a second or two before another's expiry stays its whole hold time.

@@ -1015,6 +1015,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     markers.maySend = { automation?.sessions.holder == nil }
     markers.placed = { [weak self] in self?.markersSettled() }
+    // Trace 2 found in another mode under the markers (a program's set-up put Max Decay back on it, say): in Max Hold
+    // again, as Clear Peaks puts it, every trace starting over.
+    markers.notMaxHold = { [weak self] in
+      Self.log.notice("tinySA Markers: Trace 2 wasn't in Max Hold, so it's put back in Max Hold")
+      self?.startMarkersHoldOver()
+    }
     // One left held as the app last quit without letting go: kept on while the tinySA still shows it.
     if let level = Preferences.referenceHeld {
       hold.resume(level)

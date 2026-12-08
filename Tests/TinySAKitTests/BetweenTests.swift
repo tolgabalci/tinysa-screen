@@ -1,0 +1,86 @@
+import XCTest
+
+@testable import TinySAKit
+
+/// The app's own lines for the sweep thread sent together as a sweep's drawing begins (`Session.between`), on the
+/// stand-in analyzer (scripts/standin-analyzer.py) with a made-up busy band and Trace 2 in Max Hold: each line's reply
+/// comes back, a write is in the read after it, and no sweep is cut. It runs in real time for about 15 seconds, so it's
+/// run by hand: `TINYSA_SCREEN_BETWEEN_CHECK=1 swift test --filter BetweenTests`.
+final class BetweenTests: XCTestCase {
+  func testLinesSentTogetherWithADrawing() throws {
+    guard ProcessInfo.processInfo.environment["TINYSA_SCREEN_BETWEEN_CHECK"] == "1" else {
+      throw XCTSkip("15 seconds in real time: TINYSA_SCREEN_BETWEEN_CHECK=1 runs it")
+    }
+    let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent()
+    let script = repo.appendingPathComponent("scripts/standin-analyzer.py").path
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("between-\(UUID().uuidString)")
+    let home = folder.appendingPathComponent("home")
+    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let saved = Integration.home
+    Integration.home = home
+    defer { Integration.home = saved }
+    let portFile = folder.appendingPathComponent("port").path
+    let log = folder.appendingPathComponent("standin.log").path
+    let standin = Process()
+    standin.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+    standin.arguments = ["-I", script, portFile, log, "--trace", "busy", "--rate", "600000", "--measure", "0.4"]
+    standin.standardOutput = FileHandle.nullDevice
+    try standin.run()
+    defer {
+      standin.terminate()
+      standin.waitUntilExit()
+    }
+    var path: String?
+    let ready = Date() + 10
+    while path == nil, Date() < ready {
+      path = (try? String(contentsOfFile: portFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+      if path?.isEmpty != false {
+        path = nil
+        Thread.sleep(forTimeInterval: 0.05)
+      }
+    }
+    let port = try XCTUnwrap(path, "the stand-in's port")
+    let session = Session()
+    session.devices = { [Device(path: port, product: "tinySA4", serialNumber: "stand-in")] }
+    session.portUsers = { _ in [] }
+    session.start()
+    defer { session.stop() }
+    let connected = Date() + 15
+    while !session.status.controllable, Date() < connected { Thread.sleep(forTimeInterval: 0.05) }
+    XCTAssertTrue(session.status.controllable, "live on the stand-in: \(session.status)")
+    guard case .success = session.send(["calc 2 maxh"], timeout: 10) else { return XCTFail("calc 2 maxh") }
+    Thread.sleep(forTimeInterval: 3)  // a few sweeps held
+    let from = (try? String(contentsOfFile: log, encoding: .utf8))?.split(separator: "\n").count ?? 0
+
+    let read = session.between(["sweep", "calc 2", "data 1"], timeout: 10)
+    let replies = try read.get()
+    XCTAssertEqual(replies.count, 3)
+    XCTAssertEqual(MarkerPlacement.Span(reply: replies[0]), .init(start: 902_000_000, stop: 928_000_000, points: 450))
+    XCTAssertEqual(replies[1].split(whereSeparator: \.isNewline).last.map(String.init), "MAXH")
+    XCTAssertEqual(LevelHold.levels(replies[2])?.count, 450)
+
+    // Twenty points written, then read in the same drawing: there before the next sweep holds anything.
+    let writes = (100..<120).map { RollingHold.Write(point: $0, level: -120).command(trace: 2) }
+    let written = try session.between(writes + ["data 1"], timeout: 10).get()
+    XCTAssertEqual(Array(written.prefix(20)), Array(repeating: "", count: 20))
+    let levels = try XCTUnwrap(LevelHold.levels(written[20]))
+    XCTAssertEqual(Array(levels[100..<120]), Array(repeating: -120, count: 20))
+    XCTAssertGreaterThan(levels[99], -100)
+    // A sweep later, Max Hold has taken the live levels there again.
+    Thread.sleep(forTimeInterval: 1.5)
+    let after = try XCTUnwrap(LevelHold.levels(try session.between(["data 1"], timeout: 10).get()[0]))
+    XCTAssertGreaterThan(after[110], -100)
+
+    let events = try String(contentsOfFile: log, encoding: .utf8).split(separator: "\n").dropFirst(from).compactMap {
+      (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any]
+    }
+    let cut = events.filter { $0["event"] as? String == "cut" }
+    XCTAssertEqual(cut.count, 0, "sweeps cut: \(cut)")
+    // Each taken as the drawing went on, and run after it.
+    let writesSeen = events.filter { ($0["command"] as? String)?.hasPrefix("trace 2 value") == true }
+    XCTAssertEqual(writesSeen.filter { $0["mode"] as? String == "drawing" }.count, 20)
+    XCTAssertEqual(writesSeen.filter { $0["mode"] as? String == "after-drawing" }.count, 20)
+  }
+}

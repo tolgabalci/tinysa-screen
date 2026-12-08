@@ -691,7 +691,9 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   or written while a program has a session open or holds the analyzer: as one opens, the markers the app has on get
   `marker N tracking on`, as they do as the session lets go of the analyzer (`Session.beforeLetGo`: quitting, lending
   it). The model goes on with the pictures meanwhile, and what's due is caught up after. Trace 2 read in another mode
-  than Max Hold (a program's, or the person's) is left as it is. The work is logged in the category "markers".
+  than Max Hold (a program's set-up, say) gets nothing written, and is put back in Max Hold as Clear Peaks puts it
+  (`calc 2 off`, `calc 2 maxh`, every trace starting over), a minute apart at most. The work is logged in the category
+  "markers".
 - **The list beside the screen** (`PeakLog`): a row a peak, matched from one hold to the next by its number and place
   (2 % of the graph's width, as the numbers are kept), its level and time brought up to date while it's held, kept
   once it's gone; a peak that comes again after it went is a new row. Its CSV file is the rows as the list shows them,
