@@ -67,7 +67,7 @@ struct PeakListView: View {
       .disabled(list.log.entries.isEmpty)
       .help(
         "Saves the list as a CSV file, in the order shown, to the folder where GIFs are saved. Columns: number, date "
-          + "and time, MHz, dBm.")
+          + "and time, MHz, \(list.log.unit).")
     }
   }
 
@@ -85,7 +85,7 @@ struct PeakListView: View {
   }
 
   var columnHeads: some View {
-    row(["#", "Time", "MHz", "dBm"])
+    row(["#", "Time", "MHz", list.log.unit])
       .font(.callout.weight(.semibold))
       .foregroundStyle(.secondary)
       .padding(.vertical, 5)
@@ -98,7 +98,7 @@ struct PeakListView: View {
         Image(systemName: "clock")
       }
       orderButton(.level, help: "Sorts by level, strongest at the top.") {
-        Text("dBm")
+        Text(list.log.unit)
       }
     }
     .padding(2)

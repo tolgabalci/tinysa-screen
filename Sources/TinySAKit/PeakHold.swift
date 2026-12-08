@@ -40,10 +40,12 @@ public final class PeakHold: @unchecked Sendable {
     /// The emptiest place in the graph for a box of readouts (the analyzer writes its own markers' readouts at the
     /// top): its top left corner, in the screen's pixels.
     public var quietSpot = (x: 0, y: 0)
+    /// The tinySA's level unit when known (`PeakHold.unit`): the levels' text says it ("−58 dBµV"); dBm when not known.
+    public var unit: String?
 
     public init(
       graph: Graph, rows: [Int?], times: [Date?]? = nil, scale: GraphScale?, peaks: [Peak], since: Date,
-      window: TimeInterval?, quietSpot: (x: Int, y: Int) = (0, 0)
+      window: TimeInterval?, quietSpot: (x: Int, y: Int) = (0, 0), unit: String? = nil
     ) {
       self.graph = graph
       self.rows = rows
@@ -53,11 +55,12 @@ public final class PeakHold: @unchecked Sendable {
       self.since = since
       self.window = window
       self.quietSpot = quietSpot
+      self.unit = unit
     }
 
     public static func == (a: State, b: State) -> Bool {
       a.graph == b.graph && a.rows == b.rows && a.times == b.times && a.scale == b.scale && a.peaks == b.peaks
-        && a.since == b.since && a.window == b.window && a.quietSpot == b.quietSpot
+        && a.since == b.since && a.window == b.window && a.quietSpot == b.quietSpot && a.unit == b.unit
     }
   }
 
@@ -243,6 +246,18 @@ public final class PeakHold: @unchecked Sendable {
   }
 
   /// Starts the hold over.
+  /// The tinySA's level unit, when the app knows it (`UnitWatch`): the levels' text says it, and in a unit that isn't
+  /// decibels the hold stands aside.
+  public var unit: LevelUnit? {
+    get { lock.locked { unitKnown } }
+    set { lock.locked { unitKnown = newValue } }
+  }
+  private var unitKnown: LevelUnit?
+  /// The print of the unit the hold's levels are in (`LevelUnit.print`), and the unit it last stood aside for (said
+  /// once).
+  private var unitPrint: UInt64?
+  private var asideSaid: String?
+
   public func reset() {
     lock.locked { startOver() }
     note("Cleared (Clear Peaks, or the hold turned off): starting over")
@@ -409,7 +424,36 @@ public final class PeakHold: @unchecked Sendable {
     // The copy of the screen may still be stale (`Snapshot.levelsMayBeStale`): its labels over a trace drawn at other
     // levels. Passed over, live and in replays alike.
     guard !screen.levelsMayBeStale else { return }
+    // Another level unit (its print under the reference level changed: LEVEL › UNIT): levels of two units never mixed,
+    // so the hold starts over, live and in replays alike. In a unit that isn't decibels (V, Vpp, W, RAW), it stands
+    // aside: its rules, heights in decibels, don't apply.
     let covered = ScreenState.of(screen)
+    let unitSeen = covered == .graph || covered == .menu ? LevelUnit.print(on: screen) : nil
+    let (event, aside) = lock.locked { () -> (String?, Bool) in
+      var event: String?
+      if let unitSeen {
+        if let held = unitPrint, held != unitSeen {
+          startOver()
+          event = "The level unit changed: starting over"
+        }
+        unitPrint = unitSeen
+      }
+      guard let unit = unitKnown, !unit.isDecibels else {
+        asideSaid = nil
+        return (event, false)
+      }
+      if asideSaid != unit.name {
+        asideSaid = unit.name
+        startOver()
+        event = "Levels are in \(unit.name): the peaks stand aside, as their rules work in decibels"
+      }
+      return (event, true)
+    }
+    if let event {
+      note(event)
+      onChange?(nil, nil)
+    }
+    guard !aside else { return }
     guard !covered.isKeypad else { return }
     let held = covered == .menu ? lock.locked { current?.graph } : nil
     guard let graph = held ?? Graph.find(on: screen) else { return }
@@ -497,7 +541,8 @@ public final class PeakHold: @unchecked Sendable {
         peaks: [], since: apartSince ?? heldSince ?? time, window: holdWindow,
         quietSpot: Self.quietSpot(
           screen, graph: graph, size: Self.readoutSize(peaks: count),
-          staying: current?.graph == graph ? current?.quietSpot : nil))
+          staying: current?.graph == graph ? current?.quietSpot : nil),
+        unit: unitKnown?.name)
       state.peaks = number(Self.peaks(in: state, count: count, rule: labelRule), width: graph.right - graph.left)
       current = state
       return state

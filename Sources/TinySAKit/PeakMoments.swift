@@ -100,6 +100,10 @@ extension PeakHold.State {
     out.double(window ?? 0)
     out.int(quietSpot.x)
     out.int(quietSpot.y)
+    // The level unit, when known: its name's bytes (none for dBm or not known).
+    let unitBytes = Array((unit ?? "").utf8)
+    out.count(unitBytes.count)
+    unitBytes.forEach { out.byte($0) }
     return Data(out.bytes)
   }
 
@@ -156,12 +160,19 @@ extension PeakHold.State {
           level: levelled == 1 ? level : nil, time: time))
     }
     guard let since = bytes.double(), let windowed = bytes.byte(), let window = bytes.double(), let x = bytes.int(),
-      let y = bytes.int(), bytes.atEnd
+      let y = bytes.int(), let unitCount = bytes.count()
     else { return nil }
+    var unitBytes: [UInt8] = []
+    for _ in 0..<unitCount {
+      guard let byte = bytes.byte() else { return nil }
+      unitBytes.append(byte)
+    }
+    guard bytes.atEnd else { return nil }
     self.init(
       graph: Graph(left: left, right: right, top: top, bottom: bottom, gridRows: gridRows), rows: rows, times: times,
       scale: scale, peaks: peaks, since: Date(timeIntervalSinceReferenceDate: since),
-      window: windowed == 1 ? window : nil, quietSpot: (x, y))
+      window: windowed == 1 ? window : nil, quietSpot: (x, y),
+      unit: unitBytes.isEmpty ? nil : String(decoding: unitBytes, as: UTF8.self))
   }
 
   /// Bytes it takes in memory, about: its line's rows and times, and its peaks.

@@ -452,6 +452,8 @@ public struct ControlReply: Codable, Equatable, Sendable {
   /// none is held.
   public var referenceHeld: Double?
   public var referenceAutoAt: Double?
+  /// The tinySA's level unit for the levels in `peaks` and `levels` ("dBµV"), when it's known and isn't dBm.
+  public var unit: String?
   /// Recordings stopped and open in the editor, not saved yet: quitting the app saves them as the editor shows them.
   public var editing: Int?
   /// The tinySAs on USB, a program that feeds pictures, and one that borrowed the analyzer.

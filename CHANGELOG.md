@@ -79,8 +79,15 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   Trace 2 with any other choice. Trace 4 is left as it is. While the markers are on, `data 1` reads their Max Hold. A
   hold on Trace 3 from an earlier version moves to Trace 2 when tinySA Screen finds the tinySA
   ([Peak hold](docs/GUIDE.md#peak-hold)).
+- With the tinySA's levels in another unit (LEVEL › UNIT), the peaks, the List, its CSV file, `peaks` and MCP say it
+  ("−58 dBµV") instead of dBm, and the peaks start over as the unit changes. The Ref level hold no longer sets the
+  reference level by hand from levels in another unit taken for dBm (+120 and +130 in dBµV), and puts AUTO back on
+  as the unit changes. In V, Vpp, W or RAW the peaks and the hold stand aside
+  ([The tinySA's setup](docs/GUIDE.md#the-tinysas-setup)).
 
 ### For programs and scripts
+
+- Replies with levels (`peaks`, `trace --levels`) say the tinySA's level unit (`unit`, "dBµV") when it isn't dBm.
 
 - While the window's Peaks shows tinySA Markers, `data 1` reads Trace 2 with each level kept the Peak hold time after
   the live trace last reached it. tinySA Screen doesn't lower its levels while a program's session is open, so a

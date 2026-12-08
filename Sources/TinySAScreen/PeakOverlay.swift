@@ -106,7 +106,8 @@ final class PeakOverlay {
       let padding = 2 * scale
       let texts = state.peaks.map {
         text(
-          $0.label(hours24: hours24).joined(separator: "\n"), font: font, color: .white, contentsScale: contentsScale,
+          $0.label(hours24: hours24, unit: state.unit).joined(separator: "\n"), font: font, color: .white,
+          contentsScale: contentsScale,
           centred: true)
       }
       let sizes = texts.map { text in

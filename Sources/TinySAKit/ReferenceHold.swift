@@ -157,6 +157,8 @@ public final class ReferenceHold: @unchecked Sendable {
     private var waitingForRecording = false
     /// No raise for the markers before then: a hold that didn't show, or AUTO turned back on another way.
     private var markersWaitUntil: Date?
+    /// The tinySA's level unit, for what's said (a decibel unit: the hold acts in no other).
+    public var unitName = LevelUnit.dBm.name
     /// The level held was raised for the markers' readouts alone (no signal near the top since): it comes down as soon
     /// as they need less, a division or more, for `markersSettle` (to the level they need, or AUTO back on at the level
     /// AUTO had, `autoLevel`, or with no marker needing room), not after the hold time.
@@ -220,7 +222,7 @@ public final class ReferenceHold: @unchecked Sendable {
         if !shows, case .hold(let level) = action, held != nil {
           endHold(look, span)
           markersWaitUntil = time.addingTimeInterval(Self.markersWait)
-          return Outcome(note: "\(ReferenceHold.text(level)) dBm didn't show on the tinySA: hold given up")
+          return Outcome(note: "\(ReferenceHold.text(level)) \(unitName) didn't show on the tinySA: hold given up")
         }
       }
       if let level = held {
@@ -230,11 +232,11 @@ public final class ReferenceHold: @unchecked Sendable {
           let why = look.auto ? "AUTO is back on" : "Another level was set by hand"
           endHold(look, span)
           if look.auto { markersWaitUntil = time.addingTimeInterval(Self.markersWait) }
-          return Outcome(note: "\(why): \(ReferenceHold.text(level)) dBm no longer held")
+          return Outcome(note: "\(why): \(ReferenceHold.text(level)) \(unitName) no longer held")
         }
         if taken {
           endHold(look, span)
-          return Outcome(note: "A program set the reference level itself: \(ReferenceHold.text(level)) dBm left to it")
+          return Outcome(note: "A program set the reference level itself: \(ReferenceHold.text(level)) \(unitName) left to it")
         }
         guard mayAct else { return Outcome() }  // nothing sent until commands can go again
         // Another span (a band chosen): the level held was for the last one's signals, so AUTO picks one for this.
@@ -248,11 +250,11 @@ public final class ReferenceHold: @unchecked Sendable {
           let raised = (look.top + look.division).rounded(toPlaces: 2)
           raise = (
             raised,
-            "A signal at \(ReferenceHold.text(highest)) dBm near the top: raised to \(ReferenceHold.text(raised)) dBm and held"
+            "A signal at \(ReferenceHold.text(highest)) \(unitName) near the top: raised to \(ReferenceHold.text(raised)) \(unitName) and held"
           )
         }
         if markersMayRaise, let markers, let cleared = markers.cleared(look), cleared > raise?.level ?? look.top {
-          raise = (cleared, markers.raised(to: cleared))
+          raise = (cleared, markers.raised(to: cleared, unitName: unitName))
         }
         if let raise {
           // A signal near the top: AUTO's own rise, held its hold time from now.
@@ -292,12 +294,12 @@ public final class ReferenceHold: @unchecked Sendable {
         markersWaitUntil.map({ time >= $0 }) ?? true
       {
         level = cleared
-        note = markers.raised(to: cleared)
+        note = markers.raised(to: cleared, unitName: unitName)
         heldForMarkers = true
         autoLevel = look.top
       } else if sameSpan, let before, look.top >= before + Self.tolerance {
         level = look.top
-        note = "AUTO raised the reference level from \(ReferenceHold.text(before)) to \(ReferenceHold.text(level)) dBm: held there"
+        note = "AUTO raised the reference level from \(ReferenceHold.text(before)) to \(ReferenceHold.text(level)) \(unitName): held there"
         heldForMarkers = false
         autoLevel = nil
       } else {
@@ -338,9 +340,9 @@ public final class ReferenceHold: @unchecked Sendable {
         return (look.top - (spare / look.division + 1e-6).rounded(.down) * look.division).rounded(toPlaces: 2)
       }
 
-      func raised(to level: Double) -> String {
+      func raised(to level: Double, unitName: String) -> String {
         "The tinySA's \(count) markers' readouts take \(rows) \(rows == 1 ? "row" : "rows") (\(ReferenceHold.text(room)) dB): "
-          + "a marker at \(ReferenceHold.text(highest)) dBm reached them, raised to \(ReferenceHold.text(level)) dBm and held"
+          + "a marker at \(ReferenceHold.text(highest)) \(unitName) reached them, raised to \(ReferenceHold.text(level)) \(unitName) and held"
       }
     }
 
@@ -382,7 +384,36 @@ public final class ReferenceHold: @unchecked Sendable {
       pendingAt = time
       return Outcome(
         action: .hold(lowered),
-        note: "\(why): lowered to \(ReferenceHold.text(lowered)) dBm (\(ReferenceHold.text(level)) dBm was held)")
+        note: "\(why): lowered to \(ReferenceHold.text(lowered)) \(unitName) (\(ReferenceHold.text(level)) \(unitName) was held)")
+    }
+
+    /// The tinySA's level unit changed (LEVEL › UNIT): the levels before aren't this unit's. A level the hold set by hand
+    /// goes back to AUTO; AUTO's own levels are looked at afresh.
+    public mutating func unitChanged(at time: Date) -> Outcome {
+      autoTop = nil
+      lastSpan = nil
+      guard held != nil, let span = heldSpan else {
+        held = nil
+        strongAt = nil
+        heldSpan = nil
+        heldForMarkers = false
+        autoLevel = nil
+        lessSince = nil
+        return Outcome()
+      }
+      let level = held
+      held = nil
+      strongAt = nil
+      heldSpan = nil
+      waitingForRecording = false
+      heldForMarkers = false
+      autoLevel = nil
+      lessSince = nil
+      lastSpan = span
+      pending = .auto
+      pendingAt = time
+      return Outcome(
+        action: .auto, note: "The level unit changed: AUTO back on (\(level.map(ReferenceHold.text) ?? "?") was held)")
     }
 
     /// The held trace started over (Clear Peaks): a level held for the markers' readouts goes back to AUTO at once, as
@@ -402,7 +433,7 @@ public final class ReferenceHold: @unchecked Sendable {
       pending = .auto
       pendingAt = time
       return Outcome(
-        action: .auto, note: "The markers' held trace started over: AUTO back on (\(level.map(ReferenceHold.text) ?? "?") dBm was held)")
+        action: .auto, note: "The markers' held trace started over: AUTO back on (\(level.map(ReferenceHold.text) ?? "?") \(unitName) was held)")
     }
 
     /// The hold ended without a command: the level stays as the screen shows it.
@@ -425,7 +456,7 @@ public final class ReferenceHold: @unchecked Sendable {
       autoTop = nil
       pending = .auto
       pendingAt = time
-      return Outcome(action: .auto, note: "\(why): AUTO back on (\(level.map(ReferenceHold.text) ?? "?") dBm was held)")
+      return Outcome(action: .auto, note: "\(why): AUTO back on (\(level.map(ReferenceHold.text) ?? "?") \(unitName) was held)")
     }
 
     /// Let go of without a command (the analyzer gone, or AUTO sent as the app let go of it).
@@ -498,12 +529,18 @@ public final class ReferenceHold: @unchecked Sendable {
   /// by hand, and AUTO goes back on as usual.
   public func resume(_ level: Double) {
     lock.locked { rules.resume(level, at: Date()) }
-    Self.log.notice("Holding \(ReferenceHold.text(level), privacy: .public) dBm from before, if the tinySA still shows it")
+    let unitName = lock.locked { rules.unitName }
+    Self.log.notice(
+      "Holding \(ReferenceHold.text(level), privacy: .public) \(unitName, privacy: .public) from before, if the tinySA still shows it")
   }
 
   /// A frame: what it shows of the graph is judged, and a command sent when one is due. Frames with something over the
   /// graph, or labels not read yet, are passed over.
   public func seen(_ screen: Snapshot, at time: Date) {
+    // Only in a known decibel unit: the levels read off the labels are in it, and a level set by hand from numbers in
+    // another (or none known) would be wrong.
+    guard let unit = unit(), unit.isDecibels else { return }
+    lock.locked { rules.unitName = unit.name }
     // The copy of the screen may still be stale (`Snapshot.levelsMayBeStale`): its labels over a trace at other levels.
     guard !screen.levelsMayBeStale, ScreenState.of(screen) == .graph, let graph = Graph.find(on: screen),
       graph.gridRows.count > 1,
@@ -627,6 +664,25 @@ public final class ReferenceHold: @unchecked Sendable {
       start: scale.start, stop: scale.stop, divisionRows: Double(graph.gridRows[1] - graph.gridRows[0]))
   }
 
+  /// The tinySA's level unit as the app knows it (`UnitWatch`), asked at each picture: the hold acts only in a decibel
+  /// unit. dBm unless told.
+  public var unit: @Sendable () -> LevelUnit? = { .dBm }
+
+  /// The tinySA's level unit changed (`UnitWatch`; nil while the new one isn't known): a level the hold set by hand goes
+  /// back to AUTO, as its numbers were the old unit's.
+  public func unitChanged(to unit: LevelUnit?) {
+    let (outcome, changed) = lock.locked { () -> (Outcome, Bool) in
+      let before = rules.held
+      let outcome = rules.unitChanged(at: Date())
+      rules.unitName = unit?.name ?? LevelUnit.dBm.name
+      return (outcome, rules.held != before)
+    }
+    if let note = outcome.note { Self.log.notice("\(note, privacy: .public)") }
+    if changed { onChange?(nil) }
+    guard let action = outcome.action, let send else { return }
+    send([action.command]) { _ in }
+  }
+
   /// The markers' held trace started over (Clear Peaks): a level held for their readouts goes back to AUTO at once.
   public func markersStartedOver() {
     let (outcome, changed) = lock.locked { () -> (Outcome, Bool) in
@@ -648,11 +704,11 @@ public final class ReferenceHold: @unchecked Sendable {
     guard let held = lock.locked({ rules.held }) else { return }
     guard send(Action.auto.command) else {
       Self.log.notice(
-        "Letting go of the tinySA: AUTO couldn't be put back on, \(ReferenceHold.text(held), privacy: .public) dBm still held")
+        "Letting go of the tinySA: AUTO couldn't be put back on, \(ReferenceHold.text(held), privacy: .public) still held")
       return
     }
     lock.locked { rules.forget() }
-    Self.log.notice("Letting go of the tinySA: AUTO back on (\(ReferenceHold.text(held), privacy: .public) dBm was held)")
+    Self.log.notice("Letting go of the tinySA: AUTO back on (\(ReferenceHold.text(held), privacy: .public) was held)")
     onChange?(nil)
   }
 

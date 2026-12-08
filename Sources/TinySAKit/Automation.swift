@@ -165,9 +165,30 @@ public final class Automation: @unchecked Sendable {
     handle(request, cancelled: cancelled, send: { _ in true }, stopped: stopped, connection: nil)
   }
 
+  /// The tinySA's level unit as the app knows it (`UnitWatch`): replies with levels say it when it isn't dBm. Nil
+  /// (dBm assumed) for the command line alone.
+  public var levelUnit: @Sendable () -> LevelUnit? = { nil }
+
+  /// A reply or a followed line with levels, its unit said (`ControlReply.unit`) when it's known and isn't dBm.
+  func withUnit(_ reply: ControlReply) -> ControlReply {
+    guard reply.peaks != nil || reply.levels != nil, let unit = levelUnit(), unit != .dBm else { return reply }
+    var said = reply
+    said.unit = unit.name
+    return said
+  }
+
   private func handle(
     _ request: ControlRequest, cancelled: () -> Bool, send line: @escaping (ControlReply) -> Bool,
     stopped: () -> Bool = { false }, connection: ControlConnection?
+  ) -> ControlReply {
+    let line = { [weak self] (reply: ControlReply) -> Bool in line(self?.withUnit(reply) ?? reply) }
+    return withUnit(
+      carry(request, cancelled: cancelled, send: line, stopped: stopped, connection: connection))
+  }
+
+  private func carry(
+    _ request: ControlRequest, cancelled: () -> Bool, send line: @escaping (ControlReply) -> Bool,
+    stopped: () -> Bool, connection: ControlConnection?
   ) -> ControlReply {
     // A request asked wrongly fails before anything is done, naming the field (`ControlRequest.problem`).
     if let problem = request.validate() { return problem }
@@ -448,6 +469,7 @@ public final class Automation: @unchecked Sendable {
     if !session.levelsReadEverySweep { learnScale() }
     let settings = peakSettings(for: request)
     let hold = PeakHold()
+    hold.unit = levelUnit()  // its levels' text in the tinySA's unit, and aside in one that isn't decibels
     hold.window = request.peakHold.map { $0 > 0 ? $0 : nil } ?? settings.window  // the window's period, so peaks leave
     hold.peakCount = request.count.map { min(max($0, 1), PeakHold.mostPeaks) } ?? settings.count
     hold.rule = settings.rule
@@ -2075,6 +2097,7 @@ public final class Automation: @unchecked Sendable {
       stillReading = true  // its labels unread then: the window reads them as they come
     } else {
       let hold = PeakHold()
+      hold.unit = levelUnit()  // its levels' text in the tinySA's unit, and aside in one that isn't decibels
       hold.window = window
       hold.peakCount = settings.count
       hold.rule = settings.rule
@@ -2216,6 +2239,7 @@ public final class Automation: @unchecked Sendable {
     }
     if holdsPeaks {
       let hold = PeakHold()
+      hold.unit = levelUnit()  // its levels' text in the tinySA's unit, and aside in one that isn't decibels
       hold.window = Self.holdWindow(request)
       hold.peakCount = recording.settings.count
       hold.rule = recording.settings.rule
@@ -2548,6 +2572,7 @@ public final class Automation: @unchecked Sendable {
       shot.rule = peakSettings().rule
     } else {
       let hold = PeakHold()
+      hold.unit = levelUnit()  // its levels' text in the tinySA's unit, and aside in one that isn't decibels
       hold.window = settings.window
       hold.peakCount = settings.count
       hold.rule = settings.rule
@@ -2712,6 +2737,7 @@ public final class Automation: @unchecked Sendable {
     // sweep's levels now: those give the peaks, and asking the analyzer meanwhile would take sweeps from its reads.
     if !session.levelsReadEverySweep { learnScale() }
     let hold = PeakHold()
+    hold.unit = levelUnit()  // its levels' text in the tinySA's unit, and aside in one that isn't decibels
     hold.peakCount = min(max(request.count ?? 5, 1), PeakHold.mostPeaks)
     hold.rule = peakSettings(for: request).rule
     // The screen as it is now first (a slow sweep may not finish within the seconds asked), then every frame; and the

@@ -1221,12 +1221,13 @@ enum CommandLineTool {
             s.start + Int64(Double(s.stop - s.start) * Double(top) / Double(max(levels.count - 1, 1)))
           }
           let at = line.t1.map { clock.string(from: Date(timeIntervalSince1970: $0)) } ?? ""
-          var words = "\(line.n ?? 0)  \(at)  highest \(String(format: "%.1f", levels[top])) dBm"
+          let unit = line.unit ?? LevelUnit.dBm.name
+          var words = "\(line.n ?? 0)  \(at)  highest \(String(format: "%.1f", levels[top])) \(unit)"
           if let hertz { words += String(format: " at %.3f MHz", Double(hertz) / 1e6) }
           if let peaks = line.peaks, !peaks.isEmpty {
             words +=
               "   peaks: "
-              + peaks.map { String(format: "%.3f MHz %.1f dBm", Double($0.frequency) / 1e6, $0.level) }
+              + peaks.map { String(format: "%.3f MHz %.1f ", Double($0.frequency) / 1e6, $0.level) + unit }
               .joined(separator: ", ")
           }
           if let missed = line.missed, missed > 0 { words += "   (\(missed) missed so far)" }
@@ -1283,7 +1284,8 @@ enum CommandLineTool {
     clock.dateFormat = "HH:mm:ss"
     let when = line.t.map { clock.string(from: Date(timeIntervalSince1970: $0)) } ?? clock.string(from: Date())
     func peak(_ peak: PeakReading) -> String {
-      String(format: "%d  %.3f MHz  %.1f dBm", peak.number ?? 0, Double(peak.frequency) / 1e6, peak.level)
+      String(format: "%d  %.3f MHz  %.1f ", peak.number ?? 0, Double(peak.frequency) / 1e6, peak.level)
+        + (line.unit ?? LevelUnit.dBm.name)
     }
     switch line.event {
     case "peaks.changed":
@@ -1437,7 +1439,7 @@ enum CommandLineTool {
           format: "%.\(max(0, min(6, Int((-log10(max(resolution, 1) / 1e6)).rounded(.up)))))f MHz",
           Double(peak.frequency) / 1e6)
         let level = decibels < 0.25 ? String(format: "%.1f", peak.level) : String(format: "%.0f", peak.level)
-        lines.append("\(n + 1)  \(frequency)  \(level) dBm")
+        lines.append("\(n + 1)  \(frequency)  \(level) \(reply.unit ?? LevelUnit.dBm.name)")
       }
       if reply.peaks == nil {  // unknown, not none: the screen's labels aren't read
         lines.append(
@@ -1520,8 +1522,8 @@ enum CommandLineTool {
         for peak in peaks {
           let when = { (t: Double?) in t.map { clock.string(from: Date(timeIntervalSince1970: $0)) } ?? "?" }
           lines.append(
-            String(format: "%d  %.3f MHz  %.1f dBm", peak.number ?? 0, Double(peak.frequency) / 1e6, peak.level)
-              + " at \(when(peak.at)), held \(when(peak.first))–\(when(peak.last))"
+            String(format: "%d  %.3f MHz  %.1f ", peak.number ?? 0, Double(peak.frequency) / 1e6, peak.level)
+              + (reply.unit ?? LevelUnit.dBm.name) + " at \(when(peak.at)), held \(when(peak.first))–\(when(peak.last))"
               + (peak.held == true ? ", still held at the end" : ""))
         }
       }

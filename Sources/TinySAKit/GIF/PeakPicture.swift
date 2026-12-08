@@ -67,7 +67,7 @@ extension PeakHold.State {
       guard let frequency = peak.frequency, let level = peak.level else { return nil }
       let when = peak.time.map { PeakHold.clock($0, locale: locale, timeZone: timeZone, hours24: hours24) + "  " } ?? ""
       return "\(peak.number)  " + when + PeakHold.frequency(frequency, resolution: perColumn) + "  "
-        + PeakHold.level(level, resolution: abs(scale.perRow))
+        + PeakHold.level(level, resolution: abs(scale.perRow), unit: unit)
     }
   }
 }
@@ -75,14 +75,16 @@ extension PeakHold.State {
 extension PeakHold.Peak {
   /// Written beside the peak when the peaks aren't listed in a box: when its level came in (without AM or PM, for
   /// room), its frequency to the nearest megahertz and its level to the decibel, a line each: "11:09:21", "911 MHz",
-  /// "−58 dBm". Before the screen's labels are read, when only.
-  public func label(locale: Locale = .current, timeZone: TimeZone = .current, hours24: Bool = false) -> [String] {
+  /// "−58 dBm", in the tinySA's level unit when it's known (`unit`). Before the screen's labels are read, when only.
+  public func label(
+    locale: Locale = .current, timeZone: TimeZone = .current, hours24: Bool = false, unit: String? = nil
+  ) -> [String] {
     var lines = time.map {
       [PeakHold.clock($0, locale: locale, timeZone: timeZone, dayPeriod: false, hours24: hours24)]
     } ?? []
     if let frequency, let level {
       lines.append("\(Int((Double(frequency) / 1e6).rounded())) MHz")
-      lines.append(PeakHold.level(level, resolution: 1))
+      lines.append(PeakHold.level(level, resolution: 1, unit: unit))
     }
     return lines.isEmpty ? ["\(number)"] : lines
   }
@@ -95,9 +97,15 @@ extension PeakHold {
     return String(format: "%.\(decimals)f MHz", Double(hertz) / 1e6)
   }
 
-  /// A level to the decibel, or the tenth where a row of the graph resolves that finely.
-  public static func level(_ dBm: Double, resolution: Double) -> String {
-    let text = resolution < 0.25 ? String(format: "%.1f dBm", dBm) : String(format: "%.0f dBm", dBm)
+  /// A level to the decibel, or the tenth where a row of the graph resolves that finely, in `unit` (dBm when it isn't
+  /// known).
+  public static func level(_ value: Double, resolution: Double, unit: String? = nil) -> String {
+    levelNumber(value, resolution: resolution) + " " + (unit ?? LevelUnit.dBm.name)
+  }
+
+  /// The same without its unit: "−45", "−45.5".
+  public static func levelNumber(_ value: Double, resolution: Double) -> String {
+    let text = resolution < 0.25 ? String(format: "%.1f", value) : String(format: "%.0f", value)
     return text.replacingOccurrences(of: "-", with: "−")
   }
 
@@ -291,7 +299,9 @@ struct PeakPicture {
     _ state: PeakHold.State, memory: LabelMemory? = nil
   ) -> (lines: [[String]], tops: [CGPoint], places: [PeakLabels.Place], padding: Int) {
     let padding = 2 * scale
-    let labels = state.peaks.map { $0.label(locale: locale, timeZone: timeZone, hours24: look.hours24) }
+    let labels = state.peaks.map {
+      $0.label(locale: locale, timeZone: timeZone, hours24: look.hours24, unit: state.unit)
+    }
     let sizes = labels.map { lines in
       CGSize(
         width: (lines.map(measure).max() ?? 0) + 2 * padding, height: lines.count * lineHeight + 2 * padding)

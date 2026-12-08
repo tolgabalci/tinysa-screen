@@ -441,6 +441,12 @@ program. Settings › **Recommended Setup** chooses what it sets:
 | Ref Level | Auto (set by hand, it can leave the trace above or below the graph) | LEVEL › REF LEVEL › AUTO |
 | Attenuation | Manual, 0 dB if it was on AUTO. On AUTO a strong signal lifts the noise and the whole trace until it goes | LEVEL › ATTENUATE › MANUAL |
 
+In another level unit (LEVEL › UNIT), tinySA Screen follows the tinySA. In dBmV, dBµV or dBV the peaks, the List, its
+CSV file, `peaks` and MCP say the unit ("−58 dBµV"), and the Ref level hold works as in dBm. The peaks start over as
+the unit changes, so no two units are mixed, and a reference level the hold set by hand goes back to AUTO. In V, Vpp,
+W or RAW, whose levels aren't decibels, the peaks and the Ref level hold stand aside, and tinySA Markers leave the
+markers to follow the peaks themselves.
+
 **Ref level hold**, under Ref Level: Auto, keeps the graph from moving up and down with every strong signal. On AUTO
 the tinySA raises the reference level a division as soon as a signal comes near the top of the graph, and lowers it
 again as soon as the signal is gone, so bursts (a reader's inventory, a key fob) move the whole graph, and the

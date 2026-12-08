@@ -33,6 +33,9 @@ public struct PeakLog: Sendable {
   public private(set) var entries: [Entry] = []
   /// The hold's period, as its box says it: "Peak hold, last 1:00".
   public private(set) var title = ""
+  /// The tinySA's level unit, as the hold has it (`PeakHold.State.unit`): the levels' column says it. dBm when not
+  /// known. A list's rows are all in one unit: the hold starts over on another.
+  public private(set) var unit = LevelUnit.dBm.name
 
   public init() {}
 
@@ -58,6 +61,7 @@ public struct PeakLog: Sendable {
       return entries != before || title != beforeTitle
     }
     title = state.title
+    unit = state.unit ?? LevelUnit.dBm.name
     // Labels being read (other levels, another span): the rows wait for them, held as they were.
     guard let scale = state.scale else { return title != beforeTitle }
     let perColumn = Double(scale.stop - scale.start) / GraphScale.columns(state.graph)  // as the firmware spreads it
@@ -67,7 +71,7 @@ public struct PeakLog: Sendable {
     for peak in inOrder {
       guard let frequency = peak.frequency, let level = peak.level, let time = peak.time else { continue }
       let megahertz = PeakHold.frequency(frequency, resolution: perColumn).replacingOccurrences(of: " MHz", with: "")
-      let dBm = PeakHold.level(level, resolution: abs(scale.perRow)).replacingOccurrences(of: " dBm", with: "")
+      let dBm = PeakHold.levelNumber(level, resolution: abs(scale.perRow))
       let same = entries.indices.last {
         entries[$0].held && !seen.contains($0) && entries[$0].number == peak.number
           && abs(entries[$0].column - peak.column) <= near
@@ -93,14 +97,14 @@ public struct PeakLog: Sendable {
   }
 
   /// The list as a CSV file for a spreadsheet: a row a peak, in `order` as the list shows it, its number, the date and
-  /// time its level came in, to the second ("2026-11-28 12:05:31 AM"), its frequency in megahertz and its level in
-  /// dBm, as the list shows them (with a plain minus).
+  /// time its level came in, to the second ("2026-11-28 12:05:31 AM"), its frequency in megahertz and its level in the
+  /// tinySA's unit (dBm when not known), as the list shows them (with a plain minus).
   public func csv(order: Order = .time, timeZone: TimeZone = .current) -> String {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.timeZone = timeZone
     formatter.dateFormat = "yyyy-MM-dd hh:mm:ss a"
-    var lines = ["Peak,Time,Frequency (MHz),Level (dBm)"]
+    var lines = ["Peak,Time,Frequency (MHz),Level (\(unit))"]
     for entry in entries(in: order) {
       let level = entry.dBm.replacingOccurrences(of: "\u{2212}", with: "-")
       lines.append("\(entry.number),\(formatter.string(from: entry.time)),\(entry.megahertz),\(level)")

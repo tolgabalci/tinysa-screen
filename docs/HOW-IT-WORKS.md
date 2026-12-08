@@ -452,6 +452,15 @@ Some items take more than a command:
   the same to the pixel through four sweeps over 2 s or more, while the waterfall or the other traces go on changing.
 - **The signal generator**: leaving it (`mode input`) sets the analyzer's own defaults, so the setup is read again
   after it.
+- **The level unit** (`LevelUnit`, `UnitWatch`). The tinySA's levels are in its unit (LEVEL › UNIT: dBm, dBmV, dBµV,
+  dBV, Vrms, Vpp, W or RAW): the labels, `data` (plot.c `value`) and the markers' readouts. Each picture's print of the
+  unit's text under the reference level (rows 15 to 23 of the panel, lit or not, whatever its colour) shows a change at
+  once; the unit's name is the one seen with that print before, or the tinySA's own list (`trace`, asked between
+  drawings, again every 5 s until it answers). The peak hold starts over on another print, live and in replays, and
+  stands aside in a unit that isn't decibels; its state says the unit for the labels, the box, the List, its CSV and
+  `peaks` (`ControlReply.unit`). The Ref level hold acts only in a known decibel unit, its margins in decibels, and
+  puts AUTO back on as the unit changes if it had set the level. tinySA Markers write Trace 2 in dBm (dBmV 46.99 dB
+  over it, dBµV 106.99, dBV −13.01) and write nothing in the others.
 - **Ref level hold** (`ReferenceHold`, over USB). On AUTO the tinySA raises the reference level a division as a signal
   comes near the graph's top, and lowers it as soon as the signal is gone. When AUTO raises it, the app sets that level
   by hand (`trace reflevel <dBm>`) and does AUTO's job meanwhile: a division up for a signal near the top, and

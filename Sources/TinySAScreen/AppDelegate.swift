@@ -103,6 +103,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private let peakList = PeakList()
   /// Keeps the reference level up for a strong signal, for a while (Settings › Recommended Setup › Ref level hold).
   private let referenceHold = ReferenceHold()
+  /// The tinySA's level unit as the pictures and its own list show it (`UnitWatch`): the reference level hold acts only
+  /// in a decibel unit, and the peaks start over in another unit and say it.
+  private let unitWatch = UnitWatch()
   /// tinySA Markers holding their peaks on Trace 2: placed by the app, Trace 2's levels let go point by point.
   private lazy var heldMarkers = HeldMarkers(session: session)
   private lazy var listView: NSHostingView<PeakListView> = {
@@ -353,6 +356,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         self.bands.chooseSpan(nil)  // its Set locked while a program holds
       }
     }
+    // The level unit, first of all each picture: a change reaches the reference level hold and the peaks before they
+    // read the picture's levels. Its name from the tinySA's own list (`trace`), asked between drawings.
+    let units = unitWatch
+    let reference = referenceHold
+    let windowPeaks = peakHold
+    let markers = heldMarkers
+    units.wantsListing = { [session] in
+      session.between(["trace"]) { result in
+        guard case .success(let replies) = result, let reply = replies.first else { return }
+        units.listed(AnalyzerSetup.unit(from: reply).flatMap(LevelUnit.init(listed:)))
+      }
+    }
+    units.onChange = { unit in
+      windowPeaks.unit = unit
+      markers.unitIs(unit)
+      reference.unitChanged(to: unit)
+      Self.log.notice("The tinySA's level unit: \(unit?.name ?? "not known yet", privacy: .public)")
+    }
+    reference.unit = { units.unit }
+    _ = session.onFrame { snapshot, time in units.seen(snapshot, at: time) }
     // What covers the analyzer's graph in each picture (its keypad, a menu), for the peak hold not to be drawn over it.
     let keeper: SetupKeeper = setupKeeper  // made above
     _ = session.onFrame { [weak self] snapshot, time in
@@ -1029,6 +1052,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       keeper.referenceHeld(true)
     }
     _ = session.onFrame { snapshot, time in hold.seen(snapshot, at: time) }
+    let unitKnown = unitWatch
+    automation?.levelUnit = { unitKnown.unit }
     automation?.referenceHold = {
       hold.held.map { (level: $0, autoAt: hold.autoAt(holdFor: Preferences.refLevelHoldSeconds)) }
     }

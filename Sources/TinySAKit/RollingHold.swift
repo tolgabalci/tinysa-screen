@@ -35,16 +35,8 @@ public struct RollingHold: Equatable, Sendable {
   /// The decibels the analyzer's level unit stands over dBm (`data` prints its levels in the unit, `trace N value`
   /// takes dBm: firmware v1.4-345, plot.c `value`, main.c `cmd_trace`), from the unit as `trace` lists it; nil for a
   /// unit that isn't decibels over a fixed level (V, Vpp, W, RAW), whose levels can't be written.
-  public static func offset(unit: String) -> Double? {
-    let fifty = 20 * log10(50.0.squareRoot())
-    switch unit {
-    case "dBm": return 0
-    case "dBmV": return 30 + fifty
-    case "dBµV", "dBuV": return 90 + fifty
-    case "dBV": return -30 + fifty
-    default: return nil
-    }
-  }
+  public static func offset(unit: String) -> Double? { LevelUnit(listed: unit)?.offset }
+
 
   /// Whether the held trace follows the live trace as Max Hold does, as the latest probe showed: one of a batch's
   /// points written under anything measured instead of its level, and read after a later drawing. A held trace that

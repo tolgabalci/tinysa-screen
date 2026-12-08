@@ -120,6 +120,10 @@ final class HeldMarkers: @unchecked Sendable {
     return body()
   }
 
+  /// The tinySA's level unit as the app knows it (`UnitWatch`): the background hold's levels start over and stand
+  /// aside as the window's do.
+  func unitIs(_ unit: LevelUnit?) { hold.unit = unit }
+
   /// Whether it runs: the markers chosen, holding their peaks on Trace 2, over USB.
   var isRunning: Bool { locked { running } }
 
