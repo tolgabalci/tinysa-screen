@@ -45,7 +45,11 @@ public struct DragPickup: Equatable, Sendable {
 
   /// The markers seen on `screen` (their symbols: `Graph.markerSymbols`), those `listed` by the tinySA too, each at its
   /// point (`index`), over `points` sweep points; the trigger line where it's drawn. Nil without a graph to find.
-  public init?(screen: Snapshot, listed: [Listed] = [], points: Int? = nil) {
+  ///
+  /// Outside MULTI BAND (`multiBand`, as the panel last read said it) there's one trigger line, and the firmware picks
+  /// it up by the press's row alone (`search_nearest_trigger`), so a row where it shows counts across the whole graph,
+  /// where a trace covers it too. In MULTI BAND each band's line counts only over its band, where it's drawn.
+  public init?(screen: Snapshot, listed: [Listed] = [], points: Int? = nil, multiBand: Bool = false) {
     guard let graph = Graph.find(on: screen) else { return nil }
     width = screen.width
     height = screen.height
@@ -71,7 +75,9 @@ public struct DragPickup: Equatable, Sendable {
       }
       return point
     }
-    triggerLines = Self.triggerLines(on: screen, graph: graph)
+    let lines = Self.triggerLines(on: screen, graph: graph)
+    let across = graph.left...max(graph.left, screen.width - 1)
+    triggerLines = multiBand ? lines : Set(lines.map(\.y)).sorted().map { TriggerLine(y: $0, columns: across) }
   }
 
   /// A marker the tinySA lists: its number and its point (`marker`'s "1 449 22 5.60e+01": number, point, Hz, level).

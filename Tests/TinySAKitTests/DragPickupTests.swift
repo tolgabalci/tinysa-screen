@@ -92,4 +92,26 @@ final class DragPickupTests: XCTestCase {
     XCTAssertNil(pickup.pickup(x: x, y: row + 11))
     XCTAssertNil(try XCTUnwrap(DragPickup(screen: try Fixture.screen("screen-915.png"))).triggerLines.first, "none")
   }
+
+  /// A trace drawn over the trigger line hides it there, but outside MULTI BAND the firmware picks the line up by the
+  /// press's row alone: a press over the hidden stretch drags it too. In MULTI BAND a band's line counts only where
+  /// it's drawn, over its band.
+  func testTheTriggerLineCountsWhereATraceCoversIt() throws {
+    var screen = try Fixture.screen("screen-915.png")
+    let blue = Snapshot.pixel(r: 0, g: 0, b: 255)
+    let yellow = Snapshot.pixel(r: 255, g: 255, b: 0)
+    let row = 150
+    let graph = try XCTUnwrap(Graph.find(on: screen))
+    for x in graph.left..<screen.width {
+      screen.pixels[row * screen.width + x] = (200..<300).contains(x - graph.left) ? yellow : blue
+    }
+    let covered = graph.left + 250
+    let pickup = try XCTUnwrap(DragPickup(screen: screen))
+    XCTAssertEqual(pickup.triggerLines.map(\.y), [row], "one line")
+    XCTAssertEqual(pickup.pickup(x: covered, y: row + 4), .trigger, "under the trace too")
+    let bands = try XCTUnwrap(DragPickup(screen: screen, multiBand: true))
+    XCTAssertEqual(bands.triggerLines.count, 2, "drawn in two stretches")
+    XCTAssertNil(bands.pickup(x: covered, y: row + 4), "MULTI BAND: where a band's line is drawn only")
+    XCTAssertEqual(bands.pickup(x: graph.left + 100, y: row + 4), .trigger)
+  }
 }

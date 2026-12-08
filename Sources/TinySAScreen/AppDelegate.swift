@@ -1426,7 +1426,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // nothing else holding it. Else its drag moves the window.
     let tinySAs = !activating || (traces.available && programLock == nil)
     guard replay == nil, liveCover == .graph, status.instrument != .nanoVNA, let image,
-      let screen = Snapshot(image), let pickup = DragPickup(screen: screen)
+      let screen = Snapshot(image),
+      let pickup = DragPickup(screen: screen, multiBand: setupKeeper.state.panel?.multiBand == true)
     else { return tinySAs ? .now : .waits }
     if let picked = pickup.pickup(x: x, y: y) {
       guard tinySAs else { return .waits }
