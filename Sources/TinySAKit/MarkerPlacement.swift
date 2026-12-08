@@ -310,10 +310,11 @@ extension RollingHold {
       } else {
         live.append(.level(scale.level(atRow: Double(top))))
       }
-      // At least as high as the neighbours' columns: its own top. Else the run's bottom, within the graph.
+      // At least as high as the neighbours' columns: its own top. Else the run's bottom, within the graph: on its last
+      // row inside, the graph's bottom level or lower, as for the live trace.
       let neighbours = [i - 1, i + 1].filter { $0 >= 0 && $0 < points }.compactMap { runs[columns[$0]]?.top }
       let row = neighbours.allSatisfy { top <= $0 } ? top : run.bottom
-      own.append(scale.level(atRow: Double(min(max(row, graph.top), graph.bottom))))
+      own.append(scale.level(atRow: Double(row >= graph.bottom - 1 ? graph.bottom : max(row, graph.top))))
     }
     return (live, own)
   }

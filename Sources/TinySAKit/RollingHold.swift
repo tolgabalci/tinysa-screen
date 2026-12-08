@@ -184,8 +184,10 @@ public struct RollingHold: Equatable, Sendable {
   /// before the first exact read, nor from a picture of another size), and each point's own level where it's known
   /// (`live(runs:…)`; the drawn level otherwise). Pictures further apart than one and a half sweeps' time left a sweep
   /// unseen (dropped, or the live screen off a moment): the time between counts as the live trace having come back to
-  /// every level.
-  public mutating func seen(_ live: [Live], own: [Double?]? = nil, at time: Date) {
+  /// every level. `bottom`: the graph's bottom level, where the tinySA draws every level under the graph. An own level
+  /// there is that level or lower, so it says nothing of a held level under it: not taken as the live trace going over
+  /// one (after a level written under the graph, or the reference level raised over held ones).
+  public mutating func seen(_ live: [Live], own: [Double?]? = nil, bottom: Double? = nil, at time: Date) {
     guard started, live.count == held.count, own.map({ $0.count == live.count }) ?? true else { return }
     if let last = lastPicture {
       let gap = time.timeIntervalSince(last)
@@ -200,13 +202,14 @@ public struct RollingHold: Equatable, Sendable {
     lastPicture = time
     var levels = [Double](repeating: -.infinity, count: held.count)
     var owns = [Double](repeating: -.infinity, count: held.count)
+    let under = { (level: Double) in bottom.map { level <= $0 + 0.001 } ?? false }
     for i in held.indices {
       let point = own?[i]
       switch live[i] {
       case .level(let level):
         levels[i] = level
         owns[i] = min(point ?? level, level)
-        sinceRead[i] = max(sinceRead[i], owns[i])
+        if !under(owns[i]) { sinceRead[i] = max(sinceRead[i], owns[i]) }
         held[i] = max(held[i], level)
       case .above(let top):
         held[i] = max(held[i], top)
@@ -227,7 +230,7 @@ public struct RollingHold: Equatable, Sendable {
         continue
       }
       switch live[point] {
-      case .level, .above: watched[point]?.highest = max(watch.highest, owns[point])
+      case .level, .above: if !under(owns[point]) { watched[point]?.highest = max(watch.highest, owns[point]) }
       case .below, .unknown: break
       }
     }

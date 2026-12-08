@@ -446,6 +446,10 @@ final class RollingHoldTests: XCTestCase {
     XCTAssertEqual(picture.own[100], scale.level(atRow: 200), "beside a higher neighbour: the run's bottom")
     XCTAssertEqual(picture.own[101], 0, "the top: its own row")
     XCTAssertEqual(picture.own[50], scale.level(atRow: 216))
+    runs[200] = (130, 239)  // the line from a burst down to a point under the graph, on its last row inside
+    runs[201] = (24, 130)
+    let under = RollingHold.live(runs: runs, graph: graph, scale: scale, points: 450)
+    XCTAssertEqual(under.own[200], scale.level(atRow: 240), "the graph's bottom level, or lower")
   }
 
   /// Measured on the bench (2026-12-08, +30 dBm at the top): noise under the graph is drawn on its last row inside
@@ -516,6 +520,36 @@ final class RollingHoldTests: XCTestCase {
     hold.seen(live(), at: at(37))
     hold.exact(Array(repeating: -90, count: 10), at: at(37.5))
     XCTAssertEqual(hold.following, .yes)
+  }
+
+  /// Measured on the bench (2026-12-08, +40 dBm at the top, -60 at the bottom): noise under the graph lowered to -62,
+  /// then a burst beside it. The point's column holds the line rising to the burst, down to the graph's last row, where
+  /// its own level is read: -60 or lower, nothing over the -62 written. Twice in ten minutes the held trace was taken
+  /// for one that doesn't follow.
+  func testAnOwnLevelOnTheGraphsBottomIsntOverALevelUnderIt() {
+    var hold = held(until: 36, bursts: [5: [2: -20, 3: -20]])
+    let due = hold.due(at: at(36.2))
+    XCTAssertEqual(due.map(\.level), [-92, -92])
+    hold.wrote(due, at: at(36.5))
+    // Bursts at points 1 and 4, points 2 and 3 on their flanks with their own rows on the graph's bottom (-90 here).
+    var own = [Double?](repeating: -90, count: 10)
+    own[1] = -30
+    own[4] = -30
+    var unaware = hold
+    for time in [36.6, 37.0, 37.4] {
+      hold.seen(live([1: -30, 2: -40, 3: -40, 4: -30]), own: own, bottom: -90, at: at(time))
+      unaware.seen(live([1: -30, 2: -40, 3: -40, 4: -30]), own: own, at: at(time))
+    }
+    var levels = Array(repeating: -90.0, count: 10)
+    levels[1] = -30
+    levels[4] = -30
+    levels[2] = -92
+    levels[3] = -92
+    hold.exact(levels, at: at(37.5))
+    XCTAssertEqual(hold.following, .yes)
+    // The same pictures with the bottom not known: taken for a held trace that doesn't follow, as on the bench.
+    unaware.exact(levels, at: at(37.5))
+    XCTAssertEqual(unaware.following, .no)
   }
 
   /// Measured on the bench: a quiet band, its noise under the graph (+40 dBm at the top), Trace 2's noise long since at

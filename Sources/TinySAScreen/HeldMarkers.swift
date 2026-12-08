@@ -257,7 +257,8 @@ final class HeldMarkers: @unchecked Sendable {
     }
     let runs = graph.traceRuns(on: screen, whiteHidesLive: true)
     let picture = RollingHold.live(runs: runs, graph: graph, scale: scale, points: points)
-    locked { model.seen(picture.live, own: picture.own, at: time) }
+    let bottom = scale.level(atRow: Double(graph.bottom))
+    locked { model.seen(picture.live, own: picture.own, bottom: bottom, at: time) }
   }
 
   /// Whether the labels' span is the one the tinySA said (to a few of its points: the labels are rounded).
@@ -485,6 +486,8 @@ final class HeldMarkers: @unchecked Sendable {
       return letGoes
     }
     let result = session.console(plan.commands, timeout: 5, reads: true)
+    // A second from when they went: the console may have waited a drawing or more to send them.
+    locked { placedAt = Date() }
     guard case .success(let run) = result, run.stopped == nil else {
       // Maybe sent, maybe not: every marker set next time, and the markers that may be on handed back as the app lets go.
       locked {
