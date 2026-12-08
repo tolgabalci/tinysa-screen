@@ -437,4 +437,41 @@ final class RollingHoldTests: XCTestCase {
     XCTAssertEqual(picture.own[101], 0, "the top: its own row")
     XCTAssertEqual(picture.own[50], scale.level(atRow: 216))
   }
+
+  /// Measured on the bench (2026-12-08, +30 dBm at the top): noise under the graph is drawn on its last row inside
+  /// (239 of 0–240), not on the bottom grid line. Read as a level there, it stood 4 dB over the held trace at 233 points,
+  /// and the held trace was taken for one that doesn't follow.
+  func testATraceOnTheLastRowIsUnderTheGraph() {
+    let graph = Graph(left: 30, right: 480, top: 0, bottom: 240, gridRows: [0, 24, 48])
+    let scale = GraphScale(level0: 30, perRow: -10.0 / 24, start: 902_000_000, stop: 928_000_000)
+    let runs = [(top: Int, bottom: Int)?](repeating: (239, 239), count: 450)
+    let picture = RollingHold.live(runs: runs, graph: graph, scale: scale, points: 450)
+    XCTAssertEqual(picture.live[100], .below(-70))
+    var hold = RollingHold(window: 30)
+    follow(&hold, points: 450, at: at(0))
+    for second in 1...3 { hold.seen(picture.live, own: picture.own, at: at(Double(second))) }
+    hold.exact(Array(repeating: -74, count: 450), at: at(3.5))
+    XCTAssertNotEqual(hold.following, .no)
+  }
+
+  /// A burst over points just lowered, in the sweep the write went with: put back, and no sign the held trace doesn't
+  /// follow (those points' own levels are over it because the write lowered them).
+  func testABurstOverPointsJustLoweredIsPutBack() {
+    var hold = held(until: 36, bursts: [5: [2: -20, 3: -20, 4: -20, 5: -20]])
+    let due = hold.due(at: at(36.2))
+    XCTAssertEqual(Set(due.map(\.point)), [2, 3, 4, 5])
+    hold.seen(live([2: -22, 3: -21, 4: -22, 5: -23]), at: at(36.4))
+    hold.wrote(due, at: at(36.5))
+    let back = hold.exact(Array(repeating: -90, count: 10), at: at(37.5))
+    XCTAssertEqual(Set(back.map(\.point)), [2, 3, 4, 5])
+    XCTAssertEqual(hold.following, .yes)
+  }
+
+  /// Not known to follow: read every few seconds to see it rise.
+  func testReadOftenWhileNotKnownToFollow() {
+    var hold = RollingHold(window: 30)
+    hold.exact(Array(repeating: -90, count: 10), at: at(0))
+    XCTAssertFalse(hold.wantsRead(at: at(4)))
+    XCTAssertTrue(hold.wantsRead(at: at(5)))
+  }
 }

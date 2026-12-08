@@ -689,10 +689,12 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   least, a minute until cleared): a level the pictures missed, and a rise since the last read no picture showed (Max
   Hold rises only where the live trace reached it), counts as seen as it's read, and a point lowered as its own level
   was reached in the sweep the write went with is put back, every point written since the last read checked. The
-  reads also tell whether trace 2 follows the live trace: it rose since the last read (yes), or the live trace went
-  more than 3 dB over it at three points or more (no: frozen, TRACE › FREEZE, which no console command reports, or
-  started over meanwhile). Nothing is written while it doesn't follow, and until it's known one point is lowered to find
-  out. The points due go as `trace 2 value i level` (firmware v1.4-345, main.c `cmd_trace`: `measured[1][i] = v`, no
+  reads also tell whether trace 2 follows the live trace: it rose since the last read (yes), or the live trace's own
+  levels went more than 3 dB over it at three points or more not written since the last read (no: frozen, TRACE ›
+  FREEZE, which no console command reports, or started over meanwhile). Nothing is written while it doesn't follow,
+  it's read every 5 s to see it rise, and until it's known one point is lowered to find out. A level beyond the graph
+  is drawn on its first row or its last inside (the row above the bottom grid line), and taken as that level or
+  beyond. The points due go as `trace 2 value i level` (firmware v1.4-345, main.c `cmd_trace`: `measured[1][i] = v`, no
   `dirty`, so nothing else starts over, and Max Hold carries on from the value), 64 at most with one drawing. The
   reads and the writes each go as one write when a sweep's drawing begins (`Session.between`): the firmware's shell
   thread hands them to the sweep thread one by one, each after the drawing and before the next sweep measures, so no

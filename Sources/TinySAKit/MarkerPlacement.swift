@@ -296,9 +296,11 @@ extension RollingHold {
         continue
       }
       let top = run.top
+      // The firmware draws a level beyond the graph on its first row or its last inside (the row above the bottom grid
+      // line, measured on a tinySA Ultra+: noise under +30 dBm's graph drawn on row 239 of 0–240).
       if top <= graph.top {
         live.append(.above(scale.level(atRow: Double(graph.top))))
-      } else if top >= graph.bottom {
+      } else if top >= graph.bottom - 1 {
         live.append(.below(scale.level(atRow: Double(graph.bottom))))
       } else {
         live.append(.level(scale.level(atRow: Double(top))))

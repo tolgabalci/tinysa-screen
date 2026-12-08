@@ -93,6 +93,16 @@ public struct RollingHold: Equatable, Sendable {
   private var gaps: [TimeInterval] = []
   /// Gaps between pictures taken for sweeps unseen (`seen`), for the log.
   public private(set) var gapsCounted = 0
+  /// For the log: a few of the points whose own level in the pictures went over the held trace at the latest read,
+  /// with both levels.
+  public private(set) var wentOver: [Over] = []
+
+  /// A point the live trace went over the held trace at (`wentOver`).
+  public struct Over: Equatable, Sendable {
+    public var point: Int
+    public var own: Double
+    public var held: Double
+  }
 
   private struct Bucket: Equatable, Sendable {
     var key: Int
@@ -234,9 +244,13 @@ public struct RollingHold: Equatable, Sendable {
       anyMissed = true
       seenAt[i] = time
     }
-    // The live trace's own levels over the held trace's: it doesn't follow (frozen, or started over meanwhile).
-    let over = sinceRead.count == levels.count
-      ? levels.indices.filter { sinceRead[$0] > levels[$0] + Self.tolerance }.count : 0
+    // The live trace's own levels over the held trace's: it doesn't follow (frozen, or started over meanwhile). Not
+    // at points written since the last read: a burst there in the sweep the write went with is put back (below).
+    let written = Set(lastWrites.map(\.point))
+    let overPoints = sinceRead.count == levels.count
+      ? levels.indices.filter { !written.contains($0) && sinceRead[$0] > levels[$0] + Self.tolerance } : []
+    let over = overPoints.count
+    wentOver = overPoints.prefix(4).map { Over(point: $0, own: sinceRead[$0], held: levels[$0]) }
     if over >= Self.notFollowing {
       following = .no
     } else if rose {
@@ -295,11 +309,17 @@ public struct RollingHold: Equatable, Sendable {
   public var readEvery: TimeInterval { max(15, window ?? 60) }
 
   /// Whether the held trace should be read exactly at `time`, points judged due as of `due` (the latest picture's
-  /// time): to start, to check the latest writes, before lowering points due, and every `readEvery`.
+  /// time): to start, to check the latest writes, before lowering points due, every `readEvery`, and every
+  /// `readWhileUnknown` while it isn't known to follow the live trace.
   public func wantsRead(at time: Date, due: Date? = nil) -> Bool {
     guard started, let readAt else { return true }
-    return writesToCheck || time.timeIntervalSince(readAt) >= readEvery || anyDue(at: due ?? time)
+    let since = time.timeIntervalSince(readAt)
+    return writesToCheck || since >= readEvery || anyDue(at: due ?? time)
+      || (following != .yes && since >= Self.readWhileUnknown)
   }
+
+  /// How often the held trace is read while it isn't known to follow the live trace (`following`), to see it rise.
+  public static let readWhileUnknown: TimeInterval = 5
 
   /// Points written at `time`: the model holds their new levels, each seen as written (the live trace's own highest
   /// of the hold time, or one put back). Checked at the next read with any others written since the last one.

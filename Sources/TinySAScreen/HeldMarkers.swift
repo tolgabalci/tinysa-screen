@@ -338,7 +338,10 @@ final class HeldMarkers: @unchecked Sendable {
       if model.following != followingSaid {
         followingSaid = model.following
         switch model.following {
-        case .no: note = (note.map { $0 + ". " } ?? "") + "Trace 2 doesn't follow the live trace (frozen, or started over): nothing written until it rises again"
+        case .no:
+          let points = model.wentOver.map { String(format: "%d: %.1f over %.1f", $0.point, $0.own, $0.held) }
+          note = (note.map { $0 + ". " } ?? "")
+            + "Trace 2 doesn't follow the live trace (frozen, or started over): nothing written until it rises again (\(points.joined(separator: ", ")))"
         case .yes: note = (note.map { $0 + ". " } ?? "") + "Trace 2 follows the live trace"
         case .unknown: break
         }
