@@ -289,6 +289,27 @@ final class PressRoutingTests: XCTestCase {
     XCTAssertEqual(taps.count, 3, "dropped, not touched")
   }
 
+  /// A press the window kept (stopping a replay) whose mouse-up never came, as a sheet or another window took it: the
+  /// next click taps as it's let go, not swallowed, and leaves no touch down.
+  func testAPressKeptWithoutItsMouseUpLeavesTheNextClickBe() throws {
+    view.routePress = { _, _, _ in .waits }
+    var replaying = true
+    view.stopsReplay = { replaying }
+    try down(middle)
+    replaying = false
+    view.pressesEnd("a sheet over the window")
+    try down(middle)
+    try up(middle)
+    XCTAssertEqual(taps.map(\.released), [false, true], "the click, tapped")
+    replaying = true
+    try down(middle)  // no mouse-up, no word from the window
+    replaying = false
+    try down(middle)
+    try up(middle)
+    RunLoop.current.run(until: Date().addingTimeInterval(ScreenView.holdStill + 0.2))
+    XCTAssertEqual(taps.map(\.released), [false, true, false, true], "tapped again, nothing left down")
+  }
+
   /// ⌘ with a right-click touches nothing: ⌘ is for labels by hand, which a right-click doesn't add either.
   func testACommandRightClickNeverTouches() throws {
     var labelled = 0

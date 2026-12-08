@@ -867,8 +867,8 @@ final class ScreenView: NSView {
 
   override func mouseDown(with event: NSEvent) {
     let point = convert(event.locationInWindow, from: nil)
-    toolWaits = nil
-    claimed = nil  // one dragged may not have had its mouse-up (the window's drag takes it)
+    forgetPressesKept()  // one before may not have had its mouse-up (the window's drag, a sheet, takes it)
+    endStroke()
     let activating = activatingDown == event.timestamp
     activatingDown = nil
     // A ⌘-click labels the peak there, the one that brings the window forward too; with the pointer or the pen, theirs.
@@ -901,7 +901,7 @@ final class ScreenView: NSView {
       Self.log.notice("⌘ with a right-click: nothing sent")
       return
     }
-    claimed = nil
+    forgetPressesKept()
     if tool == .none { press(event, long: true) }
   }
 
@@ -962,15 +962,26 @@ final class ScreenView: NSView {
   }
 
   /// The window stopped being the one the mouse works in (another window in front of it, a sheet over it), so no
-  /// mouse-up may come: a press waiting to be a click or a drag is dropped, sending nothing, and a touch still down is
-  /// let go.
+  /// mouse-up may come: a press waiting to be a click or a drag is dropped, sending nothing, one the window kept (a
+  /// note's, the replay's, claimed) is forgotten, the pen's stroke ends, and a touch still down is let go.
   func pressesEnd(_ why: String) {
-    guard held != nil || touching != nil || claimed != nil || toolWaits != nil else { return }
+    guard held != nil || touching != nil || claimed != nil || toolWaits != nil || notePress || replayPress
+      || drawing != nil
+    else { return }
     Self.log.notice("\(why, privacy: .public): the press under way ends")
+    forgetPressesKept()
+    endStroke()
+    letGoOfTouchStillDown()
+  }
+
+  /// The presses the window kept or was waiting on, forgotten: a new press begins (one before it may not have had its
+  /// mouse-up), or the mouse went elsewhere (`pressesEnd`).
+  private func forgetPressesKept() {
     held = nil
     claimed = nil
     toolWaits = nil
-    letGoOfTouchStillDown()
+    notePress = false
+    replayPress = false
   }
 
   private var windowWatch: [NSObjectProtocol] = []
