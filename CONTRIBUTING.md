@@ -101,7 +101,9 @@ tests run only when asked:
 - `TINYSA_SCREEN_TAP_CHECK=1 swift test --filter TapTimingTests`: quick clicks through a session on the stand-in, in
   real time for about half a minute.
 - `TINYSA_SCREEN_BETWEEN_CHECK=1 swift test --filter BetweenTests`: the app's own reads and writes of Trace 2 sent
-  together with a drawing, on the stand-in, in about 10 seconds.
+  together with a drawing, and the probe of Trace 2, on the stand-in, in about 10 seconds.
+- `TINYSA_SCREEN_STALE_CHECK=1 swift test --filter StaleFramesTests`: a number keypad opened just as the live screen
+  comes back after a pause is pictured at once, the picture marked as maybe stale, on the stand-in, in about 12 seconds.
 - `GIF_BENCH_FRAMES=<folder>`: GIF sizes and times from a folder of real frames.
 - `TINYSA_SCREEN_TEST_PICTURES=<folder>` and `TINYSA_SCREEN_KEEP_TEST_GIFS=<folder>` keep the pictures and GIFs the
   tests make, to look at.

@@ -246,7 +246,7 @@ public struct RollingHold: Equatable, Sendable {
   /// rise since the last read no picture showed. Another number of points starts the model again, every level seen as
   /// it's read.
   ///
-  /// The writes to put back: a probe read after a later drawing than its own is judged (`following`). Following, its
+  /// The writes to put back: a probe read after another drawing than its own is judged (`following`). Following, its
   /// point goes back to its level from before; frozen, every point written since the last probe goes back to its level
   /// from before the write. And while the held trace follows, the points written since the last read whose own level the
   /// live trace reached in the sweep the write went with (the write went after its levels were in, so it lowered what
@@ -274,8 +274,9 @@ public struct RollingHold: Equatable, Sendable {
     }
     var probed: Int?
     if let pending = probe, pending.point < levels.count {
-      if let sent = pending.drawing, let drawing, drawing > sent {
-        // A later sweep has measured the point: Max Hold has its level there, a frozen trace still the probe's.
+      if let sent = pending.drawing, let drawing, drawing != sent {
+        // A later sweep has measured the point: Max Hold has its level there, a frozen trace still the probe's. (A
+        // lower number is another connection's, counted from the start again: its sweeps have measured it too.)
         probe = nil
         probed = pending.point
         if levels[pending.point] <= Self.probeLevel + 1 {

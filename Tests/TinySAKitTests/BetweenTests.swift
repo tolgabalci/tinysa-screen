@@ -99,8 +99,9 @@ final class BetweenTests: XCTestCase {
     XCTAssertEqual(cut.count, 0, "sweeps cut: \(cut)")
     // Each taken as the drawing went on, and run after it.
     let writesSeen = events.filter { ($0["command"] as? String)?.hasPrefix("trace 2 value") == true }
-    XCTAssertEqual(writesSeen.filter { $0["mode"] as? String == "drawing" }.count, 21, "20, and one unchanged since")
-    XCTAssertEqual(writesSeen.filter { $0["mode"] as? String == "after-drawing" }.count, 21)
+    XCTAssertEqual(
+      writesSeen.filter { $0["mode"] as? String == "drawing" }.count, 22, "20, the probe, and one unchanged since")
+    XCTAssertEqual(writesSeen.filter { $0["mode"] as? String == "after-drawing" }.count, 22)
     XCTAssertFalse(writesSeen.contains { ($0["command"] as? String)?.hasPrefix("trace 2 value 6 ") == true })
   }
 }
