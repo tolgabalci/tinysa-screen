@@ -209,13 +209,29 @@ final class ReferenceHoldTests: XCTestCase {
     XCTAssertNil(rules.step(look(10, auto: true), at: at(450), holdFor: minutes5, recording: false, mayAct: true).note)
   }
 
+  func testALevelLetGoOfIsTheHoldsUntilAUTOShows() {
+    // AUTO decided, not shown yet (refused, a keypad open): still the hold's (saved for the next launch, AUTO sent
+    // again at a let-go), until a picture shows AUTO.
+    var rules = holding()
+    XCTAssertEqual(
+      rules.step(look(20, auto: false, highest: -70), at: at(400), holdFor: minutes5, recording: false, mayAct: true).action,
+      .auto)
+    XCTAssertNil(rules.held)
+    XCTAssertEqual(rules.own, 20)
+    rules.sent(.auto)
+    _ = rules.step(look(20, auto: false, highest: -70), at: at(401), holdFor: minutes5, recording: false, mayAct: true)
+    XCTAssertEqual(rules.own, 20)
+    _ = rules.step(look(10, auto: true), at: at(402), holdFor: minutes5, recording: false, mayAct: true)
+    XCTAssertNil(rules.own)
+  }
+
   func testAUTONotAnsweredYetIsOwedAtALetGo() {
     // AUTO on its way (the hold's time over) is sent again as the app lets go, until it's answered.
     var rules = holding()
     XCTAssertEqual(
       rules.step(look(20, auto: false, highest: -70), at: at(400), holdFor: minutes5, recording: false, mayAct: true).action,
       .auto)
-    XCTAssertNil(rules.own)
+    XCTAssertEqual(rules.own, 20, "the hold's until AUTO shows")
     XCTAssertTrue(rules.autoOnItsWay)
     rules.sent(.auto)
     XCTAssertFalse(rules.autoOnItsWay, "answered")
@@ -303,6 +319,8 @@ final class ReferenceHoldTests: XCTestCase {
     XCTAssertEqual(
       rules.step(graph(20, auto: false), at: at(46), holdFor: minutes5, recording: false, mayAct: true, readouts: none).action,
       .auto)
+    rules.sent(.auto)
+    _ = rules.step(graph(10, auto: true), at: at(47), holdFor: minutes5, recording: false, mayAct: true, readouts: none)
     XCTAssertNil(rules.own)
   }
 

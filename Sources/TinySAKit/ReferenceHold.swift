@@ -196,8 +196,9 @@ public final class ReferenceHold: @unchecked Sendable {
     /// A level set by hand to take on at the next picture (`adopt`).
     private var adopting = false
 
-    /// The level the hold set: held, or given up on and still awaited (its command not run yet). Nil: none.
-    public var own: Double? { held ?? gaveUp?.level }
+    /// The level the hold set: held, given up on and still awaited (its command not run yet), or let go of with AUTO
+    /// not shown yet (refused, a keypad open: still the hold's, and saved for the next launch). Nil: none.
+    public var own: Double? { held ?? gaveUp?.level ?? released?.level }
 
     /// AUTO sent and not answered yet: a let-go sends it again, as it may not have gone (measured on the bench: AUTO
     /// sent a second before a quit never reached the tinySA, and +20 dBm was left set by hand).
@@ -524,6 +525,7 @@ public final class ReferenceHold: @unchecked Sendable {
       let lost = gaveUp
       gaveUp = nil
       heldBefore = nil
+      released = nil
       // One resumed from before the app last quit has no span until a picture shows it: AUTO all the same.
       guard let level = own ?? lost?.level else {
         held = nil
