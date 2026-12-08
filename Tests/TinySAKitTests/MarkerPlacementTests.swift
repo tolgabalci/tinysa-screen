@@ -199,6 +199,79 @@ final class MarkerPlacementTests: XCTestCase {
     XCTAssertNil(again.placed)
   }
 
+  // MARK: Markers the person moved
+
+  /// A marker the person moved is theirs: no target, no command, not handed back; the highest goes on the lowest
+  /// marker free, the others on the remaining peaks. Clear Peaks gives it back: every marker set again.
+  func testAPinnedMarkerIsLeftWhereThePersonPutIt() {
+    var placement = MarkerPlacement()
+    let slots = placement.assign([(7, spot(100)), (3, spot(200)), (9, spot(300))])
+    _ = placement.commands(slots: slots, span: span)
+    placement.confirmed()
+    XCTAssertTrue(placement.pin(1, at: 250))
+    XCTAssertFalse(placement.pin(1), "pinned already")
+    XCTAssertEqual(placement.pinned, [1: 250])
+    XCTAssertEqual(placement.on, [2, 3])
+    XCTAssertFalse(placement.noneOn)
+    // The highest on marker 2 (marker 1 pinned), peak 9 stays on marker 3.
+    let next = placement.assign([(7, spot(100)), (9, spot(300))])
+    XCTAssertEqual(next.prefix(4).map { $0?.point }, [nil, 100, 300, nil])
+    let commands = placement.commands(slots: next, span: span)
+    XCTAssertFalse(commands.contains { $0.hasPrefix("marker 1 ") }, "\(commands)")
+    XCTAssertEqual(commands.filter { $0.hasPrefix("marker 2 ") }.count, 1)
+    placement.confirmed()
+    XCTAssertEqual(placement.letGo, ["marker 2 tracking on", "marker 3 tracking on"])
+    // No more targets than markers free.
+    let many = (1...9).map { (peak: $0, spot: spot($0 * 40)) }
+    XCTAssertEqual(placement.assign(many).compactMap { $0 }.count, 7)
+    XCTAssertNil(placement.assign(many)[0])
+    // Given back.
+    XCTAssertEqual(placement.release(), [1])
+    XCTAssertNil(placement.placed)
+    XCTAssertEqual(placement.pinned, [:])
+    let all = placement.commands(slots: placement.assign([(7, spot(100))]), span: span)
+    XCTAssertTrue(all.contains("marker 1 trace 2"), "\(all)")
+    XCTAssertTrue(all.contains("marker 2 off"), "\(all)")
+    // Kept through what forgets the app's own (a let-go, a program at work): the person's still.
+    XCTAssertTrue(placement.pin(4))
+    placement.forget()
+    XCTAssertEqual(Array(placement.pinned.keys), [4])
+  }
+
+  /// The peaks the pinned markers are on are left to them.
+  func testTheOthersTakeThePeaksThePinnedArentOn() {
+    let (peaks, levels) = threePeaks()
+    let all = MarkerPlacement.targets(for: peaks, count: 3, order: .level, levels: levels, span: span)
+    XCTAssertEqual(all.count, 3)
+    let pinnedOn = all[0].spot.point
+    let rest = MarkerPlacement.targets(
+      for: peaks, count: 3, order: .level, levels: levels, span: span, avoiding: [pinnedOn + 2])
+    XCTAssertEqual(rest.map(\.spot.point), Array(all.dropFirst()).map(\.spot.point))
+  }
+
+  /// A `marker` list that shows one of the app's markers elsewhere (more than a point away, at another frequency, the
+  /// span the same): moved at the tinySA. A point's difference, another span or a marker the app didn't place isn't.
+  func testAMarkerMovedAtTheTinySAIsSeenInItsList() throws {
+    var placement = MarkerPlacement()
+    _ = placement.commands(slots: [spot(100), spot(200)] + Array(repeating: nil, count: 6), span: span)
+    placement.confirmed()
+    func line(_ n: Int, _ point: Int) -> String { "\(n) \(point) \(span.frequency(of: point)) -1.00e+01" }
+    let list = try XCTUnwrap(MarkerPlacement.listed([line(1, 101), line(2, 260), line(5, 30)].joined(separator: "\r\n")))
+    XCTAssertEqual(list[2], spot(260))
+    XCTAssertEqual(placement.moved(in: list, span: span), [2])
+    let other = MarkerPlacement.Span(start: 433_050_000, stop: 434_790_000, points: 450)
+    XCTAssertEqual(placement.moved(in: list, span: other), [], "another span: not a move")
+    // The firmware keeping a marker's frequency as the span changes moves its point, not its frequency.
+    var kept = list
+    kept[2] = MarkerPlacement.Spot(point: 260, frequency: span.frequency(of: 200))
+    XCTAssertEqual(placement.moved(in: kept, span: span), [])
+    placement.pin(2)
+    XCTAssertEqual(placement.moved(in: list, span: span), [])
+    XCTAssertEqual(placement.pinnedPoints, [260], "its point noted")
+    XCTAssertNil(MarkerPlacement.listed("usage: marker [n] [on|off|{freq}]"))
+    XCTAssertEqual(MarkerPlacement.listed("")?.isEmpty, true)
+  }
+
   // MARK: Trace 2's own peaks
 
   /// The markers go on the held trace's own tops, by the Labels' rule: a double peak with a shallow dip is one signal,

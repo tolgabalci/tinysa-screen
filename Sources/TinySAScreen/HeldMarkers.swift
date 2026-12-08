@@ -62,6 +62,15 @@ final class HeldMarkers: @unchecked Sendable {
   private var readChanges: Int?
   /// When the markers were last placed: once a second at most.
   private var placedAt = Date.distantPast
+  /// Counts the placements sent, and when the tinySA's markers were last listed (`marker`): a list asked before a
+  /// placement went, or while one was on its way, doesn't tell a marker moved at the tinySA.
+  private var placements = 0
+  private var listedAt = Date.distantPast
+  /// How often the markers are listed while the app places them: a marker moved at the tinySA (touch, its jog lever)
+  /// is left where it was put within a few seconds.
+  static let listEvery: TimeInterval = 3
+  /// The first list since it started was said in the log.
+  private var listSaid = false
   /// The tinySA the markers that may be on are on (`MarkerPlacement.mayBeOn`): handed back to it alone, never to
   /// another analyzer connected since (a NanoVNA would take `marker 1 tracking on` its own way).
   private var markersOn: Session.Analyzer?
@@ -169,6 +178,7 @@ final class HeldMarkers: @unchecked Sendable {
       away = false
       handedBack = false
       readChanges = nil
+      listSaid = false
       followingSaid = .unknown
       tally = (0, 0, 0, 0, Date())
     }
@@ -211,11 +221,13 @@ final class HeldMarkers: @unchecked Sendable {
         Self.log.notice("tinySA Markers stopped: \(outstanding.count) of Trace 2's points \(how, privacy: .public)")
       }
     }
-    locked {
+    let released = locked { () -> [Int] in
       model.clear()
       if keepingHandBack { placement.unknown() } else { placement.forget() }
       placedFor = nil
+      return keepingHandBack ? [] : placement.release()
     }
+    if !released.isEmpty { Self.log.notice("\(Self.markers(released), privacy: .public) given back to the app (another Peaks choice)") }
     Self.log.notice("tinySA Markers no longer placed by the app")
   }
 
@@ -231,12 +243,46 @@ final class HeldMarkers: @unchecked Sendable {
     }
   }
 
-  /// The markers turned on again as the tinySA tracks them (`AnalyzerMarkers.on`): placed afresh at the next look.
+  /// The markers turned on again as the tinySA tracks them (`AnalyzerMarkers.on`): placed afresh at the next look,
+  /// any pinned given back.
   func trackingAgain() {
-    locked {
+    let released = locked { () -> [Int] in
       placement.forget()
       placedFor = nil
+      return placement.release()
     }
+    if !released.isEmpty { Self.log.notice("\(Self.markers(released), privacy: .public) given back to the app: the markers track the peaks again") }
+  }
+
+  /// Marker `n` moved by the person (`why`: dragged in the window, moved at the tinySA): left where they put it, the
+  /// others placed on the remaining peaks, until Clear Peaks or another Peaks choice (`release`).
+  func pin(_ n: Int, why: String) {
+    let new = locked { () -> Bool in
+      guard running, placement.pin(n) else { return false }
+      placedFor = nil
+      return true
+    }
+    guard new else { return }
+    Self.log.notice(
+      "Marker \(n) \(why, privacy: .public): left where it was put, the others placed on the remaining peaks until Clear Peaks")
+  }
+
+  /// The markers pinned given back to the app (`why`: Clear Peaks, another Peaks choice): placed with the rest again.
+  func release(why: String) {
+    let released = locked { () -> [Int] in
+      placedFor = nil
+      return placement.release()
+    }
+    guard !released.isEmpty else { return }
+    Self.log.notice("\(Self.markers(released), privacy: .public) given back to the app (\(why, privacy: .public))")
+  }
+
+  /// The markers pinned now, by number.
+  var pinned: [Int] { locked { placement.pinned.keys.sorted() } }
+
+  static func markers(_ numbers: [Int]) -> String {
+    numbers.count == 1
+      ? "Marker \(numbers[0])" : "Markers \(numbers.dropLast().map(String.init).joined(separator: ", ")) and \(numbers.last!)"
   }
 
   /// As the session lets go of the tinySA (quitting, lending it): the markers the app has on follow the peaks
@@ -397,7 +443,45 @@ final class HeldMarkers: @unchecked Sendable {
       putBack(back, generation: generation)
     }
     place()
+    checkMoved()
     logTally()
+  }
+
+  /// The tinySA's markers listed now and then (`marker`, its shell thread: no sweep cut): one the app placed that shows
+  /// elsewhere was moved at the tinySA (touch, its jog lever), and is pinned there. Not over a placement on its way.
+  private func checkMoved() {
+    let now = Date()
+    let due = locked { () -> (placements: Int, span: MarkerPlacement.Span)? in
+      guard running, graphShown, let span, placement.placed != nil || !placement.pinned.isEmpty,
+        now.timeIntervalSince(listedAt) >= Self.listEvery, now.timeIntervalSince(placedAt) >= 1
+      else { return nil }
+      listedAt = now
+      return (placements, span)
+    }
+    guard let due, maySend(), mayAct(), !waits() else { return }
+    guard case .success(let run) = session.console(["marker"], timeout: 5, reads: true, borrows: false),
+      run.stopped == nil, let reply = run.sent.first?.reply, let list = MarkerPlacement.listed(reply)
+    else { return }
+    let (moved, first) = locked { () -> ([(n: Int, point: Int)], Bool) in
+      defer { listSaid = true }
+      guard running, placements == due.placements, span == due.span else { return ([], !listSaid) }
+      return (placement.moved(in: list, span: due.span).compactMap { n in list[n].map { (n, $0.point) } }, !listSaid)
+    }
+    if first {
+      Self.log.notice(
+        "The tinySA's own list of its markers, read every \(Int(Self.listEvery)) s for one moved at the tinySA: \(list.count) on, \(moved.isEmpty ? "as placed" : "moved: \(moved.map(\.n))", privacy: .public)")
+    }
+    for (n, point) in moved {
+      let new = locked { () -> Bool in
+        guard placement.pin(n, at: point) else { return false }
+        placedFor = nil
+        return true
+      }
+      if new {
+        Self.log.notice(
+          "Marker \(n) moved at the tinySA (to point \(point)): left where it was put, the others placed on the remaining peaks until Clear Peaks")
+      }
+    }
   }
 
   /// The time points are judged due at: the latest picture's (pictures still on their way may show the live trace back
@@ -722,8 +806,13 @@ final class HeldMarkers: @unchecked Sendable {
       {
         return nil
       }
-      let targets = MarkerPlacement.targets(
-        for: peaks, count: count, order: settings.order, levels: model.held, span: span)
+      // Markers the person pinned count in the Number of peaks: the others take the peaks theirs aren't on.
+      let others = count - placement.pinned.count
+      let targets =
+        others > 0
+        ? MarkerPlacement.targets(
+          for: peaks, count: others, order: settings.order, levels: model.held, span: span,
+          avoiding: placement.pinnedPoints) : []
       placedFor = (signature, count, settings.order)
       let slots = placement.assign(targets)
       let turnedOn = Set(slots.indices.filter { slots[$0] != nil }.map { $0 + 1 })
@@ -759,6 +848,7 @@ final class HeldMarkers: @unchecked Sendable {
       return
     }
     locked {
+      placements += 1
       // The session let go meanwhile and the placement went through after (a feeder's borrow): what it turned on is
       // handed back at the next let-go.
       if letGoes != letGoesBefore {

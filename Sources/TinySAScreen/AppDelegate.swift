@@ -2604,8 +2604,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   @objc func clearPeakHold(_ sender: Any?) {
-    // With the analyzer's markers holding their peaks on its trace 2, that trace starts over.
+    // With the analyzer's markers holding their peaks on its trace 2, that trace starts over, and markers the person
+    // moved are the app's to place again.
     if Preferences.analyzerMarkers, Preferences.markersHoldTrace {
+      heldMarkers.release(why: "Clear Peaks")
       startMarkersHoldOver()
       return
     }

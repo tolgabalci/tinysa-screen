@@ -170,7 +170,10 @@ chooses how they show, and ⌘P turns it on and off:
   over. A Trace 2 frozen at the tinySA (TRACE › FREEZE) is left as it is: a point written and read back after the next
   sweep tells, and what was written goes back. With levels in V, Vpp, W or RAW (LEVEL › UNIT), Trace 2 stays in Max
   Hold and the markers follow the peaks themselves. Every marker but marker 1 stays on its signal
-  while it's held, so the readouts at the top stay put. tinySA Screen reads and writes Trace 2 as a sweep's drawing begins, so no sweep is cut, and not while
+  while it's held, so the readouts at the top stay put. A marker you move, by dragging it on the tinySA's screen or in
+  the window, or with the tinySA's jog lever, stays where you put it, and the others go on the remaining peaks, until
+  Clear Peaks or another Peaks choice gives it back. It counts in Number of peaks, and tinySA Screen leaves it there as
+  it quits. tinySA Screen reads and writes Trace 2 as a sweep's drawing begins, so no sweep is cut, and not while
   a program has a session open, so a program reading every sweep misses none. Meanwhile, and once tinySA Screen quits
   or lends the tinySA, the markers follow the peaks themselves, as the tinySA's own tracking does, and Trace 2 keeps
   every level until tinySA Screen is back. Max Decay's decay time can be set only on the tinySA, so this trace uses
