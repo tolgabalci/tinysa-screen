@@ -956,6 +956,36 @@ final class ScreenView: NSView {
     onTap?(p.x, p.y, false)
   }
 
+  /// The window stopped being the one the mouse works in (another window in front of it, a sheet over it), so no
+  /// mouse-up may come: a press waiting to be a click or a drag is dropped, sending nothing, and a touch still down is
+  /// let go.
+  func pressesEnd(_ why: String) {
+    guard held != nil || touching != nil || claimed != nil || toolWaits != nil else { return }
+    Self.log.notice("\(why, privacy: .public): the press under way ends")
+    held = nil
+    claimed = nil
+    toolWaits = nil
+    letGoOfTouchStillDown()
+  }
+
+  private var windowWatch: [NSObjectProtocol] = []
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    windowWatch.forEach(NotificationCenter.default.removeObserver)
+    windowWatch = []
+    guard let window else { return }
+    for (name, why) in [
+      (NSWindow.didResignKeyNotification, "the window isn't the key one now"),
+      (NSWindow.willBeginSheetNotification, "a sheet over the window"),
+    ] {
+      windowWatch.append(
+        NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+          MainActor.assumeIsolated { self?.pressesEnd(why) }
+        })
+    }
+  }
+
   /// A touch still down (a right-click's long press, let go before its half second): let go of it now, before another
   /// touch goes down, and its release due later called off.
   private func letGoOfTouchStillDown() {

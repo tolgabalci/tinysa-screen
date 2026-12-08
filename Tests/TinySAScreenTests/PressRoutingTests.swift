@@ -261,6 +261,34 @@ final class PressRoutingTests: XCTestCase {
     XCTAssertEqual(taps.last.map { [$0.x, $0.released ? 1 : 0] }, [300, 1])
   }
 
+  /// A sheet over the window, or another window in front, while a press waits: it's dropped, sending nothing, not
+  /// touched half a second later; a touch still down (a marker's drag) is let go there.
+  func testASheetOrAnotherWindowEndsThePressUnderWay() throws {
+    view.routePress = { _, _, _ in .waits }
+    try down(middle)
+    view.pressesEnd("a sheet over the window")
+    RunLoop.current.run(until: Date().addingTimeInterval(ScreenView.holdStill + 0.2))
+    try up(middle)
+    XCTAssertTrue(taps.isEmpty, "\(taps)")
+    view.routePress = { _, _, _ in .picksUp }
+    try down(middle)
+    try drag(NSPoint(x: 520, y: 320))
+    view.pressesEnd("the window isn't the key one now")
+    XCTAssertEqual(taps.map(\.released), [false, false, true], "touched, dragged, let go")
+    try up(NSPoint(x: 520, y: 320))
+    XCTAssertEqual(taps.count, 3, "nothing more as the button comes up elsewhere")
+    // Told by its window (never shown): another window became the key one.
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 960, height: 640), styleMask: [.titled], backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    window.contentView = view
+    view.routePress = { _, _, _ in .waits }
+    try down(middle)
+    NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+    RunLoop.current.run(until: Date().addingTimeInterval(ScreenView.holdStill + 0.2))
+    XCTAssertEqual(taps.count, 3, "dropped, not touched")
+  }
+
   // MARK: The click that brings the window forward
 
   /// The click that brings the window forward, as AppKit gives it with real events: asked about first
