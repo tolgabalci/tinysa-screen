@@ -79,6 +79,49 @@ final class HandLabelTests: XCTestCase {
     XCTAssertTrue(try XCTUnwrap(hold.state).peaks.allSatisfy { !$0.byHand }, "Clear Peaks let it go")
   }
 
+  /// Two channels 500 kHz apart (9 columns, as RFID's are over 26 MHz), the stronger labelled by the rule: a label
+  /// added by hand to the weaker stays on it, frame after frame, and the rule's stays the rule's. It never moves to the
+  /// stronger one beside it, nor takes its label.
+  func testItStaysOnItsOwnPeakBesideAStrongerOne() throws {
+    var rows = [Int?](repeating: 250, count: 450)
+    for (column, top) in [(200, 60), (209, 90)] {
+      for d in -4...4 {
+        let i = column - 30 + d
+        rows[i] = min(rows[i] ?? 250, top + abs(d) * (250 - top) / 4)
+      }
+    }
+    let held = state(rows: rows)
+    XCTAssertEqual(held.peaks.map(\.column), [200])
+    XCTAssertEqual(PeakHold.handPick(at: 209, 92, in: held), .top(.init(column: 209, row: 90)), "not the labelled one")
+    let tops = PeakHold.handTops([.init(column: 209, row: 90)], in: held)
+    XCTAssertEqual(tops, [.init(column: 209, row: 90)], "not to the higher ground beside it")
+    let peaks = PeakHold.adding(tops, to: held.peaks, in: held)
+    XCTAssertEqual(peaks.map(\.column), [200, 209])
+    XCTAssertEqual(peaks.map(\.byHand), [false, true], "the rule's label stays the rule's")
+    XCTAssertEqual(
+      PeakHold.handTops([.init(column: 209, row: 90), .init(column: 200, row: 60)], in: held).map(\.column), [209, 200],
+      "two labelled by hand side by side: both")
+    // The weaker one let go (the floor there): its label goes, and doesn't move to the stronger one.
+    for d in -4...4 where abs(d) < 3 { rows[209 - 30 + d] = 250 }
+    XCTAssertTrue(PeakHold.handTops([.init(column: 209, row: 90)], in: state(rows: rows)).isEmpty)
+  }
+
+  /// A signal with two tips the rule shows as one label (the same megahertz and decibels): a label added by hand on one
+  /// tip is that label, marked by hand, not a second one.
+  func testOnOneTipOfASignalItsTheSignalsLabel() throws {
+    var rows = [Int?](repeating: 250, count: 450)
+    for (column, row) in [(298, 160), (299, 130), (300, 100), (301, 117), (302, 133), (303, 150), (304, 133), (305, 117),
+      (306, 100), (307, 130), (308, 160)]
+    {
+      rows[column - 30] = row
+    }
+    let held = state(rows: rows)
+    XCTAssertEqual(held.peaks.map(\.column), [303], "the rule's one label, between the tips")
+    let peaks = PeakHold.adding([.init(column: 306, row: 100)], to: held.peaks, in: held)
+    XCTAssertEqual(peaks.count, 1)
+    XCTAssertEqual(peaks.map(\.byHand), [true])
+  }
+
   /// A label added by hand where the rule labels the peak too is one label, marked by hand; one picked again by
   /// another rule (a screenshot's) stays; and a hold seeded with it (a recording's, carried in) keeps it.
   func testItStaysThroughPickingAgainAndSeeding() throws {
