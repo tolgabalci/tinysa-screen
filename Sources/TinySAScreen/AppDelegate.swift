@@ -955,13 +955,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     bands.status = status
     let wasAvailable = traces.available
     traces.status = status
-    gate { $0.analyzerReady = traces.available }
     if traces.available, !wasAvailable {
       analyzerFound()
     } else if !traces.available, wasAvailable {
       setupKeeper.forget()
       setupReads.forget()
     }
+    // After the found set-up has begun (or been put off), so the gate doesn't open between the two.
+    gate { $0.analyzerReady = traces.available }
     view.say(status.note)
     view.controllable = status.controllable && Preferences.controlEnabled
     view.tapEcho = status.feeder != nil
@@ -3206,8 +3207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if outcome.putOff {
           self.setupReads.foundWasPutOff()
           if !self.setupCheckedThisRun { self.launchCheckOpen = false }
-          self.foundSetUpOpen = false
-          return
+          return  // the gate stays shut until it's made, once the graph is back
         }
         // The unit as the set-up read it: the window's peaks, the markers and the hold know it without a listing.
         if let unit = keeper.state.unit.flatMap(LevelUnit.init(listed:)) { self.unitWatch.listed(unit) }
