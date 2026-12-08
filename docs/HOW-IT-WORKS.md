@@ -694,11 +694,13 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   write has come (the sweep's own picture may still be on the frames queue). The hold time's buckets are let go as of
   the latest picture, not the read's time. The reads also tell whether trace 2 follows the live trace: it rose since
   the last read (yes), or the live trace's own levels went more than 3 dB over it at three points or more not written
-  since the last read, or more than 1.5 dB over the written level at two written points, in pictures newer than their
-  writes, with no rise there (no: frozen, TRACE › FREEZE, which no console command reports, or started over meanwhile).
+  since the last read, or more than 1.5 dB over the written level at two written points, in pictures after the sweep
+  their write went with, with no rise there (no: frozen, TRACE › FREEZE, which no console command reports, or started
+  over meanwhile).
   A point lowered to the noise (within 6 dB of the held trace's median) goes 2 dB under its highest, so the live trace
   comes back over it within a sweep or two even in a quiet band. Nothing is written while it doesn't follow, it's read
-  every 5 s to see it rise, and until it's known one point is lowered to find out. A level beyond the graph
+  every 5 s to see it rise, and until it's known one point is lowered to find out; with no sign either way for a whole
+  hold time (a quiet band, its noise under the graph), it's taken to follow. A level beyond the graph
   is drawn on its first row or its last inside (the row above the bottom grid line), and taken as that level or
   beyond. The points due go as `trace 2 value i level` (firmware v1.4-345, main.c `cmd_trace`: `measured[1][i] = v`, no
   `dirty`, so nothing else starts over, and Max Hold carries on from the value), 64 at most with one drawing. The

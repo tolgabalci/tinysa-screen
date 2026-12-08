@@ -75,6 +75,9 @@ public struct RollingHold: Equatable, Sendable {
   /// gone.
   public private(set) var following = Following.unknown
   private var probed = false
+  /// Since when it isn't known whether the held trace follows: with no sign either way for a whole hold time (a quiet
+  /// band, its noise under the graph), it's taken to follow.
+  private var unknownSince: Date?
   /// When the live trace last came back to each point's held level (within `tolerance`), as far as the model knows:
   /// for the log, how long a level was held before it was lowered (`heldFor`).
   public private(set) var seenAt: [Date] = []
@@ -99,6 +102,9 @@ public struct RollingHold: Equatable, Sendable {
     var level: Double
     var at: Date
     var highest = -Double.infinity
+    /// The first picture newer than the write is the sweep it went with (taken a moment after its drawing, so after
+    /// the write was noted): its levels came before the write, and aren't counted.
+    var skipped = false
   }
 
   /// How far over a written level, in decibels, a later picture's own level must go for the held trace to have had to
@@ -168,6 +174,7 @@ public struct RollingHold: Equatable, Sendable {
     watched = [:]
     following = .unknown
     probed = false
+    unknownSince = nil
   }
 
   /// The held trace started over by the app (Clear Peaks: `calc 2 off`, `calc 2 maxh`): the next exact read starts it.
@@ -214,9 +221,13 @@ public struct RollingHold: Equatable, Sendable {
       }
       if levels[i] >= held[i] - Self.tolerance { seenAt[i] = time }
     }
-    for (point, watch) in watched where time > watch.at && point < owns.count && owns[point] > watch.highest {
+    for (point, watch) in watched where time > watch.at && point < owns.count {
+      guard watch.skipped else {
+        watched[point]?.skipped = true
+        continue
+      }
       switch live[point] {
-      case .level, .above: watched[point]?.highest = owns[point]
+      case .level, .above: watched[point]?.highest = max(watch.highest, owns[point])
       case .below, .unknown: break
       }
     }
@@ -258,6 +269,7 @@ public struct RollingHold: Equatable, Sendable {
       gaps = []
       following = .unknown
       probed = false
+      unknownSince = time
       add(levels, own: Array(repeating: -.infinity, count: levels.count), at: time)
       readAt = time
       return []
@@ -303,6 +315,8 @@ public struct RollingHold: Equatable, Sendable {
     if overPoints.count >= Self.notFollowing || overWrittenPoints.count >= Self.notFollowingWritten {
       following = .no
     } else if rose {
+      following = .yes
+    } else if following == .unknown, let since = unknownSince, time.timeIntervalSince(since) >= (window ?? 60) {
       following = .yes
     }
     held = levels

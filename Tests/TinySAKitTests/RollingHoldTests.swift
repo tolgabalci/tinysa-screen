@@ -496,11 +496,14 @@ final class RollingHoldTests: XCTestCase {
     let due = hold.due(at: at(36.2))
     XCTAssertEqual(due.map(\.level), [-92, -92])
     hold.wrote(due, at: at(36.5))
-    hold.seen(live(), at: at(37))  // the live trace back at -90 there
+    hold.seen(live([2: -80, 3: -80]), at: at(36.6))  // the sweep the write went with, taken a moment after: not counted
     var levels = Array(repeating: -90.0, count: 10)
     levels[2] = -92  // still as written: it didn't rise
     levels[3] = -92
-    hold.exact(levels, at: at(37.5))
+    hold.exact(levels, at: at(36.8))
+    XCTAssertEqual(hold.following, .yes, "the sweep the write went with")
+    hold.seen(live(), at: at(37.5))  // the live trace back at -90 there
+    hold.exact(levels, at: at(38))
     XCTAssertEqual(hold.following, .no)
     XCTAssertEqual(hold.due(at: at(80)), [])
   }
@@ -509,8 +512,23 @@ final class RollingHoldTests: XCTestCase {
   func testAHeldTraceThatFollowsRisesOverAWrite() {
     var hold = held(until: 36, bursts: [5: [2: -20, 3: -20]])
     hold.wrote(hold.due(at: at(36.2)), at: at(36.5))
+    hold.seen(live(), at: at(36.6))
     hold.seen(live(), at: at(37))
     hold.exact(Array(repeating: -90, count: 10), at: at(37.5))
+    XCTAssertEqual(hold.following, .yes)
+  }
+
+  /// Measured on the bench: a quiet band, its noise under the graph (+40 dBm at the top), Trace 2's noise long since at
+  /// its highest. Nothing rose for minutes, and the point lowered to find out went under the graph, where the live trace
+  /// can't be seen coming back over it. With no sign either way for a whole hold time, the held trace is taken to follow.
+  func testTakenToFollowWithNoSignForAHoldTime() {
+    var hold = RollingHold(window: 30)
+    hold.exact(Array(repeating: -90, count: 10), at: at(0))
+    for second in 1...29 { hold.seen((0..<10).map { _ in .below(-60) }, at: at(Double(second))) }
+    hold.exact(Array(repeating: -90, count: 10), at: at(29.5))
+    XCTAssertEqual(hold.following, .unknown)
+    hold.seen((0..<10).map { _ in .below(-60) }, at: at(30))
+    hold.exact(Array(repeating: -90, count: 10), at: at(30.5))
     XCTAssertEqual(hold.following, .yes)
   }
 
