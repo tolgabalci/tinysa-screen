@@ -1664,9 +1664,10 @@ public final class Session {
     took(snapshot, at: Date())
   }
 
-  /// Until when the copy of the screen may be stale (`recordFrame`): set as the live screen comes back after a pause,
-  /// 3 s at most and never put off by another resume meanwhile, and cleared as a whole capture lands on the copy.
+  /// Until when the copy of the screen may be stale (`recordFrame`): set as the live screen comes back after a pause
+  /// (`resumeStream`), and cleared as a whole capture lands on the copy. Since when, for its limit.
   private var copyStaleUntil: Date?
+  private var copyStaleSince: Date?
 
   #if DEBUG
     /// Frames stored and handed out on the thread reading the analyzer, as before the frames queue
@@ -1973,7 +1974,17 @@ public final class Session {
     guard screen != nil else { return }
     streamOff = false
     resumeAt = nil
-    if (copyStaleUntil ?? .distantPast) <= Date() { copyStaleUntil = Date().addingTimeInterval(3) }
+    // Until two sweeps after this resume (the capture goes with the next sweep's drawing), a second at least and 6 s at
+    // most; another resume before the capture lands puts it off, but no further than 8 s after the first, so a run of
+    // them can't keep the holds from reading for long. Frames are marked meanwhile, not held back.
+    let now = Date()
+    let window = min(6, max(1, 2 * (bursts.sweepTime ?? knownSweepTime ?? 1)))
+    if let until = copyStaleUntil, until > now, let since = copyStaleSince {
+      copyStaleUntil = min(max(until, now + window), since + 8)
+    } else {
+      copyStaleSince = now
+      copyStaleUntil = now + window
+    }
     if try !startStream() {
       mode = .poll
       return

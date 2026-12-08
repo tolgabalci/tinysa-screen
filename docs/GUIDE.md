@@ -164,7 +164,8 @@ chooses how they show, and ⌥⌘P turns it on and off:
   time wherever it lands, as a label does, and goes on its own. Until Cleared keeps them until Clear Peaks, which starts
   Trace 2 over. A program that leaves Trace 2 in another mode has it put back in Max Hold, every trace starting
   over. A Trace 2 frozen at the tinySA (TRACE › FREEZE) is left as it is: a point written and read back after the next
-  sweep tells, and what was written goes back. Every marker but marker 1 stays on its signal
+  sweep tells, and what was written goes back. With levels in V, Vpp, W or RAW (LEVEL › UNIT), Trace 2 stays in Max
+  Hold and the markers follow the peaks themselves. Every marker but marker 1 stays on its signal
   while it's held, so the readouts at the top stay put. tinySA Screen reads and writes Trace 2 as a sweep's drawing begins, so no sweep is cut, and not while
   a program has a session open, so a program reading every sweep misses none. Meanwhile, and once tinySA Screen quits
   or lends the tinySA, the markers follow the peaks themselves, as the tinySA's own tracking does, and Trace 2 keeps

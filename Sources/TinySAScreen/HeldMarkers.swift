@@ -65,6 +65,15 @@ final class HeldMarkers: @unchecked Sendable {
   /// Whether the latest picture showed the graph: nothing is read or written while it doesn't (a menu, a keypad, the
   /// labels not read), as each read holds the session about a sweep and clicks through the tinySA's menus would wait.
   private var graphShown = false
+  /// The tinySA's level unit as the latest read listed it (`trace`), and whether its levels can be written (decibels):
+  /// in V, Vpp, W or RAW nothing is written and no marker placed, Trace 2 left to Max Hold.
+  private var unit: String?
+  private var unitWritable = true
+  /// The tinySA said it's paused at the latest read: it draws without measuring, so nothing is written or judged.
+  private var analyzerPaused = false
+  /// The session's count of work that may have changed a setting, as the latest batch went: more since, and Trace 2
+  /// may have been frozen (`RollingHold.mayHaveFrozen`).
+  private var changesAtBatch: Int?
   /// Trace 2 following the live trace as the latest read told (`RollingHold.following`), for the log.
   private var followingSaid = RollingHold.Following.unknown
   /// Counts the times Trace 2 started over (Clear Peaks, another span): writes worked out before one are dropped, as
@@ -170,6 +179,16 @@ final class HeldMarkers: @unchecked Sendable {
     if let frames { session.removeFrameHandler(frames) }
     frames = nil
     hold.reset()
+    // A probe out, or a frozen trace's writes not put back yet: put back, if the app still has the tinySA.
+    let outstanding = locked {
+      model.outstanding.map { $0.command(trace: AnalyzerMarkers.holdTrace, offset: model.offset) }
+    }
+    if !outstanding.isEmpty, session.status.settable, session.status.feeder == nil {
+      session.between(outstanding) { result in
+        let how = (try? result.get()) != nil ? "put back" : "not put back (\(result))"
+        Self.log.notice("tinySA Markers stopped: \(outstanding.count) of Trace 2's points \(how, privacy: .public)")
+      }
+    }
     locked {
       model.clear()
       if keepingHandBack { placement.unknown() } else { placement.forget() }
@@ -185,7 +204,7 @@ final class HeldMarkers: @unchecked Sendable {
     hold.reset()
     locked {
       generation += 1
-      model.startedOver()
+      model.startOver()
       placedFor = nil
     }
   }
@@ -202,6 +221,17 @@ final class HeldMarkers: @unchecked Sendable {
   /// themselves again. On the session's thread, with `send` (`Session.beforeLetGo`).
   func lettingGo(_ send: (String) -> Bool) {
     let analyzer = session.analyzer
+    // A probe out, or a frozen trace's writes not put back yet: put back before the tinySA is left.
+    let outstanding = locked { () -> [String] in
+      guard running, analyzer != nil, markersOn == nil || markersOn == analyzer else { return [] }
+      return model.outstanding.map { $0.command(trace: AnalyzerMarkers.holdTrace, offset: model.offset) }
+    }
+    if !outstanding.isEmpty {
+      let sent = outstanding.map(send).allSatisfy { $0 }
+      locked { if sent { model.settled() } }
+      Self.log.notice(
+        "Letting go of the tinySA: \(outstanding.count) of Trace 2's points put back\(sent ? "" : ", not all answered", privacy: .public)")
+    }
     let commands = locked { () -> [String] in
       letGoes += 1
       // Only to the tinySA they're on: kept for it while another analyzer is connected.
@@ -244,6 +274,8 @@ final class HeldMarkers: @unchecked Sendable {
       let scale = hold.knownScale(for: screen)
     else {
       locked {
+        // A menu or keypad on the tinySA's screen: Trace 2 may be frozen from it by the time it's gone.
+        if graphShown, state == .menu || state.isKeypad { model.mayHaveFrozen() }
         graphShown = false
         model.comeBack(at: time)
       }
@@ -254,7 +286,7 @@ final class HeldMarkers: @unchecked Sendable {
     guard Self.sameSpan(scale, span) else {
       locked {
         generation += 1
-        model.clear()
+        model.startOver()
         self.span = nil
         placedFor = nil
       }
@@ -309,12 +341,13 @@ final class HeldMarkers: @unchecked Sendable {
         handedBack = false
         placement.unknown()
         placedFor = nil
+        model.mayHaveFrozen()  // a program may have frozen Trace 2 meanwhile
       }
     }
     let now = Date()
     // Off the graph (a menu, a keypad), and before the first picture of it: the levels wait (the first read waits for
     // a span read from the graph's labels).
-    guard locked({ graphShown || !model.started }) else {
+    guard locked({ graphShown || !model.started || model.probeRestore != nil }) else {
       place()
       return
     }
@@ -325,7 +358,11 @@ final class HeldMarkers: @unchecked Sendable {
       back = read
     }
     // What the read says to put back goes with the next batch, in the same drawing: one drawing less a round.
-    if locked({ otherMode == nil }) { lowerDue(puttingBack: back, generation: generation) }
+    if locked({ otherMode == nil && unitWritable && !analyzerPaused && graphShown }) {
+      lowerDue(puttingBack: back, generation: generation)
+    } else if !back.isEmpty, locked({ otherMode == nil && unitWritable }) {
+      putBack(back, generation: generation)
+    }
     place()
     logTally()
   }
@@ -340,6 +377,17 @@ final class HeldMarkers: @unchecked Sendable {
   /// holds the tinySA), the markers stay where they are until the session ends and the app sets them again.
   private func handBack() {
     let analyzer = session.analyzer
+    // A probe out, or a frozen trace's writes not put back yet: put back before the program reads Trace 2.
+    let outstanding = locked { () -> [String] in
+      guard !handedBack, markersOn == nil || markersOn == analyzer else { return [] }
+      return model.outstanding.map { $0.command(trace: AnalyzerMarkers.holdTrace, offset: model.offset) }
+    }
+    if !outstanding.isEmpty, maySend(), session.status.settable, session.status.feeder == nil,
+      case .success = session.between(outstanding, timeout: 3, unchangedSince: nil).result
+    {
+      locked { model.settled() }
+      Self.log.notice("A program is at work: \(outstanding.count) of Trace 2's points put back first")
+    }
     let commands = locked { () -> [String] in
       guard !handedBack else { return [] }
       handedBack = true  // tried once
@@ -364,13 +412,23 @@ final class HeldMarkers: @unchecked Sendable {
     // A probe still to be judged: its point put back by the read's last line, after its level is read, so the next
     // sweep's level there shows one drawing at most.
     let (restore, readGeneration) = locked { (model.probeRestore, generation) }
+    // With the span, Trace 2's mode and levels: the level unit (`trace`'s list: the levels are in it, writes take
+    // dBm) and whether the tinySA is paused (`status`: it draws then without measuring).
+    let offset = locked { model.offset }
     let lines =
-      ["sweep", "calc \(AnalyzerMarkers.holdTrace)", "data \(AnalyzerMarkers.holdTrace - 1)"]
-      + (restore.map { [$0.command(trace: AnalyzerMarkers.holdTrace)] } ?? [])
+      ["sweep", "calc \(AnalyzerMarkers.holdTrace)", "data \(AnalyzerMarkers.holdTrace - 1)", "trace", "status"]
+      + (restore.map { [$0.command(trace: AnalyzerMarkers.holdTrace, offset: offset)] } ?? [])
     let (result, changes, drawing) = session.between(lines, timeout: 10, unchangedSince: nil)
+    if restore != nil, case .failure(.failed) = result {
+      // Its last line may have put the probe's point back: not judged from a read after it.
+      locked { model.probeLost() }
+      return nil
+    }
     guard case .success(let replies) = result, replies.count == lines.count else { return nil }
     let restored =
-      restore != nil && AnalyzerConsole.refusal(replies[3], to: lines[3]) == nil && replies[3].isEmpty
+      restore != nil && AnalyzerConsole.refusal(replies[5], to: lines[5]) == nil && replies[5].isEmpty
+    let listed = AnalyzerSetup.unit(from: replies[3])
+    let paused = replies[4].localizedCaseInsensitiveContains("paused")
     // Started over while it was read: what it read is from before, so it's read again.
     guard locked({ generation == readGeneration }) else { return nil }
     let now = Date()
@@ -381,11 +439,31 @@ final class HeldMarkers: @unchecked Sendable {
     let (back, note) = locked { () -> ([RollingHold.Write], String?) in
       tally.reads += 1
       if self.span != span {
-        if self.span != nil { model.clear() }
+        if self.span != nil { model.startOver() }
         self.span = span
         placedFor = nil
       }
       var note: String?
+      // Another unit: every level read is in it now, so the model starts again (what was left is in the old unit).
+      if let listed, listed != unit {
+        let offset = RollingHold.offset(unit: listed)
+        if unit != nil { model.clear() }
+        model.offset = offset ?? 0
+        unitWritable = offset != nil
+        if offset == nil || unit != nil {
+          note =
+            offset == nil
+            ? "Levels are in \(listed): Trace 2 is left to Max Hold, nothing written and no marker placed"
+            : "Levels are in \(listed): written to Trace 2 as dBm"
+        }
+        unit = listed
+      }
+      if paused != analyzerPaused {
+        analyzerPaused = paused
+        note = paused ? "The tinySA is paused: nothing written meanwhile" : "The tinySA sweeps again"
+      }
+      if let at = changesAtBatch, changes != at { model.mayHaveFrozen() }
+      changesAtBatch = changes
       if mode != .maxHold {
         let word = mode?.analyzerName ?? "another mode"
         if otherMode != word { note = "Trace 2 is in \(word), not Max Hold: its levels are left as they are" }
@@ -395,7 +473,7 @@ final class HeldMarkers: @unchecked Sendable {
         note = "Trace 2 is in Max Hold again"
       }
       readChanges = changes
-      let back = model.exact(levels, at: now, drawing: drawing, restored: restored)
+      let back = model.exact(levels, at: now, drawing: drawing, restored: restored, paused: paused)
       if model.following != followingSaid {
         followingSaid = model.following
         switch model.following {
@@ -434,7 +512,8 @@ final class HeldMarkers: @unchecked Sendable {
   private func write(_ batch: RollingHold.Batch, puttingBack back: [RollingHold.Write], generation: Int) {
     guard locked({ running && self.generation == generation }), mayAct() else { return }
     let trace = AnalyzerMarkers.holdTrace
-    let lines = back.map { $0.command(trace: trace) } + batch.commands(trace: trace)
+    let offset = locked { model.offset }
+    let lines = back.map { $0.command(trace: trace, offset: offset) } + batch.commands(trace: trace, offset: offset)
     guard !lines.isEmpty else { return }
     let (summary, backSummary, since) = locked {
       (
@@ -494,7 +573,8 @@ final class HeldMarkers: @unchecked Sendable {
   /// the sweep their lowering went with), worked out at `generation`.
   private func putBack(_ writes: [RollingHold.Write], generation: Int) {
     guard locked({ running && self.generation == generation && otherMode == nil }), mayAct() else { return }
-    let lines = writes.map { $0.command(trace: AnalyzerMarkers.holdTrace) }
+    let offset = locked { model.offset }
+    let lines = writes.map { $0.command(trace: AnalyzerMarkers.holdTrace, offset: offset) }
     let (summary, since) = locked {
       (span.map { Self.summary(writes, model: model, span: $0, at: Date()) } ?? "", readChanges)
     }
@@ -552,6 +632,20 @@ final class HeldMarkers: @unchecked Sendable {
   /// The markers set on the hold's peaks where they changed, once a second at most, each kept on its signal while it's
   /// held (`MarkerPlacement.assign`).
   private func place() {
+    // Levels in V, Vpp, W or RAW: the markers follow the peaks themselves, as the app writes nothing there.
+    guard locked({ unitWritable }) else {
+      let commands = locked { placement.letGo }
+      if !commands.isEmpty, maySend(), mayAct(),
+        case .success(let run) = session.console(commands, timeout: 5, reads: true, borrows: false), run.stopped == nil
+      {
+        locked {
+          placement.forget()
+          placedFor = nil
+        }
+        Self.log.notice("The tinySA's markers follow the peaks themselves: levels in a unit the app doesn't write")
+      }
+      return
+    }
     guard Date().timeIntervalSince(locked { placedAt }) >= 1 else { return }
     guard let state = hold.state, state.scale != nil else { return }
     let peaks = state.peaks.compactMap { peak in

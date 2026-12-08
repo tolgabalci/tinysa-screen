@@ -478,8 +478,8 @@ final class RollingHoldTests: XCTestCase {
     hold.putBack([RollingHold.Write(point: 0, level: -90)], at: at(34.6))
     let next = hold.batch(at: at(35))
     XCTAssertEqual(next?.writes.map(\.point), [3])
-    XCTAssertEqual(next?.probe, 0)
-    XCTAssertEqual(next?.commands(trace: 2), ["trace 2 value 3 -90.00", "trace 2 value 0 -150.00"])
+    XCTAssertNil(next?.probe, "a probe every 30 s at most while it follows")
+    XCTAssertEqual(next?.commands(trace: 2), ["trace 2 value 3 -90.00"])
   }
 
   /// Frozen on the tinySA (`trace 2 freeze on`): the probe's point still has the probe's level a drawing later. Every
@@ -571,5 +571,152 @@ final class RollingHoldTests: XCTestCase {
     XCTAssertEqual(
       other.exact(levels, at: at(37), drawing: 51, restored: true),
       [RollingHold.Write(point: second.probe!, level: -40)])
+  }
+
+  // MARK: Fifth review
+
+  /// `data` prints the levels in the analyzer's unit, `trace 2 value` takes dBm (firmware v1.4-345: plot.c `value`,
+  /// main.c `cmd_trace`): a level written goes back to dBm. Linear units and RAW can't be written.
+  func testWritesGoInDBm() {
+    XCTAssertEqual(RollingHold.offset(unit: "dBm"), 0)
+    XCTAssertEqual(RollingHold.offset(unit: "dBmV") ?? 0, 46.99, accuracy: 0.01)
+    XCTAssertEqual(RollingHold.offset(unit: "dBµV") ?? 0, 106.99, accuracy: 0.01)
+    XCTAssertEqual(RollingHold.offset(unit: "dBV") ?? 0, -13.01, accuracy: 0.01)
+    for unit in ["V", "Vpp", "W", "RAW"] { XCTAssertNil(RollingHold.offset(unit: unit), unit) }
+    let offset = RollingHold.offset(unit: "dBµV")!
+    XCTAssertEqual(RollingHold.Write(point: 17, level: 8).command(trace: 2, offset: offset), "trace 2 value 17 -98.99")
+    let batch = RollingHold.Batch(writes: [RollingHold.Write(point: 3, level: 20)], probe: 0)
+    XCTAssertEqual(
+      batch.commands(trace: 2, offset: offset), ["trace 2 value 3 -86.99", "trace 2 value 0 -150.00"],
+      "the probe's level is dBm")
+  }
+
+  /// In dBµV a probe reads back as -43 dBµV (-150 dBm): still the probe's level, frozen; the noise's level, following.
+  func testAProbeJudgedInTheUnitsLevels() {
+    var hold = RollingHold(window: 30)
+    hold.offset = RollingHold.offset(unit: "dBµV")!
+    hold.exact(Array(repeating: 17, count: 10), at: at(0), drawing: 1)
+    hold.wrote(RollingHold.Batch(writes: [], probe: 4), at: at(0.1), drawing: 1)
+    var levels = Array(repeating: 17.0, count: 10)
+    levels[4] = -150 + hold.offset
+    hold.exact(levels, at: at(1), drawing: 2)
+    XCTAssertEqual(hold.following, .no)
+    var other = RollingHold(window: 30)
+    other.offset = hold.offset
+    other.exact(Array(repeating: 17, count: 10), at: at(0), drawing: 1)
+    other.wrote(RollingHold.Batch(writes: [], probe: 4), at: at(0.1), drawing: 1)
+    levels[4] = 14
+    other.exact(levels, at: at(1), drawing: 2)
+    XCTAssertEqual(other.following, .yes)
+  }
+
+  /// While the held trace follows, a probe goes every 30 s at most, and with the next batch after something that may
+  /// have frozen it.
+  func testAProbeEvery30SecondsWhileItFollows() {
+    var hold = held(until: 36, bursts: [5: [2: -20], 6: [3: -20], 30: [5: -20]])
+    let first = hold.batch(at: at(36.2))
+    XCTAssertNotNil(first?.probe, "none for 36 s")
+    hold.wrote(first!, at: at(36.3), drawing: 50)
+    hold.seen(live(), at: at(37))
+    var levels = hold.held  // as written, the bursts still held
+    levels[first!.probe!] = -90
+    hold.exact(levels, at: at(37.5), drawing: 51, restored: true)
+    for second in 38...62 { hold.seen(live(), at: at(Double(second))) }
+    let later = hold.batch(at: at(62.5))
+    XCTAssertEqual(later?.writes.map(\.point), [3, 5], "the bursts at 6 and 30 s")
+    XCTAssertNil(later?.probe, "26 s since the probe")
+    hold.mayHaveFrozen()
+    XCTAssertNotNil(hold.batch(at: at(62.5))?.probe, "a menu was open on the tinySA")
+  }
+
+  /// The app lets go (quits, lends the tinySA, a program's session opens) with a probe out: the probe's point and the
+  /// points written with it go back, as it isn't known whether the held trace is frozen. Once written, nothing's left.
+  func testWhatsOutstandingAsTheAppLetsGo() {
+    var hold = held(until: 36, bursts: [5: [2: -20]])
+    var before = Array(repeating: -90.0, count: 10)
+    before[2] = -20
+    hold.exact(before, at: at(36.1), drawing: 49)
+    let batch = hold.batch(at: at(36.2))!
+    XCTAssertEqual(hold.outstanding, [])
+    hold.wrote(batch, at: at(36.3), drawing: 50)
+    XCTAssertEqual(
+      hold.outstanding,
+      [RollingHold.Write(point: batch.probe!, level: -90), RollingHold.Write(point: 2, level: -20)].sorted {
+        $0.point < $1.point
+      })
+    hold.settled()
+    XCTAssertEqual(hold.outstanding, [])
+    XCTAssertNil(hold.probeRestore)
+  }
+
+  /// Clear Peaks or another span with a probe out: a held trace that follows starts over, its probe's point measured
+  /// again, and nothing is put back; a frozen one keeps its levels, the probe's among them, and what the app wrote goes
+  /// back at the first read after.
+  func testStartingOverWithAProbeOut() {
+    func probed() -> (RollingHold, Int) {
+      var hold = held(until: 36, bursts: [5: [2: -20]])
+      var before = Array(repeating: -90.0, count: 10)
+      before[2] = -20
+      hold.exact(before, at: at(36.1), drawing: 49)
+      let batch = hold.batch(at: at(36.2))!
+      hold.wrote(batch, at: at(36.3), drawing: 50)
+      hold.startOver()
+      return (hold, batch.probe!)
+    }
+    var (following, _) = probed()
+    XCTAssertEqual(following.exact(Array(repeating: -90, count: 10), at: at(38), drawing: 52), [])
+    var (frozen, point) = probed()
+    var levels = Array(repeating: -90.0, count: 10)
+    levels[2] = -90  // lowered
+    levels[point] = -150
+    XCTAssertEqual(
+      Set(frozen.exact(levels, at: at(38), drawing: 52)),
+      [RollingHold.Write(point: 2, level: -20), RollingHold.Write(point: point, level: -90)])
+    XCTAssertEqual(frozen.following, .no)
+  }
+
+  /// The tinySA paused: it draws without measuring, so a probe still at -150 a drawing later says nothing. Not judged;
+  /// put back by the read, it's done.
+  func testAProbeIsntJudgedWhileTheAnalyzerIsPaused() {
+    var hold = held(until: 36, bursts: [5: [2: -20]])
+    let batch = hold.batch(at: at(36.2))!
+    hold.wrote(batch, at: at(36.3), drawing: 50)
+    var levels = Array(repeating: -90.0, count: 10)
+    levels[batch.probe!] = -150
+    XCTAssertEqual(hold.exact(levels, at: at(37), drawing: 51, restored: true, paused: true), [])
+    XCTAssertEqual(hold.following, .yes, "as it was")
+    XCTAssertNil(hold.probeRestore)
+  }
+
+  /// The read that would judge the probe lost its reply: its last line may have put the point back, so a read after it
+  /// can't tell a frozen trace. Not judged; the point put back if it's lower.
+  func testAProbeWhoseJudgingReadWasLost() {
+    var hold = held(until: 36, bursts: [5: [2: -20]])
+    let batch = hold.batch(at: at(36.2))!
+    hold.wrote(batch, at: at(36.3), drawing: 50)
+    hold.probeLost()
+    var levels = Array(repeating: -90.0, count: 10)
+    levels[batch.probe!] = -150
+    XCTAssertEqual(hold.exact(levels, at: at(38), drawing: 52), [RollingHold.Write(point: batch.probe!, level: -90)])
+    XCTAssertEqual(hold.following, .yes, "not judged")
+  }
+
+  /// A burst on the probe's point in the sweep it went with: the pictures show it, and it goes back over what the read
+  /// put back, even when the next sweep's level there was over the old one too.
+  func testABurstOnTheProbesPointInItsOwnSweep() {
+    var hold = held(until: 36, bursts: [5: [2: -20]])
+    var before = Array(repeating: -90.0, count: 10)
+    before[2] = -20
+    hold.exact(before, at: at(36.1), drawing: 49)
+    let batch = hold.batch(at: at(36.2))!
+    let point = batch.probe!
+    hold.wrote(batch, at: at(36.3), drawing: 50)
+    var burst = [Int: Double]()
+    burst[point] = -30
+    hold.seen(live(burst), at: at(36.5))  // the sweep the probe went with, its picture after
+    var levels = Array(repeating: -90.0, count: 10)
+    levels[point] = -85  // the next sweep's level there, over the old one
+    let back = hold.exact(levels, at: at(37), drawing: 51, restored: true)
+    XCTAssertEqual(back.first { $0.point == point }?.level, -30)
   }
 }

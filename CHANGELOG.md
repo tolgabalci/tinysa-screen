@@ -57,7 +57,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   tinySA's own tracking would give. Markers with no peak to mark are turned off, so no readout shows a marker left at
   the span's start, and the readouts take less room. Each marker stays on its signal while it's held, so the readouts
   stay put. While a program has a session open, and once tinySA Screen quits, the markers follow the peaks themselves
-  as before. A Trace 2 frozen at the tinySA (TRACE › FREEZE) is left as it is ([Peak hold](docs/GUIDE.md#peak-hold)).
+  as before. A Trace 2 frozen at the tinySA (TRACE › FREEZE) is left as it is. With levels in dBmV, dBµV or dBV the
+  held trace is let go as in dBm; in V, Vpp, W or RAW it stays in Max Hold and the markers follow the peaks themselves
+  ([Peak hold](docs/GUIDE.md#peak-hold)).
 - The peaks' frequencies are right toward the right edge of the graph. tinySA Screen spread the span over one column
   fewer than the tinySA draws it over, so a peak near the right edge read up to one point high, 58 kHz on a 26 MHz
   span.

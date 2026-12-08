@@ -706,7 +706,8 @@ public final class SetupKeeper: @unchecked Sendable {
     let deadline = Date().addingTimeInterval(session.recorder.latestSnapshot() == nil || !session.live ? 0 : wait)
     var seen: [Date] = []
     while true {
-      if let latest = session.recorder.latestSnapshot(), latest.time >= since {
+      // Not one the session marked as maybe stale (`Snapshot.levelsMayBeStale`): the panel as it was before a change.
+      if let latest = session.recorder.latestSnapshot(), latest.time >= since, !latest.snapshot.levelsMayBeStale {
         if !seen.contains(latest.time) { seen.append(latest.time) }
         if seen.count >= nth { return latest.snapshot }
       }
@@ -714,7 +715,7 @@ public final class SetupKeeper: @unchecked Sendable {
       Thread.sleep(forTimeInterval: 0.05)
     }
     if case .success(let screen)? = session.screenNow(timeout: 10) { return screen }
-    return session.recorder.latestSnapshot()?.snapshot
+    return session.recorder.latestSnapshot().flatMap { $0.snapshot.levelsMayBeStale ? nil : $0.snapshot }
   }
 }
 
