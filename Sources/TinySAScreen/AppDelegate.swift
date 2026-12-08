@@ -3179,8 +3179,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .switched:
           self.view.flash(
             hidden
-              ? "Trace \(n) is hidden while peaks are held for under a minute. To show it, click Max Decay "
-                + "(\(Shortcut.maxDecay.text)) or set Peak hold time to 1 minute or more."
+              ? "Trace \(n) is hidden while peaks are held for under a minute. To show it, click Max Decay, press "
+                + "\(Shortcut.maxDecay.text), or set Peak hold time to 1 minute or more."
               : "Trace \(n) is shown again.", for: hidden ? 6 : 2.5)
         case .failed(let reason):
           let next =
