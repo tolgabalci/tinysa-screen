@@ -3,11 +3,12 @@ import TinySAKit
 import os
 
 /// Peaks › tinySA Markers while the markers hold their peaks on the tinySA's Trace 2 (Max Hold) and the window has the
-/// tinySA over USB: the app puts them on the peaks its Labels would show and lets Trace 2's levels go point by point
-/// as those labels go, so each peak stays its whole Peak hold time and only the markers' trace changes.
+/// tinySA over USB: the app puts them on the peaks Trace 2 holds, by the Labels' rule, and lets Trace 2's levels go
+/// point by point as the Labels' would, so each peak stays its whole Peak hold time and only the markers' trace changes.
 ///
-/// - A hold of its own runs on every picture in the background (the Labels' `PeakHold`: Settings' rule and Peak hold
-///   time), and a model of Trace 2 beside it (`RollingHold`).
+/// - A hold of its own runs on every picture in the background (the Labels' `PeakHold`), for the graph's labels, and a
+///   model of Trace 2 beside it (`RollingHold`). The markers go on Trace 2's own peaks (`HeldPeaks`), by the Labels'
+///   rule.
 /// - On a queue of its own: Trace 2 read exactly (`sweep`, `calc 2`, `data 1`) when a point is due to go, after a write,
 ///   and now and then; the points due written (`trace 2 value`), each read and each batch of writes sent together with
 ///   a sweep's drawing (`Session.between`), so no sweep is cut. Then the markers set where they changed (`marker N
@@ -38,6 +39,8 @@ final class HeldMarkers: @unchecked Sendable {
   private let hold = PeakHold()
   private var model = RollingHold()
   private var placement = MarkerPlacement()
+  /// Trace 2's own peaks, numbered from one look to the next (`HeldPeaks`): what the markers go on.
+  private var heldPeaks = HeldPeaks()
   /// The span the model's points are of, as the tinySA last said it.
   private var span: MarkerPlacement.Span?
   private var settings: Settings?
@@ -700,13 +703,12 @@ final class HeldMarkers: @unchecked Sendable {
       return
     }
     guard Date().timeIntervalSince(locked { placedAt }) >= 1 else { return }
-    guard let state = hold.state, state.scale != nil else { return }
-    let peaks = state.peaks.compactMap { peak in
-      peak.frequency.map { MarkerPlacement.Peak(number: peak.number, frequency: $0, time: peak.time) }
-    }
     let plan = locked { () -> (commands: [String], spots: Int, turnedOn: Set<Int>)? in
-      guard running, let span, let settings, model.started else { return nil }
+      guard running, let span, let settings, model.started, model.held.count == span.points else { return nil }
       let count = min(max(settings.count, 1), AnalyzerMarkers.count)
+      // Trace 2's own peaks, from its levels as read (and raised by the pictures since): a marker always on a peak the
+      // green trace shows, never on a flank, and nothing it holds unmarked while a marker is free.
+      let peaks = heldPeaks.peaks(in: model.held, span: span, count: count, rule: settings.rule, at: Date())
       let signature = peaks.map { span.point(nearest: $0.frequency) } + peaks.map(\.number)
       if let placedFor, placement.placed != nil, placedFor.signature == signature, placedFor.count == count,
         placedFor.order == settings.order

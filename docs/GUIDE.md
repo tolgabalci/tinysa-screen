@@ -154,8 +154,10 @@ chooses how they show, and ⌥⌘P turns it on and off:
   as a CSV file for a spreadsheet.
 - **tinySA Markers**: the analyzer's markers on its highest peaks, with their readouts at the top of its
   screen, just as on the analyzer itself, and Peak hold off. As many as Settings labels, up to the
-  analyzer's eight. tinySA Screen puts them on the peaks Peak hold would label, by the same rule, one to a signal:
-  marker 1 on the highest, the others in the List's order as they come. Each gets the frequency the tinySA's own tracking would give
+  analyzer's eight. tinySA Screen puts them on the peaks the green trace holds, by Peak hold's rule (Minimum height
+  and Relative height), one to a signal: marker 1 on the highest, the others in the List's order as they come. A
+  marker is always on a peak the green shows, never on its flank, and a new Peak hold time keeps every marker where it
+  is. Each gets the frequency the tinySA's own tracking would give
   it, worked out from its peak's three points, and markers with no peak to mark are turned off, so the readouts show
   only real peaks. They hold their peaks on the analyzer's Trace 2, set to Max Hold (TRACE › CALC › MAX HOLD on the
   tinySA), so the markers and their readouts are green, which reads better than Trace 3's magenta. The tinySA catches
@@ -173,12 +175,14 @@ chooses how they show, and ⌥⌘P turns it on and off:
   Max Hold. The
   readouts take a row at the top of the tinySA's graph for every two markers, with nothing behind them, and the tinySA
   can't hide them. So that a strong peak's marker doesn't run into them, tinySA Screen raises the reference level by
-  whole divisions, as far as the highest marker needs, and puts AUTO back on once the markers have stayed more than a
-  division under the readouts for Ref level hold's time. It doesn't raise it while a program holds the tinySA or works
-  with it, as that would change the scale under the program, but once it's done. With eight markers and the
-  small waterfall the readouts take the graph's top 74 pixels, about 31 dB at 10 dB a division, so a reader's marker
-  at −10 dBm under AUTO's +10 dBm takes the level to +30 dBm. Fewer markers leave more room (Settings › Peak hold ›
-  Number of peaks). With Ref level hold off, the reference level is left to the tinySA. Max Decay
+  whole divisions, as far as the highest marker needs to keep its peak under the readouts' text (its symbol may touch
+  the last row), and lowers it again, or puts AUTO back on, about 3 seconds after the markers need a division less:
+  fewer rows, or no marker near them. Clear Peaks puts AUTO back on at once. It doesn't raise it while a program
+  holds the tinySA or works with it, as that would change the scale under the program, but once it's done. With the
+  small waterfall (24 pixels a division) at 10 dB a division, one row takes the graph's top 12 pixels (5 dB), two 28
+  (11.7 dB), three 44 (18.3 dB) and eight markers' four rows 60 (25 dB), so a reader's marker at −10 dBm under AUTO's
+  +10 dBm takes the level to +20 dBm only with seven or eight markers, and one at 0 dBm to +20 dBm with three to six
+  and +30 dBm with seven or eight. Fewer markers leave more room (Settings › Peak hold › Number of peaks). With Ref level hold off, the reference level is left to the tinySA. Max Decay
   moves to Trace 3 meanwhile (hidden while peaks are kept for under a minute), where its magenta over the green draws
   white, apart from the live yellow. Clear Peaks starts Max Decay over too, as every calculation starts over together
   on the tinySA, but lowering Trace 2's points starts nothing over. Programs that read Trace 2 (`data 1`) get the

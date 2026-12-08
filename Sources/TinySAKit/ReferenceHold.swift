@@ -34,13 +34,12 @@ public final class ReferenceHold: @unchecked Sendable {
     public var start: Int64
     public var stop: Int64
     /// The screen's pixel rows a division takes (31 with no waterfall, 24 with the small one, 18 with the big one), nil
-    /// when not known, and those a marker's symbol takes above its point: the markers' readouts are drawn in pixels.
+    /// when not known: the markers' readouts are drawn in pixels.
     public var divisionRows: Double?
-    public var symbolRows: Int
 
     public init(
       top: Double, division: Double, auto: Bool, highest: Double?, start: Int64, stop: Int64,
-      divisionRows: Double? = nil, symbolRows: Int = Readouts.ultraSymbol
+      divisionRows: Double? = nil
     ) {
       self.top = top
       self.division = division
@@ -49,24 +48,19 @@ public final class ReferenceHold: @unchecked Sendable {
       self.start = start
       self.stop = stop
       self.divisionRows = divisionRows
-      self.symbolRows = symbolRows
     }
   }
 
   /// The tinySA's markers while Peaks › tinySA Markers is chosen, as the tinySA lists them (`marker`). The firmware
   /// writes each one's readout ("1T 911.583MHz -11.0dBm") at the top of the graph, two to a row: row j's text starts
-  /// 1 + 16 j pixels down and is 11 high (plot.c, `cell_draw_marker_info`). It draws each marker's symbol right above
-  /// the marker's point, 14 pixels high on a tinySA Ultra's screen (`Y_MARKER_OFFSET`, a 13-pixel plate and its black
-  /// border) and 10 on a tinySA's. Measured on a tinySA Ultra+ ZS406 with v1.4-345: eight markers' readouts in rows 2–10,
-  /// 18–26, 34–42 and 50–58, and each plate's top 13 pixels above its point.
+  /// 1 + 16 j pixels down and is 11 high (plot.c, `cell_draw_marker_info`). Measured on a tinySA Ultra+ ZS406 with
+  /// v1.4-345: eight markers' readouts in rows 2–10, 18–26, 34–42 and 50–58. Only the marker's point is kept under the
+  /// text: its symbol, 14 pixels high above the point on a tinySA Ultra's screen, may touch or cover the last row.
   public struct Readouts: Equatable, Sendable {
     /// Each marker's level and frequency (hertz), as listed.
     public var levels: [Double]
     public var frequencies: [Int64]
 
-    /// A marker's symbol's height on a tinySA Ultra's screen and on a tinySA's.
-    public static let ultraSymbol = 14
-    public static let tinySASymbol = 10
     /// The most room kept, in divisions: half the graph, so the peaks always keep the other half. Only the biggest
     /// waterfall's graph (9 pixels a division) needs more, for three or four rows.
     public static let mostDivisions = 5.0
@@ -82,18 +76,16 @@ public final class ReferenceHold: @unchecked Sendable {
     /// Two readouts to a row: one or two markers take one row, seven or eight (the most) four.
     public static func rows(markers: Int) -> Int { (min(max(markers, 0), AnalyzerMarkers.count) + 1) / 2 }
 
-    /// How far under the graph's top line, in pixels, a marker's point must be for its symbol, `symbol` pixels high
-    /// above the point, to clear `rows` rows of readouts. The rows' text ends 16 × rows − 5 down, so on a tinySA
-    /// Ultra the point must be 26 pixels down for one row, 42 for two, 58 for three and 74 for four.
-    public static func clearance(rows: Int, symbol: Int = ultraSymbol) -> Int {
-      rows > 0 ? 16 * rows - 4 + symbol : 0
-    }
+    /// How far under the graph's top line, in pixels, a marker's point must be to be under `rows` rows of readouts:
+    /// their text ends 16 × rows − 5 down, so the point is 12 pixels down for one row, 28 for two, 44 for three and 60
+    /// for four (5, 11.7, 18.3 and 25 dB at 10 dB a division with the small waterfall's 24 pixels a division).
+    public static func clearance(rows: Int) -> Int { rows > 0 ? 16 * rows - 4 : 0 }
 
     /// The levels under `look`'s reference level that the readouts take, as the picture's pixels make them (half the
     /// graph at most); nil when they take none or the pixels aren't known.
     public func room(_ look: Look) -> Double? {
       guard rows > 0, let pixels = look.divisionRows, pixels > 0, look.division > 0 else { return nil }
-      let divisions = min(Double(Self.clearance(rows: rows, symbol: look.symbolRows)) / pixels, Self.mostDivisions)
+      let divisions = min(Double(Self.clearance(rows: rows)) / pixels, Self.mostDivisions)
       return (divisions * look.division).rounded(toPlaces: 2)
     }
 
@@ -165,6 +157,15 @@ public final class ReferenceHold: @unchecked Sendable {
     private var waitingForRecording = false
     /// No raise for the markers before then: a hold that didn't show, or AUTO turned back on another way.
     private var markersWaitUntil: Date?
+    /// The level held was raised for the markers' readouts alone (no signal near the top since): it comes down as soon
+    /// as they need less, a division or more, for `markersSettle` (to the level they need, or AUTO back on at the level
+    /// AUTO had, `autoLevel`, or with no marker needing room), not after the hold time.
+    public private(set) var heldForMarkers = false
+    private var autoLevel: Double?
+    private var lessSince: Date?
+    /// How long the markers' need stays a division or more under the level held before it comes down: a marker
+    /// turning off and on again in one placement doesn't move the scale.
+    public static let markersSettle: TimeInterval = 3
 
     /// How long a command may take to show on the screen before the screen is believed instead.
     public static let patience: TimeInterval = 5
@@ -254,12 +255,17 @@ public final class ReferenceHold: @unchecked Sendable {
           raise = (cleared, markers.raised(to: cleared))
         }
         if let raise {
+          // A signal near the top: AUTO's own rise, held its hold time from now.
+          if raise.note.hasPrefix("A signal") { heldForMarkers = false }
           held = raise.level
           strongAt = time
           pending = .hold(raise.level)
           pendingAt = time
+          lessSince = nil
           return Outcome(action: .hold(raise.level), note: raise.note)
         }
+        // Raised for the markers alone: down as soon as they need less.
+        if heldForMarkers, let level = held { return lower(look, span, from: level, markers: markers, at: time) }
         if let highest = look.highest, highest >= look.top - Self.keepWithin * look.division { strongAt = time }
         if let markers, markers.near(look) { strongAt = time }
         guard let strongAt, time.timeIntervalSince(strongAt) >= seconds else {
@@ -287,12 +293,17 @@ public final class ReferenceHold: @unchecked Sendable {
       {
         level = cleared
         note = markers.raised(to: cleared)
+        heldForMarkers = true
+        autoLevel = look.top
       } else if sameSpan, let before, look.top >= before + Self.tolerance {
         level = look.top
         note = "AUTO raised the reference level from \(ReferenceHold.text(before)) to \(ReferenceHold.text(level)) dBm: held there"
+        heldForMarkers = false
+        autoLevel = nil
       } else {
         return Outcome()
       }
+      lessSince = nil
       held = level
       heldSpan = span
       strongAt = time
@@ -321,6 +332,12 @@ public final class ReferenceHold: @unchecked Sendable {
       /// A marker within a division of the readouts: AUTO going back on could bring it into them again.
       func near(_ look: Look) -> Bool { highest >= look.top - room - Rules.markersKeepWithin * look.division }
 
+      /// The lowest level, in whole divisions from `look`'s, that keeps the highest marker clear of the readouts.
+      func needs(_ look: Look) -> Double {
+        let spare = look.top - (highest + room)
+        return (look.top - (spare / look.division + 1e-6).rounded(.down) * look.division).rounded(toPlaces: 2)
+      }
+
       func raised(to level: Double) -> String {
         "The tinySA's \(count) markers' readouts take \(rows) \(rows == 1 ? "row" : "rows") (\(ReferenceHold.text(room)) dB): "
           + "a marker at \(ReferenceHold.text(highest)) dBm reached them, raised to \(ReferenceHold.text(level)) dBm and held"
@@ -332,8 +349,67 @@ public final class ReferenceHold: @unchecked Sendable {
       return Markers(highest: highest, room: room, count: readouts.levels.count, rows: readouts.rows)
     }
 
+    /// Held for the markers alone (`heldForMarkers`): the level they need now, in whole divisions under the level held
+    /// (`Markers.needs`), or AUTO's when none needs room or they'd be clear at it, after `markersSettle` of needing a
+    /// division or more less. Not under a level a signal near the top keeps (AUTO's own margin).
+    private mutating func lower(
+      _ look: Look, _ span: ClosedRange<Int64>, from level: Double, markers: Markers?, at time: Date
+    ) -> Outcome {
+      var need = markers.map { $0.needs(look) } ?? autoLevel ?? -.infinity
+      if let highest = look.highest {
+        // A signal keeps the level a division and a half over it, as AUTO would.
+        let kept = look.top - ((look.top - (highest + Self.keepWithin * look.division)) / look.division).rounded(.down)
+          * look.division
+        need = max(need, kept)
+      }
+      let auto = markers == nil || autoLevel.map { need <= $0 + Self.tolerance } ?? false
+      let target = auto ? (autoLevel ?? need) : need
+      guard level - target >= look.division - Self.tolerance else {
+        lessSince = nil
+        return Outcome()
+      }
+      guard let since = lessSince else {
+        lessSince = time
+        return Outcome()
+      }
+      guard time.timeIntervalSince(since) >= Self.markersSettle else { return Outcome() }
+      lessSince = nil
+      let why = markers == nil ? "No marker's readout needs room" : "The markers' readouts need less room"
+      if auto { return release(look, span, at: time, why: why) }
+      let lowered = need.rounded(toPlaces: 2)
+      held = lowered
+      pending = .hold(lowered)
+      pendingAt = time
+      return Outcome(
+        action: .hold(lowered),
+        note: "\(why): lowered to \(ReferenceHold.text(lowered)) dBm (\(ReferenceHold.text(level)) dBm was held)")
+    }
+
+    /// The held trace started over (Clear Peaks): a level held for the markers' readouts goes back to AUTO at once, as
+    /// the markers it made room for are gone.
+    public mutating func markersStartedOver(at time: Date) -> Outcome {
+      guard held != nil, heldForMarkers, let span = lastSpan ?? heldSpan else { return Outcome() }
+      let level = held
+      held = nil
+      strongAt = nil
+      heldSpan = nil
+      waitingForRecording = false
+      heldForMarkers = false
+      autoLevel = nil
+      lessSince = nil
+      autoTop = nil
+      lastSpan = span
+      pending = .auto
+      pendingAt = time
+      return Outcome(
+        action: .auto, note: "The markers' held trace started over: AUTO back on (\(level.map(ReferenceHold.text) ?? "?") dBm was held)")
+    }
+
     /// The hold ended without a command: the level stays as the screen shows it.
     private mutating func endHold(_ look: Look, _ span: ClosedRange<Int64>) {
+      heldForMarkers = false
+      autoLevel = nil
+      lessSince = nil
       held = nil
       strongAt = nil
       heldSpan = nil
@@ -527,7 +603,7 @@ public final class ReferenceHold: @unchecked Sendable {
       readouts.room(look).map { room in
         "tinySA Markers: \(readouts.levels.count) on, their readouts take \(readouts.rows) "
           + "\(readouts.rows == 1 ? "row" : "rows"), so markers are kept \(ReferenceHold.text(room)) dB under the reference "
-          + "level (\(Readouts.clearance(rows: readouts.rows, symbol: look.symbolRows)) pixels at "
+          + "level (\(Readouts.clearance(rows: readouts.rows)) pixels at "
           + "\(ReferenceHold.text(look.divisionRows ?? 0)) a division)"
       }
     }
@@ -545,12 +621,23 @@ public final class ReferenceHold: @unchecked Sendable {
     let division = -scale.perRow * Double(graph.gridRows[1] - graph.gridRows[0])
     guard division > 0 else { return nil }
     let top = highest ? graph.traceRows(on: screen).compactMap { $0 }.min() : nil
-    let symbol = Graph.MarkerSymbol.on(screen)
     return Look(
       top: scale.level(atRow: Double(graph.top)).rounded(toPlaces: 2), division: division.rounded(toPlaces: 2),
       auto: !manual, highest: highest ? top.map { scale.level(atRow: Double($0)).rounded(toPlaces: 1) } : nil,
-      start: scale.start, stop: scale.stop, divisionRows: Double(graph.gridRows[1] - graph.gridRows[0]),
-      symbolRows: symbol.rows.count + (symbol.bordered ? 1 : 0))
+      start: scale.start, stop: scale.stop, divisionRows: Double(graph.gridRows[1] - graph.gridRows[0]))
+  }
+
+  /// The markers' held trace started over (Clear Peaks): a level held for their readouts goes back to AUTO at once.
+  public func markersStartedOver() {
+    let (outcome, changed) = lock.locked { () -> (Outcome, Bool) in
+      let before = rules.held
+      let outcome = rules.markersStartedOver(at: Date())
+      return (outcome, rules.held != before)
+    }
+    if let note = outcome.note { Self.log.notice("\(note, privacy: .public)") }
+    if changed { onChange?(nil) }
+    guard let action = outcome.action, let send else { return }
+    send([action.command]) { _ in }
   }
 
   /// The app is letting go of the analyzer (quitting, lending it to another program, the analyzer gone), with `send`

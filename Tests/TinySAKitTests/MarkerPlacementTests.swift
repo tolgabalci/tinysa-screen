@@ -198,4 +198,37 @@ final class MarkerPlacementTests: XCTestCase {
     XCTAssertEqual(again.letGo, ["marker 1 tracking on", "marker 2 tracking on"])
     XCTAssertNil(again.placed)
   }
+
+  // MARK: Trace 2's own peaks
+
+  /// The markers go on the held trace's own tops, by the Labels' rule: a double peak with a shallow dip is one signal,
+  /// one marker on its higher tip; a flank is never a top; noise isn't one. Each keeps its number from one look to the
+  /// next while its top stays within a few points; a new one takes the lowest number free.
+  func testTheHeldTracesOwnPeaks() {
+    let span = MarkerPlacement.Span(start: 902_000_000, stop: 928_000_000, points: 450)
+    var levels = Array(repeating: -80.0, count: 450)
+    for (i, level) in [48: -40.0, 49: -20, 50: -8, 51: -20, 52: -45] { levels[i] = level }  // a peak and its flanks
+    for (i, level) in [98: -30.0, 99: -12, 100: -8, 101: -11, 102: -12, 103: -9.5, 104: -14, 105: -40] {
+      levels[i] = level  // a double peak, a 2.5 dB dip between its tips
+    }
+    let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    var peaks = HeldPeaks()
+    let first = peaks.peaks(in: levels, span: span, count: 8, rule: .standard, at: start)
+    XCTAssertEqual(first.map { span.point(nearest: $0.frequency) }, [50, 100])
+    XCTAssertEqual(first.map(\.number), [1, 2])
+    // The first a point to the right, the double peak's tip as it was, a new one at point 300: numbers kept, the new
+    // one the lowest free.
+    levels[50] = -20
+    levels[51] = -7
+    levels[300] = -30
+    let second = peaks.peaks(in: levels, span: span, count: 8, rule: .standard, at: start.addingTimeInterval(1))
+    XCTAssertEqual(second.map { span.point(nearest: $0.frequency) }, [51, 100, 300])
+    XCTAssertEqual(second.map(\.number), [1, 2, 3])
+    XCTAssertEqual(second.first?.time, start, "came at the first look")
+    // The first gone: a new one takes its number.
+    for i in 48...52 { levels[i] = -80 }
+    levels[400] = -25
+    let third = peaks.peaks(in: levels, span: span, count: 8, rule: .standard, at: start.addingTimeInterval(2))
+    XCTAssertEqual(Dictionary(uniqueKeysWithValues: third.map { (span.point(nearest: $0.frequency), $0.number) }), [100: 2, 300: 3, 400: 1])
+  }
 }

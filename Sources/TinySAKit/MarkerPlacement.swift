@@ -267,6 +267,63 @@ public struct MarkerPlacement: Equatable, Sendable {
   public var letGo: [String] { mayBeOn.union(on).sorted().map { "marker \($0) tracking on" } }
 }
 
+/// The held trace's own peaks, from its levels (`LevelHold.peaks`: the Labels' rule, height and relative height, one
+/// top a signal), tracked from one look to the next: a peak keeps its number while its top stays within a few points of
+/// where it was (a fiftieth of the span, 3 points at least), and the time it came, for the List's order; a new one takes
+/// the lowest number free. The markers go on these (`MarkerPlacement.targets`), so a marker is always on a peak the held
+/// trace shows, and nothing it holds goes unmarked while a marker is free.
+public struct HeldPeaks: Equatable, Sendable {
+  private var known: [Known] = []
+
+  private struct Known: Equatable, Sendable {
+    var number: Int
+    var point: Int
+    var since: Date
+  }
+
+  public init() {}
+
+  /// Forgotten: the next look numbers its peaks afresh (another span, the held trace started over).
+  public mutating func forget() { known = [] }
+
+  /// The `count` highest peaks of `levels` (a point each of `span`) by `rule`, seen at `time`.
+  public mutating func peaks(
+    in levels: [Double], span: MarkerPlacement.Span, count: Int, rule: PeakRule, at time: Date
+  ) -> [MarkerPlacement.Peak] {
+    guard levels.count == span.points, span.points > 1 else {
+      known = []
+      return []
+    }
+    let near = max(3, span.points / 50)
+    let points = LevelHold.peaks(in: levels, count: count, rule: rule)
+    var before = known
+    var now: [Known] = []
+    var fresh: [Int] = []
+    for point in points {
+      // The nearest one known, within reach and not taken yet.
+      let match = before.indices.filter { abs(before[$0].point - point) <= near }
+        .min { abs(before[$0].point - point) < abs(before[$1].point - point) }
+      if let match {
+        now.append(Known(number: before[match].number, point: point, since: before[match].since))
+        before.remove(at: match)
+      } else {
+        fresh.append(point)
+      }
+    }
+    for point in fresh {
+      let taken = Set(now.map(\.number))
+      let number = (1...).first { !taken.contains($0) }!
+      now.append(Known(number: number, point: point, since: time))
+    }
+    known = now
+    return points.compactMap { point in
+      now.first { $0.point == point }.map {
+        MarkerPlacement.Peak(number: $0.number, frequency: span.frequency(of: point), time: $0.since)
+      }
+    }
+  }
+}
+
 extension RollingHold {
   /// What a picture says of the live trace at each of `points` points: from the trace's highest row in each column
   /// of `graph` (`Graph.traceRows`, nil where it isn't seen), at the levels `scale` reads. The firmware draws point `i`

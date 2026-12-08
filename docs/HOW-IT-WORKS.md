@@ -459,7 +459,16 @@ Some items take more than a command:
   follows Instant replay memory unless another is chosen (5 minutes while that's off). AUTO doesn't go back on while a
   recording runs, and the app puts it back on as it lets go of the analyzer. The hold never touches a level someone
   else set, and a program's session that sets the reference level itself has it until the session ends. `status` says
-  what's held (`referenceHeld`, `referenceAutoAt`).
+  what's held (`referenceHeld`, `referenceAutoAt`). With Peaks › tinySA Markers it also keeps the markers' points
+  (`marker`, listed every 2 s while the graph changes) under their readouts' text, which the firmware writes two to a
+  row from the graph's top, row j's text 1 + 16 j pixels down and 11 high (plot.c `cell_draw_marker_info`): a point
+  must be 16 × rows − 4 pixels down, 12, 28, 44 or 60 for one to four rows, its symbol (14 pixels above the point)
+  free to touch or cover the last row. In decibels at 10 dB a division that's 5, 11.67, 18.33 and 25 with the small
+  waterfall (24 pixels a division), 3.87, 9.03, 14.19 and 19.35 with none (31), 6.67, 15.56, 24.44 and 33.33 with the
+  big one (18), and half the graph at most. A level raised for the markers alone comes down as soon as they need a
+  division or more less, held 3 s (`Rules.markersSettle`): to the level they need in whole divisions, or AUTO back on
+  when that's AUTO's level or no marker needs room; Clear Peaks puts AUTO back on at once
+  (`ReferenceHold.markersStartedOver`). A level held for AUTO's own rise keeps the hold's time.
 
 The Mac's log says what each read found and what each set-up sent (category "setup"), and what the reference level
 hold did and why ("reference hold").
@@ -731,10 +740,14 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   reads (`lastReadSweep` stays). The session counts the work that may change a setting (a span set, the app's own
   commands, a program's settings, clicks on the picture, a value typed for a keypad), and refuses writes worked out from
   a read before any of it, as it may have started every trace over. After a refusal nothing is written until the next
-  read. The markers then go where the hold's peaks changed, once a second at most:
-  marker 1 on the highest, the others each kept on its signal while that's held (so the readouts stay put), a new
-  peak taking the lowest marker free in the List's order. Each sits on its peak's highest point within 2 % of the
-  points of where the picture has it, refined as the firmware's `interpolate_maximum` does from the model's levels,
+  read. The markers then go where Trace 2's own peaks changed (`HeldPeaks`: `LevelHold.peaks` on the model's levels,
+  exact from `data 1` and raised by the pictures since, by the Labels' rule, a peak keeping its number while its top
+  stays within 2 % of the points), once a second at most: marker 1 on the highest, the others each kept on its signal
+  while that's held (so the readouts stay put), a new peak taking the lowest marker free in the List's order. Not the
+  Labels' peaks from the pictures: with Max Decay on Trace 3 its magenta over the green draws white, which the
+  pictures' live trace takes in, and markers landed on flanks while a peak the green held went unmarked; and a new hold
+  time started the pictures' hold over, every marker off. Each sits on its peak's highest point, refined as the
+  firmware's `interpolate_maximum` does from the model's levels,
   with `marker N <Hz>` (or `marker N <point>` at the span's ends, where `set_marker_frequency` doesn't look), which
   turns the marker on and its tracking off. A marker coming on gets `marker N trace 2` and `marker N delta off`
   first, and those with no peak `marker N tracking off` and `marker N off`. These are the shell's own commands, sent

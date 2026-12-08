@@ -2089,9 +2089,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     else { return }
     guard let held = Preferences.markersHeldOn else { return }
     let markers = heldMarkers
+    let reference = referenceHold
     markers.startedOver()  // nothing worked out before it written after it
     sendForMarkers(AnalyzerMarkers.startOver(held)) { result in
-      if case .success = result { markers.startedOver() }
+      guard case .success = result else { return }
+      markers.startedOver()
+      reference.markersStartedOver()  // the room their readouts had, AUTO's again
     }
   }
 

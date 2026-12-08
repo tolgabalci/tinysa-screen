@@ -25,11 +25,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - With Peaks › tinySA Markers, a strong peak's marker no longer runs into the markers' readouts at the top of the
   tinySA's graph, where neither could be read. The tinySA writes the readouts two to a row, one row for one or two
   markers and four for eight, with nothing behind them, and they can't be hidden. tinySA Screen now raises the
-  reference level by whole divisions, as far as the highest marker needs, and puts AUTO back on once the markers have
-  stayed more than a division under the readouts for Ref level hold's time. With eight markers and the small
-  waterfall, the readouts take the graph's top 74 pixels, about 31 dB at 10 dB a division, so a reader's marker at
-  −10 dBm under AUTO's +10 dBm takes the level to +30 dBm. Fewer markers, set by Settings › Peak hold › Number of
-  peaks, leave more room. It waits while a program holds the tinySA or works with it, so a program's scale doesn't
+  reference level by whole divisions, as far as the highest marker needs to keep its peak under the readouts' text,
+  and lowers it again, or puts AUTO back on, about 3 seconds after the markers need a division less; Clear Peaks puts
+  AUTO back on at once. With eight markers and the small waterfall, the readouts take the graph's top 60 pixels, 25 dB
+  at 10 dB a division, so a reader's marker at −10 dBm under AUTO's +10 dBm takes the level to +20 dBm. Fewer
+  markers, set by Settings › Peak hold › Number of peaks, leave more room. It waits while a program holds the tinySA or works with it, so a program's scale doesn't
   change under it ([Peak hold](docs/GUIDE.md#peak-hold)).
 
 - Deleting the tinySA's markers at the tinySA (MARKER › MODIFY MARKERS › DELETE) brings Peaks back to what it was
@@ -52,8 +52,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   the markers' held trace over every Peak hold time, so a burst lasted anywhere from a moment to the whole time,
   depending on when it came, and every other trace started over with it, Max Decay too. Now the tinySA keeps catching
   every burst, and tinySA Screen lowers each point of the held trace once the live trace hasn't come back to it for the
-  Peak hold time, as a label goes. Nothing else starts over, and no sweep is cut. The markers go on the peaks Peak hold
-  would label, one to a signal, marker 1 on the highest and the others in the List's order as they come, at the frequency the
+  Peak hold time, as a label goes. Nothing else starts over, and no sweep is cut. The markers go on the peaks the held
+  trace shows, by Peak hold's rule, one to a signal, never on a flank, kept through a change of Peak hold time, marker 1 on the highest and the others in the List's order as they come, at the frequency the
   tinySA's own tracking would give. Markers with no peak to mark are turned off, so no readout shows a marker left at
   the span's start, and the readouts take less room. Each marker stays on its signal while it's held, so the readouts
   stay put. While a program has a session open, and once tinySA Screen quits, the markers follow the peaks themselves
