@@ -110,8 +110,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   late is held again, and lowered or put back on AUTO as any held level is, instead of being left set by hand.
 - With Peaks › tinySA Markers, a marker you move, by dragging it on the tinySA's screen or in the window, or with the
   tinySA's jog lever, stays where you put it. tinySA Screen places the others on the remaining peaks and no longer
-  moves that one back, until Clear Peaks or another Peaks choice gives it back. It sees a marker moved at the tinySA
-  within a few seconds, from the tinySA's own list of its markers ([Peak hold](docs/GUIDE.md#peak-hold)).
+  moves that one back, until Clear Peaks, another span or another Peaks choice gives it back. A drag in the window
+  keeps it at once, and a marker moved at the tinySA is seen within a few seconds, from the tinySA's own list of its
+  markers ([Peak hold](docs/GUIDE.md#peak-hold)).
 - With Peaks › tinySA Markers and the Ref level hold on, the reference level is tinySA Screen's to set. The check at
   launch no longer asks about a level set by hand, and Reset no longer puts AUTO back on under the markers' raise. A
   level set by hand that either finds is kept while the markers need the room, and AUTO goes back on about 3 seconds

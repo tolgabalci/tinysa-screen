@@ -678,6 +678,9 @@ final class ReferenceHoldTests: XCTestCase {
       sent.locked { sent.value += commands }
       done(true)
     }
+    // Each list handed on as it came, for the app's markers to read the same one.
+    let handed = LockedValue<[String]>([])
+    hold.onList = { reply, _ in handed.locked { handed.value.append(reply) } }
     var time = t0
     let deadline = Date().addingTimeInterval(120)  // the labels read first (Vision)
     while sent.locked({ sent.value.isEmpty }), Date() < deadline {
@@ -692,6 +695,7 @@ final class ReferenceHoldTests: XCTestCase {
       time += 1
     }
     XCTAssertEqual(asked.locked { asked.value }, ["marker"])
+    XCTAssertEqual(handed.locked { handed.value }, [list.joined(separator: "\r\n") + "\r\n"])
     // The recorded picture never shows +30 dBm: given up, and not sent again within a minute.
     XCTAssertNil(hold.held)
     XCTAssertEqual(sent.locked { sent.value }, ["trace reflevel 30"])

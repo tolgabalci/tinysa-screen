@@ -62,9 +62,9 @@ final class HeldMarkers: @unchecked Sendable {
   private var readChanges: Int?
   /// When the markers were last placed: once a second at most.
   private var placedAt = Date.distantPast
-  /// Counts the placements sent, and when the tinySA's markers were last listed (`marker`): a list asked before a
+  /// A placement on its way, and when the tinySA's markers were last listed (`marker`): a list asked before a
   /// placement went, or while one was on its way, doesn't tell a marker moved at the tinySA.
-  private var placements = 0
+  private var placing = false
   private var listedAt = Date.distantPast
   /// How often the markers are listed while the app places them: a marker moved at the tinySA (touch, its jog lever)
   /// is left where it was put within a few seconds.
@@ -363,13 +363,15 @@ final class HeldMarkers: @unchecked Sendable {
     // Another span: the tinySA started every trace over. The model starts again at the next read, and writes worked
     // out for the span before are dropped.
     guard Self.sameSpan(scale, span) else {
-      locked {
+      let released = locked { () -> [Int] in
         generation += 1
         model.startOver()
         self.span = nil
         placedFor = nil
+        return placement.release()
       }
       Self.log.notice("Another span: Trace 2's levels are read afresh")
+      if !released.isEmpty { Self.log.notice("\(Self.markers(released), privacy: .public) given back to the app (another span)") }
       return
     }
     // Just after the levels changed: nothing read from the picture yet.
@@ -448,28 +450,45 @@ final class HeldMarkers: @unchecked Sendable {
   }
 
   /// The tinySA's markers listed now and then (`marker`, its shell thread: no sweep cut): one the app placed that shows
-  /// elsewhere was moved at the tinySA (touch, its jog lever), and is pinned there. Not over a placement on its way.
+  /// elsewhere was moved at the tinySA (touch, its jog lever), and is pinned there. The reference level hold's list
+  /// (`listed`, every 2 s while it lists them) serves, and the markers are listed here only when none came for
+  /// `listEvery`.
   private func checkMoved() {
     let now = Date()
-    let due = locked { () -> (placements: Int, span: MarkerPlacement.Span)? in
-      guard running, graphShown, let span, placement.placed != nil || !placement.pinned.isEmpty,
+    let due = locked { () -> Bool in
+      guard running, graphShown, span != nil, placement.placed != nil || !placement.pinned.isEmpty,
         now.timeIntervalSince(listedAt) >= Self.listEvery, now.timeIntervalSince(placedAt) >= 1
-      else { return nil }
+      else { return false }
       listedAt = now
-      return (placements, span)
+      return true
     }
-    guard let due, maySend(), mayAct(), !waits() else { return }
+    guard due, maySend(), mayAct(), !waits() else { return }
+    let asked = Date()
     guard case .success(let run) = session.console(["marker"], timeout: 5, reads: true, borrows: false),
-      run.stopped == nil, let reply = run.sent.first?.reply, let list = MarkerPlacement.listed(reply)
+      run.stopped == nil, let reply = run.sent.first?.reply
     else { return }
+    judge(reply, asked: asked, by: "every \(Int(Self.listEvery)) s")
+  }
+
+  /// A `marker` list another reader asked for at `asked` (the reference level hold's): judged as the markers' own, and
+  /// none asked for here meanwhile.
+  func listed(_ reply: String, asked: Date) {
+    queue.async { [weak self] in self?.judge(reply, asked: asked, by: "with the reference level hold's") }
+  }
+
+  /// The markers `reply` lists, asked for at `asked`: one the app placed that shows elsewhere is pinned there. Only a
+  /// list asked once the latest placement went, none on its way, under the span it was placed in.
+  private func judge(_ reply: String, asked: Date, by how: String) {
+    guard let list = MarkerPlacement.listed(reply) else { return }
     let (moved, first) = locked { () -> ([(n: Int, point: Int)], Bool) in
+      listedAt = max(listedAt, asked)
+      guard running, !placing, asked > placedAt, let span else { return ([], false) }
       defer { listSaid = true }
-      guard running, placements == due.placements, span == due.span else { return ([], !listSaid) }
-      return (placement.moved(in: list, span: due.span).compactMap { n in list[n].map { (n, $0.point) } }, !listSaid)
+      return (placement.moved(in: list, span: span).compactMap { n in list[n].map { (n, $0.point) } }, !listSaid)
     }
     if first {
       Self.log.notice(
-        "The tinySA's own list of its markers, read every \(Int(Self.listEvery)) s for one moved at the tinySA: \(list.count) on, \(moved.isEmpty ? "as placed" : "moved: \(moved.map(\.n))", privacy: .public)")
+        "The tinySA's own list of its markers, read \(how, privacy: .public) for one moved at the tinySA: \(list.count) on, \(moved.isEmpty ? "as placed" : "moved: \(moved.map(\.n))", privacy: .public)")
     }
     for (n, point) in moved {
       let new = locked { () -> Bool in
@@ -570,12 +589,17 @@ final class HeldMarkers: @unchecked Sendable {
     let (back, note, flush) = locked { () -> ([RollingHold.Write], String?, [String]) in
       var flush: [String] = []
       tally.reads += 1
+      var note: String?
       if self.span != span {
         if self.span != nil { model.startOver() }
         self.span = span
         placedFor = nil
+        // Another span: the peaks start over, and a marker pinned at a frequency out of it means nothing.
+        let released = placement.release()
+        if !released.isEmpty {
+          Self.log.notice("\(Self.markers(released), privacy: .public) given back to the app (another span)")
+        }
       }
-      var note: String?
       // Another unit, or none listed (`trace` lists the traces that are on): every level read is in it now, so the
       // model starts again, what it had out (a probe, points to put back) sent first in the old unit.
       if !unitListed || listed != unit {
@@ -830,6 +854,7 @@ final class HeldMarkers: @unchecked Sendable {
     let analyzer = session.analyzer
     let letGoesBefore = locked { () -> Int in
       placedAt = Date()
+      placing = true
       markersOn = analyzer
       return letGoes
     }
@@ -837,7 +862,10 @@ final class HeldMarkers: @unchecked Sendable {
     // would stay fixed under it.
     let result = session.console(plan.commands, timeout: 5, reads: true, borrows: false)
     // A second from when they went: the console may have waited a drawing or more to send them.
-    locked { placedAt = Date() }
+    locked {
+      placedAt = Date()
+      placing = false
+    }
     guard case .success(let run) = result, run.stopped == nil else {
       // Maybe sent, maybe not: every marker set next time, and the markers that may be on handed back as the app lets go.
       locked {
@@ -848,7 +876,6 @@ final class HeldMarkers: @unchecked Sendable {
       return
     }
     locked {
-      placements += 1
       // The session let go meanwhile and the placement went through after (a feeder's borrow): what it turned on is
       // handed back at the next let-go.
       if letGoes != letGoesBefore {

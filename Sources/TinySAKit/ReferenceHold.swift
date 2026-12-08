@@ -602,6 +602,9 @@ public final class ReferenceHold: @unchecked Sendable {
   /// Asks the analyzer `command` (`marker`, which runs in its shell thread and cuts no sweep) and waits for its reply,
   /// nil when none came. Called on a queue of the hold's own.
   public var ask: (@Sendable (_ command: String) -> String?)?
+  /// Each list of the markers it asked for (`marker`'s reply), with when it was asked: the app's own markers read the
+  /// same list (`HeldMarkers.listed`), so the tinySA is asked once.
+  public var onList: (@Sendable (_ reply: String, _ asked: Date) -> Void)?
 
   /// How often the markers are listed while they're chosen and the hold may act. Their held peaks change only as
   /// stronger ones come and as their trace starts over, and a rise a second or two late is soon enough.
@@ -738,12 +741,15 @@ public final class ReferenceHold: @unchecked Sendable {
     }
     if due, let ask {
       listingQueue.async { [weak self] in
-        let readouts = ask("marker").flatMap(Readouts.listed)
+        let asked = Date()
+        let reply = ask("marker")
+        let readouts = reply.flatMap(Readouts.listed)
         guard let self else { return }
         self.lock.locked {
           if self.listAsked == time { self.listAsked = nil }
           if let readouts { self.listed = (readouts, time) } else { self.listedOver = nil }  // asked again next time
         }
+        if let reply { self.onList?(reply, asked) }
       }
     }
     return readouts

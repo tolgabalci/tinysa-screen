@@ -181,7 +181,7 @@ chooses how they show, and ⌘P turns it on and off:
   Hold and the markers follow the peaks themselves. Every marker but marker 1 stays on its signal
   while it's held, so the readouts at the top stay put. A marker you move, by dragging it on the tinySA's screen or in
   the window, or with the tinySA's jog lever, stays where you put it, and the others go on the remaining peaks, until
-  Clear Peaks or another Peaks choice gives it back. It counts in Number of peaks, and tinySA Screen leaves it there as
+  Clear Peaks, another span or another Peaks choice gives it back. It counts in Number of peaks, and tinySA Screen leaves it there as
   it quits. tinySA Screen reads and writes Trace 2 as a sweep's drawing begins, so no sweep is cut, and not while
   a program has a session open, so a program reading every sweep misses none. Meanwhile, and once tinySA Screen quits
   or lends the tinySA, the markers follow the peaks themselves, as the tinySA's own tracking does, and Trace 2 keeps

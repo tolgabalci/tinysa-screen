@@ -1071,6 +1071,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         && status.note == nil && (automation?.sessions.all.isEmpty ?? true)
     }
     markers.waits = { setUpFirst.waiting }
+    // One list of the tinySA's markers for both: the hold's (every 2 s while it lists them) tells the app's markers
+    // of one moved at the tinySA too.
+    hold.onList = { reply, asked in markers.listed(reply, asked: asked) }
+    // A marker dragged on the picture (the tinySA moved it): left where it was put at once, before any list shows it.
+    onMarkerDragged = { [weak self] n in self?.heldMarkers.pin(n, why: "dragged in the window") }
     markers.maySend = { automation?.sessions.holder == nil }
     markers.placed = { [weak self] in self?.markersSettled() }
     // Trace 2 found in another mode under the markers (a program's set-up put Max Decay back on it, say): in Max Hold
