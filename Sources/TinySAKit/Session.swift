@@ -1137,7 +1137,10 @@ public final class Session {
         if var reply = liveReply, liveAnswer == nil {
           liveAnswer = reply.add(text)
           liveReply = reply
-          if liveAnswer != nil, AnalyzerConsole.runsInTheSweepThread(reply.command) {
+          // (Several lines sent together: by the first, all of them the sweep thread's.)
+          if liveAnswer != nil,
+            AnalyzerConsole.runsInTheSweepThread(reply.command.components(separatedBy: "\r")[0])
+          {
             drawingOver = bursts.started
             answeredAfter = drawingOpened
           }

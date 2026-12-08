@@ -50,6 +50,9 @@ final class HeldMarkers: @unchecked Sendable {
   private var otherMode: String?
   /// A program's session was open (or the app couldn't act) as the queue last looked: the markers were handed back.
   private var heldBack = false
+  /// Counts the times Trace 2 started over (Clear Peaks, another span): writes worked out before one are dropped, as
+  /// they'd put old levels into the trace started over.
+  private var generation = 0
   /// For the log: points written, reads, and sweeps seen, since the last line about them.
   private var tally = (writes: 0, batches: 0, reads: 0, pictures: 0, since: Date())
 
@@ -78,8 +81,9 @@ final class HeldMarkers: @unchecked Sendable {
   /// Whether it runs: the markers chosen, holding their peaks on Trace 2, over USB.
   var isRunning: Bool { locked { running } }
 
-  /// Whether the app has placed the markers and has none on (no peak to mark): pictures with none are expected.
-  var noneOn: Bool { locked { running && placement.noneOn } }
+  /// Whether pictures with no marker are expected: the app has placed the markers with none on (no peak to mark), or
+  /// hasn't placed them yet (as it starts, a relaunch after it quit with none on).
+  var noneOn: Bool { locked { running && (placement.placed == nil || placement.noneOn) } }
 
   /// Started (on the main thread), with Settings as they are, or its settings followed while it runs.
   @MainActor func run(_ settings: Settings) {
@@ -91,7 +95,9 @@ final class HeldMarkers: @unchecked Sendable {
       return (start, before == settings ? nil : before)
     }
     let count = min(max(settings.count, 1), AnalyzerMarkers.count)
-    if start || changed?.window != settings.window { hold.window = settings.window }
+    // Only a new hold time starts the hold over (`PeakHold.window` always does): the same settings followed again (a
+    // status or another setting changing) leave it as it is.
+    if start || (changed.map { $0.window != settings.window } ?? false) { hold.window = settings.window }
     hold.peakCount = count
     hold.rule = settings.rule
     if let changed, changed.window != settings.window {
@@ -144,11 +150,13 @@ final class HeldMarkers: @unchecked Sendable {
     Self.log.notice("tinySA Markers no longer placed by the app")
   }
 
-  /// Trace 2 started over by the app (Clear Peaks): the hold and the model start over, and the markers are placed on
-  /// the peaks from now.
+  /// Trace 2 about to start over by the app (Clear Peaks), and started over: the hold and the model start over (and
+  /// again once it has, for what came between), the markers are placed on the peaks from then, and writes worked out
+  /// before are dropped.
   func startedOver() {
     hold.reset()
     locked {
+      generation += 1
       model.startedOver()
       placedFor = nil
     }
@@ -187,10 +195,20 @@ final class HeldMarkers: @unchecked Sendable {
     }
     locked { tally.pictures += 1 }
     let state = ScreenState.of(screen)
-    guard state == .graph, let graph = Graph.find(on: screen), let scale = hold.knownScale(for: screen),
-      Self.sameSpan(scale, span)
-    else {
+    guard state == .graph, let graph = Graph.find(on: screen), let scale = hold.knownScale(for: screen) else {
       locked { model.comeBack(at: time) }
+      return
+    }
+    // Another span: the tinySA started every trace over. The model starts again at the next read, and writes worked
+    // out for the span before are dropped.
+    guard Self.sameSpan(scale, span) else {
+      locked {
+        generation += 1
+        model.clear()
+        self.span = nil
+        placedFor = nil
+      }
+      Self.log.notice("Another span: Trace 2's levels are read afresh")
       return
     }
     let rows = graph.traceRows(on: screen, whiteHidesLive: true)
@@ -242,7 +260,10 @@ final class HeldMarkers: @unchecked Sendable {
   /// Trace 2 read exactly, with its span and mode: the model takes it. False when it couldn't be read.
   private func read() -> Bool {
     let lines = ["sweep", "calc \(AnalyzerMarkers.holdTrace)", "data \(AnalyzerMarkers.holdTrace - 1)"]
+    let readGeneration = locked { generation }
     guard case .success(let replies) = session.between(lines, timeout: 10), replies.count == 3 else { return false }
+    // Started over while it was read: what it read is from before, so it's read again.
+    guard locked({ generation == readGeneration }) else { return false }
     let now = Date()
     guard let span = MarkerPlacement.Span(reply: replies[0]) else { return false }
     let mode = replies[1].split(whereSeparator: \.isNewline).last.map(String.init)
@@ -271,29 +292,37 @@ final class HeldMarkers: @unchecked Sendable {
       locked { putBackAt = now }
       DispatchQueue.main.async { MainActor.assumeIsolated { notMaxHold() } }
     }
-    if !back.isEmpty, locked({ otherMode == nil }) { write(back, putBack: true) }
+    if !back.isEmpty, locked({ otherMode == nil }) { write(back, putBack: true, generation: readGeneration) }
     return true
   }
 
   /// The points due lowered.
   private func lowerDue() {
-    let due = locked { model.due(at: Date()) }
+    let (due, generation) = locked { (model.due(at: Date()), generation) }
     guard !due.isEmpty else { return }
-    write(due, putBack: false)
+    write(due, putBack: false, generation: generation)
   }
 
-  private func write(_ writes: [RollingHold.Write], putBack: Bool) {
-    guard locked({ running }), mayAct() else { return }
+  /// `writes` worked out at `generation`: not sent once Trace 2 has started over since. Sent and their reply lost, they
+  /// count as written all the same (the next read tells).
+  private func write(_ writes: [RollingHold.Write], putBack: Bool, generation: Int) {
+    guard locked({ running && self.generation == generation }), mayAct() else { return }
     let trace = AnalyzerMarkers.holdTrace
     let lines = writes.map { $0.command(trace: trace) }
     let summary = locked { span.map { Self.summary(writes, model: model, span: $0, at: Date()) } ?? "" }
-    guard case .success(let replies) = session.between(lines, timeout: 10) else { return }
+    let result = session.between(lines, timeout: 10)
+    if case .failure(.failed) = result {
+      locked { if self.generation == generation { model.wrote(writes, at: Date()) } }
+      Self.log.notice("Trace 2's levels: the reply to \(writes.count) writes was lost")
+      return
+    }
+    guard case .success(let replies) = result else { return }
     let refused = zip(lines, replies).first { AnalyzerConsole.refusal($1, to: $0) != nil || !$1.isEmpty }
     if let refused {
       Self.log.notice("Trace 2's levels: \(refused.0, privacy: .public) answered \(refused.1, privacy: .public)")
     }
     locked {
-      model.wrote(writes, at: Date())
+      if self.generation == generation { model.wrote(writes, at: Date()) }
       tally.writes += writes.count
       tally.batches += 1
     }

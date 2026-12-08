@@ -182,7 +182,8 @@ public struct RollingHold: Equatable, Sendable {
       else { return nil }
       return Write(point: write.point, level: high)
     }
-    lastWrites = []
+    // Kept until they're put back (`wrote`), so a put-back that couldn't go is worked out again at the next read.
+    if back.isEmpty { lastWrites = [] }
     return back
   }
 
@@ -238,11 +239,20 @@ public struct RollingHold: Equatable, Sendable {
     let second = Int(time.timeIntervalSinceReferenceDate.rounded(.down))
     var highest = [Double](repeating: -.infinity, count: held.count)
     var any = false
-    for bucket in buckets where Double(second - bucket.key) < window && bucket.levels.count == held.count {
+    for bucket in buckets where Self.within(bucket.key, second: second, window: window)
+      && bucket.levels.count == held.count
+    {
       any = true
       for i in highest.indices where bucket.levels[i] > highest[i] { highest[i] = bucket.levels[i] }
     }
     return any ? highest : nil
+  }
+
+  /// Whether a bucket (its first second `key`) still counts at `second`: until the hold time has gone by since its
+  /// last second, so a level in it is held the whole hold time at least, a bucket's seconds more at most (one second up
+  /// to a 10-minute hold).
+  static func within(_ key: Int, second: Int, window: TimeInterval) -> Bool {
+    Double(second - key) < window + Double(HoldBuckets.seconds(window: window))
   }
 
   /// Levels seen at `time`, into the bucket for its second (or stretch of seconds); buckets older than the hold time
@@ -258,7 +268,7 @@ public struct RollingHold: Equatable, Sendable {
     }
     if let window {
       let second = Int(time.timeIntervalSinceReferenceDate.rounded(.down))
-      buckets.removeAll { Double(second - $0.key) >= window }
+      buckets.removeAll { !Self.within($0.key, second: second, window: window) }
     } else if buckets.count > 1 {
       buckets.removeFirst(buckets.count - 1)
     }

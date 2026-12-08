@@ -2087,6 +2087,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     else { return }
     guard let held = Preferences.markersHeldOn else { return }
     let markers = heldMarkers
+    markers.startedOver()  // nothing worked out before it written after it
     sendForMarkers(AnalyzerMarkers.startOver(held)) { result in
       if case .success = result { markers.startedOver() }
     }

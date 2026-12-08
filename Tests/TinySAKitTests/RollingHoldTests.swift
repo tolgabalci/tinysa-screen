@@ -72,6 +72,18 @@ final class RollingHoldTests: XCTestCase {
     XCTAssertEqual(hold.due(at: at(52)).first { $0.point == 5 }?.level, -90)
   }
 
+  /// A level that came late in its second is still held the whole hold time: it goes 30 to 31 s after it came, never
+  /// sooner, as the time is kept a second at a time.
+  func testNeverSoonerThanTheHoldTime() {
+    var hold = RollingHold(window: 30)
+    hold.exact(Array(repeating: -90, count: 10), at: at(0))
+    hold.seen(live([3: -20]), at: at(5.9))
+    for second in 6...35 { hold.seen(live(), at: at(Double(second))) }
+    XCTAssertEqual(hold.due(at: at(35.8)), [], "29.9 s")
+    hold.seen(live(), at: at(36))
+    XCTAssertEqual(hold.due(at: at(36.1)).map(\.point), [3], "30.2 s")
+  }
+
   func testUntilClearedLetsNothingGo() {
     let hold = held(window: nil, until: 200, bursts: [1: [3: -20]])
     XCTAssertEqual(hold.due(at: at(200)), [])
@@ -144,6 +156,12 @@ final class RollingHoldTests: XCTestCase {
     var levels = Array(repeating: -90.0, count: 10)
     levels[3] = -90  // as written
     XCTAssertEqual(hold.exact(levels, at: at(37.5)), [RollingHold.Write(point: 3, level: -25)])
+    // Not written (the app couldn't act): worked out again at the next read.
+    XCTAssertTrue(hold.writesToCheck)
+    XCTAssertEqual(hold.exact(levels, at: at(38.5)), [RollingHold.Write(point: 3, level: -25)])
+    hold.wrote([RollingHold.Write(point: 3, level: -25)], at: at(38.6))
+    levels[3] = -25
+    XCTAssertEqual(hold.exact(levels, at: at(39.5)), [])
     XCTAssertFalse(hold.writesToCheck)
     // A write the live trace didn't reach stays.
     var other = held(until: 36, bursts: [5: [3: -20]])
@@ -157,7 +175,9 @@ final class RollingHoldTests: XCTestCase {
     hold.seen(live(), at: at(31))  // nothing from 21 s to 30 s
     XCTAssertEqual(hold.due(at: at(33)), [], "taken for seen at 31 s")
     for second in 32...61 { hold.seen(live(), at: at(Double(second))) }
-    XCTAssertEqual(hold.due(at: at(61.5)).map(\.point), [3])
+    XCTAssertEqual(hold.due(at: at(61.5)), [], "30.5 s after 31 s, whose second goes on to 32 s")
+    hold.seen(live(), at: at(62))
+    XCTAssertEqual(hold.due(at: at(62.5)).map(\.point), [3])
   }
 
   /// A point a picture can't see (a menu, a marker's symbol) counts as seen.
