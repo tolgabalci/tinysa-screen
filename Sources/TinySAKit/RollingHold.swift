@@ -551,6 +551,10 @@ public struct RollingHold: Equatable, Sendable {
     i < seenAt.count ? time.timeIntervalSince(seenAt[i]) : nil
   }
 
+  /// Whether a read is overdue at `time` (`readEvery` since the last): one goes even while the pictures can't be read
+  /// (the graph's labels in a unit they aren't read in, a menu open), so the level unit and the probe are kept up with.
+  public func readOverdue(at time: Date) -> Bool { readAt.map { time.timeIntervalSince($0) >= readEvery } ?? true }
+
   /// How long the model goes without an exact read at most: a level the pictures missed (a burst while they didn't
   /// come) is found by then, and let go a hold time later. The hold time, 15 s at least; a minute until cleared.
   public var readEvery: TimeInterval { max(15, window ?? 60) }

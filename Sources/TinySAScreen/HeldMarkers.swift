@@ -345,9 +345,10 @@ final class HeldMarkers: @unchecked Sendable {
       }
     }
     let now = Date()
-    // Off the graph (a menu, a keypad), and before the first picture of it: the levels wait (the first read waits for
-    // a span read from the graph's labels).
-    guard locked({ graphShown || !model.started || model.probeRestore != nil }) else {
+    // Off the graph (a menu, a keypad, labels not read): no read holds the session, but for a probe out to judge and
+    // put back, and one now and then (`readOverdue`), which keeps up with the level unit (in V, Vpp, W or RAW the
+    // markers are handed back). Nothing is written until the graph is read again.
+    guard locked({ graphShown || !model.started || model.probeRestore != nil || model.readOverdue(at: now) }) else {
       place()
       return
     }
