@@ -766,11 +766,15 @@ final class ScreenView: NSView {
     var id: Int
   }
   private var held: Held?
-  private var heldCount = 0
+  /// The number of the latest press routed (`routePress`), which it keeps once held: an answer about markers names it
+  /// (`pressAnswered`), so one for an earlier press, let go meanwhile, finds nothing to act on.
+  private(set) var pressNumber = 0
+
+  /// Whether the press numbered `id` is held still, waiting for an answer about markers.
+  func awaitsAnswer(_ id: Int) -> Bool { held.map { $0.id == id && $0.answerDue } ?? false }
 
   private func hold(_ event: NSEvent, x: Int, y: Int, asking: Bool, answerDue: Bool, untappable: Bool = false) {
-    heldCount += 1
-    let id = heldCount
+    let id = pressNumber
     held = Held(
       down: event, point: convert(event.locationInWindow, from: nil), x: x, y: y, asking: asking,
       answerDue: answerDue, untappable: untappable, id: id)
@@ -797,9 +801,13 @@ final class ScreenView: NSView {
 
   /// The answer to a held press's question (`PressRoute.asks` or `waitsAsking`): a marker under it (`marker`), whose
   /// drag is the tinySA's, so it's touched now; else it waits on, and a drag that came meanwhile moves the window at
-  /// the next move. One whose drag already moved the window isn't held any more.
-  func pressAnswered(marker: Bool) {
-    guard var press = held, press.answerDue else { return }
+  /// the next move. One whose drag already moved the window isn't held any more; an answer about an earlier press
+  /// (`id`, `pressNumber` as it was asked) is dropped.
+  func pressAnswered(marker: Bool, press id: Int) {
+    guard var press = held, press.id == id, press.answerDue else {
+      Self.log.notice("an answer about an earlier press: dropped")
+      return
+    }
     Self.log.notice("held press answered: \(marker ? "a marker" : "no marker", privacy: .public)")
     press.asking = false
     press.answerDue = false
@@ -836,12 +844,12 @@ final class ScreenView: NSView {
       break
     }
     guard !replaying(), !pressIsTheNotes(at: point), let p = pixel(at: event) else { return }
+    pressNumber += 1
     let route = controllable ? routePress?(p.x, p.y, true) ?? .now : .waits
-    heldCount += 1
     held = Held(
       down: event, point: point, x: p.x, y: p.y, asking: route == .asks,
       answerDue: route == .asks || route == .waitsAsking, activating: true,
-      picksUp: route == .picksUp || route == .now, id: heldCount)
+      picksUp: route == .picksUp || route == .now, id: pressNumber)
     Self.log.notice(
       "the click that brings the window forward, at \(p.x, privacy: .public) \(p.y, privacy: .public): held\(route == .picksUp ? ", on what the tinySA picks up" : "", privacy: .public)")
   }
@@ -917,6 +925,7 @@ final class ScreenView: NSView {
       Self.log.notice("press: not on the picture, or clicks off (controllable \(self.controllable, privacy: .public))")
       // Clicks off: a drag on the picture moves the window, and a click says why it doesn't tap.
       if !long, let p = pixel(at: event) {
+        pressNumber += 1
         return hold(event, x: p.x, y: p.y, asking: false, answerDue: false, untappable: true)
       }
       if pictureRect.rect.contains(point) { onUntappable?() }
@@ -929,6 +938,7 @@ final class ScreenView: NSView {
       return
     }
     // On the tinySA's graph, a press that picks nothing up waits to be a click or a drag (a long press goes at once).
+    pressNumber += 1
     if !long, let route = routePress?(p.x, p.y, false), [.waits, .asks, .waitsAsking].contains(route) {
       return hold(event, x: p.x, y: p.y, asking: route == .asks, answerDue: route != .waits)
     }

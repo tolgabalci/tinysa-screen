@@ -1463,6 +1463,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       "press at \(x, privacy: .public) \(y, privacy: .public): markers \(lately ?? "never listed", privacy: .public)\(beyond ? ", beyond every one last known" : "", privacy: .public)")
     let session = session
     let asked = Date()
+    let press = view.pressNumber
     DispatchQueue.global(qos: .userInteractive).async { [weak self] in
       var reply: String?
       if case .success(let run) = session.console(["marker"], timeout: 2, reads: true), run.stopped == nil {
@@ -1477,8 +1478,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let marker = listed.map(under) ?? true
         Self.clickLog.notice(
           "markers asked for a press in \(took, privacy: .public) ms: \(listed.map { "\($0.count) on" } ?? "no list", privacy: .public), \(marker ? "one under it" : "none under it", privacy: .public)")
+        // The press let go meanwhile (its tap sent), or another one routed since: nothing for this answer to do.
+        guard self.view.awaitsAnswer(press) else {
+          return Self.clickLog.notice("the markers' answer came for an earlier press: dropped")
+        }
         if marker { self.markerPress = (x, y) }
-        self.view.pressAnswered(marker: marker)
+        self.view.pressAnswered(marker: marker, press: press)
       }
     }
     return beyond ? .waitsAsking : .asks

@@ -87,7 +87,7 @@ final class PressRoutingTests: XCTestCase {
     try down(middle)
     try drag(NSPoint(x: 500, y: 320))
     XCTAssertTrue(drags.isEmpty, "not before the answer")
-    view.pressAnswered(marker: false)
+    view.pressAnswered(marker: false, press: view.pressNumber)
     try drag(NSPoint(x: 510, y: 320))
     XCTAssertEqual(drags.count, 1)
     XCTAssertTrue(taps.isEmpty)
@@ -95,7 +95,7 @@ final class PressRoutingTests: XCTestCase {
 
     try down(middle)
     try drag(NSPoint(x: 500, y: 320))
-    view.pressAnswered(marker: true)
+    view.pressAnswered(marker: true, press: view.pressNumber)
     XCTAssertEqual(taps.map(\.released), [false], "a marker: touched where it was pressed")
     XCTAssertEqual(taps.first?.x, 240)
     Thread.sleep(forTimeInterval: 0.05)
@@ -112,12 +112,12 @@ final class PressRoutingTests: XCTestCase {
     try down(middle)
     try drag(NSPoint(x: 500, y: 320))
     XCTAssertEqual(drags.count, 1, "at once, before the answer")
-    view.pressAnswered(marker: true)  // late: the window's drag already
+    view.pressAnswered(marker: true, press: view.pressNumber)  // late: the window's drag already
     try up(NSPoint(x: 500, y: 320))
     XCTAssertTrue(taps.isEmpty, "\(taps)")
 
     try down(middle)
-    view.pressAnswered(marker: true)
+    view.pressAnswered(marker: true, press: view.pressNumber)
     XCTAssertEqual(taps.map(\.released), [false], "a marker under it after all: touched where it was pressed")
     Thread.sleep(forTimeInterval: 0.05)
     try drag(NSPoint(x: 520, y: 320))
@@ -126,7 +126,7 @@ final class PressRoutingTests: XCTestCase {
     XCTAssertEqual(drags.count, 1, "no other window drag")
 
     try down(middle)
-    view.pressAnswered(marker: false)
+    view.pressAnswered(marker: false, press: view.pressNumber)
     try up(middle)
     XCTAssertEqual(taps.map(\.released), [false, false, true, false, true], "none: a click taps as it's let go")
   }
@@ -142,7 +142,7 @@ final class PressRoutingTests: XCTestCase {
     XCTAssertTrue(taps.isEmpty)
 
     try activatingDown(middle)
-    view.pressAnswered(marker: true)
+    view.pressAnswered(marker: true, press: view.pressNumber)
     XCTAssertTrue(taps.isEmpty, "not moved yet: nothing")
     try drag(NSPoint(x: 500, y: 320))
     try up(NSPoint(x: 500, y: 320))
@@ -150,12 +150,34 @@ final class PressRoutingTests: XCTestCase {
     XCTAssertEqual(drags.count, 1)
   }
 
+  /// An answer names its press: one for a press let go meanwhile (its tap sent) does nothing to the next press, which
+  /// waits for its own.
+  func testAnAnswerForAnEarlierPressIsDropped() throws {
+    view.routePress = { _, _, _ in .asks }
+    try down(middle)
+    let first = view.pressNumber
+    try up(middle)
+    XCTAssertEqual(taps.map(\.released), [false, true], "let go before its answer: tapped")
+    try down(middle)
+    XCTAssertTrue(view.awaitsAnswer(view.pressNumber))
+    XCTAssertFalse(view.awaitsAnswer(first))
+    view.pressAnswered(marker: true, press: first)
+    XCTAssertEqual(taps.count, 2, "not touched by the first one's answer")
+    try drag(NSPoint(x: 500, y: 320))
+    XCTAssertTrue(drags.isEmpty, "still waiting for its own")
+    view.pressAnswered(marker: false, press: view.pressNumber)
+    try drag(NSPoint(x: 510, y: 320))
+    XCTAssertEqual(drags.count, 1)
+    try up(NSPoint(x: 510, y: 320))
+    XCTAssertEqual(taps.count, 2)
+  }
+
   func testAClickLetGoBeforeTheAnswerTaps() throws {
     view.routePress = { _, _, _ in .asks }
     try down(middle)
     try up(middle)
     XCTAssertEqual(taps.map(\.released), [false, true])
-    view.pressAnswered(marker: true)  // late: nothing more
+    view.pressAnswered(marker: true, press: view.pressNumber)  // late: nothing more
     XCTAssertEqual(taps.count, 2)
   }
 
@@ -304,13 +326,13 @@ final class PressRoutingTests: XCTestCase {
     try activatingDown(middle)
     try drag(NSPoint(x: 500, y: 320))
     XCTAssertTrue(taps.isEmpty && drags.isEmpty)
-    view.pressAnswered(marker: true)
+    view.pressAnswered(marker: true, press: view.pressNumber)
     XCTAssertEqual(taps.map(\.released), [false])
     try up(NSPoint(x: 500, y: 320))
     XCTAssertEqual(taps.map(\.released), [false, true])
 
     try activatingDown(middle)
-    view.pressAnswered(marker: true)
+    view.pressAnswered(marker: true, press: view.pressNumber)
     XCTAssertEqual(taps.count, 2, "not moved yet: nothing")
     try drag(NSPoint(x: 500, y: 320))
     XCTAssertEqual(taps.map(\.released), [false, true, false], "dragged: the marker touched")
@@ -318,7 +340,7 @@ final class PressRoutingTests: XCTestCase {
 
     try activatingDown(middle)
     try drag(NSPoint(x: 500, y: 320))
-    view.pressAnswered(marker: false)
+    view.pressAnswered(marker: false, press: view.pressNumber)
     try drag(NSPoint(x: 510, y: 320))
     try up(NSPoint(x: 510, y: 320))
     XCTAssertEqual(drags.count, 1)
