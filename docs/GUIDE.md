@@ -29,8 +29,8 @@ button to keep touching, to drag a marker along the trace, say, and a touch held
 keypad, the erase key then clears the whole entry). A right-click, a two-finger click or a Control-click is a long press
 without holding. Esc takes the analyzer back to its main screen: a number you're typing is cancelled, an open menu
 closes, and so do the SD card's file browser, the keyboard for a name (nothing is renamed or saved) and the tinySA
-Ultra's Version screen. Clicks go
-through even while the call's window is the active one.
+Ultra's Version screen. While another app is in front (a call's window, say), the first click on the picture only
+brings tinySA Screen forward, and the next one taps.
 
 One click is the app's own: the start frequency, at the left under the graph, opens **Custom Span** ([Bands](#bands))
 instead of the analyzer's number keypad. ⌥-click for the keypad. The rest of that line is the analyzer's, as on the

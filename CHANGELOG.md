@@ -83,6 +83,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   (was ⌥⌘W, as ⌘W closes the window), and Pen ⌘I, for ink (was ⌘D), so Max Decay has ⌘D. In a text field, ⌘⌫ still
   deletes back to the line's start and ⌥W still types ∑. Stop & Save (⌥⌘R), Stop & Copy (⌥⌘C) and Reset tinySA Setup
   (⌃⌘R) keep theirs.
+- A click that brings tinySA Screen forward, with another app in front or another of its windows, now only does that: it
+  doesn't tap the tinySA, ring the pointer, start a stroke or press a note's button. Clicking anywhere to bring the app
+  forward opened the tinySA's menu. The next click taps as before, so in a call, click the window once to bring it
+  forward.
 - **Help › Keyboard Shortcuts** lists every shortcut in one window, grouped and named as the menus name them: the main
   window's, the recording editor's, Custom Span's and Edit Band List's.
 - Peaks › tinySA Markers holds their peaks on Trace 2 in Max Hold, so the markers and their readouts are green, which

@@ -78,7 +78,7 @@ final class ScreenView: NSView {
   /// A note that stays while what it says lasts, with a button that puts it right: the peaks waiting for trace 1.
   private var adviceNote: String?
   private var adviceAction: (() -> Void)?
-  private let adviceButton = NSButton(title: "", target: nil, action: nil)
+  private let adviceButton = NoteButton(title: "", target: nil, action: nil)
   /// Where the note was and when it went: a click meant for it (its button, as it times out) that comes as it goes is
   /// the window's too, not a touch on what the analyzer shows under it.
   private var noteGone: (frame: NSRect, at: Date)?
@@ -566,10 +566,22 @@ final class ScreenView: NSView {
     return rect
   }
 
-  /// A click on the picture taps the analyzer (or points, or draws) even while another window is the active one, as in
-  /// a remote screen viewer: shared in a call, the call's own window usually is. (View › Send Clicks to the tinySA
-  /// turns taps off.)
-  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { controllable || tool != .none }
+  /// A click that brings the window forward (another app in front, or another of the app's windows) does only that,
+  /// whatever the tool: no tap, no pointer's ring, no stroke, and nothing on a note, the replay or a part of the picture
+  /// the window keeps. People click anywhere to bring an app forward, and a tap there opened the tinySA's menu. The next
+  /// click works as usual. AppKit asks this only for such a click.
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
+
+  /// Whether a click on the picture is for it: the app in front and the window the key one. Else it's the click that
+  /// brings them forward (a right-click, which AppKit gives the view all the same, too).
+  static func clickIsForThePicture(appActive: Bool, windowKey: Bool) -> Bool { appActive && windowKey }
+
+  /// The window in front for a click, or not; nil: as the app and the window say (tests, whose windows are never shown,
+  /// say it themselves).
+  var inFront: Bool?
+  private var clickIsForThePicture: Bool {
+    inFront ?? Self.clickIsForThePicture(appActive: NSApp.isActive, windowKey: window?.isKeyWindow == true)
+  }
 
   // MARK: Pointer and pen
 
@@ -709,6 +721,10 @@ final class ScreenView: NSView {
   }
 
   override func rightMouseDown(with event: NSEvent) {
+    guard clickIsForThePicture else {
+      Self.log.notice("right-click: the window isn't in front, nothing sent")
+      return
+    }
     if tool == .none { press(event, long: true) }
   }
 
@@ -812,6 +828,12 @@ final class ScreenView: NSView {
     touching = nil
     onTap?(p.x, p.y, true)
   }
+}
+
+/// The button of a note over the picture ("Make Trace 1 Live"): the click that brings the window forward doesn't press it,
+/// as it doesn't tap the picture. AppKit's buttons take that click.
+final class NoteButton: NSButton {
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
 }
 
 /// Words shown over the picture for a moment (Replay's title and badge) that never take a click: one that hasn't gone

@@ -156,6 +156,7 @@ final class TraceNoteTests: XCTestCase {
         space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     view.show(try XCTUnwrap(context.makeImage()))
     view.controllable = true
+    view.inFront = true  // the window in front, as a person's right-click on the graph finds it
     var touches: [(x: Int, y: Int, released: Bool)] = []
     view.onTap = { touches.append(($0, $1, $2)) }
     view.advise("Trace 1 is frozen on the tinySA", fix: "Make Trace 1 Live", for: 20) {}
