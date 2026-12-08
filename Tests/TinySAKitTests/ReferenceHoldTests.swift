@@ -731,6 +731,70 @@ final class ReferenceHoldTests: XCTestCase {
     XCTAssertTrue(AnalyzerSetup.assuming(state, after: ["trace reflevel auto"]).referenceHeld, "the hold's to end")
   }
 
+  func testWithTinySAMarkersTheReferenceLevelIsTheApps() {
+    // tinySA Markers with the hold on: a level set by hand isn't listed by the check at launch, and Reset sends no AUTO
+    // for it (it doesn't undo the app's raise for the readouts). Otherwise the check asks as before.
+    let keeper = SetupKeeper(session: Session())
+    var known = AnalyzerSetup.State(traces: AnalyzerTraces.State(AnalyzerTraces.suggested), markers: [1, 2], paused: false)
+    known.panel = AnalyzerSetup.Panel(manualReference: true)
+    keeper.know(known, stale: false)
+    XCTAssertEqual(AnalyzerSetup.differences(keeper.state, items: [.reference], ownMarkers: true).map(\.item), [.reference])
+    let managed = LockedValue(true)
+    keeper.managesReference = { managed.value }
+    XCTAssertTrue(keeper.state.referenceManaged)
+    let differences = AnalyzerSetup.differences(keeper.state, items: [.reference, .markers], ownMarkers: true)
+    XCTAssertEqual(differences.map(\.item), [])
+    XCTAssertFalse(
+      AnalyzerSetup.commands(for: differences, state: keeper.state, ownMarkers: true).contains("trace reflevel auto"))
+    managed.value = false
+    XCTAssertEqual(AnalyzerSetup.differences(keeper.state, items: [.reference], ownMarkers: true).map(\.item), [.reference])
+  }
+
+  func testALevelSetByHandFoundByASetUpIsTheMarkers() {
+    // Taken on at the next picture: kept while the markers' readouts need the room, AUTO back on once they need a
+    // division less for three seconds (AUTO's level isn't known, so it isn't lowered to a level by hand).
+    var rules = ReferenceHold.Rules()
+    rules.adopt()
+    let eight = markers(8, at: -10)
+    let taken = rules.step(graph(20, auto: false), at: t0, holdFor: minutes5, recording: false, mayAct: true, readouts: eight)
+    XCTAssertNil(taken.action)
+    XCTAssertEqual(
+      taken.note,
+      "20 dBm set by hand, found by the set-up: kept while the markers' readouts need the room, AUTO back on once they need less")
+    XCTAssertEqual(rules.held, 20)
+    XCTAssertTrue(rules.heldForMarkers)
+    for second in stride(from: 1.0, through: 400, by: 50) {
+      XCTAssertNil(
+        rules.step(graph(20, auto: false), at: at(second), holdFor: minutes5, recording: false, mayAct: true, readouts: eight)
+          .action, "kept at \(second) s: the markers need it")
+    }
+    XCTAssertEqual(rules.held, 20)
+    let quiet = markers(8, at: -40)
+    XCTAssertNil(
+      rules.step(graph(20, auto: false), at: at(401), holdFor: minutes5, recording: false, mayAct: true, readouts: quiet).action)
+    XCTAssertNil(
+      rules.step(graph(20, auto: false), at: at(403), holdFor: minutes5, recording: false, mayAct: true, readouts: quiet).action)
+    XCTAssertEqual(
+      rules.step(graph(20, auto: false), at: at(404.5), holdFor: minutes5, recording: false, mayAct: true, readouts: quiet).action,
+      .auto)
+    // Needing more than the level found: raised as far as they need.
+    rules = ReferenceHold.Rules()
+    rules.adopt()
+    _ = rules.step(graph(0, auto: false), at: t0, holdFor: minutes5, recording: false, mayAct: true, readouts: eight)
+    XCTAssertEqual(
+      rules.step(graph(0, auto: false), at: at(1), holdFor: minutes5, recording: false, mayAct: true, readouts: eight).action,
+      .hold(20))
+    // AUTO on, or a level held already: nothing taken on.
+    rules = ReferenceHold.Rules()
+    rules.adopt()
+    _ = rules.step(graph(10, auto: true), at: t0, holdFor: minutes5, recording: false, mayAct: false, readouts: eight)
+    XCTAssertNil(rules.held)
+    rules = holding()
+    rules.adopt()
+    XCTAssertNil(rules.step(look(20, auto: false, highest: -70), at: at(2), holdFor: minutes5, recording: false, mayAct: true).note)
+    XCTAssertFalse(rules.heldForMarkers)
+  }
+
   func testTheKeeperKeepsTheHoldThroughWhatItFollows() {
     let keeper = SetupKeeper(session: Session())
     var known = AnalyzerSetup.State(traces: AnalyzerTraces.State(AnalyzerTraces.suggested), markers: [], paused: false)

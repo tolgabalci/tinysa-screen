@@ -460,7 +460,9 @@ and REF LEVEL is on MANUAL. tinySA Screen puts AUTO back on before it quits or l
 leaves the reference level alone when you change it on the tinySA or a program sets it. With Peaks › tinySA Markers,
 it also keeps the markers under their readouts at the top of the tinySA's graph, raising the level as far as the
 highest marker needs, but not while a program holds the tinySA or works with it
-([Peak hold](#peak-hold)). **Off** leaves AUTO to the tinySA.
+([Peak hold](#peak-hold)). The reference level is then tinySA Screen's to set: the check at launch doesn't list a level
+set by hand, and Reset doesn't put AUTO back on. A level set by hand that either finds stays while the markers need the
+room, and AUTO goes back on about 3 seconds after they need a division less. **Off** leaves AUTO to the tinySA.
 
 The first time the tinySA is found each launch, tinySA Screen compares it with the checked items and, if any differ,
 lists them and asks whether to set them up. **Don't ask again** stops the question (Settings › Recommended Setup ›

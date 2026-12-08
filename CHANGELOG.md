@@ -88,6 +88,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   answered its question does the Ref level hold change the reference level, and do the app's markers move, so the
   check no longer lists a level the app set as one set by hand. A level the hold set that a busy tinySA showed seconds
   late is held again, and lowered or put back on AUTO as any held level is, instead of being left set by hand.
+- With Peaks › tinySA Markers and the Ref level hold on, the reference level is tinySA Screen's to set. The check at
+  launch no longer asks about a level set by hand, and Reset no longer puts AUTO back on under the markers' raise. A
+  level set by hand that either finds is kept while the markers need the room, and AUTO goes back on about 3 seconds
+  after they need a division less ([The tinySA's setup](docs/GUIDE.md#the-tinysas-setup)).
 
 ### For programs and scripts
 

@@ -143,6 +143,9 @@ public enum AnalyzerSetup {
     /// The reference level set by hand by the app's hold (`ReferenceHold`), where the tinySA's AUTO raised it: AUTO all
     /// the same for Ref Level: Auto, so a set-up doesn't undo it.
     public var referenceHeld = false
+    /// The app manages the reference level (Peaks › tinySA Markers with the Ref level hold on, which raises it for the
+    /// markers' readouts and puts AUTO back on): one set by hand is the app's to keep or end, not a difference.
+    public var referenceManaged = false
 
     public init(
       traces: AnalyzerTraces.State? = nil, markers: [Int]? = nil, paused: Bool? = nil, panel: Panel? = nil,
@@ -401,7 +404,7 @@ public enum AnalyzerSetup {
           found.append(Difference(item: item, now: "The tinySA is in zero span (CW \(Frequency.format(span.start)))"))
         }
       case .reference:
-        if state.panel?.manualReference == true, !state.referenceHeld {
+        if state.panel?.manualReference == true, !state.referenceHeld, !state.referenceManaged {
           found.append(Difference(item: item, now: "The reference level is set manually (REF LEVEL isn't AUTO)"))
         }
       case .attenuation:

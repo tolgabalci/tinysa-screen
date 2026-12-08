@@ -990,6 +990,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   // MARK: Reference level hold
 
+  /// Whether the app manages the reference level: Peaks › tinySA Markers, with the Ref level hold on to raise it for
+  /// their readouts.
+  nonisolated private static var managesReference: Bool { Preferences.analyzerMarkers && (Preferences.refLevelHoldSeconds ?? 0) > 0 }
+
+  /// After a set-up (the tinySA found, Reset, the check's Set Up): a level set by hand that it found, while the app
+  /// manages the reference level, is the hold's to keep for the markers or end, as a level it held before is.
+  private func adoptReference() {
+    guard Self.managesReference, setupKeeper.state.panel?.manualReference == true, referenceHold.held == nil else { return }
+    referenceHold.adopt()
+  }
+
   /// The reference level hold: fed every frame, its commands sent as the app's own (the set-up follows them), the level
   /// it keeps saved for the next launch, and AUTO put back on as the app lets go of the analyzer (quitting, lending it).
   private func startReferenceHold() {
@@ -1025,6 +1036,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       Preferences.referenceHeld = level
       keeper.referenceHeld(level != nil)
     }
+    // With tinySA Markers and the hold on, the reference level is the app's: the check at launch doesn't ask about it,
+    // Reset leaves it, and a level set by hand that either finds is the hold's (`adoptReference`).
+    keeper.managesReference = { Self.managesReference }
     // With Peaks › tinySA Markers, their points are kept under their readouts at the top of the tinySA's graph, from
     // the tinySA's own list of them (`marker`: its shell thread, so it goes between drawings, the live screen kept on
     // and no sweep cut, as the set-up's reads do).
@@ -3070,6 +3084,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let self else { return }
         self.settingUpEnded()
         if by == .launch { self.launchCheckOpen = false }
+        self.adoptReference()
         let back = self.followTraceOne(quiet: true)
         self.setUpDone(outcome, by: by, items: items, peaksBack: back)
       }
@@ -3211,6 +3226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         // The unit as the set-up read it: the window's peaks, the markers and the hold know it without a listing.
         if let unit = keeper.state.unit.flatMap(LevelUnit.init(listed:)) { self.unitWatch.listed(unit) }
+        self.adoptReference()
         if outcome.fixed.contains(where: { $0.item == .trace1 }) {
           self.view.flash("Made Trace 1 live for Peak hold.")
         }

@@ -182,6 +182,9 @@ public final class ReferenceHold: @unchecked Sendable {
     /// How long a level given up on is waited for while its command hasn't been answered.
     public static let lateLimit: TimeInterval = 120
 
+    /// A level set by hand to take on at the next picture (`adopt`).
+    private var adopting = false
+
     /// The level the hold set: held, or given up on and still awaited (its command not run yet). Nil: none.
     public var own: Double? { held ?? gaveUp?.level }
     /// The top shown last on AUTO, and the span then: a higher top under the same span is AUTO's rise.
@@ -301,6 +304,21 @@ public final class ReferenceHold: @unchecked Sendable {
           lessSince = nil
           markersWaitUntil = nil
           return Outcome(note: "\(ReferenceHold.text(lost.level)) \(unitName) showed after all: held again")
+        }
+      }
+      // A level set by hand that a set-up found while the app manages the reference level: the markers' to keep.
+      if adopting {
+        adopting = false
+        if held == nil, pending == nil, !look.auto {
+          held = look.top
+          heldSpan = span
+          strongAt = time
+          heldForMarkers = true
+          autoLevel = nil
+          lessSince = nil
+          heldBefore = nil
+          return Outcome(
+            note: "\(ReferenceHold.text(look.top)) \(unitName) set by hand, found by the set-up: kept while the markers' readouts need the room, AUTO back on once they need less")
         }
       }
       if let level = held {
@@ -444,7 +462,8 @@ public final class ReferenceHold: @unchecked Sendable {
           * look.division
         need = max(need, kept)
       }
-      let auto = markers == nil || autoLevel.map { need <= $0 + Self.tolerance } ?? false
+      // AUTO's level not known (a level taken on, `adopt`): AUTO back on to find it.
+      let auto = markers == nil || autoLevel.map { need <= $0 + Self.tolerance } ?? true
       let target = auto ? (autoLevel ?? need) : need
       guard level - target >= look.division - Self.tolerance else {
         lessSince = nil
@@ -545,6 +564,11 @@ public final class ReferenceHold: @unchecked Sendable {
     /// Let go of without a command (the analyzer gone, or AUTO sent as the app let go of it).
     public mutating func forget() { self = Rules() }
 
+    /// A level set by hand, as the next picture shows it, taken on as the markers' (`heldForMarkers`), AUTO's level not
+    /// known: kept while their readouts need the room, AUTO back on once they need a division less for
+    /// `markersSettle`. Nothing when the picture shows AUTO, or a level is held or on its way.
+    public mutating func adopt() { adopting = true }
+
     /// `action`, a command the hold sent, was answered (the tinySA ran it): the screen gets `patience` from the next
     /// picture to show it. A level given up on waits that long too.
     public mutating func sent(_ action: Action) {
@@ -618,6 +642,10 @@ public final class ReferenceHold: @unchecked Sendable {
       return strongAt.addingTimeInterval(seconds)
     }
   }
+
+  /// A level set by hand that a set-up found, while the app manages the reference level (tinySA Markers with the hold
+  /// on): the hold's to keep for the markers' readouts or end, from the next picture (`Rules.adopt`).
+  public func adopt() { lock.locked { rules.adopt() } }
 
   /// Picks up a hold from before the app last quit (a crash, say): `level` is kept on if the tinySA still shows it set
   /// by hand, and AUTO goes back on as usual.

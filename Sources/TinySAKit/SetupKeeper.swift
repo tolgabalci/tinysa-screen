@@ -50,7 +50,15 @@ public final class SetupKeeper: @unchecked Sendable {
   }
 
   /// What was last read, followed since.
-  public var state: AnalyzerSetup.State { lock.locked { current } }
+  public var state: AnalyzerSetup.State {
+    var state = lock.locked { current }
+    state.referenceManaged = managesReference()
+    return state
+  }
+
+  /// Whether the app manages the reference level now (`AnalyzerSetup.State.referenceManaged`): asked as the set-up is
+  /// told or read.
+  public var managesReference: @Sendable () -> Bool = { false }
 
   /// Whether it may have changed since it was read: read again before it's relied on.
   public var isStale: Bool { lock.locked { stale } }
@@ -345,6 +353,7 @@ public final class SetupKeeper: @unchecked Sendable {
       // The console can't tell a frozen Trace 1: as the pictures (or the commands sent) told it.
       if state.traceOneFrozen == nil { state.traceOneFrozen = current.traceOneFrozen }
       state.referenceHeld = current.referenceHeld  // the app's own hold, not the analyzer's to tell
+      state.referenceManaged = managesReference()
       if let span = AnalyzerSetup.spanSeen(state) { lastSpan = span }
       readAt = began.time
       defer {
