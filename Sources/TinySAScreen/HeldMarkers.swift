@@ -52,6 +52,9 @@ final class HeldMarkers: @unchecked Sendable {
   /// they could be (`handedBack`), and the next placement sets every marker, whatever a program did to them.
   private var away = false
   private var handedBack = false
+  /// Counts the times the session let go of the tinySA (`lettingGo`): a placement that went through after one (a
+  /// feeder's borrow runs the jobs left) has its markers handed back at the next let-go.
+  private var letGoes = 0
   /// The session's count of work that may have changed a setting as the latest read went (`Session.between`).
   private var readChanges: Int?
   /// When the markers were last placed: once a second at most.
@@ -117,7 +120,7 @@ final class HeldMarkers: @unchecked Sendable {
     guard start else { return }
     locked {
       model = RollingHold(window: settings.window)
-      placement = MarkerPlacement()
+      placement = MarkerPlacement(handingBack: placement.mayBeOn)
       placedFor = nil
       span = nil
       otherMode = nil
@@ -142,8 +145,10 @@ final class HeldMarkers: @unchecked Sendable {
       "tinySA Markers on Trace 2: placed on the Labels' peaks (\(count) at most), Trace 2's levels let go after \(settings.window.map { "\(Int($0)) s" } ?? "Clear Peaks only", privacy: .public)")
   }
 
-  /// Stopped (on the main thread): the markers turned off, or not the app's to place.
-  @MainActor func stop() {
+  /// Stopped (on the main thread): the markers turned off (their own commands turn every one off, tracking off), or not
+  /// the app's to place for now (`keepingHandBack`: a feeder's pictures, the tinySA gone), the markers that may be on
+  /// with their tracking off still handed back at the next let-go.
+  @MainActor func stop(keepingHandBack: Bool = false) {
     let was = locked { () -> Bool in
       defer { running = false }
       return running
@@ -156,7 +161,7 @@ final class HeldMarkers: @unchecked Sendable {
     hold.reset()
     locked {
       model.clear()
-      placement.forget()
+      if keepingHandBack { placement.unknown() } else { placement.forget() }
       placedFor = nil
     }
     Self.log.notice("tinySA Markers no longer placed by the app")
@@ -185,7 +190,10 @@ final class HeldMarkers: @unchecked Sendable {
   /// As the session lets go of the tinySA (quitting, lending it): the markers the app has on follow the peaks
   /// themselves again. On the session's thread, with `send` (`Session.beforeLetGo`).
   func lettingGo(_ send: (String) -> Bool) {
-    let commands = locked { placement.letGo }
+    let commands = locked { () -> [String] in
+      letGoes += 1
+      return placement.letGo
+    }
     guard !commands.isEmpty else { return }
     let sent = commands.map(send).allSatisfy { $0 }  // every one sent, whatever the one before did
     locked {
@@ -289,14 +297,19 @@ final class HeldMarkers: @unchecked Sendable {
   private func dueTime(_ now: Date) -> Date { min(now, model.lastPictureAt ?? now) }
 
   /// A program's session open, or the app unable to act: the markers it may have on follow the peaks themselves
-  /// meanwhile, sent between drawings as soon as no program holds the tinySA and it can be set, once.
+  /// meanwhile, sent between drawings as the session opens, once. Not later in the session: the program may be using
+  /// the markers itself by then (`marker 1 <Hz>`), and tracking would move them. Where it can't go then (a program
+  /// holds the tinySA), the markers stay where they are until the session ends and the app sets them again.
   private func handBack() {
-    let commands = locked { handedBack ? [] : placement.letGo }
+    let commands = locked { () -> [String] in
+      guard !handedBack else { return [] }
+      handedBack = true  // tried once
+      return placement.letGo
+    }
     guard !commands.isEmpty else { return }
-    guard maySend(), session.status.settable, session.status.feeder == nil else { return }  // tried again next look
+    guard maySend(), session.status.settable, session.status.feeder == nil else { return }
     if case .success(let run) = session.console(commands, timeout: 5, reads: true), run.stopped == nil {
       locked {
-        handedBack = true
         placement.forget()
         placedFor = nil
       }
@@ -373,6 +386,8 @@ final class HeldMarkers: @unchecked Sendable {
     let (summary, since) = locked {
       (span.map { Self.summary(writes, model: model, span: $0, at: Date()) } ?? "", readChanges)
     }
+    // A write refused since the last read (a setting may have changed): nothing written until the next read.
+    guard let since else { return }
     // Refused, nothing sent, when a setting may have changed since the read the levels came from (a span set meanwhile
     // started every trace over: old levels would be fake peaks in it).
     let (result, _) = session.between(lines, timeout: 10, unchangedSince: since)
@@ -440,7 +455,7 @@ final class HeldMarkers: @unchecked Sendable {
     let peaks = state.peaks.compactMap { peak in
       peak.frequency.map { MarkerPlacement.Peak(number: peak.number, frequency: $0, time: peak.time) }
     }
-    let plan = locked { () -> (commands: [String], spots: Int)? in
+    let plan = locked { () -> (commands: [String], spots: Int, turnedOn: Set<Int>)? in
       guard running, let span, let settings, model.started else { return nil }
       let count = min(max(settings.count, 1), AnalyzerMarkers.count)
       let signature = peaks.map { span.point(nearest: $0.frequency) } + peaks.map(\.number)
@@ -453,7 +468,8 @@ final class HeldMarkers: @unchecked Sendable {
         for: peaks, count: count, order: settings.order, levels: model.held, span: span)
       placedFor = (signature, count, settings.order)
       let slots = placement.assign(targets)
-      return (placement.commands(slots: slots, span: span), targets.count)
+      let turnedOn = Set(slots.indices.filter { slots[$0] != nil }.map { $0 + 1 })
+      return (placement.commands(slots: slots, span: span), targets.count, turnedOn)
     }
     // Turned off meanwhile (the markers' own commands turn them off), or a program's session opened: nothing sent.
     guard let plan, !plan.commands.isEmpty else { return }
@@ -464,7 +480,10 @@ final class HeldMarkers: @unchecked Sendable {
       }
       return
     }
-    locked { placedAt = Date() }
+    let letGoesBefore = locked { () -> Int in
+      placedAt = Date()
+      return letGoes
+    }
     let result = session.console(plan.commands, timeout: 5, reads: true)
     guard case .success(let run) = result, run.stopped == nil else {
       // Maybe sent, maybe not: every marker set next time, and the markers that may be on handed back as the app lets go.
@@ -475,7 +494,15 @@ final class HeldMarkers: @unchecked Sendable {
       Self.log.notice("Couldn't set the tinySA's markers: \(String(describing: result), privacy: .public)")
       return
     }
-    locked { placement.confirmed() }
+    locked {
+      // The session let go meanwhile and the placement went through after (a feeder's borrow): what it turned on is
+      // handed back at the next let-go.
+      if letGoes != letGoesBefore {
+        placement.rearm(plan.turnedOn)
+      } else {
+        placement.confirmed()
+      }
+    }
     Self.log.notice("\(plan.spots) markers placed: \(plan.commands.joined(separator: "; "), privacy: .public)")
     if let placed { DispatchQueue.main.async { MainActor.assumeIsolated { placed() } } }
   }

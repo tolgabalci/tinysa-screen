@@ -84,8 +84,9 @@ public struct MarkerPlacement: Equatable, Sendable {
   /// to, until they're handed back (`letGo`). A placement that may not have gone keeps them.
   public private(set) var mayBeOn = Set<Int>()
 
-  public init(trace: Int = AnalyzerMarkers.holdTrace) {
+  public init(trace: Int = AnalyzerMarkers.holdTrace, handingBack mayBeOn: Set<Int> = []) {
     self.trace = trace
+    self.mayBeOn = mayBeOn
   }
 
   /// The markers the app has on, by number.
@@ -108,6 +109,10 @@ public struct MarkerPlacement: Equatable, Sendable {
 
   /// The placement just sent went: the markers that may be on are those it has on.
   public mutating func confirmed() { mayBeOn = Set(on) }
+
+  /// Markers set after the app let go of the tinySA (a placement that went through after it): handed back at the next
+  /// let-go with the others.
+  public mutating func rearm(_ markers: Set<Int>) { mayBeOn.formUnion(markers) }
 
   /// The spots for `peaks` (marker 1 on the highest, the rest in `order`, the List's), `count` at most (eight at most,
   /// one at least): each on the highest point of the held trace's `levels` within a few points of where the picture

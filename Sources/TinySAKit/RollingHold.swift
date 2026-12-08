@@ -82,9 +82,36 @@ public struct RollingHold: Equatable, Sendable {
   /// `HoldBuckets`): by its columns' tops, whether the live trace came back to a point's level; by the points' own
   /// levels, what a point is lowered or put back to.
   private var buckets: [Bucket] = []
-  /// The points written since the held trace was last read, and their levels: one the live trace reached in that very
-  /// sweep (the write went with it, after its levels were in) is put back (`exact`).
-  private var lastWrites: [Write] = []
+  /// The points written and not checked yet, their levels and when: one the live trace reached in that very sweep (the
+  /// write went with it, after its levels were in) is put back (`exact`), once a picture newer than the write has come
+  /// (the sweep's own picture may still be on the frames queue).
+  private var lastWrites: [Pending] = []
+  /// The points written, watched until they rise again: a picture newer than the write showing the live trace well over
+  /// the written level, and no rise at the next read, means the held trace doesn't follow (frozen meanwhile).
+  private var watched: [Int: Watch] = [:]
+
+  private struct Pending: Equatable, Sendable {
+    var write: Write
+    var at: Date
+  }
+
+  private struct Watch: Equatable, Sendable {
+    var level: Double
+    var at: Date
+    var highest = -Double.infinity
+  }
+
+  /// How far over a written level, in decibels, a later picture's own level must go for the held trace to have had to
+  /// rise there (an own level is at or under the point's: half a pixel row's error).
+  static let overWritten: Double = 1.5
+  /// How many written points must show it.
+  static let notFollowingWritten = 2
+  /// A point lowered to the noise (within `noiseBand` decibels of the held trace's median) goes `underNoise` decibels
+  /// under the live trace's highest of the hold time: the live trace comes back over it within a sweep or two, which a
+  /// held trace that follows rises to and a frozen one doesn't (`following`), even in a quiet band. A level over the
+  /// noise is written as it was.
+  static let noiseBand: Double = 6
+  static let underNoise: Double = 2
   /// Each point's own highest level in the pictures since the last read: over the level read, the held trace didn't
   /// follow the live trace (`following`).
   private var sinceRead: [Double] = []
@@ -138,6 +165,7 @@ public struct RollingHold: Equatable, Sendable {
     readAt = nil
     lastPicture = nil
     gaps = []
+    watched = [:]
     following = .unknown
     probed = false
   }
@@ -186,6 +214,12 @@ public struct RollingHold: Equatable, Sendable {
       }
       if levels[i] >= held[i] - Self.tolerance { seenAt[i] = time }
     }
+    for (point, watch) in watched where time > watch.at && point < owns.count && owns[point] > watch.highest {
+      switch live[point] {
+      case .level, .above: watched[point]?.highest = owns[point]
+      case .below, .unknown: break
+      }
+    }
     add(levels, own: owns, at: time)
   }
 
@@ -219,6 +253,7 @@ public struct RollingHold: Equatable, Sendable {
       seenAt = Array(repeating: time, count: levels.count)
       buckets = []
       lastWrites = []
+      watched = [:]
       lastPicture = nil
       gaps = []
       following = .unknown
@@ -246,12 +281,26 @@ public struct RollingHold: Equatable, Sendable {
     }
     // The live trace's own levels over the held trace's: it doesn't follow (frozen, or started over meanwhile). Not
     // at points written since the last read: a burst there in the sweep the write went with is put back (below).
-    let written = Set(lastWrites.map(\.point))
+    let written = Set(lastWrites.map(\.write.point)).union(watched.keys)
     let overPoints = sinceRead.count == levels.count
       ? levels.indices.filter { !written.contains($0) && sinceRead[$0] > levels[$0] + Self.tolerance } : []
-    let over = overPoints.count
-    wentOver = overPoints.prefix(4).map { Over(point: $0, own: sinceRead[$0], held: levels[$0]) }
-    if over >= Self.notFollowing {
+    // Written points: Max Hold rises where a later sweep went over the written level. One a later picture shows well
+    // over it that hasn't risen doesn't follow; one that rose is done.
+    var overWrittenPoints: [Int] = []
+    for (point, watch) in watched where point < levels.count {
+      if levels[point] > watch.level + 0.01 {
+        watched[point] = nil
+      } else if watch.highest > watch.level + Self.overWritten {
+        overWrittenPoints.append(point)
+        watched[point] = nil
+      } else if time.timeIntervalSince(watch.at) > (window ?? 60) {
+        watched[point] = nil
+      }
+    }
+    wentOver = (overPoints.map { Over(point: $0, own: sinceRead[$0], held: levels[$0]) }
+      + overWrittenPoints.map { Over(point: $0, own: sinceRead.indices.contains($0) ? sinceRead[$0] : .nan, held: levels[$0]) })
+      .prefix(4).map { $0 }
+    if overPoints.count >= Self.notFollowing || overWrittenPoints.count >= Self.notFollowingWritten {
       following = .no
     } else if rose {
       following = .yes
@@ -265,14 +314,20 @@ public struct RollingHold: Equatable, Sendable {
       lastWrites = []
       return []
     }
-    let highest = highestOwn(at: time)
-    let back = lastWrites.compactMap { write -> Write? in
-      guard write.point < levels.count, let high = highest?[write.point], high > levels[write.point] + Self.tolerance
-      else { return nil }
-      return Write(point: write.point, level: high)
+    // Only writes a newer picture has followed: the sweep the write went with has been seen by then.
+    let latest = lastPicture ?? .distantPast
+    let seenSince = { (pending: Pending) in latest > pending.at }
+    let ready = lastWrites.filter(seenSince)
+    let highest = highestOwn(at: min(time, lastPicture ?? time))
+    let back = ready.compactMap { pending -> Write? in
+      let point = pending.write.point
+      guard point < levels.count, let high = highest?[point], high > levels[point] + Self.tolerance else { return nil }
+      return Write(point: point, level: high)
     }
-    // Kept until they're put back (`wrote`), so a put-back that couldn't go is worked out again at the next read.
-    if back.isEmpty { lastWrites = [] }
+    // Kept until they're put back (`wrote`), so a put-back that couldn't go is worked out again at the next read; those
+    // no newer picture has followed yet, until one has.
+    let putBack = Set(back.map(\.point))
+    lastWrites = lastWrites.filter { !seenSince($0) || putBack.contains($0.write.point) }
     return back
   }
 
@@ -286,10 +341,13 @@ public struct RollingHold: Equatable, Sendable {
       let highest = highestLevels(at: time), let own = highestOwn(at: time)
     else { return [] }
     var writes: [(write: Write, by: Double)] = []
+    let floor = held.sorted()[held.count / 2]
     for i in held.indices {
       let high = highest[i]
       guard high.isFinite, held[i] > high + Self.tolerance, own[i].isFinite else { continue }
-      writes.append((Write(point: i, level: min(own[i], high)), held[i] - high))
+      let target = min(own[i], high)
+      let level = target < floor + Self.noiseBand ? target - Self.underNoise : target
+      writes.append((Write(point: i, level: level), held[i] - high))
     }
     let most = following == .unknown ? 1 : limit
     return writes.sorted { $0.by > $1.by }.prefix(most).map(\.write)
@@ -331,7 +389,8 @@ public struct RollingHold: Equatable, Sendable {
       seenAt[write.point] = time
     }
     let points = Set(writes.map(\.point))
-    lastWrites = lastWrites.filter { !points.contains($0.point) } + writes
+    lastWrites = lastWrites.filter { !points.contains($0.write.point) } + writes.map { Pending(write: $0, at: time) }
+    for write in writes { watched[write.point] = Watch(level: write.level, at: time) }
     if following == .unknown { probed = true }
   }
 
@@ -383,7 +442,9 @@ public struct RollingHold: Equatable, Sendable {
       buckets.append(Bucket(key: key, levels: levels, own: own))
     }
     if let window {
-      let second = Int(time.timeIntervalSinceReferenceDate.rounded(.down))
+      // Let go as of the latest picture (a read comes at the clock's time, the pictures may lag on the frames queue, and
+      // points are judged due as of the latest picture).
+      let second = Int(min(time, lastPicture ?? time).timeIntervalSinceReferenceDate.rounded(.down))
       buckets.removeAll { !Self.within($0.key, second: second, window: window) }
     } else if buckets.count > 1 {
       buckets.removeFirst(buckets.count - 1)
@@ -401,7 +462,7 @@ public struct RollingHold: Equatable, Sendable {
     buckets = []
     if started {
       var own = Array(repeating: -Double.infinity, count: held.count)
-      for write in lastWrites where write.point < own.count {
+      for write in lastWrites.map(\.write) where write.point < own.count {
         own[write.point] = pending.map { $0[write.point] } ?? -.infinity
       }
       add(held, own: own, at: time)

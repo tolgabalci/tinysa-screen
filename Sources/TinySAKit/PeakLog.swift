@@ -60,8 +60,7 @@ public struct PeakLog: Sendable {
     title = state.title
     // Labels being read (other levels, another span): the rows wait for them, held as they were.
     guard let scale = state.scale else { return title != beforeTitle }
-    let width = state.graph.right - state.graph.left
-    let perColumn = Double(scale.stop - scale.start) / Double(max(width - 1, 1))
+    let perColumn = Double(scale.stop - scale.start) / GraphScale.columns(state.graph)  // as the firmware spreads it
     let near = Self.nearby(state.graph)
     var seen = Set<Int>()
     let inOrder = state.peaks.sorted { ($0.time ?? .distantPast, $0.number) < ($1.time ?? .distantPast, $1.number) }

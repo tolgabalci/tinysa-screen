@@ -2116,7 +2116,7 @@ public final class Automation: @unchecked Sendable {
   static func resolution(of state: PeakHold.State) -> Resolution? {
     guard let scale = state.scale else { return nil }
     return Resolution(
-      hertz: (scale.stop - scale.start) / Int64(max(state.graph.right - state.graph.left - 1, 1)),
+      hertz: (scale.stop - scale.start) / Int64(GraphScale.columns(state.graph)),  // as the firmware spreads the span
       decibels: (abs(scale.perRow) * 100).rounded() / 100)
   }
 

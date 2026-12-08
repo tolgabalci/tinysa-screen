@@ -2070,9 +2070,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The app places the tinySA's markers while they're chosen and hold their peaks on Trace 2, over USB with no feeder
   /// (`HeldMarkers`), with Settings' Peak hold time, Number of peaks, peak rule and the List's order.
   private func followHeldMarkers() {
-    guard Preferences.analyzerMarkers, Preferences.markersHeldOn == AnalyzerMarkers.holdTrace,
-      status.feederMarkers == nil, status.feeder == nil, status.instrument == .tinySA
-    else { return heldMarkers.stop() }
+    let chosen = Preferences.analyzerMarkers && Preferences.markersHeldOn == AnalyzerMarkers.holdTrace
+    guard chosen, status.feederMarkers == nil, status.feeder == nil, status.instrument == .tinySA else {
+      // Still chosen (a feeder's pictures, the tinySA gone a moment): the markers the app set are handed back later.
+      return heldMarkers.stop(keepingHandBack: chosen)
+    }
     heldMarkers.run(
       HeldMarkers.Settings(
         window: Preferences.peakWindow, count: max(Preferences.peakCount, 1), rule: Preferences.peakRule(),

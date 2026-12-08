@@ -184,4 +184,18 @@ final class MarkerPlacementTests: XCTestCase {
     placement.forget()
     XCTAssertEqual(placement.letGo, [])
   }
+
+  /// A placement that went through after the app let go of the tinySA (a feeder's borrow ran the jobs left): what it
+  /// turned on is handed back at the next let-go, and so is what may be on across a restart of the placing.
+  func testMarkersSetAfterALetGoAreHandedBackLater() {
+    var placement = MarkerPlacement()
+    _ = placement.commands(slots: [spot(100), spot(200)] + Array(repeating: nil, count: 6), span: span)
+    placement.forget()  // let go meanwhile: handed back, forgotten
+    XCTAssertEqual(placement.letGo, [])
+    placement.rearm([1, 2])  // then the placement went through
+    XCTAssertEqual(placement.letGo, ["marker 1 tracking on", "marker 2 tracking on"])
+    let again = MarkerPlacement(handingBack: placement.mayBeOn)
+    XCTAssertEqual(again.letGo, ["marker 1 tracking on", "marker 2 tracking on"])
+    XCTAssertNil(again.placed)
+  }
 }

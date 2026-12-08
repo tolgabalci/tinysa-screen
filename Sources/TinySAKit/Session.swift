@@ -1359,6 +1359,7 @@ public final class Session {
         captures.arrived()
         captureEnded = cameAt(behind: unparsed)
         drawingOver = bursts.started
+        copyStaleUntil = nil  // the copy whole again
       case .text: break
       }
       screen.apply(event)
@@ -1638,8 +1639,19 @@ public final class Session {
   private func recordFrame() {
     frameDue = nil
     guard let screen else { return }
+    // The live screen just back after a pause: the copy is the screen as last seen with what's drawn since, until the
+    // whole capture lands. New labels over the trace at the old levels (a reference level set meanwhile), read as noise
+    // 10 dB high on a tinySA Ultra+: no frame is taken from it, so neither the holds nor recordings see it.
+    if let until = copyStaleUntil {
+      guard Date() >= until else { return }
+      copyStaleUntil = nil
+    }
     took(screen.snapshot(), at: Date())
   }
+
+  /// Until when the copy of the screen may be stale (`recordFrame`): set as the live screen comes back after a pause,
+  /// cleared as its whole capture lands, 3 s at most.
+  private var copyStaleUntil: Date?
 
   #if DEBUG
     /// Frames stored and handed out on the thread reading the analyzer, as before the frames queue
@@ -1741,6 +1753,7 @@ public final class Session {
   /// job and kept off while another waits for the keypad to close), no read comes: a picture is taken for it.
   private func sendTyped(_ screen: Framebuffer) throws {
     guard touchHeld == nil, lock.locked({ taps.isEmpty && !typed.isEmpty }) else { return }
+    lock.locked { settingsChanges += 1 }  // a value typed for a keypad sets a setting
     if let releasedAt {
       let after = releasedAt + Self.typedAfterTap
       guard Date() >= after else { return }
@@ -1944,6 +1957,7 @@ public final class Session {
     guard screen != nil else { return }
     streamOff = false
     resumeAt = nil
+    copyStaleUntil = Date().addingTimeInterval(3)
     if try !startStream() {
       mode = .poll
       return

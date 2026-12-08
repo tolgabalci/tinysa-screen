@@ -61,9 +61,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - The peaks' frequencies are right toward the right edge of the graph. tinySA Screen spread the span over one column
   fewer than the tinySA draws it over, so a peak near the right edge read up to one point high, 58 kHz on a 26 MHz
   span.
-- Peak hold no longer holds the noise 10 dB high for a hold time just after the reference level changes. The window's
-  copy of the screen can show the new labels over the trace at the old levels until the next whole picture, so the
-  next three pictures add nothing to what's held.
+- Peak hold no longer holds the noise 10 dB high for a hold time just after tinySA Screen sets the reference level.
+  As the live screen came back after the change, the window's copy of the screen showed the new labels over the trace
+  at the old levels until the next whole picture of it. Those pictures aren't taken now, for the window's peaks,
+  recordings or GIFs.
 - Peaks › tinySA Markers holds their peaks on Trace 2 in Max Hold, so the markers and their readouts are green, which
   reads better than Trace 3's magenta. Max Decay moves to Trace 3 meanwhile, hidden by the same rule, and goes back to
   Trace 2 with any other choice. Trace 4 is left as it is. While the markers are on, `data 1` reads their Max Hold. A
