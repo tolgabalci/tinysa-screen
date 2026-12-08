@@ -673,8 +673,9 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   trace 2 a point at a time: each picture's live level at each point (point `i` of `n` is drawn at column `(i × width
   + (n − 1) / 2) / (n − 1)` of the graph), its highest each second over the Peak hold time, and trace 2's level as Max Hold would make it.
   A point is due once its level is more than 3 dB over the live trace's highest of the hold time, to which it's
-  lowered. A point a picture can't show (under a menu, a keypad, labels not read, pictures missing for three sweeps)
-  counts as the live trace back at its level, so a level goes later rather than sooner. Trace 2 is read exactly (`sweep`,
+  lowered. A point a picture can't show (under a menu, a keypad, labels not read, the first three pictures after the
+  labels' levels change, pictures missing for three sweeps) counts as the live trace back at its level, so a level
+  goes later rather than sooner. Trace 2 is read exactly (`sweep`,
   `calc 2`, `data 1`) before points are lowered, after each batch of writes, and every hold time (15 s at least, a
   minute until cleared): a level the pictures missed, and any rise since the last read (Max Hold rises only where
   the live trace reached it), counts as seen as it's read, and a point lowered as the live trace reached it in the

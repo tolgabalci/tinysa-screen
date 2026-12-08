@@ -186,6 +186,16 @@ final class HeldMarkers: @unchecked Sendable {
 
   // MARK: Pictures
 
+  /// The labels' levels as the latest picture read them, and how many pictures after they changed are still passed
+  /// over (`seen`).
+  private var lastScale: GraphScale?
+  private var settling = 0
+  /// Pictures passed over after the labels' levels change: the window's copy of the screen can show the new labels over
+  /// the trace drawn at the old levels until the next whole capture (the live screen off a moment for the reference
+  /// level's change). Measured on the bench: right after a raise of 10 dB, the noise read 10 dB high, and those levels
+  /// were written back into Trace 2.
+  static let settlingPictures = 3
+
   /// A picture of a sweep (on the session's thread): the live trace at each point of Trace 2 into the model. A picture
   /// that shows nothing of the graph (a keypad, another screen, a menu), whose labels aren't read, or of another span,
   /// counts as the live trace having come back to every held level.
@@ -209,6 +219,20 @@ final class HeldMarkers: @unchecked Sendable {
         placedFor = nil
       }
       Self.log.notice("Another span: Trace 2's levels are read afresh")
+      return
+    }
+    // Just after the levels changed: nothing read from the picture yet.
+    let settled = locked { () -> Bool in
+      if lastScale != scale {
+        lastScale = scale
+        settling = Self.settlingPictures
+      }
+      guard settling > 0 else { return true }
+      settling -= 1
+      return false
+    }
+    guard settled else {
+      locked { model.comeBack(at: time) }
       return
     }
     let rows = graph.traceRows(on: screen, whiteHidesLive: true)
