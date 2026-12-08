@@ -299,4 +299,32 @@ final class PressRoutingTests: XCTestCase {
     XCTAssertTrue(drags.isEmpty)
     XCTAssertTrue(taps.isEmpty)
   }
+
+  /// A ⌘-click labels the peak there by hand: never a tap nor the window's drag, clicks on or off. With the pen on,
+  /// it's the pen's.
+  func testACommandClickLabelsAndNeverTaps() throws {
+    var labelled: [(x: Int, y: Int)] = []
+    view.onLabelClick = { labelled.append(($0, $1)) }
+    view.routePress = { _, _, _ in XCTFail("not asked"); return .waits }
+    view.mouseDown(with: try mouse(.leftMouseDown, middle, .command))
+    view.mouseDragged(with: try mouse(.leftMouseDragged, NSPoint(x: 520, y: 330), .command))
+    view.mouseUp(with: try mouse(.leftMouseUp, NSPoint(x: 520, y: 330), .command))
+    XCTAssertEqual(labelled.map(\.x), [240])
+    XCTAssertEqual(labelled.map(\.y), [160])
+    XCTAssertTrue(taps.isEmpty)
+    XCTAssertTrue(drags.isEmpty)
+    view.controllable = false
+    view.mouseDown(with: try mouse(.leftMouseDown, middle, .command))
+    view.mouseUp(with: try mouse(.leftMouseUp, middle, .command))
+    XCTAssertEqual(labelled.count, 2, "clicks off too")
+    XCTAssertEqual(untappable, 0)
+    view.controllable = true
+    try activatingDown(middle, .command)
+    try up(middle)
+    XCTAssertEqual(labelled.count, 3, "the click that brings the window forward too")
+    view.tool = .pen
+    view.mouseDown(with: try mouse(.leftMouseDown, middle, .command))
+    view.mouseUp(with: try mouse(.leftMouseUp, middle, .command))
+    XCTAssertEqual(labelled.count, 3, "the pen's")
+  }
 }

@@ -355,6 +355,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     view.onUntappable = { [weak self] in self?.untappable() }
     view.routePress = { [weak self] x, y, activating in self?.routePress(x, y, activating: activating) ?? .now }
     view.replaying = { [weak self] in self?.replay != nil }
+    view.onLabelClick = { [weak self] x, y in self?.labelByHand(x, y) }
     setUpTyping()
     // A click on a replay ends it: the picture isn't the analyzer's now (the view keeps the rest of that click).
     view.stopsReplay = { [weak self] in
@@ -460,6 +461,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       // The title bar at every width, its buttons giving way and coming back, checked: toolbarSweep.
       if let screen = ProcessInfo.processInfo.environment["TINYSA_SCREEN_SHOWCASE_TOOLBAR"] {
         toolbarSweep(screen: URL(fileURLWithPath: screen))
+        return
+      }
+      // A peak labelled by hand beside the rule's, pictured: handLabelShowcase.
+      if let screen = ProcessInfo.processInfo.environment["TINYSA_SCREEN_SHOWCASE_HAND"] {
+        handLabelShowcase(screen: URL(fileURLWithPath: screen))
         return
       }
       // Real frames replayed through the window, pictured for the README: Showcase.window.
@@ -1459,6 +1465,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   private static let clickLog = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "clicks")
+
+  /// A ⌘-click on the picture: a label added by hand to the held line's peak there (`PeakHold.label(at:_:)`), with
+  /// Peaks › Labels, Box or List. Anything else plays the error sound and does nothing: no peak there, one labelled
+  /// already, Peaks › None or tinySA Markers, a replay showing.
+  private func labelByHand(_ x: Int, _ y: Int) {
+    let pick: PeakHold.HandPick =
+      replay == nil && Preferences.peakHold && !Preferences.analyzerMarkers && status.instrument != .nanoVNA
+      ? peakHold.label(at: x, y) : .none
+    Self.clickLog.notice("⌘-click at \(x, privacy: .public) \(y, privacy: .public): \(String(describing: pick), privacy: .public)")
+    guard case .top = pick else { return NSSound.beep() }
+  }
 
   /// Help › Keyboard Shortcuts.
   @objc func showKeyboardShortcuts(_ sender: Any?) {
@@ -4613,6 +4630,93 @@ final class LinkButton: NSButton {
   /// all (none should be), and the room left empty beside the items. Without the Last recording link, then with it.
   /// Lines with FAIL are what's wrong; the app quits when done, with 1 for a failure.
   extension AppDelegate {
+    /// A label added by hand pictured (TINYSA_SCREEN_SHOWCASE_HAND, a PNG of the analyzer's screen), to
+    /// TINYSA_SCREEN_EDITOR_SNAPSHOTS/hand: the window's own hold on the screen (Number of peaks 3, its labels read with
+    /// the Mac's text recognition), its highest unlabelled top labelled by hand as a ⌘-click there does, and the window
+    /// pictured with Peaks › Labels, Box and List, with a GIF's frame of it (the app's look). Drawn, never shown.
+    func handLabelShowcase(screen: URL) {
+      let environment = ProcessInfo.processInfo.environment
+      guard let out = environment["TINYSA_SCREEN_EDITOR_SNAPSHOTS"].map({ URL(fileURLWithPath: $0) }),
+        let image = NSImage(contentsOf: screen)?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+        let snapshot = Snapshot(image)
+      else {
+        print("TINYSA_SCREEN_SHOWCASE_HAND: a PNG of the analyzer's screen; TINYSA_SCREEN_EDITOR_SNAPSHOTS: a folder")
+        exit(1)
+      }
+      let pictures = out.appendingPathComponent("hand")
+      try? FileManager.default.createDirectory(at: pictures, withIntermediateDirectories: true)
+      NSApp.appearance = NSAppearance(named: .darkAqua)
+      status = Status(source: "tinySA Ultra", note: nil, controllable: true, tunable: true, instrument: .tinySA)
+      Preferences.defaults.set(true, forKey: Preferences.Key.peakHold)
+      Preferences.defaults.set(PeakDisplay.labels.rawValue, forKey: Preferences.Key.peakDisplay)
+      Preferences.defaults.set(3, forKey: Preferences.Key.peakCount)
+      updatePeakHold()
+      session(session, show: image)
+      EditorDemo.drawInFront(window)
+      ToolbarLook.drawnInFront = true
+      let hold = peakHold
+      DispatchQueue.global(qos: .userInitiated).async {
+        hold.add(snapshot, at: Date())
+        let (read, _) = hold.labelsRead(by: Date().addingTimeInterval(240))
+        DispatchQueue.main.async { [self] in
+          // The highest top a ⌘-click would label: the line scanned as clicks on it would find its tops.
+          let tops = read.map { read in
+            read.rows.indices.compactMap { i -> PeakHold.Top? in
+              guard let row = read.rows[i], case .top(let top) = PeakHold.handPick(at: read.graph.left + i, row, in: read)
+              else { return nil }
+              return top
+            }
+          } ?? []
+          guard let read, read.scale != nil, let top = tops.min(by: { $0.row < $1.row }) else {
+            print(
+              "The screen's labels weren't read (\(read == nil ? "no state" : read?.scale == nil ? "no scale" : "read")), "
+                + "or no top is left unlabelled (\(read.map { PeakHold.unlabelled(in: $0).count } ?? 0))")
+            exit(1)
+          }
+          let pick = hold.label(at: top.column, top.row)
+          print("⌘-click at \(top.column) \(top.row): \(pick)")
+          guard case .top = pick, let state = hold.state else { exit(1) }
+          for peak in state.peaks {
+            print(
+              "peak \(peak.number)\(peak.byHand ? " (by hand)" : ""): column \(peak.column), "
+                + "\(peak.frequency.map { String(format: "%.3f MHz", Double($0) / 1e6) } ?? "?"), "
+                + "\(peak.level.map { String(format: "%.1f dBm", $0) } ?? "?")")
+          }
+          func picture(_ name: String, after: TimeInterval, then: @escaping () -> Void) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + after) { [self] in
+              window.contentView?.layoutSubtreeIfNeeded()
+              Showcase.save(Showcase.picture(of: window), pictures.appendingPathComponent(name + ".png"))
+              then()
+            }
+          }
+          self.peaksChanged(state)
+          picture("window-labels", after: 0.5) { [self] in
+            Preferences.defaults.set(PeakDisplay.box.rawValue, forKey: Preferences.Key.peakDisplay)
+            self.updatePeakHold()
+            self.peaksChanged(state)
+            picture("window-box", after: 0.5) { [self] in
+              Preferences.defaults.set(PeakDisplay.list.rawValue, forKey: Preferences.Key.peakDisplay)
+              self.updatePeakHold()
+              self.peaksChanged(state)
+              picture("window-list", after: 0.8) {
+                let options = GIFOptions(
+                  scale: 2, showsDate: true, showsTime: true,
+                  peaks: PeakLook(
+                    color: Preferences.peakColor.gifColor, readouts: .labels,
+                    labelColor: Preferences.peakLabelColor.gifColor))
+                let frame = GIF.still(snapshot, caption: Caption(clock: Date()), options: options, peaks: state)
+                if let still = frame.image() {
+                  Showcase.save(still, pictures.appendingPathComponent("gif-frame.png"))
+                }
+                print("Pictured in \(pictures.path)")
+                exit(0)
+              }
+            }
+          }
+        }
+      }
+    }
+
     func toolbarSweep(screen: URL) {
       let environment = ProcessInfo.processInfo.environment
       guard let out = environment["TINYSA_SCREEN_EDITOR_SNAPSHOTS"].map({ URL(fileURLWithPath: $0) }),

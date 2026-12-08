@@ -24,6 +24,8 @@ public struct PeakTally: Sendable {
     /// peaks of its segment; and when that segment's hold began (the tally's start, or the clear before it).
     public var segment = 0
     public var since = Date.distantPast
+    /// Labelled by hand in the window (a ⌘-click on its peak) while it was held.
+    public var byHand = false
     /// Why it's no longer held: the hold cleared (Clear Peaks, clear-peaks), or no longer a peak by the rules (the held
     /// noise, or a neighbour, risen round it as the hold learned more; stronger peaks raising the bar past it,
     /// `PeakRule`; with a hold period, its level faded); nil while it's held.
@@ -81,6 +83,7 @@ public struct PeakTally: Sendable {
         }
         row.number = entry.number
         row.held = entry.held
+        if entry.byHand { row.byHand = true }
         if was, !entry.held { row.why = state == nil ? .cleared : .noLongerAPeak }
         if entry.held { row.why = nil }
         rows[entry.id] = row
@@ -88,7 +91,8 @@ public struct PeakTally: Sendable {
       } else if entry.held {
         let row = Entry(
           key: entry.id, number: entry.number, frequency: entry.frequency, level: entry.level, at: entry.time,
-          first: min(time, entry.time), last: time, held: true, segment: segment, since: clears.last ?? began ?? time)
+          first: min(time, entry.time), last: time, held: true, segment: segment, since: clears.last ?? began ?? time,
+          byHand: entry.byHand)
         rows[entry.id] = row
         events.append(Event(kind: .appeared, peak: row, time: time))
       }

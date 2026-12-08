@@ -61,7 +61,7 @@ extension PeakHold.State {
   /// one.
   var packed: Data {
     var out = Packer()
-    out.byte(1)  // the format
+    out.byte(2)  // the format: 2 has each peak's by-hand flag
     for value in [graph.left, graph.right, graph.top, graph.bottom] { out.int(value) }
     out.count(graph.gridRows.count)
     graph.gridRows.forEach { out.int($0) }
@@ -94,6 +94,7 @@ extension PeakHold.State {
       out.byte(peak.level == nil ? 0 : 1)
       out.double(peak.level ?? 0)
       out.date(peak.time)
+      out.byte(peak.byHand ? 1 : 0)
     }
     out.double(since.timeIntervalSinceReferenceDate)
     out.byte(window == nil ? 0 : 1)
@@ -110,7 +111,8 @@ extension PeakHold.State {
   /// A state from its bytes (`packed`): nil when they aren't one's.
   init?(packed data: Data) {
     var bytes = Unpacker(data)
-    guard bytes.byte() == 1, let left = bytes.int(), let right = bytes.int(), let top = bytes.int(),
+    guard let format = bytes.byte(), format == 1 || format == 2, let left = bytes.int(), let right = bytes.int(),
+      let top = bytes.int(),
       let bottom = bytes.int(), let lines = bytes.count()
     else { return nil }
     var gridRows: [Int] = []
@@ -154,10 +156,15 @@ extension PeakHold.State {
         let frequency = bytes.fixed(Int64.self), let levelled = bytes.byte(), let level = bytes.double(),
         let time = bytes.date()
       else { return nil }
+      var byHand = false
+      if format == 2 {
+        guard let flag = bytes.byte() else { return nil }
+        byHand = flag == 1
+      }
       peaks.append(
         PeakHold.Peak(
           number: number, column: column, row: row, frequency: tuned == 1 ? frequency : nil,
-          level: levelled == 1 ? level : nil, time: time))
+          level: levelled == 1 ? level : nil, time: time, byHand: byHand))
     }
     guard let since = bytes.double(), let windowed = bytes.byte(), let window = bytes.double(), let x = bytes.int(),
       let y = bytes.int(), let unitCount = bytes.count()

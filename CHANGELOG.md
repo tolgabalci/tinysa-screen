@@ -94,6 +94,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   tinySA acts on it anyway. On menus, keypads and the tinySA's other screens, a drag goes to the tinySA as before. With
   Send Clicks to the tinySA off, a drag anywhere on the picture moves the window ([Using the analyzer with your
   mouse](docs/GUIDE.md#using-the-analyzer-with-your-mouse)).
+- ⌘-click near a peak of the held line that has no label to label it by hand. Its label is filled in the labels' colour
+  with black words, stays as long as its peak is held, and comes on top of Number of peaks. It shows in Labels, Box and
+  List (its number filled there), screenshots, GIFs and replays, and recordings' peaks say `byHand` for it. A ⌘-click on
+  a peak already labelled, where there's no peak, or with Peaks › None or tinySA Markers plays the error sound ([Peak
+  hold](docs/GUIDE.md#peak-hold)).
 - **Help › Keyboard Shortcuts** lists every shortcut in one window, grouped and named as the menus name them: the main
   window's, the recording editor's, Custom Span's and Edit Band List's.
 - Peaks › tinySA Markers holds their peaks on Trace 2 in Max Hold, so the markers and their readouts are green, which

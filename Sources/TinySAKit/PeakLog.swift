@@ -19,6 +19,8 @@ public struct PeakLog: Sendable {
     public var dBm: String
     /// Still in the hold, so on the screen.
     public var held: Bool
+    /// Labelled by hand (a ⌘-click on its peak) while it was held.
+    public var byHand = false
   }
 
   /// How the list orders its rows.
@@ -83,12 +85,13 @@ public struct PeakLog: Sendable {
         entries[i].megahertz = megahertz
         entries[i].level = level
         entries[i].dBm = dBm
+        if peak.byHand { entries[i].byHand = true }
         seen.insert(i)
       } else {
         entries.append(
           Entry(
             id: entries.count, number: peak.number, column: peak.column, time: time, frequency: frequency,
-            megahertz: megahertz, level: level, dBm: dBm, held: true))
+            megahertz: megahertz, level: level, dBm: dBm, held: true, byHand: peak.byHand))
         seen.insert(entries.count - 1)
       }
     }

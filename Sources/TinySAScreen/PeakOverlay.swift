@@ -104,11 +104,11 @@ final class PeakOverlay {
       // By each peak (above it, where there's room): when, the megahertz and the level, centred, placed as a GIF
       // places them.
       let padding = 2 * scale
+      // A label added by hand: filled in the labels' colour, its words black.
       let texts = state.peaks.map {
         text(
-          $0.label(hours24: hours24, unit: state.unit).joined(separator: "\n"), font: font, color: .white,
-          contentsScale: contentsScale,
-          centred: true)
+          $0.label(hours24: hours24, unit: state.unit).joined(separator: "\n"), font: font,
+          color: $0.byHand ? .black : .white, contentsScale: contentsScale, centred: true)
       }
       let sizes = texts.map { text in
         let size = text.preferredFrameSize()
@@ -120,8 +120,8 @@ final class PeakOverlay {
           marks.addSublayer(arrow(from: inLayer(start), to: inLayer(top), scale: scale))
         }
       }
-      for (text, place) in zip(texts, places) {
-        let box = readoutBox(scale: scale, edge: labelColor)
+      for (peak, (text, place)) in zip(state.peaks, zip(texts, places)) {
+        let box = peak.byHand ? filledBox(scale: scale) : readoutBox(scale: scale, edge: labelColor)
         let r = place.rect
         box.frame = CGRect(x: rect.minX + r.minX, y: rect.maxY - r.maxY, width: r.width, height: r.height)
         text.frame = CGRect(x: padding, y: padding, width: r.width - 2 * padding, height: r.height - 2 * padding)
@@ -142,9 +142,9 @@ final class PeakOverlay {
     for (place, top) in zip(places, tops) {
       if let start = place.arrowStart { marks.addSublayer(arrow(from: inLayer(start), to: inLayer(top), scale: scale)) }
     }
-    for (tag, place) in zip(tags, places) {
+    for (peak, (tag, place)) in zip(state.peaks, zip(tags, places)) {
       let box = CALayer()
-      box.backgroundColor = color.cgColor
+      box.backgroundColor = (peak.byHand ? labelColor : color).cgColor  // one added by hand in the labels' colour
       box.cornerRadius = 2 * scale
       let r = place.rect
       box.frame = CGRect(x: rect.minX + r.minX, y: rect.maxY - r.maxY, width: r.width, height: r.height)
@@ -271,6 +271,17 @@ final class PeakOverlay {
     let box = CALayer()
     box.backgroundColor = NSColor(white: 0, alpha: 0.72).cgColor
     box.borderColor = edge.withAlphaComponent(0.8).cgColor
+    box.borderWidth = 1
+    box.cornerRadius = 3 * scale
+    return box
+  }
+
+  /// A label added by hand: a solid box in the labels' colour, edged a little darker so it holds its shape over the
+  /// trace.
+  private func filledBox(scale: CGFloat) -> CALayer {
+    let box = CALayer()
+    box.backgroundColor = labelColor.cgColor
+    box.borderColor = NSColor.black.withAlphaComponent(0.5).cgColor
     box.borderWidth = 1
     box.cornerRadius = 3 * scale
     return box

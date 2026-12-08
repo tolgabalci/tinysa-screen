@@ -113,7 +113,8 @@ final class PeakMomentsTests: XCTestCase {
     let bytes = small.packed
     for count in 0..<bytes.count { XCTAssertNil(PeakHold.State(packed: bytes.prefix(count)), "\(count) bytes of it") }
     XCTAssertNil(PeakHold.State(packed: bytes + [0]))
-    XCTAssertNil(PeakHold.State(packed: [2] + bytes.dropFirst()))
+    XCTAssertNil(PeakHold.State(packed: [3] + bytes.dropFirst()), "a format to come")
+    XCTAssertNil(PeakHold.State(packed: [1] + bytes.dropFirst()), "format 1 has no by-hand flags: they're left over")
     XCTAssertNil(PeakHold.State(packed: Data(repeating: 0xFF, count: 400)))
   }
 

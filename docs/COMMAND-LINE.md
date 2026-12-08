@@ -188,7 +188,9 @@ focus), and through it the text recognition is ready.
   found it one. The held noise or a neighbour rose round a borderline one, stronger peaks raised the bar past it
   (Relative height), or, with a hold period, its level faded.
 - `segment`, the clears before it, and `since`, when its segment began;
-- `key`, its own name, the same in every event about it and in the list at the end.
+- `key`, its own name, the same in every event about it and in the list at the end;
+- `byHand`, `true` for a peak labelled by hand in the window (a ⌘-click on it), carried into the recording; left out
+  otherwise.
 
 `from` says where the levels came from: `"screen"` (read from the picture), or `"data"`, the analyzer's own levels. A
 recording's peaks come from the levels when each sweep it shows (each sweep whose drawing ended after it began and by

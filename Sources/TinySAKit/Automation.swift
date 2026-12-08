@@ -448,6 +448,7 @@ public final class Automation: @unchecked Sendable {
       first: seconds(peak.first), last: seconds(peak.last), held: peak.held, segment: peak.segment, why: peak.why?.rawValue)
     reading.key = peak.key
     reading.since = peak.since == .distantPast ? nil : seconds(peak.since)
+    reading.byHand = peak.byHand ? true : nil
     return reading
   }
 
@@ -2839,7 +2840,9 @@ public final class Automation: @unchecked Sendable {
     reply.resolution = Self.resolution(of: state)
     reply.peaks = state.peaks.compactMap { peak in
       guard let frequency = peak.frequency, let level = peak.level else { return nil }
-      return PeakReading(frequency: frequency, level: (level * 10).rounded() / 10)
+      var reading = PeakReading(frequency: frequency, level: (level * 10).rounded() / 10)
+      reading.byHand = peak.byHand ? true : nil
+      return reading
     }
     return finish(reply, picture: picture, held: state, request: request)
   }

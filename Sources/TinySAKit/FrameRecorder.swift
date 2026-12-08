@@ -123,6 +123,9 @@ public struct PeakMoment: Sendable {
   /// Its state's period and labels (`state?.window`, `state?.scale`), without reading the state back.
   public let window: TimeInterval?
   public let scale: GraphScale?
+  /// Its peaks labelled by hand (`PeakHold.Peak.byHand`), without reading the state back: a GIF's own hold labels them
+  /// too.
+  public let byHand: [PeakHold.Peak]
   private let storage: Storage
 
   private enum Storage: Sendable {
@@ -137,6 +140,7 @@ public struct PeakMoment: Sendable {
     isOn = state != nil
     window = state?.window
     scale = state?.scale
+    byHand = state?.peaks.filter(\.byHand) ?? []
     storage = state.map { .memory($0) } ?? .off
   }
 
@@ -146,6 +150,7 @@ public struct PeakMoment: Sendable {
     isOn = moment.isOn
     window = moment.window
     scale = moment.scale
+    byHand = moment.byHand
     self.storage = storage
   }
 
@@ -369,6 +374,8 @@ public struct Clip: Sendable {
       }
       guard let screen = frames[i].snapshot() else { continue }
       while after < peaks.endIndex, peaks[after].time < next { after += 1 }
+      // Labelled by hand in the window by then: labelled in the GIF's hold too, held as long as it holds them.
+      if after > peaks.startIndex { hold.keepByHand(peaks[after - 1].byHand) }
       hold.add(screen, at: time, labels: after > peaks.startIndex ? peaks[after - 1].scale : nil)
       let state = hold.state
       // Held back from the window then (as noted just after this frame, as its labels are): the GIF's hold holds on

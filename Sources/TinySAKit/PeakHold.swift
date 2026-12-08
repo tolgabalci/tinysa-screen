@@ -22,6 +22,9 @@ public final class PeakHold: @unchecked Sendable {
     public var level: Double?
     /// When its level came in: the sweep that first reached it, held since.
     public var time: Date?
+    /// Labelled by hand (a ⌘-click on its peak), not picked by the rule: drawn filled in the labels' colour, and
+    /// counted on top of the peak count. It stays while its peak is held.
+    public var byHand = false
   }
 
   public struct State: Equatable, Sendable {
@@ -105,6 +108,20 @@ public final class PeakHold: @unchecked Sendable {
   private var apartUnderMenu = true
   /// The peaks last numbered, whose numbers the next ones keep; none when what's shown starts over.
   private var numbered: [Peak] = []
+  /// The tops of the held line labelled by hand (`label(at:_:)`), where each was last found (`handTops`): kept while
+  /// their peaks are held; none when the hold starts over (Clear Peaks, another span, another level unit).
+  private var hand: [Top] = []
+
+  /// A top of the held line: its column and row on the screen.
+  public struct Top: Equatable, Sendable {
+    public var column: Int
+    public var row: Int
+
+    public init(column: Int, row: Int) {
+      self.column = column
+      self.row = row
+    }
+  }
   /// The labels' fingerprint now, the spans and levels read for each fingerprint seen (a menu over the labels changes it
   /// for a while), and the ones the held rows belong to.
   private var labels: Int?
@@ -241,6 +258,7 @@ public final class PeakHold: @unchecked Sendable {
       heldSince = state.since
       rowsScale = state.scale
       numbered = state.peaks
+      hand = state.peaks.filter(\.byHand).map { Top(column: $0.column, row: $0.row) }
       current = state
     }
   }
@@ -272,6 +290,7 @@ public final class PeakHold: @unchecked Sendable {
     apartSince = nil
     apartUnderMenu = true
     numbered.removeAll()
+    hand.removeAll()
     numberedBefore = nil
     current = nil
     labels = nil
@@ -303,12 +322,14 @@ public final class PeakHold: @unchecked Sendable {
       buckets = apart
       heldSince = apartSince ?? time
       numbered.removeAll()  // another span's peaks aren't the ones before
+      hand.removeAll()
       return
     }
     note(
       "Other levels, \(Self.levels(scale)) (were \(Self.levels(rowsScale))): what's held moved to them, "
         + "\(Self.span(scale)) as before")
     buckets = buckets.map { Self.move($0, from: rowsScale, to: scale, on: graph) } + apart
+    hand = hand.map { Top(column: $0.column, row: Self.moved($0.row, from: rowsScale, to: scale, on: graph)) }
     if let numberedBefore { numbered = numberedBefore }
   }
 
@@ -316,14 +337,15 @@ public final class PeakHold: @unchecked Sendable {
   /// (as the analyzer draws a trace beyond them).
   private static func move(_ bucket: Bucket, from old: GraphScale, to new: GraphScale, on graph: Graph) -> Bucket {
     var bucket = bucket
-    bucket.rows = bucket.rows.map { row in
-      row.map { row in
-        let level = old.level(atRow: Double(row))
-        let moved = ((level - new.level0) / new.perRow).rounded()
-        return Int(min(max(moved, Double(graph.top)), Double(graph.bottom)))
-      }
-    }
+    bucket.rows = bucket.rows.map { row in row.map { moved($0, from: old, to: new, on: graph) } }
     return bucket
+  }
+
+  /// A row at other levels: where its level is now, at the graph's top or bottom when it's beyond them.
+  private static func moved(_ row: Int, from old: GraphScale, to new: GraphScale, on graph: Graph) -> Int {
+    let level = old.level(atRow: Double(row))
+    let moved = ((level - new.level0) / new.perRow).rounded()
+    return Int(min(max(moved, Double(graph.top)), Double(graph.bottom)))
   }
 
   /// For the log: "902.000–928.000 MHz".
@@ -543,12 +565,183 @@ public final class PeakHold: @unchecked Sendable {
           screen, graph: graph, size: Self.readoutSize(peaks: count),
           staying: current?.graph == graph ? current?.quietSpot : nil),
         unit: unitKnown?.name)
-      state.peaks = number(Self.peaks(in: state, count: count, rule: labelRule), width: graph.right - graph.left)
+      state.peaks = number(byHand(Self.peaks(in: state, count: count, rule: labelRule), in: state), width: graph.right - graph.left)
       current = state
       return state
     }
     onChange?(state, time)
     readLabelsIfNeeded()
+  }
+
+  /// The peaks picked by the rule, with those labelled by hand found again on the held line (`handTops`) and kept on
+  /// top of them (one the rule picks too is marked so), highest first; the ones whose peaks went let go. While what's
+  /// shown is kept apart (labels changed, not read yet), they wait, unshown. Under the lock.
+  private func byHand(_ picked: [Peak], in state: State) -> [Peak] {
+    guard !hand.isEmpty, apartSince == nil else { return picked }
+    hand = Self.handTops(hand, in: state)
+    return Self.adding(hand, to: picked, in: state)
+  }
+
+  /// `picked` with a peak for each of `tops` (labelled by hand), highest first: a picked one within a few columns of
+  /// one is it, marked by hand; the others are added, their frequency, level and time as the hold has them.
+  static func adding(_ tops: [Top], to picked: [Peak], in state: State) -> [Peak] {
+    var peaks = picked
+    let near = max(3, (state.graph.right - state.graph.left) / 50)
+    for top in tops {
+      if let i = peaks.firstIndex(where: { abs($0.column - top.column) <= near }) {
+        peaks[i].byHand = true
+        continue
+      }
+      // At the held line's top there now (a level let go and a lower one within 3 dB held instead: `handTops`).
+      let i = top.column - state.graph.left
+      let row = i >= 0 && i < state.rows.count ? state.rows[i] ?? top.row : top.row
+      var peak = Peak(column: top.column, row: row, time: i >= 0 && i < state.times.count ? state.times[i] : nil)
+      peak.byHand = true
+      if let scale = state.scale {
+        peak.frequency = scale.frequency(column: top.column, of: state.graph)
+        peak.level = scale.level(atRow: Double(row))
+      }
+      peaks.append(peak)
+    }
+    return peaks.sorted { $0.row < $1.row }
+  }
+
+  /// The tops labelled by hand found again on `state`'s held line: each the highest point within a few columns of where
+  /// it was (it drifts a column or two as a signal does), held no lower than 3 dB under the highest it had; else its
+  /// peak was let go (its level not reached again for the Peak hold time) and so is its label. Each keeps the highest
+  /// row it had, to measure from.
+  static func handTops(_ tops: [Top], in state: State) -> [Top] {
+    let near = max(3, (state.graph.right - state.graph.left) / 50)
+    let slack: Int
+    if let scale = state.scale, scale.perRow != 0 {
+      slack = max(2, Int((3 / abs(scale.perRow)).rounded()))
+    } else {
+      let division = state.graph.gridRows.count > 1 ? state.graph.gridRows[1] - state.graph.gridRows[0] : 10
+      slack = max(2, Int((3 / 10 * Double(division)).rounded()))
+    }
+    var found: [Top] = []
+    for top in tops {
+      var best: Top?
+      for column in (top.column - near)...(top.column + near) {
+        let i = column - state.graph.left
+        guard i >= 0, i < state.rows.count, let row = state.rows[i] else { continue }
+        if best.map({ row < $0.row || (row == $0.row && abs(column - top.column) < abs($0.column - top.column)) })
+          ?? true
+        {
+          best = Top(column: column, row: row)
+        }
+      }
+      guard let best, best.row <= top.row + slack, !found.contains(where: { abs($0.column - best.column) <= near })
+      else { continue }
+      found.append(Top(column: best.column, row: min(best.row, top.row)))
+    }
+    return found
+  }
+
+  /// What a ⌘-click at the screen's pixel `x`, `y` labels on `state`'s held line.
+  public enum HandPick: Equatable, Sendable {
+    /// This top, not labelled yet.
+    case top(Top)
+    /// No top of the held line there.
+    case none
+    /// Its peak is labelled already (by the rule or by hand).
+    case labelled
+  }
+
+  /// The top a ⌘-click labels: the highest point of the held line within the tinySA's marker pickup distance of the
+  /// click (20 of its pixels, `DragPickup.markerDistance`), followed up the line to its top (a click on a peak's side
+  /// is for that peak), when that top stands at least 2 rows over the valleys either side (a peak, not a ripple), and
+  /// no label is on its peak already: none within a few columns, nor one a label would show alike (`together`: the
+  /// same megahertz and decibels).
+  public static func handPick(at x: Int, _ y: Int, in state: State) -> HandPick {
+    let reach = DragPickup.markerDistance
+    let graph = state.graph
+    var start: (i: Int, row: Int)?
+    let (first, last) = (max(graph.left, x - reach + 1), min(graph.right - 1, x + reach - 1))
+    guard first <= last else { return .none }
+    for column in first...last {
+      let i = column - graph.left
+      guard i >= 0, i < state.rows.count, let row = state.rows[i] else { continue }
+      let (dx, dy) = (column - x, row - y)
+      guard dx * dx + dy * dy < reach * reach else { continue }
+      if start.map({ row < $0.row || (row == $0.row && abs(column - x) < abs(graph.left + $0.i - x)) }) ?? true {
+        start = (i, row)
+      }
+    }
+    guard var (i, row) = start else { return .none }
+    // Up the line to its top, within the reach's columns of the click.
+    while true {
+      let neighbours = [i - 1, i + 1].filter { $0 >= 0 && $0 < state.rows.count }
+      guard let up = neighbours.compactMap({ j in state.rows[j].map { (j, $0) } }).filter({ $0.1 < row }).min(by: {
+        $0.1 < $1.1
+      }), abs(graph.left + up.0 - x) < reach
+      else { break }
+      (i, row) = up
+    }
+    // A top standing over the valleys either side, as `peaks(in:)` reckons them.
+    var left = row
+    var j = i - 1
+    while j >= 0 {
+      if let r = state.rows[j] {
+        if r < row { break }
+        left = max(left, r)
+      }
+      j -= 1
+    }
+    var right = row
+    j = i + 1
+    while j < state.rows.count {
+      if let r = state.rows[j] {
+        if r < row { break }
+        right = max(right, r)
+      }
+      j += 1
+    }
+    guard max(left, right) - row >= 2 else { return .none }
+    let top = Top(column: graph.left + i, row: row)
+    let near = max(3, (graph.right - graph.left) / 50)
+    if state.peaks.contains(where: { abs($0.column - top.column) <= near }) { return .labelled }
+    if let scale = state.scale, scale.perRow != 0 {
+      let megahertz = { (column: Int) in Int((Double(scale.frequency(column: column, of: graph)) / 1e6).rounded()) }
+      let decibels = { (row: Int) in Int(scale.level(atRow: Double(row)).rounded()) }
+      if state.peaks.contains(where: {
+        megahertz($0.column) == megahertz(top.column) && decibels($0.row) == decibels(top.row)
+      }) {
+        return .labelled
+      }
+    }
+    return .top(top)
+  }
+
+  /// A ⌘-click on the held line at the screen's pixel `x`, `y`: the top there labelled (`handPick`), kept while its
+  /// peak is held, on top of the peak count. What it picked, or why it didn't.
+  @discardableResult
+  public func label(at x: Int, _ y: Int) -> HandPick {
+    let (pick, state) = lock.locked { () -> (HandPick, State?) in
+      guard var state = current, apartSince == nil else { return (.none, nil) }
+      let pick = Self.handPick(at: x, y, in: state)
+      guard case .top(let top) = pick else { return (pick, nil) }
+      hand.append(top)
+      state.peaks = number(
+        Self.adding(hand, to: state.peaks.filter { !$0.byHand }, in: state), width: state.graph.right - state.graph.left)
+      current = state
+      return (pick, state)
+    }
+    if case .top(let top) = pick { note("Labelled by hand at column \(top.column), row \(top.row)") }
+    if let state { onChange?(state, nil) }
+    return pick
+  }
+
+  /// Tops labelled by hand where another hold had them (the window's, as a recording noted it): labelled here too
+  /// when they aren't yet, and kept while this hold holds their peaks.
+  public func keepByHand(_ peaks: [Peak]) {
+    lock.locked {
+      for peak in peaks where peak.byHand {
+        let near = max(3, ((current?.graph.right ?? 0) - (current?.graph.left ?? 0)) / 50)
+        guard !hand.contains(where: { abs($0.column - peak.column) <= near }) else { continue }
+        hand.append(Top(column: peak.column, row: peak.row))
+      }
+    }
   }
 
   /// Where the analyzer's menu begins, its buttons down the screen's right side (80 pixels of the tinySA Ultra's 480),
@@ -617,7 +810,7 @@ public final class PeakHold: @unchecked Sendable {
     (state.rows, state.times) = Self.highest(buckets, count: state.rows.count)
     state.since = heldSince ?? state.since
     state.scale = scale
-    state.peaks = number(Self.peaks(in: state, count: count, rule: labelRule), width: job.graph.right - job.graph.left)
+    state.peaks = number(byHand(Self.peaks(in: state, count: count, rule: labelRule), in: state), width: job.graph.right - job.graph.left)
     current = state
     return state
   }
@@ -665,7 +858,8 @@ public final class PeakHold: @unchecked Sendable {
   /// numbers them), a new one takes the lowest number free.
   public static func picked(_ state: State, count: Int, rule: PeakRule) -> State {
     var state = state
-    let found = peaks(in: state, count: count, rule: rule)
+    let hand = state.peaks.filter(\.byHand).map { Top(column: $0.column, row: $0.row) }
+    let found = adding(hand, to: peaks(in: state, count: count, rule: rule), in: state)
     let numbers = numbers(
       for: found.map(\.column), keeping: state.peaks.map { ($0.number, $0.column) },
       width: state.graph.right - state.graph.left)

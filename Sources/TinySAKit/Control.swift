@@ -1228,6 +1228,8 @@ public struct PeakReading: Codable, Equatable, Sendable {
   /// Why it's no longer held: "cleared", or "no longer a peak" (the rules, as the held noise or a neighbour rose round
   /// a borderline one; with a hold period, its level faded).
   public var why: String?
+  /// True for a peak labelled by hand in the window (a ⌘-click on it); left out otherwise.
+  public var byHand: Bool?
 
   public init(
     frequency: Int64, level: Double, number: Int? = nil, at: Double? = nil, first: Double? = nil, last: Double? = nil,

@@ -731,6 +731,9 @@ final class ScreenView: NSView {
   var routePress: ((_ x: Int, _ y: Int, _ activating: Bool) -> PressRoute)?
   /// Whether a replay shows in the picture: the click that brings the window forward leaves it be.
   var replaying: () -> Bool = { false }
+  /// A ⌘-click on the picture at the screen's pixel `x`, `y`: a label added by hand to the peak there. Never a tap nor
+  /// the window's drag; with the pointer or the pen on, what the tool does.
+  var onLabelClick: ((_ x: Int, _ y: Int) -> Void)?
   /// Moves the window with the mouse from a press (`performDrag`); tests watch it instead.
   var dragWindow: ((NSEvent) -> Void)?
   /// How far the mouse goes, in points, before a held press is a drag.
@@ -841,6 +844,12 @@ final class ScreenView: NSView {
     toolWaits = nil
     let activating = activatingDown == event.timestamp
     activatingDown = nil
+    // A ⌘-click labels the peak there, the one that brings the window forward too; with the pointer or the pen, theirs.
+    if tool == .none, event.modifierFlags.contains(.command), let onLabelClick {
+      Self.log.notice("⌘-click: a label by hand")
+      if let p = pixel(at: event) { onLabelClick(p.x, p.y) } else { NSSound.beep() }
+      return
+    }
     if activating { return activatingPress(event) }
     switch tool {
     case .pointer:

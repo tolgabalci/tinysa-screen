@@ -261,11 +261,11 @@ struct PeakPicture {
     for (place, top) in zip(layout.places, layout.tops) {
       if let start = place.arrowStart { drawArrow((start, top), into: &pixels) }
     }
-    for (lines, place) in zip(layout.lines, layout.places) {
+    for (peak, (lines, place)) in zip(state.peaks, zip(layout.lines, layout.places)) {
       let rect = place.rect
       drawBox(
         lines, x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), padding: layout.padding,
-        edge: look.labelColor.pixel, centred: true, into: &pixels)
+        edge: look.labelColor.pixel, centred: true, filled: peak.byHand, into: &pixels)
     }
   }
 
@@ -276,11 +276,12 @@ struct PeakPicture {
     for (place, top) in zip(layout.places, layout.tops) {
       if let start = place.arrowStart { drawArrow((start, top), into: &pixels) }
     }
-    for (number, place) in zip(layout.numbers, layout.places) {
+    for (peak, (number, place)) in zip(state.peaks, zip(layout.numbers, layout.places)) {
       let rect = place.rect
       let box = (x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), height: Int(rect.height))
-      fill(box, color, into: &pixels)
-      write(number, x: box.x + (box.width - measure(number)) / 2, y: box.y, ink: Self.black, over: color, into: &pixels)
+      let under = peak.byHand ? look.labelColor.pixel : color  // one added by hand in the labels' colour
+      fill(box, under, into: &pixels)
+      write(number, x: box.x + (box.width - measure(number)) / 2, y: box.y, ink: Self.black, over: under, into: &pixels)
     }
   }
 
@@ -380,17 +381,18 @@ struct PeakPicture {
   }
 
   /// White words on black in a box edged in `edge` (the hold's colour for its box, the labels' for a label), each line
-  /// `centred` (a label's) or from the left.
+  /// `centred` (a label's) or from the left; `filled` (a label added by hand), black words on the edge's colour.
   private func drawBox(
     _ lines: [String], x: Int, y: Int, width boxWidth: Int, padding: Int, edge: UInt32, centred: Bool = false,
-    into pixels: inout [UInt32]
+    filled: Bool = false, into pixels: inout [UInt32]
   ) {
     let boxHeight = lines.count * lineHeight + 2 * padding
     fill((x, y, boxWidth, boxHeight), edge, into: &pixels)
-    fill((x + 1, y + 1, boxWidth - 2, boxHeight - 2), Self.black, into: &pixels)
+    let (ink, under) = filled ? (Self.black, edge) : (Self.white, Self.black)
+    if !filled { fill((x + 1, y + 1, boxWidth - 2, boxHeight - 2), Self.black, into: &pixels) }
     for (i, line) in lines.enumerated() {
       let left = centred ? x + (boxWidth - measure(line)) / 2 : x + padding
-      write(line, x: left, y: y + padding + i * lineHeight, ink: Self.white, over: Self.black, into: &pixels)
+      write(line, x: left, y: y + padding + i * lineHeight, ink: ink, over: under, into: &pixels)
     }
   }
 

@@ -1,0 +1,180 @@
+import XCTest
+
+@testable import TinySAKit
+
+/// Peak labels added by hand (a ⌘-click in the window): which top a click labels, which it refuses, how long the label
+/// stays, that it comes on top of the peak count, and that it travels with the hold's states (recordings, GIFs, the
+/// list, programs' readings), drawn filled in the labels' colour.
+final class HandLabelTests: XCTestCase {
+  private let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+  /// A tinySA Ultra's graph: columns 30 to 480, rows 0 to 290, 29 a division; 902 to 928 MHz, +10 dBm at the top,
+  /// 10 dB a division.
+  private let graph = Graph(left: 30, right: 480, top: 0, bottom: 290, gridRows: Array(stride(from: 0, through: 290, by: 29)))
+  private var scale: GraphScale { GraphScale(level0: 10, perRow: -10.0 / 29, start: 902_000_000, stop: 928_000_000) }
+
+  /// The noise floor at row 250, a strong peak at column 100 (row 50), a weaker one at column 300 (row 200), and a
+  /// ripple of a row at column 400.
+  private func line() -> [Int?] {
+    var rows = [Int?](repeating: 250, count: 450)
+    for (column, top, width) in [(100, 50, 8), (300, 200, 6)] {
+      for d in -width...width {
+        let i = column - 30 + d
+        rows[i] = min(rows[i] ?? 250, top + abs(d) * (250 - top) / width)
+      }
+    }
+    rows[400 - 30] = 249
+    return rows
+  }
+
+  private func state(rows: [Int?]? = nil, count: Int = 1) -> PeakHold.State {
+    var state = PeakHold.State(
+      graph: graph, rows: rows ?? line(), times: Array(repeating: start, count: 450), scale: scale, peaks: [],
+      since: start, window: 60)
+    state.peaks = PeakHold.peaks(in: state, count: count)
+    for i in state.peaks.indices { state.peaks[i].number = i + 1 }
+    return state
+  }
+
+  func testAClickLabelsTheTopNearIt() {
+    let held = state()
+    XCTAssertEqual(held.peaks.map(\.column), [100], "the rule labels the strong peak only (Number of peaks 1)")
+    XCTAssertEqual(PeakHold.handPick(at: 300, 205, in: held), .top(.init(column: 300, row: 200)), "on the weaker one")
+    XCTAssertEqual(
+      PeakHold.handPick(at: 305, 225, in: held), .top(.init(column: 300, row: 200)), "on its side: up to its top")
+    XCTAssertEqual(PeakHold.handPick(at: 100, 55, in: held), .labelled, "labelled by the rule")
+    XCTAssertEqual(PeakHold.handPick(at: 300, 150, in: held), .none, "50 rows above it: out of the tinySA's reach")
+    XCTAssertEqual(PeakHold.handPick(at: 400, 249, in: held), .none, "a ripple of a row isn't a peak")
+    XCTAssertEqual(PeakHold.handPick(at: 470, 250, in: held), .none, "the flat floor")
+    XCTAssertEqual(PeakHold.handPick(at: 900, 250, in: held), .none, "off the graph")
+  }
+
+  /// The hold keeps the label on top of the peak count, numbered, until its peak is let go; Clear Peaks lets it go too,
+  /// and a click on it again plays the error sound (labelled).
+  func testTheHoldKeepsItWhileItsPeakIsHeld() throws {
+    let hold = PeakHold(readsLabels: false)
+    hold.peakCount = 1
+    hold.seed(state())
+    XCTAssertEqual(hold.label(at: 300, 205), .top(.init(column: 300, row: 200)))
+    let labelled = try XCTUnwrap(hold.state)
+    XCTAssertEqual(labelled.peaks.count, 2, "on top of Number of peaks")
+    XCTAssertEqual(labelled.peaks.filter(\.byHand).map(\.column), [300])
+    XCTAssertEqual(Set(labelled.peaks.map(\.number)), [1, 2])
+    let byHand = try XCTUnwrap(labelled.peaks.first(where: \.byHand))
+    XCTAssertEqual(byHand.frequency, scale.frequency(column: 300, of: graph))
+    XCTAssertEqual(try XCTUnwrap(byHand.level), scale.level(atRow: 200), accuracy: 0.01)
+    XCTAssertEqual(hold.label(at: 300, 205), .labelled, "labelled already")
+    // Its peak let go: the held line there back down to the floor. Its peak's still there 2 dB lower: kept.
+    var lower = line()
+    for i in (300 - 30 - 6)...(300 - 30 + 6) { lower[i] = max(lower[i] ?? 250, 206) }
+    XCTAssertEqual(PeakHold.handTops([.init(column: 300, row: 200)], in: state(rows: lower)).map(\.column), [300])
+    var gone = line()
+    for i in (300 - 30 - 6)...(300 - 30 + 6) { gone[i] = 250 }
+    XCTAssertTrue(PeakHold.handTops([.init(column: 300, row: 200)], in: state(rows: gone)).isEmpty, "let go")
+    // Drifted two columns: followed.
+    var drifted = [Int?](repeating: 250, count: 450)
+    for d in -6...6 { drifted[302 - 30 + d] = 200 + abs(d) * 8 }
+    XCTAssertEqual(PeakHold.handTops([.init(column: 300, row: 200)], in: state(rows: drifted)).map(\.column), [302])
+    hold.reset()
+    hold.seed(state())
+    XCTAssertTrue(try XCTUnwrap(hold.state).peaks.allSatisfy { !$0.byHand }, "Clear Peaks let it go")
+  }
+
+  /// A label added by hand where the rule labels the peak too is one label, marked by hand; one picked again by
+  /// another rule (a screenshot's) stays; and a hold seeded with it (a recording's, carried in) keeps it.
+  func testItStaysThroughPickingAgainAndSeeding() throws {
+    var held = state()
+    held.peaks = PeakHold.adding([.init(column: 300, row: 200)], to: held.peaks, in: held)
+    XCTAssertEqual(held.peaks.map(\.byHand), [false, true])
+    let again = PeakHold.adding([.init(column: 101, row: 50)], to: held.peaks, in: held)
+    XCTAssertEqual(again.count, 2, "on the rule's peak: that one, marked")
+    XCTAssertEqual(again.map(\.byHand), [true, true])
+    let picked = PeakHold.picked(held, count: 1, rule: .standard)
+    XCTAssertEqual(picked.peaks.filter(\.byHand).map(\.column), [300], "picked again: kept")
+    let carried = PeakHold(readsLabels: false)
+    carried.seed(held)
+    XCTAssertEqual(carried.label(at: 300, 205), .labelled, "carried in, labelled there too")
+    carried.keepByHand(held.peaks)
+    XCTAssertEqual(try XCTUnwrap(carried.state).peaks.filter(\.byHand).count, 1)
+  }
+
+  /// Recordings keep it: packed and read back (a long recording's file), on its moments, in the list, the tally and a
+  /// program's reading (left out where it isn't one).
+  func testItTravelsWithTheHoldsStates() throws {
+    var held = state()
+    held.peaks = PeakHold.adding([.init(column: 300, row: 200)], to: held.peaks, in: held)
+    for i in held.peaks.indices { held.peaks[i].number = i + 1 }
+    let back = try XCTUnwrap(PeakHold.State(packed: held.packed))
+    XCTAssertEqual(back, held)
+    XCTAssertEqual(back.peaks.map(\.byHand), [false, true])
+    var plain = state()
+    plain.peaks = []
+    var older = [UInt8](plain.packed)
+    older[0] = 1  // a state packed before the by-hand flag, with no peaks: the same bytes but the format
+    XCTAssertEqual(PeakHold.State(packed: Data(older)), plain)
+    XCTAssertEqual(PeakMoment(time: start, state: held).byHand.map(\.column), [300])
+    var log = PeakLog()
+    log.update(with: held)
+    XCTAssertEqual(log.entries.map(\.byHand), [false, true])
+    var tally = PeakTally()
+    tally.add(held, at: start)
+    XCTAssertEqual(tally.entries.map(\.byHand), [false, true])
+    var reading = PeakReading(frequency: 915_000_000, level: -45)
+    XCTAssertFalse(String(decoding: try JSONEncoder().encode(reading), as: UTF8.self).contains("byHand"))
+    reading.byHand = true
+    XCTAssertTrue(String(decoding: try JSONEncoder().encode(reading), as: UTF8.self).contains("\"byHand\":true"))
+  }
+
+  /// In a GIF or a screenshot, a label added by hand is filled in the labels' colour, its words black: many more of the
+  /// labels' colour's pixels than the same label's edge alone.
+  func testAGIFDrawsItFilled() throws {
+    let screen = try Fixture.screen("screen-915.png")
+    let found = try XCTUnwrap(Graph.find(on: screen))
+    var held = PeakHold.State(
+      graph: found, rows: Array(repeating: nil, count: found.right - found.left), scale: scale, peaks: [],
+      since: start, window: 60)
+    var peak = PeakHold.Peak(number: 1, column: 240, row: 150, frequency: 915_000_000, level: -45, time: start)
+    held.peaks = [peak]
+    let options = GIFOptions(scale: 2, showsDate: false, showsTime: false, peaks: PeakLook(readouts: .labels))
+    let orange = PeakLook.Color.orange.pixel
+    func orangePixels(_ state: PeakHold.State) -> Int {
+      GIF.still(screen, caption: Caption(clock: start), options: options, peaks: state).pixels.filter { $0 == orange }
+        .count
+    }
+    let edged = orangePixels(held)
+    peak.byHand = true
+    held.peaks = [peak]
+    let filled = orangePixels(held)
+    XCTAssertGreaterThan(filled, edged * 3, "edged \(edged), filled \(filled)")
+  }
+
+  /// A GIF's own hold (its period and count, made again from the recording's frames) labels by hand what the window
+  /// had labelled by hand by then, and keeps it as long as it holds its peak.
+  func testAGIFsOwnHoldKeepsTheLabel() throws {
+    let screen = try Fixture.screen("screen-915.png")
+    let window = PeakHold(readsLabels: false)
+    window.peakCount = 1
+    window.add(screen, at: start)
+    let plain = try XCTUnwrap(window.state)
+    let tops = plain.rows.indices.compactMap { i -> PeakHold.Top? in
+      guard let row = plain.rows[i], case .top(let top) = PeakHold.handPick(at: plain.graph.left + i, row, in: plain)
+      else { return nil }
+      return top
+    }
+    let top = try XCTUnwrap(tops.min { $0.row < $1.row })
+    XCTAssertEqual(window.label(at: top.column, top.row), .top(top))
+    let labelled = try XCTUnwrap(window.state)
+    let frames = (0..<4).map { RecordedFrame(screen, at: start.addingTimeInterval(Double($0))) }
+    let clip = try XCTUnwrap(
+      Clip(
+        frames: frames, from: start, to: start.addingTimeInterval(3.5),
+        peaks: [
+          PeakMoment(time: start.addingTimeInterval(0.025), state: plain),
+          PeakMoment(time: start.addingTimeInterval(1.025), state: labelled),
+        ]))
+    let replayed = clip.peaksReplayed(window: nil, fresh: true, count: 1)
+    XCTAssertFalse(try XCTUnwrap(replayed.peaks(at: start.addingTimeInterval(0.5))).peaks.contains(where: \.byHand))
+    XCTAssertEqual(
+      try XCTUnwrap(replayed.peaks(at: start.addingTimeInterval(2.5))).peaks.filter(\.byHand).map(\.column),
+      [top.column], "labelled in the GIF from when the window had it")
+  }
+}

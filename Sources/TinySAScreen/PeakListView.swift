@@ -164,19 +164,29 @@ struct PeakListView: View {
     }
   }
 
-  private func row(_ texts: [String]) -> some View {
+  /// A row of the list's columns; `byHand`: its number filled in the labels' colour, black, as a label added by hand
+  /// is on the screen.
+  private func row(_ texts: [String], byHand: Bool = false) -> some View {
     HStack(spacing: 8) {
       ForEach(Array(texts.enumerated()), id: \.offset) { i, text in
-        Text(text).frame(width: Self.columns[i], alignment: i == 1 ? .leading : .trailing)
+        if i == 0, byHand {
+          Text(text)
+            .foregroundStyle(.black)
+            .padding(.horizontal, 3)
+            .background(Color(nsColor: Preferences.peakLabelColor.color), in: RoundedRectangle(cornerRadius: 3))
+            .frame(width: Self.columns[i], alignment: .trailing)
+        } else {
+          Text(text).frame(width: Self.columns[i], alignment: i == 1 ? .leading : .trailing)
+        }
       }
     }
     .padding(.horizontal, 10)
   }
 
   private func peakRow(_ entry: PeakLog.Entry) -> some View {
-    row([
-      "\(entry.number)", PeakHold.clock(entry.time, hours24: list.hours24), entry.megahertz, entry.dBm,
-    ])
+    row(
+      ["\(entry.number)", PeakHold.clock(entry.time, hours24: list.hours24), entry.megahertz, entry.dBm],
+      byHand: entry.byHand)
       .font(.system(size: 14).monospacedDigit())
       .foregroundStyle(entry.held ? .primary : .secondary)
       .padding(.vertical, 3)
@@ -192,7 +202,9 @@ struct PeakListView: View {
           list.onHover(nil)
         }
       }
-      .help(entry.held ? "Peak \(entry.number), circled on the screen" : "Peak \(entry.number), no longer held")
+      .help(
+        (entry.held ? "Peak \(entry.number), circled on the screen" : "Peak \(entry.number), no longer held")
+          + (entry.byHand ? ". Labelled by hand." : ""))
       .accessibilityElement(children: .combine)
   }
 }
