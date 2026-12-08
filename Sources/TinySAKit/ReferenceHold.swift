@@ -148,8 +148,42 @@ public final class ReferenceHold: @unchecked Sendable {
     /// The span the hold began under; nil after `resume` until a picture shows it.
     private var heldSpan: ClosedRange<Int64>?
     /// A command sent, not on the screen yet, and when it went.
-    private var pending: Action?
+    private var pending: Action? {
+      didSet {
+        pendingSent = false
+        pendingAnswered = false
+      }
+    }
     private var pendingAt: Date?
+    /// The command on its way was answered, and the time of the next picture is the time it ran (`sent`).
+    private var pendingAnswered = false
+    /// Whether the command on its way has been answered (`sent`): its patience counts from then. A busy tinySA (a
+    /// set-up read, a placement of the markers) may run it seconds after it was asked.
+    private var pendingSent = false
+    /// A hold given up because its level didn't show in time, and the span then: taken back if a later picture shows
+    /// that level after all (the command ran late), so no level the hold set is left by hand with nothing holding it.
+    private var gaveUp: GaveUp?
+    /// The level held before the command on its way (nil from AUTO): still held if that command doesn't show.
+    private var heldBefore: Double?
+
+    private struct GaveUp: Equatable, Sendable {
+      var level: Double
+      var span: ClosedRange<Int64>
+      var forMarkers: Bool
+      var autoLevel: Double?
+      /// When it was given up on, and when the tinySA answered its command (nil: not yet; `answeredNow`: just now,
+      /// the next picture's time).
+      var at: Date
+      var answered: Date?
+      var answeredNow = false
+    }
+    /// How long a command may wait for its turn before it's given up on: the work queued before it and a sweep.
+    public static let patienceQueued: TimeInterval = 30
+    /// How long a level given up on is waited for while its command hasn't been answered.
+    public static let lateLimit: TimeInterval = 120
+
+    /// The level the hold set: held, or given up on and still awaited (its command not run yet). Nil: none.
+    public var own: Double? { held ?? gaveUp?.level }
     /// The top shown last on AUTO, and the span then: a higher top under the same span is AUTO's rise.
     private var autoTop: Double?
     private var lastSpan: ClosedRange<Int64>?
@@ -209,6 +243,17 @@ public final class ReferenceHold: @unchecked Sendable {
     ) -> Outcome {
       let span = look.start...look.stop
       let markers = Self.markers(readouts, under: look)
+      // Commands answered since the last picture: their patience counts from this one.
+      if pendingAnswered, pending != nil, !pendingSent {
+        pendingAt = time
+        pendingSent = true
+      }
+      pendingAnswered = false
+      if var lost = gaveUp, lost.answeredNow {
+        lost.answeredNow = false
+        lost.answered = time
+        gaveUp = lost
+      }
       // A command on its way: the screen is believed once it shows it, or once it has had time to.
       if let action = pending {
         let shows: Bool
@@ -216,13 +261,46 @@ public final class ReferenceHold: @unchecked Sendable {
         case .hold(let level): shows = !look.auto && abs(look.top - level) < Self.tolerance
         case .auto: shows = look.auto
         }
-        if !shows, let at = pendingAt, time.timeIntervalSince(at) < Self.patience { return Outcome() }
+        if !shows, let at = pendingAt,
+          time.timeIntervalSince(at) < (pendingSent ? Self.patience : Self.patienceQueued)
+        {
+          return Outcome()
+        }
+        let answered = pendingSent ? pendingAt : nil
         pending = nil
         pendingAt = nil
         if !shows, case .hold(let level) = action, held != nil {
-          endHold(look, span)
+          gaveUp = GaveUp(
+            level: level, span: span, forMarkers: heldForMarkers, autoLevel: autoLevel, at: time, answered: answered)
           markersWaitUntil = time.addingTimeInterval(Self.markersWait)
+          // The level held before still shows: the hold's own, still held (not left set by hand with nothing holding).
+          if let before = heldBefore, !look.auto, abs(look.top - before) < Self.tolerance, heldSpan == span {
+            held = before
+            strongAt = time
+            lessSince = nil
+            return Outcome(
+              note: "\(ReferenceHold.text(level)) \(unitName) didn't show on the tinySA: \(ReferenceHold.text(before)) \(unitName) held still")
+          }
+          endHold(look, span)
           return Outcome(note: "\(ReferenceHold.text(level)) \(unitName) didn't show on the tinySA: hold given up")
+        }
+      }
+      // A level given up on that shows after all (its command ran late): the hold's own, so held again, and let go as
+      // any hold is. Waited for until its command has been answered and has had time to show, under the same span.
+      if let lost = gaveUp {
+        let until = lost.answered.map { $0.addingTimeInterval(Self.patience) } ?? lost.at.addingTimeInterval(Self.lateLimit)
+        if time >= until || span != lost.span {
+          gaveUp = nil
+        } else if !look.auto, abs(look.top - lost.level) < Self.tolerance {
+          gaveUp = nil
+          held = lost.level
+          heldSpan = span
+          strongAt = time
+          heldForMarkers = lost.forMarkers
+          autoLevel = lost.autoLevel
+          lessSince = nil
+          markersWaitUntil = nil
+          return Outcome(note: "\(ReferenceHold.text(lost.level)) \(unitName) showed after all: held again")
         }
       }
       if let level = held {
@@ -259,6 +337,7 @@ public final class ReferenceHold: @unchecked Sendable {
         if let raise {
           // A signal near the top: AUTO's own rise, held its hold time from now.
           if raise.note.hasPrefix("A signal") { heldForMarkers = false }
+          heldBefore = level
           held = raise.level
           strongAt = time
           pending = .hold(raise.level)
@@ -306,6 +385,7 @@ public final class ReferenceHold: @unchecked Sendable {
         return Outcome()
       }
       lessSince = nil
+      heldBefore = nil
       held = level
       heldSpan = span
       strongAt = time
@@ -379,6 +459,7 @@ public final class ReferenceHold: @unchecked Sendable {
       let why = markers == nil ? "No marker's readout needs room" : "The markers' readouts need less room"
       if auto { return release(look, span, at: time, why: why) }
       let lowered = need.rounded(toPlaces: 2)
+      heldBefore = level
       held = lowered
       pending = .hold(lowered)
       pendingAt = time
@@ -392,7 +473,11 @@ public final class ReferenceHold: @unchecked Sendable {
     public mutating func unitChanged(at time: Date) -> Outcome {
       autoTop = nil
       lastSpan = nil
-      guard held != nil, let span = heldSpan else {
+      // A level given up on and still awaited: its command, when it runs, sets it in the new unit, so AUTO goes too.
+      let lost = gaveUp
+      gaveUp = nil
+      heldBefore = nil
+      guard let level = own ?? lost?.level, let span = heldSpan ?? lost?.span else {
         held = nil
         strongAt = nil
         heldSpan = nil
@@ -401,7 +486,6 @@ public final class ReferenceHold: @unchecked Sendable {
         lessSince = nil
         return Outcome()
       }
-      let level = held
       held = nil
       strongAt = nil
       heldSpan = nil
@@ -412,8 +496,7 @@ public final class ReferenceHold: @unchecked Sendable {
       lastSpan = span
       pending = .auto
       pendingAt = time
-      return Outcome(
-        action: .auto, note: "The level unit changed: AUTO back on (\(level.map(ReferenceHold.text) ?? "?") was held)")
+      return Outcome(action: .auto, note: "The level unit changed: AUTO back on (\(ReferenceHold.text(level)) was held)")
     }
 
     /// The held trace started over (Clear Peaks): a level held for the markers' readouts goes back to AUTO at once, as
@@ -461,6 +544,17 @@ public final class ReferenceHold: @unchecked Sendable {
 
     /// Let go of without a command (the analyzer gone, or AUTO sent as the app let go of it).
     public mutating func forget() { self = Rules() }
+
+    /// `action`, a command the hold sent, was answered (the tinySA ran it): the screen gets `patience` from the next
+    /// picture to show it. A level given up on waits that long too.
+    public mutating func sent(_ action: Action) {
+      if pending == action, !pendingSent {
+        pendingAnswered = true
+      } else if case .hold(let level) = action, var lost = gaveUp, lost.level == level, lost.answered == nil {
+        lost.answeredNow = true
+        gaveUp = lost
+      }
+    }
   }
 
   /// How long the hold lasts after the last strong signal; nil or 0 for off. Asked at each picture.
@@ -556,22 +650,27 @@ public final class ReferenceHold: @unchecked Sendable {
       for: look, at: time, chosen: markersChosen(), mayList: mayAct && !taken && (seconds ?? 0) > 0,
       print: Self.graphPrint(screen, graph))
     let (outcome, held, changed) = lock.locked { () -> (Outcome, Double?, Bool) in
-      let before = rules.held
+      let before = rules.own
       let outcome = rules.step(
         look, at: time, holdFor: seconds, recording: recording, mayAct: mayAct, taken: taken, readouts: readouts,
         markersMayRaise: markersMayRaise)
-      return (outcome, rules.held, rules.held != before)
+      return (outcome, rules.own, rules.own != before)
     }
     sayRoom(readouts, look)
     if let note = outcome.note { Self.log.notice("\(note, privacy: .public)") }
     if changed { onChange?(held) }
     guard let action = outcome.action, let send else { return }
     send([action.command]) { [weak self] took in
-      guard !took, let self else { return }
+      guard let self else { return }
+      // Answered: the screen's patience counts from the next picture (a busy tinySA runs it late).
+      if took {
+        self.lock.locked { self.rules.sent(action) }
+        return
+      }
       Self.log.notice("\(action.command, privacy: .public) didn't reach the tinySA: hold let go of")
       let had = self.lock.locked { () -> Bool in
         defer { self.rules.forget() }
-        return self.rules.held != nil
+        return self.rules.own != nil
       }
       if had { self.onChange?(nil) }
     }
@@ -672,10 +771,10 @@ public final class ReferenceHold: @unchecked Sendable {
   /// back to AUTO, as its numbers were the old unit's.
   public func unitChanged(to unit: LevelUnit?) {
     let (outcome, changed) = lock.locked { () -> (Outcome, Bool) in
-      let before = rules.held
+      let before = rules.own
       let outcome = rules.unitChanged(at: Date())
       rules.unitName = unit?.name ?? LevelUnit.dBm.name
-      return (outcome, rules.held != before)
+      return (outcome, rules.own != before)
     }
     if let note = outcome.note { Self.log.notice("\(note, privacy: .public)") }
     if changed { onChange?(nil) }
@@ -686,9 +785,9 @@ public final class ReferenceHold: @unchecked Sendable {
   /// The markers' held trace started over (Clear Peaks): a level held for their readouts goes back to AUTO at once.
   public func markersStartedOver() {
     let (outcome, changed) = lock.locked { () -> (Outcome, Bool) in
-      let before = rules.held
+      let before = rules.own
       let outcome = rules.markersStartedOver(at: Date())
-      return (outcome, rules.held != before)
+      return (outcome, rules.own != before)
     }
     if let note = outcome.note { Self.log.notice("\(note, privacy: .public)") }
     if changed { onChange?(nil) }
@@ -701,7 +800,7 @@ public final class ReferenceHold: @unchecked Sendable {
   /// AUTO doesn't go (the analyzer unplugged), the level stays held, to be picked up when the analyzer is back (the
   /// pictures then tell whether it still shows it).
   public func lettingGo(_ send: (String) -> Bool) {
-    guard let held = lock.locked({ rules.held }) else { return }
+    guard let held = lock.locked({ rules.own }) else { return }
     guard send(Action.auto.command) else {
       Self.log.notice(
         "Letting go of the tinySA: AUTO couldn't be put back on, \(ReferenceHold.text(held), privacy: .public) still held")

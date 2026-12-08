@@ -77,6 +77,8 @@ public final class UnitWatch: @unchecked Sendable {
   public var onChange: (@Sendable (LevelUnit?) -> Void)?
   /// Ask the tinySA for its list (`trace`), and tell `listed` what it says.
   public var wantsListing: (@Sendable () -> Void)?
+  /// Whether it may be asked now (false: another read lists it first, as the set-up made as the tinySA is found does).
+  public var mayList: @Sendable () -> Bool = { true }
   /// How long before asking again while the unit isn't known.
   public static let askAgain: TimeInterval = 5
 
@@ -92,9 +94,11 @@ public final class UnitWatch: @unchecked Sendable {
     guard !screen.levelsMayBeStale, [.graph, .menu].contains(ScreenState.of(screen)),
       let print = LevelUnit.print(on: screen)
     else { return }
-    let (changed, ask) = lock.locked { () -> (LevelUnit??, Bool) in
+    let (changed, isDue) = lock.locked { () -> (LevelUnit??, Bool) in
       var changed: LevelUnit??
       if print != self.print {
+        // The first print after a listing named none: the unit listed is this print's.
+        if self.print == nil, names[print] == nil, let current { names[print] = current }
         self.print = print
         let known = names[print]
         if known != current || current == nil {
@@ -103,12 +107,21 @@ public final class UnitWatch: @unchecked Sendable {
         }
         if known == nil { askedAt = nil }
       }
-      let ask = current == nil && askedAt.map { time.timeIntervalSince($0) >= Self.askAgain } ?? true
-      if ask { askedAt = time }
-      return (changed, ask)
+      return (changed, due(at: time))
+    }
+    // Asked outside the lock (`mayList` may take another), and noted as asked only when it was.
+    let ask = isDue && mayList() && lock.locked { () -> Bool in
+      guard due(at: time) else { return false }
+      askedAt = time
+      return true
     }
     if let changed { onChange?(changed) }
     if ask { wantsListing?() }
+  }
+
+  /// Whether to ask for the list now: the unit not known, not asked for `askAgain`, and asking allowed.
+  private func due(at time: Date) -> Bool {
+    current == nil && askedAt.map { time.timeIntervalSince($0) >= Self.askAgain } ?? true
   }
 
   /// The tinySA listed its unit (nil: it listed no trace, so none). Named with the latest picture's print.

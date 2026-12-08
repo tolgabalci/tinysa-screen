@@ -102,6 +102,9 @@ final class HeldMarkers: @unchecked Sendable {
   var mayAct: @Sendable () -> Bool = { false }
   /// Whether the app may send the tinySA anything at all now (checked on the queue): no program holds it.
   var maySend: @Sendable () -> Bool = { false }
+  /// Whether to wait (checked on the queue): nothing read, written or placed meanwhile, and nothing handed back. The
+  /// set-up made as the tinySA is found, and the check at launch, go first.
+  var waits: @Sendable () -> Bool = { false }
   /// The markers were set (on the main thread): the next pictures draw them as they are now.
   var placed: (@MainActor () -> Void)?
   /// Trace 2 was read in another mode than Max Hold (a program's set-up, say), on the main thread: put back in Max Hold
@@ -358,7 +361,7 @@ final class HeldMarkers: @unchecked Sendable {
   // MARK: The queue's work
 
   private func work() {
-    guard locked({ running }) else { return }
+    guard locked({ running }), !waits() else { return }
     guard mayAct() else {
       locked { away = true }
       handBack()
@@ -566,7 +569,7 @@ final class HeldMarkers: @unchecked Sendable {
   /// fake peaks in it). Only the lines the tinySA took count as written; sent and their reply lost, all of them, the
   /// probe judged by the drawing they went with.
   private func write(_ batch: RollingHold.Batch, puttingBack back: [RollingHold.Write], generation: Int) {
-    guard locked({ running && self.generation == generation }), mayAct() else { return }
+    guard locked({ running && self.generation == generation }), mayAct(), !waits() else { return }
     let trace = AnalyzerMarkers.holdTrace
     let offset = locked { model.offset }
     let lines = back.map { $0.command(trace: trace, offset: offset) } + batch.commands(trace: trace, offset: offset)
@@ -728,7 +731,7 @@ final class HeldMarkers: @unchecked Sendable {
     }
     // Turned off meanwhile (the markers' own commands turn them off), or a program's session opened: nothing sent.
     guard let plan, !plan.commands.isEmpty else { return }
-    guard locked({ running }), mayAct() else {
+    guard locked({ running }), mayAct(), !waits() else {
       locked {
         placement.unknown()
         placedFor = nil

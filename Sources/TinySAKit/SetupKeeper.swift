@@ -119,7 +119,9 @@ public final class SetupKeeper: @unchecked Sendable {
     /// What's known, as a read would leave it, and whether it may have changed since (the tests).
     func know(_ state: AnalyzerSetup.State, stale: Bool) {
       lock.locked {
+        let held = current.referenceHeld
         current = state
+        current.referenceHeld = state.referenceHeld || held  // the app's own hold, as a read keeps it
         self.stale = stale
       }
     }
@@ -128,13 +130,16 @@ public final class SetupKeeper: @unchecked Sendable {
   /// The analyzer is gone: nothing is known of it.
   public func forget() {
     watchLock.locked { watch.reset() }
-    let changed = lock.locked { () -> Bool in
+    let (changed, fresh) = lock.locked { () -> (Bool, AnalyzerSetup.State) in
       stale = true
       readFailed = nil  // another analyzer, or the same one again: asked afresh
-      defer { current = AnalyzerSetup.State() }
-      return current != AnalyzerSetup.State()
+      // The app's own hold stays marked: a level it held as the analyzer went is picked up again with it.
+      var fresh = AnalyzerSetup.State()
+      fresh.referenceHeld = current.referenceHeld
+      defer { current = fresh }
+      return (current != fresh, fresh)
     }
-    if changed { onChange?(AnalyzerSetup.State()) }
+    if changed { onChange?(fresh) }
   }
 
   /// What a command that may change the set-up does to what's known: followed (`AnalyzerSetup.assuming` applies it),

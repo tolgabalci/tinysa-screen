@@ -57,7 +57,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// How the peaks were shown, for a replay to draw them that way.
   private var peaksShown = PeaksShown(Preferences.peakDisplay)
   /// A set-up under way (Reset, the analyzer found): not asked again meanwhile.
-  private var settingUp = false
+  private var settingUp = false { didSet { gate { $0.settingUp = settingUp } } }
+  /// From the analyzer found to the check at launch settled: the found set-up's read and its question go first.
+  private var foundSetUpOpen = false { didSet { gate { $0.foundOpen = foundSetUpOpen } } }
+  private let startGate = StartGate()
   /// The check at launch was made (or wasn't wanted): once a launch.
   private var setupCheckedThisRun = false
   /// The peaks' look the window had when Trace 1 stopped being live and the peaks went off: they come back when it's
@@ -362,6 +365,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let reference = referenceHold
     let windowPeaks = peakHold
     let markers = heldMarkers
+    let setUpFirst = startGate
+    units.mayList = { !setUpFirst.waiting }  // the found set-up's read lists it first
     units.wantsListing = { [session] in
       session.between(["trace"]) { result in
         guard case .success(let replies) = result, let reply = replies.first else { return }
@@ -950,6 +955,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     bands.status = status
     let wasAvailable = traces.available
     traces.status = status
+    gate { $0.analyzerReady = traces.available }
     if traces.available, !wasAvailable {
       analyzerFound()
     } else if !traces.available, wasAvailable {
@@ -993,9 +999,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     hold.holdSeconds = { Preferences.refLevelHoldSeconds }
     hold.recording = { session.recorder.recordingCount > 0 }
     // A tinySA on USB with its picture coming; a program's session that set the reference level itself has it.
+    // Not before the set-up made as the tinySA was found, and the check at launch, are done (`StartGate`).
+    let setUpFirst = startGate
     hold.mayAct = {
       let status = session.status
       return status.instrument == .tinySA && status.controllable && status.feeder == nil && status.note == nil
+        && !setUpFirst.waiting
     }
     hold.taken = { automation?.referenceTaken == true }
     // No raise for the tinySA's markers' readouts under a program at work: it would cut its sweep and change the scale.
@@ -1038,6 +1047,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return status.instrument == .tinySA && status.tunable && status.controllable && status.feeder == nil
         && status.note == nil && (automation?.sessions.all.isEmpty ?? true)
     }
+    markers.waits = { setUpFirst.waiting }
     markers.maySend = { automation?.sessions.holder == nil }
     markers.placed = { [weak self] in self?.markersSettled() }
     // Trace 2 found in another mode under the markers (a program's set-up put Max Decay back on it, say): in Max Hold
@@ -2296,10 +2306,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var markersBackBy = Date.distantPast
   /// The check at launch is under way, from the analyzer found to its question answered (or none to ask): markers on
   /// the screen aren't counted meanwhile, so Peak hold stays chosen while the question is open.
-  private var launchCheckOpen = false
+  private var launchCheckOpen = false {
+    didSet { gate { $0.launchCheckOpen = launchCheckOpen || launchCheckHeldForQuit } }
+  }
   /// The check at launch answered Not Now by a quit: the markers go on waiting while the quit does (a quit question
   /// open while programs use the tinySA), and the check is asked again if that's cancelled (`quitCancelled`).
-  private var launchCheckHeldForQuit = false
+  private var launchCheckHeldForQuit = false {
+    didSet { gate { $0.launchCheckOpen = launchCheckOpen || launchCheckHeldForQuit } }
+  }
   /// Don't ask again ticked on the check at launch's question that a quit answered: not saved, as the person didn't
   /// answer, but ticked again when it's asked again.
   private var launchCheckTicked = false
@@ -2779,7 +2793,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   /// The analyzer was found while a program held it (or a set-up was under way): what finding it does, done later.
-  private var analyzerFoundWaiting = false
+  private var analyzerFoundWaiting = false { didSet { gate { $0.foundWaiting = analyzerFoundWaiting } } }
+
+  /// The start gate changed: said in the log as it opens, with what goes on then.
+  private func gate(_ change: (inout StartGate.State) -> Void) {
+    guard startGate.update(change) else { return }
+    Self.log.notice("the set-up as the tinySA was found is done: the reference level hold, the markers and the unit go on")
+  }
 
   /// A set-up over: the analyzer found meanwhile is set up now (unless a program holds it: then once it's done).
   private func settingUpEnded() {
@@ -3169,6 +3189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return
     }
     settingUp = true
+    foundSetUpOpen = true
     // The check's question may follow: markers on the screen wait for its answer (`MarkersSeen`).
     if !setupCheckedThisRun, Preferences.checkSetupAtLaunch { launchCheckOpen = true }
     let keeper = setupKeeper!
@@ -3185,15 +3206,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if outcome.putOff {
           self.setupReads.foundWasPutOff()
           if !self.setupCheckedThisRun { self.launchCheckOpen = false }
+          self.foundSetUpOpen = false
           return
         }
+        // The unit as the set-up read it: the window's peaks, the markers and the hold know it without a listing.
+        if let unit = keeper.state.unit.flatMap(LevelUnit.init(listed:)) { self.unitWatch.listed(unit) }
         if outcome.fixed.contains(where: { $0.item == .trace1 }) {
           self.view.flash("Made Trace 1 live for Peak hold.")
         }
         self.followTraceOne()
         // A hold on Trace 3 from before 1.7.0 moved first, and the rule acted on if it waited for the tinySA: the check
         // at launch goes by them.
-        self.moveMarkersHold { [weak self] in self?.followDecayRule { self?.offerSetUp() } }
+        self.moveMarkersHold { [weak self] in
+          self?.followDecayRule {
+            self?.offerSetUp()
+            self?.foundSetUpOpen = false  // its question, if any, keeps the gate shut until it's answered
+          }
+        }
       }
     }
   }

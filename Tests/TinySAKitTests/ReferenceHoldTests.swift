@@ -159,11 +159,155 @@ final class ReferenceHoldTests: XCTestCase {
     var rules = ReferenceHold.Rules()
     _ = rules.step(look(10, auto: true), at: t0, holdFor: minutes5, recording: false, mayAct: true)
     XCTAssertEqual(rules.step(look(20, auto: true), at: at(1), holdFor: minutes5, recording: false, mayAct: true).action, .hold(20))
-    XCTAssertNil(rules.step(look(20, auto: true), at: at(5), holdFor: minutes5, recording: false, mayAct: true).note)
-    let given = rules.step(look(20, auto: true), at: at(6.5), holdFor: minutes5, recording: false, mayAct: true)
+    // Answered: five seconds from the next picture to show it.
+    rules.sent(.hold(20))
+    XCTAssertNil(rules.step(look(20, auto: true), at: at(2), holdFor: minutes5, recording: false, mayAct: true).note)
+    XCTAssertNil(rules.step(look(20, auto: true), at: at(6.5), holdFor: minutes5, recording: false, mayAct: true).note)
+    let given = rules.step(look(20, auto: true), at: at(7.5), holdFor: minutes5, recording: false, mayAct: true)
     XCTAssertNil(given.action)
-    XCTAssertNotNil(given.note)
+    XCTAssertEqual(given.note, "20 dBm didn't show on the tinySA: hold given up")
     XCTAssertNil(rules.held)
+  }
+
+  /// Rules that raised the level from AUTO's +10 dBm to +20 for eight markers' readouts at `t0`, the command not
+  /// answered yet.
+  private func raisedForMarkers() -> ReferenceHold.Rules {
+    var rules = ReferenceHold.Rules()
+    XCTAssertEqual(
+      rules.step(graph(10, auto: true), at: t0, holdFor: minutes5, recording: false, mayAct: true, readouts: markers(8, at: -10))
+        .action, .hold(20))
+    return rules
+  }
+
+  func testACommandWaitingItsTurnIsNotGivenUpOn() {
+    // A busy tinySA (the set-up's reads, a placement of the markers) runs the command seconds after it was asked: the
+    // five seconds count from its answer, and a command not answered gets half a minute.
+    var rules = raisedForMarkers()
+    let eight = markers(8, at: -10)
+    for second in [2.0, 6, 12, 29] {
+      XCTAssertNil(
+        rules.step(graph(10, auto: true), at: at(second), holdFor: minutes5, recording: false, mayAct: true, readouts: eight)
+          .note, "at \(second) s")
+    }
+    XCTAssertEqual(rules.held, 20)
+    rules.sent(.hold(20))
+    XCTAssertNil(
+      rules.step(graph(10, auto: true), at: at(29.5), holdFor: minutes5, recording: false, mayAct: true, readouts: eight).note)
+    XCTAssertNil(
+      rules.step(graph(20, auto: false), at: at(30), holdFor: minutes5, recording: false, mayAct: true, readouts: eight).note)
+    XCTAssertEqual(rules.held, 20)
+    XCTAssertTrue(rules.heldForMarkers)
+    // Never answered: given up after half a minute.
+    rules = raisedForMarkers()
+    XCTAssertNil(
+      rules.step(graph(10, auto: true), at: at(29), holdFor: minutes5, recording: false, mayAct: true, readouts: eight).note)
+    XCTAssertEqual(
+      rules.step(graph(10, auto: true), at: at(30.5), holdFor: minutes5, recording: false, mayAct: true, readouts: eight).note,
+      "20 dBm didn't show on the tinySA: hold given up")
+    XCTAssertNil(rules.held)
+  }
+
+  func testALevelGivenUpOnThatShowsLateIsHeldAgain() {
+    // Given up on before its command ran: still the hold's own (`own`, which the set-up counts as AUTO), and held again
+    // once a picture shows it, as its command runs. Then let go of as any hold is: the markers needing no room now,
+    // AUTO back on after three seconds.
+    var rules = raisedForMarkers()
+    let eight = markers(8, at: -10)
+    _ = rules.step(graph(10, auto: true), at: at(31), holdFor: minutes5, recording: false, mayAct: true, readouts: eight)
+    XCTAssertNil(rules.held)
+    XCTAssertEqual(rules.own, 20)
+    XCTAssertNil(
+      rules.step(graph(10, auto: true), at: at(40), holdFor: minutes5, recording: false, mayAct: true, readouts: eight).action)
+    rules.sent(.hold(20))
+    _ = rules.step(graph(10, auto: true), at: at(41), holdFor: minutes5, recording: false, mayAct: true, readouts: eight)
+    let back = rules.step(graph(20, auto: false), at: at(42), holdFor: minutes5, recording: false, mayAct: true, readouts: eight)
+    XCTAssertEqual(back.note, "20 dBm showed after all: held again")
+    XCTAssertNil(back.action)
+    XCTAssertEqual(rules.held, 20)
+    XCTAssertTrue(rules.heldForMarkers)
+    let none = markers(1, at: -72)
+    _ = rules.step(graph(20, auto: false), at: at(43), holdFor: minutes5, recording: false, mayAct: true, readouts: none)
+    XCTAssertEqual(
+      rules.step(graph(20, auto: false), at: at(46), holdFor: minutes5, recording: false, mayAct: true, readouts: none).action,
+      .auto)
+    XCTAssertNil(rules.own)
+  }
+
+  func testALevelGivenUpOnIsWaitedForOnlyWhileItsCommandMayRun() {
+    // Answered, and five seconds from then: the wait is over. Another span ends it at once.
+    var rules = raisedForMarkers()
+    let eight = markers(8, at: -10)
+    _ = rules.step(graph(10, auto: true), at: at(31), holdFor: minutes5, recording: false, mayAct: true, readouts: eight)
+    rules.sent(.hold(20))
+    _ = rules.step(graph(10, auto: true), at: at(32), holdFor: minutes5, recording: false, mayAct: true, readouts: eight)
+    XCTAssertEqual(rules.own, 20)
+    _ = rules.step(graph(10, auto: true), at: at(37.5), holdFor: minutes5, recording: false, mayAct: true, readouts: eight)
+    XCTAssertNil(rules.own)
+    XCTAssertNil(
+      rules.step(graph(20, auto: false), at: at(38), holdFor: minutes5, recording: false, mayAct: true, readouts: eight).note)
+    XCTAssertNil(rules.held, "a level set by hand now is someone else's")
+    rules = raisedForMarkers()
+    _ = rules.step(graph(10, auto: true), at: at(31), holdFor: minutes5, recording: false, mayAct: true, readouts: eight)
+    _ = rules.step(look(10, auto: true, start: 433_050_000), at: at(32), holdFor: minutes5, recording: false, mayAct: true)
+    XCTAssertNil(rules.own)
+  }
+
+  func testARaiseThatDoesntShowKeepsTheLevelHeldBefore() {
+    // Holding +20 dBm, raised to +30 for a signal near the top, and +30 doesn't show: +20, the hold's own, is held
+    // still (not left set by hand with nothing holding it). +30 showing late is held then.
+    var rules = holding()
+    XCTAssertEqual(
+      rules.step(look(20, auto: false, highest: 16), at: at(10), holdFor: minutes5, recording: false, mayAct: true).action,
+      .hold(30))
+    let still = rules.step(look(20, auto: false, highest: -70), at: at(40.5), holdFor: minutes5, recording: false, mayAct: true)
+    XCTAssertEqual(still.note, "30 dBm didn't show on the tinySA: 20 dBm held still")
+    XCTAssertEqual(rules.held, 20)
+    XCTAssertEqual(rules.own, 20)
+    rules.sent(.hold(30))
+    _ = rules.step(look(20, auto: false, highest: -70), at: at(41), holdFor: minutes5, recording: false, mayAct: true)
+    XCTAssertEqual(
+      rules.step(look(30, auto: false, highest: -70), at: at(42), holdFor: minutes5, recording: false, mayAct: true).note,
+      "30 dBm showed after all: held again")
+    XCTAssertEqual(rules.held, 30)
+  }
+
+  func testAUnitChangedWhileALevelIsAwaitedPutsAUTOBackOn() {
+    // Its command would set the level in the new unit when it runs: AUTO goes after it.
+    var rules = raisedForMarkers()
+    _ = rules.step(graph(10, auto: true), at: at(31), holdFor: minutes5, recording: false, mayAct: true, readouts: markers(8, at: -10))
+    XCTAssertEqual(rules.own, 20)
+    XCTAssertEqual(rules.unitChanged(at: at(32)).action, .auto)
+    XCTAssertNil(rules.own)
+  }
+
+  func testNothingIsSentBeforeTheSetUpAsTheTinySAIsFound() {
+    // The app's gate (`StartGate`) shut: the hold may not act, so no raise for the markers' readouts, AUTO's rise not
+    // held, and a level held from before left as it is until it opens.
+    var rules = ReferenceHold.Rules()
+    let eight = markers(8, at: -10)
+    XCTAssertNil(
+      rules.step(graph(10, auto: true), at: t0, holdFor: minutes5, recording: false, mayAct: false, readouts: eight).action)
+    XCTAssertNil(
+      rules.step(graph(20, auto: true), at: at(1), holdFor: minutes5, recording: false, mayAct: false, readouts: eight).action)
+    XCTAssertNil(rules.own)
+    rules.resume(20, at: t0)
+    XCTAssertNil(
+      rules.step(graph(20, auto: false), at: at(400), holdFor: minutes5, recording: false, mayAct: false).action)
+    XCTAssertEqual(rules.held, 20)
+  }
+
+  func testTheSetUpCountsALevelGivenUpOnAsTheHolds() {
+    // The class tells the set-up its own level (`onChange`) while it's awaited too, so the check at launch doesn't
+    // count it as one set by hand; and the keeper keeps the mark as the analyzer goes and comes back.
+    let keeper = SetupKeeper(session: Session())
+    var known = AnalyzerSetup.State(traces: AnalyzerTraces.State(AnalyzerTraces.suggested), markers: [], paused: false)
+    known.panel = AnalyzerSetup.Panel(manualReference: true)
+    keeper.know(known, stale: false)
+    keeper.referenceHeld(true)
+    keeper.forget()
+    XCTAssertTrue(keeper.state.referenceHeld)
+    keeper.know(known, stale: false)
+    XCTAssertTrue(AnalyzerSetup.differences(keeper.state, items: [.reference]).isEmpty)
   }
 
   func testAHoldFromBeforeIsKeptWhileTheTinySAStillShowsIt() {
@@ -429,11 +573,15 @@ final class ReferenceHoldTests: XCTestCase {
 
   func testTheMarkersWaitAMinuteAfterAHoldThatEndedAnotherWay() {
     let eight = markers(8, at: -10)
-    // The level never showed (refused, say): given up, and not raised again for a minute.
+    // The level never showed (its command answered, and the screen unchanged five seconds later): given up, and not
+    // raised again for a minute.
     var rules = ReferenceHold.Rules()
     XCTAssertEqual(
       rules.step(graph(10, auto: true), at: t0, holdFor: minutes5, recording: false, mayAct: true, readouts: eight).action,
       .hold(20))
+    rules.sent(.hold(20))
+    XCTAssertNil(
+      rules.step(graph(10, auto: true), at: at(1), holdFor: minutes5, recording: false, mayAct: true, readouts: eight).note)
     XCTAssertNotNil(
       rules.step(graph(10, auto: true), at: at(6), holdFor: minutes5, recording: false, mayAct: true, readouts: eight).note)
     XCTAssertNil(rules.held)

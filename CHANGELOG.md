@@ -84,6 +84,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   reference level by hand from levels in another unit taken for dBm (+120 and +130 in dBµV), and puts AUTO back on
   as the unit changes. In V, Vpp, W or RAW the peaks and the hold stand aside
   ([The tinySA's setup](docs/GUIDE.md#the-tinysas-setup)).
+- As tinySA Screen finds the tinySA, it reads the tinySA's setup and makes the check at launch first. Only once you've
+  answered its question does the Ref level hold change the reference level, and do the app's markers move, so the
+  check no longer lists a level the app set as one set by hand. A level the hold set that a busy tinySA showed seconds
+  late is held again, and lowered or put back on AUTO as any held level is, instead of being left set by hand.
 
 ### For programs and scripts
 

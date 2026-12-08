@@ -86,6 +86,32 @@ final class LevelUnitTests: XCTestCase {
     XCTAssertEqual(watch.unit, .dBm, "a picture marked as maybe stale says nothing")
   }
 
+  func testTheWatchWaitsForTheSetUpsReadAndTakesItsUnit() throws {
+    // While the set-up made as the tinySA is found reads (`mayList` false), the watch doesn't ask: the read lists the
+    // unit itself, and the first print after it is that unit's.
+    let (dBm, _) = try screens()
+    let watch = UnitWatch()
+    let asked = LockedValue(0)
+    let allowed = LockedValue(false)
+    watch.wantsListing = { asked.value += 1 }
+    watch.mayList = { allowed.value }
+    let t0 = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    watch.seen(dBm, at: t0)
+    watch.seen(dBm, at: t0.addingTimeInterval(6))
+    XCTAssertEqual(asked.value, 0)
+    allowed.value = true
+    watch.seen(dBm, at: t0.addingTimeInterval(7))
+    XCTAssertEqual(asked.value, 1, "asked as soon as it may be")
+    // The set-up's read before any picture: the first print is named by it, and nothing is asked.
+    let fresh = UnitWatch()
+    let freshAsked = LockedValue(0)
+    fresh.wantsListing = { freshAsked.value += 1 }
+    fresh.listed(.dBm)
+    fresh.seen(dBm, at: t0)
+    XCTAssertEqual(fresh.unit, .dBm)
+    XCTAssertEqual(freshAsked.value, 0)
+  }
+
   /// Another unit on the screen: the peak hold starts over, never mixing levels of two units, live and in replays.
   /// In a unit that isn't decibels it stands aside.
   func testThePeakHoldStartsOverOnAnotherUnitAndStandsAsideInLinearOnes() throws {
