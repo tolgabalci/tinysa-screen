@@ -707,15 +707,19 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   dBm showed -76 to -85). A burst there in that sweep goes back in. Frozen, that batch's points go back to their
   levels from before, and a probe goes alone, on a point due, every 15 s, until one shows it follows. Not judged while
   `status` says the tinySA is paused (it draws then without measuring), nor from a read whose reply was lost after its
-  last line: those batches stay to be undone with the next one. A probe out, or a frozen trace's writes not put back,
-  go back as the app lets go of the tinySA, as a program's session opens and as the markers stop being placed; after
-  Clear Peaks or another span they go back at the next read if the trace kept its levels (frozen: Clear Peaks' `calc`
-  and a new span leave a frozen trace as it was). `data` prints levels in the tinySA's unit and `trace 2 value` takes
+  last line: those batches stay to be undone with the next one. The judging read is refused, nothing sent, if a
+  setting may have changed since the batch (a span set: the point's level would go into the new span's trace), and the
+  model starts again as after another span. As the app lets go of the tinySA, as a program's session opens and as the
+  markers stop being placed, a probe out has its point's level written if the last probe showed the trace following,
+  and the batch is undone if it showed it frozen or none has been judged; a frozen trace's writes not put back yet go
+  back too. After Clear Peaks or another span, what was out goes back at the next read if the trace kept its levels
+  (frozen: Clear Peaks' `calc` and a new span leave a frozen trace as it was). `data` prints levels in the tinySA's unit and `trace 2 value` takes
   dBm (plot.c `value`, main.c `cmd_trace`): the unit is read with every read (`trace`'s list), and writes go in dBm
   (dBmV 46.99 dB over, dBµV 106.99, dBV −13.01); another unit has what was out sent first in the old one. In V, Vpp, W
   or RAW, or with no trace listed (the unit not known), nothing is written and no marker placed: Trace 2 stays in Max
-  Hold, and the markers follow the peaks themselves, as they do while the graph's labels aren't read for 5 s (the
-  window's peak hold doesn't read them in dBµV), placed again once they are. A point is lowered to the live trace's
+  Hold, and the markers follow the peaks themselves, as they do once 15 pictures of the graph in a row have labels
+  that aren't read (the window's peak hold doesn't always read them in dBµV; menus and keypads don't count), placed
+  again after 5 in a row with them read. A point is lowered to the live trace's
   highest of the hold time, never under it. Nothing is written while the latest picture isn't of the graph (a menu, a
   keypad), and nothing read then but for a probe out and a read every hold time (15 s at least). A level beyond the graph
   is drawn on its first row or its last inside (the row above the bottom grid line), and taken as that level or

@@ -94,6 +94,12 @@ public struct RollingHold: Equatable, Sendable {
       self.probe = probe
     }
 
+    /// Which of `commands`' lines is the probe's: at its point's own place, or last when it isn't one of the writes.
+    public var probeLine: Int? {
+      guard let probe else { return nil }
+      return writes.firstIndex { $0.point == probe } ?? writes.count
+    }
+
     /// The analyzer's commands for it, on trace `trace`, its levels in a unit `offset` decibels over dBm. The probe's
     /// level is dBm.
     public func commands(trace: Int, offset: Double = 0) -> [String] {
@@ -229,7 +235,8 @@ public struct RollingHold: Equatable, Sendable {
   public mutating func startOver() {
     let probePoint = probe?.point
     let frozen = following == .no
-    let writes = outstanding
+    // Put back only if the trace is found to have kept its levels (frozen), so with the batch undone.
+    let writes = outstanding(assumingFollowing: following == .yes && probe == nil)
     let unit = offset
     let before = leftover  // started over twice (before and after Clear Peaks' commands): the first one's kept
     clear()
@@ -241,10 +248,16 @@ public struct RollingHold: Equatable, Sendable {
   /// quits, lends the analyzer, a program's session opens, the markers stop being placed): the probe's point to its
   /// level, the points still to be put back, and, unless a probe has shown the held trace follows since they were
   /// written, the points written since the last probe to their levels before. Then `settled`.
-  public var outstanding: [Write] {
+  public var outstanding: [Write] { outstanding(assumingFollowing: following == .yes) }
+
+  /// `outstanding`, the held trace taken to follow (`assumingFollowing`: as the last judged probe showed) or not. Taken
+  /// to follow, a probe out has its point's own level written and nothing undone: the batch's points stay lowered, as
+  /// the trace that followed a moment ago will have them. Not (frozen when last judged, or never judged), the points
+  /// written since the last judged probe go back to their levels before.
+  func outstanding(assumingFollowing: Bool) -> [Write] {
     var levels = restores
     if let probe { levels[probe.point] = max(levels[probe.point] ?? -.infinity, probe.restore) }
-    if following != .yes || probe != nil {
+    if !assumingFollowing {
       for (point, level) in undo { levels[point] = max(levels[point] ?? -.infinity, level) }
     }
     return levels.sorted { $0.key < $1.key }.map { Write(point: $0.key, level: $0.value) }
@@ -252,7 +265,8 @@ public struct RollingHold: Equatable, Sendable {
 
   /// `outstanding` written: no probe out, nothing to put back.
   public mutating func settled() {
-    for write in outstanding where write.point < held.count {
+    let written = outstanding
+    for write in written where write.point < held.count {
       held[write.point] = max(held[write.point], write.level)
       if write.point < lastRead.count { lastRead[write.point] = write.level }
     }

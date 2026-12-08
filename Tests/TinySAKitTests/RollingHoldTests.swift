@@ -603,20 +603,42 @@ final class RollingHoldTests: XCTestCase {
   }
 
 
-  /// The app lets go (quits, lends the tinySA, a program's session opens) with a probe out: the batch's points go back
-  /// to their levels from before, as it isn't known whether the held trace is frozen. Once written, nothing's left.
+  /// The app lets go (quits, lends the tinySA, a program's session opens) with a probe out. The last probe showed the
+  /// held trace following: it's taken to follow still, the probe's point gets its own level and the batch's points stay
+  /// lowered. Never judged (or frozen when last judged): the batch's points go back to their levels from before. Once
+  /// written, nothing's left.
   func testWhatsOutstandingAsTheAppLetsGo() {
-    var hold = held(until: 36, bursts: [5: [2: -20]])
+    var hold = held(until: 36, bursts: [5: [2: -20, 3: -25]])
     var before = Array(repeating: -90.0, count: 10)
     before[2] = -20
+    before[3] = -25
     hold.exact(before, at: at(36.1), drawing: 49)
     let batch = hold.batch(at: at(36.2))!
     XCTAssertEqual(hold.outstanding, [])
     hold.wrote(batch, at: at(36.3), drawing: 50)
-    XCTAssertEqual(hold.outstanding, [RollingHold.Write(point: 2, level: -20)])
+    XCTAssertEqual(hold.outstanding, [RollingHold.Write(point: batch.probe!, level: -90)], "following, as last judged")
     hold.settled()
     XCTAssertEqual(hold.outstanding, [])
     XCTAssertNil(hold.probeRestore)
+
+    var unjudged = RollingHold(window: 30)
+    unjudged.exact(before, at: at(0), drawing: 1)
+    for second in 1...36 { unjudged.seen(live(), at: at(Double(second))) }
+    let first = unjudged.batch(at: at(36.2))!
+    unjudged.wrote(first, at: at(36.3), drawing: 50)
+    XCTAssertEqual(
+      unjudged.outstanding, [RollingHold.Write(point: 2, level: -20), RollingHold.Write(point: 3, level: -25)],
+      "never judged: the batch goes back")
+  }
+
+  /// The probe's line in the batch's commands is at its point's own place: a line refused there means no probe.
+  func testTheProbesLine() {
+    let batch = RollingHold.Batch(
+      writes: [RollingHold.Write(point: 3, level: -90), RollingHold.Write(point: 5, level: -88)], probe: 5)
+    XCTAssertEqual(batch.probeLine, 1)
+    XCTAssertEqual(batch.commands(trace: 2), ["trace 2 value 3 -90.00", "trace 2 value 5 -150.00"])
+    XCTAssertEqual(RollingHold.Batch(writes: [RollingHold.Write(point: 3, level: -90)], probe: 7).probeLine, 1)
+    XCTAssertNil(RollingHold.Batch(writes: [RollingHold.Write(point: 3, level: -90)], probe: nil).probeLine)
   }
 
   /// Clear Peaks or another span with a probe out: a held trace that follows starts over, its probe's point measured

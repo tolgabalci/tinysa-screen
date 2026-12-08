@@ -72,8 +72,17 @@ final class HeldMarkers: @unchecked Sendable {
   private var unitWritable = false
   /// Since when the pictures have shown the graph with labels that aren't read (a unit the window's peak hold doesn't
   /// read them in, say): a few seconds of it, and the markers follow the peaks themselves until they're read again.
-  private var labelsUnreadSince: Date?
-  static let labelsUnreadFor: TimeInterval = 5
+  /// Counted in graph pictures one after another (menus, keypads and pictures marked as maybe stale count for
+  /// neither): so many with the labels not read hand the markers back, so many with them read again place them again.
+  private var labelsUnread = 0
+  private var labelsRead = 0
+  private var labelsHandedBack = false
+  static let labelsUnreadPictures = 15
+  static let labelsReadPictures = 5
+  /// The session's count of work that may have changed a setting as the latest batch with a probe went: the read that
+  /// judges the probe writes the point's level only while it's the same (a span set since would get the old span's
+  /// level).
+  private var probeSince: Int?
   /// The tinySA said it's paused at the latest read: it draws without measuring, so nothing is written or judged.
   private var analyzerPaused = false
 
@@ -276,7 +285,17 @@ final class HeldMarkers: @unchecked Sendable {
     let graphFound = state == .graph ? Graph.find(on: screen) : nil
     let known = graphFound != nil ? hold.knownScale(for: screen) : nil
     if !screen.levelsMayBeStale, graphFound != nil {
-      locked { labelsUnreadSince = known == nil ? labelsUnreadSince ?? time : nil }
+      locked {
+        if known == nil {
+          labelsUnread += 1
+          labelsRead = 0
+          if labelsUnread >= Self.labelsUnreadPictures { labelsHandedBack = true }
+        } else {
+          labelsRead += 1
+          labelsUnread = 0
+          if labelsRead >= Self.labelsReadPictures { labelsHandedBack = false }
+        }
+      }
     }
     guard !screen.levelsMayBeStale, let graph = graphFound, let scale = known else {
       locked {
@@ -415,14 +434,28 @@ final class HeldMarkers: @unchecked Sendable {
   private func read() -> [RollingHold.Write]? {
     // A probe still to be judged: its point put back by the read's last line, after its level is read, so the next
     // sweep's level there shows one drawing at most.
-    let (restore, readGeneration) = locked { (model.probeRestore, generation) }
+    let (restore, readGeneration, probeSince) = locked { (model.probeRestore, generation, self.probeSince) }
     // With the span, Trace 2's mode and levels: the level unit (`trace`'s list: the levels are in it, writes take
     // dBm) and whether the tinySA is paused (`status`: it draws then without measuring).
     let offset = locked { model.offset }
     let lines =
       ["sweep", "calc \(AnalyzerMarkers.holdTrace)", "data \(AnalyzerMarkers.holdTrace - 1)", "trace", "status"]
       + (restore.map { [$0.command(trace: AnalyzerMarkers.holdTrace, offset: offset)] } ?? [])
-    let (result, changes, drawing) = session.between(lines, timeout: 10, unchangedSince: nil)
+    // With a probe out, refused, nothing sent, if a setting may have changed since its batch (a span set: its point's
+    // level would go into the new span's trace). The trace may have started over: the model starts again, what was out
+    // put back at the next read only if the trace kept its levels (frozen).
+    let (result, changes, drawing) = session.between(
+      lines, timeout: 10, unchangedSince: restore != nil ? probeSince : nil)
+    if restore != nil, case .failure(.unavailable(let why)) = result, why.contains("settings changed") {
+      locked {
+        generation += 1
+        model.startOver()
+        self.probeSince = nil
+        placedFor = nil
+      }
+      Self.log.notice("A setting may have changed since the probe went: Trace 2's levels are read afresh")
+      return nil
+    }
     if restore != nil, case .failure(.failed) = result {
       // Its last line may have put the probe's point back: not judged from a read after it.
       locked { model.probeLost() }
@@ -564,7 +597,7 @@ final class HeldMarkers: @unchecked Sendable {
       }
       backTaken = back.indices.filter { !refused.contains($0) }.map { back[$0] }
       taken.writes = batch.writes.indices.filter { !refused.contains(back.count + $0) }.map { batch.writes[$0] }
-      if batch.probe != nil, refused.contains(lines.count - 1) { taken.probe = nil }
+      if let line = batch.probeLine, refused.contains(back.count + line) { taken.probe = nil }
     default:
       return
     }
@@ -573,6 +606,7 @@ final class HeldMarkers: @unchecked Sendable {
       let probeOnly = backTaken.count == 1 && model.following == .yes && backTaken[0].point == model.probePointLast
       model.putBack(backTaken, at: Date())
       model.wrote(taken, at: Date(), drawing: drawing)
+      if taken.probe != nil { probeSince = since }
       tally.writes += taken.writes.count
       tally.batches += 1
       return probeOnly
@@ -650,7 +684,7 @@ final class HeldMarkers: @unchecked Sendable {
   private func place() {
     // Levels in V, Vpp, W or RAW, or the graph's labels not read for a few seconds: the markers follow the peaks
     // themselves, as the app writes and reads nothing there, until they can be placed again.
-    let unread = locked { labelsUnreadSince.map { Date().timeIntervalSince($0) >= Self.labelsUnreadFor } ?? false }
+    let unread = locked { labelsHandedBack }
     guard locked({ unitWritable || !unitListed }), !unread else {
       let commands = locked { placement.letGo }
       if !commands.isEmpty, maySend(), mayAct(),
