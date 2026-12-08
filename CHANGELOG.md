@@ -89,9 +89,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   forward. A drag from that first click is the same drag as in the window in front: from a marker or the trigger line it
   moves them on the tinySA, on its menus, forms and keypads it slides the value, with the pen it draws, and elsewhere on
   the graph it moves the window. Held still, or a right-click, it only brings the window forward.
-- Drag on the tinySA's graph to move the window. A drag that starts on a marker or on the trigger line still moves it on
-  the tinySA, as the tinySA's own touch screen picks them up, and a click on the graph taps as you let go, when the
-  tinySA acts on it anyway. On menus, keypads and the tinySA's other screens, a drag goes to the tinySA as before. With
+- Drag on the tinySA's graph to move the window, from the grid, the panel at the left, the readouts at the top, or the
+  frequencies and the waterfall under the grid. A drag that starts on a marker or on the trigger line still moves it on
+  the tinySA, as the tinySA's own touch screen picks them up, and a click on any of these taps as you let go, which
+  does what a touch there would. On menus, keypads and the tinySA's other screens, a drag goes to the tinySA as before. With
   Send Clicks to the tinySA off, a drag anywhere on the picture moves the window ([Using the analyzer with your
   mouse](docs/GUIDE.md#using-the-analyzer-with-your-mouse)).
 - ⌘-click near a peak of the held line that has no label to label it by hand. Its label is filled in the labels' colour

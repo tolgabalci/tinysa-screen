@@ -1394,11 +1394,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var touchIsDown = false
 
   /// Where a press on the picture goes (`ScreenView.routePress`). On the tinySA's graph, read from the latest picture
-  /// (`DragPickup`): a marker or the trigger line under it is the tinySA's at once, as before, and anywhere else on the
-  /// grid it waits to be a click or a drag. Markers the picture can't show (on a hidden trace, a symbol under
-  /// another's: more on, by what's known of the set-up, than symbols seen, or not known) are asked of the tinySA first
-  /// (`marker`, which runs in its shell thread and cuts no sweep). Menus, keypads and the tinySA's other screens, the
-  /// panel and the frequencies are the tinySA's at once. For the click that brings the window forward (`activating`),
+  /// (`DragPickup`): a marker or the trigger line under it is the tinySA's at once, as before, and anywhere else on that
+  /// screen (the grid, the panel, the readouts at the top, the frequencies and the waterfall) it waits to be a click or
+  /// a drag. Markers the picture can't show (on a hidden trace, a symbol under another's: more on, by what's known of
+  /// the set-up, than symbols seen, or not known) are asked of the tinySA first (`marker`, which runs in its shell
+  /// thread and cuts no sweep). Menus, keypads and the tinySA's other screens are the tinySA's at once. For the click that brings the window forward (`activating`),
   /// which only a drag acts on, what the tinySA picks up counts over USB with nothing else holding it; with a feeder's
   /// pictures or a program holding the tinySA, its drag moves the window.
   private func routePress(_ x: Int, _ y: Int, activating: Bool) -> ScreenView.PressRoute {
@@ -1416,8 +1416,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return .picksUp
     }
     guard pickup.waits(x: x, y: y) else { return tinySAs ? .now : .waits }
-    // Over USB, with the tinySA's own list to ask for, unless a program holds it (its clicks are refused anyway).
-    guard traces.available, programLock == nil else { return .waits }
+    // Over USB, with the tinySA's own list to ask for, unless a program holds it (its clicks are refused anyway); the
+    // panel picks nothing up.
+    guard traces.available, programLock == nil, pickup.columns.contains(x) else { return .waits }
     if let on = setupKeeper.state.markers?.count, on <= pickup.markers.count { return .waits }
     let session = session
     let points = setupKeeper.state.span?.points

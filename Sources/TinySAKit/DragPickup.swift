@@ -3,10 +3,12 @@ import Foundation
 /// What a press on the tinySA's graph does there, as its firmware's `ui_process_touch` has it (v1.4-345, ui.c), read
 /// from a picture of its screen: a press within 20 pixels of a shown trace's point at an enabled marker's point picks
 /// that marker up and drags it until let go (`touch_pickup_marker`, `MARKER_PICKUP_DISTANCE`), one within 10 rows of
-/// the trigger line drags the trigger level (`touch_pickup_trigger`, `DRAG_TRIGGER_DISTANCE`), and anywhere else on the
-/// grid nothing happens until the touch is let go, when its menu opens. So the window can wait to see whether a press
-/// there is a click (a tap, sent as it's let go) or a drag (the window moved), and a press it can't be sure of is the
-/// tinySA's.
+/// the trigger line drags the trigger level (`touch_pickup_trigger`, `DRAG_TRIGGER_DISTANCE`), and nothing else
+/// follows a touch while it's down. The panel's quick menu (before any pickup), the lever under the grid (the
+/// frequencies, and the waterfall) and the grid's menu act once the touch is let go, and the marker readouts at the
+/// top pick their marker as it goes down. So the window can wait to see whether a press anywhere but a pickup is a
+/// click (a tap, sent as it's let go, which does what the touch would) or a drag (the window moved), and a press it
+/// can't be sure of is the tinySA's.
 public struct DragPickup: Equatable, Sendable {
   /// The firmware's distances, in the screen's pixels.
   public static let markerDistance = 20
@@ -33,10 +35,11 @@ public struct DragPickup: Equatable, Sendable {
     case trigger
   }
 
-  /// The grid, where a press waits: right of the panel and above the frequencies' rows (the firmware's lever rows begin
-  /// 10 rows above the grid's bottom on a tinySA Ultra, at its bottom on a tinySA).
+  /// The screen's size, and the columns right of the panel, where a press can pick something up (the panel's quick
+  /// menu takes a press there first).
+  public var width: Int
+  public var height: Int
   public var columns: ClosedRange<Int>
-  public var rows: ClosedRange<Int>
   public var markers: [MarkerPoint]
   public var triggerLines: [TriggerLine]
 
@@ -44,9 +47,9 @@ public struct DragPickup: Equatable, Sendable {
   /// point (`index`), over `points` sweep points; the trigger line where it's drawn. Nil without a graph to find.
   public init?(screen: Snapshot, listed: [Listed] = [], points: Int? = nil) {
     guard let graph = Graph.find(on: screen) else { return nil }
-    let margin = screen.width >= 480 ? 10 : 0
+    width = screen.width
+    height = screen.height
     columns = graph.left...max(graph.left, screen.width - 1)
-    rows = 0...max(0, min(graph.bottom, screen.height) - margin)
     // The plate's corner to the column of the point under its tip (the firmware draws the symbol 5 columns left of its
     // point on a tinySA Ultra, 3 on a tinySA, the plate inside a border on the Ultra), and to the point's row.
     let (tipX, tipY) = screen.width >= 480 ? (4, 13) : (3, 10)
@@ -96,9 +99,9 @@ public struct DragPickup: Equatable, Sendable {
     }
   }
 
-  /// A press at the screen's pixel `x`, `y` on the grid: what it picks up, or nil where the tinySA waits for it to be
-  /// let go.
+  /// A press at the screen's pixel `x`, `y`: what it picks up, or nil where nothing follows the touch while it's down.
   public func pickup(x: Int, y: Int) -> Pickup? {
+    guard columns.contains(x) else { return nil }
     let reach = Self.markerDistance * Self.markerDistance
     for marker in markers where abs(marker.x - x) < Self.markerDistance {
       let dx = marker.x - x
@@ -114,14 +117,15 @@ public struct DragPickup: Equatable, Sendable {
     return nil
   }
 
-  /// Whether a press there waits to be a click or a drag: on the grid, picking nothing up.
+  /// Whether a press there waits to be a click or a drag: on the screen, picking nothing up.
   public func waits(x: Int, y: Int) -> Bool {
-    columns.contains(x) && rows.contains(y) && pickup(x: x, y: y) == nil
+    (0..<width).contains(x) && (0..<height).contains(y) && pickup(x: x, y: y) == nil
   }
 
   /// The marker the tinySA picks up with a press at `x`, `y`, as its firmware chooses: the listed one with a shown
   /// trace's point nearest, within 20 pixels; nil when none listed is.
   public func pickedUp(x: Int, y: Int) -> Int? {
+    guard columns.contains(x) else { return nil }
     var best: (number: Int, distance: Int)?
     for marker in markers {
       guard let number = marker.number else { continue }

@@ -35,14 +35,14 @@ the same drag as in the window in front: from a marker or the trigger line it mo
 forms and keypads it slides the value (touched where you pressed, once you've moved), with the pen on it draws, and
 elsewhere on the graph it moves the window.
 
-**Dragging on the picture.** Drag anywhere on the tinySA's graph to move the window. A marker (its numbered symbol, or a
+**Dragging on the picture.** Drag anywhere on the tinySA's graph to move the window: the grid, the panel at the left,
+the readouts at the top, and the frequencies and the waterfall under the grid. A marker (its numbered symbol, or a
 trace at its point) and the trigger line still move on the tinySA when you drag them, as on the tinySA itself: a press
 within 20 of its pixels of a marker's point, or 10 rows of the trigger line, goes to it at once. Anywhere else on the
-graph, a press waits until you let go or move: a click taps the tinySA as you let go, which is when it acts on one there
-anyway, and a press held still for half a second is a touch held, as before. On the tinySA's menus, keypads and other
-screens, the panel at the left and the frequencies under the graph, a drag goes to the tinySA as before (it slides a
-value in a form, say). With Send Clicks to the tinySA off, a drag anywhere on the picture moves the window, and the
-pointer and the pen keep their own drags.
+graph, a press waits until you let go or move: a click taps the tinySA as you let go, which does what a touch there
+would, and a press held still for half a second is a touch held, as before. On the tinySA's menus, keypads and other
+screens, a drag goes to the tinySA as before (it slides a value in a form, say). With Send Clicks to the tinySA off, a
+drag anywhere on the picture moves the window, and the pointer and the pen keep their own drags.
 
 One click is the app's own: the start frequency, at the left under the graph, opens **Custom Span** ([Bands](#bands))
 instead of the analyzer's number keypad. ⌥-click for the keypad. The rest of that line is the analyzer's, as on the

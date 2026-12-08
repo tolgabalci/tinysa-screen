@@ -24,8 +24,30 @@ final class DragPickupTests: XCTestCase {
       })
     XCTAssertNil(pickup.pickup(x: far, y: 120))
     XCTAssertTrue(pickup.waits(x: far, y: 120), "waits to be a click or a drag")
-    XCTAssertFalse(pickup.waits(x: 10, y: 120), "the panel at the left is the tinySA's at once")
-    XCTAssertFalse(pickup.waits(x: far, y: screen.height - 4), "so are the frequencies under the graph")
+    XCTAssertTrue(pickup.waits(x: 10, y: 120), "the panel's quick menu, once let go")
+    XCTAssertTrue(pickup.waits(x: far, y: screen.height - 4), "the frequencies under the graph, once let go")
+    XCTAssertTrue(pickup.waits(x: far, y: 5), "the marker readouts at the top: a tap picks one as a touch would")
+    XCTAssertFalse(pickup.waits(x: -1, y: 120), "off the screen")
+    XCTAssertFalse(pickup.waits(x: far, y: screen.height), "off the screen")
+    // The panel's quick menu takes a press before a marker can: one at the grid's left edge isn't picked up from it.
+    let left = DragPickup.MarkerPoint(x: pickup.columns.lowerBound + 2, rows: [120], number: 1)
+    var edge = pickup
+    edge.markers = [left]
+    XCTAssertEqual(edge.pickup(x: left.x, y: 120), .marker)
+    XCTAssertNil(edge.pickup(x: pickup.columns.lowerBound - 4, y: 120), "the panel's")
+    XCTAssertTrue(edge.waits(x: pickup.columns.lowerBound - 4, y: 120))
+    XCTAssertNil(edge.pickedUp(x: pickup.columns.lowerBound - 4, y: 120))
+  }
+
+  /// The waterfall under the grid is the lever's, as the frequencies are: a press there waits, as on the grid.
+  func testAPressOnTheWaterfallWaits() throws {
+    let screen = try Fixture.screen("screen-915-waterfall-biggest.png")
+    let graph = try XCTUnwrap(Graph.find(on: screen))
+    let pickup = try XCTUnwrap(DragPickup(screen: screen))
+    XCTAssertLessThan(graph.bottom, screen.height - 60, "a waterfall under the grid")
+    for y in stride(from: graph.bottom + 4, to: screen.height, by: 20) {
+      XCTAssertTrue(pickup.waits(x: screen.width / 2, y: y), "row \(y)")
+    }
   }
 
   /// A marker the picture doesn't show (on a hidden trace, its symbol covered) is found from the tinySA's list, at its

@@ -725,7 +725,7 @@ final class ScreenView: NSView {
   // MARK: A press that waits
 
   /// Where a press on the picture goes: to the tinySA at once (a marker or the trigger line it picks up, a menu, a
-  /// keypad, the panel at the left), or held until it's a click, sent as a tap as it's let go, or a drag, which moves
+  /// keypad), or held until it's a click, sent as a tap as it's let go, or a drag, which moves
   /// the window and sends nothing (`DragPickup`). `asks`: held, the tinySA asked meanwhile whether a marker is under it
   /// (`pressAnswered`), and the window not moved before the answer, so a marker's drag never moves the window.
   /// `picksUp`: at once too, a marker or the trigger line under it, which the click that brings the window forward
@@ -749,7 +749,7 @@ final class ScreenView: NSView {
   /// A press held: its mouse-down, where (in the view and on the screen), whether an answer is still to come, whether
   /// it moved past `dragDistance` meanwhile, and whether it only says why a click can't tap (clicks off). `activating`:
   /// the click that brings the window forward, which sends nothing unless it's a drag the tinySA takes (`picksUp`: on a
-  /// marker or the trigger line, a menu, a form, a keypad, the panel, as a press in the window in front would).
+  /// marker or the trigger line, a menu, a form, a keypad, as a press in the window in front would).
   private struct Held {
     var down: NSEvent
     var point: NSPoint
@@ -813,9 +813,9 @@ final class ScreenView: NSView {
   /// The click that brings the window forward: nothing sent, drawn or pointed as it comes. Let go, held still, or with
   /// Control (a long press), that's all. Dragged past `dragDistance`, it's the same drag as in the window in front:
   /// where the tinySA takes a press at once (`PressRoute.now` or `picksUp`: a marker or the trigger line, its menus,
-  /// forms and keypads, the panel; over USB with nothing else holding it), the tinySA's drag, touched where it went
-  /// down (it slides a value, moves a marker); with the pen or the pointer, a stroke or the pointer; elsewhere on the
-  /// graph, the window's drag. On a note, the replay or off the picture, nothing at all.
+  /// forms and keypads; over USB with nothing else holding it), the tinySA's drag, touched where it went down (it
+  /// slides a value, moves a marker); with the pen or the pointer, a stroke or the pointer; elsewhere on the graph's
+  /// screen (the panel, the readouts, the frequencies and the waterfall too), the window's drag. On a note, the replay or off the picture, nothing at all.
   private func activatingPress(_ event: NSEvent) {
     let point = convert(event.locationInWindow, from: nil)
     guard !event.modifierFlags.contains(.control) else { return }
