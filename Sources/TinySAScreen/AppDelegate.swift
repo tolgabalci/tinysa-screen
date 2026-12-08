@@ -1449,7 +1449,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if let known = knownMarkers.at(Date(), span: span, placed: placed) {
       let marker = under(known)
       Self.clickLog.notice(
-        "press at \(x, privacy: .public) \(y, privacy: .public): markers known, \(known.count, privacy: .public) on, \(marker ? "one under it" : "none under it", privacy: .public)")
+        "press at \(x, privacy: .public) \(y, privacy: .public): markers known, \(KnownMarkers.count(known), privacy: .public) on, \(marker ? "one under it" : "none under it", privacy: .public)")
       guard marker else { return .waits }
       markerPress = (x, y)
       return .picksUp

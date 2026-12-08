@@ -32,11 +32,13 @@ final class KnownMarkersTests: XCTestCase {
 
   /// A placement after the list was asked for: the list shows the markers it moved where they were, so both count. One
   /// before the list: the list has it.
-  func testThePlacementCountsWhenItCameAfterTheList() {
+  func testThePlacementCountsWhenItCameAfterTheList() throws {
     var known = KnownMarkers()
     known.listed(.init(markers: [one, two], at: t0, span: span))
     let after = KnownMarkers.Known(markers: [moved, two], at: t0.addingTimeInterval(1), span: span)
-    XCTAssertEqual(known.at(t0.addingTimeInterval(2), span: span, placed: after), [one, two, moved, two])
+    let both = try XCTUnwrap(known.at(t0.addingTimeInterval(2), span: span, placed: after))
+    XCTAssertEqual(both, [one, two, moved, two])
+    XCTAssertEqual(KnownMarkers.count(both), 2, "two markers, each at both its points")
     let before = KnownMarkers.Known(markers: [moved], at: t0.addingTimeInterval(-1), span: span)
     XCTAssertEqual(known.at(t0.addingTimeInterval(2), span: span, placed: before), [one, two])
     // The list stale and the placement fresh: both, as a marker the app doesn't place may be on.

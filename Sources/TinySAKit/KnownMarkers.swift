@@ -46,6 +46,10 @@ public struct KnownMarkers: Equatable, Sendable {
     return markers
   }
 
+  /// How many markers `markers` (from `at` or `lastKnown`) are: one known at two points (listed, then placed
+  /// elsewhere) counts once.
+  public static func count(_ markers: [DragPickup.Listed]) -> Int { Set(markers.map(\.number)).count }
+
   /// Every marker point last known over `span`, however long ago: the list's and the placement's. Nil when nothing
   /// was ever known of the markers over it.
   public func lastKnown(span: SweepRange?, placed: Known?) -> [DragPickup.Listed]? {
