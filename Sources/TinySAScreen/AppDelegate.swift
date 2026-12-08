@@ -1403,16 +1403,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// pictures or a program holding the tinySA, its drag moves the window.
   private func routePress(_ x: Int, _ y: Int, activating: Bool) -> ScreenView.PressRoute {
     markerPress = nil
+    // The click that brings the window forward drags on the tinySA only where it's the window's own: over USB with
+    // nothing else holding it. Else its drag moves the window.
+    let tinySAs = !activating || (traces.available && programLock == nil)
     guard replay == nil, liveCover == .graph, status.instrument != .nanoVNA, let image,
       let screen = Snapshot(image), let pickup = DragPickup(screen: screen)
-    else { return .now }
+    else { return tinySAs ? .now : .waits }
     if let picked = pickup.pickup(x: x, y: y) {
-      if activating, !traces.available || programLock != nil { return .waits }
+      guard tinySAs else { return .waits }
       Self.clickLog.notice("press at \(x, privacy: .public) \(y, privacy: .public): picks up the \(picked == .marker ? "marker" : "trigger line", privacy: .public)")
       if picked == .marker { markerPress = (x, y) }
       return .picksUp
     }
-    guard pickup.waits(x: x, y: y) else { return .now }
+    guard pickup.waits(x: x, y: y) else { return tinySAs ? .now : .waits }
     // Over USB, with the tinySA's own list to ask for, unless a program holds it (its clicks are refused anyway).
     guard traces.available, programLock == nil else { return .waits }
     if let on = setupKeeper.state.markers?.count, on <= pickup.markers.count { return .waits }

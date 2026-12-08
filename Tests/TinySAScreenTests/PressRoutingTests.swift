@@ -216,10 +216,10 @@ final class PressRoutingTests: XCTestCase {
     XCTAssertTrue(drags.isEmpty)
   }
 
-  /// Dragged anywhere else: the window's drag, nothing sent, clicks on or off (and with a feeder or a program holding
-  /// the tinySA, where what it would pick up isn't offered: `.waits`).
+  /// Dragged elsewhere on the graph: the window's drag, nothing sent, clicks on or off (and with a feeder or a program
+  /// holding the tinySA, where what the tinySA would take isn't offered: `.waits`).
   func testDraggedElsewhereItMovesTheWindow() throws {
-    for (route, controllable) in [(ScreenView.PressRoute.waits, true), (.now, true), (.picksUp, false)] {
+    for (route, controllable) in [(ScreenView.PressRoute.waits, true), (.now, false), (.picksUp, false)] {
       view.routePress = { _, _, _ in route }
       view.controllable = controllable
       try activatingDown(middle)
@@ -229,6 +229,28 @@ final class PressRoutingTests: XCTestCase {
     XCTAssertEqual(drags.count, 3)
     XCTAssertTrue(drags.allSatisfy { $0.type == .leftMouseDown })
     XCTAssertTrue(taps.isEmpty)
+  }
+
+  /// Dragged on a menu, a form or a keypad (the tinySA takes a press there at once): the tinySA's drag, as in the window
+  /// in front, touched where it went down once it's moved past 5 points, so a value slides.
+  func testDraggedOnAMenuItGoesToTheTinySA() throws {
+    view.routePress = { _, _, _ in .now }
+    try activatingDown(middle)
+    try drag(NSPoint(x: 484, y: 322))
+    XCTAssertTrue(taps.isEmpty, "under 5 points: nothing yet")
+    try drag(NSPoint(x: 480, y: 340))
+    XCTAssertEqual(taps.map(\.released), [false])
+    XCTAssertEqual(taps.first?.x, 240)
+    XCTAssertEqual(taps.first?.y, 160, "touched where it went down")
+    Thread.sleep(forTimeInterval: 0.05)
+    try drag(NSPoint(x: 480, y: 380))
+    try up(NSPoint(x: 480, y: 380))
+    XCTAssertEqual(taps.map(\.released), [false, false, true], "slid, then let go")
+    XCTAssertTrue(drags.isEmpty)
+    // Let go without moving: still nothing.
+    try activatingDown(middle)
+    try up(middle)
+    XCTAssertEqual(taps.count, 3)
   }
 
   /// Markers the picture can't show, asked of the tinySA: a drag waits for the answer; a marker is touched where the

@@ -743,8 +743,8 @@ final class ScreenView: NSView {
 
   /// A press held: its mouse-down, where (in the view and on the screen), whether an answer is still to come, whether
   /// it moved past `dragDistance` meanwhile, and whether it only says why a click can't tap (clicks off). `activating`:
-  /// the click that brings the window forward, which sends nothing unless it's a drag from what the tinySA picks up
-  /// (`picksUp`).
+  /// the click that brings the window forward, which sends nothing unless it's a drag the tinySA takes (`picksUp`: on a
+  /// marker or the trigger line, a menu, a form, a keypad, the panel, as a press in the window in front would).
   private struct Held {
     var down: NSEvent
     var point: NSPoint
@@ -806,10 +806,11 @@ final class ScreenView: NSView {
   private var toolWaits: NSPoint?
 
   /// The click that brings the window forward: nothing sent, drawn or pointed as it comes. Let go, held still, or with
-  /// Control (a long press), that's all. Dragged past `dragDistance`: from a marker or the trigger line the tinySA picks
-  /// up (`PressRoute.picksUp`, over USB with nothing else holding it), their drag, touched where it went down; with the
-  /// pen or the pointer, a stroke or the pointer; anywhere else on the picture, the window's drag. On a note, the
-  /// replay or off the picture, nothing at all.
+  /// Control (a long press), that's all. Dragged past `dragDistance`, it's the same drag as in the window in front:
+  /// where the tinySA takes a press at once (`PressRoute.now` or `picksUp`: a marker or the trigger line, its menus,
+  /// forms and keypads, the panel; over USB with nothing else holding it), the tinySA's drag, touched where it went
+  /// down (it slides a value, moves a marker); with the pen or the pointer, a stroke or the pointer; elsewhere on the
+  /// graph, the window's drag. On a note, the replay or off the picture, nothing at all.
   private func activatingPress(_ event: NSEvent) {
     let point = convert(event.locationInWindow, from: nil)
     guard !event.modifierFlags.contains(.control) else { return }
@@ -826,7 +827,7 @@ final class ScreenView: NSView {
     heldCount += 1
     held = Held(
       down: event, point: point, x: p.x, y: p.y, asking: route == .asks, activating: true,
-      picksUp: route == .picksUp, id: heldCount)
+      picksUp: route == .picksUp || route == .now, id: heldCount)
     Self.log.notice(
       "the click that brings the window forward, at \(p.x, privacy: .public) \(p.y, privacy: .public): held\(route == .picksUp ? ", on what the tinySA picks up" : "", privacy: .public)")
   }

@@ -86,9 +86,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - A click that brings tinySA Screen forward, with another app in front or another of its windows, now only does that: it
   doesn't tap the tinySA, ring the pointer, start a stroke or press a note's button. Clicking anywhere to bring the app
   forward opened the tinySA's menu. The next click taps as before, so in a call, click the window once to bring it
-  forward. A drag from that first click still acts at once: from a marker or the trigger line it moves them on the
-  tinySA, with the pen it draws, and anywhere else on the picture it moves the window. Held still, or a right-click, it
-  only brings the window forward.
+  forward. A drag from that first click is the same drag as in the window in front: from a marker or the trigger line it
+  moves them on the tinySA, on its menus, forms and keypads it slides the value, with the pen it draws, and elsewhere on
+  the graph it moves the window. Held still, or a right-click, it only brings the window forward.
 - Drag on the tinySA's graph to move the window. A drag that starts on a marker or on the trigger line still moves it on
   the tinySA, as the tinySA's own touch screen picks them up, and a click on the graph taps as you let go, when the
   tinySA acts on it anyway. On menus, keypads and the tinySA's other screens, a drag goes to the tinySA as before. With
