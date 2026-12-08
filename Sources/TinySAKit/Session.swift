@@ -583,12 +583,17 @@ public final class Session {
     }
 
     /// Whether it may change a setting, which starts every trace's hold over (a span, the sweep's points, a calc): any
-    /// but reads (`console` reads, or lines that only read), a capture, and the app's own lines for the sweep thread.
+    /// but reads (`console` reads, or lines that only read), a capture, the app's own lines for the sweep thread, and
+    /// lines that set only what keeps the traces (the reference level, `AnalyzerConsole.keepsTraces`).
     var mayRestartTraces: Bool {
       switch self {
-      case .sweep, .commands: return true
+      case .sweep: return true
+      case let .commands(lines, _): return !lines.allSatisfy(AnalyzerConsole.keepsTraces)
       case let .console(lines, _, reads, _):
-        return !reads && !lines.allSatisfy { AnalyzerConsole.onlyReads($0) || AnalyzerConsole.waitsForSweeps($0) }
+        return !reads
+          && !lines.allSatisfy {
+            AnalyzerConsole.onlyReads($0) || AnalyzerConsole.waitsForSweeps($0) || AnalyzerConsole.keepsTraces($0)
+          }
       case .capture, .between: return false
       }
     }

@@ -55,6 +55,15 @@ public enum AnalyzerConsole {
     }
   }
 
+  /// Whether a command sets something that starts no trace's hold over: the reference level (`trace reflevel`, AUTO or
+  /// a level), which only moves the graph's scale. The Ref level hold sends it often (its room under the markers'
+  /// readouts comes down 3 s after they need less), and counted as a setting changed, each one made the markers' probe
+  /// read refused and their model start over, every level due postponed a Peak hold time.
+  public static func keepsTraces(_ line: String) -> Bool {
+    let words = line.lowercased().split(separator: " ")
+    return words.count == 3 && words[0] == "trace" && words[1] == "reflevel"
+  }
+
   /// Whether a command sets the span (`sweep` with frequencies, `span`, `center`, `start`, `stop`, `points`, `scan`):
   /// after it the span is what the analyzer made of it, read back with `sweep`.
   public static func setsSpan(_ line: String) -> Bool {

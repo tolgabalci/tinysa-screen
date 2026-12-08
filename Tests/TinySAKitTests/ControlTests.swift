@@ -492,6 +492,12 @@ final class ControlTests: XCTestCase {
     XCTAssertFalse(AnalyzerConsole.waitsForSweeps("wait 5"))
     XCTAssertEqual(AnalyzerConsole.timeout(for: "wait"), 30)
     XCTAssertEqual(AnalyzerConsole.timeout(for: "wait 5"), 15)
+    // The reference level moves the scale and starts no trace over: not counted as a setting changed.
+    XCTAssertTrue(AnalyzerConsole.keepsTraces("trace reflevel 20"))
+    XCTAssertTrue(AnalyzerConsole.keepsTraces("trace reflevel auto"))
+    XCTAssertFalse(AnalyzerConsole.keepsTraces("trace reflevel"))
+    XCTAssertFalse(AnalyzerConsole.keepsTraces("trace 2 calc maxh"))
+    XCTAssertFalse(AnalyzerConsole.keepsTraces("sweep 902000000 928000000"))
     // A program's touches, let go as its request ends: `touch` with just its pixel, as the firmware takes it.
     XCTAssertEqual(AnalyzerConsole.remoteTouch("touch 240 160"), .down(x: 240, y: 160))
     XCTAssertEqual(AnalyzerConsole.remoteTouch("release 240 160"), .up)

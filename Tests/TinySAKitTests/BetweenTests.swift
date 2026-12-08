@@ -85,6 +85,11 @@ final class BetweenTests: XCTestCase {
     // commands, a program's): nothing sent.
     let (_, changes, _) = session.between(["data 1"], timeout: 10, unchangedSince: nil)
     XCTAssertEqual(session.between(["trace 2 value 5 -120.00"], timeout: 10, unchangedSince: changes).changes, changes)
+    // The Ref level hold's commands keep the traces: not counted, the writes still taken.
+    guard case .success = session.send(["trace reflevel 20"], timeout: 10) else { return XCTFail("trace reflevel 20") }
+    guard case .success = session.send(["trace reflevel auto"], timeout: 10) else { return XCTFail("reflevel auto") }
+    XCTAssertEqual(session.settingsChangeCount, changes)
+    XCTAssertEqual(session.between(["trace 2 value 5 -120.00"], timeout: 10, unchangedSince: changes).changes, changes)
     guard case .success = session.send(["calc 2 maxh"], timeout: 10) else { return XCTFail("calc 2 maxh again") }
     let refused = session.between(["trace 2 value 6 -120.00"], timeout: 10, unchangedSince: changes)
     guard case .failure(.unavailable(let why)) = refused.result else { return XCTFail("not refused: \(refused)") }
@@ -94,14 +99,18 @@ final class BetweenTests: XCTestCase {
     let events = try String(contentsOfFile: log, encoding: .utf8).split(separator: "\n").dropFirst(from).compactMap {
       (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any]
     }
-    // (The test's own `calc 2 maxh` goes the paused way, and may cut the sweep under way.)
-    let cut = events.filter { $0["event"] as? String == "cut" && ($0["command"] as? String)?.hasPrefix("calc") != true }
+    // (The test's own `calc 2 maxh` and `trace reflevel` go the paused way, and may cut the sweep under way.)
+    let cut = events.filter { event in
+      let command = event["command"] as? String ?? ""
+      return event["event"] as? String == "cut" && !command.hasPrefix("calc") && !command.hasPrefix("trace reflevel")
+    }
     XCTAssertEqual(cut.count, 0, "sweeps cut: \(cut)")
     // Each taken as the drawing went on, and run after it.
     let writesSeen = events.filter { ($0["command"] as? String)?.hasPrefix("trace 2 value") == true }
     XCTAssertEqual(
-      writesSeen.filter { $0["mode"] as? String == "drawing" }.count, 22, "20, the probe, and one unchanged since")
-    XCTAssertEqual(writesSeen.filter { $0["mode"] as? String == "after-drawing" }.count, 22)
+      writesSeen.filter { $0["mode"] as? String == "drawing" }.count, 23,
+      "20, the probe, one unchanged since, and one after the reference level's commands")
+    XCTAssertEqual(writesSeen.filter { $0["mode"] as? String == "after-drawing" }.count, 23)
     XCTAssertFalse(writesSeen.contains { ($0["command"] as? String)?.hasPrefix("trace 2 value 6 ") == true })
   }
 }
