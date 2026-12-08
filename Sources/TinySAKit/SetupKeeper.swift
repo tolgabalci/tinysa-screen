@@ -539,10 +539,11 @@ public final class SetupKeeper: @unchecked Sendable {
   /// Max Decay's trace (`AnalyzerTraces.decayTrace`: Trace 2, or Trace 3 while the analyzer's own markers hold their
   /// peaks on Trace 2, `kept`) hidden or shown as the recommended set-up has it for the peaks kept now
   /// (`AnalyzerTraces.hidesDecay`), as the Peaks menu, Peak hold or Peak hold time changes: only a trace in Max Decay,
-  /// and only whether it shows (`trace N view off|on`, and `freeze off`), which starts nothing over. The set-up read
-  /// first unless what's known is fresh. Nothing sent while the analyzer waits on its screen. `why`: what asked for it,
-  /// in the log.
-  public func decay(hidden: Bool, keeping kept: Int?, for why: String) -> DecaySwitch {
+  /// and only whether it shows (`trace N view off|on`, and `freeze off`), which starts nothing over (firmware v1.4-345,
+  /// main.c cmd_trace: they set the trace's flags, not `dirty`). `viewOnly`: `trace N view off|on` alone, a trace the
+  /// person froze left frozen (the Max Decay button). The set-up read first unless what's known is fresh. Nothing sent
+  /// while the analyzer waits on its screen. `why`: what asked for it, in the log.
+  public func decay(hidden: Bool, keeping kept: Int?, viewOnly: Bool = false, for why: String) -> DecaySwitch {
     working.lock()
     defer { working.unlock() }
     let seen = layout.changes
@@ -557,7 +558,10 @@ public final class SetupKeeper: @unchecked Sendable {
       return .leftAlone(trace)
     }
     guard trace.on == hidden else { return .already }
-    let commands = AnalyzerTraces.setUp(from: traces, only: [n], hidingDecay: hidden, keeping: kept)
+    let commands =
+      viewOnly
+      ? ["trace \(n) view \(hidden ? "off" : "on")"]
+      : AnalyzerTraces.setUp(from: traces, only: [n], hidingDecay: hidden, keeping: kept)
     guard let result = send(commands, unchangedSince: seen) else {
       Self.log.notice("\(what, privacy: .public) (\(why, privacy: .public)): the markers moved Max Decay meanwhile")
       return .superseded

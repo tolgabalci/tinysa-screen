@@ -1,7 +1,7 @@
 import AppKit
 
 /// The menu bar: the app (settings), File (a screenshot, GIFs), Edit (copy the screenshot), View (sizes, control, the
-/// presenter's pointer and pen, the peaks, the waterfall and traces, full screen), Band (the analyzer's span), Window
+/// presenter's pointer and pen, the peaks, Max Decay, the waterfall and traces, full screen), Band (the analyzer's span), Window
 /// (float on top), Help. The shortcuts the window's menus and tooltips show too are `Shortcut`'s.
 @MainActor
 func makeMenuBar() -> NSMenu {
@@ -110,6 +110,7 @@ func makeMenuBar() -> NSMenu {
         return holder
       }(),
       .separator(),
+      item("Max Decay", #selector(AppDelegate.toggleMaxDecay(_:))),
       item("Waterfall", #selector(AppDelegate.toggleWaterfall(_:)), .waterfall),
       item("Reset tinySA Setup", #selector(AppDelegate.resetSetup(_:)), .reset),
       // Filled by the trace controller: each of the analyzer's traces, and Reset tinySA Setup.

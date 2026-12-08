@@ -24,6 +24,8 @@ enum Preferences {
     /// The trace the markers hold their peaks on, from 1.7.0 (2); none written before it, when it was trace 3.
     static let markersHeldOn = "markersHeldOn"
     static let peaksBeforeMarkers = "peaksBeforeMarkers"
+    /// Max Decay shown or hidden with the Max Decay button, and what the rule went by then (`DecayRule.Choice`).
+    static let decayChoice = "decayChoice"
     static let checkSetupAtLaunch = "checkSetupAtLaunch"
     static let lastAnalyzerName = "lastAnalyzerName"
     /// Settings › Recommended Setup › Ref level hold: seconds, 0 for off, `sameAsReplay` for Instant replay memory's.
@@ -285,7 +287,7 @@ enum Preferences {
   static func configure(_ automation: Automation) {
     automation.peakSettings = { Preferences.programPeaks }
     automation.setupItems = { Preferences.setupItems }
-    automation.setup.hidesDecay = { Preferences.hidesDecay }
+    automation.setup.hidesDecay = { Preferences.decayHidden }
     automation.setup.keptTrace = { Preferences.keptTrace }
     automation.ownMarkersChosen = { Preferences.analyzerMarkers }
     automation.keptTrace = { Preferences.keptTrace }
@@ -295,9 +297,9 @@ enum Preferences {
   /// moving to Trace 3 while it's Trace 2), or nil.
   static var keptTrace: Int? { analyzerMarkers ? markersHeldOn : nil }
 
-  /// Whether the recommended set-up hides the tinySA's Max Decay now (`AnalyzerTraces.hidesDecay`): peaks kept, by Peak
-  /// hold or the tinySA's own markers, for under a minute (Peak hold time). Programs' set-ups and the command line's go
-  /// by it; the window counts its peaks off for Trace 1 as kept too.
+  /// Whether the rule hides the tinySA's Max Decay now (`AnalyzerTraces.hidesDecay`): peaks kept, by Peak hold or the
+  /// tinySA's own markers, for under a minute (Peak hold time). The person's choice with the Max Decay button wins over
+  /// it while it stands (`decayHidden`).
   static var hidesDecay: Bool { hidesDecay() }
 
   /// The same from `defaults`, the peaks counted as kept also when `alsoKept` (the window's, off while Trace 1 isn't
@@ -305,6 +307,49 @@ enum Preferences {
   static func hidesDecay(in defaults: UserDefaults = Preferences.defaults, alsoKept: Bool = false) -> Bool {
     let kept = alsoKept || defaults.bool(forKey: Key.peakHold) || defaults.bool(forKey: Key.analyzerMarkers)
     return AnalyzerTraces.hidesDecay(peaksKept: kept, holdSeconds: max(defaults.integer(forKey: Key.peakWindow), 0))
+  }
+
+  /// Whether Max Decay is hidden as wanted now: as the person chose with the Max Decay button while that choice stands
+  /// (`DecayRule.Choice`), else as the rule has it (`hidesDecay`). Programs' set-ups, the command line's, Reset and the
+  /// check at launch go by it; the window counts its peaks off for Trace 1 (`peaksOff`) as shown that way.
+  static var decayHidden: Bool { decayHidden() }
+
+  static func decayHidden(in defaults: UserDefaults = Preferences.defaults, peaksOff: PeakDisplay? = nil) -> Bool {
+    DecayRule.hidden(
+      rule: hidesDecay(in: defaults, alsoKept: peaksOff != nil), choice: decayChoice(in: defaults),
+      basis: decayBasis(in: defaults, peaksOff: peaksOff))
+  }
+
+  /// What the rule for Max Decay goes by now (`DecayRule.Basis`): the Peaks menu's choice, the window's peaks off only
+  /// while Trace 1 isn't live (`peaksOff`) counted as shown that way, and Peak hold time.
+  static func decayBasis(in defaults: UserDefaults = Preferences.defaults, peaksOff: PeakDisplay? = nil)
+    -> DecayRule.Basis
+  {
+    let peaks: String
+    if defaults.bool(forKey: Key.analyzerMarkers) {
+      peaks = "markers"
+    } else if defaults.bool(forKey: Key.peakHold) {
+      peaks = (PeakDisplay(rawValue: defaults.string(forKey: Key.peakDisplay) ?? "") ?? .labels).rawValue
+    } else {
+      peaks = peaksOff?.rawValue ?? "none"
+    }
+    return DecayRule.Basis(peaks: peaks, holdSeconds: max(defaults.integer(forKey: Key.peakWindow), 0))
+  }
+
+  /// Max Decay shown or hidden with the Max Decay button, and what the rule went by then: kept across launches until
+  /// it no longer stands (the window drops it then), so a Reset or the check at launch never undoes it.
+  static func decayChoice(in defaults: UserDefaults = Preferences.defaults) -> DecayRule.Choice? {
+    guard let kept = defaults.dictionary(forKey: Key.decayChoice), let hidden = kept["hidden"] as? Bool,
+      let peaks = kept["peaks"] as? String, let under = kept["underAMinute"] as? Bool
+    else { return nil }
+    return DecayRule.Choice(hidden: hidden, basis: DecayRule.Basis(peaks: peaks, underAMinute: under))
+  }
+
+  static func setDecayChoice(_ choice: DecayRule.Choice?, in defaults: UserDefaults = Preferences.defaults) {
+    guard let choice else { return defaults.removeObject(forKey: Key.decayChoice) }
+    defaults.set(
+      ["hidden": choice.hidden, "peaks": choice.basis.peaks, "underAMinute": choice.basis.underAMinute],
+      forKey: Key.decayChoice)
   }
 
   /// Seconds the peak hold keeps a level, or nil for until it is cleared.

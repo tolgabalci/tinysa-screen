@@ -149,8 +149,9 @@ line and its MCP server. The files, by part (`.swift` left out):
   and the menus' actions), `ScreenAndList`, `ScreenView` (the picture, its clicks sent as taps), `ClickGate` (clicks
   kept from the tinySA), `QuitQuestions` (the questions a quit settles), `EscapeRun`, `PeakOverlay`, `PeakListView`,
   `BandController`, `BandListEditor`, `SpanPicker`, `ScrubField`, `TraceController`, `SetupReads` (when the window reads
-  the setup), `DecayRule` (when the window hides or shows Max Decay), `GIFController`, `RecordingEditor`, `GIFChoices`,
-  `SettingsView`, `Preferences`, `Shortcut`, `ToolbarLook`, `TitleBar`.
+  the setup), `DecayRule` (when the window hides or shows Max Decay, the person's choice with the Max Decay button, and
+  the button), `GIFController`, `RecordingEditor`, `GIFChoices`, `SettingsView`, `Preferences`, `Shortcut`,
+  `ToolbarLook`, `TitleBar`.
 - **The command line and MCP** (TinySAScreen): `CommandLineTool`, `CommandLineExtras` (waiting, the console, zsh
   completions), `Help`, `MCPServer`.
 - **Debug builds only** (TinySAScreen): `DebugHost` (`debug-host`, for `scripts/mcp-check.py`), `Showcase` (the

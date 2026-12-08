@@ -588,6 +588,35 @@ final class AnalyzerSetupTests: XCTestCase {
     XCTAssertTrue(keypad.isStale)
   }
 
+  /// The Max Decay button's switch: `trace N view off|on` alone, so a Trace 2 the person froze stays frozen, on Trace 3
+  /// while the tinySA's markers hold their peaks on Trace 2. Nothing else is sent, no `calc` above all (it restarts every
+  /// trace's hold), and a trace in another mode is left as it is.
+  func testTheButtonsSwitchSendsTheViewAlone() {
+    let (keeper, sent) = standInKeeper(
+      answering: replies(trace: "1: dBm 10.0 10.0\n2: dBm 10.0 10.0", modes: ["OFF", "MAXD", "OFF", "OFF"]))
+    XCTAssertEqual(keeper.decay(hidden: true, keeping: nil, viewOnly: true, for: "a test"), .switched)
+    XCTAssertEqual(sent.value, [AnalyzerSetup.read, ["trace 2 view off"]])
+    XCTAssertEqual(keeper.state.traces?[2], AnalyzerTraces.Trace(on: false, mode: .maxDecay))
+    sent.value = []
+    XCTAssertEqual(keeper.decay(hidden: false, keeping: nil, viewOnly: true, for: "a test"), .switched)
+    XCTAssertEqual(sent.value, [["trace 2 view on"]])
+    XCTAssertEqual(keeper.decay(hidden: false, keeping: nil, viewOnly: true, for: "a test"), .already)
+
+    let (markers, markersSent) = standInKeeper(
+      answering: replies(
+        trace: "1: dBm 10.0 10.0\n2: dBm 10.0 10.0\n3: dBm 10.0 10.0", modes: ["OFF", "MAXH", "MAXD", "OFF"]))
+    XCTAssertEqual(
+      markers.decay(hidden: true, keeping: AnalyzerMarkers.holdTrace, viewOnly: true, for: "a test"), .switched)
+    XCTAssertEqual(markersSent.value, [AnalyzerSetup.read, ["trace 3 view off"]])
+
+    let (averaged, averagedSent) = standInKeeper(
+      answering: replies(trace: "1: dBm 10.0 10.0\n2: dBm 10.0 10.0", modes: ["OFF", "A16", "OFF", "OFF"]))
+    XCTAssertEqual(
+      averaged.decay(hidden: true, keeping: nil, viewOnly: true, for: "a test"),
+      .leftAlone(.init(on: true, mode: .average16)))
+    XCTAssertEqual(averagedSent.value, [AnalyzerSetup.read])
+  }
+
   /// A program's set-up (no window given) hides Trace 2 as the app's settings have it (`hidesDecay`), and says so in
   /// its reply's setUp; the window's own set-ups give theirs.
   func testAProgramsSetUpGoesByTheRule() {

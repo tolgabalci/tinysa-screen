@@ -184,9 +184,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let viewMenu = NSApp.mainMenu?.items.first { $0.submenu?.title == "View" }?.submenu
     let tracesMenu = viewMenu?.items.first { $0.title == "Traces" }?.submenu
     setupKeeper = SetupKeeper(session: session)
-    // Programs' set-ups hide Max Decay or show it by the settings (the window gives its own set-ups its own view), on
-    // Trace 3 while the tinySA's markers hold their peaks on Trace 2.
-    setupKeeper.hidesDecay = { Preferences.hidesDecay }
+    // Programs' set-ups hide Max Decay or show it by the settings and the Max Decay button's choice (the window gives
+    // its own set-ups its own view), on Trace 3 while the tinySA's markers hold their peaks on Trace 2.
+    setupKeeper.hidesDecay = { Preferences.decayHidden }
     setupKeeper.keptTrace = { Preferences.keptTrace }
     // A band chosen while the tinySA is in MULTI BAND (MEASURE › HARMONIC leaves it on) would have no effect: MULTI
     // BAND is turned off first, as Reset does, when the latest picture's panel says it's on. Left on where its button's
@@ -218,6 +218,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return true
     }
     traces.onMakeTraceOneLive = { [weak self] in self?.makeTraceOneLive(then: nil) }
+    traces.decayButton.target = self
+    traces.decayButton.action = #selector(toggleMaxDecay(_:))
     gifs.onChange = { [weak self] in
       guard let self else { return }
       self.updateGIFControls()
@@ -250,9 +252,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     peaksButton.toolTip = Shortcut.tip(
       [(.peakHold, "Turns Peak hold on or off")], "Shows held peaks as labels, in a box or in a list.")
     setUpToolbarButton(clearPeaksButton, "Clear Peaks", symbol: "eraser", action: #selector(clearPeakHold(_:)))
-    clearPeaksButton.toolTip = Shortcut.tip(
-      .clearPeaks,
-      "Clears the held peaks and starts again from the next sweep. With tinySA Markers, restarts Trace 2's Max Hold.")
+    clearPeaksButton.toolTip = Shortcut.tip(.clearPeaks, Self.clearPeaksTip)
     peakHold.onChange = { [weak self] state, frame in
       // When the hold had it: GIFs draw it from then. A frame's own time when a frame changed it (a feeder's picture
       // is dated when the analyzer drew it, before the app has it), so the GIF has it from that frame, not the next.
@@ -1266,6 +1266,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     view.inkSeconds = TimeInterval(Preferences.inkSeconds)
     updatePeakHold()
     followMarkersSettings()
+    // The Max Decay button's choice ends once what the rule goes by changes: the Peaks choice, or Peak hold time
+    // crossing 1 minute. The rule applies again.
+    if let choice = Preferences.decayChoice(), choice.basis != decayBasis {
+      Self.log.notice(
+        "Max Decay \(choice.hidden ? "hidden" : "shown", privacy: .public) with its button: the choice ends, as the Peaks choice or Peak hold time changed")
+      Preferences.setDecayChoice(nil)
+    }
     // Peaks' choice or Peak hold time changed: Max Decay hidden or shown, once the settings written together have all
     // changed (tinySA Markers turns Peak hold off, then the markers on). At launch, only noted.
     if decayRule.acted == nil {
@@ -1277,6 +1284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         self?.followDecayRule()
       }
     }
+    traces.updateDecay()  // the tinySA's markers chosen or let go: Max Decay's trace is another
     // For a feeder that follows it: the analyzer's markers only when they're chosen, so they never show with the
     // app's peaks (written when it changes).
     FeedMarkers.want(Preferences.analyzerMarkers)
@@ -1311,15 +1319,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    [.flexibleSpace, .pointer, .pen, .reset, .waterfall, .traces, .peaks, .clearPeaks, .band, .replay, .record, .lastGIF]
-      + NSToolbarItem.Identifier.gaps
+    [
+      .flexibleSpace, .pointer, .pen, .reset, .maxDecay, .waterfall, .traces, .peaks, .clearPeaks, .band, .replay,
+      .record, .lastGIF,
+    ] + NSToolbarItem.Identifier.gaps
   }
 
   func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
     let gaps = NSToolbarItem.Identifier.gaps
     return [
-      .flexibleSpace, .pointer, .pen, gaps[6], .reset, gaps[8], .waterfall, gaps[1], .traces, gaps[7], .peaks,
-      gaps[2], .band, gaps[3], .replay, gaps[9], .record,
+      .flexibleSpace, .pointer, .pen, gaps[6], .reset, gaps[8], .maxDecay, gaps[0], .waterfall, gaps[1], .traces,
+      gaps[7], .peaks, gaps[2], .band, gaps[3], .replay, gaps[9], .record,
     ]
   }
 
@@ -1344,6 +1354,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       item.label = "Pen"
       item.view = penButton
       item.menuFormRepresentation = menuForm("Pen", #selector(togglePen(_:)))
+      item.visibilityPriority = .low
+    case .maxDecay:
+      item.label = "Max Decay"
+      item.view = OutlinedToolbarItem(traces.decayButton)
+      item.menuFormRepresentation = menuForm("Max Decay", #selector(toggleMaxDecay(_:)))
       item.visibilityPriority = .low
     case .waterfall:
       item.label = "Waterfall"
@@ -1615,8 +1630,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// The window's title hidden, the buttons keeping their words (Double Size).
     case noTitle
     /// From here the buttons show their pictures alone, one more at each step, in `Worded`'s order (their words in
-    /// their tooltips and for VoiceOver): Reset's first.
+    /// their tooltips and for VoiceOver): Reset's first, then Max Decay's.
     case pictureReset
+    case pictureDecay
     case pictureClear
     case pictureBand
     case pictureReplay
@@ -1628,13 +1644,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     case picturePeaks
     /// The gaps between the buttons narrower, all alike (the toolbar would leave some out, and those buttons touch).
     case narrowGaps
-    /// Each button's outline snug around its picture: the narrowest windows (Actual Size), with the Last recording
-    /// link too.
+    /// Each button's outline snug around its picture, the pointer's, pen's and waterfall's too: the narrowest windows
+    /// (Actual Size), with the Last recording link too.
     case snugPictures
 
     /// The buttons with words, in the order they show their pictures alone as the room runs out.
     enum Worded: Int, CaseIterable {
-      case reset, clear, band, replay, record, traces, peaks
+      case reset, decay, clear, band, replay, record, traces, peaks
     }
 
     /// How many of the buttons with words show their pictures alone at this step, the first in `Worded`'s order.
@@ -1642,12 +1658,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       switch self {
       case .full, .shortClear, .shortTraces, .tracesTogether, .noTitle: 0
       case .pictureReset: 1
-      case .pictureClear: 2
-      case .pictureBand: 3
-      case .pictureReplay, .shortLink: 4
-      case .pictureRecord: 5
-      case .pictureTraces: 6
-      case .picturePeaks, .narrowGaps, .snugPictures: 7
+      case .pictureDecay: 2
+      case .pictureClear: 3
+      case .pictureBand: 4
+      case .pictureReplay, .shortLink: 5
+      case .pictureRecord: 6
+      case .pictureTraces: 7
+      case .picturePeaks, .narrowGaps, .snugPictures: 8
       }
     }
 
@@ -1673,6 +1690,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func wordedButton(_ worded: ToolbarFit.Worded) -> ToolbarButton {
     switch worded {
     case .reset: resetButton
+    case .decay: traces.decayButton
     case .clear: clearPeaksButton
     case .band: bandButton
     case .replay: replayButton
@@ -1717,6 +1735,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       if button.imagePosition != position { button.imagePosition = position }
       (button.superview as? OutlinedToolbarItem)?.snug = fit >= .snugPictures
     }
+    for button in [pointerButton, penButton, waterfallButton] { button.snug = fit >= .snugPictures }
   }
 
   /// The toolbar's items' width as `fit` shows them, with the gaps between them: short of room, the toolbar leaves the
@@ -1878,8 +1897,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   // MARK: Peak hold
 
-  /// The Peaks button's menu: none, or the peak hold with its peaks shown one of the three ways.
-  private static func peaksMenu() -> NSMenu {
+  /// The Peaks button's menu: none, or the peak hold with its peaks shown one of the three ways, or the tinySA's
+  /// markers; then Clear Peaks.
+  static func peaksMenu() -> NSMenu {
     let menu = NSMenu(title: "Peaks")
     let none = NSMenuItem(title: "None", action: #selector(choosePeaks(_:)), keyEquivalent: "")
     none.tag = -1
@@ -1895,8 +1915,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     own.tag = Self.ownMarkers
     own.toolTip = Self.ownMarkersTip
     menu.addItem(own)
+    // The toolbar's Clear Peaks, enabled as it is (`validateMenuItem`).
+    menu.addItem(.separator())
+    let clear = NSMenuItem(title: "Clear Peaks", action: #selector(clearPeakHold(_:)), keyEquivalent: "")
+    Shortcut.clearPeaks.apply(to: clear)
+    clear.toolTip = clearPeaksTip
+    menu.addItem(clear)
     return menu
   }
+
+  /// Clear Peaks' tooltip: the toolbar's button and the Peaks menu's item.
+  private static let clearPeaksTip =
+    "Clears the held peaks and starts again from the next sweep. With tinySA Markers, restarts Trace 2's Max Hold."
 
   /// The Peaks menu's tag for the analyzer's own markers.
   private static let ownMarkers = -2
@@ -2586,6 +2616,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if waterfallButton.toolTip != tip { waterfallButton.toolTip = tip }
   }
 
+  // MARK: Max Decay
+
+  /// The title bar's Max Decay button, its menu form and View › Max Decay: Max Decay's trace (Trace 2, or Trace 3 while
+  /// the tinySA's markers hold their peaks on Trace 2) hidden while it shows, else shown, with `trace N view off|on`
+  /// alone, which restarts nothing. The choice is kept (`DecayRule.Choice`), so the rule, Reset and the check at launch
+  /// leave it as it is until Peak hold time crosses 1 minute or the Peaks choice changes. Said over the picture when it
+  /// can't be done.
+  @objc func toggleMaxDecay(_ sender: Any?) {
+    switch traces.decay.click {
+    case .busy: break
+    case .refused(let why): view.flash(why, for: 6)
+    case .set(let hidden): setMaxDecay(hidden: hidden)
+    }
+    traces.updateDecay()  // a click turns the button on or off at once: back as the tinySA shows it, or as asked
+  }
+
+  /// Max Decay's trace hidden or shown as the person chose, the choice kept and the rule noted as acted on with it, so
+  /// the look that the choice's own change of the settings asks for does nothing. Not done (a keypad open, a trace in
+  /// another mode, no answer): the choice and the rule put back as they were, and said why.
+  private func setMaxDecay(hidden: Bool) {
+    let before = (choice: Preferences.decayChoice(), rule: decayRule)
+    let kept = traces.keptTrace()
+    let n = AnalyzerTraces.decayTrace(keeping: kept)
+    Preferences.setDecayChoice(DecayRule.Choice(hidden: hidden, basis: decayBasis))
+    decayRule.done(hidden: hidden, markers: Preferences.analyzerMarkers)
+    let chosen = decayRule
+    traces.decayAsked = hidden
+    Self.log.notice("Max Decay \(hidden ? "hidden" : "shown", privacy: .public) with its button, on Trace \(n)")
+    let keeper = setupKeeper!
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      let done = keeper.decay(hidden: hidden, keeping: kept, viewOnly: true, for: "the Max Decay button")
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.traces.decayAsked = nil
+        let what = "Couldn't \(hidden ? "hide" : "show") Max Decay."
+        let failure: String?
+        switch done {
+        case .switched, .already: failure = nil
+        case .leftAlone(let trace): failure = DecayButton.otherMode(trace: n, trace)
+        case .failed(let reason): failure = "\(what) \(reason)"
+        case .superseded: failure = "\(what) The tinySA's markers moved it meanwhile. Click Max Decay again."
+        }
+        guard let failure else { return }
+        if self.decayRule == chosen { self.decayRule = before.rule }
+        Preferences.setDecayChoice(before.choice)
+        self.view.flash(failure, for: 6)
+      }
+    }
+  }
+
   /// View › Hold Peaks For: the item's tag is the seconds (0: until cleared).
   @objc func setPeakWindow(_ sender: NSMenuItem) {
     Preferences.defaults.set(sender.tag, forKey: Preferences.Key.peakWindow)
@@ -2708,9 +2788,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     ) { [weak self] in self?.setUp(Preferences.setupItems.union([.analyzer]), by: .reset) }
   }
 
-  /// Whether the recommended set-up hides Max Decay now, as the window has it: peaks kept for under a minute
-  /// (`AnalyzerTraces.hidesDecay`), the peaks off only while Trace 1 isn't live counted as kept (they come back).
-  private var decayHidden: Bool { Preferences.hidesDecay(alsoKept: peaksOffForTraceOne != nil) }
+  /// Whether Max Decay is hidden as wanted now, as the window has it: the person's choice with the Max Decay button
+  /// while it stands, else the rule (peaks kept for under a minute, `AnalyzerTraces.hidesDecay`), the peaks off only
+  /// while Trace 1 isn't live counted as kept (they come back).
+  private var decayHidden: Bool { Preferences.decayHidden(peaksOff: peaksOffForTraceOne) }
+
+  /// What the rule goes by now, as the window has it (`Preferences.decayBasis`).
+  private var decayBasis: DecayRule.Basis { Preferences.decayBasis(peaksOff: peaksOffForTraceOne) }
 
   /// Peaks' choice, Peak hold or Peak hold time changed whether Max Decay should be hidden: its trace hidden or shown
   /// (`applyDecayRule`), and said over the picture. Not while a set-up is under way (looked at again once it's over),
@@ -3504,6 +3588,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       item.state = item.tag == shown ? .on : .off
       if item.tag == Self.ownMarkers { item.toolTip = ownMarkersAvailable ? ownMarkersTip : ownMarkersUnavailable }
       return status.instrument != .nanoVNA && (item.tag != Self.ownMarkers || ownMarkersAvailable)
+    case #selector(toggleMaxDecay(_:)):
+      let decay = traces.decay
+      item.state = decay.on ? .on : .off
+      return decay.enabled
     case #selector(clearPeakHold(_:)):
       // The window's hold, or the analyzer's held trace under its markers.
       return (Preferences.peakHold || (Preferences.analyzerMarkers && Preferences.markersHoldTrace))
@@ -3541,6 +3629,8 @@ extension NSToolbarItem.Identifier {
   static let pen = NSToolbarItem.Identifier("pen")
   /// The analyzer's waterfall on or off.
   static let waterfall = NSToolbarItem.Identifier("waterfall")
+  /// The analyzer's Max Decay trace shown or hidden.
+  static let maxDecay = NSToolbarItem.Identifier("maxDecay")
   static let traces = NSToolbarItem.Identifier("traces")
   static let reset = NSToolbarItem.Identifier("reset")
   static let replay = NSToolbarItem.Identifier("replay")
@@ -3550,8 +3640,8 @@ extension NSToolbarItem.Identifier {
   static let lastGIF = NSToolbarItem.Identifier("lastGIF")
   /// Clear Peaks, beside Peaks while the hold is on.
   static let clearPeaks = NSToolbarItem.Identifier("clearPeaks")
-  /// The room between the buttons: before the link to the last GIF the fifth, before Clear Peaks the sixth, before the
-  /// waterfall's the seventh.
+  /// The room between the buttons: before the waterfall's the first, before the link to the last GIF the fifth, before
+  /// Clear Peaks the sixth.
   static let gaps = (1...10).map { NSToolbarItem.Identifier("gap\($0)") }
 }
 
@@ -4310,6 +4400,9 @@ final class LinkButton: NSButton {
       NSApp.appearance = NSAppearance(named: .darkAqua)
       if let title = environment["TINYSA_SCREEN_SHOWCASE_TITLE"] { window.title = title }  // as a release names itself
       status = Status(source: "tinySA Ultra", note: nil, controllable: true, tunable: true, instrument: .tinySA)
+      traces.status = status
+      // Max Decay shown on Trace 2, as recommended (nothing is read here: shown as a click would ask it).
+      traces.decayAsked = false
       Preferences.defaults.set(true, forKey: Preferences.Key.peakHold)
       updatePeakHold()
       session(session, show: image)
@@ -4332,7 +4425,7 @@ final class LinkButton: NSButton {
       let height = window.frame.height
       let narrowest = Int(
         window.frameRect(forContentRect: NSRect(origin: .zero, size: window.contentMinSize)).width.rounded(.up))
-      let widest = 1600
+      let widest = 1800
       func size(_ width: Int) {
         let place = NSRect(x: window.frame.minX, y: window.frame.minY, width: CGFloat(width), height: height)
         window.setFrame(place, display: false)
@@ -4551,6 +4644,42 @@ final class LinkButton: NSButton {
           "Looks: plain fill \(plain), after the press \(reset.fill); hover and press pictured (Peaks on "
             + "\(peaksButton.state == .on))")
         if plain != 0 || reset.fill != 0 { fail("Reset filled with the mouse away from it, unpressed") }
+        // Max Decay: on, the mouse over it, pressed; then off, and off with the mouse over it; then dimmed while a
+        // program holds the tinySA. Each fill as `OutlinedToolbarItem` draws it.
+        if let decay = traces.decayButton.superview as? OutlinedToolbarItem {
+          var fills: [String: CGFloat] = [:]
+          func look(_ name: String) {
+            decay.needsDisplay = true
+            picture("look-5-decay-\(name)")
+            fills[name] = decay.fill
+          }
+          look("on")
+          decay.mouseEntered(with: event)
+          look("on-hover")
+          traces.decayButton.highlight(true)
+          look("pressed")
+          traces.decayButton.highlight(false)
+          RunLoop.current.run(until: Date().addingTimeInterval(ToolbarButton.shortestPress + 0.05))
+          traces.decayAsked = true
+          look("off-hover")
+          decay.mouseExited(with: event)
+          look("off")
+          let unlocked = traces.locked
+          traces.locked = { "A program is using the tinySA" }
+          traces.decayAsked = nil
+          look("dimmed")
+          let dimmed = !traces.decayButton.isEnabled
+          traces.locked = unlocked
+          traces.decayAsked = false
+          let said = fills.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
+          say("Max Decay's fills: \(said); dimmed while a program holds the tinySA: \(dimmed)")
+          if !(fills["pressed"]! > fills["on-hover"]! && fills["on-hover"]! > fills["on"]!
+            && fills["on"]! > fills["off-hover"]! && fills["off-hover"]! > fills["off"]!)
+          {
+            fail("Max Decay's fills don't tell pressed, on, the mouse over it and off apart")
+          }
+          if !dimmed { fail("Max Decay usable while a program holds the tinySA") }
+        }
       }
       // Dimmed symbols seen, fainter and not darker: Waterfall's on while it can't be used (a program has the tinySA),
       // its symbol apart from its button's fill, in dark and light; and the Pointer's symbol fainter behind another

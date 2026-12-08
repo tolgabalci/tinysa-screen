@@ -350,7 +350,8 @@ struct SettingsView: View {
     "Keeps each level this long after the trace last reached it, or until you clear the peaks. With tinySA Markers, "
     + "the tinySA's Trace 2 keeps each of its levels as long. Under 1 minute, the tinySA's Max Decay trace is hidden "
     + "while peaks are kept, as its own hold and fade would be out of step with them. That's Trace 2, or Trace 3 "
-    + "while tinySA Markers hold their peaks on Trace 2."
+    + "while tinySA Markers hold their peaks on Trace 2. The Max Decay button in the toolbar shows or hides it as you "
+    + "choose."
 
   /// Peak hold time's choices: "Until Cleared", "10 seconds", "1 minute", "2 hours"…
   static func holding(_ seconds: Int) -> String {

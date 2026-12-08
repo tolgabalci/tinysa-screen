@@ -5,8 +5,9 @@ import TinySAKit
 /// its menu, the same in View › Traces and the title bar's overflow menu. Each menu starts with Reset tinySA Setup.
 /// Trace 1 is tinySA Screen's: its menu shows how it is, kept live by the app (Make Trace 1 Live when it isn't). Trace
 /// 2's menu marks Max Decay as recommended (Trace 2 holds the tinySA Markers' peaks while they're chosen, and Trace 3
-/// takes Max Decay); Trace 4 is the person's. What the traces are comes from the set-up
-/// keeper (`SetupKeeper`): read as the analyzer is found, after its own menu closes, and as a Trace menu opens.
+/// takes Max Decay); Trace 4 is the person's. The Max Decay button shows or hides whichever trace has Max Decay
+/// (`DecayButton`). What the traces are comes from the set-up keeper (`SetupKeeper`): read as the analyzer is found,
+/// after its own menu closes, and as a Trace menu opens.
 @MainActor
 final class TraceController: NSObject, NSMenuDelegate {
   /// A trace's menu: in the title bar, the overflow menu, or View › Traces.
@@ -58,11 +59,18 @@ final class TraceController: NSObject, NSMenuDelegate {
   /// Whether a read waits for now (programs' sessions at work, whose sweeps it would cut): it's made once they end.
   var deferRead: () -> Bool = { false }
 
+  /// The title bar's Max Decay button: on while Max Decay's trace shows, its click the app's (`AppDelegate`).
+  let decayButton = ToolbarButton()
+  /// A click's hide (true) or show (false) on its way to the tinySA: the button shows it at once.
+  var decayAsked: Bool? {
+    didSet { if decayAsked != oldValue { updateDecay() } }
+  }
+
   /// The traces' colours, as the analyzer draws them: yellow, green, magenta, red.
   static let colours: [NSColor] = [(255, 255, 0), (64, 255, 64), (255, 0, 255), (255, 64, 64)].map {
     NSColor(srgbRed: CGFloat($0.0) / 255, green: CGFloat($0.1) / 255, blue: CGFloat($0.2) / 255, alpha: 1)
   }
-  static let colourNames = ["yellow", "green", "magenta", "red"]
+  nonisolated static let colourNames = ["yellow", "green", "magenta", "red"]
 
   init(session: Session, keeper: SetupKeeper, view: ScreenView, menuBarMenu: NSMenu?) {
     self.session = session
@@ -95,6 +103,14 @@ final class TraceController: NSObject, NSMenuDelegate {
     togetherButton.action = #selector(showMenu(_:))
     togetherButton.setAccessibilityLabel("Traces")
     togetherButton.setAccessibilityRole(.popUpButton)
+    decayButton.title = "Max Decay"
+    decayButton.image = Self.decayGlyph
+    decayButton.bezelStyle = .texturedRounded
+    decayButton.imagePosition = .imageLeading
+    decayButton.imageHugsTitle = true
+    decayButton.font = ToolbarLook.font
+    decayButton.setButtonType(.pushOnPushOff)
+    decayButton.setAccessibilityLabel("Max Decay")  // also when it shows its picture alone
     refresh()
   }
 
@@ -350,7 +366,64 @@ final class TraceController: NSObject, NSMenuDelegate {
     for menu in traceMenus { update(menu) }
     for (i, button) in buttons.enumerated() { update(button, trace: i + 1) }
     updateTogether()
+    updateDecay()
   }
+
+  // MARK: Max Decay
+
+  /// The Max Decay button as the tinySA shows Max Decay's trace now (Trace 2, or Trace 3 while the tinySA's markers
+  /// hold their peaks on Trace 2).
+  var decay: DecayButton {
+    let n = AnalyzerTraces.decayTrace(keeping: keptTrace())
+    return DecayButton(trace: n, state: state?[n], unavailable: unavailableReason, asked: decayAsked)
+  }
+
+  /// The Max Decay button as `decay` has it: pressed in while the trace shows, dimmed where it can't be set, its
+  /// tooltip naming the trace. Each set only when it changes (a tooltip set again would go from under the pointer).
+  func updateDecay() {
+    let decay = decay
+    let state: NSControl.StateValue = decay.on ? .on : .off
+    if decayButton.state != state { decayButton.state = state }
+    if decayButton.isEnabled != decay.enabled { decayButton.isEnabled = decay.enabled }
+    let tip = decay.tip
+    if decayButton.toolTip != tip { decayButton.toolTip = tip }
+    decayButton.setAccessibilityValue(decay.accessibilityValue)
+  }
+
+  /// A peak held, then fading: the Max Decay button's picture, in the toolbar's ink like a symbol.
+  static let decayGlyph: NSImage = {
+    let image = NSImage(size: NSSize(width: 17, height: 17), flipped: false) { _ in
+      let rise = NSBezierPath()
+      rise.move(to: NSPoint(x: 1, y: 2.5))
+      rise.line(to: NSPoint(x: 3.5, y: 2.5))
+      rise.line(to: NSPoint(x: 6.5, y: 14.5))
+      rise.line(to: NSPoint(x: 8.5, y: 14.5))
+      rise.lineWidth = 1.7
+      rise.lineCapStyle = .round
+      rise.lineJoinStyle = .round
+      NSColor.black.setStroke()
+      rise.stroke()
+      // The fall, fainter as it goes.
+      var from = NSPoint(x: 8.5, y: 14.5)
+      let steps = 8
+      for i in 1...steps {
+        let t = CGFloat(i) / CGFloat(steps)
+        let to = NSPoint(x: 8.5 + 7.5 * t, y: 2.5 + 12 * (exp(-2.2 * t) - exp(-2.2) * t))
+        let piece = NSBezierPath()
+        piece.move(to: from)
+        piece.line(to: to)
+        piece.lineWidth = 1.7
+        piece.lineCapStyle = .round
+        NSColor.black.withAlphaComponent(1 - 0.7 * t).setStroke()
+        piece.stroke()
+        from = to
+      }
+      return true
+    }
+    image.isTemplate = true
+    image.accessibilityDescription = "Max Decay"
+    return image
+  }()
 
   /// The one Traces button: Trace 1's warning when it isn't live, else the live trace and the green; each trace's
   /// state in its tooltip.
@@ -465,7 +538,8 @@ final class TraceController: NSObject, NSMenuDelegate {
     case 2:
       tip +=
         " Max Decay is recommended. It holds each peak for a moment, then lets it fade. It's hidden while peaks are "
-        + "held for under a minute. With Peaks › tinySA Markers, it holds their peaks in Max Hold instead."
+        + "held for under a minute, unless shown with the Max Decay button. With Peaks › tinySA Markers, it holds their "
+        + "peaks in Max Hold instead."
     case 3: tip += " With Peaks › tinySA Markers, it shows Max Decay in place of Trace 2."
     default: break
     }

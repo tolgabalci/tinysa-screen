@@ -116,7 +116,9 @@ final class ToolbarButton: NSButton {
 
   override var intrinsicContentSize: NSSize {
     let size = super.intrinsicContentSize
-    return isBordered ? size : NSSize(width: size.width + (snug ? 8 : 16), height: max(size.height, 28))
+    // A symbol alone in AppKit's own border (the pointer's, the pen's, the waterfall's): snug, 3 points less either side.
+    guard !isBordered else { return snug ? NSSize(width: size.width - 6, height: size.height) : size }
+    return NSSize(width: size.width + (snug ? 8 : 16), height: max(size.height, 28))
   }
 
   /// Less room either side of its words or picture: for the narrowest title bar.
