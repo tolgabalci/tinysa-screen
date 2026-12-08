@@ -3043,6 +3043,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     traces.refresh()
     followTraceOne()
     followOutputMode()
+    // Another span as the set-up follows it (a `sweep` sent, a band chosen, one set at the tinySA and read): every
+    // trace started over, so the markers the person moved are the app's again. The markers' own reads can miss a span
+    // changed and put back between them (measured on the bench: 929 MHz for 12 s, the pin kept).
+    let span = setupKeeper.state.span
+    if Self.anotherSpan(spanForPins, span) { heldMarkers.release(why: "another span") }
+    if span != nil { spanForPins = span }
+  }
+
+  /// The span the set-up last knew, for `setupChanged`.
+  private var spanForPins: SweepRange?
+
+  /// Whether `now` is another span than `was` (its start or stop): nil, not known, is neither.
+  nonisolated static func anotherSpan(_ was: SweepRange?, _ now: SweepRange?) -> Bool {
+    guard let was, let now else { return false }
+    return was.start != now.start || was.stop != now.stop
   }
 
   /// The note saying the analyzer is the signal generator is up.

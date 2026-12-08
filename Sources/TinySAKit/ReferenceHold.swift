@@ -620,6 +620,10 @@ public final class ReferenceHold: @unchecked Sendable {
   private var listAsked: Date?
   private var nextList = Date.distantPast
   private var listedOver: UInt64?
+  /// Counts the level unit's changes: a list's levels are in the unit it was asked in, so one asked before the latest
+  /// change is dropped. Measured on the bench: back in dBm from V, a list taken in dBµV (a marker at 97.8) raised the
+  /// level to +130 dBm.
+  private var units = 0
   private var shownSpan: ClosedRange<Int64>?
   private var spanSince = Date.distantPast
   /// The room last said in the log, so it's said again only when it changes.
@@ -740,12 +744,14 @@ public final class ReferenceHold: @unchecked Sendable {
       return (listed.readouts, due)
     }
     if due, let ask {
+      let unitsThen = lock.locked { units }
       listingQueue.async { [weak self] in
         let asked = Date()
         let reply = ask("marker")
         let readouts = reply.flatMap(Readouts.listed)
         guard let self else { return }
         self.lock.locked {
+          guard self.units == unitsThen else { return }  // asked in the unit before
           if self.listAsked == time { self.listAsked = nil }
           if let readouts { self.listed = (readouts, time) } else { self.listedOver = nil }  // asked again next time
         }
@@ -805,6 +811,12 @@ public final class ReferenceHold: @unchecked Sendable {
   /// back to AUTO, as its numbers were the old unit's.
   public func unitChanged(to unit: LevelUnit?) {
     let (outcome, changed) = lock.locked { () -> (Outcome, Bool) in
+      // The markers' list is in the unit before: asked again in this one.
+      units += 1
+      listed = nil
+      listedOver = nil
+      listAsked = nil
+      nextList = .distantPast
       let before = rules.own
       let outcome = rules.unitChanged(at: Date())
       rules.unitName = unit?.name ?? LevelUnit.dBm.name

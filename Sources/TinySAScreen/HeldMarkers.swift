@@ -82,6 +82,12 @@ final class HeldMarkers: @unchecked Sendable {
   private var unit: String?
   private var unitListed = false
   private var unitWritable = false
+  /// The pictures show another unit than the latest read listed (`unitIs`): measured on the bench, the model took
+  /// dBµV levels for dBm and placed no marker for 41 s, until its next read. Until a read lists it, nothing is placed
+  /// and the pictures' levels aren't taken.
+  private var unitStale = false
+  /// Counts `unitIs`: a read begun before the latest doesn't clear `unitStale`.
+  private var unitChanges = 0
   /// Since when the pictures have shown the graph with labels that aren't read (a unit the window's peak hold doesn't
   /// read them in, say): a few seconds of it, and the markers follow the peaks themselves until they're read again.
   /// Counted in graph pictures one after another (menus, keypads and pictures marked as maybe stale count for
@@ -134,7 +140,17 @@ final class HeldMarkers: @unchecked Sendable {
 
   /// The tinySA's level unit as the app knows it (`UnitWatch`): the background hold's levels start over and stand
   /// aside as the window's do.
-  func unitIs(_ unit: LevelUnit?) { hold.unit = unit }
+  /// Another unit also makes the model's levels and the markers' places stale (`unitStale`): read again at once, which
+  /// lists the unit, and nothing placed or taken from the pictures until then.
+  func unitIs(_ unit: LevelUnit?) {
+    hold.unit = unit
+    locked {
+      unitChanges += 1
+      guard running else { return }
+      unitStale = true
+      placedFor = nil
+    }
+  }
 
   /// Whether it runs: the markers chosen, holding their peaks on Trace 2, over USB.
   var isRunning: Bool { locked { running } }
@@ -414,7 +430,7 @@ final class HeldMarkers: @unchecked Sendable {
     let bottom = scale.level(atRow: Double(graph.bottom))
     locked {
       graphShown = true
-      model.seen(picture.live, own: picture.own, bottom: bottom, at: time)
+      if !unitStale { model.seen(picture.live, own: picture.own, bottom: bottom, at: time) }
     }
   }
 
@@ -446,11 +462,13 @@ final class HeldMarkers: @unchecked Sendable {
     // Off the graph (a menu, a keypad, labels not read): no read holds the session, but for a probe out to judge and
     // put back, and one now and then (`readOverdue`), which keeps up with the level unit (in V, Vpp, W or RAW the
     // markers are handed back). Nothing is written until the graph is read again.
-    guard locked({ graphShown || !model.started || model.probeRestore != nil || model.readOverdue(at: now) }) else {
+    guard
+      locked({ graphShown || !model.started || model.probeRestore != nil || model.readOverdue(at: now) || unitStale })
+    else {
       place()
       return
     }
-    let (wantsRead, generation) = locked { (model.wantsRead(at: now, due: dueTime(now)), generation) }
+    let (wantsRead, generation) = locked { (model.wantsRead(at: now, due: dueTime(now)) || unitStale, generation) }
     var back: [RollingHold.Write] = []
     if wantsRead {
       guard let read = read() else { return }
@@ -565,7 +583,9 @@ final class HeldMarkers: @unchecked Sendable {
   private func read() -> [RollingHold.Write]? {
     // A probe still to be judged: its point put back by the read's last line, after its level is read, so the next
     // sweep's level there shows one drawing at most.
-    let (restore, readGeneration, probeSince) = locked { (model.probeRestore, generation, self.probeSince) }
+    let (restore, readGeneration, probeSince, readUnitChanges) = locked {
+      (model.probeRestore, generation, self.probeSince, unitChanges)
+    }
     // With the span, Trace 2's mode and levels: the level unit (`trace`'s list: the levels are in it, writes take
     // dBm) and whether the tinySA is paused (`status`: it draws then without measuring).
     let offset = locked { model.offset }
@@ -638,6 +658,10 @@ final class HeldMarkers: @unchecked Sendable {
         }
         unit = listed
         unitListed = true
+      }
+      if unitStale, unitChanges == readUnitChanges {
+        unitStale = false
+        placedFor = nil
       }
       if paused != analyzerPaused {
         analyzerPaused = paused
@@ -837,7 +861,9 @@ final class HeldMarkers: @unchecked Sendable {
     }
     guard Date().timeIntervalSince(locked { placedAt }) >= 1 else { return }
     let plan = locked { () -> (commands: [String], spots: Int, turnedOn: Set<Int>)? in
-      guard running, let span, let settings, model.started, model.held.count == span.points else { return nil }
+      guard running, !unitStale, let span, let settings, model.started, model.held.count == span.points else {
+        return nil
+      }
       let count = min(max(settings.count, 1), AnalyzerMarkers.count)
       // Trace 2's own peaks, from its levels as read (and raised by the pictures since): a marker always on a peak the
       // green trace shows, never on a flank, and nothing it holds unmarked while a marker is free.

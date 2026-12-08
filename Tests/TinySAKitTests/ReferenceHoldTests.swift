@@ -699,6 +699,16 @@ final class ReferenceHoldTests: XCTestCase {
     // The recorded picture never shows +30 dBm: given up, and not sent again within a minute.
     XCTAssertNil(hold.held)
     XCTAssertEqual(sent.locked { sent.value }, ["trace reflevel 30"])
+    // Another level unit: the list's levels were in the one before, so it's asked for again at once (on the bench, a
+    // list taken in dBµV raised the level to +130 dBm back in dBm).
+    hold.unitChanged(to: .dBm)
+    let again = Date().addingTimeInterval(10)
+    while asked.locked({ asked.value.count }) < 2, Date() < again {
+      hold.seen(burst, at: time)
+      time += 0.5
+      Thread.sleep(forTimeInterval: 0.02)
+    }
+    XCTAssertEqual(asked.locked { asked.value }, ["marker", "marker"])
   }
 
   func testTheMarkersAreListedAgainOnlyWhenTheGraphChanges() throws {
