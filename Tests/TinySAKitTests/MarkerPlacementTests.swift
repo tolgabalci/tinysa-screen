@@ -132,8 +132,56 @@ final class MarkerPlacementTests: XCTestCase {
       placement.commands(for: [], span: span),
       ["marker 1 tracking off", "marker 1 off", "marker 2 tracking off", "marker 2 off"])
     XCTAssertTrue(placement.noneOn)
+    XCTAssertEqual(placement.letGo, ["marker 1 tracking on", "marker 2 tracking on"], "until those went for sure")
+    placement.confirmed()
     XCTAssertEqual(placement.letGo, [])
     placement.forget()
     XCTAssertNil(placement.placed)
+  }
+
+  // MARK: From the review of 902aa3a
+
+  private func spot(_ point: Int) -> MarkerPlacement.Spot {
+    MarkerPlacement.Spot(point: point, frequency: span.frequency(of: point))
+  }
+
+  /// Each marker stays on its signal while it's held, so the readouts stay put: a peak gone frees its marker, a new
+  /// one takes the lowest free, and marker 1 swaps with whichever marker had the new highest.
+  func testMarkersStayOnTheirSignals() {
+    var placement = MarkerPlacement()
+    // Peaks 7 (highest), 3 and 9, in the List's order.
+    var slots = placement.assign([(7, spot(100)), (3, spot(200)), (9, spot(300))])
+    XCTAssertEqual(slots.prefix(3).map { $0?.point }, [100, 200, 300])
+    // Peak 3 gone, a new peak 4 at the end of the List: it takes marker 2, peak 9 stays on marker 3.
+    slots = placement.assign([(7, spot(100)), (9, spot(300)), (4, spot(400))])
+    XCTAssertEqual(slots.prefix(4).map { $0?.point }, [100, 400, 300, nil])
+    // Peak 9 now the highest: it takes marker 1, peak 7 its marker 3; peak 4 stays on marker 2.
+    slots = placement.assign([(9, spot(300)), (7, spot(100)), (4, spot(400))])
+    XCTAssertEqual(slots.prefix(4).map { $0?.point }, [300, 400, 100, nil])
+    // A peak moved a few points stays on its marker.
+    slots = placement.assign([(9, spot(302)), (7, spot(100)), (4, spot(400))])
+    XCTAssertEqual(slots.prefix(3).map { $0?.point }, [302, 400, 100])
+    XCTAssertEqual(placement.assign([]), Array(repeating: nil, count: 8))
+  }
+
+  /// The markers that may be on with their tracking off: those placed and those about to be, kept through a placement
+  /// that may not have gone, all handed back as the app lets go.
+  func testEveryMarkerThatMayBeOnIsHandedBack() {
+    var placement = MarkerPlacement()
+    _ = placement.commands(slots: [spot(100), spot(200)] + Array(repeating: nil, count: 6), span: span)
+    XCTAssertEqual(placement.mayBeOn, [1, 2], "about to come on")
+    placement.confirmed()
+    _ = placement.commands(slots: [spot(100), nil, spot(300)] + Array(repeating: nil, count: 5), span: span)
+    XCTAssertEqual(placement.mayBeOn, [1, 2, 3], "marker 2 not off for sure yet")
+    placement.unknown()  // that one may not have gone
+    XCTAssertNil(placement.placed)
+    XCTAssertEqual(placement.letGo, ["marker 1 tracking on", "marker 2 tracking on", "marker 3 tracking on"])
+    // Placed again in full: every marker set.
+    let commands = placement.commands(slots: [spot(100), nil, spot(300)] + Array(repeating: nil, count: 5), span: span)
+    XCTAssertEqual(commands.filter { $0.hasSuffix(" off") && !$0.contains("delta") && !$0.contains("tracking") }.count, 6)
+    placement.confirmed()
+    XCTAssertEqual(placement.mayBeOn, [1, 3])
+    placement.forget()
+    XCTAssertEqual(placement.letGo, [])
   }
 }

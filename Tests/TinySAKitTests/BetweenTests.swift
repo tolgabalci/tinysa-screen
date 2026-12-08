@@ -73,14 +73,26 @@ final class BetweenTests: XCTestCase {
     let after = try XCTUnwrap(LevelHold.levels(try session.between(["data 1"], timeout: 10).get()[0]))
     XCTAssertGreaterThan(after[110], -100)
 
+    // Writes worked out from a read are refused once a setting may have changed since (a span set, the app's own
+    // commands, a program's): nothing sent.
+    let (_, changes) = session.between(["data 1"], timeout: 10, unchangedSince: nil)
+    XCTAssertEqual(session.between(["trace 2 value 5 -120.00"], timeout: 10, unchangedSince: changes).changes, changes)
+    guard case .success = session.send(["calc 2 maxh"], timeout: 10) else { return XCTFail("calc 2 maxh again") }
+    let refused = session.between(["trace 2 value 6 -120.00"], timeout: 10, unchangedSince: changes)
+    guard case .failure(.unavailable(let why)) = refused.result else { return XCTFail("not refused: \(refused)") }
+    XCTAssertTrue(why.contains("settings changed"), why)
+    XCTAssertGreaterThan(refused.changes, changes)
+
     let events = try String(contentsOfFile: log, encoding: .utf8).split(separator: "\n").dropFirst(from).compactMap {
       (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any]
     }
-    let cut = events.filter { $0["event"] as? String == "cut" }
+    // (The test's own `calc 2 maxh` goes the paused way, and may cut the sweep under way.)
+    let cut = events.filter { $0["event"] as? String == "cut" && ($0["command"] as? String)?.hasPrefix("calc") != true }
     XCTAssertEqual(cut.count, 0, "sweeps cut: \(cut)")
     // Each taken as the drawing went on, and run after it.
     let writesSeen = events.filter { ($0["command"] as? String)?.hasPrefix("trace 2 value") == true }
-    XCTAssertEqual(writesSeen.filter { $0["mode"] as? String == "drawing" }.count, 20)
-    XCTAssertEqual(writesSeen.filter { $0["mode"] as? String == "after-drawing" }.count, 20)
+    XCTAssertEqual(writesSeen.filter { $0["mode"] as? String == "drawing" }.count, 21, "20, and one unchanged since")
+    XCTAssertEqual(writesSeen.filter { $0["mode"] as? String == "after-drawing" }.count, 21)
+    XCTAssertFalse(writesSeen.contains { ($0["command"] as? String)?.hasPrefix("trace 2 value 6 ") == true })
   }
 }

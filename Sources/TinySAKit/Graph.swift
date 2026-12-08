@@ -91,6 +91,14 @@ public struct Graph: Equatable, Sendable {
   /// alone meet above the live trace, the run with the yellow below wins. Markers' plates of any trace's colour are
   /// passed over.
   public func traceRows(on screen: Snapshot, whiteHidesLive: Bool = false) -> [Int?] {
+    traceRuns(on: screen, whiteHidesLive: whiteHidesLive).map { $0?.top }
+  }
+
+  /// The same, each column's run of the live trace whole: its top and bottom rows. The firmware draws the trace as a
+  /// line from point to point, so a column holds its own point's row and the line's way half toward each neighbour: the
+  /// top of a column beside a strong neighbour is the line rising to it, and the point's own row is lower in the run
+  /// (`RollingHold.live`).
+  public func traceRuns(on screen: Snapshot, whiteHidesLive: Bool = false) -> [(top: Int, bottom: Int)?] {
     let textBottom = min(gridRows.count > 2 ? gridRows[2] : top, bottom)
     var plates = [Bool](repeating: false, count: screen.pixels.count)
     let symbol = MarkerSymbol.on(screen)
@@ -101,7 +109,7 @@ public struct Graph: Equatable, Sendable {
         for column in columns { plates[(corner.y + row) * screen.width + corner.x + column] = true }
       }
     }
-    return (left..<right).map { x in
+    return (left..<right).map { x -> (top: Int, bottom: Int)? in
       func isTrace(_ y: Int) -> Bool {
         let i = y * screen.width + x
         return Self.isTrace(screen.pixels[i]) && !plates[i]
@@ -112,7 +120,7 @@ public struct Graph: Equatable, Sendable {
           return Self.isWhite(screen.pixels[i]) && !plates[i]
         }
         var y = top
-        var highestWhite: Int?
+        var highestWhite: (top: Int, bottom: Int)?
         while y <= bottom {
           guard isTrace(y) || isWhite(y) else {
             y += 1
@@ -125,11 +133,11 @@ public struct Graph: Equatable, Sendable {
             y += 1
           }
           guard yellow else {
-            if highestWhite == nil { highestWhite = start }
+            if highestWhite == nil { highestWhite = (start, y - 1) }
             continue
           }
           if y <= textBottom, (y...bottom).contains(where: isTrace) { continue }
-          return start
+          return (start, y - 1)
         }
         return highestWhite
       }
@@ -142,7 +150,7 @@ public struct Graph: Equatable, Sendable {
         let start = y
         while y <= bottom, isTrace(y) { y += 1 }
         if y <= textBottom, (y...bottom).contains(where: isTrace) { continue }
-        return start
+        return (start, y - 1)
       }
       return nil
     }
@@ -309,13 +317,18 @@ public struct GraphScale: Equatable, Sendable {
 
   public func level(atRow row: Double) -> Double { level0 + perRow * row }
 
-  /// The frequency of a column of the graph: the sweep's points spread evenly from its left edge to its right.
+  /// The frequency of a column of the graph, as the firmware spreads the sweep's points over it: point `i` of `n` at
+  /// column `(i × width + (n − 1) / 2) / (n − 1)` (plot.c `trace_into_index_x_array`, `width` the graph's columns, 450
+  /// on a tinySA Ultra), so the span reaches one column past the right edge, the last point drawn off the screen. Column
+  /// `c` shows the span's `c / width`, whatever the points.
   public func frequency(column: Int, of graph: Graph) -> Int64 {
     let span = Double(stop - start)
     let index = Double(column - graph.left)
-    let count = Double(max(graph.right - graph.left - 1, 1))
-    return start + Int64((span * index / count).rounded())
+    return start + Int64((span * index / Self.columns(graph)).rounded())
   }
+
+  /// The columns the firmware spreads the span over: the graph's width (`frequency(column:of:)`).
+  static func columns(_ graph: Graph) -> Double { Double(max(graph.right - graph.left, 1)) }
 
   /// Reads the labels of a graph on a screen: nil when they can't be read with confidence. They're read twice, at two
   /// sizes, and both reads must agree; the span must also agree with the grid (the label between START and STOP is

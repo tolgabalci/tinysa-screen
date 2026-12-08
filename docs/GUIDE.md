@@ -155,7 +155,7 @@ chooses how they show, and ⌥⌘P turns it on and off:
 - **tinySA Markers**: the analyzer's markers on its highest peaks, with their readouts at the top of its
   screen, just as on the analyzer itself, and Peak hold off. As many as Settings labels, up to the
   analyzer's eight. tinySA Screen puts them on the peaks Peak hold would label, by the same rule, one to a signal:
-  marker 1 on the highest, the others in the List's order. Each gets the frequency the tinySA's own tracking would give
+  marker 1 on the highest, the others in the List's order as they come. Each gets the frequency the tinySA's own tracking would give
   it, worked out from its peak's three points, and markers with no peak to mark are turned off, so the readouts show
   only real peaks. They hold their peaks on the analyzer's Trace 2, set to Max Hold (TRACE › CALC › MAX HOLD on the
   tinySA), so the markers and their readouts are green, which reads better than Trace 3's magenta. The tinySA catches
@@ -163,7 +163,8 @@ chooses how they show, and ⌥⌘P turns it on and off:
   it for the Peak hold time, to the highest the live trace reached in that time. So each peak stays its whole hold
   time wherever it lands, as a label does, and goes on its own. Until Cleared keeps them until Clear Peaks, which starts
   Trace 2 over. A program that leaves Trace 2 in another mode has it put back in Max Hold, every trace starting
-  over. tinySA Screen reads and writes Trace 2 as a sweep's drawing begins, so no sweep is cut, and not while
+  over. A Trace 2 frozen at the tinySA (TRACE › FREEZE) is left as it is. Every marker but marker 1 stays on its signal
+  while it's held, so the readouts at the top stay put. tinySA Screen reads and writes Trace 2 as a sweep's drawing begins, so no sweep is cut, and not while
   a program has a session open, so a program reading every sweep misses none. Meanwhile, and once tinySA Screen quits
   or lends the tinySA, the markers follow the peaks themselves, as the tinySA's own tracking does, and Trace 2 keeps
   every level until tinySA Screen is back. Max Decay's decay time can be set only on the tinySA, so this trace uses

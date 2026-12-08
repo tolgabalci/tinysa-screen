@@ -61,7 +61,7 @@ extension PeakHold.State {
   /// resolves, "1  11:09:21 PM  915.200 MHz  −45 dBm". None before the screen's labels are read, or without a peak.
   public func readouts(locale: Locale = .current, timeZone: TimeZone = .current, hours24: Bool = false) -> [String] {
     guard let scale, !peaks.isEmpty else { return [] }
-    let perColumn = Double(scale.stop - scale.start) / Double(max(graph.right - graph.left - 1, 1))
+    let perColumn = Double(scale.stop - scale.start) / GraphScale.columns(graph)
     let inOrder = peaks.sorted { ($0.time ?? .distantPast, $0.number) < ($1.time ?? .distantPast, $1.number) }
     return [title] + inOrder.compactMap { peak in
       guard let frequency = peak.frequency, let level = peak.level else { return nil }

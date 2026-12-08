@@ -100,6 +100,14 @@ public final class PeakHold: @unchecked Sendable {
   /// join the held rows if the labels held before come back unread meanwhile; otherwise (zero span, then back to the
   /// span, say) they were another layout's, and go.
   private var apartUnderMenu = true
+  /// The latest picture's span and levels, and how many pictures after its levels changed are still passed over
+  /// (`add`).
+  private var lastFrameScale: GraphScale?
+  private var settlingFrames = 0
+  /// Pictures whose trace isn't taken after the reference level changes on the same span (measured on a tinySA Ultra+:
+  /// right after a raise of 10 dB, the next pictures read the noise 10 dB high).
+  static let settlingFrames = 3
+
   /// The peaks last numbered, whose numbers the next ones keep; none when what's shown starts over.
   private var numbered: [Peak] = []
   /// The labels' fingerprint now, the spans and levels read for each fingerprint seen (a menu over the labels changes it
@@ -411,12 +419,30 @@ public final class PeakHold: @unchecked Sendable {
     let held = covered == .menu ? lock.locked { current?.graph } : nil
     guard let graph = held ?? Graph.find(on: screen) else { return }
     if passesOverMarkers, AnalyzerMarkers.shown(on: screen, graph: graph, menuOpen: covered == .menu) { return }
+    let print = graph.labelPrint(on: screen)
+    // Just after the reference level changed on the same span (by hand, AUTO, or the app's raise for the markers'
+    // readouts): the copy of the screen can show the new labels over the trace drawn at the old levels until the next
+    // whole capture, the noise 10 dB high, held as peaks. The next pictures add nothing to what's held (what's held
+    // still moves to the new levels at once).
+    let settling = lock.locked { () -> Bool in
+      if let frameScale = known ?? scales[print] {
+        if let last = lastFrameScale, last.start == frameScale.start, last.stop == frameScale.stop,
+          last.level0 != frameScale.level0
+        {
+          settlingFrames = Self.settlingFrames
+        }
+        lastFrameScale = frameScale
+      }
+      guard settlingFrames > 0 else { return false }
+      settlingFrames -= 1
+      return true
+    }
     var rows = graph.traceRows(on: screen, whiteHidesLive: whiteHidesLive)
+    if settling { rows = Array(repeating: nil, count: rows.count) }
     if covered == .menu {
       let menu = Self.menuLeft(screen)
       for i in rows.indices where graph.left + i >= menu { rows[i] = nil }
     }
-    let print = graph.labelPrint(on: screen)
     let state = lock.locked { () -> State? in
       if let known { scales[print] = known }
       // Another layout: the grid's rows elsewhere with the same columns (the waterfall's size changed) keeps what's

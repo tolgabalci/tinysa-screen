@@ -2874,9 +2874,9 @@ public final class Automation: @unchecked Sendable {
       state.peaks = []
       return state
     }
-    let columns = graph.right - graph.left - 1
+    let columns = GraphScale.columns(graph)  // as the firmware spreads the span (`GraphScale.frequency(column:of:)`)
     state.peaks = returned.enumerated().compactMap { rank, reading in
-      let across = Double(reading.frequency - scale.start) / Double(scale.stop - scale.start) * Double(columns)
+      let across = Double(reading.frequency - scale.start) / Double(scale.stop - scale.start) * columns
       let center = graph.left + Int(across.rounded())
       guard center >= graph.left, center < graph.right else { return nil }
       var top: (column: Int, row: Int)?

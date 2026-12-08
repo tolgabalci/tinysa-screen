@@ -372,20 +372,29 @@ public final class Session {
   /// analyzer paused, the live screen off for a program) or with no drawing in time (a keypad open), they fail at once
   /// and nothing is sent: the caller tries again later. `done` gets each line's reply, on the session's thread.
   public func between(_ lines: [String], done: @escaping @Sendable (Result<[String], AnalyzerError>) -> Void) {
-    lock.locked { jobs.append((UUID(), .between(lines, done))) }
+    lock.locked { jobs.append((UUID(), .between(lines, unchangedSince: nil) { result, _ in done(result) })) }
   }
 
   /// `between`, waiting for the replies (not on the main thread). Taken back if it hasn't started within `timeout`.
   public func between(_ lines: [String], timeout: TimeInterval) -> Result<[String], AnalyzerError> {
+    between(lines, timeout: timeout, unchangedSince: nil).result
+  }
+
+  /// `between`, and refused, nothing sent, when the work done since `unchangedSince` (`settingsChanges` as a read the
+  /// lines were worked out from went) may have changed a setting: a span set, a program's commands, a click on the
+  /// picture. Each starts every trace's hold over, so levels read before don't belong in it. The count as they went.
+  public func between(_ lines: [String], timeout: TimeInterval, unchangedSince: Int?)
+    -> (result: Result<[String], AnalyzerError>, changes: Int)
+  {
     let finished = DispatchSemaphore(value: 0)
-    let result = LockedValue<Result<[String], AnalyzerError>?>(nil)
+    let result = LockedValue<(Result<[String], AnalyzerError>, Int)?>(nil)
     let id = UUID()
     lock.locked {
       jobs.append(
         (
           id,
-          .between(lines) { outcome in
-            result.value = outcome
+          .between(lines, unchangedSince: unchangedSince) { outcome, changes in
+            result.value = (outcome, changes)
             finished.signal()
           }
         ))
@@ -396,10 +405,15 @@ public final class Session {
       jobs.remove(at: i)
       return true
     }
-    if takenBack { return .failure(.unavailable("The tinySA was busy for \(Int(timeout)) seconds.")) }
+    if takenBack { return (.failure(.unavailable("The tinySA was busy for \(Int(timeout)) seconds.")), -1) }
     _ = finished.wait(timeout: .now() + 30)
-    return result.value ?? .failure(.failed("The tinySA didn't answer in time."))
+    return result.value ?? (.failure(.failed("The tinySA didn't answer in time.")), -1)
   }
+
+  /// How many pieces of work that may change a setting (`Job.mayRestartTraces`, clicks on the picture) the session has
+  /// done: `between` refuses lines worked out from levels read before one.
+  public var settingsChangeCount: Int { lock.locked { settingsChanges } }
+  private var settingsChanges = 0
 
   /// Console commands from another program (`AnalyzerConsole`), sent one after another as the live screen allows,
   /// each with its own time limit, stopping at one the analyzer refuses; waiting for them (not on the main thread). Work
@@ -544,7 +558,7 @@ public final class Session {
     /// send it with not waited for long (`captureNow`).
     case capture(atOnce: Bool, @Sendable (Result<Snapshot, AnalyzerError>) -> Void)
     /// The app's own commands for the sweep thread, sent together as a sweep's drawing begins (`between`).
-    case between([String], @Sendable (Result<[String], AnalyzerError>) -> Void)
+    case between([String], unchangedSince: Int?, @Sendable (Result<[String], AnalyzerError>, Int) -> Void)
 
     func fail(_ reason: String) {
       switch self {
@@ -552,7 +566,18 @@ public final class Session {
       case let .commands(_, done): done(.failure(.unavailable(reason)))
       case let .console(_, _, _, done): done(.failure(.unavailable(reason)))
       case let .capture(_, done): done(.failure(.unavailable(reason)))
-      case let .between(_, done): done(.failure(.unavailable(reason)))
+      case let .between(_, _, done): done(.failure(.unavailable(reason)), -1)
+      }
+    }
+
+    /// Whether it may change a setting, which starts every trace's hold over (a span, the sweep's points, a calc): any
+    /// but reads (`console` reads, or lines that only read), a capture, and the app's own lines for the sweep thread.
+    var mayRestartTraces: Bool {
+      switch self {
+      case .sweep, .commands: return true
+      case let .console(lines, _, reads, _):
+        return !reads && !lines.allSatisfy { AnalyzerConsole.onlyReads($0) || AnalyzerConsole.waitsForSweeps($0) }
+      case .capture, .between: return false
       }
     }
 
@@ -1659,6 +1684,7 @@ public final class Session {
   }
 
   private func sendTaps() throws {
+    if lock.locked({ !taps.isEmpty }) { lock.locked { settingsChanges += 1 } }  // a click may change a setting
     while let line = lock.locked({ taps.first }) {
       let parts = line.split(separator: " ")
       var heldFor: TimeInterval?
@@ -1961,6 +1987,7 @@ public final class Session {
         return jobs.remove(at: at).job
       }
       guard let job = next else { continue }
+      if job.mayRestartTraces { lock.locked { settingsChanges += 1 } }
       do {
         switch job {
         case let .sweep(target, done): done(.success(try changeSweep(target)))
@@ -1968,7 +1995,13 @@ public final class Session {
         case let .console(lines, keepGoing, reads, done):
           done(.success(try runConsole(lines, keepGoing: keepGoing, reads: reads)))
         case let .capture(atOnce, done): done(.success(try captureNow(atOnce: atOnce)))
-        case let .between(lines, done): done(try runBetween(lines))
+        case let .between(lines, since, done):
+          let changes = lock.locked { settingsChanges }
+          if let since, since != changes {
+            done(.failure(.unavailable("The tinySA's settings changed since its levels were read.")), changes)
+          } else {
+            done(try runBetween(lines), changes)
+          }
         }
       } catch {
         job.fail(error is Failure ? "The tinySA didn't answer." : "\(error)")

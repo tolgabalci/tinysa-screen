@@ -52,6 +52,12 @@ final class PeakHoldLevelsTests: XCTestCase {
     let up = screen(peaks: [(400, 150)], labels: 2)  // −42.5 dBm under +20
     hold.know(top20, for: up)
     hold.add(up, at: at(5))
+    // The first three pictures after the reference level changed aren't taken as levels: the copy of the screen may
+    // show the new labels over the trace at the old levels (measured on a tinySA Ultra+).
+    XCTAssertEqual(Set(try XCTUnwrap(hold.state).peaks.map(\.column)), [100, 300], "moved, nothing new yet")
+    hold.add(up, at: at(6))
+    hold.add(up, at: at(7))
+    hold.add(up, at: at(8))
     let raised = try XCTUnwrap(hold.state)
     XCTAssertEqual(raised.scale, top20)
     XCTAssertEqual(raised.since, at(0), "not started over")

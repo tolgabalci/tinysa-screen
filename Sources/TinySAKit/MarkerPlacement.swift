@@ -75,8 +75,14 @@ public struct MarkerPlacement: Equatable, Sendable {
   /// The trace the markers are on: Trace 2 (`AnalyzerMarkers.holdTrace`).
   public let trace: Int
   /// What the app last set each marker to (index 0 is marker 1): on at a spot, or off. Nil until it has placed them,
-  /// while they track the peaks themselves as turned on (`AnalyzerMarkers.on`).
+  /// while they track the peaks themselves as turned on (`AnalyzerMarkers.on`), and once what's on the tinySA isn't
+  /// known (a placement that may not have gone, a program's session): the next placement sets every marker.
   public private(set) var placed: [Spot?]?
+  /// The peak (its number in the window's hold) each marker is on, so a marker stays on its signal while it's held.
+  private var peakOf = [Int?](repeating: nil, count: AnalyzerMarkers.count)
+  /// The markers that may be on with their own tracking off, set by the app: those it placed, and those it was about
+  /// to, until they're handed back (`letGo`). A placement that may not have gone keeps them.
+  public private(set) var mayBeOn = Set<Int>()
 
   public init(trace: Int = AnalyzerMarkers.holdTrace) {
     self.trace = trace
@@ -88,8 +94,20 @@ public struct MarkerPlacement: Equatable, Sendable {
   /// Whether the app has placed the markers and turned every one off: no peak to mark.
   public var noneOn: Bool { placed != nil && on.isEmpty }
 
-  /// Forgotten: the markers track the peaks themselves again (turned on again, handed back to the tinySA).
-  public mutating func forget() { placed = nil }
+  /// The markers track the peaks themselves again (turned on again by `AnalyzerMarkers.on`, or handed back with
+  /// `letGo`): nothing of the app's is on the tinySA.
+  public mutating func forget() {
+    placed = nil
+    peakOf = Array(repeating: nil, count: AnalyzerMarkers.count)
+    mayBeOn = []
+  }
+
+  /// What's on the tinySA isn't known any more (a placement that may not have gone, a program's session that may have
+  /// changed the markers): the next placement sets every marker. The markers that may be on stay so.
+  public mutating func unknown() { placed = nil }
+
+  /// The placement just sent went: the markers that may be on are those it has on.
+  public mutating func confirmed() { mayBeOn = Set(on) }
 
   /// The spots for `peaks` (marker 1 on the highest, the rest in `order`, the List's), `count` at most (eight at most,
   /// one at least): each on the highest point of the held trace's `levels` within a few points of where the picture
@@ -99,6 +117,13 @@ public struct MarkerPlacement: Equatable, Sendable {
   public static func spots(
     for peaks: [Peak], count: Int, order: PeakLog.Order, levels: [Double], span: Span
   ) -> [Spot] {
+    targets(for: peaks, count: count, order: order, levels: levels, span: span).map(\.spot)
+  }
+
+  /// The same, each with its peak's number.
+  public static func targets(
+    for peaks: [Peak], count: Int, order: PeakLog.Order, levels: [Double], span: Span
+  ) -> [(peak: Int, spot: Spot)] {
     let most = min(max(count, 1), AnalyzerMarkers.count)
     guard levels.count == span.points, span.points > 1 else { return [] }
     let near = max(3, span.points / 50)
@@ -129,7 +154,42 @@ public struct MarkerPlacement: Equatable, Sendable {
         return ta != tb ? ta < tb : a.peak.number < b.peak.number
       }
     }
-    return ([first] + ordered).prefix(most).map(\.spot)
+    return ([first] + ordered).prefix(most).map { ($0.peak.number, $0.spot) }
+  }
+
+  /// Which marker goes on which target (`targets`: marker 1's first, the rest in the List's order), each marker kept on
+  /// its signal while that's held, so the readouts at the top of the tinySA's graph stay put. Marker 1 is always on the
+  /// highest; the marker that was on it swaps with marker 1. A peak no longer held frees its marker; a new one takes
+  /// the lowest marker free, in the List's order. The markers, marker 1 first: a spot, or none.
+  public mutating func assign(_ targets: [(peak: Int, spot: Spot)]) -> [Spot?] {
+    var slots = [Spot?](repeating: nil, count: AnalyzerMarkers.count)
+    var peaks = [Int?](repeating: nil, count: AnalyzerMarkers.count)
+    let targets = Array(targets.prefix(AnalyzerMarkers.count))
+    guard let first = targets.first else {
+      peakOf = peaks
+      return slots
+    }
+    var before = peakOf
+    // The highest on marker 1: its old marker, if any, takes what marker 1 had.
+    if let was = before.firstIndex(where: { $0 == first.peak }), was != 0 { before.swapAt(0, was) }
+    slots[0] = first.spot
+    peaks[0] = first.peak
+    var waiting: [(peak: Int, spot: Spot)] = []
+    for target in targets.dropFirst() {
+      if let k = before.firstIndex(where: { $0 == target.peak }), k != 0, peaks[k] == nil {
+        slots[k] = target.spot
+        peaks[k] = target.peak
+      } else {
+        waiting.append(target)
+      }
+    }
+    for target in waiting {
+      guard let k = peaks.indices.first(where: { peaks[$0] == nil }) else { break }
+      slots[k] = target.spot
+      peaks[k] = target.peak
+    }
+    peakOf = peaks
+    return slots
   }
 
   /// The frequency the firmware's tracking gives a marker on point `i` (sa_core.c `interpolate_maximum`): the top of
@@ -156,19 +216,27 @@ public struct MarkerPlacement: Equatable, Sendable {
     return "marker \(n) \(byFrequency ? spot.frequency : Int64(spot.point))"
   }
 
-  /// The commands that put the markers on `spots` (marker 1 on the first), the others off, from what the app last set
-  /// (all of them the first time): a marker coming on is put on the held trace first; one that moves less than a
-  /// quarter of a point's spacing stays. What the app has set from then on.
+  /// The commands that put the markers on `spots` (marker 1 on the first), the others off (`commands(slots:span:)`).
   public mutating func commands(for spots: [Spot], span: Span) -> [String] {
-    let spots = Array(spots.prefix(AnalyzerMarkers.count))
+    var slots = [Spot?](repeating: nil, count: AnalyzerMarkers.count)
+    for (k, spot) in spots.prefix(AnalyzerMarkers.count).enumerated() { slots[k] = spot }
+    return commands(slots: slots, span: span)
+  }
+
+  /// The commands that put each marker on its slot's spot (marker 1 first), or off, from what the app last set (all of
+  /// them the first time, and when that isn't known): a marker coming on is put on the held trace first; one that
+  /// moves less than a quarter of a point's spacing stays. What the app has set from then on, and the markers that may
+  /// be on with their tracking off, those about to come on among them, until `confirmed`.
+  public mutating func commands(slots: [Spot?], span: Span) -> [String] {
     let spacing = max(1, (span.frequency(of: 1) - span.frequency(of: 0)) / 4)
     var commands: [String] = []
     var now = [Spot?](repeating: nil, count: AnalyzerMarkers.count)
     for k in 0..<AnalyzerMarkers.count {
       let n = k + 1
       let was: Spot?? = placed.map { $0[k] }
-      let want = k < spots.count ? spots[k] : nil
+      let want = k < slots.count ? slots[k] : nil
       now[k] = want
+      if want != nil { mayBeOn.insert(n) }
       switch (was, want) {
       case (.some(.some(let old)), .some(let new)):
         if old.point != new.point || abs(old.frequency - new.frequency) > spacing {
@@ -189,9 +257,9 @@ public struct MarkerPlacement: Equatable, Sendable {
   }
 
   /// The commands that hand the markers back to the tinySA as the app lets go of it (quitting, a program taking it):
-  /// those it has on follow the highest peaks of their trace themselves again (tracking on), as before the app placed
-  /// them. Nothing when it hasn't placed them.
-  public var letGo: [String] { on.map { "marker \($0) tracking on" } }
+  /// those it may have on follow the highest peaks of their trace themselves again (tracking on), as before the app
+  /// placed them. Nothing when it hasn't placed any.
+  public var letGo: [String] { mayBeOn.union(on).sorted().map { "marker \($0) tracking on" } }
 }
 
 extension RollingHold {
@@ -202,14 +270,44 @@ extension RollingHold {
   /// past the screen's edge, and from point 225 on each is a column right of its number. A row at the graph's top is
   /// that level or higher, one at its bottom that level or lower.
   public static func live(rows: [Int?], graph: Graph, scale: GraphScale, points: Int) -> [Live] {
-    guard points > 1, rows.count > 1 else { return [] }
-    let width = rows.count
-    return (0..<points).map { i in
-      let column = min((i * width + (points - 1) / 2) / (points - 1), width - 1)
-      guard let row = rows[column] else { return .unknown }
-      if row <= graph.top { return .above(scale.level(atRow: Double(graph.top))) }
-      if row >= graph.bottom { return .below(scale.level(atRow: Double(graph.bottom))) }
-      return .level(scale.level(atRow: Double(row)))
+    live(runs: rows.map { $0.map { (top: $0, bottom: $0) } }, graph: graph, scale: scale, points: points).live
+  }
+
+  /// The same from each column's run of the live trace (`Graph.traceRuns`), and each point's own level as far as the
+  /// picture tells it. A column holds the line from its point half way to each neighbour, so its top is the point's own
+  /// row only where the point is at least as high as its neighbours' columns; beside a higher neighbour the top is the
+  /// line rising to it, and the run's bottom is taken instead, at or under the point's own level. Those own levels are
+  /// what a point is lowered or put back to: never a level the point didn't have (a strong burst's neighbour put back
+  /// at its line's level, held a hold time).
+  public static func live(runs: [(top: Int, bottom: Int)?], graph: Graph, scale: GraphScale, points: Int)
+    -> (live: [Live], own: [Double?])
+  {
+    guard points > 1, runs.count > 1 else { return ([], []) }
+    let width = runs.count
+    let columns = (0..<points).map { i in min((i * width + (points - 1) / 2) / (points - 1), width - 1) }
+    var live: [Live] = []
+    var own: [Double?] = []
+    live.reserveCapacity(points)
+    own.reserveCapacity(points)
+    for i in 0..<points {
+      guard let run = runs[columns[i]] else {
+        live.append(.unknown)
+        own.append(nil)
+        continue
+      }
+      let top = run.top
+      if top <= graph.top {
+        live.append(.above(scale.level(atRow: Double(graph.top))))
+      } else if top >= graph.bottom {
+        live.append(.below(scale.level(atRow: Double(graph.bottom))))
+      } else {
+        live.append(.level(scale.level(atRow: Double(top))))
+      }
+      // At least as high as the neighbours' columns: its own top. Else the run's bottom, within the graph.
+      let neighbours = [i - 1, i + 1].filter { $0 >= 0 && $0 < points }.compactMap { runs[columns[$0]]?.top }
+      let row = neighbours.allSatisfy { top <= $0 } ? top : run.bottom
+      own.append(scale.level(atRow: Double(min(max(row, graph.top), graph.bottom))))
     }
+    return (live, own)
   }
 }

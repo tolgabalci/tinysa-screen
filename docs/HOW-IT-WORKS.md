@@ -562,7 +562,12 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   change. Another span starts the hold over; other levels of the same span (the reference level, by hand or by the
   analyzer's automatic reference level, the decibels a division, the waterfall's size when both layouts' labels have
   been read) move each held level to its row on the new scale, at the graph's top or bottom when it's beyond them, its
-  peak keeping its number and time. The first reading after a macOS update takes most of a minute: the text recognition
+  peak keeping its number and time. After the reference level changes, the next three pictures add nothing to what's
+  held: the window's copy of the screen can show the new labels over the trace drawn at the old levels until the next
+  whole capture (measured on a tinySA Ultra+: the noise read 10 dB high just after a raise). A column's frequency is
+  the span spread over the graph's width as the firmware draws it (plot.c: point `i` of `n` at column `(i × width +
+  (n − 1) / 2) / (n − 1)`, the last past the right edge), not over one column fewer, which put the labels up to a
+  point high toward the right. The first reading after a macOS update takes most of a minute: the text recognition
   compiles its models for the Mac's Neural Engine, once for each program and macOS version. The window shows the
   frequencies and levels once that's done, and `tinysa-screen peaks` waits for it. Labels read once are kept in the
   feed folder's `labels.json` (`LabelCache`), keyed by their pixels, so a later process (the command line, the app
@@ -670,32 +675,44 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   on every picture in the background, the Labels' `PeakHold` with Settings' rule, number and Peak hold time, reading
   the live trace where the tinySA's holds meet it as white (`Graph.traceRows`' `whiteHidesLive`: trace 3's magenta ORed
   with the yellow or the green), and passing over the markers' plates of any trace's colour. Beside it, a model of
-  trace 2 a point at a time: each picture's live level at each point (point `i` of `n` is drawn at column `(i × width
-  + (n − 1) / 2) / (n − 1)` of the graph), its highest each second over the Peak hold time, and trace 2's level as Max Hold would make it.
-  A point is due once its level is more than 3 dB over the live trace's highest of the hold time, to which it's
-  lowered. A point a picture can't show (under a menu, a keypad, labels not read, the first three pictures after the
-  labels' levels change, pictures missing for three sweeps) counts as the live trace back at its level, so a level
-  goes later rather than sooner. Trace 2 is read exactly (`sweep`,
-  `calc 2`, `data 1`) before points are lowered, after each batch of writes, and every hold time (15 s at least, a
-  minute until cleared): a level the pictures missed, and any rise since the last read (Max Hold rises only where
-  the live trace reached it), counts as seen as it's read, and a point lowered as the live trace reached it in the
-  sweep the write went with is put back. The points due go as `trace 2 value i level` (firmware
-  v1.4-345, main.c `cmd_trace`: `measured[1][i] = v`, no `dirty`, so nothing else starts over, and Max Hold carries on
-  from the value), 64 at most with one drawing. The reads and the writes each go as one write when a sweep's drawing
-  begins (`Session.between`): the firmware's shell thread hands them to the sweep thread one by one, each after the
-  drawing and before the next sweep measures, so no sweep is cut (the next one waits a few milliseconds a write, and a
-  `data` read's text). They aren't a program's reads (`lastReadSweep` stays). The markers then go where the hold's
-  peaks changed: on each peak's highest point within 2 % of the points of where the picture has it, refined as the
-  firmware's `interpolate_maximum` does from the model's levels, with `marker N <Hz>` (or `marker N <point>` at the
-  span's ends, where `set_marker_frequency` doesn't look), which turns the marker on and its tracking off. A marker
-  coming on gets `marker N trace 2` and `marker N delta off` first, and those with no peak `marker N tracking off` and
-  `marker N off`. These are the shell's own commands, sent between drawings (`Session.console`, reads). Nothing is read
-  or written while a program has a session open or holds the analyzer: as one opens, the markers the app has on get
-  `marker N tracking on`, as they do as the session lets go of the analyzer (`Session.beforeLetGo`: quitting, lending
-  it). The model goes on with the pictures meanwhile, and what's due is caught up after. Trace 2 read in another mode
-  than Max Hold (a program's set-up, say) gets nothing written, and is put back in Max Hold as Clear Peaks puts it
-  (`calc 2 off`, `calc 2 maxh`, every trace starting over), a minute apart at most. The work is logged in the category
-  "markers".
+  trace 2 a point at a time. Point `i` of `n` is drawn at column `(i × width + (n − 1) / 2) / (n − 1)` of the graph,
+  and a column holds the line from its point half way to each neighbour (`Graph.traceRuns`): its top tells whether the
+  live trace came back to a level (the line to a strong neighbour lifts it: later, never sooner), and the point's own
+  level (the top where the point is at least as high as its neighbours' columns, the run's bottom otherwise) is what a
+  point is lowered or put back to, so no level the point never had is written. Each is kept at its highest a second
+  over the Peak hold time, with trace 2's level as Max Hold would make it. A point is due once its level is more than 3
+  dB over the live trace's highest of the hold time, judged as of the latest picture (pictures still on the frames
+  queue may show the live trace back at it). A point a picture can't show (under a menu, a keypad, labels not read,
+  the first three pictures after the labels' levels change, a gap of more than a sweep and a half between pictures)
+  counts as the live trace back at its level, so a level goes later rather than sooner. Trace 2 is read exactly
+  (`sweep`, `calc 2`, `data 1`) before points are lowered, after each batch of writes, and every hold time (15 s at
+  least, a minute until cleared): a level the pictures missed, and a rise since the last read no picture showed (Max
+  Hold rises only where the live trace reached it), counts as seen as it's read, and a point lowered as its own level
+  was reached in the sweep the write went with is put back, every point written since the last read checked. The
+  reads also tell whether trace 2 follows the live trace: it rose since the last read (yes), or the live trace went
+  more than 3 dB over it at three points or more (no: frozen, TRACE › FREEZE, which no console command reports, or
+  started over meanwhile). Nothing is written while it doesn't follow, and until it's known one point is lowered to find
+  out. The points due go as `trace 2 value i level` (firmware v1.4-345, main.c `cmd_trace`: `measured[1][i] = v`, no
+  `dirty`, so nothing else starts over, and Max Hold carries on from the value), 64 at most with one drawing. The
+  reads and the writes each go as one write when a sweep's drawing begins (`Session.between`): the firmware's shell
+  thread hands them to the sweep thread one by one, each after the drawing and before the next sweep measures, so no
+  sweep is cut (the next one waits a few milliseconds a write, and a `data` read's text). They aren't a program's
+  reads (`lastReadSweep` stays). The session counts the work that may change a setting (a span set, the app's own
+  commands, a program's settings, clicks on the picture), and refuses writes worked out from a read before any of it,
+  as it may have started every trace over. The markers then go where the hold's peaks changed, once a second at most:
+  marker 1 on the highest, the others each kept on its signal while that's held (so the readouts stay put), a new
+  peak taking the lowest marker free in the List's order. Each sits on its peak's highest point within 2 % of the
+  points of where the picture has it, refined as the firmware's `interpolate_maximum` does from the model's levels,
+  with `marker N <Hz>` (or `marker N <point>` at the span's ends, where `set_marker_frequency` doesn't look), which
+  turns the marker on and its tracking off. A marker coming on gets `marker N trace 2` and `marker N delta off`
+  first, and those with no peak `marker N tracking off` and `marker N off`. These are the shell's own commands, sent
+  between drawings (`Session.console`, reads). Nothing is read or written while a program has a session open or holds
+  the analyzer: every marker that may be on with its tracking off (placed, or in a placement that may not have gone)
+  gets `marker N tracking on` as soon as no program holds the tinySA, as they do as the session lets go of the analyzer
+  (`Session.beforeLetGo`: quitting, lending it), and after the session every marker is set again. The model goes on
+  with the pictures meanwhile, and what's due is caught up after. Trace 2 read in another mode than Max Hold (a
+  program's set-up, say) gets nothing written, and is put back in Max Hold as Clear Peaks puts it (`calc 2 off`, `calc
+  2 maxh`, every trace starting over), a minute apart at most. The work is logged in the category "markers".
 - **The list beside the screen** (`PeakLog`): a row a peak, matched from one hold to the next by its number and place
   (2 % of the graph's width, as the numbers are kept), its level and time brought up to date while it's held, kept
   once it's gone; a peak that comes again after it went is a new row. Its CSV file is the rows as the list shows them,

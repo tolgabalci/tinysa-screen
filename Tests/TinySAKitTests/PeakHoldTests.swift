@@ -402,7 +402,11 @@ final class PeakHoldTests: XCTestCase {
       XCTAssertEqual(scale.start, start, name)
       XCTAssertEqual(scale.stop, stop, name)
       XCTAssertEqual(scale.frequency(column: graph.left, of: graph), start)
-      XCTAssertEqual(scale.frequency(column: graph.right - 1, of: graph), stop)
+      // The firmware spreads the span over the graph's width and a column more: the stop is past the right edge.
+      XCTAssertEqual(scale.frequency(column: graph.right, of: graph), stop)
+      XCTAssertEqual(
+        Double(scale.frequency(column: graph.right - 1, of: graph)),
+        Double(stop - (stop - start) / Int64(graph.right - graph.left)), accuracy: 1)
     }
   }
 
