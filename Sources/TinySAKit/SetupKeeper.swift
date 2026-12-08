@@ -526,8 +526,15 @@ public final class SetupKeeper: @unchecked Sendable {
     case already
     /// Not in Max Decay, so not the recommended one but a trace set on purpose: left as it is.
     case leftAlone(AnalyzerTraces.Trace)
+    /// The markers' commands moved Max Decay (`layout`) after it was read: nothing sent, worked out again after them.
+    case superseded
     case failed(String)
   }
+
+  /// The commands that move Max Decay between Traces 2 and 3 (the tinySA's markers turned on, moved or off), and the
+  /// rule's switch that acts on whichever has it: queued under one lock, so the switch never sends what it worked out
+  /// from a layout changed since (the session runs commands in the order they're queued).
+  public let layout = LayoutGate()
 
   /// Max Decay's trace (`AnalyzerTraces.decayTrace`: Trace 2, or Trace 3 while the analyzer's own markers hold their
   /// peaks on Trace 2, `kept`) hidden or shown as the recommended set-up has it for the peaks kept now
@@ -538,6 +545,7 @@ public final class SetupKeeper: @unchecked Sendable {
   public func decay(hidden: Bool, keeping kept: Int?, for why: String) -> DecaySwitch {
     working.lock()
     defer { working.unlock() }
+    let seen = layout.changes
     let n = AnalyzerTraces.decayTrace(keeping: kept)
     let what = "Trace \(n) \(hidden ? "hidden" : "shown")"
     if putOff(what, for: why) { return .failed(Self.screenWaits) }
@@ -550,7 +558,11 @@ public final class SetupKeeper: @unchecked Sendable {
     }
     guard trace.on == hidden else { return .already }
     let commands = AnalyzerTraces.setUp(from: traces, only: [n], hidingDecay: hidden, keeping: kept)
-    switch send(commands) {
+    guard let result = send(commands, unchangedSince: seen) else {
+      Self.log.notice("\(what, privacy: .public) (\(why, privacy: .public)): the markers moved Max Decay meanwhile")
+      return .superseded
+    }
+    switch result {
     case .failure(let error):
       mayHaveChanged()
       return .failed(error.description)
@@ -644,6 +656,35 @@ public final class SetupKeeper: @unchecked Sendable {
     return Outcome(left: left, failure: error.description)
   }
 
+  /// Commands queued only if no layout change (`layout`) was queued since `seen`, in the same step, and waited for;
+  /// nil when one was, nothing queued.
+  private func send(_ commands: [String], unchangedSince seen: Int) -> Result<[String], AnalyzerError>? {
+    let result = LockedValue<Result<[String], AnalyzerError>?>(nil)
+    let finished = DispatchSemaphore(value: 0)
+    let session = session
+    #if DEBUG
+      let standIn = standIn
+    #endif
+    let queued = layout.unchanged(since: seen) {
+      #if DEBUG
+        if let standIn {
+          result.value = standIn(commands)
+          finished.signal()
+          return
+        }
+      #endif
+      session.send(commands) { outcome in
+        result.value = outcome
+        finished.signal()
+      }
+    }
+    guard queued else { return nil }
+    guard finished.wait(timeout: .now() + 60) == .success, let outcome = result.value else {
+      return .failure(.failed("The tinySA didn't answer in time."))
+    }
+    return outcome
+  }
+
   /// Commands sent with the live screen paused for a moment, waited for; taken back if they haven't started within
   /// 30 s (they never go later, unasked).
   private func send(_ commands: [String]) -> Result<[String], AnalyzerError> {
@@ -674,5 +715,34 @@ public final class SetupKeeper: @unchecked Sendable {
     }
     if case .success(let screen)? = session.screenNow(timeout: 10) { return screen }
     return session.recorder.latestSnapshot()?.snapshot
+  }
+}
+
+/// A count of the commands queued that move Max Decay between the tinySA's Traces 2 and 3 (`SetupKeeper.layout`), and
+/// the lock they're queued under.
+public final class LayoutGate: @unchecked Sendable {
+  private let lock = NSLock()
+  private var count = 0
+
+  public init() {}
+
+  /// How many have been queued.
+  public var changes: Int { lock.locked { count } }
+
+  /// `queue`, which queues commands that move Max Decay, run under the lock, the count raised.
+  public func changing(_ queue: () -> Void) {
+    lock.locked {
+      count += 1
+      queue()
+    }
+  }
+
+  /// `queue` run under the lock if none was queued since `seen`; false, with nothing run, if one was.
+  public func unchanged(since seen: Int, _ queue: () -> Void) -> Bool {
+    lock.locked {
+      guard count == seen else { return false }
+      queue()
+      return true
+    }
   }
 }

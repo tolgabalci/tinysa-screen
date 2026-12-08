@@ -516,6 +516,28 @@ final class AnalyzerSetupTests: XCTestCase {
     XCTAssertEqual(keeper.decay(hidden: true, keeping: nil, for: "a test"), .leftAlone(.init(on: true, mode: .maxHold)))
   }
 
+  /// The rule's switch reads, then sends from what it read: when the markers' commands move Max Decay in between (the
+  /// person chose Labels a moment after a longer Peak hold time), it sends nothing, so it never puts Trace 3 back on
+  /// after they turned it off.
+  func testTheRulesSwitchSendsNothingAfterTheMarkersMovedMaxDecay() {
+    let (keeper, sent) = standInKeeper(
+      answering: replies(
+        trace: "1: dBm 10.0 10.0\n2: dBm 10.0 10.0", modes: ["OFF", "MAXH", "MAXD", "OFF"]))
+    let answer = keeper.standIn!
+    keeper.standIn = { commands in
+      let reply = answer(commands)
+      // The markers turned off while the switch read: queued through the gate, as the window queues them.
+      if commands == AnalyzerSetup.read { keeper.layout.changing {} }
+      return reply
+    }
+    XCTAssertEqual(keeper.decay(hidden: false, keeping: AnalyzerMarkers.holdTrace, for: "a test"), .superseded)
+    XCTAssertEqual(sent.value, [AnalyzerSetup.read], "nothing sent after the read")
+    // Worked out again after them: from what's known now.
+    keeper.standIn = answer
+    XCTAssertEqual(keeper.decay(hidden: false, keeping: AnalyzerMarkers.holdTrace, for: "a test"), .switched)
+    XCTAssertEqual(sent.value.last, ["trace 3 view on", "trace 3 freeze off"])
+  }
+
   /// A keeper that answers in place of the analyzer, its latest picture not a tinySA's screen (no panel to read, no
   /// wait for one), and what it was sent.
   private func standInKeeper(answering read: [String]) -> (SetupKeeper, LockedValue<[[String]]>) {

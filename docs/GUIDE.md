@@ -157,10 +157,12 @@ chooses how they show, and ⌥⌘P turns it on and off:
   analyzer's eight. They hold their peaks on the analyzer's Trace 2, set to Max Hold (TRACE › CALC › MAX HOLD on the
   tinySA), so the markers and their readouts are green, which reads better than Trace 3's magenta. tinySA Screen starts
   it over every Peak hold time, so the peaks go all at once rather than each a period after it came; Until Cleared keeps
-  them until Clear Peaks. Max Decay's decay time can be set only on the tinySA, so this trace uses Max Hold. The readouts take a row at the top of the tinySA's graph for every two markers, with
-  nothing behind them, and the tinySA can't hide them. So that a strong peak's marker doesn't run into them, tinySA
-  Screen raises the reference level by whole divisions, as far as the highest marker needs, and puts AUTO back on once
-  the markers have stayed more than a division under the readouts for Ref level hold's time. With eight markers and the
+  them until Clear Peaks. Max Decay's decay time can be set only on the tinySA, so this trace uses Max Hold. The
+  readouts take a row at the top of the tinySA's graph for every two markers, with nothing behind them, and the tinySA
+  can't hide them. So that a strong peak's marker doesn't run into them, tinySA Screen raises the reference level by
+  whole divisions, as far as the highest marker needs, and puts AUTO back on once the markers have stayed more than a
+  division under the readouts for Ref level hold's time. It doesn't raise it while a program holds the tinySA or works
+  with it, as that would change the scale under the program, but once it's done. With eight markers and the
   small waterfall the readouts take the graph's top 74 pixels, about 31 dB at 10 dB a division, so a reader's marker
   at −10 dBm under AUTO's +10 dBm takes the level to +30 dBm. Fewer markers leave more room (Settings › Peak hold ›
   Number of peaks). With Ref level hold off, the reference level is left to the tinySA. Max Decay
@@ -421,7 +423,8 @@ USB, not with a feeding program's pictures. While it holds, the reference level 
 and REF LEVEL is on MANUAL. tinySA Screen puts AUTO back on before it quits or lends the tinySA to another program, and
 leaves the reference level alone when you change it on the tinySA or a program sets it. With Peaks › tinySA Markers,
 it also keeps the markers under their readouts at the top of the tinySA's graph, raising the level as far as the
-highest marker needs ([Peak hold](#peak-hold)). **Off** leaves AUTO to the tinySA.
+highest marker needs, but not while a program holds the tinySA or works with it
+([Peak hold](#peak-hold)). **Off** leaves AUTO to the tinySA.
 
 The first time the tinySA is found each launch, tinySA Screen compares it with the checked items and, if any differ,
 lists them and asks whether to set them up. **Don't ask again** stops the question (Settings › Recommended Setup ›

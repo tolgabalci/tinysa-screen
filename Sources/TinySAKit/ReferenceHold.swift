@@ -197,10 +197,12 @@ public final class ReferenceHold: @unchecked Sendable {
     /// `recording`: a recording running (AUTO isn't put back on until it ends); `mayAct`: commands can go to the
     /// analyzer now (a tinySA on USB, its picture coming), else a hold waits; `taken`: a program's session set the
     /// reference level itself, and has it until it ends; `readouts`: the tinySA's markers, chosen in the Peaks menu and
-    /// listed under this span (nil otherwise), whose points are kept under their readouts.
+    /// listed under this span (nil otherwise), whose points are kept under their readouts; `markersMayRaise` false: not
+    /// raised for them now (a program holds the analyzer or works with it: a raise cuts a sweep and changes its scale,
+    /// which AUTO alone wouldn't have), the next picture after doing it.
     public mutating func step(
       _ look: Look, at time: Date, holdFor seconds: TimeInterval?, recording: Bool, mayAct: Bool, taken: Bool = false,
-      readouts: Readouts? = nil
+      readouts: Readouts? = nil, markersMayRaise: Bool = true
     ) -> Outcome {
       let span = look.start...look.stop
       let markers = Self.markers(readouts, under: look)
@@ -248,7 +250,7 @@ public final class ReferenceHold: @unchecked Sendable {
             "A signal at \(ReferenceHold.text(highest)) dBm near the top: raised to \(ReferenceHold.text(raised)) dBm and held"
           )
         }
-        if let markers, let cleared = markers.cleared(look), cleared > raise?.level ?? look.top {
+        if markersMayRaise, let markers, let cleared = markers.cleared(look), cleared > raise?.level ?? look.top {
           raise = (cleared, markers.raised(to: cleared))
         }
         if let raise {
@@ -280,7 +282,9 @@ public final class ReferenceHold: @unchecked Sendable {
       guard look.auto, let seconds, seconds > 0, mayAct, !taken else { return Outcome() }
       let level: Double
       let note: String
-      if let markers, let cleared = markers.cleared(look), markersWaitUntil.map({ time >= $0 }) ?? true {
+      if markersMayRaise, let markers, let cleared = markers.cleared(look),
+        markersWaitUntil.map({ time >= $0 }) ?? true
+      {
         level = cleared
         note = markers.raised(to: cleared)
       } else if sameSpan, let before, look.top >= before + Self.tolerance {
@@ -360,6 +364,9 @@ public final class ReferenceHold: @unchecked Sendable {
   public var mayAct: @Sendable () -> Bool = { false }
   /// Whether a program's session set the reference level itself: it has it until the session ends.
   public var taken: @Sendable () -> Bool = { false }
+  /// Whether a program holds the analyzer or its session works with it now: the level isn't raised for the tinySA's
+  /// markers meanwhile, as AUTO wouldn't have raised it.
+  public var programsAtWork: @Sendable () -> Bool = { false }
   /// Sends commands to the analyzer; `done(true)` once it took them.
   public var send: (@Sendable (_ commands: [String], _ done: @escaping @Sendable (Bool) -> Void) -> Void)?
   /// The level held now (nil: none), each time it changes.
@@ -429,13 +436,15 @@ public final class ReferenceHold: @unchecked Sendable {
     let holding = lock.locked { rules.held != nil }
     guard let look = Self.look(on: screen, graph: graph, scale: scale, manual: manual, highest: holding) else { return }
     let (seconds, recording, mayAct, taken) = (holdSeconds(), self.recording(), self.mayAct(), self.taken())
+    let markersMayRaise = !programsAtWork()
     let readouts = markers(
       for: look, at: time, chosen: markersChosen(), mayList: mayAct && !taken && (seconds ?? 0) > 0,
       print: Self.graphPrint(screen, graph))
     let (outcome, held, changed) = lock.locked { () -> (Outcome, Double?, Bool) in
       let before = rules.held
       let outcome = rules.step(
-        look, at: time, holdFor: seconds, recording: recording, mayAct: mayAct, taken: taken, readouts: readouts)
+        look, at: time, holdFor: seconds, recording: recording, mayAct: mayAct, taken: taken, readouts: readouts,
+        markersMayRaise: markersMayRaise)
       return (outcome, rules.held, rules.held != before)
     }
     sayRoom(readouts, look)

@@ -347,8 +347,8 @@ struct SettingsView: View {
   /// Peak hold time's tooltip, in Settings and on View › Hold Peaks For.
   static let peakHoldTimeTip =
     "Keeps each level this long after the trace last reached it, or until you clear the peaks. Under 1 minute, the "
-    + "tinySA's Trace 2 (Max Decay) is hidden while peaks are kept, as its own hold and fade would be out of step with "
-    + "them."
+    + "tinySA's Max Decay trace is hidden while peaks are kept, as its own hold and fade would be out of step with "
+    + "them. That's Trace 2, or Trace 3 while tinySA Markers hold their peaks on Trace 2."
 
   /// Peak hold time's choices: "Until Cleared", "10 seconds", "1 minute", "2 hours"…
   static func holding(_ seconds: Int) -> String {

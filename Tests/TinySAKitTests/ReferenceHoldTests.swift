@@ -323,6 +323,30 @@ final class ReferenceHoldTests: XCTestCase {
     XCTAssertNotNil(raised.note)
   }
 
+  /// A program holding the tinySA or working with it (recording a GIF, say): no raise for the markers' readouts, which
+  /// would cut its sweep and change its scale where AUTO alone wouldn't. Once it's done, the next picture raises.
+  func testNoRaiseForTheMarkersWhileAProgramWorks() {
+    var rules = ReferenceHold.Rules()
+    let eight = markers(8, at: -10)
+    XCTAssertNil(
+      rules.step(
+        graph(10, auto: true), at: t0, holdFor: minutes5, recording: true, mayAct: true, readouts: eight,
+        markersMayRaise: false
+      ).action)
+    XCTAssertNil(rules.held)
+    XCTAssertEqual(
+      rules.step(
+        graph(10, auto: true), at: at(2), holdFor: minutes5, recording: false, mayAct: true, readouts: eight
+      ).action, .hold(30))
+    // Holding already for a signal: a division up for it as AUTO would, not as far as the markers need.
+    rules = holding()
+    XCTAssertEqual(
+      rules.step(
+        graph(20, auto: false, highest: 16), at: at(10), holdFor: minutes5, recording: false, mayAct: true,
+        readouts: markers(4, at: 16), markersMayRaise: false
+      ).action, .hold(30))
+  }
+
   func testHoldingRaisesAsFarAsTheMarkersNeed() {
     // Held at +20 for AUTO's rise: eight markers' readouts with one at −10 dBm need +30.
     var rules = holding()

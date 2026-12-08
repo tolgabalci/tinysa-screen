@@ -382,20 +382,63 @@ public enum AnalyzerMarkers {
   /// are left as they are (the person's own, turned on at the tinySA).
   public static func off(holding held: Int?) -> [String] {
     guard let held else { return off }
-    let back = (1...count).map { "marker \($0) trace 1" }
-    guard held == holdTrace else { return off + back + ["calc \(held) off", "trace \(held) view off"] }
-    return off + back + [
-      "calc \(held) maxd", "calc \(decayTrace) off", "trace \(decayTrace) freeze off", "trace \(decayTrace) view off",
-    ]
+    return off + backOnLive + giveBack(held)
   }
 
-  /// Whether trace `n` can be taken for the markers' hold or Max Decay: off, or in Max Decay as the set-up recommends
-  /// it, from the replies to `trace` and `calc n`. One on in another mode is the person's own.
-  public static func free(_ n: Int, trace: String, calc: String) -> Bool {
+  /// Every marker put on the live trace (`marker N trace 1`), as it's off or followed live from now.
+  public static let backOnLive = (1...count).map { "marker \($0) trace 1" }
+
+  /// The traces the markers held their peaks on (`held`) put back as they were before them, but those in `inUse` (the
+  /// person's own now, changed while the markers were on): held on `holdTrace`, it goes back to Max Decay (shown or
+  /// hidden after, as the set-up has it) and `decayTrace` off; on `formerHoldTrace`, that trace off.
+  public static func giveBack(_ held: Int, keeping inUse: [Int] = []) -> [String] {
+    var commands: [String] = []
+    if held == holdTrace {
+      if !inUse.contains(held) { commands.append("calc \(held) maxd") }
+      if !inUse.contains(decayTrace) {
+        commands += ["calc \(decayTrace) off", "trace \(decayTrace) freeze off", "trace \(decayTrace) view off"]
+      }
+    } else if !inUse.contains(held) {
+      commands += ["calc \(held) off", "trace \(held) view off"]
+    }
+    return commands
+  }
+
+  /// Whether trace `n` can be taken for the markers' hold or Max Decay: off, in Max Decay as the set-up recommends it,
+  /// or the markers' own Max Hold on the trace they hold their peaks on now (`held`), from the replies to `trace` and
+  /// `calc n`. One on in another mode is the person's own.
+  public static func free(_ n: Int, trace: String, calc: String, held: Int? = nil) -> Bool {
     guard traceOn(n, in: trace) else { return true }
     let lines = calc.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-    return lines.last.flatMap(AnalyzerTraces.Mode.init(answer:)) == .maxDecay
+    let mode = lines.last.flatMap(AnalyzerTraces.Mode.init(answer:))
+    return mode == .maxDecay || (n == held && mode == .maxHold)
   }
+
+  /// The traces in use for the markers' hold and Max Decay (Traces 2 and 3), from the replies to `trace`, `calc 2` and
+  /// `calc 3` (`holdRead`), the markers holding their peaks on `held` now; none when the replies aren't all there (not
+  /// read: taken for free, as the commands after would fail anyway).
+  public static func inUse(_ replies: [String], held: Int?) -> [Int] {
+    guard replies.count == holdRead.count else { return [] }
+    return [holdTrace, decayTrace].filter { n in
+      !free(n, trace: replies[0], calc: replies[holdRead.firstIndex(of: "calc \(n)")!], held: held)
+    }
+  }
+
+  /// The markers turned on, `count` of them: held on `holdTrace` (Max Decay on `decayTrace`, hidden while
+  /// `hidingDecay`) when `holding` (Traces 2 and 3 free, `inUse`), else following the live trace, and what they held
+  /// before (`before`: Trace 2, or Trace 3 from before 1.7.0) put back, but the traces `inUse`. Moving a hold from
+  /// Trace 3 is the same with `before` Trace 3. The trace they hold their peaks on now, and the commands.
+  public static func turnOn(_ count: Int, holding: Bool, inUse: [Int] = [], before: Int?, hidingDecay: Bool)
+    -> (held: Int?, commands: [String])
+  {
+    let held = holding ? holdTrace : nil
+    var commands = on(count, holdingOn: held, hidingDecay: hidingDecay)
+    if held == nil, let before { commands += backOnLive + giveBack(before, keeping: inUse) }
+    return (held, commands)
+  }
+
+  /// What tells whether Traces 2 and 3 can be taken (`inUse`).
+  public static let holdRead = ["trace", "calc \(holdTrace)", "calc \(decayTrace)"]
 
   /// Whether the analyzer's `trace` reply lists trace `n` as on: a line "3: dBm 10.0 10.0" for each one that is.
   public static func traceOn(_ n: Int, in reply: String) -> Bool {

@@ -252,10 +252,13 @@ enum Preferences {
 
   static var markersHeldOn: Int? {
     get { markersHeldOn() }
-    set {
-      defaults.set(newValue != nil, forKey: Key.markersHoldTrace)
-      if let newValue { defaults.set(newValue, forKey: Key.markersHeldOn) }
-    }
+    set { setMarkersHeldOn(newValue) }
+  }
+
+  /// The same written to `defaults`: put back to what it was when the markers' commands fail, Trace 3 too.
+  static func setMarkersHeldOn(_ held: Int?, in defaults: UserDefaults = Preferences.defaults) {
+    defaults.set(held != nil, forKey: Key.markersHoldTrace)
+    if let held { defaults.set(held, forKey: Key.markersHeldOn) }
   }
 
   /// What Reset sets (Settings › Recommended Setup), and what programs' work and the check at launch set up: Trace 1

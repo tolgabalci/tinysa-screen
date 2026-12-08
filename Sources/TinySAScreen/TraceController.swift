@@ -48,7 +48,8 @@ final class TraceController: NSObject, NSMenuDelegate {
   }
   /// Why the traces can't be changed now though the analyzer is there: a program holds it.
   var locked: () -> String? = { nil }
-  /// The trace the analyzer's own markers hold their peaks on, left as it is while they do (trace 3), or nil.
+  /// The trace the analyzer's own markers hold their peaks on, left as it is while they do (Trace 2; Trace 3 before
+  /// 1.7.0), or nil.
   var keptTrace: () -> Int? = { nil }
   /// Reset tinySA Setup, chosen from a menu.
   var onReset: (() -> Void)?
@@ -417,8 +418,14 @@ final class TraceController: NSObject, NSMenuDelegate {
     menu.item(withTag: Tag.noteGap)?.isHidden = note == nil
     // Trace 1 is set only by Make Trace 1 Live; the others while the analyzer can be reached.
     let settable = reason == nil && !kept && n != 1
+    // Max Decay is recommended on Trace 2, or on Trace 3 while the tinySA's markers hold their peaks on Trace 2.
+    let decay = AnalyzerTraces.decayTrace(keeping: keptTrace())
     for item in menu.items {
       guard let choice = item.representedObject as? Choice else { continue }
+      if choice.mode == .maxDecay {
+        let title = AnalyzerTraces.Mode.maxDecay.name + (n == decay ? " (Recommended)" : "")
+        if item.title != title { item.title = title }
+      }
       item.isEnabled = settable
       let chosen = choice.mode == nil ? trace?.on == false : (trace?.on == true && trace?.mode == choice.mode)
       item.state = chosen ? .on : .off

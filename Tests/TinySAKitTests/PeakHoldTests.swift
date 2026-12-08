@@ -325,6 +325,45 @@ final class PeakHoldTests: XCTestCase {
     XCTAssertTrue(AnalyzerMarkers.traceOn(3, in: reply + "\n3: dBm 10.0 10.0"))
   }
 
+  /// The markers take Traces 2 and 3 only when each is off, in Max Decay, or the markers' own Max Hold: moving a hold
+  /// from Trace 3 and choosing them again included. Otherwise they follow the live trace, and what they held is put
+  /// back but a trace the person's own (a 1.6.x Trace 2 in Average 16 stays so, and isn't put in Max Decay later).
+  func testTheMarkersTakeTracesTwoAndThreeOnlyWhenFree() throws {
+    let usage = "usage: calc [{trace#}] off|minh|maxh|maxd|aver4|aver16|aver|quasi|log|lin\r\n"
+    let all = "1: dBm 10.0 10.0\n2: dBm 10.0 10.0\n3: dBm 10.0 10.0"
+    func read(_ two: String, _ three: String, trace: String = all) -> [String] { [trace, usage + two, usage + three] }
+    // From before 1.7.0: held on Trace 3 in Max Hold, Max Decay on Trace 2. Moved.
+    let former = AnalyzerMarkers.formerHoldTrace
+    XCTAssertEqual(AnalyzerMarkers.inUse(read("MAXD", "MAXH"), held: former), [])
+    let moved = AnalyzerMarkers.turnOn(5, holding: true, before: former, hidingDecay: true)
+    XCTAssertEqual(moved.held, 2)
+    XCTAssertTrue(moved.commands.contains("calc 3 maxd") && moved.commands.contains("calc 2 maxh"))
+    // Trace 2 in Average 16, the person's: not moved. The markers on the live trace, Trace 3 put back off, Trace 2
+    // left as it is.
+    let inUse = AnalyzerMarkers.inUse(read("A16", "MAXH"), held: former)
+    XCTAssertEqual(inUse, [2])
+    let live = AnalyzerMarkers.turnOn(5, holding: inUse.isEmpty, inUse: inUse, before: former, hidingDecay: true)
+    XCTAssertNil(live.held)
+    XCTAssertFalse(live.commands.contains { $0.hasPrefix("calc 2") || $0.hasPrefix("trace 2") }, "\(live.commands)")
+    XCTAssertEqual(Array(live.commands.suffix(2)), ["calc 3 off", "trace 3 view off"])
+    XCTAssertEqual(live.commands.filter { $0.hasSuffix(" trace 1") }.count, 5 + AnalyzerMarkers.count)
+    // Chosen again with the hold on Trace 2: its own Max Hold is free, Trace 3's Max Decay too.
+    XCTAssertEqual(AnalyzerMarkers.inUse(read("MAXH", "MAXD"), held: 2), [])
+    // Trace 3 changed by the person while they were on: no longer taken, and left as it is.
+    let changed = AnalyzerMarkers.inUse(read("MAXH", "AVER4"), held: 2)
+    XCTAssertEqual(changed, [3])
+    let back = AnalyzerMarkers.turnOn(5, holding: false, inUse: changed, before: 2, hidingDecay: false)
+    XCTAssertTrue(back.commands.contains("calc 2 maxd"), "Trace 2 back in Max Decay")
+    XCTAssertFalse(back.commands.contains { $0.contains("calc 3") || $0.hasPrefix("trace 3") })
+    // Not held before: nothing put back. Max Hold on Trace 2 that isn't theirs is the person's.
+    let twoOn = "1: dBm 10.0 10.0\n2: dBm 10.0 10.0"
+    XCTAssertEqual(AnalyzerMarkers.inUse(read("MAXH", "OFF", trace: twoOn), held: nil), [2])
+    XCTAssertEqual(
+      AnalyzerMarkers.turnOn(3, holding: false, inUse: [2], before: nil, hidingDecay: false).commands,
+      AnalyzerMarkers.on(3))
+    XCTAssertEqual(AnalyzerMarkers.inUse(["only one reply"], held: nil), [], "not read: taken for free")
+  }
+
   /// A tinySA's smaller screen (320 × 240) has the smaller symbol, without a border.
   func testTinySAMarkerSymbolIsNotTheTrace() throws {
     let black = Snapshot.pixel(r: 0, g: 0, b: 0)
