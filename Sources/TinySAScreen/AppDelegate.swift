@@ -1267,7 +1267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     updatePeakHold()
     followMarkersSettings()
     // The Max Decay button's choice ends once what the rule goes by changes: the Peaks choice, or Peak hold time
-    // crossing 1 minute. The rule applies again.
+    // crossing 1 minute while peaks are kept. The rule applies again.
     if let choice = Preferences.decayChoice(), choice.basis != decayBasis {
       Self.log.notice(
         "Max Decay \(choice.hidden ? "hidden" : "shown", privacy: .public) with its button: the choice ends, as the Peaks choice or Peak hold time changed")
@@ -2621,8 +2621,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The title bar's Max Decay button, its menu form and View › Max Decay: Max Decay's trace (Trace 2, or Trace 3 while
   /// the tinySA's markers hold their peaks on Trace 2) hidden while it shows, else shown, with `trace N view off|on`
   /// alone, which restarts nothing. The choice is kept (`DecayRule.Choice`), so the rule, Reset and the check at launch
-  /// leave it as it is until Peak hold time crosses 1 minute or the Peaks choice changes. Said over the picture when it
-  /// can't be done.
+  /// leave it as it is until the Peaks choice changes or, while peaks are kept, Peak hold time crosses 1 minute. Said
+  /// over the picture when it can't be done.
   @objc func toggleMaxDecay(_ sender: Any?) {
     switch traces.decay.click {
     case .busy: break

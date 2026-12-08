@@ -6,8 +6,8 @@ import XCTest
 
 /// The toolbar's Max Decay button: on as the tinySA shows Max Decay's trace, dimmed where the window can't set the
 /// traces, a click that hides or shows the trace and nothing else; and the person's choice with it, which wins over the
-/// rule (Max Decay hidden while peaks are kept for under a minute) until Peak hold time crosses 1 minute or the Peaks
-/// choice changes. Settings come from a defaults suite of the test's own, never the app's.
+/// rule (Max Decay hidden while peaks are kept for under a minute) until the Peaks choice changes or, while peaks are
+/// kept, Peak hold time crosses 1 minute. Settings come from a defaults suite of the test's own, never the app's.
 @MainActor
 final class MaxDecayButtonTests: XCTestCase {
   private typealias Trace = AnalyzerTraces.Trace
@@ -91,7 +91,9 @@ final class MaxDecayButtonTests: XCTestCase {
     XCTAssertTrue(two.hasPrefix("Shows or hides the tinySA's Max Decay trace, Trace 2 in green. "), two)
     XCTAssertTrue(two.contains("While peaks are held for under a minute, tinySA Screen hides it"), two)
     XCTAssertTrue(
-      two.contains("A choice made here stays until Peak hold time crosses 1 minute or the Peaks choice changes."), two)
+      two.contains(
+        "A choice made here stays until the Peaks choice changes or, while peaks are kept, Peak hold time crosses 1 "
+          + "minute."), two)
     let three = DecayButton(trace: AnalyzerTraces.decayTrace(keeping: AnalyzerMarkers.holdTrace), state: nil).tip
     XCTAssertTrue(three.contains("Trace 3 in magenta"), three)
     XCTAssertTrue(three.contains("TRACE › TRACE 3"), three)
@@ -118,6 +120,19 @@ final class MaxDecayButtonTests: XCTestCase {
     XCTAssertFalse(
       DecayRule.hidden(rule: false, choice: shown, basis: DecayRule.Basis(peaks: "labels", holdSeconds: 120)),
       "crossed 1 minute: the rule again")
+    // Peaks › None: nothing kept, so the hold time isn't counted and a crossing changes nothing.
+    let none30 = DecayRule.Basis(peaks: DecayRule.Basis.none, holdSeconds: 30)
+    XCTAssertFalse(none30.underAMinute)
+    XCTAssertEqual(none30, DecayRule.Basis(peaks: DecayRule.Basis.none, holdSeconds: 120))
+    XCTAssertEqual(none30, DecayRule.Basis(peaks: DecayRule.Basis.none, holdSeconds: 0))
+    let hiddenUnderNone = DecayRule.Choice(hidden: true, basis: none30)
+    XCTAssertTrue(
+      DecayRule.hidden(
+        rule: false, choice: hiddenUnderNone, basis: DecayRule.Basis(peaks: DecayRule.Basis.none, holdSeconds: 120)),
+      "hidden under None: stays hidden through a crossing")
+    XCTAssertFalse(
+      DecayRule.hidden(rule: false, choice: hiddenUnderNone, basis: DecayRule.Basis(peaks: "labels", holdSeconds: 120)),
+      "Labels chosen: the rule again")
   }
 
   /// As kept in the settings: the choice stands through a hold time on the same side of a minute, and ends as Peak hold
@@ -148,6 +163,17 @@ final class MaxDecayButtonTests: XCTestCase {
     XCTAssertFalse(Preferences.decayHidden(in: defaults, peaksOff: .labels))
     XCTAssertEqual(Preferences.decayBasis(in: defaults).peaks, "none", "Peaks › None")
     XCTAssertFalse(Preferences.decayHidden(in: defaults), "None: the rule, nothing kept")
+    // Hidden with the button under None: the hold time crossing 1 minute either way keeps it hidden.
+    Preferences.setDecayChoice(
+      DecayRule.Choice(hidden: true, basis: Preferences.decayBasis(in: defaults)), in: defaults)
+    XCTAssertTrue(Preferences.decayHidden(in: defaults))
+    defaults.set(300, forKey: Preferences.Key.peakWindow)
+    XCTAssertTrue(Preferences.decayHidden(in: defaults), "None, 5 minutes: still hidden as chosen")
+    defaults.set(0, forKey: Preferences.Key.peakWindow)
+    XCTAssertTrue(Preferences.decayHidden(in: defaults), "None, until cleared: still hidden")
+    defaults.set(10, forKey: Preferences.Key.peakWindow)
+    XCTAssertTrue(Preferences.decayHidden(in: defaults), "None, 10 s: still hidden")
+    defaults.set(30, forKey: Preferences.Key.peakWindow)
     defaults.set(true, forKey: Preferences.Key.analyzerMarkers)
     XCTAssertEqual(Preferences.decayBasis(in: defaults).peaks, "markers")
     XCTAssertTrue(Preferences.decayHidden(in: defaults), "tinySA Markers: the rule hides Trace 3")

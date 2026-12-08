@@ -402,9 +402,10 @@ while Peaks has tinySA Markers. It's pressed in while the trace shows, and follo
 off at the tinySA (TRACE › ENABLE) or by a program shows in it. It only shows or hides the trace (`trace 2 view on` or
 `off`), which starts nothing over: a trace in another mode, say Average of 16, is left as it is, and the window says to
 choose Max Decay from that trace's menu, as setting it starts every trace's hold over on the tinySA. Your choice wins
-over the rule above until Peak hold time crosses 1 minute or you choose other Peaks, and Reset, the check at launch and
-programs' set-ups keep it meanwhile, across launches too. Then the rule applies again. Like Waterfall it works over USB
-with a tinySA Ultra, and not while a program holds the analyzer or feeds the pictures. View › Max Decay does the same.
+over the rule above until you choose other Peaks or, while peaks are kept, Peak hold time crosses 1 minute, and Reset,
+the check at launch and programs' set-ups keep it meanwhile, across launches too. Then the rule applies again. Like
+Waterfall it works over USB with a tinySA Ultra, and not while a program holds the analyzer or feeds the pictures.
+View › Max Decay does the same.
 
 A double-click on the title bar (or Window › Zoom) fills the screen with the window, the picture as large as it fits
 (black either side on a wide screen), the list beside it while it's shown; another puts the window back as it was.

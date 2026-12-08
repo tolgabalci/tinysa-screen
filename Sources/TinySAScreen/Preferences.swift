@@ -331,7 +331,7 @@ enum Preferences {
     } else if defaults.bool(forKey: Key.peakHold) {
       peaks = (PeakDisplay(rawValue: defaults.string(forKey: Key.peakDisplay) ?? "") ?? .labels).rawValue
     } else {
-      peaks = peaksOff?.rawValue ?? "none"
+      peaks = peaksOff?.rawValue ?? DecayRule.Basis.none
     }
     return DecayRule.Basis(peaks: peaks, holdSeconds: max(defaults.integer(forKey: Key.peakWindow), 0))
   }

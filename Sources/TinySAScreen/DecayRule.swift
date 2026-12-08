@@ -54,8 +54,13 @@ struct DecayRule: Equatable {
 
 extension DecayRule {
   /// What the rule goes by: the Peaks menu's choice ("none", "markers", or how Peak hold shows its peaks: "labels",
-  /// "box", "list") and whether Peak hold time is under a minute (`AnalyzerTraces.shortHold`: Until Cleared isn't).
+  /// "box", "list") and whether Peak hold time is under a minute (`AnalyzerTraces.shortHold`: Until Cleared isn't),
+  /// counted only while peaks are kept: with Peaks › None the rule shows Max Decay whatever the time, so a crossing
+  /// there changes nothing.
   struct Basis: Equatable {
+    /// The Peaks menu's None: no peaks kept.
+    static let none = "none"
+
     var peaks: String
     var underAMinute: Bool
 
@@ -65,13 +70,14 @@ extension DecayRule {
     }
 
     init(peaks: String, holdSeconds: Int) {
-      self.init(peaks: peaks, underAMinute: holdSeconds > 0 && holdSeconds < AnalyzerTraces.shortHold)
+      let kept = peaks != Self.none
+      self.init(peaks: peaks, underAMinute: kept && holdSeconds > 0 && holdSeconds < AnalyzerTraces.shortHold)
     }
   }
 
   /// Max Decay shown or hidden with the toolbar's Max Decay button: the person's own choice, which wins over the rule
-  /// while what the rule goes by stays as it was then (`basis`). Peak hold time crossing 1 minute, or another Peaks
-  /// choice, ends it, and the rule applies again.
+  /// while what the rule goes by stays as it was then (`basis`). Another Peaks choice, or Peak hold time crossing 1
+  /// minute while peaks are kept, ends it, and the rule applies again.
   struct Choice: Equatable {
     var hidden: Bool
     var basis: Basis
@@ -146,7 +152,8 @@ struct DecayButton: Equatable {
     var tip =
       "Shows or hides the tinySA's Max Decay trace, \(name). It holds each peak for a moment, then lets it fade. "
       + "While peaks are held for under a minute, tinySA Screen hides it, as its fade would be out of step with them. "
-      + "A choice made here stays until Peak hold time crosses 1 minute or the Peaks choice changes. On the tinySA, "
+      + "A choice made here stays until the Peaks choice changes or, while peaks are kept, Peak hold time crosses 1 "
+      + "minute. On the tinySA, "
       + "TRACE › TRACE \(trace) selects it and ENABLE shows or hides it."
     if let note = otherMode { tip += "\n\n" + note }
     if let unavailable { tip += "\n\n" + unavailable }

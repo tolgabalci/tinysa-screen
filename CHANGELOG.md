@@ -71,8 +71,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   or Trace 3 with Peaks › tinySA Markers. It's pressed in while the trace shows, and a change made at the tinySA or by
   a program shows in it. It sends `trace N view on` or `off` alone, which starts nothing over, and leaves a trace in
   another mode as it is. Your choice wins over hiding it for a Peak hold time under a minute, through Reset, the check
-  at launch and programs' set-ups, until Peak hold time crosses 1 minute or you choose other Peaks. View › Max Decay
-  does the same ([The tinySA's setup](docs/GUIDE.md#the-tinysas-setup)).
+  at launch and programs' set-ups, until you choose other Peaks or, while peaks are kept, Peak hold time crosses 1
+  minute. View › Max Decay does the same ([The tinySA's setup](docs/GUIDE.md#the-tinysas-setup)).
 - **Clear Peaks** is also the last item in the Peaks menu, enabled whenever the title bar's button is.
 - Peaks › tinySA Markers holds their peaks on Trace 2 in Max Hold, so the markers and their readouts are green, which
   reads better than Trace 3's magenta. Max Decay moves to Trace 3 meanwhile, hidden by the same rule, and goes back to
