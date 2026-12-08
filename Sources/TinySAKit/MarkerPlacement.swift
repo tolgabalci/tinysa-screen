@@ -135,6 +135,16 @@ public struct MarkerPlacement: Equatable, Sendable {
     return was
   }
 
+  /// The markers pinned that `list` (the tinySA's own, which shows only the markers on) shows off: no longer the
+  /// person's (the tinySA turned off and on, the marker turned off at it), given back, every marker set at the next
+  /// placement. The markers given back.
+  public mutating func unpinOff(in list: [Int: Spot]) -> [Int] {
+    let off = pinned.keys.filter { list[$0] == nil }.sorted()
+    for n in off { pinned.removeValue(forKey: n) }
+    if !off.isEmpty { placed = nil }
+    return off
+  }
+
   /// The points of the markers pinned, where they were listed.
   public var pinnedPoints: [Int] { pinned.values.compactMap { $0 } }
 

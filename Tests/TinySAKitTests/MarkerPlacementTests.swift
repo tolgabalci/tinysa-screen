@@ -253,6 +253,22 @@ final class MarkerPlacementTests: XCTestCase {
     XCTAssertNil(next.assign([(7, spot(100)), (9, spot(300))])[1], "marker 2 isn't given a target")
   }
 
+  /// A pinned marker the tinySA's list shows off (the tinySA turned off and on, the marker turned off at it) is given
+  /// back: placed again with the rest, not counted against Number of peaks for nothing.
+  func testAPinnedMarkerShownOffIsGivenBack() throws {
+    var placement = MarkerPlacement()
+    _ = placement.commands(slots: [spot(100), spot(200), spot(300)] + Array(repeating: nil, count: 5), span: span)
+    placement.confirmed()
+    placement.pin(2, at: 250)
+    placement.pin(3, at: 310)
+    func line(_ n: Int, _ point: Int) -> String { "\(n) \(point) \(span.frequency(of: point)) -1.00e+01" }
+    let list = try XCTUnwrap(MarkerPlacement.listed([line(1, 100), line(3, 310)].joined(separator: "\r\n")))
+    XCTAssertEqual(placement.unpinOff(in: list), [2])
+    XCTAssertEqual(Array(placement.pinned.keys), [3])
+    XCTAssertNil(placement.placed, "every marker set at the next placement")
+    XCTAssertEqual(placement.unpinOff(in: list), [])
+  }
+
   /// The peaks the pinned markers are on are left to them.
   func testTheOthersTakeThePeaksThePinnedArentOn() {
     let (peaks, levels) = threePeaks()

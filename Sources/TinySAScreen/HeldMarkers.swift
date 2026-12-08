@@ -526,11 +526,18 @@ final class HeldMarkers: @unchecked Sendable {
   /// list asked once the latest placement went, none on its way, under the span it was placed in.
   private func judge(_ reply: String, asked: Date, by how: String) {
     guard let list = MarkerPlacement.listed(reply) else { return }
-    let (moved, first) = locked { () -> ([(n: Int, point: Int)], Bool) in
+    let (moved, first, off) = locked { () -> ([(n: Int, point: Int)], Bool, [Int]) in
       listedAt = max(listedAt, asked)
-      guard running, !placing, asked > placedAt, let span else { return ([], false) }
+      guard running, !placing, asked > placedAt, let span else { return ([], false, []) }
       defer { listSaid = true }
-      return (placement.moved(in: list, span: span).compactMap { n in list[n].map { (n, $0.point) } }, !listSaid)
+      let off = placement.unpinOff(in: list)
+      if !off.isEmpty { placedFor = nil }
+      return (
+        placement.moved(in: list, span: span).compactMap { n in list[n].map { (n, $0.point) } }, !listSaid, off
+      )
+    }
+    if !off.isEmpty {
+      Self.log.notice("\(Self.markers(off), privacy: .public) given back to the app: off on the tinySA")
     }
     if first {
       Self.log.notice(
