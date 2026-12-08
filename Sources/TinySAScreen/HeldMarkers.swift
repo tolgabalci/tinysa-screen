@@ -177,7 +177,7 @@ final class HeldMarkers: @unchecked Sendable {
     timer.resume()
     self.timer = timer
     Self.log.notice(
-      "tinySA Markers on Trace 2: placed on the Labels' peaks (\(count) at most), Trace 2's levels let go after \(settings.window.map { "\(Int($0)) s" } ?? "Clear Peaks only", privacy: .public)")
+      "tinySA Markers on Trace 2: placed on its own peaks by the Labels' rule (\(count) at most), Trace 2's levels let go after \(settings.window.map { "\(Int($0)) s" } ?? "Clear Peaks only", privacy: .public)")
   }
 
   /// Stopped (on the main thread): the markers turned off (their own commands turn every one off, tracking off), or not
