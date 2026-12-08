@@ -696,27 +696,28 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   Hold rises only where the live trace reached it), counts as seen as it's read, and a point lowered as its own level
   was reached in the sweep the write went with is put back, every point written checked once a picture newer than its
   write has come (the sweep's own picture may still be on the frames queue). The hold time's buckets are let go as of
-  the latest picture, not the read's time. Whether trace 2 follows the live trace is shown by a probe: the first batch
-  of writes, then one every 30 s at most (sooner after the app sees a menu or keypad on the tinySA's screen, a setting
-  change, or a program's session), ends with `trace 2 value p -150`, at the point whose held level the latest picture
-  showed the live trace nearest to, and the read after a later drawing (`Session.between` gives the drawing each went with) has the next
-  sweep's level there (Max Hold, which the firmware updates point by point as it measures: `sa_core.c`) or still -150
-  (frozen, TRACE › FREEZE, which no console command reports: `setting.stored`). That read's last line puts the point
-  back to its level from before, after the level is read, so the next sweep's level shows there for one drawing (a
-  dip of how far that sweep fell short of the held level: measured on a tinySA Ultra+ with the noise under the graph,
-  point 0 held at -60.75 dBm showed -76 to -85 until put back a few drawings later, before the point was chosen by
-  that and put back by the read). A burst there in that sweep goes back in. Frozen, every point written since the last
-  probe goes back to its level from before the write, and only a probe goes, every 15 s, until one shows it follows.
-  Not judged while `status` says the tinySA is paused (it draws then without measuring), nor from a read whose reply
-  was lost after its last line. A probe out, or a frozen trace's writes not put back, go back as the app lets go of the
-  tinySA, as a program's session opens and as the markers stop being placed; after Clear Peaks or another span they go
-  back at the next read if the trace kept its levels (frozen: Clear Peaks' `calc` and a new span leave a frozen trace
-  as it was). `data` prints levels in the tinySA's unit and `trace 2 value` takes dBm (plot.c `value`, main.c
-  `cmd_trace`): the unit is read with every read (`trace`'s list), and writes go in dBm (dBmV 46.99 dB over, dBµV
-  106.99, dBV −13.01). In V, Vpp, W or RAW nothing is written and no marker placed: Trace 2 stays in Max Hold, and the
-  markers follow the peaks themselves. Until the first probe is judged, nothing is lowered. A point is lowered to the live trace's
-  highest of the hold time, never under it. Nothing is read or written while the latest picture isn't of the graph (a
-  menu, a keypad). A level beyond the graph
+  the latest picture, not the read's time. Whether trace 2 follows the live trace is shown by a probe that goes with
+  every batch on one of its own points: the one whose level is nearest the live level the latest picture showed there
+  is written `trace 2 value p -150` instead of its level, and the read after a later drawing (`Session.between` gives
+  the drawing each went with) has the next sweep's level there (Max Hold, which the firmware updates point by point as
+  it measures: `sa_core.c`) or still -150 (frozen, TRACE › FREEZE, which no console command reports:
+  `setting.stored`). That read's last line writes the point's level, after the level is read, so the next sweep's
+  level shows there for one drawing as the point goes down, on no point the batch didn't lower (an earlier design
+  probed an untouched point and dipped it: on a tinySA Ultra+ with the noise under the graph, point 0 held at -60.75
+  dBm showed -76 to -85). A burst there in that sweep goes back in. Frozen, that batch's points go back to their
+  levels from before, and a probe goes alone, on a point due, every 15 s, until one shows it follows. Not judged while
+  `status` says the tinySA is paused (it draws then without measuring), nor from a read whose reply was lost after its
+  last line: those batches stay to be undone with the next one. A probe out, or a frozen trace's writes not put back,
+  go back as the app lets go of the tinySA, as a program's session opens and as the markers stop being placed; after
+  Clear Peaks or another span they go back at the next read if the trace kept its levels (frozen: Clear Peaks' `calc`
+  and a new span leave a frozen trace as it was). `data` prints levels in the tinySA's unit and `trace 2 value` takes
+  dBm (plot.c `value`, main.c `cmd_trace`): the unit is read with every read (`trace`'s list), and writes go in dBm
+  (dBmV 46.99 dB over, dBµV 106.99, dBV −13.01); another unit has what was out sent first in the old one. In V, Vpp, W
+  or RAW, or with no trace listed (the unit not known), nothing is written and no marker placed: Trace 2 stays in Max
+  Hold, and the markers follow the peaks themselves, as they do while the graph's labels aren't read for 5 s (the
+  window's peak hold doesn't read them in dBµV), placed again once they are. A point is lowered to the live trace's
+  highest of the hold time, never under it. Nothing is written while the latest picture isn't of the graph (a menu, a
+  keypad), and nothing read then but for a probe out and a read every hold time (15 s at least). A level beyond the graph
   is drawn on its first row or its last inside (the row above the bottom grid line), and taken as that level or
   beyond. The points due go as `trace 2 value i level` (firmware v1.4-345, main.c `cmd_trace`: `measured[1][i] = v`, no
   `dirty`, so nothing else starts over, and Max Hold carries on from the value), 64 at most with one drawing. The

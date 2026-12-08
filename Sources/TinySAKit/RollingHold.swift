@@ -31,10 +31,6 @@ public struct RollingHold: Equatable, Sendable {
   public static let probeLevel: Double = -150
   /// How often a probe goes while the held trace doesn't follow (frozen): with nothing else.
   public static let probeEvery: TimeInterval = 15
-  /// How often a probe goes with a batch while the held trace follows, at most: a freeze meanwhile shows the points
-  /// lowered since the last probe until the next one catches it and they go back. Sooner after anything the app sees
-  /// that may have frozen it (`mayHaveFrozen`).
-  public static let probeWhileFollowing: TimeInterval = 30
 
   /// The decibels the analyzer's level unit stands over dBm (`data` prints its levels in the unit, `trace N value`
   /// takes dBm: firmware v1.4-345, plot.c `value`, main.c `cmd_trace`), from the unit as `trace` lists it; nil for a
@@ -50,11 +46,10 @@ public struct RollingHold: Equatable, Sendable {
     }
   }
 
-  /// Whether the held trace follows the live trace as Max Hold does, as the latest probe showed: one point written
-  /// under anything measured with a batch of writes, and read after a later drawing. A held trace that follows has the
-  /// next sweep's level there, one frozen on the tinySA (TRACE › FREEZE, which the console can't read) still has the
-  /// probe's. Not known at first, and until then only a probe goes. No: what the batch wrote is put back, and only a
-  /// probe goes, every `probeEvery`.
+  /// Whether the held trace follows the live trace as Max Hold does, as the latest probe showed: one of a batch's
+  /// points written under anything measured instead of its level, and read after a later drawing. A held trace that
+  /// follows has the next sweep's level there, one frozen on the tinySA (TRACE › FREEZE, which the console can't read)
+  /// still has the probe's. No: what the batch wrote goes back, and a probe goes alone, every `probeEvery`.
   public enum Following: Equatable, Sendable {
     case unknown, yes, no
   }
@@ -88,7 +83,8 @@ public struct RollingHold: Equatable, Sendable {
     }
   }
 
-  /// The writes for one sweep's drawing: the points due, and the probe (`following`) at `probe`'s point, written last.
+  /// The writes for one sweep's drawing: the points due, one of them (`probe`) written at the probe's level instead
+  /// of its own, which the read that judges it writes (`following`).
   public struct Batch: Equatable, Sendable {
     public var writes: [Write]
     public var probe: Int?
@@ -101,8 +97,9 @@ public struct RollingHold: Equatable, Sendable {
     /// The analyzer's commands for it, on trace `trace`, its levels in a unit `offset` decibels over dBm. The probe's
     /// level is dBm.
     public func commands(trace: Int, offset: Double = 0) -> [String] {
-      writes.map { $0.command(trace: trace, offset: offset) }
-        + (probe.map { [Write(point: $0, level: RollingHold.probeLevel).command(trace: trace)] } ?? [])
+      let probing = Write(point: probe ?? -1, level: RollingHold.probeLevel).command(trace: trace)
+      let lines = writes.map { $0.point == probe ? probing : $0.command(trace: trace, offset: offset) }
+      return lines + (probe.map { point in writes.contains { $0.point == point } ? [] : [probing] } ?? [])
     }
   }
 
@@ -110,8 +107,6 @@ public struct RollingHold: Equatable, Sendable {
   public private(set) var window: TimeInterval?
   /// The decibels the levels' unit stands over dBm (`offset(unit:)`): the probe's level as `data` prints it.
   public var offset: Double = 0
-  /// A probe is due with the next batch (`mayHaveFrozen`).
-  private var probeSoon = false
   /// What was left as the model started over (`startOver`): the probe's point, if one was out, and what would put the
   /// held trace back as it was, put back at the next read if the held trace kept its levels (frozen).
   private var leftover: Leftover?
@@ -129,19 +124,21 @@ public struct RollingHold: Equatable, Sendable {
   /// Whether the held trace follows the live trace (`Following`).
   public private(set) var following = Following.unknown
   /// The probe written and not judged yet: its point, the drawing it went with (nil: not known), and the level the
-  /// point is put back to once it's judged.
+  /// read that judges it writes there (the batch's own for that point).
   private var probe: Probe?
   /// When the latest probe went, and its point.
   private var probedAt: Date?
   public private(set) var probePointLast: Int?
-  /// How far each point's held level stood over the live trace in the latest picture (its own level; under the graph,
-  /// its bottom and half a decibel): where the next sweep fills a probe again nearest its level.
-  private var latestGap: [Double] = []
+  /// Each point's live level in the latest picture (its own; under the graph, the graph's bottom; nil where it isn't
+  /// known): the batch's probe goes where the next sweep's level is likeliest nearest the level written.
+  private var latestLive: [Double?] = []
 
-  /// The probe still to be judged, as the line that puts its point back (`Write`): sent last with the next read, after
-  /// the level is read (`exact`'s `restored`), so the point shows the next sweep's level one drawing at most.
+  /// The probe still to be judged, as the line that writes its point's own level (`Write`): sent last with the next
+  /// read, after the level is read (`exact`'s `restored`), so the point shows the next sweep's level one drawing at
+  /// most, as it goes down to its level.
   public var probeRestore: Write? { probe.map { Write(point: $0.point, level: $0.restore) } }
-  /// The levels the points written since the last judged probe had before: put back if it shows the held trace frozen.
+  /// The levels the points written since the last judged probe had before (the latest batch, and any whose probe
+  /// couldn't be judged): put back if it shows the held trace frozen.
   private var undo: [Int: Double] = [:]
   /// The points to put back (`exact`) until a read has them there: the probe's, and a frozen trace's writes.
   private var restores: [Int: Double] = [:]
@@ -220,9 +217,8 @@ public struct RollingHold: Equatable, Sendable {
     probedAt = nil
     undo = [:]
     restores = [:]
-    latestGap = []
+    latestLive = []
     raceBack = []
-    probeSoon = false
     leftover = nil
   }
 
@@ -274,9 +270,7 @@ public struct RollingHold: Equatable, Sendable {
     restores[pending.point] = max(restores[pending.point] ?? -.infinity, pending.restore)
   }
 
-  /// Something the app saw may have frozen the held trace (a menu or keypad on the tinySA's screen, a click on the
-  /// picture, a program's session): a probe goes with the next batch.
-  public mutating func mayHaveFrozen() { probeSoon = true }
+
 
   /// The held trace started over by the app (Clear Peaks: `calc 2 off`, `calc 2 maxh`): the next exact read starts it.
   public mutating func startedOver() { clear() }
@@ -324,11 +318,11 @@ public struct RollingHold: Equatable, Sendable {
       }
       if levels[i] >= held[i] - Self.tolerance { seenAt[i] = time }
     }
-    latestGap = held.indices.map { i in
+    latestLive = held.indices.map { i in
       switch live[i] {
-      case .level: return max(0, held[i] - owns[i])
-      case .below(let bottom): return max(0, held[i] - bottom) + 0.5
-      case .above, .unknown: return .infinity
+      case .level: return owns[i]
+      case .below(let bottom): return bottom
+      case .above, .unknown: return nil
       }
     }
     add(levels, own: owns, at: time)
@@ -412,9 +406,7 @@ public struct RollingHold: Equatable, Sendable {
         // A later sweep has measured the point: Max Hold has its level there, a frozen trace still the probe's.
         if levels[point] <= probeRead {
           following = .no
-          for (written, level) in undo where !(restored && written == point) {
-            restores[written] = max(restores[written] ?? -.infinity, level)
-          }
+          for (written, level) in undo { restores[written] = max(restores[written] ?? -.infinity, level) }
           lastWrites = []
         } else {
           following = .yes
@@ -497,37 +489,28 @@ public struct RollingHold: Equatable, Sendable {
     return back.sorted { $0.key < $1.key }.map { Write(point: $0.key, level: $0.value) }
   }
 
-  /// The batch to write at `time` (the latest picture's), or nil: the points due (`due`) with a probe while the held
-  /// trace follows; a probe alone while that isn't known, or every `probeEvery` while it doesn't follow, when any point
-  /// is due. Nothing while a probe is still to be judged.
+  /// The batch to write at `time` (the latest picture's), or nil: the points due (`due`), one of them the probe; while
+  /// the held trace doesn't follow, that one alone, every `probeEvery`. Nothing while a probe is still to be judged.
   public func batch(at time: Date, limit: Int = mostWrites) -> Batch? {
     guard probe == nil else { return nil }
     let due = self.due(at: time, limit: limit)
     guard !due.isEmpty else { return nil }
-    switch following {
-    case .yes:
-      let probing = probeSoon || probedAt.map { time.timeIntervalSince($0) >= Self.probeWhileFollowing } ?? true
-      return Batch(writes: due, probe: probing ? probePoint(avoiding: Set(due.map(\.point))) : nil)
-    case .unknown:
-      return Batch(writes: [], probe: probePoint(avoiding: []))
-    case .no:
-      guard probedAt.map({ time.timeIntervalSince($0) >= Self.probeEvery }) ?? true else { return nil }
-      return Batch(writes: [], probe: probePoint(avoiding: []))
-    }
+    let point = probePoint(of: due)
+    guard following == .no else { return Batch(writes: due, probe: point) }
+    guard probedAt.map({ time.timeIntervalSince($0) >= Self.probeEvery }) ?? true else { return nil }
+    return Batch(writes: due.filter { $0.point == point }, probe: point)
   }
 
-  /// The point a probe goes to: the one whose held level the latest picture showed the live trace nearest to (a
-  /// signal there every sweep, or noise at its highest just then), with no rise since the read, which the next sweep's
-  /// level fills again nearest its level: the dip shows a drawing at most, the less the better. Not one being written
-  /// or put back. The first point when none is known: the first a sweep measures, even one cut short.
-  func probePoint(avoiding written: Set<Int>) -> Int {
-    let busy = written.union(lastWrites.map(\.write.point)).union(restores.keys)
-    guard latestGap.count == held.count, lastRead.count == held.count else { return 0 }
-    var best: (point: Int, gap: Double)?
-    for i in held.indices where !busy.contains(i) && held[i] <= lastRead[i] + 0.01 && latestGap[i].isFinite {
-      if best.map({ latestGap[i] < $0.gap }) ?? true { best = (i, latestGap[i]) }
+  /// Which of `writes` the probe goes to: the one whose level is nearest the live level the latest picture showed there,
+  /// so the next sweep's level, which it shows for a drawing as it goes down, is likeliest near the level it's lowered
+  /// to. The first when none is known.
+  func probePoint(of writes: [Write]) -> Int? {
+    guard let first = writes.first else { return nil }
+    let near = writes.compactMap { write -> (point: Int, by: Double)? in
+      guard write.point < latestLive.count, let live = latestLive[write.point] else { return nil }
+      return (write.point, abs(write.level - live))
     }
-    return best?.point ?? 0
+    return near.min { $0.by < $1.by }?.point ?? first.point
   }
 
   /// The points to lower at `time` (the latest picture's): those whose held level the live trace hasn't come back to
@@ -580,14 +563,15 @@ public struct RollingHold: Equatable, Sendable {
     lastWrites =
       lastWrites.filter { !points.contains($0.write.point) } + batch.writes.map { Pending(write: $0, at: time) }
     if let point = batch.probe, point < lastRead.count {
-      probeSoon = false
       undo[point] = undo[point] ?? lastRead[point]
-      probe = Probe(point: point, drawing: drawing, restore: lastRead[point])
+      // The level the read that judges it writes: the batch's own for the point (its level as it was, for a probe
+      // that isn't one of the batch's writes).
+      let level = batch.writes.first { $0.point == point }?.level ?? lastRead[point]
+      probe = Probe(point: point, drawing: drawing, restore: level)
       probedAt = time
       probePointLast = point
       // Checked as any write: a burst there in the sweep it went with is put back.
-      lastWrites.removeAll { $0.write.point == point }
-      lastWrites.append(Pending(write: Write(point: point, level: lastRead[point]), at: time))
+      if !points.contains(point) { lastWrites.append(Pending(write: Write(point: point, level: level), at: time)) }
     }
   }
 
