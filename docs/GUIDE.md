@@ -32,6 +32,15 @@ closes, and so do the SD card's file browser, the keyboard for a name (nothing i
 Ultra's Version screen. While another app is in front (a call's window, say), the first click on the picture only
 brings tinySA Screen forward, and the next one taps.
 
+**Dragging on the picture.** Drag anywhere on the tinySA's graph to move the window. A marker (its numbered symbol, or a
+trace at its point) and the trigger line still move on the tinySA when you drag them, as on the tinySA itself: a press
+within 20 of its pixels of a marker's point, or 10 rows of the trigger line, goes to it at once. Anywhere else on the
+graph, a press waits until you let go or move: a click taps the tinySA as you let go, which is when it acts on one there
+anyway, and a press held still for half a second is a touch held, as before. On the tinySA's menus, keypads and other
+screens, the panel at the left and the frequencies under the graph, a drag goes to the tinySA as before (it slides a
+value in a form, say). With Send Clicks to the tinySA off, a drag anywhere on the picture moves the window, and the
+pointer and the pen keep their own drags.
+
 One click is the app's own: the start frequency, at the left under the graph, opens **Custom Span** ([Bands](#bands))
 instead of the analyzer's number keypad. ⌥-click for the keypad. The rest of that line is the analyzer's, as on the
 tinySA itself: a click on the word STOP switches the line to center and span and back, and one on the stop frequency

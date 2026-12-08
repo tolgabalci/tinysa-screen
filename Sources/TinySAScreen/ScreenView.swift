@@ -705,6 +705,80 @@ final class ScreenView: NSView {
   /// Counts presses, so a long press's late release is for its own press only.
   private var pressID = 0
 
+  // MARK: A press that waits
+
+  /// Where a press on the picture goes: to the tinySA at once (a marker or the trigger line it picks up, a menu, a
+  /// keypad, the panel at the left), or held until it's a click, sent as a tap as it's let go, or a drag, which moves
+  /// the window and sends nothing (`DragPickup`). `asks`: held, the tinySA asked meanwhile whether a marker is under it
+  /// (`pressAnswered`), and the window not moved before the answer, so a marker's drag never moves the window.
+  enum PressRoute: Equatable { case now, waits, asks }
+  /// The route of a press at the screen's pixel `x`, `y`; nil: at once, as before.
+  var routePress: ((_ x: Int, _ y: Int) -> PressRoute)?
+  /// Moves the window with the mouse from a press (`performDrag`); tests watch it instead.
+  var dragWindow: ((NSEvent) -> Void)?
+  /// How far the mouse goes, in points, before a held press is a drag.
+  static let dragDistance: CGFloat = 5
+  /// How long a held press stays still before it's a touch held, as before (the tinySA times a long press from then).
+  static let holdStill: TimeInterval = 0.5
+
+  /// A press held: its mouse-down, where (in the view and on the screen), whether an answer is still to come, whether
+  /// it moved past `dragDistance` meanwhile, and whether it only says why a click can't tap (clicks off).
+  private struct Held {
+    var down: NSEvent
+    var point: NSPoint
+    var x: Int
+    var y: Int
+    var asking: Bool
+    var moved = false
+    var untappable = false
+    var id: Int
+  }
+  private var held: Held?
+  private var heldCount = 0
+
+  private func hold(_ event: NSEvent, x: Int, y: Int, asking: Bool, untappable: Bool = false) {
+    heldCount += 1
+    let id = heldCount
+    held = Held(
+      down: event, point: convert(event.locationInWindow, from: nil), x: x, y: y, asking: asking,
+      untappable: untappable, id: id)
+    Self.log.notice(
+      "press at \(x, privacy: .public) \(y, privacy: .public): held\(asking ? ", the tinySA asked for its markers" : "", privacy: .public)")
+    guard !untappable else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.holdStill) { [weak self] in
+      guard let self, let held = self.held, held.id == id, !held.moved else { return }
+      Self.log.notice("press held still: touched")
+      self.touchHeld(held)
+    }
+  }
+
+  /// The held press goes to the tinySA as a touch now, at its place, and on as any touch does.
+  private func touchHeld(_ press: Held) {
+    held = nil
+    touching = (press.x, press.y)
+    longPressing = false
+    pressedAt = Date()
+    onTap?(press.x, press.y, false)
+  }
+
+  /// The answer to a held press's question (`PressRoute.asks`): a marker under it (`marker`), whose drag is the
+  /// tinySA's, so it's touched now; else it waits on, and a drag that came meanwhile moves the window at the next move.
+  func pressAnswered(marker: Bool) {
+    guard var press = held, press.asking else { return }
+    Self.log.notice("held press answered: \(marker ? "a marker, touched" : "no marker", privacy: .public)")
+    guard !marker else { return touchHeld(press) }
+    press.asking = false
+    held = press
+  }
+
+  /// The window moved with the mouse, from the press's own mouse-down.
+  private func moveWindow(_ press: Held) {
+    held = nil
+    Self.log.notice("press moved: the window's drag, nothing sent")
+    if let dragWindow { return dragWindow(press.down) }
+    window?.performDrag(with: press.down)
+  }
+
   override func mouseDown(with event: NSEvent) {
     let point = convert(event.locationInWindow, from: nil)
     switch tool {
@@ -756,6 +830,8 @@ final class ScreenView: NSView {
     }
     guard controllable, let p = pixel(at: event) else {
       Self.log.notice("press: not on the picture, or clicks off (controllable \(self.controllable, privacy: .public))")
+      // Clicks off: a drag on the picture moves the window, and a click says why it doesn't tap.
+      if !long, let p = pixel(at: event) { return hold(event, x: p.x, y: p.y, asking: false, untappable: true) }
       if pictureRect.rect.contains(point) { onUntappable?() }
       return
     }
@@ -764,6 +840,10 @@ final class ScreenView: NSView {
         "press at \(p.x, privacy: .public) \(p.y, privacy: .public): the window's (\(owner, privacy: .public))")
       claimed = true
       return
+    }
+    // On the tinySA's graph, a press that picks nothing up waits to be a click or a drag (a long press goes at once).
+    if !long, let route = routePress?(p.x, p.y), route != .now {
+      return hold(event, x: p.x, y: p.y, asking: route == .asks)
     }
     Self.log.notice("press at \(p.x, privacy: .public) \(p.y, privacy: .public)\(long ? " (long)" : "", privacy: .public)")
     if let held = touching {  // a long press still down for its half second: let go of it first
@@ -784,6 +864,15 @@ final class ScreenView: NSView {
     }
     if tool == .pointer {
       mouseMoved(with: event)
+      return
+    }
+    // A press held: past `dragDistance` it moves the window, unless an answer is still to come.
+    if var press = held {
+      let point = convert(event.locationInWindow, from: nil)
+      guard press.moved || hypot(point.x - press.point.x, point.y - press.point.y) > Self.dragDistance else { return }
+      press.moved = true
+      held = press
+      if !press.asking { moveWindow(press) }
       return
     }
     // A press the window kept (on a note, stopping a replay, claimed): its drag is the window's too, even while a
@@ -808,6 +897,20 @@ final class ScreenView: NSView {
     if claimed {
       claimed = false
       onClaimedClick?()
+      return
+    }
+    // A press held and let go: a click, tapped now (the tinySA acts on the release there anyway), or why it can't tap;
+    // nothing for one that moved (the window's drag).
+    if let press = held {
+      held = nil
+      guard !press.moved else { return }
+      if press.untappable {
+        onUntappable?()
+        return
+      }
+      Self.log.notice("held press let go: tapped at \(press.x, privacy: .public) \(press.y, privacy: .public)")
+      onTap?(press.x, press.y, false)
+      onTap?(press.x, press.y, true)
       return
     }
     guard let last = touching else { return }  // a touch is always released, whatever the tool now

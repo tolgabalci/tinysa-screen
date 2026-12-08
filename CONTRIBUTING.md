@@ -132,8 +132,8 @@ line and its MCP server. The files, by part (`.swift` left out):
   thread that keeps the connection: the live screen, taps, programs' jobs), `ScreenStream` (the live screen's regions),
   `LiveConsole` (the sweeps the live screen shows), `Capture` (whole-screen captures), `LiveCaptures` (captures sent
   with a drawing, and the one a picture waits for), `Framebuffer` and `Snapshot` (the copy of the screen),
-  `ScreenState` (what covers the graph), `AnalyzerConsole` (what programs may send, and how the analyzer refuses a
-  command).
+  `ScreenState` (what covers the graph), `DragPickup` (where a press on the graph picks up a marker or the trigger
+  line), `AnalyzerConsole` (what programs may send, and how the analyzer refuses a command).
 - **The setup** (TinySAKit): `AnalyzerSetup`, `AnalyzerTraces`, `SetupKeeper`, `FreezeWatch` (Trace 1 frozen),
   `ReferenceHold` (Ref level hold).
 - **Peaks** (TinySAKit): `Graph` (the graph, its trace and its labels, read with Vision), `LabelCache`, `PeakHold`,

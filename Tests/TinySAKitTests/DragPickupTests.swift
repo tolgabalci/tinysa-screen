@@ -1,0 +1,73 @@
+import XCTest
+
+@testable import TinySAKit
+
+/// Where a press on the tinySA's graph is its own at once (a marker picked up, the trigger line), as firmware v1.4-345's
+/// ui_process_touch has it, read from real screens of a tinySA Ultra+ ZS406; and where it waits to be a click or a drag.
+final class DragPickupTests: XCTestCase {
+  func testAPressNearAMarkerPicksItUpAndOneAwayWaits() throws {
+    // Eight markers on Trace 2 (green), their symbols over the peaks; marker 2 on the strong peak near 912 MHz. Five
+    // symbols show: markers 7 and 8 sit at 902.000 MHz under marker 1's (the tinySA's list finds them).
+    let screen = try Fixture.screen("screen-915-markers-trace2.png")
+    let pickup = try XCTUnwrap(DragPickup(screen: screen))
+    XCTAssertEqual(pickup.markers.count, 5, "\(pickup.markers.map(\.x))")
+    let peak = try XCTUnwrap(pickup.markers.min { ($0.rows.min() ?? .max) < ($1.rows.min() ?? .max) })
+    let point = try XCTUnwrap(peak.rows.first)
+    XCTAssertEqual(pickup.pickup(x: peak.x, y: point), .marker, "on its point")
+    XCTAssertEqual(pickup.pickup(x: peak.x, y: point - 12), .marker, "on its symbol, above the point")
+    XCTAssertEqual(pickup.pickup(x: peak.x + 15, y: point + 5), .marker, "within 20 pixels")
+    XCTAssertFalse(pickup.waits(x: peak.x, y: point))
+    // The middle of the empty grid, far from every marker's column.
+    let far = try XCTUnwrap(
+      stride(from: pickup.columns.lowerBound + 30, to: pickup.columns.upperBound - 30, by: 10).first { x in
+        pickup.markers.allSatisfy { abs($0.x - x) > 40 }
+      })
+    XCTAssertNil(pickup.pickup(x: far, y: 120))
+    XCTAssertTrue(pickup.waits(x: far, y: 120), "waits to be a click or a drag")
+    XCTAssertFalse(pickup.waits(x: 10, y: 120), "the panel at the left is the tinySA's at once")
+    XCTAssertFalse(pickup.waits(x: far, y: screen.height - 4), "so are the frequencies under the graph")
+  }
+
+  /// A marker the picture doesn't show (on a hidden trace, its symbol covered) is found from the tinySA's list, at its
+  /// point's column as the firmware works it out (plot.c `trace_into_index_x_array`): point 225 of 450 over the grid's
+  /// 450 columns, 30 from the screen's left, is column 256.
+  func testAListedMarkerPicksUpAtItsPoint() throws {
+    let screen = try Fixture.screen("screen-915.png")
+    let bare = try XCTUnwrap(DragPickup(screen: screen))
+    let listed = try XCTUnwrap(DragPickup(screen: screen, listed: [.init(number: 3, index: 225)], points: 450))
+    let marker = try XCTUnwrap(listed.markers.first { $0.number == 3 })
+    XCTAssertEqual(listed.columns.lowerBound, 30)
+    XCTAssertEqual(marker.x, 256)
+    let row = try XCTUnwrap(marker.rows.first, "the live trace drawn in its column")
+    XCTAssertNil(bare.pickup(x: marker.x, y: row), "not seen in the picture")
+    XCTAssertEqual(listed.pickup(x: marker.x, y: row), .marker)
+    XCTAssertEqual(listed.pickedUp(x: marker.x + 3, y: row), 3, "the one the firmware picks")
+    XCTAssertEqual(listed.nearestListed(x: marker.x + 8), 3)
+  }
+
+  func testTheMarkersListIsReadAsTheTinySAWritesIt() {
+    XCTAssertEqual(
+      DragPickup.Listed.from("1 449 902217000 -8.20e+00\r\n2 44 911795000 -1.11e+01\r\n"),
+      [.init(number: 1, index: 449), .init(number: 2, index: 44)])
+    XCTAssertEqual(DragPickup.Listed.from(""), [], "none on")
+    XCTAssertNil(DragPickup.Listed.from("usage: marker [n] [on|off|{freq}|{index}]"), "not the list")
+  }
+
+  /// The trigger line (TRIGGER on NORMAL or SINGLE), blue across the grid: a press within 10 rows of it drags it.
+  func testAPressOnTheTriggerLineDragsIt() throws {
+    var screen = try Fixture.screen("screen-915.png")
+    let blue = Snapshot.pixel(r: 0, g: 0, b: 255)
+    let row = 150
+    let graph = try XCTUnwrap(Graph.find(on: screen))
+    for x in graph.left..<screen.width where x % 9 != 0 { screen.pixels[row * screen.width + x] = blue }  // gaps
+    let pickup = try XCTUnwrap(DragPickup(screen: screen))
+    XCTAssertEqual(pickup.triggerLines.map(\.y), [row])
+    let x = graph.left + 200
+    XCTAssertEqual(pickup.pickup(x: x, y: row), .trigger)
+    XCTAssertEqual(pickup.pickup(x: x, y: row + 10), .trigger, "the firmware's own reach below it")
+    XCTAssertEqual(pickup.pickup(x: x, y: row - 9), .trigger)
+    XCTAssertNil(pickup.pickup(x: x, y: row - 10), "and above")
+    XCTAssertNil(pickup.pickup(x: x, y: row + 11))
+    XCTAssertNil(try XCTUnwrap(DragPickup(screen: try Fixture.screen("screen-915.png"))).triggerLines.first, "none")
+  }
+}

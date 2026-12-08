@@ -331,12 +331,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       self.stopEscape()  // a click takes the analyzer's screen back
       // Nothing is typed on the tinySA's touch calibration screen, where a click would save a wrong calibration.
       switch released ? self.clicks.release(x: x, y: y) : self.clicks.press() {
-      case .send: if released { self.session.release(x: x, y: y) } else { self.session.touch(x: x, y: y) }
+      case .send:
+        if released {
+          self.session.release(x: x, y: y)
+          self.markerLetGo(at: x)
+        } else {
+          self.session.touch(x: x, y: y)
+        }
       case .refuse(let why): self.view.flash(why, for: 5)
       case .drop: break
       }
     }
     view.onUntappable = { [weak self] in self?.untappable() }
+    view.routePress = { [weak self] x, y in self?.routePress(x, y) ?? .now }
     setUpTyping()
     // A click on a replay ends it: the picture isn't the analyzer's now (the view keeps the rest of that click).
     view.stopsReplay = { [weak self] in
@@ -1355,6 +1362,83 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   @objc func showSettings(_ sender: Any?) {
     SettingsWindow.shared.show()
   }
+
+  // MARK: Dragging on the picture
+
+  /// A press on the tinySA's picture that picked up one of its markers, to name once it's let go.
+  private var markerHeld = false
+
+  /// Where a press on the picture goes (`ScreenView.routePress`). On the tinySA's graph, read from the latest picture
+  /// (`DragPickup`): a marker or the trigger line under it is the tinySA's at once, as before, and anywhere else on the
+  /// grid it waits to be a click or a drag. Markers the picture can't show (on a hidden trace, a symbol under
+  /// another's: more on, by what's known of the set-up, than symbols seen, or not known) are asked of the tinySA first
+  /// (`marker`, which runs in its shell thread and cuts no sweep). Menus, keypads and the tinySA's other screens, the
+  /// panel and the frequencies are the tinySA's at once.
+  private func routePress(_ x: Int, _ y: Int) -> ScreenView.PressRoute {
+    markerHeld = false
+    guard replay == nil, liveCover == .graph, status.instrument != .nanoVNA, let image,
+      let screen = Snapshot(image), let pickup = DragPickup(screen: screen)
+    else { return .now }
+    if let picked = pickup.pickup(x: x, y: y) {
+      Self.clickLog.notice("press at \(x, privacy: .public) \(y, privacy: .public): picks up the \(picked == .marker ? "marker" : "trigger line", privacy: .public)")
+      markerHeld = picked == .marker
+      return .now
+    }
+    guard pickup.waits(x: x, y: y) else { return .now }
+    // Over USB, with the tinySA's own list to ask for, unless a program holds it (its clicks are refused anyway).
+    guard traces.available, programLock == nil else { return .waits }
+    if let on = setupKeeper.state.markers?.count, on <= pickup.markers.count { return .waits }
+    let session = session
+    let points = setupKeeper.state.span?.points
+    let asked = Date()
+    DispatchQueue.global(qos: .userInteractive).async { [weak self] in
+      var reply: String?
+      if case .success(let run) = session.console(["marker"], timeout: 2, reads: true), run.stopped == nil {
+        reply = run.sent.first?.reply
+      }
+      DispatchQueue.main.async {
+        guard let self else { return }
+        let took = Int(Date().timeIntervalSince(asked) * 1000)
+        // Not known (no answer, not the list): the tinySA's, as a marker might be there.
+        let listed = reply.flatMap(DragPickup.Listed.from)
+        let marker =
+          listed.map { DragPickup(screen: screen, listed: $0, points: points)?.pickup(x: x, y: y) == .marker } ?? true
+        Self.clickLog.notice(
+          "markers asked for a press in \(took, privacy: .public) ms: \(listed.map { "\($0.count) on" } ?? "no list", privacy: .public), \(marker ? "one under it" : "none under it", privacy: .public)")
+        self.markerHeld = marker
+        self.view.pressAnswered(marker: marker)
+      }
+    }
+    return .asks
+  }
+
+  /// A press that picked up a marker let go at the screen's column `x`: which marker it was, from the tinySA's list
+  /// (the firmware moves the marker it picked up to the point under the touch), to `markerDragged`.
+  private func markerLetGo(at x: Int) {
+    guard markerHeld else { return }
+    markerHeld = false
+    guard traces.available, let image, let screen = Snapshot(image) else { return }
+    let session = session
+    let points = setupKeeper.state.span?.points
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      guard case .success(let run) = session.console(["marker"], timeout: 5, reads: true), run.stopped == nil,
+        let listed = run.sent.first.flatMap({ DragPickup.Listed.from($0.reply) }),
+        let n = DragPickup(screen: screen, listed: listed, points: points)?.nearestListed(x: x)
+      else { return }
+      DispatchQueue.main.async { self?.markerDragged(n) }
+    }
+  }
+
+  /// Told the number of a marker the person dragged on the picture (or picked up with a click), once it's let go:
+  /// the tinySA turned its tracking off and it stays where they put it.
+  var onMarkerDragged: ((Int) -> Void)?
+
+  private func markerDragged(_ n: Int) {
+    Self.clickLog.notice("marker \(n, privacy: .public) dragged on the picture")
+    onMarkerDragged?(n)
+  }
+
+  private static let clickLog = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "clicks")
 
   /// Help › Keyboard Shortcuts.
   @objc func showKeyboardShortcuts(_ sender: Any?) {

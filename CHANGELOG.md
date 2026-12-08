@@ -87,6 +87,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   doesn't tap the tinySA, ring the pointer, start a stroke or press a note's button. Clicking anywhere to bring the app
   forward opened the tinySA's menu. The next click taps as before, so in a call, click the window once to bring it
   forward.
+- Drag on the tinySA's graph to move the window. A drag that starts on a marker or on the trigger line still moves it on
+  the tinySA, as the tinySA's own touch screen picks them up, and a click on the graph taps as you let go, when the
+  tinySA acts on it anyway. On menus, keypads and the tinySA's other screens, a drag goes to the tinySA as before. With
+  Send Clicks to the tinySA off, a drag anywhere on the picture moves the window ([Using the analyzer with your
+  mouse](docs/GUIDE.md#using-the-analyzer-with-your-mouse)).
 - **Help › Keyboard Shortcuts** lists every shortcut in one window, grouped and named as the menus name them: the main
   window's, the recording editor's, Custom Span's and Edit Band List's.
 - Peaks › tinySA Markers holds their peaks on Trace 2 in Max Hold, so the markers and their readouts are green, which
