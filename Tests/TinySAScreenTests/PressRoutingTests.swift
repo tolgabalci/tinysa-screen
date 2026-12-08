@@ -289,6 +289,17 @@ final class PressRoutingTests: XCTestCase {
     XCTAssertEqual(taps.count, 3, "dropped, not touched")
   }
 
+  /// ⌘ with a right-click touches nothing: ⌘ is for labels by hand, which a right-click doesn't add either.
+  func testACommandRightClickNeverTouches() throws {
+    var labelled = 0
+    view.onLabelClick = { _, _ in labelled += 1 }
+    view.rightMouseDown(with: try mouse(.rightMouseDown, middle, .command))
+    view.rightMouseUp(with: try mouse(.rightMouseUp, middle, .command))
+    RunLoop.current.run(until: Date().addingTimeInterval(ScreenView.longPress + 0.1))
+    XCTAssertTrue(taps.isEmpty, "\(taps)")
+    XCTAssertEqual(labelled, 0)
+  }
+
   // MARK: The click that brings the window forward
 
   /// The click that brings the window forward, as AppKit gives it with real events: asked about first

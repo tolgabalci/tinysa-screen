@@ -896,6 +896,11 @@ final class ScreenView: NSView {
       Self.log.notice("right-click: the window isn't in front, nothing sent")
       return
     }
+    // ⌘ is for labels by hand, never a touch: with a right-click it's neither.
+    guard !event.modifierFlags.contains(.command) else {
+      Self.log.notice("⌘ with a right-click: nothing sent")
+      return
+    }
     claimed = nil
     if tool == .none { press(event, long: true) }
   }
