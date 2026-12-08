@@ -168,6 +168,8 @@ public final class ReferenceHold: @unchecked Sendable {
     /// The hold AUTO ended (`release`), while AUTO is on its way: held again if AUTO doesn't show (refused, its reply
     /// lost) and the level still does, so it isn't left set by hand with nothing holding it.
     private var released: Released?
+    /// Held again because the app's own AUTO didn't show (`released`): AUTO showing later is that one, late.
+    private var heldForLateAuto = false
 
     private struct Released: Equatable, Sendable {
       var level: Double
@@ -224,6 +226,9 @@ public final class ReferenceHold: @unchecked Sendable {
 
     /// How long a command may take to show on the screen before the screen is believed instead.
     public static let patience: TimeInterval = 5
+    /// AUTO's, answered: longer, as the tinySA picks its level from the sweep after it, and a level held again for an
+    /// AUTO that was only late would be let go of at the next picture.
+    public static let patienceAuto: TimeInterval = 10
     /// Up a division when the live trace comes within half a division of the top, and held while within one and a
     /// half: AUTO's own margins.
     public static let raiseWithin = 0.5
@@ -281,7 +286,8 @@ public final class ReferenceHold: @unchecked Sendable {
         case .auto: shows = look.auto
         }
         if !shows, let at = pendingAt,
-          time.timeIntervalSince(at) < (pendingSent ? Self.patience : Self.patienceQueued)
+          time.timeIntervalSince(at)
+            < (pendingSent ? (action == .auto ? Self.patienceAuto : Self.patience) : Self.patienceQueued)
         {
           return Outcome()
         }
@@ -299,6 +305,7 @@ public final class ReferenceHold: @unchecked Sendable {
           heldForMarkers = back.forMarkers
           autoLevel = back.autoLevel
           lessSince = nil
+          heldForLateAuto = true
           return Outcome(note: "AUTO didn't show on the tinySA: \(ReferenceHold.text(back.level)) \(unitName) held again")
         }
         if !shows, case .hold(let level) = action, held != nil {
@@ -354,9 +361,11 @@ public final class ReferenceHold: @unchecked Sendable {
         if heldSpan == nil { heldSpan = span }  // resumed: the span it shows now
         // Changed another way (the tinySA's menu, a program, the tinySA restarted): the level stays as it is now.
         if look.auto || abs(look.top - level) >= Self.tolerance {
-          let why = look.auto ? "AUTO is back on" : "Another level was set by hand"
+          // AUTO showing late, the app's own: not turned on another way, so no wait for the markers.
+          let late = look.auto && heldForLateAuto
+          let why = late ? "AUTO showed late" : look.auto ? "AUTO is back on" : "Another level was set by hand"
           endHold(look, span)
-          if look.auto { markersWaitUntil = time.addingTimeInterval(Self.markersWait) }
+          if look.auto, !late { markersWaitUntil = time.addingTimeInterval(Self.markersWait) }
           return Outcome(note: "\(why): \(ReferenceHold.text(level)) \(unitName) no longer held")
         }
         if taken {
@@ -572,6 +581,7 @@ public final class ReferenceHold: @unchecked Sendable {
 
     /// The hold ended without a command: the level stays as the screen shows it.
     private mutating func endHold(_ look: Look, _ span: ClosedRange<Int64>) {
+      heldForLateAuto = false
       heldForMarkers = false
       autoLevel = nil
       lessSince = nil

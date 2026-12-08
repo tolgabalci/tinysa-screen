@@ -225,6 +225,34 @@ final class ReferenceHoldTests: XCTestCase {
     XCTAssertNil(rules.own)
   }
 
+  func testALateAUTOIsGivenTimeAndStartsNoWaitForTheMarkers() {
+    // Answered, not on the screen 6 s later: still waited for (10 s). Held again only after that, and AUTO then
+    // showing late ends the hold with no minute's wait before the markers may raise it again.
+    var rules = raisedForMarkers()
+    let eight = markers(8, at: -10)
+    rules.sent(.hold(20))
+    _ = rules.step(graph(20, auto: false), at: at(1), holdFor: minutes5, recording: false, mayAct: true, readouts: eight)
+    let none = markers(1, at: -72)
+    _ = rules.step(graph(20, auto: false), at: at(2), holdFor: minutes5, recording: false, mayAct: true, readouts: none)
+    XCTAssertEqual(
+      rules.step(graph(20, auto: false), at: at(5), holdFor: minutes5, recording: false, mayAct: true, readouts: none).action,
+      .auto)
+    rules.sent(.auto)
+    _ = rules.step(graph(20, auto: false), at: at(6), holdFor: minutes5, recording: false, mayAct: true, readouts: none)
+    XCTAssertNil(
+      rules.step(graph(20, auto: false), at: at(12), holdFor: minutes5, recording: false, mayAct: true, readouts: none).note)
+    XCTAssertEqual(
+      rules.step(graph(20, auto: false), at: at(16.5), holdFor: minutes5, recording: false, mayAct: true, readouts: none).note,
+      "AUTO didn't show on the tinySA: 20 dBm held again")
+    XCTAssertEqual(
+      rules.step(graph(10, auto: true), at: at(17), holdFor: minutes5, recording: false, mayAct: true, readouts: none).note,
+      "AUTO showed late: 20 dBm no longer held")
+    // The markers needing the room again: raised at once.
+    XCTAssertEqual(
+      rules.step(graph(10, auto: true), at: at(18), holdFor: minutes5, recording: false, mayAct: true, readouts: eight).action,
+      .hold(20))
+  }
+
   func testAUTONotAnsweredYetIsOwedAtALetGo() {
     // AUTO on its way (the hold's time over) is sent again as the app lets go, until it's answered.
     var rules = holding()
