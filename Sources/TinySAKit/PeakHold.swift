@@ -406,6 +406,9 @@ public final class PeakHold: @unchecked Sendable {
   /// (found with the menu over it, it's narrower, and the hold would start over). `labels`: what its labels say, as
   /// read before (a hold replayed from a recording, as the recording's own hold had read them then), not read again.
   public func add(_ screen: Snapshot, at time: Date, labels known: GraphScale? = nil) {
+    // The copy of the screen may still be stale (`Snapshot.levelsMayBeStale`): its labels over a trace drawn at other
+    // levels. Passed over, live and in replays alike.
+    guard !screen.levelsMayBeStale else { return }
     let covered = ScreenState.of(screen)
     guard !covered.isKeypad else { return }
     let held = covered == .menu ? lock.locked { current?.graph } : nil

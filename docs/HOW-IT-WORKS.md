@@ -562,11 +562,14 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   change. Another span starts the hold over; other levels of the same span (the reference level, by hand or by the
   analyzer's automatic reference level, the decibels a division, the waterfall's size when both layouts' labels have
   been read) move each held level to its row on the new scale, at the graph's top or bottom when it's beyond them, its
-  peak keeping its number and time. No frame is taken while the live screen comes back after a pause, until its whole
-  capture lands (`Session.recordFrame`, 3 s at most): the window's copy of the screen is the screen as last seen with
+  peak keeping its number and time. Frames taken while the live screen comes back after a pause, until a whole capture
+  lands on the copy (3 s at most from the first resume, never put off by another), are marked
+  (`Snapshot.levelsMayBeStale`, kept in recordings): the window's copy of the screen is the screen as last seen with
   what's drawn since, and after a reference level set meanwhile it showed the new labels over the trace drawn at the old
-  levels (measured on a tinySA Ultra+: the noise read 10 dB high). So no hold, recording or GIF takes such a picture,
-  and the tinySA's own AUTO changes, with the live screen on all along, lose none. A column's frequency is
+  levels (measured on a tinySA Ultra+: the noise read 10 dB high). The holds that read levels from pictures (the
+  labels, the reference level hold, tinySA Markers' held trace) pass a marked frame over, in replays too; recordings,
+  GIFs, the window and programs get every frame. The tinySA's own AUTO changes, with the live screen on all along, mark
+  none. A column's frequency is
   the span spread over the graph's width as the firmware draws it (plot.c: point `i` of `n` at column `(i × width +
   (n − 1) / 2) / (n − 1)`, the last past the right edge), not over one column fewer, which put the labels up to a
   point high toward the right. The first reading after a macOS update takes most of a minute: the text recognition
@@ -685,22 +688,24 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   over the Peak hold time, with trace 2's level as Max Hold would make it. A point is due once its level is more than 3
   dB over the live trace's highest of the hold time, judged as of the latest picture (pictures still on the frames
   queue may show the live trace back at it). A point a picture can't show (under a menu, a keypad, labels not read,
-  the first three pictures after the labels' levels change, a gap of more than a sweep and a half between pictures)
+  the first three pictures after the labels' levels change, a picture the session marks as maybe stale, a gap of more
+  than a sweep and a half between pictures)
   counts as the live trace back at its level, so a level goes later rather than sooner. Trace 2 is read exactly
   (`sweep`, `calc 2`, `data 1`) before points are lowered, after each batch of writes, and every hold time (15 s at
   least, a minute until cleared): a level the pictures missed, and a rise since the last read no picture showed (Max
   Hold rises only where the live trace reached it), counts as seen as it's read, and a point lowered as its own level
   was reached in the sweep the write went with is put back, every point written checked once a picture newer than its
   write has come (the sweep's own picture may still be on the frames queue). The hold time's buckets are let go as of
-  the latest picture, not the read's time. The reads also tell whether trace 2 follows the live trace: it rose since
-  the last read (yes), or the live trace's own levels went more than 3 dB over it at three points or more not written
-  since the last read, or more than 1.5 dB over the written level at two written points, in pictures after the sweep
-  their write went with, with no rise there (no: frozen, TRACE › FREEZE, which no console command reports, or started
-  over meanwhile).
-  A point lowered to the noise (within 6 dB of the held trace's median) goes 2 dB under its highest, so the live trace
-  comes back over it within a sweep or two even in a quiet band. Nothing is written while it doesn't follow, it's read
-  every 5 s to see it rise, and until it's known one point is lowered to find out; with no sign either way for a whole
-  hold time (a quiet band, its noise under the graph), it's taken to follow. A level beyond the graph
+  the latest picture, not the read's time. Whether trace 2 follows the live trace is shown by a probe: each batch of
+  writes ends with `trace 2 value p -150`, at the first point the latest picture showed the live trace back at its held
+  level (noise, or a signal there every sweep, which the next sweep fills again as it was), and the read after a later
+  drawing (`Session.between` gives the drawing each went with) has the next sweep's level there (Max Hold, which the
+  firmware updates point by point as it measures: `sa_core.c`) or still -150 (frozen, TRACE › FREEZE, which no console
+  command reports: `setting.stored`). Following, the point is put back to its level from before. Frozen, every point
+  written since the last probe goes back to its level from before the write, and only a probe goes, every 15 s, until
+  one shows it follows. Until the first probe is judged, nothing is lowered. A point is lowered to the live trace's
+  highest of the hold time, never under it. Nothing is read or written while the latest picture isn't of the graph (a
+  menu, a keypad). A level beyond the graph
   is drawn on its first row or its last inside (the row above the bottom grid line), and taken as that level or
   beyond. The points due go as `trace 2 value i level` (firmware v1.4-345, main.c `cmd_trace`: `measured[1][i] = v`, no
   `dirty`, so nothing else starts over, and Max Hold carries on from the value), 64 at most with one drawing. The
@@ -717,11 +722,13 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   with `marker N <Hz>` (or `marker N <point>` at the span's ends, where `set_marker_frequency` doesn't look), which
   turns the marker on and its tracking off. A marker coming on gets `marker N trace 2` and `marker N delta off`
   first, and those with no peak `marker N tracking off` and `marker N off`. These are the shell's own commands, sent
-  between drawings (`Session.console`, reads). Nothing is read or written while a program has a session open or holds
-  the analyzer: every marker that may be on with its tracking off (placed, or in a placement that may not have gone)
-  gets `marker N tracking on` as a session opens, once (not later in it: the program may be using the markers by then),
-  as they do as the session lets go of the analyzer (`Session.beforeLetGo`: quitting, lending it; one that goes through
-  after that is handed back at the next), and after the session every marker is set again. The model goes on
+  between drawings (`Session.console`, reads), never through a borrow from a program feeding the pictures (they fail
+  at once instead, as Trace 2's reads and writes do). Nothing is read or written while a program has a session open or
+  holds the analyzer: every marker that may be on with its tracking off (placed, or in a placement that may not have
+  gone) gets `marker N tracking on` as a session opens, once (not later in it: the program may be using the markers by
+  then), as they do as the session lets go of the analyzer (`Session.beforeLetGo`: quitting, lending it; one that goes
+  through after that is handed back at the next), only ever to the tinySA they're on (its port and model, as the
+  session says them): another analyzer connected meanwhile gets nothing. After the session every marker is set again. The model goes on
   with the pictures meanwhile, and what's due is caught up after. Trace 2 read in another mode than Max Hold (a
   program's set-up, say) gets nothing written, and is put back in Max Hold as Clear Peaks puts it (`calc 2 off`, `calc
   2 maxh`, every trace starting over), a minute apart at most. The work is logged in the category "markers".

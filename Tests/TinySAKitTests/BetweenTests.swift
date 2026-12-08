@@ -73,9 +73,17 @@ final class BetweenTests: XCTestCase {
     let after = try XCTUnwrap(LevelHold.levels(try session.between(["data 1"], timeout: 10).get()[0]))
     XCTAssertGreaterThan(after[110], -100)
 
+    // The probe (`RollingHold.Batch`): written under anything measured, and read after a later drawing, Max Hold has the
+    // next sweep's level there again.
+    let probe = session.between(["trace 2 value 0 -150.00"], timeout: 10, unchangedSince: nil)
+    let probed = try XCTUnwrap(probe.drawing)
+    let check = session.between(["data 1"], timeout: 10, unchangedSince: nil)
+    XCTAssertGreaterThan(try XCTUnwrap(check.drawing), probed, "a later drawing")
+    XCTAssertGreaterThan(try XCTUnwrap(LevelHold.levels(try check.result.get()[0]))[0], -149)
+
     // Writes worked out from a read are refused once a setting may have changed since (a span set, the app's own
     // commands, a program's): nothing sent.
-    let (_, changes) = session.between(["data 1"], timeout: 10, unchangedSince: nil)
+    let (_, changes, _) = session.between(["data 1"], timeout: 10, unchangedSince: nil)
     XCTAssertEqual(session.between(["trace 2 value 5 -120.00"], timeout: 10, unchangedSince: changes).changes, changes)
     guard case .success = session.send(["calc 2 maxh"], timeout: 10) else { return XCTFail("calc 2 maxh again") }
     let refused = session.between(["trace 2 value 6 -120.00"], timeout: 10, unchangedSince: changes)

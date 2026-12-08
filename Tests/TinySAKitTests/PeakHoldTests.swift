@@ -7,6 +7,20 @@ final class PeakHoldTests: XCTestCase {
   /// most of a minute, the Mac's text recognition preparing itself for the program (here the tests) first.
   let labelsRead: TimeInterval = 60
 
+  /// A frame the session marks as maybe stale (the live screen back after a pause, before its whole capture landed) is
+  /// passed over: its labels may stand over the trace drawn at other levels.
+  func testAFrameWhoseLevelsMayBeStaleIsPassedOver() throws {
+    var screen = try Fixture.screen("screen-915.png")
+    let scale = GraphScale(level0: -10, perRow: -10.0 / 24, start: 902_000_000, stop: 928_000_000)
+    let hold = PeakHold()
+    screen.levelsMayBeStale = true
+    hold.add(screen, at: Date(), labels: scale)
+    XCTAssertNil(hold.state)
+    screen.levelsMayBeStale = false
+    hold.add(screen, at: Date(), labels: scale)
+    XCTAssertNotNil(hold.state)
+  }
+
   /// The grid is found from the pixels, whatever the waterfall's size.
   func testFindsTheGraph() throws {
     let small = try XCTUnwrap(Graph.find(on: Fixture.screen("screen-915.png")))

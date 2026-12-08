@@ -16,6 +16,16 @@ final class FrameRecorderTests: XCTestCase {
   /// end replays its peaks over every frame in one loop (`Clip.peaksReplayed`), and before this a 30-minute recording
   /// at 20× took the Mac 630 MB more as it ended. Four hundred frames of a tinySA Ultra's screen (600 KB each
   /// unpacked), unpacked in one loop, leave the process's memory where it was, within tens of megabytes.
+  /// A frame keeps the session's mark that its levels may be stale (`Snapshot.levelsMayBeStale`), so a replay passes it
+  /// over as the window's hold did.
+  func testAFrameKeepsItsStaleMark() {
+    var screen = Snapshot(width: 4, height: 2, pixels: Array(repeating: 0, count: 8))
+    screen.levelsMayBeStale = true
+    XCTAssertEqual(RecordedFrame(screen, at: zero).snapshot()?.levelsMayBeStale, true)
+    screen.levelsMayBeStale = false
+    XCTAssertEqual(RecordedFrame(screen, at: zero).snapshot()?.levelsMayBeStale, false)
+  }
+
   func testUnpackingFramesInOneLoopHoldsNoneOfThem() throws {
     let pixels = (0..<(480 * 320)).map { UInt32(($0 * 2_654_435_761) % 7_919) }
     let frame = RecordedFrame(Snapshot(width: 480, height: 320, pixels: pixels), at: zero)

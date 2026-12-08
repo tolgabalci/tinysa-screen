@@ -63,8 +63,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   span.
 - Peak hold no longer holds the noise 10 dB high for a hold time just after tinySA Screen sets the reference level.
   As the live screen came back after the change, the window's copy of the screen showed the new labels over the trace
-  at the old levels until the next whole picture of it. Those pictures aren't taken now, for the window's peaks,
-  recordings or GIFs.
+  at the old levels until the next whole picture of it. Peak hold and the reference level hold pass those pictures
+  over now, in recordings' peaks too. Recordings, GIFs and the window still get every picture.
 - Peaks › tinySA Markers holds their peaks on Trace 2 in Max Hold, so the markers and their readouts are green, which
   reads better than Trace 3's magenta. Max Decay moves to Trace 3 meanwhile, hidden by the same rule, and goes back to
   Trace 2 with any other choice. Trace 4 is left as it is. While the markers are on, `data 1` reads their Max Hold. A

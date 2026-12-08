@@ -372,7 +372,11 @@ public final class Session {
   /// analyzer paused, the live screen off for a program) or with no drawing in time (a keypad open), they fail at once
   /// and nothing is sent: the caller tries again later. `done` gets each line's reply, on the session's thread.
   public func between(_ lines: [String], done: @escaping @Sendable (Result<[String], AnalyzerError>) -> Void) {
-    lock.locked { jobs.append((UUID(), .between(lines, unchangedSince: nil) { result, _ in done(result) })) }
+    let id = UUID()
+    lock.locked {
+      ownOnly.insert(id)
+      jobs.append((id, .between(lines, unchangedSince: nil) { result, _, _ in done(result) }))
+    }
   }
 
   /// `between`, waiting for the replies (not on the main thread). Taken back if it hasn't started within `timeout`.
@@ -382,19 +386,22 @@ public final class Session {
 
   /// `between`, and refused, nothing sent, when the work done since `unchangedSince` (`settingsChanges` as a read the
   /// lines were worked out from went) may have changed a setting: a span set, a program's commands, a click on the
-  /// picture. Each starts every trace's hold over, so levels read before don't belong in it. The count as they went.
+  /// picture. Each starts every trace's hold over, so levels read before don't belong in it. The count as they went, and
+  /// the number of the drawing they went with (nil if they didn't go): the analyzer ran them after it, and the sweep
+  /// after it measures with them in (a read with a later drawing has that sweep's levels).
   public func between(_ lines: [String], timeout: TimeInterval, unchangedSince: Int?)
-    -> (result: Result<[String], AnalyzerError>, changes: Int)
+    -> (result: Result<[String], AnalyzerError>, changes: Int, drawing: Int?)
   {
     let finished = DispatchSemaphore(value: 0)
-    let result = LockedValue<(Result<[String], AnalyzerError>, Int)?>(nil)
+    let result = LockedValue<(Result<[String], AnalyzerError>, Int, Int?)?>(nil)
     let id = UUID()
     lock.locked {
+      ownOnly.insert(id)
       jobs.append(
         (
           id,
-          .between(lines, unchangedSince: unchangedSince) { outcome, changes in
-            result.value = (outcome, changes)
+          .between(lines, unchangedSince: unchangedSince) { outcome, changes, drawing in
+            result.value = (outcome, changes, drawing)
             finished.signal()
           }
         ))
@@ -405,9 +412,9 @@ public final class Session {
       jobs.remove(at: i)
       return true
     }
-    if takenBack { return (.failure(.unavailable("The tinySA was busy for \(Int(timeout)) seconds.")), -1) }
+    if takenBack { return (.failure(.unavailable("The tinySA was busy for \(Int(timeout)) seconds.")), -1, nil) }
     _ = finished.wait(timeout: .now() + 30)
-    return result.value ?? (.failure(.failed("The tinySA didn't answer in time.")), -1)
+    return result.value ?? (.failure(.failed("The tinySA didn't answer in time.")), -1, nil)
   }
 
   /// How many pieces of work that may change a setting (`Job.mayRestartTraces`, clicks on the picture) the session has
@@ -421,13 +428,15 @@ public final class Session {
   /// sent by borrowing the analyzer from it.
   /// `reads`: every line only reads (`calc 2`, `level` alone, whose replies a refusal rule can't tell from a setting's),
   /// so over the live screen they go between sweeps as `data` does; a program's own lines are judged one by one.
-  public func console(_ lines: [String], timeout: TimeInterval = 30, keepGoing: Bool = false, reads: Bool = false)
-    -> Result<ConsoleRun, AnalyzerError>
-  {
+  /// `borrows` false: failed rather than sent through a borrow while a program feeds the pictures.
+  public func console(
+    _ lines: [String], timeout: TimeInterval = 30, keepGoing: Bool = false, reads: Bool = false, borrows: Bool = true
+  ) -> Result<ConsoleRun, AnalyzerError> {
     let finished = DispatchSemaphore(value: 0)
     let result = ConsoleBox()
     let id = UUID()
     lock.locked {
+      if !borrows { ownOnly.insert(id) }
       jobs.append(
         (
           id,
@@ -509,6 +518,9 @@ public final class Session {
 
   private let lock = NSLock()
   private var jobs: [(id: UUID, job: Job)] = []
+  /// Jobs never done through a borrow of the analyzer from a program feeding pictures (`console`'s `borrows`, and every
+  /// `between`): the app's own upkeep of the tinySA, which is only the app's while it has the tinySA itself.
+  private var ownOnly = Set<UUID>()
   /// In the order they were added: a frame goes to each in turn, the same order every time.
   private var frameHandlers: [(token: UUID, handler: @Sendable (Snapshot, Date) -> Void)] = []
   private var levelsHandlers: [(token: UUID, handler: @Sendable ([Double], Date, SweepRange?, Int) -> Void)] = []
@@ -558,7 +570,7 @@ public final class Session {
     /// send it with not waited for long (`captureNow`).
     case capture(atOnce: Bool, @Sendable (Result<Snapshot, AnalyzerError>) -> Void)
     /// The app's own commands for the sweep thread, sent together as a sweep's drawing begins (`between`).
-    case between([String], unchangedSince: Int?, @Sendable (Result<[String], AnalyzerError>, Int) -> Void)
+    case between([String], unchangedSince: Int?, @Sendable (Result<[String], AnalyzerError>, Int, Int?) -> Void)
 
     func fail(_ reason: String) {
       switch self {
@@ -566,7 +578,7 @@ public final class Session {
       case let .commands(_, done): done(.failure(.unavailable(reason)))
       case let .console(_, _, _, done): done(.failure(.unavailable(reason)))
       case let .capture(_, done): done(.failure(.unavailable(reason)))
-      case let .between(_, _, done): done(.failure(.unavailable(reason)), -1)
+      case let .between(_, _, done): done(.failure(.unavailable(reason)), -1, nil)
       }
     }
 
@@ -997,6 +1009,7 @@ public final class Session {
       let size = instrument == .tinySA ? ScreenSize.of(version: version) : ScreenSize.of(nanoVNA: device.product)
       let screen = Framebuffer(size: size)
       try Capture.apply(capture(size), to: screen)
+      copyStaleUntil = nil  // the copy whole again
       self.screen = screen
       deviceSource = [model, Self.shortVersion(version)].filter { !$0.isEmpty }.joined(separator: " · ")
       let facts = Analyzer(model: model, firmware: Self.shortVersion(version), port: device.path)
@@ -1129,6 +1142,7 @@ public final class Session {
           try waitWithoutReading(0.5)
         }
         try Capture.apply(capture(screen.size), to: screen)
+        copyStaleUntil = nil  // the copy whole again
         dirty = true
         recordFrame()
       }
@@ -1641,16 +1655,17 @@ public final class Session {
     guard let screen else { return }
     // The live screen just back after a pause: the copy is the screen as last seen with what's drawn since, until the
     // whole capture lands. New labels over the trace at the old levels (a reference level set meanwhile), read as noise
-    // 10 dB high on a tinySA Ultra+: no frame is taken from it, so neither the holds nor recordings see it.
+    // 10 dB high on a tinySA Ultra+: the frame is marked, and what reads levels from pictures passes it over. Shown and
+    // recorded as any other.
+    var snapshot = screen.snapshot()
     if let until = copyStaleUntil {
-      guard Date() >= until else { return }
-      copyStaleUntil = nil
+      if Date() < until { snapshot.levelsMayBeStale = true } else { copyStaleUntil = nil }
     }
-    took(screen.snapshot(), at: Date())
+    took(snapshot, at: Date())
   }
 
   /// Until when the copy of the screen may be stale (`recordFrame`): set as the live screen comes back after a pause,
-  /// cleared as its whole capture lands, 3 s at most.
+  /// 3 s at most and never put off by another resume meanwhile, and cleared as a whole capture lands on the copy.
   private var copyStaleUntil: Date?
 
   #if DEBUG
@@ -1763,6 +1778,7 @@ public final class Session {
           try takePicture()
         case .stream where streamOff:
           try Capture.apply(capture(screen.size), to: screen)
+          copyStaleUntil = nil  // the copy whole again
           changed()
         case .stream, .poll:
           return  // read on this turn: the live screen, or a picture polled
@@ -1957,7 +1973,7 @@ public final class Session {
     guard screen != nil else { return }
     streamOff = false
     resumeAt = nil
-    copyStaleUntil = Date().addingTimeInterval(3)
+    if (copyStaleUntil ?? .distantPast) <= Date() { copyStaleUntil = Date().addingTimeInterval(3) }
     if try !startStream() {
       mode = .poll
       return
@@ -1992,12 +2008,14 @@ public final class Session {
   // MARK: Jobs
 
   private func runJobs(keypadOpen: Bool = false) throws {
+    if borrowAsked != nil { failOwnOnly() }
     // Those queued now (with a keypad open, other programs' commands only: the rest wait until it closes), each taken
     // from the queue only as it starts: one still waiting behind a long one can be taken back (`send`'s time up).
     let ids = lock.locked { jobs.filter { !keypadOpen || $0.job.isConsole }.map(\.id) }
     for (i, id) in ids.enumerated() {
       let next = lock.locked { () -> Job? in
         guard let at = jobs.firstIndex(where: { $0.id == id }) else { return nil }  // taken back meanwhile
+        ownOnly.remove(id)
         return jobs.remove(at: at).job
       }
       guard let job = next else { continue }
@@ -2012,9 +2030,10 @@ public final class Session {
         case let .between(lines, since, done):
           let changes = lock.locked { settingsChanges }
           if let since, since != changes {
-            done(.failure(.unavailable("The tinySA's settings changed since its levels were read.")), changes)
+            done(.failure(.unavailable("The tinySA's settings changed since its levels were read.")), changes, nil)
           } else {
-            done(try runBetween(lines), changes)
+            let (result, drawing) = try runBetween(lines)
+            done(result, changes, drawing)
           }
         }
       } catch {
@@ -2041,10 +2060,25 @@ public final class Session {
 
   private func failJobs(_ reason: String) {
     let waiting = lock.locked { () -> [Job] in
-      defer { jobs.removeAll() }
+      defer {
+        jobs.removeAll()
+        ownOnly.removeAll()
+      }
       return jobs.map(\.job)
     }
     for job in waiting { job.fail(reason) }
+  }
+
+  /// The jobs that are only for the analyzer the app has itself (`ownOnly`) failed: a program feeds the pictures, or
+  /// the analyzer is borrowed from it.
+  private func failOwnOnly() {
+    let failing = lock.locked { () -> [Job] in
+      let mine = jobs.filter { ownOnly.contains($0.id) }
+      jobs.removeAll { ownOnly.contains($0.id) }
+      ownOnly.removeAll()
+      return mine.map(\.job)
+    }
+    for job in failing { job.fail("Another program has the tinySA.") }
   }
 
   /// Commands sent one after another, the live screen paused meanwhile: their replies. A span one sets (Reset's
@@ -2278,10 +2312,10 @@ public final class Session {
   /// drawing, each line's prompt once the sweep thread has run it. Each line's reply; a failure, nothing sent, without
   /// the live screen or a drawing within a few sweeps' time. A reply lost on the way: the console found again with the
   /// live screen paused a moment, so no prompt of theirs is taken for a later command's reply.
-  private func runBetween(_ lines: [String]) throws -> Result<[String], AnalyzerError> {
-    guard !lines.isEmpty else { return .success([]) }
+  private func runBetween(_ lines: [String]) throws -> (Result<[String], AnalyzerError>, Int?) {
+    guard !lines.isEmpty else { return (.success([]), nil) }
     guard let screen, mode == .stream, liveNow, try !waits(on: screen) else {
-      return .failure(.unavailable("The tinySA's live screen is off."))
+      return (.failure(.unavailable("The tinySA's live screen is off.")), nil)
     }
     if streamOff { try resumeStream() }
     let joined = lines.joined(separator: "\r")
@@ -2305,8 +2339,8 @@ public final class Session {
     lateLogged = false
     try sendDuringDrawing()
     let wait = Self.replyWait(bursts.sweepTime)
-    guard try streamUntil(timeout: wait, { sentWith != nil || bursts.endless() }), sentWith != nil else {
-      return .failure(.unavailable("The tinySA drew no sweep."))
+    guard try streamUntil(timeout: wait, { sentWith != nil || bursts.endless() }), let drawing = sentWith?.sweep else {
+      return (.failure(.unavailable("The tinySA drew no sweep.")), nil)
     }
     let came = try streamUntil(timeout: wait + 0.05 * Double(lines.count)) { liveAnswer != nil }
     if came, let answer = liveAnswer, let replies = LiveReply.replies(answer, to: lines) {
@@ -2314,7 +2348,7 @@ public final class Session {
         let word = lines[0].split(separator: " ").first.map(String.init) ?? ""
         betweenSent = (with.sweep, began, lines.count, word, bursts.sweepTime)
       }
-      return .success(replies)
+      return (.success(replies), drawing)
     }
     Self.log.notice(
       "No whole reply to \(lines.count) lines sent together with sweep \(self.sentWith?.sweep ?? -1)'s drawing (\(lines[0], privacy: .public) first): text since: \(Self.shown(self.liveReply?.received ?? ""), privacy: .public)"
@@ -2324,7 +2358,7 @@ public final class Session {
     try pauseStream()
     try findPrompt(sent: Date())
     try holdStream()
-    return .failure(.failed("The tinySA's reply was lost."))
+    return (.failure(.failed("The tinySA's reply was lost.")), drawing)
   }
 
   /// The latest lines sent together with a drawing (`between`): that drawing's number and start, how many and the first
@@ -2777,6 +2811,7 @@ public final class Session {
     guard let screen else { return }
     let started = Date()
     try Capture.apply(capture(screen.size), to: screen)
+    copyStaleUntil = nil  // the copy whole again
     lastPicture = Date()
     sweepsSincePicture = 0
     lock.locked { pictureCost = lastPicture.timeIntervalSince(started) }
@@ -2816,6 +2851,7 @@ public final class Session {
       try takePicture()
     case .poll:
       try Capture.apply(capture(screen.size), to: screen)
+      copyStaleUntil = nil  // the copy whole again
       changed()
     }
     return screen.snapshot()
@@ -2836,6 +2872,7 @@ public final class Session {
     stream?.expectsCapture = false
     try pauseStream()
     try Capture.apply(capture(screen.size), to: screen)
+    copyStaleUntil = nil  // the copy whole again
     changed()
     try holdStream()
   }
@@ -3215,6 +3252,7 @@ public final class Session {
       }
       return
     }
+    failOwnOnly()
     guard !lock.locked({ jobs.isEmpty }) else {
       queuedAt = nil
       return

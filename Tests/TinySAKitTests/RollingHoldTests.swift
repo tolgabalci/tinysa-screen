@@ -13,8 +13,8 @@ final class RollingHoldTests: XCTestCase {
     (0..<points).map { .level(bursts[$0] ?? noise) }
   }
 
-  /// A hold read at 0 s (all noise), seen following the live trace (its last point risen a little at a second read),
-  /// a picture every second from 1 s to `seconds`, with `bursts` at their seconds.
+  /// A hold read at 0 s (all noise), seen following the live trace (a probe judged), a picture every second from 1 s to
+  /// `seconds`, with `bursts` at their seconds.
   private func held(
     window: TimeInterval? = 30, until seconds: Int, bursts: [Int: [Int: Double]] = [:]
   ) -> RollingHold {
@@ -24,13 +24,13 @@ final class RollingHoldTests: XCTestCase {
     return hold
   }
 
-  /// Read twice at `time`, all at -90 dBm, the last point risen a tenth of a decibel the second time: Max Hold
-  /// rose, so the held trace follows the live trace.
+  /// Read at `time`, all at -90 dBm, a probe on the last point with drawing 1, and read again after drawing 2 with the
+  /// point measured again: the held trace follows the live trace.
   private func follow(_ hold: inout RollingHold, points: Int, at time: Date) {
-    var levels = Array(repeating: -90.0, count: points)
-    hold.exact(levels, at: time)
-    levels[points - 1] = -89.9
-    hold.exact(levels, at: time)
+    let levels = Array(repeating: -90.0, count: points)
+    hold.exact(levels, at: time, drawing: 1)
+    hold.wrote(RollingHold.Batch(writes: [], probe: points - 1), at: time, drawing: 1)
+    XCTAssertEqual(hold.exact(levels, at: time, drawing: 2), [])
     XCTAssertEqual(hold.following, .yes)
   }
 
@@ -52,8 +52,8 @@ final class RollingHoldTests: XCTestCase {
     let due = hold.due(at: at(36.2))
     XCTAssertEqual(Set(due.map(\.point)), [3, 4])
     XCTAssertEqual(due.first?.point, 3, "the most out of date first")
-    XCTAssertEqual(due.first?.level, -92, "noise: 2 dB under its highest, for the live trace to come back over")
-    XCTAssertEqual(due.first?.command(trace: 2), "trace 2 value 3 -92.00")
+    XCTAssertEqual(due.first?.level, -90, "the live trace's highest in the hold time, never under it")
+    XCTAssertEqual(due.first?.command(trace: 2), "trace 2 value 3 -90.00")
     XCTAssertEqual(hold.heldFor(3, at: at(36.2)) ?? 0, 31.2, accuracy: 0.001, "held since the burst at 5 s")
     XCTAssertEqual(hold.heldFor(0, at: at(36.2)) ?? 0, 0.2, accuracy: 0.001, "noise, seen every sweep")
   }
@@ -80,7 +80,7 @@ final class RollingHoldTests: XCTestCase {
     XCTAssertEqual(hold.held[5], -40)
     for second in 46...52 { hold.seen(live(), at: at(Double(second))) }
     XCTAssertEqual(Set(hold.due(at: at(52)).map(\.point)), [3, 5])
-    XCTAssertEqual(hold.due(at: at(52)).first { $0.point == 5 }?.level, -92)
+    XCTAssertEqual(hold.due(at: at(52)).first { $0.point == 5 }?.level, -90)
   }
 
   /// A level that came late in its second is still held the whole hold time: it goes 30 to 31 s after it came, never
@@ -137,7 +137,7 @@ final class RollingHoldTests: XCTestCase {
       hold.seen([.below(-80), .below(-80), .above(10), .unknown], at: at(Double(second)))
     }
     let due = hold.due(at: at(12.5))
-    XCTAssertEqual(due, [RollingHold.Write(point: 1, level: -82)], "noise (within 6 dB of the median): 2 dB under")
+    XCTAssertEqual(due, [RollingHold.Write(point: 1, level: -80)], "the graph's bottom")
     XCTAssertEqual(hold.held[2], 10, "at the top: that level at least")
   }
 
@@ -183,7 +183,7 @@ final class RollingHoldTests: XCTestCase {
     XCTAssertTrue(hold.writesToCheck)
     XCTAssertTrue(hold.wantsRead(at: at(36.6)))
     var levels = Array(repeating: -90.0, count: 10)
-    levels[3] = -92  // as written
+    levels[3] = -90  // as written
     // Read before a picture newer than the write: the sweep it went with may still be on its way.
     XCTAssertEqual(hold.exact(levels, at: at(36.8)), [])
     XCTAssertTrue(hold.writesToCheck)
@@ -192,7 +192,7 @@ final class RollingHoldTests: XCTestCase {
     // Not written (the app couldn't act): worked out again at the next read.
     XCTAssertTrue(hold.writesToCheck)
     XCTAssertEqual(hold.exact(levels, at: at(38.5)), [RollingHold.Write(point: 3, level: -25)])
-    hold.wrote([RollingHold.Write(point: 3, level: -25)], at: at(38.6))
+    hold.putBack([RollingHold.Write(point: 3, level: -25)], at: at(38.6))
     hold.seen(live(), at: at(39))
     levels[3] = -25
     XCTAssertEqual(hold.exact(levels, at: at(39.5)), [])
@@ -306,17 +306,6 @@ final class RollingHoldTests: XCTestCase {
 
   // MARK: From the review of 902aa3a
 
-  /// The live trace went over the held trace at three points between two reads, and the held trace didn't rise: it
-  /// doesn't follow (frozen on the tinySA). Nothing is lowered or put back until it rises again.
-  func testNothingWrittenWhileTheHeldTraceDoesntFollow() {
-    var hold = held(until: 2, bursts: [1: [2: -60, 3: -60, 4: -60]])
-    XCTAssertEqual(hold.exact(Array(repeating: -90, count: 10), at: at(2.5)), [])
-    XCTAssertEqual(hold.following, .no)
-    hold.seen(live([6: -40]), at: at(3))
-    for second in 4...40 { hold.seen(live(), at: at(Double(second))) }
-    XCTAssertEqual(hold.due(at: at(40)), [], "point 6 would be due")
-  }
-
   /// A rise a picture showed is timed by the picture, not by the read: a burst read 20 s after it came still goes a hold
   /// time after it came.
   func testARiseAPictureShowedIsTimedByThePicture() {
@@ -326,39 +315,6 @@ final class RollingHoldTests: XCTestCase {
     hold.exact(levels, at: at(21.5))
     for second in 22...32 { hold.seen(live(), at: at(Double(second))) }
     XCTAssertEqual(hold.due(at: at(32.5)).map(\.point), [3])
-  }
-
-  /// A rise after a read that didn't follow: following again.
-  func testFollowingAgainOnceItRises() {
-    var hold = held(until: 2, bursts: [1: [2: -60, 3: -60, 4: -60]])
-    hold.exact(Array(repeating: -90, count: 10), at: at(2.5))
-    XCTAssertEqual(hold.following, .no)
-    hold.seen(live([6: -40]), at: at(3))
-    var levels = Array(repeating: -90.0, count: 10)
-    levels[6] = -40
-    hold.exact(levels, at: at(3.5))
-    XCTAssertEqual(hold.following, .yes)
-    for second in 4...36 { hold.seen(live(), at: at(Double(second))) }
-    XCTAssertEqual(hold.due(at: at(36)).map(\.point), [6])
-  }
-
-  /// Not known yet whether the held trace follows: one point is lowered to find out, then none until it's known.
-  func testOnePointLoweredToFindOut() {
-    var hold = RollingHold(window: 30)
-    hold.exact(Array(repeating: -90, count: 10), at: at(0))
-    XCTAssertEqual(hold.following, .unknown)
-    hold.seen(live([3: -20, 5: -30]), at: at(1))
-    for second in 2...33 { hold.seen(live(), at: at(Double(second))) }
-    let first = hold.due(at: at(33))
-    XCTAssertEqual(first.map(\.point), [3], "the most out of date, alone")
-    hold.wrote(first, at: at(33.2))
-    XCTAssertEqual(hold.due(at: at(34)), [], "nothing more until it's known")
-    var levels = Array(repeating: -90.0, count: 10)
-    levels[3] = -88  // risen from -90 as written: it follows
-    levels[5] = -30
-    hold.exact(levels, at: at(34.5))
-    XCTAssertEqual(hold.following, .yes)
-    XCTAssertEqual(hold.due(at: at(35)).map(\.point), [5])
   }
 
   /// A point beside a strong neighbour: its column's top is the line rising to the neighbour, its own level lower. It's
@@ -461,11 +417,7 @@ final class RollingHoldTests: XCTestCase {
     let runs = [(top: Int, bottom: Int)?](repeating: (239, 239), count: 450)
     let picture = RollingHold.live(runs: runs, graph: graph, scale: scale, points: 450)
     XCTAssertEqual(picture.live[100], .below(-70))
-    var hold = RollingHold(window: 30)
-    follow(&hold, points: 450, at: at(0))
-    for second in 1...3 { hold.seen(picture.live, own: picture.own, at: at(Double(second))) }
-    hold.exact(Array(repeating: -74, count: 450), at: at(3.5))
-    XCTAssertNotEqual(hold.following, .no)
+    XCTAssertEqual(picture.own[100], -70, "the graph's bottom level, or lower")
   }
 
   /// A burst over points just lowered, in the sweep the write went with: put back, and no sign the held trace doesn't
@@ -479,92 +431,9 @@ final class RollingHoldTests: XCTestCase {
     hold.seen(live(), at: at(37))
     let back = hold.exact(Array(repeating: -90, count: 10), at: at(37.5))
     XCTAssertEqual(Set(back.map(\.point)), [2, 3, 4, 5])
-    XCTAssertEqual(hold.following, .yes)
-  }
-
-  /// Not known to follow: read every few seconds to see it rise.
-  func testReadOftenWhileNotKnownToFollow() {
-    var hold = RollingHold(window: 30)
-    hold.exact(Array(repeating: -90, count: 10), at: at(0))
-    XCTAssertFalse(hold.wantsRead(at: at(4)))
-    XCTAssertTrue(hold.wantsRead(at: at(5)))
   }
 
   // MARK: From the third review
-
-  /// Trace 2 frozen while the app runs, in a quiet band: a noise point lowered (2 dB under its highest) has the live
-  /// trace come back over it at once. A held trace that follows rises there; a frozen one doesn't, and nothing more is
-  /// written.
-  func testAHeldTraceFrozenMeanwhileIsntWornDown() {
-    var hold = held(until: 36, bursts: [5: [2: -20, 3: -20]])
-    let due = hold.due(at: at(36.2))
-    XCTAssertEqual(due.map(\.level), [-92, -92])
-    hold.wrote(due, at: at(36.5))
-    hold.seen(live([2: -80, 3: -80]), at: at(36.6))  // the sweep the write went with, taken a moment after: not counted
-    var levels = Array(repeating: -90.0, count: 10)
-    levels[2] = -92  // still as written: it didn't rise
-    levels[3] = -92
-    hold.exact(levels, at: at(36.8))
-    XCTAssertEqual(hold.following, .yes, "the sweep the write went with")
-    hold.seen(live(), at: at(37.5))  // the live trace back at -90 there
-    hold.exact(levels, at: at(38))
-    XCTAssertEqual(hold.following, .no)
-    XCTAssertEqual(hold.due(at: at(80)), [])
-  }
-
-  /// The same with a held trace that follows: it rises where the live trace came back over the written level.
-  func testAHeldTraceThatFollowsRisesOverAWrite() {
-    var hold = held(until: 36, bursts: [5: [2: -20, 3: -20]])
-    hold.wrote(hold.due(at: at(36.2)), at: at(36.5))
-    hold.seen(live(), at: at(36.6))
-    hold.seen(live(), at: at(37))
-    hold.exact(Array(repeating: -90, count: 10), at: at(37.5))
-    XCTAssertEqual(hold.following, .yes)
-  }
-
-  /// Measured on the bench (2026-12-08, +40 dBm at the top, -60 at the bottom): noise under the graph lowered to -62,
-  /// then a burst beside it. The point's column holds the line rising to the burst, down to the graph's last row, where
-  /// its own level is read: -60 or lower, nothing over the -62 written. Twice in ten minutes the held trace was taken
-  /// for one that doesn't follow.
-  func testAnOwnLevelOnTheGraphsBottomIsntOverALevelUnderIt() {
-    var hold = held(until: 36, bursts: [5: [2: -20, 3: -20]])
-    let due = hold.due(at: at(36.2))
-    XCTAssertEqual(due.map(\.level), [-92, -92])
-    hold.wrote(due, at: at(36.5))
-    // Bursts at points 1 and 4, points 2 and 3 on their flanks with their own rows on the graph's bottom (-90 here).
-    var own = [Double?](repeating: -90, count: 10)
-    own[1] = -30
-    own[4] = -30
-    var unaware = hold
-    for time in [36.6, 37.0, 37.4] {
-      hold.seen(live([1: -30, 2: -40, 3: -40, 4: -30]), own: own, bottom: -90, at: at(time))
-      unaware.seen(live([1: -30, 2: -40, 3: -40, 4: -30]), own: own, at: at(time))
-    }
-    var levels = Array(repeating: -90.0, count: 10)
-    levels[1] = -30
-    levels[4] = -30
-    levels[2] = -92
-    levels[3] = -92
-    hold.exact(levels, at: at(37.5))
-    XCTAssertEqual(hold.following, .yes)
-    // The same pictures with the bottom not known: taken for a held trace that doesn't follow, as on the bench.
-    unaware.exact(levels, at: at(37.5))
-    XCTAssertEqual(unaware.following, .no)
-  }
-
-  /// Measured on the bench: a quiet band, its noise under the graph (+40 dBm at the top), Trace 2's noise long since at
-  /// its highest. Nothing rose for minutes, and the point lowered to find out went under the graph, where the live trace
-  /// can't be seen coming back over it. With no sign either way for a whole hold time, the held trace is taken to follow.
-  func testTakenToFollowWithNoSignForAHoldTime() {
-    var hold = RollingHold(window: 30)
-    hold.exact(Array(repeating: -90, count: 10), at: at(0))
-    for second in 1...29 { hold.seen((0..<10).map { _ in .below(-60) }, at: at(Double(second))) }
-    hold.exact(Array(repeating: -90, count: 10), at: at(29.5))
-    XCTAssertEqual(hold.following, .unknown)
-    hold.seen((0..<10).map { _ in .below(-60) }, at: at(30))
-    hold.exact(Array(repeating: -90, count: 10), at: at(30.5))
-    XCTAssertEqual(hold.following, .yes)
-  }
 
   /// A read at the clock's time doesn't let go of a bucket the latest picture still counts: pictures may lag on the
   /// frames queue, and points are judged due as of the latest one.
@@ -575,5 +444,92 @@ final class RollingHoldTests: XCTestCase {
     levels[7] = -40
     hold.exact(levels, at: at(40))
     XCTAssertEqual(hold.due(at: hold.lastPictureAt ?? at(40)), [], "the burst at 5 s still held as of 20 s")
+  }
+
+  // MARK: The probe (fourth review)
+
+  /// Not known yet whether the held trace follows: a point due sends a probe alone, nothing lowered; read after a later
+  /// drawing with the probe's point measured again, it follows, and the next batch lowers the points due with a probe.
+  func testNothingLoweredUntilAProbeShowsTheHeldTraceFollows() {
+    var hold = RollingHold(window: 30)
+    hold.exact(Array(repeating: -90, count: 10), at: at(0), drawing: 1)
+    XCTAssertEqual(hold.following, .unknown)
+    hold.seen(live([3: -20]), at: at(1))
+    for second in 2...33 { hold.seen(live(), at: at(Double(second))) }
+    let first = try? XCTUnwrap(hold.batch(at: at(33)))
+    XCTAssertEqual(first?.writes, [], "a probe alone")
+    XCTAssertEqual(first?.probe, 0, "the first point the latest picture showed at its held level")
+    XCTAssertEqual(first?.commands(trace: 2), ["trace 2 value 0 -150.00"])
+    hold.wrote(first!, at: at(33.2), drawing: 40)
+    XCTAssertNil(hold.batch(at: at(33.5)), "nothing while the probe is still to be judged")
+    XCTAssertTrue(hold.wantsRead(at: at(33.5)))
+    var levels = Array(repeating: -90.0, count: 10)
+    levels[3] = -20
+    levels[0] = -150
+    XCTAssertEqual(hold.exact(levels, at: at(33.6), drawing: 40), [], "read with the probe's own drawing: not judged")
+    XCTAssertEqual(hold.following, .unknown)
+    levels[0] = -93  // the next sweep's level
+    XCTAssertEqual(hold.exact(levels, at: at(34.5), drawing: 41), [RollingHold.Write(point: 0, level: -90)])
+    XCTAssertEqual(hold.following, .yes)
+    hold.putBack([RollingHold.Write(point: 0, level: -90)], at: at(34.6))
+    let next = hold.batch(at: at(35))
+    XCTAssertEqual(next?.writes.map(\.point), [3])
+    XCTAssertEqual(next?.probe, 0)
+    XCTAssertEqual(next?.commands(trace: 2), ["trace 2 value 3 -90.00", "trace 2 value 0 -150.00"])
+  }
+
+  /// Frozen on the tinySA (`trace 2 freeze on`): the probe's point still has the probe's level a drawing later. Every
+  /// point the batch lowered goes back to its level from before, and only a probe goes after that, every 15 s, until
+  /// one shows it follows again.
+  func testAFrozenHeldTraceGetsItsWritesBack() {
+    var hold = held(until: 36, bursts: [5: [2: -20, 3: -25]])
+    var before = Array(repeating: -90.0, count: 10)
+    before[2] = -20
+    before[3] = -25
+    hold.exact(before, at: at(36.1), drawing: 49)  // the read before a batch
+    let batch = hold.batch(at: at(36.2))!
+    XCTAssertEqual(Set(batch.writes.map(\.point)), [2, 3])
+    XCTAssertEqual(batch.probe, 0)
+    hold.wrote(batch, at: at(36.5), drawing: 50)
+    hold.seen(live(), at: at(37))
+    var levels = Array(repeating: -90.0, count: 10)
+    levels[0] = -150  // not measured again: frozen
+    let back = hold.exact(levels, at: at(37.5), drawing: 51)
+    XCTAssertEqual(hold.following, .no)
+    XCTAssertEqual(
+      back, [RollingHold.Write(point: 0, level: -90), RollingHold.Write(point: 2, level: -20),
+             RollingHold.Write(point: 3, level: -25)])
+    // Not put back yet (the app couldn't act): again at the next read.
+    XCTAssertEqual(hold.exact(levels, at: at(38), drawing: 52), back)
+    hold.putBack(back, at: at(38.1))
+    levels[0] = -90
+    levels[2] = -20
+    levels[3] = -25
+    XCTAssertEqual(hold.exact(levels, at: at(38.5), drawing: 53), [])
+    // Due again, and nothing but a probe goes, 15 s after the last one.
+    for second in 39...80 { hold.seen(live(), at: at(Double(second))) }
+    XCTAssertNil(hold.batch(at: at(51)))
+    XCTAssertEqual(hold.batch(at: at(52))?.writes, [])
+    XCTAssertEqual(hold.batch(at: at(80))?.probe, 0)
+  }
+
+  /// The probe goes to the first point the latest picture showed at its held level, so the next sweep fills it again as
+  /// it was: not a point holding a burst, nor one being written.
+  func testTheProbeGoesWhereTheNextSweepFillsItAgain() {
+    var hold = held(until: 36, bursts: [36: [0: -20, 1: -30], 5: [2: -20]])
+    XCTAssertEqual(hold.batch(at: at(36.2))?.writes.map(\.point), [2])
+    XCTAssertEqual(hold.batch(at: at(36.2))?.probe, 3, "0 and 1 hold a burst just seen, 2 is written")
+  }
+
+  /// A probe whose reply was lost (its drawing not known): not judged, its point put back once a read has it lower.
+  func testAProbeWhoseReplyWasLost() {
+    var hold = held(until: 36, bursts: [5: [2: -20]])
+    let batch = hold.batch(at: at(36.2))!
+    hold.wrote(batch, at: at(36.5), drawing: nil)
+    hold.seen(live(), at: at(37))
+    var levels = Array(repeating: -90.0, count: 10)
+    levels[0] = -150
+    XCTAssertEqual(hold.exact(levels, at: at(37.5), drawing: 51), [RollingHold.Write(point: 0, level: -90)])
+    XCTAssertEqual(hold.following, .yes, "as it was")
   }
 }

@@ -428,7 +428,9 @@ public final class ReferenceHold: @unchecked Sendable {
   /// A frame: what it shows of the graph is judged, and a command sent when one is due. Frames with something over the
   /// graph, or labels not read yet, are passed over.
   public func seen(_ screen: Snapshot, at time: Date) {
-    guard ScreenState.of(screen) == .graph, let graph = Graph.find(on: screen), graph.gridRows.count > 1,
+    // The copy of the screen may still be stale (`Snapshot.levelsMayBeStale`): its labels over a trace at other levels.
+    guard !screen.levelsMayBeStale, ScreenState.of(screen) == .graph, let graph = Graph.find(on: screen),
+      graph.gridRows.count > 1,
       let manual = AnalyzerSetup.manualReference(on: screen),
       let scale = scale(for: graph.labelPrint(on: screen), graph: graph, screen: screen)
     else { return }

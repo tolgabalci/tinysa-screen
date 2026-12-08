@@ -164,6 +164,34 @@ final class IntegrationTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: Integration.borrowFile.path), "Its request taken back as it stops")
   }
 
+  /// The app's own upkeep of the tinySA (tinySA Markers' placements and hand-back, Trace 2's reads and writes) never
+  /// borrows it from a feeder: it fails at once, and no request is made. A borrow would leave the markers it set fixed
+  /// under the feeder.
+  func testTheAppsOwnUpkeepDoesntBorrowTheAnalyzer() throws {
+    try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)
+    let other = try otherProcess()
+    try #"{"state": "holding", "pid": \#(other.processIdentifier), "name": "Monitor"}"#
+      .write(to: Integration.stateFile, atomically: true, encoding: .utf8)
+    let session = Session()
+    session.devices = { [Device(path: "/dev/null-tinysa", product: "tinySA4", serialNumber: nil)] }
+    session.start()
+    defer { session.stop() }
+    let deadline = Date() + 5
+    while !(session.status.feeder == "Monitor" && session.status.borrowable), Date() < deadline {
+      Thread.sleep(forTimeInterval: 0.02)
+    }
+    XCTAssertTrue(session.status.borrowable)
+    let started = Date()
+    guard case .failure(.unavailable(let why)) = session.console(["marker 1 300000000"], timeout: 5, borrows: false)
+    else { return XCTFail("sent") }
+    XCTAssertEqual(why, "Another program has the tinySA.")
+    guard case .failure = session.between(["data 1"], timeout: 5, unchangedSince: nil).result else {
+      return XCTFail("read")
+    }
+    XCTAssertLessThan(Date().timeIntervalSince(started), 3, "at once")
+    XCTAssertFalse(OwnBorrow.asked)
+  }
+
   /// Lent the analyzer by its feeder, the session finds it doesn't answer (here a port that isn't one): the work fails
   /// at once, saying why, and the note goes, rather than holding the feeder lent until the time limit.
   func testABorrowedAnalyzerThatDoesntAnswerIsGivenBackAtOnce() throws {

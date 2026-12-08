@@ -9,6 +9,10 @@ public struct Snapshot: Equatable, Sendable {
   public let width: Int
   public let height: Int
   public var pixels: [UInt32]
+  /// Taken while the copy of the screen may be stale: the live screen just back after a pause, before its whole capture
+  /// landed (`Session`). New labels may stand over the trace drawn at the old levels, so what reads levels from the
+  /// picture passes it over (`PeakHold`, tinySA Markers' held trace). Shown and recorded as any other.
+  public var levelsMayBeStale = false
 
   public init(width: Int, height: Int, pixels: [UInt32]) {
     precondition(pixels.count == width * height)

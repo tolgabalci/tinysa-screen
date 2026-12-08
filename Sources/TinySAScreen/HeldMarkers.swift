@@ -59,6 +59,12 @@ final class HeldMarkers: @unchecked Sendable {
   private var readChanges: Int?
   /// When the markers were last placed: once a second at most.
   private var placedAt = Date.distantPast
+  /// The tinySA the markers that may be on are on (`MarkerPlacement.mayBeOn`): handed back to it alone, never to
+  /// another analyzer connected since (a NanoVNA would take `marker 1 tracking on` its own way).
+  private var markersOn: Session.Analyzer?
+  /// Whether the latest picture showed the graph: nothing is read or written while it doesn't (a menu, a keypad, the
+  /// labels not read), as each read holds the session about a sweep and clicks through the tinySA's menus would wait.
+  private var graphShown = false
   /// Trace 2 following the live trace as the latest read told (`RollingHold.following`), for the log.
   private var followingSaid = RollingHold.Following.unknown
   /// Counts the times Trace 2 started over (Clear Peaks, another span): writes worked out before one are dropped, as
@@ -118,9 +124,14 @@ final class HeldMarkers: @unchecked Sendable {
         "Peak hold time now \(settings.window.map { "\(Int($0)) s" } ?? "until cleared", privacy: .public): Trace 2's levels each held that long from now")
     }
     guard start else { return }
+    let analyzer = session.analyzer
     locked {
       model = RollingHold(window: settings.window)
-      placement = MarkerPlacement(handingBack: placement.mayBeOn)
+      // The markers to hand back belong to the tinySA they're on: another one connected now starts with none.
+      let same = markersOn != nil && markersOn == analyzer
+      placement = MarkerPlacement(handingBack: same ? placement.mayBeOn : [])
+      if !same { markersOn = nil }
+      graphShown = false
       placedFor = nil
       span = nil
       otherMode = nil
@@ -190,8 +201,11 @@ final class HeldMarkers: @unchecked Sendable {
   /// As the session lets go of the tinySA (quitting, lending it): the markers the app has on follow the peaks
   /// themselves again. On the session's thread, with `send` (`Session.beforeLetGo`).
   func lettingGo(_ send: (String) -> Bool) {
+    let analyzer = session.analyzer
     let commands = locked { () -> [String] in
       letGoes += 1
+      // Only to the tinySA they're on: kept for it while another analyzer is connected.
+      guard markersOn != nil, markersOn == analyzer else { return [] }
       return placement.letGo
     }
     guard !commands.isEmpty else { return }
@@ -225,8 +239,14 @@ final class HeldMarkers: @unchecked Sendable {
     }
     locked { tally.pictures += 1 }
     let state = ScreenState.of(screen)
-    guard state == .graph, let graph = Graph.find(on: screen), let scale = hold.knownScale(for: screen) else {
-      locked { model.comeBack(at: time) }
+    // The copy of the screen may be stale (`Snapshot.levelsMayBeStale`): its levels aren't read.
+    guard !screen.levelsMayBeStale, state == .graph, let graph = Graph.find(on: screen),
+      let scale = hold.knownScale(for: screen)
+    else {
+      locked {
+        graphShown = false
+        model.comeBack(at: time)
+      }
       return
     }
     // Another span: the tinySA started every trace over. The model starts again at the next read, and writes worked
@@ -252,13 +272,19 @@ final class HeldMarkers: @unchecked Sendable {
       return false
     }
     guard settled else {
-      locked { model.comeBack(at: time) }
+      locked {
+        graphShown = false
+        model.comeBack(at: time)
+      }
       return
     }
     let runs = graph.traceRuns(on: screen, whiteHidesLive: true)
     let picture = RollingHold.live(runs: runs, graph: graph, scale: scale, points: points)
     let bottom = scale.level(atRow: Double(graph.bottom))
-    locked { model.seen(picture.live, own: picture.own, bottom: bottom, at: time) }
+    locked {
+      graphShown = true
+      model.seen(picture.live, own: picture.own, bottom: bottom, at: time)
+    }
   }
 
   /// Whether the labels' span is the one the tinySA said (to a few of its points: the labels are rounded).
@@ -286,6 +312,12 @@ final class HeldMarkers: @unchecked Sendable {
       }
     }
     let now = Date()
+    // Off the graph (a menu, a keypad), and before the first picture of it: the levels wait (the first read waits for
+    // a span read from the graph's labels).
+    guard locked({ graphShown || !model.started }) else {
+      place()
+      return
+    }
     let wantsRead = locked { model.wantsRead(at: now, due: dueTime(now)) }
     if wantsRead, !read() { return }
     if locked({ otherMode == nil }) { lowerDue() }
@@ -302,14 +334,17 @@ final class HeldMarkers: @unchecked Sendable {
   /// the markers itself by then (`marker 1 <Hz>`), and tracking would move them. Where it can't go then (a program
   /// holds the tinySA), the markers stay where they are until the session ends and the app sets them again.
   private func handBack() {
+    let analyzer = session.analyzer
     let commands = locked { () -> [String] in
       guard !handedBack else { return [] }
       handedBack = true  // tried once
+      guard markersOn != nil, markersOn == analyzer else { return [] }
       return placement.letGo
     }
     guard !commands.isEmpty else { return }
     guard maySend(), session.status.settable, session.status.feeder == nil else { return }
-    if case .success(let run) = session.console(commands, timeout: 5, reads: true), run.stopped == nil {
+    if case .success(let run) = session.console(commands, timeout: 5, reads: true, borrows: false), run.stopped == nil
+    {
       locked {
         placement.forget()
         placedFor = nil
@@ -318,11 +353,12 @@ final class HeldMarkers: @unchecked Sendable {
     }
   }
 
-  /// Trace 2 read exactly, with its span and mode: the model takes it. False when it couldn't be read.
+  /// Trace 2 read exactly, with its span and mode: the model takes it, and what it says to put back goes. False when it
+  /// couldn't be read.
   private func read() -> Bool {
     let lines = ["sweep", "calc \(AnalyzerMarkers.holdTrace)", "data \(AnalyzerMarkers.holdTrace - 1)"]
     let readGeneration = locked { generation }
-    let (result, changes) = session.between(lines, timeout: 10, unchangedSince: nil)
+    let (result, changes, drawing) = session.between(lines, timeout: 10, unchangedSince: nil)
     guard case .success(let replies) = result, replies.count == 3 else { return false }
     // Started over while it was read: what it read is from before, so it's read again.
     guard locked({ generation == readGeneration }) else { return false }
@@ -348,15 +384,14 @@ final class HeldMarkers: @unchecked Sendable {
         note = "Trace 2 is in Max Hold again"
       }
       readChanges = changes
-      let back = model.exact(levels, at: now)
+      let back = model.exact(levels, at: now, drawing: drawing)
       if model.following != followingSaid {
         followingSaid = model.following
         switch model.following {
         case .no:
-          let points = model.wentOver.map { String(format: "%d: %.1f over %.1f", $0.point, $0.own, $0.held) }
           note = (note.map { $0 + ". " } ?? "")
-            + "Trace 2 doesn't follow the live trace (frozen, or started over): nothing written until it rises again (\(points.joined(separator: ", ")))"
-        case .yes: note = (note.map { $0 + ". " } ?? "") + "Trace 2 follows the live trace"
+            + "Trace 2 doesn't follow the live trace (frozen): its probe point still had the probe's level. What was written since the last probe goes back, and only a probe goes, every \(Int(RollingHold.probeEvery)) s"
+        case .yes: note = (note.map { $0 + ". " } ?? "") + "Trace 2 follows the live trace (its probe point measured again)"
         case .unknown: break
         }
       }
@@ -367,53 +402,89 @@ final class HeldMarkers: @unchecked Sendable {
       locked { putBackAt = now }
       DispatchQueue.main.async { MainActor.assumeIsolated { notMaxHold() } }
     }
-    if !back.isEmpty, locked({ otherMode == nil }) { write(back, putBack: true, generation: readGeneration) }
+    if !back.isEmpty { putBack(back, generation: readGeneration) }
     return true
   }
 
-  /// The points due lowered.
+  /// The points due lowered, with a probe; or a probe alone (`RollingHold.batch`).
   private func lowerDue() {
-    let (due, generation) = locked { (model.due(at: dueTime(Date())), generation) }
-    guard !due.isEmpty else { return }
-    write(due, putBack: false, generation: generation)
+    let (batch, generation) = locked { (model.batch(at: dueTime(Date())), generation) }
+    guard let batch else { return }
+    write(batch, generation: generation)
   }
 
-  /// `writes` worked out at `generation`: not sent once Trace 2 has started over since. Sent and their reply lost, they
-  /// count as written all the same (the next read tells).
-  private func write(_ writes: [RollingHold.Write], putBack: Bool, generation: Int) {
+  /// `batch` worked out at `generation`: not sent once Trace 2 has started over since, nor when a setting may have
+  /// changed since the read the levels came from (a span set meanwhile started every trace over: old levels would be
+  /// fake peaks in it). Only the lines the tinySA took count as written; sent and their reply lost, all of them, the
+  /// probe judged by the drawing they went with.
+  private func write(_ batch: RollingHold.Batch, generation: Int) {
     guard locked({ running && self.generation == generation }), mayAct() else { return }
-    let trace = AnalyzerMarkers.holdTrace
-    let lines = writes.map { $0.command(trace: trace) }
+    let lines = batch.commands(trace: AnalyzerMarkers.holdTrace)
+    guard !lines.isEmpty else { return }
     let (summary, since) = locked {
-      (span.map { Self.summary(writes, model: model, span: $0, at: Date()) } ?? "", readChanges)
+      (span.map { Self.summary(batch.writes, model: model, span: $0, at: Date()) } ?? "", readChanges)
     }
     // A write refused since the last read (a setting may have changed): nothing written until the next read.
     guard let since else { return }
-    // Refused, nothing sent, when a setting may have changed since the read the levels came from (a span set meanwhile
-    // started every trace over: old levels would be fake peaks in it).
-    let (result, _) = session.between(lines, timeout: 10, unchangedSince: since)
+    let (result, _, drawing) = session.between(lines, timeout: 10, unchangedSince: since)
     if case .failure(.unavailable(let why)) = result, why.contains("settings changed") {
       locked { readChanges = nil }
-      Self.log.notice("Trace 2's levels: \(writes.count) writes dropped, a setting may have changed since they were read")
+      Self.log.notice("Trace 2's levels: \(lines.count) writes dropped, a setting may have changed since they were read")
       return
     }
-    if case .failure(.failed) = result {
-      locked { if self.generation == generation { model.wrote(writes, at: Date()) } }
-      Self.log.notice("Trace 2's levels: the reply to \(writes.count) writes was lost")
+    var taken = batch
+    switch result {
+    case .failure(.failed):
+      Self.log.notice("Trace 2's levels: the reply to \(lines.count) writes was lost")
+    case .success(let replies):
+      // A line the tinySA refused didn't write.
+      let refused = Set(
+        lines.indices.filter { i in
+          i >= replies.count || AnalyzerConsole.refusal(replies[i], to: lines[i]) != nil || !replies[i].isEmpty
+        })
+      if let first = refused.min() {
+        Self.log.notice("Trace 2's levels: \(lines[first], privacy: .public) answered \(replies[first], privacy: .public)")
+      }
+      taken.writes = batch.writes.indices.filter { !refused.contains($0) }.map { batch.writes[$0] }
+      if batch.probe != nil, refused.contains(lines.count - 1) { taken.probe = nil }
+    default:
       return
-    }
-    guard case .success(let replies) = result else { return }
-    let refused = zip(lines, replies).first { AnalyzerConsole.refusal($1, to: $0) != nil || !$1.isEmpty }
-    if let refused {
-      Self.log.notice("Trace 2's levels: \(refused.0, privacy: .public) answered \(refused.1, privacy: .public)")
     }
     locked {
-      if self.generation == generation { model.wrote(writes, at: Date()) }
-      tally.writes += writes.count
+      if self.generation == generation { model.wrote(taken, at: Date(), drawing: drawing) }
+      tally.writes += taken.writes.count
       tally.batches += 1
     }
-    Self.log.notice(
-      "\(putBack ? "Put back" : "Lowered", privacy: .public) \(writes.count) of Trace 2's points\(putBack ? " the live trace reached in the sweep their lowering went with" : "", privacy: .public): \(summary, privacy: .public)")
+    if !taken.writes.isEmpty {
+      Self.log.notice("Lowered \(taken.writes.count) of Trace 2's points: \(summary, privacy: .public)")
+    }
+  }
+
+  /// The points the read says to put back (a probe's point, a frozen trace's writes, points the live trace reached in
+  /// the sweep their lowering went with), worked out at `generation`.
+  private func putBack(_ writes: [RollingHold.Write], generation: Int) {
+    guard locked({ running && self.generation == generation && otherMode == nil }), mayAct() else { return }
+    let lines = writes.map { $0.command(trace: AnalyzerMarkers.holdTrace) }
+    let (summary, since) = locked {
+      (span.map { Self.summary(writes, model: model, span: $0, at: Date()) } ?? "", readChanges)
+    }
+    guard let since else { return }
+    let (result, _, _) = session.between(lines, timeout: 10, unchangedSince: since)
+    guard case .success(let replies) = result else {
+      if case .failure(.unavailable(let why)) = result, why.contains("settings changed") { locked { readChanges = nil } }
+      return  // put back at a later read
+    }
+    let taken = writes.indices.filter { i in
+      i < replies.count && AnalyzerConsole.refusal(replies[i], to: lines[i]) == nil && replies[i].isEmpty
+    }.map { writes[$0] }
+    locked { if self.generation == generation { model.putBack(taken, at: Date()) } }
+    // A probe's point alone, at a level the live trace was at a moment ago: not worth a line.
+    let probeOnly = locked { () -> Bool in
+      taken.count == 1 && model.following == .yes && taken[0].point == model.probePointLast
+    }
+    if !taken.isEmpty, !probeOnly {
+      Self.log.notice("Put back \(taken.count) of Trace 2's points: \(summary, privacy: .public)")
+    }
   }
 
   /// For the log: the points written, a run of neighbours at a time (four at most): their frequencies, their highest
@@ -481,11 +552,15 @@ final class HeldMarkers: @unchecked Sendable {
       }
       return
     }
+    let analyzer = session.analyzer
     let letGoesBefore = locked { () -> Int in
       placedAt = Date()
+      markersOn = analyzer
       return letGoes
     }
-    let result = session.console(plan.commands, timeout: 5, reads: true)
+    // Only to the tinySA the app has itself: never through a borrow from a program feeding the pictures, whose markers
+    // would stay fixed under it.
+    let result = session.console(plan.commands, timeout: 5, reads: true, borrows: false)
     // A second from when they went: the console may have waited a drawing or more to send them.
     locked { placedAt = Date() }
     guard case .success(let run) = result, run.stopped == nil else {

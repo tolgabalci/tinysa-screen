@@ -6,6 +6,8 @@ public struct RecordedFrame: Sendable {
   public let time: Date
   public let width: Int
   public let height: Int
+  /// The snapshot's `levelsMayBeStale`: replays pass it over for levels as the window did.
+  public let levelsMayBeStale: Bool
   private let storage: Storage
 
   private enum Storage: Sendable {
@@ -17,6 +19,7 @@ public struct RecordedFrame: Sendable {
     self.time = time
     width = snapshot.width
     height = snapshot.height
+    levelsMayBeStale = snapshot.levelsMayBeStale
     let bytes = snapshot.pixels.withUnsafeBufferPointer { Data(buffer: $0) }
     storage = .memory((try? (bytes as NSData).compressed(using: .lzfse) as Data) ?? bytes)
   }
@@ -25,6 +28,7 @@ public struct RecordedFrame: Sendable {
     time = frame.time
     width = frame.width
     height = frame.height
+    levelsMayBeStale = frame.levelsMayBeStale
     self.storage = storage
   }
 
@@ -48,7 +52,9 @@ public struct RecordedFrame: Sendable {
     }
     guard bytes.count == count * 4 else { return nil }
     let pixels = bytes.withUnsafeBytes { Array($0.bindMemory(to: UInt32.self)) }
-    return Snapshot(width: width, height: height, pixels: pixels)
+    var snapshot = Snapshot(width: width, height: height, pixels: pixels)
+    snapshot.levelsMayBeStale = levelsMayBeStale
+    return snapshot
   }
 
   /// Bytes it takes in memory: none once it's in a file.
