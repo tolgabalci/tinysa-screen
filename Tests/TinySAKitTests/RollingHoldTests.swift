@@ -255,22 +255,33 @@ final class RollingHoldTests: XCTestCase {
 
   /// The live trace at each point from a picture's rows: the firmware's column for each point, the graph's top and
   /// bottom as limits.
-  func testTheLiveTraceAtEachPointFromAPicture() {
-    let graph = Graph(left: 30, right: 481, top: 0, bottom: 240, gridRows: [0, 24, 48])
+  /// A tinySA Ultra's graph is 450 columns wide (`Graph.find` on its screen: 30 to 480), and the firmware draws its
+  /// 450 points over 451: point `i` at `(i × 450 + 224) / 449`. Until 225 that's column `i`, after it `i + 1`, and the
+  /// last is past the edge. Read one column off, a noise spike was taken for its neighbour's lower level and let go
+  /// early (measured on the bench, 2026-12-08: 11 of 13 early points were 225 or later).
+  func testTheLiveTraceAtEachPointFromAPicture() throws {
+    let screen = try Fixture.screen("screen-915.png")
+    let found = try XCTUnwrap(Graph.find(on: screen))
+    XCTAssertEqual(found.right - found.left, 450)
+    let graph = Graph(left: 30, right: 480, top: 0, bottom: 240, gridRows: [0, 24, 48])
     let scale = GraphScale(level0: 10, perRow: -10.0 / 24, start: 902_000_000, stop: 928_000_000)
-    var rows = [Int?](repeating: 120, count: 451)
+    var rows = [Int?](repeating: 120, count: 450)
     rows[0] = 0
-    rows[450] = 240
-    rows[226] = nil
+    rows[449] = 240
     rows[2] = 24
+    rows[224] = 48
+    rows[226] = nil
+    rows[301] = 72
     let live = RollingHold.live(rows: rows, graph: graph, scale: scale, points: 450)
     XCTAssertEqual(live.count, 450)
     XCTAssertEqual(live[0], .above(10))
-    XCTAssertEqual(live[449], .below(-90))
+    XCTAssertEqual(live[448], .below(-90), "point 448 at column 449")
+    XCTAssertEqual(live[449], .below(-90), "point 449 past the edge: the last column")
     XCTAssertEqual(live[2], .level(0))  // point 2 at column 2
     XCTAssertEqual(live[1], .level(-40))
-    // Point 225 of 450 is drawn at column (225 × 450 + 224) / 449 = 226, point 224 at 224.
-    XCTAssertEqual(live[225], .unknown)
-    XCTAssertEqual(live[224], .level(-40))
+    XCTAssertEqual(live[224], .level(-10), "point 224 at column 224")
+    XCTAssertEqual(live[225], .unknown, "point 225 at column 226")
+    XCTAssertEqual(live[300], .level(-20), "point 300 at column 301")
+    XCTAssertEqual(live[301], .level(-40))
   }
 }

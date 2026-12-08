@@ -197,13 +197,15 @@ public struct MarkerPlacement: Equatable, Sendable {
 extension RollingHold {
   /// What a picture says of the live trace at each of `points` points: from the trace's highest row in each column
   /// of `graph` (`Graph.traceRows`, nil where it isn't seen), at the levels `scale` reads. The firmware draws point `i`
-  /// at column `(i × width + (points − 1) / 2) / (points − 1)` of the graph (plot.c `trace_into_index_x_array`). A
-  /// row at the graph's top is that level or higher, one at its bottom that level or lower.
+  /// at column `(i × width + (points − 1) / 2) / (points − 1)` of the graph, `width` its columns (plot.c
+  /// `trace_into_index_x_array`, WIDTH 450 on a tinySA Ultra), so 450 points spread over 451 columns: the last is
+  /// past the screen's edge, and from point 225 on each is a column right of its number. A row at the graph's top is
+  /// that level or higher, one at its bottom that level or lower.
   public static func live(rows: [Int?], graph: Graph, scale: GraphScale, points: Int) -> [Live] {
     guard points > 1, rows.count > 1 else { return [] }
-    let width = rows.count - 1
+    let width = rows.count
     return (0..<points).map { i in
-      let column = min((i * width + (points - 1) / 2) / (points - 1), width)
+      let column = min((i * width + (points - 1) / 2) / (points - 1), width - 1)
       guard let row = rows[column] else { return .unknown }
       if row <= graph.top { return .above(scale.level(atRow: Double(graph.top))) }
       if row >= graph.bottom { return .below(scale.level(atRow: Double(graph.bottom))) }
