@@ -2033,9 +2033,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   ) {
     let count = max(Preferences.peakCount, 1)
     let before = Preferences.markersHeldOn
-    // The markers are peaks kept: Max Decay hidden under a 1-minute Peak hold time. Held before, and a trace the
-    // person's own since: what they held put back, but that trace (not through a feeder's borrow).
-    let hidden = AnalyzerTraces.hidesDecay(peaksKept: true, holdSeconds: Preferences.peakWindowSeconds)
+    // The markers are peaks kept: Max Decay hidden under a 1-minute Peak hold time, or as the Max Decay button chose
+    // (`decayHidden`). Held before, and a trace the person's own since: what they held put back, but that trace (not
+    // through a feeder's borrow).
+    let hidden = decayHidden
     let (held, commands) = AnalyzerMarkers.turnOn(
       count, holding: holding, inUse: inUse, before: quietly ? nil : before, hidingDecay: hidden)
     markersSent = (count, held)
@@ -3100,7 +3101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func moveMarkersHold(inUse: [Int], request: Int, then: @escaping () -> Void) {
     let former = AnalyzerMarkers.formerHoldTrace
     let count = max(Preferences.peakCount, 1)
-    let hidden = AnalyzerTraces.hidesDecay(peaksKept: true, holdSeconds: Preferences.peakWindowSeconds)
+    let hidden = decayHidden
     let (held, commands) = AnalyzerMarkers.turnOn(
       count, holding: inUse.isEmpty, inUse: inUse, before: former, hidingDecay: hidden)
     markersSent = (count, held)
