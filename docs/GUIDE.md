@@ -30,7 +30,9 @@ keypad, the erase key then clears the whole entry). A right-click, a two-finger 
 without holding. Esc takes the analyzer back to its main screen: a number you're typing is cancelled, an open menu
 closes, and so do the SD card's file browser, the keyboard for a name (nothing is renamed or saved) and the tinySA
 Ultra's Version screen. While another app is in front (a call's window, say), the first click on the picture only
-brings tinySA Screen forward, and the next one taps.
+brings tinySA Screen forward, and the next one taps. Held still, or a right-click, it does no more. A drag from it acts
+at once, as in the window in front: from a marker or the trigger line it moves them on the tinySA (touched where you
+pressed, once you've moved), with the pen on it draws, and anywhere else it moves the window.
 
 **Dragging on the picture.** Drag anywhere on the tinySA's graph to move the window. A marker (its numbered symbol, or a
 trace at its point) and the trigger line still move on the tinySA when you drag them, as on the tinySA itself: a press

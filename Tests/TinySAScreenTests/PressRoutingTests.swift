@@ -28,10 +28,12 @@ final class PressRoutingTests: XCTestCase {
     view.onUntappable = { [unowned self] in self.untappable += 1 }
   }
 
-  private func mouse(_ type: NSEvent.EventType, _ point: NSPoint) throws -> NSEvent {
+  private func mouse(
+    _ type: NSEvent.EventType, _ point: NSPoint, _ modifiers: NSEvent.ModifierFlags = []
+  ) throws -> NSEvent {
     try XCTUnwrap(
       NSEvent.mouseEvent(
-        with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+        with: type, location: point, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
         windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
   }
 
@@ -42,7 +44,7 @@ final class PressRoutingTests: XCTestCase {
   private let middle = NSPoint(x: 480, y: 320)  // the screen's pixel 240, 160
 
   func testAClickThatWaitsTapsAsItsLetGo() throws {
-    view.routePress = { _, _ in .waits }
+    view.routePress = { _, _, _ in .waits }
     try down(middle)
     XCTAssertTrue(taps.isEmpty, "nothing on the press")
     try drag(NSPoint(x: 483, y: 323))  // under 5 points
@@ -54,7 +56,7 @@ final class PressRoutingTests: XCTestCase {
   }
 
   func testADragMovesTheWindowAndSendsNothing() throws {
-    view.routePress = { _, _ in .waits }
+    view.routePress = { _, _, _ in .waits }
     try down(middle)
     try drag(NSPoint(x: 487, y: 320))
     XCTAssertEqual(drags.count, 1, "the window's drag, from the press")
@@ -67,7 +69,7 @@ final class PressRoutingTests: XCTestCase {
 
   /// A marker or a menu: the tinySA's at once, its drag following, as before.
   func testAPressTheTinySATakesGoesAtOnce() throws {
-    view.routePress = { _, _ in .now }
+    view.routePress = { _, _, _ in .now }
     try down(middle)
     XCTAssertEqual(taps.map(\.released), [false])
     Thread.sleep(forTimeInterval: 0.05)
@@ -81,7 +83,7 @@ final class PressRoutingTests: XCTestCase {
   /// While the tinySA is asked whether a marker is under the press, a drag doesn't move the window: a marker's drag
   /// mustn't. No marker: the window moves at the next move. A marker: it's touched, and the drag follows on the tinySA.
   func testADragWaitsForTheAnswer() throws {
-    view.routePress = { _, _ in .asks }
+    view.routePress = { _, _, _ in .asks }
     try down(middle)
     try drag(NSPoint(x: 500, y: 320))
     XCTAssertTrue(drags.isEmpty, "not before the answer")
@@ -104,7 +106,7 @@ final class PressRoutingTests: XCTestCase {
   }
 
   func testAClickLetGoBeforeTheAnswerTaps() throws {
-    view.routePress = { _, _ in .asks }
+    view.routePress = { _, _, _ in .asks }
     try down(middle)
     try up(middle)
     XCTAssertEqual(taps.map(\.released), [false, true])
@@ -114,7 +116,7 @@ final class PressRoutingTests: XCTestCase {
 
   /// Held still for half a second: a touch held, as before (the tinySA times a long press from then).
   func testAPressHeldStillIsATouch() throws {
-    view.routePress = { _, _ in .waits }
+    view.routePress = { _, _, _ in .waits }
     try down(middle)
     RunLoop.current.run(until: Date().addingTimeInterval(ScreenView.holdStill + 0.2))
     XCTAssertEqual(taps.map(\.released), [false], "touched once held still")
@@ -126,7 +128,7 @@ final class PressRoutingTests: XCTestCase {
   /// Send Clicks to the tinySA off: a drag moves the window, and a click says why it doesn't tap.
   func testWithClicksOffADragMovesTheWindow() throws {
     view.controllable = false
-    view.routePress = { _, _ in XCTFail("not asked"); return .now }
+    view.routePress = { _, _, _ in XCTFail("not asked"); return .now }
     try down(middle)
     try drag(NSPoint(x: 500, y: 320))
     try up(NSPoint(x: 500, y: 320))
@@ -140,7 +142,7 @@ final class PressRoutingTests: XCTestCase {
 
   /// The pointer and the pen keep their drags, and a right-click is a long press at once, as before.
   func testThePointerThePenAndARightClickAreAsBefore() throws {
-    view.routePress = { _, _ in XCTFail("not asked"); return .waits }
+    view.routePress = { _, _, _ in XCTFail("not asked"); return .waits }
     for tool in [ScreenView.Tool.pointer, .pen] {
       view.tool = tool
       try down(middle)
@@ -152,5 +154,149 @@ final class PressRoutingTests: XCTestCase {
     view.tool = .none
     view.rightMouseDown(with: try mouse(.rightMouseDown, middle))
     XCTAssertEqual(taps.map(\.released), [false], "the long press's touch at once")
+  }
+
+  // MARK: The click that brings the window forward
+
+  /// The click that brings the window forward, as AppKit gives it: asked about first (`acceptsFirstMouse`), the app
+  /// not in front.
+  private func activatingDown(_ point: NSPoint, _ modifiers: NSEvent.ModifierFlags = []) throws {
+    view.inFront = false
+    let event = try mouse(.leftMouseDown, point, modifiers)
+    XCTAssertTrue(view.acceptsFirstMouse(for: event), "the view's, so a drag can act")
+    view.mouseDown(with: event)
+    view.inFront = true  // in front once it's come
+  }
+
+  /// Let go, or held still: nothing but the window brought forward, on a marker or elsewhere, clicks on or off.
+  func testTheClickThatBringsTheWindowForwardSendsNothingUnlessDragged() throws {
+    var asked: [Bool] = []
+    for route in [ScreenView.PressRoute.picksUp, .waits, .now] {
+      view.routePress = { _, _, activating in
+        asked.append(activating)
+        return route
+      }
+      try activatingDown(middle)
+      try up(middle)
+      try activatingDown(middle)
+      RunLoop.current.run(until: Date().addingTimeInterval(ScreenView.holdStill + 0.2))
+      try up(middle)
+    }
+    XCTAssertTrue(taps.isEmpty, "\(taps)")
+    XCTAssertTrue(drags.isEmpty)
+    XCTAssertEqual(Set(asked), [true], "asked as the click that brings it forward")
+    view.controllable = false
+    try activatingDown(middle)
+    try up(middle)
+    XCTAssertEqual(untappable, 0, "clicks off: not even why it can't tap")
+    view.controllable = true
+    view.inFront = false
+    view.rightMouseDown(with: try mouse(.rightMouseDown, middle))
+    view.rightMouseUp(with: try mouse(.rightMouseUp, middle))
+    try activatingDown(middle, .control)
+    try up(middle)
+    XCTAssertTrue(taps.isEmpty, "a right-click or a Control-click: a long press, nothing")
+  }
+
+  /// Dragged from a marker or the trigger line: their drag, touched where it went down only once it's moved past 5
+  /// points, then the moves, then the release.
+  func testDraggedFromAMarkerItDragsIt() throws {
+    view.routePress = { _, _, _ in .picksUp }
+    try activatingDown(middle)
+    try drag(NSPoint(x: 483, y: 320))
+    XCTAssertTrue(taps.isEmpty, "under 5 points: nothing yet")
+    try drag(NSPoint(x: 490, y: 320))
+    XCTAssertEqual(taps.map(\.released), [false])
+    XCTAssertEqual(taps.first?.x, 240, "touched where it went down")
+    Thread.sleep(forTimeInterval: 0.05)
+    try drag(NSPoint(x: 520, y: 320))
+    try up(NSPoint(x: 520, y: 320))
+    XCTAssertEqual(taps.map(\.released), [false, false, true])
+    XCTAssertEqual(taps[1].x, 260)
+    XCTAssertTrue(drags.isEmpty)
+  }
+
+  /// Dragged anywhere else: the window's drag, nothing sent, clicks on or off (and with a feeder or a program holding
+  /// the tinySA, where what it would pick up isn't offered: `.waits`).
+  func testDraggedElsewhereItMovesTheWindow() throws {
+    for (route, controllable) in [(ScreenView.PressRoute.waits, true), (.now, true), (.picksUp, false)] {
+      view.routePress = { _, _, _ in route }
+      view.controllable = controllable
+      try activatingDown(middle)
+      try drag(NSPoint(x: 500, y: 330))
+      try up(NSPoint(x: 500, y: 330))
+    }
+    XCTAssertEqual(drags.count, 3)
+    XCTAssertTrue(drags.allSatisfy { $0.type == .leftMouseDown })
+    XCTAssertTrue(taps.isEmpty)
+  }
+
+  /// Markers the picture can't show, asked of the tinySA: a drag waits for the answer; a marker is touched where the
+  /// press went down, none moves the window at the next move. An answer before any move touches nothing yet.
+  func testDraggedWhileTheTinySAIsAskedItWaits() throws {
+    view.routePress = { _, _, _ in .asks }
+    try activatingDown(middle)
+    try drag(NSPoint(x: 500, y: 320))
+    XCTAssertTrue(taps.isEmpty && drags.isEmpty)
+    view.pressAnswered(marker: true)
+    XCTAssertEqual(taps.map(\.released), [false])
+    try up(NSPoint(x: 500, y: 320))
+    XCTAssertEqual(taps.map(\.released), [false, true])
+
+    try activatingDown(middle)
+    view.pressAnswered(marker: true)
+    XCTAssertEqual(taps.count, 2, "not moved yet: nothing")
+    try drag(NSPoint(x: 500, y: 320))
+    XCTAssertEqual(taps.map(\.released), [false, true, false], "dragged: the marker touched")
+    try up(NSPoint(x: 500, y: 320))
+
+    try activatingDown(middle)
+    try drag(NSPoint(x: 500, y: 320))
+    view.pressAnswered(marker: false)
+    try drag(NSPoint(x: 510, y: 320))
+    try up(NSPoint(x: 510, y: 320))
+    XCTAssertEqual(drags.count, 1)
+    XCTAssertEqual(taps.count, 4)
+  }
+
+  /// The pen and the pointer: a stroke, or the pointer, once it's dragged; let go at once, no stroke and no ring.
+  func testWithThePenOrThePointerADragDrawsOrPoints() throws {
+    view.routePress = { _, _, _ in XCTFail("not asked"); return .waits }
+    view.tool = .pen
+    try activatingDown(middle)
+    try up(middle)
+    XCTAssertEqual(view.strokesBegun, 0)
+    try activatingDown(middle)
+    try drag(NSPoint(x: 483, y: 320))
+    XCTAssertEqual(view.strokesBegun, 0, "under 5 points")
+    try drag(NSPoint(x: 500, y: 320))
+    try up(NSPoint(x: 500, y: 320))
+    XCTAssertEqual(view.strokesBegun, 1, "drawn from where it went down")
+    view.tool = .pointer
+    try activatingDown(middle)
+    try up(middle)
+    XCTAssertEqual(view.ringsDrawn, 0, "no ring")
+    try down(middle)
+    XCTAssertEqual(view.ringsDrawn, 1, "in front: the ring")
+    try up(middle)
+    XCTAssertTrue(taps.isEmpty)
+    XCTAssertTrue(drags.isEmpty)
+  }
+
+  /// A note or the replay: nothing at all, as before (the replay isn't stopped).
+  func testOnANoteOrTheReplayNothing() throws {
+    var stopped = 0
+    view.stopsReplay = {
+      stopped += 1
+      return true
+    }
+    view.replaying = { true }
+    view.routePress = { _, _, _ in .waits }
+    try activatingDown(middle)
+    try drag(NSPoint(x: 520, y: 320))
+    try up(NSPoint(x: 520, y: 320))
+    XCTAssertEqual(stopped, 0, "the replay goes on")
+    XCTAssertTrue(drags.isEmpty)
+    XCTAssertTrue(taps.isEmpty)
   }
 }

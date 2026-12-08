@@ -334,16 +334,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       case .send:
         if released {
           self.session.release(x: x, y: y)
-          self.markerLetGo(at: x)
+          self.touchIsDown = false
+          if self.markerDragging {
+            self.markerDragging = false
+            self.markerLetGo(at: x)
+          }
         } else {
           self.session.touch(x: x, y: y)
+          // A touch going down (not one moving): a marker's drag when it's where a press picked one up.
+          if !self.touchIsDown {
+            self.touchIsDown = true
+            self.markerDragging = self.markerPress.map { $0.x == x && $0.y == y } ?? false
+            self.markerPress = nil
+          }
         }
       case .refuse(let why): self.view.flash(why, for: 5)
       case .drop: break
       }
     }
     view.onUntappable = { [weak self] in self?.untappable() }
-    view.routePress = { [weak self] x, y in self?.routePress(x, y) ?? .now }
+    view.routePress = { [weak self] x, y, activating in self?.routePress(x, y, activating: activating) ?? .now }
+    view.replaying = { [weak self] in self?.replay != nil }
     setUpTyping()
     // A click on a replay ends it: the picture isn't the analyzer's now (the view keeps the rest of that click).
     view.stopsReplay = { [weak self] in
@@ -1370,24 +1381,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   // MARK: Dragging on the picture
 
-  /// A press on the tinySA's picture that picked up one of its markers, to name once it's let go.
-  private var markerHeld = false
+  /// Where a press picked up one of the tinySA's markers (`routePress`), until its touch goes down there; then whether
+  /// the touch down is that marker's drag, to name once it's let go; and whether a touch is down.
+  private var markerPress: (x: Int, y: Int)?
+  private var markerDragging = false
+  private var touchIsDown = false
 
   /// Where a press on the picture goes (`ScreenView.routePress`). On the tinySA's graph, read from the latest picture
   /// (`DragPickup`): a marker or the trigger line under it is the tinySA's at once, as before, and anywhere else on the
   /// grid it waits to be a click or a drag. Markers the picture can't show (on a hidden trace, a symbol under
   /// another's: more on, by what's known of the set-up, than symbols seen, or not known) are asked of the tinySA first
   /// (`marker`, which runs in its shell thread and cuts no sweep). Menus, keypads and the tinySA's other screens, the
-  /// panel and the frequencies are the tinySA's at once.
-  private func routePress(_ x: Int, _ y: Int) -> ScreenView.PressRoute {
-    markerHeld = false
+  /// panel and the frequencies are the tinySA's at once. For the click that brings the window forward (`activating`),
+  /// which only a drag acts on, what the tinySA picks up counts over USB with nothing else holding it; with a feeder's
+  /// pictures or a program holding the tinySA, its drag moves the window.
+  private func routePress(_ x: Int, _ y: Int, activating: Bool) -> ScreenView.PressRoute {
+    markerPress = nil
     guard replay == nil, liveCover == .graph, status.instrument != .nanoVNA, let image,
       let screen = Snapshot(image), let pickup = DragPickup(screen: screen)
     else { return .now }
     if let picked = pickup.pickup(x: x, y: y) {
+      if activating, !traces.available || programLock != nil { return .waits }
       Self.clickLog.notice("press at \(x, privacy: .public) \(y, privacy: .public): picks up the \(picked == .marker ? "marker" : "trigger line", privacy: .public)")
-      markerHeld = picked == .marker
-      return .now
+      if picked == .marker { markerPress = (x, y) }
+      return .picksUp
     }
     guard pickup.waits(x: x, y: y) else { return .now }
     // Over USB, with the tinySA's own list to ask for, unless a program holds it (its clicks are refused anyway).
@@ -1410,7 +1427,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
           listed.map { DragPickup(screen: screen, listed: $0, points: points)?.pickup(x: x, y: y) == .marker } ?? true
         Self.clickLog.notice(
           "markers asked for a press in \(took, privacy: .public) ms: \(listed.map { "\($0.count) on" } ?? "no list", privacy: .public), \(marker ? "one under it" : "none under it", privacy: .public)")
-        self.markerHeld = marker
+        if marker { self.markerPress = (x, y) }
         self.view.pressAnswered(marker: marker)
       }
     }
@@ -1420,8 +1437,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// A press that picked up a marker let go at the screen's column `x`: which marker it was, from the tinySA's list
   /// (the firmware moves the marker it picked up to the point under the touch), to `markerDragged`.
   private func markerLetGo(at x: Int) {
-    guard markerHeld else { return }
-    markerHeld = false
     guard traces.available, let image, let screen = Snapshot(image) else { return }
     let session = session
     let points = setupKeeper.state.span?.points

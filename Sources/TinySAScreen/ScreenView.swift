@@ -67,6 +67,9 @@ final class ScreenView: NSView {
   /// The pen's strokes, in fractions of the picture (0 to 1 across and down from the top left), so they stay on what
   /// they mark when the window changes size.
   private var strokes: [(layer: CAShapeLayer, points: [CGPoint])] = []
+  /// How many strokes the pen has begun and rings the pointer has drawn (the tests).
+  private(set) var strokesBegun = 0
+  private(set) var ringsDrawn = 0
   /// The stroke being drawn (strokes before it may fade and go meanwhile).
   private var drawing: CAShapeLayer?
   private static let blankCursor = NSCursor(image: NSImage(size: NSSize(width: 1, height: 1)), hotSpot: .zero)
@@ -566,11 +569,18 @@ final class ScreenView: NSView {
     return rect
   }
 
-  /// A click that brings the window forward (another app in front, or another of the app's windows) does only that,
-  /// whatever the tool: no tap, no pointer's ring, no stroke, and nothing on a note, the replay or a part of the picture
-  /// the window keeps. People click anywhere to bring an app forward, and a tap there opened the tinySA's menu. The next
-  /// click works as usual. AppKit asks this only for such a click.
-  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
+  /// The click that brings the window forward (another app in front, or another of the app's windows) is the view's,
+  /// so a drag from it can act at once, as in the window in front; the view keeps the rest of it back
+  /// (`activatingPress`). Let go without moving past `dragDistance`, held still, or a right-click, it only brings the
+  /// window forward: people click anywhere to bring an app forward, and a tap there opened the tinySA's menu. AppKit asks
+  /// this only for such a click, and it's noted by the time of its mouse-down.
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+    if let event, !clickIsForThePicture { activatingDown = event.timestamp }
+    return true
+  }
+
+  /// The mouse-down of the click that brings the window forward, by its time (`acceptsFirstMouse`).
+  private var activatingDown: TimeInterval?
 
   /// Whether a click on the picture is for it: the app in front and the window the key one. Else it's the click that
   /// brings them forward (a right-click, which AppKit gives the view all the same, too).
@@ -601,6 +611,7 @@ final class ScreenView: NSView {
 
   /// A ring that grows and fades where the pointer clicks (look here), or smaller where a tap went.
   private func ripple(at point: CGPoint, radius: CGFloat = 30, color: NSColor = .systemRed, width: CGFloat = 3) {
+    ringsDrawn += 1
     let ring = CAShapeLayer()
     ring.path = CGPath(
       ellipseIn: CGRect(x: -radius, y: -radius, width: 2 * radius, height: 2 * radius), transform: nil)
@@ -642,6 +653,7 @@ final class ScreenView: NSView {
   }
 
   private func startStroke(at point: CGPoint) {
+    strokesBegun += 1
     // One still being drawn (its release never came: the Mac's events for it lost): ended now, so it fades too.
     if drawing != nil { endStroke() }
     let stroke = CAShapeLayer()
@@ -711,9 +723,14 @@ final class ScreenView: NSView {
   /// keypad, the panel at the left), or held until it's a click, sent as a tap as it's let go, or a drag, which moves
   /// the window and sends nothing (`DragPickup`). `asks`: held, the tinySA asked meanwhile whether a marker is under it
   /// (`pressAnswered`), and the window not moved before the answer, so a marker's drag never moves the window.
-  enum PressRoute: Equatable { case now, waits, asks }
-  /// The route of a press at the screen's pixel `x`, `y`; nil: at once, as before.
-  var routePress: ((_ x: Int, _ y: Int) -> PressRoute)?
+  /// `picksUp`: at once too, a marker or the trigger line under it, which the click that brings the window forward
+  /// drags as well.
+  enum PressRoute: Equatable { case now, picksUp, waits, asks }
+  /// The route of a press at the screen's pixel `x`, `y`, `activating` for the click that brings the window forward
+  /// (picking up only where the tinySA is the window's own: no feeder, no program holding it); nil: at once, as before.
+  var routePress: ((_ x: Int, _ y: Int, _ activating: Bool) -> PressRoute)?
+  /// Whether a replay shows in the picture: the click that brings the window forward leaves it be.
+  var replaying: () -> Bool = { false }
   /// Moves the window with the mouse from a press (`performDrag`); tests watch it instead.
   var dragWindow: ((NSEvent) -> Void)?
   /// How far the mouse goes, in points, before a held press is a drag.
@@ -722,7 +739,9 @@ final class ScreenView: NSView {
   static let holdStill: TimeInterval = 0.5
 
   /// A press held: its mouse-down, where (in the view and on the screen), whether an answer is still to come, whether
-  /// it moved past `dragDistance` meanwhile, and whether it only says why a click can't tap (clicks off).
+  /// it moved past `dragDistance` meanwhile, and whether it only says why a click can't tap (clicks off). `activating`:
+  /// the click that brings the window forward, which sends nothing unless it's a drag from what the tinySA picks up
+  /// (`picksUp`).
   private struct Held {
     var down: NSEvent
     var point: NSPoint
@@ -731,6 +750,8 @@ final class ScreenView: NSView {
     var asking: Bool
     var moved = false
     var untappable = false
+    var activating = false
+    var picksUp = false
     var id: Int
   }
   private var held: Held?
@@ -765,10 +786,46 @@ final class ScreenView: NSView {
   /// tinySA's, so it's touched now; else it waits on, and a drag that came meanwhile moves the window at the next move.
   func pressAnswered(marker: Bool) {
     guard var press = held, press.asking else { return }
-    Self.log.notice("held press answered: \(marker ? "a marker, touched" : "no marker", privacy: .public)")
-    guard !marker else { return touchHeld(press) }
+    Self.log.notice("held press answered: \(marker ? "a marker" : "no marker", privacy: .public)")
     press.asking = false
+    // The click that brings the window forward touches a marker only once it's dragged.
+    if marker, press.activating, !press.moved {
+      press.picksUp = true
+      held = press
+      return
+    }
+    guard !marker else { return touchHeld(press) }
     held = press
+  }
+
+  /// The pen's stroke or the pointer, waiting for the click that brought the window forward to move past
+  /// `dragDistance`: where it went down.
+  private var toolWaits: NSPoint?
+
+  /// The click that brings the window forward: nothing sent, drawn or pointed as it comes. Let go, held still, or with
+  /// Control (a long press), that's all. Dragged past `dragDistance`: from a marker or the trigger line the tinySA picks
+  /// up (`PressRoute.picksUp`, over USB with nothing else holding it), their drag, touched where it went down; with the
+  /// pen or the pointer, a stroke or the pointer; anywhere else on the picture, the window's drag. On a note, the
+  /// replay or off the picture, nothing at all.
+  private func activatingPress(_ event: NSEvent) {
+    let point = convert(event.locationInWindow, from: nil)
+    guard !event.modifierFlags.contains(.control) else { return }
+    guard pictureRect.rect.contains(point) else { return }
+    switch tool {
+    case .pointer, .pen:
+      toolWaits = point
+      return
+    case .none:
+      break
+    }
+    guard !replaying(), !pressIsTheNotes(at: point), let p = pixel(at: event) else { return }
+    let route = controllable ? routePress?(p.x, p.y, true) ?? .now : .waits
+    heldCount += 1
+    held = Held(
+      down: event, point: point, x: p.x, y: p.y, asking: route == .asks, activating: true,
+      picksUp: route == .picksUp, id: heldCount)
+    Self.log.notice(
+      "the click that brings the window forward, at \(p.x, privacy: .public) \(p.y, privacy: .public): held\(route == .picksUp ? ", on what the tinySA picks up" : "", privacy: .public)")
   }
 
   /// The window moved with the mouse, from the press's own mouse-down.
@@ -781,6 +838,10 @@ final class ScreenView: NSView {
 
   override func mouseDown(with event: NSEvent) {
     let point = convert(event.locationInWindow, from: nil)
+    toolWaits = nil
+    let activating = activatingDown == event.timestamp
+    activatingDown = nil
+    if activating { return activatingPress(event) }
     switch tool {
     case .pointer:
       if pictureRect.rect.contains(point) { ripple(at: point) }
@@ -842,7 +903,7 @@ final class ScreenView: NSView {
       return
     }
     // On the tinySA's graph, a press that picks nothing up waits to be a click or a drag (a long press goes at once).
-    if !long, let route = routePress?(p.x, p.y), route != .now {
+    if !long, let route = routePress?(p.x, p.y, false), route == .waits || route == .asks {
       return hold(event, x: p.x, y: p.y, asking: route == .asks)
     }
     Self.log.notice("press at \(p.x, privacy: .public) \(p.y, privacy: .public)\(long ? " (long)" : "", privacy: .public)")
@@ -858,6 +919,14 @@ final class ScreenView: NSView {
   }
 
   override func mouseDragged(with event: NSEvent) {
+    // The click that brought the window forward, with the pen or the pointer: theirs once it's moved past
+    // `dragDistance`, the stroke from where it went down.
+    if let start = toolWaits {
+      let point = convert(event.locationInWindow, from: nil)
+      guard hypot(point.x - start.x, point.y - start.y) > Self.dragDistance else { return }
+      toolWaits = nil
+      if tool == .pen { startStroke(at: start) }
+    }
     if tool == .pen {
       continueStroke(to: convert(event.locationInWindow, from: nil))
       return
@@ -866,12 +935,17 @@ final class ScreenView: NSView {
       mouseMoved(with: event)
       return
     }
-    // A press held: past `dragDistance` it moves the window, unless an answer is still to come.
+    // A press held: past `dragDistance` it moves the window, unless an answer is still to come; the click that brought
+    // the window forward drags what the tinySA picks up there, touched where it went down.
     if var press = held {
       let point = convert(event.locationInWindow, from: nil)
       guard press.moved || hypot(point.x - press.point.x, point.y - press.point.y) > Self.dragDistance else { return }
       press.moved = true
       held = press
+      if press.activating, press.picksUp {
+        Self.log.notice("the click that brought the window forward dragged: touched where it went down")
+        return touchHeld(press)
+      }
       if !press.asking { moveWindow(press) }
       return
     }
@@ -885,6 +959,7 @@ final class ScreenView: NSView {
   }
 
   override func mouseUp(with event: NSEvent) {
+    toolWaits = nil
     if tool == .pen { endStroke() }
     if replayPress {
       replayPress = false
@@ -903,7 +978,7 @@ final class ScreenView: NSView {
     // nothing for one that moved (the window's drag).
     if let press = held {
       held = nil
-      guard !press.moved else { return }
+      guard !press.moved, !press.activating else { return }  // a drag, or only the click that brought it forward
       if press.untappable {
         onUntappable?()
         return

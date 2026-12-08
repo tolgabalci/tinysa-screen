@@ -15,7 +15,9 @@ final class FirstClickTests: XCTestCase {
         clickCount: 1, pressure: 1))
   }
 
-  func testTheClickThatBringsTheWindowForwardDoesOnlyThat() throws {
+  /// The view takes the click that brings the window forward, whatever the tool and whether clicks tap, so a drag from it
+  /// can act; it keeps the rest of that click back itself (`PressRoutingTests`).
+  func testTheClickThatBringsTheWindowForwardIsTheViews() throws {
     _ = NSApplication.shared
     let view = ScreenView(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
     let down = try click(.leftMouseDown, at: NSPoint(x: 480, y: 320))
@@ -23,8 +25,7 @@ final class FirstClickTests: XCTestCase {
       for tool in [ScreenView.Tool.none, .pointer, .pen] {
         view.controllable = controllable
         view.tool = tool
-        XCTAssertFalse(view.acceptsFirstMouse(for: down), "clicks \(controllable ? "on" : "off"), \(tool)")
-        XCTAssertFalse(view.acceptsFirstMouse(for: nil))
+        XCTAssertTrue(view.acceptsFirstMouse(for: down), "clicks \(controllable ? "on" : "off"), \(tool)")
       }
     }
   }
