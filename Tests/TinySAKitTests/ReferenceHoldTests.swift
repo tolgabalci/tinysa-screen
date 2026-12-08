@@ -149,6 +149,19 @@ final class ReferenceHoldTests: XCTestCase {
       .auto)
   }
 
+  func testAUTONotAnsweredYetIsOwedAtALetGo() {
+    // AUTO on its way (the hold's time over) is sent again as the app lets go, until it's answered.
+    var rules = holding()
+    XCTAssertEqual(
+      rules.step(look(20, auto: false, highest: -70), at: at(400), holdFor: minutes5, recording: false, mayAct: true).action,
+      .auto)
+    XCTAssertNil(rules.own)
+    XCTAssertTrue(rules.autoOnItsWay)
+    rules.sent(.auto)
+    XCTAssertFalse(rules.autoOnItsWay, "answered")
+    XCTAssertFalse(holding().autoOnItsWay)
+  }
+
   func testTurnedOffWhileHoldingPutsAUTOBackOnAtOnce() {
     var rules = holding()
     XCTAssertEqual(rules.step(look(20, auto: false), at: at(30), holdFor: nil, recording: true, mayAct: true).action, .auto)

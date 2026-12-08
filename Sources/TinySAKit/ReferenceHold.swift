@@ -187,6 +187,10 @@ public final class ReferenceHold: @unchecked Sendable {
 
     /// The level the hold set: held, or given up on and still awaited (its command not run yet). Nil: none.
     public var own: Double? { held ?? gaveUp?.level }
+
+    /// AUTO sent and not answered yet: a let-go sends it again, as it may not have gone (measured on the bench: AUTO
+    /// sent a second before a quit never reached the tinySA, and +20 dBm was left set by hand).
+    public var autoOnItsWay: Bool { pending == .auto && !pendingSent && !pendingAnswered }
     /// The top shown last on AUTO, and the span then: a higher top under the same span is AUTO's rise.
     private var autoTop: Double?
     private var lastSpan: ClosedRange<Int64>?
@@ -846,15 +850,16 @@ public final class ReferenceHold: @unchecked Sendable {
   /// AUTO doesn't go (the analyzer unplugged), the level stays held, to be picked up when the analyzer is back (the
   /// pictures then tell whether it still shows it).
   public func lettingGo(_ send: (String) -> Bool) {
-    guard let held = lock.locked({ rules.own }) else { return }
+    let (held, owed) = lock.locked { (rules.own, rules.autoOnItsWay) }
+    guard held != nil || owed else { return }
+    let was = held.map { "\(ReferenceHold.text($0)) was held" } ?? "sent before, not answered yet"
     guard send(Action.auto.command) else {
-      Self.log.notice(
-        "Letting go of the tinySA: AUTO couldn't be put back on, \(ReferenceHold.text(held), privacy: .public) still held")
+      Self.log.notice("Letting go of the tinySA: AUTO couldn't be put back on (\(was, privacy: .public))")
       return
     }
     lock.locked { rules.forget() }
-    Self.log.notice("Letting go of the tinySA: AUTO back on (\(ReferenceHold.text(held), privacy: .public) was held)")
-    onChange?(nil)
+    Self.log.notice("Letting go of the tinySA: AUTO back on (\(was, privacy: .public))")
+    if held != nil { onChange?(nil) }
   }
 
   /// The labels for `print`: read before (by this process, or another, on disk), or read now on a queue of their own,
