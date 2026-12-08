@@ -331,7 +331,7 @@ final class HeldMarkers: @unchecked Sendable {
   }
 
   /// For the log: the points written, a run of neighbours at a time (four at most): their frequencies, their highest
-  /// level before and after, and the shortest time a level among them had been held.
+  /// level before and after, and how long the highest one's level had been held.
   static func summary(_ writes: [RollingHold.Write], model: RollingHold, span: MarkerPlacement.Span, at time: Date)
     -> String
   {
@@ -349,7 +349,12 @@ final class HeldMarkers: @unchecked Sendable {
       let last = run[run.count - 1].point
       let from = run.map { $0.point < model.held.count ? model.held[$0.point] : -.infinity }.max() ?? 0
       let to = run.map(\.level).max() ?? 0
-      let held = run.compactMap { model.heldFor($0.point, at: time) }.min() ?? 0
+      // The run's highest point: how long its level was held (a run's edges may be noise seen a moment ago).
+      let top = run.max { a, b in
+        (a.point < model.held.count ? model.held[a.point] : -.infinity)
+          < (b.point < model.held.count ? model.held[b.point] : -.infinity)
+      }
+      let held = top.flatMap { model.heldFor($0.point, at: time) } ?? 0
       return String(
         format: "%.3f–%.3f MHz (points %d–%d) %.1f → %.1f, held %.0f s", Double(span.frequency(of: first)) / 1e6,
         Double(span.frequency(of: last)) / 1e6, first, last, from, to, held)

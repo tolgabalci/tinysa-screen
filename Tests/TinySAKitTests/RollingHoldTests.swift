@@ -143,6 +143,22 @@ final class RollingHoldTests: XCTestCase {
     XCTAssertEqual(hold.due(at: at(41.2)).map(\.point), [4])
   }
 
+  /// Measured on the bench (2026-12-08): noise points rose 0.5 or 1 dB between two reads, no picture showing the live
+  /// trace there, and were let go 2 to 24 s later. A rise since the last read is a level seen, whatever the pictures
+  /// showed.
+  func testARiseSinceTheLastReadIsSeen() {
+    var hold = held(until: 40)  // noise at -90 all along: read at 0 s
+    var levels = Array(repeating: -90.0, count: 10)
+    hold.exact(levels, at: at(40.5))
+    levels[6] = -89.5  // risen half a decibel, the pictures showing -90 there
+    hold.exact(levels, at: at(42.5))
+    for second in 43...71 { hold.seen(live([6: -93.5]), at: at(Double(second))) }
+    XCTAssertEqual(hold.due(at: at(72.4)), [], "seen at 42.5 s")
+    hold.seen(live([6: -93.5]), at: at(73))
+    hold.seen(live([6: -93.5]), at: at(74))
+    XCTAssertEqual(hold.due(at: at(74.2)).map(\.point), [6])
+  }
+
   /// A write goes with a drawing, after that sweep's levels are in: a point it lowered that the live trace reached in
   /// that very sweep is put back at the next read, to the level the picture saw.
   func testAPointLoweredAsTheLiveTraceReachedItIsPutBack() {

@@ -17,7 +17,7 @@ public struct RollingHold: Equatable, Sendable {
   /// noise near a held level doesn't keep lowering it a little at a time.
   public static let tolerance: Double = 3
   /// How far over the model's level, in decibels, an exact level must be to be one the pictures missed. A picture's
-  /// level is a pixel row's, to half a row.
+  /// level is a pixel row's, to half a row. Any rise since the last read is one too (`exact`).
   public static let missed: Double = 1
   /// The most points lowered with one sweep's drawing: each takes the analyzer a few milliseconds, and the next sweep
   /// waits for them.
@@ -53,8 +53,9 @@ public struct RollingHold: Equatable, Sendable {
   public private(set) var window: TimeInterval?
   /// The held trace as the model has it, a level a point; empty until its first exact read.
   public private(set) var held: [Double] = []
-  /// When the held trace was last read exactly.
+  /// When the held trace was last read exactly, and its levels then, with the app's writes since.
   public private(set) var readAt: Date?
+  private var lastRead: [Double] = []
   /// When the live trace last came back to each point's held level (within `tolerance`), as far as the model knows:
   /// for the log, how long a level was held before it was lowered (`heldFor`).
   public private(set) var seenAt: [Date] = []
@@ -89,6 +90,7 @@ public struct RollingHold: Equatable, Sendable {
   /// Everything forgotten: the next exact read starts it again (Clear Peaks, another span, the markers turned off).
   public mutating func clear() {
     held = []
+    lastRead = []
     seenAt = []
     buckets = []
     lastWrites = []
@@ -157,6 +159,7 @@ public struct RollingHold: Equatable, Sendable {
     guard levels.count > 1 else { return [] }
     guard levels.count == held.count else {
       held = levels
+      lastRead = levels
       seenAt = Array(repeating: time, count: levels.count)
       buckets = []
       lastWrites = []
@@ -168,12 +171,17 @@ public struct RollingHold: Equatable, Sendable {
     }
     var missedLevels = [Double](repeating: -.infinity, count: levels.count)
     var anyMissed = false
-    for i in levels.indices where levels[i] > held[i] + Self.missed {
+    // Max Hold only rises where the live trace reached the new level: any rise since the last read is a level seen
+    // since then, whether a picture showed it or not (on the bench, noise rising 0.5 or 1 dB with no picture showing
+    // it was let go a few seconds later). Counted as seen at the read, a little late rather than early.
+    let before = lastRead.count == levels.count ? lastRead : held
+    for i in levels.indices where levels[i] > held[i] + Self.missed || levels[i] > before[i] + 0.01 {
       missedLevels[i] = levels[i]
       anyMissed = true
       seenAt[i] = time
     }
     held = levels
+    lastRead = levels
     if anyMissed { add(missedLevels, at: time) }
     readAt = time
     let highest = highestLevels(at: time)
@@ -227,6 +235,7 @@ public struct RollingHold: Equatable, Sendable {
     guard !writes.isEmpty else { return }
     for write in writes where write.point < held.count {
       held[write.point] = write.level
+      if write.point < lastRead.count { lastRead[write.point] = write.level }
       seenAt[write.point] = time
     }
     lastWrites = writes

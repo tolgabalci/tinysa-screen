@@ -676,8 +676,9 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   lowered. A point a picture can't show (under a menu, a keypad, labels not read, pictures missing for three sweeps)
   counts as the live trace back at its level, so a level goes later rather than sooner. Trace 2 is read exactly (`sweep`,
   `calc 2`, `data 1`) before points are lowered, after each batch of writes, and every hold time (15 s at least, a
-  minute until cleared): a level the pictures missed counts as seen as it's read, and a point lowered as the live trace
-  reached it in the sweep the write went with is put back. The points due go as `trace 2 value i level` (firmware
+  minute until cleared): a level the pictures missed, and any rise since the last read (Max Hold rises only where
+  the live trace reached it), counts as seen as it's read, and a point lowered as the live trace reached it in the
+  sweep the write went with is put back. The points due go as `trace 2 value i level` (firmware
   v1.4-345, main.c `cmd_trace`: `measured[1][i] = v`, no `dirty`, so nothing else starts over, and Max Hold carries on
   from the value), 64 at most with one drawing. The reads and the writes each go as one write when a sweep's drawing
   begins (`Session.between`): the firmware's shell thread hands them to the sweep thread one by one, each after the
