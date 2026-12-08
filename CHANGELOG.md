@@ -80,9 +80,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   out nearly the colour of the title bar, and Waterfall on, while a program held the tinySA, darker than its own fill.
 - **Clear Peaks** is also the last item in the Peaks menu, enabled whenever the title bar's button is.
 - Shortcuts with one modifier where it makes sense: Peak Hold ⌘P (was ⌥⌘P), Clear Peaks ⌘⌫ (was ⌥⌘⌫), Waterfall ⌥W
-  (was ⌥⌘W, as ⌘W closes the window), and Pen ⌘I, for ink (was ⌘D), so Max Decay has ⌘D. In a text field, ⌘⌫ still
-  deletes back to the line's start and ⌥W still types ∑. Stop & Save (⌥⌘R), Stop & Copy (⌥⌘C) and Reset tinySA Setup
-  (⌃⌘R) keep theirs.
+  (was ⌥⌘W, as ⌘W closes the window), and Pen ⌘I, for ink (was ⌘D), so Max Decay has ⌘D. Clear Peaks, Max Decay and
+  Waterfall act from the main window, as Replay does. In a text field ⌘⌫ still deletes back to the line's start and ⌥W
+  still types ∑, and in Edit Band List ⌘⌫ removes the selection. Stop & Save (⌥⌘R), Stop & Copy (⌥⌘C) and Reset tinySA
+  Setup (⌃⌘R) keep theirs.
 - A click that brings tinySA Screen forward, with another app in front or another of its windows, now only does that: it
   doesn't tap the tinySA, ring the pointer, start a stroke or press a note's button. Clicking anywhere to bring the app
   forward opened the tinySA's menu. The next click taps as before, so in a call, click the window once to bring it

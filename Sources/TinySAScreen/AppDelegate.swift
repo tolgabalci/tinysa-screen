@@ -1560,6 +1560,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     return true
   }
 
+  /// The main window's own keys among the menus' single-modifier ones: Clear Peaks, Max Decay and Waterfall act only
+  /// while it's the key window, as Replay and Escape do. In another of the app's windows the key is that window's.
+  static let mainWindowKeys: [Shortcut] = [.clearPeaks, .maxDecay, .waterfall]
+
+  /// One of `mainWindowKeys` pressed in another of the app's windows (`window`; a sheet is one too): that window's, as
+  /// if the menus didn't have it, and true. AppKit asks the menus first for a key with ⌘, and a menu takes the key of
+  /// an item it has even while that item can't be used. ⌘⌫ is the Delete command there first: Edit Band List removes
+  /// the selected bands.
+  static func giveToWindow(_ event: NSEvent, in window: NSWindow?, main: NSWindow) -> Bool {
+    guard let window, window !== main, mainWindowKeys.contains(where: { $0.matches(event) }) else { return false }
+    if Shortcut.clearPeaks.matches(event),
+      window.firstResponder?.tryToPerform(#selector(NSText.delete(_:)), with: nil) == true
+    {
+      return true
+    }
+    if !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
+    return true
+  }
+
   /// The key being looked for in the menus now is for text being typed: in a text field of any of the app's windows,
   /// or for the tinySA's number keypad in the window (where ⌘⌫ and ⌥W do nothing). Clear Peaks and Waterfall can't be
   /// used for it then.
@@ -3789,9 +3808,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       guard let self, event.window === self.window, self.keypadKey(event) else { return event }
       return nil
     }
-    // ⌘⌫ and ⌥W in a text field of any of the app's windows edit its text, not Clear Peaks or Waterfall.
-    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-      Self.giveToText(event, in: event.window?.firstResponder) ? nil : event
+    // ⌘⌫ and ⌥W in a text field of any of the app's windows edit its text, not Clear Peaks or Waterfall; and the main
+    // window's keys in another window are that window's.
+    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+      if Self.giveToText(event, in: event.window?.firstResponder) { return nil }
+      guard let self else { return event }
+      return Self.giveToWindow(event, in: event.window, main: self.window) ? nil : event
     }
   }
 
@@ -3912,9 +3934,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     case #selector(toggleMaxDecay(_:)):
       let decay = traces.decay
       item.state = decay.on ? .on : .off
-      return decay.enabled
+      return decay.enabled && window.isKeyWindow && window.attachedSheet == nil  // elsewhere ⌘D is that window's
     case #selector(clearPeakHold(_:)):
-      if keyIsForTyping { return false }  // ⌘⌫ deletes there
+      if keyIsForTyping || !window.isKeyWindow || window.attachedSheet != nil { return false }  // ⌘⌫ deletes there
       // The window's hold, or the analyzer's held trace under its markers.
       return (Preferences.peakHold || (Preferences.analyzerMarkers && Preferences.markersHoldTrace))
         && status.instrument != .nanoVNA
@@ -3934,7 +3956,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return gifs.isRecording
     case #selector(toggleWaterfall(_:)):
       item.state = waterfallButton.state
-      if keyIsForTyping { return false }  // ⌥W types ∑ there
+      if keyIsForTyping || !window.isKeyWindow || window.attachedSheet != nil { return false }  // ⌥W types ∑ there
       return waterfallButton.isEnabled
     case #selector(actualSize(_:)), #selector(doubleSize(_:)), #selector(tripleSize(_:)):
       return !window.styleMask.contains(.fullScreen)

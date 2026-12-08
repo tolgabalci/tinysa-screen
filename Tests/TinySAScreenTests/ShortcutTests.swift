@@ -141,7 +141,7 @@ final class ShortcutTests: XCTestCase {
   /// ⌘Z, which undoes in each.
   func testNoMenuKeyTakesAnotherWindowsOwn() {
     let menuBar = Set(menuBarShortcuts().map(\.shortcut.text))
-    let meant: Set<String> = ["⌘C", "⌘S", "⎋", "⌫", "⌘Z"]
+    let meant: Set<String> = ["⌘C", "⌘S", "⎋", "⌫", "⌘Z", "⌘⌫"]
     for group in Shortcut.windowGroups {
       for key in group.entries.flatMap(\.keys).flatMap({ $0 }) where menuBar.contains(key.text) {
         XCTAssertTrue(meant.contains(key.text), "\(group.title): \(key.text) is also the menu bar's")
@@ -241,5 +241,39 @@ final class ShortcutTests: XCTestCase {
     let bindings = try XCTUnwrap(
       NSDictionary(contentsOfFile: "/System/Library/Frameworks/AppKit.framework/Resources/StandardKeyBinding.dict"))
     XCTAssertEqual(bindings["@\u{7f}"] as? String, "deleteToBeginningOfLine:", "⌘⌫ is the Mac's for it")
+  }
+
+  /// Clear Peaks, Max Decay and Waterfall are the main window's: pressed in another of the app's windows (Edit Band
+  /// List, a sheet) they're that window's, as if the menus didn't have them, and ⌘⌫ is the Delete command there first,
+  /// which removes Edit Band List's selection. In the main window, and other keys, they're left to the menus.
+  func testTheMainWindowsKeysAreAnotherWindowsThere() throws {
+    _ = NSApplication.shared
+    final class List: NSView {
+      var deleted = 0
+      var keys: [String] = []
+      override var acceptsFirstResponder: Bool { true }
+      @objc func delete(_ sender: Any?) { deleted += 1 }
+      override func keyDown(with event: NSEvent) { keys.append(event.charactersIgnoringModifiers ?? "") }
+    }
+    func window() -> NSWindow {
+      let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: true)
+      window.isReleasedWhenClosed = false
+      return window
+    }
+    let (main, bands) = (window(), window())
+    let list = List(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+    bands.contentView = list
+    XCTAssertTrue(bands.makeFirstResponder(list))
+    let commandDelete = try key(.clearPeaks, "\u{7f}", code: 51)
+    XCTAssertTrue(AppDelegate.giveToWindow(commandDelete, in: bands, main: main))
+    XCTAssertEqual(list.deleted, 1, "⌘⌫: the Delete command, Remove")
+    XCTAssertTrue(AppDelegate.giveToWindow(try key(.maxDecay, "d", code: 2), in: bands, main: main))
+    XCTAssertTrue(AppDelegate.giveToWindow(try key(.waterfall, "∑", code: 13), in: bands, main: main))
+    XCTAssertEqual(list.keys, ["d", "w"], "that window's keys")
+    XCTAssertEqual(list.deleted, 1)
+    XCTAssertFalse(AppDelegate.giveToWindow(commandDelete, in: main, main: main), "the main window's: the menu's")
+    XCTAssertFalse(AppDelegate.giveToWindow(try key(.close, "w", code: 13), in: bands, main: main), "⌘W: the menu's")
+    XCTAssertFalse(AppDelegate.giveToWindow(commandDelete, in: nil, main: main))
   }
 }

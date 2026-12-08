@@ -221,7 +221,7 @@ extension Shortcut {
         Entry("Start at the Line", .setIn), Entry("Stop at the Line", .setOut),
         Entry("Set Span on tinySA", .returnKey), Entry("Cancel", .escape),
       ]),
-    Group(title: "Edit Band List", entries: [Entry("Remove", .delete)]),
+    Group(title: "Edit Band List", entries: [Entry("Remove", .delete, .clearPeaks)]),
   ]
 
   static var groups: [Group] { menuGroups + windowGroups }
