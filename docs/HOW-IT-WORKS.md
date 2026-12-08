@@ -914,3 +914,7 @@ In zsh, `log` is a command of its own, so read it with `/usr/bin/log`:
   less. Each change makes the tinySA start the sweep under way again, so a reader's bursts that come and go cost a
   sweep at each change, and Max Hold and Max Decay redraw at the new scale. Fewer markers (Settings › Peak hold ›
   Number of peaks) take less room and change it less often.
+- With Peaks › tinySA Markers and Trace 2 frozen at the tinySA (TRACE › FREEZE), points tinySA Screen still has to put
+  back are dropped when the span changes, or a setting that may have been the span, unless a probe still out shows
+  the trace kept its levels: the trace may have been unfrozen meanwhile and started over in the new span. Those points
+  keep the lower levels written to them until the trace is cleared.

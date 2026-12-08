@@ -101,6 +101,10 @@ final class HeldMarkers: @unchecked Sendable {
   /// judges the probe writes the point's level only while it's the same (a span set since would get the old span's
   /// level).
   private var probeSince: Int?
+  /// The session's settings count each point still to put back (`model.outstanding`) was worked out at: a batch's
+  /// writes and probe at the batch's, a read's put-backs at the read's. One goes back as the app lets go only while the
+  /// count is still its own.
+  private var returnSince: [Int: Int] = [:]
   /// The tinySA said it's paused at the latest read: it draws without measuring, so nothing is written or judged.
   private var analyzerPaused = false
 
@@ -214,6 +218,8 @@ final class HeldMarkers: @unchecked Sendable {
       away = false
       handedBack = false
       readChanges = nil
+      probeSince = nil
+      returnSince = [:]
       listSaid = false
       followingSaid = .unknown
       tally = (0, 0, 0, 0, Date())
@@ -250,7 +256,7 @@ final class HeldMarkers: @unchecked Sendable {
     // A probe out, or a frozen trace's writes not put back yet: put back, if the app still has the tinySA and no
     // setting may have changed since they were worked out.
     let changes = session.settingsChangeCount
-    let outstanding = locked { returns(changes, why: "tinySA Markers stopped") }
+    let outstanding = locked { returns(changes, why: "tinySA Markers stopped").commands }
     if !outstanding.isEmpty, session.status.settable, session.status.feeder == nil {
       session.between(outstanding) { result in
         let how = (try? result.get()) != nil ? "put back" : "not put back (\(result))"
@@ -328,13 +334,13 @@ final class HeldMarkers: @unchecked Sendable {
     // A probe out, or a frozen trace's writes not put back yet: put back before the tinySA is left, unless a setting
     // may have changed since they were worked out.
     let changes = session.settingsChangeCount
-    let outstanding = locked { () -> [String] in
-      guard running, analyzer != nil, markersOn == nil || markersOn == analyzer else { return [] }
+    let (outstanding, all) = locked { () -> ([String], Bool) in
+      guard running, analyzer != nil, markersOn == nil || markersOn == analyzer else { return ([], false) }
       return returns(changes, why: "Letting go of the tinySA")
     }
     if !outstanding.isEmpty {
       let sent = outstanding.map(send).allSatisfy { $0 }
-      locked { if sent { model.settled() } }
+      locked { if sent, all { model.settled() } }
       Self.log.notice(
         "Letting go of the tinySA: \(outstanding.count) of Trace 2's points put back\(sent ? "" : ", not all answered", privacy: .public)")
     }
@@ -551,19 +557,23 @@ final class HeldMarkers: @unchecked Sendable {
   /// meanwhile, sent between drawings as the session opens, once. Not later in the session: the program may be using
   /// the markers itself by then (`marker 1 <Hz>`), and tracking would move them. Where it can't go then (a program
   /// holds the tinySA), the markers stay where they are until the session ends and the app sets them again.
-  /// What's out on Trace 2 (`model.outstanding`) as commands, to put back as the app lets go (under the lock), when
-  /// the session's settings count (`changes`) is still the one the latest read or probe went at. Otherwise none, and
-  /// what was out is dropped: a band chosen a moment before would get the old span's levels. `why` begins the log line.
-  private func returns(_ changes: Int, why: String) -> [String] {
+  /// What's out on Trace 2 (`model.outstanding`) as commands, to put back as the app lets go (under the lock): each
+  /// only while the session's settings count (`changes`) is still the one it was worked out at (`returnSince`). Those
+  /// whose count moved are left out and left outstanding: a band chosen a moment before would get the old span's
+  /// levels. Whether every one goes (only then is the model `settled`). `why` begins the log line.
+  /// The writes of `writes` whose settings count (`since`, by point) is still `now`: one with none known isn't sure.
+  static func returning(_ writes: [RollingHold.Write], since: [Int: Int], now: Int) -> [RollingHold.Write] {
+    writes.filter { since[$0.point] == now }
+  }
+
+  private func returns(_ changes: Int, why: String) -> (commands: [String], all: Bool) {
     let writes = model.outstanding
-    guard !writes.isEmpty else { return [] }
-    guard let since = probeSince ?? readChanges, since == changes else {
-      model.settled()
+    let going = Self.returning(writes, since: returnSince, now: changes)
+    if going.count < writes.count {
       Self.log.notice(
-        "\(why, privacy: .public): \(writes.count) of Trace 2's points not put back, as a setting may have changed since they were written")
-      return []
+        "\(why, privacy: .public): \(writes.count - going.count) of Trace 2's points not put back, as a setting may have changed since they were worked out")
     }
-    return writes.map { $0.command(trace: AnalyzerMarkers.holdTrace, offset: model.offset) }
+    return (going.map { $0.command(trace: AnalyzerMarkers.holdTrace, offset: model.offset) }, going.count == writes.count)
   }
 
   private func handBack() {
@@ -571,14 +581,14 @@ final class HeldMarkers: @unchecked Sendable {
     // A probe out, or a frozen trace's writes not put back yet: put back before the program reads Trace 2, unless a
     // setting may have changed since they were worked out (and refused if one changes before they go).
     let changes = session.settingsChangeCount
-    let outstanding = locked { () -> [String] in
-      guard !handedBack, markersOn == nil || markersOn == analyzer else { return [] }
+    let (outstanding, all) = locked { () -> ([String], Bool) in
+      guard !handedBack, markersOn == nil || markersOn == analyzer else { return ([], false) }
       return returns(changes, why: "A program is at work")
     }
     if !outstanding.isEmpty, maySend(), session.status.settable, session.status.feeder == nil,
       case .success = session.between(outstanding, timeout: 3, unchangedSince: changes).result
     {
-      locked { model.settled() }
+      locked { if all { model.settled() } }
       Self.log.notice("A program is at work: \(outstanding.count) of Trace 2's points put back first")
     }
     let commands = locked { () -> [String] in
@@ -702,6 +712,9 @@ final class HeldMarkers: @unchecked Sendable {
       }
       readChanges = changes
       let back = model.exact(levels, at: now, drawing: drawing, restored: restored, paused: paused)
+      for write in back { returnSince[write.point] = changes }
+      // Its probe judged: the judging read needs no count any more.
+      if model.probeRestore == nil { self.probeSince = nil }
       if model.following != followingSaid {
         followingSaid = model.following
         switch model.following {
@@ -790,6 +803,7 @@ final class HeldMarkers: @unchecked Sendable {
       let probeOnly = backTaken.count == 1 && model.following == .yes && backTaken[0].point == model.probePointLast
       model.putBack(backTaken, at: Date())
       model.wrote(taken, at: Date(), drawing: drawing)
+      for write in taken.writes { returnSince[write.point] = since }
       if taken.probe != nil { probeSince = since }
       tally.writes += taken.writes.count
       tally.batches += 1
