@@ -732,7 +732,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // end commands sent, as its own end would (20 s at most, for long GIFs); then any recording left.
     automation?.endSessions(within: 20, reason: "app-quit")
     automation?.finishRecordings()
-    session.stop()
+    // Long enough for the session to let go as it should: AUTO back on, Trace 2's points put back, the markers
+    // following the peaks themselves again, each command answered.
+    session.stop(timeout: 6)
     ProcessInfo.processInfo.endActivity(activity)
   }
 

@@ -862,6 +862,8 @@ public final class Session {
   private var lastChange = Date.distantPast
 
   private var isStopping: Bool { lock.locked { stopping } }
+  /// The session is letting go of the analyzer (`letGo`): waits aren't broken off for a quit or a lend meanwhile.
+  private var lettingGo = false
 
   private func run() {
     FeedTaps.startOver()  // taps clicked before this run are no one's to type
@@ -3107,6 +3109,8 @@ public final class Session {
   /// Throws `interrupted` when the app is quitting or another program asked for the analyzer (looked at every quarter
   /// second), so a long wait (a slow sweep, a capture) doesn't hold the analyzer from it.
   private func checkYield() throws {
+    // Letting go already (`letGo`): its own commands wait for their replies, each within its own time.
+    if lettingGo { return }
     if isStopping { throw Failure.interrupted }
     let now = Date()
     if !yieldAsked, now.timeIntervalSince(lastYieldCheck) >= 0.25 {
@@ -3166,6 +3170,10 @@ public final class Session {
   /// to leave it as it was (`beforeLetGo`), then the port closed.
   private func letGo() {
     guard let port else { return }
+    // Its commands are answered before the port closes: quitting or lending, nothing breaks off their waits (measured
+    // on a tinySA Ultra+ with v1.4-345: written and left at once, the reference level stayed set by hand after a quit).
+    lettingGo = true
+    defer { lettingGo = false }
     publishControllable(false)
     if let held = touchHeld {
       try? port.write("release \(held.x) \(held.y)\r")
@@ -3184,6 +3192,9 @@ public final class Session {
             if case let .text(text) = event { seen += text }
           }
         }
+        // The console lined up (a fresh prompt for an empty line): the prompt after `refresh off`, which comes after a
+        // drawing under way, read before anything else is sent, so each command below gets its own reply.
+        try? findPrompt()
       }
     case .poll:
       if instrument == .tinySA { restartIfPaused() }  // its sweeping, paused by waitscan, back on
