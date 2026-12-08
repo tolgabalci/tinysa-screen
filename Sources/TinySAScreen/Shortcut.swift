@@ -3,8 +3,8 @@ import AppKit
 /// A keyboard shortcut, kept in one place for the menu bar (where it works from the keyboard), the window's own menus
 /// (which show it at the right, as the menu bar does) and the tooltips of the buttons it stands for, which start with it.
 struct Shortcut: Equatable {
-  /// The key as `NSMenuItem.keyEquivalent` takes it: a lowercase letter or a digit, or ⌫ "\u{8}", ⎋ "\u{1b}", ↩ "\r",
-  /// Space " ".
+  /// The key as `NSMenuItem.keyEquivalent` takes it: a lowercase letter, a digit or a sign, or ⌫ "\u{8}", ⎋ "\u{1b}",
+  /// ↩ "\r", Space " ", or an arrow key, Home or End (AppKit's function keys, `NSEvent.SpecialKey`).
   let key: String
   let modifiers: NSEvent.ModifierFlags
 
@@ -13,7 +13,7 @@ struct Shortcut: Equatable {
     self.modifiers = modifiers
   }
 
-  /// As a menu shows it: ⌃, ⌥, ⇧ and ⌘ in that order, then the key (⌥⌘R, ⌥⌘⌫, ⎋).
+  /// As a menu shows it: ⌃, ⌥, ⇧ and ⌘ in that order, then the key (⌥⌘R, ⌘⌫, ⌥W, ⎋).
   var text: String {
     var text = ""
     if modifiers.contains(.control) { text += "⌃" }
@@ -25,9 +25,32 @@ struct Shortcut: Equatable {
     case "\u{1b}": text += "⎋"
     case "\r": text += "↩"
     case " ": text += "Space"
+    case Self.left: text += "←"
+    case Self.right: text += "→"
+    case Self.up: text += "↑"
+    case Self.down: text += "↓"
+    case Self.home: text += "↖"
+    case Self.end: text += "↘"
     default: text += key.uppercased()
     }
     return text
+  }
+
+  /// The arrow keys, Home and End, as `keyEquivalent` takes them.
+  static let left = String(Character(UnicodeScalar(NSEvent.SpecialKey.leftArrow.rawValue)!))
+  static let right = String(Character(UnicodeScalar(NSEvent.SpecialKey.rightArrow.rawValue)!))
+  static let up = String(Character(UnicodeScalar(NSEvent.SpecialKey.upArrow.rawValue)!))
+  static let down = String(Character(UnicodeScalar(NSEvent.SpecialKey.downArrow.rawValue)!))
+  static let home = String(Character(UnicodeScalar(NSEvent.SpecialKey.home.rawValue)!))
+  static let end = String(Character(UnicodeScalar(NSEvent.SpecialKey.end.rawValue)!))
+
+  /// A key pressed is this shortcut: its key (⌫ by its key code, as the menus take it) with these modifiers alone.
+  func matches(_ event: NSEvent) -> Bool {
+    guard event.type == .keyDown,
+      event.modifierFlags.intersection([.command, .option, .control, .shift]) == modifiers
+    else { return false }
+    if key == "\u{8}" { return event.keyCode == 51 }
+    return event.charactersIgnoringModifiers?.lowercased() == key
   }
 
   /// The item takes the shortcut: in the menu bar it works from the keyboard, and every menu shows it at the right.
@@ -53,7 +76,9 @@ struct Shortcut: Equatable {
 }
 
 extension Shortcut {
-  // The menu bar's, and the title bar's buttons'.
+  // The menu bar's, and the title bar's buttons'. One modifier where it can be: ⌘ alone, or ⌥ alone where ⌘ is taken
+  // (⌘W closes the window). Stop & Save and Stop & Copy are Record's and Copy's ⌥ forms, and Reset keeps two, as it
+  // changes the tinySA's setup.
   static let saveScreenshot = Shortcut("s")
   static let copyScreenshot = Shortcut("c")
   static let record = Shortcut("r")
@@ -62,13 +87,32 @@ extension Shortcut {
   static let openLastRecording = Shortcut("o")
   static let escape = Shortcut("\u{1b}", [])
   static let pointer = Shortcut("l")
-  static let pen = Shortcut("d")
+  /// I for ink.
+  static let pen = Shortcut("i")
   static let replay = Shortcut("\u{8}", [])
-  static let peakHold = Shortcut("p", [.command, .option])
-  static let clearPeaks = Shortcut("\u{8}", [.command, .option])
-  static let waterfall = Shortcut("w", [.command, .option])
+  static let peakHold = Shortcut("p")
+  static let clearPeaks = Shortcut("\u{8}")
+  static let maxDecay = Shortcut("d")
+  static let waterfall = Shortcut("w", [.option])
   static let reset = Shortcut("r", [.command, .control])
   static let sendClicks = Shortcut("k")
+  static let actualSize = Shortcut("1")
+  static let doubleSize = Shortcut("2")
+  static let tripleSize = Shortcut("3")
+
+  // The app's menu, Edit and Window, as every Mac app has them.
+  static let settings = Shortcut(",")
+  static let hide = Shortcut("h")
+  static let hideOthers = Shortcut("h", [.command, .option])
+  static let quit = Shortcut("q")
+  static let close = Shortcut("w")
+  static let minimize = Shortcut("m")
+  static let fullScreen = Shortcut("f", [.command, .control])
+  static let undo = Shortcut("z")
+  static let redo = Shortcut("z", [.command, .shift])
+  static let cut = Shortcut("x")
+  static let paste = Shortcut("v")
+  static let selectAll = Shortcut("a")
 
   // The editor's, the band list's and the span picker's: Space plays, Return and Esc are their default and cancel
   // buttons', Delete removes.
@@ -77,4 +121,108 @@ extension Shortcut {
   static let delete = Shortcut("\u{8}", [])
   static let copyGIF = Shortcut("c")
   static let saveGIF = Shortcut("s")
+
+  // The editor's playhead (`RecordingEditor`'s keys), its In and Out points; Custom Span's line the same way.
+  static let stepBack = Shortcut(left, [])
+  static let stepForward = Shortcut(right, [])
+  static let skipBack = Shortcut(left, [.shift])
+  static let skipForward = Shortcut(right, [.shift])
+  static let toStart = Shortcut(left, [.option])
+  static let toEnd = Shortcut(right, [.option])
+  /// I and O: the In and Out points at the playhead (Custom Span's start and stop at its line).
+  static let setIn = Shortcut("i", [])
+  static let setOut = Shortcut("o", [])
+}
+
+/// Help › Keyboard Shortcuts: every shortcut, grouped, named as the menus and buttons name them, from the definitions
+/// above, so the window never says other keys than the menus have.
+extension Shortcut {
+  struct Entry: Equatable {
+    var name: String
+    /// Keys that do the same ("↩ or ⌘S"), each one key or a pair that go either way ("← →").
+    var keys: [[Shortcut]]
+
+    init(_ name: String, _ keys: Shortcut...) {
+      self.name = name
+      self.keys = keys.map { [$0] }
+    }
+
+    init(_ name: String, pairs: [[Shortcut]]) {
+      self.name = name
+      keys = pairs
+    }
+
+    var text: String { keys.map { $0.map(\.text).joined(separator: " ") }.joined(separator: " or ") }
+  }
+
+  struct Group: Equatable {
+    var title: String
+    var entries: [Entry]
+  }
+
+  /// The menu bar's, by menu: the window's own first, then the Mac's.
+  static let menuGroups: [Group] = [
+    Group(
+      title: "Screenshots and Recordings",
+      entries: [
+        Entry("Save Screenshot", .saveScreenshot), Entry("Copy Screenshot", .copyScreenshot),
+        Entry("Record GIF", .record), Entry("Stop & Save Recording", .stopAndSave),
+        Entry("Stop & Copy Recording", .stopAndCopy), Entry("Open Last Recording", .openLastRecording),
+      ]),
+    Group(
+      title: "The tinySA's Screen",
+      entries: [
+        Entry("Send Clicks to the tinySA", .sendClicks), Entry("Back to the tinySA's Main Screen", .escape),
+        Entry("Actual Size", .actualSize), Entry("Double Size", .doubleSize), Entry("Triple Size", .tripleSize),
+      ]),
+    Group(
+      title: "Peaks and Traces",
+      entries: [
+        Entry("Peak Hold", .peakHold), Entry("Clear Peaks", .clearPeaks), Entry("Max Decay", .maxDecay),
+        Entry("Waterfall", .waterfall), Entry("Reset tinySA Setup", .reset),
+      ]),
+    Group(
+      title: "Pointer, Pen and Replay",
+      entries: [Entry("Pointer", .pointer), Entry("Pen", .pen), Entry("Replay", .replay)]),
+    Group(
+      title: "Window",
+      entries: [
+        Entry("Settings…", .settings), Entry("Enter Full Screen", .fullScreen), Entry("Minimize", .minimize), Entry("Close", .close),
+        Entry("Hide tinySA Screen", .hide), Entry("Hide Others", .hideOthers), Entry("Quit tinySA Screen", .quit),
+      ]),
+    Group(
+      title: "Text Fields",
+      entries: [
+        Entry("Undo", .undo), Entry("Redo", .redo), Entry("Cut", .cut), Entry("Paste", .paste),
+        Entry("Select All", .selectAll),
+      ]),
+  ]
+
+  /// The other windows' own keys: the recording editor's (QuickTime Player's), Custom Span's and Edit Band List's.
+  static let windowGroups: [Group] = [
+    Group(
+      title: "Recording Editor",
+      entries: [
+        Entry("Play or Pause", .space),
+        Entry("Back or Forward a Frame", pairs: [[.stepBack, .stepForward]]),
+        Entry("Back or Forward a Second", pairs: [[.skipBack, .skipForward]]),
+        Entry(
+          "To the GIF's Start or End",
+          pairs: [[.toStart, .toEnd], [Shortcut(up, []), Shortcut(down, [])], [Shortcut(home, []), Shortcut(end, [])]]),
+        Entry("Set In Point", .setIn), Entry("Set Out Point", .setOut), Entry("Undo", .undo),
+        Entry("Copy", .copyGIF), Entry("Save", .returnKey, .saveGIF), Entry("Cancel", .escape),
+      ]),
+    Group(
+      title: "Custom Span",
+      entries: [
+        Entry("Move the Line", pairs: [[.stepBack, .stepForward]]),
+        Entry("Move the Line Faster", pairs: [[.skipBack, .skipForward]]),
+        Entry("Move the Line Finer", pairs: [[.toStart, .toEnd]]),
+        Entry("Start at the Line", .setIn), Entry("Stop at the Line", .setOut),
+        Entry("Set Span on tinySA", .returnKey), Entry("Cancel", .escape),
+      ]),
+    Group(title: "Edit Band List", entries: [Entry("Remove", .delete)]),
+  ]
+
+  static var groups: [Group] { menuGroups + windowGroups }
 }

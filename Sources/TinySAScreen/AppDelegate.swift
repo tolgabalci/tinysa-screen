@@ -1356,6 +1356,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     SettingsWindow.shared.show()
   }
 
+  /// Help › Keyboard Shortcuts.
+  @objc func showKeyboardShortcuts(_ sender: Any?) {
+    ShortcutsWindow.shared.show()
+  }
+
+  /// The menu's keys that edit text in a text field: ⌘⌫ deletes back to the line's start, ⌥W types ∑.
+  static let keysThatEditText: [Shortcut] = [.clearPeaks, .waterfall]
+
+  /// One of `keysThatEditText` pressed while a text field is being typed in (a band's name, the editor's folder, Custom
+  /// Span's boxes, Settings): given to the field's editor before the menus see it, and true. AppKit asks the menus
+  /// first for a key with ⌘, and a menu takes the key of an item it has even while that item can't be used.
+  static func giveToText(_ event: NSEvent, in responder: NSResponder?) -> Bool {
+    guard let editor = responder as? NSTextView, keysThatEditText.contains(where: { $0.matches(event) }) else {
+      return false
+    }
+    editor.keyDown(with: event)
+    return true
+  }
+
+  /// The key being looked for in the menus now is for text being typed: in a text field of any of the app's windows,
+  /// or for the tinySA's number keypad in the window (where ⌘⌫ and ⌥W do nothing). Clear Peaks and Waterfall can't be
+  /// used for it then.
+  private var keyIsForTyping: Bool {
+    Self.keyIsForTyping(
+      NSApp.currentEvent, typingIn: NSApp.keyWindow?.firstResponder,
+      keypad: NSApp.keyWindow === window && liveCover == .numberKeypad)
+  }
+
+  static func keyIsForTyping(_ event: NSEvent?, typingIn responder: NSResponder?, keypad: Bool) -> Bool {
+    guard let event, event.type == .keyDown else { return false }
+    return responder is NSText || keypad
+  }
+
   // MARK: The toolbar: Record
 
   private func setUpToolbarButton(_ button: NSButton, _ title: String, symbol: String, action: Selector) {
@@ -3554,6 +3587,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       guard let self, event.window === self.window, self.keypadKey(event) else { return event }
       return nil
     }
+    // ⌘⌫ and ⌥W in a text field of any of the app's windows edit its text, not Clear Peaks or Waterfall.
+    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+      Self.giveToText(event, in: event.window?.firstResponder) ? nil : event
+    }
   }
 
   /// The session's answer for a value typed for the tinySA's keypad: typed on its console, and the keypad looked at
@@ -3675,6 +3712,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       item.state = decay.on ? .on : .off
       return decay.enabled
     case #selector(clearPeakHold(_:)):
+      if keyIsForTyping { return false }  // ⌘⌫ deletes there
       // The window's hold, or the analyzer's held trace under its markers.
       return (Preferences.peakHold || (Preferences.analyzerMarkers && Preferences.markersHoldTrace))
         && status.instrument != .nanoVNA
@@ -3694,6 +3732,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return gifs.isRecording
     case #selector(toggleWaterfall(_:)):
       item.state = waterfallButton.state
+      if keyIsForTyping { return false }  // ⌥W types ∑ there
       return waterfallButton.isEnabled
     case #selector(actualSize(_:)), #selector(doubleSize(_:)), #selector(tripleSize(_:)):
       return !window.styleMask.contains(.fullScreen)

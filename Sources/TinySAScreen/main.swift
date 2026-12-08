@@ -47,13 +47,13 @@ func makeMenuBar() -> NSMenu {
     [
       item("About tinySA Screen", #selector(AppDelegate.showAbout(_:))),
       .separator(),
-      item("Settings…", #selector(AppDelegate.showSettings(_:)), ","),
+      item("Settings…", #selector(AppDelegate.showSettings(_:)), .settings),
       .separator(),
-      item("Hide tinySA Screen", #selector(NSApplication.hide(_:)), "h"),
-      item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
+      item("Hide tinySA Screen", #selector(NSApplication.hide(_:)), .hide),
+      item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), .hideOthers),
       item("Show All", #selector(NSApplication.unhideAllApplications(_:))),
       .separator(),
-      item("Quit tinySA Screen", #selector(NSApplication.terminate(_:)), "q"),
+      item("Quit tinySA Screen", #selector(NSApplication.terminate(_:)), .quit),
     ])
   _ = menu(
     "File",
@@ -66,28 +66,28 @@ func makeMenuBar() -> NSMenu {
       item("Stop & Copy Recording", #selector(AppDelegate.stopAndCopyRecording(_:)), .stopAndCopy),
       item("Open Last Recording", #selector(AppDelegate.openLastGIF(_:)), .openLastRecording),
       .separator(),
-      item("Close", #selector(NSWindow.performClose(_:)), "w"),
+      item("Close", #selector(NSWindow.performClose(_:)), .close),
     ])
   _ = menu(
     "Edit",
     [
       // The text fields (a band's name) need these: AppKit's ⌘-keys reach them only through the menu.
-      item("Undo", Selector(("undo:")), "z"),
-      item("Redo", Selector(("redo:")), "z", [.command, .shift]),
+      item("Undo", Selector(("undo:")), .undo),
+      item("Redo", Selector(("redo:")), .redo),
       .separator(),
-      item("Cut", #selector(NSText.cut(_:)), "x"),
+      item("Cut", #selector(NSText.cut(_:)), .cut),
       item("Copy Screenshot", #selector(AppDelegate.copy(_:)), .copyScreenshot),
-      item("Paste", #selector(NSText.paste(_:)), "v"),
-      item("Select All", #selector(NSText.selectAll(_:)), "a"),
+      item("Paste", #selector(NSText.paste(_:)), .paste),
+      item("Select All", #selector(NSText.selectAll(_:)), .selectAll),
     ])
   _ = menu(
     "View",
     [
-      item("Actual Size", #selector(AppDelegate.actualSize(_:)), "1"),
-      item("Double Size", #selector(AppDelegate.doubleSize(_:)), "2"),
-      item("Triple Size", #selector(AppDelegate.tripleSize(_:)), "3"),
+      item("Actual Size", #selector(AppDelegate.actualSize(_:)), .actualSize),
+      item("Double Size", #selector(AppDelegate.doubleSize(_:)), .doubleSize),
+      item("Triple Size", #selector(AppDelegate.tripleSize(_:)), .tripleSize),
       .separator(),
-      item("Send Clicks to the tinySA", #selector(AppDelegate.toggleControl(_:)), Shortcut.sendClicks.key),
+      item("Send Clicks to the tinySA", #selector(AppDelegate.toggleControl(_:)), .sendClicks),
       item("Back to the tinySA's Main Screen", #selector(AppDelegate.escape(_:)), .escape),
       item("Take the tinySA Back…", #selector(AppDelegate.takeBack(_:)), ""),
       item("Keep the tinySA to Myself", #selector(AppDelegate.toggleKeep(_:)), ""),
@@ -110,20 +110,20 @@ func makeMenuBar() -> NSMenu {
         return holder
       }(),
       .separator(),
-      item("Max Decay", #selector(AppDelegate.toggleMaxDecay(_:))),
+      item("Max Decay", #selector(AppDelegate.toggleMaxDecay(_:)), .maxDecay),
       item("Waterfall", #selector(AppDelegate.toggleWaterfall(_:)), .waterfall),
       item("Reset tinySA Setup", #selector(AppDelegate.resetSetup(_:)), .reset),
       // Filled by the trace controller: each of the analyzer's traces, and Reset tinySA Setup.
       submenu("Traces", []),
       .separator(),
-      item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
+      item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), .fullScreen),
     ])
   // Filled by the band controller each time it opens.
   _ = menu("Band", [])
   let window = menu(
     "Window",
     [
-      item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
+      item("Minimize", #selector(NSWindow.performMiniaturize(_:)), .minimize),
       item("Zoom", #selector(NSWindow.performZoom(_:))),
       item("Float on Top", #selector(AppDelegate.toggleFloatOnTop(_:))),
       .separator(),
@@ -132,6 +132,8 @@ func makeMenuBar() -> NSMenu {
   let help = menu(
     "Help",
     [
+      item("Keyboard Shortcuts", #selector(AppDelegate.showKeyboardShortcuts(_:))),
+      .separator(),
       item("tinySA Screen on GitHub", #selector(AppDelegate.openRepository(_:))),
       item("Working with Other Programs", #selector(AppDelegate.openIntegrationGuide(_:))),
     ])

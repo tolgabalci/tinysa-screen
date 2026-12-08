@@ -88,7 +88,7 @@ final class MaxDecayButtonTests: XCTestCase {
   /// and how long the person's choice stays, in sentence case without semicolons or em dashes.
   func testTheTooltipNamesTheTraceAndTheRule() {
     let two = DecayButton(trace: AnalyzerTraces.decayTrace(keeping: nil), state: nil).tip
-    XCTAssertTrue(two.hasPrefix("Shows or hides the tinySA's Max Decay trace, Trace 2 in green. "), two)
+    XCTAssertTrue(two.hasPrefix("⌘D\nShows or hides the tinySA's Max Decay trace, Trace 2 in green. "), two)
     XCTAssertTrue(two.contains("While peaks are held for under a minute, tinySA Screen hides it"), two)
     XCTAssertTrue(
       two.contains(
@@ -253,7 +253,7 @@ final class MaxDecayButtonTests: XCTestCase {
     XCTAssertEqual(last.title, "Clear Peaks")
     XCTAssertEqual(last.action, #selector(AppDelegate.clearPeakHold(_:)))
     XCTAssertEqual(last.keyEquivalent, Shortcut.clearPeaks.key)
-    XCTAssertEqual(last.keyEquivalentModifierMask, [.command, .option])
+    XCTAssertEqual(last.keyEquivalentModifierMask, Shortcut.clearPeaks.modifiers)
     XCTAssertTrue(menu.items[menu.items.count - 2].isSeparatorItem)
     XCTAssertEqual(menu.items.filter { $0.action == #selector(AppDelegate.clearPeakHold(_:)) }.count, 1)
   }

@@ -18,7 +18,8 @@
   /// (`AppDelegate.toolbarSweep`). TINYSA_SCREEN_SHOWCASE_EDITOR_SIZES pictures the editor once at each content size
   /// it lists instead of playing it, and TINYSA_SCREEN_SHOWCASE_DRAG_TO drags its start back to that many seconds after
   /// the first frame as soon as it's ready, then plays it from there. TINYSA_SCREEN_SHOWCASE_BANDS pictures Edit Band
-  /// List (`bandsIfAsked`). TINYSA_SCREEN_SHOWCASE_CLICKS pictures the window's note as Send Clicks to the tinySA is
+  /// List (`bandsIfAsked`), and TINYSA_SCREEN_SHOWCASE_SHORTCUTS Help › Keyboard Shortcuts in light and dark
+  /// (`shortcutsIfAsked`). TINYSA_SCREEN_SHOWCASE_CLICKS pictures the window's note as Send Clicks to the tinySA is
   /// turned off and on. TINYSA_SCREEN_SHOWCASE_TYPING types its characters on the Mac's keyboard after the frames (a
   /// number keypad's picture, say: "2433.5m"), a picture after each key, `typing-N.png`. The windows are drawn without
   /// ever being shown: no window comes up on the screen, nor an icon in the Dock.
@@ -41,6 +42,9 @@
     static var spanAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_SPAN"] != nil }
     /// Edit Band List's picture asked for (TINYSA_SCREEN_SHOWCASE_BANDS): its window is drawn, never shown.
     static var bandsAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_BANDS"] != nil }
+    /// Help › Keyboard Shortcuts' pictures asked for (TINYSA_SCREEN_SHOWCASE_SHORTCUTS): its window is drawn, never
+    /// shown.
+    static var shortcutsAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_SHORTCUTS"] != nil }
     /// The title bar checked at every width (TINYSA_SCREEN_SHOWCASE_TOOLBAR, `AppDelegate.toolbarSweep`): the window
     /// is drawn, never shown.
     static var toolbarAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_TOOLBAR"] != nil }
@@ -507,6 +511,42 @@
         print("Pictured Edit Band List, \(Int(size.width)) × \(Int(size.height))")
         exit(0)
       }
+      app.run()
+      return true
+    }
+
+    /// Help › Keyboard Shortcuts pictured in dark and light (`shortcuts-dark.png`, `shortcuts-light.png`), its window
+    /// drawn, never shown.
+    static func shortcutsIfAsked() -> Bool {
+      guard let folder = environment["TINYSA_SCREEN_SHOWCASE_SHORTCUTS"] else { return false }
+      let app = NSApplication.shared
+      app.setActivationPolicy(.prohibited)  // nothing shown: no window, no icon in the Dock
+      Preferences.register()
+      let shortcuts = ShortcutsWindow.shared
+      shortcuts.show()
+      guard let window = shortcuts.window else { return true }
+      if let retina = NSScreen.screens.first(where: { $0.backingScaleFactor >= 2 }) {
+        let frame = retina.visibleFrame
+        let size = window.frame.size
+        window.setFrameOrigin(NSPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2))
+      }
+      EditorDemo.drawInFront(window)
+      let looks: [(NSAppearance.Name, String)] = [(.darkAqua, "dark"), (.aqua, "light")]
+      func picture(_ index: Int) {
+        guard index < looks.count else {
+          let size = window.frame.size
+          print("Pictured Keyboard Shortcuts, \(Int(size.width)) × \(Int(size.height))")
+          exit(0)
+        }
+        let (look, name) = looks[index]
+        app.appearance = NSAppearance(named: look)
+        EditorDemo.drawInFront(window, again: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+          save(Showcase.picture(of: window), URL(fileURLWithPath: folder).appendingPathComponent("shortcuts-\(name).png"))
+          picture(index + 1)
+        }
+      }
+      DispatchQueue.main.async { picture(0) }
       app.run()
       return true
     }

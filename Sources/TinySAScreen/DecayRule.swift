@@ -150,7 +150,8 @@ struct DecayButton: Equatable {
   var tip: String {
     let name = "Trace \(trace) in \(TraceController.colourNames[trace - 1])"
     var tip =
-      "Shows or hides the tinySA's Max Decay trace, \(name). It holds each peak for a moment, then lets it fade. "
+      Shortcut.maxDecay.text + "\n"
+      + "Shows or hides the tinySA's Max Decay trace, \(name). It holds each peak for a moment, then lets it fade. "
       + "While peaks are held for under a minute, tinySA Screen hides it, as its fade would be out of step with them. "
       + "A choice made here stays until the Peaks choice changes or, while peaks are kept, Peak hold time crosses 1 "
       + "minute. On the tinySA, "

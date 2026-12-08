@@ -173,12 +173,15 @@ struct SettingsView: View {
         .help(
           "Sets the color of label borders and arrows, and of the ring around the peak selected in the list")
         Toggle("Include in screenshots", isOn: $screenshotPeaks)
-          .help("Screenshots (⌘S, ⌘C) include the peak hold while it's on, at twice the screen's size so it can be read")
+          .help(
+            "Screenshots (\(Shortcut.saveScreenshot.text), \(Shortcut.copyScreenshot.text)) include the peak hold "
+              + "while it's on, at twice the screen's size so it can be read")
       } header: {
         Text("Peak hold")
       } footer: {
         Text(
-          "Peak hold (⌥⌘P) reads the live trace from the tinySA's screen after each sweep. Levels are as precise as "
+          "Peak hold (\(Shortcut.peakHold.text)) reads the live trace from the tinySA's screen after each sweep. "
+            + "Levels are as precise as "
             + "the screen's pixels, about 0.4 dB at 10 dB per division."
         )
         .foregroundStyle(.secondary)
@@ -215,7 +218,8 @@ struct SettingsView: View {
       } footer: {
         Text(
           "Clicks work over USB, or through another program that sends the pictures, if it passes clicks on. While "
-            + "Pointer (⌘L) or Pen (⌘D) is on, clicks go to it instead. Press Esc to turn it off.")
+            + "Pointer (\(Shortcut.pointer.text)) or Pen (\(Shortcut.pen.text)) is on, clicks go to it instead. Press "
+            + "Esc to turn it off.")
           .foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
       }

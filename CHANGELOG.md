@@ -67,18 +67,24 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   As the live screen came back after the change, the window's copy of the screen showed the new labels over the trace
   at the old levels until the next whole picture of it. Peak hold and the reference level hold pass those pictures
   over now, in recordings' peaks too. Recordings, GIFs and the window still get every picture.
-- **Max Decay** in the title bar, left of Waterfall, shows or hides the tinySA's Max Decay trace in one click: Trace 2,
-  or Trace 3 with Peaks › tinySA Markers. It's pressed in while the trace shows, and a change made at the tinySA or by
-  a program shows in it. It sends `trace N view on` or `off` alone, which starts nothing over, and leaves a trace in
-  another mode as it is. Your choice wins over hiding it for a Peak hold time under a minute, through Reset, the check
-  at launch and programs' set-ups, until you choose other Peaks or, while peaks are kept, Peak hold time crosses 1
-  minute. View › Max Decay does the same ([The tinySA's setup](docs/GUIDE.md#the-tinysas-setup)). As the window
-  narrows it says **Decay**, right after Clear Peaks says Clear, and later shows its picture alone.
+- **Max Decay** in the title bar (⌘D), left of Waterfall, shows or hides the tinySA's Max Decay trace in one click:
+  Trace 2, or Trace 3 with Peaks › tinySA Markers. It's pressed in while the trace shows, and a change made at the
+  tinySA or by a program shows in it. It sends `trace N view on` or `off` alone, which starts nothing over, and leaves a
+  trace in another mode as it is. Your choice wins over hiding it for a Peak hold time under a minute, through Reset,
+  the check at launch and programs' set-ups, until you choose other Peaks or, while peaks are kept, Peak hold time
+  crosses 1 minute. View › Max Decay does the same ([The tinySA's setup](docs/GUIDE.md#the-tinysas-setup)). As the
+  window narrows it says **Decay**, right after Clear Peaks says Clear, and later shows its picture alone.
 - **Waterfall** in the title bar has its name beside its picture, as Max Decay has, and shows the picture alone, right
   after Max Decay's, when room runs out.
 - The title bar's buttons that can't be used show their words and pictures faint but readable in dark mode. They came
   out nearly the colour of the title bar, and Waterfall on, while a program held the tinySA, darker than its own fill.
 - **Clear Peaks** is also the last item in the Peaks menu, enabled whenever the title bar's button is.
+- Shortcuts with one modifier where it makes sense: Peak Hold ⌘P (was ⌥⌘P), Clear Peaks ⌘⌫ (was ⌥⌘⌫), Waterfall ⌥W
+  (was ⌥⌘W, as ⌘W closes the window), and Pen ⌘I, for ink (was ⌘D), so Max Decay has ⌘D. In a text field, ⌘⌫ still
+  deletes back to the line's start and ⌥W still types ∑. Stop & Save (⌥⌘R), Stop & Copy (⌥⌘C) and Reset tinySA Setup
+  (⌃⌘R) keep theirs.
+- **Help › Keyboard Shortcuts** lists every shortcut in one window, grouped and named as the menus name them: the main
+  window's, the recording editor's, Custom Span's and Edit Band List's.
 - Peaks › tinySA Markers holds their peaks on Trace 2 in Max Hold, so the markers and their readouts are green, which
   reads better than Trace 3's magenta. Max Decay moves to Trace 3 meanwhile, hidden by the same rule, and goes back to
   Trace 2 with any other choice. Trace 4 is left as it is. While the markers are on, `data 1` reads their Max Hold. A

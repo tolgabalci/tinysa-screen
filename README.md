@@ -79,15 +79,16 @@ value on the Mac's keyboard (`915M`, `-30`) and press Return.
 | <kbd>⌫</kbd> | Replay, or on the tinySA's keypad erase |
 | <kbd>Esc</kbd> | Back to the tinySA's main screen |
 | <kbd>⌘</kbd> <kbd>S</kbd> &nbsp; <kbd>⌘</kbd> <kbd>C</kbd> | Save or copy a screenshot |
-| <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>P</kbd> | Peak hold on or off |
-| <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>⌫</kbd> | Clear Peaks |
-| <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>W</kbd> | Waterfall on or off |
+| <kbd>⌘</kbd> <kbd>P</kbd> | Peak hold on or off |
+| <kbd>⌘</kbd> <kbd>⌫</kbd> | Clear Peaks |
+| <kbd>⌘</kbd> <kbd>D</kbd> | Max Decay shown or hidden |
+| <kbd>⌥</kbd> <kbd>W</kbd> | Waterfall on or off |
 | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>R</kbd> | Reset the tinySA's setup |
-| <kbd>⌘</kbd> <kbd>L</kbd> &nbsp; <kbd>⌘</kbd> <kbd>D</kbd> | Pointer, Pen |
+| <kbd>⌘</kbd> <kbd>L</kbd> &nbsp; <kbd>⌘</kbd> <kbd>I</kbd> | Pointer, Pen |
 | <kbd>⌘</kbd> <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> | Actual, Double or Triple Size |
 
-Each button's tooltip starts with its keys, and the menus in the title bar show them at the right. The
-[guide](docs/GUIDE.md) has every menu, key and setting.
+Each button's tooltip starts with its keys, and the menus in the title bar show them at the right. **Help › Keyboard
+Shortcuts** lists them all, and the [guide](docs/GUIDE.md) has every menu, key and setting.
 
 ## Peaks
 
@@ -148,7 +149,7 @@ yours.
 
 ## Presenting
 
-Sharing the window on a call? **Pointer** (⌘L) shows a red dot where you point, and **Pen** (⌘D) draws on the
+Sharing the window on a call? **Pointer** (⌘L) shows a red dot where you point, and **Pen** (⌘I) draws on the
 picture. Strokes fade after a few seconds, and neither shows up in screenshots or GIFs.
 
 ## The command line

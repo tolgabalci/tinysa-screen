@@ -104,14 +104,14 @@ the tinySA's own screen, without the value you're typing.
 | View › Take the tinySA Back… | | Asks the program working through tinySA Screen to let go of the analyzer. A minute later the item becomes **End &lt;name&gt;'s Hold…**, which ends it ([Working with other programs](../README.md#working-with-other-programs)) |
 | View › Keep the tinySA to Myself | | Programs' changes to the analyzer wait until you turn it off; what only looks at it goes on |
 | View › Pointer | ⌘L | A red dot follows the mouse over the picture ([Presenting](#presenting)) |
-| View › Pen | ⌘D | Draw on the picture; strokes fade after a few seconds |
+| View › Pen | ⌘I | Draw on the picture; strokes fade after a few seconds |
 | View › Replay | ⌫ | The last minutes kept, played in the window at up to 20×, then on to the live screen ([Replay](#replay)). While the tinySA's number keypad is open, ⌫ erases instead ([Typing a value](#typing-a-value-on-the-tinysas-keypad)) |
-| View › Max Decay | | The analyzer's Max Decay trace shown or hidden (also Max Decay in the title bar): on the tinySA, TRACE › TRACE 2 › ENABLE ([The tinySA's setup](#the-tinysas-setup)) |
-| View › Waterfall | ⌥⌘W | The analyzer's waterfall on or off: on the tinySA, DISPLAY › WATERFALL ([The waterfall](#the-waterfall)) |
+| View › Max Decay | ⌘D | The analyzer's Max Decay trace shown or hidden (also Max Decay in the title bar): on the tinySA, TRACE › TRACE 2 › ENABLE ([The tinySA's setup](#the-tinysas-setup)) |
+| View › Waterfall | ⌥W | The analyzer's waterfall on or off: on the tinySA, DISPLAY › WATERFALL ([The waterfall](#the-waterfall)) |
 | View › Reset tinySA Setup | ⌃⌘R | Sets the tinySA up as recommended: what Settings › Recommended Setup checks, only what differs ([The tinySA's setup](#the-tinysas-setup)) |
 | Trace 1 to Trace 4 (title bar), View › Traces | | Each of the analyzer's traces off, live, or held, decaying or averaged (TRACE › CALC); Trace 1 stays live |
-| View › Peak Hold | ⌥⌘P | The peak hold over the picture ([Peak hold](#peak-hold)) |
-| View › Clear Peaks | ⌥⌘⌫ | Starts the peak hold over (also Clear Peaks in the title bar and last in the Peaks menu) |
+| View › Peak Hold | ⌘P | The peak hold over the picture ([Peak hold](#peak-hold)) |
+| View › Clear Peaks | ⌘⌫ | Starts the peak hold over (also Clear Peaks in the title bar and last in the Peaks menu) |
 | View › Hold Peaks For | | How long the peak hold keeps each level: 10 seconds to 24 hours (a minute unless you change it), or until cleared |
 | View › Enter Full Screen | ⌃⌘F | The picture as large as the screen allows |
 | Window › Zoom (or a double-click on the title bar) | | The window fills the screen, the picture as large as it fits; again, back as it was |
@@ -121,6 +121,7 @@ the tinySA's own screen, without the value you're typing.
 | Band › Save Current Span as a Band… | | Asks for a name, then puts the span the tinySA sweeps now at the top of the Band menu |
 | Band › Edit Band List… | | Your own bands, in your order, with separators between groups |
 | Window › Float on Top | | Keeps the window above other apps' windows |
+| Help › Keyboard Shortcuts | | Every shortcut, grouped: the window's, the recording editor's, Custom Span's and Edit Band List's |
 | Help › tinySA Screen on GitHub | | The project's page |
 | Help › Working with Other Programs | | How programs share the tinySA with tinySA Screen |
 | tinySA Screen › Settings… | ⌘, | Recording, GIFs, the peak hold, the recommended setup, the band list, clicks and the pen |
@@ -129,7 +130,7 @@ the tinySA's own screen, without the value you're typing.
 
 **Peaks** in the title bar holds the highest level the analyzer's live trace (the yellow one) reaches at each
 frequency, as a cyan line over the picture, and points out the highest peaks with when each one came in. Its menu
-chooses how they show, and ⌥⌘P turns it on and off:
+chooses how they show, and ⌘P turns it on and off:
 
 - **Labels** (the default): the time, the frequency to the nearest megahertz and the level, right above
   each peak and centred on it: "11:09:21 / 911 MHz / −58 dBm". When a new peak comes up close to one that's labeled, its
@@ -206,7 +207,7 @@ chooses how they show, and ⌥⌘P turns it on and off:
 
 ![tinySA Screen with the peak list beside the screen](images/window-list.jpg)
 
-**Clear Peaks**, next to Peaks while the hold is on (⌥⌘⌫), starts it over. It's also the last item in the Peaks menu.
+**Clear Peaks**, next to Peaks while the hold is on (⌘⌫), starts it over. It's also the last item in the Peaks menu.
 
 It's all done on the Mac, from the analyzer's screen after each sweep. It needs Trace 1 live and the tinySA's markers
 off, and leaves the rest of the analyzer's settings as they are. It works on a feeding program's pictures too. The
@@ -359,7 +360,7 @@ save a GIF in is kept, so the next editor starts with it, and Stop & Save and �
 
 ## The waterfall
 
-The **Waterfall** button in the title bar (⌥⌘W) turns the analyzer's waterfall on and off: its history of the band under
+The **Waterfall** button in the title bar (⌥W) turns the analyzer's waterfall on and off: its history of the band under
 the graph, each sweep a line of colour scrolling down, the strongest signals brightest. The button is the analyzer's own
 menu pressed for you; on the tinySA it's DISPLAY › WATERFALL (tap the screen for the menu), each tap there the next size
 (small, big, biggest), then off. Its tooltip says so too. The button turns it on at the small size and presses on
@@ -397,15 +398,15 @@ None shows it again. tinySA Screen hides or shows it as you change these, and sa
 tinySA is on USB, no program holds it, and Trace 2 is in Max Decay and checked in Settings › Recommended Setup. Reset,
 the check at launch and programs' set-ups go by the same rule.
 
-**Max Decay** in the title bar, left of Waterfall, shows or hides Max Decay's trace in one click: Trace 2, or Trace 3
-while Peaks has tinySA Markers. It's pressed in while the trace shows, and follows the tinySA, so a trace turned on or
+**Max Decay** in the title bar (⌘D), left of Waterfall, shows or hides Max Decay's trace in one click: Trace 2, or Trace
+3 while Peaks has tinySA Markers. It's pressed in while the trace shows, and follows the tinySA, so a trace turned on or
 off at the tinySA (TRACE › ENABLE) or by a program shows in it. It only shows or hides the trace (`trace 2 view on` or
 `off`), which starts nothing over: a trace in another mode, say Average of 16, is left as it is, and the window says to
 choose Max Decay from that trace's menu, as setting it starts every trace's hold over on the tinySA. Your choice wins
 over the rule above until you choose other Peaks or, while peaks are kept, Peak hold time crosses 1 minute, and Reset,
 the check at launch and programs' set-ups keep it meanwhile, across launches too. Then the rule applies again. Like
-Waterfall it works over USB with a tinySA Ultra, and not while a program holds the analyzer or feeds the pictures.
-View › Max Decay does the same.
+Waterfall it works over USB with a tinySA Ultra, and not while a program holds the analyzer or feeds the pictures. View
+› Max Decay does the same.
 
 A double-click on the title bar (or Window › Zoom) fills the screen with the window, the picture as large as it fits
 (black either side on a wide screen), the list beside it while it's shown; another puts the window back as it was.
@@ -570,7 +571,7 @@ Two buttons at the left of the title bar's buttons help you talk people through 
 
 - **Pointer** (⌘L): a red dot follows the mouse over the picture. A call doesn't always show your cursor, and when it
   does it's small; the dot is part of the picture, so everyone sees it. A click makes a ring around the spot.
-- **Pen** (⌘D): drag to draw on the picture, to circle a peak, say. Each stroke fades away after three seconds
+- **Pen** (⌘I): drag to draw on the picture, to circle a peak, say. Each stroke fades away after three seconds
   (Settings changes how long), so there's nothing to clean up.
 
 While either is on, clicks point or draw instead of tapping the analyzer; click its button again, or press Esc, to stop.
