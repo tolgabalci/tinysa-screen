@@ -103,6 +103,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private let peakList = PeakList()
   /// Keeps the reference level up for a strong signal, for a while (Settings › Recommended Setup › Ref level hold).
   private let referenceHold = ReferenceHold()
+  /// tinySA Markers holding their peaks on Trace 2: placed by the app, Trace 2's levels let go point by point.
+  private lazy var heldMarkers = HeldMarkers(session: session)
   private lazy var listView: NSHostingView<PeakListView> = {
     let host = NSHostingView(rootView: PeakListView(list: peakList))
     if #available(macOS 13.0, *) { host.sizingOptions = [] }
@@ -932,6 +934,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     view.say(status.note)
     view.controllable = status.controllable && Preferences.controlEnabled
     view.tapEcho = status.feeder != nil
+    followHeldMarkers()  // placed by the app over USB, by the tinySA with a feeder's pictures
   }
 
   /// A click on the picture that can't tap the analyzer: why, for a moment, when the window's note doesn't say it
@@ -997,7 +1000,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       }
       return run.sent.first?.reply
     }
-    session.beforeLetGo = { send in hold.lettingGo(send) }
+    // The markers the app placed follow the peaks themselves again, and AUTO comes back on.
+    let markers = heldMarkers
+    session.beforeLetGo = { send in
+      markers.lettingGo(send)
+      hold.lettingGo(send)
+    }
+    // The app works on Trace 2 and the markers only while it has the tinySA to itself: over USB, no feeder, no
+    // program's session (a read or a write with a drawing would cost a program reading every sweep that sweep).
+    markers.mayAct = {
+      let status = session.status
+      return status.instrument == .tinySA && status.tunable && status.controllable && status.feeder == nil
+        && status.note == nil && (automation?.sessions.all.isEmpty ?? true)
+    }
+    markers.maySend = { automation?.sessions.holder == nil }
+    markers.placed = { [weak self] in self?.markersSettled() }
     // One left held as the app last quit without letting go: kept on while the tinySA still shows it.
     if let level = Preferences.referenceHeld {
       hold.resume(level)
@@ -1878,11 +1895,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The Peaks menu's tag for the analyzer's own markers.
   private static let ownMarkers = -2
   private static let ownMarkersTip =
-    "Marks the highest peaks with the tinySA's markers instead of Peak hold, as many as set in Settings, up to 8. "
-    + "Trace 2 holds their peaks in Max Hold, so the markers and their readouts are green, restarting after each Peak "
-    + "hold time and with Clear Peaks. Max Decay moves to Trace 3 meanwhile, hidden under a 1-minute Peak hold time, "
-    + "and programs reading Trace 2 (data 1) get the Max Hold. On the tinySA: MARKER for markers, TRACE › CALC › MAX "
-    + "HOLD for a held trace."
+    "Marks the peaks Peak hold would label with the tinySA's markers instead, as many as set in Settings, up to 8, "
+    + "and turns off the markers with no peak to mark. Trace 2 holds their peaks in Max Hold, so the markers and their "
+    + "readouts are green. Each of its levels stays the Peak hold time after the trace last reached it, as a label "
+    + "does, and Clear Peaks starts it over. Max Decay moves to Trace 3 meanwhile, hidden under a 1-minute Peak hold "
+    + "time, and programs reading Trace 2 (data 1) get its held levels. On the tinySA: MARKER for markers, TRACE › "
+    + "CALC › MAX HOLD for a held trace."
   private var ownMarkersTip: String { Self.ownMarkersTip }
 
   /// The Peaks button's menu below it (pressed with VoiceOver, say).
@@ -1992,7 +2010,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         self.setupKeeper.followed(commands, ours: true)  // trace 2 held, Max Decay on trace 3
         guard self.markersRequest == request, Preferences.analyzerMarkers else { return }
         Preferences.markersHeldOn = held
-        self.scheduleMarkersStartOver()
+        self.heldMarkers.trackingAgain()  // as turned on, the tinySA tracks them until the app places them
+        self.followHeldMarkers()
         self.updatePeakHold()  // Clear Peaks for the held trace
         self.applyDecayRule(announce: false)
         if !holding, !quietly {
@@ -2018,68 +2037,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The count and held trace the analyzer's markers were last turned on with: sent again when Settings changes the
   /// count.
   private var markersSent: (count: Int, held: Int?)?
-  /// The Peak hold time the held trace is started over at.
-  private var markersPeriod: Int?
 
-  /// The analyzer's markers as Settings has them while they're on (over USB): on as many peaks as it labels, sent again
-  /// when that changes; their held trace started over at its Peak hold time.
+  /// The analyzer's markers as Settings has them while they're on (over USB): on as many peaks as it labels. Held on
+  /// Trace 2, the app places them and lets Trace 2's levels go (`HeldMarkers`); otherwise they're sent again when the
+  /// count changes.
   private func followMarkersSettings() {
-    guard Preferences.analyzerMarkers, status.feederMarkers == nil else {
-      if markersPeriod != nil {
-        markersPeriod = nil
-        markersStartOver?.invalidate()
-        markersStartOver = nil
-      }
-      return
-    }
+    followHeldMarkers()
+    guard Preferences.analyzerMarkers, status.feederMarkers == nil else { return }
     let count = max(Preferences.peakCount, 1)
     if let sent = markersSent {
       if sent.count != count, programLock == nil, status.settable {
         markersSent = (count, sent.held)
-        // Another count: the markers again, the held trace kept with what it holds.
-        sendForMarkers(AnalyzerMarkers.on(count, holdingOn: sent.held, startingOver: false))
         if count > AnalyzerMarkers.count {
           view.flash("The tinySA has \(AnalyzerMarkers.count) markers, so only its 8 highest peaks are marked.")
         }
+        // Placed by the app: it follows the count itself.
+        guard !heldMarkers.isRunning else { return }
+        // Another count: the markers again, the held trace kept with what it holds.
+        sendForMarkers(AnalyzerMarkers.on(count, holdingOn: sent.held, startingOver: false))
       }
     } else {
       markersSent = (count, Preferences.markersHeldOn)  // on from before this launch, as Settings had them
     }
-    if markersPeriod != Preferences.peakWindowSeconds {
-      markersPeriod = Preferences.peakWindowSeconds
-      scheduleMarkersStartOver()
-    }
-  }
-  /// Starts the analyzer's held trace over every Peak hold time, while its markers hold their peaks on it.
-  private var markersStartOver: Timer?
-
-  /// The held trace started over every Peak hold time (none for Until Cleared), while the analyzer's markers are on
-  /// and hold their peaks on it.
-  private func scheduleMarkersStartOver() {
-    markersStartOver?.invalidate()
-    markersStartOver = nil
-    let period = Preferences.peakWindowSeconds
-    markersPeriod = period
-    guard Preferences.analyzerMarkers, Preferences.markersHoldTrace, status.feederMarkers == nil, status.feeder == nil,
-      period > 0
-    else {
-      return
-    }
-    let timer = Timer(timeInterval: TimeInterval(period), repeats: true) { [weak self] _ in
-      MainActor.assumeIsolated { self?.startMarkersHoldOver() }
-    }
-    RunLoop.main.add(timer, forMode: .common)
-    markersStartOver = timer
   }
 
-  /// The analyzer's held trace started over (Peak hold time, or Clear Peaks): its markers on the peaks since. Not while
-  /// a program holds the analyzer, nor where the app can't set it.
+  /// The app places the tinySA's markers while they're chosen and hold their peaks on Trace 2, over USB with no feeder
+  /// (`HeldMarkers`), with Settings' Peak hold time, Number of peaks, peak rule and the List's order.
+  private func followHeldMarkers() {
+    guard Preferences.analyzerMarkers, Preferences.markersHeldOn == AnalyzerMarkers.holdTrace,
+      status.feederMarkers == nil, status.feeder == nil, status.instrument == .tinySA
+    else { return heldMarkers.stop() }
+    heldMarkers.run(
+      HeldMarkers.Settings(
+        window: Preferences.peakWindow, count: max(Preferences.peakCount, 1), rule: Preferences.peakRule(),
+        order: Preferences.peakListOrder))
+  }
+
+  /// The analyzer's held trace started over (Clear Peaks): its markers on the peaks since. Not while a program holds
+  /// the analyzer, nor where the app can't set it.
   private func startMarkersHoldOver() {
     guard Preferences.analyzerMarkers, Preferences.markersHoldTrace, programLock == nil, status.settable,
       status.feederMarkers == nil, status.feeder == nil
     else { return }
     guard let held = Preferences.markersHeldOn else { return }
-    sendForMarkers(AnalyzerMarkers.startOver(held))
+    let markers = heldMarkers
+    sendForMarkers(AnalyzerMarkers.startOver(held)) { result in
+      if case .success = result { markers.startedOver() }
+    }
   }
 
   /// The analyzer's markers off: the app's peaks, or none, in their place. A moment's grace, as its next pictures may
@@ -2125,8 +2129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let held = Preferences.markersHeldOn
     let leaveOff = leaveHeldTraceOff
     leaveHeldTraceOff = false
-    markersStartOver?.invalidate()
-    markersStartOver = nil
+    heldMarkers.stop()
     markersSent = nil
     let commands = AnalyzerMarkers.off(holding: held)
     let session = session
@@ -2336,8 +2339,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       ultra && status.instrument != .nanoVNA && status.feeder == nil && status.feederMarkers == nil && status.tunable
       && status.note == nil && programLock == nil && (automation?.sessions.all.isEmpty ?? true) && !settingUp
       && !launchCheckOpen && !launchCheckHeldForQuit && !bands.settingSpan
+    // The app's own placing (`HeldMarkers`) turns every marker off while there's no peak to mark.
     let settling =
-      markerCommandsOut > 0 || now < markersBackBy || now < markersGoneBy || markersOffPending
+      markerCommandsOut > 0 || now < markersBackBy || now < markersGoneBy || markersOffPending || heldMarkers.noneOn
       || markersOffUntil.map({ now < $0 }) == true || markersIgnoredUntil.map({ now < $0 }) == true
     let verdict = markersGone.count(
       MarkersGone.Picture(
@@ -2462,7 +2466,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // With the analyzer's markers holding their peaks on its trace 2, that trace starts over.
     if Preferences.analyzerMarkers, Preferences.markersHoldTrace {
       startMarkersHoldOver()
-      scheduleMarkersStartOver()  // the next start over a whole period from now
       return
     }
     peakHold.reset()
@@ -2972,6 +2975,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func placeOwnMarkersAgain() {
     guard Preferences.analyzerMarkers, let sent = markersSent, programLock == nil, status.settable else { return }
     let commands = AnalyzerMarkers.on(sent.count, holdingOn: sent.held, startingOver: false)
+    heldMarkers.trackingAgain()
     sendForMarkers(commands) { [weak self] _ in self?.setupKeeper.followed(commands, ours: true) }
   }
 
@@ -3020,7 +3024,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       }
       self.setupKeeper.followed(commands, ours: true)
       guard self.markersRequest == request, Preferences.analyzerMarkers else { return }
-      self.scheduleMarkersStartOver()
+      self.heldMarkers.trackingAgain()
+      self.followHeldMarkers()
       self.updatePeakHold()  // Clear Peaks for the held trace, or not
       self.applyDecayRule(announce: false)
       self.view.flash(

@@ -154,10 +154,19 @@ chooses how they show, and ⌥⌘P turns it on and off:
   as a CSV file for a spreadsheet.
 - **tinySA Markers**: the analyzer's markers on its highest peaks, with their readouts at the top of its
   screen, just as on the analyzer itself, and Peak hold off. As many as Settings labels, up to the
-  analyzer's eight. They hold their peaks on the analyzer's Trace 2, set to Max Hold (TRACE › CALC › MAX HOLD on the
-  tinySA), so the markers and their readouts are green, which reads better than Trace 3's magenta. tinySA Screen starts
-  it over every Peak hold time, so the peaks go all at once rather than each a period after it came; Until Cleared keeps
-  them until Clear Peaks. Max Decay's decay time can be set only on the tinySA, so this trace uses Max Hold. The
+  analyzer's eight. tinySA Screen puts them on the peaks Peak hold would label, by the same rule, one to a signal:
+  marker 1 on the highest, the others in the List's order. Each gets the frequency the tinySA's own tracking would give
+  it, worked out from its peak's three points, and markers with no peak to mark are turned off, so the readouts show
+  only real peaks. They hold their peaks on the analyzer's Trace 2, set to Max Hold (TRACE › CALC › MAX HOLD on the
+  tinySA), so the markers and their readouts are green, which reads better than Trace 3's magenta. The tinySA catches
+  every burst in every sweep, and tinySA Screen lowers each of Trace 2's points once the live trace hasn't come back to
+  it for the Peak hold time, to the highest the live trace reached in that time. So each peak stays its whole hold
+  time wherever it lands, as a label does, and goes on its own. Until Cleared keeps them until Clear Peaks, which starts
+  Trace 2 over. tinySA Screen reads and writes Trace 2 as a sweep's drawing begins, so no sweep is cut, and not while
+  a program has a session open, so a program reading every sweep misses none. Meanwhile, and once tinySA Screen quits
+  or lends the tinySA, the markers follow the peaks themselves, as the tinySA's own tracking does, and Trace 2 keeps
+  every level until tinySA Screen is back. Max Decay's decay time can be set only on the tinySA, so this trace uses
+  Max Hold. The
   readouts take a row at the top of the tinySA's graph for every two markers, with nothing behind them, and the tinySA
   can't hide them. So that a strong peak's marker doesn't run into them, tinySA Screen raises the reference level by
   whole divisions, as far as the highest marker needs, and puts AUTO back on once the markers have stayed more than a
@@ -167,8 +176,9 @@ chooses how they show, and ⌥⌘P turns it on and off:
   at −10 dBm under AUTO's +10 dBm takes the level to +30 dBm. Fewer markers leave more room (Settings › Peak hold ›
   Number of peaks). With Ref level hold off, the reference level is left to the tinySA. Max Decay
   moves to Trace 3 meanwhile (hidden while peaks are kept for under a minute), where its magenta over the green draws
-  white, apart from the live yellow. Starting the hold over starts Max Decay over too, as every calculation starts over
-  together on the tinySA. Programs that read Trace 2 (`data 1`) get the markers' Max Hold then, and Trace 3's Max Decay
+  white, apart from the live yellow. Clear Peaks starts Max Decay over too, as every calculation starts over together
+  on the tinySA, but lowering Trace 2's points starts nothing over. Programs that read Trace 2 (`data 1`) get the
+  markers' held levels then, and Trace 3's Max Decay
   only lists with `trace 3 value`. Trace 4 is left as it is. Any other choice puts Trace 2 back in Max Decay and Trace 3
   off. A hold on Trace 3 from a version before 1.7.0 moves to Trace 2 when tinySA Screen finds the tinySA. With Trace 2
   or 3 already on at the analyzer in another mode, or a program feeding the pictures, the markers follow the live trace

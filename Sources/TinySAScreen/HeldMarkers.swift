@@ -1,0 +1,342 @@
+import Foundation
+import TinySAKit
+import os
+
+/// Peaks › tinySA Markers while the markers hold their peaks on the tinySA's Trace 2 (Max Hold) and the window has the
+/// tinySA over USB: the app puts them on the peaks its Labels would show and lets Trace 2's levels go point by point
+/// as those labels go, so each peak stays its whole Peak hold time and only the markers' trace changes.
+///
+/// - A hold of its own runs on every picture in the background (the Labels' `PeakHold`: Settings' rule and Peak hold
+///   time), and a model of Trace 2 beside it (`RollingHold`).
+/// - On a queue of its own: Trace 2 read exactly (`sweep`, `calc 2`, `data 1`) when a point is due to go, after a write,
+///   and now and then; the points due written (`trace 2 value`), each read and each batch of writes sent together with
+///   a sweep's drawing (`Session.between`), so no sweep is cut. Then the markers set where they changed (`marker N
+///   <Hz>`, the shell's own commands, between drawings: `MarkerPlacement`).
+/// - Nothing is read or written while a program has a session open or holds the tinySA (it would cost a program reading
+///   every sweep that sweep), nor while the app can't set the tinySA: the model goes on with the pictures, and what's
+///   due is caught up after. As a program's session starts, and as the app lets go of the tinySA, the markers it has
+///   on follow the peaks themselves again (`MarkerPlacement.letGo`).
+///
+/// What it does is logged in the category "markers" (subsystem io.github.tolgabalci.tinysa-screen).
+final class HeldMarkers: @unchecked Sendable {
+  /// What Settings says.
+  struct Settings: Equatable {
+    var window: TimeInterval?
+    var count: Int
+    var rule: PeakRule
+    var order: PeakLog.Order
+  }
+
+  private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "markers")
+  /// How often the queue looks at what's due.
+  static let tick: TimeInterval = 0.5
+
+  private let session: Session
+  private let lock = NSLock()
+  private let queue = DispatchQueue(label: "tinySA Markers' held trace", qos: .userInitiated)
+  /// The Labels' hold, run in the background for the markers.
+  private let hold = PeakHold()
+  private var model = RollingHold()
+  private var placement = MarkerPlacement()
+  /// The span the model's points are of, as the tinySA last said it.
+  private var span: MarkerPlacement.Span?
+  private var settings: Settings?
+  private var running = false
+  private var frames: UUID?
+  private var timer: DispatchSourceTimer?
+  /// The peaks the markers were last placed for (`signature`), and the settings then.
+  private var placedFor: (signature: [Int], count: Int, order: PeakLog.Order)?
+  /// Trace 2 read in another mode than Max Hold (a program or the person changed it): nothing written until it's back.
+  private var otherMode: String?
+  /// A program's session was open (or the app couldn't act) as the queue last looked: the markers were handed back.
+  private var heldBack = false
+  /// For the log: points written, reads, and sweeps seen, since the last line about them.
+  private var tally = (writes: 0, batches: 0, reads: 0, pictures: 0, since: Date())
+
+  /// Whether the app may work on the tinySA now (checked on the queue): over USB, no feeder, no program's session.
+  var mayAct: @Sendable () -> Bool = { false }
+  /// Whether the app may send the tinySA anything at all now (checked on the queue): no program holds it.
+  var maySend: @Sendable () -> Bool = { false }
+  /// The markers were set (on the main thread): the next pictures draw them as they are now.
+  var placed: (@MainActor () -> Void)?
+
+  init(session: Session) {
+    self.session = session
+    hold.whiteHidesLive = true
+  }
+
+  private func locked<T>(_ body: () -> T) -> T {
+    lock.lock()
+    defer { lock.unlock() }
+    return body()
+  }
+
+  /// Whether it runs: the markers chosen, holding their peaks on Trace 2, over USB.
+  var isRunning: Bool { locked { running } }
+
+  /// Whether the app has placed the markers and has none on (no peak to mark): pictures with none are expected.
+  var noneOn: Bool { locked { running && placement.noneOn } }
+
+  /// Started (on the main thread), with Settings as they are, or its settings followed while it runs.
+  @MainActor func run(_ settings: Settings) {
+    let (start, changed) = locked { () -> (Bool, Settings?) in
+      let start = !running
+      running = true
+      let before = self.settings
+      self.settings = settings
+      return (start, before == settings ? nil : before)
+    }
+    let count = min(max(settings.count, 1), AnalyzerMarkers.count)
+    if start || changed?.window != settings.window { hold.window = settings.window }
+    hold.peakCount = count
+    hold.rule = settings.rule
+    if let changed, changed.window != settings.window {
+      locked { model.hold(for: settings.window, at: Date()) }
+      Self.log.notice(
+        "Peak hold time now \(settings.window.map { "\(Int($0)) s" } ?? "until cleared", privacy: .public): Trace 2's levels each held that long from now")
+    }
+    guard start else { return }
+    locked {
+      model = RollingHold(window: settings.window)
+      placement = MarkerPlacement()
+      placedFor = nil
+      span = nil
+      otherMode = nil
+      heldBack = false
+      tally = (0, 0, 0, 0, Date())
+    }
+    hold.reset()
+    let hold = hold
+    frames = session.onFrame { [weak self] snapshot, time in
+      hold.add(snapshot, at: time)
+      self?.seen(snapshot, at: time)
+    }
+    let timer = DispatchSource.makeTimerSource(queue: queue)
+    timer.schedule(deadline: .now() + Self.tick, repeating: Self.tick)
+    timer.setEventHandler { [weak self] in self?.work() }
+    timer.resume()
+    self.timer = timer
+    Self.log.notice(
+      "tinySA Markers on Trace 2: placed on the Labels' peaks (\(count) at most), Trace 2's levels let go after \(settings.window.map { "\(Int($0)) s" } ?? "Clear Peaks only", privacy: .public)")
+  }
+
+  /// Stopped (on the main thread): the markers turned off, or not the app's to place.
+  @MainActor func stop() {
+    let was = locked { () -> Bool in
+      defer { running = false }
+      return running
+    }
+    guard was else { return }
+    timer?.cancel()
+    timer = nil
+    if let frames { session.removeFrameHandler(frames) }
+    frames = nil
+    hold.reset()
+    locked {
+      model.clear()
+      placement.forget()
+      placedFor = nil
+    }
+    Self.log.notice("tinySA Markers no longer placed by the app")
+  }
+
+  /// Trace 2 started over by the app (Clear Peaks): the hold and the model start over, and the markers are placed on
+  /// the peaks from now.
+  func startedOver() {
+    hold.reset()
+    locked {
+      model.startedOver()
+      placedFor = nil
+    }
+  }
+
+  /// The markers turned on again as the tinySA tracks them (`AnalyzerMarkers.on`): placed afresh at the next look.
+  func trackingAgain() {
+    locked {
+      placement.forget()
+      placedFor = nil
+    }
+  }
+
+  /// As the session lets go of the tinySA (quitting, lending it): the markers the app has on follow the peaks
+  /// themselves again. On the session's thread, with `send` (`Session.beforeLetGo`).
+  func lettingGo(_ send: (String) -> Bool) {
+    let commands = locked { placement.letGo }
+    guard !commands.isEmpty else { return }
+    let sent = commands.allSatisfy(send)
+    locked {
+      placement.forget()
+      placedFor = nil
+    }
+    Self.log.notice(
+      "Letting go of the tinySA: its markers \(sent ? "follow" : "may not follow", privacy: .public) the peaks themselves again (\(commands.joined(separator: "; "), privacy: .public))")
+  }
+
+  // MARK: Pictures
+
+  /// A picture of a sweep (on the session's thread): the live trace at each point of Trace 2 into the model. A picture
+  /// that shows nothing of the graph (a keypad, another screen, a menu), whose labels aren't read, or of another span,
+  /// counts as the live trace having come back to every held level.
+  private func seen(_ screen: Snapshot, at time: Date) {
+    guard let (points, span) = locked({ running && model.started ? span.map { (model.points, $0) } : nil }) else {
+      return
+    }
+    locked { tally.pictures += 1 }
+    let state = ScreenState.of(screen)
+    guard state == .graph, let graph = Graph.find(on: screen), let scale = hold.knownScale(for: screen),
+      Self.sameSpan(scale, span)
+    else {
+      locked { model.comeBack(at: time) }
+      return
+    }
+    let rows = graph.traceRows(on: screen, whiteHidesLive: true)
+    let live = RollingHold.live(rows: rows, graph: graph, scale: scale, points: points)
+    locked { model.seen(live, at: time) }
+  }
+
+  /// Whether the labels' span is the one the tinySA said (to a few of its points: the labels are rounded).
+  static func sameSpan(_ scale: GraphScale, _ span: MarkerPlacement.Span) -> Bool {
+    let step = max(1, (span.stop - span.start) / Int64(max(span.points - 1, 1)))
+    return abs(scale.start - span.start) <= 3 * step && abs(scale.stop - span.stop) <= 3 * step
+  }
+
+  // MARK: The queue's work
+
+  private func work() {
+    guard locked({ running }) else { return }
+    guard mayAct() else {
+      handBack()
+      return
+    }
+    locked { heldBack = false }
+    let now = Date()
+    let wantsRead = locked { model.wantsRead(at: now) }
+    if wantsRead, !read() { return }
+    if locked({ otherMode == nil }) { lowerDue() }
+    place()
+    logTally()
+  }
+
+  /// A program's session open, or the app unable to act: the markers it has on follow the peaks themselves meanwhile
+  /// (sent once, and only while no program holds the tinySA, between drawings).
+  private func handBack() {
+    let commands = locked { () -> [String] in
+      guard !heldBack else { return [] }
+      heldBack = true
+      return placement.letGo
+    }
+    guard !commands.isEmpty, maySend(), session.status.settable, session.status.feeder == nil else { return }
+    if case .success(let run) = session.console(commands, timeout: 5, reads: true), run.stopped == nil {
+      locked {
+        placement.forget()
+        placedFor = nil
+      }
+      Self.log.notice("A program is at work: the tinySA's markers follow the peaks themselves meanwhile")
+    }
+  }
+
+  /// Trace 2 read exactly, with its span and mode: the model takes it. False when it couldn't be read.
+  private func read() -> Bool {
+    let lines = ["sweep", "calc \(AnalyzerMarkers.holdTrace)", "data \(AnalyzerMarkers.holdTrace - 1)"]
+    guard case .success(let replies) = session.between(lines, timeout: 10), replies.count == 3 else { return false }
+    let now = Date()
+    guard let span = MarkerPlacement.Span(reply: replies[0]) else { return false }
+    let mode = replies[1].split(whereSeparator: \.isNewline).last.map(String.init)
+      .flatMap(AnalyzerTraces.Mode.init(answer:))
+    guard let levels = LevelHold.levels(replies[2]), levels.count == span.points else { return false }
+    let (back, note) = locked { () -> ([RollingHold.Write], String?) in
+      tally.reads += 1
+      if self.span != span {
+        if self.span != nil { model.clear() }
+        self.span = span
+        placedFor = nil
+      }
+      var note: String?
+      if mode != .maxHold {
+        let word = mode?.analyzerName ?? "another mode"
+        if otherMode != word { note = "Trace 2 is in \(word), not Max Hold: its levels are left as they are" }
+        otherMode = word
+      } else if otherMode != nil {
+        otherMode = nil
+        note = "Trace 2 is in Max Hold again"
+      }
+      return (model.exact(levels, at: now), note)
+    }
+    if let note { Self.log.notice("\(note, privacy: .public)") }
+    if !back.isEmpty, locked({ otherMode == nil }) { write(back, putBack: true) }
+    return true
+  }
+
+  /// The points due lowered.
+  private func lowerDue() {
+    let due = locked { model.due(at: Date()) }
+    guard !due.isEmpty else { return }
+    write(due, putBack: false)
+  }
+
+  private func write(_ writes: [RollingHold.Write], putBack: Bool) {
+    guard mayAct() else { return }
+    let trace = AnalyzerMarkers.holdTrace
+    let lines = writes.map { $0.command(trace: trace) }
+    guard case .success(let replies) = session.between(lines, timeout: 10) else { return }
+    let refused = zip(lines, replies).first { AnalyzerConsole.refusal($1, to: $0) != nil || !$1.isEmpty }
+    if let refused {
+      Self.log.notice("Trace 2's levels: \(refused.0, privacy: .public) answered \(refused.1, privacy: .public)")
+    }
+    locked {
+      model.wrote(writes, at: Date())
+      tally.writes += writes.count
+      tally.batches += 1
+    }
+    if putBack {
+      Self.log.notice(
+        "\(writes.count) of Trace 2's points put back: the live trace reached them in the sweep their lowering went with")
+    }
+  }
+
+  /// The markers set on the hold's peaks where they changed.
+  private func place() {
+    guard let state = hold.state, state.scale != nil else { return }
+    let peaks = state.peaks.compactMap { peak in
+      peak.frequency.map { MarkerPlacement.Peak(number: peak.number, frequency: $0, time: peak.time) }
+    }
+    let plan = locked { () -> (commands: [String], spots: Int)? in
+      guard let span, let settings, model.started else { return nil }
+      let count = min(max(settings.count, 1), AnalyzerMarkers.count)
+      let signature = peaks.map { span.point(nearest: $0.frequency) }
+      if let placedFor, placement.placed != nil, placedFor.signature == signature, placedFor.count == count,
+        placedFor.order == settings.order
+      {
+        return nil
+      }
+      let spots = MarkerPlacement.spots(
+        for: peaks, count: count, order: settings.order, levels: model.held, span: span)
+      placedFor = (signature, count, settings.order)
+      return (placement.commands(for: spots, span: span), spots.count)
+    }
+    guard let plan, !plan.commands.isEmpty else { return }
+    let result = session.console(plan.commands, timeout: 5, reads: true)
+    guard case .success(let run) = result, run.stopped == nil else {
+      locked {
+        placement.forget()
+        placedFor = nil
+      }
+      Self.log.notice("Couldn't set the tinySA's markers: \(String(describing: result), privacy: .public)")
+      return
+    }
+    Self.log.info("\(plan.spots) markers placed: \(plan.commands.joined(separator: "; "), privacy: .public)")
+    if let placed { DispatchQueue.main.async { MainActor.assumeIsolated { placed() } } }
+  }
+
+  /// A line now and then: how many of Trace 2's points were written, in how many batches, over how many sweeps.
+  private func logTally() {
+    let line = locked { () -> String? in
+      let seconds = Date().timeIntervalSince(tally.since)
+      guard seconds >= 60 else { return nil }
+      defer { tally = (0, 0, 0, 0, Date()) }
+      return
+        "Over \(Int(seconds)) s: \(tally.writes) of Trace 2's points lowered in \(tally.batches) drawings, \(tally.reads) reads, \(tally.pictures) pictures"
+    }
+    if let line { Self.log.notice("\(line, privacy: .public)") }
+  }
+}

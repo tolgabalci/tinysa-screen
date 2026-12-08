@@ -29,3 +29,10 @@ enum Fixture {
     return Snapshot(CGImageSourceCreateImageAtIndex(source, 0, nil)!)!
   }
 }
+
+// From a tinySA Ultra+ (ZS406, firmware v1.4-345) on 902–928 MHz, as tinySA Screen saw it (480 × 320):
+// - `screen-915-markers-trace2.png`: Peaks › tinySA Markers with 8 markers on Trace 2 (Max Hold), green, Trace 3 hidden,
+//   +30 dBm at the top: their readouts in four rows, the live trace at the graph's bottom, two markers left at the
+//   span's start by the firmware's tracking ("7T 902.000MHz");
+// - `screen-915-markers-white.png`: markers on Trace 3 (magenta) over Trace 2 (green, Max Decay): where the live trace
+//   meets both at a peak (913.5 MHz) it's drawn white.

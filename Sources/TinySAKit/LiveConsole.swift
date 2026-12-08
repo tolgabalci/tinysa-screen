@@ -130,22 +130,32 @@ public struct Bursts: Equatable, Sendable {
 /// echo's characters, anywhere), and the reply comes once the drawing is over, the prompt after it. Made as it's sent
 /// (`echoOptional`), the text from then up to the prompt is its reply, any of the echo's first characters that got
 /// through left out.
+///
+/// Several lines sent together (the app's own for the sweep thread, `Session.between`: `command` holds them joined by
+/// "\r") are whole once each has its prompt: the shell reads the next only once the one before is done, so the first's
+/// echo alone can be lost in the drawing (`replies` splits them).
 public struct LiveReply: Equatable, Sendable {
   public let command: String
   public let echoOptional: Bool
   private var text = ""
+  /// The lines sent, one or more.
+  private let lines: [String]
 
   public init(command: String, echoOptional: Bool = false) {
     self.command = command
     self.echoOptional = echoOptional
+    lines = command.components(separatedBy: "\r")
   }
 
   /// The text taken so far (for a log, when the reply never came whole).
   public var received: String { text }
 
-  /// Text from the stream, as it comes; the reply once it's whole (without its echo, its prompt, or "\r").
+  /// Text from the stream, as it comes; the reply once it's whole (without its echo, its prompt, or "\r"). For several
+  /// lines, the text from the first's echo (or what of it came) to the last one's prompt, their prompts and the later
+  /// lines' echoes in it (`replies`).
   public mutating func add(_ piece: String) -> String? {
     text += piece
+    if lines.count > 1 { return together() }
     if let echo = text.range(of: command + "\r\n") ?? text.range(of: command + "\n") {
       guard let prompt = text.range(of: "ch> ", range: echo.upperBound..<text.endIndex) else { return nil }
       return Self.clean(text[echo.upperBound..<prompt.lowerBound])
@@ -161,5 +171,42 @@ public struct LiveReply: Equatable, Sendable {
 
   private static func clean(_ text: Substring) -> String {
     String(text).replacingOccurrences(of: "\r", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  /// Several lines' replies, whole once the last one's prompt has come.
+  private func together() -> String? {
+    let first = lines[0] + "\r\n"
+    var start = text.startIndex
+    if let echo = text.range(of: first) {
+      start = echo.upperBound
+    } else {
+      guard echoOptional else { return nil }
+      // What of the first line's echo got through, before its reply.
+      if let got = (1..<first.count).reversed().first(where: { text.hasPrefix(first.prefix($0)) }) {
+        start = text.index(text.startIndex, offsetBy: got)
+      }
+    }
+    var prompts = 0
+    var from = start
+    var last: Range<String.Index>?
+    while prompts < lines.count, let prompt = text.range(of: "ch> ", range: from..<text.endIndex) {
+      prompts += 1
+      last = prompt
+      from = prompt.upperBound
+    }
+    guard prompts == lines.count, let last else { return nil }
+    return String(text[start..<last.lowerBound]).replacingOccurrences(of: "\r", with: "")
+  }
+
+  /// Each line's reply from the reply to several sent together (`add`): split at their prompts, each later line's
+  /// echo taken off. Nil when there isn't one for each.
+  public static func replies(_ reply: String, to lines: [String]) -> [String]? {
+    let parts = reply.components(separatedBy: "ch> ")
+    guard parts.count == lines.count else { return nil }
+    return parts.indices.map { k in
+      var part = parts[k].replacingOccurrences(of: "\r", with: "")
+      if k > 0, part.hasPrefix(lines[k] + "\n") { part.removeFirst(lines[k].count + 1) }
+      return part.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
   }
 }

@@ -364,6 +364,43 @@ public final class Session {
     return result.value ?? .failure(.failed("The tinySA didn't answer in time."))
   }
 
+  /// The app's own commands for the analyzer's sweep thread (its held trace's levels read and written: `sweep`, `calc
+  /// 2`, `data 1`, `trace 2 value 17 -95.25`), sent together as one sweep's drawing begins over the live screen. The
+  /// analyzer runs them after that drawing, one after another, before the next sweep measures anything: none is cut,
+  /// the next sweep only waits for them (a few milliseconds each, a `data` read's text more). They aren't a program's
+  /// reads: a program reading every sweep gets the next one. Without the live screen (a program's pictures, the
+  /// analyzer paused, the live screen off for a program) or with no drawing in time (a keypad open), they fail at once
+  /// and nothing is sent: the caller tries again later. `done` gets each line's reply, on the session's thread.
+  public func between(_ lines: [String], done: @escaping @Sendable (Result<[String], AnalyzerError>) -> Void) {
+    lock.locked { jobs.append((UUID(), .between(lines, done))) }
+  }
+
+  /// `between`, waiting for the replies (not on the main thread). Taken back if it hasn't started within `timeout`.
+  public func between(_ lines: [String], timeout: TimeInterval) -> Result<[String], AnalyzerError> {
+    let finished = DispatchSemaphore(value: 0)
+    let result = LockedValue<Result<[String], AnalyzerError>?>(nil)
+    let id = UUID()
+    lock.locked {
+      jobs.append(
+        (
+          id,
+          .between(lines) { outcome in
+            result.value = outcome
+            finished.signal()
+          }
+        ))
+    }
+    if finished.wait(timeout: .now() + timeout) == .success, let outcome = result.value { return outcome }
+    let takenBack = lock.locked { () -> Bool in
+      guard let i = jobs.firstIndex(where: { $0.id == id }) else { return false }
+      jobs.remove(at: i)
+      return true
+    }
+    if takenBack { return .failure(.unavailable("The tinySA was busy for \(Int(timeout)) seconds.")) }
+    _ = finished.wait(timeout: .now() + 30)
+    return result.value ?? .failure(.failed("The tinySA didn't answer in time."))
+  }
+
   /// Console commands from another program (`AnalyzerConsole`), sent one after another as the live screen allows,
   /// each with its own time limit, stopping at one the analyzer refuses; waiting for them (not on the main thread). Work
   /// that hasn't started within `timeout` is taken back; started, it's waited for. While a program feeds the pictures,
@@ -506,6 +543,8 @@ public final class Session {
     /// The analyzer's screen as it is at this point in the work queued before (`capture rle`): `atOnce`, a drawing to
     /// send it with not waited for long (`captureNow`).
     case capture(atOnce: Bool, @Sendable (Result<Snapshot, AnalyzerError>) -> Void)
+    /// The app's own commands for the sweep thread, sent together as a sweep's drawing begins (`between`).
+    case between([String], @Sendable (Result<[String], AnalyzerError>) -> Void)
 
     func fail(_ reason: String) {
       switch self {
@@ -513,6 +552,7 @@ public final class Session {
       case let .commands(_, done): done(.failure(.unavailable(reason)))
       case let .console(_, _, _, done): done(.failure(.unavailable(reason)))
       case let .capture(_, done): done(.failure(.unavailable(reason)))
+      case let .between(_, done): done(.failure(.unavailable(reason)))
       }
     }
 
@@ -520,7 +560,7 @@ public final class Session {
     var isConsole: Bool {
       switch self {
       case .console, .capture: return true
-      case .sweep, .commands: return false
+      case .sweep, .commands, .between: return false
       }
     }
   }
@@ -1924,6 +1964,7 @@ public final class Session {
         case let .console(lines, keepGoing, reads, done):
           done(.success(try runConsole(lines, keepGoing: keepGoing, reads: reads)))
         case let .capture(atOnce, done): done(.success(try captureNow(atOnce: atOnce)))
+        case let .between(lines, done): done(try runBetween(lines))
         }
       } catch {
         job.fail(error is Failure ? "The tinySA didn't answer." : "\(error)")
@@ -2179,6 +2220,55 @@ public final class Session {
   /// Whether a reply over the live screen is a `data` read's numbers and nothing else, as this connection's instrument
   /// lists them: a tinySA's levels, or a NanoVNA's points (`AnalyzerConsole.isNumberList`).
   private func isNumbers(_ reply: String) -> Bool { AnalyzerConsole.isNumberList(reply, from: instrument) }
+
+  /// The app's own commands for the sweep thread, sent together as one sweep's drawing begins (`between`): written in
+  /// one go from the parsing at that drawing's first region, as a program's read is (`sendAtDrawing`), the first line's
+  /// echo looked for among the regions (the shell echoes it at once, perhaps in the drawing), the rest coming after the
+  /// drawing, each line's prompt once the sweep thread has run it. Each line's reply; a failure, nothing sent, without
+  /// the live screen or a drawing within a few sweeps' time. A reply lost on the way: the console found again with the
+  /// live screen paused a moment, so no prompt of theirs is taken for a later command's reply.
+  private func runBetween(_ lines: [String]) throws -> Result<[String], AnalyzerError> {
+    guard !lines.isEmpty else { return .success([]) }
+    guard let screen, mode == .stream, liveNow, try !waits(on: screen) else {
+      return .failure(.unavailable("The tinySA's live screen is off."))
+    }
+    if streamOff { try resumeStream() }
+    let joined = lines.joined(separator: "\r")
+    func disarm() {
+      sendAtDrawing = nil
+      sentWith = nil
+      answeredAfter = nil
+      liveReply = nil
+      liveAnswer = nil
+      stream?.expectedEcho = nil
+      stream?.expectsPrompt = false
+    }
+    defer { disarm() }
+    liveReply = LiveReply(command: joined)
+    liveAnswer = nil
+    stream?.expectedEcho = Array((lines[0] + "\r\n").utf8)
+    stream?.expectsPrompt = true
+    sentWith = nil
+    answeredAfter = nil
+    sendAtDrawing = (joined, bursts.started - 1)
+    lateLogged = false
+    try sendDuringDrawing()
+    let wait = Self.replyWait(bursts.sweepTime)
+    guard try streamUntil(timeout: wait, { sentWith != nil || bursts.endless() }), sentWith != nil else {
+      return .failure(.unavailable("The tinySA drew no sweep."))
+    }
+    let came = try streamUntil(timeout: wait + 0.05 * Double(lines.count)) { liveAnswer != nil }
+    if came, let answer = liveAnswer, let replies = LiveReply.replies(answer, to: lines) { return .success(replies) }
+    Self.log.notice(
+      "No whole reply to \(lines.count) lines sent together with sweep \(self.sentWith?.sweep ?? -1)'s drawing (\(lines[0], privacy: .public) first): text since: \(Self.shown(self.liveReply?.received ?? ""), privacy: .public)"
+    )
+    // Their prompts may still come: the console found again before anything else is sent.
+    disarm()
+    try pauseStream()
+    try findPrompt(sent: Date())
+    try holdStream()
+    return .failure(.failed("The tinySA's reply was lost."))
+  }
 
   /// Another program's commands with the live screen on and the analyzer sweeping (unpaused), so the window, its GIFs
   /// and the program's own get every sweep without a capture, its echo and reply read from the live screen's text.

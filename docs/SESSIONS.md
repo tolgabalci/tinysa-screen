@@ -270,7 +270,9 @@ reads them. A session pays both once.
 `waitscan 1` waits for one whole sweep, and `data 2` gives that sweep's levels (450 numbers, dBm, one a line). On the
 tinySA Ultra (v1.4-333):
 - `data 2` is trace 1, the live trace: each sweep's own levels.
-- `data 1` is trace 2: the green trace, when it holds (max hold, max decay).
+- `data 1` is trace 2: the green trace, when it holds (max hold, max decay). With tinySA Screen's Peaks › tinySA
+  Markers, trace 2 holds their peaks in max hold, each level kept the Peak hold time after the live trace last reached
+  it. tinySA Screen doesn't lower its levels while a session is open, so a session sees them only rise.
 - `data 0` is trace 4.
 
 `waitscan` (like `pause`, `wait`, `scan` and a single trigger) leaves the analyzer paused. When a session that found

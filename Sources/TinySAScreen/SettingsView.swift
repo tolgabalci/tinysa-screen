@@ -122,9 +122,10 @@ struct SettingsView: View {
         }
         .accessibilityValue("\(peakCount) peaks")
         .help(
-          "Sets how many of the highest peaks are labeled, up to \(PeakHold.mostPeaks). tinySA Markers marks "
-            + "\(AnalyzerMarkers.count) at most, their readouts two to a row at the top of the tinySA's screen, so fewer "
-            + "markers leave more room above the peaks.")
+          "Sets how many of the highest peaks are labeled, up to \(PeakHold.mostPeaks). tinySA Markers marks the "
+            + "same peaks, \(AnalyzerMarkers.count) at most, and turns off the markers with no peak to mark. Their "
+            + "readouts go two to a row at the top of the tinySA's screen, so fewer markers leave more room above the "
+            + "peaks.")
         Stepper(value: $peakMinHeight, in: Self.whole(PeakRule.minimumHeights)) {
           HStack {
             Text("Minimum height")
@@ -346,9 +347,10 @@ struct SettingsView: View {
 
   /// Peak hold time's tooltip, in Settings and on View › Hold Peaks For.
   static let peakHoldTimeTip =
-    "Keeps each level this long after the trace last reached it, or until you clear the peaks. Under 1 minute, the "
-    + "tinySA's Max Decay trace is hidden while peaks are kept, as its own hold and fade would be out of step with "
-    + "them. That's Trace 2, or Trace 3 while tinySA Markers hold their peaks on Trace 2."
+    "Keeps each level this long after the trace last reached it, or until you clear the peaks. With tinySA Markers, "
+    + "the tinySA's Trace 2 keeps each of its levels as long. Under 1 minute, the tinySA's Max Decay trace is hidden "
+    + "while peaks are kept, as its own hold and fade would be out of step with them. That's Trace 2, or Trace 3 "
+    + "while tinySA Markers hold their peaks on Trace 2."
 
   /// Peak hold time's choices: "Until Cleared", "10 seconds", "1 minute", "2 hours"…
   static func holding(_ seconds: Int) -> String {

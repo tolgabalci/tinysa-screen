@@ -236,3 +236,33 @@ extension LiveConsoleTests {
     XCTAssertEqual(shell.add("status\r\nResumed\r\nch> "), "Resumed")
   }
 }
+
+extension LiveConsoleTests {
+  /// Several lines sent together with a drawing (`Session.between`): the first's echo lost in the drawing (or a few of
+  /// its characters through), the shell reads the next only once the one before has run, so their echoes and prompts
+  /// come after the drawing. Whole at the last prompt, each line's reply split out.
+  func testSeveralLinesSentTogether() {
+    let lines = ["sweep", "calc 2", "data 1"]
+    var reply = LiveReply(command: lines.joined(separator: "\r"), echoOptional: true)
+    XCTAssertNil(reply.add("swe902000000 928000000 450\r\nch> calc 2\r\nusage: calc [{trace#}] "))
+    XCTAssertNil(reply.add("off|minh|maxh\r\nMAXH\r\nch> data 1\r\n-9.0e+01\r\n"))
+    let whole = reply.add("-2.0e+01\r\nch> ")
+    XCTAssertNotNil(whole)
+    XCTAssertEqual(
+      LiveReply.replies(whole ?? "", to: lines),
+      ["902000000 928000000 450", "usage: calc [{trace#}] off|minh|maxh\nMAXH", "-9.0e+01\n-2.0e+01"])
+    // Writes print nothing: a prompt each.
+    let writes = ["trace 2 value 3 -90.00", "trace 2 value 4 -88.50"]
+    var written = LiveReply(command: writes.joined(separator: "\r"), echoOptional: true)
+    XCTAssertNil(written.add("ch> trace 2 value 4 -88.50\r\n"))
+    let both = written.add("ch> ")
+    XCTAssertEqual(both.flatMap { LiveReply.replies($0, to: writes) }, ["", ""])
+    // With the first echo whole.
+    var echoed = LiveReply(command: writes.joined(separator: "\r"), echoOptional: true)
+    XCTAssertEqual(
+      echoed.add("trace 2 value 3 -90.00\r\nch> trace 2 value 4 -88.50\r\nch> ").flatMap {
+        LiveReply.replies($0, to: writes)
+      }, ["", ""])
+    XCTAssertNil(LiveReply.replies("ch> ", to: lines), "not a reply for each")
+  }
+}

@@ -69,6 +69,12 @@ public struct Graph: Equatable, Sendable {
     return r == 0xFF && g == 0xFF && b < 0xF0
   }
 
+  /// White, as two traces drawn on the same pixel make it (`traceRows`' `whiteHidesLive`).
+  static func isWhite(_ pixel: UInt32) -> Bool {
+    let (r, g, b) = Snapshot.rgb(pixel)
+    return r == 0xFF && g == 0xFF && b >= 0xF0
+  }
+
   /// The live trace's highest row in each column of the graph, nil where it isn't drawn (a menu over it, say).
   ///
   /// The analyzer writes its markers' readouts ("1: 166.4MHz -55.4dBm") at the top of the graph in the trace's own
@@ -76,11 +82,21 @@ public struct Graph: Equatable, Sendable {
   /// in the top two divisions that ends there, with more yellow below it, is that text and is passed over. A trace
   /// reaching up into the text still counts from its top. The plates of the markers' symbols, in the same yellow
   /// (`MarkerSymbol`), are passed over too: the trace counts from its highest pixel above or below them.
-  public func traceRows(on screen: Snapshot) -> [Int?] {
+  ///
+  /// `whiteHidesLive`: the tinySA ORs the colours of traces drawn on the same pixel, and with tinySA Markers its Trace
+  /// 3 (Max Decay, magenta) over the live yellow, or over the markers' green Trace 2, draws white. Where the live trace
+  /// reaches those holds (a peak as it comes in) it's white, not yellow. A column's live trace is then its highest run of
+  /// yellow and white with yellow in it (white on top of it is the live trace up there with the holds); with no yellow
+  /// at all, its highest white (the live trace hidden under the holds, or under them all the same). Where the holds
+  /// alone meet above the live trace, the run with the yellow below wins. Markers' plates of any trace's colour are
+  /// passed over.
+  public func traceRows(on screen: Snapshot, whiteHidesLive: Bool = false) -> [Int?] {
     let textBottom = min(gridRows.count > 2 ? gridRows[2] : top, bottom)
     var plates = [Bool](repeating: false, count: screen.pixels.count)
     let symbol = MarkerSymbol.on(screen)
-    for corner in markerSymbols(on: screen) {
+    let corners =
+      whiteHidesLive ? markerSymbols(on: screen, colour: AnalyzerMarkers.isMarkerColour) : markerSymbols(on: screen)
+    for corner in corners {
       for (row, columns) in symbol.rows.enumerated() {
         for column in columns { plates[(corner.y + row) * screen.width + corner.x + column] = true }
       }
@@ -89,6 +105,33 @@ public struct Graph: Equatable, Sendable {
       func isTrace(_ y: Int) -> Bool {
         let i = y * screen.width + x
         return Self.isTrace(screen.pixels[i]) && !plates[i]
+      }
+      if whiteHidesLive {
+        func isWhite(_ y: Int) -> Bool {
+          let i = y * screen.width + x
+          return Self.isWhite(screen.pixels[i]) && !plates[i]
+        }
+        var y = top
+        var highestWhite: Int?
+        while y <= bottom {
+          guard isTrace(y) || isWhite(y) else {
+            y += 1
+            continue
+          }
+          let start = y
+          var yellow = false
+          while y <= bottom, isTrace(y) || isWhite(y) {
+            if isTrace(y) { yellow = true }
+            y += 1
+          }
+          guard yellow else {
+            if highestWhite == nil { highestWhite = start }
+            continue
+          }
+          if y <= textBottom, (y...bottom).contains(where: isTrace) { continue }
+          return start
+        }
+        return highestWhite
       }
       var y = top
       while y <= bottom {

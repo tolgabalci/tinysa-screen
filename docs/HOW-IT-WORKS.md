@@ -636,11 +636,11 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   changing, and the size estimate and the GIF saved do the same.
 - **The analyzer's own markers** (`AnalyzerMarkers`, the Peaks menu's last choice): markers 1 to the number of peaks
   labeled turned on (8 at most), each tracking a peak, the rest off; the app's hold off. They hold their peaks on
-  trace 2 (`trace 2 view on`, `calc 2 off`, `calc 2 maxh`), which the app starts over every Peak hold time and on
-  Clear Peaks, and Max Decay moves to trace 3 (`calc 3 maxd`, `trace 3 view on`, or `off` while peaks are kept for
-  under a minute). A marker and its readout take their trace's colour (firmware v1.4-345's `marker_color()`), and the
+  trace 2 (`trace 2 view on`, `calc 2 off`, `calc 2 maxh`), which the app starts over on Clear Peaks, and Max Decay
+  moves to trace 3 (`calc 3 maxd`, `trace 3 view on`, or `off` while peaks are kept for under a minute). Over USB, with
+  no feeder, the app then places them itself and lets trace 2's levels go point by point (`HeldMarkers`, below). A marker and its readout take their trace's colour (firmware v1.4-345's `marker_color()`), and the
   tinySA ORs the colours of traces on the same pixel (`cell_drawline`): trace 3's magenta over the green draws white,
-  apart from the live yellow, where trace 4's red would draw yellow. `calc` sets `dirty`, so each start over starts Max
+  apart from the live yellow, where trace 4's red would draw yellow. `calc` sets `dirty`, so Clear Peaks starts Max
   Decay over too. They follow trace 1, the live one, when trace 2 or 3 is on at the analyzer in another mode than Max
   Decay, or a feeder has the analyzer. Any other choice sends `marker n tracking off` and `marker n off` for all eight,
   `marker n trace 1`, and where they held on trace 2, `calc 2 maxd`, `calc 3 off` and `trace 3 view off`, Trace 2 then
@@ -665,6 +665,33 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   only where the app can turn them off: over USB, or from a feeder that follows the choice or lends the analyzer (one
   that has never lent is passed over until it lends the analyzer for a span, asked of it again a minute after it didn't;
   one that has lent before is only told to try again).
+- **tinySA Markers placed by the app** (`HeldMarkers`, with `RollingHold` and `MarkerPlacement` in TinySAKit): while
+  the markers hold their peaks on trace 2 and the window has the tinySA over USB with no feeder. A hold of its own runs
+  on every picture in the background, the Labels' `PeakHold` with Settings' rule, number and Peak hold time, reading
+  the live trace where the tinySA's holds meet it as white (`Graph.traceRows`' `whiteHidesLive`: trace 3's magenta ORed
+  with the yellow or the green), and passing over the markers' plates of any trace's colour. Beside it, a model of
+  trace 2 a point at a time: each picture's live level at each point (point `i` of `n` is drawn at column `(i × width
+  + (n − 1) / 2) / (n − 1)` of the graph), its highest each second over the Peak hold time, and trace 2's level as Max Hold would make it.
+  A point is due once its level is more than 3 dB over the live trace's highest of the hold time, to which it's
+  lowered. A point a picture can't show (under a menu, a keypad, labels not read, pictures missing for three sweeps)
+  counts as the live trace back at its level, so a level goes later rather than sooner. Trace 2 is read exactly (`sweep`,
+  `calc 2`, `data 1`) before points are lowered, after each batch of writes, and every hold time (15 s at least, a
+  minute until cleared): a level the pictures missed counts as seen as it's read, and a point lowered as the live trace
+  reached it in the sweep the write went with is put back. The points due go as `trace 2 value i level` (firmware
+  v1.4-345, main.c `cmd_trace`: `measured[1][i] = v`, no `dirty`, so nothing else starts over, and Max Hold carries on
+  from the value), 64 at most with one drawing. The reads and the writes each go as one write when a sweep's drawing
+  begins (`Session.between`): the firmware's shell thread hands them to the sweep thread one by one, each after the
+  drawing and before the next sweep measures, so no sweep is cut (the next one waits a few milliseconds a write, and a
+  `data` read's text). They aren't a program's reads (`lastReadSweep` stays). The markers then go where the hold's
+  peaks changed: on each peak's highest point within 2 % of the points of where the picture has it, refined as the
+  firmware's `interpolate_maximum` does from the model's levels, with `marker N <Hz>` (or `marker N <point>` at the
+  span's ends, where `set_marker_frequency` doesn't look), which turns the marker on and its tracking off. A marker
+  coming on gets `marker N trace 2` and `marker N delta off` first, and those with no peak `marker N tracking off` and
+  `marker N off`. These are the shell's own commands, sent between drawings (`Session.console`, reads). Nothing is read
+  or written while a program has a session open or holds the analyzer: as one opens, the markers the app has on get
+  `marker N tracking on`, as they do as the session lets go of the analyzer (`Session.beforeLetGo`: quitting, lending
+  it). The model goes on with the pictures meanwhile, and what's due is caught up after. Trace 2 read in another mode
+  than Max Hold (a program's, or the person's) is left as it is. The work is logged in the category "markers".
 - **The list beside the screen** (`PeakLog`): a row a peak, matched from one hold to the next by its number and place
   (2 % of the graph's width, as the numbers are kept), its level and time brought up to date while it's held, kept
   once it's gone; a peak that comes again after it went is a new row. Its CSV file is the rows as the list shows them,
@@ -779,7 +806,8 @@ at most.
 ## The Mac's log
 
 The app logs to the subsystem `io.github.tolgabalci.tinysa-screen`, in the categories "live console" (the connection,
-the live screen and programs' work), "clicks", "peak hold", "reference hold", "setup", "replay", "window" and "mcp".
+the live screen and programs' work), "clicks", "peak hold", "reference hold", "markers", "setup", "replay", "window"
+and "mcp".
 In zsh, `log` is a command of its own, so read it with `/usr/bin/log`:
 
 ```bash

@@ -145,6 +145,14 @@ public final class PeakHold: @unchecked Sendable {
   }
   private var passOver = false
 
+  /// Whether the live trace may be hidden under white where the tinySA's own holds meet it (`Graph.traceRows`'
+  /// `whiteHidesLive`): the hold that places tinySA Markers, with their Trace 3 in Max Decay drawn over it.
+  public var whiteHidesLive: Bool {
+    get { lock.locked { whiteHides } }
+    set { lock.locked { whiteHides = newValue } }
+  }
+  private var whiteHides = false
+
   private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "peak hold")
 
   /// What changes the hold wholesale, for the Mac's log (`/usr/bin/log show --predicate 'subsystem ==
@@ -403,7 +411,7 @@ public final class PeakHold: @unchecked Sendable {
     let held = covered == .menu ? lock.locked { current?.graph } : nil
     guard let graph = held ?? Graph.find(on: screen) else { return }
     if passesOverMarkers, AnalyzerMarkers.shown(on: screen, graph: graph, menuOpen: covered == .menu) { return }
-    var rows = graph.traceRows(on: screen)
+    var rows = graph.traceRows(on: screen, whiteHidesLive: whiteHidesLive)
     if covered == .menu {
       let menu = Self.menuLeft(screen)
       for i in rows.indices where graph.left + i >= menu { rows[i] = nil }

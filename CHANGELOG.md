@@ -48,6 +48,15 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   (`data 1`), and a hold of 1 minute or more, Until Cleared or Peaks › None shows it again. The window hides or shows it
   as you change these, and Reset, the check at launch and programs' set-ups go by the same rule
   ([The tinySA's setup](docs/GUIDE.md#the-tinysas-setup)).
+- With Peaks › tinySA Markers, each peak now stays its whole Peak hold time, wherever it lands. tinySA Screen started
+  the markers' held trace over every Peak hold time, so a burst lasted anywhere from a moment to the whole time,
+  depending on when it came, and every other trace started over with it, Max Decay too. Now the tinySA keeps catching
+  every burst, and tinySA Screen lowers each point of the held trace once the live trace hasn't come back to it for the
+  Peak hold time, as a label goes. Nothing else starts over, and no sweep is cut. The markers go on the peaks Peak hold
+  would label, one to a signal, marker 1 on the highest and the others in the List's order, at the frequency the
+  tinySA's own tracking would give. Markers with no peak to mark are turned off, so no readout shows a marker left at
+  the span's start, and the readouts take less room. While a program has a session open, and once tinySA Screen quits,
+  the markers follow the peaks themselves as before ([Peak hold](docs/GUIDE.md#peak-hold)).
 - Peaks › tinySA Markers holds their peaks on Trace 2 in Max Hold, so the markers and their readouts are green, which
   reads better than Trace 3's magenta. Max Decay moves to Trace 3 meanwhile, hidden by the same rule, and goes back to
   Trace 2 with any other choice. Trace 4 is left as it is. While the markers are on, `data 1` reads their Max Hold. A
@@ -56,6 +65,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ### For programs and scripts
 
+- While the window's Peaks shows tinySA Markers, `data 1` reads Trace 2 with each level kept the Peak hold time after
+  the live trace last reached it. tinySA Screen doesn't lower its levels while a program's session is open, so a
+  session sees them only rise ([Sessions](docs/SESSIONS.md#reading-sweeps)).
 - A program's set-up no longer turns off trace 3, and the markers holding their peaks on it, when Peaks › tinySA
   Markers is chosen while the set-up reads the tinySA. It goes by the Peaks menu as it is once the read is done.
 
