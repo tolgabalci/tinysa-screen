@@ -244,6 +244,23 @@ final class PressRoutingTests: XCTestCase {
     XCTAssertEqual(taps.map(\.released), [false], "the long press's touch at once")
   }
 
+  /// A right-click let go before its half second, then a press held still: the right-click's touch is let go before
+  /// the press's touch goes down, and its release due later doesn't let go of the newer touch.
+  func testARightClicksLateReleaseLeavesANewerTouch() throws {
+    view.routePress = { _, _, _ in .waits }
+    let other = NSPoint(x: 600, y: 320)  // the screen's pixel 300, 160
+    view.rightMouseDown(with: try mouse(.rightMouseDown, middle))
+    view.rightMouseUp(with: try mouse(.rightMouseUp, middle))
+    XCTAssertEqual(taps.map(\.released), [false], "its release due later")
+    try down(other)
+    RunLoop.current.run(until: Date().addingTimeInterval(ScreenView.holdStill + 0.2))
+    XCTAssertEqual(taps.map { [$0.x, $0.released ? 1 : 0] }, [[240, 0], [240, 1], [300, 0]], "the older let go first")
+    RunLoop.current.run(until: Date().addingTimeInterval(ScreenView.longPress))
+    XCTAssertEqual(taps.count, 3, "its late release called off")
+    try up(other)
+    XCTAssertEqual(taps.last.map { [$0.x, $0.released ? 1 : 0] }, [300, 1])
+  }
+
   // MARK: The click that brings the window forward
 
   /// The click that brings the window forward, as AppKit gives it with real events: asked about first

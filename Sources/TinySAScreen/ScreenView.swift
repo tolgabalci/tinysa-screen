@@ -795,6 +795,7 @@ final class ScreenView: NSView {
   /// The held press goes to the tinySA as a touch now, at its place, and on as any touch does.
   private func touchHeld(_ press: Held) {
     held = nil
+    letGoOfTouchStillDown()
     touching = (press.x, press.y)
     longPressing = false
     pressedAt = Date()
@@ -947,15 +948,21 @@ final class ScreenView: NSView {
       return hold(event, x: p.x, y: p.y, asking: route == .asks, answerDue: route != .waits)
     }
     Self.log.notice("press at \(p.x, privacy: .public) \(p.y, privacy: .public)\(long ? " (long)" : "", privacy: .public)")
-    if let held = touching {  // a long press still down for its half second: let go of it first
-      pressID += 1
-      onTap?(held.x, held.y, true)
-    }
+    letGoOfTouchStillDown()
     touching = p
     longPressing = long
     pressedAt = Date()
     if tapEcho { ripple(at: point, radius: 14, color: .white, width: 2) }
     onTap?(p.x, p.y, false)
+  }
+
+  /// A touch still down (a right-click's long press, let go before its half second): let go of it now, before another
+  /// touch goes down, and its release due later called off.
+  private func letGoOfTouchStillDown() {
+    guard let down = touching else { return }
+    pressID += 1
+    touching = nil
+    onTap?(down.x, down.y, true)
   }
 
   override func mouseDragged(with event: NSEvent) {
@@ -1037,6 +1044,7 @@ final class ScreenView: NSView {
         return
       }
       Self.log.notice("held press let go: tapped at \(press.x, privacy: .public) \(press.y, privacy: .public)")
+      letGoOfTouchStillDown()
       onTap?(press.x, press.y, false)
       onTap?(press.x, press.y, true)
       return
