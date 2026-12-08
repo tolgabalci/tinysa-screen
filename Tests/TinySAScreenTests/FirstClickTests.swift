@@ -37,8 +37,8 @@ final class FirstClickTests: XCTestCase {
     XCTAssertFalse(NoteButton(title: "Fix", target: nil, action: nil).acceptsFirstMouse(for: nil))
   }
 
-  /// The app in front and the window the key one: a click is for the picture. Anything else is the click that brings
-  /// them forward.
+  /// The app in front and the window the key one: a right-click is for the picture. A right-click doesn't bring them
+  /// forward, so anything else is one on a window behind.
   func testAClickIsForThePictureOnlyWithTheWindowInFront() {
     XCTAssertTrue(ScreenView.clickIsForThePicture(appActive: true, windowKey: true))
     XCTAssertFalse(ScreenView.clickIsForThePicture(appActive: false, windowKey: true), "another app in front")

@@ -158,14 +158,13 @@ final class PressRoutingTests: XCTestCase {
 
   // MARK: The click that brings the window forward
 
-  /// The click that brings the window forward, as AppKit gives it: asked about first (`acceptsFirstMouse`), the app
-  /// not in front.
+  /// The click that brings the window forward, as AppKit gives it with real events: asked about first
+  /// (`acceptsFirstMouse`), when macOS has made the app active already, so the app and the window are in front.
   private func activatingDown(_ point: NSPoint, _ modifiers: NSEvent.ModifierFlags = []) throws {
-    view.inFront = false
+    view.inFront = true
     let event = try mouse(.leftMouseDown, point, modifiers)
     XCTAssertTrue(view.acceptsFirstMouse(for: event), "the view's, so a drag can act")
     view.mouseDown(with: event)
-    view.inFront = true  // in front once it's come
   }
 
   /// Let go, or held still: nothing but the window brought forward, on a marker or elsewhere, clicks on or off.

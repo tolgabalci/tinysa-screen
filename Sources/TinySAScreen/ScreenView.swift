@@ -573,17 +573,22 @@ final class ScreenView: NSView {
   /// so a drag from it can act at once, as in the window in front; the view keeps the rest of it back
   /// (`activatingPress`). Let go without moving past `dragDistance`, held still, or a right-click, it only brings the
   /// window forward: people click anywhere to bring an app forward, and a tap there opened the tinySA's menu. AppKit asks
-  /// this only for such a click, and it's noted by the time of its mouse-down.
+  /// this only for such a click, the mouse-down it's about to give the view, and it's noted by that mouse-down's time.
+  /// By then the app is active already (macOS made it so as the button went down), so whether the app or the window is
+  /// in front says nothing here: being asked is what tells.
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
-    if let event, !clickIsForThePicture { activatingDown = event.timestamp }
+    if let event {
+      activatingDown = event.timestamp
+      Self.log.notice("the click that brings the window forward (asked as the first mouse)")
+    }
     return true
   }
 
   /// The mouse-down of the click that brings the window forward, by its time (`acceptsFirstMouse`).
   private var activatingDown: TimeInterval?
 
-  /// Whether a click on the picture is for it: the app in front and the window the key one. Else it's the click that
-  /// brings them forward (a right-click, which AppKit gives the view all the same, too).
+  /// Whether a right-click on the picture is for it: the app in front and the window the key one. A right-click doesn't
+  /// bring the app forward, and AppKit gives the view it all the same. A left click is told by `acceptsFirstMouse`.
   static func clickIsForThePicture(appActive: Bool, windowKey: Bool) -> Bool { appActive && windowKey }
 
   /// The window in front for a click, or not; nil: as the app and the window say (tests, whose windows are never shown,
