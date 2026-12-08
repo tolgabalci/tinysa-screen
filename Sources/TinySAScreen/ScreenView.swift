@@ -54,7 +54,9 @@ final class ScreenView: NSView {
   var claimsPress: ((_ x: Int, _ y: Int) -> String?)?
   var onClaimedClick: (() -> Void)?
   /// A press the app took: nothing goes to the analyzer until it's let go.
-  private var claimed = false
+  /// A press the window claimed (`claimsPress`): its mouse-down, and whether it moved past `dragDistance` (the
+  /// window's drag, its click not made).
+  private var claimed: (down: NSEvent, moved: Bool)?
 
   private let picture = CALayer()
   /// A value typed on the Mac for the tinySA's number keypad, drawn on its value line (`KeypadTyping`): a picture the
@@ -865,6 +867,7 @@ final class ScreenView: NSView {
   override func mouseDown(with event: NSEvent) {
     let point = convert(event.locationInWindow, from: nil)
     toolWaits = nil
+    claimed = nil  // one dragged may not have had its mouse-up (the window's drag takes it)
     let activating = activatingDown == event.timestamp
     activatingDown = nil
     // A ⌘-click labels the peak there, the one that brings the window forward too; with the pointer or the pen, theirs.
@@ -892,6 +895,7 @@ final class ScreenView: NSView {
       Self.log.notice("right-click: the window isn't in front, nothing sent")
       return
     }
+    claimed = nil
     if tool == .none { press(event, long: true) }
   }
 
@@ -934,7 +938,7 @@ final class ScreenView: NSView {
     if let owner = claimsPress?(p.x, p.y) {
       Self.log.notice(
         "press at \(p.x, privacy: .public) \(p.y, privacy: .public): the window's (\(owner, privacy: .public))")
-      claimed = true
+      claimed = (event, false)
       return
     }
     // On the tinySA's graph, a press that picks nothing up waits to be a click or a drag (a long press goes at once).
@@ -985,9 +989,22 @@ final class ScreenView: NSView {
       if !press.asking { moveWindow(press) }
       return
     }
-    // A press the window kept (on a note, stopping a replay, claimed): its drag is the window's too, even while a
-    // right-click's touch is still to be let go.
-    guard !notePress, !replayPress, !claimed else { return }
+    // A press the window claimed (Custom Span's start frequency, a key of a typed value) dragged past `dragDistance`:
+    // the window's drag, and not its click.
+    if var press = claimed {
+      guard !press.moved else { return }
+      let (point, start) = (convert(event.locationInWindow, from: nil), convert(press.down.locationInWindow, from: nil))
+      guard hypot(point.x - start.x, point.y - start.y) > Self.dragDistance else { return }
+      press.moved = true
+      claimed = press
+      Self.log.notice("claimed press moved: the window's drag, no click")
+      if let dragWindow { return dragWindow(press.down) }
+      window?.performDrag(with: press.down)
+      return
+    }
+    // A press the window kept (on a note, stopping a replay): nothing for the tinySA, even while a right-click's touch
+    // is still to be let go.
+    guard !notePress, !replayPress else { return }
     guard touching != nil, Date().timeIntervalSince(lastDrag) > 0.04, let p = pixel(at: event) else { return }
     lastDrag = Date()
     touching = p
@@ -1005,9 +1022,9 @@ final class ScreenView: NSView {
       notePress = false
       return
     }
-    if claimed {
-      claimed = false
-      onClaimedClick?()
+    if let press = claimed {
+      claimed = nil
+      if !press.moved { onClaimedClick?() }
       return
     }
     // A press held and let go: a click, tapped now (the tinySA acts on the release there anyway), or why it can't tap;

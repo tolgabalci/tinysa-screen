@@ -172,6 +172,27 @@ final class PressRoutingTests: XCTestCase {
     XCTAssertEqual(taps.count, 2)
   }
 
+  /// A press the window claims (Custom Span's start frequency): a click makes its click; dragged past 5 points, it
+  /// moves the window instead, and makes none.
+  func testADragFromAClaimedPressMovesTheWindow() throws {
+    var clicks = 0
+    view.claimsPress = { _, _ in "Custom Span" }
+    view.onClaimedClick = { clicks += 1 }
+    view.routePress = { _, _, _ in .waits }
+    try down(middle)
+    try up(middle)
+    XCTAssertEqual(clicks, 1, "a click: Custom Span")
+    try down(middle)
+    try drag(NSPoint(x: 483, y: 321))
+    XCTAssertTrue(drags.isEmpty, "not past 5 points yet")
+    try drag(NSPoint(x: 500, y: 320))
+    try drag(NSPoint(x: 520, y: 320))
+    XCTAssertEqual(drags.count, 1, "the window's drag, once")
+    try up(NSPoint(x: 520, y: 320))
+    XCTAssertEqual(clicks, 1, "no Custom Span")
+    XCTAssertTrue(taps.isEmpty)
+  }
+
   func testAClickLetGoBeforeTheAnswerTaps() throws {
     view.routePress = { _, _, _ in .asks }
     try down(middle)
