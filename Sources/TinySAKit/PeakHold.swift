@@ -579,19 +579,16 @@ public final class PeakHold: @unchecked Sendable {
   private func byHand(_ picked: [Peak], in state: State) -> [Peak] {
     guard !hand.isEmpty, apartSince == nil else { return picked }
     hand = Self.handTops(hand, in: state, rule: labelRule)
-    return Self.adding(hand, to: picked, in: state, rule: labelRule)
+    return Self.adding(hand, to: picked, in: state)
   }
 
   /// `picked` with a peak for each of `tops` (labelled by hand), highest first: a picked one on the same peak (`samePeak`)
   /// is it, marked by hand; the others are added, their frequency, level and time as the hold has them. Then those a
   /// label would show alike are one (`together`), marked by hand if any was: one label a signal.
-  static func adding(_ tops: [Top], to picked: [Peak], in state: State, rule: PeakRule = .standard) -> [Peak] {
+  static func adding(_ tops: [Top], to picked: [Peak], in state: State) -> [Peak] {
     var peaks = picked
-    let height = heightRows(rule, in: state)
     for top in tops {
-      if let i = peaks.firstIndex(where: {
-        samePeak(Top(column: $0.column, row: $0.row), top, in: state, height: height)
-      }) {
+      if let i = peaks.firstIndex(where: { samePeak(Top(column: $0.column, row: $0.row), top, in: state) }) {
         peaks[i].byHand = true
         continue
       }
@@ -619,29 +616,41 @@ public final class PeakHold: @unchecked Sendable {
   /// Rows for the rule's minimum height: a dip that deep between two tops makes them two peaks.
   static func heightRows(_ rule: PeakRule, in state: State) -> Int { rows(rule.minimum, in: state) }
 
-  /// Whether two tops are one peak of `state`'s held line: no dip between them deeper than `height` rows under the
-  /// lower one (the rule's minimum height, which makes two tops two peaks).
-  static func samePeak(_ a: Top, _ b: Top, in state: State, height: Int) -> Bool {
-    let (low, high) = (min(a.column, b.column), max(a.column, b.column))
-    guard high - low > 1 else { return true }
-    let floor = max(a.row, b.row)
-    for column in (low + 1)..<high {
-      let i = column - state.graph.left
-      guard i >= 0, i < state.rows.count, let row = state.rows[i] else { continue }
-      if row - floor > height { return false }
+  /// Whether two tops are one peak of `state`'s held line: one within the other's own stretch of it (`stretch`), from
+  /// its top down to its valley either side. Two signals a label would show alike are joined apart from this
+  /// (`together`).
+  static func samePeak(_ a: Top, _ b: Top, in state: State) -> Bool {
+    stretch(of: a, in: state).contains(b.column) || stretch(of: b, in: state).contains(a.column)
+  }
+
+  /// The columns of `top`'s own peak on `state`'s held line: from it down either side to the bottom of its valley, the
+  /// nearest point where the line rises again by more than a ripple (1 dB, `rows`), or goes higher than the top. A
+  /// flat floor is the valley's bottom where it begins, so a top across it is another peak, however shallow.
+  static func stretch(of top: Top, in state: State) -> ClosedRange<Int> {
+    let ripple = rows(1, in: state)
+    func valley(_ step: Int) -> Int {
+      var bottom = (column: top.column, row: top.row)
+      var column = top.column + step
+      while case let i = column - state.graph.left, i >= 0, i < state.rows.count, let row = state.rows[i] {
+        if row < top.row || bottom.row - row > ripple { break }
+        if row > bottom.row { bottom = (column, row) }
+        column += step
+      }
+      return bottom.column
     }
-    return true
+    return valley(-1)...valley(1)
   }
 
   /// The tops labelled by hand found again on `state`'s held line, each on its own peak: from the highest point within
-  /// 2 columns of where it was (a signal drifts a column or two) up the line to its top, never past higher ground or
-  /// across a dip, and no further than a few columns. Its peak was let go (its level not reached again for the Peak
+  /// 2 columns of where it was (a signal drifts a column or two) up the line to its top, across a ripple's dip (1 dB)
+  /// but no deeper one, and no further than a few columns. Its peak was let go (its level not reached again for the Peak
   /// hold time), and so is its label, when that point is lower than the rule's minimum height under the highest it
   /// had, or its top is more than 3 dB under it. Each keeps the highest row it had, to measure from.
   static func handTops(_ tops: [Top], in state: State, rule: PeakRule = .standard) -> [Top] {
     let near = max(3, (state.graph.right - state.graph.left) / 50)
     let slack = rows(3, in: state)
     let height = heightRows(rule, in: state)
+    let ripple = rows(1, in: state)
     let row = { (column: Int) -> Int? in
       let i = column - state.graph.left
       return i >= 0 && i < state.rows.count ? state.rows[i] : nil
@@ -656,15 +665,23 @@ public final class PeakHold: @unchecked Sendable {
         }
       }
       guard var best = start, best.row <= top.row + height else { continue }
-      // Up the line to its top: only ever higher, so never across a dip.
+      // Up the line to its top: to the nearest higher point either side, across no dip deeper than a ripple.
       while true {
-        let up = [best.column - 1, best.column + 1].compactMap { c in row(c).map { Top(column: c, row: $0) } }
-          .filter { $0.row < best.row && abs($0.column - top.column) <= near }.min { $0.row < $1.row }
+        var up: Top?
+        for step in [-1, 1] {
+          var column = best.column + step
+          while abs(column - top.column) <= near, let r = row(column), r <= best.row + ripple {
+            if r < best.row {
+              if up.map({ r < $0.row }) ?? true { up = Top(column: column, row: r) }
+              break
+            }
+            column += step
+          }
+        }
         guard let up else { break }
         best = up
       }
-      guard best.row <= top.row + slack, !found.contains(where: { samePeak($0, best, in: state, height: height) })
-      else { continue }
+      guard best.row <= top.row + slack, !found.contains(where: { samePeak($0, best, in: state) }) else { continue }
       found.append(Top(column: best.column, row: min(best.row, top.row)))
     }
     return found
@@ -685,7 +702,7 @@ public final class PeakHold: @unchecked Sendable {
   /// is for that peak), when that top stands at least 2 rows over the valleys either side (a peak, not a ripple), and
   /// no label is on its peak already: none within a few columns, nor one a label would show alike (`together`: the
   /// same megahertz and decibels).
-  public static func handPick(at x: Int, _ y: Int, in state: State, rule: PeakRule = .standard) -> HandPick {
+  public static func handPick(at x: Int, _ y: Int, in state: State) -> HandPick {
     let reach = DragPickup.markerDistance
     let graph = state.graph
     var start: (i: Int, row: Int)?
@@ -731,8 +748,7 @@ public final class PeakHold: @unchecked Sendable {
     }
     guard max(left, right) - row >= 2 else { return .none }
     let top = Top(column: graph.left + i, row: row)
-    let height = heightRows(rule, in: state)
-    if state.peaks.contains(where: { samePeak(Top(column: $0.column, row: $0.row), top, in: state, height: height) }) {
+    if state.peaks.contains(where: { samePeak(Top(column: $0.column, row: $0.row), top, in: state) }) {
       return .labelled
     }
     if let scale = state.scale, scale.perRow != 0 {
@@ -753,11 +769,11 @@ public final class PeakHold: @unchecked Sendable {
   public func label(at x: Int, _ y: Int) -> HandPick {
     let (pick, state) = lock.locked { () -> (HandPick, State?) in
       guard var state = current, apartSince == nil else { return (.none, nil) }
-      let pick = Self.handPick(at: x, y, in: state, rule: labelRule)
+      let pick = Self.handPick(at: x, y, in: state)
       guard case .top(let top) = pick else { return (pick, nil) }
       hand.append(top)
       state.peaks = number(
-        Self.adding(hand, to: state.peaks.filter { !$0.byHand }, in: state, rule: labelRule),
+        Self.adding(hand, to: state.peaks.filter { !$0.byHand }, in: state),
         width: state.graph.right - state.graph.left)
       current = state
       return (pick, state)
@@ -894,7 +910,7 @@ public final class PeakHold: @unchecked Sendable {
   public static func picked(_ state: State, count: Int, rule: PeakRule) -> State {
     var state = state
     let hand = state.peaks.filter(\.byHand).map { Top(column: $0.column, row: $0.row) }
-    let found = adding(hand, to: peaks(in: state, count: count, rule: rule), in: state, rule: rule)
+    let found = adding(hand, to: peaks(in: state, count: count, rule: rule), in: state)
     let numbers = numbers(
       for: found.map(\.column), keeping: state.peaks.map { ($0.number, $0.column) },
       width: state.graph.right - state.graph.left)

@@ -106,6 +106,54 @@ final class HandLabelTests: XCTestCase {
     XCTAssertTrue(PeakHold.handTops([.init(column: 209, row: 90)], in: state(rows: rows)).isEmpty)
   }
 
+  /// The floor at row 250 (or `rising` rows higher at the right), the strong peak at column 100 the rule labels, and
+  /// weak peaks (10 rows, about 3.4 dB, over the floor) at the columns given.
+  private func weakPeaks(at columns: [Int], rising: Int = 0) -> [Int?] {
+    var rows = (0..<450).map { i -> Int? in 250 - i * rising / 449 }
+    for d in -8...8 { rows[100 - 30 + d] = min(rows[100 - 30 + d] ?? 250, 50 + abs(d) * 25) }
+    for column in columns {
+      for d in -3...3 {
+        let i = column - 30 + d
+        rows[i] = min(rows[i] ?? 250, (rows[i] ?? 250) - 10 + abs(d) * 10 / 3)
+      }
+    }
+    return rows
+  }
+
+  /// A weak peak over a flat floor, far from the rule's: a ⌘-click labels it, and it stays its own label, never joined
+  /// with the rule's across the floor; nor once the floor rises 2 dB. Two weak ones labelled by hand are both kept.
+  func testAWeakPeakOverAFlatFloorIsItsOwn() throws {
+    let held = state(rows: weakPeaks(at: [300]))
+    XCTAssertEqual(held.peaks.map(\.column), [100])
+    XCTAssertEqual(PeakHold.handPick(at: 300, 242, in: held), .top(.init(column: 300, row: 240)), "not labelled")
+    let peaks = PeakHold.adding([.init(column: 300, row: 240)], to: held.peaks, in: held)
+    XCTAssertEqual(peaks.map(\.column), [100, 300])
+    XCTAssertEqual(peaks.map(\.byHand), [false, true], "the rule's not taken")
+    let risen = state(rows: weakPeaks(at: [300], rising: 6))
+    let tops = PeakHold.handTops([.init(column: 300, row: 240)], in: risen)
+    XCTAssertEqual(tops.map(\.column), [300], "kept as the floor rises")
+    XCTAssertEqual(PeakHold.adding(tops, to: risen.peaks, in: risen).map(\.byHand), [false, true])
+    let two = state(rows: weakPeaks(at: [250, 350]))
+    XCTAssertEqual(
+      PeakHold.handTops([.init(column: 250, row: 240), .init(column: 350, row: 240)], in: two).map(\.column), [250, 350],
+      "two weak ones: both")
+  }
+
+  /// A ripple on a peak's side (a dip of 2 rows, under 1 dB): a label there follows the line across it up to the
+  /// peak's top, and is the rule's label there, marked by hand.
+  func testItCrossesARippleToItsTop() throws {
+    var rows = [Int?](repeating: 250, count: 450)
+    for d in -15...15 { rows[300 - 30 + d] = 100 + abs(d) * 10 }
+    for (column, row) in [(301, 103), (302, 106), (303, 105), (304, 104), (305, 110), (306, 120)] {
+      rows[column - 30] = row
+    }
+    let held = state(rows: rows)
+    XCTAssertEqual(held.peaks.map(\.column), [300])
+    let tops = PeakHold.handTops([.init(column: 304, row: 104)], in: held)
+    XCTAssertEqual(tops.map(\.column), [300], "up to the top")
+    XCTAssertEqual(PeakHold.adding(tops, to: held.peaks, in: held).map(\.byHand), [true], "the rule's, marked")
+  }
+
   /// A signal with two tips the rule shows as one label (the same megahertz and decibels): a label added by hand on one
   /// tip is that label, marked by hand, not a second one.
   func testOnOneTipOfASignalItsTheSignalsLabel() throws {
