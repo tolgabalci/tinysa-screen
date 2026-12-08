@@ -90,9 +90,12 @@ public struct MarkerPlacement: Equatable, Sendable {
   /// The span the app last placed the markers in.
   private var placedSpan: Span?
 
-  public init(trace: Int = AnalyzerMarkers.holdTrace, handingBack mayBeOn: Set<Int> = []) {
+  /// `pinned`: the markers the person moved, carried over from the placing before on the same tinySA (it stopped a
+  /// moment: the tinySA gone, a feeder's pictures).
+  public init(trace: Int = AnalyzerMarkers.holdTrace, handingBack mayBeOn: Set<Int> = [], pinned: [Int: Int?] = [:]) {
     self.trace = trace
-    self.mayBeOn = mayBeOn
+    self.mayBeOn = mayBeOn.subtracting(pinned.keys)
+    self.pinned = pinned
   }
 
   /// The markers the app has on, by number.

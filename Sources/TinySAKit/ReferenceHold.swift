@@ -165,6 +165,17 @@ public final class ReferenceHold: @unchecked Sendable {
     private var gaveUp: GaveUp?
     /// The level held before the command on its way (nil from AUTO): still held if that command doesn't show.
     private var heldBefore: Double?
+    /// The hold AUTO ended (`release`), while AUTO is on its way: held again if AUTO doesn't show (refused, its reply
+    /// lost) and the level still does, so it isn't left set by hand with nothing holding it.
+    private var released: Released?
+
+    private struct Released: Equatable, Sendable {
+      var level: Double
+      var span: ClosedRange<Int64>
+      var strongAt: Date?
+      var forMarkers: Bool
+      var autoLevel: Double?
+    }
 
     private struct GaveUp: Equatable, Sendable {
       var level: Double
@@ -276,6 +287,19 @@ public final class ReferenceHold: @unchecked Sendable {
         let answered = pendingSent ? pendingAt : nil
         pending = nil
         pendingAt = nil
+        let back = released
+        released = nil
+        // AUTO that didn't show, the level it ended still there: held again, and AUTO tried again as the hold's rules
+        // say (its time already over, or the markers needing less).
+        if !shows, action == .auto, let back, !look.auto, abs(look.top - back.level) < Self.tolerance, back.span == span {
+          held = back.level
+          heldSpan = span
+          strongAt = back.strongAt
+          heldForMarkers = back.forMarkers
+          autoLevel = back.autoLevel
+          lessSince = nil
+          return Outcome(note: "AUTO didn't show on the tinySA: \(ReferenceHold.text(back.level)) \(unitName) held again")
+        }
         if !shows, case .hold(let level) = action, held != nil {
           gaveUp = GaveUp(
             level: level, span: span, forMarkers: heldForMarkers, autoLevel: autoLevel, at: time, answered: answered)
@@ -500,7 +524,8 @@ public final class ReferenceHold: @unchecked Sendable {
       let lost = gaveUp
       gaveUp = nil
       heldBefore = nil
-      guard let level = own ?? lost?.level, let span = heldSpan ?? lost?.span else {
+      // One resumed from before the app last quit has no span until a picture shows it: AUTO all the same.
+      guard let level = own ?? lost?.level else {
         held = nil
         strongAt = nil
         heldSpan = nil
@@ -509,6 +534,7 @@ public final class ReferenceHold: @unchecked Sendable {
         lessSince = nil
         return Outcome()
       }
+      let span = heldSpan ?? lost?.span
       held = nil
       strongAt = nil
       heldSpan = nil
@@ -558,7 +584,11 @@ public final class ReferenceHold: @unchecked Sendable {
     /// AUTO back on: it picks the level from the next sweep (a fall then isn't a rise to hold).
     private mutating func release(_ look: Look, _ span: ClosedRange<Int64>, at time: Date, why: String) -> Outcome {
       let level = held
+      let back = level.map {
+        Released(level: $0, span: span, strongAt: strongAt, forMarkers: heldForMarkers, autoLevel: autoLevel)
+      }
       endHold(look, span)
+      released = back
       autoTop = nil
       pending = .auto
       pendingAt = time
@@ -628,6 +658,8 @@ public final class ReferenceHold: @unchecked Sendable {
   /// change is dropped. Measured on the bench: back in dBm from V, a list taken in dBµV (a marker at 97.8) raised the
   /// level to +130 dBm.
   private var units = 0
+  /// The level unit last known (`unitChanged`).
+  private var knownUnit: LevelUnit?
   private var shownSpan: ClosedRange<Int64>?
   private var spanSince = Date.distantPast
   /// The room last said in the log, so it's said again only when it changes.
@@ -701,17 +733,15 @@ public final class ReferenceHold: @unchecked Sendable {
     guard let action = outcome.action, let send else { return }
     send([action.command]) { [weak self] took in
       guard let self else { return }
-      // Answered: the screen's patience counts from the next picture (a busy tinySA runs it late).
+      // Answered: the screen's patience counts from the next picture (a busy tinySA runs it late). Not confirmed
+      // (refused, a keypad open, or its reply lost): it may have run all the same, or may yet, so it's left as one not
+      // answered (`patienceQueued`, then `lateLimit`): a level that shows later is held again, and a level AUTO didn't
+      // end is held again.
       if took {
         self.lock.locked { self.rules.sent(action) }
-        return
+      } else {
+        Self.log.notice("\(action.command, privacy: .public) wasn't confirmed by the tinySA: the next pictures tell")
       }
-      Self.log.notice("\(action.command, privacy: .public) didn't reach the tinySA: hold let go of")
-      let had = self.lock.locked { () -> Bool in
-        defer { self.rules.forget() }
-        return self.rules.own != nil
-      }
-      if had { self.onChange?(nil) }
     }
   }
 
@@ -814,7 +844,16 @@ public final class ReferenceHold: @unchecked Sendable {
   /// The tinySA's level unit changed (`UnitWatch`; nil while the new one isn't known): a level the hold set by hand goes
   /// back to AUTO, as its numbers were the old unit's.
   public func unitChanged(to unit: LevelUnit?) {
-    let (outcome, changed) = lock.locked { () -> (Outcome, Bool) in
+    // Not known yet (a print on the screen not seen before, as it starts): nothing done, the pictures passed over
+    // meanwhile (`seen`) until the tinySA's list names it. A spurious print would otherwise send AUTO and a level
+    // again, cutting two sweeps, and at launch put AUTO on under a level held from before ahead of the set-up.
+    guard let unit else { return }
+    let changes = lock.locked { () -> (Outcome, Bool)? in
+      let known = knownUnit
+      knownUnit = unit
+      rules.unitName = unit.name
+      // The first unit known is the one the levels were in; only another one changes anything.
+      guard let known, known != unit else { return nil }
       // The markers' list is in the unit before: asked again in this one.
       units += 1
       listed = nil
@@ -823,9 +862,9 @@ public final class ReferenceHold: @unchecked Sendable {
       nextList = .distantPast
       let before = rules.own
       let outcome = rules.unitChanged(at: Date())
-      rules.unitName = unit?.name ?? LevelUnit.dBm.name
       return (outcome, rules.own != before)
     }
+    guard let (outcome, changed) = changes else { return }
     if let note = outcome.note { Self.log.notice("\(note, privacy: .public)") }
     if changed { onChange?(nil) }
     guard let action = outcome.action, let send else { return }

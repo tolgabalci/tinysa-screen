@@ -149,6 +149,66 @@ final class ReferenceHoldTests: XCTestCase {
       .auto)
   }
 
+  func testOnlyAnotherKnownUnitPutsAUTOBackOn() {
+    // A level held from before the app last quit: a unit not known yet (a new print, the first picture at launch)
+    // sends nothing, nor does the first unit known; another one puts AUTO back on.
+    let hold = ReferenceHold()
+    let sent = LockedValue<[String]>([])
+    hold.send = { commands, done in
+      sent.locked { sent.value += commands }
+      done(true)
+    }
+    hold.resume(20)
+    hold.unitChanged(to: nil)
+    hold.unitChanged(to: .dBm)
+    hold.unitChanged(to: nil)
+    hold.unitChanged(to: .dBm)
+    XCTAssertEqual(sent.locked { sent.value }, [])
+    XCTAssertEqual(hold.held, 20)
+    hold.unitChanged(to: LevelUnit("dBµV"))
+    XCTAssertEqual(sent.locked { sent.value }, ["trace reflevel auto"])
+    XCTAssertNil(hold.held)
+  }
+
+  func testAnUnconfirmedRaiseIsJudgedByThePictures() {
+    // Refused or its reply lost: it may have run. Not forgotten: given up only once the pictures don't show it, and
+    // held again if a later one does.
+    // The class leaves one not confirmed as not answered: half a minute to show, then two minutes for a late show.
+    var rules = raisedForMarkers()
+    let eight = markers(8, at: -10)
+    XCTAssertNil(
+      rules.step(graph(10, auto: true), at: at(6.5), holdFor: minutes5, recording: false, mayAct: true, readouts: eight).note)
+    XCTAssertEqual(
+      rules.step(graph(10, auto: true), at: at(30.5), holdFor: minutes5, recording: false, mayAct: true, readouts: eight).note,
+      "20 dBm didn't show on the tinySA: hold given up")
+    XCTAssertEqual(rules.own, 20, "still the hold's while its command may show")
+    XCTAssertEqual(
+      rules.step(graph(20, auto: false), at: at(90), holdFor: minutes5, recording: false, mayAct: true, readouts: eight).note,
+      "20 dBm showed after all: held again")
+  }
+
+  func testAUTOThatDoesntShowHoldsTheLevelAgain() {
+    // The hold's time over: AUTO sent, refused or lost, and the level still shows by hand a while later: held again,
+    // and AUTO tried again at once, its time being over.
+    var rules = holding()
+    XCTAssertEqual(
+      rules.step(look(20, auto: false, highest: -70), at: at(400), holdFor: minutes5, recording: false, mayAct: true).action,
+      .auto)
+    XCTAssertNil(
+      rules.step(look(20, auto: false, highest: -70), at: at(410), holdFor: minutes5, recording: false, mayAct: true).note)
+    let again = rules.step(look(20, auto: false, highest: -70), at: at(430.5), holdFor: minutes5, recording: false, mayAct: true)
+    XCTAssertEqual(again.note, "AUTO didn't show on the tinySA: 20 dBm held again")
+    XCTAssertEqual(rules.held, 20)
+    XCTAssertEqual(
+      rules.step(look(20, auto: false, highest: -70), at: at(431), holdFor: minutes5, recording: false, mayAct: true).action,
+      .auto)
+    // Shown this time: nothing held.
+    rules.sent(.auto)
+    _ = rules.step(look(10, auto: true), at: at(432), holdFor: minutes5, recording: false, mayAct: true)
+    XCTAssertNil(rules.own)
+    XCTAssertNil(rules.step(look(10, auto: true), at: at(450), holdFor: minutes5, recording: false, mayAct: true).note)
+  }
+
   func testAUTONotAnsweredYetIsOwedAtALetGo() {
     // AUTO on its way (the hold's time over) is sent again as the app lets go, until it's answered.
     var rules = holding()
@@ -713,8 +773,9 @@ final class ReferenceHoldTests: XCTestCase {
     XCTAssertNil(hold.held)
     XCTAssertEqual(sent.locked { sent.value }, ["trace reflevel 30"])
     // Another level unit: the list's levels were in the one before, so it's asked for again at once (on the bench, a
-    // list taken in dBµV raised the level to +130 dBm back in dBm).
+    // list taken in dBµV raised the level to +130 dBm back in dBm). The first unit known changes nothing.
     hold.unitChanged(to: .dBm)
+    hold.unitChanged(to: LevelUnit("dBµV"))
     let again = Date().addingTimeInterval(10)
     while asked.locked({ asked.value.count }) < 2, Date() < again {
       hold.seen(burst, at: time)

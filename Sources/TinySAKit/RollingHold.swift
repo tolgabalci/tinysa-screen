@@ -223,10 +223,12 @@ public struct RollingHold: Equatable, Sendable {
   /// The held trace about to start over, or started over, by other than the model (another span, Clear Peaks): the
   /// model starts again at the next read. What would put the held trace back as it was without the app's writes since
   /// the last probe (`outstanding`) is kept for that read: put back if the held trace kept its levels (frozen, or its
-  /// probe still in), dropped if it started over.
-  public mutating func startOver() {
+  /// probe still in), dropped if it started over. `mayBeAnotherSpan` (a span changed, or a setting that may have been
+  /// the span): only the probe still in tells, as a trace judged frozen before may have been unfrozen since and started
+  /// over in the new span, where the old levels would go wrong.
+  public mutating func startOver(mayBeAnotherSpan: Bool = false) {
     let probePoint = probe?.point
-    let frozen = following == .no
+    let frozen = following == .no && !mayBeAnotherSpan
     // Put back only if the trace is found to have kept its levels (frozen), so with the batch undone.
     let writes = outstanding(assumingFollowing: following == .yes && probe == nil)
     let unit = offset

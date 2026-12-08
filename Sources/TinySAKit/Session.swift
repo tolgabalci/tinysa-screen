@@ -3201,7 +3201,11 @@ public final class Session {
     case .quiet:
       if analyzerPaused { restartIfPaused() }  // left paused by a program: sweeping again for whoever has it next
     }
-    beforeLetGo?({ line in (try? self.command(line, timeout: 2)) != nil })
+    // Taken only when answered without a refusal (a keypad open refuses most): one refused is left as it was.
+    beforeLetGo?({ line in
+      guard let reply = try? self.command(line, timeout: 2) else { return false }
+      return AnalyzerConsole.refusal(reply, to: line) == nil
+    })
     dropPort()
   }
 

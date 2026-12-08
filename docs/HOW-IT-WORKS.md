@@ -909,3 +909,8 @@ In zsh, `log` is a command of its own, so read it with `/usr/bin/log`:
 - Over USB, when the tinySA's markers are turned on at the analyzer, the window can show its peak labels with them for
   a fraction of a second: the window draws the screen as it comes, and the markers are looked for in each frame. GIFs
   never show the two together.
+- With Peaks › tinySA Markers, the room kept under the markers' readouts changes the reference level up and down as
+  their peaks come and go: up as soon as a marker needs it, down about 3 seconds after they need a whole division
+  less. Each change makes the tinySA start the sweep under way again, so a reader's bursts that come and go cost a
+  sweep at each change, and Max Hold and Max Decay redraw at the new scale. Fewer markers (Settings › Peak hold ›
+  Number of peaks) take less room and change it less often.

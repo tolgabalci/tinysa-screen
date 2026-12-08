@@ -238,6 +238,21 @@ final class MarkerPlacementTests: XCTestCase {
     XCTAssertEqual(Array(placement.pinned.keys), [4])
   }
 
+  /// Started again after a moment away (the tinySA gone, a feeder's pictures), on the same tinySA: the markers the
+  /// person moved stay theirs, never handed back.
+  func testPinsCarryOverToTheSameTinySA() {
+    var placement = MarkerPlacement()
+    _ = placement.commands(slots: [spot(100), spot(200)] + Array(repeating: nil, count: 6), span: span)
+    placement.confirmed()
+    placement.pin(2, at: 250)
+    placement.unknown()
+    let again = MarkerPlacement(handingBack: placement.mayBeOn.union([2]), pinned: placement.pinned)
+    XCTAssertEqual(again.pinned, [2: 250])
+    XCTAssertEqual(again.letGo, ["marker 1 tracking on"])
+    var next = again
+    XCTAssertNil(next.assign([(7, spot(100)), (9, spot(300))])[1], "marker 2 isn't given a target")
+  }
+
   /// The peaks the pinned markers are on are left to them.
   func testTheOthersTakeThePeaksThePinnedArentOn() {
     let (peaks, levels) = threePeaks()

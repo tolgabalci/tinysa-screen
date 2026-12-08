@@ -520,6 +520,36 @@ final class RollingHoldTests: XCTestCase {
     XCTAssertEqual(alone?.commands(trace: 2).count, 1)
   }
 
+  /// Judged frozen, its writes still to go back, and then Clear Peaks: a frozen trace keeps its levels, so they go back
+  /// at the first read after. Another span (or a setting that may have been one): the trace may have been unfrozen
+  /// since and started over in the new span, where the old levels would go wrong, so only a probe still in tells, and
+  /// with none out, nothing goes back.
+  func testAnotherSpanPutsBackOnlyWhatAProbeShowsKept() {
+    func judgedFrozen() -> RollingHold {
+      var hold = held(until: 36, bursts: [5: [2: -20, 3: -25]])
+      var before = Array(repeating: -90.0, count: 10)
+      before[2] = -20
+      before[3] = -25
+      hold.exact(before, at: at(36.1), drawing: 49)
+      let batch = hold.batch(at: at(36.2))!
+      hold.wrote(batch, at: at(36.5), drawing: 50)
+      var levels = Array(repeating: -90.0, count: 10)
+      levels[batch.probe!] = -150
+      _ = hold.exact(levels, at: at(37.5), drawing: 51)
+      XCTAssertEqual(hold.following, .no)
+      return hold
+    }
+    let after = Array(repeating: -90.0, count: 10)
+    var cleared = judgedFrozen()
+    cleared.startOver()
+    XCTAssertEqual(
+      Set(cleared.exact(after, at: at(38), drawing: 52)),
+      [RollingHold.Write(point: 2, level: -20), RollingHold.Write(point: 3, level: -25)])
+    var spanned = judgedFrozen()
+    spanned.startOver(mayBeAnotherSpan: true)
+    XCTAssertEqual(spanned.exact(after, at: at(38), drawing: 52), [])
+  }
+
   /// The probe goes to the write whose level is nearest the live level the latest picture showed there: the next
   /// sweep's level, which it shows for a drawing as it goes down, is likeliest near the level it's lowered to.
   func testTheProbeGoesToTheWriteNearestTheLiveLevel() {

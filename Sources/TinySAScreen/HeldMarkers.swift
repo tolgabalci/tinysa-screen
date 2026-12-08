@@ -201,9 +201,11 @@ final class HeldMarkers: @unchecked Sendable {
     let analyzer = session.analyzer
     locked {
       model = RollingHold(window: settings.window)
-      // The markers to hand back belong to the tinySA they're on: another one connected now starts with none.
+      // The markers to hand back belong to the tinySA they're on, and so do those the person moved: another one
+      // connected now starts with none.
       let same = markersOn != nil && markersOn == analyzer
-      placement = MarkerPlacement(handingBack: same ? placement.mayBeOn : [])
+      placement = MarkerPlacement(
+        handingBack: same ? placement.mayBeOn : [], pinned: same ? placement.pinned : [:])
       if !same { markersOn = nil }
       graphShown = false
       placedFor = nil
@@ -245,10 +247,10 @@ final class HeldMarkers: @unchecked Sendable {
     if let frames { session.removeFrameHandler(frames) }
     frames = nil
     hold.reset()
-    // A probe out, or a frozen trace's writes not put back yet: put back, if the app still has the tinySA.
-    let outstanding = locked {
-      model.outstanding.map { $0.command(trace: AnalyzerMarkers.holdTrace, offset: model.offset) }
-    }
+    // A probe out, or a frozen trace's writes not put back yet: put back, if the app still has the tinySA and no
+    // setting may have changed since they were worked out.
+    let changes = session.settingsChangeCount
+    let outstanding = locked { returns(changes, why: "tinySA Markers stopped") }
     if !outstanding.isEmpty, session.status.settable, session.status.feeder == nil {
       session.between(outstanding) { result in
         let how = (try? result.get()) != nil ? "put back" : "not put back (\(result))"
@@ -323,10 +325,12 @@ final class HeldMarkers: @unchecked Sendable {
   /// themselves again. On the session's thread, with `send` (`Session.beforeLetGo`).
   func lettingGo(_ send: (String) -> Bool) {
     let analyzer = session.analyzer
-    // A probe out, or a frozen trace's writes not put back yet: put back before the tinySA is left.
+    // A probe out, or a frozen trace's writes not put back yet: put back before the tinySA is left, unless a setting
+    // may have changed since they were worked out.
+    let changes = session.settingsChangeCount
     let outstanding = locked { () -> [String] in
       guard running, analyzer != nil, markersOn == nil || markersOn == analyzer else { return [] }
-      return model.outstanding.map { $0.command(trace: AnalyzerMarkers.holdTrace, offset: model.offset) }
+      return returns(changes, why: "Letting go of the tinySA")
     }
     if !outstanding.isEmpty {
       let sent = outstanding.map(send).allSatisfy { $0 }
@@ -399,7 +403,7 @@ final class HeldMarkers: @unchecked Sendable {
     guard Self.sameSpan(scale, span) else {
       let released = locked { () -> [Int] in
         generation += 1
-        model.startOver()
+        model.startOver(mayBeAnotherSpan: true)
         self.span = nil
         placedFor = nil
         return placement.release()
@@ -547,15 +551,32 @@ final class HeldMarkers: @unchecked Sendable {
   /// meanwhile, sent between drawings as the session opens, once. Not later in the session: the program may be using
   /// the markers itself by then (`marker 1 <Hz>`), and tracking would move them. Where it can't go then (a program
   /// holds the tinySA), the markers stay where they are until the session ends and the app sets them again.
+  /// What's out on Trace 2 (`model.outstanding`) as commands, to put back as the app lets go (under the lock), when
+  /// the session's settings count (`changes`) is still the one the latest read or probe went at. Otherwise none, and
+  /// what was out is dropped: a band chosen a moment before would get the old span's levels. `why` begins the log line.
+  private func returns(_ changes: Int, why: String) -> [String] {
+    let writes = model.outstanding
+    guard !writes.isEmpty else { return [] }
+    guard let since = probeSince ?? readChanges, since == changes else {
+      model.settled()
+      Self.log.notice(
+        "\(why, privacy: .public): \(writes.count) of Trace 2's points not put back, as a setting may have changed since they were written")
+      return []
+    }
+    return writes.map { $0.command(trace: AnalyzerMarkers.holdTrace, offset: model.offset) }
+  }
+
   private func handBack() {
     let analyzer = session.analyzer
-    // A probe out, or a frozen trace's writes not put back yet: put back before the program reads Trace 2.
+    // A probe out, or a frozen trace's writes not put back yet: put back before the program reads Trace 2, unless a
+    // setting may have changed since they were worked out (and refused if one changes before they go).
+    let changes = session.settingsChangeCount
     let outstanding = locked { () -> [String] in
       guard !handedBack, markersOn == nil || markersOn == analyzer else { return [] }
-      return model.outstanding.map { $0.command(trace: AnalyzerMarkers.holdTrace, offset: model.offset) }
+      return returns(changes, why: "A program is at work")
     }
     if !outstanding.isEmpty, maySend(), session.status.settable, session.status.feeder == nil,
-      case .success = session.between(outstanding, timeout: 3, unchangedSince: nil).result
+      case .success = session.between(outstanding, timeout: 3, unchangedSince: changes).result
     {
       locked { model.settled() }
       Self.log.notice("A program is at work: \(outstanding.count) of Trace 2's points put back first")
@@ -600,7 +621,7 @@ final class HeldMarkers: @unchecked Sendable {
     if restore != nil, case .failure(.unavailable(let why)) = result, why.contains("settings changed") {
       locked {
         generation += 1
-        model.startOver()
+        model.startOver(mayBeAnotherSpan: true)  // the setting may have been the span
         self.probeSince = nil
         placedFor = nil
       }
@@ -629,14 +650,17 @@ final class HeldMarkers: @unchecked Sendable {
       tally.reads += 1
       var note: String?
       if self.span != span {
-        if self.span != nil { model.startOver() }
+        // Another span than the one read before (none known yet as it starts: the set-up's own span, `setupChanged`,
+        // tells one changed meanwhile): the peaks start over, and a marker pinned at a frequency out of it means nothing.
+        if self.span != nil {
+          model.startOver(mayBeAnotherSpan: true)
+          let released = placement.release()
+          if !released.isEmpty {
+            Self.log.notice("\(Self.markers(released), privacy: .public) given back to the app (another span)")
+          }
+        }
         self.span = span
         placedFor = nil
-        // Another span: the peaks start over, and a marker pinned at a frequency out of it means nothing.
-        let released = placement.release()
-        if !released.isEmpty {
-          Self.log.notice("\(Self.markers(released), privacy: .public) given back to the app (another span)")
-        }
       }
       // Another unit, or none listed (`trace` lists the traces that are on): every level read is in it now, so the
       // model starts again, what it had out (a probe, points to put back) sent first in the old unit.
