@@ -318,9 +318,14 @@ final class HeldMarkers: @unchecked Sendable {
       place()
       return
     }
-    let wantsRead = locked { model.wantsRead(at: now, due: dueTime(now)) }
-    if wantsRead, !read() { return }
-    if locked({ otherMode == nil }) { lowerDue() }
+    let (wantsRead, generation) = locked { (model.wantsRead(at: now, due: dueTime(now)), generation) }
+    var back: [RollingHold.Write] = []
+    if wantsRead {
+      guard let read = read() else { return }
+      back = read
+    }
+    // What the read says to put back goes with the next batch, in the same drawing: one drawing less a round.
+    if locked({ otherMode == nil }) { lowerDue(puttingBack: back, generation: generation) }
     place()
     logTally()
   }
@@ -353,20 +358,26 @@ final class HeldMarkers: @unchecked Sendable {
     }
   }
 
-  /// Trace 2 read exactly, with its span and mode: the model takes it, and what it says to put back goes. False when it
+  /// Trace 2 read exactly, with its span and mode: the model takes it. What it says to put back, or nil when it
   /// couldn't be read.
-  private func read() -> Bool {
-    let lines = ["sweep", "calc \(AnalyzerMarkers.holdTrace)", "data \(AnalyzerMarkers.holdTrace - 1)"]
-    let readGeneration = locked { generation }
+  private func read() -> [RollingHold.Write]? {
+    // A probe still to be judged: its point put back by the read's last line, after its level is read, so the next
+    // sweep's level there shows one drawing at most.
+    let (restore, readGeneration) = locked { (model.probeRestore, generation) }
+    let lines =
+      ["sweep", "calc \(AnalyzerMarkers.holdTrace)", "data \(AnalyzerMarkers.holdTrace - 1)"]
+      + (restore.map { [$0.command(trace: AnalyzerMarkers.holdTrace)] } ?? [])
     let (result, changes, drawing) = session.between(lines, timeout: 10, unchangedSince: nil)
-    guard case .success(let replies) = result, replies.count == 3 else { return false }
+    guard case .success(let replies) = result, replies.count == lines.count else { return nil }
+    let restored =
+      restore != nil && AnalyzerConsole.refusal(replies[3], to: lines[3]) == nil && replies[3].isEmpty
     // Started over while it was read: what it read is from before, so it's read again.
-    guard locked({ generation == readGeneration }) else { return false }
+    guard locked({ generation == readGeneration }) else { return nil }
     let now = Date()
-    guard let span = MarkerPlacement.Span(reply: replies[0]) else { return false }
+    guard let span = MarkerPlacement.Span(reply: replies[0]) else { return nil }
     let mode = replies[1].split(whereSeparator: \.isNewline).last.map(String.init)
       .flatMap(AnalyzerTraces.Mode.init(answer:))
-    guard let levels = LevelHold.levels(replies[2]), levels.count == span.points else { return false }
+    guard let levels = LevelHold.levels(replies[2]), levels.count == span.points else { return nil }
     let (back, note) = locked { () -> ([RollingHold.Write], String?) in
       tally.reads += 1
       if self.span != span {
@@ -384,7 +395,7 @@ final class HeldMarkers: @unchecked Sendable {
         note = "Trace 2 is in Max Hold again"
       }
       readChanges = changes
-      let back = model.exact(levels, at: now, drawing: drawing)
+      let back = model.exact(levels, at: now, drawing: drawing, restored: restored)
       if model.following != followingSaid {
         followingSaid = model.following
         switch model.following {
@@ -402,27 +413,34 @@ final class HeldMarkers: @unchecked Sendable {
       locked { putBackAt = now }
       DispatchQueue.main.async { MainActor.assumeIsolated { notMaxHold() } }
     }
-    if !back.isEmpty { putBack(back, generation: readGeneration) }
-    return true
+    return back
   }
 
-  /// The points due lowered, with a probe; or a probe alone (`RollingHold.batch`).
-  private func lowerDue() {
-    let (batch, generation) = locked { (model.batch(at: dueTime(Date())), generation) }
-    guard let batch else { return }
-    write(batch, generation: generation)
+  /// The points due lowered, with a probe, or a probe alone (`RollingHold.batch`), after the points to put back
+  /// (`back`, worked out at `generation`), in one drawing; or those alone.
+  private func lowerDue(puttingBack back: [RollingHold.Write], generation: Int) {
+    let batch = locked { model.batch(at: dueTime(Date())) }
+    guard let batch else {
+      if !back.isEmpty { putBack(back, generation: generation) }
+      return
+    }
+    write(batch, puttingBack: back, generation: generation)
   }
 
   /// `batch` worked out at `generation`: not sent once Trace 2 has started over since, nor when a setting may have
   /// changed since the read the levels came from (a span set meanwhile started every trace over: old levels would be
   /// fake peaks in it). Only the lines the tinySA took count as written; sent and their reply lost, all of them, the
   /// probe judged by the drawing they went with.
-  private func write(_ batch: RollingHold.Batch, generation: Int) {
+  private func write(_ batch: RollingHold.Batch, puttingBack back: [RollingHold.Write], generation: Int) {
     guard locked({ running && self.generation == generation }), mayAct() else { return }
-    let lines = batch.commands(trace: AnalyzerMarkers.holdTrace)
+    let trace = AnalyzerMarkers.holdTrace
+    let lines = back.map { $0.command(trace: trace) } + batch.commands(trace: trace)
     guard !lines.isEmpty else { return }
-    let (summary, since) = locked {
-      (span.map { Self.summary(batch.writes, model: model, span: $0, at: Date()) } ?? "", readChanges)
+    let (summary, backSummary, since) = locked {
+      (
+        span.map { Self.summary(batch.writes, model: model, span: $0, at: Date()) } ?? "",
+        span.map { Self.summary(back, model: model, span: $0, at: Date()) } ?? "", readChanges
+      )
     }
     // A write refused since the last read (a setting may have changed): nothing written until the next read.
     guard let since else { return }
@@ -433,8 +451,12 @@ final class HeldMarkers: @unchecked Sendable {
       return
     }
     var taken = batch
+    var backTaken = back
     switch result {
     case .failure(.failed):
+      // Maybe written: the batch counts, its probe judged by the drawing it went with; the put-backs are worked out
+      // again at the next read.
+      backTaken = []
       Self.log.notice("Trace 2's levels: the reply to \(lines.count) writes was lost")
     case .success(let replies):
       // A line the tinySA refused didn't write.
@@ -445,15 +467,23 @@ final class HeldMarkers: @unchecked Sendable {
       if let first = refused.min() {
         Self.log.notice("Trace 2's levels: \(lines[first], privacy: .public) answered \(replies[first], privacy: .public)")
       }
-      taken.writes = batch.writes.indices.filter { !refused.contains($0) }.map { batch.writes[$0] }
+      backTaken = back.indices.filter { !refused.contains($0) }.map { back[$0] }
+      taken.writes = batch.writes.indices.filter { !refused.contains(back.count + $0) }.map { batch.writes[$0] }
       if batch.probe != nil, refused.contains(lines.count - 1) { taken.probe = nil }
     default:
       return
     }
-    locked {
-      if self.generation == generation { model.wrote(taken, at: Date(), drawing: drawing) }
+    let probeOnly = locked { () -> Bool in
+      guard self.generation == generation else { return false }
+      let probeOnly = backTaken.count == 1 && model.following == .yes && backTaken[0].point == model.probePointLast
+      model.putBack(backTaken, at: Date())
+      model.wrote(taken, at: Date(), drawing: drawing)
       tally.writes += taken.writes.count
       tally.batches += 1
+      return probeOnly
+    }
+    if !backTaken.isEmpty, !probeOnly {
+      Self.log.notice("Put back \(backTaken.count) of Trace 2's points: \(backSummary, privacy: .public)")
     }
     if !taken.writes.isEmpty {
       Self.log.notice("Lowered \(taken.writes.count) of Trace 2's points: \(summary, privacy: .public)")

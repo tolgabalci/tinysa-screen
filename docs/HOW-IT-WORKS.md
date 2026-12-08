@@ -697,13 +697,15 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   was reached in the sweep the write went with is put back, every point written checked once a picture newer than its
   write has come (the sweep's own picture may still be on the frames queue). The hold time's buckets are let go as of
   the latest picture, not the read's time. Whether trace 2 follows the live trace is shown by a probe: each batch of
-  writes ends with `trace 2 value p -150`, at the first point the latest picture showed the live trace back at its held
-  level (noise, or a signal there every sweep, which the next sweep fills again as it was), and the read after a later
-  drawing (`Session.between` gives the drawing each went with) has the next sweep's level there (Max Hold, which the
-  firmware updates point by point as it measures: `sa_core.c`) or still -150 (frozen, TRACE › FREEZE, which no console
-  command reports: `setting.stored`). Following, the point is put back to its level from before. Frozen, every point
-  written since the last probe goes back to its level from before the write, and only a probe goes, every 15 s, until
-  one shows it follows. Until the first probe is judged, nothing is lowered. A point is lowered to the live trace's
+  writes ends with `trace 2 value p -150`, at the point whose held level the latest picture showed the live trace
+  nearest to, and the read after a later drawing (`Session.between` gives the drawing each went with) has the next
+  sweep's level there (Max Hold, which the firmware updates point by point as it measures: `sa_core.c`) or still -150
+  (frozen, TRACE › FREEZE, which no console command reports: `setting.stored`). That read's last line puts the point
+  back to its level from before, after the level is read, so the next sweep's level shows there for one drawing (a
+  dip of how far that sweep fell short of the held level: measured on a tinySA Ultra+ with the noise under the graph,
+  point 0 held at -60.75 dBm showed -76 to -85 until put back a few drawings later, before the point was chosen by
+  that and put back by the read). A burst there in that sweep goes back in. Frozen, every point written since the last
+  probe goes back to its level from before the write, and only a probe goes, every 15 s, until one shows it follows. Until the first probe is judged, nothing is lowered. A point is lowered to the live trace's
   highest of the hold time, never under it. Nothing is read or written while the latest picture isn't of the graph (a
   menu, a keypad). A level beyond the graph
   is drawn on its first row or its last inside (the row above the bottom grid line), and taken as that level or

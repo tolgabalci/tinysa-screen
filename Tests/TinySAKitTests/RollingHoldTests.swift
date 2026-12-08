@@ -30,8 +30,12 @@ final class RollingHoldTests: XCTestCase {
     let levels = Array(repeating: -90.0, count: points)
     hold.exact(levels, at: time, drawing: 1)
     hold.wrote(RollingHold.Batch(writes: [], probe: points - 1), at: time, drawing: 1)
-    XCTAssertEqual(hold.exact(levels, at: time, drawing: 2), [])
+    XCTAssertEqual(hold.exact(levels, at: time, drawing: 2, restored: true), [])
     XCTAssertEqual(hold.following, .yes)
+    // A picture after the probe, and a read: nothing left to check.
+    hold.seen(levels.map { .level($0) }, at: time.addingTimeInterval(0.001))
+    hold.exact(levels, at: time, drawing: 3)
+    XCTAssertFalse(hold.writesToCheck)
   }
 
   func testNothingBeforeTheFirstRead() {
@@ -531,5 +535,41 @@ final class RollingHoldTests: XCTestCase {
     levels[0] = -150
     XCTAssertEqual(hold.exact(levels, at: at(37.5), drawing: 51), [RollingHold.Write(point: 0, level: -90)])
     XCTAssertEqual(hold.following, .yes, "as it was")
+  }
+
+  /// The probe goes to the point whose held level the latest picture showed the live trace nearest to, so the next
+  /// sweep fills it again nearest its level: on the bench, noise under the graph took point 0, held at -60.75 dBm, and
+  /// the next sweep's -80 showed there until it was put back.
+  func testTheProbeGoesWhereTheLiveTraceIsNearestItsHeldLevel() {
+    var hold = held(until: 36, bursts: [5: [2: -20]])
+    var latest = live(noise: -95)
+    latest[6] = .level(-90.5)
+    latest[7] = .below(-80)
+    hold.seen(latest, at: at(36.1))
+    XCTAssertEqual(hold.batch(at: at(36.2))?.probe, 6, "0.5 dB under its held level; the others 5 dB, or under the graph")
+  }
+
+  /// The read's last line puts the probe's point back after its level is read (`probeRestore`): judged by the level
+  /// read, nothing more to put back, unless the sweep caught a level over the one put back, which goes back in.
+  func testTheProbesPointPutBackByTheRead() {
+    var hold = held(until: 36, bursts: [5: [2: -20]])
+    let batch = hold.batch(at: at(36.2))!
+    hold.wrote(batch, at: at(36.5), drawing: 50)
+    let probe = try? XCTUnwrap(hold.probeRestore)
+    XCTAssertEqual(probe?.level, -90)
+    var levels = Array(repeating: -90.0, count: 10)
+    levels[batch.probe!] = -93
+    XCTAssertEqual(hold.exact(levels, at: at(37), drawing: 51, restored: true), [])
+    XCTAssertEqual(hold.following, .yes)
+    XCTAssertNil(hold.probeRestore)
+    XCTAssertEqual(hold.held[batch.probe!], -90, "as the read's last line left it")
+    // A burst there in the sweep measured after the probe: put back over what the read's last line wrote.
+    var other = held(until: 36, bursts: [5: [2: -20]])
+    let second = other.batch(at: at(36.2))!
+    other.wrote(second, at: at(36.5), drawing: 50)
+    levels[second.probe!] = -40
+    XCTAssertEqual(
+      other.exact(levels, at: at(37), drawing: 51, restored: true),
+      [RollingHold.Write(point: second.probe!, level: -40)])
   }
 }
