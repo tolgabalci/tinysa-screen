@@ -94,7 +94,7 @@ final class HandLabelTests: XCTestCase {
     XCTAssertEqual(held.peaks.map(\.column), [200])
     XCTAssertEqual(PeakHold.handPick(at: 209, 92, in: held), .top(.init(column: 209, row: 90)), "not the labelled one")
     let tops = PeakHold.handTops([.init(column: 209, row: 90)], in: held)
-    XCTAssertEqual(tops, [.init(column: 209, row: 90)], "not to the higher ground beside it")
+    XCTAssertEqual(tops.map { [$0.column, $0.row] }, [[209, 90]], "not to the higher ground beside it")
     let peaks = PeakHold.adding(tops, to: held.peaks, in: held)
     XCTAssertEqual(peaks.map(\.column), [200, 209])
     XCTAssertEqual(peaks.map(\.byHand), [false, true], "the rule's label stays the rule's")
@@ -139,9 +139,9 @@ final class HandLabelTests: XCTestCase {
       "two weak ones: both")
   }
 
-  /// A ripple on a peak's side (a dip of 2 rows, under 1 dB): a label there follows the line across it up to the
-  /// peak's top, and is the rule's label there, marked by hand.
-  func testItCrossesARippleToItsTop() throws {
+  /// A ripple on a peak's side (a dip of 2 rows, under 1 dB), 4 columns from its top: a label put there stays within
+  /// 2 columns of it, and is the rule's label of that peak, marked by hand.
+  func testOnARippleItIsThePeaksLabel() throws {
     var rows = [Int?](repeating: 250, count: 450)
     for d in -15...15 { rows[300 - 30 + d] = 100 + abs(d) * 10 }
     for (column, row) in [(301, 103), (302, 106), (303, 105), (304, 104), (305, 110), (306, 120)] {
@@ -150,8 +150,45 @@ final class HandLabelTests: XCTestCase {
     let held = state(rows: rows)
     XCTAssertEqual(held.peaks.map(\.column), [300])
     let tops = PeakHold.handTops([.init(column: 304, row: 104)], in: held)
-    XCTAssertEqual(tops.map(\.column), [300], "up to the top")
+    XCTAssertEqual(tops.map(\.column), [304], "no further than 2 columns")
     XCTAssertEqual(PeakHold.adding(tops, to: held.peaks, in: held).map(\.byHand), [true], "the rule's, marked")
+  }
+
+  /// Jagged noise as max hold draws it (246 to 250), and a weak peak in it at `column` (12 rows, about 4 dB, over its
+  /// floor), or none.
+  private func noise(_ phase: Int, peak column: Int? = nil) -> [Int?] {
+    var rows = (0..<450).map { i -> Int? in 246 + (i * 7 + phase) % 5 }
+    for d in -8...8 { rows[100 - 30 + d] = min(rows[100 - 30 + d] ?? 250, 50 + abs(d) * 25) }  // the rule's
+    if let column {
+      for d in -3...3 { rows[column - 30 + d] = min(rows[column - 30 + d] ?? 250, 238 + abs(d) * 4) }
+    }
+    return rows
+  }
+
+  /// A weak peak labelled by hand keeps its label while it's there, through the noise changing under it; once its
+  /// signal has gone into the noise the label goes, though a point of the noise within 3 dB of it is near: that point
+  /// doesn't stand over its own valleys as the peak did.
+  func testAWeakPeakGoneIntoTheNoiseLosesItsLabel() throws {
+    var tops = PeakHold.handTops([.init(column: 300, row: 238)], in: state(rows: noise(0, peak: 300)))
+    XCTAssertEqual(tops.map(\.column), [300])
+    let stood = try XCTUnwrap(tops.first?.standing)
+    XCTAssertGreaterThanOrEqual(stood, 10, "how it stood when put")
+    for phase in 1...4 {
+      tops = PeakHold.handTops(tops, in: state(rows: noise(phase, peak: 300)))
+      XCTAssertEqual(tops.map(\.column), [300], "steady: kept (\(phase))")
+    }
+    XCTAssertTrue(PeakHold.handTops(tops, in: state(rows: noise(2))).isEmpty, "gone into the noise: let go")
+  }
+
+  /// A label added by hand never goes more than 2 columns from where it was put, frame after frame: its peak drifting
+  /// further takes it no further, and the label goes.
+  func testItNeverMovesMoreThanTwoColumns() throws {
+    var tops = PeakHold.handTops([.init(column: 300, row: 238)], in: state(rows: noise(0, peak: 300)))
+    for (drift, expected) in [(1, [301]), (2, [302]), (3, [Int]()), (4, [])] {
+      tops = PeakHold.handTops(tops, in: state(rows: noise(0, peak: 300 + drift)))
+      XCTAssertEqual(tops.map(\.column), expected, "drifted \(drift)")
+      XCTAssertTrue(tops.allSatisfy { $0.placed == 300 })
+    }
   }
 
   /// A signal with two tips the rule shows as one label (the same megahertz and decibels): a label added by hand on one
