@@ -1,4 +1,6 @@
 import AppKit
+import SwiftUI
+import TinySAKit
 import XCTest
 
 @testable import TinySAScreen
@@ -275,5 +277,49 @@ final class ShortcutTests: XCTestCase {
     XCTAssertFalse(AppDelegate.giveToWindow(commandDelete, in: main, main: main), "the main window's: the menu's")
     XCTAssertFalse(AppDelegate.giveToWindow(try key(.close, "w", code: 13), in: bands, main: main), "⌘W: the menu's")
     XCTAssertFalse(AppDelegate.giveToWindow(commandDelete, in: nil, main: main))
+  }
+
+  /// ⌘⌫ in Edit Band List, given to it as `giveToWindow` does, reaches its list's Delete command (`onDeleteCommand`)
+  /// and removes the selected band. The band list is shown in a window that's never put on the screen, and the band
+  /// list in the settings is put back after.
+  func testCommandDeleteInEditBandListRemovesTheSelection() throws {
+    _ = NSApplication.shared
+    try XCTSkipIf(Bundle.main.bundleIdentifier == nil, "the settings would be the app's own")
+    let setting = Preferences.Key.bandList
+    let before = Preferences.defaults.object(forKey: setting)
+    defer {
+      if let before {
+        Preferences.defaults.set(before, forKey: setting)
+      } else {
+        Preferences.defaults.removeObject(forKey: setting)
+      }
+    }
+    let store = BandListStore()
+    let count = store.list.entries.count
+    let first = try XCTUnwrap(store.list.entries.first)
+    store.selection = [first.id]
+    func window() -> NSWindow {
+      let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 640, height: 520), styleMask: [.titled], backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      return window
+    }
+    let (main, bands) = (window(), window())
+    let host = NSHostingView(
+      rootView: BandListEditor(
+        store: store, device: { AnalyzerRange(model: "tinySA Ultra+ (ZS406)", low: 100_000, high: 6_000_000_000) }))
+    bands.contentView = host
+    host.layoutSubtreeIfNeeded()
+    RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+    func tables(in view: NSView) -> [NSTableView] {
+      (view as? NSTableView).map { [$0] } ?? view.subviews.flatMap(tables)
+    }
+    let table = try XCTUnwrap(tables(in: host).first, "the list's table")
+    XCTAssertTrue(bands.makeFirstResponder(table))
+    RunLoop.current.run(until: Date().addingTimeInterval(0.1))  // SwiftUI takes the list as focused a moment later
+    XCTAssertTrue(AppDelegate.giveToWindow(try key(.clearPeaks, "\u{7f}", code: 51), in: bands, main: main))
+    RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+    XCTAssertEqual(store.list.entries.count, count - 1, "removed")
+    XCTAssertFalse(store.list.entries.contains { $0.id == first.id })
   }
 }
