@@ -413,10 +413,11 @@ Dragging an edge or a corner keeps the picture's shape; once the window is as ta
 wider.
 
 In a narrower window the title bar's buttons give way in steps, as far as each window needs and back as it widens,
-never into a » menu: **Clear Peaks** says **Clear**, the Trace buttons say **T1** to **T4**, then the four become one
-**Traces** button (each trace's menu in it), the window's title goes, and then the buttons show their pictures alone,
-one at a time: Reset, Max Decay, Clear, Band, Replay, Record (its **Last recording** link saying **GIF**), Traces, and
-Peaks. At the narrowest (Actual Size) the gaps between them narrow and every button sits snug around its picture.
+never into a » menu: **Clear Peaks** says **Clear**, **Max Decay** says **Decay**, the Trace buttons say **T1** to
+**T4**, then the four become one **Traces** button (each trace's menu in it), the window's title goes, and then the
+buttons show their pictures alone, one at a time: Reset, Max Decay, Waterfall, Clear, Band, Replay, Record (its **Last
+recording** link saying **GIF**), Traces, and Peaks. At the narrowest (Actual Size) the gaps between them narrow and
+every button sits snug around its picture.
 Each button's tooltip starts with its keys and then says what it does, and the menus in the title bar show their keys
 at the right, as the menu bar does.
 

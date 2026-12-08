@@ -29,10 +29,16 @@ enum ToolbarLook {
   /// The color of a control's words and symbol: its own tint (Stop's red), else bright in the window in front, dimmer
   /// behind; dimmer still while it can't be used.
   static func ink(for control: NSControl, tint: NSColor?) -> NSColor {
-    guard control.isEnabled else { return .tertiaryLabelColor }
+    // The label color, see-through: the title bar's vibrant looks make `tertiaryLabelColor` a grey meant to be blended
+    // with what's behind, and these buttons aren't (`allowsVibrancy`), so it came out darker than an outline's fill in
+    // dark mode (Waterfall on while a program had the tinySA).
+    guard control.isEnabled else { return NSColor.labelColor.withAlphaComponent(dimmed) }
     if let tint { return tint }
     return isInFront(control.window) ? .labelColor : .secondaryLabelColor
   }
+
+  /// How much of the label color a button that can't be used shows.
+  static let dimmed: CGFloat = 0.3
 
   static func symbol(_ name: String) -> NSImage? {
     NSImage(systemSymbolName: name, accessibilityDescription: nil)?
@@ -116,7 +122,7 @@ final class ToolbarButton: NSButton {
 
   override var intrinsicContentSize: NSSize {
     let size = super.intrinsicContentSize
-    // A symbol alone in AppKit's own border (the pointer's, the pen's, the waterfall's): snug, 3 points less either side.
+    // A symbol alone in AppKit's own border (the pointer's, the pen's): snug, 3 points less either side.
     guard !isBordered else { return snug ? NSSize(width: size.width - 6, height: size.height) : size }
     return NSSize(width: size.width + (snug ? 8 : 16), height: max(size.height, 28))
   }
@@ -187,6 +193,9 @@ final class OutlinedToolbarItem: NSView {
     hasMenu = button.menuOnPress != nil
     super.init(frame: .zero)
     button.isBordered = false
+    // The outline shows it on: not the cell too. A push-on-push-off cell's own on look (Max Decay's, Waterfall's)
+    // drew its words and symbol darker than the outline's fill while it couldn't be used, all but hidden in dark mode.
+    (button.cell as? NSButtonCell)?.showsStateBy = []
     button.translatesAutoresizingMaskIntoConstraints = false
     addSubview(button)
     let trailing = button.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -chevronWidth)

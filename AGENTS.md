@@ -126,9 +126,9 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
 - **The classic look.** `scripts/build-app.sh` stamps the binary as built with the macOS 13 SDK, so macOS 26 and later
   keep the look from before Liquid Glass. Keep the stamp and stay away from glass styles. The toolbar draws its own
   outlined buttons (`ToolbarLook`, `OutlinedToolbarItem`).
-- **No overflow menu in the toolbar.** As room runs out, `ToolbarFit` shortens Clear Peaks to Clear, then the trace
-  buttons to T1 to T4, then joins them into one Traces button, then hides the window's title, then shows icons only. A
-  new toolbar item needs a shorter form for these steps.
+- **No overflow menu in the toolbar.** As room runs out, `ToolbarFit` shortens Clear Peaks to Clear, then Max Decay to
+  Decay, then the trace buttons to T1 to T4, then joins them into one Traces button, then hides the window's title,
+  then shows icons only. A new toolbar item needs a shorter form for these steps.
 - **Feedback.** Every button shows hover and press. An action with no visible result gives feedback, as a screenshot
   plays the system's screen capture sound and flashes the picture.
 - **UI text.** Labels name things instead of describing them. Menus and buttons use Title Case, and Settings rows,

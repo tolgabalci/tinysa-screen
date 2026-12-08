@@ -3,17 +3,24 @@ import XCTest
 
 @testable import TinySAScreen
 
-/// The title bar's steps as the window narrows, in the order asked for: Clear Peaks says Clear, the Trace buttons say
-/// T1 to T4, then one Traces button, no title, then the buttons show their pictures alone one at a time (Reset, Max
-/// Decay, Clear, Band, Replay, Record, Traces, Peaks), the Last recording link saying GIF before Record's words go, and
-/// at the narrowest narrower gaps and snug outlines. The widths each step takes are checked on the real title bar by
+/// The title bar's steps as the window narrows, in the order asked for: Clear Peaks says Clear, Max Decay says Decay,
+/// the Trace buttons say T1 to T4, then one Traces button, no title, then the buttons show their pictures alone one at
+/// a time (Reset, Max Decay, Waterfall, Clear, Band, Replay, Record, Traces, Peaks), the Last recording link saying GIF
+/// before Record's words go, and at the narrowest narrower gaps and snug outlines. The widths each step takes are checked on the real title bar by
 /// `AppDelegate.toolbarSweep` (TINYSA_SCREEN_SHOWCASE_TOOLBAR).
 @MainActor
 final class ToolbarFitTests: XCTestCase {
   typealias Fit = AppDelegate.ToolbarFit
 
+  /// The words shorten first: Clear Peaks to Clear, then right after it Max Decay to Decay, then the Trace buttons.
+  func testTheWordsShortenInTheOrderAsked() {
+    XCTAssertEqual(Array(Fit.allCases.prefix(5)), [.full, .shortClear, .shortDecay, .shortTraces, .tracesTogether])
+    XCTAssertTrue(Fit.shortClear.rawValue + 1 == Fit.shortDecay.rawValue)
+    XCTAssertEqual(Fit.shortDecay.pictures, 0, "Decay keeps its words, short")
+  }
+
   func testTheButtonsGiveUpTheirWordsOneAtATimeInTheOrderAsked() {
-    let order: [Fit.Worded] = [.reset, .decay, .clear, .band, .replay, .record, .traces, .peaks]
+    let order: [Fit.Worded] = [.reset, .decay, .waterfall, .clear, .band, .replay, .record, .traces, .peaks]
     var alone: [Fit.Worded] = []
     for fit in Fit.allCases {
       let now = Fit.Worded.allCases.filter { fit.pictureAlone($0) }
@@ -23,12 +30,14 @@ final class ToolbarFitTests: XCTestCase {
     }
     XCTAssertEqual(alone, order, "every one at the narrowest")
     XCTAssertEqual(
-      Fit.allCases.filter { $0 > .noTitle && $0 <= .picturePeaks }.count, 9, "eight buttons and the link, a step each")
+      Fit.allCases.filter { $0 > .noTitle && $0 <= .picturePeaks }.count, 10, "nine buttons and the link, a step each")
     XCTAssertFalse(Fit.noTitle.pictureAlone(.reset), "the title goes before any button's words")
     XCTAssertTrue(Fit.pictureReset.pictureAlone(.reset))
     XCTAssertFalse(Fit.pictureReset.pictureAlone(.decay))
     XCTAssertTrue(Fit.pictureDecay.pictureAlone(.decay), "Max Decay's words go right after Reset's")
-    XCTAssertFalse(Fit.pictureDecay.pictureAlone(.clear))
+    XCTAssertFalse(Fit.pictureDecay.pictureAlone(.waterfall))
+    XCTAssertTrue(Fit.pictureWaterfall.pictureAlone(.waterfall), "Waterfall's right after Max Decay's")
+    XCTAssertFalse(Fit.pictureWaterfall.pictureAlone(.clear))
     XCTAssertFalse(Fit.pictureReplay.linkShort)
     XCTAssertTrue(Fit.shortLink.linkShort)
     XCTAssertFalse(Fit.shortLink.pictureAlone(.record), "the link says GIF before Record shows its picture alone")

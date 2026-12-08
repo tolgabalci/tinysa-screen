@@ -265,11 +265,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       let moment = frame ?? Date()
       DispatchQueue.main.async { self?.peaksChanged(state, at: moment) }
     }
-    for button in [pointerButton, penButton, waterfallButton] {
+    for button in [pointerButton, penButton] {
       button.setButtonType(.pushOnPushOff)
       button.imagePosition = .imageOnly
       button.setAccessibilityLabel(button.title)
     }
+    waterfallButton.setButtonType(.pushOnPushOff)  // its words beside its picture, in an outline, as Max Decay's
     pointerButton.toolTip = Shortcut.tip(
       [(.pointer, "Turns the pointer on or off"), (.escape, "Turns it off")],
       "Shows a red dot that follows the mouse over the picture, for people watching in a call.")
@@ -1414,7 +1415,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       item.visibilityPriority = .low
     case .waterfall:
       item.label = "Waterfall"
-      item.view = waterfallButton
+      item.view = OutlinedToolbarItem(waterfallButton)
       item.menuFormRepresentation = menuForm("Waterfall", #selector(toggleWaterfall(_:)))
       item.visibilityPriority = .low
     case .replay:
@@ -1675,6 +1676,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     case full
     /// Clear Peaks says Clear.
     case shortClear
+    /// Max Decay says Decay.
+    case shortDecay
     /// The Trace buttons say T1 to T4.
     case shortTraces
     /// One Traces button for the four.
@@ -1682,9 +1685,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// The window's title hidden, the buttons keeping their words (Double Size).
     case noTitle
     /// From here the buttons show their pictures alone, one more at each step, in `Worded`'s order (their words in
-    /// their tooltips and for VoiceOver): Reset's first, then Max Decay's.
+    /// their tooltips and for VoiceOver): Reset's first, then Max Decay's and Waterfall's.
     case pictureReset
     case pictureDecay
+    case pictureWaterfall
     case pictureClear
     case pictureBand
     case pictureReplay
@@ -1696,27 +1700,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     case picturePeaks
     /// The gaps between the buttons narrower, all alike (the toolbar would leave some out, and those buttons touch).
     case narrowGaps
-    /// Each button's outline snug around its picture, the pointer's, pen's and waterfall's too: the narrowest windows
-    /// (Actual Size), with the Last recording link too.
+    /// Each button's outline snug around its picture, the pointer's and pen's too: the narrowest windows (Actual
+    /// Size), with the Last recording link too.
     case snugPictures
 
     /// The buttons with words, in the order they show their pictures alone as the room runs out.
     enum Worded: Int, CaseIterable {
-      case reset, decay, clear, band, replay, record, traces, peaks
+      case reset, decay, waterfall, clear, band, replay, record, traces, peaks
     }
 
     /// How many of the buttons with words show their pictures alone at this step, the first in `Worded`'s order.
     var pictures: Int {
       switch self {
-      case .full, .shortClear, .shortTraces, .tracesTogether, .noTitle: 0
+      case .full, .shortClear, .shortDecay, .shortTraces, .tracesTogether, .noTitle: 0
       case .pictureReset: 1
       case .pictureDecay: 2
-      case .pictureClear: 3
-      case .pictureBand: 4
-      case .pictureReplay, .shortLink: 5
-      case .pictureRecord: 6
-      case .pictureTraces: 7
-      case .picturePeaks, .narrowGaps, .snugPictures: 8
+      case .pictureWaterfall: 3
+      case .pictureClear: 4
+      case .pictureBand: 5
+      case .pictureReplay, .shortLink: 6
+      case .pictureRecord: 7
+      case .pictureTraces: 8
+      case .picturePeaks, .narrowGaps, .snugPictures: 9
       }
     }
 
@@ -1731,9 +1736,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var toolbarFit = ToolbarFit.full
   /// The title bar's width that isn't items' or gaps' (the window's buttons, its title at its narrowest, the edges),
   /// with the title shown and without: grown when the toolbar had to leave an item or a gap out after all. Measured on
-  /// macOS 27 with the classic look (`AppDelegate.toolbarSweep`).
+  /// macOS 27 with the classic look (`AppDelegate.toolbarSweep`): 2 points more since Waterfall's button has words in an
+  /// outline, as the toolbar lays out an AppKit-bordered button 2 points narrower than one of these.
   private var titleBarReserve = startingReserve
-  private static let startingReserve: (titled: CGFloat, untitled: CGFloat) = (235, 75)
+  private static let startingReserve: (titled: CGFloat, untitled: CGFloat) = (237, 77)
   /// The room between two buttons, an item of nothing this wide (they touched): 13 points, 4 in the narrowest title
   /// bars.
   static func gapWidth(_ fit: ToolbarFit) -> CGFloat { fit >= .narrowGaps ? 4 : 13 }
@@ -1743,6 +1749,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     switch worded {
     case .reset: resetButton
     case .decay: traces.decayButton
+    case .waterfall: waterfallButton
     case .clear: clearPeaksButton
     case .band: bandButton
     case .replay: replayButton
@@ -1781,13 +1788,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     let clear = fit >= .shortClear ? "Clear" : "Clear Peaks"
     if clearPeaksButton.title != clear { clearPeaksButton.title = clear }
+    let decay = fit >= .shortDecay ? "Decay" : "Max Decay"  // VoiceOver still says Max Decay
+    if traces.decayButton.title != decay { traces.decayButton.title = decay }
     for worded in ToolbarFit.Worded.allCases {
       let position: NSControl.ImagePosition = fit.pictureAlone(worded) ? .imageOnly : .imageLeading
       let button = wordedButton(worded)
       if button.imagePosition != position { button.imagePosition = position }
       (button.superview as? OutlinedToolbarItem)?.snug = fit >= .snugPictures
     }
-    for button in [pointerButton, penButton, waterfallButton] { button.snug = fit >= .snugPictures }
+    for button in [pointerButton, penButton] { button.snug = fit >= .snugPictures }
   }
 
   /// The toolbar's items' width as `fit` shows them, with the gaps between them: short of room, the toolbar leaves the
@@ -4498,7 +4507,7 @@ final class LinkButton: NSButton {
       let height = window.frame.height
       let narrowest = Int(
         window.frameRect(forContentRect: NSRect(origin: .zero, size: window.contentMinSize)).width.rounded(.up))
-      let widest = 1800
+      let widest = 1900
       func size(_ width: Int) {
         let place = NSRect(x: window.frame.minX, y: window.frame.minY, width: CGFloat(width), height: height)
         window.setFrame(place, display: false)

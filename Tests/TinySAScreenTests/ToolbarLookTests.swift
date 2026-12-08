@@ -31,6 +31,68 @@ final class ToolbarLookTests: XCTestCase {
     NSColor(deviceRed: white, green: white, blue: white, alpha: alpha)
   }
 
+  /// A view of one colour behind a button, as the title bar is.
+  private final class Backdrop: NSView {
+    var colour = NSColor.black
+    override func draw(_ dirtyRect: NSRect) {
+      colour.setFill()
+      bounds.fill()
+    }
+  }
+
+  /// The greys (0 to 255) inside an outlined button with its words and symbol (Waterfall's), as the title bar draws it
+  /// in `look`: the commonest (its fill), the lightest and the darkest, 4 points in from its edges.
+  private func outlinedGreys(_ look: NSAppearance.Name, on: Bool) throws -> (fill: Int, lightest: Int, darkest: Int) {
+    let dark = [NSAppearance.Name.darkAqua, .vibrantDark].contains(look)
+    let backdrop = Backdrop(frame: NSRect(x: 0, y: 0, width: 200, height: 40))
+    backdrop.appearance = NSAppearance(named: look)
+    backdrop.colour = NSColor(white: dark ? 0.2 : 0.92, alpha: 1)
+    let button = ToolbarButton()
+    button.title = "Waterfall"
+    button.image = ToolbarLook.symbol("water.waves")
+    button.imagePosition = .imageLeading
+    button.font = ToolbarLook.font
+    button.setButtonType(.pushOnPushOff)
+    let item = OutlinedToolbarItem(button)
+    backdrop.addSubview(item)
+    button.state = on ? .on : .off
+    button.isEnabled = false
+    item.frame = NSRect(origin: NSPoint(x: 4, y: 4), size: item.fittingSize)
+    backdrop.layoutSubtreeIfNeeded()
+    let rep = try XCTUnwrap(
+      NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: 400, pixelsHigh: 80, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+        isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+    rep.size = backdrop.bounds.size
+    backdrop.displayIgnoringOpacity(backdrop.bounds, in: try XCTUnwrap(NSGraphicsContext(bitmapImageRep: rep)))
+    var counts: [Int: Int] = [:]
+    let place = item.frame.insetBy(dx: 4, dy: 4)
+    for y in Int(place.minY * 2)..<Int(place.maxY * 2) {
+      for x in Int(place.minX * 2)..<Int(place.maxX * 2) {
+        let colour = try XCTUnwrap(rep.colorAt(x: x, y: rep.pixelsHigh - 1 - y)?.usingColorSpace(.deviceRGB))
+        let grey = (colour.redComponent + colour.greenComponent + colour.blueComponent) / 3 * 255
+        counts[Int(grey.rounded()), default: 0] += 1
+      }
+    }
+    let fill = try XCTUnwrap(counts.max { $0.value < $1.value }?.key)
+    return (fill, try XCTUnwrap(counts.keys.max()), try XCTUnwrap(counts.keys.min()))
+  }
+
+  /// A button with words that can't be used (Max Decay or Waterfall while a program holds the tinySA) draws them and
+  /// its symbol fainter than its outline, on or off: lighter in dark mode, darker in light, in the title bar's vibrant
+  /// looks too. With `tertiaryLabelColor`, a grey the vibrant looks mean to be blended, Waterfall on came out darker
+  /// than its fill in dark mode, all but hidden.
+  func testAnOutlinedButtonThatCantBeUsedDrawsFainterNotDarker() throws {
+    for look in [NSAppearance.Name.darkAqua, .vibrantDark, .aqua, .vibrantLight] {
+      let dark = [NSAppearance.Name.darkAqua, .vibrantDark].contains(look)
+      for on in [false, true] {
+        let greys = try outlinedGreys(look, on: on)
+        let apart = dark ? greys.lightest - greys.fill : greys.fill - greys.darkest
+        XCTAssertGreaterThanOrEqual(apart, 25, "\(look.rawValue), on \(on): \(greys)")
+      }
+    }
+  }
+
   func testASeeThroughInkDrawsTheSymbolFainterNotDarker() throws {
     // Dark mode's dimmed ink, white a quarter seen, over a mid grey: lighter than the grey, not near black.
     XCTAssertEqual(try grey(device(1, 0.25), over: device(0.5)), 160, accuracy: 4)
