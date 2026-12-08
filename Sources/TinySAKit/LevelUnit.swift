@@ -40,16 +40,18 @@ public struct LevelUnit: Hashable, Sendable {
   }
 
   /// A print of the unit as the tinySA Ultra's screen writes it, under the reference level at the panel's top left
-  /// (rows 15 to 23, the first 32 columns: "dBm" in rows 16 to 22), each pixel lit or not, whatever its colour (green
-  /// when the reference level is set by hand, white on AUTO). Another unit draws another print, so a change shows on
-  /// the next picture, without a word to the tinySA. Nil for another screen's size, or with nothing drawn there.
+  /// (rows 15 to 23, the first 28 columns: "dBm" in rows 16 to 22, "mVrms" the widest, to column 25), each pixel lit or
+  /// not, whatever its colour (green when the reference level is set by hand, white on AUTO). Another unit draws another
+  /// print, so a change shows on the next picture, without a word to the tinySA. Not the graph, from column 30: the
+  /// markers' readouts there (a marker's ▶) and the trace change from one picture to the next. Nil for another screen's
+  /// size, or with nothing drawn there.
   public static func print(on screen: Snapshot) -> UInt64? {
     guard screen.width == 480, screen.height == 320 else { return nil }
     var hash: UInt64 = 14_695_981_039_346_656_037
     var lit = 0
     for y in 15..<24 {
       var bits: UInt32 = 0
-      for x in 0..<32 {
+      for x in 0..<28 {
         let (r, g, b) = screen.rgb(x: x, y: y)
         if r > 150 || g > 150 || b > 150 {
           bits |= 1 << UInt32(x)

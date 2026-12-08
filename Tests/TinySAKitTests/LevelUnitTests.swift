@@ -53,6 +53,17 @@ final class LevelUnitTests: XCTestCase {
     XCTAssertNil(LevelUnit.print(on: small))
   }
 
+  func testTheMarkersReadoutsArentTheUnit() throws {
+    // Two pictures a second apart on the bench (build 460, a tinySA Ultra+ ZS406 on v1.4-345, eight markers placed):
+    // the ▶ beside a marker's readout at the graph's left edge, rows 15 to 23, there in one and gone in the other. With
+    // the graph's first columns in it, the print changed, the unit was taken as not known, and the Ref level hold put
+    // AUTO back on.
+    let arrow = try Fixture.screen("screen-unit-readout-arrow.png")
+    let plain = try Fixture.screen("screen-unit-readout-plain.png")
+    XCTAssertNotNil(LevelUnit.print(on: arrow))
+    XCTAssertEqual(LevelUnit.print(on: arrow), LevelUnit.print(on: plain))
+  }
+
   /// A new print is a unit not known: the tinySA asked, and the unit it lists named with the print. The print seen
   /// again (back from another unit) is known at once.
   func testTheWatchKnowsTheUnit() throws {
