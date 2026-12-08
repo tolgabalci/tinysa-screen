@@ -124,13 +124,17 @@ final class MarkersGoneTests: XCTestCase {
   func testWhatTheAnswerComesTo() throws {
     let on = "1 449 915000000 -2.34e+01\n2 120 902500000 -7.10e+01"
     XCTAssertEqual(MarkersGone.answer(marker: try reply("marker"), trace: try reply("trace")), .noneOn)
-    XCTAssertEqual(MarkersGone.answer(marker: on, trace: try reply("trace")), .hidden, "Traces 1 and 2 on, 3 off")
+    // Held on Trace 2 (from 1.7.0): Traces 1 and 2 on, the markers drawn; Trace 2 off, they aren't.
+    XCTAssertEqual(MarkersGone.answer(marker: on, trace: try reply("trace")), .stillOn, "Traces 1 and 2 on")
+    XCTAssertEqual(MarkersGone.answer(marker: on, trace: "1: dBm 10.0 10.0\n3: dBm 10.0 10.0"), .hidden)
+    // Held on Trace 3, before 1.7.0.
+    XCTAssertEqual(MarkersGone.answer(marker: on, trace: try reply("trace"), held: 3), .hidden, "Traces 1, 2 on, 3 off")
     XCTAssertEqual(MarkersGone.answer(marker: "", trace: nil), .noneOn)
     XCTAssertEqual(MarkersGone.answer(marker: "", trace: "1: dBm 10.0 10.0\n3: dBm 10.0 10.0"), .noneOn)
     XCTAssertEqual(MarkersGone.answer(marker: on, trace: nil), .stillOn, "the person's own: on where no picture shows")
-    XCTAssertEqual(MarkersGone.answer(marker: on, trace: "1: dBm 10.0 10.0\n3: dBm 10.0 10.0"), .stillOn)
+    XCTAssertEqual(MarkersGone.answer(marker: on, trace: "1: dBm 10.0 10.0\n3: dBm 10.0 10.0", held: 3), .stillOn)
     // A program's set-up sent `trace 3 view off`: the app's markers on Trace 3 aren't drawn.
-    XCTAssertEqual(MarkersGone.answer(marker: on, trace: "1: dBm 10.0 10.0\n2: dBm 10.0 10.0"), .hidden)
+    XCTAssertEqual(MarkersGone.answer(marker: on, trace: "1: dBm 10.0 10.0\n2: dBm 10.0 10.0", held: 3), .hidden)
     XCTAssertEqual(MarkersGone.answer(marker: on, trace: ""), .unknown, "Trace 1 isn't listed: not a trace reply")
     XCTAssertEqual(MarkersGone.answer(marker: "Command timeout", trace: nil), .unknown)
   }
@@ -145,8 +149,10 @@ final class MarkersGoneTests: XCTestCase {
       "The tinySA's markers are off, so Peaks is back to None. To show peaks, use the Peaks menu.")
     XCTAssertEqual(
       MarkersGone.note(hidden: true, peaksBack: true),
-      "The tinySA's markers don't show with Trace 3 off, so Peak hold is back on. To choose the markers again, use "
+      "The tinySA's markers don't show with Trace 2 off, so Peak hold is back on. To choose the markers again, use "
         + "the Peaks menu.")
+    let former = MarkersGone.note(hidden: true, peaksBack: false, held: 3)
+    XCTAssertTrue(former.hasPrefix("The tinySA's markers don't show with Trace 3"), former)
   }
 
   /// Recorded screens of a tinySA Ultra+, judged as the window judges each picture: its markers (beside a menu too),

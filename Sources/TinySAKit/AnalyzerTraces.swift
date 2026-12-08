@@ -3,8 +3,8 @@ import Foundation
 /// The analyzer's four traces (a tinySA Ultra's TRACE menu): each shown or not, and drawn live or as one of its
 /// calculations (CALC: a hold, a decay, an average). tinySA Screen's peaks follow trace 1, the yellow, and want it
 /// live. The set-up the app suggests also holds trace 2, the green, in Max Decay (each peak held for a moment, then
-/// fading), hidden while peaks are kept for under a minute (`hidesTraceTwo`), and leaves traces 3 and 4 off: trace 3 is
-/// the analyzer's own markers' while they hold their peaks (`AnalyzerMarkers.holdTrace`).
+/// fading), hidden while peaks are kept for under a minute (`hidesDecay`), and leaves traces 3 and 4 off. While the
+/// analyzer's own markers hold their peaks on trace 2 (`AnalyzerMarkers.holdTrace`), Max Decay moves to trace 3.
 public enum AnalyzerTraces {
   /// How many traces a tinySA Ultra has.
   public static let count = 4
@@ -202,63 +202,77 @@ public enum AnalyzerTraces {
     Trace(on: false, mode: .live),
   ]
 
-  /// The longest Peak hold time, in seconds, under which the suggested set-up hides trace 2.
+  /// The longest Peak hold time, in seconds, under which the suggested set-up hides Max Decay's trace.
   public static let shortHold = 60
 
-  /// Whether the suggested set-up hides trace 2 (`suggested(hidingTraceTwo:)`): while peaks are kept (the window's Peak
-  /// hold, or the analyzer's own markers holding theirs) for under a minute, `holdSeconds` being the Peak hold time (0
-  /// for until cleared). Max Decay holds a level about 20 sweeps (about 20 s while the live screen streams, firmware
-  /// v1.4-345's default DECAY), then lets it fall 0.5 dB a sweep, so with a 30 s hold the green starts fading just
-  /// before its peak's label goes, which looks like a fault. The console can't set DECAY.
-  public static func hidesTraceTwo(peaksKept: Bool, holdSeconds: Int) -> Bool {
+  /// Whether the suggested set-up hides Max Decay's trace (`suggested(hidingDecay:keeping:)`): while peaks are kept
+  /// (the window's Peak hold, or the analyzer's own markers holding theirs) for under a minute, `holdSeconds` being the
+  /// Peak hold time (0 for until cleared). Max Decay holds a level about 20 sweeps (about 20 s while the live screen
+  /// streams, firmware v1.4-345's default DECAY), then lets it fall 0.5 dB a sweep, so with a 30 s hold the green
+  /// starts fading just before its peak's label goes, which looks like a fault. The console can't set DECAY.
+  public static func hidesDecay(peaksKept: Bool, holdSeconds: Int) -> Bool {
     peaksKept && holdSeconds > 0 && holdSeconds < shortHold
   }
 
-  /// The suggested set-up, trace 2 hidden (`hidden`) or shown. Hidden, it stays in Max Decay: the firmware calculates
-  /// every trace that isn't frozen, shown or not (v1.4-345, sa_core.c), so `data 1` still reads its decay, and
-  /// `trace 2 view off|on` starts nothing over (it sets the trace's flag, not `dirty`).
-  public static func suggested(hidingTraceTwo hidden: Bool) -> [Trace] {
-    var traces = suggested
-    if hidden { traces[1].on = false }
+  /// The trace the suggested set-up has in Max Decay: trace 2, or trace 3 while the analyzer's own markers hold their
+  /// peaks on trace 2 (`kept`, `AnalyzerMarkers.holdTrace`).
+  public static func decayTrace(keeping kept: Int?) -> Int {
+    kept == AnalyzerMarkers.holdTrace ? AnalyzerMarkers.decayTrace : 2
+  }
+
+  /// The suggested set-up, trace 1 first, Max Decay's trace (`decayTrace`) hidden (`hidden`) or shown, the others off
+  /// (trace `kept`, the markers', is left as it is). Hidden, it stays in Max Decay: the firmware calculates every trace
+  /// that isn't frozen, shown or not (v1.4-345, sa_core.c), so `data 1` still reads trace 2's decay, and `trace N view
+  /// off|on` starts nothing over (it sets the trace's flag, not `dirty`).
+  public static func suggested(hidingDecay hidden: Bool, keeping kept: Int? = nil) -> [Trace] {
+    var traces = [Trace(on: true, mode: .live)] + Array(repeating: Trace(on: false, mode: .live), count: count - 1)
+    traces[decayTrace(keeping: kept) - 1] = Trace(on: !hidden, mode: .maxDecay)
     return traces
   }
 
   /// Whether trace `n` is `have` as suggested: on or off, and its mode where that shows or counts (a trace on, and a
-  /// hidden trace 2, whose decay `data 1` reads; one not read isn't counted). An off trace 3 or 4's mode doesn't show.
-  public static func isSuggested(_ have: Trace, _ n: Int, hidingTraceTwo hidden: Bool = false) -> Bool {
-    let want = suggested(hidingTraceTwo: hidden)[n - 1]
+  /// hidden Max Decay, which `data 1` or `trace 3 value` reads; one not read isn't counted). An off trace's mode
+  /// otherwise doesn't show.
+  public static func isSuggested(_ have: Trace, _ n: Int, hidingDecay hidden: Bool = false, keeping kept: Int? = nil)
+    -> Bool
+  {
+    let want = suggested(hidingDecay: hidden, keeping: kept)[n - 1]
     guard have.on == want.on else { return false }
     if want.on { return have.mode == want.mode }
-    return n != 2 || have.mode == nil || have.mode == want.mode
+    return n != decayTrace(keeping: kept) || have.mode == nil || have.mode == want.mode
   }
 
-  /// How trace `n` is, said where it isn't as suggested ("Trace 2 is off"). A trace wanted hidden in a mode (trace 2)
-  /// says that it's on, or the mode it's off in: "Trace 2 is on in Max Decay", "Trace 2 is off with CALC OFF".
-  public static func differs(_ have: Trace, _ n: Int, hidingTraceTwo hidden: Bool = false) -> String {
-    guard n == 2, hidden else { return "Trace \(n) is \(have.description)" }
+  /// How trace `n` is, said where it isn't as suggested ("Trace 2 is off"). Max Decay's trace wanted hidden says that
+  /// it's on, or the mode it's off in: "Trace 2 is on in Max Decay", "Trace 2 is off with CALC OFF".
+  public static func differs(_ have: Trace, _ n: Int, hidingDecay hidden: Bool = false, keeping kept: Int? = nil)
+    -> String
+  {
+    guard n == decayTrace(keeping: kept), hidden else { return "Trace \(n) is \(have.description)" }
     let mode = have.mode.map { $0 == .live ? " with CALC OFF" : " in \($0.name)" } ?? ""
     return "Trace \(n) is \(have.on ? "on" : "off")\(mode)"
   }
 
   /// Whether `state` is the suggested set-up: each trace on or off as suggested, in its mode where that shows or counts
-  /// (`isSuggested`). Trace 3 isn't counted while it's `kept` (the analyzer's own markers hold their peaks on it).
-  public static func isSetUp(_ state: State, keeping kept: Int? = nil, hidingTraceTwo hidden: Bool = false) -> Bool {
-    (1...count).allSatisfy { n in n == kept || isSuggested(state[n], n, hidingTraceTwo: hidden) }
+  /// (`isSuggested`). Trace `kept` isn't counted (the analyzer's own markers hold their peaks on it).
+  public static func isSetUp(_ state: State, keeping kept: Int? = nil, hidingDecay hidden: Bool = false) -> Bool {
+    (1...count).allSatisfy { n in n == kept || isSuggested(state[n], n, hidingDecay: hidden, keeping: kept) }
   }
 
   /// The commands that put the traces as suggested from `state`, all of them when it isn't known; trace `kept` left
   /// as it is. A trace already as suggested is only unfrozen: a decay already running isn't started over. Traces off
-  /// get their calc off too, so ENABLE at the analyzer brings them back live; a hidden trace 2 keeps its Max Decay.
-  public static func setUp(from state: State?, keeping kept: Int? = nil, hidingTraceTwo hidden: Bool = false)
+  /// get their calc off too, so ENABLE at the analyzer brings them back live; a hidden Max Decay keeps its decay.
+  public static func setUp(from state: State?, keeping kept: Int? = nil, hidingDecay hidden: Bool = false)
     -> [String]
   {
-    setUp(from: state, only: Set((1...count).filter { $0 != kept }), hidingTraceTwo: hidden)
+    setUp(from: state, only: Set((1...count).filter { $0 != kept }), hidingDecay: hidden, keeping: kept)
   }
 
   /// The same for `traces` alone (by number), the others left as they are.
-  public static func setUp(from state: State?, only traces: Set<Int>, hidingTraceTwo hidden: Bool = false) -> [String] {
+  public static func setUp(
+    from state: State?, only traces: Set<Int>, hidingDecay hidden: Bool = false, keeping kept: Int? = nil
+  ) -> [String] {
     var commands: [String] = []
-    let suggested = suggested(hidingTraceTwo: hidden)
+    let suggested = suggested(hidingDecay: hidden, keeping: kept)
     for n in 1...count where traces.contains(n) {
       let want = suggested[n - 1]
       let have = state?[n]

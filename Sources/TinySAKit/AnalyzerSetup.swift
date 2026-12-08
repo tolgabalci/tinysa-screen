@@ -2,9 +2,10 @@ import Foundation
 
 /// The analyzer's set-up as tinySA Screen recommends it. Trace 1 is tinySA Screen's own: always live, its peaks
 /// follow it (and programs' `data 2` reads it). The rest is recommended, each item chosen in Settings: Trace 2 in Max
-/// Decay (hidden while peaks are kept for under a minute), Traces 3 and 4 off, the small waterfall, no MEASURE, no
-/// markers (but the analyzer's own markers as the Peaks menu's choice), sweeping (not paused, TRIGGER on AUTO), the
-/// spectrum analyzer (not the signal generator), levels in dBm, the attenuation set by hand. Read from the analyzer's console and its screen's left panel; put right with
+/// Decay (hidden while peaks are kept for under a minute, and on Trace 3 while tinySA Markers hold their peaks on Trace
+/// 2), Traces 3 and 4 off, the small waterfall, no MEASURE, no markers (but the analyzer's own markers as the Peaks
+/// menu's choice), sweeping (not paused, TRIGGER on AUTO), the spectrum analyzer (not the signal generator), levels in
+/// dBm, the attenuation set by hand. Read from the analyzer's console and its screen's left panel; put right with
 /// console commands, the waterfall with presses of DISPLAY › WATERFALL.
 public enum AnalyzerSetup {
   /// What the recommended set-up covers.
@@ -41,10 +42,12 @@ public enum AnalyzerSetup {
           + "CALC › OFF)"
       case .trace2:
         return "Shows recent peaks in green, fading over time (TRACE › TRACE 2 › CALC › MAX DECAY). Hidden while peaks "
-          + "are held for under a minute, as its own hold and fade would be out of step with them."
+          + "are held for under a minute, as its own hold and fade would be out of step with them. While tinySA "
+          + "Markers is chosen in the Peaks menu, it holds their peaks in Max Hold instead, and Trace 3 shows Max "
+          + "Decay."
       case .trace3:
-        return "Turns Trace 3 off (TRACE › TRACE 3). While tinySA Markers is chosen in the Peaks menu, it stays on to "
-          + "hold their peaks."
+        return "Turns Trace 3 off (TRACE › TRACE 3). While tinySA Markers is chosen in the Peaks menu, it shows Max "
+          + "Decay in place of Trace 2, which holds their peaks."
       case .trace4: return "Turns Trace 4 off (TRACE › TRACE 4)"
       case .waterfall:
         return "Shows the waterfall at its small size under the graph (DISPLAY › WATERFALL)."
@@ -75,11 +78,17 @@ public enum AnalyzerSetup {
     /// Trace 1: always set up, whatever Settings has.
     public static let required: Set<Item> = [.trace1]
 
-    /// What it set, as a set-up says it: Trace 2 hidden while peaks are kept for under a minute
-    /// (`AnalyzerTraces.hidesTraceTwo`), the others by their `title`.
-    public func title(hidingTraceTwo hidden: Bool) -> String {
-      self == .trace2 && hidden ? "Trace 2: Max Decay, Hidden" : title
+    /// What it set, as a set-up says it: Max Decay's trace (`AnalyzerTraces.decayTrace`, Trace 3 while the analyzer's
+    /// own markers hold their peaks on Trace 2, `kept`) in Max Decay, hidden while peaks are kept for under a minute
+    /// (`AnalyzerTraces.hidesDecay`); the others by their `title`.
+    public func title(hidingDecay hidden: Bool, keeping kept: Int? = nil) -> String {
+      let decay = AnalyzerTraces.decayTrace(keeping: kept)
+      guard let n = Self.traces.firstIndex(of: self).map({ $0 + 1 }), n == decay else { return title }
+      return "Trace \(n): Max Decay" + (hidden ? ", Hidden" : "")
     }
+
+    /// The traces' items, Trace 1 first.
+    public static let traces: [Item] = [.trace1, .trace2, .trace3, .trace4]
   }
 
   /// The left panel's flags, read from a picture: what shows between the scale ("10/") and "Atten:".
@@ -338,11 +347,12 @@ public enum AnalyzerSetup {
 
   /// Where `state` isn't as recommended, for `items` (Trace 1 always), in the items' order: only what's known.
   /// `kept`: the trace the analyzer's own markers hold their peaks on, left as it is; `ownMarkers`: the Peaks menu's
-  /// choice is the analyzer's own markers, so markers on are as they should be; `hidingTraceTwo`: peaks are kept for
-  /// under a minute, so Trace 2 is recommended hidden in Max Decay (`AnalyzerTraces.hidesTraceTwo`).
+  /// choice is the analyzer's own markers, so markers on are as they should be; `hidingDecay`: peaks are kept for
+  /// under a minute, so Max Decay's trace (Trace 2, or Trace 3 while `kept` is Trace 2) is recommended hidden in Max
+  /// Decay (`AnalyzerTraces.hidesDecay`).
   public static func differences(
     _ state: State, items: Set<Item>, keeping kept: Int? = nil, ownMarkers: Bool = false,
-    hidingTraceTwo hidden: Bool = false
+    hidingDecay hidden: Bool = false
   ) -> [Difference] {
     let items = items.union(Item.required)
     var found: [Difference] = []
@@ -351,8 +361,9 @@ public enum AnalyzerSetup {
       case .trace1, .trace2, .trace3, .trace4:
         let n = Item.allCases.firstIndex(of: item)! + 1
         guard n != kept, let trace = state.traces?[n] else { continue }
-        if !AnalyzerTraces.isSuggested(trace, n, hidingTraceTwo: hidden) {
-          found.append(Difference(item: item, now: AnalyzerTraces.differs(trace, n, hidingTraceTwo: hidden)))
+        if !AnalyzerTraces.isSuggested(trace, n, hidingDecay: hidden, keeping: kept) {
+          found.append(
+            Difference(item: item, now: AnalyzerTraces.differs(trace, n, hidingDecay: hidden, keeping: kept)))
         } else if n == 1, state.panel?.subtract == true {
           found.append(Difference(item: item, now: "Trace 1 is showing SUBTRACT (TRACE › SUBTRACT)"))
         } else if n == 1, state.traceOneFrozen == true {
@@ -415,11 +426,11 @@ public enum AnalyzerSetup {
   /// AUTO attenuation is turned off with `attenuate 1`, then `attenuate 0`: v1.4-333's `attenuate` acts only on a value
   /// other than the one in use, so on AUTO at 0 dB `attenuate 0` alone leaves AUTO on.
   /// MULTI BAND's button is pressed only on a `firmware` where its place in the menu is known (`pressesMultiBand`):
-  /// on another, or with none given, MULTI BAND is left as it is. `hidingTraceTwo`: Trace 2 put hidden in Max Decay,
-  /// as `differences` found it with the same.
+  /// on another, or with none given, MULTI BAND is left as it is. `hidingDecay` and `kept`: Max Decay's trace put
+  /// hidden or shown, on the trace `differences` found it with the same.
   public static func commands(
     for differences: [Difference], state: State, ownMarkers: Bool = false, span lastSpan: SweepRange? = nil,
-    toggles: Bool = true, firmware: String? = nil, hidingTraceTwo hidden: Bool = false
+    toggles: Bool = true, firmware: String? = nil, hidingDecay hidden: Bool = false, keeping kept: Int? = nil
   ) -> [String] {
     let items = Set(differences.map(\.item))
     if items.contains(.analyzer) { return ["mode input"] }
@@ -447,7 +458,7 @@ public enum AnalyzerSetup {
     if items.contains(.attenuation) { commands += ["attenuate 1", "attenuate 0"] }
     if items.contains(.trace1), state.panel?.subtract == true, toggles { commands.append("trace 1 subtract 2") }
     let traces = Set((1...AnalyzerTraces.count).filter { items.contains(Item.allCases[$0 - 1]) })
-    commands += AnalyzerTraces.setUp(from: state.traces, only: traces, hidingTraceTwo: hidden)
+    commands += AnalyzerTraces.setUp(from: state.traces, only: traces, hidingDecay: hidden, keeping: kept)
     if items.contains(.trace1), state.traceOneFrozen == true, !commands.contains("trace 1 freeze off") {
       commands.append("trace 1 freeze off")
     }

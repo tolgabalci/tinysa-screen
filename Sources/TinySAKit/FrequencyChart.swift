@@ -320,18 +320,39 @@ public enum AnalyzerMarkers {
   /// How many markers a tinySA Ultra has.
   public static let count = 8
 
-  /// The trace the markers hold their peaks on: trace 3, held at its highest (`calc 3 maxh`). No `data` reads it
-  /// (`data 2` is trace 1, the live one; `data 1` trace 2; `data 0` trace 4), so programs reading levels read what they
-  /// did.
-  public static let holdTrace = 3
+  /// The trace the markers hold their peaks on: trace 2, held at its highest (`calc 2 maxh`). A marker and its readout
+  /// take their trace's colour (firmware v1.4-345's `marker_color()`), and the green reads well where trace 3's magenta
+  /// didn't. `data 1` reads it while they do.
+  public static let holdTrace = 2
 
-  /// The commands that put `count` markers (1 to 8) on the highest peaks, following them every sweep: of the held
-  /// trace (`holding`: turned on, held at its highest from now; `startingOver` false, as it is, for another count), or
-  /// of trace 1, the live one.
-  public static func on(_ count: Int, holding: Bool = false, startingOver: Bool = true) -> [String] {
+  /// The trace Max Decay moves to while the markers hold their peaks on `holdTrace`: trace 3. The tinySA ORs the
+  /// colours of traces drawn on the same pixel (`cell_drawline`), so its magenta over the held green draws white, apart
+  /// from the live yellow, where trace 4's red would draw yellow. No `data` reads it (`trace 3 value` lists it).
+  public static let decayTrace = 3
+
+  /// The trace the markers held their peaks on before 1.7.0 (`calc 3 maxh`), Max Decay staying on trace 2: a hold left
+  /// there is still started over and put back off, and moved to `holdTrace` once the app is in charge.
+  public static let formerHoldTrace = 3
+
+  /// The commands that put `count` markers (1 to 8) on the highest peaks, following them every sweep: of the trace
+  /// `held` holds them on (turned on, held at its highest from now; `startingOver` false, as it is, for another
+  /// count), or of trace 1, the live one (nil). Held on `holdTrace`, Max Decay moves to `decayTrace`, hidden while
+  /// `hidingDecay` (peaks kept for under a minute, `AnalyzerTraces.hidesDecay`).
+  public static func on(
+    _ count: Int, holdingOn held: Int? = nil, startingOver: Bool = true, hidingDecay: Bool = false
+  ) -> [String] {
     let shown = min(max(count, 1), Self.count)
-    let trace = holding ? holdTrace : 1
-    var commands = holding && startingOver ? ["trace \(holdTrace) view on"] + startOver : []
+    let trace = held ?? 1
+    var commands: [String] = []
+    if let held, startingOver {
+      commands = ["trace \(held) view on", "trace \(held) freeze off"] + Self.startOver(held)
+      if held == holdTrace {
+        commands += [
+          "calc \(decayTrace) maxd", "trace \(decayTrace) freeze off",
+          "trace \(decayTrace) view \(hidingDecay ? "off" : "on")",
+        ]
+      }
+    }
     for n in 1...Self.count {
       if n <= shown {
         commands += [
@@ -345,20 +366,35 @@ public enum AnalyzerMarkers {
     return commands
   }
 
-  /// The commands that start the held trace over: its highest from now on, the markers following the peaks since.
-  public static let startOver = ["calc \(holdTrace) off", "calc \(holdTrace) maxh"]
+  /// The commands that start the held trace (`held`) over: its highest from now on, the markers following the peaks
+  /// since. `calc` sets `dirty`, so every other trace's calculation starts over with it, Max Decay's too.
+  public static func startOver(_ held: Int = holdTrace) -> [String] { ["calc \(held) off", "calc \(held) maxh"] }
 
   /// The commands that turn every marker off, none of them left tracking: turning a marker off keeps its tracking,
   /// and a marker turned on again later (at the analyzer, or by another program) would jump to a peak.
   public static let off: [String] = (1...count).flatMap(stop)
 
-  /// The same, and the held trace put back off where the markers had it (`holding`), each marker put back on the live
-  /// trace once it's off. The firmware keeps a marker's trace when it's turned off, and when the tinySA's MARKER menu
-  /// turns it on again: one turned on there later would sit on the hidden trace 3, drawn nowhere. Without the held
-  /// trace, the markers' traces are left as they are (the person's own, turned on at the tinySA).
-  public static func off(holding: Bool) -> [String] {
-    guard holding else { return off }
-    return off + (1...count).map { "marker \($0) trace 1" } + ["calc \(holdTrace) off", "trace \(holdTrace) view off"]
+  /// The same, and the trace the markers held their peaks on (`held`) put back as it was before them, each marker put
+  /// back on the live trace once it's off. The firmware keeps a marker's trace when it's turned off, and when the
+  /// tinySA's MARKER menu turns it on again: one turned on there later would sit on the held trace, drawn as no marker
+  /// of the person's would be. Held on `holdTrace`, it goes back to Max Decay (shown or hidden after, as the set-up has
+  /// it), and `decayTrace` off; on `formerHoldTrace`, that trace off. Without a held trace (nil), the markers' traces
+  /// are left as they are (the person's own, turned on at the tinySA).
+  public static func off(holding held: Int?) -> [String] {
+    guard let held else { return off }
+    let back = (1...count).map { "marker \($0) trace 1" }
+    guard held == holdTrace else { return off + back + ["calc \(held) off", "trace \(held) view off"] }
+    return off + back + [
+      "calc \(held) maxd", "calc \(decayTrace) off", "trace \(decayTrace) freeze off", "trace \(decayTrace) view off",
+    ]
+  }
+
+  /// Whether trace `n` can be taken for the markers' hold or Max Decay: off, or in Max Decay as the set-up recommends
+  /// it, from the replies to `trace` and `calc n`. One on in another mode is the person's own.
+  public static func free(_ n: Int, trace: String, calc: String) -> Bool {
+    guard traceOn(n, in: trace) else { return true }
+    let lines = calc.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+    return lines.last.flatMap(AnalyzerTraces.Mode.init(answer:)) == .maxDecay
   }
 
   /// Whether the analyzer's `trace` reply lists trace `n` as on: a line "3: dBm 10.0 10.0" for each one that is.

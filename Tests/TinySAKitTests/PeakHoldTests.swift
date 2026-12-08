@@ -267,29 +267,57 @@ final class PeakHoldTests: XCTestCase {
     XCTAssertEqual(AnalyzerMarkers.off.filter { $0.range(of: #"^marker \d off$"#, options: .regularExpression) != nil }.count, 8)
   }
 
-  /// Holding their peaks: trace 3 turned on and held at its highest from now, the markers on it; started over by
-  /// setting its calc off and back; put back off with them. Trace 3 in use (listed by `trace`) is left alone.
-  func testTheAnalyzersMarkersHoldTheirPeaksOnTrace3() throws {
-    let on = AnalyzerMarkers.on(12, holding: true)
-    XCTAssertEqual(Array(on.prefix(3)), ["trace 3 view on", "calc 3 off", "calc 3 maxh"])
-    XCTAssertEqual(on.filter { $0.hasSuffix(" trace 3") }.count, 8, "eight markers at most, each on the held trace")
+  /// Holding their peaks: trace 2 turned on and held at its highest from now, the markers on it, so they and their
+  /// readouts are green; Max Decay moved to trace 3, hidden under a 1-minute Peak hold time; started over by setting
+  /// its calc off and back; put back with them, trace 2 in Max Decay and trace 3 off. A hold on trace 3 from before
+  /// 1.7.0 is still started over and put back off.
+  func testTheAnalyzersMarkersHoldTheirPeaksOnTrace2() throws {
+    XCTAssertEqual(AnalyzerMarkers.holdTrace, 2)
+    let on = AnalyzerMarkers.on(12, holdingOn: AnalyzerMarkers.holdTrace)
+    XCTAssertEqual(
+      Array(on.prefix(7)),
+      [
+        "trace 2 view on", "trace 2 freeze off", "calc 2 off", "calc 2 maxh", "calc 3 maxd", "trace 3 freeze off",
+        "trace 3 view on",
+      ])
+    XCTAssertTrue(AnalyzerMarkers.on(5, holdingOn: 2, hidingDecay: true).contains("trace 3 view off"))
+    XCTAssertFalse(AnalyzerMarkers.on(5, holdingOn: 2, hidingDecay: true).contains("trace 3 view on"))
+    XCTAssertFalse(on.contains { $0.hasPrefix("trace 4") || $0.hasPrefix("calc 4") }, "Trace 4 is the person's")
+    XCTAssertEqual(on.filter { $0.hasSuffix(" trace 2") }.count, 8, "eight markers at most, each on the held trace")
     XCTAssertFalse(on.contains { $0.hasSuffix(" trace 1") })
     XCTAssertEqual(AnalyzerMarkers.on(3).filter { $0.hasSuffix(" trace 1") }.count, 3, "the live trace, not held")
     XCTAssertFalse(AnalyzerMarkers.on(3).contains { $0.hasPrefix("calc") || $0.hasPrefix("trace") })
-    XCTAssertEqual(AnalyzerMarkers.startOver, ["calc 3 off", "calc 3 maxh"])
-    let another = AnalyzerMarkers.on(4, holding: true, startingOver: false)
+    XCTAssertEqual(AnalyzerMarkers.startOver(), ["calc 2 off", "calc 2 maxh"])
+    XCTAssertEqual(AnalyzerMarkers.startOver(AnalyzerMarkers.formerHoldTrace), ["calc 3 off", "calc 3 maxh"])
+    let another = AnalyzerMarkers.on(4, holdingOn: 2, startingOver: false)
     XCTAssertFalse(another.contains { $0.hasPrefix("calc") || $0.hasPrefix("trace") }, "another count keeps what's held")
-    XCTAssertEqual(another.filter { $0.hasSuffix(" trace 3") }.count, 4)
-    XCTAssertEqual(Array(AnalyzerMarkers.off(holding: true).suffix(2)), ["calc 3 off", "trace 3 view off"])
-    XCTAssertEqual(AnalyzerMarkers.off(holding: false), AnalyzerMarkers.off, "the person's own markers' traces kept")
+    XCTAssertEqual(another.filter { $0.hasSuffix(" trace 2") }.count, 4)
+    XCTAssertEqual(
+      AnalyzerMarkers.on(4, holdingOn: 3, startingOver: false).filter { $0.hasSuffix(" trace 3") }.count, 4)
+    XCTAssertEqual(
+      Array(AnalyzerMarkers.off(holding: 2).suffix(4)),
+      ["calc 2 maxd", "calc 3 off", "trace 3 freeze off", "trace 3 view off"])
+    XCTAssertFalse(AnalyzerMarkers.off(holding: 2).contains("trace 2 view off"), "Max Decay hidden or shown after")
+    XCTAssertEqual(Array(AnalyzerMarkers.off(holding: 3).suffix(2)), ["calc 3 off", "trace 3 view off"])
+    XCTAssertEqual(AnalyzerMarkers.off(holding: nil), AnalyzerMarkers.off, "the person's own markers' traces kept")
     // Put back off, each marker goes back to the live trace once it's off: one turned on later from the tinySA's
-    // MARKER menu keeps its trace, and on the hidden trace 3 it was drawn nowhere (a tinySA Ultra+ on v1.4-345).
-    let off = AnalyzerMarkers.off(holding: true)
-    for n in 1...AnalyzerMarkers.count {
-      let back = try XCTUnwrap(off.firstIndex(of: "marker \(n) trace 1"), "marker \(n)")
-      XCTAssertGreaterThan(back, try XCTUnwrap(off.firstIndex(of: "marker \(n) off")), "marker \(n), once it's off")
-      XCTAssertLessThan(back, try XCTUnwrap(off.firstIndex(of: "trace 3 view off")), "marker \(n)")
+    // MARKER menu keeps its trace, and on a hidden trace it was drawn nowhere (a tinySA Ultra+ on v1.4-345).
+    for held in [2, 3] {
+      let off = AnalyzerMarkers.off(holding: held)
+      let traceBack = try XCTUnwrap(off.firstIndex(of: "calc \(held) \(held == 2 ? "maxd" : "off")"))
+      for n in 1...AnalyzerMarkers.count {
+        let back = try XCTUnwrap(off.firstIndex(of: "marker \(n) trace 1"), "marker \(n)")
+        XCTAssertGreaterThan(back, try XCTUnwrap(off.firstIndex(of: "marker \(n) off")), "marker \(n), once it's off")
+        XCTAssertLessThan(back, traceBack, "marker \(n)")
+      }
     }
+    // Which traces can be taken: off, or in Max Decay as recommended; one on in another mode is the person's.
+    let two = "1: dBm 10.0 10.0\n2: dBm 10.0 10.0"
+    let usage = "usage: calc [{trace#}] off|minh|maxh|maxd|aver4|aver16|aver|quasi|log|lin\r\n"
+    XCTAssertTrue(AnalyzerMarkers.free(2, trace: two, calc: usage + "MAXD"))
+    XCTAssertFalse(AnalyzerMarkers.free(2, trace: two, calc: usage + "MAXH"))
+    XCTAssertFalse(AnalyzerMarkers.free(2, trace: two, calc: usage + "OFF"))
+    XCTAssertTrue(AnalyzerMarkers.free(3, trace: two, calc: usage + "AVER4"), "off: free whatever its calc")
     XCTAssertFalse(AnalyzerMarkers.off.contains { $0.contains(" trace ") })
     let reply = "1: dBm 10.000000000 10.000000000 \n2: dBm 10.000000000 10.000000000"
     XCTAssertTrue(AnalyzerMarkers.traceOn(2, in: reply))

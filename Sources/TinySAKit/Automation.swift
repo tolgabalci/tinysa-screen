@@ -109,8 +109,8 @@ public final class Automation: @unchecked Sendable {
     // commands sent.
     let inSession = mine.map { sessions.entry($0) != nil } ?? false
     let othersAtWork = sessions.all.contains { $0.id != mine }
-    // The Peaks menu's choice asked once the set-up is read: tinySA Markers chosen meanwhile keeps its Trace 3. Trace 2
-    // as the keeper's settings have it then (`SetupKeeper.hidesTraceTwo`).
+    // The Peaks menu's choice asked once the set-up is read: tinySA Markers chosen meanwhile keeps their held trace.
+    // Max Decay's trace hidden or shown as the keeper's settings have it then (`SetupKeeper.hidesDecay`).
     let outcome = setup.setUp(
       items, ownMarkers: self.ownMarkersChosen(), keeping: self.keptTrace(), mayRead: !inSession && !othersAtWork,
       for: "a program's \(request.command)")

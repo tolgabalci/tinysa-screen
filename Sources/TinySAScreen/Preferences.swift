@@ -21,6 +21,8 @@ enum Preferences {
     static let bandList = "bandList"
     static let analyzerMarkers = "analyzerMarkers"
     static let markersHoldTrace = "markersHoldTrace"
+    /// The trace the markers hold their peaks on, from 1.7.0 (2); none written before it, when it was trace 3.
+    static let markersHeldOn = "markersHeldOn"
     static let peaksBeforeMarkers = "peaksBeforeMarkers"
     static let checkSetupAtLaunch = "checkSetupAtLaunch"
     static let lastAnalyzerName = "lastAnalyzerName"
@@ -235,11 +237,25 @@ enum Preferences {
     set { defaults.set(newValue, forKey: Key.peaksBeforeMarkers) }
   }
 
-  /// The analyzer's markers hold their peaks on its trace 3, which the app turned on for them (it was off), to be put
-  /// back off with them: kept across launches, as the analyzer keeps it.
-  static var markersHoldTrace: Bool {
-    get { defaults.bool(forKey: Key.markersHoldTrace) }
-    set { defaults.set(newValue, forKey: Key.markersHoldTrace) }
+  /// The analyzer's markers hold their peaks on a trace the app took for them, to be put back as it was with them: kept
+  /// across launches, as the analyzer keeps it.
+  static var markersHoldTrace: Bool { markersHeldOn != nil }
+
+  /// The trace the analyzer's markers hold their peaks on (`AnalyzerMarkers.holdTrace`, Trace 2), or nil while they
+  /// don't hold them on one the app took. Before 1.7.0 it was Trace 3 (`AnalyzerMarkers.formerHoldTrace`), and none was
+  /// written: a hold from then reads as Trace 3, until the app moves it (`AppDelegate.moveMarkersHold`).
+  static func markersHeldOn(in defaults: UserDefaults = Preferences.defaults) -> Int? {
+    guard defaults.bool(forKey: Key.markersHoldTrace) else { return nil }
+    let held = defaults.integer(forKey: Key.markersHeldOn)
+    return held == AnalyzerMarkers.holdTrace ? held : AnalyzerMarkers.formerHoldTrace
+  }
+
+  static var markersHeldOn: Int? {
+    get { markersHeldOn() }
+    set {
+      defaults.set(newValue != nil, forKey: Key.markersHoldTrace)
+      if let newValue { defaults.set(newValue, forKey: Key.markersHeldOn) }
+    }
   }
 
   /// What Reset sets (Settings › Recommended Setup), and what programs' work and the check at launch set up: Trace 1
@@ -266,23 +282,26 @@ enum Preferences {
   static func configure(_ automation: Automation) {
     automation.peakSettings = { Preferences.programPeaks }
     automation.setupItems = { Preferences.setupItems }
-    automation.setup.hidesTraceTwo = { Preferences.hidesTraceTwo }
+    automation.setup.hidesDecay = { Preferences.hidesDecay }
+    automation.setup.keptTrace = { Preferences.keptTrace }
     automation.ownMarkersChosen = { Preferences.analyzerMarkers }
-    automation.keptTrace = {
-      Preferences.analyzerMarkers && Preferences.markersHoldTrace ? AnalyzerMarkers.holdTrace : nil
-    }
+    automation.keptTrace = { Preferences.keptTrace }
   }
 
-  /// Whether the recommended set-up hides the tinySA's Trace 2 now (`AnalyzerTraces.hidesTraceTwo`): peaks kept, by
-  /// Peak hold or the tinySA's own markers, for under a minute (Peak hold time). Programs' set-ups and the command
-  /// line's go by it; the window counts its peaks off for Trace 1 as kept too.
-  static var hidesTraceTwo: Bool { hidesTraceTwo() }
+  /// The trace the tinySA's own markers hold their peaks on while they're chosen, left as it is by set-ups (Max Decay
+  /// moving to Trace 3 while it's Trace 2), or nil.
+  static var keptTrace: Int? { analyzerMarkers ? markersHeldOn : nil }
+
+  /// Whether the recommended set-up hides the tinySA's Max Decay now (`AnalyzerTraces.hidesDecay`): peaks kept, by Peak
+  /// hold or the tinySA's own markers, for under a minute (Peak hold time). Programs' set-ups and the command line's go
+  /// by it; the window counts its peaks off for Trace 1 as kept too.
+  static var hidesDecay: Bool { hidesDecay() }
 
   /// The same from `defaults`, the peaks counted as kept also when `alsoKept` (the window's, off while Trace 1 isn't
   /// live).
-  static func hidesTraceTwo(in defaults: UserDefaults = Preferences.defaults, alsoKept: Bool = false) -> Bool {
+  static func hidesDecay(in defaults: UserDefaults = Preferences.defaults, alsoKept: Bool = false) -> Bool {
     let kept = alsoKept || defaults.bool(forKey: Key.peakHold) || defaults.bool(forKey: Key.analyzerMarkers)
-    return AnalyzerTraces.hidesTraceTwo(peaksKept: kept, holdSeconds: max(defaults.integer(forKey: Key.peakWindow), 0))
+    return AnalyzerTraces.hidesDecay(peaksKept: kept, holdSeconds: max(defaults.integer(forKey: Key.peakWindow), 0))
   }
 
   /// Seconds the peak hold keeps a level, or nil for until it is cleared.

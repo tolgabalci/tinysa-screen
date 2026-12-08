@@ -65,11 +65,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var peaksOffForTraceOne: PeakDisplay?
   /// Whether Trace 1 was known not to be live as the set-up last changed.
   private var traceOneWasNotLive = false
-  /// Whether Trace 2 should be hidden (peaks kept for under a minute) as the window last acted on it, or saw it at
-  /// launch: `followTraceTwoRule` hides or shows it when the person's choices change it.
-  private var traceTwoRule: Bool?
+  /// Whether Max Decay should be hidden (peaks kept for under a minute) as the window last acted on it, or saw it at
+  /// launch, and whether the tinySA's markers were chosen then: `followDecayRule` hides or shows it when the person's
+  /// choices change it, and the markers' own commands put it right as they come or go.
+  private var decayRule: Bool?
+  private var decayRuleMarkers = false
   /// A look at the rule asked for: once the settings written together (Peaks' choice and Peak hold) have all changed.
-  private var traceTwoRuleDue = false
+  private var decayRuleDue = false
   /// Other programs' requests (the command line, scripts, AI agents), through the control socket.
   private var automation: Automation!
   private var control: ControlServer?
@@ -180,8 +182,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let viewMenu = NSApp.mainMenu?.items.first { $0.submenu?.title == "View" }?.submenu
     let tracesMenu = viewMenu?.items.first { $0.title == "Traces" }?.submenu
     setupKeeper = SetupKeeper(session: session)
-    // Programs' set-ups hide Trace 2 or show it by the settings (the window gives its own set-ups its own view).
-    setupKeeper.hidesTraceTwo = { Preferences.hidesTraceTwo }
+    // Programs' set-ups hide Max Decay or show it by the settings (the window gives its own set-ups its own view), on
+    // Trace 3 while the tinySA's markers hold their peaks on Trace 2.
+    setupKeeper.hidesDecay = { Preferences.hidesDecay }
+    setupKeeper.keptTrace = { Preferences.keptTrace }
     // A band chosen while the tinySA is in MULTI BAND (MEASURE › HARMONIC leaves it on) would have no effect: MULTI
     // BAND is turned off first, as Reset does, when the latest picture's panel says it's on. Left on where its button's
     // place isn't known (another firmware), that's said in place of the band.
@@ -201,10 +205,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     setupKeeper.onPutOff = { [weak self] in DispatchQueue.main.async { self?.setupReads.readWasPutOff() } }
     traces = TraceController(session: session, keeper: setupKeeper, view: view, menuBarMenu: tracesMenu)
     traces.locked = { [weak self] in self?.programLock }
-    // Trace 3 while the analyzer's own markers hold their peaks on it, which the app turned on for them.
-    traces.keptTrace = {
-      Preferences.analyzerMarkers && Preferences.markersHoldTrace ? AnalyzerMarkers.holdTrace : nil
-    }
+    // Trace 2 while the analyzer's own markers hold their peaks on it, which the app took for them (Trace 3 from before
+    // 1.7.0, until it's moved).
+    traces.keptTrace = { Preferences.keptTrace }
     traces.onReset = { [weak self] in self?.resetSetup(nil) }
     // Programs' sessions at work: the window's reads wait for them to end (a read cuts the sweeps they read).
     traces.deferRead = { [weak self] in
@@ -247,7 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     setUpToolbarButton(clearPeaksButton, "Clear Peaks", symbol: "eraser", action: #selector(clearPeakHold(_:)))
     clearPeaksButton.toolTip = Shortcut.tip(
       .clearPeaks,
-      "Clears the held peaks and starts again from the next sweep. With tinySA Markers, restarts Trace 3's Max Hold.")
+      "Clears the held peaks and starts again from the next sweep. With tinySA Markers, restarts Trace 2's Max Hold.")
     peakHold.onChange = { [weak self] state, frame in
       // When the hold had it: GIFs draw it from then. A frame's own time when a frame changed it (a feeder's picture
       // is dated when the analyzer drew it, before the app has it), so the GIF has it from that frame, not the next.
@@ -1228,15 +1231,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     view.inkSeconds = TimeInterval(Preferences.inkSeconds)
     updatePeakHold()
     followMarkersSettings()
-    // Peaks' choice or Peak hold time changed: Trace 2 hidden or shown, once the settings written together have all
+    // Peaks' choice or Peak hold time changed: Max Decay hidden or shown, once the settings written together have all
     // changed (tinySA Markers turns Peak hold off, then the markers on). At launch, only noted.
-    if traceTwoRule == nil {
-      traceTwoRule = traceTwoHidden
-    } else if !traceTwoRuleDue {
-      traceTwoRuleDue = true
+    if decayRule == nil {
+      decayRule = decayHidden
+      decayRuleMarkers = Preferences.analyzerMarkers
+    } else if !decayRuleDue {
+      decayRuleDue = true
       DispatchQueue.main.async { [weak self] in
-        self?.traceTwoRuleDue = false
-        self?.followTraceTwoRule()
+        self?.decayRuleDue = false
+        self?.followDecayRule()
       }
     }
     // For a feeder that follows it: the analyzer's markers only when they're chosen, so they never show with the
@@ -1864,8 +1868,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private static let ownMarkers = -2
   private static let ownMarkersTip =
     "Marks the highest peaks with the tinySA's markers instead of Peak hold, as many as set in Settings, up to 8. "
-    + "Trace 3 holds their peaks in Max Hold, restarting after each Peak hold time and with Clear Peaks. On the "
-    + "tinySA: MARKER for markers, TRACE › CALC › MAX HOLD for a held trace."
+    + "Trace 2 holds their peaks in Max Hold, so the markers and their readouts are green, restarting after each Peak "
+    + "hold time and with Clear Peaks. Max Decay moves to Trace 3 meanwhile, hidden under a 1-minute Peak hold time, "
+    + "and programs reading Trace 2 (data 1) get the Max Hold. On the tinySA: MARKER for markers, TRACE › CALC › MAX "
+    + "HOLD for a held trace."
   private var ownMarkersTip: String { Self.ownMarkersTip }
 
   /// The Peaks button's menu below it (pressed with VoiceOver, say).
@@ -1941,35 +1947,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     guard status.feeder == nil else {
       return turnOnOwnMarkers(holding: false, request: request, peaksBefore: peaksBefore, quietly: true)
     }
-    // Trace 3 holds the markers' peaks unless it's on at the analyzer already (someone's own), or held for them before.
-    sendForMarkers(["trace"]) { [weak self] listed in
+    // Trace 2 holds the markers' peaks and Trace 3 takes Max Decay, unless either is the person's own (on at the
+    // analyzer in a mode other than Max Decay), or they were held for them before.
+    let read = ["trace", "calc \(AnalyzerMarkers.holdTrace)", "calc \(AnalyzerMarkers.decayTrace)"]
+    sendForMarkers(read) { [weak self] listed in
       guard let self, self.markersRequest == request, Preferences.analyzerMarkers else { return }
-      let reply = (try? listed.get())?.joined(separator: "\n") ?? ""
-      let holding = Preferences.markersHoldTrace || !AnalyzerMarkers.traceOn(AnalyzerMarkers.holdTrace, in: reply)
-      self.turnOnOwnMarkers(holding: holding, request: request, peaksBefore: peaksBefore)
+      // Not read (no answer): taken for free, as before.
+      let replies = (try? listed.get()) ?? []
+      let inUse =
+        replies.count == read.count
+        ? [AnalyzerMarkers.holdTrace, AnalyzerMarkers.decayTrace].filter { n in
+          !AnalyzerMarkers.free(n, trace: replies[0], calc: replies[read.firstIndex(of: "calc \(n)")!])
+        } : []
+      let holding = Preferences.markersHeldOn != nil || inUse.isEmpty
+      self.turnOnOwnMarkers(holding: holding, inUse: inUse, request: request, peaksBefore: peaksBefore)
     }
   }
 
-  /// The analyzer's markers on, on as many of its highest peaks as Settings labels (eight at most): held on trace 3,
-  /// started over every Peak hold time, or (`holding` false: the trace in use, or a feeder's analyzer) following the
-  /// live trace. Trace 3 is marked the app's before the commands go: another choice coming before they're done still
-  /// turns it off with the markers.
-  private func turnOnOwnMarkers(holding: Bool, request: Int, peaksBefore: Bool, quietly: Bool = false) {
+  /// The analyzer's markers on, on as many of its highest peaks as Settings labels (eight at most): held on trace 2,
+  /// started over every Peak hold time, Max Decay moved to trace 3 (hidden while peaks are kept for under a minute),
+  /// or (`holding` false: a trace in use, `inUse`, or a feeder's analyzer) following the live trace. Trace 2 is marked
+  /// the app's before the commands go: another choice coming before they're done still puts both traces back with the
+  /// markers. Max Decay put right after (`applyDecayRule`).
+  private func turnOnOwnMarkers(
+    holding: Bool, inUse: [Int] = [], request: Int, peaksBefore: Bool, quietly: Bool = false
+  ) {
     let count = max(Preferences.peakCount, 1)
-    markersSent = (count, holding)
-    if holding { Preferences.markersHoldTrace = true }
-    let commands = AnalyzerMarkers.on(count, holding: holding)
+    let held = holding ? AnalyzerMarkers.holdTrace : nil
+    markersSent = (count, held)
+    if holding { Preferences.markersHeldOn = held }
+    // The markers are peaks kept: Max Decay hidden under a 1-minute Peak hold time.
+    let hidden = AnalyzerTraces.hidesDecay(peaksKept: true, holdSeconds: Preferences.peakWindowSeconds)
+    let commands = AnalyzerMarkers.on(count, holdingOn: held, hidingDecay: hidden)
     sendForMarkers(commands) { [weak self] result in
       guard let self else { return }
       guard case let .failure(error) = result else {
-        self.setupKeeper.followed(commands, ours: true)  // trace 3 on, held
+        self.setupKeeper.followed(commands, ours: true)  // trace 2 held, Max Decay on trace 3
         guard self.markersRequest == request, Preferences.analyzerMarkers else { return }
-        Preferences.markersHoldTrace = holding
+        Preferences.markersHeldOn = held
         self.scheduleMarkersStartOver()
         self.updatePeakHold()  // Clear Peaks for the held trace
+        self.applyDecayRule(announce: false)
         if !holding, !quietly {
+          let traces =
+            inUse.count > 1
+            ? "Traces \(inUse.map(String.init).joined(separator: " and ")) are" : "Trace \(inUse.first ?? 2) is"
           self.view.flash(
-            "Trace 3 is already in use on the tinySA, so the markers follow the live trace and don't hold peaks.")
+            "\(traces) already in use on the tinySA, so the markers follow the live trace and don't hold peaks.")
         } else if count > AnalyzerMarkers.count {
           self.view.flash("The tinySA has \(AnalyzerMarkers.count) markers, so only its 8 highest peaks are marked.")
         }
@@ -1982,11 +2006,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       Preferences.analyzerMarkers = false
       Preferences.peakHold = peaksBefore
       FeedMarkers.want(false)
+      self.setupKeeper.mayHaveChanged()  // some of the commands may have gone: read before Max Decay is put right
+      self.applyDecayRule(announce: false)
     }
   }
 
-  /// The count and hold the analyzer's markers were last turned on with: sent again when Settings changes the count.
-  private var markersSent: (count: Int, holding: Bool)?
+  /// The count and held trace the analyzer's markers were last turned on with: sent again when Settings changes the
+  /// count.
+  private var markersSent: (count: Int, held: Int?)?
   /// The Peak hold time the held trace is started over at.
   private var markersPeriod: Int?
 
@@ -2004,15 +2031,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let count = max(Preferences.peakCount, 1)
     if let sent = markersSent {
       if sent.count != count, programLock == nil, status.settable {
-        markersSent = (count, sent.holding)
+        markersSent = (count, sent.held)
         // Another count: the markers again, the held trace kept with what it holds.
-        sendForMarkers(AnalyzerMarkers.on(count, holding: sent.holding, startingOver: false))
+        sendForMarkers(AnalyzerMarkers.on(count, holdingOn: sent.held, startingOver: false))
         if count > AnalyzerMarkers.count {
           view.flash("The tinySA has \(AnalyzerMarkers.count) markers, so only its 8 highest peaks are marked.")
         }
       }
     } else {
-      markersSent = (count, Preferences.markersHoldTrace)  // on from before this launch, as Settings had them
+      markersSent = (count, Preferences.markersHeldOn)  // on from before this launch, as Settings had them
     }
     if markersPeriod != Preferences.peakWindowSeconds {
       markersPeriod = Preferences.peakWindowSeconds
@@ -2047,7 +2074,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     guard Preferences.analyzerMarkers, Preferences.markersHoldTrace, programLock == nil, status.settable,
       status.feederMarkers == nil, status.feeder == nil
     else { return }
-    sendForMarkers(AnalyzerMarkers.startOver)
+    guard let held = Preferences.markersHeldOn else { return }
+    sendForMarkers(AnalyzerMarkers.startOver(held))
   }
 
   /// The analyzer's markers off: the app's peaks, or none, in their place. A moment's grace, as its next pictures may
@@ -2090,17 +2118,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func sendMarkersOff() {
     let request = markersRequest
     markersOffUntil = markersGoneBy.addingTimeInterval(MarkersWait.longest)
-    let holding = Preferences.markersHoldTrace
+    let held = Preferences.markersHeldOn
     markersStartOver?.invalidate()
     markersStartOver = nil
     markersSent = nil
-    let commands = AnalyzerMarkers.off(holding: holding)
+    let commands = AnalyzerMarkers.off(holding: held)
     session.send(commands) { [weak self] result in
       DispatchQueue.main.async {
         guard let self else { return }
         if case .success = result {
-          if holding, !Preferences.analyzerMarkers { Preferences.markersHoldTrace = false }
-          self.setupKeeper.followed(commands, ours: true)  // trace 3 off again
+          if held != nil, !Preferences.analyzerMarkers { Preferences.markersHeldOn = nil }
+          self.setupKeeper.followed(commands, ours: true)  // Trace 2 back in Max Decay, Trace 3 off again
+          // Max Decay back on Trace 2, hidden or shown as the Peaks chosen in their place have it.
+          if !Preferences.analyzerMarkers { self.applyDecayRule(announce: false) }
         }
         if case let .failure(error) = result {
           if case .unavailable = error, self.markersRequest == request, !Preferences.analyzerMarkers,
@@ -2295,11 +2325,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       now: now)
     guard verdict == .ask, let ask = markersGone.asking else { return }
     // Which markers are on, from the analyzer itself (`marker` cuts no sweep): a marker the picture can't tell (at the
-    // graph's edge, say) keeps the menu as it is. With the app's markers holding their peaks on its Trace 3, whether
+    // graph's edge, say) keeps the menu as it is. With the app's markers holding their peaks on its Trace 2, whether
     // that trace is on too (`trace`).
     let request = markersRequest
-    let holding = Preferences.markersHoldTrace
-    let commands = holding ? ["marker", "trace"] : ["marker"]
+    let held = Preferences.markersHeldOn
+    let commands = held != nil ? ["marker", "trace"] : ["marker"]
     session.send(commands) { [weak self] result in
       DispatchQueue.main.async {
         guard let self, self.markersGone.wants(ask) else { return }
@@ -2309,7 +2339,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let replies = (try? result.get()) ?? []
         let answer =
           replies.count == commands.count
-          ? MarkersGone.answer(marker: replies[0], trace: holding ? replies[1] : nil) : .unknown
+          ? MarkersGone.answer(marker: replies[0], trace: held != nil ? replies[1] : nil, held: held ?? 0) : .unknown
         Self.log.notice(
           "the tinySA's markers chosen, none on the graph for two pictures: the tinySA says \(String(describing: answer), privacy: .public)\(answer == .noneOn || answer == .hidden ? ", Peaks goes back" : "", privacy: .public)"
         )
@@ -2322,22 +2352,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
   }
 
-  /// The analyzer's markers chosen in the Peaks menu are gone from it (deleted at the tinySA, or on its Trace 3 turned
+  /// The analyzer's markers chosen in the Peaks menu are gone from it (deleted at the tinySA, or on its Trace 2 turned
   /// off: `hidden`): Peaks goes back to what it was before them (`peaksBeforeMarkers`), as choosing that does, and the
-  /// window says so. Their held trace is put back off, and every marker left off and not tracking. The window's peaks
+  /// window says so. Their held trace is put back as it was (Trace 2 in Max Decay, Trace 3 off), and every marker left
+  /// off and not tracking. The window's peaks
   /// wait for Trace 1 when it isn't live, as they do when chosen.
   private func switchBackFromOwnMarkers(hidden: Bool) {
     let peaksBack = Preferences.peaksBeforeMarkers
+    let held = Preferences.markersHeldOn ?? AnalyzerMarkers.holdTrace
     peaksOffForTraceOne = nil
     hideOwnMarkers()
     guard peaksBack else {
       Preferences.peakHold = false
-      return view.flash(MarkersGone.note(hidden: hidden, peaksBack: false), for: 6)
+      return view.flash(MarkersGone.note(hidden: hidden, peaksBack: false, held: held), for: 6)
     }
     let display = Preferences.peakDisplay
     if let problem = traces.traceOneProblem {
       peaksOffForTraceOne = display  // back once Trace 1 is live (`followTraceOne`)
-      let what = hidden ? "The tinySA's markers don't show with Trace 3 off" : "The tinySA's markers are off"
+      let what = hidden ? "The tinySA's markers don't show with Trace \(held) off" : "The tinySA's markers are off"
       advise(.traceOne, "\(what), and Trace 1 is \(problem), so Peak hold is off.", fix: "Make Trace 1 Live") {
         [weak self] in
         self?.makeTraceOneLive { self?.showPeaks(display) }
@@ -2345,7 +2377,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return
     }
     showPeaks(display)
-    view.flash(MarkersGone.note(hidden: hidden, peaksBack: true), for: 6)
+    view.flash(MarkersGone.note(hidden: hidden, peaksBack: true, held: held), for: 6)
   }
 
   /// Commands for the analyzer's markers while they're chosen (turned on, placed again, their held trace started over):
@@ -2390,7 +2422,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   @objc func clearPeakHold(_ sender: Any?) {
-    // With the analyzer's markers holding their peaks on its trace 3, that trace starts over.
+    // With the analyzer's markers holding their peaks on its trace 2, that trace starts over.
     if Preferences.analyzerMarkers, Preferences.markersHoldTrace {
       startMarkersHoldOver()
       scheduleMarkersStartOver()  // the next start over a whole period from now
@@ -2590,7 +2622,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// A set-up over: the analyzer found meanwhile is set up now (unless a program holds it: then once it's done).
   private func settingUpEnded() {
     settingUp = false
-    followTraceTwoRule()  // Peaks or Peak hold time changed while it set up
+    followDecayRule()  // Peaks or Peak hold time changed while it set up
     guard analyzerFoundWaiting, programLock == nil else { return }
     analyzerFoundWaiting = false
     DispatchQueue.main.async { [weak self] in self?.analyzerFound() }
@@ -2622,39 +2654,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     ) { [weak self] in self?.setUp(Preferences.setupItems.union([.analyzer]), by: .reset) }
   }
 
-  /// Whether the recommended set-up hides Trace 2 now, as the window has it: peaks kept for under a minute
-  /// (`AnalyzerTraces.hidesTraceTwo`), the peaks off only while Trace 1 isn't live counted as kept (they come back).
-  private var traceTwoHidden: Bool { Preferences.hidesTraceTwo(alsoKept: peaksOffForTraceOne != nil) }
+  /// Whether the recommended set-up hides Max Decay now, as the window has it: peaks kept for under a minute
+  /// (`AnalyzerTraces.hidesDecay`), the peaks off only while Trace 1 isn't live counted as kept (they come back).
+  private var decayHidden: Bool { Preferences.hidesDecay(alsoKept: peaksOffForTraceOne != nil) }
 
-  /// Peaks' choice, Peak hold or Peak hold time changed whether Trace 2 should be hidden: the tinySA's Trace 2 hidden
-  /// or shown (`SetupKeeper.traceTwo`), and said over the picture. Only while the window is in charge of the analyzer (a
-  /// tinySA Ultra over USB, no program holding it, no set-up under way: looked at again once it's over), with Trace 2
-  /// in Settings › Recommended Setup, and only a Trace 2 in Max Decay. A program's own Trace 2 is never put back
-  /// after it: this follows the person's choices alone.
-  private func followTraceTwoRule() {
-    let hidden = traceTwoHidden
-    guard hidden != traceTwoRule, !settingUp else { return }
-    traceTwoRule = hidden
-    guard Preferences.setupItems.contains(.trace2), traces.unavailableReason == nil else { return }
+  /// Peaks' choice, Peak hold or Peak hold time changed whether Max Decay should be hidden: its trace hidden or shown
+  /// (`applyDecayRule`), and said over the picture. Not while a set-up is under way (looked at again once it's over),
+  /// nor as the tinySA's markers are chosen or go: their own commands move Max Decay between Traces 2 and 3, and put
+  /// it right once they're done. A program's own traces are never put back after it: this follows the person's choices
+  /// alone.
+  private func followDecayRule() {
+    let hidden = decayHidden
+    guard !settingUp else { return }
+    if Preferences.analyzerMarkers != decayRuleMarkers {
+      decayRule = hidden
+      decayRuleMarkers = Preferences.analyzerMarkers
+      return
+    }
+    guard hidden != decayRule else { return }
+    applyDecayRule(announce: true)
+  }
+
+  /// Max Decay's trace (Trace 2, or Trace 3 while the tinySA's markers hold their peaks on Trace 2) hidden or shown as
+  /// the rule has it now (`SetupKeeper.decay`), and the rule noted as acted on. Only while the window is in charge of
+  /// the analyzer (a tinySA Ultra over USB, no program holding it), with that trace in Settings › Recommended Setup,
+  /// and only a trace in Max Decay. `announce`: said over the picture (the person's own change), else only in the log
+  /// (the markers' own commands, which say what went wrong with them).
+  private func applyDecayRule(announce: Bool) {
+    let hidden = decayHidden
+    decayRule = hidden
+    decayRuleMarkers = Preferences.analyzerMarkers
+    let kept = traces.keptTrace()
+    let n = AnalyzerTraces.decayTrace(keeping: kept)
+    guard Preferences.setupItems.contains(AnalyzerSetup.Item.traces[n - 1]), traces.unavailableReason == nil else {
+      return
+    }
     let keeper = setupKeeper!
     let why = hidden ? "peaks kept for under a minute" : "peaks not kept for under a minute"
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-      let done = keeper.traceTwo(hidden: hidden, for: why)
+      let done = keeper.decay(hidden: hidden, keeping: kept, for: why)
       DispatchQueue.main.async {
-        guard let self else { return }
+        guard let self, announce else { return }
         switch done {
         case .switched:
           self.view.flash(
             hidden
-              ? "Trace 2 is hidden while peaks are held for under a minute. To show it, set Peak hold time to 1 "
+              ? "Trace \(n) is hidden while peaks are held for under a minute. To show it, set Peak hold time to 1 "
                 + "minute or more."
-              : "Trace 2 is shown again.", for: hidden ? 6 : 2.5)
+              : "Trace \(n) is shown again.", for: hidden ? 6 : 2.5)
         case .failed(let reason):
           let next =
             reason == SetupKeeper.screenWaits
             ? "A keypad or another screen covers the tinySA's graph. Close it, then click Reset."
             : reason + " Click Reset to try again."
-          self.view.flash("Couldn't \(hidden ? "hide" : "show") Trace 2. \(next)", for: 6)
+          self.view.flash("Couldn't \(hidden ? "hide" : "show") Trace \(n). \(next)", for: 6)
         case .already, .leftAlone:
           break
         }
@@ -2800,13 +2853,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let keeper = setupKeeper!
     let own = Preferences.analyzerMarkers
     let kept = traces.keptTrace()
-    // Trace 2 as the window has it now: what the rule's switch goes on from (`followTraceTwoRule`).
-    let hidden = traceTwoHidden
-    if items.contains(.trace2) { traceTwoRule = hidden }
+    // Max Decay as the window has it now: what the rule's switch goes on from (`followDecayRule`).
+    let hidden = decayHidden
+    if items.contains(AnalyzerSetup.Item.traces[AnalyzerTraces.decayTrace(keeping: kept) - 1]) {
+      decayRule = hidden
+      decayRuleMarkers = Preferences.analyzerMarkers
+    }
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       // Asked by the person: while the tinySA waits on its screen, it waits for that screen to close, as it did.
       let outcome = keeper.setUp(
-        items, ownMarkers: own, keeping: kept, hidingTraceTwo: hidden, fresh: true, unfreeze: true,
+        items, ownMarkers: own, keeping: kept, hidingDecay: hidden, fresh: true, unfreeze: true,
         putOffWhileScreenWaits: false, for: by.why)
       DispatchQueue.main.async {
         guard let self else { return }
@@ -2843,7 +2899,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       // own defaults, the waterfall off and Traces 2 to 4 among them).
       let others = AnalyzerSetup.differences(
         setupKeeper.state, items: Preferences.setupItems.subtracting(items), keeping: traces.keptTrace(),
-        ownMarkers: Preferences.analyzerMarkers, hidingTraceTwo: traceTwoHidden
+        ownMarkers: Preferences.analyzerMarkers, hidingDecay: decayHidden
       ).filter { $0.item != .trace1 }.map(\.now)  // Trace 1's said with what was set up
       let rest =
         (peaksBack ? " Peak hold is back on." : by == .reset && Preferences.peakHold ? " Peak hold cleared." : "")
@@ -2861,8 +2917,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The analyzer's own markers, as the Peaks menu has them, placed again (MEASURE off reset them).
   private func placeOwnMarkersAgain() {
     guard Preferences.analyzerMarkers, let sent = markersSent, programLock == nil, status.settable else { return }
-    let commands = AnalyzerMarkers.on(sent.count, holding: sent.holding, startingOver: false)
+    let commands = AnalyzerMarkers.on(sent.count, holdingOn: sent.held, startingOver: false)
     sendForMarkers(commands) { [weak self] _ in self?.setupKeeper.followed(commands, ours: true) }
+  }
+
+  /// The tinySA's markers chosen and holding their peaks on Trace 3 (`AnalyzerMarkers.formerHoldTrace`), as before
+  /// 1.7.0: moved to Trace 2, Max Decay to Trace 3 in place of their Max Hold (hidden under a 1-minute Peak hold time),
+  /// as choosing them now does, and said in the window. Only where the window is in charge of the analyzer (over USB,
+  /// no program holding it, no feeder): at a later find otherwise. `then` once it's done, or at once with nothing to
+  /// move.
+  private func moveMarkersHold(then: @escaping () -> Void) {
+    guard Preferences.analyzerMarkers, Preferences.markersHeldOn == AnalyzerMarkers.formerHoldTrace,
+      traces.unavailableReason == nil, status.feederMarkers == nil
+    else { return then() }
+    let count = max(Preferences.peakCount, 1)
+    let request = markersRequest
+    markersSent = (count, AnalyzerMarkers.holdTrace)
+    Preferences.markersHeldOn = AnalyzerMarkers.holdTrace  // the new hold put back with them from now
+    let hidden = AnalyzerTraces.hidesDecay(peaksKept: true, holdSeconds: Preferences.peakWindowSeconds)
+    let commands = AnalyzerMarkers.on(count, holdingOn: AnalyzerMarkers.holdTrace, hidingDecay: hidden)
+    Self.log.notice("the tinySA's markers held on Trace 3 from before 1.7.0: moved to Trace 2, Max Decay to Trace 3")
+    sendForMarkers(commands) { [weak self] result in
+      guard let self else { return then() }
+      if case .failure(let error) = result {
+        self.setupKeeper.mayHaveChanged()
+        self.view.flash(
+          "Couldn't move the tinySA's markers to Trace 2. \(error) Click Reset, then choose tinySA Markers.")
+      } else {
+        self.setupKeeper.followed(commands, ours: true)
+        if self.markersRequest == request, Preferences.analyzerMarkers {
+          self.scheduleMarkersStartOver()
+          self.applyDecayRule(announce: false)
+          self.view.flash("The tinySA's markers hold their peaks on Trace 2 now, in green. Max Decay moved to Trace 3.")
+        }
+      }
+      then()
+    }
   }
 
   /// The analyzer found (the app opened with it there, or it was plugged in): Trace 1 made live (and unfrozen)
@@ -2897,7 +2987,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
           self.view.flash("Made Trace 1 live for Peak hold.")
         }
         self.followTraceOne()
-        self.offerSetUp()
+        // A hold on Trace 3 from before 1.7.0 moved first: the check at launch goes by the new one.
+        self.moveMarkersHold { [weak self] in self?.offerSetUp() }
       }
     }
   }
@@ -2919,11 +3010,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return
     }
     setupCheckedThisRun = true
-    // Trace 2 hidden while peaks are kept for under a minute is as recommended: not offered to be shown, nor hidden
+    // Max Decay hidden while peaks are kept for under a minute is as recommended: not offered to be shown, nor hidden
     // with a longer hold.
     let differences = AnalyzerSetup.differences(
       setupKeeper.state, items: Preferences.setupItems, keeping: traces.keptTrace(),
-      ownMarkers: Preferences.analyzerMarkers, hidingTraceTwo: traceTwoHidden)
+      ownMarkers: Preferences.analyzerMarkers, hidingDecay: decayHidden)
     guard !differences.isEmpty else {
       launchCheckOpen = false
       return

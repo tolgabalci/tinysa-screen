@@ -636,11 +636,17 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   changing, and the size estimate and the GIF saved do the same.
 - **The analyzer's own markers** (`AnalyzerMarkers`, the Peaks menu's last choice): markers 1 to the number of peaks
   labeled turned on (8 at most), each tracking a peak, the rest off; the app's hold off. They hold their peaks on
-  trace 3 (`trace 3 view on`, `calc 3 off`, `calc 3 maxh`), which the app starts over every Peak hold time and on
-  Clear Peaks, or follow trace 1, the live one, when trace 3 is on at the analyzer already or a feeder has the
-  analyzer. Any other choice sends `marker n tracking off` and `marker n off` for all eight (and `calc 3 off` and
-  `trace 3 view off` where they held on trace 3): a marker turned off keeps its tracking otherwise, and one turned on
-  again later (at the analyzer, or by another program) would jump to a peak. The choice goes to a feeder in `markers` in
+  trace 2 (`trace 2 view on`, `calc 2 off`, `calc 2 maxh`), which the app starts over every Peak hold time and on
+  Clear Peaks, and Max Decay moves to trace 3 (`calc 3 maxd`, `trace 3 view on`, or `off` while peaks are kept for
+  under a minute). A marker and its readout take their trace's colour (firmware v1.4-345's `marker_color()`), and the
+  tinySA ORs the colours of traces on the same pixel (`cell_drawline`): trace 3's magenta over the green draws white,
+  apart from the live yellow, where trace 4's red would draw yellow. `calc` sets `dirty`, so each start over starts Max
+  Decay over too. They follow trace 1, the live one, when trace 2 or 3 is on at the analyzer in another mode than Max
+  Decay, or a feeder has the analyzer. Any other choice sends `marker n tracking off` and `marker n off` for all eight,
+  `marker n trace 1`, and where they held on trace 2, `calc 2 maxd`, `calc 3 off` and `trace 3 view off`, Trace 2 then
+  shown or hidden as the set-up has it: a marker turned off keeps its tracking otherwise, and one turned on again later
+  (at the analyzer, or by another program) would jump to a peak. Before 1.7.0 they held on trace 3 (`calc 3 maxh`),
+  Max Decay staying on trace 2: a hold from then moves to trace 2 when the app finds the tinySA. The choice goes to a feeder in `markers` in
   the feed folder (`FeedMarkers`: `on` for these, `off` for anything else); one that follows it says what it did in its
   state.json (`"markers"`), and then shows its own markers for `on` and keeps every marker off for `off`, the app
   sending nothing (unless markers still show 3 s after another choice while it says `off`, one turned on by a click on

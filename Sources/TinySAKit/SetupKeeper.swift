@@ -34,10 +34,13 @@ public final class SetupKeeper: @unchecked Sendable {
   /// Told when a read or a set-up was put off, the analyzer waiting on its screen (`waitingScreen`), on the thread it
   /// was asked on: it's worth reading once the graph is back.
   public var onPutOff: (() -> Void)?
-  /// Whether the recommended set-up hides Trace 2 now (`AnalyzerTraces.hidesTraceTwo`: peaks kept for under a minute),
-  /// as the app's settings have it: for a program's set-up, and what each read logs as differing. Asked on the thread
-  /// that sets up or reads. The window gives its own to its set-ups.
-  public var hidesTraceTwo: () -> Bool = { false }
+  /// Whether the recommended set-up hides Max Decay's trace now (`AnalyzerTraces.hidesDecay`: peaks kept for under a
+  /// minute), as the app's settings have it: for a program's set-up, and what each read logs as differing. Asked on the
+  /// thread that sets up or reads. The window gives its own to its set-ups.
+  public var hidesDecay: () -> Bool = { false }
+  /// The trace the analyzer's own markers hold their peaks on now (`AnalyzerMarkers.holdTrace`), or nil: what each read
+  /// logs as differing leaves it out, and Max Decay's trace follows it.
+  public var keptTrace: () -> Int? = { nil }
 
   /// Its reads and set-ups, in the Mac's log (category "setup").
   private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "setup")
@@ -352,7 +355,7 @@ public final class SetupKeeper: @unchecked Sendable {
     }
     if changed { onChange?(state) }
     let differences = AnalyzerSetup.differences(
-      state, items: Set(AnalyzerSetup.Item.allCases), hidingTraceTwo: hidesTraceTwo()
+      state, items: Set(AnalyzerSetup.Item.allCases), keeping: keptTrace(), hidingDecay: hidesDecay()
     ).map(\.now)
     let found = differences.isEmpty ? "as recommended" : differences.joined(separator: "; ")
     Self.log.notice("setup read (\(why, privacy: .public)): \(found, privacy: .public)")
@@ -372,8 +375,10 @@ public final class SetupKeeper: @unchecked Sendable {
     public var multiBandLeftOn: String?
     /// Put off, nothing sent: the analyzer waits on its screen (`waitingScreen`), and `failure` says so.
     public var putOff = false
-    /// Trace 2 was recommended hidden (`AnalyzerTraces.hidesTraceTwo`): what `fixed` says of it.
-    public var hidingTraceTwo = false
+    /// Max Decay's trace was recommended hidden (`AnalyzerTraces.hidesDecay`), and the trace the markers held their
+    /// peaks on (Max Decay then on Trace 3): what `fixed` says of them.
+    public var hidingDecay = false
+    public var kept: Int?
 
     public init(fixed: [AnalyzerSetup.Difference] = [], left: [AnalyzerSetup.Difference] = [], failure: String? = nil) {
       self.fixed = fixed
@@ -382,7 +387,7 @@ public final class SetupKeeper: @unchecked Sendable {
     }
 
     /// What was put right, by the items' titles ("Trace 2: Max Decay, Hidden", "Waterfall: Small").
-    public var fixedTitles: [String] { fixed.map { $0.item.title(hidingTraceTwo: hidingTraceTwo) } }
+    public var fixedTitles: [String] { fixed.map { $0.item.title(hidingDecay: hidingDecay, keeping: kept) } }
   }
 
   /// The set-up put as recommended for `items` (Trace 1 always), only what differs: read first unless what's known is
@@ -390,16 +395,16 @@ public final class SetupKeeper: @unchecked Sendable {
   /// again to see what took. `kept`: the trace the analyzer's own markers hold their peaks on, left alone;
   /// `ownMarkers`: those markers are the Peaks menu's choice, so markers on are as they should be. Both are asked once
   /// the set-up is read, so a choice made while it read counts (its commands came meanwhile: read again, they show in
-  /// it, and its Trace 3 is left on). `unfreeze`: Trace
-  /// 1 unfrozen even when it looks live (a frozen trace can't be read). `mayRead` false: from what's known alone,
-  /// nothing read and the waterfall not pressed (a program's session at work, whose sweeps a read would cut). While the
-  /// analyzer waits on its screen (a keypad, its Version screen), put off with nothing sent (`Outcome.putOff`), unless
-  /// `putOffWhileScreenWaits` is false: the person's Reset or Set Up, whose commands wait for the screen to close as
-  /// they did (the session holds them, 30 s at most). `hidingTraceTwo`: Trace 2 recommended hidden in Max Decay, or
-  /// shown; nil for `hidesTraceTwo`'s answer once the set-up is read. `why`: what asked for it, in the log.
+  /// it, and its Trace 3 is left on). `unfreeze`: Trace 1 unfrozen even when it looks live (a frozen trace can't be
+  /// read). `mayRead` false: from what's known alone, nothing read and the waterfall not pressed (a program's session
+  /// at work, whose sweeps a read would cut). While the analyzer waits on its screen (a keypad, its Version screen),
+  /// put off with nothing sent (`Outcome.putOff`), unless `putOffWhileScreenWaits` is false: the person's Reset or Set
+  /// Up, whose commands wait for the screen to close as they did (the session holds them, 30 s at most). `hidingDecay`:
+  /// Max Decay's trace recommended hidden, or shown; nil for `hidesDecay`'s answer once the set-up is read. `why`: what
+  /// asked for it, in the log.
   public func setUp(
     _ items: Set<AnalyzerSetup.Item>, ownMarkers chosen: @autoclosure () -> Bool = false,
-    keeping keptNow: @autoclosure () -> Int? = nil, hidingTraceTwo hiddenAsked: Bool? = nil, fresh: Bool = false,
+    keeping keptNow: @autoclosure () -> Int? = nil, hidingDecay hiddenAsked: Bool? = nil, fresh: Bool = false,
     unfreeze: Bool = false, mayRead: Bool = true, putOffWhileScreenWaits: Bool = true, for why: String = "asked"
   ) -> Outcome {
     working.lock()
@@ -423,12 +428,12 @@ public final class SetupKeeper: @unchecked Sendable {
     state = withSessionSpan(state)
     let ownMarkers = chosen()
     let kept = keptNow()
-    let hidden = hiddenAsked ?? hidesTraceTwo()
+    let hidden = hiddenAsked ?? hidesDecay()
     // From what's known alone, nothing that redraws all of the screen or sets its span: not the waterfall's presses,
     // the spectrum analyzer's defaults, nor a span in place of zero span.
     let allowed = mayRead ? items : items.subtracting([.waterfall, .analyzer, .span, .multiBand])
     var differences = AnalyzerSetup.differences(
-      state, items: allowed, keeping: kept, ownMarkers: ownMarkers, hidingTraceTwo: hidden)
+      state, items: allowed, keeping: kept, ownMarkers: ownMarkers, hidingDecay: hidden)
     let before = differences
     // The signal generator first: leaving it sets the analyzer's defaults, so it's read again after.
     if differences.contains(where: { $0.item == .analyzer }) {
@@ -441,7 +446,7 @@ public final class SetupKeeper: @unchecked Sendable {
       }
       state = after
       differences = AnalyzerSetup.differences(
-        state, items: items, keeping: kept, ownMarkers: ownMarkers, hidingTraceTwo: hidden)
+        state, items: items, keeping: kept, ownMarkers: ownMarkers, hidingDecay: hidden)
     }
     // MULTI BAND's button is pressed by its place in the menu, known for some firmware only: on another it's left on,
     // and the outcome says so.
@@ -453,7 +458,7 @@ public final class SetupKeeper: @unchecked Sendable {
     }
     var commands = AnalyzerSetup.commands(
       for: differences, state: state, ownMarkers: ownMarkers, span: lock.locked { lastSpan }, toggles: mayRead,
-      firmware: firmware, hidingTraceTwo: hidden)
+      firmware: firmware, hidingDecay: hidden, keeping: kept)
     if unfreeze, !commands.contains("trace 1 freeze off") { commands.insert("trace 1 freeze off", at: 0) }
     let sent = Date()
     let asked = items.map(\.rawValue).sorted().joined(separator: " ")
@@ -476,10 +481,11 @@ public final class SetupKeeper: @unchecked Sendable {
     guard mayRead else {
       let left = AnalyzerSetup.differences(
         AnalyzerSetup.assuming(state, after: commands), items: allowed, keeping: kept, ownMarkers: ownMarkers,
-        hidingTraceTwo: hidden)
+        hidingDecay: hidden)
       let leftItems = Set(left.map(\.item))
       var outcome = Outcome(fixed: before.filter { !leftItems.contains($0.item) }, left: left)
-      outcome.hidingTraceTwo = hidden
+      outcome.hidingDecay = hidden
+      outcome.kept = kept
       return outcome
     }
     // A whole sweep drawn after the commands: the panel (MEASURE, PAUSED) is drawn again only then. Paused or a
@@ -493,17 +499,18 @@ public final class SetupKeeper: @unchecked Sendable {
         pictureSince: still ? .distantPast : sent.addingTimeInterval(0.2), nth: still ? 1 : 2, wait: still ? 0 : 8,
         putOffWhileScreenWaits: putsOff, for: again) ?? state
     var left = AnalyzerSetup.differences(
-      after, items: items, keeping: kept, ownMarkers: ownMarkers, hidingTraceTwo: hidden)
+      after, items: items, keeping: kept, ownMarkers: ownMarkers, hidingDecay: hidden)
     // Something not put right yet: the tinySA may not have drawn its panel again. Once more, a moment later.
     if !left.isEmpty, !commands.isEmpty, !still {
       Thread.sleep(forTimeInterval: 1.5)
       after = read(pictureSince: Date(), nth: 1, wait: 4, putOffWhileScreenWaits: putsOff, for: again) ?? after
       left = AnalyzerSetup.differences(
-        after, items: items, keeping: kept, ownMarkers: ownMarkers, hidingTraceTwo: hidden)
+        after, items: items, keeping: kept, ownMarkers: ownMarkers, hidingDecay: hidden)
     }
     let leftItems = Set(left.map(\.item))
     var outcome = Outcome(fixed: before.filter { !leftItems.contains($0.item) }, left: left)
-    outcome.hidingTraceTwo = hidden
+    outcome.hidingDecay = hidden
+    outcome.kept = kept
     if multiBandOn, leftItems.contains(.multiBand), !AnalyzerSetup.pressesMultiBand(firmware: firmware) {
       outcome.left = AnalyzerSetup.explaining(left, notPressedOn: firmware)
       outcome.multiBandLeftOn = AnalyzerSetup.multiBandLeftOn(firmware: firmware)
@@ -511,36 +518,38 @@ public final class SetupKeeper: @unchecked Sendable {
     return outcome
   }
 
-  /// What `traceTwo(hidden:)` did.
-  public enum TraceTwoSwitch: Equatable, Sendable {
+  /// What `decay(hidden:keeping:)` did.
+  public enum DecaySwitch: Equatable, Sendable {
     /// Hidden or shown, as asked.
     case switched
     /// Already so: nothing sent.
     case already
-    /// Not in Max Decay, so not the recommended Trace 2 but one set on purpose: left as it is.
+    /// Not in Max Decay, so not the recommended one but a trace set on purpose: left as it is.
     case leftAlone(AnalyzerTraces.Trace)
     case failed(String)
   }
 
-  /// Trace 2 hidden or shown as the recommended set-up has it for the peaks kept now (`AnalyzerTraces.hidesTraceTwo`),
-  /// as the Peaks menu, Peak hold or Peak hold time changes: only a Trace 2 in Max Decay, the one the set-up
-  /// recommends, and only whether it shows (`trace 2 view off|on`, and `freeze off`), which starts nothing over. The
-  /// set-up read first unless what's known is fresh. Nothing sent while the analyzer waits on its screen. `why`: what
-  /// asked for it, in the log.
-  public func traceTwo(hidden: Bool, for why: String) -> TraceTwoSwitch {
+  /// Max Decay's trace (`AnalyzerTraces.decayTrace`: Trace 2, or Trace 3 while the analyzer's own markers hold their
+  /// peaks on Trace 2, `kept`) hidden or shown as the recommended set-up has it for the peaks kept now
+  /// (`AnalyzerTraces.hidesDecay`), as the Peaks menu, Peak hold or Peak hold time changes: only a trace in Max Decay,
+  /// and only whether it shows (`trace N view off|on`, and `freeze off`), which starts nothing over. The set-up read
+  /// first unless what's known is fresh. Nothing sent while the analyzer waits on its screen. `why`: what asked for it,
+  /// in the log.
+  public func decay(hidden: Bool, keeping kept: Int?, for why: String) -> DecaySwitch {
     working.lock()
     defer { working.unlock() }
-    let what = hidden ? "Trace 2 hidden" : "Trace 2 shown"
+    let n = AnalyzerTraces.decayTrace(keeping: kept)
+    let what = "Trace \(n) \(hidden ? "hidden" : "shown")"
     if putOff(what, for: why) { return .failed(Self.screenWaits) }
     let known = isStale ? nil : state.traces
     guard let traces = known ?? read(for: why)?.traces else { return .failed("The tinySA didn't answer.") }
-    let two = traces[2]
-    guard two.mode == .maxDecay else {
-      Self.log.notice("\(what, privacy: .public) (\(why, privacy: .public)): left \(two.description, privacy: .public)")
-      return .leftAlone(two)
+    let trace = traces[n]
+    guard trace.mode == .maxDecay else {
+      Self.log.notice("\(what, privacy: .public) (\(why, privacy: .public)): left \(trace.description, privacy: .public)")
+      return .leftAlone(trace)
     }
-    guard two.on == hidden else { return .already }
-    let commands = AnalyzerTraces.setUp(from: traces, only: [2], hidingTraceTwo: hidden)
+    guard trace.on == hidden else { return .already }
+    let commands = AnalyzerTraces.setUp(from: traces, only: [n], hidingDecay: hidden, keeping: kept)
     switch send(commands) {
     case .failure(let error):
       mayHaveChanged()

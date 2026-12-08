@@ -272,21 +272,21 @@ public struct MarkersGone: Equatable, Sendable {
     return on
   }
 
-  /// What the replies to `marker`, and to `trace` when the app's markers hold their peaks on its Trace 3 (`trace`
-  /// nil otherwise), come to. A `trace` reply lists every trace on, Trace 1 always among them (tinySA Screen keeps it
-  /// live): one without it isn't taken for Trace 3 off.
-  public static func answer(marker: String, trace: String?) -> Answer {
+  /// What the replies to `marker`, and to `trace` when the app's markers hold their peaks on its trace `held`
+  /// (Trace 2, or Trace 3 from before 1.7.0; `trace` nil otherwise), come to. A `trace` reply lists every trace on,
+  /// Trace 1 always among them (tinySA Screen keeps it live): one without it isn't taken for the held trace off.
+  public static func answer(marker: String, trace: String?, held: Int = AnalyzerMarkers.holdTrace) -> Answer {
     guard let on = listed(marker) else { return .unknown }
     guard !on.isEmpty else { return .noneOn }
     guard let trace else { return .stillOn }
     guard AnalyzerMarkers.traceOn(1, in: trace) else { return .unknown }
-    return AnalyzerMarkers.traceOn(AnalyzerMarkers.holdTrace, in: trace) ? .stillOn : .hidden
+    return AnalyzerMarkers.traceOn(held, in: trace) ? .stillOn : .hidden
   }
 
-  /// What the window says as the Peaks menu goes back: `hidden`, the markers' Trace 3 was off; `peaksBack`, the
-  /// window's peaks are what was chosen before (else None).
-  public static func note(hidden: Bool, peaksBack: Bool) -> String {
-    let what = hidden ? "The tinySA's markers don't show with Trace 3 off" : "The tinySA's markers are off"
+  /// What the window says as the Peaks menu goes back: `hidden`, the markers' held trace (`held`) was off; `peaksBack`,
+  /// the window's peaks are what was chosen before (else None).
+  public static func note(hidden: Bool, peaksBack: Bool, held: Int = AnalyzerMarkers.holdTrace) -> String {
+    let what = hidden ? "The tinySA's markers don't show with Trace \(held) off" : "The tinySA's markers are off"
     return peaksBack
       ? "\(what), so Peak hold is back on. To choose the markers again, use the Peaks menu."
       : "\(what), so Peaks is back to None. To show peaks, use the Peaks menu."

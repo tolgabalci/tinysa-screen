@@ -4,7 +4,8 @@ import TinySAKit
 /// The analyzer's four traces from the title bar: a button for each (Trace 1 to Trace 4, with the trace's colour) and
 /// its menu, the same in View › Traces and the title bar's overflow menu. Each menu starts with Reset tinySA Setup.
 /// Trace 1 is tinySA Screen's: its menu shows how it is, kept live by the app (Make Trace 1 Live when it isn't). Trace
-/// 2's menu marks Max Decay as recommended; Traces 3 and 4 are the person's. What the traces are comes from the set-up
+/// 2's menu marks Max Decay as recommended (Trace 2 holds the tinySA Markers' peaks while they're chosen, and Trace 3
+/// takes Max Decay); Trace 4 is the person's. What the traces are comes from the set-up
 /// keeper (`SetupKeeper`): read as the analyzer is found, after its own menu closes, and as a Trace menu opens.
 @MainActor
 final class TraceController: NSObject, NSMenuDelegate {
@@ -457,8 +458,8 @@ final class TraceController: NSObject, NSMenuDelegate {
     case 2:
       tip +=
         " Max Decay is recommended. It holds each peak for a moment, then lets it fade. It's hidden while peaks are "
-        + "held for under a minute."
-    case 3: tip += " The tinySA's markers hold their peaks on it when Peaks › tinySA Markers is chosen."
+        + "held for under a minute. With Peaks › tinySA Markers, it holds their peaks in Max Hold instead."
+    case 3: tip += " With Peaks › tinySA Markers, it shows Max Decay in place of Trace 2."
     default: break
     }
     tip += "\nOn the tinySA, TRACE › TRACE \(n) selects it, ENABLE turns it on or off, and CALC sets how it's drawn."

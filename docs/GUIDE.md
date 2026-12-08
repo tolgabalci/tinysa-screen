@@ -154,17 +154,22 @@ chooses how they show, and ⌥⌘P turns it on and off:
   as a CSV file for a spreadsheet.
 - **tinySA Markers**: the analyzer's markers on its highest peaks, with their readouts at the top of its
   screen, just as on the analyzer itself, and Peak hold off. As many as Settings labels, up to the
-  analyzer's eight. They hold their peaks on the analyzer's trace 3, set to Max Hold (TRACE › CALC › MAX HOLD on the
-  tinySA), which tinySA Screen starts over every Peak hold time, so the peaks go all at once rather than each a period
-  after it came; Until Cleared keeps them until Clear Peaks. Max Decay's decay time can be set only on the tinySA, so
-  this trace uses Max Hold. With
-  trace 3 already on at the analyzer, or a program feeding the pictures, the markers follow the live trace instead and
-  nothing is held. Choosing any of the others turns the analyzer's markers off again, so the two never show at once, and
+  analyzer's eight. They hold their peaks on the analyzer's Trace 2, set to Max Hold (TRACE › CALC › MAX HOLD on the
+  tinySA), so the markers and their readouts are green, which reads better than Trace 3's magenta. tinySA Screen starts
+  it over every Peak hold time, so the peaks go all at once rather than each a period after it came; Until Cleared keeps
+  them until Clear Peaks. Max Decay's decay time can be set only on the tinySA, so this trace uses Max Hold. Max Decay
+  moves to Trace 3 meanwhile (hidden while peaks are kept for under a minute), where its magenta over the green draws
+  white, apart from the live yellow. Starting the hold over starts Max Decay over too, as every calculation starts over
+  together on the tinySA. Programs that read Trace 2 (`data 1`) get the markers' Max Hold then, and Trace 3's Max Decay
+  only lists with `trace 3 value`. Trace 4 is left as it is. Any other choice puts Trace 2 back in Max Decay and Trace 3
+  off. A hold on Trace 3 from a version before 1.7.0 moves to Trace 2 when tinySA Screen finds the tinySA. With Trace 2
+  or 3 already on at the analyzer in another mode, or a program feeding the pictures, the markers follow the live trace
+  instead and nothing is held. Choosing any of the others turns the analyzer's markers off again, so the two never show at once, and
   the menu always says which is on. Turn markers on at the analyzer while Peak hold shows, and Peak hold pauses from
   the first picture with the markers, and the menu says the analyzer's are on. The Peaks menu brings Peak hold back.
   Over USB, deleting every marker at the analyzer (MARKER › MODIFY MARKERS › DELETE) brings it back too: once two
   pictures of the whole graph show none and the tinySA lists none on, Peaks goes back to what it was before tinySA
-  Markers, Peak hold or None, and the window says so. The same when trace 3 is turned off under the markers holding
+  Markers, Peak hold or None, and the window says so. The same when Trace 2 is turned off under the markers holding
   their peaks on it, as markers on a hidden trace don't show.
   Choose another while a program borrows the analyzer, and the markers go off once tinySA Screen has it back. A
   program feeding the pictures is told the choice: its markers show only when you choose these, and are all off while
@@ -351,11 +356,12 @@ it's live again, Peak hold comes back by itself.
 menu opens, and change it: **Off**, **Live**, **Max Hold**, **Max Decay**, **Min Hold**, **Average of 4**, **Average of
 16**, **Average** and **Quasi-Peak**, as the analyzer's TRACE › CALC menu has them. A hold chosen again starts over.
 Trace 1's menu shows its mode without changing it. Trace 2's marks **Max Decay (Recommended)**: the green holds each peak
-for a moment, then lets it fade, so recent signals stay in sight beside the live trace. Traces 3 and 4 are yours (Trace 3
-holds tinySA Markers' peaks while Peaks has them). Each tooltip says where the setting is on the tinySA.
+for a moment, then lets it fade, so recent signals stay in sight beside the live trace. Traces 3 and 4 are yours, but
+while Peaks has tinySA Markers, Trace 2 holds their peaks and Max Decay moves to Trace 3. Each tooltip says where the
+setting is on the tinySA.
 
 **Trace 2 is hidden while peaks are kept for under a minute**, by Peak hold (Labels, Box or List) or tinySA Markers
-with a Peak hold time of 10 or 30 seconds. The tinySA's Max Decay holds a level about 20 sweeps, about 20 seconds while
+with a Peak hold time of 10 or 30 seconds (with tinySA Markers, it's Trace 3, which has Max Decay then). The tinySA's Max Decay holds a level about 20 sweeps, about 20 seconds while
 tinySA Screen shows its screen, then lets it fall 0.5 dB a sweep, so beside a 30-second hold the green would start
 fading just before the peak's label goes, and beside a 10-second one it would outlast it. Its decay time is set only on
 the tinySA. Hidden, Trace 2 stays in Max Decay (TRACE › TRACE 2 › ENABLE off), so programs still read it
@@ -385,7 +391,7 @@ Settings › **Recommended Setup** chooses what it sets:
 | --- | --- | --- |
 | Trace 1 | Live, always: on, CALC OFF, not frozen, no SUBTRACT | TRACE › TRACE 1 › ENABLE, CALC › OFF |
 | Trace 2 | Max Decay, hidden while peaks are kept for under a minute | TRACE › TRACE 2 › CALC › MAX DECAY, ENABLE |
-| Traces 3 and 4 | Off, their calculation off | TRACE › TRACE 3 (4) |
+| Traces 3 and 4 | Off, their calculation off (with tinySA Markers, Trace 3 has Max Decay and Trace 2 their Max Hold) | TRACE › TRACE 3 (4) |
 | Waterfall | Small (each tap of WATERFALL the next size: small, big, biggest, off) | DISPLAY › WATERFALL |
 | MEASURE | Off | MEASURE › OFF |
 | Markers | Off (but for Peaks › tinySA Markers) | MARKER |

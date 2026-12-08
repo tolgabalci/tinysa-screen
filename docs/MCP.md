@@ -99,7 +99,8 @@ signals, a third of the way up to them (Relative height), so the noise near the 
 listed. `min_height_db` and `relative_height_percent` change them for one call. A picture can also
 show the analyzer's own green trace, Trace 2. The Recommended Setup puts it in Max Decay, which keeps a signal for a
 while after it's gone, so it can show one from before the call. It's hidden while tinySA Screen keeps peaks for under
-a minute (Settings › Peak hold time), still in Max Decay.
+a minute (Settings › Peak hold time), still in Max Decay. While the app's Peaks shows tinySA Markers, Trace 2 holds
+their peaks in Max Hold instead and Max Decay is on Trace 3, so `data 1` reads the Max Hold.
 
 `record` and `record_start` with `clean_start` start with nothing from before, the green trace included. They wait
 for a quiet spell on the live trace (2 s with nothing 15 dB or more above the noise floor, `quiet_for` and
