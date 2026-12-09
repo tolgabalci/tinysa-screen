@@ -2,7 +2,7 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## 1.7.0 (unreleased)
+## 1.7.0 (2026-12-08)
 
 ### In the window
 
@@ -37,7 +37,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   tinySA Markers and turn Peak hold off, and nothing switched it back, so once they were deleted neither showed, even
   after a relaunch. Over USB, it takes two pictures of the whole graph with no marker on it, and the tinySA's own list
   with none on (`marker`), so a marker the picture can't tell keeps Peaks as it is. tinySA Markers chosen in the Peaks
-  menu go back the same way, also when trace 3, which holds their peaks, is turned off, as their markers don't show
+  menu go back the same way, also when Trace 2, which holds their peaks, is turned off, as their markers don't show
   then ([Peak hold](docs/GUIDE.md#peak-hold)).
 - A marker turned on at the tinySA after tinySA Markers shows again. Turning tinySA Markers off left each marker on
   trace 3, which goes off with them, and the tinySA keeps a marker's trace when its MARKER menu turns it on again, so
@@ -134,8 +134,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - While the window's Peaks shows tinySA Markers, `data 1` reads Trace 2 with each level kept the Peak hold time after
   the live trace last reached it. tinySA Screen doesn't lower its levels while a program's session is open, so a
   session sees them only rise ([Sessions](docs/SESSIONS.md#reading-sweeps)).
-- A program's set-up no longer turns off trace 3, and the markers holding their peaks on it, when Peaks › tinySA
-  Markers is chosen while the set-up reads the tinySA. It goes by the Peaks menu as it is once the read is done.
+- A program's set-up no longer turns off the trace that holds the markers' peaks when Peaks › tinySA Markers is
+  chosen while the set-up reads the tinySA. It goes by the Peaks menu as it is once the read is done.
 
 - `record --clean-start` and `record-start --clean-start` start a recording with nothing from before
   ([#13](https://github.com/tolgabalci/tinysa-screen/issues/13)). It waits for a quiet spell on the live trace (2 s
