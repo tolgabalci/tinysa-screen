@@ -4,6 +4,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ## 1.7.2 (unreleased)
 
+- The peaks list sorts by frequency too: **MHz**, between the clock and **dBm**, puts the lowest frequency at the top.
+  It leaves the list scrolled where it is, as it's chosen and as peaks come. The choice is kept, and with tinySA
+  Markers the markers after marker 1 follow it, as with the other orders.
 - The docs say when a clean start's recording begins: once the first sweep after the clear is drawn, with that sweep
   as the GIF's first frame and not counted, and the reply's `t0` the moment its drawing ended. They say how a program
   gets every counted sweep read from the levels: the first `waitscan 1` and `data 2` in one job at once after the reply

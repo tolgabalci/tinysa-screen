@@ -91,6 +91,26 @@ final class PeakLogTests: XCTestCase {
     XCTAssertEqual(PeakLog().entries(in: .level), [])
   }
 
+  /// By frequency the lowest first, a peak gone and one labelled by hand among them; of two at the same frequency (a
+  /// peak that came again after it went), the older row first. A row whose peak came in higher stays put.
+  func testTheListByFrequency() {
+    var log = PeakLog()
+    log.update(with: state([peak(1, at: 300, 920, -40, 0), peak(2, at: 100, 905, -60, 1)]))
+    log.update(with: state([peak(2, at: 100, 905, -60, 1)]))  // 1 gone
+    var hand = peak(3, at: 200, 912, -55, 2)
+    hand.byHand = true
+    log.update(with: state([peak(2, at: 100, 905, -60, 1), hand, peak(4, at: 300, 920, -38, 3)]))  // 920 again
+    XCTAssertEqual(log.entries(in: .time).map(\.number), [1, 2, 3, 4])
+    XCTAssertEqual(log.entries(in: .frequency).map(\.number), [2, 3, 1, 4], "905, 912 by hand, 920 gone, 920 again")
+    XCTAssertEqual(log.entries(in: .frequency).map(\.byHand), [false, true, false, false])
+    XCTAssertEqual(log.entries(in: .frequency).map(\.held), [true, true, false, true])
+
+    log.update(with: state([peak(2, at: 100, 905, -20, 4), hand, peak(4, at: 300, 920, -38, 3)]))
+    XCTAssertEqual(log.entries(in: .frequency).map(\.number), [2, 3, 1, 4], "peak 2 came in at −20: still first")
+    XCTAssertEqual(log.entries(in: .level).first?.number, 2)
+    XCTAssertEqual(PeakLog().entries(in: .frequency), [])
+  }
+
   /// Save writes the rows in the order the list shows.
   func testTheCSVFileInTheListsOrder() {
     var log = PeakLog()
@@ -101,6 +121,7 @@ final class PeakLogTests: XCTestCase {
     }
     XCTAssertEqual(numbers(.time), ["1", "2"])
     XCTAssertEqual(numbers(.level), ["2", "1"])
+    XCTAssertEqual(numbers(.frequency), ["1", "2"])
     let utc = TimeZone(identifier: "UTC")!
     XCTAssertEqual(log.csv(timeZone: utc), log.csv(order: .time, timeZone: utc), "by time unless told")
   }

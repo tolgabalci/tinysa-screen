@@ -32,6 +32,8 @@ public struct PeakLog: Sendable {
     case time
     /// By level: the strongest at the top.
     case level
+    /// By frequency: the lowest at the top.
+    case frequency
   }
 
   /// The rows as they came, the newest last.
@@ -63,11 +65,13 @@ public struct PeakLog: Sendable {
   /// least.
   public static func nearby(_ graph: Graph) -> Int { max(3, (graph.right - graph.left) / 50) }
 
-  /// The rows in `order`: as they came, or by level, the strongest first (of two the same, the newer row first).
+  /// The rows in `order`: as they came; by level, the strongest first (of two the same, the newer row first); or by
+  /// frequency, the lowest first (of two the same, the older row first).
   public func entries(in order: Order) -> [Entry] {
     switch order {
     case .time: return entries
     case .level: return entries.sorted { ($0.level, $0.id) > ($1.level, $1.id) }
+    case .frequency: return entries.sorted { ($0.frequency, $0.id) < ($1.frequency, $1.id) }
     }
   }
 

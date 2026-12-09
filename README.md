@@ -97,7 +97,7 @@ the start, as labels. Choose how they show:
 
 - **Labels**: the time, frequency and level above each peak
 - **Box**: each peak numbered, with its readings in a box over the graph
-- **List**: every peak beside the screen, sorted by time or level, ready to save for a spreadsheet
+- **List**: every peak beside the screen, sorted by time, frequency or level, ready to save for a spreadsheet
 - **tinySA Markers**: the tinySA's markers on the highest peaks
 
 | Labels | Box |

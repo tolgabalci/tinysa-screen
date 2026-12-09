@@ -3,7 +3,7 @@ import SwiftUI
 import TinySAKit
 
 /// The peaks beside the screen: every peak the hold has had since the app started, a row each, by time (newest at the
-/// bottom) or by level (strongest at the top).
+/// bottom), by frequency (lowest at the top) or by level (strongest at the top).
 @MainActor
 final class PeakList: ObservableObject {
   @Published private(set) var log = PeakLog()
@@ -28,12 +28,13 @@ final class PeakList: ObservableObject {
 }
 
 /// The list as the window shows it, at the screen's right: Save and the hold's period at its top, with the order (by
-/// time, the oldest at the top and the newest at the bottom, or by level, the strongest at the top), then a row a peak,
-/// its number (on the screen too), when its level came in, its frequency to as many decimals as the graph resolves,
-/// and its level; a peak no longer held greyed. By time it follows the newest row as they come, unless the pointer is
-/// over it (so a row being read doesn't move away); by level it stays where it is. Choosing an order scrolls to where
-/// it starts: the newest row at the bottom, or the strongest at the top. The pointer over a held peak's row rings the
-/// peak on the screen.
+/// time, the oldest at the top and the newest at the bottom; by frequency, the lowest at the top; or by level, the
+/// strongest at the top), then a row a peak, its number (on the screen too), when its level came in, its frequency to
+/// as many decimals as the graph resolves, and its level; a peak no longer held greyed. By time it follows the newest
+/// row as they come, unless the pointer is over it (so a row being read doesn't move away); by frequency and by level
+/// it stays where it is. Choosing time or level scrolls to where it starts: the newest row at the bottom, or the
+/// strongest at the top. Choosing frequency leaves the scroll where it is (`scroll`). The pointer over a held peak's row
+/// rings the peak on the screen.
 struct PeakListView: View {
   @ObservedObject var list: PeakList
   @State private var pointerOver = false
@@ -94,11 +95,15 @@ struct PeakListView: View {
       .padding(.vertical, 5)
   }
 
-  /// The two orders as small buttons side by side, the chosen one lit: a clock (by time) and dBm (by level).
+  /// The three orders as small buttons side by side, the chosen one lit, in the columns' order: a clock (by time), MHz
+  /// (by frequency) and dBm (by level).
   private var orderButtons: some View {
     HStack(spacing: 2) {
       orderButton(.time, help: "Sorts by time, oldest at the top.") {
         Image(systemName: "clock")
+      }
+      orderButton(.frequency, help: "Sorts by frequency, lowest at the top.") {
+        Text("MHz")
       }
       orderButton(.level, help: "Sorts by level, strongest at the top.") {
         Text(list.log.unit)
@@ -125,7 +130,7 @@ struct PeakListView: View {
     }
     .buttonStyle(.plain)
     .help(help)
-    .accessibilityLabel(order == .time ? "Sort by time" : "Sort by level")
+    .accessibilityLabel(Self.sortName(order))
     .accessibilityAddTraits(chosen ? .isSelected : [])
   }
 
@@ -145,25 +150,48 @@ struct PeakListView: View {
         rowsInOrder
       }
       .onHover { pointerOver = $0 }
-      .onAppear { scrollToWhereTheOrderStarts(scroller) }
+      .onAppear { scroll(scroller, .shown) }
       .onChange(of: list.order) { _ in
         // Once the rows are in their new order.
-        DispatchQueue.main.async { scrollToWhereTheOrderStarts(scroller) }
+        DispatchQueue.main.async { scroll(scroller, .chosen) }
       }
       .onChange(of: list.log.entries.count) { _ in
-        guard list.order == .time, !pointerOver, let last = list.log.entries.last else { return }
-        withAnimation(.easeOut(duration: 0.2)) { scroller.scrollTo(last.id, anchor: .bottom) }
+        withAnimation(.easeOut(duration: 0.2)) { scroll(scroller, .rowsCame) }
       }
     }
   }
 
-  /// By time, to the newest row at the bottom; by level, to the strongest at the top.
-  private func scrollToWhereTheOrderStarts(_ scroller: ScrollViewProxy) {
-    switch list.order {
+  /// What moves the list's scroll: the list shown, an order chosen, rows added or taken out.
+  enum ScrollCause { case shown, chosen, rowsCame }
+
+  private func scroll(_ scroller: ScrollViewProxy, _ cause: ScrollCause) {
+    guard let to = Self.scroll(list.order, list.log, cause, pointerOver: pointerOver) else { return }
+    scroller.scrollTo(to.row, anchor: to.anchor)
+  }
+
+  /// Where the list scrolls to, if anywhere. By time, to the newest row at the bottom, as rows come too unless the
+  /// pointer is over the list; by level, to the strongest at the top when shown or chosen; by frequency, nowhere.
+  static func scroll(
+    _ order: PeakLog.Order, _ log: PeakLog, _ cause: ScrollCause, pointerOver: Bool
+  ) -> (row: Int, anchor: UnitPoint)? {
+    switch order {
     case .time:
-      if let last = list.log.entries.last { scroller.scrollTo(last.id, anchor: .bottom) }
+      guard cause != .rowsCame || !pointerOver, let last = log.entries.last else { return nil }
+      return (last.id, .bottom)
     case .level:
-      if let first = list.log.entries(in: .level).first { scroller.scrollTo(first.id, anchor: .top) }
+      guard cause != .rowsCame, let first = log.entries(in: .level).first else { return nil }
+      return (first.id, .top)
+    case .frequency:
+      return nil
+    }
+  }
+
+  /// The order's name for VoiceOver.
+  static func sortName(_ order: PeakLog.Order) -> String {
+    switch order {
+    case .time: "Sort by time"
+    case .frequency: "Sort by frequency"
+    case .level: "Sort by level"
     }
   }
 

@@ -221,7 +221,8 @@ public struct MarkerPlacement: Equatable, Sendable {
       taken.insert(top)
       found.append((peak, Spot(point: top, frequency: refined(top, levels: levels, span: span))))
     }
-    // Marker 1 the highest; then the List's order: by level, strongest first; by time, as they came (oldest first).
+    // Marker 1 the highest; then the List's order: by level, strongest first; by time, as they came (oldest first); by
+    // frequency, the lowest first.
     let byLevel = found.sorted { (levels[$0.spot.point], -$0.peak.number) > (levels[$1.spot.point], -$1.peak.number) }
     guard let first = byLevel.first else { return [] }
     let rest = found.filter { $0.spot.point != first.spot.point }
@@ -234,6 +235,8 @@ public struct MarkerPlacement: Equatable, Sendable {
         let (ta, tb) = (a.peak.time ?? .distantFuture, b.peak.time ?? .distantFuture)
         return ta != tb ? ta < tb : a.peak.number < b.peak.number
       }
+    case .frequency:
+      ordered = rest.sorted { ($0.spot.point, $0.peak.number) < ($1.spot.point, $1.peak.number) }
     }
     return ([first] + ordered).prefix(most).map { ($0.peak.number, $0.spot) }
   }

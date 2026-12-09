@@ -79,6 +79,8 @@ final class MarkerPlacementTests: XCTestCase {
     XCTAssertEqual(byTime[0].frequency, MarkerPlacement.refined(200, levels: levels, span: span))
     let byLevel = MarkerPlacement.spots(for: peaks, count: 5, order: .level, levels: levels, span: span)
     XCTAssertEqual(byLevel.map(\.point), [200, 50, 300])
+    let byFrequency = MarkerPlacement.spots(for: peaks, count: 5, order: .frequency, levels: levels, span: span)
+    XCTAssertEqual(byFrequency.map(\.point), [200, 50, 300], "marker 1 on the highest, then the lowest frequency")
     XCTAssertEqual(
       MarkerPlacement.spots(for: peaks, count: 2, order: .time, levels: levels, span: span).map(\.point), [200, 300])
     XCTAssertEqual(

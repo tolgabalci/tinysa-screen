@@ -164,10 +164,10 @@ chooses how they show, and ⌘P turns it on and off:
   1  11:09:21 PM  911.27 MHz  −55 dBm
   ```
 - **List**: a list beside the screen of every peak since the app started, a row each with its number, time, frequency
-  and level, its number right above its peak on the screen. The clock at the list's top orders it by time, the newest
-  at the bottom and followed as they come; **dBm** orders it by level, the strongest at the top. A peak no longer held
-  stays, grayed. Point at a row and its peak gets a ring on the screen. **Save** writes the list in the order shown,
-  as a CSV file for a spreadsheet.
+  and level, its number right above its peak on the screen. The clock at the list's top orders it by time, the newest at
+  the bottom and followed as they come; **MHz** orders it by frequency, the lowest at the top, and leaves it scrolled
+  where it is; **dBm** orders it by level, the strongest at the top. A peak no longer held stays, grayed. Point at a row
+  and its peak gets a ring on the screen. **Save** writes the list in the order shown, as a CSV file for a spreadsheet.
 - **tinySA Markers**: the analyzer's markers on its highest peaks, with their readouts at the top of its
   screen, just as on the analyzer itself, and Peak hold off. As many as Settings labels, up to the
   analyzer's eight. tinySA Screen puts them on the peaks the green trace holds, by Peak hold's rule (Minimum height

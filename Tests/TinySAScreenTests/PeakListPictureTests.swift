@@ -32,7 +32,7 @@ final class PeakListPictureTests: XCTestCase {
       }, since: start, window: 60)
   }
 
-  /// The list by time and by level: its rows in that order, the choice kept in the settings; pictured light and dark.
+  /// The list by time, by frequency and by level: its rows in that order, the choice kept in the settings; pictured light and dark.
   func testTheListByTimeAndByLevel() throws {
     let key = Preferences.Key.peakListOrder
     let before = Preferences.defaults.object(forKey: key)
@@ -76,6 +76,31 @@ final class PeakListPictureTests: XCTestCase {
         try save(drawn, "list-by-\(order)-\(dark ? "dark" : "light")")
       }
     }
+  }
+
+  /// By frequency nothing scrolls the list: not when chosen, not when shown, not as rows come or go, pointer over it or
+  /// not. By time and by level it scrolls as before.
+  func testTheListByFrequencyLeavesItsScroll() {
+    let list = PeakList()
+    list.update(state([(1, 120, 110, -36, 0), (2, 260, 150, -52, 2), (3, 330, 90, -28, 5)]))
+    let log = list.log
+    for cause in [PeakListView.ScrollCause.shown, .chosen, .rowsCame] {
+      for pointer in [false, true] {
+        XCTAssertNil(PeakListView.scroll(.frequency, log, cause, pointerOver: pointer), "\(cause), pointer \(pointer)")
+      }
+    }
+    list.update(state([(1, 120, 110, -36, 0), (3, 330, 90, -28, 5), (4, 400, 170, -61, 8)]))
+    XCTAssertNil(PeakListView.scroll(.frequency, list.log, .rowsCame, pointerOver: false), "a new peak")
+    XCTAssertEqual(list.log.entries(in: .frequency).map(\.number), [1, 2, 3, 4])
+
+    let newest = try! XCTUnwrap(list.log.entries.last).id
+    XCTAssertEqual(PeakListView.scroll(.time, list.log, .rowsCame, pointerOver: false)?.row, newest)
+    XCTAssertEqual(PeakListView.scroll(.time, list.log, .rowsCame, pointerOver: false)?.anchor, .bottom)
+    XCTAssertNil(PeakListView.scroll(.time, list.log, .rowsCame, pointerOver: true))
+    XCTAssertNil(PeakListView.scroll(.level, list.log, .rowsCame, pointerOver: false))
+    let strongest = try! XCTUnwrap(list.log.entries(in: .level).first).id
+    XCTAssertEqual(PeakListView.scroll(.level, list.log, .chosen, pointerOver: false)?.row, strongest)
+    XCTAssertEqual(PeakListView.sortName(.frequency), "Sort by frequency")
   }
 
   /// The window's tags over a screen, as the window draws them: right above each peak where there's room, the labels'
