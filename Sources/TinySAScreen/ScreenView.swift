@@ -557,8 +557,13 @@ final class ScreenView: NSView {
   /// into it lost to it: a pointer coming back from the next screen that landed in the last point before the window's
   /// edge (a mouse moves in fractions of a point) got AppKit's arrow, and since it was already inside the rect, the hand
   /// never came back. A rect clear of the band is entered only past the band, where nothing else sets the pointer.
-  var pointerRect: CGRect {
-    var rect = pictureRect.rect
+  var pointerRect: CGRect { clearOfResizeBand(pictureRect.rect) }
+
+  /// The whole view less the window's resize band: where a press off the picture moves the window (`holdOffPicture`).
+  var dragArea: CGRect { clearOfResizeBand(bounds) }
+
+  /// `rect` short of the window's resize band along its left, right and bottom edges (the toolbar is above the view).
+  private func clearOfResizeBand(_ rect: CGRect) -> CGRect {
     guard let window else { return rect }
     // The window's frame edges in this view's coordinates (the window's own coordinates start at its bottom left).
     let bottomLeft = convert(NSPoint.zero, from: nil)
@@ -567,8 +572,7 @@ final class ScreenView: NSView {
     let minX = max(rect.minX, bottomLeft.x + band)
     let maxX = min(rect.maxX, right - band)
     let minY = max(rect.minY, bottomLeft.y + band)
-    rect = CGRect(x: minX, y: minY, width: max(0, maxX - minX), height: max(0, rect.maxY - minY))
-    return rect
+    return CGRect(x: minX, y: minY, width: max(0, maxX - minX), height: max(0, rect.maxY - minY))
   }
 
   /// The click that brings the window forward (another app in front, or another of the app's windows) is the view's,
@@ -765,9 +769,25 @@ final class ScreenView: NSView {
     var untappable = false
     var activating = false
     var picksUp = false
+    /// Off the picture, in the empty space around it: nothing of the tinySA's there, so its drag is the window's and a
+    /// click does nothing.
+    var offPicture = false
     var id: Int
   }
   private var held: Held?
+
+  /// A press off the picture (the space beside or above and below it, as the window's shape differs from the
+  /// picture's), with any tool: held, sending nothing, drawing nothing and with no half second to become a touch. Past
+  /// `dragDistance` it moves the window, as a drag on the graph does; let go, it does nothing. Not in the window's resize
+  /// band, which stays macOS's.
+  private func holdOffPicture(_ event: NSEvent, activating: Bool) {
+    let point = convert(event.locationInWindow, from: nil)
+    guard dragArea.contains(point) else { return }
+    pressNumber += 1
+    held = Held(
+      down: event, point: point, x: -1, y: -1, asking: false, activating: activating, offPicture: true, id: pressNumber)
+    Self.log.notice("press off the picture: held, its drag the window's")
+  }
   /// The number of the latest press routed (`routePress`), which it keeps once held: an answer about markers names it
   /// (`pressAnswered`), so one for an earlier press, let go meanwhile, finds nothing to act on.
   private(set) var pressNumber = 0
@@ -833,12 +853,12 @@ final class ScreenView: NSView {
   /// where the tinySA takes a press at once (`PressRoute.now` or `picksUp`: a marker or the trigger line, its menus,
   /// forms and keypads; over USB with nothing else holding it), the tinySA's drag, touched where it went down (it
   /// slides a value, moves a marker); with the pen or the pointer, a stroke or the pointer; elsewhere on the graph's
-  /// screen (the panel, the readouts, the frequencies and the waterfall too), the window's drag. On a note, the replay
-  /// or off the picture, nothing at all.
+  /// screen (the panel, the readouts, the frequencies and the waterfall too), and off the picture, the window's drag.
+  /// On a note or the replay, nothing at all.
   private func activatingPress(_ event: NSEvent) {
     let point = convert(event.locationInWindow, from: nil)
     guard !event.modifierFlags.contains(.control) else { return }
-    guard pictureRect.rect.contains(point) else { return }
+    guard pictureRect.rect.contains(point) else { return holdOffPicture(event, activating: true) }
     switch tool {
     case .pointer, .pen:
       toolWaits = point
@@ -880,10 +900,10 @@ final class ScreenView: NSView {
     if activating { return activatingPress(event) }
     switch tool {
     case .pointer:
-      if pictureRect.rect.contains(point) { ripple(at: point) }
+      if pictureRect.rect.contains(point) { ripple(at: point) } else { holdOffPicture(event, activating: false) }
       return
     case .pen:
-      if pictureRect.rect.contains(point) { startStroke(at: point) }
+      if pictureRect.rect.contains(point) { startStroke(at: point) } else { holdOffPicture(event, activating: false) }
       return
     case .none:
       break
@@ -931,6 +951,8 @@ final class ScreenView: NSView {
       notePress = true
       return
     }
+    // Off the picture, with clicks on or off: the window's drag (a right-click or a Control-click there does nothing).
+    if !long, pixel(at: event) == nil { return holdOffPicture(event, activating: false) }
     guard controllable, let p = pixel(at: event) else {
       Self.log.notice("press: not on the picture, or clicks off (controllable \(self.controllable, privacy: .public))")
       // Clicks off: a drag on the picture moves the window, and a click says why it doesn't tap.
@@ -1012,6 +1034,12 @@ final class ScreenView: NSView {
   }
 
   override func mouseDragged(with event: NSEvent) {
+    // A press off the picture, whatever the tool: the window's drag once it's moved past `dragDistance`.
+    if let press = held, press.offPicture {
+      let point = convert(event.locationInWindow, from: nil)
+      guard hypot(point.x - press.point.x, point.y - press.point.y) > Self.dragDistance else { return }
+      return moveWindow(press)
+    }
     // The click that brought the window forward, with the pen or the pointer: theirs once it's moved past
     // `dragDistance`, the stroke from where it went down.
     if let start = toolWaits {
@@ -1084,7 +1112,8 @@ final class ScreenView: NSView {
     // nothing for one that moved (the window's drag).
     if let press = held {
       held = nil
-      guard !press.moved, !press.activating else { return }  // a drag, or only the click that brought it forward
+      // A drag, only the click that brought it forward, or a click off the picture: nothing more.
+      guard !press.moved, !press.activating, !press.offPicture else { return }
       if press.untappable {
         onUntappable?()
         return

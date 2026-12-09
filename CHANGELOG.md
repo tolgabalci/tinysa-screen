@@ -2,6 +2,13 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.7.1 (unreleased)
+
+- A drag in the empty space around the picture, above and below it or beside it when the window's shape differs from
+  the picture's, moves the window, with any tool and from the click that brings the window forward too. It did
+  nothing, though nothing of the tinySA's is there. A click there still does nothing, and the window's edges still
+  resize it.
+
 ## 1.7.0 (2026-12-08)
 
 ### In the window

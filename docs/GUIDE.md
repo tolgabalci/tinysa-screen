@@ -42,7 +42,9 @@ within 20 of its pixels of a marker's point, or 10 rows of the trigger line, goe
 graph, a press waits until you let go or move: a click taps the tinySA as you let go, which does what a touch there
 would, and a press held still for half a second is a touch held, as before. On the tinySA's menus, keypads and other
 screens, a drag goes to the tinySA as before (it slides a value in a form, say). With Send Clicks to the tinySA off, a
-drag anywhere on the picture moves the window, and the pointer and the pen keep their own drags.
+drag anywhere on the picture moves the window, and the pointer and the pen keep their own drags. The empty space
+around the picture, above and below it or beside it when the window's shape differs from the picture's, moves the
+window with any tool and from the first click too. A click there does nothing.
 
 One click is the app's own: the start frequency, at the left under the graph, opens **Custom Span** ([Bands](#bands))
 instead of the analyzer's number keypad. ⌥-click for the keypad. The rest of that line is the analyzer's, as on the
