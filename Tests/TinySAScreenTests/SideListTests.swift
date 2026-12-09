@@ -208,6 +208,36 @@
       try save(try XCTUnwrap(Showcase.picture(of: window)), "side-list-large-beside-the-screen")
     }
 
+    /// Clear Peaks empties the list, both the peaks' and the markers', and it starts from scratch: "No peaks" until the
+    /// next. The panel pictured empty, running and paused (Pause shows Play, and the header says Paused).
+    func testClearedEmptyPausedAndRunning() throws {
+      let list = list(6, order: .time)
+      list.updateMarkers(
+        [PeakLog.MarkerReading(number: 1, frequency: 915_000_000, level: -30, time: start)], step: 57_000)
+      XCTAssertEqual(list.log.entries.count, 6)
+      try picturePanel(list, "side-list-running")
+      list.paused = true
+      try picturePanel(list, "side-list-paused")
+      list.clear()
+      XCTAssertTrue(list.log.entries.isEmpty)
+      XCTAssertTrue(list.markerLog.entries.isEmpty)
+      try picturePanel(list, "side-list-empty-paused")
+      list.paused = false
+      list.canPause = false  // Peaks › None: no Pause
+      try picturePanel(list, "side-list-empty-none")
+      list.update(state(200, 10))
+      XCTAssertEqual(list.log.entries.count, 1, "from scratch")
+    }
+
+    private func picturePanel(_ list: PeakList, _ name: String) throws {
+      for dark in [false, true] {
+        let window = window(list, height: 300)
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        settle(window)
+        try save(try XCTUnwrap(Showcase.picture(of: window)), "\(name)-\(dark ? "dark" : "light")")
+      }
+    }
+
     func save(_ image: CGImage, _ name: String) throws {
       guard let folder = ProcessInfo.processInfo.environment["TINYSA_SCREEN_TEST_PICTURES"] else { return }
       let url = URL(fileURLWithPath: folder).appendingPathComponent("\(name).png")

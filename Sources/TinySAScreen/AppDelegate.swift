@@ -90,6 +90,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private let pointerButton = ToolbarButton()
   private let penButton = ToolbarButton()
   private let waterfallButton = ToolbarButton()
+  /// The side list's button, at the title bar's right: its picture alone, lit while the list shows.
+  private let sideListButton = ToolbarButton()
   private let peaksButton = ToolbarButton()
   /// Beside Peaks while the hold is on.
   private let clearPeaksButton = ToolbarButton()
@@ -276,6 +278,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       button.setAccessibilityLabel(button.title)
     }
     waterfallButton.setButtonType(.pushOnPushOff)  // its words beside its picture, in an outline, as Max Decay's
+    setUpToolbarButton(sideListButton, "Side List", symbol: "sidebar.right", action: #selector(toggleSideList(_:)))
+    sideListButton.setButtonType(.pushOnPushOff)
+    sideListButton.imagePosition = .imageOnly  // its picture alone at every width: already its shortest
+    sideListButton.toolTip = Shortcut.tip(.sideList, Self.sideListTip)
     pointerButton.toolTip = Shortcut.tip(
       [(.pointer, "Turns the pointer on or off"), (.escape, "Turns it off")],
       "Shows a red dot that follows the mouse over the picture, for people watching in a call.")
@@ -291,6 +297,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       self?.ringHoveredRow()
     }
     peakList.onSave = { [weak self] in self?.savePeakList() }
+    peakList.onPause = { [weak self] in self?.togglePausePeaks(nil) }
     // The side list's markers, once a second while it shows them: those the app placed, their levels as Trace 2 holds
     // them.
     Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -300,6 +307,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         self.peakList.updateMarkers(readings?.markers, step: readings?.step ?? 1)
       }
     }
+    // The side list as it was, before the window's frame is put back as it was saved (with the list or without), so
+    // showing it doesn't widen the window again.
+    listShown = Preferences.sideList
+    screenAndList.listShown = listShown
     updateWindowShape()
     window.collectionBehavior.insert(.fullScreenPrimary)
     window.isReleasedWhenClosed = false
@@ -826,9 +837,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The width the list takes beside the screen: none while it's hidden.
   private var listSpace: CGFloat { listShown ? screenAndList.listWidth : 0 }
 
-  /// The window keeps the picture's shape (the original tinySA's screen is 320 × 240) as the person resizes it, at least
-  /// 480 points wide, whatever size a feeding program's pictures are, the list beside it while it's shown
-  /// (`windowWillResize`: not AppKit's aspect ratio, which held the title bar's zoom to the shape too).
+  /// The window's smallest: the picture at least 480 points wide and as tall as its shape needs (whatever size a
+  /// feeding program's pictures are), the list beside it while it's shown. Above that, any size (`windowWillResize`).
   private func updateWindowShape() {
     let picture = pictureSize
     // Never narrower than the title bar's buttons fit at their narrowest (`toolbarNarrowest`): once they've given all
@@ -842,70 +852,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// narrow and the outlines snug (`ToolbarFit`'s last step). Worked out as the toolbar is fitted.
   private var toolbarNarrowest: CGFloat = 0
 
-  /// Dragging an edge or a corner: the picture keeps its shape. Zoom, the View menu's sizes and the list set their
-  /// frames themselves.
+  /// Dragging an edge or a corner resizes the window as any Mac window: exactly what's dragged changes. The picture
+  /// fits inside at the largest size that keeps its shape, centred (`ScreenView.pictureRect`), and the bands either
+  /// side move the window. Up to 1.7 the window kept the picture's shape as it was dragged, so a window docked full
+  /// height left its place as its edge was dragged. Zoom, the View menu's sizes and the list set their frames
+  /// themselves.
   func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
-    guard sender === window, sender.inLiveResize else { return frameSize }
-    let (size, lead) = Self.shaped(
-      frameSize, from: dragStart ?? sender.frame.size, leading: dragLead,
-      chrome: sender.frameRect(forContentRect: .zero).size, list: listSpace, picture: pictureSize,
-      screen: sender.screen?.visibleFrame.size)
-    dragLead = lead
-    return size
+    Self.resized(frameSize)
   }
 
-  /// The drag's start and the side it leads with, decided at its first move and kept to its end: a corner dragged off
-  /// the picture's shape doesn't swap sides from one move to the next.
-  private var dragStart: NSSize?
-  private var dragLead: Bool?
+  /// A frame size dragged to, as it stands.
+  static func resized(_ proposed: NSSize) -> NSSize { proposed }
 
-  func windowWillStartLiveResize(_ notification: Notification) {
-    dragStart = window.frame.size
-    dragLead = nil
-  }
-
-  func windowDidEndLiveResize(_ notification: Notification) {
-    dragStart = nil
-    dragLead = nil
-  }
-
-  /// A frame size the person drags to, kept to the picture's shape (the list's width and the title bar aside): the side
-  /// `leading` says (true: across), else the side the drag changed more since `start`, which it then gives back to
-  /// keep (nil until it changed either). As tall as the screen, it may still grow wider, the picture black either
-  /// side, as wide as the screen at the most.
-  static func shaped(
-    _ proposed: NSSize, from start: NSSize, leading: Bool? = nil, chrome: NSSize, list: CGFloat, picture: CGSize,
-    screen: NSSize?
-  ) -> (size: NSSize, leading: Bool?) {
-    let aspect = picture.width / max(picture.height, 1)
+  /// The largest window of the picture's shape (the list's width and the title bar aside) that fits in `visible`.
+  static func exactFit(in visible: NSSize, chrome: NSSize, list: CGFloat, picture: CGSize) -> NSSize {
     let room = NSSize(width: chrome.width + list, height: chrome.height)
-    var content = NSSize(width: proposed.width - room.width, height: proposed.height - room.height)
-    let before = NSSize(width: max(start.width - room.width, 1), height: max(start.height - room.height, 1))
-    let changed = (
-      across: abs(content.width - before.width) / before.width, down: abs(content.height - before.height) / before.height
-    )
-    // Decided once the drag has gone a few points (a first nudge of one doesn't pick the side for all of it).
-    let moved = max(abs(content.width - before.width), abs(content.height - before.height))
-    let lead = leading ?? (moved < 4 ? nil : changed.across >= changed.down)
-    if lead ?? (changed.across >= changed.down) {
-      content.height = content.width / aspect
-    } else {
-      content.width = content.height * aspect
-    }
-    var size = NSSize(width: content.width + room.width, height: content.height + room.height)
-    if let screen, size.height > screen.height {
-      size.height = screen.height
-      let shapedWidth = (screen.height - room.height) * aspect + room.width
-      size.width = min(max(proposed.width, shapedWidth), screen.width)
-    }
-    return (size, lead)
+    let fit = min(
+      (visible.width - room.width) / max(picture.width, 1), (visible.height - room.height) / max(picture.height, 1))
+    return NSSize(width: (picture.width * fit + room.width).rounded(.down), height: (picture.height * fit + room.height).rounded(.down))
   }
 
-  /// A double-click on the title bar (or Window › Zoom): the whole screen, the picture as large as it fits, black either
-  /// side where the screen is wider, the list beside it while it's shown; again, the window back as it was.
+  /// A double-click on the title bar (or Window › Zoom): the largest window of the picture's shape the screen has room
+  /// for, the list beside it while it's shown, its top left kept where it can be; again, the window back as it was.
   func windowWillUseStandardFrame(_ sender: NSWindow, defaultFrame newFrame: NSRect) -> NSRect {
     guard sender === window, let visible = sender.screen?.visibleFrame else { return newFrame }
-    return visible
+    let size = Self.exactFit(
+      in: visible.size, chrome: sender.frameRect(forContentRect: .zero).size, list: listSpace, picture: pictureSize)
+    var frame = NSRect(x: sender.frame.minX, y: sender.frame.maxY - size.height, width: size.width, height: size.height)
+    frame.origin.x = min(max(frame.minX, visible.minX), visible.maxX - frame.width)
+    frame.origin.y = min(max(frame.minY, visible.minY), visible.maxY - frame.height)
+    return frame
   }
 
   /// Back from the Dock: the title bar fitted again (a recording's time or the Last recording link may have come
@@ -914,32 +890,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     fitToolbarSoon()
   }
 
-  /// The list beside the screen, or not: the window grows or shrinks by it, the picture its height (smaller when the
-  /// screen hasn't the room), its top left corner where it was, moved left only as far as the list needs to be on the
-  /// screen.
+  /// The list beside the screen, or not: the window grows or shrinks by its width (or by the difference as its text
+  /// size changes), its height and its top left corner where they were, moved left only as far as the list needs to be
+  /// on the screen.
   private func showList(_ shown: Bool) {
-    // Its width follows its text size: the window grows or shrinks by the difference while it shows.
+    // Its width follows its text size.
     let width = PeakListView.width(Preferences.sideListTextSize)
     guard shown != listShown || (shown && width != screenAndList.listWidth) else {
       screenAndList.listWidth = width
       return
     }
+    let before = listSpace
     listShown = shown
     screenAndList.listWidth = width
     screenAndList.listShown = shown
     updateWindowShape()
     guard !window.styleMask.contains(.fullScreen) else { return }
-    let picture = pictureSize
-    var height = window.contentRect(forFrameRect: window.frame).height
+    var frame = window.frame
+    frame.size.width += listSpace - before
     if let visible = window.screen?.visibleFrame {
-      let chrome = window.frameRect(forContentRect: .zero).size
-      let room = visible.width - chrome.width - listSpace
-      height = min(height, room * picture.height / picture.width, visible.height - chrome.height)
+      frame.size.width = min(frame.width, visible.width)
+      frame = Self.onScreen(frame, visible)
     }
-    let content = NSSize(width: height * picture.width / picture.height + listSpace, height: height)
-    var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: content))
-    frame.origin = CGPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
-    if let visible = window.screen?.visibleFrame { frame.origin.x = Self.onScreen(frame, visible).minX }
     window.setFrame(window.constrainFrameRect(frame, to: window.screen), display: true)
   }
 
@@ -1157,6 +1129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     Preferences.configure(automation)
     let windowHold = peakHold
     automation.windowPeaks = { Preferences.peakHold ? windowHold.state : nil }
+    automation.windowPeaksPaused = { Preferences.peakHold && windowHold.paused }
     automation.onRecordingsChange = { [weak self] names in
       DispatchQueue.main.async {
         self?.otherRecordings = names
@@ -1603,7 +1576,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The menu's keys that edit text in a text field: ⌘⌫ deletes back to the line's start, ⌥W types ∑, and the Peaks
   /// menu's ⌥ keys type º, ¬, ∫, ç and µ.
   static let keysThatEditText: [Shortcut] = [
-    .clearPeaks, .waterfall, .noPeaks, .labelsPeaks, .boxPeaks, .customLabels, .tinySAMarkers,
+    .clearPeaks, .waterfall, .noPeaks, .labelsPeaks, .boxPeaks, .customLabels, .tinySAMarkers, .pausePeaks,
   ]
 
   /// One of `keysThatEditText` pressed while a text field is being typed in (a band's name, the editor's folder, Custom
@@ -1670,7 +1643,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
     [
       .flexibleSpace, .pointer, .pen, .reset, .maxDecay, .waterfall, .traces, .peaks, .clearPeaks, .band, .replay,
-      .record, .lastGIF,
+      .record, .lastGIF, .sideList,
     ] + NSToolbarItem.Identifier.gaps
   }
 
@@ -1678,7 +1651,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let gaps = NSToolbarItem.Identifier.gaps
     return [
       .flexibleSpace, .pointer, .pen, gaps[6], .reset, gaps[8], .maxDecay, gaps[0], .waterfall, gaps[1], .traces,
-      gaps[7], .peaks, gaps[2], .band, gaps[3], .replay, gaps[9], .record,
+      gaps[7], .peaks, gaps[2], .band, gaps[3], .replay, gaps[9], .record, gaps[10], .sideList,
     ]
   }
 
@@ -1750,6 +1723,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       item.label = "Record"
       item.view = OutlinedToolbarItem(recordButton)
       item.menuFormRepresentation = menuForm("Record GIF", #selector(toggleRecording(_:)))
+      item.visibilityPriority = .high
+    case .sideList:
+      item.label = "Side List"
+      item.view = OutlinedToolbarItem(sideListButton)
+      item.menuFormRepresentation = menuForm("Side List", #selector(toggleSideList(_:)))
       item.visibilityPriority = .high
     case .lastGIF:
       item.label = "Last recording"
@@ -2093,6 +2071,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       (button.superview as? OutlinedToolbarItem)?.snug = fit >= .snugPictures
     }
     for button in [pointerButton, penButton] { button.snug = fit >= .snugPictures }
+    (sideListButton.superview as? OutlinedToolbarItem)?.snug = fit >= .snugPictures
   }
 
   /// The toolbar's items' width as `fit` shows them, with the gaps between them: short of room, the toolbar leaves the
@@ -2270,11 +2249,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     own.toolTip = Self.ownMarkersTip
     let side = item("Side List", #selector(toggleSideList(_:)), .sideList)
     side.toolTip = Self.sideListTip
+    let pause = item("Pause Peaks", #selector(togglePausePeaks(_:)), .pausePeaks)
+    pause.toolTip = Self.pauseTip
     return [item("None", #selector(choosePeaks(_:)), .noPeaks, tag: -1), .separator()]
       + PeakDisplay.allCases.enumerated().map { i, display in
         item(display.menuTitle, #selector(choosePeaks(_:)), display.shortcut, tag: i)
       }
-      + [custom, .separator(), own, .separator(), side]
+      + [custom, .separator(), own, .separator(), side, pause]
   }
 
   /// The Peaks button's menu: `peaksItems`, then Clear Peaks.
@@ -2302,6 +2283,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if !listShown { view.flash("The side list's text is \(size.name) now.", for: 2.5) }
   }
 
+  /// Pause Peaks' tooltip, the menu item's and the side list's button's.
+  static let pauseTip =
+    "Pauses the peak hold: no new peaks, and none let go, while the screen stays live. Resume Peaks carries on, the "
+    + "paused time not counted in Peak hold time."
+
+  /// Peaks › Pause Peaks and Resume Peaks (⌥P), and the side list's Pause and Play: the app's peak hold as it is, or
+  /// going on. Not kept: every launch starts going. Not with tinySA Markers, whose held trace the tinySA keeps itself.
+  @objc func togglePausePeaks(_ sender: Any?) {
+    guard Preferences.peakHold, !Preferences.analyzerMarkers else { return NSSound.beep() }
+    peakHold.paused.toggle()
+    peakList.paused = peakHold.paused
+    if !listShown {
+      view.flash(peakHold.paused ? "Peaks paused. \(Shortcut.pausePeaks.text) resumes them." : "Peaks resumed.")
+    }
+  }
+
   /// Side List's tooltip.
   static let sideListTip =
     "Shows every peak since the app started in a list beside the screen, with Labels, Box or tinySA Markers. You can "
@@ -2309,7 +2306,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// Peaks › Side List: the list beside the screen on or off, kept in the settings.
   @objc func toggleSideList(_ sender: Any?) {
-    guard Preferences.peakHold || Preferences.analyzerMarkers else { return NSSound.beep() }
     Preferences.sideList.toggle()
     updatePeakHold()
   }
@@ -2911,6 +2907,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   @objc func clearPeakHold(_ sender: Any?) {
+    // The side list too: it starts again from scratch.
+    peakList.clear()
     // With the analyzer's markers holding their peaks on its trace 2, that trace starts over, and markers the person
     // moved are the app's to place again.
     if Preferences.analyzerMarkers, Preferences.markersHoldTrace {
@@ -3093,7 +3091,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     peakList.source = markers ? .markers : .peaks
     peakList.numbered = markers || Preferences.peakDisplay == .box
     if peakList.textSize != Preferences.sideListTextSize { peakList.textSize = Preferences.sideListTextSize }
-    showList(Preferences.sideList && (on || markers))
+    showList(Preferences.sideList)
+    let sideState: NSControl.StateValue = Preferences.sideList ? .on : .off
+    if sideListButton.state != sideState { sideListButton.state = sideState }
     view.peakLabelColor = Preferences.peakLabelColor.color
     view.peakTimes24 = Preferences.peakTimes24
     if peakList.hours24 != Preferences.peakTimes24 { peakList.hours24 = Preferences.peakTimes24 }
@@ -3116,6 +3116,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       peakFrames = nil
       peakHold.reset()
     }
+    // Paused only while the app's peaks show: None or tinySA Markers ends it.
+    if !on, peakHold.paused { peakHold.paused = false }
+    peakList.canPause = on && !Preferences.analyzerMarkers
+    if peakList.paused != peakHold.paused { peakList.paused = peakHold.paused }
   }
 
   // MARK: Traces
@@ -3821,8 +3825,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     guard !window.styleMask.contains(.fullScreen) else { return }
     let pixels = pictureSize
     var picture = CGSize(width: pixels.width * scale, height: pixels.height * scale)
+    // At least as wide as the title bar's items need (the window's narrowest): the picture its size all the same, the
+    // bands either side of it.
+    let least = window.contentMinSize.width
     var frame = window.frameRect(
-      forContentRect: NSRect(origin: .zero, size: CGSize(width: picture.width + listSpace, height: picture.height)))
+      forContentRect: NSRect(
+        origin: .zero, size: CGSize(width: max(picture.width + listSpace, least), height: picture.height)))
     if let visible = window.screen?.visibleFrame, frame.width > visible.width || frame.height > visible.height {
       let chrome = window.frameRect(forContentRect: .zero).size
       let fit = min(
@@ -4045,7 +4053,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return status.instrument != .nanoVNA && (item.tag != Self.ownMarkers || ownMarkersAvailable)
     case #selector(toggleSideList(_:)):
       item.state = Preferences.sideList ? .on : .off
-      return Preferences.peakHold || Preferences.analyzerMarkers
+      return true
+    case #selector(togglePausePeaks(_:)):
+      item.title = peakHold.paused ? "Resume Peaks" : "Pause Peaks"
+      if keyIsForTyping { return false }  // ⌥P types π there
+      return Preferences.peakHold && !Preferences.analyzerMarkers
     case #selector(showCustomLabels(_:)):
       return !keyIsForTyping
     case #selector(largerListText(_:)):
@@ -4106,9 +4118,10 @@ extension NSToolbarItem.Identifier {
   static let lastGIF = NSToolbarItem.Identifier("lastGIF")
   /// Clear Peaks, beside Peaks while the hold is on.
   static let clearPeaks = NSToolbarItem.Identifier("clearPeaks")
+  static let sideList = NSToolbarItem.Identifier("sideList")
   /// The room between the buttons: before the waterfall's the first, before the link to the last GIF the fifth, before
   /// Clear Peaks the sixth.
-  static let gaps = (1...10).map { NSToolbarItem.Identifier("gap\($0)") }
+  static let gaps = (1...11).map { NSToolbarItem.Identifier("gap\($0)") }
 }
 
 /// The analyzer's waterfall asked on or off with its button, until a picture shows it so: each press of its own menu
@@ -4977,7 +4990,8 @@ final class LinkButton: NSButton {
       }
       let gaps = Set(NSToolbarItem.Identifier.gaps)
       let height = window.frame.height
-      let narrowest = Int(
+      // The window's narrowest as its items have it now: wider with the Last recording link while they need it.
+      var narrowest = Int(
         window.frameRect(forContentRect: NSRect(origin: .zero, size: window.contentMinSize)).width.rounded(.up))
       let widest = 1900
       func size(_ width: Int) {
@@ -5166,9 +5180,17 @@ final class LinkButton: NSButton {
       size(widest)  // laid out once first: until then the pointer's, pen's and Waterfall's buttons measure wider
       fitToolbar()
       _ = laidOut()
-      let down = Array(stride(from: widest, through: narrowest, by: -1))
+      var down = Array(stride(from: widest, through: narrowest, by: -1))
       for pass in ["no-link", "link"] {
-        if pass == "link" { showLastGIF(out.appendingPathComponent("tinySA 2026-12-01 at 09.41.07.gif")) }
+        if pass == "link" {
+          showLastGIF(out.appendingPathComponent("tinySA 2026-12-01 at 09.41.07.gif"))
+          size(widest)
+          fitToolbar()
+          narrowest = Int(
+            window.frameRect(forContentRect: NSRect(origin: .zero, size: window.contentMinSize)).width.rounded(.up))
+          down = Array(stride(from: widest, through: narrowest, by: -1))
+          say("With the Last recording link, the window's narrowest: \(narrowest) points")
+        }
         measure(pass)
         sweep(pass, down, narrowing: true)
         sweep(pass, down.reversed(), narrowing: false)

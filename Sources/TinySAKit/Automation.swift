@@ -221,6 +221,11 @@ public final class Automation: @unchecked Sendable {
     } else {
       reply = carryOut(request, cancelled: cancelled, send: line, stopped: stopped)
     }
+    // The window's peak hold paused (its header's Pause, ⌥P): said in the replies that tell of its peaks or show them,
+    // as screenshots draw its hold as it was paused.
+    if ["status", "screenshot", "peaks", "trace"].contains(request.command), reply.ok, windowPeaksPaused?() == true {
+      reply.peaksPaused = true
+    }
     // The request's ref back in its reply, so a program pairs them by it, never by their order (a session's last line
     // carries the ref of the end that asked for it).
     if reply.ref == nil { reply.ref = request.ref }
@@ -344,7 +349,7 @@ public final class Automation: @unchecked Sendable {
     "setting-values", "quiet-access", "peak-keys", "person-events", "trace", "data-peaks", "live-whole-reads",
     "session-requests", "session-wrapper", "mark", "live-reads-unechoed", "send-values", "sweeps-dropped",
     "record-stop-line", "first-sweep-read", "data-peaks-exact", "frames-let-go", "no-app-nap", "unread-exact", "setup",
-    "peaks-range", "record-kept", "session-close", "clean-start", "peak-heights",
+    "peaks-range", "record-kept", "session-close", "clean-start", "peak-heights", "peaks-paused",
   ]
 
   /// The window closing at a program's request (`close`): set by the app, which closes only a window a program
@@ -731,6 +736,8 @@ public final class Automation: @unchecked Sendable {
   }
   /// The window's own peak hold, while it's on: a screenshot's peaks when no recording of a program holds any.
   public var windowPeaks: (() -> PeakHold.State?)?
+  /// Whether the window's peak hold is paused (`PeakHold.paused`).
+  public var windowPeaksPaused: (() -> Bool)?
 
   /// A recording a program started (`record-start`), until it stops it (`record-stop`), its session ends, or the app
   /// quits (saved then too); or a `record` for its seconds. Its frames are kept as long as it runs; with peaks, a hold

@@ -780,6 +780,36 @@ final class PeakHoldTests: XCTestCase {
     XCTAssertEqual(forever.state?.since, start)
   }
 
+  /// Paused, the hold takes no picture: no new peak, none let go. Played again, the paused time doesn't count toward
+  /// the hold's period, and when each level came in stays as it was. Cleared while paused, it's empty and stays paused.
+  func testPausedItStaysAsItIs() throws {
+    let start = Date(timeIntervalSinceReferenceDate: 1000)
+    let hold = PeakHold()
+    hold.window = 2
+    hold.add(screen(peakAt: 100, row: 50), at: start)
+    let before = try XCTUnwrap(hold.state)
+    hold.pause(true, at: start.addingTimeInterval(0.5))
+    XCTAssertTrue(hold.paused)
+    XCTAssertTrue(try XCTUnwrap(hold.state).paused)
+    for second in 1...5 { hold.add(screen(peakAt: 300, row: 120), at: start.addingTimeInterval(Double(second))) }
+    XCTAssertEqual(hold.state?.peaks.map(\.column), [100], "nothing new, nothing let go")
+    XCTAssertEqual(hold.state?.rows, before.rows)
+    hold.pause(false, at: start.addingTimeInterval(5.5))
+    XCTAssertFalse(try XCTUnwrap(hold.state).paused)
+    hold.add(screen(peakAt: 300, row: 120), at: start.addingTimeInterval(6))
+    XCTAssertEqual(hold.state?.peaks.map(\.column), [100, 300], "the paused 5 s not counted: still held")
+    XCTAssertEqual(hold.state?.peaks.first?.time, start, "when it came in, as it was")
+    hold.add(screen(peakAt: 300, row: 120), at: start.addingTimeInterval(7.5))
+    XCTAssertEqual(hold.state?.peaks.map(\.column), [300], "2 s of playing since: let go")
+
+    hold.pause(true, at: start.addingTimeInterval(8))
+    hold.reset()
+    XCTAssertNil(hold.state)
+    hold.add(screen(peakAt: 200, row: 60), at: start.addingTimeInterval(9))
+    XCTAssertNil(hold.state, "cleared while paused: empty, still paused")
+    XCTAssertTrue(hold.paused)
+  }
+
   /// After the hold starts over (Clear, a setting changed), the readouts come back at once: the labels read before are
   /// remembered.
   func testReadoutsComeBackAfterStartingOver() throws {

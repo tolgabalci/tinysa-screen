@@ -54,57 +54,37 @@ final class ReplayPeaksTests: XCTestCase {
     XCTAssertEqual(AppDelegate.onScreen(wide, visible).minX, -3440, "Wider than the screen: at its left edge")
   }
 
-  /// Dragging an edge keeps the picture's shape, whichever side leads; as tall as the screen, the window may still grow
-  /// wider (the picture black either side), as wide as the screen at the most.
-  func testADragKeepsThePicturesShapeUntilTheScreensHeight() {
-    let chrome = NSSize(width: 0, height: 52)
-    let picture = CGSize(width: 480, height: 320)
-    let screen = NSSize(width: 3440, height: 1410)
-    let now = NSSize(width: 960, height: 640 + 52)
-    func shaped(_ to: NSSize, from: NSSize = now, list: CGFloat = 0, leading: Bool? = nil) -> NSSize {
-      AppDelegate.shaped(to, from: from, leading: leading, chrome: chrome, list: list, picture: picture, screen: screen).size
+  /// Dragging an edge or a corner resizes as any Mac window: exactly what's dragged changes, the picture fitting inside.
+  func testADragChangesOnlyWhatsDragged() {
+    for size in [NSSize(width: 1200, height: 692), NSSize(width: 960, height: 852), NSSize(width: 2600, height: 1410)] {
+      XCTAssertEqual(AppDelegate.resized(size), size)
     }
-    XCTAssertEqual(shaped(NSSize(width: 1200, height: 692)), NSSize(width: 1200, height: 800 + 52), "wider: taller with it")
-    XCTAssertEqual(shaped(NSSize(width: 960, height: 852)), NSSize(width: 1200, height: 852), "taller: wider with it")
-    XCTAssertEqual(
-      shaped(NSSize(width: 1500, height: 692), from: NSSize(width: 1260, height: 692), list: 300),
-      NSSize(width: 1500, height: 800 + 52), "the list's width aside")
-    let tall = NSSize(width: 2037, height: 1410)
-    XCTAssertEqual(shaped(NSSize(width: 2600, height: 1410), from: tall), NSSize(width: 2600, height: 1410))
-    XCTAssertEqual(shaped(NSSize(width: 4000, height: 1410), from: tall), NSSize(width: 3440, height: 1410))
   }
 
-  /// A corner dragged off the picture's shape: the side that leads is decided at the drag's first move and kept, so the
-  /// window doesn't swap between two sizes from one move to the next.
-  func testACornerDragKeepsTheSideItLedWith() {
+  /// The owner's case: a window docked full height against the screen's right edge (macOS tiling, Bento), its left edge
+  /// dragged 100 points left: 100 points wider, the same height, top and right edge. AppKit keeps the edge not dragged
+  /// where it is, and the window takes the size dragged to.
+  func testADockedWindowsLeftEdgeDraggedOnlyWidensIt() {
+    let visible = NSRect(x: 0, y: 0, width: 3440, height: 1410)
+    let docked = NSRect(x: 3440 - 1100, y: 0, width: 1100, height: 1410)
+    let size = AppDelegate.resized(NSSize(width: docked.width + 100, height: docked.height))
+    let after = NSRect(x: docked.maxX - size.width, y: docked.maxY - size.height, width: size.width, height: size.height)
+    XCTAssertEqual(after.height, docked.height)
+    XCTAssertEqual(after.maxY, visible.maxY, "its top where it was")
+    XCTAssertEqual(after.maxX, visible.maxX, "its right edge where it was")
+    XCTAssertEqual(after.width, docked.width + 100)
+  }
+
+  /// Zoom, and the View menu's sizes past the screen: the largest window of the picture's shape the screen has room
+  /// for, the list's width and the title bar aside.
+  func testZoomIsTheLargestExactFit() {
     let chrome = NSSize(width: 0, height: 52)
     let picture = CGSize(width: 480, height: 320)
-    let start = NSSize(width: 1160, height: 773 + 52)
-    var leading: Bool?
-    var sizes: [NSSize] = []
-    // The mouse taller than the shape and wider a little each move: the height led at first, as it moved more. The
-    // last move is far wider: decided afresh it would lead across, but the drag keeps the height.
-    for (k, mouse) in [
-      NSSize(width: 1165, height: 897), NSSize(width: 1170, height: 902), NSSize(width: 1180, height: 905),
-      NSSize(width: 1400, height: 905),
-    ].enumerated() {
-      let step = AppDelegate.shaped(
-        mouse, from: start, leading: leading, chrome: chrome, list: 0, picture: picture, screen: nil)
-      if k == 0 { XCTAssertEqual(step.leading, false, "the height moved more") }
-      leading = step.leading
-      sizes.append(step.size)
-    }
-    XCTAssertEqual(leading, false, "kept to the drag's end")
-    XCTAssertEqual(sizes.map(\.height), [897, 902, 905, 905], "led by the height every move")
-    XCTAssertEqual(sizes.map(\.width).map { $0.rounded() }, [1268, 1275, 1280, 1280])
-    // A first nudge of a point decides nothing: the next, bigger move does.
-    let nudge = AppDelegate.shaped(
-      NSSize(width: 1160, height: 774 + 52), from: start, chrome: chrome, list: 0, picture: picture, screen: nil)
-    XCTAssertNil(nudge.leading)
-    let next = AppDelegate.shaped(
-      NSSize(width: 1300, height: 780 + 52), from: start, leading: nudge.leading, chrome: chrome, list: 0,
-      picture: picture, screen: nil)
-    XCTAssertEqual(next.leading, true, "across, as it moved more")
+    let wide = AppDelegate.exactFit(in: NSSize(width: 3440, height: 1410), chrome: chrome, list: 0, picture: picture)
+    XCTAssertEqual(wide, NSSize(width: 2037, height: 1410), "as tall as the screen")
+    let narrow = AppDelegate.exactFit(in: NSSize(width: 1512, height: 944), chrome: chrome, list: 345, picture: picture)
+    XCTAssertEqual(narrow.width, 1512, accuracy: 1, "as wide as the screen, the list beside")
+    XCTAssertEqual(narrow.height, ((1512.0 - 345) * 320 / 480 + 52).rounded(.down), accuracy: 1)
   }
 
   /// A stroke whose release never came (the Mac's events for it lost) ends as the next begins, so it fades too.

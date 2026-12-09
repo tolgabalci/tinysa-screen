@@ -14,6 +14,17 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   no numbers, as the labels have none, and a custom label's time is filled in. With tinySA Markers it lists the markers
   the app placed, by the tinySA's own numbers, with their frequency, level and when each one's signal came in. It's off
   unless you turn it on. Peaks › List from before is Labels with the Side List on, the same look.
+- The side list has a button of its own at the title bar's right (⌘B), lit while the list shows. The list shows
+  whatever Peaks is set to, None included, and stays until you close it. With None it keeps what it has.
+- **Clear Peaks** empties the side list too, so it starts from scratch. It kept every peak since the app started.
+- **Pause** in the side list's top (⌥P, Peaks › Pause Peaks) holds the peaks as they are, no new ones and none let go,
+  while the screen stays live. **Play** carries on, and the paused time isn't counted in Peak hold time. Screenshots
+  show the peaks as paused, and programs' replies say `peaksPaused`. Not with tinySA Markers, whose held trace the
+  tinySA keeps itself.
+- Dragging an edge or a corner of the window resizes it as any Mac window: only what you drag changes, and the picture
+  fits inside, centred. It kept the picture's shape, so a window docked to a side of the screen left its place when its
+  edge was dragged. Zoom gives the largest window of the picture's shape, and Actual Size keeps the window as wide as
+  its title bar's buttons need.
 - The side list's text comes in three sizes, Small as before, Medium (now the default) and Large. **View › Larger
   Text** (⌘+ or ⌘=) and **Smaller Text** (⌘−) change it, and so does Settings › Peak hold › Side list text size.
   Everything in the list scales, and Medium and Large widen it.

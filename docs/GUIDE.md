@@ -164,18 +164,25 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   3  11:08:52 PM  906.17 MHz  −23 dBm
   1  11:09:21 PM  911.27 MHz  −55 dBm
   ```
-- **Side List**, on or off with any of the others (off unless you turn it on, and greyed with None): a list beside the
-  screen of every peak since the app started, a row each with its time, frequency and level. With Box each row has its
-  peak's number, as in the box. With Labels, which have no numbers, the list has none either, and a custom label's time
-  is filled in the labels' colour. With tinySA Markers the rows are the markers the app placed, numbered as the tinySA
-  numbers them, with when each one's signal came in. A marker moved to another signal starts a new row. The rows on the
-  screen now are bright, and a peak or a marker no longer there stays, grayed. The clock at the list's top orders it by
-  time, the newest at the bottom and followed as they come; **MHz** orders it by frequency, the lowest at the top, and
-  leaves it scrolled where it is; **dBm** orders it by level, the strongest at the top. The order you choose is kept. A
-  list at its bottom stays there as the window or its text changes size. Point at a peak's row and its peak gets a ring
+- **Side List**, on or off whatever Peaks shows, None included (off unless you turn it on), also with the side list's
+  button at the title bar's right: a list beside the screen of every peak since the app started, a row each with its
+  time, frequency and level. With Box each row has its peak's number, as in the box. With Labels, which have no numbers,
+  the list has none either, and a custom label's time is filled in the labels' colour. With tinySA Markers the rows are
+  the markers the app placed, numbered as the tinySA numbers them, with when each one's signal came in. A marker moved
+  to another signal starts a new row. The rows on the screen now are bright, and a peak or a marker no longer there
+  stays, grayed. The clock at the list's top orders it by time, the newest at the bottom and followed as they come;
+  **MHz** orders it by frequency, the lowest at the top, and leaves it scrolled where it is; **dBm** orders it by level,
+  the strongest at the top. The order you choose is kept. A list at its bottom stays there as the window or its text
+  changes size. **Clear Peaks** empties it too, and it starts again from scratch ("No peaks" until the next). With None,
+  it keeps what it has and nothing new comes. **Pause** at its top (⌥P, or Peaks › Pause Peaks) holds the peaks as they
+  are: no new ones and none let go, while the screen stays live, and the top says Paused. **Play** (Peaks › Resume
+  Peaks) carries on, the paused time not counted in Peak hold time. Screenshots and the GIFs that draw the window's
+  peaks show them as they were paused, and programs' `status`, `screenshot`, `peaks` and `trace` replies say
+  `peaksPaused`. Clear Peaks while paused empties everything and stays paused. Every launch starts playing. There's no
+  Pause with tinySA Markers, as the tinySA keeps holding Trace 2 itself. Point at a peak's row and its peak gets a ring
   on the screen. **Save** writes the list in the order shown, as a CSV file for a spreadsheet. At its top, **Peak hold
-  time** and **Number of peaks** are the same settings as in Settings (with tinySA Markers, the markers' number, up to
-  8). **View › Larger Text** (⌘+ or ⌘=) and **Smaller Text** (⌘−) make everything in the list larger or smaller: Small,
+  time** and **Number of peaks** are the same settings as in Settings (with tinySA Markers, the markers' number, up
+  to 8). **View › Larger Text** (⌘+ or ⌘=) and **Smaller Text** (⌘−) make everything in the list larger or smaller: Small,
   Medium (the default) or Large, also in Settings › Peak hold › Side list text size. Medium and Large widen the list,
   taking the room from the screen. With the list hidden, the keys change the size it shows at next. Peaks › List, a
   choice of its own up to 1.7, is Labels with the Side List on now.
@@ -462,10 +469,12 @@ the check at launch and programs' set-ups keep it meanwhile, across launches too
 Waterfall it works over USB with a tinySA Ultra, and not while a program holds the analyzer or feeds the pictures. View
 › Max Decay does the same.
 
-A double-click on the title bar (or Window › Zoom) fills the screen with the window, the picture as large as it fits
-(black either side on a wide screen), the list beside it while it's shown; another puts the window back as it was.
-Dragging an edge or a corner keeps the picture's shape; once the window is as tall as the screen it can still be dragged
-wider.
+Dragging an edge or a corner resizes the window as any Mac window: only what you drag changes, so a window docked to a
+side of the screen stays there. The picture fits inside at the largest size that keeps its shape, centred, and the space
+beside it or above and below it moves the window. A double-click on the title bar (or Window › Zoom) makes the window
+the largest of the picture's shape the screen has room for, the side list beside it while it's shown; another puts the
+window back as it was. View › Actual Size, Double Size and Triple Size give the picture that size, the window no
+narrower than its title bar's buttons need.
 
 In a narrower window the title bar's buttons give way in steps, as far as each window needs and back as it widens,
 never into a » menu: **Clear Peaks** says **Clear**, **Max Decay** says **Decay**, the Trace buttons say **T1** to

@@ -128,11 +128,14 @@ final class CustomLabelsTests: XCTestCase {
     let menu = AppDelegate.peaksMenu()
     XCTAssertEqual(
       menu.items.map { $0.isSeparatorItem ? "-" : $0.title },
-      ["None", "-", "Labels", "Box", "Custom Labels…", "-", "tinySA Markers", "-", "Side List", "Clear Peaks"])
+      [
+        "None", "-", "Labels", "Box", "Custom Labels…", "-", "tinySA Markers", "-", "Side List", "Pause Peaks",
+        "Clear Peaks",
+      ])
     let keys = menu.items.filter { !$0.isSeparatorItem }.map {
       Shortcut($0.keyEquivalent, $0.keyEquivalentModifierMask).text
     }
-    XCTAssertEqual(keys, ["⌥0", "⌥L", "⌥B", "⌥C", "⌥M", "⌘B", "⌘⌫"])
+    XCTAssertEqual(keys, ["⌥0", "⌥L", "⌥B", "⌥C", "⌥M", "⌘B", "⌥P", "⌘⌫"])
     let choices = menu.items.filter { $0.action == #selector(AppDelegate.choosePeaks(_:)) }.map(\.title)
     XCTAssertEqual(choices, ["None", "Labels", "Box", "tinySA Markers"])
     _ = NSApplication.shared

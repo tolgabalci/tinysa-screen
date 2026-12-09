@@ -61,9 +61,13 @@ public final class PeakHold: @unchecked Sendable {
       self.unit = unit
     }
 
+    /// The hold paused (`PeakHold.paused`): as it was when paused, nothing new and nothing let go.
+    public var paused = false
+
     public static func == (a: State, b: State) -> Bool {
       a.graph == b.graph && a.rows == b.rows && a.times == b.times && a.scale == b.scale && a.peaks == b.peaks
         && a.since == b.since && a.window == b.window && a.quietSpot == b.quietSpot && a.unit == b.unit
+        && a.paused == b.paused
     }
   }
 
@@ -282,6 +286,36 @@ public final class PeakHold: @unchecked Sendable {
   private var unitPrint: UInt64?
   private var asideSaid: String?
 
+  /// Paused: the hold stays as it is, taking no picture, so no new peak comes and none is let go. Played again, each
+  /// level is let go as late as the pause was long, so the paused time doesn't count toward Peak hold time; when each
+  /// came in stays as it was. Cleared while paused, it's empty and stays paused.
+  public var paused: Bool {
+    get { lock.locked { pausedAt != nil } }
+    set { pause(newValue, at: Date()) }
+  }
+
+  /// Paused or played again at `time` (`paused`).
+  public func pause(_ newValue: Bool, at time: Date) {
+    do {
+      let state = lock.locked { () -> State? in
+        guard newValue != (pausedAt != nil) else { return nil }
+        if newValue {
+          pausedAt = time
+        } else if let since = pausedAt {
+          let seconds = Int(time.timeIntervalSince(since).rounded())
+          for i in buckets.indices { buckets[i].second += seconds }
+          for i in apart.indices { apart[i].second += seconds }
+          pausedAt = nil
+        }
+        current?.paused = newValue
+        return current
+      }
+      note(newValue ? "Paused" : "Played again")
+      if let state { onChange?(state, nil) }
+    }
+  }
+  private var pausedAt: Date?
+
   public func reset() {
     lock.locked { startOver() }
     note("Cleared (Clear Peaks, or the hold turned off): starting over")
@@ -452,6 +486,8 @@ public final class PeakHold: @unchecked Sendable {
   /// (found with the menu over it, it's narrower, and the hold would start over). `labels`: what its labels say, as
   /// read before (a hold replayed from a recording, as the recording's own hold had read them then), not read again.
   public func add(_ screen: Snapshot, at time: Date, labels known: GraphScale? = nil) {
+    // Paused: as it is (`paused`).
+    if lock.locked({ pausedAt != nil }) { return }
     // The copy of the screen may still be stale (`Snapshot.levelsMayBeStale`): its labels over a trace drawn at other
     // levels. Passed over, live and in replays alike.
     guard !screen.levelsMayBeStale else { return }

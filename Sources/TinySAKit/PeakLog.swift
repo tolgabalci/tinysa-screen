@@ -3,7 +3,7 @@ import Foundation
 /// Every peak the hold has had since the app started, for the window's list beside the screen: a row a peak, kept
 /// after the peak has gone from the hold, its level and time brought up to date while it's held (the same number, at
 /// most 2 % of the graph's width away), a new row for a peak that comes again after it went. Only a label added by
-/// hand and taken away again (`dismiss`) is taken out, as if it never was.
+/// hand and taken away again (`dismiss`) is taken out, as if it never was, and Clear Peaks takes them all out (`clear`).
 public struct PeakLog: Sendable {
   public struct Entry: Identifiable, Equatable, Sendable {
     public let id: Int
@@ -49,6 +49,9 @@ public struct PeakLog: Sendable {
   private var near = 3
 
   public init() {}
+
+  /// Every row taken out (Clear Peaks): the list starts again from the next peak.
+  public mutating func clear() { entries = [] }
 
   /// A label added by hand at the screen's column `column` taken away (a ⌘-click on it): its row goes at the next
   /// update, unless the hold's rule labels its peak too, when the row stays, no longer marked by hand.

@@ -28,6 +28,10 @@ final class PeakList: ObservableObject {
   var onHover: (PeakLog.Entry?) -> Void = { _ in }
   /// Save: the list as a CSV file.
   var onSave: () -> Void = {}
+  /// The peak hold paused (its Pause and Play, Peaks › Pause Peaks), and whether it can be: with the app's peaks.
+  @Published var paused = false
+  @Published var canPause = true
+  var onPause: () -> Void = {}
 
   /// The rows shown: the peaks', or the markers'.
   var shown: PeakLog { source == .markers ? markerLog : log }
@@ -41,6 +45,12 @@ final class PeakList: ObservableObject {
   func updateMarkers(_ readings: [PeakLog.MarkerReading]?, step: Double) {
     var log = markerLog
     if log.update(markers: readings, step: step, near: Int64(max(step, 1) * 3)) { markerLog = log }
+  }
+
+  /// Clear Peaks: every row of both lists out, the list starting again from scratch.
+  func clear() {
+    log.clear()
+    markerLog.clear()
   }
 
   /// A label added by hand taken away (a ⌘-click on it): its row goes at the next update (`PeakLog.dismiss`).
@@ -97,6 +107,14 @@ struct PeakListView: View {
   private var titleLine: some View {
     HStack(alignment: .center, spacing: 8 * s) {
       Text(list.source == .markers ? "tinySA Markers" : "Peaks").font(.system(size: 13 * s, weight: .bold))
+      if list.paused {
+        Text("Paused")
+          .font(.system(size: 11 * s, weight: .semibold))
+          .foregroundStyle(.black)
+          .padding(.horizontal, 5 * s)
+          .padding(.vertical, 1 * s)
+          .background(Color.orange, in: RoundedRectangle(cornerRadius: 4 * s))
+      }
       Spacer()
       Button {
         list.onSave()
@@ -137,6 +155,7 @@ struct PeakListView: View {
     let most = list.source == .markers ? AnalyzerMarkers.count : PeakHold.mostPeaks
     let count = min(peakCount, most)
     return HStack(spacing: 4 * s) {
+      if list.canPause { pauseButton }
       HeaderPopup(
         title: SettingsView.holding(peakWindow), scale: s,
         help: "Peak hold time: how long a peak stays after its level was last reached",
@@ -152,6 +171,16 @@ struct PeakListView: View {
         chosen: count
       ) { peakCount = $0 }
     }
+  }
+
+  /// Pause, then Play: the peak hold as it is, or going on.
+  private var pauseButton: some View {
+    HeaderButton(
+      symbol: list.paused ? "play.fill" : "pause.fill", scale: s,
+      help: (list.paused ? "Resume Peaks" : "Pause Peaks") + " (\(Shortcut.pausePeaks.text))\n" + AppDelegate.pauseTip,
+      action: list.onPause
+    )
+    .accessibilityLabel(list.paused ? "Resume Peaks" : "Pause Peaks")
   }
 
   /// Peak hold time's choices, as Settings and View › Hold Peaks For have them.
@@ -219,7 +248,18 @@ struct PeakListView: View {
     .padding(.vertical, 2 * s)
   }
 
-  private var rows: some View {
+  @ViewBuilder private var rows: some View {
+    if list.shown.entries.isEmpty {
+      Text(list.source == .markers ? "No markers" : "No peaks")
+        .font(.system(size: 13 * s))
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    } else {
+      scrolledRows
+    }
+  }
+
+  private var scrolledRows: some View {
     ScrollViewReader { scroller in
       ScrollView {
         rowsInOrder
@@ -501,5 +541,38 @@ struct HeaderPopup<Value: Hashable>: View {
         .fill(Color.primary.opacity(hovering ? 0.12 : 0.05)))
     .onHover { hovering = $0 }
     .help(help)
+  }
+}
+
+/// A small button in the side list's header, its picture alone: lit while the pointer is over it, darker while pressed.
+struct HeaderButton: View {
+  var symbol: String
+  var scale: CGFloat
+  var help: String
+  var action: () -> Void
+  @State private var hovering = false
+
+  var body: some View {
+    Button(action: action) {
+      Image(systemName: symbol)
+        .font(.system(size: 10 * scale, weight: .semibold))
+        .frame(width: 22 * scale, height: 18 * scale)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(HeaderButtonStyle(hovering: hovering, scale: scale))
+    .onHover { hovering = $0 }
+    .help(help)
+  }
+}
+
+private struct HeaderButtonStyle: ButtonStyle {
+  var hovering: Bool
+  var scale: CGFloat
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .background(
+        RoundedRectangle(cornerRadius: 5 * scale)
+          .fill(Color.primary.opacity(configuration.isPressed ? 0.22 : hovering ? 0.12 : 0.05)))
   }
 }

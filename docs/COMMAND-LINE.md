@@ -513,6 +513,7 @@ version, so a program looks for the one it needs rather than a version number. W
 | `record-kept` | a `record` still running when its program goes away, its session is interrupted or the app quits is saved with what it recorded, and is among the session's `files` |
 | `session-close` | `close` asked in a session closes the window as the session ends, under the same rules as `closeAtEnd` |
 | `clean-start` | `record` and `record-start` take `cleanStart`: a quiet spell waited for (`quietFor`, `quietBelow`, `quietWait`), the tinySA's held traces cleared, the recording begun once the next sweep is drawn, that sweep its first frame, its reply's `tracesCleared`, `quiet` and `quietWaited` saying what was done |
+| `peaks-paused` | `status`, `screenshot`, `peaks` and `trace` replies say `"peaksPaused": true` while the window's peak hold is paused (its side list's Pause, ⌥P): screenshots draw its peaks as they were paused, and `peaks` and `trace` read the tinySA's sweeps over their own seconds as always |
 
 ## The control socket
 
