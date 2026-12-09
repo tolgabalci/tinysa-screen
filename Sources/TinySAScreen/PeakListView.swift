@@ -81,11 +81,17 @@ final class PeakList: ObservableObject {
   func text(_ entries: [PeakLog.Entry], header: Bool) -> String {
     let lines = entries.map { entry in
       ((numbered ? ["\(entry.number)"] : []) + [
-        PeakHold.clock(entry.time, hours24: hours24), entry.megahertz,
+        Self.plainSpaces(PeakHold.clock(entry.time, hours24: hours24)), entry.megahertz,
         entry.dBm.replacingOccurrences(of: "\u{2212}", with: "-"),
       ]).joined(separator: "\t")
     }
     return ((header ? [columnNames.joined(separator: "\t")] : []) + lines).joined(separator: "\n")
+  }
+
+  /// `text` with plain spaces for the narrow no-break space the Mac's time format puts before AM and PM (and any other
+  /// no-break space), which a spreadsheet may not read as part of a time. The list shows it as it is.
+  nonisolated static func plainSpaces(_ text: String) -> String {
+    text.replacingOccurrences(of: "\u{202F}", with: " ").replacingOccurrences(of: "\u{00A0}", with: " ")
   }
 
   /// The rows' frequencies alone, as shown, a line each: plain numbers (915.20), the megahertz understood.

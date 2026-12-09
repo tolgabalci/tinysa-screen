@@ -269,6 +269,23 @@
       XCTAssertEqual(other.text(other.shown.entries, header: true).split(separator: "\n").first, "#\tTime\tMHz\tdBmV")
     }
 
+    /// Copied times have a plain space before AM or PM, where the Mac's format has a narrow no-break space (U+202F)
+    /// that a spreadsheet may not read; the list shows it as it is. Save's CSV has plain spaces already.
+    func testCopiedTimesHavePlainSpaces() throws {
+      let list = list(1, order: .time)
+      list.hours24 = false
+      let row = try XCTUnwrap(list.shown.entries.first)
+      let copied = list.text([row], header: false)
+      XCTAssertFalse(copied.contains("\u{202F}"))
+      XCTAssertFalse(copied.contains("\u{00A0}"))
+      let shown = PeakHold.clock(row.time, hours24: false)
+      XCTAssertTrue(copied.contains(PeakList.plainSpaces(shown)))
+      XCTAssertEqual(PeakList.plainSpaces("6:37:07\u{202F}PM"), "6:37:07 PM")
+      let csv = list.shown.csv(order: .time)
+      XCTAssertFalse(csv.contains("\u{202F}"), "the CSV's time format has plain spaces")
+      XCTAssertFalse(csv.contains("\u{00A0}"))
+    }
+
     /// The highlight goes after a copy and when the list is cleared, and while there is one, new rows don't move the
     /// list; it follows them again after.
     func testTheHighlightGoes() {
