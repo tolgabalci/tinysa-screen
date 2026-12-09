@@ -103,12 +103,13 @@ a minute (Settings › Peak hold time), still in Max Decay, unless the person sh
 their peaks in Max Hold instead, each level kept the Peak hold time after the live trace last reached it, and Max Decay
 is on Trace 3, so `data 1` reads the held levels. They aren't lowered while a session is open.
 
-`record` and `record_start` with `clean_start` start with nothing from before, the green trace included. They wait
-for a quiet spell on the live trace (2 s with nothing 15 dB or more above the noise floor, `quiet_for` and
-`quiet_below_dbm` to change it, up to `quiet_wait`, 60 s), clear the tinySA's held traces, which clears Traces 3 and 4
-too, and begin with the fresh sweep after. The result's `tracesCleared` lists the traces cleared, `quiet` says whether
-a quiet spell came, and `quietWaited` how long that took ([Starting clean](COMMAND-LINE.md#starting-clean)). A
-read-only server doesn't offer `clean_start`, as clearing changes the person's traces.
+`record` and `record_start` with `clean_start` start with nothing from before, the green trace included. They wait for a
+quiet spell on the live trace (2 s with nothing 15 dB or more above the noise floor, `quiet_for` and `quiet_below_dbm`
+to change it, up to `quiet_wait`, 60 s), clear the tinySA's held traces, which clears Traces 3 and 4 too, and begin once
+the next sweep is drawn, with that sweep as the GIF's first frame, not counted as one of its sweeps. The result's
+`tracesCleared` lists the traces cleared, `quiet` says whether a quiet spell came, and `quietWaited` how long that took
+([Starting clean](COMMAND-LINE.md#starting-clean)). A read-only server doesn't offer `clean_start`, as clearing changes
+the person's traces.
 
 `send` passes on only these commands: `version`, `info`, `sweep`, `frequencies`, `data`, `rbw`, `attenuate`,
 `ext_gain`, `sweeptime`, `marker`, `trace`, `vbat`, `status`, `waitscan`, `pause`, `calc`, `lna`, `spur`, `avg`, and

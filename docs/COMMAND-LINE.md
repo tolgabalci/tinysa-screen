@@ -137,7 +137,12 @@ peaks tinySA Screen held. It's for `record` and `record-start`, and `cleanStart`
    hold, a decay or an average starts over with it, Traces 3 and 4 too. A frozen trace keeps what it shows. With
    Trace 2 hidden, as recommended while peaks are kept for under a minute, and no other trace shown holding anything,
    nothing shows from before, and nothing is sent.
-3. The recording begins with the first sweep the tinySA draws after that, and holds its peaks from there.
+3. The recording begins once the first sweep the tinySA draws after that is drawn whole, and holds its peaks from there.
+   That sweep is the GIF's first frame, and the reply's `t0` is the moment its drawing ended, so it isn't among the
+   sweeps the recording counts ([Peaks](#peaks), below). The first sweep counted is the next one, measured as the
+   recording begins. To have it read from the analyzer's levels, so `unread` can be 0, send the first `waitscan 1` and
+   `data 2` together in one job at once after the reply. A read that comes more than about one sweep's measuring later
+   gets a later sweep, and the first counted sweep goes unread.
 
 ```bash
 tinysa-screen record -s 30 --clean-start -o run.gif
@@ -195,17 +200,16 @@ focus), and through it the text recognition is ready.
 `from` says where the levels came from: `"screen"` (read from the picture), or `"data"`, the analyzer's own levels. A
 recording's peaks come from the levels when each sweep it shows (each sweep whose drawing ended after it began and by
 its end, the one being drawn as it began among them) had its `data 2` read, by its session or another (a session reading
-`waitscan 1` and `data 2` in a loop), and so do `peaks`'
-over its seconds: their frequencies are exact to a sweep point and their levels to a hundredth of a dB, and the GIF's
-labels are still the screen's. A sweep counts as read once its levels reached the recording: one whose read is still on
-its way as the recording ends (its reply lost and sent again, say) is waited for 2 s at most, then counted unread, its
-levels left out if they come later. A recording of hours counts every sweep it shows. A sweep whose drawing ended up
-to 0.1 s before the recording began can still show in its GIF without being counted, read or unread, its levels left
-out of a `"data"` list. When
-sweeps were read but not each one, `unread` says how many it shows that weren't, and its peaks are the screen's (a note
-says so too); with each one read, `unread` is 0. `trace --peaks` gives them from the levels too. `clears` lists when the
-peaks were cleared, and `resolution` how finely they resolve frequencies and levels (a column and a row of the graph;
-with `"data"`, a sweep point and 0.01 dB).
+`waitscan 1` and `data 2` in a loop), and so do `peaks`' over its seconds: their frequencies are exact to a sweep point
+and their levels to a hundredth of a dB, and the GIF's labels are still the screen's. A sweep counts as read once its
+levels reached the recording: one whose read is still on its way as the recording ends (its reply lost and sent again,
+say) is waited for 2 s at most, then counted unread, its levels left out if they come later. A recording of hours counts
+every sweep it shows. A sweep whose drawing ended up to 0.1 s before the recording began can still show in its GIF
+without being counted, read or unread, its levels left out of a `"data"` list. A clean start's first frame is always
+such a sweep ([Starting clean](#starting-clean)). When sweeps were read but not each one, `unread` says how many it
+shows that weren't, and its peaks are the screen's (a note says so too); with each one read, `unread` is 0.
+`trace --peaks` gives them from the levels too. `clears` lists when the peaks were cleared, and `resolution` how finely
+they resolve frequencies and levels (a column and a row of the graph; with `"data"`, a sweep point and 0.01 dB).
 
 ## Sweeps
 
@@ -508,7 +512,7 @@ version, so a program looks for the one it needs rather than a version number. W
 | `peak-heights` | `peaks`, `trace`, recordings, `capture` and `screenshot` take `minHeight` (dB over the noise floor and the dips beside a peak) and `relativeHeight` (percent of the way up to the strong peaks): which peaks get labels, Settings › Peak hold's otherwise |
 | `record-kept` | a `record` still running when its program goes away, its session is interrupted or the app quits is saved with what it recorded, and is among the session's `files` |
 | `session-close` | `close` asked in a session closes the window as the session ends, under the same rules as `closeAtEnd` |
-| `clean-start` | `record` and `record-start` take `cleanStart`: a quiet spell waited for (`quietFor`, `quietBelow`, `quietWait`), the tinySA's held traces cleared, the recording begun with the fresh sweep after, its reply's `tracesCleared`, `quiet` and `quietWaited` saying what was done |
+| `clean-start` | `record` and `record-start` take `cleanStart`: a quiet spell waited for (`quietFor`, `quietBelow`, `quietWait`), the tinySA's held traces cleared, the recording begun once the next sweep is drawn, that sweep its first frame, its reply's `tracesCleared`, `quiet` and `quietWaited` saying what was done |
 
 ## The control socket
 

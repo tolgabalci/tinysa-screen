@@ -2,6 +2,13 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.7.2 (unreleased)
+
+- The docs say when a clean start's recording begins: once the first sweep after the clear is drawn, with that sweep
+  as the GIF's first frame and not counted, and the reply's `t0` the moment its drawing ended. They say how a program
+  gets every counted sweep read from the levels: the first `waitscan 1` and `data 2` in one job at once after the reply
+  ([Starting clean](docs/COMMAND-LINE.md#starting-clean)).
+
 ## 1.7.1 (2026-12-09)
 
 - A drag in the empty space around the picture, above and below it or beside it when the window's shape differs from

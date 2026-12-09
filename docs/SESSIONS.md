@@ -114,9 +114,12 @@ A recording's id belongs to its session: `record-stop` and `clear-peaks` in a se
 in it, and outside a session only those started outside one.
 
 A recording asked with `"cleanStart": true` starts with nothing from before: it waits for a quiet spell on the live
-trace, clears the tinySA's held traces (Trace 2's Max Decay among them) and begins with the fresh sweep after, its
-peaks held from there ([Starting clean](COMMAND-LINE.md#starting-clean)). The clear goes in order with the session's
-console work.
+trace, clears the tinySA's held traces (Trace 2's Max Decay among them) and begins once the next sweep is drawn, its
+peaks held from there ([Starting clean](COMMAND-LINE.md#starting-clean)). That sweep is the GIF's first frame and isn't
+counted, and the reply's `t0` is the moment its drawing ended. To have every sweep the recording counts read from the
+levels (`unread` 0), send the first `waitscan 1` and `data 2` in one job at once after the reply, as Python's
+`Session.sweeps()` does. A read that comes more than about one sweep's measuring later gets a later sweep, and the first
+counted one goes unread. The clear goes in order with the session's console work.
 
 The first request on a connection to the socket, `session`, makes the session ([On the control socket](#on-the-control-socket)).
 
@@ -288,9 +291,11 @@ back) are sent just as a sweep's drawing begins: they run before the next sweep 
 `data` gives that sweep's levels whole. In `waitscan 1` then `data 2`, both replies' `t0` and `t1` are the sweep read:
 when it began and when it ended (Python's `Sweep` has them). Asked while the first sweep since the live screen came back
 is still being drawn, the read gets that sweep when there's time left to send it with its drawing, the next one
-otherwise. A read the Mac was too far behind on the stream to send with a drawing goes with the next one, with that
-sweep's times. A job with any setting in it goes the paused way, the live screen off around it. A setting redraws the
-screen, and its reply would be lost among the drawing. So:
+otherwise. At any other time, a read asked during a drawing or after one gets the next sweep. `waitscan 1` then `data 2`
+reads the sweep waited for only in one job. Sent as two jobs, `data 2` gets the sweep after it. A read the Mac was too
+far behind on the stream to send with a drawing goes with the next one, with that sweep's times. A job with any setting
+in it goes the paused way, the live screen off around it. A setting redraws the screen, and its reply would be lost
+among the drawing. So:
 - Send the settings as a job of their own, and the sweeps (`waitscan 1`, `data 2`) as others.
 - A `waitscan` in the same job as a setting is sent to the analyzer, which then stays paused, as the firmware leaves
   it. The session's later commands go the paused way too, with a picture at its rate, until the analyzer sweeps again
