@@ -181,7 +181,7 @@ public struct NumberKeypad: Equatable, Sendable {
   /// for (SCALE's 3, 4, 6 to 9).
   public static func of(_ screen: Snapshot, known: [Character: [Bool]] = [:]) -> NumberKeypad? {
     guard ScreenState.of(screen) == .numberKeypad, lineDrawn(screen) else { return nil }
-    let right = (0..<3).map { ink(on: screen, column: 3, row: $0) }
+    let right = (0..<3).map { Self.ink(on: screen, column: 3, row: $0) }
     let layout: Layout
     if right.allSatisfy({ $0 == nil }) {
       layout = .plain
@@ -190,7 +190,7 @@ public struct NumberKeypad: Equatable, Sendable {
     } else if let third = right[2], third.isBar {
       // µ sits on the line, below the font's top; M reaches it.
       layout = right[0].map { $0.top == glyphOnKey.y } == true ? .ppb : .level
-    } else if let first = ink(on: screen, column: 0, row: 0), first.width > glyphWidth + 4 {
+    } else if let first = Self.ink(on: screen, column: 0, row: 0), first.width > glyphWidth + 4 {
       layout = .scale  // "100", three characters of the 10 × 14 font
     } else {
       layout = .frequency
