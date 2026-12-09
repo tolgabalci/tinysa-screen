@@ -894,7 +894,14 @@ final class ScreenView: NSView {
     // A ⌘-click labels the peak there, the one that brings the window forward too; with the pointer or the pen, theirs.
     if tool == .none, event.modifierFlags.contains(.command), let onLabelClick {
       Self.log.notice("⌘-click: a label by hand")
-      if let p = pixel(at: event) { onLabelClick(p.x, p.y) } else { NSSound.beep() }
+      // On a label's box: its peak (one added by hand is taken away there, another plays the error sound).
+      if let peak = peaks.peak(at: point) {
+        onLabelClick(peak.column, peak.row)
+      } else if let p = pixel(at: event) {
+        onLabelClick(p.x, p.y)
+      } else {
+        NSSound.beep()
+      }
       return
     }
     if activating { return activatingPress(event) }

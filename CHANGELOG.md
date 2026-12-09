@@ -12,6 +12,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   within 20 of the tinySA's pixels, which near a big peak was a point on its steep side, so it labelled the big peak or,
   with that one labelled, played the error sound. It now takes the line's point nearest the click, and follows the line
   up to that point's own top.
+- ⌘-click a label you added by hand, on its box or its peak, to take it away. It's gone from the list, and from
+  screenshots, GIFs and what programs read from then on, and a GIF's own hold doesn't bring it back. A ⌘-click on a
+  label Peak hold picked still plays the error sound.
 
 ## 1.7.0 (2026-12-08)
 

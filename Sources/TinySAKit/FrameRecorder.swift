@@ -199,6 +199,19 @@ public struct ClipNote: Hashable, Sendable {
   }
 }
 
+/// A label added by hand that a ⌘-click took away in the window, and when: a GIF's own hold, which keeps the window's
+/// labels by hand (`PeakHold.keepByHand`), takes it away then too.
+public struct HandDismissal: Hashable, Sendable {
+  public let time: Date
+  /// Its top's column on the screen.
+  public let column: Int
+
+  public init(time: Date, column: Int) {
+    self.time = time
+    self.column = column
+  }
+}
+
 /// A stretch of the screen, recorded: its frames in order, the first being the screen as it was at `start`.
 public struct Clip: Sendable {
   public let frames: [RecordedFrame]
@@ -209,6 +222,9 @@ public struct Clip: Sendable {
   public let arrivals: [Date]
   /// The peak hold over it: as it was at the start, then each change.
   public let peaks: [PeakMoment]
+  /// Labels added by hand taken away while it recorded (and in the seconds before its start, as the window's hold
+  /// it starts from may not have been noted without them yet).
+  public let dismissals: [HandDismissal]
   /// Words for its strip, from moments on (a program's purpose as it changed): none unless given.
   public var notes: [ClipNote] = []
   /// Why it ended before it was stopped (the screen's size changed: frames of two sizes don't make one GIF), or nil.
@@ -220,7 +236,8 @@ public struct Clip: Sendable {
   /// The frames from the screen as it was at `start` to `end`; `start` moves up to the first frame when there is none
   /// before it. Nil without a frame. Without `arrivals`, pictures came with the frames only.
   public init?(
-    frames all: [RecordedFrame], from start: Date, to end: Date, arrivals: [Date]? = nil, peaks: [PeakMoment] = []
+    frames all: [RecordedFrame], from start: Date, to end: Date, arrivals: [Date]? = nil, peaks: [PeakMoment] = [],
+    dismissals: [HandDismissal] = []
   ) {
     let from = all.lastIndex { $0.time <= start } ?? all.firstIndex { $0.time > start } ?? all.endIndex
     let frames = all[from...].prefix { $0.time <= end }
@@ -234,6 +251,7 @@ public struct Clip: Sendable {
     let clipStart = self.start
     let held = peaks.lastIndex { $0.time <= clipStart } ?? peaks.startIndex
     self.peaks = Array(peaks[held...].prefix { $0.time <= latest })
+    self.dismissals = dismissals.filter { $0.time >= clipStart.addingTimeInterval(-5) && $0.time <= latest }
   }
 
   public var duration: TimeInterval { end.timeIntervalSince(start) }
@@ -242,7 +260,8 @@ public struct Clip: Sendable {
   public func last(_ seconds: TimeInterval) -> Clip {
     var clip =
       Clip(
-        frames: frames, from: max(start, end.addingTimeInterval(-seconds)), to: end, arrivals: arrivals, peaks: peaks)
+        frames: frames, from: max(start, end.addingTimeInterval(-seconds)), to: end, arrivals: arrivals, peaks: peaks,
+        dismissals: dismissals)
       ?? self
     clip.notes = notes
     return clip
@@ -250,7 +269,8 @@ public struct Clip: Sendable {
 
   /// The clip with another peak hold over it (a program's own), its notes kept.
   public func with(peaks moments: [PeakMoment]) -> Clip {
-    var clip = Clip(frames: frames, from: start, to: end, arrivals: arrivals, peaks: moments) ?? self
+    var clip =
+      Clip(frames: frames, from: start, to: end, arrivals: arrivals, peaks: moments, dismissals: dismissals) ?? self
     clip.notes = notes
     return clip
   }
@@ -332,6 +352,15 @@ public struct Clip: Sendable {
       hold.know(scale, for: screen)
     }
     if !fresh, let then = held(at: from)?.state { hold.seed(then) }  // held back from the window or not
+    // Labels added by hand taken away in the window: here too from then on, and not kept from a note before it.
+    var dismissal = dismissals.startIndex
+    func dismiss(until time: Date) {
+      while dismissal < dismissals.endIndex, dismissals[dismissal].time <= time {
+        hold.dismissByHand(near: dismissals[dismissal].column)
+        dismissal += 1
+      }
+    }
+    dismiss(until: from)
     var moments = MomentList(seconds: inMemory)
     moments.append(PeakMoment(time: self.start, state: nil))
     var stop = stops.startIndex
@@ -374,8 +403,14 @@ public struct Clip: Sendable {
       }
       guard let screen = frames[i].snapshot() else { continue }
       while after < peaks.endIndex, peaks[after].time < next { after += 1 }
-      // Labelled by hand in the window by then: labelled in the GIF's hold too, held as long as it holds them.
-      if after > peaks.startIndex { hold.keepByHand(peaks[after - 1].byHand) }
+      dismiss(until: time)
+      // Labelled by hand in the window by then: labelled in the GIF's hold too, held as long as it holds them, unless
+      // taken away since the window's note.
+      if after > peaks.startIndex {
+        let note = peaks[after - 1]
+        let since = dismissals.filter { $0.time > note.time && $0.time <= time }
+        hold.keepByHand(note.byHand.filter { peak in !since.contains { abs($0.column - peak.column) <= 2 } })
+      }
       hold.add(screen, at: time, labels: after > peaks.startIndex ? peaks[after - 1].scale : nil)
       let state = hold.state
       // Held back from the window then (as noted just after this frame, as its labels are): the GIF's hold holds on
@@ -386,7 +421,9 @@ public struct Clip: Sendable {
       }
     }
     while stop < stops.endIndex, stops[stop].at <= end { clear(before: end) }
-    var clip = Clip(frames: frames, from: self.start, to: end, arrivals: arrivals, peaks: moments.all) ?? self
+    var clip =
+      Clip(frames: frames, from: self.start, to: end, arrivals: arrivals, peaks: moments.all, dismissals: dismissals)
+      ?? self
     clip.notes = notes
     return clip
   }
@@ -426,6 +463,8 @@ public final class FrameRecorder: @unchecked Sendable {
   private var arrivals: [Date] = []
   /// The peak hold's changes while frames are kept, and always the latest, so a recording knows it from its start.
   private var peakMoments = MomentList()
+  /// Labels added by hand taken away in the window (`noteDismissed`), for clips.
+  private var dismissals: [HandDismissal] = []
   private var keepSeconds: TimeInterval = 0
   private struct Recording {
     /// Where its clip starts: when it began, or before, as far back as the seconds kept then went.
@@ -476,7 +515,7 @@ public final class FrameRecorder: @unchecked Sendable {
         for (id, recording) in recordings {
           var clip = Clip(
             frames: frames, from: recording.from, to: min(time, recording.began.addingTimeInterval(recording.longest)),
-            arrivals: arrivals, peaks: peakMoments.all)
+            arrivals: arrivals, peaks: peakMoments.all, dismissals: dismissals)
           clip?.ending =
             "Recording stopped at \(clock.string(from: time)) because the screen size changed"
           cut[id] = (clip, recording.began)
@@ -499,6 +538,15 @@ public final class FrameRecorder: @unchecked Sendable {
     lock.locked {
       if let last = peakMoments.last, last.state == state, last.hidden == hidden { return }
       peakMoments.append(PeakMoment(time: max(time, peakMoments.last?.time ?? time), state: state, hidden: hidden))
+      prune(now: time)
+    }
+  }
+
+  /// A label added by hand at the screen's column `column` taken away in the window at `time` (a ⌘-click on it): GIFs
+  /// take it away then too.
+  public func noteDismissed(column: Int, at time: Date) {
+    lock.locked {
+      dismissals.append(HandDismissal(time: time, column: column))
       prune(now: time)
     }
   }
@@ -552,7 +600,9 @@ public final class FrameRecorder: @unchecked Sendable {
       if let ended = cut.removeValue(forKey: id) { return ended.clip }  // ended by another screen's size
       guard let recording = recordings.removeValue(forKey: id) else { return nil }
       let end = min(time, recording.began.addingTimeInterval(recording.longest))
-      let clip = Clip(frames: frames, from: recording.from, to: end, arrivals: arrivals, peaks: peakMoments.all)
+      let clip = Clip(
+        frames: frames, from: recording.from, to: end, arrivals: arrivals, peaks: peakMoments.all,
+        dismissals: dismissals)
       prune(now: time)
       return clip
     }
@@ -564,7 +614,8 @@ public final class FrameRecorder: @unchecked Sendable {
       guard keepSeconds > 0 else { return nil }
       let span = min(seconds ?? keepSeconds, keepSeconds)
       return Clip(
-        frames: frames, from: time.addingTimeInterval(-span), to: time, arrivals: arrivals, peaks: peakMoments.all)
+        frames: frames, from: time.addingTimeInterval(-span), to: time, arrivals: arrivals, peaks: peakMoments.all,
+        dismissals: dismissals)
     }
   }
 
@@ -635,6 +686,7 @@ public final class FrameRecorder: @unchecked Sendable {
       filed = 0
       spill = nil  // gone with the last frame in it (a clip still made from it keeps it)
       arrivals.removeAll()
+      dismissals.removeAll()
       if peakMoments.count > 1 { peakMoments.removeFirst(peakMoments.count - 1) }
       latest?.stored = false
       return
@@ -648,6 +700,7 @@ public final class FrameRecorder: @unchecked Sendable {
     let earliest = from.addingTimeInterval(-Clip.arrivalsBefore)
     if let i = arrivals.firstIndex(where: { $0 >= earliest }), i > 0 { arrivals.removeFirst(i) }
     if let i = peakMoments.all.lastIndex(where: { $0.time <= from }), i > 0 { peakMoments.removeFirst(i) }
+    dismissals.removeAll { $0.time < from.addingTimeInterval(-5) }
     fileOld(now: now)
   }
 }

@@ -1,8 +1,9 @@
 import Foundation
 
 /// Every peak the hold has had since the app started, for the window's list beside the screen: a row a peak, kept
-/// after the peak has gone from the hold (never taken out), its level and time brought up to date while it's held
-/// (the same number, at most 2 % of the graph's width away), a new row for a peak that comes again after it went.
+/// after the peak has gone from the hold, its level and time brought up to date while it's held (the same number, at
+/// most 2 % of the graph's width away), a new row for a peak that comes again after it went. Only a label added by
+/// hand and taken away again (`dismiss`) is taken out, as if it never was.
 public struct PeakLog: Sendable {
   public struct Entry: Identifiable, Equatable, Sendable {
     public let id: Int
@@ -19,8 +20,10 @@ public struct PeakLog: Sendable {
     public var dBm: String
     /// Still in the hold, so on the screen.
     public var held: Bool
-    /// Labelled by hand (a ⌘-click on its peak) while it was held.
+    /// Labelled by hand (a ⌘-click on its peak), as it is while it's held, and was when it went.
     public var byHand = false
+    /// Its label by hand taken away: the row goes at the next update, unless the rule labels its peak.
+    var dismissed = false
   }
 
   /// How the list orders its rows.
@@ -38,8 +41,23 @@ public struct PeakLog: Sendable {
   /// The tinySA's level unit, as the hold has it (`PeakHold.State.unit`): the levels' column says it. dBm when not
   /// known. A list's rows are all in one unit: the hold starts over on another.
   public private(set) var unit = LevelUnit.dBm.name
+  /// The next row's id: rows are taken out (`dismiss`), so not their count.
+  private var nextID = 0
+  /// How far a peak may have moved and be the same, on the latest graph (`nearby`).
+  private var near = 3
 
   public init() {}
+
+  /// A label added by hand at the screen's column `column` taken away (a ⌘-click on it): its row goes at the next
+  /// update, unless the hold's rule labels its peak too, when the row stays, no longer marked by hand.
+  public mutating func dismiss(near column: Int) {
+    guard
+      let i = entries.indices.last(where: {
+        entries[$0].held && entries[$0].byHand && abs(entries[$0].column - column) <= near
+      })
+    else { return }
+    entries[i].dismissed = true
+  }
 
   /// How far a peak may have moved, in the screen's pixels, and still be the same one: 2 % of the graph's width, 3 at
   /// least.
@@ -67,7 +85,7 @@ public struct PeakLog: Sendable {
     // Labels being read (other levels, another span): the rows wait for them, held as they were.
     guard let scale = state.scale else { return title != beforeTitle }
     let perColumn = Double(scale.stop - scale.start) / GraphScale.columns(state.graph)  // as the firmware spreads it
-    let near = Self.nearby(state.graph)
+    near = Self.nearby(state.graph)
     var seen = Set<Int>()
     let inOrder = state.peaks.sorted { ($0.time ?? .distantPast, $0.number) < ($1.time ?? .distantPast, $1.number) }
     for peak in inOrder {
@@ -85,17 +103,20 @@ public struct PeakLog: Sendable {
         entries[i].megahertz = megahertz
         entries[i].level = level
         entries[i].dBm = dBm
-        if peak.byHand { entries[i].byHand = true }
+        entries[i].byHand = peak.byHand
+        entries[i].dismissed = false
         seen.insert(i)
       } else {
         entries.append(
           Entry(
-            id: entries.count, number: peak.number, column: peak.column, time: time, frequency: frequency,
+            id: nextID, number: peak.number, column: peak.column, time: time, frequency: frequency,
             megahertz: megahertz, level: level, dBm: dBm, held: true, byHand: peak.byHand))
+        nextID += 1
         seen.insert(entries.count - 1)
       }
     }
     for i in entries.indices where entries[i].held && !seen.contains(i) { entries[i].held = false }
+    entries.removeAll(where: \.dismissed)
     return entries != before || title != beforeTitle
   }
 

@@ -22,6 +22,9 @@ final class PeakList: ObservableObject {
     var log = self.log
     if log.update(with: state) { self.log = log }
   }
+
+  /// A label added by hand taken away (a ⌘-click on it): its row goes at the next update (`PeakLog.dismiss`).
+  func dismiss(near column: Int) { log.dismiss(near: column) }
 }
 
 /// The list as the window shows it, at the screen's right: Save and the hold's period at its top, with the order (by

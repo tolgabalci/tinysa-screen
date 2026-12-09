@@ -75,8 +75,8 @@ final class HandLabelTests: XCTestCase {
     XCTAssertEqual(PeakHold.handPick(at: 256, 165, in: held), .labelled, "on the big peak's side")
   }
 
-  /// The hold keeps the label on top of the peak count, numbered, until its peak is let go; Clear Peaks lets it go too,
-  /// and a click on it again plays the error sound (labelled).
+  /// The hold keeps the label on top of the peak count, numbered, until its peak is let go; Clear Peaks lets it go too.
+  /// Its peak counts as labelled for another label.
   func testTheHoldKeepsItWhileItsPeakIsHeld() throws {
     let hold = PeakHold(readsLabels: false)
     hold.peakCount = 1
@@ -89,7 +89,7 @@ final class HandLabelTests: XCTestCase {
     let byHand = try XCTUnwrap(labelled.peaks.first(where: \.byHand))
     XCTAssertEqual(byHand.frequency, scale.frequency(column: 300, of: graph))
     XCTAssertEqual(try XCTUnwrap(byHand.level), scale.level(atRow: 200), accuracy: 0.01)
-    XCTAssertEqual(hold.label(at: 300, 205), .labelled, "labelled already")
+    XCTAssertEqual(PeakHold.handPick(at: 300, 205, in: labelled), .labelled, "labelled already")
     // Its peak let go: the held line there back down to the floor. Its peak's still there 2 dB lower: kept.
     var lower = line()
     for i in (300 - 30 - 6)...(300 - 30 + 6) { lower[i] = max(lower[i] ?? 250, 206) }
@@ -247,7 +247,7 @@ final class HandLabelTests: XCTestCase {
     XCTAssertEqual(picked.peaks.filter(\.byHand).map(\.column), [300], "picked again: kept")
     let carried = PeakHold(readsLabels: false)
     carried.seed(held)
-    XCTAssertEqual(carried.label(at: 300, 205), .labelled, "carried in, labelled there too")
+    XCTAssertEqual(PeakHold.handPick(at: 300, 205, in: try XCTUnwrap(carried.state)), .labelled, "carried in too")
     carried.keepByHand(held.peaks)
     XCTAssertEqual(try XCTUnwrap(carried.state).peaks.filter(\.byHand).count, 1)
   }
@@ -279,6 +279,33 @@ final class HandLabelTests: XCTestCase {
     XCTAssertTrue(String(decoding: try JSONEncoder().encode(reading), as: UTF8.self).contains("\"byHand\":true"))
   }
 
+  /// The list beside the screen: a label added by hand taken away takes its row with it, as if it never was. On a peak
+  /// the rule labels too, the row stays, no longer marked by hand. Rows that come after have ids of their own.
+  func testTakenAwayItsRowLeavesTheList() throws {
+    var held = state()
+    held.peaks = PeakHold.adding([.init(column: 300, row: 200)], to: held.peaks, in: held)
+    var log = PeakLog()
+    log.update(with: held)
+    XCTAssertEqual(log.entries.filter(\.byHand).map(\.column), [300])
+    var without = held
+    without.peaks.removeAll(where: \.byHand)
+    log.dismiss(near: 300)
+    log.update(with: without)
+    XCTAssertEqual(log.entries.map(\.column), [100], "its row gone, not greyed")
+    log.update(with: held)
+    XCTAssertEqual(Set(log.entries.map(\.id)).count, 2, "a new row, a new id")
+
+    var marked = state()
+    marked.peaks[0].byHand = true  // the rule's peak, labelled by hand too
+    var list = PeakLog()
+    list.update(with: marked)
+    list.dismiss(near: 100)
+    list.update(with: state())
+    XCTAssertEqual(list.entries.map(\.column), [100])
+    XCTAssertEqual(list.entries.map(\.byHand), [false], "the rule's row, no longer marked")
+    XCTAssertEqual(list.entries.map(\.held), [true])
+  }
+
   /// In a GIF or a screenshot, a label added by hand is filled in the labels' colour, its words black: many more of the
   /// labels' colour's pixels than the same label's edge alone.
   func testAGIFDrawsItFilled() throws {
@@ -304,6 +331,83 @@ final class HandLabelTests: XCTestCase {
 
   /// A GIF's own hold (its period and count, made again from the recording's frames) labels by hand what the window
   /// had labelled by hand by then, and keeps it as long as it holds its peak.
+  /// A ⌘-click on a label added by hand, on its peak or its side, takes it away; one on a label the rule picked plays
+  /// the error sound. Where the rule picks the same peak, its own label stays, no longer marked by hand.
+  func testACommandClickOnALabelAddedByHandTakesItAway() throws {
+    let hold = PeakHold(readsLabels: false)
+    hold.peakCount = 1
+    hold.seed(state())
+    XCTAssertEqual(hold.label(at: 300, 205), .top(.init(column: 300, row: 200)))
+    XCTAssertEqual(hold.label(at: 303, 228), .removed(.init(column: 300, row: 200, placed: 300, standing: 50)))
+    XCTAssertTrue(try XCTUnwrap(hold.state).peaks.allSatisfy { !$0.byHand })
+    XCTAssertEqual(try XCTUnwrap(hold.state).peaks.map(\.column), [100])
+    XCTAssertEqual(hold.label(at: 100, 55), .labelled, "the rule's: the error sound")
+    XCTAssertEqual(hold.label(at: 300, 205), .top(.init(column: 300, row: 200)), "labelled again, if wanted")
+
+    // The rule picking it too (Number of peaks 2): one label, the rule's, kept as the hand's goes.
+    let both = PeakHold(readsLabels: false)
+    both.peakCount = 2
+    both.seed(state(count: 2))
+    both.keepByHand(state(count: 2).peaks.filter { $0.column == 300 }.map { peak in
+      var peak = peak
+      peak.byHand = true
+      return peak
+    })
+    if case .removed = both.label(at: 300, 205) {} else { XCTFail("not taken away") }
+    let left = try XCTUnwrap(both.state)
+    XCTAssertEqual(left.peaks.map(\.column).sorted(), [100, 300])
+    XCTAssertTrue(left.peaks.allSatisfy { !$0.byHand })
+  }
+
+  /// A label added by hand taken away in the window (`HandDismissal`): a GIF's own hold takes it away then too,
+  /// though the window's note without it came later, and doesn't take it back from the note before; a trimmed part
+  /// (the editor's) as well. The recorder keeps what's taken away for its clips.
+  func testAGIFsOwnHoldTakesItAwayWhenTheWindowDid() throws {
+    let screen = try Fixture.screen("screen-915.png")
+    let window = PeakHold(readsLabels: false)
+    window.peakCount = 1
+    window.add(screen, at: start)
+    let plain = try XCTUnwrap(window.state)
+    let top = try XCTUnwrap(
+      plain.rows.indices.compactMap { i -> PeakHold.Top? in
+        guard let row = plain.rows[i], case .top(let top) = PeakHold.handPick(at: plain.graph.left + i, row, in: plain)
+        else { return nil }
+        return top
+      }.min { $0.row < $1.row })
+    XCTAssertEqual(window.label(at: top.column, top.row), .top(top))
+    let labelled = try XCTUnwrap(window.state)
+    let frames = (0..<4).map { RecordedFrame(screen, at: start.addingTimeInterval(Double($0))) }
+    let clip = try XCTUnwrap(
+      Clip(
+        frames: frames, from: start, to: start.addingTimeInterval(3.5),
+        peaks: [
+          PeakMoment(time: start.addingTimeInterval(0.025), state: plain),
+          PeakMoment(time: start.addingTimeInterval(1.025), state: labelled),
+        ],
+        dismissals: [HandDismissal(time: start.addingTimeInterval(1.9), column: top.column)]))
+    let replayed = clip.peaksReplayed(window: nil, fresh: true, count: 1)
+    let byHand = { (seconds: Double) in
+      try XCTUnwrap(replayed.peaks(at: self.start.addingTimeInterval(seconds))).peaks.filter(\.byHand).map(\.column)
+    }
+    XCTAssertEqual(try byHand(1.5), [top.column], "labelled while the window had it")
+    XCTAssertEqual(try byHand(2.5), [], "taken away")
+    XCTAssertEqual(try byHand(3.4), [], "and kept away")
+    let part = clip.part(Trim(clip, began: start.addingTimeInterval(1.5), leadIn: 0))
+    XCTAssertEqual(part.dismissals.count, 1, "the editor's part keeps it")
+    XCTAssertFalse(
+      try XCTUnwrap(part.peaksReplayed(window: nil, fresh: false, count: 1).peaks(at: start.addingTimeInterval(3)))
+        .peaks.contains(where: \.byHand))
+
+    let recorder = FrameRecorder()
+    recorder.keepRecent = 10
+    for (i, frame) in frames.enumerated() {
+      recorder.add(screen, at: frame.time)
+      if i == 1 { recorder.noteDismissed(column: top.column, at: start.addingTimeInterval(1.9)) }
+    }
+    XCTAssertEqual(
+      try XCTUnwrap(recorder.recent(at: start.addingTimeInterval(3.5))).dismissals.map(\.column), [top.column])
+  }
+
   func testAGIFsOwnHoldKeepsTheLabel() throws {
     let screen = try Fixture.screen("screen-915.png")
     let window = PeakHold(readsLabels: false)

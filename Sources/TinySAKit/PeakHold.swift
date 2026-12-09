@@ -722,20 +722,20 @@ public final class PeakHold: @unchecked Sendable {
     case none
     /// Its peak is labelled already (by the rule or by hand).
     case labelled
+    /// A label added by hand on its peak, taken away: this top's.
+    case removed(Top)
   }
 
-  /// The top a ⌘-click labels: the point of the held line nearest the click, within the tinySA's marker pickup distance
-  /// (20 of its pixels, `DragPickup.markerDistance`), followed up the line to its own top (a click on a peak's side is
-  /// for that peak), when that top stands at least 2 rows over the deeper of its valleys (a peak, not a ripple of the
-  /// floor), and no label is on its peak already: none on the same peak (`samePeak`), nor one a label would show alike
-  /// (`together`: the same megahertz and decibels).
-  public static func handPick(at x: Int, _ y: Int, in state: State) -> HandPick {
+  /// The top of the held line a click at the screen's pixel `x`, `y` is on: the line's point nearest it, within the
+  /// tinySA's marker pickup distance (20 of its pixels, `DragPickup.markerDistance`), and up the line from there to its
+  /// own top, within those columns (the highest point within reach could be another peak's steep side, higher up). Nil
+  /// with no line within reach.
+  static func climbed(at x: Int, _ y: Int, in state: State) -> Top? {
     let reach = DragPickup.markerDistance
     let graph = state.graph
-    var start: (i: Int, row: Int)?
     let (first, last) = (max(graph.left, x - reach + 1), min(graph.right - 1, x + reach - 1))
-    guard first <= last else { return .none }
-    // The line's point nearest the click: the highest within reach could be another peak's steep side, higher up.
+    guard first <= last else { return nil }
+    var start: (i: Int, row: Int)?
     var nearest = Int.max
     for column in first...last {
       let i = column - graph.left
@@ -747,8 +747,7 @@ public final class PeakHold: @unchecked Sendable {
         (start, nearest) = ((i, row), distance)
       }
     }
-    guard var (i, row) = start else { return .none }
-    // Up the line to its top, within the reach's columns of the click.
+    guard var (i, row) = start else { return nil }
     while true {
       let neighbours = [i - 1, i + 1].filter { $0 >= 0 && $0 < state.rows.count }
       guard let up = neighbours.compactMap({ j in state.rows[j].map { (j, $0) } }).filter({ $0.1 < row }).min(by: {
@@ -757,6 +756,18 @@ public final class PeakHold: @unchecked Sendable {
       else { break }
       (i, row) = up
     }
+    return Top(column: graph.left + i, row: row)
+  }
+
+  /// The top a ⌘-click labels: the point of the held line nearest the click, within the tinySA's marker pickup distance
+  /// (20 of its pixels, `DragPickup.markerDistance`), followed up the line to its own top (a click on a peak's side is
+  /// for that peak), when that top stands at least 2 rows over the deeper of its valleys (a peak, not a ripple of the
+  /// floor), and no label is on its peak already: none on the same peak (`samePeak`), nor one a label would show alike
+  /// (`together`: the same megahertz and decibels).
+  public static func handPick(at x: Int, _ y: Int, in state: State) -> HandPick {
+    let graph = state.graph
+    guard let climbed = climbed(at: x, y, in: state) else { return .none }
+    let (i, row) = (climbed.column - graph.left, climbed.row)
     // A top standing over the valleys either side, as `peaks(in:)` reckons them.
     var left = row
     var j = i - 1
@@ -799,6 +810,10 @@ public final class PeakHold: @unchecked Sendable {
   public func label(at x: Int, _ y: Int) -> HandPick {
     let (pick, state) = lock.locked { () -> (HandPick, State?) in
       guard var state = current, apartSince == nil else { return (.none, nil) }
+      // On a label added by hand (its peak, or its box, which the window clicks as its peak): taken away.
+      if let top = Self.climbed(at: x, y, in: state), let gone = removeByHand(near: top, in: &state) {
+        return (.removed(gone), state)
+      }
       let pick = Self.handPick(at: x, y, in: state)
       guard case .top(let top) = pick else { return (pick, nil) }
       let stood = Self.standing(of: top, in: state)
@@ -809,9 +824,43 @@ public final class PeakHold: @unchecked Sendable {
       current = state
       return (pick, state)
     }
-    if case .top(let top) = pick { note("Labelled by hand at column \(top.column), row \(top.row)") }
+    switch pick {
+    case .top(let top): note("Labelled by hand at column \(top.column), row \(top.row)")
+    case .removed(let top): note("The label added by hand at column \(top.column), row \(top.row) taken away")
+    case .none, .labelled: break
+    }
     if let state { onChange?(state, nil) }
     return pick
+  }
+
+  /// The label added by hand on `top`'s peak (a column or two off, or on the same peak), taken out of `hand`, with
+  /// `state`'s peaks as the rule picks them and the labels by hand left, made `current`: the one taken out, or nil when
+  /// there's none. Under the lock.
+  private func removeByHand(near top: Top, in state: inout State) -> Top? {
+    guard
+      let i = hand.firstIndex(where: { abs($0.column - top.column) <= 2 || Self.samePeak($0, top, in: state) })
+    else { return nil }
+    let gone = hand.remove(at: i)
+    state.peaks = number(
+      Self.adding(hand, to: Self.peaks(in: state, count: count, rule: labelRule), in: state),
+      width: state.graph.right - state.graph.left)
+    current = state
+    return gone
+  }
+
+  /// A label added by hand that another hold took away at the screen's column `column` (the window's, a ⌘-click on
+  /// it, as a recording noted it): taken away here too, as its states have it from now on.
+  public func dismissByHand(near column: Int) {
+    let state = lock.locked { () -> State? in
+      guard var state = current else {
+        hand.removeAll { abs($0.column - column) <= 2 }
+        return nil
+      }
+      let i = column - state.graph.left
+      let row = i >= 0 && i < state.rows.count ? state.rows[i] ?? 0 : 0
+      return removeByHand(near: Top(column: column, row: row), in: &state) != nil ? state : nil
+    }
+    if let state { onChange?(state, nil) }
   }
 
   /// Tops labelled by hand where another hold had them (the window's, as a recording noted it): labelled here too

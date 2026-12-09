@@ -1538,7 +1538,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       replay == nil && Preferences.peakHold && !Preferences.analyzerMarkers && status.instrument != .nanoVNA
       ? peakHold.label(at: x, y) : .none
     Self.clickLog.notice("⌘-click at \(x, privacy: .public) \(y, privacy: .public): \(String(describing: pick), privacy: .public)")
-    guard case .top = pick else { return NSSound.beep() }
+    switch pick {
+    case .top: break
+    case .removed(let top):
+      // Gone for good: from the list, and from GIFs from now on (their own hold keeps the window's labels by hand).
+      peakList.dismiss(near: top.column)
+      session.recorder.noteDismissed(column: top.column, at: Date())
+    case .none, .labelled: NSSound.beep()
+    }
   }
 
   /// Help › Keyboard Shortcuts.

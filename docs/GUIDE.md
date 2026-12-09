@@ -227,14 +227,15 @@ chooses how they show, and ⌘P turns it on and off:
 **Clear Peaks**, next to Peaks while the hold is on (⌘⌫), starts it over. It's also the last item in the Peaks menu.
 
 **Labelling a peak by hand.** ⌘-click near a peak of the held line that has no label, and it gets one, filled in the
-labels' colour with black words so you can tell it from the ones Peak hold picks. The click picks the point of the
-held line nearest it, within 20 of the tinySA's pixels, and follows the line up to its top, so a click on a peak's side
-labels that peak, and one on a small peak beside a big one labels the small one. A label added this way stays as long as its peak is held and goes with it, as the others do, and on
-Clear Peaks or another span. It comes on top of Number of peaks, never pushing one of the others out. It shows in Box
-and List too (its number filled in the labels' colour), in screenshots, GIFs and replays, and programs' recordings say
-`byHand` for it. A ⌘-click on a peak that has a label already, where there's no peak, or with Peaks › None or tinySA
-Markers plays the error sound and does nothing else. A ⌘-click never taps the tinySA or moves the window; with the
-pointer or the pen on, it's the tool's.
+labels' colour with black words so you can tell it from the ones Peak hold picks. The click picks the point of the held
+line nearest it, within 20 of the tinySA's pixels, and follows the line up to its top, so a click on a peak's side
+labels that peak, and one on a small peak beside a big one labels the small one. A label added this way stays as long as
+its peak is held and goes with it, as the others do, and on Clear Peaks or another span. It comes on top of Number of
+peaks, never pushing one of the others out. It shows in Box and List too (its number filled in the labels' colour), in
+screenshots, GIFs and replays, and programs' recordings say `byHand` for it. ⌘-click it again, on its label or its peak,
+to take it away: it's gone from the list, and from screenshots, GIFs and what programs read from then on. A ⌘-click on a
+label Peak hold picked, where there's no peak, or with Peaks › None or tinySA Markers plays the error sound and does
+nothing else. A ⌘-click never taps the tinySA or moves the window; with the pointer or the pen on, it's the tool's.
 
 It's all done on the Mac, from the analyzer's screen after each sweep. It needs Trace 1 live and the tinySA's markers
 off, and leaves the rest of the analyzer's settings as they are. It works on a feeding program's pictures too. The

@@ -14,6 +14,16 @@ final class PeakOverlay {
   private let line = CAShapeLayer()
   private let marks = CALayer()
   private(set) var state: PeakHold.State?
+  /// Each label's or tag's box as last drawn, in `marks`' points, and its peak's top on the screen: a ⌘-click on a box
+  /// is on its peak (`peak(at:)`).
+  private var boxes: [(rect: CGRect, column: Int, row: Int)] = []
+
+  /// The peak whose label or tag box is under `point`, in the coordinates of the layer the overlay is in: the top one
+  /// where boxes meet. Nil off every box.
+  func peak(at point: CGPoint) -> (column: Int, row: Int)? {
+    let inMarks = marks.convert(point, from: layer.superlayer)
+    return boxes.last { $0.rect.contains(inMarks) }.map { ($0.column, $0.row) }
+  }
 
   /// The line's colour, its tags' and its boxes' edge.
   var color = PeakColor.cyan.color
@@ -64,6 +74,7 @@ final class PeakOverlay {
     defer { CATransaction.commit() }
     layer.frame = layer.superlayer?.bounds ?? rect
     marks.sublayers = nil
+    boxes = []
     if let across {
       let mask = layer.mask ?? CALayer()
       mask.backgroundColor = NSColor.black.cgColor
@@ -127,6 +138,7 @@ final class PeakOverlay {
         text.frame = CGRect(x: padding, y: padding, width: r.width - 2 * padding, height: r.height - 2 * padding)
         box.addSublayer(text)
         marks.addSublayer(box)
+        boxes.append((box.frame, peak.column, peak.row))
       }
       return
     }
@@ -151,6 +163,7 @@ final class PeakOverlay {
       tag.frame = CGRect(x: 2 * scale, y: 0, width: r.width - 4 * scale, height: r.height)
       box.addSublayer(tag)
       marks.addSublayer(box)
+      boxes.append((box.frame, peak.column, peak.row))
     }
 
     // The readouts, when the labels have been read: past ten peaks, two columns of them under the hold's period, so
