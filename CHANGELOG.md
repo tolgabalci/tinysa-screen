@@ -8,6 +8,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   as the GIF's first frame and not counted, and the reply's `t0` the moment its drawing ended. They say how a program
   gets every counted sweep read from the levels: the first `waitscan 1` and `data 2` in one job at once after the reply
   ([Starting clean](docs/COMMAND-LINE.md#starting-clean)).
+- Pressing Peaks, Traces or Band with VoiceOver, or another Accessibility tool, opens its menu and returns at once.
+  The press waited until the menu closed, so the tool timed out. The app is brought forward too, where macOS allows it,
+  so the menu takes the keys.
 
 ## 1.7.1 (2026-12-09)
 

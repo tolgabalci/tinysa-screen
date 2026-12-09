@@ -166,6 +166,19 @@ final class ToolbarButton: NSButton {
     showMenu()
   }
 
+  /// Pressed through Accessibility (VoiceOver, a test tool): a button with a menu shows it once the press has returned,
+  /// the app brought forward first. Shown at once, the menu held the press until it closed, so its presser waited (and
+  /// timed out), and with the app in the background the keys went to another app, not the menu.
+  override func accessibilityPerformPress() -> Bool {
+    guard menuOnPress != nil, isEnabled else { return super.accessibilityPerformPress() }
+    if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.isEnabled else { return }
+      self.showMenu()
+    }
+    return true
+  }
+
   /// The menu below the button's outline, the button pressed while it's open.
   func showMenu() {
     guard let menu = menuOnPress else { return }
