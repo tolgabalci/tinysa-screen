@@ -359,11 +359,11 @@ final class HandLabelTests: XCTestCase {
     XCTAssertTrue(left.peaks.allSatisfy { !$0.byHand })
   }
 
-  /// A plain click labels more strictly than a ⌘-click: the top it climbs to must stand as a peak by the labels' own
-  /// minimum height (6 dB, 17 rows here) and be within 20 pixels of the click itself. A ripple of the floor that a
-  /// ⌘-click labels (3 rows over its valleys) is the tinySA's tap for a plain click, and so is a click on a peak's side
-  /// 25 rows under its top. A peak the rule labelled is `.labelled` (a tap), and a plain click on a custom label takes it
-  /// away.
+  /// A plain click labels as a ⌘-click picks, but only a top that stands as a peak by the labels' own minimum height
+  /// (6 dB, 17 rows here): a ripple of the floor that a ⌘-click labels (3 rows over its valleys) is the tinySA's tap
+  /// for a plain click, and so is a click on the floor beside a peak. A click under a peak's line labels that peak
+  /// however deep under its top, with a ⌘-click too. A peak the rule labelled is `.labelled` (a tap), and a plain click
+  /// on a custom label takes it away.
   func testAPlainClickLabelsOnlyARealPeak() throws {
     var rows = line()
     rows[400 - 30] = 247  // a ripple of 3 rows
@@ -372,9 +372,17 @@ final class HandLabelTests: XCTestCase {
     XCTAssertEqual(PeakHold.handPick(at: 400, 249, in: held), .top(.init(column: 400, row: 247)), "⌘-click: labelled")
     XCTAssertEqual(PeakHold.plainPick(at: 400, 249, in: held, rule: rule), .none, "plain: the floor's ripple, a tap")
     XCTAssertEqual(PeakHold.plainPick(at: 302, 210, in: held, rule: rule), .top(.init(column: 300, row: 200)))
-    XCTAssertEqual(PeakHold.handPick(at: 305, 225, in: held), .top(.init(column: 300, row: 200)))
-    XCTAssertEqual(PeakHold.plainPick(at: 305, 225, in: held, rule: rule), .none, "the top 25 rows from the click")
+    XCTAssertEqual(PeakHold.plainPick(at: 305, 225, in: held, rule: rule), .top(.init(column: 300, row: 200)), "lower")
+    for y in [240, 249, 270] {
+      XCTAssertEqual(
+        PeakHold.plainPick(at: 301, y, in: held, rule: rule), .top(.init(column: 300, row: 200)), "deep inside, \(y)")
+      XCTAssertEqual(PeakHold.handPick(at: 301, y, in: held), .top(.init(column: 300, row: 200)), "⌘, inside, \(y)")
+    }
+    for (x, y) in [(340, 250), (340, 245), (340, 270), (200, 120)] {
+      XCTAssertEqual(PeakHold.plainPick(at: x, y, in: held, rule: rule), .none, "the floor or empty graph at \(x) \(y)")
+    }
     XCTAssertEqual(PeakHold.plainPick(at: 100, 55, in: held, rule: rule), .labelled, "the rule's label: a tap")
+    XCTAssertEqual(PeakHold.plainPick(at: 100, 200, in: held, rule: rule), .labelled, "deep under it too")
     XCTAssertEqual(PeakHold.plainPick(at: 470, 250, in: held, rule: rule), .none, "the flat floor")
     // A higher minimum height in Settings: the weaker peak (17 dB) isn't one for a plain click.
     XCTAssertEqual(PeakHold.plainPick(at: 302, 210, in: held, rule: PeakRule(minimumHeight: 20)), .none)
@@ -386,7 +394,7 @@ final class HandLabelTests: XCTestCase {
     XCTAssertEqual(hold.label(at: 400, 249, plain: true), .none)
     XCTAssertEqual(hold.label(at: 302, 210, plain: true), .top(.init(column: 300, row: 200)))
     XCTAssertEqual(try XCTUnwrap(hold.state).peaks.filter(\.byHand).map(\.column), [300])
-    if case .removed = hold.label(at: 302, 210, plain: true) {} else { XCTFail("a plain click on it takes it away") }
+    if case .removed = hold.label(at: 301, 245, plain: true) {} else { XCTFail("a plain click in it takes it away") }
     XCTAssertTrue(try XCTUnwrap(hold.state).peaks.allSatisfy { !$0.byHand })
     XCTAssertEqual(hold.label(at: 100, 55, plain: true), .labelled)
   }

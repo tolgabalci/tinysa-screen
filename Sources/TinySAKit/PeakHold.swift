@@ -726,15 +726,38 @@ public final class PeakHold: @unchecked Sendable {
     case removed(Top)
   }
 
-  /// The top of the held line a click at the screen's pixel `x`, `y` is on: the line's point nearest it, within the
-  /// tinySA's marker pickup distance (20 of its pixels, `DragPickup.markerDistance`), and up the line from there to its
-  /// own top, within those columns (the highest point within reach could be another peak's steep side, higher up). Nil
-  /// with no line within reach.
-  static func climbed(at x: Int, _ y: Int, in state: State) -> Top? {
+  /// The tops of the held line a click at the screen's pixel `x`, `y` may mean, the likelier first. Under the line, the
+  /// top of the peak the click is inside: up the line from the column clicked to its own top, however far below the
+  /// line the click is, when the click's column is in that peak's stretch (`stretch`). Then the line's point nearest
+  /// the click, within the tinySA's marker pickup distance (20 of its pixels, `DragPickup.markerDistance`), and up the
+  /// line from there to its own top, within those columns (the highest point within reach could be another peak's steep
+  /// side, higher up). None with no line within reach and the click not under it.
+  static func climbs(at x: Int, _ y: Int, in state: State) -> [Top] {
     let reach = DragPickup.markerDistance
     let graph = state.graph
+    var tops: [Top] = []
+    // Up the line from index `i` to its own top, staying within `reach` columns of the click when `near`.
+    func climb(_ i: Int, _ row: Int, near: Bool) -> Top {
+      var (i, row) = (i, row)
+      while true {
+        let neighbours = [i - 1, i + 1].filter { $0 >= 0 && $0 < state.rows.count }
+        guard let up = neighbours.compactMap({ j in state.rows[j].map { (j, $0) } }).filter({ $0.1 < row }).min(by: {
+          $0.1 < $1.1
+        }), !near || abs(graph.left + up.0 - x) < reach
+        else { break }
+        (i, row) = up
+      }
+      return Top(column: graph.left + i, row: row)
+    }
+    // Inside a peak: under the line at the click's column.
+    let at = x - graph.left
+    if at >= 0, at < state.rows.count, let row = state.rows[at], y > row {
+      let top = climb(at, row, near: false)
+      if stretch(of: top, in: state).contains(x) { tops.append(top) }
+    }
+    // The line's point nearest the click, within reach.
     let (first, last) = (max(graph.left, x - reach + 1), min(graph.right - 1, x + reach - 1))
-    guard first <= last else { return nil }
+    guard first <= last else { return tops }
     var start: (i: Int, row: Int)?
     var nearest = Int.max
     for column in first...last {
@@ -747,28 +770,44 @@ public final class PeakHold: @unchecked Sendable {
         (start, nearest) = ((i, row), distance)
       }
     }
-    guard var (i, row) = start else { return nil }
-    while true {
-      let neighbours = [i - 1, i + 1].filter { $0 >= 0 && $0 < state.rows.count }
-      guard let up = neighbours.compactMap({ j in state.rows[j].map { (j, $0) } }).filter({ $0.1 < row }).min(by: {
-        $0.1 < $1.1
-      }), abs(graph.left + up.0 - x) < reach
-      else { break }
-      (i, row) = up
+    if let (i, row) = start {
+      let top = climb(i, row, near: true)
+      if !tops.contains(top) { tops.append(top) }
     }
-    return Top(column: graph.left + i, row: row)
+    return tops
   }
 
-  /// The top a ⌘-click labels: the point of the held line nearest the click, within the tinySA's marker pickup distance
-  /// (20 of its pixels, `DragPickup.markerDistance`), followed up the line to its own top (a click on a peak's side is
-  /// for that peak), when that top stands at least 2 rows over the deeper of its valleys (a peak, not a ripple of the
-  /// floor), and no label is on its peak already: none on the same peak (`samePeak`), nor one a label would show alike
-  /// (`together`: the same megahertz and decibels).
+  /// What a ⌘-click at the screen's pixel `x`, `y` labels on `state`'s held line: the first of the tops the click may
+  /// mean (`climbs`: the peak it's inside, then the line nearest it, up to its own top) that stands at least 2 rows over
+  /// the deeper of its valleys (a peak, not a ripple of the floor). `.labelled` when a label is on its peak already: on
+  /// the same peak (`samePeak`), or one a label would show alike (`together`: the same megahertz and decibels).
   public static func handPick(at x: Int, _ y: Int, in state: State) -> HandPick {
-    let graph = state.graph
-    guard let climbed = climbed(at: x, y, in: state) else { return .none }
-    let (i, row) = (climbed.column - graph.left, climbed.row)
-    // A top standing over the valleys either side, as `peaks(in:)` reckons them.
+    for top in climbs(at: x, y, in: state) where standsAsAPeak(top, in: state) {
+      return pick(top, in: state)
+    }
+    return .none
+  }
+
+  /// What a plain click at the screen's pixel `x`, `y` labels: as a ⌘-click (`handPick`), but only a top that stands
+  /// as a peak by the labels' own minimum height over the floor and its valleys (`rule`'s, as `peaks(in:)` measures it,
+  /// without the relative height, which only decides which peaks Peak hold labels by itself). A click on the floor or
+  /// in the empty graph, outside any such peak, is `.none`, and the tinySA's tap, so its menu still opens.
+  public static func plainPick(at x: Int, _ y: Int, in state: State, rule: PeakRule) -> HandPick {
+    let peaks = peaks(
+      in: state, count: state.rows.count, rule: PeakRule(minimumHeight: rule.minimumHeight, relativeHeight: 0))
+    for top in climbs(at: x, y, in: state)
+    where peaks.contains(where: {
+      abs($0.column - top.column) <= 2 || samePeak(Top(column: $0.column, row: $0.row), top, in: state)
+    }) {
+      return pick(top, in: state)
+    }
+    return .none
+  }
+
+  /// Whether `top` stands at least 2 rows over the deeper of the valleys either side, as `peaks(in:)` reckons them.
+  static func standsAsAPeak(_ top: Top, in state: State) -> Bool {
+    let (i, row) = (top.column - state.graph.left, top.row)
+    guard i >= 0, i < state.rows.count else { return false }
     var left = row
     var j = i - 1
     while j >= 0 {
@@ -787,8 +826,13 @@ public final class PeakHold: @unchecked Sendable {
       }
       j += 1
     }
-    guard max(left, right) - row >= 2 else { return .none }
-    let top = Top(column: graph.left + i, row: row)
+    return max(left, right) - row >= 2
+  }
+
+  /// `top` to be labelled, or `.labelled` when its peak has a label already.
+  private static func pick(_ top: Top, in state: State) -> HandPick {
+    let graph = state.graph
+    let top = Top(column: top.column, row: top.row)
     if state.peaks.contains(where: { samePeak(Top(column: $0.column, row: $0.row), top, in: state) }) {
       return .labelled
     }
@@ -804,26 +848,6 @@ public final class PeakHold: @unchecked Sendable {
     return .top(top)
   }
 
-  /// The top a plain click labels, stricter than a ⌘-click's (`handPick`), so a click meant for the tinySA's menu
-  /// still reaches it: the top the click climbs to must itself be within the tinySA's marker pickup distance of the
-  /// click (20 of its pixels), and must stand as a peak by the labels' own minimum height over the floor and its valleys
-  /// (`rule`'s, as `peaks(in:)` measures it, without the relative height, which leaves strong signals' neighbours
-  /// unlabelled), not just 2 rows over a ripple of the floor. Else `.none`, and the click is the tinySA's.
-  public static func plainPick(at x: Int, _ y: Int, in state: State, rule: PeakRule) -> HandPick {
-    guard let top = climbed(at: x, y, in: state) else { return .none }
-    let reach = DragPickup.markerDistance
-    let (dx, dy) = (top.column - x, top.row - y)
-    guard dx * dx + dy * dy < reach * reach else { return .none }
-    let tops = peaks(
-      in: state, count: state.rows.count, rule: PeakRule(minimumHeight: rule.minimumHeight, relativeHeight: 0))
-    guard
-      tops.contains(where: {
-        abs($0.column - top.column) <= 2 || samePeak(Top(column: $0.column, row: $0.row), top, in: state)
-      })
-    else { return .none }
-    return handPick(at: x, y, in: state)
-  }
-
   /// A ⌘-click on the held line at the screen's pixel `x`, `y`: the top there labelled (`handPick`), kept while its
   /// peak is held, on top of the peak count. What it picked, or why it didn't. `plain`: a plain click, which labels only
   /// what `plainPick` takes (a label added by hand is taken away as by a ⌘-click).
@@ -832,8 +856,8 @@ public final class PeakHold: @unchecked Sendable {
     let (pick, state) = lock.locked { () -> (HandPick, State?) in
       guard var state = current, apartSince == nil else { return (.none, nil) }
       // On a label added by hand (its peak, or its box, which the window clicks as its peak): taken away.
-      if let top = Self.climbed(at: x, y, in: state), let gone = removeByHand(near: top, in: &state) {
-        return (.removed(gone), state)
+      for top in Self.climbs(at: x, y, in: state) {
+        if let gone = removeByHand(near: top, in: &state) { return (.removed(gone), state) }
       }
       let pick = plain ? Self.plainPick(at: x, y, in: state, rule: labelRule) : Self.handPick(at: x, y, in: state)
       guard case .top(let top) = pick else { return (pick, nil) }
