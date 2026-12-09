@@ -724,24 +724,27 @@ public final class PeakHold: @unchecked Sendable {
     case labelled
   }
 
-  /// The top a ⌘-click labels: the highest point of the held line within the tinySA's marker pickup distance of the
-  /// click (20 of its pixels, `DragPickup.markerDistance`), followed up the line to its top (a click on a peak's side
-  /// is for that peak), when that top stands at least 2 rows over the valleys either side (a peak, not a ripple), and
-  /// no label is on its peak already: none within a few columns, nor one a label would show alike (`together`: the
-  /// same megahertz and decibels).
+  /// The top a ⌘-click labels: the point of the held line nearest the click, within the tinySA's marker pickup distance
+  /// (20 of its pixels, `DragPickup.markerDistance`), followed up the line to its own top (a click on a peak's side is
+  /// for that peak), when that top stands at least 2 rows over the deeper of its valleys (a peak, not a ripple of the
+  /// floor), and no label is on its peak already: none on the same peak (`samePeak`), nor one a label would show alike
+  /// (`together`: the same megahertz and decibels).
   public static func handPick(at x: Int, _ y: Int, in state: State) -> HandPick {
     let reach = DragPickup.markerDistance
     let graph = state.graph
     var start: (i: Int, row: Int)?
     let (first, last) = (max(graph.left, x - reach + 1), min(graph.right - 1, x + reach - 1))
     guard first <= last else { return .none }
+    // The line's point nearest the click: the highest within reach could be another peak's steep side, higher up.
+    var nearest = Int.max
     for column in first...last {
       let i = column - graph.left
       guard i >= 0, i < state.rows.count, let row = state.rows[i] else { continue }
       let (dx, dy) = (column - x, row - y)
-      guard dx * dx + dy * dy < reach * reach else { continue }
-      if start.map({ row < $0.row || (row == $0.row && abs(column - x) < abs(graph.left + $0.i - x)) }) ?? true {
-        start = (i, row)
+      let distance = dx * dx + dy * dy
+      guard distance < reach * reach else { continue }
+      if distance < nearest || (distance == nearest && row < start?.row ?? .max) {
+        (start, nearest) = ((i, row), distance)
       }
     }
     guard var (i, row) = start else { return .none }

@@ -48,6 +48,33 @@ final class HandLabelTests: XCTestCase {
     XCTAssertEqual(PeakHold.handPick(at: 900, 250, in: held), .none, "off the graph")
   }
 
+  /// A big peak (−11 dBm at column 266) labelled by the rule, and a small bump on its skirt 18 columns to the left
+  /// (−58 dBm at column 248), 12 rows (about 4 dB) over its valley toward the big peak: the owner's 914.4 MHz bump
+  /// beside a 916 MHz peak, 902 to 928 MHz.
+  private func bumpOnASkirt() -> [Int?] {
+    var rows = [Int?](repeating: 246, count: 450)
+    let left: [(Int, Int)] = [
+      (240, 246), (241, 240), (242, 233), (243, 226), (244, 219), (245, 212), (246, 205), (247, 200), (248, 197),
+      (249, 201), (250, 206), (251, 209),
+    ]
+    for (column, row) in left { rows[column - 30] = row }
+    for column in 252...266 { rows[column - 30] = 205 - (column - 252) * 144 / 14 }
+    for column in 267...290 { rows[column - 30] = min(246, 61 + (column - 266) * 8) }
+    return rows
+  }
+
+  /// A ⌘-click on the bump labels the bump, not the big peak beside it whose steep side reaches into the click's 20
+  /// pixels higher up: the click means the line nearest it, and up to that line's own top. A click on the big peak's
+  /// side still means the big peak (labelled already).
+  func testAClickOnABumpBesideABigPeakLabelsTheBump() throws {
+    let held = state(rows: bumpOnASkirt())
+    XCTAssertEqual(held.peaks.map(\.column), [266])
+    for (x, y) in [(248, 197), (248, 200), (247, 203), (249, 195), (246, 206)] {
+      XCTAssertEqual(PeakHold.handPick(at: x, y, in: held), .top(.init(column: 248, row: 197)), "at \(x) \(y)")
+    }
+    XCTAssertEqual(PeakHold.handPick(at: 256, 165, in: held), .labelled, "on the big peak's side")
+  }
+
   /// The hold keeps the label on top of the peak count, numbered, until its peak is let go; Clear Peaks lets it go too,
   /// and a click on it again plays the error sound (labelled).
   func testTheHoldKeepsItWhileItsPeakIsHeld() throws {

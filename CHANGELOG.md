@@ -8,6 +8,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   the picture's, moves the window, with any tool and from the click that brings the window forward too. It did
   nothing, though nothing of the tinySA's is there. A click there still does nothing, and the window's edges still
   resize it.
+- A ⌘-click on a small peak beside a big one labels the small one. The click took the highest point of the held line
+  within 20 of the tinySA's pixels, which near a big peak was a point on its steep side, so it labelled the big peak or,
+  with that one labelled, played the error sound. It now takes the line's point nearest the click, and follows the line
+  up to that point's own top.
 
 ## 1.7.0 (2026-12-08)
 
