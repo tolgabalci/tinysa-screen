@@ -184,13 +184,15 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   **Copy**, the row with its columns separated by tabs (pasted into Numbers or Excel, they're columns, the levels with a
   plain minus), or **Copy Frequency**, the megahertz alone (915.20). Press on a row and drag up or down to highlight a
   run of rows, past the list's top or bottom to scroll it. Copy and Copy Frequency on a highlighted row take them all,
-  and **Copy Rows** adds a line naming the columns first. The copied rows flash. A click in the list, Esc or Clear Peaks
-  takes the highlight away, as a copy does, and while rows are highlighted the list doesn't follow new ones. ⌘C stays
-  Copy Screenshot. At its top, **Peak hold time** and **Number of peaks** are the same settings as in Settings (with
-  tinySA Markers, the markers' number, up to 8). **View › Larger Text** (⌘+ or ⌘=) and **Smaller Text** (⌘−) make
-  everything in the list larger or smaller: Small, Medium (the default) or Large, also in Settings › Peak hold › Side
-  list text size. Medium and Large widen the list, taking the room from the screen. With the list hidden, the keys
-  change the size it shows at next. Peaks › List, a choice of its own up to 1.7, is Labels with the Side List on now.
+  and **Copy Rows** adds a line naming the columns first. **Copy as CSV** gives the same rows as Save's CSV file has
+  them, its header first, and **Save Rows as CSV** saves them as Save does, the file's name saying how many rows. The
+  copied rows flash. A click in the list, Esc or Clear Peaks takes the highlight away, as a copy does, and while rows
+  are highlighted the list doesn't follow new ones. ⌘C stays Copy Screenshot. At its top, **Peak hold time** and
+  **Number of peaks** are the same settings as in Settings (with tinySA Markers, the markers' number, up to 8). **View ›
+  Larger Text** (⌘+ or ⌘=) and **Smaller Text** (⌘−) make everything in the list larger or smaller: Small, Medium (the
+  default) or Large, also in Settings › Peak hold › Side list text size. Medium and Large widen the list, taking the
+  room from the screen. With the list hidden, the keys change the size it shows at next. Peaks › List, a choice of its
+  own up to 1.7, is Labels with the Side List on now.
 - **tinySA Markers**: the analyzer's markers on its highest peaks, with their readouts at the top of its
   screen, just as on the analyzer itself, and Peak hold off. As many as Settings labels, up to the
   analyzer's eight. tinySA Screen puts them on the peaks the green trace holds, by Peak hold's rule (Minimum height

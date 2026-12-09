@@ -297,6 +297,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       self?.ringHoveredRow()
     }
     peakList.onSave = { [weak self] in self?.savePeakList() }
+    peakList.onSaveRows = { [weak self] rows in self?.savePeakRows(rows) }
     peakList.onPause = { [weak self] in self?.togglePausePeaks(nil) }
     // The side list's markers, once a second while it shows them: those the app placed, their levels as Trace 2 holds
     // them.
@@ -938,9 +939,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// The list as a CSV file, in the order it shows, in the folder GIFs go to.
   private func savePeakList() {
-    let csv = peakList.shown.csv(order: peakList.order)
+    saveCSV(peakList.shown.csv(order: peakList.order), label: nil)
+  }
+
+  /// The side list's Save Rows as CSV: those rows, named for how many ("(3 rows)").
+  private func savePeakRows(_ rows: [PeakLog.Entry]) {
+    saveCSV(peakList.shown.csv(rows), label: PeakList.rowsLabel(rows.count))
+  }
+
+  /// A CSV file of the list's in the folder GIFs go to, said over the picture.
+  private func saveCSV(_ csv: String, label: String?) {
     do {
-      let saved = try Preferences.saveFolder.save(for: Date(), extension: "csv") { url in
+      let saved = try Preferences.saveFolder.save(for: Date(), extension: "csv", label: label) { url in
         try Data(csv.utf8).write(to: url)
       }
       if let moved = saved.moved { Preferences.saveFolder = moved }

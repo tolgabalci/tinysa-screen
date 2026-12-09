@@ -186,12 +186,17 @@ public struct PeakLog: Sendable {
   /// time its level came in, to the second ("2026-11-28 12:05:31 AM"), its frequency in megahertz and its level in the
   /// tinySA's unit (dBm when not known), as the list shows them (with a plain minus).
   public func csv(order: Order = .time, timeZone: TimeZone = .current) -> String {
+    csv(entries(in: order), timeZone: timeZone)
+  }
+
+  /// The same for `rows` alone, in their order (some of the list's: Copy as CSV, Save Rows as CSV).
+  public func csv(_ rows: [Entry], timeZone: TimeZone = .current) -> String {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.timeZone = timeZone
     formatter.dateFormat = "yyyy-MM-dd hh:mm:ss a"
     var lines = ["Peak,Time,Frequency (MHz),Level (\(unit))"]
-    for entry in entries(in: order) {
+    for entry in rows {
       let level = entry.dBm.replacingOccurrences(of: "\u{2212}", with: "-")
       lines.append("\(entry.number),\(formatter.string(from: entry.time)),\(entry.megahertz),\(level)")
     }

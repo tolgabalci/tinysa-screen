@@ -286,6 +286,31 @@
       XCTAssertFalse(csv.contains("\u{00A0}"))
     }
 
+    /// Copy as CSV and Save Rows as CSV: the rows Copy would take, as Save's CSV file has them (its header, its columns,
+    /// the number always, the date and time with plain spaces, a plain minus), in the shown order; the file named for
+    /// how many rows.
+    func testRowsAsCSV() throws {
+      let list = list(4, order: .time)
+      list.numbered = false  // Labels: the CSV has the number all the same, as Save's
+      let rows = list.shown.entries(in: .time)
+      list.highlighted = rows[1...2].map(\.id)
+      let utc = TimeZone(identifier: "UTC")!
+      let csv = list.shown.csv(list.rowsToCopy(from: rows[2]), timeZone: utc)
+      XCTAssertEqual(
+        csv,
+        "Peak,Time,Frequency (MHz),Level (dBm)\n2,2001-01-01 12:16:41 AM,901.34,-31\n3,2001-01-01 12:16:42 AM,902.00,-32\n")
+      XCTAssertEqual(list.shown.csv(order: .time, timeZone: utc).split(separator: "\n").first, "Peak,Time,Frequency (MHz),Level (dBm)")
+      XCTAssertFalse(csv.contains("\u{202F}"))
+      XCTAssertEqual(PeakList.rowsLabel(1), "1 row")
+      XCTAssertEqual(PeakList.rowsLabel(3), "3 rows")
+      let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+      let name = SaveFolder.fileName(for: start, extension: "csv", label: "3 rows")
+      XCTAssertTrue(name.hasPrefix("tinySA "))
+      XCTAssertTrue(name.hasSuffix(" (3 rows).csv"), name)
+      XCTAssertTrue(SaveFolder.fileName(for: start, number: 2, extension: "csv", label: "3 rows").hasSuffix(" (3 rows) (2).csv"))
+      XCTAssertFalse(SaveFolder.fileName(for: start, extension: "gif").contains("("), "no label: as before")
+    }
+
     /// The highlight goes after a copy and when the list is cleared, and while there is one, new rows don't move the
     /// list; it follows them again after.
     func testTheHighlightGoes() {

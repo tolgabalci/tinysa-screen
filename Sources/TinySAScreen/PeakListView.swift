@@ -28,6 +28,8 @@ final class PeakList: ObservableObject {
   var onHover: (PeakLog.Entry?) -> Void = { _ in }
   /// Save: the list as a CSV file.
   var onSave: () -> Void = {}
+  /// Save Rows as CSV: some of the rows as a CSV file, as Save writes the list.
+  var onSaveRows: ([PeakLog.Entry]) -> Void = { _ in }
   /// The peak hold paused (its Pause and Play, Peaks › Pause Peaks), and whether it can be: with the app's peaks.
   @Published var paused = false
   @Published var canPause = true
@@ -93,6 +95,9 @@ final class PeakList: ObservableObject {
   nonisolated static func plainSpaces(_ text: String) -> String {
     text.replacingOccurrences(of: "\u{202F}", with: " ").replacingOccurrences(of: "\u{00A0}", with: " ")
   }
+
+  /// A file name's hint of how many rows it has: "1 row", "3 rows".
+  nonisolated static func rowsLabel(_ count: Int) -> String { count == 1 ? "1 row" : "\(count) rows" }
 
   /// The rows' frequencies alone, as shown, a line each: plain numbers (915.20), the megahertz understood.
   func frequencies(_ entries: [PeakLog.Entry]) -> String { entries.map(\.megahertz).joined(separator: "\n") }
@@ -495,6 +500,8 @@ struct PeakListView: View {
       .accessibilityElement(children: .combine)
       .accessibilityAction(named: "Copy") { copy(from: entry) }
       .accessibilityAction(named: "Copy Frequency") { copyFrequency(from: entry) }
+      .accessibilityAction(named: "Copy as CSV") { copyCSV(from: entry) }
+      .accessibilityAction(named: "Save Rows as CSV") { saveRows(from: entry) }
   }
 
   /// Highlighted by a drag, or just copied: the system's selection colour, the words white.
@@ -519,6 +526,22 @@ struct PeakListView: View {
         list.copy(list.text(rows, header: true), rows: rows)
       }
     }
+    Button("Copy as CSV") { copyCSV(from: entry) }
+    Divider()
+    Button("Save Rows as CSV") { saveRows(from: entry) }
+  }
+
+  /// The rows as Save's CSV file has them, its header first.
+  private func copyCSV(from entry: PeakLog.Entry) {
+    let rows = list.rowsToCopy(from: entry)
+    list.copy(list.shown.csv(rows), rows: rows)
+  }
+
+  /// The rows saved as a CSV file, as Save saves the list, the highlight gone.
+  private func saveRows(from entry: PeakLog.Entry) {
+    let rows = list.rowsToCopy(from: entry)
+    list.highlighted = []
+    list.onSaveRows(rows)
   }
 
   private func copy(from entry: PeakLog.Entry) {

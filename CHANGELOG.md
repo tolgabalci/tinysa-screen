@@ -22,6 +22,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   and Copy Frequency then take every highlighted row, and **Copy Rows** adds a line naming the columns. The copied rows
   flash, and the highlight goes after a copy, a click in the list, Esc or Clear Peaks. While rows are highlighted the
   list doesn't follow new rows. The rows line up under their column names, which they missed by a few points.
+- The side list's right-click menu has **Copy as CSV**, the rows as Save's CSV file has them, with its header, and
+  **Save Rows as CSV**, which saves them as Save does, to the folder GIFs go to, the file named for how many rows
+  ("tinySA 2026-12-09 at 18.40.00 (3 rows).csv"). Both take the highlighted rows, or the row clicked.
 - **Clear Peaks** empties the side list too, so it starts from scratch. It kept every peak since the app started.
 - **Pause** in the side list's top (⌥P, Peaks › Pause Peaks) holds the peaks as they are, no new ones and none let go,
   while the screen stays live. **Play** carries on, and the paused time isn't counted in Peak hold time. Screenshots

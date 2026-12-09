@@ -76,15 +76,16 @@ public struct SaveFolder: Equatable, Sendable {
   /// Writes a new file named after `start` (`fileName`, never over another file) in the folder, with `write`; on the
   /// Desktop when the folder can't be found, or writing in it fails.
   public func save(
-    for start: Date, extension kind: String, desktop: URL = desktopURL, _ write: (URL) throws -> Void
+    for start: Date, extension kind: String, label: String? = nil, desktop: URL = desktopURL,
+    _ write: (URL) throws -> Void
   ) throws -> Saved {
     let place = place(desktop: desktop)
-    let url = Self.newFile(in: place.url, for: start, extension: kind)
+    let url = Self.newFile(in: place.url, for: start, extension: kind, label: label)
     do {
       try write(url)
       return Saved(url: url, instead: place.missing.map { "Couldn't find the folder \($0)" }, moved: place.moved)
     } catch where place.missing == nil && !isDesktop {
-      let fallback = Self.newFile(in: desktop, for: start, extension: kind)
+      let fallback = Self.newFile(in: desktop, for: start, extension: kind, label: label)
       try write(fallback)
       return Saved(url: fallback, instead: "Couldn't save to \(place.name)", moved: place.moved)
     }
@@ -92,18 +93,25 @@ public struct SaveFolder: Equatable, Sendable {
 
   /// "tinySA 2026-10-17 at 10.15.32.gif", named after `start` like the Mac's own screen recordings (whatever the Mac's
   /// calendar and digits), "(2)" and on after it when that name is taken.
-  public static func fileName(for start: Date, number: Int = 1, extension kind: String = "gif") -> String {
+  /// `label` goes after the time in parentheses: "tinySA 2026-10-17 at 10.15.32 (3 rows).csv".
+  public static func fileName(
+    for start: Date, number: Int = 1, extension kind: String = "gif", label: String? = nil
+  ) -> String {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-    return "tinySA \(formatter.string(from: start))" + (number > 1 ? " (\(number))" : "") + ".\(kind)"
+    return "tinySA \(formatter.string(from: start))" + (label.map { " (\($0))" } ?? "")
+      + (number > 1 ? " (\(number))" : "") + ".\(kind)"
   }
 
   /// A new file in `folder` named after `start`, never one already there.
-  public static func newFile(in folder: URL, for start: Date, extension kind: String = "gif") -> URL {
+  public static func newFile(
+    in folder: URL, for start: Date, extension kind: String = "gif", label: String? = nil
+  ) -> URL {
     var number = 1
     while true {
-      let url = folder.appendingPathComponent(fileName(for: start, number: number, extension: kind))
+      let url = folder.appendingPathComponent(
+        fileName(for: start, number: number, extension: kind, label: label))
       if !FileManager.default.fileExists(atPath: url.path) { return url }
       number += 1
     }
