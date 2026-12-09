@@ -48,6 +48,7 @@ enum Preferences {
     static let peakColor = "peakColor"
     static let peakDisplay = "peakDisplay"
     static let sideList = "peakSideList"
+    static let sideListTextSize = "sideListTextSize"
     static let peakListOrder = "peakListOrder"
     static let peakLabelColor = "peakLabelColor"
     static let screenshotPeaks = "screenshotPeaks"
@@ -115,6 +116,7 @@ enum Preferences {
       Key.peakMinHeight: Int(PeakRule.standard.minimumHeight),
       Key.peakRelativeHeight: Int(PeakRule.standard.relativeHeight),
       Key.peakDisplay: PeakDisplay.labels.rawValue,
+      Key.sideListTextSize: SideListTextSize.medium.rawValue,
       Key.peakLabelColor: PeakColor.orange.rawValue,
       Key.screenshotPeaks: true,
       Key.gifPeaks: GIFPeaks.labels.rawValue,
@@ -148,6 +150,12 @@ enum Preferences {
   static var sideList: Bool {
     get { defaults.bool(forKey: Key.sideList) }
     set { defaults.set(newValue, forKey: Key.sideList) }
+  }
+
+  /// The side list's text size: Medium unless changed (View › Larger Text and Smaller Text, Settings).
+  static var sideListTextSize: SideListTextSize {
+    get { SideListTextSize(rawValue: defaults.string(forKey: Key.sideListTextSize) ?? "") ?? .medium }
+    set { defaults.set(newValue.rawValue, forKey: Key.sideListTextSize) }
   }
 
   /// Clicks on the picture tap the analyzer's screen.
@@ -486,6 +494,29 @@ enum PeakDisplay: String, CaseIterable, Identifiable {
   var window: PeakLook.Readouts { self == .labels ? .labels : .box }
   /// In a GIF or a screenshot.
   var picture: PeakLook.Readouts { window }
+}
+
+/// The side list's text size: Small as up to 1.7, Medium and Large two steps larger. Every part of the list scales
+/// with it, and the list widens to fit.
+enum SideListTextSize: String, CaseIterable, Identifiable, Comparable {
+  case small, medium, large
+
+  var id: String { rawValue }
+  var name: String { rawValue.capitalized }
+  /// How much larger than Small.
+  var scale: CGFloat {
+    switch self {
+    case .small: return 1
+    case .medium: return 1.15
+    case .large: return 1.3
+    }
+  }
+
+  /// One step larger or smaller, nil past Large or Small.
+  var larger: SideListTextSize? { self == .small ? .medium : self == .medium ? .large : nil }
+  var smaller: SideListTextSize? { self == .large ? .medium : self == .medium ? .small : nil }
+
+  static func < (a: SideListTextSize, b: SideListTextSize) -> Bool { a.scale < b.scale }
 }
 
 /// How a GIF shows the peak hold where it was on while recording: not at all, its peaks labeled beside them, or in a

@@ -27,6 +27,7 @@ struct SettingsView: View {
   @AppStorage(Preferences.Key.peakTimes24) private var peakTimes24 = false
   @AppStorage(Preferences.Key.customLabelsNeedCommand) private var customLabelsNeedCommand = false
   @AppStorage(Preferences.Key.sideList) private var sideList = false
+  @AppStorage(Preferences.Key.sideListTextSize) private var sideListTextSize = SideListTextSize.medium.rawValue
   @AppStorage(Preferences.Key.peakDisplay) private var peakDisplay = PeakDisplay.labels.rawValue
   @AppStorage(Preferences.Key.peakLabelColor) private var peakLabelColor = PeakColor.orange.rawValue
   @AppStorage(Preferences.Key.screenshotPeaks) private var screenshotPeaks = true
@@ -162,6 +163,12 @@ struct SettingsView: View {
             + "a box.")
         Toggle("Side list", isOn: $sideList)
           .help(AppDelegate.sideListTip)
+        Picker("Side list text size", selection: $sideListTextSize) {
+          ForEach(SideListTextSize.allCases) { size in Text(size.name).tag(size.rawValue) }
+        }
+        .help(
+          "Sets the size of everything in the side list. Larger sizes widen it. View › Larger Text "
+            + "(\(Shortcut.largerText.text)) and Smaller Text (\(Shortcut.smallerText.text)) change it too.")
         Picker("Label color", selection: $peakLabelColor) {
           ForEach(PeakColor.allCases) { color in
             Label {

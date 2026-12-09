@@ -14,6 +14,13 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   no numbers, as the labels have none, and a custom label's time is filled in. With tinySA Markers it lists the markers
   the app placed, by the tinySA's own numbers, with their frequency, level and when each one's signal came in. It's off
   unless you turn it on. Peaks › List from before is Labels with the Side List on, the same look.
+- The side list's text comes in three sizes, Small as before, Medium (now the default) and Large. **View › Larger
+  Text** (⌘+ or ⌘=) and **Smaller Text** (⌘−) change it, and so does Settings › Peak hold › Side list text size.
+  Everything in the list scales, and Medium and Large widen it.
+- The side list's top has **Peak hold time** and **Number of peaks** in place of the hold's period as text. They're the
+  same settings as in Settings and the View menu. With tinySA Markers, the number goes up to 8.
+- A side list scrolled to its bottom stays there as the window shrinks or grows. It was left part way up, its newest
+  rows out of sight, because the list kept its top where it was.
 - The Peaks menu's choices have keys: None ⌥0, Labels ⌥L, Box ⌥B, Custom Labels… ⌥C and tinySA Markers ⌥M. They're in
   View › Peaks too, and in a text field the ⌥ keys still type their characters.
 - **Peaks › Custom Labels…** shows how custom labels work, with a picture, and turns on Labels where Peaks is None or

@@ -171,9 +171,14 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   numbers them, with when each one's signal came in. A marker moved to another signal starts a new row. The rows on the
   screen now are bright, and a peak or a marker no longer there stays, grayed. The clock at the list's top orders it by
   time, the newest at the bottom and followed as they come; **MHz** orders it by frequency, the lowest at the top, and
-  leaves it scrolled where it is; **dBm** orders it by level, the strongest at the top. The order you choose is kept.
-  Point at a peak's row and its peak gets a ring on the screen. **Save** writes the list in the order shown, as a CSV
-  file for a spreadsheet. Peaks › List, a choice of its own up to 1.7, is Labels with the Side List on now.
+  leaves it scrolled where it is; **dBm** orders it by level, the strongest at the top. The order you choose is kept. A
+  list at its bottom stays there as the window or its text changes size. Point at a peak's row and its peak gets a ring
+  on the screen. **Save** writes the list in the order shown, as a CSV file for a spreadsheet. At its top, **Peak hold
+  time** and **Number of peaks** are the same settings as in Settings (with tinySA Markers, the markers' number, up to
+  8). **View › Larger Text** (⌘+ or ⌘=) and **Smaller Text** (⌘−) make everything in the list larger or smaller: Small,
+  Medium (the default) or Large, also in Settings › Peak hold › Side list text size. Medium and Large widen the list,
+  taking the room from the screen. With the list hidden, the keys change the size it shows at next. Peaks › List, a
+  choice of its own up to 1.7, is Labels with the Side List on now.
 - **tinySA Markers**: the analyzer's markers on its highest peaks, with their readouts at the top of its
   screen, just as on the analyzer itself, and Peak hold off. As many as Settings labels, up to the
   analyzer's eight. tinySA Screen puts them on the peaks the green trace holds, by Peak hold's rule (Minimum height

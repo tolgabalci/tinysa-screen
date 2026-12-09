@@ -93,18 +93,21 @@ final class ShortcutTests: XCTestCase {
   }
 
   /// Help › Keyboard Shortcuts lists every shortcut of the menu bar, by the name its menu gives it, and nothing the menu
-  /// bar doesn't have: both come from the same definitions.
+  /// bar doesn't have: both come from the same definitions. An item with two keys (Larger Text's ⌘+ and ⌘=, the
+  /// second an item of its own, unlisted in the menu) is one entry with both.
   func testTheShortcutsWindowListsTheMenuBarAsItIs() {
     let listed = Shortcut.menuGroups.flatMap(\.entries)
     let menuBar = menuBarShortcuts()
     for (name, shortcut) in menuBar {
       XCTAssertTrue(
-        listed.contains { $0.name == name && $0.keys == [[shortcut]] }, "\(name) \(shortcut.text) isn't listed")
+        listed.contains { $0.name == name && $0.keys.contains([shortcut]) }, "\(name) \(shortcut.text) isn't listed")
     }
     for entry in listed {
-      XCTAssertTrue(
-        menuBar.contains { $0.name == entry.name && [[$0.shortcut]] == entry.keys },
-        "\(entry.name) \(entry.text) isn't in the menu bar")
+      for keys in entry.keys {
+        XCTAssertTrue(
+          menuBar.contains { $0.name == entry.name && [$0.shortcut] == keys },
+          "\(entry.name) \(entry.text) isn't in the menu bar")
+      }
     }
     XCTAssertEqual(Set(listed.map(\.name)).count, listed.count, "each once")
   }

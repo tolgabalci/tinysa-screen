@@ -100,6 +100,10 @@ extension Shortcut {
   static let customLabels = Shortcut("c", [.option])
   static let tinySAMarkers = Shortcut("m", [.option])
   static let sideList = Shortcut("b")
+  /// The side list's text, as text is made larger and smaller in every Mac app (⌘= larger too).
+  static let largerText = Shortcut("+")
+  static let largerTextEquals = Shortcut("=")
+  static let smallerText = Shortcut("-")
   static let maxDecay = Shortcut("d")
   static let waterfall = Shortcut("w", [.option])
   static let reset = Shortcut("r", [.command, .control])
@@ -188,7 +192,9 @@ extension Shortcut {
       entries: [
         Entry("Peak Hold", .peakHold), Entry("None", .noPeaks), Entry("Labels", .labelsPeaks), Entry("Box", .boxPeaks),
         Entry("Custom Labels…", .customLabels), Entry("tinySA Markers", .tinySAMarkers), Entry("Side List", .sideList),
-        Entry("Clear Peaks", .clearPeaks), Entry("Max Decay", .maxDecay),
+        Entry("Clear Peaks", .clearPeaks), Entry("Larger Text", .largerText, .largerTextEquals),
+        Entry("Smaller Text", .smallerText),
+        Entry("Max Decay", .maxDecay),
         Entry("Waterfall", .waterfall), Entry("Reset tinySA Setup", .reset),
       ]),
     Group(

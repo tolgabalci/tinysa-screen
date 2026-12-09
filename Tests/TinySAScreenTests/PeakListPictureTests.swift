@@ -58,8 +58,6 @@ final class PeakListPictureTests: XCTestCase {
       for dark in [false, true] {
         let view = PeakListView(list: list)
         let picture = VStack(alignment: .leading, spacing: 0) {
-          view.orderLine.padding(10)
-          Divider()
           view.columnHeads
           Divider()
           view.rowsInOrder
@@ -104,8 +102,6 @@ final class PeakListPictureTests: XCTestCase {
       for dark in [false, true] {
         let view = PeakListView(list: list)
         let picture = VStack(alignment: .leading, spacing: 0) {
-          view.orderLine.padding(10)
-          Divider()
           view.columnHeads
           Divider()
           view.rowsInOrder

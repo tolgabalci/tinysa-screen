@@ -8,8 +8,11 @@ import AppKit
 final class ScreenAndList: NSView {
   let screen: NSView
   let list: NSView
-  /// How wide the list is while it shows.
-  let listWidth: CGFloat
+  /// How wide the list is while it shows: wider with larger text.
+  var listWidth: CGFloat {
+    didSet { listWidthConstraint?.constant = listWidth }
+  }
+  private var listWidthConstraint: NSLayoutConstraint?
 
   private lazy var screenToEdge = screen.trailingAnchor.constraint(equalTo: trailingAnchor)
   private var besideList: [NSLayoutConstraint] = []
@@ -47,10 +50,12 @@ final class ScreenAndList: NSView {
           list.trailingAnchor.constraint(equalTo: trailingAnchor),
           list.widthAnchor.constraint(equalToConstant: listWidth),
         ]
+        listWidthConstraint = besideList.last
         NSLayoutConstraint.activate(besideList)
       } else {
         NSLayoutConstraint.deactivate(besideList)
         besideList = []
+        listWidthConstraint = nil
         list.removeFromSuperview()
         screenToEdge.isActive = true
       }

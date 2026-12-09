@@ -99,6 +99,15 @@ func makeMenuBar() -> NSMenu {
       // The Peaks menu's choices, its keys working from here.
       submenu("Peaks", AppDelegate.peaksItems()),
       item("Clear Peaks", #selector(AppDelegate.clearPeakHold(_:)), .clearPeaks),
+      item("Larger Text", #selector(AppDelegate.largerListText(_:)), .largerText),
+      {
+        // ⌘= as well as ⌘+, as every Mac app takes it, unlisted.
+        let equals = item("Larger Text", #selector(AppDelegate.largerListText(_:)), .largerTextEquals)
+        equals.isHidden = true
+        equals.allowsKeyEquivalentWhenHidden = true
+        return equals
+      }(),
+      item("Smaller Text", #selector(AppDelegate.smallerListText(_:)), .smallerText),
       {
         let holder = submenu(
           "Hold Peaks For",

@@ -117,7 +117,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     return host
   }()
   /// The screen, and the list at its right while it's shown (out of the window while it isn't).
-  private lazy var screenAndList = ScreenAndList(screen: view, list: listView, listWidth: PeakListView.width)
+  private lazy var screenAndList = ScreenAndList(
+    screen: view, list: listView, listWidth: PeakListView.width(Preferences.sideListTextSize))
   private var listShown = false
   private var peakFrames: UUID?
   private var peakSettings: (TimeInterval?, Int)?
@@ -823,7 +824,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   /// The width the list takes beside the screen: none while it's hidden.
-  private var listSpace: CGFloat { listShown ? PeakListView.width : 0 }
+  private var listSpace: CGFloat { listShown ? screenAndList.listWidth : 0 }
 
   /// The window keeps the picture's shape (the original tinySA's screen is 320 × 240) as the person resizes it, at least
   /// 480 points wide, whatever size a feeding program's pictures are, the list beside it while it's shown
@@ -917,8 +918,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// screen hasn't the room), its top left corner where it was, moved left only as far as the list needs to be on the
   /// screen.
   private func showList(_ shown: Bool) {
-    guard shown != listShown else { return }
+    // Its width follows its text size: the window grows or shrinks by the difference while it shows.
+    let width = PeakListView.width(Preferences.sideListTextSize)
+    guard shown != listShown || (shown && width != screenAndList.listWidth) else {
+      screenAndList.listWidth = width
+      return
+    }
     listShown = shown
+    screenAndList.listWidth = width
     screenAndList.listShown = shown
     updateWindowShape()
     guard !window.styleMask.contains(.fullScreen) else { return }
@@ -1612,7 +1619,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// The main window's own keys among the menus' single-modifier ones: Clear Peaks, Max Decay and Waterfall act only
   /// while it's the key window, as Replay and Escape do. In another of the app's windows the key is that window's.
-  static let mainWindowKeys: [Shortcut] = [.clearPeaks, .maxDecay, .waterfall]
+  static let mainWindowKeys: [Shortcut] = [
+    .clearPeaks, .maxDecay, .waterfall, .largerText, .largerTextEquals, .smallerText,
+  ]
 
   /// One of `mainWindowKeys` pressed in another of the app's windows (`window`; a sheet is one too): that window's, as
   /// if the menus didn't have it, and true. AppKit asks the menus first for a key with ⌘, and a menu takes the key of
@@ -2278,6 +2287,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     clear.toolTip = clearPeaksTip
     menu.addItem(clear)
     return menu
+  }
+
+  /// View › Larger Text (⌘+, ⌘=) and Smaller Text (⌘−): the side list's text a step larger or smaller, up to Large and
+  /// down to Small, kept in the settings. With the list hidden the setting changes all the same, for when it shows,
+  /// and the window says so.
+  @objc func largerListText(_ sender: Any?) { stepListText(Preferences.sideListTextSize.larger) }
+  @objc func smallerListText(_ sender: Any?) { stepListText(Preferences.sideListTextSize.smaller) }
+
+  private func stepListText(_ size: SideListTextSize?) {
+    guard let size else { return NSSound.beep() }
+    Preferences.sideListTextSize = size
+    updatePeakHold()
+    if !listShown { view.flash("The side list's text is \(size.name) now.", for: 2.5) }
   }
 
   /// Side List's tooltip.
@@ -3070,6 +3092,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let markers = Preferences.analyzerMarkers
     peakList.source = markers ? .markers : .peaks
     peakList.numbered = markers || Preferences.peakDisplay == .box
+    if peakList.textSize != Preferences.sideListTextSize { peakList.textSize = Preferences.sideListTextSize }
     showList(Preferences.sideList && (on || markers))
     view.peakLabelColor = Preferences.peakLabelColor.color
     view.peakTimes24 = Preferences.peakTimes24
@@ -4025,6 +4048,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return Preferences.peakHold || Preferences.analyzerMarkers
     case #selector(showCustomLabels(_:)):
       return !keyIsForTyping
+    case #selector(largerListText(_:)):
+      return window.isKeyWindow && window.attachedSheet == nil && Preferences.sideListTextSize.larger != nil
+    case #selector(smallerListText(_:)):
+      return window.isKeyWindow && window.attachedSheet == nil && Preferences.sideListTextSize.smaller != nil
     case #selector(toggleMaxDecay(_:)):
       let decay = traces.decay
       item.state = decay.on ? .on : .off
