@@ -314,8 +314,8 @@ public struct AnalyzerRange: Equatable, Sendable {
 
 /// The analyzer's own markers, as the Peaks menu's last choice turns them on (each following one of the highest peaks
 /// every sweep) and the app's own peaks turn them off: the two are never on together. They hold their peaks on a trace
-/// of the analyzer's own held at its highest, which the app starts over every Peak hold time: the analyzer's own
-/// period (Max Decay's, in sweeps) can be set only at the analyzer.
+/// of the analyzer's own held at its highest, whose levels the app lowers the Peak hold time after the live trace last
+/// reached them (`HeldMarkers`): the analyzer's own period (Max Decay's, in sweeps) can be set only at the analyzer.
 public enum AnalyzerMarkers {
   /// How many markers a tinySA Ultra has.
   public static let count = 8

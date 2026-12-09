@@ -2329,7 +2329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   /// The analyzer's markers on, on as many of its highest peaks as Settings labels (eight at most): held on trace 2,
-  /// started over every Peak hold time, Max Decay moved to trace 3 (hidden while peaks are kept for under a minute),
+  /// each level kept the Peak hold time (`HeldMarkers`), Max Decay moved to trace 3 (hidden while peaks are kept for under a minute),
   /// or (`holding` false: a trace in use, `inUse`, or a feeder's analyzer) following the live trace. Trace 2 is marked
   /// the app's before the commands go: another choice coming before they're done still puts both traces back with the
   /// markers. Max Decay put right after (`applyDecayRule`).
