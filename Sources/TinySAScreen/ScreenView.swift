@@ -746,6 +746,11 @@ final class ScreenView: NSView {
   /// A ⌘-click on the picture at the screen's pixel `x`, `y`: a label added by hand to the peak there. Never a tap nor
   /// the window's drag; with the pointer or the pen on, what the tool does.
   var onLabelClick: ((_ x: Int, _ y: Int) -> Void)?
+  /// A plain click let go on the picture at the screen's pixel `x`, `y` (on a label's box: its peak's), before it's the
+  /// tinySA's tap: true when it added or took away a custom label there, and isn't tapped. Only a click held and let go
+  /// (`held`): never a drag, a long press, a Control-click, a right-click, the click that brings the window forward, or
+  /// a press the tinySA takes at once (a marker, the trigger line, its menus, forms and keypads).
+  var onPlainClick: ((_ x: Int, _ y: Int) -> Bool)?
   /// Moves the window with the mouse from a press (`performDrag`); tests watch it instead.
   var dragWindow: ((NSEvent) -> Void)?
   /// How far the mouse goes, in points, before a held press is a drag.
@@ -1121,6 +1126,13 @@ final class ScreenView: NSView {
       held = nil
       // A drag, only the click that brought it forward, or a click off the picture: nothing more.
       guard !press.moved, !press.activating, !press.offPicture else { return }
+      // A custom label added or taken away there, in place of the tap; not after a long press (with clicks off, a
+      // press held still isn't touched).
+      let at = peaks.peak(at: press.point).map { ($0.column, $0.row) } ?? (press.x, press.y)
+      if event.timestamp - press.down.timestamp < Self.holdStill, let onPlainClick, onPlainClick(at.0, at.1) {
+        Self.log.notice("held press let go: a custom label at \(at.0, privacy: .public) \(at.1, privacy: .public)")
+        return
+      }
       if press.untappable {
         onUntappable?()
         return

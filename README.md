@@ -113,6 +113,9 @@ A peak gets a label when it stands at least 6 dB over the noise floor. Next to s
 third of the way up to them, so the noise near the floor goes unlabeled while a quiet band's weak signals keep their
 labels. **Settings › Peak hold** sets both, **Minimum height** and **Relative height**.
 
+To label a peak yourself, click it. It gets a custom label, filled in the labels' color, and a click on it takes it
+away. **Peaks › Custom Labels…** shows how.
+
 ## Replay
 
 **Replay** (⌫) plays the last 5 minutes back in the window, up to 20 times faster, with the peaks as they were. Then it

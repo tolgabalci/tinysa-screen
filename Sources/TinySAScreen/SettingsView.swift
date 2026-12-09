@@ -25,6 +25,7 @@ struct SettingsView: View {
   @AppStorage(Preferences.Key.peakMinHeight) private var peakMinHeight = Int(PeakRule.standard.minimumHeight)
   @AppStorage(Preferences.Key.peakRelativeHeight) private var peakRelativeHeight = Int(PeakRule.standard.relativeHeight)
   @AppStorage(Preferences.Key.peakTimes24) private var peakTimes24 = false
+  @AppStorage(Preferences.Key.customLabelsNeedCommand) private var customLabelsNeedCommand = false
   @AppStorage(Preferences.Key.peakDisplay) private var peakDisplay = PeakDisplay.labels.rawValue
   @AppStorage(Preferences.Key.peakLabelColor) private var peakLabelColor = PeakColor.orange.rawValue
   @AppStorage(Preferences.Key.screenshotPeaks) private var screenshotPeaks = true
@@ -172,6 +173,8 @@ struct SettingsView: View {
         .disabled(peakDisplay == PeakDisplay.box.rawValue)
         .help(
           "Sets the color of label borders and arrows, and of the ring around the peak selected in the list")
+        Toggle(CustomLabels.needCommandTitle, isOn: $customLabelsNeedCommand)
+          .help(CustomLabels.needCommandTip)
         Toggle("Include in screenshots", isOn: $screenshotPeaks)
           .help(
             "Screenshots (\(Shortcut.saveScreenshot.text), \(Shortcut.copyScreenshot.text)) include the peak hold "

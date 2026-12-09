@@ -259,7 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     peaksButton.setAccessibilityRole(.popUpButton)
     peaksButton.setAccessibilityLabel("Peaks")  // not its picture's name when it shows the picture alone
     peaksButton.toolTip = Shortcut.tip(
-      [(.peakHold, "Turns Peak hold on or off")], "Shows held peaks as labels, in a box or in a list.")
+      [(.peakHold, "Turns Peak hold on or off")], "Shows held peaks as labels, in a box or in a list. Click a peak on the screen to give it a custom label.")
     setUpToolbarButton(clearPeaksButton, "Clear Peaks", symbol: "eraser", action: #selector(clearPeakHold(_:)))
     clearPeaksButton.toolTip = Shortcut.tip(.clearPeaks, Self.clearPeaksTip)
     peakHold.onChange = { [weak self] state, frame in
@@ -362,6 +362,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     view.routePress = { [weak self] x, y, activating in self?.routePress(x, y, activating: activating) ?? .now }
     view.replaying = { [weak self] in self?.replay != nil }
     view.onLabelClick = { [weak self] x, y in self?.labelByHand(x, y) }
+    view.onPlainClick = { [weak self] x, y in self?.plainClickLabels(x, y) ?? false }
     setUpTyping()
     // A click on a replay ends it: the picture isn't the analyzer's now (the view keeps the rest of that click).
     view.stopsReplay = { [weak self] in
@@ -1534,17 +1535,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Peaks › Labels, Box or List. Anything else plays the error sound and does nothing: no peak there, one labelled
   /// already, Peaks › None or tinySA Markers, a replay showing.
   private func labelByHand(_ x: Int, _ y: Int) {
-    let pick: PeakHold.HandPick =
-      replay == nil && Preferences.peakHold && !Preferences.analyzerMarkers && status.instrument != .nanoVNA
-      ? peakHold.label(at: x, y) : .none
+    let pick: PeakHold.HandPick = customLabelsShown ? peakHold.label(at: x, y) : .none
     Self.clickLog.notice("⌘-click at \(x, privacy: .public) \(y, privacy: .public): \(String(describing: pick), privacy: .public)")
+    if !labelPicked(pick) { NSSound.beep() }
+  }
+
+  /// The app's own peaks shown, as Peaks › Labels, Box or List, on the tinySA's live picture: custom labels can be
+  /// added there.
+  private var customLabelsShown: Bool {
+    replay == nil && Preferences.peakHold && !Preferences.analyzerMarkers && status.instrument != .nanoVNA
+  }
+
+  /// A plain click on the picture at the screen's pixel `x`, `y`, before it's the tinySA's tap: a custom label added
+  /// to the peak there (by the stricter `PeakHold.plainPick`) or one there taken away, and true; else false, and it's
+  /// tapped. Never while Settings › Custom labels need ⌘-click is on, nor off the tinySA's graph.
+  private func plainClickLabels(_ x: Int, _ y: Int) -> Bool {
+    guard
+      Self.plainClicksLabel(
+        peaksShown: customLabelsShown, needCommand: Preferences.customLabelsNeedCommand, onGraph: liveCover == .graph)
+    else { return false }
+    let pick = peakHold.label(at: x, y, plain: true)
+    Self.clickLog.notice("click at \(x, privacy: .public) \(y, privacy: .public): \(String(describing: pick), privacy: .public)")
+    return labelPicked(pick)
+  }
+
+  /// Whether a plain click may add or take away a custom label: the app's peaks shown, Settings › Custom labels need
+  /// ⌘-click off, and the tinySA's graph on its screen (not a menu, a form or a keypad).
+  static func plainClicksLabel(peaksShown: Bool, needCommand: Bool, onGraph: Bool) -> Bool {
+    peaksShown && !needCommand && onGraph
+  }
+
+  /// What a click's label did, followed: true when it added or took one away.
+  private func labelPicked(_ pick: PeakHold.HandPick) -> Bool {
     switch pick {
-    case .top: break
+    case .top: return true
     case .removed(let top):
       // Gone for good: from the list, and from GIFs from now on (their own hold keeps the window's labels by hand).
       peakList.dismiss(near: top.column)
       session.recorder.noteDismissed(column: top.column, at: Date())
-    case .none, .labelled: NSSound.beep()
+      return true
+    case .none, .labelled: return false
     }
   }
 
@@ -2215,6 +2245,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       item.tag = i
       menu.addItem(item)
     }
+    // How custom labels work: a window, not a choice (no checkmark).
+    let custom = NSMenuItem(title: "Custom Labels…", action: #selector(showCustomLabels(_:)), keyEquivalent: "")
+    custom.toolTip = "Shows how to add and remove custom labels"
+    menu.addItem(custom)
     menu.addItem(.separator())
     let own = NSMenuItem(title: "tinySA Markers", action: #selector(choosePeaks(_:)), keyEquivalent: "")
     own.tag = Self.ownMarkers
@@ -2243,6 +2277,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     + "time, and programs reading Trace 2 (data 1) get its held levels. On the tinySA: MARKER for markers, TRACE › "
     + "CALC › MAX HOLD for a held trace."
   private var ownMarkersTip: String { Self.ownMarkersTip }
+
+  /// Peaks › Custom Labels…: how they work, and Turn On Labels where Peaks is None or tinySA Markers.
+  @objc func showCustomLabels(_ sender: Any?) {
+    let labels = CustomLabels.shared
+    labels.turnOnLabels = { [weak self] in
+      let item = NSMenuItem()
+      item.tag = PeakDisplay.allCases.firstIndex(of: .labels) ?? 0
+      self?.choosePeaks(item)
+    }
+    labels.show()
+  }
 
   /// The Peaks button's menu below it (pressed with VoiceOver, say).
   @objc private func showPeaksMenu(_ sender: ToolbarButton) {

@@ -804,17 +804,38 @@ public final class PeakHold: @unchecked Sendable {
     return .top(top)
   }
 
+  /// The top a plain click labels, stricter than a ⌘-click's (`handPick`), so a click meant for the tinySA's menu
+  /// still reaches it: the top the click climbs to must itself be within the tinySA's marker pickup distance of the
+  /// click (20 of its pixels), and must stand as a peak by the labels' own minimum height over the floor and its valleys
+  /// (`rule`'s, as `peaks(in:)` measures it, without the relative height, which leaves strong signals' neighbours
+  /// unlabelled), not just 2 rows over a ripple of the floor. Else `.none`, and the click is the tinySA's.
+  public static func plainPick(at x: Int, _ y: Int, in state: State, rule: PeakRule) -> HandPick {
+    guard let top = climbed(at: x, y, in: state) else { return .none }
+    let reach = DragPickup.markerDistance
+    let (dx, dy) = (top.column - x, top.row - y)
+    guard dx * dx + dy * dy < reach * reach else { return .none }
+    let tops = peaks(
+      in: state, count: state.rows.count, rule: PeakRule(minimumHeight: rule.minimumHeight, relativeHeight: 0))
+    guard
+      tops.contains(where: {
+        abs($0.column - top.column) <= 2 || samePeak(Top(column: $0.column, row: $0.row), top, in: state)
+      })
+    else { return .none }
+    return handPick(at: x, y, in: state)
+  }
+
   /// A ⌘-click on the held line at the screen's pixel `x`, `y`: the top there labelled (`handPick`), kept while its
-  /// peak is held, on top of the peak count. What it picked, or why it didn't.
+  /// peak is held, on top of the peak count. What it picked, or why it didn't. `plain`: a plain click, which labels only
+  /// what `plainPick` takes (a label added by hand is taken away as by a ⌘-click).
   @discardableResult
-  public func label(at x: Int, _ y: Int) -> HandPick {
+  public func label(at x: Int, _ y: Int, plain: Bool = false) -> HandPick {
     let (pick, state) = lock.locked { () -> (HandPick, State?) in
       guard var state = current, apartSince == nil else { return (.none, nil) }
       // On a label added by hand (its peak, or its box, which the window clicks as its peak): taken away.
       if let top = Self.climbed(at: x, y, in: state), let gone = removeByHand(near: top, in: &state) {
         return (.removed(gone), state)
       }
-      let pick = Self.handPick(at: x, y, in: state)
+      let pick = plain ? Self.plainPick(at: x, y, in: state, rule: labelRule) : Self.handPick(at: x, y, in: state)
       guard case .top(let top) = pick else { return (pick, nil) }
       let stood = Self.standing(of: top, in: state)
       hand.append(Top(column: top.column, row: top.row, placed: top.column, standing: stood))

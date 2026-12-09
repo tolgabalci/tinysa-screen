@@ -2,8 +2,15 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## 1.7.2 (unreleased)
+## 1.8.0 (unreleased)
 
+- Click a peak to give it a custom label, and click the label or its peak to take it away. A plain click labels only a
+  peak that stands the Minimum height over the floor, within 20 of the tinySA's pixels of the click, so a click
+  elsewhere still goes to the tinySA and opens its menu. A click on a label Peak hold picked, a drag, a press held still
+  and the click that brings the window forward are as before. ⌘-click still labels any peak.
+  **Settings › Peak hold › Custom labels need ⌘-click** keeps plain clicks for the tinySA, as in 1.7.
+- **Peaks › Custom Labels…** shows how custom labels work, with a picture, and turns on Labels where Peaks is None or
+  tinySA Markers.
 - The peaks list sorts by frequency too: **MHz**, between the clock and **dBm**, puts the lowest frequency at the top.
   It leaves the list scrolled where it is, as it's chosen and as peaks come. The choice is kept, and with tinySA
   Markers the markers after marker 1 follow it, as with the other orders.

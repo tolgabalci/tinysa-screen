@@ -513,4 +513,60 @@ final class PressRoutingTests: XCTestCase {
     view.mouseUp(with: try mouse(.leftMouseUp, middle, .command))
     XCTAssertEqual(labelled.count, 3, "the pen's")
   }
+
+  /// A plain click let go is asked about a custom label first (`onPlainClick`), at its pixel, and isn't tapped when one
+  /// was added or taken away; tapped as before when not. A drag, a press held still, the click that brings the window
+  /// forward, a Control-click, a right-click and a press the tinySA takes at once never ask. With clicks off, a click
+  /// asks too, and a long press doesn't.
+  func testAPlainClickLabelsInPlaceOfTheTap() throws {
+    var asked: [(x: Int, y: Int)] = []
+    var labels = true
+    view.onPlainClick = { x, y in
+      asked.append((x, y))
+      return labels
+    }
+    view.routePress = { _, _, _ in .waits }
+    try down(middle)
+    try up(middle)
+    XCTAssertEqual(asked.map(\.x), [240])
+    XCTAssertEqual(asked.map(\.y), [160])
+    XCTAssertTrue(taps.isEmpty, "labelled: not tapped")
+    labels = false
+    try down(middle)
+    try up(middle)
+    XCTAssertEqual(asked.count, 2)
+    XCTAssertEqual(taps.map(\.released), [false, true], "nothing labelled: the tap as before")
+
+    labels = true
+    taps = []
+    try down(middle)  // a drag
+    try drag(NSPoint(x: 500, y: 320))
+    try up(NSPoint(x: 500, y: 320))
+    try down(middle)  // a long press
+    RunLoop.current.run(until: Date().addingTimeInterval(ScreenView.holdStill + 0.2))
+    try up(middle)
+    try activatingDown(middle)  // the click that brings the window forward
+    try up(middle)
+    view.mouseDown(with: try mouse(.leftMouseDown, middle, .control))  // a Control-click
+    view.mouseUp(with: try mouse(.leftMouseUp, middle, .control))
+    view.rightMouseDown(with: try mouse(.rightMouseDown, middle))
+    view.rightMouseUp(with: try mouse(.rightMouseUp, middle))
+    view.routePress = { _, _, _ in .now }  // a marker, a menu
+    try down(middle)
+    try up(middle)
+    view.routePress = { _, _, _ in .picksUp }
+    try down(middle)
+    try up(middle)
+    XCTAssertEqual(asked.count, 2, "none of them asked")
+
+    view.controllable = false
+    try down(middle)
+    try up(middle)
+    XCTAssertEqual(asked.count, 3, "clicks off: asked")
+    XCTAssertEqual(untappable, 0, "labelled: nothing said")
+    try down(middle)
+    RunLoop.current.run(until: Date().addingTimeInterval(ScreenView.holdStill + 0.2))
+    try up(middle)
+    XCTAssertEqual(asked.count, 3, "clicks off, a long press: not asked")
+  }
 }

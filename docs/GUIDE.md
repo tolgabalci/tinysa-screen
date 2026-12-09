@@ -226,16 +226,29 @@ chooses how they show, and ⌘P turns it on and off:
 
 **Clear Peaks**, next to Peaks while the hold is on (⌘⌫), starts it over. It's also the last item in the Peaks menu.
 
-**Labelling a peak by hand.** ⌘-click near a peak of the held line that has no label, and it gets one, filled in the
-labels' colour with black words so you can tell it from the ones Peak hold picks. The click picks the point of the held
-line nearest it, within 20 of the tinySA's pixels, and follows the line up to its top, so a click on a peak's side
-labels that peak, and one on a small peak beside a big one labels the small one. A label added this way stays as long as
-its peak is held and goes with it, as the others do, and on Clear Peaks or another span. It comes on top of Number of
-peaks, never pushing one of the others out. It shows in Box and List too (its number filled in the labels' colour), in
-screenshots, GIFs and replays, and programs' recordings say `byHand` for it. ⌘-click it again, on its label or its peak,
-to take it away: it's gone from the list, and from screenshots, GIFs and what programs read from then on. A ⌘-click on a
-label Peak hold picked, where there's no peak, or with Peaks › None or tinySA Markers plays the error sound and does
-nothing else. A ⌘-click never taps the tinySA or moves the window; with the pointer or the pen on, it's the tool's.
+**Custom labels.** Click near a peak of the held line that has no label, and it gets a custom label, filled in the
+labels' colour with black words so you can tell it from the ones Peak hold picks. Click it again, on its label or its
+peak, to take it away. **Peaks › Custom Labels…** shows how, with a picture.
+
+A plain click labels only a real peak, so the tinySA's menu still opens from the graph. The peak's top must stand the
+Minimum height (Settings › Peak hold) over the floor and the valleys beside it, and be within 20 of the tinySA's pixels
+of the click. A click anywhere else, or on a label Peak hold picked, goes to the tinySA as before. So do a drag (it
+moves the window), a press held still (the tinySA's long press), a Control-click, a right-click and the click that
+brings the window forward. A press the tinySA takes at once still goes to it first: on a marker, the trigger line, and
+the tinySA's menus, forms and keypads. With Send Clicks to the tinySA off, a click on a peak labels it all the same.
+
+⌘-click always works. It labels any top that stands 2 rows over its valleys, even a small peak beside a big one, and
+takes a custom label away. Where there's nothing to label it plays the error sound. A ⌘-click never taps the tinySA or
+moves the window. With the pointer or the pen on, a click or a ⌘-click is the tool's. **Settings › Peak hold › Custom
+labels need ⌘-click** leaves every plain click to the tinySA, as before 1.8.0.
+
+Either way, the click picks the point of the held line nearest it, within 20 of the tinySA's pixels, and follows the
+line up to its top, so a click on a peak's side labels that peak. A custom label stays as long as its peak is held and
+goes with it, as the others do, and on Clear Peaks or another span. It comes on top of Number of peaks, never pushing
+one of the others out. It shows in Box and List too (its number filled in the labels' colour), in screenshots, GIFs and
+replays, and programs' recordings say `byHand` for it. Taken away, it's gone from the list, and from screenshots, GIFs
+and what programs read from then on. With Peaks › None or tinySA Markers there are no custom labels, and a click is the
+tinySA's.
 
 It's all done on the Mac, from the analyzer's screen after each sweep. It needs Trace 1 live and the tinySA's markers
 off, and leaves the rest of the analyzer's settings as they are. It works on a feeding program's pictures too. The
@@ -267,11 +280,11 @@ others, and a new peak takes the lowest number free. The analyzer's menus and ke
   was held.
 
 Settings also chooses how many peaks to label (5 unless you change it, up to 20; past ten, the box lists them in two
-columns), the two heights above, and whether the peaks' times are on a 24-hour clock (17:05:32). Screenshots show the
-peak hold while it's on, at twice the screen's size so it can be read (Settings › Peak hold › Include in screenshots
-turns that off), and GIFs show it where it was on while recording. With the list shown, a window near the screen's right
-edge moves left so the list fits. `tinysa-screen peaks` gives the same peaks to scripts
-([The command line](../README.md#the-command-line)).
+columns), the two heights above, whether the peaks' times are on a 24-hour clock (17:05:32), and whether custom labels
+need ⌘-click. Screenshots show the peak hold while it's on, at twice the screen's size so it can be read (Settings ›
+Peak hold › Include in screenshots turns that off), and GIFs show it where it was on while recording. With the list
+shown, a window near the screen's right edge moves left so the list fits. `tinysa-screen peaks` gives the same peaks to
+scripts ([The command line](../README.md#the-command-line)).
 
 ## Replay
 

@@ -235,7 +235,7 @@ struct PeakListView: View {
       }
       .help(
         (entry.held ? "Peak \(entry.number), circled on the screen" : "Peak \(entry.number), no longer held")
-          + (entry.byHand ? ". Labelled by hand." : ""))
+          + (entry.byHand ? ". Custom label." : ""))
       .accessibilityElement(children: .combine)
   }
 }

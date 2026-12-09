@@ -35,6 +35,7 @@ enum Preferences {
     /// Each item of the recommended set-up but Trace 1 (always): "setup.trace2", "setup.waterfall"…
     static func setup(_ item: AnalyzerSetup.Item) -> String { "setup.\(item.rawValue)" }
     static let peakTimes24 = "peakTimes24"
+    static let customLabelsNeedCommand = "customLabelsNeedCommand"
     static let inkSeconds = "inkSeconds"
     static let floatOnTop = "floatOnTop"
     static let peakHold = "peakHold"
@@ -196,6 +197,13 @@ enum Preferences {
   /// The peaks' times on a 24-hour clock ("17:05:32"), in the window, its list, screenshots and GIFs.
   static var peakTimes24: Bool { defaults.bool(forKey: Key.peakTimes24) }
 
+  /// Custom labels are added and taken away with ⌘-click only, as up to 1.7: every plain click is the tinySA's. Off
+  /// unless chosen.
+  static var customLabelsNeedCommand: Bool {
+    get { defaults.bool(forKey: Key.customLabelsNeedCommand) }
+    set { defaults.set(newValue, forKey: Key.customLabelsNeedCommand) }
+  }
+
   /// The peak labels' colour: their edges, and the arrows from labels moved away from their peaks.
   static var peakLabelColor: PeakColor {
     PeakColor(rawValue: defaults.string(forKey: Key.peakLabelColor) ?? "") ?? .orange
@@ -206,7 +214,7 @@ enum Preferences {
     PeakDisplay(rawValue: defaults.string(forKey: Key.peakDisplay) ?? "") ?? .labels
   }
 
-  /// How the list beside the screen orders its peaks: by time unless the person chose by level.
+  /// How the list beside the screen orders its peaks: by time unless the person chose by frequency or by level.
   static var peakListOrder: PeakLog.Order {
     get { PeakLog.Order(rawValue: defaults.string(forKey: Key.peakListOrder) ?? "") ?? .time }
     set { defaults.set(newValue.rawValue, forKey: Key.peakListOrder) }

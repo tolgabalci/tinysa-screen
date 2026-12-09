@@ -359,6 +359,38 @@ final class HandLabelTests: XCTestCase {
     XCTAssertTrue(left.peaks.allSatisfy { !$0.byHand })
   }
 
+  /// A plain click labels more strictly than a ⌘-click: the top it climbs to must stand as a peak by the labels' own
+  /// minimum height (6 dB, 17 rows here) and be within 20 pixels of the click itself. A ripple of the floor that a
+  /// ⌘-click labels (3 rows over its valleys) is the tinySA's tap for a plain click, and so is a click on a peak's side
+  /// 25 rows under its top. A peak the rule labelled is `.labelled` (a tap), and a plain click on a custom label takes it
+  /// away.
+  func testAPlainClickLabelsOnlyARealPeak() throws {
+    var rows = line()
+    rows[400 - 30] = 247  // a ripple of 3 rows
+    let held = state(rows: rows)
+    let rule = PeakRule.standard
+    XCTAssertEqual(PeakHold.handPick(at: 400, 249, in: held), .top(.init(column: 400, row: 247)), "⌘-click: labelled")
+    XCTAssertEqual(PeakHold.plainPick(at: 400, 249, in: held, rule: rule), .none, "plain: the floor's ripple, a tap")
+    XCTAssertEqual(PeakHold.plainPick(at: 302, 210, in: held, rule: rule), .top(.init(column: 300, row: 200)))
+    XCTAssertEqual(PeakHold.handPick(at: 305, 225, in: held), .top(.init(column: 300, row: 200)))
+    XCTAssertEqual(PeakHold.plainPick(at: 305, 225, in: held, rule: rule), .none, "the top 25 rows from the click")
+    XCTAssertEqual(PeakHold.plainPick(at: 100, 55, in: held, rule: rule), .labelled, "the rule's label: a tap")
+    XCTAssertEqual(PeakHold.plainPick(at: 470, 250, in: held, rule: rule), .none, "the flat floor")
+    // A higher minimum height in Settings: the weaker peak (17 dB) isn't one for a plain click.
+    XCTAssertEqual(PeakHold.plainPick(at: 302, 210, in: held, rule: PeakRule(minimumHeight: 20)), .none)
+    XCTAssertEqual(PeakHold.handPick(at: 302, 210, in: held), .top(.init(column: 300, row: 200)), "⌘-click still")
+
+    let hold = PeakHold(readsLabels: false)
+    hold.peakCount = 1
+    hold.seed(held)
+    XCTAssertEqual(hold.label(at: 400, 249, plain: true), .none)
+    XCTAssertEqual(hold.label(at: 302, 210, plain: true), .top(.init(column: 300, row: 200)))
+    XCTAssertEqual(try XCTUnwrap(hold.state).peaks.filter(\.byHand).map(\.column), [300])
+    if case .removed = hold.label(at: 302, 210, plain: true) {} else { XCTFail("a plain click on it takes it away") }
+    XCTAssertTrue(try XCTUnwrap(hold.state).peaks.allSatisfy { !$0.byHand })
+    XCTAssertEqual(hold.label(at: 100, 55, plain: true), .labelled)
+  }
+
   /// A label added by hand taken away in the window (`HandDismissal`): a GIF's own hold takes it away then too,
   /// though the window's note without it came later, and doesn't take it back from the note before; a trimmed part
   /// (the editor's) as well. The recorder keeps what's taken away for its clips.
