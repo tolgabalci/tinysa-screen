@@ -2,7 +2,7 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## 1.7.1 (unreleased)
+## 1.7.1 (2026-12-09)
 
 - A drag in the empty space around the picture, above and below it or beside it when the window's shape differs from
   the picture's, moves the window, with any tool and from the click that brings the window forward too. It did
