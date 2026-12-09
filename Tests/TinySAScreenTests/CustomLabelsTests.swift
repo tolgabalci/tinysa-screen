@@ -41,7 +41,7 @@ final class CustomLabelsTests: XCTestCase {
     XCTAssertTrue(plain.contains { $0.hasPrefix("⌘-click always works") })
     XCTAssertTrue(command[0].hasPrefix("⌘-click a peak"))
     XCTAssertTrue(plain.contains { $0.contains("Clear Peaks") })
-    XCTAssertTrue(plain.contains { $0.contains("Peaks › Labels, Box and List") })
+    XCTAssertTrue(plain.contains { $0.contains("Peaks › Labels and Box") })
     for line in plain + command + [CustomLabels.unavailable(markers: true), CustomLabels.unavailable(markers: false),
       CustomLabels.needCommandTip, CustomLabels.needCommandTitle]
     {
@@ -96,6 +96,50 @@ final class CustomLabelsTests: XCTestCase {
         try save(drawn, "custom-labels-\(name)-\(dark ? "dark" : "light")")
       }
     }
+  }
+
+  /// Peaks › List up to 1.7 becomes Labels with the Side List on, the same look; other choices are left alone. The
+  /// Side List is off unless chosen, and kept.
+  func testListBecomesLabelsWithTheSideList() throws {
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: "side-list-\(UUID().uuidString)"))
+    defaults.set("list", forKey: Preferences.Key.peakDisplay)
+    Preferences.moveListToSideList(in: defaults)
+    XCTAssertEqual(defaults.string(forKey: Preferences.Key.peakDisplay), "labels")
+    XCTAssertTrue(defaults.bool(forKey: Preferences.Key.sideList))
+    let box = try XCTUnwrap(UserDefaults(suiteName: "side-list-\(UUID().uuidString)"))
+    box.set("box", forKey: Preferences.Key.peakDisplay)
+    Preferences.moveListToSideList(in: box)
+    XCTAssertEqual(box.string(forKey: Preferences.Key.peakDisplay), "box")
+    XCTAssertFalse(box.bool(forKey: Preferences.Key.sideList), "off unless chosen")
+    XCTAssertEqual(PeakDisplay.allCases, [.labels, .box])
+
+    let key = Preferences.Key.sideList
+    let before = Preferences.defaults.object(forKey: key)
+    defer {
+      if let before { Preferences.defaults.set(before, forKey: key) } else { Preferences.defaults.removeObject(forKey: key) }
+    }
+    Preferences.sideList = true
+    XCTAssertTrue(Preferences.defaults.bool(forKey: key), "kept")
+  }
+
+  /// The Peaks menu: None, Labels, Box, Custom Labels…, tinySA Markers, Side List and Clear Peaks, in groups, each
+  /// with its key; Side List and Custom Labels… aren't choices of the radio group. The View menu has them too.
+  func testThePeaksMenusOrderAndKeys() {
+    let menu = AppDelegate.peaksMenu()
+    XCTAssertEqual(
+      menu.items.map { $0.isSeparatorItem ? "-" : $0.title },
+      ["None", "-", "Labels", "Box", "Custom Labels…", "-", "tinySA Markers", "-", "Side List", "Clear Peaks"])
+    let keys = menu.items.filter { !$0.isSeparatorItem }.map {
+      Shortcut($0.keyEquivalent, $0.keyEquivalentModifierMask).text
+    }
+    XCTAssertEqual(keys, ["⌥0", "⌥L", "⌥B", "⌥C", "⌥M", "⌘B", "⌘⌫"])
+    let choices = menu.items.filter { $0.action == #selector(AppDelegate.choosePeaks(_:)) }.map(\.title)
+    XCTAssertEqual(choices, ["None", "Labels", "Box", "tinySA Markers"])
+    _ = NSApplication.shared
+    let bar = makeMenuBar()
+    let view = bar.items.first { $0.submenu?.title == "View" }?.submenu
+    let peaks = view?.items.first { $0.title == "Peaks" }?.submenu
+    XCTAssertEqual(peaks?.items.map(\.title), AppDelegate.peaksItems().map(\.title))
   }
 
   func save(_ image: CGImage, _ name: String) throws {

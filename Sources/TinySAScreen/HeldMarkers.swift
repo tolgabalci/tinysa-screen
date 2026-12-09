@@ -181,6 +181,35 @@ final class HeldMarkers: @unchecked Sendable {
     }
   }
 
+  /// When each marker's level came in (by marker number): its peak's time as the app placed it on that peak.
+  private var markerTimes: [Int: Date] = [:]
+
+  /// The tinySA's markers the app has on now, and those the person pinned where the tinySA last listed them: number,
+  /// frequency, level on the held trace and when it came in, for the side list. Nil while the app hasn't placed them
+  /// (or what's on the tinySA isn't known), with the span's hertz between points.
+  var readings: (markers: [PeakLog.MarkerReading], step: Double)? {
+    locked {
+      guard running, let placed = placement.placed, let span, model.held.count == span.points else { return nil }
+      var markers: [PeakLog.MarkerReading] = []
+      for (k, spot) in placed.enumerated() {
+        guard let spot, spot.point >= 0, spot.point < model.held.count else { continue }
+        markers.append(
+          PeakLog.MarkerReading(
+            number: k + 1, frequency: spot.frequency, level: model.held[spot.point],
+            time: markerTimes[k + 1] ?? placedAt))
+      }
+      for (n, point) in placement.pinned.sorted(by: { $0.key < $1.key }) {
+        guard let point, point >= 0, point < model.held.count else { continue }
+        markers.append(
+          PeakLog.MarkerReading(
+            number: n, frequency: span.frequency(of: point), level: model.held[point],
+            time: markerTimes[n] ?? placedAt))
+      }
+      let step = Double(span.stop - span.start) / Double(max(span.points - 1, 1))
+      return (markers.sorted { $0.number < $1.number }, step)
+    }
+  }
+
   /// Started (on the main thread), with Settings as they are, or its settings followed while it runs.
   @MainActor func run(_ settings: Settings) {
     let (start, changed) = locked { () -> (Bool, Settings?) in
@@ -931,6 +960,11 @@ final class HeldMarkers: @unchecked Sendable {
       placedFor = (signature, count, settings.order)
       let slots = placement.assign(targets)
       let turnedOn = Set(slots.indices.filter { slots[$0] != nil }.map { $0 + 1 })
+      // When each marker's peak came in, for the side list.
+      for (k, slot) in slots.enumerated() {
+        guard let slot, let target = targets.first(where: { $0.spot == slot }) else { continue }
+        markerTimes[k + 1] = peaks.first { $0.number == target.peak }?.time ?? markerTimes[k + 1] ?? Date()
+      }
       return (placement.commands(slots: slots, span: span), targets.count, turnedOn)
     }
     // Turned off meanwhile (the markers' own commands turn them off), or a program's session opened: nothing sent.

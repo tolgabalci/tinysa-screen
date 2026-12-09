@@ -6,7 +6,16 @@ import TinySAKit
 /// bottom), by frequency (lowest at the top) or by level (strongest at the top).
 @MainActor
 final class PeakList: ObservableObject {
+  /// Where the rows come from: the app's peak hold, or the tinySA's markers the app places.
+  enum Source { case peaks, markers }
+
   @Published private(set) var log = PeakLog()
+  /// The tinySA's markers as the app placed them, a row a marker on a signal.
+  @Published private(set) var markerLog = PeakLog()
+  @Published var source = Source.peaks
+  /// Its first column numbers the rows, as the box's and the markers' numbers: with Labels, which have none, it's left
+  /// out, and a custom label's time is filled in the labels' colour instead.
+  @Published var numbered = true
   /// How the rows are ordered, kept in the settings.
   @Published var order = Preferences.peakListOrder {
     didSet { Preferences.peakListOrder = order }
@@ -18,9 +27,18 @@ final class PeakList: ObservableObject {
   /// Save: the list as a CSV file.
   var onSave: () -> Void = {}
 
+  /// The rows shown: the peaks', or the markers'.
+  var shown: PeakLog { source == .markers ? markerLog : log }
+
   func update(_ state: PeakHold.State?) {
     var log = self.log
     if log.update(with: state) { self.log = log }
+  }
+
+  /// The tinySA's markers as the app has them now (nil: none placed), the span's hertz between points.
+  func updateMarkers(_ readings: [PeakLog.MarkerReading]?, step: Double) {
+    var log = markerLog
+    if log.update(markers: readings, step: step, near: Int64(max(step, 1) * 3)) { markerLog = log }
   }
 
   /// A label added by hand taken away (a ⌘-click on it): its row goes at the next update (`PeakLog.dismiss`).
@@ -68,10 +86,10 @@ struct PeakListView: View {
       } label: {
         Label("Save", systemImage: "square.and.arrow.down")
       }
-      .disabled(list.log.entries.isEmpty)
+      .disabled(list.shown.entries.isEmpty)
       .help(
         "Saves the list as a CSV file, in the order shown, to the folder where GIFs are saved. Columns: number, date "
-          + "and time, MHz, \(list.log.unit).")
+          + "and time, MHz, \(list.shown.unit).")
     }
   }
 
@@ -79,7 +97,7 @@ struct PeakListView: View {
   /// picture them without a window.)
   var orderLine: some View {
     HStack(alignment: .center, spacing: 8) {
-      Text(list.log.title.isEmpty ? "Peak hold" : list.log.title)
+      Text(list.shown.title.isEmpty ? (list.source == .markers ? "tinySA Markers" : "Peak hold") : list.shown.title)
         .font(.callout)
         .foregroundStyle(.secondary)
         .lineLimit(1)
@@ -89,7 +107,7 @@ struct PeakListView: View {
   }
 
   var columnHeads: some View {
-    row(["#", "Time", "MHz", list.log.unit])
+    row(["#", "Time", "MHz", list.shown.unit])
       .font(.callout.weight(.semibold))
       .foregroundStyle(.secondary)
       .padding(.vertical, 5)
@@ -106,7 +124,7 @@ struct PeakListView: View {
         Text("MHz")
       }
       orderButton(.level, help: "Sorts by level, strongest at the top.") {
-        Text(list.log.unit)
+        Text(list.shown.unit)
       }
     }
     .padding(2)
@@ -137,7 +155,7 @@ struct PeakListView: View {
   /// A row a peak, in the list's order.
   var rowsInOrder: some View {
     LazyVStack(spacing: 0) {
-      ForEach(list.log.entries(in: list.order)) { entry in
+      ForEach(list.shown.entries(in: list.order)) { entry in
         peakRow(entry).id(entry.id)
       }
     }
@@ -155,7 +173,7 @@ struct PeakListView: View {
         // Once the rows are in their new order.
         DispatchQueue.main.async { scroll(scroller, .chosen) }
       }
-      .onChange(of: list.log.entries.count) { _ in
+      .onChange(of: list.shown.entries.count) { _ in
         withAnimation(.easeOut(duration: 0.2)) { scroll(scroller, .rowsCame) }
       }
     }
@@ -165,7 +183,7 @@ struct PeakListView: View {
   enum ScrollCause { case shown, chosen, rowsCame }
 
   private func scroll(_ scroller: ScrollViewProxy, _ cause: ScrollCause) {
-    guard let to = Self.scroll(list.order, list.log, cause, pointerOver: pointerOver) else { return }
+    guard let to = Self.scroll(list.order, list.shown, cause, pointerOver: pointerOver) else { return }
     scroller.scrollTo(to.row, anchor: to.anchor)
   }
 
@@ -195,23 +213,35 @@ struct PeakListView: View {
     }
   }
 
-  /// A row of the list's columns; `byHand`: its number filled in the labels' colour, black, as a label added by hand
-  /// is on the screen.
+  /// A row of the list's columns, the number's left out unless the list is `numbered`; `byHand`: its number filled in
+  /// the labels' colour, black, as a label added by hand is on the screen (its time, with no number).
   private func row(_ texts: [String], byHand: Bool = false) -> some View {
-    HStack(spacing: 8) {
-      ForEach(Array(texts.enumerated()), id: \.offset) { i, text in
-        if i == 0, byHand {
+    let first = list.numbered ? 0 : 1
+    let mark = first  // the cell a custom label fills
+    return HStack(spacing: 8) {
+      ForEach(Array(texts.enumerated()).dropFirst(first), id: \.offset) { i, text in
+        let width = Self.columns[i] + (i == 1 && !list.numbered ? Self.columns[0] + 8 : 0)
+        if i == mark, byHand {
           Text(text)
             .foregroundStyle(.black)
             .padding(.horizontal, 3)
             .background(Color(nsColor: Preferences.peakLabelColor.color), in: RoundedRectangle(cornerRadius: 3))
-            .frame(width: Self.columns[i], alignment: .trailing)
+            .frame(width: width, alignment: i == 1 ? .leading : .trailing)
         } else {
-          Text(text).frame(width: Self.columns[i], alignment: i == 1 ? .leading : .trailing)
+          Text(text).frame(width: width, alignment: i == 1 ? .leading : .trailing)
         }
       }
     }
     .padding(.horizontal, 10)
+  }
+
+  /// A row's tooltip: the marker or the peak, on the screen or not.
+  private func rowTip(_ entry: PeakLog.Entry) -> String {
+    if list.source == .markers {
+      return entry.held ? "Marker \(entry.number), on the tinySA's screen" : "Marker \(entry.number), moved or off"
+    }
+    let name = list.numbered ? "Peak \(entry.number)" : "This peak"
+    return (entry.held ? "\(name), circled on the screen" : "\(name), no longer held") + (entry.byHand ? ". Custom label." : "")
   }
 
   private func peakRow(_ entry: PeakLog.Entry) -> some View {
@@ -233,9 +263,7 @@ struct PeakListView: View {
           list.onHover(nil)
         }
       }
-      .help(
-        (entry.held ? "Peak \(entry.number), circled on the screen" : "Peak \(entry.number), no longer held")
-          + (entry.byHand ? ". Custom label." : ""))
+      .help(rowTip(entry))
       .accessibilityElement(children: .combine)
   }
 }

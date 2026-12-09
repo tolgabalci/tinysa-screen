@@ -319,8 +319,8 @@ final class PeakOverlay {
   }
 }
 
-/// How the window showed its peaks from moments on (Labels, a Box, the List's numbers), as far back as pictures are
-/// kept: a replay draws each picture's peaks the way they were shown when it came, not as they're chosen now.
+/// How the window showed its peaks from moments on (Labels or a Box), as far back as pictures are kept: a replay draws
+/// each picture's peaks the way they were shown when it came, not as they're chosen now.
 struct PeaksShown {
   private(set) var changes: [(time: Date, display: PeakDisplay)]
 
@@ -338,10 +338,6 @@ struct PeaksShown {
     (changes.last { $0.time <= time } ?? changes[0]).display
   }
 
-  /// The readouts for a picture replayed: as the window showed them then; the List's numbers in a box when the list
-  /// isn't beside the screen now (numbers alone would say nothing), as a GIF has them.
-  func readouts(at time: Date, listBeside: Bool) -> PeakLook.Readouts {
-    let display = display(at: time)
-    return display == .list && !listBeside ? display.picture : display.window
-  }
+  /// The readouts for a picture replayed: as the window showed them then.
+  func readouts(at time: Date) -> PeakLook.Readouts { display(at: time).window }
 }

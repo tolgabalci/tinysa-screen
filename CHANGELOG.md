@@ -10,6 +10,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   a label Peak hold picked, a drag, a press held still and the click that brings the window forward are as before.
   ⌘-click still labels any peak, and counts a click inside one too. **Settings › Peak hold › Custom labels need
   ⌘-click** keeps plain clicks for the tinySA, as in 1.7.
+- Peaks › List is now **Side List** (⌘B), turned on or off with Labels, Box or tinySA Markers. With Labels the list has
+  no numbers, as the labels have none, and a custom label's time is filled in. With tinySA Markers it lists the markers
+  the app placed, by the tinySA's own numbers, with their frequency, level and when each one's signal came in. It's off
+  unless you turn it on. Peaks › List from before is Labels with the Side List on, the same look.
+- The Peaks menu's choices have keys: None ⌥0, Labels ⌥L, Box ⌥B, Custom Labels… ⌥C and tinySA Markers ⌥M. They're in
+  View › Peaks too, and in a text field the ⌥ keys still type their characters.
 - **Peaks › Custom Labels…** shows how custom labels work, with a picture, and turns on Labels where Peaks is None or
   tinySA Markers.
 - The peaks list sorts by frequency too: **MHz**, between the clock and **dBm**, puts the lowest frequency at the top.

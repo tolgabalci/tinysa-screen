@@ -155,8 +155,8 @@ final class MaxDecayButtonTests: XCTestCase {
     XCTAssertNotEqual(Preferences.decayBasis(in: defaults), basis)
     XCTAssertFalse(Preferences.decayHidden(in: defaults), "2 minutes: the rule, which shows it")
     defaults.set(30, forKey: Preferences.Key.peakWindow)
-    defaults.set(PeakDisplay.list.rawValue, forKey: Preferences.Key.peakDisplay)
-    XCTAssertTrue(Preferences.decayHidden(in: defaults), "List: another Peaks choice, the rule hides it")
+    defaults.set(PeakDisplay.box.rawValue, forKey: Preferences.Key.peakDisplay)
+    XCTAssertTrue(Preferences.decayHidden(in: defaults), "Box: another Peaks choice, the rule hides it")
     defaults.set(PeakDisplay.labels.rawValue, forKey: Preferences.Key.peakDisplay)
     // The window's peaks off while Trace 1 isn't live: shown as Labels still, so the choice stands.
     defaults.set(false, forKey: Preferences.Key.peakHold)
@@ -210,11 +210,11 @@ final class MaxDecayButtonTests: XCTestCase {
     defaults.set(30, forKey: Preferences.Key.peakWindow)
     XCTAssertEqual(look(), .act(hidden: true, announce: true), "back under a minute: the rule hides it again")
     rule.done(hidden: true, markers: false)
-    // Shown with the button again, then List chosen: the rule applies again and hides it.
+    // Shown with the button again, then Box chosen: the rule applies again and hides it.
     Preferences.setDecayChoice(
       DecayRule.Choice(hidden: false, basis: Preferences.decayBasis(in: defaults)), in: defaults)
     rule.done(hidden: false, markers: false)
-    defaults.set(PeakDisplay.list.rawValue, forKey: Preferences.Key.peakDisplay)
+    defaults.set(PeakDisplay.box.rawValue, forKey: Preferences.Key.peakDisplay)
     XCTAssertEqual(look(), .act(hidden: true, announce: true), "another Peaks choice: the rule applies again")
   }
 
@@ -246,7 +246,8 @@ final class MaxDecayButtonTests: XCTestCase {
 
   // MARK: The Peaks menu
 
-  /// Clear Peaks is the Peaks menu's last item, after a separator: the toolbar button's action, name and shortcut.
+  /// Clear Peaks is the Peaks menu's last item, after Side List and a separator: the toolbar button's action, name and
+  /// shortcut.
   func testThePeaksMenuEndsWithClearPeaks() throws {
     let menu = AppDelegate.peaksMenu()
     let last = try XCTUnwrap(menu.items.last)
@@ -254,7 +255,8 @@ final class MaxDecayButtonTests: XCTestCase {
     XCTAssertEqual(last.action, #selector(AppDelegate.clearPeakHold(_:)))
     XCTAssertEqual(last.keyEquivalent, Shortcut.clearPeaks.key)
     XCTAssertEqual(last.keyEquivalentModifierMask, Shortcut.clearPeaks.modifiers)
-    XCTAssertTrue(menu.items[menu.items.count - 2].isSeparatorItem)
+    XCTAssertEqual(menu.items[menu.items.count - 2].title, "Side List")
+    XCTAssertTrue(menu.items[menu.items.count - 3].isSeparatorItem)
     XCTAssertEqual(menu.items.filter { $0.action == #selector(AppDelegate.clearPeakHold(_:)) }.count, 1)
   }
 }

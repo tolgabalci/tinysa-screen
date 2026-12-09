@@ -47,6 +47,7 @@ enum Preferences {
     static let peakRelativeHeight = "peakRelativeHeight"
     static let peakColor = "peakColor"
     static let peakDisplay = "peakDisplay"
+    static let sideList = "peakSideList"
     static let peakListOrder = "peakListOrder"
     static let peakLabelColor = "peakLabelColor"
     static let screenshotPeaks = "screenshotPeaks"
@@ -133,6 +134,20 @@ enum Preferences {
     defaults.set(300, forKey: Key.keepRecentSeconds)
     defaults.set(300, forKey: Key.recordLongest)
     defaults.set(true, forKey: Key.fiveMinutesSet)
+  }
+
+  /// Peaks › List up to 1.7, a choice beside Labels and Box: Labels with the Side List on from 1.8.0, which shows the
+  /// list beside the screen as before.
+  static func moveListToSideList(in defaults: UserDefaults = Preferences.defaults) {
+    guard defaults.string(forKey: Key.peakDisplay) == "list" else { return }
+    defaults.set(PeakDisplay.labels.rawValue, forKey: Key.peakDisplay)
+    defaults.set(true, forKey: Key.sideList)
+  }
+
+  /// Peaks › Side List: the list beside the screen, with Labels, Box or tinySA Markers. Off unless chosen.
+  static var sideList: Bool {
+    get { defaults.bool(forKey: Key.sideList) }
+    set { defaults.set(newValue, forKey: Key.sideList) }
   }
 
   /// Clicks on the picture tap the analyzer's screen.
@@ -448,34 +463,29 @@ enum Preferences {
   }
 }
 
-/// How the peak hold's readouts show: beside each peak (when, the megahertz and the level), in a box over the graph
-/// (each peak numbered), or in a list beside the screen of every peak since the app started (the peaks numbered on the
-/// screen).
+/// How the peak hold's readouts show: beside each peak (when, the megahertz and the level), or in a box over the graph
+/// (each peak numbered). The list beside the screen is Peaks › Side List, with either (`Preferences.sideList`).
 enum PeakDisplay: String, CaseIterable, Identifiable {
-  case labels, box, list
+  case labels, box
 
   var id: String { rawValue }
   var name: String {
     switch self {
     case .labels: return "Labels"
     case .box: return "Box"
-    case .list: return "List"
     }
   }
 
   /// As the Peaks button's menu says it.
-  var menuTitle: String {
-    switch self {
-    case .labels: return "Labels"
-    case .box: return "Box"
-    case .list: return "List"
-    }
-  }
+  var menuTitle: String { name }
 
-  /// In the window: with the list beside the screen, the peaks' numbers only.
-  var window: PeakLook.Readouts { self == .labels ? .labels : self == .box ? .box : .numbers }
-  /// In a GIF or a screenshot: the list isn't in the picture, so the box.
-  var picture: PeakLook.Readouts { self == .labels ? .labels : .box }
+  /// Its key in the Peaks menu.
+  var shortcut: Shortcut { self == .labels ? .labelsPeaks : .boxPeaks }
+
+  /// In the window.
+  var window: PeakLook.Readouts { self == .labels ? .labels : .box }
+  /// In a GIF or a screenshot.
+  var picture: PeakLook.Readouts { window }
 }
 
 /// How a GIF shows the peak hold where it was on while recording: not at all, its peaks labeled beside them, or in a

@@ -92,6 +92,14 @@ extension Shortcut {
   static let replay = Shortcut("\u{8}", [])
   static let peakHold = Shortcut("p")
   static let clearPeaks = Shortcut("\u{8}")
+  // The Peaks menu's choices: ⌥ and the choice's first letter (⌘L, ⌘B, ⌘C and ⌘M are taken or the Mac's), None ⌥0
+  // (⌥N starts an accent), and the Side List ⌘B, B for beside.
+  static let noPeaks = Shortcut("0", [.option])
+  static let labelsPeaks = Shortcut("l", [.option])
+  static let boxPeaks = Shortcut("b", [.option])
+  static let customLabels = Shortcut("c", [.option])
+  static let tinySAMarkers = Shortcut("m", [.option])
+  static let sideList = Shortcut("b")
   static let maxDecay = Shortcut("d")
   static let waterfall = Shortcut("w", [.option])
   static let reset = Shortcut("r", [.command, .control])
@@ -178,7 +186,9 @@ extension Shortcut {
     Group(
       title: "Peaks and Traces",
       entries: [
-        Entry("Peak Hold", .peakHold), Entry("Clear Peaks", .clearPeaks), Entry("Max Decay", .maxDecay),
+        Entry("Peak Hold", .peakHold), Entry("None", .noPeaks), Entry("Labels", .labelsPeaks), Entry("Box", .boxPeaks),
+        Entry("Custom Labels…", .customLabels), Entry("tinySA Markers", .tinySAMarkers), Entry("Side List", .sideList),
+        Entry("Clear Peaks", .clearPeaks), Entry("Max Decay", .maxDecay),
         Entry("Waterfall", .waterfall), Entry("Reset tinySA Setup", .reset),
       ]),
     Group(

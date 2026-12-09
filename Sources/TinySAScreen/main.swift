@@ -96,6 +96,8 @@ func makeMenuBar() -> NSMenu {
       item("Replay", #selector(AppDelegate.toggleReplay(_:)), .replay),
       .separator(),
       item("Peak Hold", #selector(AppDelegate.togglePeakHold(_:)), .peakHold),
+      // The Peaks menu's choices, its keys working from here.
+      submenu("Peaks", AppDelegate.peaksItems()),
       item("Clear Peaks", #selector(AppDelegate.clearPeakHold(_:)), .clearPeaks),
       {
         let holder = submenu(

@@ -78,6 +78,52 @@ final class PeakListPictureTests: XCTestCase {
     }
   }
 
+  /// The side list with Labels (no number column, a custom label's time filled in the labels' colour), with Box (the
+  /// box's numbers) and with tinySA Markers (the markers' own numbers, their rows from the markers the app placed, one
+  /// moved off its signal greyed), pictured light and dark.
+  func testTheSideListWithLabelsBoxAndMarkers() throws {
+    let list = PeakList()
+    var held = state([(1, 120, 110, -36, 0), (2, 260, 150, -52, 2), (3, 330, 90, -28, 5)])
+    held.peaks[1].byHand = true
+    list.update(held)
+    let step = 30e6 / 449
+    let three = [
+      PeakLog.MarkerReading(number: 1, frequency: 918_400_000, level: -27.5, time: start.addingTimeInterval(5)),
+      PeakLog.MarkerReading(number: 2, frequency: 905_950_000, level: -36.1, time: start),
+      PeakLog.MarkerReading(number: 3, frequency: 913_700_000, level: -51.8, time: start.addingTimeInterval(2)),
+    ]
+    list.updateMarkers(three, step: step)
+    list.updateMarkers(Array(three.prefix(2)), step: step)
+    XCTAssertEqual(list.markerLog.entries.map(\.held), [true, true, false], "marker 3 off: greyed")
+    for (name, source, numbered) in [
+      ("labels", PeakList.Source.peaks, false), ("box", .peaks, true), ("markers", .markers, true),
+    ] {
+      list.source = source
+      list.numbered = numbered
+      XCTAssertEqual(list.shown.entries.count, 3)
+      for dark in [false, true] {
+        let view = PeakListView(list: list)
+        let picture = VStack(alignment: .leading, spacing: 0) {
+          view.orderLine.padding(10)
+          Divider()
+          view.columnHeads
+          Divider()
+          view.rowsInOrder
+        }
+        .frame(width: PeakListView.width)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .environment(\.colorScheme, dark ? .dark : .light)
+        let renderer = ImageRenderer(content: picture)
+        renderer.scale = 2
+        var image: CGImage?
+        NSAppearance(named: dark ? .darkAqua : .aqua)!.performAsCurrentDrawingAppearance { image = renderer.cgImage }
+        let drawn = try XCTUnwrap(image, "\(name), dark \(dark)")
+        XCTAssertEqual(drawn.width, Int(PeakListView.width) * 2)
+        try save(drawn, "side-list-\(name)-\(dark ? "dark" : "light")")
+      }
+    }
+  }
+
   /// By frequency nothing scrolls the list: not when chosen, not when shown, not as rows come or go, pointer over it or
   /// not. By time and by level it scrolls as before.
   func testTheListByFrequencyLeavesItsScroll() {

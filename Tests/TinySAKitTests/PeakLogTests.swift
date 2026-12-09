@@ -125,4 +125,30 @@ final class PeakLogTests: XCTestCase {
     let utc = TimeZone(identifier: "UTC")!
     XCTAssertEqual(log.csv(timeZone: utc), log.csv(order: .time, timeZone: utc), "by time unless told")
   }
+
+  /// The tinySA's markers feed the list: a row a marker on a signal, numbered as the tinySA numbers them, its level and
+  /// time brought up to date while it stays there; one moved to another signal starts a new row, the old one kept and
+  /// no longer held; none placed keeps every row, none held.
+  func testTheMarkersFeedTheList() {
+    var log = PeakLog()
+    let step = 26e6 / 449
+    func reading(_ n: Int, _ megahertz: Double, _ level: Double, _ seconds: TimeInterval) -> PeakLog.MarkerReading {
+      PeakLog.MarkerReading(
+        number: n, frequency: Int64(megahertz * 1e6), level: level, time: start.addingTimeInterval(seconds))
+    }
+    XCTAssertTrue(
+      log.update(markers: [reading(1, 915.2, -30.25, 0), reading(2, 906.5, -52, 1)], step: step, near: 200_000))
+    XCTAssertEqual(log.title, "tinySA Markers")
+    XCTAssertEqual(log.entries.map(\.number), [1, 2])
+    XCTAssertEqual(log.entries.map(\.megahertz), ["915.20", "906.50"])
+    XCTAssertEqual(log.entries.map(\.dBm), ["−30.2", "−52.0"])
+    log.update(markers: [reading(1, 915.25, -28, 3), reading(2, 921, -45, 4)], step: step, near: 200_000)
+    XCTAssertEqual(log.entries.map(\.number), [1, 2, 2], "marker 2 on another signal: a new row")
+    XCTAssertEqual(log.entries[0].level, -28, "marker 1's level came in higher")
+    XCTAssertEqual(log.entries.map(\.held), [true, false, true])
+    XCTAssertEqual(log.entries(in: .frequency).map(\.megahertz), ["906.50", "915.25", "921.00"])
+    XCTAssertTrue(log.update(markers: nil, step: step, near: 200_000))
+    XCTAssertEqual(log.entries.count, 3)
+    XCTAssertTrue(log.entries.allSatisfy { !$0.held })
+  }
 }

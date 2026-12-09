@@ -285,7 +285,8 @@
         (4, { save("link-after") }),
         // The peak hold on, its peaks listed beside the screen: a hold read from the screen, its labels as if read.
         (0.1, {
-          Preferences.defaults.set(PeakDisplay.list.rawValue, forKey: Preferences.Key.peakDisplay)
+          Preferences.defaults.set(PeakDisplay.labels.rawValue, forKey: Preferences.Key.peakDisplay)
+          Preferences.defaults.set(true, forKey: Preferences.Key.sideList)
           Preferences.defaults.set(true, forKey: Preferences.Key.peakHold)
         }),
         (0.5, { peaks(held(Snapshot(image)!, count: 4)) }),
@@ -297,7 +298,7 @@
           peaks(held(Snapshot(image)!, count: 6))
         }),
         (0.8, { save("list-more") }),
-        (0.1, { Preferences.defaults.set(PeakDisplay.labels.rawValue, forKey: Preferences.Key.peakDisplay) }),
+        (0.1, { Preferences.defaults.set(false, forKey: Preferences.Key.sideList) }),
         (0.8, { save("labels") }),
         // Settings, tall enough for all of it (past the screen's foot if need be): the labels' colour, then greyed
         // with the peaks in a box.

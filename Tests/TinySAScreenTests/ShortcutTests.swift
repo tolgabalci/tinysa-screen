@@ -121,6 +121,13 @@ final class ShortcutTests: XCTestCase {
     XCTAssertEqual(menuBar["Stop & Save Recording"]?.text, "⌥⌘R")
     XCTAssertEqual(menuBar["Stop & Copy Recording"]?.text, "⌥⌘C")
     XCTAssertEqual(menuBar["Reset tinySA Setup"]?.text, "⌃⌘R")
+    // The Peaks menu's (2026-12-09): ⌥ and a letter, None ⌥0 as ⌥N starts an accent, Side List ⌘B.
+    XCTAssertEqual(menuBar["None"]?.text, "⌥0")
+    XCTAssertEqual(menuBar["Labels"]?.text, "⌥L")
+    XCTAssertEqual(menuBar["Box"]?.text, "⌥B")
+    XCTAssertEqual(menuBar["Custom Labels…"]?.text, "⌥C")
+    XCTAssertEqual(menuBar["tinySA Markers"]?.text, "⌥M")
+    XCTAssertEqual(menuBar["Side List"]?.text, "⌘B")
   }
 
   /// No ⌥-only shortcut is on a key that starts an accent (⌥E, ⌥U, ⌥N, ⌥I, ⌥`), where it would take the accent from
@@ -236,6 +243,15 @@ final class ShortcutTests: XCTestCase {
     XCTAssertEqual(editor.string, "", "⌘⌫ deleted back to the line's start")
     XCTAssertTrue(AppDelegate.giveToText(try key(.waterfall, "∑", code: 13), in: editor))
     XCTAssertEqual(editor.string, "∑", "⌥W typed ∑")
+    // The Peaks menu's ⌥ keys type their characters there too: º, ¬, ∫, ç and µ.
+    for (shortcut, character, code) in [
+      (Shortcut.noPeaks, "º", UInt16(29)), (.labelsPeaks, "¬", 37), (.boxPeaks, "∫", 11), (.customLabels, "ç", 8),
+      (.tinySAMarkers, "µ", 46),
+    ] {
+      XCTAssertTrue(AppDelegate.giveToText(try key(shortcut, character, code: code), in: editor), shortcut.text)
+    }
+    XCTAssertEqual(editor.string, "∑º¬∫çµ", "typed, not the menu's")
+    editor.string = "∑"
     XCTAssertFalse(AppDelegate.giveToText(try key(.clearPeaks, "\u{7f}", code: 51), in: NSView()), "no text field")
     XCTAssertFalse(AppDelegate.giveToText(try key(.maxDecay, "d", code: 2), in: editor), "⌘D is the menu's")
     XCTAssertFalse(AppDelegate.giveToText(try key(.replay, "\u{7f}", code: 51), in: editor), "⌫ reaches it anyway")

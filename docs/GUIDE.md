@@ -144,7 +144,8 @@ the tinySA's own screen, without the value you're typing.
 
 **Peaks** in the title bar holds the highest level the analyzer's live trace (the yellow one) reaches at each
 frequency, as a cyan line over the picture, and points out the highest peaks with when each one came in. Its menu
-chooses how they show, and ⌘P turns it on and off:
+chooses how they show, and ⌘P turns it on and off. Each choice has its key: None ⌥0, Labels ⌥L, Box ⌥B, Custom
+Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peaks too.
 
 - **Labels** (the default): the time, the frequency to the nearest megahertz and the level, right above
   each peak and centred on it: "11:09:21 / 911 MHz / −58 dBm". When a new peak comes up close to one that's labeled, its
@@ -163,11 +164,16 @@ chooses how they show, and ⌘P turns it on and off:
   3  11:08:52 PM  906.17 MHz  −23 dBm
   1  11:09:21 PM  911.27 MHz  −55 dBm
   ```
-- **List**: a list beside the screen of every peak since the app started, a row each with its number, time, frequency
-  and level, its number right above its peak on the screen. The clock at the list's top orders it by time, the newest at
-  the bottom and followed as they come; **MHz** orders it by frequency, the lowest at the top, and leaves it scrolled
-  where it is; **dBm** orders it by level, the strongest at the top. A peak no longer held stays, grayed. Point at a row
-  and its peak gets a ring on the screen. **Save** writes the list in the order shown, as a CSV file for a spreadsheet.
+- **Side List**, on or off with any of the others (off unless you turn it on, and greyed with None): a list beside the
+  screen of every peak since the app started, a row each with its time, frequency and level. With Box each row has its
+  peak's number, as in the box. With Labels, which have no numbers, the list has none either, and a custom label's time
+  is filled in the labels' colour. With tinySA Markers the rows are the markers the app placed, numbered as the tinySA
+  numbers them, with when each one's signal came in. A marker moved to another signal starts a new row. The rows on the
+  screen now are bright, and a peak or a marker no longer there stays, grayed. The clock at the list's top orders it by
+  time, the newest at the bottom and followed as they come; **MHz** orders it by frequency, the lowest at the top, and
+  leaves it scrolled where it is; **dBm** orders it by level, the strongest at the top. The order you choose is kept.
+  Point at a peak's row and its peak gets a ring on the screen. **Save** writes the list in the order shown, as a CSV
+  file for a spreadsheet. Peaks › List, a choice of its own up to 1.7, is Labels with the Side List on now.
 - **tinySA Markers**: the analyzer's markers on its highest peaks, with their readouts at the top of its
   screen, just as on the analyzer itself, and Peak hold off. As many as Settings labels, up to the
   analyzer's eight. tinySA Screen puts them on the peaks the green trace holds, by Peak hold's rule (Minimum height
@@ -247,7 +253,7 @@ Either way, a click under a peak's line means that peak. Elsewhere the click pic
 it, within 20 of the tinySA's pixels, and follows the line up to its top, so a click on a peak's side labels that peak,
 and one on a small peak beside a big one labels the small one. A custom label stays as long as its peak is held and goes
 with it, as the others do, and on Clear Peaks or another span. It comes on top of Number of peaks, never pushing one of
-the others out. It shows in Box and List too (its number filled in the labels' colour), in screenshots, GIFs and
+the others out. It shows in Box and the Side List too (its number or time filled in the labels' colour), in screenshots, GIFs and
 replays, and programs' recordings say `byHand` for it. Taken away, it's gone from the list, and from screenshots, GIFs
 and what programs read from then on. With Peaks › None or tinySA Markers there are no custom labels, and a click is the
 tinySA's.
@@ -431,7 +437,7 @@ for a moment, then lets it fade, so recent signals stay in sight beside the live
 while Peaks has tinySA Markers, Trace 2 holds their peaks and Max Decay moves to Trace 3. Each tooltip says where the
 setting is on the tinySA.
 
-**Trace 2 is hidden while peaks are kept for under a minute**, by Peak hold (Labels, Box or List) or tinySA Markers
+**Trace 2 is hidden while peaks are kept for under a minute**, by Peak hold (Labels or Box) or tinySA Markers
 with a Peak hold time of 10 or 30 seconds (with tinySA Markers, it's Trace 3, which has Max Decay then). The tinySA's Max Decay holds a level about 20 sweeps, about 20 seconds while
 tinySA Screen shows its screen, then lets it fall 0.5 dB a sweep, so beside a 30-second hold the green would start
 fading just before the peak's label goes, and beside a 10-second one it would outlast it. Its decay time is set only on

@@ -1,6 +1,6 @@
 import AppKit
 
-/// The window's content: the analyzer's picture, and the peak list at its right while it shows (Peaks › List).
+/// The window's content: the analyzer's picture, and the peak list at its right while it shows (Peaks › Side List).
 ///
 /// A hidden list is out of the window, not in it at no width. From 1.4.0 to 1.6.3 it stayed in, zero points wide at the
 /// window's right edge, its content 300 points wide and centered there, and the window gave it every click in the 150

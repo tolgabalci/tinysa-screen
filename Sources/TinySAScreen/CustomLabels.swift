@@ -73,7 +73,7 @@ final class CustomLabels: NSObject, NSWindowDelegate {
       ])
       + [
         "A custom label goes when its peak's hold time ends, and with Clear Peaks.",
-        "Custom labels work with Peaks › Labels, Box and List.",
+        "Custom labels work with Peaks › Labels and Box, and show in the Side List.",
       ]
   }
 

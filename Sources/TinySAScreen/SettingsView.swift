@@ -26,6 +26,7 @@ struct SettingsView: View {
   @AppStorage(Preferences.Key.peakRelativeHeight) private var peakRelativeHeight = Int(PeakRule.standard.relativeHeight)
   @AppStorage(Preferences.Key.peakTimes24) private var peakTimes24 = false
   @AppStorage(Preferences.Key.customLabelsNeedCommand) private var customLabelsNeedCommand = false
+  @AppStorage(Preferences.Key.sideList) private var sideList = false
   @AppStorage(Preferences.Key.peakDisplay) private var peakDisplay = PeakDisplay.labels.rawValue
   @AppStorage(Preferences.Key.peakLabelColor) private var peakLabelColor = PeakColor.orange.rawValue
   @AppStorage(Preferences.Key.screenshotPeaks) private var screenshotPeaks = true
@@ -157,9 +158,10 @@ struct SettingsView: View {
           ForEach(PeakDisplay.allCases) { display in Text(display.name).tag(display.rawValue) }
         }
         .help(
-          "Labels shows each peak's time, frequency and level above it. Box and List number the peaks and show the "
-            + "details in a box, or in a list beside the screen that you can save as a CSV file. GIFs and screenshots "
-            + "show the list as a box.")
+          "Labels shows each peak's time, frequency and level above it. Box numbers the peaks and shows the details in "
+            + "a box.")
+        Toggle("Side list", isOn: $sideList)
+          .help(AppDelegate.sideListTip)
         Picker("Label color", selection: $peakLabelColor) {
           ForEach(PeakColor.allCases) { color in
             Label {

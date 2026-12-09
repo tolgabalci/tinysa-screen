@@ -186,9 +186,13 @@
       try? FileManager.default.createDirectory(at: pictures, withIntermediateDirectories: true)
       NSApp.appearance = NSAppearance(named: .darkAqua)  // as the README's pictures have it, whatever the Mac's is
       let defaults = Preferences.defaults
-      let display = PeakDisplay(rawValue: environment["TINYSA_SCREEN_SHOWCASE_DISPLAY"] ?? "labels")
+      // "list": Labels with the Side List, as Peaks › List was up to 1.7.
+      let asked = environment["TINYSA_SCREEN_SHOWCASE_DISPLAY"] ?? "labels"
+      let sideList = asked == "list"
+      let display = sideList ? .labels : PeakDisplay(rawValue: asked)
       defaults.set(display != nil, forKey: Preferences.Key.peakHold)
       defaults.set((display ?? .labels).rawValue, forKey: Preferences.Key.peakDisplay)
+      defaults.set(sideList, forKey: Preferences.Key.sideList)
       if let title = environment["TINYSA_SCREEN_SHOWCASE_TITLE"] { window.title = title }
       // The window as with a tinySA Ultra on USB (Waterfall can be pressed), or lent to a program while the note says
       // so, as the session tells it (but for the analyzer's name).
@@ -202,7 +206,7 @@
       defaults.set(count, forKey: Preferences.Key.peakCount)
       show(first.image)
       let width = Double(environment["TINYSA_SCREEN_SHOWCASE_WIDTH"] ?? "") ?? 960
-      let list = display == .list ? PeakListView.width : 0  // the window wider for the list, as the app makes it
+      let list = sideList ? PeakListView.width : 0  // the window wider for the list, as the app makes it
       window.setContentSize(NSSize(width: width + list, height: width * 2 / 3))
       // Placed on a Retina screen, if there is one, so that what's drawn in layers is drawn at two pixels a point too.
       if let retina = NSScreen.screens.first(where: { $0.backingScaleFactor >= 2 }) {

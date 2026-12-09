@@ -4,8 +4,7 @@ import XCTest
 @testable import TinySAKit
 @testable import TinySAScreen
 
-/// A replay's peaks: each picture's drawn the way the window showed them when it came (Labels, a Box, the List's
-/// numbers), a row of the list ringing its own peak in a replayed picture, not another with its number, and the
+/// A replay's peaks: each picture's drawn the way the window showed them when it came (Labels or a Box), a row of the list ringing its own peak in a replayed picture, not another with its number, and the
 /// replay's title over the peaks' labels. The list kept on the screen as it grows the window. No window is shown.
 @MainActor
 final class ReplayPeaksTests: XCTestCase {
@@ -17,24 +16,23 @@ final class ReplayPeaksTests: XCTestCase {
     var shown = PeaksShown(.labels)
     shown.note(.box, at: at(10))
     shown.note(.box, at: at(12))  // the same again: no change
-    shown.note(.list, at: at(20))
-    XCTAssertEqual(shown.changes.map(\.display), [.labels, .box, .list])
-    XCTAssertEqual(shown.readouts(at: at(5), listBeside: true), .labels)
-    XCTAssertEqual(shown.readouts(at: at(10), listBeside: true), .box)
-    XCTAssertEqual(shown.readouts(at: at(19.9), listBeside: false), .box)
-    XCTAssertEqual(shown.readouts(at: at(25), listBeside: true), .numbers, "The list beside the screen: its numbers")
-    XCTAssertEqual(shown.readouts(at: at(25), listBeside: false), .box, "No list now: numbers alone say nothing")
+    shown.note(.labels, at: at(20))
+    XCTAssertEqual(shown.changes.map(\.display), [.labels, .box, .labels])
+    XCTAssertEqual(shown.readouts(at: at(5)), .labels)
+    XCTAssertEqual(shown.readouts(at: at(10)), .box)
+    XCTAssertEqual(shown.readouts(at: at(19.9)), .box)
+    XCTAssertEqual(shown.readouts(at: at(25)), .labels)
   }
 
   func testWhatCameBeforeTheLongestReplayIsForgotten() {
     var shown = PeaksShown(.labels)
     shown.note(.box, at: at(0))
-    shown.note(.list, at: at(100))
-    shown.note(.labels, at: at(1000))
-    // 360 s back from 1000 the list was shown (from 100 on): kept, the two before it not needed.
-    XCTAssertEqual(shown.changes.map(\.display), [.list, .labels])
-    XCTAssertEqual(shown.display(at: at(700)), .list)
-    XCTAssertEqual(shown.display(at: at(1000)), .labels)
+    shown.note(.labels, at: at(100))
+    shown.note(.box, at: at(1000))
+    // 360 s back from 1000 Labels showed (from 100 on): kept, the one before it not needed.
+    XCTAssertEqual(shown.changes.map(\.display), [.labels, .box])
+    XCTAssertEqual(shown.display(at: at(700)), .labels)
+    XCTAssertEqual(shown.display(at: at(1000)), .box)
   }
 
   func testTheWordsOverThePictureAreOverThePeaks() {

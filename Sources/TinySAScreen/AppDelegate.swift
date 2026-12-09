@@ -146,6 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     #endif
     Preferences.register()
     Preferences.useFiveMinutes()
+    Preferences.moveListToSideList()
     NSWindow.allowsAutomaticWindowTabbing = false  // one window: no tab bar items in the menus
     // Whether the window can be seen, as the app starts and as that changes (the Mac's log): a window covered by others,
     // or behind a display asleep or a locked screen, is one the Mac may slow the app down for (App Nap).
@@ -259,7 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     peaksButton.setAccessibilityRole(.popUpButton)
     peaksButton.setAccessibilityLabel("Peaks")  // not its picture's name when it shows the picture alone
     peaksButton.toolTip = Shortcut.tip(
-      [(.peakHold, "Turns Peak hold on or off")], "Shows held peaks as labels, in a box or in a list. Click a peak on the screen to give it a custom label.")
+      [(.peakHold, "Turns Peak hold on or off")], "Shows held peaks as labels or in a box, and lists them beside the screen with Side List. Click a peak on the screen to give it a custom label.")
     setUpToolbarButton(clearPeaksButton, "Clear Peaks", symbol: "eraser", action: #selector(clearPeakHold(_:)))
     clearPeaksButton.toolTip = Shortcut.tip(.clearPeaks, Self.clearPeaksTip)
     peakHold.onChange = { [weak self] state, frame in
@@ -289,6 +290,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       self?.ringHoveredRow()
     }
     peakList.onSave = { [weak self] in self?.savePeakList() }
+    // The side list's markers, once a second while it shows them: those the app placed, their levels as Trace 2 holds
+    // them.
+    Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self, self.peakList.source == .markers, self.listShown else { return }
+        let readings = self.heldMarkers.readings
+        self.peakList.updateMarkers(readings?.markers, step: readings?.step ?? 1)
+      }
+    }
     updateWindowShape()
     window.collectionBehavior.insert(.fullScreenPrimary)
     window.isReleasedWhenClosed = false
@@ -937,7 +947,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// The list as a CSV file, in the order it shows, in the folder GIFs go to.
   private func savePeakList() {
-    let csv = peakList.log.csv(order: peakList.order)
+    let csv = peakList.shown.csv(order: peakList.order)
     do {
       let saved = try Preferences.saveFolder.save(for: Date(), extension: "csv") { url in
         try Data(csv.utf8).write(to: url)
@@ -1532,7 +1542,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private static let clickLog = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "clicks")
 
   /// A ⌘-click on the picture: a label added by hand to the held line's peak there (`PeakHold.label(at:_:)`), with
-  /// Peaks › Labels, Box or List. Anything else plays the error sound and does nothing: no peak there, one labelled
+  /// Peaks › Labels or Box. Anything else plays the error sound and does nothing: no peak there, one labelled
   /// already, Peaks › None or tinySA Markers, a replay showing.
   private func labelByHand(_ x: Int, _ y: Int) {
     let pick: PeakHold.HandPick = customLabelsShown ? peakHold.label(at: x, y) : .none
@@ -1540,7 +1550,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if !labelPicked(pick) { NSSound.beep() }
   }
 
-  /// The app's own peaks shown, as Peaks › Labels, Box or List, on the tinySA's live picture: custom labels can be
+  /// The app's own peaks shown, as Peaks › Labels or Box, on the tinySA's live picture: custom labels can be
   /// added there.
   private var customLabelsShown: Bool {
     replay == nil && Preferences.peakHold && !Preferences.analyzerMarkers && status.instrument != .nanoVNA
@@ -1583,8 +1593,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     ShortcutsWindow.shared.show()
   }
 
-  /// The menu's keys that edit text in a text field: ⌘⌫ deletes back to the line's start, ⌥W types ∑.
-  static let keysThatEditText: [Shortcut] = [.clearPeaks, .waterfall]
+  /// The menu's keys that edit text in a text field: ⌘⌫ deletes back to the line's start, ⌥W types ∑, and the Peaks
+  /// menu's ⌥ keys type º, ¬, ∫, ç and µ.
+  static let keysThatEditText: [Shortcut] = [
+    .clearPeaks, .waterfall, .noPeaks, .labelsPeaks, .boxPeaks, .customLabels, .tinySAMarkers,
+  ]
 
   /// One of `keysThatEditText` pressed while a text field is being typed in (a band's name, the editor's folder, Custom
   /// Span's boxes, Settings): given to the field's editor before the menus see it, and true. AppKit asks the menus
@@ -1830,7 +1843,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if let began = replayRun?.began, frame.time > began { replayRun?.meanwhile += 1 }  // came while it played
     view.show(frame.image)
     view.cover = cover
-    view.peakReadouts = peaksShown.readouts(at: frame.time, listBeside: listShown)
+    view.peakReadouts = peaksShown.readouts(at: frame.time)
     view.showPeaks(frame.peaks)
     let speed = frame.speed >= Replay.fastest - 0.5 ? Replay.fastest : max(1, frame.speed)
     view.showReplayBadge("Replay at \(Int(speed.rounded()))× · \(TimeText.duration(frame.behind)) behind")
@@ -2232,35 +2245,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   // MARK: Peak hold
 
-  /// The Peaks button's menu: none, or the peak hold with its peaks shown one of the three ways, or the tinySA's
-  /// markers; then Clear Peaks.
+  /// The Peaks menu's items, the Peaks button's and the View menu's: None; the peak hold's peaks as Labels or a Box,
+  /// and Custom Labels… (a window, not a choice); tinySA Markers; then Side List, the list beside the screen, on or off
+  /// with any of them.
+  static func peaksItems() -> [NSMenuItem] {
+    func item(_ title: String, _ action: Selector, _ shortcut: Shortcut, tag: Int = 0) -> NSMenuItem {
+      let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+      shortcut.apply(to: item)
+      item.tag = tag
+      return item
+    }
+    let custom = item("Custom Labels…", #selector(showCustomLabels(_:)), .customLabels)
+    custom.toolTip = "Shows how to add and remove custom labels"
+    let own = item("tinySA Markers", #selector(choosePeaks(_:)), .tinySAMarkers, tag: Self.ownMarkers)
+    own.toolTip = Self.ownMarkersTip
+    let side = item("Side List", #selector(toggleSideList(_:)), .sideList)
+    side.toolTip = Self.sideListTip
+    return [item("None", #selector(choosePeaks(_:)), .noPeaks, tag: -1), .separator()]
+      + PeakDisplay.allCases.enumerated().map { i, display in
+        item(display.menuTitle, #selector(choosePeaks(_:)), display.shortcut, tag: i)
+      }
+      + [custom, .separator(), own, .separator(), side]
+  }
+
+  /// The Peaks button's menu: `peaksItems`, then Clear Peaks.
   static func peaksMenu() -> NSMenu {
     let menu = NSMenu(title: "Peaks")
-    let none = NSMenuItem(title: "None", action: #selector(choosePeaks(_:)), keyEquivalent: "")
-    none.tag = -1
-    menu.addItem(none)
-    menu.addItem(.separator())
-    for (i, display) in PeakDisplay.allCases.enumerated() {
-      let item = NSMenuItem(title: display.menuTitle, action: #selector(choosePeaks(_:)), keyEquivalent: "")
-      item.tag = i
-      menu.addItem(item)
-    }
-    // How custom labels work: a window, not a choice (no checkmark).
-    let custom = NSMenuItem(title: "Custom Labels…", action: #selector(showCustomLabels(_:)), keyEquivalent: "")
-    custom.toolTip = "Shows how to add and remove custom labels"
-    menu.addItem(custom)
-    menu.addItem(.separator())
-    let own = NSMenuItem(title: "tinySA Markers", action: #selector(choosePeaks(_:)), keyEquivalent: "")
-    own.tag = Self.ownMarkers
-    own.toolTip = Self.ownMarkersTip
-    menu.addItem(own)
+    for item in peaksItems() { menu.addItem(item) }
     // The toolbar's Clear Peaks, enabled as it is (`validateMenuItem`).
-    menu.addItem(.separator())
     let clear = NSMenuItem(title: "Clear Peaks", action: #selector(clearPeakHold(_:)), keyEquivalent: "")
     Shortcut.clearPeaks.apply(to: clear)
     clear.toolTip = clearPeaksTip
     menu.addItem(clear)
     return menu
+  }
+
+  /// Side List's tooltip.
+  static let sideListTip =
+    "Shows every peak since the app started in a list beside the screen, with Labels, Box or tinySA Markers. You can "
+    + "sort it and save it as a CSV file."
+
+  /// Peaks › Side List: the list beside the screen on or off, kept in the settings.
+  @objc func toggleSideList(_ sender: Any?) {
+    guard Preferences.peakHold || Preferences.analyzerMarkers else { return NSSound.beep() }
+    Preferences.sideList.toggle()
+    updatePeakHold()
   }
 
   /// Clear Peaks' tooltip: the toolbar's button and the Peaks menu's item.
@@ -3036,7 +3065,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     view.peakColor = Preferences.peakColor.color
     peaksShown.note(Preferences.peakDisplay, at: Date())
     if replay == nil { view.peakReadouts = Preferences.peakDisplay.window }  // a replay's as they were then
-    showList(on && Preferences.peakDisplay == .list)
+    // The side list, with the app's peaks or the tinySA's markers: numbered as the box and the markers are, its time
+    // marking custom labels with Labels, which have no numbers.
+    let markers = Preferences.analyzerMarkers
+    peakList.source = markers ? .markers : .peaks
+    peakList.numbered = markers || Preferences.peakDisplay == .box
+    showList(Preferences.sideList && (on || markers))
     view.peakLabelColor = Preferences.peakLabelColor.color
     view.peakTimes24 = Preferences.peakTimes24
     if peakList.hours24 != Preferences.peakTimes24 { peakList.hours24 = Preferences.peakTimes24 }
@@ -3673,7 +3707,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// follows a held peak as it drifts), so not another peak given the number later; none once it's no longer held,
   /// unless a replay shows it then.
   private func ringHoveredRow() {
-    let entry = hoveredRow.flatMap { id in peakList.log.entries.first { $0.id == id } }
+    // The markers' rows ring nothing: the tinySA draws its markers itself.
+    let entry =
+      peakList.source == .markers ? nil : hoveredRow.flatMap { id in peakList.log.entries.first { $0.id == id } }
     let ring = entry.flatMap { $0.held || replay != nil ? PeakOverlay.Ring(number: $0.number, column: $0.column) : nil }
     if view.highlightedPeak != ring { view.highlightedPeak = ring }
   }
@@ -3982,7 +4018,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         : Preferences.peakHold ? PeakDisplay.allCases.firstIndex(of: Preferences.peakDisplay) ?? -1 : -1
       item.state = item.tag == shown ? .on : .off
       if item.tag == Self.ownMarkers { item.toolTip = ownMarkersAvailable ? ownMarkersTip : ownMarkersUnavailable }
+      if keyIsForTyping { return false }  // its ⌥ key types a character there
       return status.instrument != .nanoVNA && (item.tag != Self.ownMarkers || ownMarkersAvailable)
+    case #selector(toggleSideList(_:)):
+      item.state = Preferences.sideList ? .on : .off
+      return Preferences.peakHold || Preferences.analyzerMarkers
+    case #selector(showCustomLabels(_:)):
+      return !keyIsForTyping
     case #selector(toggleMaxDecay(_:)):
       let decay = traces.decay
       item.state = decay.on ? .on : .off
@@ -4786,7 +4828,7 @@ final class LinkButton: NSButton {
     /// A label added by hand pictured (TINYSA_SCREEN_SHOWCASE_HAND, a PNG of the analyzer's screen), to
     /// TINYSA_SCREEN_EDITOR_SNAPSHOTS/hand: the window's own hold on the screen (Number of peaks 3, its labels read with
     /// the Mac's text recognition), its highest unlabelled top labelled by hand as a ⌘-click there does, and the window
-    /// pictured with Peaks › Labels, Box and List, with a GIF's frame of it (the app's look). Drawn, never shown.
+    /// pictured with Peaks › Labels, Box and the Side List, with a GIF's frame of it (the app's look). Drawn, never shown.
     func handLabelShowcase(screen: URL) {
       let environment = ProcessInfo.processInfo.environment
       guard let out = environment["TINYSA_SCREEN_EDITOR_SNAPSHOTS"].map({ URL(fileURLWithPath: $0) }),
@@ -4848,7 +4890,8 @@ final class LinkButton: NSButton {
             self.updatePeakHold()
             self.peaksChanged(state)
             picture("window-box", after: 0.5) { [self] in
-              Preferences.defaults.set(PeakDisplay.list.rawValue, forKey: Preferences.Key.peakDisplay)
+              Preferences.defaults.set(PeakDisplay.labels.rawValue, forKey: Preferences.Key.peakDisplay)
+              Preferences.defaults.set(true, forKey: Preferences.Key.sideList)
               self.updatePeakHold()
               self.peaksChanged(state)
               picture("window-list", after: 0.8) {

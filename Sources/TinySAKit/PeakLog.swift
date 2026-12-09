@@ -124,6 +124,61 @@ public struct PeakLog: Sendable {
     return entries != before || title != beforeTitle
   }
 
+  /// A marker of the tinySA's on a peak, as the app placed it: its number, where, its level on the held trace, and when
+  /// its level came in.
+  public struct MarkerReading: Equatable, Sendable {
+    public var number: Int
+    public var frequency: Int64
+    public var level: Double
+    public var time: Date
+
+    public init(number: Int, frequency: Int64, level: Double, time: Date) {
+      self.number = number
+      self.frequency = frequency
+      self.level = level
+      self.time = time
+    }
+  }
+
+  /// The tinySA's markers as the app has them now into the list, a row a marker on a signal, numbered as the tinySA
+  /// numbers them; a marker moved to another signal (more than `near` hertz away) starts a new row, its old one kept,
+  /// no longer held. `step`: the span's hertz between points, for the megahertz's decimals. Nil: none placed (the
+  /// markers off, or not known), every row kept, no longer held. Whether the list changed.
+  @discardableResult
+  public mutating func update(markers: [MarkerReading]?, step: Double, near: Int64, unit: String = LevelUnit.dBm.name)
+    -> Bool
+  {
+    let (before, beforeTitle) = (entries, title)
+    title = "tinySA Markers"
+    self.unit = unit
+    var seen = Set<Int>()
+    for marker in markers ?? [] {
+      let megahertz = PeakHold.frequency(marker.frequency, resolution: step).replacingOccurrences(of: " MHz", with: "")
+      let dBm = PeakHold.levelNumber(marker.level, resolution: 0.1)
+      let same = entries.indices.last {
+        entries[$0].held && !seen.contains($0) && entries[$0].number == marker.number
+          && abs(entries[$0].frequency - marker.frequency) <= near
+      }
+      if let i = same {
+        entries[i].time = marker.time
+        entries[i].frequency = marker.frequency
+        entries[i].megahertz = megahertz
+        entries[i].level = marker.level
+        entries[i].dBm = dBm
+        seen.insert(i)
+      } else {
+        entries.append(
+          Entry(
+            id: nextID, number: marker.number, column: 0, time: marker.time, frequency: marker.frequency,
+            megahertz: megahertz, level: marker.level, dBm: dBm, held: true))
+        nextID += 1
+        seen.insert(entries.count - 1)
+      }
+    }
+    for i in entries.indices where entries[i].held && !seen.contains(i) { entries[i].held = false }
+    return entries != before || title != beforeTitle
+  }
+
   /// The list as a CSV file for a spreadsheet: a row a peak, in `order` as the list shows it, its number, the date and
   /// time its level came in, to the second ("2026-11-28 12:05:31 AM"), its frequency in megahertz and its level in the
   /// tinySA's unit (dBm when not known), as the list shows them (with a plain minus).

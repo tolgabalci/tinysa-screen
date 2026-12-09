@@ -95,10 +95,12 @@ Shortcuts** lists them all, and the [guide](docs/GUIDE.md) has every menu, key a
 **Peaks** in the title bar holds the highest level at each frequency and points out the highest peaks. It's on from
 the start, as labels. Choose how they show:
 
-- **Labels**: the time, frequency and level above each peak
-- **Box**: each peak numbered, with its readings in a box over the graph
-- **List**: every peak beside the screen, sorted by time, frequency or level, ready to save for a spreadsheet
-- **tinySA Markers**: the tinySA's markers on the highest peaks
+- **Labels** (⌥L): the time, frequency and level above each peak
+- **Box** (⌥B): each peak numbered, with its readings in a box over the graph
+- **tinySA Markers** (⌥M): the tinySA's markers on the highest peaks
+
+**Side List** (⌘B) adds a list beside the screen of every peak, or every marker, sorted by time, frequency or level and
+ready to save for a spreadsheet.
 
 | Labels | Box |
 | --- | --- |
