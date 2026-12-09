@@ -32,7 +32,7 @@
     }
 
     /// The hold with one peak at `column`, `seconds` from `start`.
-    func state(_ column: Int, _ seconds: TimeInterval, level: Double = -40) -> PeakHold.State {
+    func state(_ column: Int, _ seconds: TimeInterval, level: Double = -40, number: Int = 1) -> PeakHold.State {
       var rows: [Int?] = Array(repeating: 200, count: graph.right - graph.left)
       rows[column - graph.left] = 100
       return PeakHold.State(
@@ -40,7 +40,7 @@
         scale: GraphScale(level0: 10, perRow: -10.0 / 24, start: 900_000_000, stop: 930_000_000),
         peaks: [
           PeakHold.Peak(
-            number: 1, column: column, row: 100,
+            number: number, column: column, row: 100,
             frequency: 900_000_000 + Int64(column - graph.left) * 30_000_000 / 449, level: level,
             time: start.addingTimeInterval(seconds))
         ], since: start, window: 60)
@@ -50,7 +50,7 @@
     func list(_ count: Int, order: PeakLog.Order) -> PeakList {
       Preferences.peakListOrder = order
       let list = PeakList()
-      for i in 0..<count { list.update(state(40 + (i * 10) % 430, Double(i), level: -30 - Double(i % 7))) }
+      for i in 0..<count { list.update(state(40 + (i * 10) % 430, Double(i), level: -30 - Double(i % 7), number: i % 5 + 1)) }
       return list
     }
 
