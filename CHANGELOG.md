@@ -16,6 +16,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   unless you turn it on. Peaks › List from before is Labels with the Side List on, the same look.
 - The side list has a button of its own at the title bar's right (⌘B), lit while the list shows. The list shows
   whatever Peaks is set to, None included, and stays until you close it. With None it keeps what it has.
+- Copy from the side list: right-click a row for **Copy** (the row, its columns separated by tabs, so it pastes into
+  Numbers or Excel as columns) or **Copy Frequency** (the megahertz alone, such as 915.20). Press on a row and drag up
+  or down to highlight a run of rows, scrolling past the list's edge. Copy and Copy Frequency then take every
+  highlighted row, and **Copy Rows** adds a line naming the columns. The copied rows flash, and the highlight goes after
+  a copy, a click in the list, Esc or Clear Peaks. While rows are highlighted the list doesn't follow new rows. The rows
+  line up under their column names, which they missed by a few points.
 - **Clear Peaks** empties the side list too, so it starts from scratch. It kept every peak since the app started.
 - **Pause** in the side list's top (⌥P, Peaks › Pause Peaks) holds the peaks as they are, no new ones and none let go,
   while the screen stays live. **Play** carries on, and the paused time isn't counted in Peak hold time. Screenshots

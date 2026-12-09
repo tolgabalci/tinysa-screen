@@ -51,6 +51,53 @@ final class PeakList: ObservableObject {
   func clear() {
     log.clear()
     markerLog.clear()
+    highlighted = []
+  }
+
+  // MARK: Copying
+
+  /// The rows highlighted by a drag, by id, a run of them in the shown order: none unless dragged over. While there
+  /// are some, the list doesn't follow new rows.
+  @Published var highlighted: [Int] = []
+  /// The rows just copied, flashing a moment.
+  @Published var flashing: Set<Int> = []
+  /// The AppKit scroll view under the rows (`BottomPin`), for a drag past the list's edge to scroll it.
+  weak var scrollView: NSScrollView?
+
+  /// The rows a copy from `entry`'s menu takes: every highlighted row, in the shown order, when it's one of them; else
+  /// `entry` alone.
+  func rowsToCopy(from entry: PeakLog.Entry) -> [PeakLog.Entry] {
+    guard highlighted.contains(entry.id) else { return [entry] }
+    let order = shown.entries(in: self.order)
+    return order.filter { highlighted.contains($0.id) }
+  }
+
+  /// The columns shown, as the header names them: the number's only when it's shown, the level's in its unit.
+  var columnNames: [String] { (numbered ? ["#"] : []) + ["Time", "MHz", shown.unit] }
+
+  /// Rows as the list shows them, a line each, the columns tab-separated so they paste into a spreadsheet as columns:
+  /// the number when it's shown, the time, the megahertz and the level as shown, but with a plain minus (−52 shows,
+  /// -52 pastes as a number). `header`: the columns' names first.
+  func text(_ entries: [PeakLog.Entry], header: Bool) -> String {
+    let lines = entries.map { entry in
+      ((numbered ? ["\(entry.number)"] : []) + [
+        PeakHold.clock(entry.time, hours24: hours24), entry.megahertz,
+        entry.dBm.replacingOccurrences(of: "\u{2212}", with: "-"),
+      ]).joined(separator: "\t")
+    }
+    return ((header ? [columnNames.joined(separator: "\t")] : []) + lines).joined(separator: "\n")
+  }
+
+  /// The rows' frequencies alone, as shown, a line each: plain numbers (915.20), the megahertz understood.
+  func frequencies(_ entries: [PeakLog.Entry]) -> String { entries.map(\.megahertz).joined(separator: "\n") }
+
+  /// `text` on the pasteboard, its rows flashing a moment, and the highlight gone.
+  func copy(_ text: String, rows: [PeakLog.Entry]) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
+    highlighted = []
+    flashing = Set(rows.map(\.id))
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.flashing = [] }
   }
 
   /// A label added by hand taken away (a ⌘-click on it): its row goes at the next update (`PeakLog.dismiss`).
@@ -240,12 +287,78 @@ struct PeakListView: View {
 
   /// A row a peak, in the list's order.
   var rowsInOrder: some View {
-    LazyVStack(spacing: 0) {
+    LazyVStack(alignment: .leading, spacing: 0) {
       ForEach(list.shown.entries(in: list.order)) { entry in
         peakRow(entry).id(entry.id)
       }
     }
-    .padding(.vertical, 2 * s)
+    .padding(.vertical, Self.rowsPadding * s)
+    .coordinateSpace(name: Self.rowsSpace)
+    // Pressed on a row and dragged up or down: the rows from there highlighted, the list scrolled past its edges.
+    .gesture(
+      DragGesture(minimumDistance: 4, coordinateSpace: .named(Self.rowsSpace))
+        .onChanged { drag in highlight(from: drag.startLocation.y, to: drag.location.y) }
+        .onEnded { _ in stopEdgeScroll() })
+    // A click: the highlight gone (a row does nothing else on a click).
+    .simultaneousGesture(TapGesture().onEnded { list.highlighted = [] })
+  }
+
+  private static let rowsSpace = "side list rows content"
+  private static let rowsPadding: CGFloat = 2
+
+  /// A row's height: every row is one line of the same font.
+  private var rowHeight: CGFloat { (14 * s * 1.2).rounded() + 6 * s }
+
+  /// The row at `y` in the rows' own space, kept to the first and the last.
+  private func rowIndex(at y: CGFloat, count: Int) -> Int {
+    min(max(Int(((y - Self.rowsPadding * s) / rowHeight).rounded(.down)), 0), max(count - 1, 0))
+  }
+
+  /// The rows from the one at `from` to the one at `to` highlighted; past the list's top or bottom, it scrolls.
+  private func highlight(from: CGFloat, to: CGFloat) {
+    let rows = list.shown.entries(in: list.order)
+    guard !rows.isEmpty else { return }
+    let (a, b) = (rowIndex(at: from, count: rows.count), rowIndex(at: to, count: rows.count))
+    let run = rows[min(a, b)...max(a, b)].map(\.id)
+    if list.highlighted != run { list.highlighted = run }
+    edgeScroll(at: to, from: from)
+  }
+
+  @State private var edgeTimer: Timer?
+
+  /// Dragged past what shows: scrolled a row at a time while it stays there, the highlight following.
+  private func edgeScroll(at y: CGFloat, from start: CGFloat) {
+    guard let scroll = list.scrollView, let document = scroll.documentView else { return }
+    let shown = scroll.documentVisibleRect
+    let (top, bottom) = document.isFlipped ? (shown.minY, shown.maxY) : (document.frame.height - shown.maxY, document.frame.height - shown.minY)
+    let step: CGFloat = y < top ? -rowHeight : y > bottom ? rowHeight : 0
+    edgeTimer?.invalidate()
+    edgeTimer = nil
+    guard step != 0 else { return }
+    let list = list
+    let height = rowHeight
+    let pad = Self.rowsPadding * s
+    var reach = y
+    edgeTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { _ in
+      MainActor.assumeIsolated {
+        let clip = scroll.contentView
+        let most = max(0, document.frame.height - clip.bounds.height)
+        let moved = document.isFlipped ? clip.bounds.origin.y + step : clip.bounds.origin.y - step
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: min(max(moved, 0), most)))
+        scroll.reflectScrolledClipView(clip)
+        reach += step
+        let rows = list.shown.entries(in: list.order)
+        guard !rows.isEmpty else { return }
+        let index = { (y: CGFloat) in min(max(Int(((y - pad) / height).rounded(.down)), 0), rows.count - 1) }
+        let (a, b) = (index(start), index(reach))
+        list.highlighted = rows[min(a, b)...max(a, b)].map(\.id)
+      }
+    }
+  }
+
+  private func stopEdgeScroll() {
+    edgeTimer?.invalidate()
+    edgeTimer = nil
   }
 
   @ViewBuilder private var rows: some View {
@@ -264,7 +377,7 @@ struct PeakListView: View {
       ScrollView {
         rowsInOrder
           // A list at its bottom stays there as the window or the text changes size.
-          .background(BottomPin(textSize: list.textSize))
+          .background(BottomPin(textSize: list.textSize, list: list))
       }
       .onHover { pointerOver = $0 }
       .onAppear { scroll(scroller, .shown) }
@@ -285,15 +398,20 @@ struct PeakListView: View {
   enum ScrollCause { case shown, chosen, rowsCame }
 
   private func scroll(_ scroller: ScrollViewProxy, _ cause: ScrollCause) {
-    guard let to = Self.scroll(list.order, list.shown, cause, pointerOver: pointerOver) else { return }
+    guard
+      let to = Self.scroll(
+        list.order, list.shown, cause, pointerOver: pointerOver, highlighted: !list.highlighted.isEmpty)
+    else { return }
     scroller.scrollTo(to.row, anchor: to.anchor)
   }
 
   /// Where the list scrolls to, if anywhere. By time, to the newest row at the bottom, as rows come too unless the
   /// pointer is over the list; by level, to the strongest at the top when shown or chosen; by frequency, nowhere.
   static func scroll(
-    _ order: PeakLog.Order, _ log: PeakLog, _ cause: ScrollCause, pointerOver: Bool
+    _ order: PeakLog.Order, _ log: PeakLog, _ cause: ScrollCause, pointerOver: Bool, highlighted: Bool = false
   ) -> (row: Int, anchor: UnitPoint)? {
+    // Rows highlighted: new rows don't move the list from under them.
+    if highlighted, cause == .rowsCame { return nil }
     switch order {
     case .time:
       guard cause != .rowsCame || !pointerOver, let last = log.entries.last else { return nil }
@@ -351,10 +469,12 @@ struct PeakListView: View {
       ["\(entry.number)", PeakHold.clock(entry.time, hours24: list.hours24), entry.megahertz, entry.dBm],
       byHand: entry.byHand)
       .font(.system(size: 14 * s).monospacedDigit())
-      .foregroundStyle(entry.held ? .primary : .secondary)
+      .foregroundStyle(lit(entry) ? Color.white : entry.held ? Color.primary : Color.secondary)
       .padding(.vertical, 3 * s)
-      .background(hovered == entry.id ? Color.accentColor.opacity(0.25) : Color.clear)
+      .frame(maxWidth: .infinity, minHeight: rowHeight, maxHeight: rowHeight, alignment: .leading)
+      .background(rowBackground(entry))
       .contentShape(Rectangle())
+      .contextMenu { rowMenu(entry) }
       .onHover { inside in
         // Left for another row: that row's, whichever is told first.
         if inside {
@@ -367,6 +487,42 @@ struct PeakListView: View {
       }
       .help(rowTip(entry))
       .accessibilityElement(children: .combine)
+      .accessibilityAction(named: "Copy") { copy(from: entry) }
+      .accessibilityAction(named: "Copy Frequency") { copyFrequency(from: entry) }
+  }
+
+  /// Highlighted by a drag, or just copied: the system's selection colour, the words white.
+  private func lit(_ entry: PeakLog.Entry) -> Bool {
+    list.highlighted.contains(entry.id) || list.flashing.contains(entry.id)
+  }
+
+  private func rowBackground(_ entry: PeakLog.Entry) -> Color {
+    if list.flashing.contains(entry.id) { return Color(nsColor: .selectedContentBackgroundColor).opacity(0.55) }
+    if list.highlighted.contains(entry.id) { return Color(nsColor: .selectedContentBackgroundColor) }
+    return hovered == entry.id ? Color.accentColor.opacity(0.25) : Color.clear
+  }
+
+  /// A row's right-click menu: Copy and Copy Frequency (every highlighted row when it's one of them), and Copy Rows
+  /// with the columns' names on a highlighted row.
+  @ViewBuilder private func rowMenu(_ entry: PeakLog.Entry) -> some View {
+    Button("Copy") { copy(from: entry) }
+    Button("Copy Frequency") { copyFrequency(from: entry) }
+    if list.highlighted.contains(entry.id) {
+      Button("Copy Rows") {
+        let rows = list.rowsToCopy(from: entry)
+        list.copy(list.text(rows, header: true), rows: rows)
+      }
+    }
+  }
+
+  private func copy(from entry: PeakLog.Entry) {
+    let rows = list.rowsToCopy(from: entry)
+    list.copy(list.text(rows, header: false), rows: rows)
+  }
+
+  private func copyFrequency(from entry: PeakLog.Entry) {
+    let rows = list.rowsToCopy(from: entry)
+    list.copy(list.frequencies(rows), rows: rows)
   }
 }
 
@@ -376,10 +532,13 @@ struct PeakListView: View {
 /// size), it goes back to the bottom if they were. A list in the middle keeps its top row, as before.
 struct BottomPin: NSViewRepresentable {
   var textSize: SideListTextSize
+  /// Told the scroll view, for a highlighting drag past its edges.
+  var list: PeakList?
 
   func makeNSView(context: Context) -> PinView { PinView() }
 
   func updateNSView(_ view: PinView, context: Context) {
+    view.list = list
     view.attach()
     if view.textSize != textSize {
       if view.textSize != nil { view.resized() }
@@ -389,6 +548,7 @@ struct BottomPin: NSViewRepresentable {
 
   final class PinView: NSView {
     var textSize: SideListTextSize?
+    weak var list: PeakList?
     private weak var scroll: NSScrollView?
     private var watching: [NSObjectProtocol] = []
     /// What showed when last scrolled, and whether that was the bottom (nil until first seen).
@@ -426,6 +586,7 @@ struct BottomPin: NSViewRepresentable {
       guard scroll !== self.scroll || watching.isEmpty else { return }
       detach()
       self.scroll = scroll
+      list?.scrollView = scroll
       let clip = scroll.contentView
       clip.postsBoundsChangedNotifications = true
       clip.postsFrameChangedNotifications = true

@@ -238,6 +238,68 @@
       }
     }
 
+    /// Copy: a row as shown, tab-separated, the # only when shown, a plain minus; Copy Rows with the columns' names
+    /// first, in the shown order; Copy Frequency the megahertz alone. A level unit other than dBm is the header's.
+    func testCopyText() throws {
+      let list = list(3, order: .time)
+      list.hours24 = true
+      let rows = list.shown.entries(in: .time)
+      let t = { (n: Double) in PeakHold.clock(self.start.addingTimeInterval(n), hours24: true) }
+      XCTAssertEqual(list.text([rows[0]], header: false), "1\t\(t(0))\t900.67\t-30")
+      list.highlighted = rows.map(\.id)
+      XCTAssertEqual(list.rowsToCopy(from: rows[1]).map(\.id), rows.map(\.id), "a highlighted row: all of them")
+      XCTAssertEqual(
+        list.text(list.rowsToCopy(from: rows[1]), header: true),
+        "#\tTime\tMHz\tdBm\n1\t\(t(0))\t900.67\t-30\n2\t\(t(1))\t901.34\t-31\n3\t\(t(2))\t902.00\t-32")
+      XCTAssertEqual(list.frequencies(list.rowsToCopy(from: rows[2])), "900.67\n901.34\n902.00")
+      list.highlighted = [rows[0].id]
+      XCTAssertEqual(list.rowsToCopy(from: rows[2]).map(\.id), [rows[2].id], "not highlighted: that row alone")
+      list.order = .level
+      list.highlighted = rows.map(\.id)
+      XCTAssertEqual(
+        list.rowsToCopy(from: rows[0]).map(\.number), [1, 2, 3], "in the order shown: by level, the strongest first")
+      // Labels: no number column.
+      list.numbered = false
+      XCTAssertEqual(list.text([rows[0]], header: true), "Time\tMHz\tdBm\n\(t(0))\t900.67\t-30")
+      // Another level unit.
+      let other = PeakList()
+      var held = state(120, 0)
+      held.unit = "dBmV"
+      other.update(held)
+      XCTAssertEqual(other.text(other.shown.entries, header: true).split(separator: "\n").first, "#\tTime\tMHz\tdBmV")
+    }
+
+    /// The highlight goes after a copy and when the list is cleared, and while there is one, new rows don't move the
+    /// list; it follows them again after.
+    func testTheHighlightGoes() {
+      let list = list(4, order: .time)
+      let rows = list.shown.entries
+      list.highlighted = rows.prefix(2).map(\.id)
+      XCTAssertNil(PeakListView.scroll(.time, list.shown, .rowsCame, pointerOver: false, highlighted: true))
+      XCTAssertNotNil(PeakListView.scroll(.time, list.shown, .rowsCame, pointerOver: false, highlighted: false))
+      list.copy(list.text(rows, header: false), rows: Array(rows.prefix(2)))
+      XCTAssertTrue(list.highlighted.isEmpty, "copied: gone")
+      XCTAssertEqual(list.flashing, Set(rows.prefix(2).map(\.id)), "the copied rows flash")
+      XCTAssertEqual(NSPasteboard.general.string(forType: .string)?.split(separator: "\n").count, 4)
+      list.highlighted = [rows[0].id]
+      list.clear()
+      XCTAssertTrue(list.highlighted.isEmpty, "cleared: gone")
+    }
+
+    /// A run of rows highlighted, light and dark, at Medium.
+    func testAHighlightedRunPictured() throws {
+      let list = list(10, order: .time)
+      list.textSize = .medium
+      let rows = list.shown.entries
+      list.highlighted = rows[3...6].map(\.id)
+      for dark in [false, true] {
+        let window = window(list, height: 420)
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        settle(window)
+        try save(try XCTUnwrap(Showcase.picture(of: window)), "side-list-highlighted-\(dark ? "dark" : "light")")
+      }
+    }
+
     func save(_ image: CGImage, _ name: String) throws {
       guard let folder = ProcessInfo.processInfo.environment["TINYSA_SCREEN_TEST_PICTURES"] else { return }
       let url = URL(fileURLWithPath: folder).appendingPathComponent("\(name).png")

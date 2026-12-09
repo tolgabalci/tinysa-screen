@@ -3862,6 +3862,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Escape (the key, or View › Back to the tinySA's Main Screen): the pointer or the pen ends when one is on, else the
   /// analyzer goes back to its graph by its own touches (`EscapeRun`): a number being typed cancelled, a menu closed.
   @objc func escape(_ sender: Any?) {
+    // Rows highlighted in the side list: the highlight goes, and nothing else.
+    if !peakList.highlighted.isEmpty {
+      peakList.highlighted = []
+      return
+    }
     typing.drop()  // what was typed for a keypad goes, and the keypad is cancelled below
     if let replay {
       replay.stop()
