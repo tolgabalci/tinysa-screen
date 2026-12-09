@@ -376,7 +376,7 @@ final class HeldMarkers: @unchecked Sendable {
   /// that shows nothing of the graph (a keypad, another screen, a menu), whose labels aren't read, or of another span,
   /// counts as the live trace having come back to every held level.
   private func seen(_ screen: Snapshot, at time: Date) {
-    guard let (points, span) = locked({ running && model.started ? span.map { (model.points, $0) } : nil }) else {
+    guard let (points, span) = locked({ running && model.started ? self.span.map { (model.points, $0) } : nil }) else {
       return
     }
     locked { tally.pictures += 1 }
@@ -478,7 +478,9 @@ final class HeldMarkers: @unchecked Sendable {
       place()
       return
     }
-    let (wantsRead, generation) = locked { (model.wantsRead(at: now, due: dueTime(now)) || unitStale, generation) }
+    let (wantsRead, generation) = locked { () -> (Bool, Int) in
+      (model.wantsRead(at: now, due: dueTime(now)) || unitStale, self.generation)
+    }
     var back: [RollingHold.Write] = []
     if wantsRead {
       guard let read = read() else { return }
