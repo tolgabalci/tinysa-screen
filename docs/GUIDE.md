@@ -474,7 +474,9 @@ side of the screen stays there. The picture fits inside at the largest size that
 beside it or above and below it moves the window. A double-click on the title bar (or Window › Zoom) makes the window
 the largest of the picture's shape the screen has room for, the side list beside it while it's shown; another puts the
 window back as it was. View › Actual Size, Double Size and Triple Size give the picture that size, the window no
-narrower than its title bar's buttons need.
+narrower than its title bar's buttons need. Showing or hiding the side list, or changing its text size, keeps the window where and as
+large as it is: the picture gives the list its room. Only a window too narrow for both grows, from its edge nearer a
+side of the screen.
 
 In a narrower window the title bar's buttons give way in steps, as far as each window needs and back as it widens,
 never into a » menu: **Clear Peaks** says **Clear**, **Max Decay** says **Decay**, the Trace buttons say **T1** to

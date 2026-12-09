@@ -75,6 +75,28 @@ final class ReplayPeaksTests: XCTestCase {
     XCTAssertEqual(after.width, docked.width + 100)
   }
 
+  /// The side list shown, hidden or widened by its text size keeps the window's frame, as Finder's sidebar does: a
+  /// window docked at the screen's right edge (x −900, 900 wide, the owner's Dell to the left of the Mac's screen) stays
+  /// exactly there through all three. Only a window too narrow for the list and the picture's smallest grows, its edge
+  /// nearer a screen edge kept: the right edge docked right, the left edge elsewhere.
+  func testTheSideListKeepsTheWindowsFrame() {
+    let visible = NSRect(x: -2560, y: 0, width: 2560, height: 1415)
+    let docked = NSRect(x: -900, y: 0, width: 900, height: 1415)
+    for least: CGFloat in [480, 780, 825, 870] {  // hidden, then shown at each text size
+      XCTAssertEqual(AppDelegate.frameForList(docked, least: least, visible: visible), docked, "\(least)")
+    }
+    let narrow = NSRect(x: -700, y: 0, width: 700, height: 1415)  // docked right, too narrow for Large's list
+    let grown = AppDelegate.frameForList(narrow, least: 870, visible: visible)
+    XCTAssertEqual(grown.maxX, narrow.maxX, "its right edge kept")
+    XCTAssertEqual(grown.width, 870)
+    XCTAssertEqual(grown.minY, narrow.minY)
+    XCTAssertEqual(grown.height, narrow.height)
+    let left = NSRect(x: -2560, y: 200, width: 700, height: 800)  // docked left
+    let wider = AppDelegate.frameForList(left, least: 870, visible: visible)
+    XCTAssertEqual(wider.minX, left.minX, "its left edge kept")
+    XCTAssertEqual(wider.width, 870)
+  }
+
   /// Zoom, and the View menu's sizes past the screen: the largest window of the picture's shape the screen has room
   /// for, the list's width and the title bar aside.
   func testZoomIsTheLargestExactFit() {

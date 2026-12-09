@@ -890,9 +890,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     fitToolbarSoon()
   }
 
-  /// The list beside the screen, or not: the window grows or shrinks by its width (or by the difference as its text
-  /// size changes), its height and its top left corner where they were, moved left only as far as the list needs to be
-  /// on the screen.
+  /// The list beside the screen, or not, as Finder's and Xcode's sidebars: the window's frame stays as it is, and the
+  /// picture gives up the list's width or takes it back, fitting what's left (bands beside it as needed). The same as
+  /// its text size widens or narrows it. Only a window too narrow for the list and the picture's smallest grows
+  /// (`frameForList`). Up to build 510 the window grew and shrank by the list, so a window docked to the screen's right
+  /// edge left it.
   private func showList(_ shown: Bool) {
     // Its width follows its text size.
     let width = PeakListView.width(Preferences.sideListTextSize)
@@ -900,19 +902,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       screenAndList.listWidth = width
       return
     }
-    let before = listSpace
     listShown = shown
     screenAndList.listWidth = width
     screenAndList.listShown = shown
     updateWindowShape()
     guard !window.styleMask.contains(.fullScreen) else { return }
-    var frame = window.frame
-    frame.size.width += listSpace - before
-    if let visible = window.screen?.visibleFrame {
-      frame.size.width = min(frame.width, visible.width)
-      frame = Self.onScreen(frame, visible)
+    let least = window.frameRect(forContentRect: NSRect(origin: .zero, size: window.contentMinSize)).width
+    let frame = Self.frameForList(window.frame, least: least, visible: window.screen?.visibleFrame)
+    if frame != window.frame { window.setFrame(frame, display: true) }
+  }
+
+  /// The window's frame as the side list shows, hides or changes width: `frame` as it is, unless it's narrower than
+  /// `least` (the list and the picture's smallest). Then it grows to `least`, keeping fixed the edge nearer a screen
+  /// edge of `visible` (its right edge for a window docked right, its left otherwise), on the screen.
+  static func frameForList(_ frame: NSRect, least: CGFloat, visible: NSRect?) -> NSRect {
+    guard frame.width < least else { return frame }
+    var grown = frame
+    grown.size.width = least
+    if let visible {
+      let nearerRight = visible.maxX - frame.maxX < frame.minX - visible.minX
+      grown.origin.x = nearerRight ? frame.maxX - least : frame.minX
+      grown.origin.x = min(max(grown.minX, visible.minX), visible.maxX - min(least, visible.width))
     }
-    window.setFrame(window.constrainFrameRect(frame, to: window.screen), display: true)
+    return grown
   }
 
   /// `frame` moved left as far as it needs to end at `visible`'s right edge (never past its left one): the list

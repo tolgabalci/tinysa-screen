@@ -24,7 +24,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - Dragging an edge or a corner of the window resizes it as any Mac window: only what you drag changes, and the picture
   fits inside, centred. It kept the picture's shape, so a window docked to a side of the screen left its place when its
   edge was dragged. Zoom gives the largest window of the picture's shape, and Actual Size keeps the window as wide as
-  its title bar's buttons need.
+  its title bar's buttons need. Showing or hiding the side list, or changing its text size, keeps the window where and
+  as large as it is, the picture giving the list its room, as Finder's sidebar does.
 - The side list's text comes in three sizes, Small as before, Medium (now the default) and Large. **View › Larger
   Text** (⌘+ or ⌘=) and **Smaller Text** (⌘−) change it, and so does Settings › Peak hold › Side list text size.
   Everything in the list scales, and Medium and Large widen it.
