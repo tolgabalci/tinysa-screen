@@ -165,7 +165,7 @@ final class LevelUnitTests: XCTestCase {
     timed.peaks[0].time = Date(timeIntervalSinceReferenceDate: 800_000_000)
     list.update(with: timed)
     XCTAssertEqual(list.unit, "dBµV")
-    XCTAssertTrue(list.csv().hasPrefix("Peak,Time,Frequency (MHz),Level (dBµV)\n"))
+    XCTAssertTrue(list.csv().hasPrefix("Peak,Time,Frequency (MHz),Level (dBµV),First seen,Last seen,Duration (s),Sweeps\n"))
     XCTAssertEqual(list.entries.first?.dBm, "62")
   }
 
