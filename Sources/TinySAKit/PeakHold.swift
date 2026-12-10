@@ -64,6 +64,13 @@ public final class PeakHold: @unchecked Sendable {
     /// The hold paused (`PeakHold.paused`): as it was when paused, nothing new and nothing let go.
     public var paused = false
 
+    /// The latest sweep the hold took in: when the tinySA drew it (the frame's time given to `add`), and the columns of
+    /// its live tops, each standing the rule's Minimum height over its valleys and the floor, as the side list's
+    /// Duration tells a signal there from none (`PeakLog`). Left out of `==`: a state that changed only by a sweep is
+    /// the same hold, for GIFs as for the window.
+    public var sweep: Date?
+    public var liveTops: [Int] = []
+
     public static func == (a: State, b: State) -> Bool {
       a.graph == b.graph && a.rows == b.rows && a.times == b.times && a.scale == b.scale && a.peaks == b.peaks
         && a.since == b.since && a.window == b.window && a.quietSpot == b.quietSpot && a.unit == b.unit
@@ -611,6 +618,8 @@ public final class PeakHold: @unchecked Sendable {
           staying: current?.graph == graph ? current?.quietSpot : nil),
         unit: unitKnown?.name)
       state.peaks = number(byHand(Self.peaks(in: state, count: count, rule: labelRule), in: state), width: graph.right - graph.left)
+      state.sweep = time
+      state.liveTops = Self.liveTops(rows, graph: graph, scale: scale, rule: labelRule)
       current = state
       return state
     }
@@ -1093,6 +1102,14 @@ public final class PeakHold: @unchecked Sendable {
     return peaks(in: state, count: state.rows.count, rule: .allTops).filter { peak in
       !labelled.contains { abs($0 - peak.column) <= 3 }
     }
+  }
+
+  /// A sweep's tops, as `peaks(in:)` finds them on the held trace, of the sweep's own rows: every top standing the
+  /// rule's Minimum height, however it compares with the strong ones, by column.
+  static func liveTops(_ rows: [Int?], graph: Graph, scale: GraphScale?, rule: PeakRule) -> [Int] {
+    let live = State(graph: graph, rows: rows, scale: scale, peaks: [], since: .distantPast, window: nil)
+    return peaks(in: live, count: rows.count, rule: PeakRule(minimumHeight: rule.minimumHeight, relativeHeight: 0))
+      .map(\.column)
   }
 
   /// The highest peaks of the held trace: each the highest point between the higher ground on either side, standing at

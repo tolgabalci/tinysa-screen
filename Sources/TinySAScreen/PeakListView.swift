@@ -29,7 +29,7 @@ final class PeakList: ObservableObject {
   /// jump back and forth as rows come and go.
   @Published private(set) var columns = SideListColumns.measure(
     scale: Preferences.sideListTextSize.scale, numbered: true, hours24: Preferences.peakTimes24, unit: "dBm",
-    numbers: [], megahertz: [], levels: [])
+    numbers: [], lasted: [], frequencies: [], levels: [])
   /// How the rows are ordered, kept in the settings.
   @Published var order = Preferences.peakListOrder {
     didSet { Preferences.peakListOrder = order }
@@ -49,7 +49,19 @@ final class PeakList: ObservableObject {
   /// Save Rows as CSV: some of the rows as a CSV file, as Save writes the list.
   var onSaveRows: ([PeakLog.Entry]) -> Void = { _ in }
   /// The peak hold paused (its Pause and Play, Peaks › Pause Peaks), and whether it can be: with the app's peaks.
-  @Published var paused = false
+  @Published var paused = false {
+    didSet {
+      guard paused != oldValue else { return }
+      if paused {
+        pausedAt = Date()
+      } else if let pausedAt {
+        // The paused time isn't counted in Duration, as in Peak hold time.
+        log.resumed(after: Date().timeIntervalSince(pausedAt))
+        self.pausedAt = nil
+      }
+    }
+  }
+  private var pausedAt: Date?
   @Published var canPause = true
   var onPause: () -> Void = {}
 
@@ -81,7 +93,8 @@ final class PeakList: ObservableObject {
     let entries = shown.entries
     let needed = SideListColumns.measure(
       scale: textSize.scale, numbered: numbered, hours24: hours24, unit: shown.unit,
-      numbers: entries.map { "\($0.number)" }, megahertz: entries.map(\.megahertz), levels: entries.map(\.dBm))
+      numbers: entries.map { "\($0.number)" }, lasted: entries.compactMap(PeakLog.lasted),
+      frequencies: entries.map(Self.frequencyText), levels: entries.map(\.dBm))
     let next = afresh || !columns.sameKind(as: needed) ? needed : columns.widened(to: needed)
     if next != columns { columns = next }
   }
@@ -117,17 +130,34 @@ final class PeakList: ObservableObject {
     return order.filter { highlighted.contains($0.id) }
   }
 
-  /// The columns shown, as the header names them: the number's only when it's shown, the level's in its unit.
-  var columnNames: [String] { (numbered ? ["#"] : []) + ["Time", "MHz", shown.unit] }
+  /// A row's frequency as the list shows it, in its own unit: "915.20 MHz", "5.800 GHz".
+  nonisolated static func frequencyText(_ entry: PeakLog.Entry) -> String {
+    let (number, unit) = entry.natural
+    return "\(number) \(unit)"
+  }
 
-  /// Rows as the list shows them, a line each, the columns tab-separated so they paste into a spreadsheet as columns:
-  /// the number when it's shown, the time, the megahertz and the level as shown, but with a plain minus (−52 shows,
-  /// -52 pastes as a number). `header`: the columns' names first.
+  /// The columns copied, as Copy Rows names them: the number's only when it's shown, the frequency in plain megahertz,
+  /// the level's in its unit, then when the signal was first and last seen, its Duration in seconds and its sweeps.
+  var columnNames: [String] {
+    (numbered ? ["#"] : []) + ["Time", "MHz", shown.unit, "First seen", "Last seen", "Duration (s)", "Sweeps"]
+  }
+
+  /// Rows a line each, the columns tab-separated so they paste into a spreadsheet as columns: the number when it's
+  /// shown, the time (when the signal was first seen, without how long it lasted) and the level as shown but with a plain minus (−52 shows, -52 pastes as a number), the frequency in
+  /// megahertz to every decimal the span resolves (915.20, 5800.125, whatever unit the list shows it in), when the
+  /// signal was first and last seen to the millisecond, its Duration in seconds (seen in one sweep, that sweep's time)
+  /// and its sweeps, empty where not measured. `header`: the columns' names first.
   func text(_ entries: [PeakLog.Entry], header: Bool) -> String {
+    let seen = DateFormatter()
+    seen.dateFormat = DateFormatter.dateFormat(
+      fromTemplate: hours24 ? "HHmmssSSS" : "jmmssSSS", options: 0, locale: .current)
     let lines = entries.map { entry in
-      ((numbered ? ["\(entry.number)"] : []) + [
-        Self.plainSpaces(PeakHold.clock(entry.time, hours24: hours24)), entry.megahertz,
+      let measured = PeakLog.measured(entry)
+      return ((numbered ? ["\(entry.number)"] : []) + [
+        Self.plainSpaces(PeakHold.clock(entry.shownTime, hours24: hours24)), entry.megahertz,
         entry.dBm.replacingOccurrences(of: "\u{2212}", with: "-"),
+        entry.firstSeen.map { Self.plainSpaces(seen.string(from: $0)) } ?? "",
+        entry.lastSeen.map { Self.plainSpaces(seen.string(from: $0)) } ?? "", measured.duration, measured.sweeps,
       ]).joined(separator: "\t")
     }
     return ((header ? [columnNames.joined(separator: "\t")] : []) + lines).joined(separator: "\n")
@@ -354,13 +384,13 @@ struct PeakListView: View {
   }
 
   var columnHeads: some View {
-    row(["#", "Time", "MHz", list.shown.unit])
+    row(SideListColumns.names(unit: list.shown.unit))
       .font(.system(size: 12 * s, weight: .semibold))
       .foregroundStyle(.secondary)
       .padding(.vertical, 5 * s)
   }
 
-  /// The three orders as small buttons side by side, the chosen one lit, in the columns' order: a clock (by time), MHz
+  /// The three orders as small buttons side by side, the chosen one lit, in the columns' order: a clock (by time), Freq
   /// (by frequency) and dBm (by level).
   private var orderButtons: some View {
     HStack(spacing: 2 * s) {
@@ -368,7 +398,7 @@ struct PeakListView: View {
         Image(systemName: "clock")
       }
       orderButton(.frequency, help: "Sorts by frequency, lowest at the top.") {
-        Text("MHz")
+        Text("Freq")
       }
       orderButton(.level, help: "Sorts by level, strongest at the top.") {
         Text(list.shown.unit)
@@ -529,7 +559,7 @@ struct PeakListView: View {
     if highlighted, cause == .rowsCame { return nil }
     switch order {
     case .time:
-      guard cause != .rowsCame || !pointerOver, let last = log.entries.last else { return nil }
+      guard cause != .rowsCame || !pointerOver, let last = log.entries(in: .time).last else { return nil }
       return (last.id, .bottom)
     case .level:
       guard cause != .rowsCame, let first = log.entries(in: .level).first else { return nil }
@@ -549,26 +579,50 @@ struct PeakListView: View {
   }
 
   /// A row of the list's columns, the number's left out unless the list is `numbered`; `byHand`: its number filled in
-  /// the labels' colour, black, as a label added by hand is on the screen (its time, with no number).
-  private func row(_ texts: [String], byHand: Bool = false) -> some View {
-    let first = list.numbered ? 0 : 1
-    let mark = first  // the cell a custom label fills
+  /// the labels' colour, black, as a label added by hand is on the screen (its time, with no number). `units`: the
+  /// frequency's unit drawn lighter than its number; `lighter`: words drawn lighter after a column's text (how long the
+  /// signal lasted, after its time).
+  private func row(
+    _ texts: [String], byHand: Bool = false, lighter: [Int: String] = [:], units: Bool = false
+  ) -> some View {
     let columns = list.columns
+    let mark = columns.shown[0]  // the cell a custom label fills
     // Room the header asks for past the columns' goes evenly into the gaps.
-    let gaps = CGFloat(list.numbered ? 3 : 2)
-    let gap = columns.gap + max(0, list.width - PeakList.scrollerRoom - columns.width) / gaps
-    return HStack(spacing: gap) {
-      ForEach(Array(texts.enumerated()).dropFirst(first), id: \.offset) { i, text in
+    let extra = max(0, list.width - PeakList.scrollerRoom - columns.width) / CGFloat(columns.shown.count - 1)
+    return HStack(spacing: 0) {
+      ForEach(columns.shown, id: \.self) { i in
         let width = columns.widths[i]
-        if i == mark, byHand {
-          Text(text)
-            .foregroundStyle(.black)
-            .padding(.horizontal, 3 * s)
-            .background(Color(nsColor: Preferences.peakLabelColor.color), in: RoundedRectangle(cornerRadius: 3 * s))
-            .frame(width: width, alignment: i == 1 ? .leading : .trailing)
-        } else {
-          Text(text).lineLimit(1).frame(width: width, alignment: i == 1 ? .leading : .trailing)
+        let alignment: Alignment = i == 1 ? .leading : .trailing
+        Group {
+          if i == mark, byHand {
+            HStack(spacing: 0) {
+              Text(texts[i])
+                .foregroundStyle(.black)
+                .padding(.horizontal, 3 * s)
+                .background(Color(nsColor: Preferences.peakLabelColor.color), in: RoundedRectangle(cornerRadius: 3 * s))
+              if let after = lighter[i] { Text(after).opacity(0.6) }
+            }
+            .lineLimit(1)
+            .frame(width: width, alignment: alignment)
+          } else if let after = lighter[i] {
+            HStack(spacing: 0) {
+              Text(texts[i])
+              Text(after).opacity(0.6)
+            }
+            .lineLimit(1)
+            .frame(width: width, alignment: alignment)
+          } else if i == 2, units, let space = texts[i].lastIndex(of: " ") {
+            HStack(spacing: 0) {
+              Text(texts[i][..<space])
+              Text(texts[i][space...]).opacity(0.6)
+            }
+            .lineLimit(1)
+            .frame(width: width, alignment: alignment)
+          } else {
+            Text(texts[i]).lineLimit(1).frame(width: width, alignment: alignment)
+          }
         }
+        .padding(.leading, i == mark ? 0 : columns.gap(before: i) + extra)
       }
     }
     .padding(.horizontal, columns.padding)
@@ -584,9 +638,10 @@ struct PeakListView: View {
   }
 
   private func peakRow(_ entry: PeakLog.Entry) -> some View {
-    row(
-      ["\(entry.number)", PeakHold.clock(entry.time, hours24: list.hours24), entry.megahertz, entry.dBm],
-      byHand: entry.byHand)
+    let time = PeakHold.clock(entry.shownTime, hours24: list.hours24)
+    return row(
+      ["\(entry.number)", time, PeakList.frequencyText(entry), entry.dBm],
+      byHand: entry.byHand, lighter: PeakLog.lasted(entry).map { [1: " " + $0] } ?? [:], units: true)
       .font(.system(size: 14 * s).monospacedDigit())
       .foregroundStyle(lit(entry) ? Color.white : entry.held ? Color.primary : Color.secondary)
       .padding(.vertical, 3 * s)
@@ -805,26 +860,37 @@ struct BottomPin: NSViewRepresentable {
   }
 }
 
-/// The side list's columns, each as wide as its widest text at a text size: the number, the time (the widest time of
-/// day, "12:59:59 PM" as the Mac writes it, or "23:59:59"), the megahertz and the level, each at least as wide as its
-/// column's name, and the megahertz and the level as a typical value ("915.20", "−120"), so a list of 900 MHz peaks is
-/// compact and one of 5.8 GHz widens just enough. Between them even gaps.
+/// The side list's columns at a text size: the number, the time, the frequency and the level, each as wide as a
+/// typical value needs (`typical`: the widest time of day as the Mac writes it with "+ 2 secs", "5.800 GHz" or
+/// "915.20 MHz", "−120") and at least its name, with even gaps, so the list is one width a text size. A longer value takes
+/// from the gap before its column, down to `leastGap`, and only past that widens the column, and the list.
 struct SideListColumns: Equatable {
   var scale: CGFloat
   var numbered: Bool
   var hours24: Bool
   var unit: String
-  /// The number's, the time's, the megahertz's and the level's.
+  /// The typical widths, and the widths now (as wide at least): the number's, the time's, the frequency's and the
+  /// level's.
+  var typical: [CGFloat]
   var widths: [CGFloat]
 
   var gap: CGFloat { 14 * scale }
+  /// About 6 points at Medium.
+  var leastGap: CGFloat { 5.2 * scale }
   var padding: CGFloat { 10 * scale }
+  /// The columns shown: the number's only when it's shown.
+  var shown: [Int] { numbered ? [0, 1, 2, 3] : [1, 2, 3] }
+
+  /// The gap before column `i`: the even gap less what the columns on either side have grown into it (the time's to its
+  /// right, as it's aligned left, the others' to their left), down to `leastGap`. None before the first column shown.
+  func gap(before i: Int) -> CGFloat {
+    guard i != shown.first else { return 0 }
+    let grown = (i == 1 ? 0 : widths[i] - typical[i]) + (i - 1 == 1 ? widths[1] - typical[1] : 0)
+    return max(leastGap, gap - grown)
+  }
 
   /// The rows' width: the columns shown, the gaps between and the sides.
-  var width: CGFloat {
-    let shown = numbered ? widths : Array(widths.dropFirst())
-    return (shown.reduce(0, +) + gap * CGFloat(shown.count - 1) + 2 * padding).rounded(.up)
-  }
+  var width: CGFloat { (shown.map { widths[$0] + gap(before: $0) }.reduce(0, +) + 2 * padding).rounded(.up) }
 
   /// The same text size, numbers, clock and unit: one can widen the other.
   func sameKind(as other: Self) -> Bool {
@@ -842,26 +908,33 @@ struct SideListColumns: Equatable {
   static func rowFont(_ scale: CGFloat) -> NSFont { .monospacedDigitSystemFont(ofSize: 14 * scale, weight: .regular) }
   static func headFont(_ scale: CGFloat) -> NSFont { .systemFont(ofSize: 12 * scale, weight: .semibold) }
 
+  /// The columns' names as the list's heads show them.
+  static func names(unit: String) -> [String] { ["#", "Time", "Frequency", unit] }
+
+  /// `lasted`: how long the rows' signals lasted, where they did ("+ 2 secs"), after their times.
   static func measure(
-    scale: CGFloat, numbered: Bool, hours24: Bool, unit: String, numbers: [String], megahertz: [String],
-    levels: [String]
+    scale: CGFloat, numbered: Bool, hours24: Bool, unit: String, numbers: [String], lasted: [String],
+    frequencies: [String], levels: [String]
   ) -> Self {
     let row = rowFont(scale)
     let head = headFont(scale)
-    func widest(_ texts: [String], name: String) -> CGFloat {
+    func widest(_ texts: [String]) -> CGFloat {
       // Digits are all as wide, so a text's shape (its digits as 0s) stands for every text of that shape.
       let shapes = Set(texts.map { String($0.map { $0.isNumber ? "0" : $0 }) })
-      let most = shapes.map { text(row, $0) }.max() ?? 0
-      return (max(most, text(head, name)) + 1).rounded(.up)
+      return shapes.map { text(row, $0) }.max() ?? 0
     }
+    let names = names(unit: unit)
+    let typicalTexts = [
+      ["20"], Self.times(hours24: hours24).map { $0 + " + 2 secs" }, ["5.800 GHz", "915.20 MHz"], ["−120"],
+    ]
+    let typical = typicalTexts.indices.map { (max(widest(typicalTexts[$0]), text(head, names[$0])) + 1).rounded(.up) }
+    // A time with how long it lasted is measured as the widest time of day with it.
+    let shapes = Set(lasted.map { String($0.map { $0.isNumber ? "0" : $0 }) })
+    let times = Self.times(hours24: hours24).flatMap { time in shapes.map { time + " " + $0 } }
+    let values = [numbers, times, frequencies, levels]
     return Self(
-      scale: scale, numbered: numbered, hours24: hours24, unit: unit,
-      widths: [
-        widest(numbers + ["10"], name: "#"),
-        widest(times(hours24: hours24), name: "Time"),
-        widest(megahertz + ["915.20"], name: "MHz"),
-        widest(levels + ["−120"], name: unit),
-      ])
+      scale: scale, numbered: numbered, hours24: hours24, unit: unit, typical: typical,
+      widths: typical.indices.map { max(typical[$0], (widest(values[$0]) + 1).rounded(.up)) })
   }
 
   /// The widest times of day: 12:59:59 at noon and at midnight, as the Mac writes them, or 23:59:59.

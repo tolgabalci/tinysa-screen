@@ -184,6 +184,15 @@ focus), and through it the text recognition is ready.
 | `--relative-height P` | Only peaks at least P% of the way from the noise floor up to the strong peaks (the average of the highest three quarters of the 20 highest), 0 to 90, 0 for none. Without it, Settings › Peak hold › Relative height (33% unless changed). Taken where `--min-height` is. |
 | `--follow [--events]` | The peaks as they change, a line each time, until Control-C (or `--seconds`). With `--events`: a line each time a peak appears, rises or leaves. Until the screen's labels are first read, its lines say so (or that they can't be read), without peaks. It shows every peak, so `--above`, `--start` and `--stop` with it are usage errors: `--until-above` waits for a peak at a level or in a range. |
 
+**How long a peak was seen.** A `peaks` reply from the screen gives each peak `firstSeen` and `lastSeen`, when its
+signal was first and last seen in the live sweeps over the seconds asked (ISO 8601, to the millisecond),
+`durationSeconds`, the time between them to a tenth of a second, and `sweeps`, how many sweeps saw it. A sweep sees it
+when one of the live trace's own tops, standing the Minimum height, is within 2% of the graph's width of the peak. A gap
+of up to two sweeps counts as seen, and of the signal's runs, the longest counts. One sweep gives 0, as anything
+shorter than a sweep can't be told apart. The times are when the tinySA drew each sweep, about 0.75 s apart on a
+902–928 MHz span. A peak never seen live has none of them, and replies from the levels (`from` `"data"`), followed
+peaks and recordings don't give them.
+
 **How a held peak is judged.** A recording's reply lists every peak it held, each with:
 - `number`, as the window shows it;
 - `level`, its highest, and `at`, when that came;
@@ -514,6 +523,7 @@ version, so a program looks for the one it needs rather than a version number. W
 | `session-close` | `close` asked in a session closes the window as the session ends, under the same rules as `closeAtEnd` |
 | `clean-start` | `record` and `record-start` take `cleanStart`: a quiet spell waited for (`quietFor`, `quietBelow`, `quietWait`), the tinySA's held traces cleared, the recording begun once the next sweep is drawn, that sweep its first frame, its reply's `tracesCleared`, `quiet` and `quietWaited` saying what was done |
 | `peaks-paused` | `status`, `screenshot`, `peaks` and `trace` replies say `"peaksPaused": true` while the window's peak hold is paused (its side list's Pause, ⌥P): screenshots draw its peaks as they were paused, and `peaks` and `trace` read the tinySA's sweeps over their own seconds as always |
+| `peaks-seen` | `peaks` replies over the screen give each peak `firstSeen` and `lastSeen` (ISO 8601 times, to the millisecond), `durationSeconds` (to a tenth) and `sweeps`: how long its signal was seen in the live sweeps over the seconds asked, as the side list measures it |
 
 ## The control socket
 

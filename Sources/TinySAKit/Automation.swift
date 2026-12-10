@@ -349,7 +349,7 @@ public final class Automation: @unchecked Sendable {
     "setting-values", "quiet-access", "peak-keys", "person-events", "trace", "data-peaks", "live-whole-reads",
     "session-requests", "session-wrapper", "mark", "live-reads-unechoed", "send-values", "sweeps-dropped",
     "record-stop-line", "first-sweep-read", "data-peaks-exact", "frames-let-go", "no-app-nap", "unread-exact", "setup",
-    "peaks-range", "record-kept", "session-close", "clean-start", "peak-heights", "peaks-paused",
+    "peaks-range", "record-kept", "session-close", "clean-start", "peak-heights", "peaks-paused", "peaks-seen",
   ]
 
   /// The window closing at a program's request (`close`): set by the app, which closes only a window a program
@@ -2750,6 +2750,9 @@ public final class Automation: @unchecked Sendable {
     hold.rule = peakSettings(for: request).rule
     // The screen as it is now first (a slow sweep may not finish within the seconds asked), then every frame; and the
     // levels programs read meanwhile (`data 2`): when every sweep is read, the peaks come from those, exact.
+    // How long each peak's signal was seen, as the side list measures it.
+    let seen = SeenPeaks()
+    hold.onChange = { state, _ in seen.update(state) }
     let token = feed(hold)
     let levels = LevelsWatch(count: hold.peakCount, rule: hold.rule)
     let sweepsAtStart = session.sweepsSeen
@@ -2849,6 +2852,7 @@ public final class Automation: @unchecked Sendable {
       guard let frequency = peak.frequency, let level = peak.level else { return nil }
       var reading = PeakReading(frequency: frequency, level: (level * 10).rounded() / 10)
       reading.byHand = peak.byHand ? true : nil
+      seen.fill(&reading, for: peak, in: state.graph)
       return reading
     }
     return finish(reply, picture: picture, held: state, request: request)
@@ -3303,5 +3307,29 @@ final class SpanRead: @unchecked Sendable {
   func wait(until deadline: Date) -> SweepRange? {
     guard done.wait(timeout: .now() + max(deadline.timeIntervalSinceNow, 0)) == .success else { return nil }
     return lock.locked { span }
+  }
+}
+
+/// A `peaks` request's own hold as the side list measures it (`PeakLog`): when each peak's signal was first and last
+/// seen in the live sweeps, and in how many. The hold's changes come on the thread that adds its frames.
+final class SeenPeaks: @unchecked Sendable {
+  private let lock = NSLock()
+  private var log = PeakLog()
+
+  func update(_ state: PeakHold.State?) { lock.locked { _ = log.update(with: state) } }
+
+  /// `reading` given its peak's times seen, Duration and sweeps: its row in the log, the same number near its column.
+  func fill(_ reading: inout PeakReading, for peak: PeakHold.Peak, in graph: Graph) {
+    let near = PeakLog.nearby(graph)
+    let row = lock.locked {
+      log.entries.last { $0.held && $0.number == peak.number && abs($0.column - peak.column) <= near }
+    }
+    guard let row, let first = row.firstSeen, let last = row.lastSeen, let duration = row.duration else { return }
+    let iso = ISO8601DateFormatter()
+    iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    reading.firstSeen = iso.string(from: first)
+    reading.lastSeen = iso.string(from: last)
+    reading.durationSeconds = (duration * 10).rounded() / 10
+    reading.sweeps = row.sweeps
   }
 }

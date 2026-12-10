@@ -24,6 +24,63 @@ public struct PeakLog: Sendable {
     public var byHand = false
     /// Its label by hand taken away: the row goes at the next update, unless the rule labels its peak.
     var dismissed = false
+    /// When its signal was first and last seen in the live sweeps, over its longest run of them (`Run`), and in how
+    /// many sweeps: nil and 0 for the tinySA's markers, whose live levels the list doesn't have.
+    public var firstSeen: Date?
+    /// When the row came: its level's time then.
+    public var came = Date.distantPast
+    public var lastSeen: Date?
+    public var sweeps = 0
+    /// The run of sweeps seeing it now, or last.
+    var run: Run?
+
+    /// The time the list shows: when its signal was first seen, or when its level came in where that wasn't measured
+    /// (the tinySA's markers).
+    public var shownTime: Date { firstSeen ?? time }
+
+    /// How long its signal was seen: from the first sweep of its longest run to the last. Nil when not measured.
+    public var duration: TimeInterval? {
+      guard let firstSeen, let lastSeen else { return nil }
+      return lastSeen.timeIntervalSince(firstSeen)
+    }
+
+    /// Its frequency in its own unit, as the tinySA writes one: kHz under 1 MHz, MHz under 1 GHz, GHz from there, the
+    /// decimals the span resolves (as `megahertz` has them), GHz to 3 at most: ("915.20", "MHz"), ("5.800", "GHz").
+    public var natural: (number: String, unit: String) { PeakLog.natural(frequency, megahertz: megahertz) }
+  }
+
+  /// Sweeps seeing a signal one after another, a gap of up to `bridged` sweeps without it counting as seen.
+  struct Run: Equatable, Sendable {
+    var first: Date
+    var last: Date
+    var sweeps: Int
+    var missed = 0
+  }
+
+  /// Sweeps in a row a signal may be missing from and still be seen throughout: a burst between the sweep's passes
+  /// over its frequency, or a top just at the Minimum height, flickers for a sweep or two.
+  public static let bridged = 2
+
+  /// A frequency in its own unit (`Entry.natural`), from `megahertz`'s decimals.
+  public static func natural(_ hertz: Int64, megahertz: String) -> (number: String, unit: String) {
+    let decimals = megahertz.split(separator: ".").dropFirst().first?.count ?? 0
+    let value = Double(hertz)
+    if hertz < 1_000_000 { return (String(format: "%.\(max(0, decimals - 3))f", value / 1e3), "kHz") }
+    if hertz < 1_000_000_000 { return (String(format: "%.\(decimals)f", value / 1e6), "MHz") }
+    return (String(format: "%.\(min(3, decimals + 3))f", value / 1e9), "GHz")
+  }
+
+  /// How long a row's signal lasted as the list adds it to its time: nothing under a second, then whole seconds,
+  /// rounded ("+ 1 sec", "+ 2 secs"), minutes and seconds ("+ 1 min 5 secs") and hours and minutes ("+ 1 hr 2 mins").
+  public static func lasted(_ entry: Entry) -> String? {
+    guard let duration = entry.duration, duration >= 1 else { return nil }
+    let whole = max(1, Int(duration.rounded()))
+    func count(_ n: Int, _ unit: String) -> String { "\(n) \(unit)\(n == 1 ? "" : "s")" }
+    if whole < 60 { return "+ " + count(whole, "sec") }
+    if whole < 3600 {
+      return "+ " + count(whole / 60, "min") + (whole % 60 == 0 ? "" : " " + count(whole % 60, "sec"))
+    }
+    return "+ " + count(whole / 3600, "hr") + (whole % 3600 / 60 == 0 ? "" : " " + count(whole % 3600 / 60, "min"))
   }
 
   /// How the list orders its rows.
@@ -47,11 +104,28 @@ public struct PeakLog: Sendable {
   private var nextID = 0
   /// How far a peak may have moved and be the same, on the latest graph (`nearby`).
   private var near = 3
+  /// The latest sweep counted for Duration.
+  private var lastSweep: Date?
 
   public init() {}
 
   /// Every row taken out (Clear Peaks): the list starts again from the next peak.
-  public mutating func clear() { entries = [] }
+  public mutating func clear() {
+    entries = []
+    lastSweep = nil
+  }
+
+  /// The peaks paused for `seconds` and going on: the times seen moved on as much, so the pause isn't counted.
+  public mutating func resumed(after seconds: TimeInterval) {
+    guard seconds > 0 else { return }
+    lastSweep = lastSweep?.addingTimeInterval(seconds)
+    for i in entries.indices {
+      entries[i].firstSeen = entries[i].firstSeen?.addingTimeInterval(seconds)
+      entries[i].lastSeen = entries[i].lastSeen?.addingTimeInterval(seconds)
+      entries[i].run?.first.addTimeInterval(seconds)
+      entries[i].run?.last.addTimeInterval(seconds)
+    }
+  }
 
   /// A label added by hand at the screen's column `column` taken away (a ⌘-click on it): its row goes at the next
   /// update, unless the hold's rule labels its peak too, when the row stays, no longer marked by hand.
@@ -68,11 +142,12 @@ public struct PeakLog: Sendable {
   /// least.
   public static func nearby(_ graph: Graph) -> Int { max(3, (graph.right - graph.left) / 50) }
 
-  /// The rows in `order`: as they came; by level, the strongest first (of two the same, the newer row first); or by
-  /// frequency, the lowest first (of two the same, the older row first).
+  /// The rows in `order`: by time, as their signals were first seen, or as they came where not measured; by level, the
+  /// strongest first (of two the same, the newer row first); or by frequency, the lowest first (of two the same, the
+  /// older row first).
   public func entries(in order: Order) -> [Entry] {
     switch order {
-    case .time: return entries
+    case .time: return entries.sorted { ($0.firstSeen ?? $0.came, $0.id) < ($1.firstSeen ?? $1.came, $1.id) }
     case .level: return entries.sorted { ($0.level, $0.id) > ($1.level, $1.id) }
     case .frequency: return entries.sorted { ($0.frequency, $0.id) < ($1.frequency, $1.id) }
     }
@@ -118,13 +193,42 @@ public struct PeakLog: Sendable {
           Entry(
             id: nextID, number: peak.number, column: peak.column, time: time, frequency: frequency,
             megahertz: megahertz, level: level, dBm: dBm, held: true, byHand: peak.byHand))
+        entries[entries.count - 1].came = time
         nextID += 1
         seen.insert(entries.count - 1)
       }
     }
     for i in entries.indices where entries[i].held && !seen.contains(i) { entries[i].held = false }
     entries.removeAll(where: \.dismissed)
+    if let sweep = state.sweep, sweep != lastSweep { see(state.liveTops, at: sweep) }
     return entries != before || title != beforeTitle
+  }
+
+  /// A sweep's live tops (`PeakHold.State.liveTops`): each held row seen in it when one is as near its column as the
+  /// rows follow a peak (`near`). A row's run of sweeps goes on over up to `bridged` sweeps without it, and its Duration
+  /// is its longest run's.
+  mutating func see(_ tops: [Int], at sweep: Date) {
+    lastSweep = sweep
+    for i in entries.indices where entries[i].held {
+      let present = tops.contains { abs($0 - entries[i].column) <= near }
+      guard present else {
+        entries[i].run?.missed += 1
+        continue
+      }
+      var run = entries[i].run ?? Run(first: sweep, last: sweep, sweeps: 0)
+      if run.missed > Self.bridged { run = Run(first: sweep, last: sweep, sweeps: 0) }
+      run.last = sweep
+      run.sweeps += 1
+      run.missed = 0
+      entries[i].run = run
+      let longest = entries[i].duration ?? -1
+      let length = run.last.timeIntervalSince(run.first)
+      if run.first == entries[i].firstSeen || length > longest || (length == longest && run.sweeps > entries[i].sweeps) {
+        entries[i].firstSeen = run.first
+        entries[i].lastSeen = run.last
+        entries[i].sweeps = run.sweeps
+      }
+    }
   }
 
   /// A marker of the tinySA's on a peak, as the app placed it: its number, where, its level on the held trace, and when
@@ -174,6 +278,7 @@ public struct PeakLog: Sendable {
           Entry(
             id: nextID, number: marker.number, column: 0, time: marker.time, frequency: marker.frequency,
             megahertz: megahertz, level: marker.level, dBm: dBm, held: true))
+        entries[entries.count - 1].came = marker.time
         nextID += 1
         seen.insert(entries.count - 1)
       }
@@ -184,7 +289,9 @@ public struct PeakLog: Sendable {
 
   /// The list as a CSV file for a spreadsheet: a row a peak, in `order` as the list shows it, its number, the date and
   /// time its level came in, to the second ("2026-11-28 12:05:31 AM"), its frequency in megahertz and its level in the
-  /// tinySA's unit (dBm when not known), as the list shows them (with a plain minus).
+  /// tinySA's unit (dBm when not known), as the list shows them (with a plain minus), then when its signal was first and
+  /// last seen, to the millisecond, its Duration in seconds and in how many sweeps it was seen, empty where not
+  /// measured. Its time is the list's: when its signal was first seen, where measured.
   public func csv(order: Order = .time, timeZone: TimeZone = .current) -> String {
     csv(entries(in: order), timeZone: timeZone)
   }
@@ -195,11 +302,26 @@ public struct PeakLog: Sendable {
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.timeZone = timeZone
     formatter.dateFormat = "yyyy-MM-dd hh:mm:ss a"
-    var lines = ["Peak,Time,Frequency (MHz),Level (\(unit))"]
+    let seen = DateFormatter()
+    seen.locale = formatter.locale
+    seen.timeZone = timeZone
+    seen.dateFormat = "yyyy-MM-dd hh:mm:ss.SSS a"
+    var lines = ["Peak,Time,Frequency (MHz),Level (\(unit)),First seen,Last seen,Duration (s),Sweeps"]
     for entry in rows {
       let level = entry.dBm.replacingOccurrences(of: "\u{2212}", with: "-")
-      lines.append("\(entry.number),\(formatter.string(from: entry.time)),\(entry.megahertz),\(level)")
+      let measured = Self.measured(entry)
+      lines.append(
+        "\(entry.number),\(formatter.string(from: entry.shownTime)),\(entry.megahertz),\(level),"
+          + "\(entry.firstSeen.map(seen.string) ?? ""),\(entry.lastSeen.map(seen.string) ?? ""),"
+          + "\(measured.duration),\(measured.sweeps)")
     }
     return lines.joined(separator: "\n") + "\n"
+  }
+
+  /// A row's Duration in seconds as a plain number, to the tenth (0.0 for one sweep, as the sweeps say), and its
+  /// sweeps; empty where not measured.
+  public static func measured(_ entry: Entry) -> (duration: String, sweeps: String) {
+    guard let duration = entry.duration else { return ("", "") }
+    return (String(format: "%.1f", duration), "\(entry.sweeps)")
   }
 }

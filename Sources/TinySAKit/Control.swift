@@ -1233,6 +1233,14 @@ public struct PeakReading: Codable, Equatable, Sendable {
   public var why: String?
   /// True for a peak labelled by hand in the window (a ⌘-click on it); left out otherwise.
   public var byHand: Bool?
+  /// For `peaks` over the screen: when its signal was first and last seen in the live sweeps over the seconds asked
+  /// (ISO 8601, to the millisecond), from the first sweep of its longest run to the last, a gap of up to two sweeps
+  /// counting as seen; that Duration in seconds, to a tenth; and how many sweeps saw it, as the side list measures them
+  /// (`PeakLog`). Left out where not measured: from the levels read (`from` "data"), followed, or recorded.
+  public var firstSeen: String?
+  public var lastSeen: String?
+  public var durationSeconds: Double?
+  public var sweeps: Int?
 
   public init(
     frequency: Int64, level: Double, number: Int? = nil, at: Double? = nil, first: Double? = nil, last: Double? = nil,

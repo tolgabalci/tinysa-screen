@@ -64,10 +64,10 @@ final class PeakLogTests: XCTestCase {
     var log = PeakLog()
     log.update(with: state([peak(1, at: 100, 905.2, -45, 0), peak(2, at: 300, 921.75, -52.4, 5)]))
     let lines = log.csv(timeZone: TimeZone(identifier: "UTC")!).split(separator: "\n").map(String.init)
-    XCTAssertEqual(lines.first, "Peak,Time,Frequency (MHz),Level (dBm)")
+    XCTAssertEqual(lines.first, "Peak,Time,Frequency (MHz),Level (dBm),First seen,Last seen,Duration (s),Sweeps")
     XCTAssertEqual(lines.count, 3)
     XCTAssertTrue(lines[1].hasPrefix("1,2001-01-01 12:16:40 AM,905.2"), lines[1])
-    XCTAssertTrue(lines[1].hasSuffix(",-45"), lines[1])
+    XCTAssertTrue(lines[1].hasSuffix(",-45,,,,"), "not measured: the last four empty: \(lines[1])")
     XCTAssertTrue(lines[2].hasPrefix("2,2001-01-01 12:16:45 AM,921.7"), lines[2])
   }
 
@@ -150,5 +150,157 @@ final class PeakLogTests: XCTestCase {
     XCTAssertTrue(log.update(markers: nil, step: step, near: 200_000))
     XCTAssertEqual(log.entries.count, 3)
     XCTAssertTrue(log.entries.allSatisfy { !$0.held })
+  }
+
+  // MARK: Duration
+
+  /// The hold after a sweep at `seconds` whose live tops are `tops`, with peak 1 held at column 100.
+  func sweep(_ seconds: TimeInterval, tops: [Int]) -> PeakHold.State {
+    var swept = state([peak(1, at: 100, 905, -40, 0)])
+    swept.sweep = start.addingTimeInterval(seconds)
+    swept.liveTops = tops
+    return swept
+  }
+
+  /// Sweeps 0.75 s apart, as on a bench: a peak seen in sweeps 1 to 5 lasts 4 sweep times (3.0 s); seen in one sweep,
+  /// 0; a gap of two sweeps without it is bridged, a gap of three ends the run and the longest run counts. The list's
+  /// time is when the signal was first seen.
+  func testDurationFromTheLiveSweeps() {
+    var log = PeakLog()
+    for k in 0..<5 { log.update(with: sweep(0.75 * Double(k), tops: [101])) }
+    XCTAssertEqual(log.entries[0].duration ?? -1, 3.0, accuracy: 1e-9, "sweeps 1 to 5: 4 sweep times")
+    XCTAssertEqual(log.entries[0].sweeps, 5)
+    XCTAssertEqual(log.entries[0].shownTime, start)
+    XCTAssertEqual(PeakLog.lasted(log.entries[0]), "+ 3 secs")
+    XCTAssertEqual(PeakLog.measured(log.entries[0]).duration, "3.0")
+    log.update(with: sweep(3.0, tops: [101]))  // the same sweep again (labels read, a hand label): not counted
+    XCTAssertEqual(log.entries[0].sweeps, 5)
+
+    var once = PeakLog()
+    once.update(with: sweep(0, tops: []))
+    once.update(with: sweep(0.75, tops: [100]))
+    once.update(with: sweep(1.5, tops: []))
+    XCTAssertEqual(once.entries[0].duration, 0)
+    XCTAssertEqual(once.entries[0].sweeps, 1)
+    XCTAssertEqual(once.entries[0].shownTime, start.addingTimeInterval(0.75), "first seen")
+    XCTAssertNil(PeakLog.lasted(once.entries[0]), "under a second: nothing")
+    XCTAssertEqual(PeakLog.measured(once.entries[0]).duration, "0.0")
+    XCTAssertEqual(PeakLog.measured(once.entries[0]).sweeps, "1")
+
+    var bridged = PeakLog()
+    for (k, seen) in [true, true, false, false, true, true].enumerated() {
+      bridged.update(with: sweep(0.75 * Double(k), tops: seen ? [100] : [300]))
+    }
+    XCTAssertEqual(bridged.entries[0].duration ?? -1, 3.75, accuracy: 1e-9, "two sweeps missed: one run")
+    XCTAssertEqual(bridged.entries[0].sweeps, 4)
+
+    var broken = PeakLog()
+    for (k, seen) in [true, true, true, false, false, false, true, true].enumerated() {
+      broken.update(with: sweep(0.75 * Double(k), tops: seen ? [100] : []))
+    }
+    XCTAssertEqual(broken.entries[0].duration ?? -1, 1.5, accuracy: 1e-9, "three missed: two runs, the longer one")
+    XCTAssertEqual(broken.entries[0].firstSeen, start)
+    XCTAssertEqual(broken.entries[0].sweeps, 3)
+    var longer = broken
+    for k in 8..<12 { longer.update(with: sweep(0.75 * Double(k), tops: [100])) }
+    XCTAssertEqual(longer.entries[0].duration ?? -1, 3.75, accuracy: 1e-9, "the later run, now longer, counts")
+    XCTAssertEqual(longer.entries[0].firstSeen, start.addingTimeInterval(4.5))
+
+    // Far from the peak's column (past 2 % of the graph's width): not it.
+    var far = PeakLog()
+    for k in 0..<3 { far.update(with: sweep(0.75 * Double(k), tops: [120])) }
+    XCTAssertNil(far.entries[0].duration)
+    XCTAssertNil(PeakLog.lasted(far.entries[0]))
+    XCTAssertEqual(far.entries[0].shownTime, far.entries[0].time, "not seen: when its level came in")
+  }
+
+  /// Paused, nothing is swept, and the paused time isn't counted when it goes on. Clear Peaks starts afresh.
+  func testDurationOverAPause() {
+    var log = PeakLog()
+    for k in 0..<3 { log.update(with: sweep(0.75 * Double(k), tops: [100])) }
+    log.resumed(after: 60)
+    log.update(with: sweep(61.5 + 0.75, tops: [100]))
+    XCTAssertEqual(log.entries[0].duration ?? -1, 2.25, accuracy: 1e-9, "the minute paused not counted")
+    log.clear()
+    log.update(with: sweep(100, tops: [100]))
+    XCTAssertEqual(log.entries[0].sweeps, 1)
+  }
+
+  /// The words after the time: nothing under a second, then whole seconds rounded (1.0 s is "+ 1 sec", 1.5 s
+  /// "+ 2 secs"), minutes and seconds, hours and minutes.
+  func testHowLongItLastedInWords() {
+    var entry = PeakLog.Entry(
+      id: 0, number: 1, column: 0, time: start, frequency: 1, megahertz: "0", level: 0, dBm: "0", held: true)
+    entry.firstSeen = start
+    entry.sweeps = 9
+    for (seconds, words) in [
+      (0.99, nil), (1.0, "+ 1 sec"), (1.4, "+ 1 sec"), (1.5, "+ 2 secs"), (59.4, "+ 59 secs"), (60, "+ 1 min"),
+      (65, "+ 1 min 5 secs"), (121, "+ 2 mins 1 sec"), (3600, "+ 1 hr"), (3720, "+ 1 hr 2 mins"),
+    ] as [(Double, String?)] {
+      entry.lastSeen = start.addingTimeInterval(seconds)
+      XCTAssertEqual(PeakLog.lasted(entry), words, "\(seconds) s")
+    }
+  }
+
+  /// Each frequency in its own unit, as the tinySA writes one: kHz under 1 MHz, MHz under 1 GHz, GHz from there, the
+  /// decimals the span resolves, GHz to 3 at most. A narrow 2.4 GHz span resolving 5 decimals of a megahertz shows 3
+  /// of a gigahertz, while the copies keep the 5 in megahertz.
+  func testFrequenciesInTheirOwnUnits() {
+    XCTAssertTrue(PeakLog.natural(999_999, megahertz: "0.999999") == ("999.999", "kHz"))
+    XCTAssertTrue(PeakLog.natural(1_000_000, megahertz: "1.00") == ("1.00", "MHz"))
+    XCTAssertTrue(PeakLog.natural(915_200_000, megahertz: "915.20") == ("915.20", "MHz"))
+    XCTAssertTrue(PeakLog.natural(999_990_000, megahertz: "999.99") == ("999.99", "MHz"))
+    XCTAssertTrue(PeakLog.natural(1_000_000_000, megahertz: "1000.00") == ("1.000", "GHz"))
+    XCTAssertTrue(PeakLog.natural(5_800_125_000, megahertz: "5800.125") == ("5.800", "GHz"))
+    XCTAssertTrue(PeakLog.natural(5_800_000_000, megahertz: "5800") == ("5.800", "GHz"))
+    XCTAssertTrue(PeakLog.natural(5_850_000_000, megahertz: "5850") == ("5.850", "GHz"))
+    var log = PeakLog()
+    var narrow = PeakHold.State(
+      graph: graph, rows: Array(repeating: 200, count: 450),
+      scale: GraphScale(level0: 10, perRow: -10.0 / 24, start: 2_400_000_000, stop: 2_400_030_000),
+      peaks: [
+        PeakHold.Peak(number: 1, column: 100, row: 50, frequency: 2_400_012_345, level: -40, time: start)
+      ], since: start, window: 60)
+    narrow.sweep = start
+    log.update(with: narrow)
+    XCTAssertEqual(log.entries[0].megahertz, "2400.01235", "copies: 5 decimals of a megahertz")
+    XCTAssertTrue(log.entries[0].natural == ("2.400", "GHz"), "shown: 3 of a gigahertz")
+    XCTAssertTrue(log.csv().contains(",2400.01235,"))
+  }
+
+  /// A sweep's live tops: the tops standing the Minimum height, however small beside the strong ones. A state that
+  /// changed only by its sweep is the same hold (GIFs keep a state a change, not a sweep).
+  func testLiveTopsAndTheSameHold() {
+    var rows: [Int?] = Array(repeating: 200, count: 450)
+    rows[100] = 60  // strong
+    rows[300] = 180  // 20 rows (about 8 dB) over the floor: small, but a top
+    let scale = GraphScale(level0: 10, perRow: -10.0 / 24, start: 900_000_000, stop: 930_000_000)
+    let tops = PeakHold.liveTops(rows, graph: graph, scale: scale, rule: .standard)
+    XCTAssertEqual(Set(tops), [130, 330])
+    let a = sweep(0, tops: [100])
+    let b = sweep(0.4, tops: [])
+    XCTAssertEqual(a, b)
+  }
+
+  /// `peaks` over the screen carries each peak's times seen, Duration and sweeps as separate values, as the side list
+  /// measures them; a peak not seen live has none of them.
+  func testPeaksRepliesCarryTheTimesSeen() throws {
+    let seen = SeenPeaks()
+    for k in 0..<5 { seen.update(sweep(0.75 * Double(k), tops: [100])) }
+    let peak = sweep(0, tops: []).peaks[0]
+    var reading = PeakReading(frequency: 905_000_000, level: -40)
+    seen.fill(&reading, for: peak, in: graph)
+    XCTAssertEqual(reading.durationSeconds, 3.0)
+    XCTAssertEqual(reading.sweeps, 5)
+    XCTAssertEqual(reading.firstSeen, "2001-01-01T00:16:40.000Z")
+    XCTAssertEqual(reading.lastSeen, "2001-01-01T00:16:43.000Z")
+    let json = String(decoding: try JSONEncoder().encode(reading), as: UTF8.self)
+    XCTAssertTrue(json.contains("\"durationSeconds\":3"), json)
+    let none = SeenPeaks()
+    none.update(sweep(0, tops: []))
+    var unseen = PeakReading(frequency: 905_000_000, level: -40)
+    none.fill(&unseen, for: peak, in: graph)
+    XCTAssertNil(unseen.firstSeen)
+    XCTAssertNil(unseen.durationSeconds)
   }
 }

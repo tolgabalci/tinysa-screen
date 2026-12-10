@@ -234,64 +234,129 @@
       }
     }
 
-    /// The columns as wide as their widest text: a 900 MHz list narrower than up to 1.8.0 (300, 345 and 390 points) at
-    /// every size, a 5.8 GHz one with three decimals ("5800.125") wider just enough, at once, and narrower again only
-    /// when cleared. Without numbers (Labels) the number's column and its gap go. A unit other than dBm sizes the level's
-    /// column by its name and values.
-    func testTheColumnsFitTheirWidestText() {
+    /// One width a text size, for a time with "+ 2 secs", "5.800 GHz" or "915.20 MHz" and a level: a 900 MHz list and a
+    /// 5.8 GHz one alike. A value a little longer takes from the gap before its column, the list as wide; one much
+    /// longer widens it at once, and it narrows again only when cleared. Without numbers (Labels) the number's column
+    /// and its gap go. A unit other than dBm sizes the level's column by its name and values.
+    func testOneWidthATextSize() {
       for size in SideListTextSize.allCases {
         Preferences.sideListTextSize = size
         let list = list(12, order: .time)
         list.textSize = size
-        XCTAssertEqual(list.shown.entries.first?.megahertz.count, 6, "900.00")
-        let old: CGFloat = size == .small ? 300 : size == .medium ? 345 : 390
-        let compact = list.width
-        XCTAssertLessThan(compact, old, "\(size): narrower")
+        let width = list.width
         let columns = list.columns
+        XCTAssertEqual(columns.widths, columns.typical, "\(size): 900 MHz, typical")
         list.numbered = false
         XCTAssertEqual(
           list.columns.width, columns.width - columns.widths[0] - columns.gap, accuracy: 1,
           "\(size): no number, no gap where it was")
         list.numbered = true
-        // A 5.8 GHz peak on a 3 MHz span: three decimals.
         list.update(state(200, 20, from: 5_800_000_000, span: 3_000_000))
-        let wide = list.shown.entries.map(\.megahertz).max { $0.count < $1.count } ?? ""
-        XCTAssertEqual(wide.count, 8, "5800.125: \(wide)")
-        XCTAssertGreaterThan(list.columns.widths[2], columns.widths[2], "\(size): the MHz column wider")
-        let widened = list.width
-        XCTAssertGreaterThanOrEqual(widened, compact)
-        for i in 0..<5 { list.update(state(60 + i * 40, 30 + Double(i))) }
-        XCTAssertEqual(list.width, widened, "\(size): 900 MHz rows come, the list as wide")
+        XCTAssertEqual(PeakList.frequencyText(list.shown.entries.last!), "5.801 GHz", "5801.090 MHz: 3 decimals of a GHz")
+        XCTAssertEqual(list.width, width, "\(size): 5.8 GHz, as wide")
+        // A frequency a digit longer than typical: from the gap, not wider.
+        let digit = SideListColumns.measure(
+          scale: size.scale, numbered: true, hours24: list.hours24, unit: "dBm", numbers: [], lasted: [],
+          frequencies: ["915.200 MHz"], levels: [])
+        XCTAssertGreaterThan(digit.widths[2], digit.typical[2])
+        XCTAssertLessThan(digit.gap(before: 2), digit.gap)
+        XCTAssertEqual(digit.width, columns.width, accuracy: 1, "\(size): a digit more, from the gap")
+        // How long a signal lasted after its time: "+ 2 secs" fits as it is, a minute's takes from the gap.
+        func lasting(_ words: [String]) -> SideListColumns {
+          SideListColumns.measure(
+            scale: size.scale, numbered: true, hours24: list.hours24, unit: "dBm", numbers: [], lasted: words,
+            frequencies: [], levels: [])
+        }
+        let seconds = lasting(["+ 2 secs", "+ 59 secs"])
+        XCTAssertEqual(seconds.width, columns.width, accuracy: 1, "\(size): seconds fit")
+        let minute = lasting(["+ 1 min 5 secs"])
+        let worst = lasting(["+ 59 mins 59 secs", "+ 23 hrs 59 mins"])
+        print(
+          "side list \(size): + 1 min 5 secs \(Int(minute.width)) (gap before Freq "
+            + "\(String(format: "%.1f", minute.gap(before: 2)))), worst \(Int(worst.width)) (+ 59 mins 59 secs)")
+        // A 30 kHz span: five decimals of a megahertz, far longer. Wider at once, and still as other rows come.
+        list.update(state(300, 30, from: 900_000_000, span: 30_000))
+        XCTAssertEqual(list.shown.entries.last?.megahertz.count, 9, "900.00xxx")
+        let wider = list.width
+        XCTAssertGreaterThan(wider, width, "\(size): far longer: wider")
+        XCTAssertEqual(list.columns.gap(before: 2), list.columns.leastGap, accuracy: 0.01)
+        for i in 0..<5 { list.update(state(60 + i * 40, 40 + Double(i))) }
+        XCTAssertEqual(list.width, wider, "\(size): 900 MHz rows come, as wide")
         list.clear()
         list.update(state(200, 50))
-        XCTAssertEqual(list.width, compact, "\(size): cleared, narrow again")
+        XCTAssertEqual(list.width, width, "\(size): cleared, back")
         print(
-          "side list \(size): was \(Int(old)), 900 MHz \(Int(compact)), 5.8 GHz \(Int(widened)); columns "
-            + "\(columns.widths.map { Int($0) }) gap \(Int(columns.gap)); header needs "
-            + "\(Int(PeakListView.headerWidth(size, markers: false))) (markers \(Int(PeakListView.headerWidth(size, markers: true))))")
+          "side list \(size): \(Int(width)) wide (\(Int(columns.width)) for the columns and "
+            + "\(Int(PeakList.scrollerRoom)) for a scroll bar); columns \(columns.typical.map { Int($0) }), gaps "
+            + "\(Int(columns.gap)), least \(String(format: "%.1f", columns.leastGap)); header needs "
+            + "\(Int(PeakListView.headerWidth(size, markers: false)))")
       }
       let dBm = SideListColumns.measure(
-        scale: 1, numbered: true, hours24: false, unit: "dBm", numbers: [], megahertz: [], levels: ["−52"])
+        scale: 1, numbered: true, hours24: false, unit: "dBm", numbers: [], lasted: [], frequencies: [],
+        levels: ["−52"])
       let dBuV = SideListColumns.measure(
-        scale: 1, numbered: true, hours24: false, unit: "dBµV", numbers: [], megahertz: [], levels: ["105.5"])
-      XCTAssertGreaterThan(dBuV.widths[3], dBm.widths[3], "dBµV and 105.5: wider")
-      let tenths = SideListColumns.measure(
-        scale: 1, numbered: true, hours24: false, unit: "dBm", numbers: [], megahertz: [], levels: ["−120.5"])
-      XCTAssertGreaterThan(tenths.widths[3], dBm.widths[3], "−120.5: wider than −120")
+        scale: 1, numbered: true, hours24: false, unit: "dBµV", numbers: [], lasted: [], frequencies: [],
+        levels: ["105.5"])
+      XCTAssertGreaterThanOrEqual(dBuV.widths[3], dBm.widths[3], "dBµV and 105.5: as wide or wider")
       XCTAssertFalse(dBm.sameKind(as: dBuV), "another unit starts afresh")
     }
 
-    /// The side list, header and rows, at each text size, light and dark, for a 900 MHz list, one of 5.8 GHz and one
-    /// without numbers (Labels).
-    func testTheNarrowerListPictured() throws {
+    /// Copies keep the frequency in megahertz to every decimal resolved, whatever unit the list shows, and carry when
+    /// the signal was first and last seen, its Duration in seconds and its sweeps. The list's time is when it was first
+    /// seen, with how long it lasted after it; copies have the time alone.
+    func testCopiesInMegahertzWithTheDuration() {
+      let list = list(0, order: .time)
+      for k in 0..<5 {
+        var swept = state(200, 0, from: 2_400_000_000, span: 30_000)
+        swept.sweep = start.addingTimeInterval(0.75 * Double(k))
+        swept.liveTops = [201]
+        list.update(swept)
+      }
+      let row = list.shown.entries[0]
+      XCTAssertEqual(PeakList.frequencyText(row), "2.400 GHz")
+      let cells = list.text([row], header: false).split(separator: "\t", omittingEmptySubsequences: false)
+      XCTAssertEqual(cells.count, 8)
+      XCTAssertEqual(String(cells[2]), row.megahertz)
+      XCTAssertTrue(cells[2].hasPrefix("2400.0"), "megahertz: \(cells[2])")
+      XCTAssertEqual(String(cells[6]), "3.0")
+      XCTAssertEqual(String(cells[7]), "5")
+      XCTAssertFalse(cells[4].isEmpty)
+      XCTAssertEqual(PeakLog.lasted(row), "+ 3 secs")
+      XCTAssertEqual(String(cells[1]), PeakList.plainSpaces(PeakHold.clock(row.firstSeen!, hours24: list.hours24)))
+      let csv = list.shown.csv([row]).split(separator: "\n")[1]
+      XCTAssertTrue(csv.hasSuffix(",3.0,5"), String(csv))
+      XCTAssertTrue(csv.contains(",\(row.megahertz),"))
+      // Paused: nothing comes, and the time paused isn't counted after.
+      list.paused = true
+      list.paused = false
+      XCTAssertEqual(list.shown.entries[0].duration ?? -1, 3.0, accuracy: 1e-6)
+    }
+
+    /// The side list, header and rows, at each text size, light and dark: 900 MHz rows, MHz and GHz mixed with how
+    /// long some lasted, and without numbers (Labels).
+    func testTheListPictured() throws {
       for size in SideListTextSize.allCases {
-        for kind in ["900mhz", "5800mhz", "labels"] {
+        for kind in ["900mhz", "mixed", "labels"] {
           for dark in [false, true] {
-            let list = list(kind == "5800mhz" ? 0 : 12, order: .time)
-            if kind == "5800mhz" {
-              for i in 0..<12 {
-                list.update(state(40 + i * 35, Double(i), level: -30 - Double(i % 7), number: i % 5 + 1,
-                  from: 5_790_000_000, span: 3_000_000))
+            let list = list(kind == "mixed" ? 0 : 12, order: .time)
+            if kind == "mixed" {
+              // A 900 MHz to 1.2 GHz span: MHz and GHz rows, each signal seen for a run of 0.75 s sweeps of its own.
+              let columns = [60, 120, 190, 260, 330, 400]
+              let runs = [(0, 1), (0, 2), (2, 5), (5, 30), (8, 9), (10, 100)]  // first sweep seen, and the one after
+              for k in 0..<100 {
+                var rows: [Int?] = Array(repeating: 200, count: graph.right - graph.left)
+                for c in columns { rows[c - graph.left] = 100 }
+                let scale = GraphScale(level0: 10, perRow: -10.0 / 24, start: 900_000_000, stop: 1_200_000_000)
+                var swept = PeakHold.State(
+                  graph: graph, rows: rows, scale: scale,
+                  peaks: columns.enumerated().map { n, c in
+                    PeakHold.Peak(
+                      number: n + 1, column: c, row: 100, frequency: scale.frequency(column: c, of: graph),
+                      level: -30 - Double(n * 4), time: start.addingTimeInterval(Double(runs[n].0) * 0.75))
+                  }, since: start, window: 60)
+                swept.sweep = start.addingTimeInterval(Double(k) * 0.75)
+                swept.liveTops = columns.enumerated().filter { n, _ in (runs[n].0..<runs[n].1).contains(k) }.map(\.1)
+                list.update(swept)
               }
             }
             list.textSize = size
@@ -389,12 +454,13 @@
       list.hours24 = true
       let rows = list.shown.entries(in: .time)
       let t = { (n: Double) in PeakHold.clock(self.start.addingTimeInterval(n), hours24: true) }
-      XCTAssertEqual(list.text([rows[0]], header: false), "1\t\(t(0))\t900.67\t-30")
+      XCTAssertEqual(list.text([rows[0]], header: false), "1\t\(t(0))\t900.67\t-30\t\t\t\t", "not measured: empty")
       list.highlighted = rows.map(\.id)
       XCTAssertEqual(list.rowsToCopy(from: rows[1]).map(\.id), rows.map(\.id), "a highlighted row: all of them")
       XCTAssertEqual(
         list.text(list.rowsToCopy(from: rows[1]), header: true),
-        "#\tTime\tMHz\tdBm\n1\t\(t(0))\t900.67\t-30\n2\t\(t(1))\t901.34\t-31\n3\t\(t(2))\t902.00\t-32")
+        "#\tTime\tMHz\tdBm\tFirst seen\tLast seen\tDuration (s)\tSweeps\n1\t\(t(0))\t900.67\t-30\t\t\t\t\n"
+          + "2\t\(t(1))\t901.34\t-31\t\t\t\t\n3\t\(t(2))\t902.00\t-32\t\t\t\t")
       XCTAssertEqual(list.frequencies(list.rowsToCopy(from: rows[2])), "900.67\n901.34\n902.00")
       list.highlighted = [rows[0].id]
       XCTAssertEqual(list.rowsToCopy(from: rows[2]).map(\.id), [rows[2].id], "not highlighted: that row alone")
@@ -404,13 +470,15 @@
         list.rowsToCopy(from: rows[0]).map(\.number), [1, 2, 3], "in the order shown: by level, the strongest first")
       // Labels: no number column.
       list.numbered = false
-      XCTAssertEqual(list.text([rows[0]], header: true), "Time\tMHz\tdBm\n\(t(0))\t900.67\t-30")
+      XCTAssertEqual(
+        list.text([rows[0]], header: true),
+        "Time\tMHz\tdBm\tFirst seen\tLast seen\tDuration (s)\tSweeps\n\(t(0))\t900.67\t-30\t\t\t\t")
       // Another level unit.
       let other = PeakList()
       var held = state(120, 0)
       held.unit = "dBmV"
       other.update(held)
-      XCTAssertEqual(other.text(other.shown.entries, header: true).split(separator: "\n").first, "#\tTime\tMHz\tdBmV")
+      XCTAssertEqual(other.text(other.shown.entries, header: true).split(separator: "\n").first, "#\tTime\tMHz\tdBmV\tFirst seen\tLast seen\tDuration (s)\tSweeps")
     }
 
     /// Copied times have a plain space before AM or PM, where the Mac's format has a narrow no-break space (U+202F)
@@ -442,8 +510,10 @@
       let csv = list.shown.csv(list.rowsToCopy(from: rows[2]), timeZone: utc)
       XCTAssertEqual(
         csv,
-        "Peak,Time,Frequency (MHz),Level (dBm)\n2,2001-01-01 12:16:41 AM,901.34,-31\n3,2001-01-01 12:16:42 AM,902.00,-32\n")
-      XCTAssertEqual(list.shown.csv(order: .time, timeZone: utc).split(separator: "\n").first, "Peak,Time,Frequency (MHz),Level (dBm)")
+        "Peak,Time,Frequency (MHz),Level (dBm),First seen,Last seen,Duration (s),Sweeps\n"
+          + "2,2001-01-01 12:16:41 AM,901.34,-31,,,,\n3,2001-01-01 12:16:42 AM,902.00,-32,,,,\n")
+      XCTAssertEqual(list.shown.csv(order: .time, timeZone: utc).split(separator: "\n").first,
+        "Peak,Time,Frequency (MHz),Level (dBm),First seen,Last seen,Duration (s),Sweeps")
       XCTAssertFalse(csv.contains("\u{202F}"))
       XCTAssertEqual(PeakList.rowsLabel(1), "1 row")
       XCTAssertEqual(PeakList.rowsLabel(3), "3 rows")

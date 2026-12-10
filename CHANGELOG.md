@@ -46,17 +46,28 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - The side list's header is two rows: the title with Pause, Peak hold time and Number of peaks at its right, then the
   order and Save. Where the list is narrow, the popups show their choices short ("1 min" or "1m", "5", ∞ for Until
   Cleared), their menus in full.
-- The side list is as narrow as its columns allow, each as wide as its widest text at the text size, with even gaps:
-  251, 285 and 319 points at Small, Medium and Large for 900 MHz peaks, where it was 300, 345 and 390. A wider value,
-  as 5800.125 MHz, widens it at once, and it narrows again only on Clear Peaks or a change of text size. Where scroll
-  bars always show, the list makes room for one.
+- The side list shows each frequency in its own unit, as the tinySA does: kHz under 1 MHz, MHz under 1 GHz and GHz
+  from there, the unit a little lighter than the number. It has the decimals the span resolves, GHz to 3 at most
+  ("915.20 MHz", "5.800 GHz"). Copies and CSV files keep plain megahertz to every decimal resolved (5800.125), so a
+  spreadsheet's column stays one unit. The column is named Frequency, and its sort button **Freq**.
+- A side list row whose signal lasted a second or more says how long after its time, a little lighter: "7:42:58 PM + 2
+  secs", "+ 1 min 5 secs". It's measured in the live sweeps, from the first sweep that saw the signal near the peak to
+  the last, at the tinySA's own pace (about 0.75 s a sweep on a 902–928 MHz span), a gap of up to two sweeps counting
+  as seen. The time is when the signal was first seen, and the list orders by it. It grows while the signal is seen
+  and stops while the peaks are paused, the paused time not counted. tinySA Markers rows have none, as the list has only
+  the held trace's levels there. Copies, Save and the CSV files add First seen, Last seen, Duration (s) and Sweeps, and
+  `peaks` replies over the screen add `firstSeen`, `lastSeen`, `durationSeconds` and `sweeps` (feature `peaks-seen`).
+- The side list is one width at each text size, for a time with "+ 2 secs", "5.800 GHz" and a level with even gaps:
+  342, 389 and 435 points at Small, Medium and Large. A longer value takes from the gap beside its column, down to about
+  6 points, and only past that widens the list, until Clear Peaks or a change of text size. Where scroll bars always
+  show, the list makes room for one.
 - A side list scrolled to its bottom stays there as the window shrinks or grows. It was left part way up, its newest
   rows out of sight, because the list kept its top where it was.
 - The Peaks menu's choices have keys: None ⌥0, Labels ⌥L, Box ⌥B, Custom Labels… ⌥C and tinySA Markers ⌥M. They're in
   View › Peaks too, and in a text field the ⌥ keys still type their characters.
 - **Peaks › Custom Labels…** shows how custom labels work, with a picture, and turns on Labels where Peaks is None or
   tinySA Markers.
-- The peaks list sorts by frequency too: **MHz**, between the clock and **dBm**, puts the lowest frequency at the top.
+- The peaks list sorts by frequency too: **Freq**, between the clock and **dBm**, puts the lowest frequency at the top.
   It leaves the list scrolled where it is, as it's chosen and as peaks come. The choice is kept, and with tinySA
   Markers the markers after marker 1 follow it, as with the other orders.
 - The docs say when a clean start's recording begins: once the first sweep after the clear is drawn, with that sweep
