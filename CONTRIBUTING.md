@@ -153,7 +153,9 @@ line and its MCP server. The files, by part (`.swift` left out):
   `BandController`, `BandListEditor`, `SpanPicker`, `ScrubField`, `TraceController`, `SetupReads` (when the window reads
   the setup), `DecayRule` (when the window hides or shows Max Decay, the person's choice with the Max Decay button, and
   the button), `GIFController`, `RecordingEditor`, `GIFChoices`, `SettingsView`, `Preferences`, `Shortcut`,
-  `ShortcutsWindow` (Help › Keyboard Shortcuts, from `Shortcut`'s list), `ToolbarLook`, `TitleBar`.
+  `ShortcutsWindow` (Help › Keyboard Shortcuts, from `Shortcut`'s list), `Look` (the look's colors and sizes),
+  `LineIcon` (the icons, drawn by the app), `ToolbarLook` (the toolbar's buttons), `MenuLook` (the rows of the window's
+  own menus), `TitleBar`.
 - **The command line and MCP** (TinySAScreen): `CommandLineTool`, `CommandLineExtras` (waiting, the console, zsh
   completions), `Help`, `MCPServer`.
 - **Debug builds only** (TinySAScreen): `DebugHost` (`debug-host`, for `scripts/mcp-check.py`), `Showcase` (the

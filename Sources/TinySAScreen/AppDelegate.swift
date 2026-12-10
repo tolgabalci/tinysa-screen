@@ -276,7 +276,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       DispatchQueue.main.async { self?.peaksChanged(state, at: moment) }
     }
     setUpToolbarButton(sideListButton, "Side List", symbol: "sidebar.right", action: #selector(toggleSideList(_:)))
-    // Symbols alone in AppKit's own toolbar border, lit while on, as Pointer and Pen are.
+    // Icons alone, filled while on.
     for button in [pointerButton, penButton, sideListButton] {
       button.setButtonType(.pushOnPushOff)
       button.imagePosition = .imageOnly
@@ -334,6 +334,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     toolbar.allowsUserCustomization = false
     window.toolbar = toolbar
     window.toolbarStyle = .unifiedCompact
+    // The title bar and toolbar one flat surface with the window, no line under them.
+    window.titlebarAppearsTransparent = true
+    window.titlebarSeparatorStyle = .none
+    window.backgroundColor = Look.window
     if !window.setFrameUsingName("tinySA Screen") { window.center() }
     window.setFrameAutosaveName("tinySA Screen")
     window.delegate = self
@@ -1734,12 +1738,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     switch identifier {
     case .pointer:
       item.label = "Pointer"
-      item.view = pointerButton
+      item.view = OutlinedToolbarItem(pointerButton)
       item.menuFormRepresentation = menuForm("Pointer", #selector(togglePointer(_:)))
       item.visibilityPriority = .low
     case .pen:
       item.label = "Pen"
-      item.view = penButton
+      item.view = OutlinedToolbarItem(penButton)
       item.menuFormRepresentation = menuForm("Pen", #selector(togglePen(_:)))
       item.visibilityPriority = .low
     case .maxDecay:
@@ -1791,7 +1795,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       item.visibilityPriority = .high
     case .sideList:
       item.label = "Side List"
-      item.view = sideListButton
+      item.view = OutlinedToolbarItem(sideListButton)
       item.menuFormRepresentation = menuForm("Side List", #selector(toggleSideList(_:)))
       item.visibilityPriority = .high
     case .lastGIF:
@@ -1800,11 +1804,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       item.menuFormRepresentation = menuForm("Open Last Recording", #selector(openLastGIF(_:)))
       item.visibilityPriority = .high
     case let gap where NSToolbarItem.Identifier.gaps.contains(gap):
-      // Room between the buttons: an item of nothing, 13 points wide, so they're 11 apart (they touched). The first
-      // items to give way when the window is narrow; the » menu leaves them out.
+      // Room between the buttons: an item of nothing, `gapWidth` wide. The first items to give way when the window is
+      // narrow; the » menu leaves them out.
       let nothing = NSView()
       nothing.translatesAutoresizingMaskIntoConstraints = false
-      nothing.widthAnchor.constraint(equalToConstant: Self.gapWidth(toolbarFit)).isActive = true
+      nothing.widthAnchor.constraint(equalToConstant: Self.gapWidth(toolbarFit, gap)).isActive = true
       item.view = nothing
       item.isBordered = false
       item.visibilityPriority = NSToolbarItem.VisibilityPriority(
@@ -1825,7 +1829,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       let time = TimeText.duration(length)
       recordButton.title = optionDown ? "Stop & Save \(time)" : "Stop \(time)"
       recordButton.image = ToolbarLook.symbol("stop.fill")
-      recordButton.contentTintColor = .systemRed
+      recordButton.contentTintColor = Look.danger
       recordButton.toolTip = Shortcut.tip(
         [
           (.record, "Stops and opens the editor"),
@@ -2075,13 +2079,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var toolbarFit = ToolbarFit.full
   /// The title bar's width that isn't items' or gaps' (the window's buttons, its title at its narrowest, the edges),
   /// with the title shown and without: grown when the toolbar had to leave an item or a gap out after all. Measured on
-  /// macOS 27 with the classic look (`AppDelegate.toolbarSweep`): 2 points more since Waterfall's button has words in an
-  /// outline, as the toolbar lays out an AppKit-bordered button 2 points narrower than one of these.
+  /// macOS 27 with the classic look (`AppDelegate.toolbarSweep`), every item a view of the app's own: the toolbar lays
+  /// out an AppKit-bordered button 2 points narrower than one of these, and Pointer, Pen and Side List were those.
   private var titleBarReserve = startingReserve
-  private static let startingReserve: (titled: CGFloat, untitled: CGFloat) = (237, 77)
-  /// The room between two buttons, an item of nothing this wide (they touched): 13 points, 4 in the narrowest title
-  /// bars.
-  static func gapWidth(_ fit: ToolbarFit) -> CGFloat { fit >= .narrowGaps ? 4 : 13 }
+  private static let startingReserve: (titled: CGFloat, untitled: CGFloat) = (241, 81)
+  /// The room between two buttons, an item of nothing this wide. The buttons have no outlines, and each has room of
+  /// its own either side of its words, so buttons of one group are 2 points apart and no more. The groups are 8 points
+  /// apart: Pointer and Pen, Reset with Max Decay and Waterfall, the Trace buttons, Peaks with Clear Peaks, Band, Replay
+  /// with Record and the link, and Side List. 1 point everywhere in the narrowest title bars.
+  static func gapWidth(_ fit: ToolbarFit, _ gap: NSToolbarItem.Identifier) -> CGFloat {
+    if fit >= .narrowGaps { return 1 }
+    if gap == NSToolbarItem.Identifier.gaps[11] { return 4 }  // before the window's edge
+    return gapsBetweenGroups.contains(gap) ? 8 : 2
+  }
+
+  /// The gaps with a group either side: after Pen, before and after the Trace buttons, after Peaks or Clear Peaks,
+  /// after Band, and before Side List.
+  static let gapsBetweenGroups: Set<NSToolbarItem.Identifier> = Set(
+    [6, 1, 7, 2, 3, 10].map { NSToolbarItem.Identifier.gaps[$0] })
 
   /// The button with words that `worded` names: the narrower the window, the more of them show their pictures alone.
   private func wordedButton(_ worded: ToolbarFit.Worded) -> ToolbarButton {
@@ -2106,8 +2121,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     showWords(fit)
     traces.short = fit >= .shortTraces
     traces.together = fit >= .tracesTogether
-    let gap = Self.gapWidth(fit)
     for item in window.toolbar?.items ?? [] where NSToolbarItem.Identifier.gaps.contains(item.itemIdentifier) {
+      let gap = Self.gapWidth(fit, item.itemIdentifier)
       if let width = item.view?.constraints.first(where: { $0.firstAttribute == .width }), width.constant != gap {
         width.constant = gap
       }
@@ -2135,7 +2150,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       if button.imagePosition != position { button.imagePosition = position }
       (button.superview as? OutlinedToolbarItem)?.snug = fit >= .snugPictures
     }
-    for button in [pointerButton, penButton, sideListButton] { button.snug = fit >= .snugPictures }
+    for button in [pointerButton, penButton, sideListButton] {
+      (button.superview as? OutlinedToolbarItem)?.snug = fit >= .snugPictures
+    }
   }
 
   /// The toolbar's items' width as `fit` shows them, with the gaps between them: short of room, the toolbar leaves the
@@ -2147,7 +2164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     defer { showWords(shown) }
     return toolbar.items.reduce(CGFloat(0)) { sum, item in
       let id = item.itemIdentifier
-      if NSToolbarItem.Identifier.gaps.contains(id) { return sum + Self.gapWidth(fit) }
+      if NSToolbarItem.Identifier.gaps.contains(id) { return sum + Self.gapWidth(fit, id) }
       guard id != .flexibleSpace else { return sum }
       if id == .traces { return sum + traces.rowWidth(together: fit >= .tracesTogether, short: fit >= .shortTraces) }
       return sum + (item.view?.fittingSize.width ?? 0)
@@ -4282,12 +4299,13 @@ struct LastGIFState: Equatable {
 final class LastGIFLink: NSView {
   let button = LinkButton()
   private let glow = NSView()
+  private lazy var around = OutlinedToolbarItem(button)
 
   override init(frame: NSRect) {
     super.init(frame: frame)
     glow.wantsLayer = true
     glow.alphaValue = 0
-    for view in [glow, button] {
+    for view in [glow, around] {
       view.translatesAutoresizingMaskIntoConstraints = false
       addSubview(view)
       NSLayoutConstraint.activate([
@@ -4301,18 +4319,20 @@ final class LastGIFLink: NSView {
 
   override func layout() {
     super.layout()
-    glow.layer?.cornerRadius = glow.bounds.height / 2
+    glow.layer?.cornerRadius = Look.corner(height: glow.bounds.height)
   }
 
-  /// The glow, a ring in the accent color around a light wash of it (the link's blue stays easy to read on it), pulses
-  /// three times in 4.5 seconds; with Reduce Motion on, it holds still as long.
+  /// The glow, a ring in the accent color around a light wash of it, pulses three times in 4.5 seconds; with Reduce
+  /// Motion on, it holds still as long.
   func drawAttention() {
     guard let layer = glow.layer else { return }
     effectiveAppearance.performAsCurrentDrawingAppearance {
-      layer.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.2).cgColor
-      layer.borderColor = NSColor.controlAccentColor.cgColor
+      // The accent as this appearance has it, then see-through.
+      let accent = Look.accent.usingColorSpace(.sRGB) ?? .controlAccentColor
+      layer.backgroundColor = accent.withAlphaComponent(0.16).cgColor
+      layer.borderColor = accent.cgColor
     }
-    layer.borderWidth = 2
+    layer.borderWidth = 1.5
     let seconds: CFTimeInterval = 4.5
     let animation: CAAnimation
     if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
@@ -4335,33 +4355,28 @@ final class LastGIFLink: NSView {
   }
 }
 
-/// A link in the toolbar: its text in the link color, the pointing hand over it. The toolbar buttons' own bezel, shown
-/// only while the mouse is over it, keeps its text on their line (a borderless button's sat 2.5 points lower).
-final class LinkButton: NSButton {
+/// The link to the last recording: a toolbar button as the others are, a film for its icon, the pointing hand over it.
+/// While a GIF is being made it says so, dimmed, and does nothing.
+final class LinkButton: ToolbarButton {
   override init(frame: NSRect) {
     super.init(frame: frame)
-    bezelStyle = .texturedRounded
-    showsBorderOnlyWhileMouseInside = true
+    image = ToolbarLook.symbol("film")
+    imagePosition = .imageLeading
+    font = ToolbarLook.font
   }
 
   required init?(coder: NSCoder) { fatalError("not from a nib") }
 
   func setLink(_ title: String) {
     isEnabled = true
-    attributedTitle = NSAttributedString(
-      string: title,
-      attributes: [.foregroundColor: NSColor.linkColor, .font: NSFont.systemFont(ofSize: ToolbarLook.textSize)])
+    if self.title != title { self.title = title }
     window?.invalidateCursorRects(for: self)
   }
 
-  /// Not a link for now: `text` in the secondary color, nothing done on a click, no pointing hand.
+  /// Not a link for now: `text` dimmed, nothing done on a click, no pointing hand.
   func setBusy(_ text: String) {
     isEnabled = false
-    attributedTitle = NSAttributedString(
-      string: text,
-      attributes: [
-        .foregroundColor: NSColor.secondaryLabelColor, .font: NSFont.systemFont(ofSize: ToolbarLook.textSize),
-      ])
+    if title != text { title = text }
     window?.invalidateCursorRects(for: self)
   }
 
@@ -5040,6 +5055,9 @@ final class LinkButton: NSButton {
       // Max Decay shown on Trace 2, as recommended (nothing is read here: shown as a click would ask it).
       traces.decayAsked = false
       Preferences.defaults.set(true, forKey: Preferences.Key.peakHold)
+      // Without the side list, whatever an earlier run left: with it the window goes no narrower than the list and
+      // the picture need, and the narrowest steps would never be reached.
+      Preferences.defaults.set(false, forKey: Preferences.Key.sideList)
       updatePeakHold()
       session(session, show: image)
       if let screen = Snapshot(image) { waterfallSeen(Waterfall.on(screen), at: Date()) }

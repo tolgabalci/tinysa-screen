@@ -123,9 +123,14 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
 
 ## Design rules to keep
 
-- **The classic look.** `scripts/build-app.sh` stamps the binary as built with the macOS 13 SDK, so macOS 26 and later
-  keep the look from before Liquid Glass. Keep the stamp and stay away from glass styles. The toolbar draws its own
-  outlined buttons (`ToolbarLook`, `OutlinedToolbarItem`).
+- **The look.** The app draws its own (`Look`, `LineIcon`, `ToolbarLook`, `MenuLook`): neutral greys, buttons with no
+  outline that fill while the pointer is over them, while pressed and while on, and thin line icons on a grid of 20
+  points. Color is kept for what it says: the accent for checkmarks and switches, red for recording, orange for paused,
+  a trace's own color. A new icon is drawn in `LineIcon`, and a new menu of the window's takes `MenuLook.adopt`. The
+  menu bar's menus stay the Mac's.
+- **The macOS 13 stamp.** `scripts/build-app.sh` stamps the binary as built with the macOS 13 SDK, so macOS 26 and
+  later draw plain title bars, menus and switches under the app's look instead of Liquid Glass. Keep the stamp and stay
+  away from glass styles.
 - **No overflow menu in the toolbar.** As room runs out, `ToolbarFit` shortens Clear Peaks to Clear, then Max Decay to
   Decay, then the trace buttons to T1 to T4, then joins them into one Traces button, then hides the window's title,
   then shows icons only. A new toolbar item needs a shorter form for these steps.

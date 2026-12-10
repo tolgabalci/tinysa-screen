@@ -1,0 +1,310 @@
+import AppKit
+import ObjectiveC
+
+/// The window's own menus in its look (`Look`): the toolbar buttons' menus, the side list's popups and its rows' menu,
+/// and Settings' popups. Each is still an `NSMenu`, so the keyboard, VoiceOver, scrolling and the screen's edges work
+/// as in any menu. The app draws the rows (`MenuRow`): the row under the pointer in a grey with round corners, the
+/// checkmark at the right in the accent, shortcuts in the lighter ink. The menu bar's menus stay the Mac's.
+@MainActor
+enum MenuLook {
+  /// A row's height, the room either side of the rows' fill, and inside it.
+  static let rowHeight: CGFloat = 26
+  static let inset: CGFloat = 5
+  static let padding: CGFloat = 9
+  /// The room at a row's right for its checkmark, or its submenu's chevron.
+  static let markWidth: CGFloat = 22
+  static var font: NSFont { .systemFont(ofSize: Look.textSize) }
+  static var keyFont: NSFont { .systemFont(ofSize: Look.smallTextSize) }
+
+  private static let keeperKey = UnsafeRawPointer(UnsafeMutablePointer<UInt8>.allocate(capacity: 1))
+
+  /// `menu` takes the look, its submenus too, now and each time it opens (its delegate still fills it first).
+  static func adopt(_ menu: NSMenu) {
+    let keeper: MenuKeeper
+    if let kept = objc_getAssociatedObject(menu, keeperKey) as? MenuKeeper {
+      keeper = kept
+    } else {
+      keeper = MenuKeeper()
+      objc_setAssociatedObject(menu, keeperKey, keeper, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+    // Its own delegate (the Band menu's, a Trace menu's) goes on filling it, through the keeper.
+    if menu.delegate !== keeper {
+      keeper.inner = menu.delegate
+      menu.delegate = keeper
+    }
+    dress(menu)
+  }
+
+  static func keeper(of menu: NSMenu?) -> MenuKeeper? {
+    menu.flatMap { objc_getAssociatedObject($0, keeperKey) as? MenuKeeper }
+  }
+
+  /// Every item a row of the app's, all as wide as the widest needs.
+  static func dress(_ menu: NSMenu) {
+    var rows: [MenuRow] = []
+    for item in menu.items where !item.isSeparatorItem {
+      if let submenu = item.submenu { adopt(submenu) }
+      if item.view == nil {
+        let row = MenuRow(frame: NSRect(x: 0, y: 0, width: 120, height: rowHeight))
+        row.autoresizingMask = [.width]
+        item.view = row
+      }
+      guard let row = item.view as? MenuRow else { continue }
+      row.toolTip = item.toolTip
+      row.needsDisplay = true
+      if !item.isHidden { rows.append(row) }
+    }
+    let width = max(rows.map { $0.wanted(for: $0.enclosingMenuItem) }.max() ?? 0, menu.minimumWidth, 120)
+    for row in rows where row.frame.width != width || row.frame.height != rowHeight {
+      row.setFrameSize(NSSize(width: width, height: rowHeight))
+    }
+  }
+
+  /// A menu item's shortcut as menus show it (⌥⌘R), or nil when it has none.
+  static func keyText(_ item: NSMenuItem) -> String? {
+    guard !item.keyEquivalent.isEmpty else { return nil }
+    var modifiers = item.keyEquivalentModifierMask
+    var key = item.keyEquivalent
+    // An uppercase letter is the letter with Shift.
+    if key.count == 1, key != key.lowercased(), key.lowercased() != key.uppercased() {
+      modifiers.insert(.shift)
+      key = key.lowercased()
+    }
+    return Shortcut(key, modifiers.intersection([.command, .option, .control, .shift])).text
+  }
+
+  /// An item's words in the look's font and inks: its title, or its attributed title with what was grey in the
+  /// lighter ink (a band's span after its name).
+  static func words(_ item: NSMenuItem, ink: NSColor, lighter: NSColor) -> NSAttributedString {
+    guard let given = item.attributedTitle, given.length > 0 else {
+      return NSAttributedString(string: item.title, attributes: [.font: font, .foregroundColor: ink])
+    }
+    let words = NSMutableAttributedString(string: given.string, attributes: [.font: font, .foregroundColor: ink])
+    given.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: given.length)) { colour, range, _ in
+      if let colour = colour as? NSColor, colour != NSColor.labelColor, colour != NSColor.controlTextColor {
+        words.addAttribute(.foregroundColor, value: lighter, range: range)
+      }
+    }
+    return words
+  }
+}
+
+/// A menu's delegate in its own delegate's place: it lets that one fill the menu, then dresses the items, and keeps
+/// which row is the one to draw as chosen.
+@MainActor
+final class MenuKeeper: NSObject, NSMenuDelegate {
+  weak var inner: NSMenuDelegate?
+  /// The item the pointer or the keyboard is on.
+  private(set) weak var highlighted: NSMenuItem?
+
+  func menuNeedsUpdate(_ menu: NSMenu) {
+    inner?.menuNeedsUpdate?(menu)
+    MenuLook.dress(menu)
+  }
+
+  func menuWillOpen(_ menu: NSMenu) {
+    inner?.menuWillOpen?(menu)
+    highlighted = nil
+    // Again: the delegate may have changed its items' words as it opens (a Trace menu's note).
+    MenuLook.dress(menu)
+  }
+
+  func menuDidClose(_ menu: NSMenu) {
+    inner?.menuDidClose?(menu)
+    highlighted = nil
+  }
+
+  func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+    inner?.menu?(menu, willHighlight: item)
+    let was = highlighted
+    highlighted = item
+    for changed in [was, item] { changed?.view?.needsDisplay = true }
+  }
+
+  // What this doesn't answer itself, the menu's own delegate does.
+  override func responds(to selector: Selector!) -> Bool {
+    super.responds(to: selector) || ((inner as? NSObject)?.responds(to: selector) ?? false)
+  }
+
+  override func forwardingTarget(for selector: Selector!) -> Any? {
+    if let inner = inner as? NSObject, inner.responds(to: selector) { return inner }
+    return super.forwardingTarget(for: selector)
+  }
+}
+
+/// A menu item's row, drawn by the app: an icon if the item has one, its words, its shortcut in the lighter ink, and at
+/// the right a checkmark in the accent while it's on, or a chevron for a submenu. The row under the pointer, or the
+/// one the keyboard is on, has a grey fill with round corners.
+final class MenuRow: NSView {
+  /// For pictures: drawn as the row under the pointer, and for an item that isn't in a menu.
+  var pictured: (item: NSMenuItem, highlighted: Bool)?
+
+  override var allowsVibrancy: Bool { false }
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  override func isAccessibilityElement() -> Bool { false }
+
+  private var item: NSMenuItem? { pictured?.item ?? enclosingMenuItem }
+
+  private var isHighlighted: Bool {
+    if let pictured { return pictured.highlighted }
+    guard let item = enclosingMenuItem, item.isEnabled else { return false }
+    if let keeper = MainActor.assumeIsolated({ MenuLook.keeper(of: item.menu) }) { return keeper.highlighted === item }
+    return item.isHighlighted
+  }
+
+  /// The width the row needs for `item`.
+  func wanted(for item: NSMenuItem?) -> CGFloat {
+    guard let item else { return 0 }
+    return MainActor.assumeIsolated {
+      var width = 2 * (MenuLook.inset + MenuLook.padding) + MenuLook.markWidth
+      width += CGFloat(item.indentationLevel) * 12
+      if let image = item.image { width += image.size.width + 8 }
+      width += ceil(MenuLook.words(item, ink: .black, lighter: .black).size().width)
+      if let key = MenuLook.keyText(item) {
+        width += 24 + ceil(NSAttributedString(string: key, attributes: [.font: MenuLook.keyFont]).size().width)
+      }
+      return width
+    }
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    guard let item else { return }
+    MainActor.assumeIsolated {
+      let enabled = item.isEnabled
+      let ink = enabled ? Look.text : Look.ink(0.9 * Look.dimmed, dark: 0.93 * Look.dimmed)
+      let lighter = enabled ? Look.secondary : ink
+      if isHighlighted {
+        Look.on.setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: MenuLook.inset, dy: 0), xRadius: 6, yRadius: 6).fill()
+      }
+      var x = bounds.minX + MenuLook.inset + MenuLook.padding + CGFloat(item.indentationLevel) * 12
+      if let image = item.image {
+        let place = NSRect(
+          x: x, y: bounds.midY - image.size.height / 2, width: image.size.width, height: image.size.height)
+        tinted(image, ink).draw(
+          in: pixelAligned(place), from: .zero, operation: .sourceOver, fraction: enabled ? 1 : Look.dimmed,
+          respectFlipped: true, hints: nil)
+        x += image.size.width + 8
+      }
+      let words = MenuLook.words(item, ink: ink, lighter: lighter)
+      let size = words.size()
+      words.draw(at: pixelAligned(NSRect(x: x, y: bounds.midY - size.height / 2, width: 0, height: 0)).origin)
+      var right = bounds.maxX - MenuLook.inset - MenuLook.padding
+      // The mark: a submenu's chevron, or a checkmark while the item is on (a dash while it's mixed).
+      let mark: (LineIcon, NSColor)? =
+        item.hasSubmenu
+        ? (.chevronRight, lighter) : item.state == .on ? (.check, Look.accent) : item.state == .mixed ? (.minus, Look.accent) : nil
+      if let (icon, colour) = mark {
+        let picture = icon.image(item.hasSubmenu ? 12 : 16)
+        let place = NSRect(
+          x: right - picture.size.width + (item.hasSubmenu ? 2 : 0), y: bounds.midY - picture.size.height / 2,
+          width: picture.size.width, height: picture.size.height)
+        tinted(picture, enabled ? colour : ink).draw(
+          in: pixelAligned(place), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+      }
+      right -= MenuLook.markWidth
+      if let key = MenuLook.keyText(item) {
+        let text = NSAttributedString(string: key, attributes: [.font: MenuLook.keyFont, .foregroundColor: lighter])
+        let size = text.size()
+        text.draw(
+          at: pixelAligned(NSRect(x: right - size.width, y: bounds.midY - size.height / 2, width: 0, height: 0)).origin)
+      }
+    }
+  }
+
+  /// Let go over the row: the menu closes and the item does what it does. (A row with a submenu opens it instead, as
+  /// the menu does by itself.)
+  override func mouseUp(with event: NSEvent) {
+    guard let item = enclosingMenuItem, item.isEnabled, !item.hasSubmenu, let menu = item.menu else { return }
+    // The top menu, when this one is a submenu: all of them close.
+    var top = menu
+    while let above = top.supermenu { top = above }
+    top.cancelTracking()
+    menu.performActionForItem(at: menu.index(of: item))
+  }
+}
+
+#if DEBUG
+  /// A menu's rows as the app draws them, for pictures: in a frame that stands in for the system's (a menu can't be
+  /// drawn without being shown), `highlighted` as the row under the pointer.
+  final class MenuPicture: NSView {
+    private var rows: [(view: NSView?, height: CGFloat)] = []
+    static let edge: CGFloat = 5
+    static let margin: CGFloat = 16
+
+    init(_ menu: NSMenu, highlighted: Int?) {
+      super.init(frame: .zero)
+      MenuLook.dress(menu)
+      let items = menu.items.filter { !$0.isHidden }
+      let width = items.compactMap { ($0.view as? MenuRow)?.frame.width }.max() ?? 160
+      var height = Self.edge
+      for (i, item) in items.enumerated() {
+        guard !item.isSeparatorItem else {
+          rows.append((nil, 11))
+          height += 11
+          continue
+        }
+        let row = MenuRow(frame: NSRect(x: 0, y: 0, width: width, height: MenuLook.rowHeight))
+        row.pictured = (item, highlighted == i)
+        rows.append((row, MenuLook.rowHeight))
+        addSubview(row)
+        height += MenuLook.rowHeight
+      }
+      height += Self.edge
+      setFrameSize(NSSize(width: width + 2 * Self.margin, height: height + 2 * Self.margin))
+      var y = frame.height - Self.margin - Self.edge
+      for row in rows {
+        y -= row.height
+        row.view?.setFrameOrigin(NSPoint(x: Self.margin, y: y))
+      }
+    }
+
+    required init?(coder: NSCoder) { fatalError("not from a nib") }
+
+    override func draw(_ dirtyRect: NSRect) {
+      Look.window.setFill()
+      bounds.fill()
+      let menu = bounds.insetBy(dx: Self.margin, dy: Self.margin)
+      let shape = NSBezierPath(roundedRect: menu, xRadius: 7, yRadius: 7)
+      NSGraphicsContext.saveGraphicsState()
+      let shadow = NSShadow()
+      shadow.shadowColor = NSColor(white: 0, alpha: 0.3)
+      shadow.shadowBlurRadius = 12
+      shadow.shadowOffset = NSSize(width: 0, height: -4)
+      shadow.set()
+      Look.raised.setFill()
+      shape.fill()
+      NSGraphicsContext.restoreGraphicsState()
+      Look.hairline.setStroke()
+      shape.lineWidth = 1
+      shape.stroke()
+      // The lines between the groups, as the system draws them.
+      var y = bounds.height - Self.margin - Self.edge
+      for row in rows {
+        y -= row.height
+        guard row.view == nil else { continue }
+        Look.hairline.setFill()
+        NSRect(x: menu.minX + 14, y: (y + row.height / 2).rounded(), width: menu.width - 28, height: 1).fill()
+      }
+    }
+
+    /// The picture, two pixels a point, in `look`.
+    func image(_ look: NSAppearance.Name) -> CGImage? {
+      appearance = NSAppearance(named: look)
+      guard
+        let rep = NSBitmapImageRep(
+          bitmapDataPlanes: nil, pixelsWide: Int(bounds.width) * 2, pixelsHigh: Int(bounds.height) * 2,
+          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+          bytesPerRow: 0, bitsPerPixel: 0)
+      else { return nil }
+      rep.size = bounds.size
+      guard let graphics = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+      var image: CGImage?
+      NSAppearance(named: look)?.performAsCurrentDrawingAppearance {
+        displayIgnoringOpacity(bounds, in: graphics)
+        image = rep.cgImage
+      }
+      return image
+    }
+  }
+#endif

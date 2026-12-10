@@ -4,8 +4,8 @@
 
   @testable import TinySAScreen
 
-  /// The title bar's symbol-only buttons, Pointer, Pen and Side List: the same kind of button, SF Symbols at one
-  /// configuration (`ToolbarLook.symbol`), drawn whole in their ink. Pictured at 1x and 2x, light and dark, on and off
+  /// The title bar's icon-only buttons, Pointer, Pen and Side List: the same kind of button, the app's own line icons
+  /// at one size (`ToolbarLook.symbol`), drawn whole in their ink. Pictured at 1x and 2x, light and dark, on and off
   /// (with TINYSA_SCREEN_TEST_PICTURES set, into that folder). Nothing is shown.
   @MainActor
   final class ToolbarIconTests: XCTestCase {
@@ -23,13 +23,14 @@
       return button
     }
 
-    /// Each is a vector SF Symbol at the toolbar's size and weight, a template taking the ink, the same for all three.
+    /// Each is drawn from its lines at the toolbar's size, a template taking the ink, the same size for all three.
     func testTheSymbolsAreOneConfiguration() throws {
       for (title, name) in symbols {
         let image = try XCTUnwrap(ToolbarLook.symbol(name), title)
         XCTAssertTrue(image.isTemplate, "\(title): a template, in the toolbar's ink")
         XCTAssertTrue(
           image.representations.allSatisfy { !($0 is NSBitmapImageRep) }, "\(title): drawn from its vector, not a bitmap")
+        XCTAssertEqual(image.size, NSSize(width: Look.iconSize, height: Look.iconSize), "\(title): the icons' one size")
         print("toolbar symbol \(title): size \(image.size), alignment box \(image.alignmentRect)")
       }
     }

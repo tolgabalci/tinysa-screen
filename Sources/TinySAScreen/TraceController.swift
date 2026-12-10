@@ -121,7 +121,7 @@ final class TraceController: NSObject, NSMenuDelegate {
   private lazy var row: NSStackView = {
     let stack = NSStackView(views: fourItems + [togetherItem])
     stack.orientation = .horizontal
-    stack.spacing = 6
+    stack.spacing = 2
     stack.detachesHiddenViews = true
     togetherItem.isHidden = true
     return stack
@@ -390,37 +390,9 @@ final class TraceController: NSObject, NSMenuDelegate {
     decayButton.setAccessibilityValue(decay.accessibilityValue)
   }
 
-  /// A peak held, then fading: the Max Decay button's picture, in the toolbar's ink like a symbol.
+  /// A peak held, then fading: the Max Decay button's picture, in the toolbar's ink like the other icons.
   static let decayGlyph: NSImage = {
-    let image = NSImage(size: NSSize(width: 17, height: 17), flipped: false) { _ in
-      let rise = NSBezierPath()
-      rise.move(to: NSPoint(x: 1, y: 2.5))
-      rise.line(to: NSPoint(x: 3.5, y: 2.5))
-      rise.line(to: NSPoint(x: 6.5, y: 14.5))
-      rise.line(to: NSPoint(x: 8.5, y: 14.5))
-      rise.lineWidth = 1.7
-      rise.lineCapStyle = .round
-      rise.lineJoinStyle = .round
-      NSColor.black.setStroke()
-      rise.stroke()
-      // The fall, fainter as it goes.
-      var from = NSPoint(x: 8.5, y: 14.5)
-      let steps = 8
-      for i in 1...steps {
-        let t = CGFloat(i) / CGFloat(steps)
-        let to = NSPoint(x: 8.5 + 7.5 * t, y: 2.5 + 12 * (exp(-2.2 * t) - exp(-2.2) * t))
-        let piece = NSBezierPath()
-        piece.move(to: from)
-        piece.line(to: to)
-        piece.lineWidth = 1.7
-        piece.lineCapStyle = .round
-        NSColor.black.withAlphaComponent(1 - 0.7 * t).setStroke()
-        piece.stroke()
-        from = to
-      }
-      return true
-    }
-    image.isTemplate = true
+    let image = LineIcon.decay.image()
     image.accessibilityDescription = "Max Decay"
     return image
   }()
@@ -444,28 +416,8 @@ final class TraceController: NSObject, NSMenuDelegate {
     togetherButton.setAccessibilityValue(traceOneProblem.map { "Trace 1 is \($0)" } ?? "")
   }
 
-  /// The live trace under the green, as the analyzer draws them recommended: the Traces button's picture.
-  private static let togetherGlyph: NSImage = {
-    let image = NSImage(size: NSSize(width: 18, height: 16), flipped: false) { _ in
-      for (colour, lift) in [(colours[0], CGFloat(-2.5)), (colours[1], CGFloat(2.5))] {
-        let path = NSBezierPath()
-        let points: [(CGFloat, CGFloat)] = [(1.5, 5), (5, 5.5), (7.5, 12.5), (10, 4), (12.5, 7.5), (16.5, 6.5)]
-        path.move(to: NSPoint(x: points[0].0, y: points[0].1 + lift))
-        for point in points.dropFirst() { path.line(to: NSPoint(x: point.0, y: point.1 + lift)) }
-        path.lineCapStyle = .round
-        path.lineJoinStyle = .round
-        NSColor(white: 0, alpha: 0.45).setStroke()
-        path.lineWidth = 3.2
-        path.stroke()
-        colour.setStroke()
-        path.lineWidth = 1.8
-        path.stroke()
-      }
-      return true
-    }
-    image.isTemplate = false
-    return image
-  }()
+  /// The one Traces button's picture: two traces, in the toolbar's ink.
+  private static let togetherGlyph = LineIcon.traces.image()
 
   private func update(_ menu: TraceMenu) {
     let n = menu.trace
@@ -549,37 +501,34 @@ final class TraceController: NSObject, NSMenuDelegate {
     button.setAccessibilityValue(trace?.description ?? "not read yet")
   }
 
-  /// Trace 1 not live: a warning in place of its colour.
+  /// Trace 1 not live: a warning in place of its colour, an orange that shows on light and dark.
   private static let warning: NSImage = {
-    let symbol =
-      NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: "Not live")?
-      .withSymbolConfiguration(
-        NSImage.SymbolConfiguration(pointSize: ToolbarLook.textSize - 2, weight: .regular)
-          .applying(NSImage.SymbolConfiguration(paletteColors: [.black, .systemOrange])))
-      ?? NSImage()
-    symbol.isTemplate = false
-    return symbol
+    let triangle = LineIcon.warning.image()
+    let image = NSImage(size: triangle.size, flipped: false) { rect in
+      triangle.draw(in: rect)
+      NSColor(srgbRed: 0.93, green: 0.53, blue: 0.16, alpha: 1).set()
+      rect.fill(using: .sourceIn)
+      return true
+    }
+    image.isTemplate = false
+    image.accessibilityDescription = "Not live"
+    return image
   }()
 
-  /// A little trace in the trace's colour, outlined so the yellow shows on a light title bar; fainter while it's off.
+  /// A dot in the trace's colour, a thin rim around it so the yellow shows on a light title bar; fainter while the
+  /// trace is off.
   private static func glyph(_ n: Int, on: Bool) -> NSImage {
     let key = n * 2 + (on ? 1 : 0)
     if let image = glyphs[key] { return image }
     let colour = colours[n - 1]
-    let image = NSImage(size: NSSize(width: 18, height: 16), flipped: false) { _ in
-      let path = NSBezierPath()
-      let points: [(CGFloat, CGFloat)] = [(1.5, 5), (5, 5.5), (7.5, 12.5), (10, 4), (12.5, 7.5), (16.5, 6.5)]
-      path.move(to: NSPoint(x: points[0].0, y: points[0].1))
-      for point in points.dropFirst() { path.line(to: NSPoint(x: point.0, y: point.1)) }
-      path.lineCapStyle = .round
-      path.lineJoinStyle = .round
-      let alpha: CGFloat = on ? 1 : 0.35
-      NSColor(white: 0, alpha: 0.45 * alpha).setStroke()
-      path.lineWidth = 3.6
-      path.stroke()
-      colour.withAlphaComponent(alpha).setStroke()
-      path.lineWidth = 2
-      path.stroke()
+    let image = NSImage(size: NSSize(width: 12, height: 20), flipped: false) { _ in
+      let alpha: CGFloat = on ? 1 : 0.3
+      let dot = NSBezierPath(ovalIn: NSRect(x: 1.25, y: 5.25, width: 9.5, height: 9.5))
+      colour.withAlphaComponent(alpha).setFill()
+      dot.fill()
+      NSColor(white: 0, alpha: 0.3 * alpha).setStroke()
+      dot.lineWidth = 0.5
+      dot.stroke()
       return true
     }
     image.isTemplate = false

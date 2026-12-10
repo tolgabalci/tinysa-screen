@@ -1,16 +1,19 @@
 import AppKit
 
-/// The toolbar's look: macOS 13's (the app keeps it, see scripts/build-app.sh), with larger words and symbols, bright
-/// while the window is the one in front and dimmer behind, as macOS draws the toolbars of apps in its current look. In
-/// macOS 13's look a bordered toolbar button's words stay grey in front too, whatever color they're given, so the
-/// buttons with words are borderless, in an outline of their own like that border (`OutlinedToolbarItem`).
+/// The toolbar's look: buttons with no outline, their words and line icons in one ink, bright while the window is the
+/// one in front and dimmer behind. A button fills while the pointer is over it, more while it's on, most while it's
+/// pressed (`OutlinedToolbarItem`), and stays bare otherwise. The app draws all of it, in macOS 13's title bar (the app
+/// keeps that, see scripts/build-app.sh), so the look is the same on every macOS.
 @MainActor
 enum ToolbarLook {
-  /// The size of the toolbar's words and symbols (macOS's own are 13 points).
-  static let textSize: CGFloat = 16
+  /// The size of the toolbar's words.
+  static let textSize: CGFloat = Look.textSize
 
   /// Digits of one width, so Stop's time doesn't jiggle as it counts.
   static var font: NSFont { .monospacedDigitSystemFont(ofSize: textSize, weight: .regular) }
+
+  /// A button's height, and a button with its picture alone is as wide.
+  static let height: CGFloat = 28
 
   #if DEBUG
     /// For the window demo: the toolbar drawn as in the window in front, while the app stays behind.
@@ -26,27 +29,26 @@ enum ToolbarLook {
     return window.isMainWindow && NSApp.isActive
   }
 
-  /// The color of a control's words and symbol: its own tint (Stop's red), else bright in the window in front, dimmer
+  /// The color of a control's words and icon: its own tint (Stop's red), else bright in the window in front, dimmer
   /// behind; dimmer still while it can't be used.
   static func ink(for control: NSControl, tint: NSColor?) -> NSColor {
-    // The label color, see-through: the title bar's vibrant looks make `tertiaryLabelColor` a grey meant to be blended
-    // with what's behind, and these buttons aren't (`allowsVibrancy`), so it came out darker than an outline's fill in
-    // dark mode (Waterfall on while a program had the tinySA).
-    guard control.isEnabled else { return NSColor.labelColor.withAlphaComponent(dimmed) }
+    guard control.isEnabled else { return dimmedInk }
     if let tint { return tint }
-    return isInFront(control.window) ? .labelColor : .secondaryLabelColor
+    return isInFront(control.window) ? Look.text : Look.secondary
   }
 
-  /// How much of the label color a button that can't be used shows.
-  static let dimmed: CGFloat = 0.3
+  /// The ink of a button that can't be used: see-through, so it draws fainter on whatever is under it.
+  static let dimmedInk = Look.ink(0.9 * Look.dimmed, dark: 0.93 * Look.dimmed)
 
+  /// The toolbar's icon for what was an SF Symbol's name: one of the app's own line icons.
   static func symbol(_ name: String) -> NSImage? {
-    NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-      .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: textSize, weight: .regular))
+    if let icon = LineIcon.named(name) { return icon.image() }
+    return NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+      .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: textSize, weight: .light))
   }
 
   /// The toolbar's buttons drawn again: the window came in front or went behind. All the way down: the Trace buttons
-  /// are in a row of outlines.
+  /// are in a row.
   static func redraw(_ toolbar: NSToolbar?) {
     func redraw(_ view: NSView) {
       view.needsDisplay = true
@@ -55,13 +57,6 @@ enum ToolbarLook {
     for item in toolbar?.items ?? [] { item.view.map(redraw) }
   }
 
-}
-
-/// `title` in `color`.
-private func inked(_ title: NSAttributedString, _ color: NSColor) -> NSAttributedString {
-  let inked = NSMutableAttributedString(attributedString: title)
-  inked.addAttribute(.foregroundColor, value: color, range: NSRange(location: 0, length: inked.length))
-  return inked
 }
 
 /// A symbol in `color`: AppKit would draw a template image in its own grey. (Not a palette-coloured symbol: drawn by
@@ -81,39 +76,40 @@ func tinted(_ image: NSImage, _ color: NSColor) -> NSImage {
   return tinted
 }
 
-/// A button's cell drawing its words and symbol in the toolbar's ink.
+/// A toolbar button's cell: its icon and its words laid out and drawn here, in the toolbar's ink. Nothing of AppKit's
+/// own button is drawn, so the look doesn't change with the macOS it runs on.
 final class InkedButtonCell: NSButtonCell {
-  override func drawTitle(_ title: NSAttributedString, withFrame frame: NSRect, in controlView: NSView) -> NSRect {
-    guard let button = controlView as? NSButton else {
-      return super.drawTitle(title, withFrame: frame, in: controlView)
+  override func drawInterior(withFrame frame: NSRect, in controlView: NSView) {
+    guard let button = controlView as? ToolbarButton else { return super.drawInterior(withFrame: frame, in: controlView) }
+    MainActor.assumeIsolated {
+      let ink = ToolbarLook.ink(for: button, tint: button.contentTintColor)
+      let parts = button.parts(in: button.bounds)
+      if let image = button.image, let place = parts.image {
+        // On whole pixels: a line icon's strokes sit on quarter points, sharp at one and two pixels a point.
+        tinted(image, ink).draw(
+          in: pixelAligned(place), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+      }
+      if let place = parts.title {
+        button.inkedTitle(ink).draw(at: pixelAligned(NSRect(origin: place, size: .zero)).origin)
+      }
     }
-    let ink = MainActor.assumeIsolated { ToolbarLook.ink(for: button, tint: button.contentTintColor) }
-    return super.drawTitle(inked(title, ink), withFrame: frame, in: controlView)
   }
 
-  override func drawImage(_ image: NSImage, withFrame frame: NSRect, in controlView: NSView) {
-    guard let button = controlView as? NSButton, image.isTemplate else {
-      return super.drawImage(image, withFrame: frame, in: controlView)
-    }
-    let ink = MainActor.assumeIsolated { ToolbarLook.ink(for: button, tint: button.contentTintColor) }
-    // A symbol's frame here is its alignment box, which the symbol overhangs: drawn whole around it, in the ink. A copy
-    // fitted to the frame lost the foot of Reset's arrow, the edges of Record's ring and the Pointer's rays.
-    let box = image.alignmentRect
-    guard box.width > 0, box.height > 0 else {
-      return super.drawImage(tinted(image, ink), withFrame: frame, in: controlView)
-    }
-    let (across, down) = (frame.width / box.width, frame.height / box.height)
-    let above = controlView.isFlipped ? image.size.height - box.maxY : box.minY
-    let whole = NSRect(
-      x: frame.minX - box.minX * across, y: frame.minY - above * down, width: image.size.width * across,
-      height: image.size.height * down)
-    tinted(image, ink).draw(
-      in: pixelAligned(whole), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+  override func drawBezel(withFrame frame: NSRect, in controlView: NSView) {}
+
+  // The keyboard's focus: a ring around the whole button, its corners round as the button's fill.
+  override func focusRingMaskBounds(forFrame cellFrame: NSRect, in controlView: NSView) -> NSRect {
+    controlView.bounds
+  }
+
+  override func drawFocusRingMask(withFrame cellFrame: NSRect, in controlView: NSView) {
+    let corner: CGFloat = controlView.bounds.height >= 28 ? 8 : 6
+    NSBezierPath(roundedRect: controlView.bounds, xRadius: corner, yRadius: corner).fill()
   }
 }
 
-/// `rect` moved to the nearest whole pixel of what it's drawn into. A symbol's alignment box is often a half point tall
-/// (11.5 for the toolbar's), which put the symbols half a pixel off on a 1x screen, every line across them blurred.
+/// `rect` moved to the nearest whole pixel of what it's drawn into. A picture half a pixel off on a 1x screen has
+/// every line across it blurred.
 func pixelAligned(_ rect: NSRect) -> NSRect {
   guard let context = NSGraphicsContext.current?.cgContext else { return rect }
   let device = context.convertToDeviceSpace(rect.origin)
@@ -121,22 +117,83 @@ func pixelAligned(_ rect: NSRect) -> NSRect {
   return NSRect(origin: snapped, size: rect.size)
 }
 
-/// A toolbar button in the toolbar's ink: with words, borderless, a little room either side of them, inside an
-/// `OutlinedToolbarItem`; a symbol alone, as AppKit draws it.
-final class ToolbarButton: NSButton {
+/// A toolbar button in the toolbar's ink, with no outline of its own: an icon, words, or both, a little room either
+/// side. `OutlinedToolbarItem` around it shows the pointer over it, a press, and on.
+class ToolbarButton: NSButton {
   override class var cellClass: AnyClass? {
     get { InkedButtonCell.self }
     set {}
   }
 
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    isBordered = false
+    setButtonType(.momentaryChange)
+    focusRingType = .exterior
+  }
+
+  required init?(coder: NSCoder) { fatalError("not from a nib") }
+
   /// Its colors as given, not blended into the title bar's.
   override var allowsVibrancy: Bool { false }
 
+  /// The room between its icon and its words.
+  static let gap: CGFloat = 6
+
+  /// The room either side of what it shows: less in the narrowest title bar, and less before a menu's chevron.
+  private var padding: (leading: CGFloat, trailing: CGFloat) {
+    let side: CGFloat = snug ? 4 : 8
+    return (side, menuOnPress == nil ? side : 3)
+  }
+
+  /// Its words in `ink`.
+  func inkedTitle(_ ink: NSColor) -> NSAttributedString {
+    NSAttributedString(
+      string: title, attributes: [.font: font ?? ToolbarLook.font, .foregroundColor: ink])
+  }
+
+  private var showsImage: Bool { image != nil && imagePosition != .noImage }
+  private var showsTitle: Bool { imagePosition != .imageOnly && !title.isEmpty }
+  private var imageSize: NSSize { image?.size ?? .zero }
+
+  /// Where its icon and its words go in `bounds`: side by side, centered up and down.
+  func parts(in bounds: NSRect) -> (image: NSRect?, title: NSPoint?) {
+    var x = bounds.minX + padding.leading
+    var imagePlace: NSRect?
+    if showsImage {
+      // A button with its picture alone: the picture in its middle.
+      if !showsTitle { x = bounds.minX + (bounds.width - imageSize.width) / 2 }
+      imagePlace = NSRect(
+        x: x, y: bounds.minY + (bounds.height - imageSize.height) / 2, width: imageSize.width,
+        height: imageSize.height)
+      x += imageSize.width + Self.gap
+    }
+    guard showsTitle else { return (imagePlace, nil) }
+    let text = inkedTitle(.black).size()
+    return (imagePlace, NSPoint(x: x, y: bounds.minY + (bounds.height - text.height) / 2))
+  }
+
   override var intrinsicContentSize: NSSize {
-    let size = super.intrinsicContentSize
-    // A symbol alone in AppKit's own border (the pointer's, the pen's): snug, 3 points less either side.
-    guard !isBordered else { return snug ? NSSize(width: size.width - 6, height: size.height) : size }
-    return NSSize(width: size.width + (snug ? 8 : 16), height: max(size.height, 28))
+    guard showsTitle else {
+      // Its picture alone: a square, narrower in the narrowest title bar.
+      let width = snug ? ToolbarLook.height - 4 : ToolbarLook.height
+      return NSSize(width: menuOnPress == nil ? width : width - 4, height: ToolbarLook.height)
+    }
+    var width = padding.leading + padding.trailing + ceil(inkedTitle(.black).size().width)
+    if showsImage { width += imageSize.width + Self.gap }
+    return NSSize(width: width, height: ToolbarLook.height)
+  }
+
+  override var title: String {
+    didSet { if title != oldValue { invalidateIntrinsicContentSize() } }
+  }
+
+  override var image: NSImage? {
+    didSet { if image?.size != oldValue?.size { invalidateIntrinsicContentSize() } }
+  }
+
+  override var imagePosition: NSControl.ImagePosition {
+    didSet { if imagePosition != oldValue { invalidateIntrinsicContentSize() } }
   }
 
   /// Less room either side of its words or picture: for the narrowest title bar.
@@ -144,14 +201,18 @@ final class ToolbarButton: NSButton {
     didSet { if snug != oldValue { invalidateIntrinsicContentSize() } }
   }
 
-  // The outline around it shows it on, or pressed.
+  // The fill around it shows it on, or pressed.
   override var state: NSControl.StateValue {
     didSet { superview?.needsDisplay = true }
   }
 
+  override var isEnabled: Bool {
+    didSet { if isEnabled != oldValue { superview?.needsDisplay = true } }
+  }
+
   /// Drawn pressed until then at least, so that a quick click shows too.
   private var pressedUntil = Date.distantPast
-  /// The outline shows it pressed: while the mouse is down on it, and a moment after.
+  /// The fill shows it pressed: while the mouse is down on it, and a moment after.
   var showsPressed: Bool { isHighlighted || Date() < pressedUntil }
 
   override func highlight(_ flag: Bool) {
@@ -169,8 +230,8 @@ final class ToolbarButton: NSButton {
   /// How long a click shows pressed at least.
   static let shortestPress: TimeInterval = 0.15
 
-  /// A menu shown below the button as it's pressed, as a pop-up button shows its menu (Band's): its outline has the
-  /// pop-up's chevron.
+  /// A menu shown below the button as it's pressed, as a pop-up button shows its menu (Band's): the button has a
+  /// chevron after its words.
   var menuOnPress: NSMenu?
 
   override func mouseDown(with event: NSEvent) {
@@ -191,19 +252,20 @@ final class ToolbarButton: NSButton {
     return true
   }
 
-  /// The menu below the button's outline, the button pressed while it's open.
+  /// The menu below the button, in the window's look, the button pressed while it's open.
   func showMenu() {
     guard let menu = menuOnPress else { return }
-    let outline = superview ?? self
+    let around = superview ?? self
+    MenuLook.adopt(menu)
     highlight(true)
-    menu.popUp(positioning: nil, at: NSPoint(x: 0, y: outline.isFlipped ? outline.bounds.height + 4 : -4), in: outline)
+    menu.popUp(positioning: nil, at: NSPoint(x: 0, y: around.isFlipped ? around.bounds.height + 4 : -4), in: around)
     highlight(false)
   }
 }
 
-/// A toolbar button with words, borderless, in an outline drawn here like macOS 13's toolbar border: lit while the
-/// mouse is over it, filled while the button is on, darker while it's pressed; with a chevron at its right for a button
-/// with a menu.
+/// What's around a toolbar button: nothing at rest, and a fill with round corners while the pointer is over it, more of
+/// it while the button is on, most while it's pressed. A button with a menu has a chevron after its words. (The name
+/// is from when the buttons had outlines.)
 final class OutlinedToolbarItem: NSView {
   let button: ToolbarButton
   private let hasMenu: Bool
@@ -218,9 +280,9 @@ final class OutlinedToolbarItem: NSView {
     hasMenu = button.menuOnPress != nil
     super.init(frame: .zero)
     button.isBordered = false
-    // The outline shows it on: not the cell too. A push-on-push-off cell's own on look (Max Decay's, Waterfall's)
-    // drew its words and symbol darker than the outline's fill while it couldn't be used, all but hidden in dark mode.
+    // The fill shows it on: not the cell too.
     (button.cell as? NSButtonCell)?.showsStateBy = []
+    (button.cell as? NSButtonCell)?.highlightsBy = []
     button.translatesAutoresizingMaskIntoConstraints = false
     addSubview(button)
     let trailing = button.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -chevronWidth)
@@ -233,7 +295,7 @@ final class OutlinedToolbarItem: NSView {
     ])
   }
 
-  /// The outline snug around the button, its chevron's room narrower too: for the narrowest title bar.
+  /// Snug around the button, its chevron's room narrower too: for the narrowest title bar.
   var snug = false {
     didSet {
       guard snug != oldValue else { return }
@@ -243,7 +305,8 @@ final class OutlinedToolbarItem: NSView {
     }
   }
 
-  private var chevronWidth: CGFloat { hasMenu ? (snug ? 10 : 14) : 0 }
+  /// The chevron, 10 points across, and the room after it.
+  private var chevronWidth: CGFloat { hasMenu ? (snug ? 11 : 14) : 0 }
 
   required init?(coder: NSCoder) { fatalError("not from a nib") }
 
@@ -264,31 +327,29 @@ final class OutlinedToolbarItem: NSView {
   override func mouseEntered(with event: NSEvent) { hovering = true }
   override func mouseExited(with event: NSEvent) { hovering = false }
 
-  /// How full its outline is: pressed darkest, then on (lighter with the mouse over it), the mouse over it lightest.
+  /// How much of the ink fills it: pressed most, then on (more with the mouse over it), the mouse over it least, and
+  /// none at rest.
   var fill: CGFloat {
-    let lit = hovering && button.isEnabled
-    if button.showsPressed { return 0.28 }
-    if button.state == .on { return lit ? 0.19 : 0.14 }
-    return lit ? 0.08 : 0
+    Look.fill(
+      on: button.state == .on, hovering: hovering && button.isEnabled, pressed: button.showsPressed,
+      dark: Look.isDark(effectiveAppearance))
   }
 
   override func draw(_ dirtyRect: NSRect) {
-    let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
+    let fill = self.fill
     if fill > 0 {
-      NSColor.labelColor.withAlphaComponent(fill).setFill()
-      outline.fill()
+      let dark = Look.isDark(effectiveAppearance)
+      NSColor(srgbRed: dark ? 1 : 0, green: dark ? 1 : 0, blue: dark ? 1 : 0, alpha: fill).setFill()
+      let corner = Look.corner(height: bounds.height)
+      NSBezierPath(roundedRect: bounds, xRadius: corner, yRadius: corner).fill()
     }
-    NSColor.labelColor.withAlphaComponent(hovering && button.isEnabled ? 0.32 : 0.2).setStroke()
-    outline.lineWidth = 1
-    outline.stroke()
-    guard chevronWidth > 0,
-      let chevron = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?
-        .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 10, weight: .semibold))
-    else { return }
-    let size = chevron.size
+    guard chevronWidth > 0 else { return }
+    let chevron = LineIcon.chevronDown.image(10)
     let place = NSRect(
-      x: (bounds.maxX - chevronWidth - (snug ? 2 : 4) + (chevronWidth - size.width) / 2).rounded(),
-      y: ((bounds.height - size.height) / 2).rounded(), width: size.width, height: size.height)
-    tinted(chevron, ToolbarLook.ink(for: button, tint: nil)).draw(in: place)
+      x: bounds.maxX - chevronWidth, y: (bounds.height - chevron.size.height) / 2,
+      width: chevron.size.width, height: chevron.size.height)
+    let ink = button.isEnabled ? Look.secondary : ToolbarLook.dimmedInk
+    tinted(chevron, ink).draw(
+      in: pixelAligned(place), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
   }
 }
