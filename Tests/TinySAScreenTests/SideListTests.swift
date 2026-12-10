@@ -311,6 +311,40 @@
       XCTAssertFalse(SaveFolder.fileName(for: start, extension: "gif").contains("("), "no label: as before")
     }
 
+    /// The header's Save: the highlighted rows alone while there are some, read before the highlight goes; the whole
+    /// list without. Its words say how many. Pictured at each text size with 12 rows highlighted, light: the header no
+    /// taller than without.
+    func testSaveTakesTheHighlightedRows() throws {
+      let list = list(14, order: .time)
+      var saved: [[Int]] = []
+      var whole = 0
+      list.onSaveRows = { saved.append($0.map(\.id)) }
+      list.onSave = { whole += 1 }
+      XCTAssertEqual(PeakList.saveTitle(highlighted: 0), "Save")
+      XCTAssertEqual(PeakList.saveTitle(highlighted: 1), "Save 1 Row")
+      XCTAssertEqual(PeakList.saveTitle(highlighted: 3), "Save 3 Rows")
+      let rows = list.shown.entries(in: .time)
+      list.highlighted = rows[2...4].map(\.id)
+      list.save()
+      XCTAssertEqual(saved, [rows[2...4].map(\.id)], "the highlighted rows, in the shown order")
+      XCTAssertTrue(list.highlighted.isEmpty, "then the highlight goes")
+      list.save()
+      XCTAssertEqual(whole, 1, "no highlight: the whole list")
+      for size in SideListTextSize.allCases {
+        list.textSize = size
+        var heights: [CGFloat] = []
+        for highlight in [[], rows[0...11].map(\.id)] {
+          list.highlighted = highlight
+          let header = NSHostingView(rootView: PeakListView(list: list).header.frame(width: PeakListView.width(size)))
+          heights.append(header.fittingSize.height)
+        }
+        XCTAssertEqual(heights[0], heights[1], accuracy: 0.5, "\(size): the header's height the same with Save 12 Rows")
+        let window = window(list, height: 300)
+        settle(window)
+        try save(try XCTUnwrap(Showcase.picture(of: window)), "side-list-save-12-rows-\(size.rawValue)")
+      }
+    }
+
     /// The highlight goes after a copy and when the list is cleared, and while there is one, new rows don't move the
     /// list; it follows them again after.
     func testTheHighlightGoes() {

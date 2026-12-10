@@ -96,6 +96,20 @@ final class PeakList: ObservableObject {
     text.replacingOccurrences(of: "\u{202F}", with: " ").replacingOccurrences(of: "\u{00A0}", with: " ")
   }
 
+  /// The header's Save: the highlighted rows alone while there are some (read before the highlight goes, which it does
+  /// after), else the whole list.
+  func save() {
+    guard !highlighted.isEmpty else { return onSave() }
+    let rows = shown.entries(in: order).filter { highlighted.contains($0.id) }
+    highlighted = []
+    onSaveRows(rows)
+  }
+
+  /// Save's words: "Save", or "Save 3 Rows" while rows are highlighted, so a part isn't saved by surprise.
+  nonisolated static func saveTitle(highlighted count: Int) -> String {
+    count == 0 ? "Save" : count == 1 ? "Save 1 Row" : "Save \(count) Rows"
+  }
+
   /// A file name's hint of how many rows it has: "1 row", "3 rows".
   nonisolated static func rowsLabel(_ count: Int) -> String { count == 1 ? "1 row" : "\(count) rows" }
 
@@ -165,6 +179,7 @@ struct PeakListView: View {
   private var titleLine: some View {
     HStack(alignment: .center, spacing: 8 * s) {
       Text(list.source == .markers ? "tinySA Markers" : "Peaks").font(.system(size: 13 * s, weight: .bold))
+        .lineLimit(1)
       if list.paused {
         Text("Paused")
           .font(.system(size: 11 * s, weight: .semibold))
@@ -175,15 +190,20 @@ struct PeakListView: View {
       }
       Spacer()
       Button {
-        list.onSave()
+        list.save()
       } label: {
-        Label("Save", systemImage: "square.and.arrow.down").font(.system(size: 12 * s))
+        Label(PeakList.saveTitle(highlighted: list.highlighted.count), systemImage: "square.and.arrow.down")
+          .font(.system(size: 12 * s))
+          .lineLimit(1)
       }
       .controlSize(list.textSize == .large ? .large : .regular)
+      .fixedSize()
       .disabled(list.shown.entries.isEmpty)
       .help(
-        "Saves the list as a CSV file, in the order shown, to the folder where GIFs are saved. Columns: number, date "
-          + "and time, MHz, \(list.shown.unit).")
+        (list.highlighted.isEmpty
+          ? "Saves the list as a CSV file, in the order shown, "
+          : "Saves the \(list.highlighted.count) highlighted rows alone as a CSV file, in the order shown, ")
+          + "to the folder where GIFs are saved. Columns: number, date and time, MHz, \(list.shown.unit).")
     }
   }
 
