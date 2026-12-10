@@ -172,7 +172,7 @@ MainActor.assumeIsolated {
     }
   }
   // Drawing the README's pictures, the app shows nothing: no window, no icon in the Dock.
-  app.setActivationPolicy(AppDelegate.neverShown ? .prohibited : .regular)
+  app.setActivationPolicy(AppDelegate.neverShown && !AppDelegate.shownLater ? .prohibited : .regular)
   app.mainMenu = makeMenuBar()
 
   // Quit as from the menu on `kill` or Control-C too, so the analyzer's live screen is turned off: left on, it would go

@@ -14,7 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   private let window = NSWindow(
     contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
-    styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+    styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered,
+    defer: false)
   private let view = ScreenView(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
   private let session = Session()
   private var image: CGImage?
@@ -334,10 +335,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     toolbar.allowsUserCustomization = false
     window.toolbar = toolbar
     window.toolbarStyle = .unifiedCompact
-    // The title bar and toolbar one flat surface with the window, no line under them.
+    // The title bar clear, no line under it: the window's content runs under it (`.fullSizeContentView`), so the
+    // frosted sheet behind the side list is behind the toolbar too (`ScreenAndList`).
     window.titlebarAppearsTransparent = true
     window.titlebarSeparatorStyle = .none
     window.backgroundColor = Look.window
+    updateWindowShape()  // the title bar as tall as it is with the toolbar in it
     if !window.setFrameUsingName("tinySA Screen") { window.center() }
     window.setFrameAutosaveName("tinySA Screen")
     window.delegate = self
@@ -586,6 +589,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   static var neverShown: Bool {
     #if DEBUG
       Showcase.windowAsked || Showcase.toolbarAsked
+    #else
+      false
+    #endif
+  }
+  /// The showcase's window put on the screen once its pictures are drawn (`Showcase.onScreen`, in debug builds only).
+  static var shownLater: Bool {
+    #if DEBUG
+      Showcase.onScreenAsked
     #else
       false
     #endif
@@ -863,7 +874,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // Never narrower than the title bar's buttons fit at their narrowest (`toolbarNarrowest`): once they've given all
     // the room they can, the window goes no smaller. Today that's under 480 points.
     let width = max(480, toolbarNarrowest - listSpace)
-    window.contentMinSize = NSSize(width: width + listSpace, height: width * picture.height / picture.width)
+    // The content runs under the title bar, so its smallest counts the bar.
+    window.contentMinSize = NSSize(
+      width: width + listSpace, height: width * picture.height / picture.width + window.barHeight)
     window.contentResizeIncrements = NSSize(width: 1, height: 1)
   }
 
@@ -896,7 +909,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   func windowWillUseStandardFrame(_ sender: NSWindow, defaultFrame newFrame: NSRect) -> NSRect {
     guard sender === window, let visible = sender.screen?.visibleFrame else { return newFrame }
     let size = Self.exactFit(
-      in: visible.size, chrome: sender.frameRect(forContentRect: .zero).size, list: listSpace, picture: pictureSize)
+      in: visible.size, chrome: NSSize(width: 0, height: sender.barHeight), list: listSpace, picture: pictureSize)
     var frame = NSRect(x: sender.frame.minX, y: sender.frame.maxY - size.height, width: size.width, height: size.height)
     frame.origin.x = min(max(frame.minX, visible.minX), visible.maxX - frame.width)
     frame.origin.y = min(max(frame.minY, visible.minY), visible.maxY - frame.height)
@@ -1248,7 +1261,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
       startControl(listening: false)
       session(session, show: image)
-      window.setContentSize(NSSize(width: 960, height: 640))
+      window.setSizeBelowBar(NSSize(width: 960, height: 640))
       func say(_ text: String) { print("CHECK \(text)") }
       func save(_ name: String) {
         // The window, and any other of the app's showing (a sheet, the span picker), each a picture of its own.
@@ -3909,16 +3922,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // At least as wide as the title bar's items need (the window's narrowest): the picture its size all the same, the
     // bands either side of it.
     let least = window.contentMinSize.width
-    var frame = window.frameRect(
-      forContentRect: NSRect(
-        origin: .zero, size: CGSize(width: max(picture.width + listSpace, least), height: picture.height)))
+    let bar = window.barHeight
+    var frame = NSRect(
+      origin: .zero, size: CGSize(width: max(picture.width + listSpace, least), height: picture.height + bar))
     if let visible = window.screen?.visibleFrame, frame.width > visible.width || frame.height > visible.height {
-      let chrome = window.frameRect(forContentRect: .zero).size
-      let fit = min(
-        (visible.width - chrome.width - listSpace) / picture.width, (visible.height - chrome.height) / picture.height)
+      let fit = min((visible.width - listSpace) / picture.width, (visible.height - bar) / picture.height)
       picture = CGSize(width: picture.width * fit, height: picture.height * fit)
-      frame = window.frameRect(
-        forContentRect: NSRect(origin: .zero, size: CGSize(width: picture.width + listSpace, height: picture.height)))
+      frame = NSRect(origin: .zero, size: CGSize(width: picture.width + listSpace, height: picture.height + bar))
     }
     frame.origin = CGPoint(x: window.frame.midX - frame.width / 2, y: window.frame.maxY - frame.height)
     window.setFrame(window.constrainFrameRect(frame, to: window.screen), display: true, animate: true)

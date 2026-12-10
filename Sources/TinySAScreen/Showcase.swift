@@ -213,7 +213,7 @@
       show(first.image)
       let width = Double(environment["TINYSA_SCREEN_SHOWCASE_WIDTH"] ?? "") ?? 960
       let list = sideList ? PeakListView.headerWidth(.small, markers: false) : 0  // the window wider for the list, as the app makes it
-      window.setContentSize(NSSize(width: width + list, height: width * 2 / 3))
+      window.setSizeBelowBar(NSSize(width: width + list, height: width * 2 / 3))
       // Placed on a Retina screen, if there is one, so that what's drawn in layers is drawn at two pixels a point too.
       if let retina = NSScreen.screens.first(where: { $0.backingScaleFactor >= 2 }) {
         let frame = retina.visibleFrame
@@ -317,6 +317,9 @@
             print("The app's GIF: \(gif.data.count / 1024) KB, \(gif.width) × \(gif.height), \(gif.duration) s")
           }
         }
+        if let backdrops = environment["TINYSA_SCREEN_SHOWCASE_ON_SCREEN"] {
+          return onScreen(window, backdrops: backdrops.split(separator: ",").map(String.init), signals: out)
+        }
         exit(0)
       }
       // The Last recording link's pulse over, the labels of the first frame read (the first read takes a while).
@@ -325,6 +328,80 @@
         EditorDemo.drawInFront(window, again: true)  // placed on another screen, the window may have lost it
         step(0)
       }
+    }
+
+    // MARK: On the screen
+
+    /// The window on the screen for real, in front, over a backdrop of the showcase's own that covers the screen it's
+    /// on: for pictures of what a window that's never shown can't draw, the frosted material with what's behind the
+    /// window showing through it (`Frost`). TINYSA_SCREEN_SHOWCASE_ON_SCREEN lists the backdrops, each a colour's name
+    /// ("red", "blue", "white", "black") or an image file's path, with commas between. The first shows until a file
+    /// named `next` appears in the pictures' folder, then the next, and after the last the app quits. It prints
+    /// "ON SCREEN" and the backdrop's name as each one shows.
+    ///
+    /// The app is in the Dock from its start (`onScreenAsked`), and nothing comes up until a file named `show` appears
+    /// in the pictures' folder ("READY" is printed as the wait begins), so whatever takes the pictures can be let in
+    /// first. It quits by itself after waiting 15 minutes for `show`, and TINYSA_SCREEN_SHOWCASE_HOLD seconds (90)
+    /// after the window came up, whatever happens.
+    ///
+    /// It takes the Mac's focus and covers a screen, so it's run only when the person at the Mac agrees.
+    static func onScreen(_ window: NSWindow, backdrops: [String], signals: URL) {
+      guard !backdrops.isEmpty else { exit(1) }
+      let go = signals.appendingPathComponent("show")
+      try? FileManager.default.removeItem(at: go)
+      print("READY")
+      fflush(stdout)
+      let waited = Date()
+      Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { timer in
+        if Date().timeIntervalSince(waited) > 900 { exit(0) }
+        guard FileManager.default.fileExists(atPath: go.path) else { return }
+        try? FileManager.default.removeItem(at: go)
+        timer.invalidate()
+        MainActor.assumeIsolated { comeUp(window, backdrops: backdrops, signals: signals) }
+      }
+    }
+
+    /// The app's place in the Dock asked for from its start (TINYSA_SCREEN_SHOWCASE_ON_SCREEN): `onScreen`.
+    static var onScreenAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_ON_SCREEN"] != nil }
+
+    private static func comeUp(_ window: NSWindow, backdrops: [String], signals: URL) {
+      guard let screen = window.screen ?? NSScreen.main else { exit(1) }
+      let next = signals.appendingPathComponent("next")
+      try? FileManager.default.removeItem(at: next)
+      let behind = NSWindow(
+        contentRect: screen.visibleFrame, styleMask: .borderless, backing: .buffered, defer: false)
+      behind.isReleasedWhenClosed = false
+      behind.ignoresMouseEvents = true
+      let picture = NSImageView(frame: NSRect(origin: .zero, size: screen.visibleFrame.size))
+      picture.imageScaling = .scaleAxesIndependently
+      picture.wantsLayer = true
+      behind.contentView = picture
+      func show(_ name: String) {
+        let colors: [String: NSColor] = ["red": .systemRed, "blue": .systemBlue, "white": .white, "black": .black]
+        picture.image = colors[name] == nil ? NSImage(contentsOfFile: name) : nil
+        picture.layer?.backgroundColor = (colors[name] ?? .gray).cgColor
+        print("ON SCREEN \(name)")
+        fflush(stdout)
+      }
+      show(backdrops[0])
+      behind.orderFront(nil)
+      let frame = screen.visibleFrame
+      window.setFrameOrigin(
+        NSPoint(x: frame.midX - window.frame.width / 2, y: frame.midY - window.frame.height / 2))
+      window.makeKeyAndOrderFront(nil)
+      NSApp.activate(ignoringOtherApps: true)
+      var shown = 0
+      Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
+        guard FileManager.default.fileExists(atPath: next.path) else { return }
+        try? FileManager.default.removeItem(at: next)
+        shown += 1
+        MainActor.assumeIsolated {
+          guard shown < backdrops.count else { exit(0) }
+          show(backdrops[shown])
+        }
+      }
+      let hold = Double(environment["TINYSA_SCREEN_SHOWCASE_HOLD"] ?? "") ?? 90
+      DispatchQueue.main.asyncAfter(deadline: .now() + hold) { exit(0) }
     }
 
     // MARK: The editor

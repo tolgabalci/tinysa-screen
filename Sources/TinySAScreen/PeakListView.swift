@@ -291,7 +291,8 @@ struct PeakListView: View {
       rows
     }
     .frame(width: list.width)
-    .background(SidePanel())
+    // On the window's own frosted sheet (`ScreenAndList`), a line down the edge toward the picture.
+    .background(alignment: .leading) { Rectangle().fill(Color(nsColor: Look.hairline)).frame(width: 1) }
   }
 
   /// Two rows: the title with Pause and, while paused, Paused; then Number of peaks and Peak hold time at the left (how
@@ -1149,30 +1150,17 @@ struct RowFill: Shape {
   }
 }
 
-/// The panel behind the side list: see-through to what's behind the window, as a sidebar is, under a wash of the
-/// panel's grey, with a line down its left edge.
+/// The panel behind Settings' list of sections: frosted, as a sidebar is (`Frost`), with a line down the edge toward
+/// the rest of the window.
 struct SidePanel: View {
   /// The edge its line runs down: the one toward the rest of the window.
   var line = Alignment.leading
 
   var body: some View {
     ZStack(alignment: line) {
-      Behind()
-      Color(nsColor: Look.panel).opacity(0.72)
+      FrostBehind()
       Rectangle().fill(Color(nsColor: Look.hairline)).frame(width: 1)
     }
-  }
-
-  private struct Behind: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-      let view = NSVisualEffectView()
-      view.material = .sidebar
-      view.blendingMode = .behindWindow
-      view.state = .followsWindowActiveState
-      return view
-    }
-
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
   }
 }
 

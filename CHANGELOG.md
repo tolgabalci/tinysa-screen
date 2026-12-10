@@ -8,9 +8,13 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   while the pointer is over it, more while it's on and most while it's pressed, with thin line icons the app draws
   itself and words a little smaller, so the buttons keep their words in narrower windows. Each trace has a dot in its
   color. The window's own menus (Peaks, Band, the Trace menus, the side list's and Settings' popups) show the row under
-  the pointer in grey with round corners, the checkmark at the right and shortcuts in a lighter ink. The side list is a
-  see-through panel whose controls match the toolbar's, and its highlighted rows are grey, not blue. Settings has its
-  sections in a list at the left, a page each, with the same settings as before.
+  the pointer in grey with round corners, the checkmark at the right and shortcuts in a lighter ink. The side list's
+  controls match the toolbar's, and its highlighted rows are grey, not blue. Settings has its sections in a list at the
+  left, a page each, with the same settings as before.
+- The toolbar and the side list are one frosted panel, the Mac's own sidebar material. What's behind the window shows
+  through it, blurred, while the window is in front. The title bar is part of it, and the analyzer's picture stays
+  opaque and sharp. Settings' list of sections is frosted the same way. With **Reduce transparency** on in the Mac's
+  Accessibility settings, the panel is a plain grey.
 - Click a peak to give it a custom label, and click the label or its peak to take it away. A click near the peak's line
   or anywhere inside the peak, under its line, counts. A plain click labels only a peak that stands the Minimum height
   over the live sweep's floor, its neighbours however close, so a click on the floor or in the empty graph still goes to

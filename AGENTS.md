@@ -73,6 +73,11 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
   drawn through its frame view, which `Showcase.picture(of:)` does, and `ShowcasePictureTests` checks it.
   `TINYSA_SCREEN_SHOWCASE_TYPING=2433.5m` types those keys on the last frame (a number keypad's picture, such as
   `Tests/TinySAKitTests/Fixtures/screen-keypad-center.png`) as the window gets them, a picture after each.
+- A window that is never shown has nothing behind it, so the frosted material is drawn as a plain grey in these
+  pictures. `TINYSA_SCREEN_SHOWCASE_ON_SCREEN=red,<image file>` puts the showcase's window on the screen once its
+  pictures are drawn, in front, over a backdrop of its own that covers the screen (`Showcase.onScreen`). It waits for a
+  file named `show` in the pictures' folder, changes the backdrop at each file named `next` and quits after the last.
+  It takes the focus and covers a screen, so run it only when the person at the Mac agrees.
 - Don't use `cacheDisplay`, which blurs the analyzer's pixels. On macOS 27, `CGWindowListCreateImage` returns blank
   pictures of the app's own windows.
 - The other demos (`TINYSA_SCREEN_EDITOR_DEMO`, `TINYSA_SCREEN_RECORD_DEMO`, `TINYSA_SCREEN_WINDOW_DEMO`,
@@ -128,6 +133,11 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   points. Color is kept for what it says: the accent for checkmarks and switches, red for recording, orange for paused,
   a trace's own color. A new icon is drawn in `LineIcon`, and a new menu of the window's takes `MenuLook.adopt`. The
   menu bar's menus stay the Mac's.
+- **The frost.** The toolbar and the side list sit on the Mac's sidebar material (`Frost`, in `ScreenAndList`), which
+  shows what's behind the window while the window is in front. The window's content runs under its title bar
+  (`.fullSizeContentView`), so the window's sizes count the bar: use `NSWindow.barHeight` and `setSizeBelowBar`, and
+  pin a view below the bar with the content view's `safeAreaLayoutGuide`. The analyzer's picture stays opaque, with no
+  material over it or under it. Showing or hiding the side list leaves the window's frame alone.
 - **The macOS 13 stamp.** `scripts/build-app.sh` stamps the binary as built with the macOS 13 SDK, so macOS 26 and
   later draw plain title bars, menus and switches under the app's look instead of Liquid Glass. Keep the stamp and stay
   away from glass styles.

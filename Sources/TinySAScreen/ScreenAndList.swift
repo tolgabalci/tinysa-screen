@@ -2,6 +2,10 @@ import AppKit
 
 /// The window's content: the analyzer's picture, and the peak list at its right while it shows (Peaks › Side List).
 ///
+/// The window's content runs under its title bar, and frosted material (`Frost`) is behind the toolbar there and behind
+/// the list, the two pieces meeting as one surface. The picture and the list begin below the title bar. The picture is
+/// opaque and no material is under it, so the window server has nothing behind it to draw or blur.
+///
 /// A hidden list is out of the window, not in it at no width. From 1.4.0 to 1.6.3 it stayed in, zero points wide at the
 /// window's right edge, its content 300 points wide and centered there, and the window gave it every click in the 150
 /// points of the picture under it: the picture never had those clicks, so the tinySA's menu buttons there got no touch.
@@ -14,6 +18,11 @@ final class ScreenAndList: NSView {
   }
   private var listWidthConstraint: NSLayoutConstraint?
 
+  /// The material behind the toolbar, the window's whole width.
+  private let barFrost = Frost()
+  /// The material behind the list, in the window while the list is.
+  private let listFrost = Frost()
+
   private lazy var screenToEdge = screen.trailingAnchor.constraint(equalTo: trailingAnchor)
   private var besideList: [NSLayoutConstraint] = []
 
@@ -24,10 +33,17 @@ final class ScreenAndList: NSView {
     super.init(frame: .zero)
     screen.translatesAutoresizingMaskIntoConstraints = false
     list.translatesAutoresizingMaskIntoConstraints = false
+    barFrost.translatesAutoresizingMaskIntoConstraints = false
+    listFrost.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(barFrost)
     addSubview(screen)
     NSLayoutConstraint.activate([
+      barFrost.leadingAnchor.constraint(equalTo: leadingAnchor),
+      barFrost.trailingAnchor.constraint(equalTo: trailingAnchor),
+      barFrost.topAnchor.constraint(equalTo: topAnchor),
+      barFrost.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
       screen.leadingAnchor.constraint(equalTo: leadingAnchor),
-      screen.topAnchor.constraint(equalTo: topAnchor),
+      screen.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
       screen.bottomAnchor.constraint(equalTo: bottomAnchor),
       screenToEdge,
     ])
@@ -42,21 +58,27 @@ final class ScreenAndList: NSView {
       guard listShown != oldValue else { return }
       if listShown {
         screenToEdge.isActive = false
+        addSubview(listFrost)
         addSubview(list)
         besideList = [
+          listFrost.leadingAnchor.constraint(equalTo: list.leadingAnchor),
+          listFrost.trailingAnchor.constraint(equalTo: list.trailingAnchor),
+          listFrost.topAnchor.constraint(equalTo: list.topAnchor),
+          listFrost.bottomAnchor.constraint(equalTo: list.bottomAnchor),
           screen.trailingAnchor.constraint(equalTo: list.leadingAnchor),
-          list.topAnchor.constraint(equalTo: topAnchor),
+          list.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
           list.bottomAnchor.constraint(equalTo: bottomAnchor),
           list.trailingAnchor.constraint(equalTo: trailingAnchor),
           list.widthAnchor.constraint(equalToConstant: listWidth),
         ]
-        listWidthConstraint = besideList.last
+        listWidthConstraint = besideList.last  // the list's width
         NSLayoutConstraint.activate(besideList)
       } else {
         NSLayoutConstraint.deactivate(besideList)
         besideList = []
         listWidthConstraint = nil
         list.removeFromSuperview()
+        listFrost.removeFromSuperview()
         screenToEdge.isActive = true
       }
     }

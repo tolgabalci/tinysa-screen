@@ -32,4 +32,70 @@ final class ScreenAndListTests: XCTestCase {
     XCTAssertNil(list.superview)
     XCTAssertEqual(screen.frame, NSRect(x: 0, y: 0, width: 845, height: 564))
   }
+
+  /// The window's content runs under its title bar, with the frosted material behind the toolbar and behind the list,
+  /// and none under the picture. The picture and the list begin below the bar. The list shown or hidden, the window's
+  /// frame stays as it is.
+  func testTheFrostRunsUnderTheTitleBar() throws {
+    _ = NSApplication.shared
+    let screen = NSView()
+    let list = NSView()
+    let content = ScreenAndList(screen: screen, list: list, listWidth: 300)
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+      styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+    window.toolbar = NSToolbar(identifier: "frost")
+    window.toolbarStyle = .unifiedCompact
+    window.titlebarAppearsTransparent = true
+    window.contentView = content
+    window.setSizeBelowBar(NSSize(width: 900, height: 600))
+    content.layoutSubtreeIfNeeded()
+    let bar = Double(window.barHeight)
+    XCTAssertGreaterThan(bar, 20, "the title bar, the toolbar in it")
+    XCTAssertEqual(Double(window.frame.height), 600 + bar, accuracy: 0.5, "the bar counted in the window's size")
+    XCTAssertEqual(Double(content.frame.height), 600 + bar, accuracy: 0.5, "the content runs under the bar")
+
+    func frosts() -> [Frost] { content.subviews.compactMap { $0 as? Frost } }
+    let frost = try XCTUnwrap(frosts().first, "the frost behind the toolbar")
+    XCTAssertEqual(frosts().count, 1, "none for a list that isn't shown")
+    XCTAssertEqual(frost.frame.minY, 600, accuracy: 0.5, "it ends where the picture begins")
+    XCTAssertEqual(frost.frame.maxY, content.bounds.maxY, accuracy: 0.5, "up to the window's top")
+    XCTAssertEqual(frost.frame.width, 900, accuracy: 0.5, "the window's whole width")
+    XCTAssertEqual(frost.material, .sidebar)
+    XCTAssertEqual(frost.blendingMode, .behindWindow)
+    XCTAssertEqual(frost.state, .followsWindowActiveState)
+    XCTAssertEqual(screen.frame, NSRect(x: 0, y: 0, width: 900, height: 600), "the picture begins below the bar")
+
+    let frame = window.frame
+    content.listShown = true
+    content.layoutSubtreeIfNeeded()
+    XCTAssertEqual(screen.frame, NSRect(x: 0, y: 0, width: 600, height: 600))
+    XCTAssertEqual(list.frame, NSRect(x: 600, y: 0, width: 300, height: 600), "the list begins below the bar")
+    XCTAssertEqual(frosts().count, 2)
+    XCTAssertEqual(frosts().last?.frame, list.frame, "the frost behind the list, under all of it")
+    let under = try XCTUnwrap(content.subviews.firstIndex { $0 === frosts().last })
+    XCTAssertLessThan(under, try XCTUnwrap(content.subviews.firstIndex { $0 === list }), "behind the list")
+    XCTAssertEqual(window.frame, frame, "the list shown, the window's frame as it was")
+    content.listShown = false
+    content.layoutSubtreeIfNeeded()
+    XCTAssertEqual(screen.frame, NSRect(x: 0, y: 0, width: 900, height: 600))
+    XCTAssertEqual(frosts().count, 1, "the list's frost gone with it")
+    XCTAssertEqual(window.frame, frame, "the list hidden, the window's frame as it was")
+  }
+
+  /// `setSizeBelowBar` gives the size asked below the title bar, whether the window's content runs under the bar or not.
+  func testTheSizeBelowTheBar() {
+    _ = NSApplication.shared
+    for under in [true, false] {
+      var style: NSWindow.StyleMask = [.titled, .closable, .resizable]
+      if under { style.insert(.fullSizeContentView) }
+      let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: style, backing: .buffered, defer: false)
+      window.toolbar = NSToolbar(identifier: "bar")
+      window.toolbarStyle = .unifiedCompact
+      window.setSizeBelowBar(NSSize(width: 720, height: 480))
+      XCTAssertEqual(Double(window.contentLayoutRect.width), 720, accuracy: 0.5)
+      XCTAssertEqual(Double(window.contentLayoutRect.height), 480, accuracy: 0.5, under ? "under the bar" : "below it")
+    }
+  }
 }
