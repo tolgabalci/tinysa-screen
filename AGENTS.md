@@ -79,8 +79,12 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
 - Pictures can't show glass. Offscreen, a glass platter draws as a flat fill, the words of segments that aren't on
   draw near black and their symbols white whatever the appearance, and controls draw as in a window behind. Text on
   the side list's glass would draw near black too, so the showcase puts the list in a plain panel of the same place
-  and size (`ScreenAndInspector`'s `forPictures`). The pictures are right for layout, grouping and sizes. Judge the
-  material on the screen.
+  and size (`ScreenAndInspector`'s `forPictures`). A segment that's on draws in the accent with white words and
+  symbols, where the screen draws them dark on a light accent such as yellow. The translucent look is laid out as on
+  the screen, its material a flat fill with no desktop behind it. The pictures are right for layout, grouping, sizes
+  and which buttons are on. Judge the material and the words on the accent on the screen.
+- `TINYSA_SCREEN_SHOWCASE_TRACES=1,2` shows the Trace buttons as with those traces on (and Max Decay with Trace 2),
+  and `TINYSA_SCREEN_SHOWCASE_NO_LINK` leaves out the Last recording link.
 - To look at the glass, `TINYSA_SCREEN_SHOWCASE_ON_SCREEN=<seconds>` puts the showcase's window on the screen for
   that long after its frames (closing it ends the run), at `TINYSA_SCREEN_SHOWCASE_ORIGIN=x,y` if given. Only when
   the person at the Mac agrees. A theme colour or glass level for that run alone goes in the binary's own settings
@@ -143,9 +147,9 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
 - **The system draws the glass.** In macOS 26's look the toolbar's buttons are segments of the system's segmented
   controls, a group to a glass platter (`GlassSegments`), with the system's hover, press, dividers and menu chevrons.
   The buttons themselves (`ToolbarButton`) stay out of the window as the segments' models. Never draw an imitation of
-  glass. On is the selected segment in a neutral grey, Stop is red while recording, and a toggle alone on its platter
-  (Side List) is on in the system's accent, so the window follows the theme colour. The traces have a platter of their
-  own. A group holds buttons that act or buttons that hold a state, not both. The toolbar's own room separates the
+  glass. On is the system's selected segment with no colour set for it (`selectedSegmentBezelColor` left nil), so every
+  button that's on is in the system's accent and follows the theme colour as it changes. Never a grey or a colour of
+  the app's own for on. Stop is red while recording. The traces have a platter of their own. A group holds buttons that act or buttons that hold a state, not both. The toolbar's own room separates the
   groups: no gap items, which get a 44-point slot each there. In the look from before the toolbar draws its own
   outlined buttons (`OutlinedToolbarItem`).
 - **The side list is the system's inspector.** In macOS 26's look the window's content is a split view controller

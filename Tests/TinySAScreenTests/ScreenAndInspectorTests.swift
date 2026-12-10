@@ -287,4 +287,23 @@ final class ScreenAndInspectorTests: XCTestCase {
     XCTAssertEqual(list.bounds.width, 300)
     XCTAssertEqual(list.bounds.height, screen.bounds.height)
   }
+
+  /// The translucent look for pictures: laid out as on the screen, the material under the whole window and the list
+  /// below the title bar, in a plain panel with no glass (text on glass draws near black off the screen).
+  func testTheTranslucentLookForPicturesHasItsMaterialAndNoGlassPanel() throws {
+    let screen = NSView()
+    let list = NSView()
+    let content = ScreenAndInspector(
+      screen: screen, list: list, listWidth: 300, seeThrough: (.hudWindow, 0.75), forPictures: true)
+    let window = window(content)
+    content.listShown = true
+    window.layoutIfNeeded()
+    XCTAssertNotNil(content.materialBehind)
+    XCTAssertNotNil(content.materialBehindTheList)
+    XCTAssertNil(content.listPanel)
+    XCTAssertEqual(content.splitViewItems[1].behavior, .default)
+    XCTAssertEqual(list.bounds.width, 300)
+    XCTAssertEqual(list.convert(list.bounds, to: nil).maxX, 900)
+    XCTAssertEqual(list.bounds.height, screen.bounds.height)
+  }
 }

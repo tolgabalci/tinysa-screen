@@ -67,7 +67,9 @@ final class ScreenAndInspector: NSSplitViewController, PictureAndList {
   ///     starts below the title bar: no inspector's glass up under the toolbar's right end, which looked cut off there.
   ///   - forPictures: The list in a plain panel of the same place and size, for pictures of a window that's never
   ///     shown (`Showcase`). Off the screen the system's glass draws as a flat fill and takes what's behind it for
-  ///     bright, so the list's text on it draws near black whatever the appearance.
+  ///     bright, so the list's text on it draws near black whatever the appearance. With `seeThrough` the translucent
+  ///     look is laid out as on the screen, its panel without the glass: its material draws as a flat fill there, with
+  ///     nothing of a desktop behind it.
   init(
     screen: NSView, list: NSView, listWidth: CGFloat, pictureUnderGlass: Bool = false,
     seeThrough: (material: NSVisualEffectView.Material, tint: CGFloat)? = nil, forPictures: Bool = false
@@ -76,11 +78,10 @@ final class ScreenAndInspector: NSSplitViewController, PictureAndList {
     self.list = list
     self.listWidth = listWidth
     pane = PicturePane(
-      screen, underGlass: pictureUnderGlass && seeThrough == nil && !forPictures,
-      seeThrough: forPictures ? nil : seeThrough)
+      screen, underGlass: pictureUnderGlass && seeThrough == nil && !forPictures, seeThrough: seeThrough)
     picture = NSSplitViewItem(viewController: pane)
-    let translucent = forPictures ? nil : seeThrough
-    let panel = BelowTheTitleBar(list, over: translucent)
+    let translucent = seeThrough
+    let panel = BelowTheTitleBar(list, over: translucent, onGlass: !forPictures)
     // The system's inspector, whose glass runs the window's whole height. In the translucent look, and for pictures,
     // a plain pane: the look's panel starts below the title bar, which is one strip of one material across the window.
     inspector =
@@ -309,13 +310,17 @@ private struct Backdrop {
 private final class BelowTheTitleBar: NSViewController {
   private let content: NSView
   private let over: (material: NSVisualEffectView.Material, tint: CGFloat)?
+  private let onGlass: Bool
   private(set) var backdrop: Backdrop?
   /// The glass panel `content` is on, in the translucent look.
   private(set) var panel: NSView?
 
-  init(_ content: NSView, over: (material: NSVisualEffectView.Material, tint: CGFloat)? = nil) {
+  /// - Parameter onGlass: The content on a panel of the system's glass over the material: not for pictures of a
+  ///   window that's never shown, where text on glass draws near black.
+  init(_ content: NSView, over: (material: NSVisualEffectView.Material, tint: CGFloat)? = nil, onGlass: Bool = true) {
     self.content = content
     self.over = over
+    self.onGlass = onGlass
     super.init(nibName: nil, bundle: nil)
   }
 
@@ -328,7 +333,7 @@ private final class BelowTheTitleBar: NSViewController {
     if let over {
       backdrop = Backdrop(over.material, tint: over.tint, in: root)
       #if compiler(>=6.2)
-        if #available(macOS 26, *) {
+        if onGlass, #available(macOS 26, *) {
           // Square to the window's edges, as the inspector's glass is.
           let glass = NSGlassEffectView()
           glass.cornerRadius = 0

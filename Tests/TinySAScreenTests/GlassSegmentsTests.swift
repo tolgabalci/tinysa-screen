@@ -125,7 +125,7 @@ final class GlassSegmentsTests: XCTestCase {
     XCTAssertTrue(target.senders.last === record)
     XCTAssertEqual(record.state, .off)
     XCTAssertFalse(segments.isSelected(forSegment: 1))
-    // Recording: the app turns Record on, in Stop's red, the one colour; off again, the neutral grey.
+    // Recording: the app turns Record on, in Stop's red, the one colour set here; off again, the system's accent.
     record.contentTintColor = .systemRed
     record.state = .on
     XCTAssertTrue(segments.isSelected(forSegment: 1))
@@ -136,12 +136,12 @@ final class GlassSegmentsTests: XCTestCase {
     record.state = .off
     record.contentTintColor = nil
     XCTAssertFalse(segments.isSelected(forSegment: 1))
-    XCTAssertEqual(segments.selectedSegmentBezelColor, GlassSegments.on)
+    XCTAssertNil(segments.selectedSegmentBezelColor)
   }
 
-  /// A toggle alone on its platter is on in the system's accent (no colour set for the pill), so it follows the theme
-  /// colour. A toggle in a group, and a lone button that isn't a toggle, keep the neutral grey.
-  func testAToggleAloneIsOnInTheSystemsAccent() {
+  /// A button that's on is on in the system's accent: no colour is set for the selected segment, alone on its platter
+  /// or in a group, so the system draws it in the theme colour and follows it as it changes. No grey of the app's own.
+  func testOnIsTheSystemsAccentEverywhere() {
     _ = NSApplication.shared
     let target = Target()
     let sideList = button("Side List", target, toggle: true)
@@ -151,9 +151,14 @@ final class GlassSegmentsTests: XCTestCase {
     XCTAssertTrue(alone.isSelected(forSegment: 0))
     XCTAssertNil(alone.selectedSegmentBezelColor)
 
-    let grouped = GlassSegments([button("Pointer", target, toggle: true), button("Pen", target, toggle: true)])
-    XCTAssertEqual(grouped.selectedSegmentBezelColor, GlassSegments.on)
-    XCTAssertEqual(GlassSegments([button("Reset", target)]).selectedSegmentBezelColor, GlassSegments.on)
+    let (pointer, pen) = (button("Pointer", target, toggle: true), button("Pen", target, toggle: true))
+    let grouped = GlassSegments([pointer, pen])
+    XCTAssertNil(grouped.selectedSegmentBezelColor)
+    pointer.state = .on
+    pen.state = .on
+    XCTAssertTrue(grouped.isSelected(forSegment: 0) && grouped.isSelected(forSegment: 1))
+    XCTAssertNil(grouped.selectedSegmentBezelColor)
+    XCTAssertNil(GlassSegments([button("Reset", target)]).selectedSegmentBezelColor)
   }
 
   /// A button with a menu: its segment has the menu and its chevron, and a click that didn't show the menu sends the

@@ -45,6 +45,11 @@
     static var onScreen: TimeInterval? {
       windowAsked ? environment["TINYSA_SCREEN_SHOWCASE_ON_SCREEN"].flatMap(TimeInterval.init) : nil
     }
+    /// The traces whose buttons the window's pictures show on (TINYSA_SCREEN_SHOWCASE_TRACES=1,2), as if read from
+    /// the analyzer: nil when not asked for, and the buttons are as with no analyzer.
+    static var tracesShown: Set<Int>? {
+      environment["TINYSA_SCREEN_SHOWCASE_TRACES"].map { Set($0.split(separator: ",").compactMap { Int($0) }) }
+    }
     /// The editor's pictures asked for (TINYSA_SCREEN_SHOWCASE_EDITOR): its window is drawn, never shown.
     static var editorAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_EDITOR"] != nil }
     /// Custom Span's picture asked for (TINYSA_SCREEN_SHOWCASE_SPAN): its window is drawn, never shown.
@@ -239,7 +244,10 @@
       }
       ToolbarLook.drawnInFront = true
       ToolbarLook.redraw(window.toolbar)
-      made(out.appendingPathComponent("tinySA 2026-11-28 at 09.41.07.gif"))
+      // The Last recording link, unless TINYSA_SCREEN_SHOWCASE_NO_LINK: without it the toolbar has its room.
+      if environment["TINYSA_SCREEN_SHOWCASE_NO_LINK"] == nil {
+        made(out.appendingPathComponent("tinySA 2026-11-28 at 09.41.07.gif"))
+      }
       let labels = Labels()
       let hold = PeakHold(readsLabels: false)
       hold.window = 300

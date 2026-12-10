@@ -199,7 +199,18 @@ final class TraceController: NSObject, NSMenuDelegate {
   }
 
   /// The traces as last read or followed; nil while not known.
-  var state: AnalyzerTraces.State? { available ? keeper.state.traces : nil }
+  var state: AnalyzerTraces.State? {
+    #if DEBUG
+      if let pictured { return pictured }
+    #endif
+    return available ? keeper.state.traces : nil
+  }
+  #if DEBUG
+    /// The traces as the showcase's pictures show them (TINYSA_SCREEN_SHOWCASE_TRACES), where no analyzer is read.
+    var pictured: AnalyzerTraces.State? {
+      didSet { refresh() }
+    }
+  #endif
 
   /// Why the traces can't be set now, or nil.
   var unavailableReason: String? {

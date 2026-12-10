@@ -9,11 +9,9 @@ import AppKit
 /// (`sync`). A click on a segment turns a toggle on or off and sends its button's action, from the button. A hidden
 /// button has no segment (Clear Peaks while the hold is off, the four Trace buttons while one stands for them).
 ///
-/// On is the system's selected segment in a neutral grey, as Finder's view switcher and the groups in Apple's Icon
-/// Composer show their choice: the accent colour on every button that's on would shout beside the analyzer's traces. A
-/// toggle alone on its platter (Side List) is on in the system's accent, as Icon Composer's lone toggle is, so the
-/// window follows the theme colour of Settings › Appearance. A button with a tint that's on takes its tint (Stop's red
-/// while recording).
+/// On is the system's selected segment in the system's accent, with no colour set for it here: every button that's on
+/// follows the theme colour of Settings › Appearance, and changes with it at once. A button with a tint that's on
+/// takes its tint (Stop's red while recording).
 @MainActor
 final class GlassSegments: NSSegmentedControl {
   private let buttons: [ToolbarButton]
@@ -55,13 +53,6 @@ final class GlassSegments: NSSegmentedControl {
     return (11...18).contains(asked) ? CGFloat(asked) : nil
   }()
 
-  /// The pill behind a segment that's on: a grey the system's white words and picture on it read well against, in
-  /// light and dark (the system draws a selected segment's content white on any bezel colour).
-  static let on = NSColor(name: nil) { appearance in
-    let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-    return dark ? NSColor(white: 0.42, alpha: 1) : NSColor(white: 0.56, alpha: 1)
-  }
-
   /// The segments as the buttons are now. Only what changed is set: a tooltip set again would go from under the
   /// pointer, and Stop's time changes every second.
   func sync() {
@@ -100,10 +91,8 @@ final class GlassSegments: NSSegmentedControl {
       if isSelected(forSegment: i) != on { setSelected(on, forSegment: i) }
       if on, let own = button.contentTintColor { tint = own }
     }
-    // No colour of its own leaves the system's: the accent.
-    let alone = buttons.count == 1 && buttons[0].isToggle
-    let pill = tint ?? (alone ? nil : Self.on)
-    if selectedSegmentBezelColor != pill { selectedSegmentBezelColor = pill }
+    // No colour of its own leaves the system's: the accent, which the system keeps to the theme colour as it changes.
+    if selectedSegmentBezelColor != tint { selectedSegmentBezelColor = tint }
     if resized { invalidateIntrinsicContentSize() }
   }
 

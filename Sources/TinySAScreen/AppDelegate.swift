@@ -147,7 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         material = other
       }
     #endif
-    guard asked, ToolbarLook.glass, !pictured else { return nil }
+    guard asked, ToolbarLook.glass else { return nil }
     return (material, CGFloat(min(max(tint ?? translucentTint, 0), 1)))
   }()
   /// The translucent look's tint unless another is asked for. On the screen over bright stripes the traces were hard
@@ -580,6 +580,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             // The window's alone: told the session's way, the window would look for the analyzer and set it up.
             self?.status = status
             self?.updateWaterfallButton()
+            // The Trace buttons as with these traces on (TINYSA_SCREEN_SHOWCASE_TRACES=1,2): Trace 1 live and the
+            // others in Max Decay, so Max Decay's button is on with Trace 2.
+            if let shown = Showcase.tracesShown {
+              self?.traces.status = status
+              self?.traces.pictured = AnalyzerTraces.State(
+                (1...AnalyzerTraces.count).map { .init(on: shown.contains($0), mode: $0 == 1 ? .live : .maxDecay) })
+            }
           },
           type: { [weak self] event in
             // A key typed on the picture as it shows now (no session judges the frames here), as with v1.4-345.
