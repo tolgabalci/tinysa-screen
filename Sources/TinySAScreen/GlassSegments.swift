@@ -153,9 +153,12 @@ final class GlassSegments: NSSegmentedControl {
   /// button's state.
   @objc private func pressed(_ sender: Any?) {
     defer { sync() }
+    // Should the control have changed no selection, its last segment counts only for a menu: never an action sent
+    // on a guess.
+    let last = selectedSegment
     let clicked =
       shown.indices.first { isSelected(forSegment: $0) != (shown[$0].state == .on) }
-      ?? (shown.indices.contains(selectedSegment) ? selectedSegment : nil)
+      ?? (shown.indices.contains(last) && shown[last].menuOnPress != nil ? last : nil)
     guard let clicked else { return }
     let button = shown[clicked]
     guard button.isEnabled else { return }
