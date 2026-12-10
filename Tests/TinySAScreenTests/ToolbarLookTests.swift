@@ -93,6 +93,30 @@ final class ToolbarLookTests: XCTestCase {
     }
   }
 
+  /// A button that's on has the Mac's accent and white words in the window in front, and the grey behind or out of
+  /// reach.
+  @MainActor
+  func testAButtonThatIsOnHasTheAccentInFront() {
+    let button = ToolbarButton()
+    button.title = "Waterfall"
+    button.setButtonType(.pushOnPushOff)
+    let item = OutlinedToolbarItem(button)
+    let was = ToolbarLook.drawnInFront
+    defer { ToolbarLook.drawnInFront = was }
+    ToolbarLook.drawnInFront = true
+    XCTAssertFalse(item.accented)
+    button.state = .on
+    XCTAssertTrue(item.accented)
+    XCTAssertEqual(ToolbarLook.ink(for: button, tint: Look.danger), Look.onAccent)
+    button.isEnabled = false
+    XCTAssertFalse(item.accented)
+    XCTAssertEqual(ToolbarLook.ink(for: button, tint: nil), ToolbarLook.dimmedInk)
+    button.isEnabled = true
+    ToolbarLook.drawnInFront = false
+    XCTAssertFalse(item.accented)
+    XCTAssertGreaterThan(item.fill, 0)
+  }
+
   func testASeeThroughInkDrawsTheSymbolFainterNotDarker() throws {
     // Dark mode's dimmed ink, white a quarter seen, over a mid grey: lighter than the grey, not near black.
     XCTAssertEqual(try grey(device(1, 0.25), over: device(0.5)), 160, accuracy: 4)

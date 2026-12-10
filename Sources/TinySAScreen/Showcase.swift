@@ -214,6 +214,11 @@
       let width = Double(environment["TINYSA_SCREEN_SHOWCASE_WIDTH"] ?? "") ?? 960
       let list = sideList ? PeakListView.headerWidth(.small, markers: false) : 0  // the window wider for the list, as the app makes it
       window.setSizeBelowBar(NSSize(width: width + list, height: width * 2 / 3))
+      // TINYSA_SCREEN_SHOWCASE_SIZE=1280x780: the whole window that size instead, its bar counted.
+      let size = (environment["TINYSA_SCREEN_SHOWCASE_SIZE"] ?? "").split(separator: "x").compactMap { Double($0) }
+      if size.count == 2 {
+        window.setFrame(NSRect(origin: window.frame.origin, size: NSSize(width: size[0], height: size[1])), display: true)
+      }
       // Placed on a Retina screen, if there is one, so that what's drawn in layers is drawn at two pixels a point too.
       if let retina = NSScreen.screens.first(where: { $0.backingScaleFactor >= 2 }) {
         let frame = retina.visibleFrame
@@ -333,11 +338,12 @@
     // MARK: On the screen
 
     /// The window on the screen for real, in front, over a backdrop of the showcase's own that covers the screen it's
-    /// on: for pictures of what a window that's never shown can't draw, the frosted material with what's behind the
+    /// on, the menu bar too: for pictures of what a window that's never shown can't draw, the frosted material with what's behind the
     /// window showing through it (`Frost`). TINYSA_SCREEN_SHOWCASE_ON_SCREEN lists the backdrops, each a colour's name
     /// ("red", "blue", "white", "black") or an image file's path, with commas between. The first shows until a file
-    /// named `next` appears in the pictures' folder, then the next, and after the last the app quits. It prints
-    /// "ON SCREEN" and the backdrop's name as each one shows.
+    /// named `next` appears in the pictures' folder, then the next, and after the last the app quits. A colour can be
+    /// "#D02020" too. TINYSA_SCREEN_SHOWCASE_THEN=light shows every backdrop again in the light look ("dark" too, with
+    /// commas between). It prints "ON SCREEN", the backdrop's name, the look and where the window is as each one shows.
     ///
     /// The app is in the Dock from its start (`onScreenAsked`), and nothing comes up until a file named `show` appears
     /// in the pictures' folder ("READY" is printed as the wait begins), so whatever takes the pictures can be let in
@@ -368,26 +374,54 @@
       guard let screen = window.screen ?? NSScreen.main else { exit(1) }
       let next = signals.appendingPathComponent("next")
       try? FileManager.default.removeItem(at: next)
-      let behind = NSWindow(
-        contentRect: screen.visibleFrame, styleMask: .borderless, backing: .buffered, defer: false)
+      // The backdrop over the whole screen, its menu bar too, the window over that.
+      let behind = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
       behind.isReleasedWhenClosed = false
       behind.ignoresMouseEvents = true
-      let picture = NSImageView(frame: NSRect(origin: .zero, size: screen.visibleFrame.size))
+      behind.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 1)
+      window.level = NSWindow.Level(rawValue: behind.level.rawValue + 1)
+      let picture = NSImageView(frame: NSRect(origin: .zero, size: screen.frame.size))
       picture.imageScaling = .scaleAxesIndependently
       picture.wantsLayer = true
       behind.contentView = picture
       func show(_ name: String) {
         let colors: [String: NSColor] = ["red": .systemRed, "blue": .systemBlue, "white": .white, "black": .black]
-        picture.image = colors[name] == nil ? NSImage(contentsOfFile: name) : nil
-        picture.layer?.backgroundColor = (colors[name] ?? .gray).cgColor
-        print("ON SCREEN \(name)")
+        let colour = colors[name] ?? hex(name)
+        picture.image = colour == nil ? NSImage(contentsOfFile: name) : nil
+        picture.layer?.backgroundColor = (colour ?? .gray).cgColor
+        // Where the window's content is on the screen, in points from the screen's top left: for whoever cuts the
+        // picture out of one of the whole screen.
+        let whole = screen.frame
+        let at = window.frame
+        print(
+          "ON SCREEN \(name) \(look) window \(Int(at.minX - whole.minX)) \(Int(whole.maxY - at.maxY)) "
+            + "\(Int(at.width)) \(Int(at.height)) screen \(Int(whole.width)) \(Int(whole.height))")
         fflush(stdout)
       }
-      show(backdrops[0])
-      behind.orderFront(nil)
-      let frame = screen.visibleFrame
+      /// "#D02020" as a colour.
+      func hex(_ name: String) -> NSColor? {
+        guard name.hasPrefix("#"), name.count == 7, let value = Int(name.dropFirst(), radix: 16) else { return nil }
+        return NSColor(
+          srgbRed: CGFloat(value >> 16 & 255) / 255, green: CGFloat(value >> 8 & 255) / 255,
+          blue: CGFloat(value & 255) / 255, alpha: 1)
+      }
+      // Every backdrop in the look asked for, then every one again in each look of TINYSA_SCREEN_SHOWCASE_THEN
+      // ("light", "dark", with commas between).
+      let then = (environment["TINYSA_SCREEN_SHOWCASE_THEN"] ?? "").split(separator: ",").map(String.init)
+      let looks = [environment["TINYSA_SCREEN_SHOWCASE_LOOK"] == "light" ? "light" : "dark"] + then
+      var look = looks[0]
+      func wear(_ name: String) {
+        look = name
+        NSApp.appearance = NSAppearance(named: name == "light" ? .aqua : .darkAqua)
+        ToolbarLook.redraw(window.toolbar)
+        window.contentView?.needsDisplay = true
+        window.displayIfNeeded()
+      }
+      let frame = screen.frame
       window.setFrameOrigin(
         NSPoint(x: frame.midX - window.frame.width / 2, y: frame.midY - window.frame.height / 2))
+      show(backdrops[0])
+      behind.orderFront(nil)
       window.makeKeyAndOrderFront(nil)
       NSApp.activate(ignoringOtherApps: true)
       var shown = 0
@@ -396,8 +430,9 @@
         try? FileManager.default.removeItem(at: next)
         shown += 1
         MainActor.assumeIsolated {
-          guard shown < backdrops.count else { exit(0) }
-          show(backdrops[shown])
+          guard shown < backdrops.count * looks.count else { exit(0) }
+          if shown % backdrops.count == 0 { wear(looks[shown / backdrops.count]) }
+          show(backdrops[shown % backdrops.count])
         }
       }
       let hold = Double(environment["TINYSA_SCREEN_SHOWCASE_HOLD"] ?? "") ?? 90

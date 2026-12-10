@@ -668,7 +668,10 @@ struct PeakListView: View {
       ["\(entry.number)", time, PeakList.frequencyText(entry), entry.dBm],
       byHand: entry.byHand, lighter: PeakLog.lasted(entry).map { [1: " " + $0] } ?? [:], units: true)
       .font(.system(size: 14 * s).monospacedDigit())
-      .foregroundStyle(Color(nsColor: entry.held || lit(entry) ? Look.text : Look.secondary))
+      .foregroundStyle(
+        Color(
+          nsColor: list.highlighted.contains(entry.id) && !list.flashing.contains(entry.id)
+            ? Look.onAccent : entry.held || lit(entry) ? Look.text : Look.secondary))
       .padding(.vertical, 3 * s)
       .frame(maxWidth: .infinity, minHeight: rowHeight, maxHeight: rowHeight, alignment: .leading)
       .background(rowBackground(entry))
@@ -703,7 +706,8 @@ struct PeakListView: View {
   private func rowBackground(_ entry: PeakLog.Entry) -> some View {
     let flashing = list.flashing.contains(entry.id)
     let highlighted = list.highlighted.contains(entry.id)
-    let colour = flashing ? Look.pressed : highlighted ? Look.on : hovered == entry.id ? Look.hover : NSColor.clear
+    let colour =
+      flashing ? Look.pressed : highlighted ? Look.accentFill() : hovered == entry.id ? Look.hover : NSColor.clear
     var above = false
     var below = false
     if highlighted || flashing, let at = list.rows.firstIndex(where: { $0.id == entry.id }) {

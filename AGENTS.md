@@ -77,6 +77,8 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
   pictures. `TINYSA_SCREEN_SHOWCASE_ON_SCREEN=red,<image file>` puts the showcase's window on the screen once its
   pictures are drawn, in front, over a backdrop of its own that covers the screen (`Showcase.onScreen`). It waits for a
   file named `show` in the pictures' folder, changes the backdrop at each file named `next` and quits after the last.
+  A backdrop can be a color such as `#D02020`, `TINYSA_SCREEN_SHOWCASE_THEN=light` shows them all again in the light
+  look, and `TINYSA_SCREEN_SHOWCASE_SIZE=1280x780` sizes the whole window.
   It takes the focus and covers a screen, so run it only when the person at the Mac agrees.
   `TINYSA_SCREEN_SHOWCASE_FROST=whole` is a trial of the whole window frosted, the picture's black see-through
   (`Frost.whole`). It's off in the app.
@@ -131,9 +133,10 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
 ## Design rules to keep
 
 - **The look.** The app draws its own (`Look`, `LineIcon`, `ToolbarLook`, `MenuLook`): neutral greys, buttons with no
-  outline that fill while the pointer is over them, while pressed and while on, and thin line icons on a grid of 20
-  points. Color is kept for what it says: the accent for checkmarks and switches, red for recording, orange for paused,
-  a trace's own color. A new icon is drawn in `LineIcon`, and a new menu of the window's takes `MenuLook.adopt`. The
+  outline that fill while the pointer is over them and while pressed, and thin line icons on a grid of 20 points. Color
+  is kept for what it says: the Mac's accent (`Look.accentFill`) for a button that's on and a row that's chosen, in the
+  window in front, the app's blue for checkmarks and switches, red for recording, orange for paused, a trace's own
+  color. A new icon is drawn in `LineIcon`, and a new menu of the window's takes `MenuLook.adopt`. The
   menu bar's menus stay the Mac's.
 - **The frost.** The toolbar and the side list sit on the Mac's sidebar material (`Frost`, in `ScreenAndList`), which
   shows what's behind the window while the window is in front. The window's content runs under its title bar

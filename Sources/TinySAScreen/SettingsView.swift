@@ -466,8 +466,11 @@ private struct SectionRow: View {
 
     func makeBody(configuration: Configuration) -> some View {
       let colour =
-        configuration.isPressed ? Look.pressed : chosen ? (hovering ? Look.onHover : Look.on) : hovering ? Look.hover : .clear
+        chosen
+        ? Look.accentFill(hovering: hovering, pressed: configuration.isPressed)
+        : configuration.isPressed ? Look.pressed : hovering ? Look.hover : .clear
       return configuration.label
+        .foregroundStyle(chosen ? Color(nsColor: Look.onAccent) : Color(nsColor: Look.text))
         .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: colour)))
         .contentShape(RoundedRectangle(cornerRadius: 8))
     }

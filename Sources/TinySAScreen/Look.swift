@@ -35,12 +35,22 @@ enum Look {
 
   /// The pointer over a control.
   static let hover = ink(0.06, dark: 0.09)
-  /// A control that is on, or the row chosen.
+  /// A control that is on, or the row chosen, in a window behind or out of reach. In front it has `accentFill`.
   static let on = ink(0.1, dark: 0.15)
   /// The pointer over a control that is on.
   static let onHover = ink(0.13, dark: 0.19)
   /// A control while it's pressed, or while its menu is open.
   static let pressed = ink(0.17, dark: 0.24)
+  /// A control that is on, or the row chosen, in the window in front: the Mac's accent, as the user set it in System
+  /// Settings. A little lighter under the pointer, darker while pressed.
+  static func accentFill(hovering: Bool = false, pressed: Bool = false) -> NSColor {
+    let accent = NSColor.controlAccentColor
+    guard pressed || hovering, let plain = accent.usingColorSpace(.sRGB) else { return accent }
+    return (pressed ? plain.blended(withFraction: 0.2, of: .black) : plain.blended(withFraction: 0.12, of: .white))
+      ?? accent
+  }
+  /// Words and icons on the accent.
+  static let onAccent = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
   /// A line between two parts.
   static let hairline = ink(0.1, dark: 0.1)
   /// A button that stands filled at rest (Settings' buttons, a stepper).

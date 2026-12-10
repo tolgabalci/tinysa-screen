@@ -5,12 +5,13 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 ## 1.8.0 (unreleased)
 
 - A new look for the window, quieter and the same in light and dark. The toolbar's buttons have no outlines. Each fills
-  while the pointer is over it, more while it's on and most while it's pressed, with thin line icons the app draws
+  while the pointer is over it and more while it's pressed, and a button that's on has the Mac's accent color while the
+  window is in front, with thin line icons the app draws
   itself and words a little smaller, so the buttons keep their words in narrower windows. Each trace has a dot in its
   color. The window's own menus (Peaks, Band, the Trace menus, the side list's and Settings' popups) show the row under
   the pointer in grey with round corners, the checkmark at the right and shortcuts in a lighter ink. The side list's
-  controls match the toolbar's, and its highlighted rows are grey, not blue. Settings has its sections in a list at the
-  left, a page each, with the same settings as before.
+  controls match the toolbar's, and its highlighted rows have the accent color too. Settings has its sections in a list
+  at the left, a page each, with the same settings as before.
 - The toolbar and the side list are one frosted panel, the Mac's own sidebar material. What's behind the window shows
   through it, blurred, while the window is in front. The title bar is part of it, and the analyzer's picture stays
   opaque and sharp. Settings' list of sections is frosted the same way. With **Reduce transparency** on in the Mac's

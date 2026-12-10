@@ -29,10 +29,11 @@ enum ToolbarLook {
     return window.isMainWindow && NSApp.isActive
   }
 
-  /// The color of a control's words and icon: its own tint (Stop's red), else bright in the window in front, dimmer
-  /// behind; dimmer still while it can't be used.
+  /// The color of a control's words and icon: white on the accent while it's on, else its own tint (Stop's red), else
+  /// bright in the window in front, dimmer behind; dimmer still while it can't be used.
   static func ink(for control: NSControl, tint: NSColor?) -> NSColor {
     guard control.isEnabled else { return dimmedInk }
+    if (control.superview as? OutlinedToolbarItem)?.accented == true { return Look.onAccent }
     if let tint { return tint }
     return isInFront(control.window) ? Look.text : Look.secondary
   }
@@ -263,8 +264,8 @@ class ToolbarButton: NSButton {
   }
 }
 
-/// What's around a toolbar button: nothing at rest, and a fill with round corners while the pointer is over it, more of
-/// it while the button is on, most while it's pressed. A button with a menu has a chevron after its words. (The name
+/// What's around a toolbar button: nothing at rest, and a fill with round corners while the pointer is over it, most
+/// while it's pressed, and the Mac's accent while the button is on (`accented`). A button with a menu has a chevron after its words. (The name
 /// is from when the buttons had outlines.)
 final class OutlinedToolbarItem: NSView {
   let button: ToolbarButton
@@ -335,9 +336,17 @@ final class OutlinedToolbarItem: NSView {
       dark: Look.isDark(effectiveAppearance))
   }
 
+  /// On, within reach, in the window in front: filled with the Mac's accent, its words and icon white. Behind, or out
+  /// of reach, a button that's on keeps the grey.
+  var accented: Bool { button.state == .on && button.isEnabled && ToolbarLook.isInFront(window) }
+
   override func draw(_ dirtyRect: NSRect) {
     let fill = self.fill
-    if fill > 0 {
+    if accented {
+      Look.accentFill(hovering: hovering, pressed: button.showsPressed).setFill()
+      let corner = Look.corner(height: bounds.height)
+      NSBezierPath(roundedRect: bounds, xRadius: corner, yRadius: corner).fill()
+    } else if fill > 0 {
       let dark = Look.isDark(effectiveAppearance)
       NSColor(srgbRed: dark ? 1 : 0, green: dark ? 1 : 0, blue: dark ? 1 : 0, alpha: fill).setFill()
       let corner = Look.corner(height: bounds.height)
@@ -348,7 +357,7 @@ final class OutlinedToolbarItem: NSView {
     let place = NSRect(
       x: bounds.maxX - chevronWidth, y: (bounds.height - chevron.size.height) / 2,
       width: chevron.size.width, height: chevron.size.height)
-    let ink = button.isEnabled ? Look.secondary : ToolbarLook.dimmedInk
+    let ink = !button.isEnabled ? ToolbarLook.dimmedInk : accented ? Look.onAccent : Look.secondary
     tinted(chevron, ink).draw(
       in: pixelAligned(place), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
   }
