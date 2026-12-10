@@ -399,6 +399,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     view.replaying = { [weak self] in self?.replay != nil }
     view.onLabelClick = { [weak self] x, y in self?.labelByHand(x, y) }
     view.onPlainClick = { [weak self] x, y in self?.plainClickLabels(x, y) ?? false }
+    view.clickLabels = { [weak self] x, y, command in self?.clickLabels(x, y, command: command) ?? false }
     setUpTyping()
     // A click on a replay ends it: the picture isn't the analyzer's now (the view keeps the rest of that click).
     view.stopsReplay = { [weak self] in
@@ -1456,14 +1457,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// the tinySA's at once. For the click that brings the window forward (`activating`), which only a drag acts on, what
   /// the tinySA picks up counts over USB with nothing else holding it; with a feeder's pictures or a program holding
   /// the tinySA, its drag moves the window.
+  /// The picture now, and what a press on it picks up (a marker, the trigger line) or waits for: worked out once a
+  /// picture, as the pointer asks it as it moves (`clickLabels`) and a press does (`routePress`).
+  private func pickupNow() -> (Snapshot, DragPickup)? {
+    guard let image else { return nil }
+    let multiBand = setupKeeper.state.panel?.multiBand == true
+    if let kept = pickupKept, kept.image === image, kept.multiBand == multiBand { return kept.found }
+    let found = Snapshot(image).flatMap { screen in
+      DragPickup(screen: screen, multiBand: multiBand).map { (screen, $0) }
+    }
+    pickupKept = (image, multiBand, found)
+    return found
+  }
+  private var pickupKept: (image: CGImage, multiBand: Bool, found: (Snapshot, DragPickup)?)?
+
+  /// Whether a click at the screen's pixel `x`, `y` adds or takes away a custom label (`command`: a ⌘-click), changing
+  /// nothing: what the pointer shows, by the same gates and the same decision as the click (`labelByHand`,
+  /// `plainClickLabels`, `PeakHold.wouldLabel`). A plain click labels only where its press would wait to be a click,
+  /// not where the tinySA takes it at once (a marker or the trigger line it picks up).
+  func clickLabels(_ x: Int, _ y: Int, command: Bool) -> Bool {
+    guard customLabelsShown, liveCover == .graph else { return false }
+    if command { return peakHold.wouldLabel(at: x, y, plain: false) }
+    guard
+      Self.plainClicksLabel(
+        peaksShown: customLabelsShown, needCommand: Preferences.customLabelsNeedCommand, onGraph: liveCover == .graph),
+      status.instrument != .nanoVNA, let (_, pickup) = pickupNow(), pickup.pickup(x: x, y: y) == nil,
+      pickup.waits(x: x, y: y)
+    else { return false }
+    return peakHold.wouldLabel(at: x, y, plain: true)
+  }
+
   private func routePress(_ x: Int, _ y: Int, activating: Bool) -> ScreenView.PressRoute {
     markerPress = nil
     // The click that brings the window forward drags on the tinySA only where it's the window's own: over USB with
     // nothing else holding it. Else its drag moves the window.
     let tinySAs = !activating || (traces.available && programLock == nil)
-    guard replay == nil, liveCover == .graph, status.instrument != .nanoVNA, let image,
-      let screen = Snapshot(image),
-      let pickup = DragPickup(screen: screen, multiBand: setupKeeper.state.panel?.multiBand == true)
+    guard replay == nil, liveCover == .graph, status.instrument != .nanoVNA, let (screen, pickup) = pickupNow()
     else { return tinySAs ? .now : .waits }
     if let picked = pickup.pickup(x: x, y: y) {
       guard tinySAs else { return .waits }

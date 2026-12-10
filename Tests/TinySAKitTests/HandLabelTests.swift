@@ -412,6 +412,47 @@ final class HandLabelTests: XCTestCase {
       .top(.init(column: top, row: try XCTUnwrap(rows[top - 30]))))
   }
 
+  /// What the pointer shows (`wouldLabel`) agrees with what a click does (`label(at:_:plain:)`) everywhere on the graph,
+  /// plain and with ⌘: on the owner's wall of peaks, on a line with a floor ripple and a weak peak, and with a label by
+  /// hand there to take away. ⌘ labels a ripple a plain click leaves to the tinySA.
+  func testThePointerAgreesWithTheClick() throws {
+    var wallState = state(rows: wall().rows)
+    wallState.liveFloor = 261
+    var ripple = line()
+    ripple[400 - 30] = 247
+    var labelled = state(rows: line(), count: 2)
+    for i in labelled.peaks.indices where labelled.peaks[i].column == 300 { labelled.peaks[i].byHand = true }
+    for (name, held) in [("wall", wallState), ("ripple", state(rows: ripple)), ("a label by hand", labelled)] {
+      var differ: [String] = []
+      for x in stride(from: 30, to: 480, by: 7) {
+        for y in stride(from: 0, to: 290, by: 13) {
+          for plain in [true, false] {
+            let hold = PeakHold()
+            hold.seed(held)
+            let shown = hold.wouldLabel(at: x, y, plain: plain)
+            let done: Bool
+            switch hold.label(at: x, y, plain: plain) {
+            case .top, .removed: done = true
+            case .none, .labelled: done = false
+            }
+            if shown != done { differ.append("\(x) \(y) plain \(plain): shows \(shown), does \(done)") }
+          }
+        }
+      }
+      XCTAssertEqual(differ, [], name)
+    }
+    let hold = PeakHold()
+    hold.seed(state(rows: ripple))
+    XCTAssertFalse(hold.wouldLabel(at: 400, 249, plain: true), "the ripple: a plain click is the tinySA's")
+    XCTAssertTrue(hold.wouldLabel(at: 400, 249, plain: false), "with ⌘: a label")
+    let walled = PeakHold()
+    walled.seed(wallState)
+    XCTAssertTrue(walled.wouldLabel(at: 372, 55, plain: true), "the wall: a peak a plain click labels")
+    let removing = PeakHold()
+    removing.seed(labelled)
+    XCTAssertTrue(removing.wouldLabel(at: 302, 210, plain: true), "on a label by hand: taken away")
+  }
+
   /// A plain click labels as a ⌘-click picks, but only a top that stands as a peak by the labels' own minimum height
   /// (6 dB, 17 rows here): a ripple of the floor that a ⌘-click labels (3 rows over its valleys) is the tinySA's tap
   /// for a plain click, and so is a click on the floor beside a peak. A click under a peak's line labels that peak

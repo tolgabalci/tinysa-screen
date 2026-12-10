@@ -912,11 +912,9 @@ public final class PeakHold: @unchecked Sendable {
   public func label(at x: Int, _ y: Int, plain: Bool = false) -> HandPick {
     let (pick, state) = lock.locked { () -> (HandPick, State?) in
       guard var state = current, apartSince == nil else { return (.none, nil) }
-      // On a label added by hand (its peak, or its box, which the window clicks as its peak): taken away.
-      for top in Self.climbs(at: x, y, in: state) {
-        if let gone = removeByHand(near: top, in: &state) { return (.removed(gone), state) }
-      }
-      let pick = plain ? Self.plainPick(at: x, y, in: state, rule: labelRule) : Self.handPick(at: x, y, in: state)
+      let decided = decision(at: x, y, plain: plain, in: state)
+      if let i = decided.remove { return (.removed(removeByHand(at: i, in: &state)), state) }
+      let pick = decided.pick
       guard case .top(let top) = pick else { return (pick, nil) }
       let stood = Self.standing(of: top, in: state)
       hand.append(Top(column: top.column, row: top.row, placed: top.column, standing: stood))
@@ -935,13 +933,36 @@ public final class PeakHold: @unchecked Sendable {
     return pick
   }
 
-  /// The label added by hand on `top`'s peak (a column or two off, or on the same peak), taken out of `hand`, with
-  /// `state`'s peaks as the rule picks them and the labels by hand left, made `current`: the one taken out, or nil when
-  /// there's none. Under the lock.
-  private func removeByHand(near top: Top, in state: inout State) -> Top? {
-    guard
-      let i = hand.firstIndex(where: { abs($0.column - top.column) <= 2 || Self.samePeak($0, top, in: state) })
-    else { return nil }
+  /// Whether a click at the screen's pixel `x`, `y` would add a label by hand or take one away (`plain`: a plain
+  /// click's, else a ⌘-click's), changing nothing: the same decision `label(at:_:plain:)` acts on, for the pointer to
+  /// show what a click will do.
+  public func wouldLabel(at x: Int, _ y: Int, plain: Bool) -> Bool {
+    lock.locked {
+      guard let state = current, apartSince == nil else { return false }
+      let decided = decision(at: x, y, plain: plain, in: state)
+      if decided.remove != nil { return true }
+      if case .top = decided.pick { return true }
+      return false
+    }
+  }
+
+  /// What a click at `x`, `y` does: on a label added by hand (its peak, or its box, which the window clicks as its
+  /// peak), takes it away (`remove`: its place in `hand`); else what it picks. Under the lock.
+  private func decision(at x: Int, _ y: Int, plain: Bool, in state: State) -> (remove: Int?, pick: HandPick) {
+    for top in Self.climbs(at: x, y, in: state) {
+      if let i = handIndex(near: top, in: state) { return (i, .none) }
+    }
+    return (nil, plain ? Self.plainPick(at: x, y, in: state, rule: labelRule) : Self.handPick(at: x, y, in: state))
+  }
+
+  /// Where in `hand` the label added by hand on `top`'s peak is: a column or two off, or on the same peak.
+  private func handIndex(near top: Top, in state: State) -> Int? {
+    hand.firstIndex { abs($0.column - top.column) <= 2 || Self.samePeak($0, top, in: state) }
+  }
+
+  /// The label added by hand at `i` in `hand` taken out, with `state`'s peaks as the rule picks them and the labels by
+  /// hand left, made `current`: the one taken out. Under the lock.
+  private func removeByHand(at i: Int, in state: inout State) -> Top {
     let gone = hand.remove(at: i)
     state.peaks = number(
       Self.adding(hand, to: Self.peaks(in: state, count: count, rule: labelRule), in: state),
@@ -960,7 +981,9 @@ public final class PeakHold: @unchecked Sendable {
       }
       let i = column - state.graph.left
       let row = i >= 0 && i < state.rows.count ? state.rows[i] ?? 0 : 0
-      return removeByHand(near: Top(column: column, row: row), in: &state) != nil ? state : nil
+      guard let found = handIndex(near: Top(column: column, row: row), in: state) else { return nil }
+      _ = removeByHand(at: found, in: &state)
+      return state
     }
     if let state { onChange?(state, nil) }
   }

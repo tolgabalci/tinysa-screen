@@ -274,6 +274,7 @@ final class ScreenView: NSView {
   /// The peak hold over the picture, or nothing (nil).
   func showPeaks(_ state: PeakHold.State?) {
     peakState = state
+    labelsShown &+= 1
     drawPeaks()
     setAccessibilityValue(accessibilityText)
   }
@@ -533,7 +534,11 @@ final class ScreenView: NSView {
 
   /// The analyzer's pixel under a point of the view (its screen counts from the top left).
   private func pixel(at event: NSEvent) -> (x: Int, y: Int)? {
-    let point = convert(event.locationInWindow, from: nil)
+    pixel(atPoint: convert(event.locationInWindow, from: nil))
+  }
+
+  /// The analyzer's pixel under a point of the view.
+  func pixel(atPoint point: NSPoint) -> (x: Int, y: Int)? {
     let (rect, scale) = pictureRect
     guard scale > 0, rect.contains(point) else { return nil }
     let x = Int((point.x - rect.minX) / scale)
@@ -604,9 +609,57 @@ final class ScreenView: NSView {
     inFront ?? Self.clickIsForThePicture(appActive: NSApp.isActive, windowKey: window?.isKeyWindow == true)
   }
 
+  // MARK: What a click will do
+
+  /// The pointer over the picture where a click would add or take away a custom label: a crosshair, else the hand.
+  /// Worked out again only when the pointer's pixel, ⌘ or the held peaks changed (`labelsShown`); nil off the picture
+  /// (short of the window's resize band, where AppKit's cursor rects decide), with clicks off, or with a tool on.
+  func labelCursor(at point: NSPoint, command: Bool) -> NSCursor? {
+    guard tool == .none, controllable, pointerRect.contains(point), let clickLabels else { return nil }
+    // On a label's box: its peak, as a click there is.
+    guard let at = peaks.peak(at: point).map({ (x: $0.column, y: $0.row) }) ?? pixel(atPoint: point) else { return nil }
+    let key = LabelCursorKey(x: at.x, y: at.y, command: command, shown: labelsShown)
+    if key != labelCursorKey {
+      labelCursorKey = key
+      labelCursorLabels = clickLabels(at.x, at.y, command)
+    }
+    return labelCursorLabels ? .crosshair : .pointingHand
+  }
+
+  private struct LabelCursorKey: Equatable {
+    var x: Int, y: Int, command: Bool, shown: Int
+  }
+  private var labelCursorKey: LabelCursorKey?
+  private var labelCursorLabels = false
+  /// Counts the held peaks shown, for the pointer to look again when they change.
+  private var labelsShown = 0
+
+  private func showLabelCursor(at locationInWindow: NSPoint, command: Bool) {
+    labelCursor(at: convert(locationInWindow, from: nil), command: command)?.set()
+  }
+
+  /// ⌘ pressed or let go: the pointer as a click would be now, the mouse unmoved.
+  private var flagsWatch: Any?
+
+  private func watchFlags() {
+    if let flagsWatch { NSEvent.removeMonitor(flagsWatch) }
+    flagsWatch = nil
+    guard window != nil else { return }
+    flagsWatch = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+      let command = event.modifierFlags.contains(.command)
+      let from = event.window
+      MainActor.assumeIsolated {
+        guard let self, let window = self.window, from === window, self.tool == .none else { return }
+        self.showLabelCursor(at: window.mouseLocationOutsideOfEventStream, command: command)
+      }
+      return event
+    }
+  }
+
   // MARK: Pointer and pen
 
   override func mouseMoved(with event: NSEvent) {
+    if tool == .none { showLabelCursor(at: event.locationInWindow, command: event.modifierFlags.contains(.command)) }
     guard tool == .pointer else { return }
     let point = convert(event.locationInWindow, from: nil)
     CATransaction.begin()
@@ -751,6 +804,9 @@ final class ScreenView: NSView {
   /// (`held`): never a drag, a long press, a Control-click, a right-click, the click that brings the window forward, or
   /// a press the tinySA takes at once (a marker, the trigger line, its menus, forms and keypads).
   var onPlainClick: ((_ x: Int, _ y: Int) -> Bool)?
+  /// Whether a click at the screen's pixel `x`, `y` would add or take away a custom label (`command`: with ⌘), as the
+  /// click decides it: the pointer is a crosshair there (`labelCursor`).
+  var clickLabels: ((_ x: Int, _ y: Int, _ command: Bool) -> Bool)?
   /// Moves the window with the mouse from a press (`performDrag`); tests watch it instead.
   var dragWindow: ((NSEvent) -> Void)?
   /// How far the mouse goes, in points, before a held press is a drag.
@@ -1024,6 +1080,7 @@ final class ScreenView: NSView {
     super.viewDidMoveToWindow()
     windowWatch.forEach(NotificationCenter.default.removeObserver)
     windowWatch = []
+    watchFlags()
     guard let window else { return }
     for (name, why) in [
       (NSWindow.didResignKeyNotification, "the window isn't the key one now"),
