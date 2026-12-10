@@ -35,10 +35,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   highlight it saves the whole list, as before.
 - **Clear Peaks** empties the side list too, so it starts from scratch. It kept every peak since the app started.
 - **Pause** in the side list's top (⌥P, Peaks › Pause Peaks) holds the peaks as they are, no new ones and none let go,
-  while the screen stays live. Pause turns orange and says **Paused**, and clicking it carries on, the paused time not
-  counted in Peak hold time. Screenshots
-  show the peaks as paused, and programs' replies say `peaksPaused`. Not with tinySA Markers, whose held trace the
-  tinySA keeps itself.
+  while the screen stays live. Pause turns to **Play**, with an orange Paused beside it, and Play carries on, the paused
+  time not counted in Peak hold time. Screenshots show the peaks as paused, and programs' replies say `peaksPaused`. Not
+  with tinySA Markers, whose held trace the tinySA keeps itself.
 - Dragging an edge or a corner of the window resizes it as any Mac window: only what you drag changes, and the picture
   fits inside, centred. It kept the picture's shape, so a window docked to a side of the screen left its place when its
   edge was dragged. Zoom gives the largest window of the picture's shape, and Actual Size keeps the window as wide as
@@ -49,10 +48,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   Everything in the list scales.
 - The side list's top has **Peak hold time** and **Number of peaks** in place of the hold's period as text. They're the
   same settings as in Settings and the View menu. With tinySA Markers, the number goes up to 8.
-- The side list's header is the title with Pause, Number of peaks and Peak hold time at its right, how many peaks for
-  how long. **Save** is in a thin bar under the rows. Where the list is narrow, the popups show their choices short ("1
-  min" or "1m", "5", ∞ for Until Cleared), their menus in full.
-
+- The side list's header is two rows: the title with Pause right after it, and the orange Paused while paused; then
+  Number of peaks and Peak hold time (how many peaks for how long) with **Save** at the right. All four controls share
+  one look, a dark grey fill of one height, and all of them scale with the text size, the popups too. Where the list is
+  narrow, the popups show their choices short ("1 min" or "1m", "5", ∞ for Until Cleared), their menus in full.
 - The side list shows each frequency in its own unit, as the tinySA does: kHz under 1 MHz, MHz under 1 GHz and GHz from
   there, the unit a little lighter than the number. It has the decimals the span resolves, GHz to 3 at most ("915.20
   MHz", "5.800 GHz"). Copies and CSV files keep plain megahertz to every decimal resolved (5800.125), so a spreadsheet's

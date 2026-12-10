@@ -255,9 +255,8 @@ struct PeakListView: View {
   @AppStorage(Preferences.Key.peakWindow, store: Preferences.defaults) private var peakWindow = 60
   @AppStorage(Preferences.Key.peakCount, store: Preferences.defaults) private var peakCount = 5
 
-  /// The header's width at a text size, the widest it can be with its words shortest: paused, the widest Peak hold
-  /// time and the most peaks, and Save 99 Rows (more rows say "123 Rows"). Measured
-  /// once a size.
+  /// The header's width at a text size, the widest it can be with its words shortest: paused, the most peaks, the
+  /// widest Peak hold time, and Save 99 Rows (more rows say "123 Rows"). Measured once a size.
   static func headerWidth(_ size: SideListTextSize, markers: Bool) -> CGFloat {
     let key = "\(size.rawValue)\(markers)"
     if let width = headerWidths[key] { return width }
@@ -267,14 +266,13 @@ struct PeakListView: View {
     list.canPause = !markers
     list.paused = !markers
     list.highlighted = Array(0..<99)
-    let title = Preferences.peakWindows.map { hold in
+    let settings = Preferences.peakWindows.map { hold in
       var view = PeakListView(list: list)
       view.widest = hold
-      return NSHostingView(rootView: view.titleLine(.shortest).fixedSize()).fittingSize.width
+      return NSHostingView(rootView: view.settingsLine(.shortest).fixedSize()).fittingSize.width
     }.max() ?? 0
-    let view = PeakListView(list: list)
-    let order = NSHostingView(rootView: view.footer.fixedSize()).fittingSize.width
-    let width = (max(title, order) + 20 * size.scale).rounded(.up)
+    let title = NSHostingView(rootView: PeakListView(list: list).titleLine.fixedSize()).fittingSize.width
+    let width = (max(title, settings) + 20 * size.scale).rounded(.up)
     headerWidths[key] = width
     return width
   }
@@ -291,56 +289,65 @@ struct PeakListView: View {
       columnHeads
       Divider()
       rows
-      footer
     }
     .frame(width: list.width)
     .background(Color(nsColor: .windowBackgroundColor))
   }
 
-  /// Two rows: the title, with Pause, Number of peaks and Peak hold time at the right, then the order at the left and
-  /// Save at the right. (Drawn in a window never shown for pictures, as the popups are AppKit's.)
+  /// Two rows: the title with Pause and, while paused, Paused; then Number of peaks and Peak hold time at the left (how
+  /// many peaks for how long) and Save at the right. Every control in one style (`HeaderControlStyle`), scaled with
+  /// the text.
   var header: some View {
-    titleLine
-      .padding(.horizontal, 10 * s)
-      .padding(.vertical, 8 * s)
-  }
-
-  /// A thin bar under the rows, a hairline above it, with Save at its right.
-  var footer: some View {
-    VStack(spacing: 0) {
-      Divider()
-      HStack {
-        Spacer(minLength: 0)
-        saveButton
-      }
-      .padding(.horizontal, 10 * s)
-      .padding(.vertical, 4 * s)
+    VStack(alignment: .leading, spacing: 6 * s) {
+      titleLine
+      settingsLine
     }
+    .padding(.horizontal, 10 * s)
+    .padding(.vertical, 8 * s)
   }
 
-  /// The title, then Pause, Number of peaks and Peak hold time at the right (how many peaks for how long), Pause an orange Paused with Play while
-  /// the peaks are paused. Where that doesn't fit, the popups show their choices short ("1 min", "5"), or shorter
-  /// still ("1m"), their menus as before.
+  /// The title, Pause (Play while paused) right after it, and the orange Paused tag while the peaks are paused.
   var titleLine: some View {
-    ViewThatFits(in: .horizontal) {
-      titleLine(.full)
-      titleLine(.short)
-      titleLine(.shortest)
-    }
-  }
-
-  /// How the header's popups show their choices: "1 minute" and "5 peaks", "1 min" and "5", or "1m" and "5".
-  enum Words: CaseIterable { case full, short, shortest }
-
-  func titleLine(_ words: Words) -> some View {
     HStack(alignment: .center, spacing: 6 * s) {
       Text(list.source == .markers ? "tinySA Markers" : "Peaks").font(.system(size: 13 * s, weight: .bold))
         .lineLimit(1)
         .fixedSize()
-      Spacer(minLength: 4 * s)
-      settings(words)
+      if list.canPause { pauseButton }
+      if list.paused {
+        Text("Paused")
+          .font(.system(size: 11 * s, weight: .semibold))
+          .foregroundStyle(.black)
+          .lineLimit(1)
+          .fixedSize()
+          .padding(.horizontal, 5 * s)
+          .padding(.vertical, 1 * s)
+          .background(Color.orange, in: RoundedRectangle(cornerRadius: 4 * s))
+      }
+      Spacer(minLength: 0)
     }
-    .frame(minHeight: 24 * s)
+    .frame(height: HeaderControlStyle.height * s)
+  }
+
+  /// Number of peaks and Peak hold time at the left, Save at the right. Where that doesn't fit, the popups show their
+  /// choices short ("1 min", "5"), or shorter still ("1m"), their menus as before.
+  var settingsLine: some View {
+    ViewThatFits(in: .horizontal) {
+      settingsLine(.full)
+      settingsLine(.short)
+      settingsLine(.shortest)
+    }
+  }
+
+  /// How the header's popups show their choices: "5 peaks" and "1 minute", "5" and "1 min", or "5" and "1m".
+  enum Words: CaseIterable { case full, short, shortest }
+
+  func settingsLine(_ words: Words) -> some View {
+    HStack(alignment: .center, spacing: 6 * s) {
+      settings(words)
+      Spacer(minLength: 6 * s)
+      saveButton
+    }
+    .frame(height: HeaderControlStyle.height * s)
   }
 
   /// Save, its words without "Save" where they don't fit ("123 Rows").
@@ -364,15 +371,14 @@ struct PeakListView: View {
     .accessibilityLabel(PeakList.saveTitle(highlighted: list.highlighted.count))
   }
 
-  /// Pause, Number of peaks and Peak hold time, the same settings as Settings' and the View menu's. With tinySA
-  /// Markers, the markers' number, 8 at most, and no Pause, the popups' choices in `words`.
+  /// Number of peaks and Peak hold time, the same settings as Settings' and the View menu's. With tinySA Markers, the
+  /// markers' number, 8 at most. The popups' choices in `words`.
   private func settings(_ words: Words) -> some View {
     let most = list.source == .markers ? AnalyzerMarkers.count : PeakHold.mostPeaks
     let count = widest != nil ? most : min(peakCount, most)
     let hold = widest ?? peakWindow
     let countName = list.source == .markers ? "\(count) markers" : "\(count) peaks"
-    return HStack(spacing: 4 * s) {
-      if list.canPause { pauseButton }
+    return HStack(spacing: 6 * s) {
       HeaderPopup(
         title: words == .full ? countName : "\(count)", name: countName, scale: s,
         help: list.source == .markers
@@ -402,16 +408,11 @@ struct PeakListView: View {
     return "\(seconds)\(space)s"
   }
 
-  /// Pause, then, while the peaks are paused, Paused in orange with Play, which resumes them.
-  @ViewBuilder private var pauseButton: some View {
+  /// Pause, then Play while the peaks are paused.
+  private var pauseButton: some View {
     let help = (list.paused ? "Resume Peaks" : "Pause Peaks") + " (\(Shortcut.pausePeaks.text))\n" + AppDelegate.pauseTip
-    if list.paused {
-      PausedButton(scale: s, help: help, action: list.onPause)
-        .accessibilityLabel("Resume Peaks")
-    } else {
-      HeaderButton(symbol: "pause.fill", scale: s, help: help, action: list.onPause)
-        .accessibilityLabel("Pause Peaks")
-    }
+    return HeaderButton(symbol: list.paused ? "play.fill" : "pause.fill", scale: s, help: help, action: list.onPause)
+      .accessibilityLabel(list.paused ? "Resume Peaks" : "Pause Peaks")
   }
 
   /// Peak hold time's choices, as Settings and View › Hold Peaks For have them.
@@ -1075,8 +1076,28 @@ private struct Tip: ViewModifier {
   }
 }
 
-/// A small popup in the side list's header: its choice's name and a chevron, lit while the pointer is over it, pressed
-/// while its menu is open, as every button in the app shows hover and press. The choices check the one chosen.
+/// The side list's header controls, Pause, Number of peaks, Peak hold time and Save, as one family: a dark grey fill,
+/// one height and corner, lit while the pointer is over one, darker while pressed (or its menu open), everything
+/// scaled with the text.
+struct HeaderControlStyle: ButtonStyle {
+  /// Their height, at Small.
+  static let height: CGFloat = 22
+  var hovering: Bool
+  var scale: CGFloat
+  var held = false
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .frame(height: Self.height * scale)
+      .background(
+        RoundedRectangle(cornerRadius: 5 * scale)
+          .fill(Color.primary.opacity(configuration.isPressed || held ? 0.26 : hovering ? 0.19 : 0.12)))
+      .contentShape(RoundedRectangle(cornerRadius: 5 * scale))
+  }
+}
+
+/// A popup in the side list's header: its choice's name and a chevron, drawn here so they scale with the text (a
+/// SwiftUI menu's are AppKit's, which kept one size), and its menu of choices, the chosen one checked, below it.
 struct HeaderPopup<Value: Hashable>: View {
   var title: String
   /// What VoiceOver reads: the title in full, also where it's shown short.
@@ -1087,35 +1108,69 @@ struct HeaderPopup<Value: Hashable>: View {
   var chosen: Value
   var choose: (Value) -> Void
   @State private var hovering = false
+  @State private var open = false
+  @State private var anchor = MenuAnchor.Box()
 
   var body: some View {
-    Menu {
-      ForEach(choices, id: \.0) { value, name in
-        Button {
-          choose(value)
-        } label: {
-          if value == chosen { Label(name, systemImage: "checkmark") } else { Text(name) }
-        }
-      }
+    Button {
+      showMenu()
     } label: {
-      Text(title)
+      HStack(spacing: 3 * scale) {
+        Text(title).lineLimit(1)
+        Image(systemName: "chevron.down").font(.system(size: 8 * scale, weight: .bold))
+      }
+      .font(.system(size: 11 * scale, weight: .medium))
+      .padding(.horizontal, 7 * scale)
+      .fixedSize()
     }
-    .menuStyle(.borderlessButton)
-    .menuIndicator(.visible)
-    .font(.system(size: 11 * scale, weight: .medium))
-    .fixedSize()
-    .padding(.horizontal, 5 * scale)
-    .padding(.vertical, 2 * scale)
-    .background(
-      RoundedRectangle(cornerRadius: 5 * scale)
-        .fill(Color.primary.opacity(hovering ? 0.12 : 0.05)))
+    .buttonStyle(HeaderControlStyle(hovering: hovering, scale: scale, held: open))
+    .background(MenuAnchor(box: anchor))
     .onHover { hovering = $0 }
     .help(help)
     .accessibilityLabel(name ?? title)
   }
+
+  private func showMenu() {
+    guard let view = anchor.view else { return }
+    let target = MenuTarget()
+    let menu = NSMenu()
+    for (k, (value, name)) in choices.enumerated() {
+      let item = NSMenuItem(title: name, action: #selector(MenuTarget.chose(_:)), keyEquivalent: "")
+      item.target = target
+      item.tag = k
+      item.state = value == chosen ? .on : .off
+      menu.addItem(item)
+    }
+    target.chosen = { k in choose(choices[k].0) }
+    open = true
+    menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.isFlipped ? view.bounds.height + 4 : -4), in: view)
+    open = false
+  }
 }
 
-/// A small button in the side list's header, its picture alone: lit while the pointer is over it, darker while pressed.
+/// Where a header popup's menu goes: an AppKit view behind it.
+struct MenuAnchor: NSViewRepresentable {
+  final class Box {
+    weak var view: NSView?
+  }
+  var box: Box
+
+  func makeNSView(context: Context) -> NSView {
+    let view = NSView()
+    box.view = view
+    return view
+  }
+
+  func updateNSView(_ view: NSView, context: Context) { box.view = view }
+}
+
+/// A header popup's menu items' target.
+final class MenuTarget: NSObject {
+  var chosen: (Int) -> Void = { _ in }
+  @objc func chose(_ item: NSMenuItem) { chosen(item.tag) }
+}
+
+/// A header control with its picture alone, as Pause and Play.
 struct HeaderButton: View {
   var symbol: String
   var scale: CGFloat
@@ -1127,17 +1182,15 @@ struct HeaderButton: View {
     Button(action: action) {
       Image(systemName: symbol)
         .font(.system(size: 10 * scale, weight: .semibold))
-        .frame(width: 22 * scale, height: 18 * scale)
-        .contentShape(Rectangle())
+        .frame(width: 26 * scale)
     }
-    .buttonStyle(HeaderButtonStyle(hovering: hovering, scale: scale))
+    .buttonStyle(HeaderControlStyle(hovering: hovering, scale: scale))
     .onHover { hovering = $0 }
     .help(help)
   }
 }
 
-/// A small button in the side list's header with words and a picture, as Save: lit while the pointer is over it,
-/// darker while pressed, dimmed while it can't be used.
+/// A header control with words and a picture, as Save: dimmed while it can't be used.
 struct HeaderLabelButton: View {
   var title: String
   var symbol: String
@@ -1153,65 +1206,12 @@ struct HeaderLabelButton: View {
         Image(systemName: symbol).font(.system(size: 11 * scale, weight: .medium))
         Text(title).font(.system(size: 11 * scale, weight: .medium)).lineLimit(1)
       }
-      .padding(.horizontal, 6 * scale)
-      .frame(height: 20 * scale)
+      .padding(.horizontal, 7 * scale)
       .fixedSize()
-      .contentShape(Rectangle())
     }
-    .buttonStyle(HeaderButtonStyle(hovering: hovering && enabled, scale: scale))
+    .buttonStyle(HeaderControlStyle(hovering: hovering && enabled, scale: scale))
     .opacity(enabled ? 1 : 0.45)
     .onHover { hovering = $0 }
     .help(help)
-  }
-}
-
-/// The side list's Pause while the peaks are paused: Paused in black on orange, with Play, lit while the pointer is
-/// over it, darker while pressed.
-struct PausedButton: View {
-  var scale: CGFloat
-  var help: String
-  var action: () -> Void
-  @State private var hovering = false
-
-  var body: some View {
-    Button(action: action) {
-      HStack(spacing: 3 * scale) {
-        Image(systemName: "play.fill").font(.system(size: 9 * scale, weight: .semibold))
-        Text("Paused").font(.system(size: 11 * scale, weight: .semibold)).lineLimit(1)
-      }
-      .foregroundStyle(.black)
-      .padding(.horizontal, 5 * scale)
-      .frame(height: 18 * scale)
-      .fixedSize()
-      .contentShape(Rectangle())
-    }
-    .buttonStyle(PausedButtonStyle(hovering: hovering, scale: scale))
-    .onHover { hovering = $0 }
-    .help(help)
-  }
-}
-
-private struct PausedButtonStyle: ButtonStyle {
-  var hovering: Bool
-  var scale: CGFloat
-
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label
-      .background(
-        RoundedRectangle(cornerRadius: 5 * scale)
-          .fill(Color.orange)
-          .brightness(configuration.isPressed ? -0.15 : hovering ? 0.08 : 0))
-  }
-}
-
-private struct HeaderButtonStyle: ButtonStyle {
-  var hovering: Bool
-  var scale: CGFloat
-
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label
-      .background(
-        RoundedRectangle(cornerRadius: 5 * scale)
-          .fill(Color.primary.opacity(configuration.isPressed ? 0.22 : hovering ? 0.12 : 0.05)))
   }
 }

@@ -237,11 +237,11 @@
       XCTAssertEqual(PeakListView.countChoices(markers: true).map(\.0), Array(1...8))
     }
 
-    /// The header is one row at every text size: the title with Pause, Number of peaks and Peak hold time, Save in the
-    /// footer. Every hold time, with the most peaks and paused, or tinySA Markers' 8, fits the list's width
+    /// The header is two rows at every text size: the title with Pause (and Paused while paused), then Number of peaks
+    /// and Peak hold time with Save at the right. Every hold time, with the most peaks and paused, or tinySA Markers' 8, fits the list's width
     /// without clipping, the popups shown short or shortest where their full words don't fit, and the header's height
     /// is the same for all.
-    func testTheHeaderIsOneRowThatFits() {
+    func testTheHeaderIsTwoRowsThatFit() {
       let list = list(6, order: .time)
       list.updateMarkers(
         [PeakLog.MarkerReading(number: 1, frequency: 915_000_000, level: -30, time: start)], step: 57_000)
@@ -264,22 +264,49 @@
             Preferences.defaults.set(window, forKey: Preferences.Key.peakWindow)
             let view = PeakListView(list: list)
             let fits = PeakListView.Words.allCases.first {
-              NSHostingView(rootView: view.titleLine($0).fixedSize()).fittingSize.width <= room
+              NSHostingView(rootView: view.settingsLine($0).fixedSize()).fittingSize.width <= room
             }
             XCTAssertNotNil(fits, "\(size) \(source) \(window) s: fits shortest")
             words[fits ?? .shortest, default: []].append("\(source) \(SettingsView.holding(window))\(paused ? " paused" : "")")
             list.highlighted = Array(list.shown.entries.prefix(3).map(\.id))
-            let saving = NSHostingView(rootView: view.footer.fixedSize()).fittingSize.width
+            let saving = NSHostingView(rootView: view.settingsLine(fits ?? .shortest).fixedSize()).fittingSize.width
             list.highlighted = []
-            XCTAssertLessThanOrEqual(saving, room, "\(size): Save 3 Rows fits")
+            XCTAssertLessThanOrEqual(saving, room, "\(size): with Save 3 Rows, it fits")
+            let title = NSHostingView(rootView: view.titleLine.fixedSize()).fittingSize.width
+            XCTAssertLessThanOrEqual(title, room, "\(size): the title, Pause and Paused fit")
             let header = NSHostingView(rootView: view.header.frame(width: list.width))
             heights.insert(Int(header.fittingSize.height.rounded()))
           }
         }
-        XCTAssertEqual(heights.count, 1, "\(size): one height for all, one row: \(heights)")
+        XCTAssertEqual(heights.count, 1, "\(size): one height for all, two rows: \(heights)")
         for kind in [PeakListView.Words.short, .shortest] {
           print("header \(size) \(kind): \(words[kind]?.joined(separator: ", ") ?? "none")")
         }
+      }
+    }
+
+    /// Every header control grows with the text: Pause, both popups (their words, padding, height and chevron) and Save
+    /// are larger at Medium than at Small, and at Large than at Medium, all four of one height at each size.
+    func testTheHeaderControlsScaleWithTheText() {
+      var last: [CGSize] = []
+      for size in SideListTextSize.allCases {
+        let s = size.scale
+        let controls: [AnyView] = [
+          AnyView(HeaderButton(symbol: "pause.fill", scale: s, help: "", action: {})),
+          AnyView(HeaderPopup(title: "5 peaks", scale: s, help: "", choices: [(5, "5")], chosen: 5) { _ in }),
+          AnyView(HeaderPopup(title: "1 minute", scale: s, help: "", choices: [(60, "1 minute")], chosen: 60) { _ in }),
+          AnyView(HeaderLabelButton(title: "Save 3 Rows", symbol: "square.and.arrow.down", scale: s, help: "") {}),
+        ]
+        let sizes = controls.map { NSHostingView(rootView: $0.fixedSize()).fittingSize }
+        XCTAssertEqual(Set(sizes.map { Int($0.height.rounded()) }).count, 1, "\(size): one height: \(sizes)")
+        XCTAssertEqual(sizes[0].height, HeaderControlStyle.height * s, accuracy: 1)
+        if !last.isEmpty {
+          for (a, b) in zip(last, sizes) {
+            XCTAssertGreaterThan(b.width, a.width, "\(size): wider than the size before")
+            XCTAssertGreaterThan(b.height, a.height, "\(size): taller than the size before")
+          }
+        }
+        last = sizes
       }
     }
 
@@ -401,7 +428,7 @@
     }
 
     /// The column heads at each text size, dark and light: the arrow on Time both ways, on Frequency and on the level,
-    /// and the footer with Save 3 Rows.
+    /// and Save 3 Rows.
     func testTheSortedHeadsPictured() throws {
       for size in SideListTextSize.allCases {
         for (order, reversed) in [(PeakLog.Order.time, false), (.time, true), (.frequency, false), (.level, false)] {
