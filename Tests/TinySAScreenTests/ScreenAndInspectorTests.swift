@@ -202,6 +202,57 @@ final class ScreenAndInspectorTests: XCTestCase {
     XCTAssertTrue(screen.superview === content.splitViewItems[0].viewController.view)
   }
 
+  /// The translucent look: a material that shows what's behind the window fills the picture's pane, under the title
+  /// bar and (macOS 26 and later) the panel, black of the asked strength lies over all of it, and the picture stays
+  /// where it is, beside the panel and below the title bar.
+  func testTheTranslucentLooksMaterialLiesUnderTheWholePaneAndThePictureStaysWhereItIs() throws {
+    let screen = NSView()
+    let list = NSView()
+    let content = ScreenAndInspector(
+      screen: screen, list: list, listWidth: 300, pictureUnderGlass: true, seeThrough: (.hudWindow, 0.75))
+    let window = window(content)
+    window.appearance = NSAppearance(named: .darkAqua)
+    window.layoutIfNeeded()
+    let frame = window.frame
+    let below = window.contentLayoutRect.height
+    XCTAssertFalse(content.pictureIsUnderGlass, "in place of the picture's surroundings")
+    let material = try XCTUnwrap(content.materialBehind)
+    let tint = try XCTUnwrap(content.tintOverMaterial)
+    XCTAssertEqual(material.material, .hudWindow)
+    XCTAssertEqual(material.blendingMode, .behindWindow)
+    XCTAssertEqual(tint.layer?.backgroundColor?.alpha ?? 0, 0.75, accuracy: 0.001)
+    let pane = try XCTUnwrap(screen.superview)
+    XCTAssertEqual(pane.subviews.count, 3)
+    XCTAssertTrue(pane.subviews[0] === material, "the material at the back")
+    XCTAssertTrue(pane.subviews[1] === tint)
+    XCTAssertTrue(pane.subviews[2] === screen, "the picture in front")
+    XCTAssertEqual(screen.convert(screen.bounds, to: nil), NSRect(x: 0, y: 0, width: 900, height: below))
+
+    content.listShown = true
+    window.layoutIfNeeded()
+    XCTAssertEqual(window.frame, frame)
+    XCTAssertEqual(screen.convert(screen.bounds, to: nil), NSRect(x: 0, y: 0, width: 600, height: below))
+    XCTAssertEqual(list.convert(list.bounds, to: nil), NSRect(x: 600, y: 0, width: 300, height: below))
+    XCTAssertEqual(material.frame, pane.bounds)
+    XCTAssertEqual(tint.frame, pane.bounds)
+    var system = false
+    #if compiler(>=6.2)
+      if #available(macOS 26, *) { system = true }
+    #endif
+    XCTAssertEqual(
+      material.convert(material.bounds, to: nil).width, system ? 900 : 600,
+      "under the panel too where the system lets a pane lie under it")
+    XCTAssertEqual(material.convert(material.bounds, to: nil).height, window.frame.height, "under the title bar")
+    XCTAssertTrue(try hit(window, 599) === screen)
+    XCTAssertTrue(try hit(window, 601) === list)
+
+    content.listShown = false
+    window.layoutIfNeeded()
+    XCTAssertEqual(window.frame, frame)
+    XCTAssertEqual(screen.convert(screen.bounds, to: nil), NSRect(x: 0, y: 0, width: 900, height: below))
+    XCTAssertTrue(try hit(window, -1) === screen)
+  }
+
   /// For pictures the list is in a plain panel, in the same place at the same size.
   func testThePanelForPicturesIsWhereTheInspectorIs() throws {
     let screen = NSView()

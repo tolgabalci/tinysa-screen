@@ -49,17 +49,30 @@ final class ScreenAndInspector: NSSplitViewController, PictureAndList {
   /// appearance, on macOS 26 or later.
   var pictureIsUnderGlass: Bool { pane.extended }
 
+  /// The material behind the whole window in the translucent look (`init`'s `seeThrough`), and the black over it.
+  var materialBehind: NSVisualEffectView? { pane.material }
+  var tintOverMaterial: NSView? { pane.tint }
+
   /// - Parameters:
   ///   - pictureUnderGlass: The picture's surroundings carried on under the title bar and the panel, in the dark
   ///     appearance.
+  ///   - seeThrough: The translucent look, a trial beside `pictureUnderGlass` and in its place: this material, which
+  ///     shows what's behind the window, lies under the whole of it, the title bar, the panel and the picture, whose
+  ///     black is drawn clear (`ScreenView.blackIsClear`), with black of this strength over it (0 none, 1 all black)
+  ///     for the traces to be read against.
   ///   - forPictures: The list in a plain panel of the same place and size, for pictures of a window that's never
   ///     shown (`Showcase`). Off the screen the system's glass draws as a flat fill and takes what's behind it for
   ///     bright, so the list's text on it draws near black whatever the appearance.
-  init(screen: NSView, list: NSView, listWidth: CGFloat, pictureUnderGlass: Bool = false, forPictures: Bool = false) {
+  init(
+    screen: NSView, list: NSView, listWidth: CGFloat, pictureUnderGlass: Bool = false,
+    seeThrough: (material: NSVisualEffectView.Material, tint: CGFloat)? = nil, forPictures: Bool = false
+  ) {
     self.screen = screen
     self.list = list
     self.listWidth = listWidth
-    pane = PicturePane(screen, underGlass: pictureUnderGlass && !forPictures)
+    pane = PicturePane(
+      screen, underGlass: pictureUnderGlass && seeThrough == nil && !forPictures,
+      seeThrough: forPictures ? nil : seeThrough)
     picture = NSSplitViewItem(viewController: pane)
     let panel = BelowTheTitleBar(list)
     inspector =
@@ -115,17 +128,27 @@ final class ScreenAndInspector: NSSplitViewController, PictureAndList {
 /// The picture's pane. The picture fills it from the title bar's bottom edge down (the safe area). With `underGlass`,
 /// in the dark appearance on macOS 26 or later, the pane lies under the title bar and the side list's panel, and the
 /// system's background extension fills what's outside the safe area with a soft mirror of the picture's edges.
+///
+/// With `seeThrough` (the translucent look), a material that shows what's behind the window fills the pane, under the
+/// title bar and the panel too, and the picture lies on it in the safe area.
 private final class PicturePane: NSViewController {
   private let screen: NSView
   private let underGlass: Bool
+  private let seeThrough: (material: NSVisualEffectView.Material, tint: CGFloat)?
+  /// The material behind the window, in the translucent look, and the black over it.
+  private(set) var material: NSVisualEffectView?
+  private(set) var tint: NSView?
   /// Whether the picture's surroundings carry on outside the safe area now.
   private(set) var extended = false
   /// Told as the picture is placed, and placed again as the appearance changes: whether its surroundings carry on.
   var placed: (Bool) -> Void = { _ in }
 
-  init(_ screen: NSView, underGlass: Bool) {
+  init(
+    _ screen: NSView, underGlass: Bool, seeThrough: (material: NSVisualEffectView.Material, tint: CGFloat)? = nil
+  ) {
     self.screen = screen
     self.underGlass = underGlass
+    self.seeThrough = seeThrough
     super.init(nibName: nil, bundle: nil)
   }
 
@@ -143,6 +166,44 @@ private final class PicturePane: NSViewController {
   override func loadView() {
     let root = Root()
     view = root
+    if let seeThrough {
+      // Under the title bar and the panel, as far as the pane goes: the pane lies under the panel (`placed`).
+      let behind = NSVisualEffectView()
+      behind.material = seeThrough.material
+      behind.blendingMode = .behindWindow
+      behind.state = .followsWindowActiveState
+      behind.translatesAutoresizingMaskIntoConstraints = false
+      // The same black over all of it, so the title bar, the bands and the picture's black are one evenness.
+      let black = NSView()
+      black.wantsLayer = true
+      black.layer?.backgroundColor = NSColor.black.withAlphaComponent(min(max(seeThrough.tint, 0), 1)).cgColor
+      black.translatesAutoresizingMaskIntoConstraints = false
+      screen.translatesAutoresizingMaskIntoConstraints = false
+      root.addSubview(behind)
+      root.addSubview(black)
+      root.addSubview(screen)
+      tint = black
+      let safe = root.safeAreaLayoutGuide
+      NSLayoutConstraint.activate([
+        behind.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+        behind.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+        behind.topAnchor.constraint(equalTo: root.topAnchor),
+        behind.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+        black.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+        black.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+        black.topAnchor.constraint(equalTo: root.topAnchor),
+        black.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+        screen.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+        screen.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+        screen.topAnchor.constraint(equalTo: safe.topAnchor),
+        screen.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
+      ])
+      material = behind
+      var under = false
+      if #available(macOS 26, *) { under = true }
+      placed(under)
+      return
+    }
     place()
     root.appearanceChanged = { [weak self] in self?.place() }
   }

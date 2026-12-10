@@ -161,6 +161,13 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   to the safe area by constraints: left to place it, the extension didn't follow the panel. In the light appearance
   the window's dark title can't be read over the picture's black, so the title bar keeps the window's background
   there.
+- **The translucent look is a trial behind a switch.** `defaults write io.github.tolgabalci.tinysa-screen
+  lookTranslucent -bool true` (in debug builds `TINYSA_SCREEN_LOOK_TRANSLUCENT`) puts a behind-window material under
+  the whole window in place of the picture's surroundings, black over it at `lookTranslucentTint` (0.75 unless set),
+  and draws the picture's pure black clear (`ScreenView.blackIsClear`), so the desktop shows through the title bar,
+  the panel, the bands and the picture's black. The traces, grid, text and waterfall stay opaque. The window is dark
+  there whatever the Mac's appearance. Recordings, GIFs and screenshots take the analyzer's own pictures and don't
+  change. Off by default until the owner chooses.
 - **No overflow menu in the toolbar.** As room runs out, `ToolbarFit` shortens Clear Peaks to Clear, then Max Decay to
   Decay, then the trace buttons to T1 to T4, then joins them into one Traces button, then hides the window's title,
   then shows icons only, one button at a time. A new toolbar item needs a shorter form for these steps. Check a change

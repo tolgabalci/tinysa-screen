@@ -124,8 +124,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private lazy var screenAndList: PictureAndList =
     ToolbarLook.glass
     ? ScreenAndInspector(
-      screen: view, list: listView, listWidth: peakList.width, pictureUnderGlass: true, forPictures: Self.pictured)
+      screen: view, list: listView, listWidth: peakList.width, pictureUnderGlass: true,
+      seeThrough: Self.translucent, forPictures: Self.pictured)
     : ScreenAndList(screen: view, list: listView, listWidth: peakList.width)
+  /// The translucent look, a trial to compare with the picture's surroundings under the glass: a material that shows
+  /// what's behind the window under the whole of it, black of this strength over the material, and the picture's
+  /// black clear over that. Off unless asked for, and read as the app starts:
+  /// `defaults write io.github.tolgabalci.tinysa-screen lookTranslucent -bool true`, and `lookTranslucentTint` from 0
+  /// (no tint) to 1 (black). In debug builds `TINYSA_SCREEN_LOOK_TRANSLUCENT` (any value), `TINYSA_SCREEN_LOOK_TINT`
+  /// and `TINYSA_SCREEN_LOOK_MATERIAL` (a material's number, to try others) do the same.
+  static let translucent: (material: NSVisualEffectView.Material, tint: CGFloat)? = {
+    var asked = Preferences.defaults.bool(forKey: "lookTranslucent")
+    var tint = Preferences.defaults.object(forKey: "lookTranslucentTint") as? Double
+    var material = NSVisualEffectView.Material.hudWindow
+    #if DEBUG
+      let environment = ProcessInfo.processInfo.environment
+      if environment["TINYSA_SCREEN_LOOK_TRANSLUCENT"] != nil { asked = true }
+      if let tried = environment["TINYSA_SCREEN_LOOK_TINT"].flatMap(Double.init) { tint = tried }
+      if let tried = environment["TINYSA_SCREEN_LOOK_MATERIAL"].flatMap(Int.init),
+        let other = NSVisualEffectView.Material(rawValue: tried)
+      {
+        material = other
+      }
+    #endif
+    guard asked, ToolbarLook.glass, !pictured else { return nil }
+    return (material, CGFloat(min(max(tint ?? translucentTint, 0), 1)))
+  }()
+  /// The translucent look's tint unless another is asked for. On the screen over bright stripes the traces were hard
+  /// to read with none, readable at 0.5 and clean at 0.75, where the desktop's colours still show.
+  static let translucentTint = 0.75
   private var listShown = false
   /// The side list's columns as they widen for a wider value, for the list to take the room from the picture.
   private var listColumns: AnyCancellable?
@@ -308,6 +335,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       let frame = window.frame
       window.contentViewController = inspector
       window.setFrame(frame, display: false)
+      if Self.translucent != nil {
+        // The translucent look: the picture's black clear over the material, and the window dark whatever the Mac's
+        // appearance, since the traces and the title are read against what's behind.
+        view.blackIsClear = true
+        window.appearance = NSAppearance(named: .darkAqua)
+      }
     } else if let content = screenAndList as? NSView {
       window.contentView = content
     }

@@ -379,10 +379,43 @@ final class ScreenView: NSView {
     }
   }
 
+  /// The translucent look (a trial, `ScreenAndInspector`): the picture's pure black is clear, and so are the bands
+  /// beside the picture, so what lies under the view shows through. The traces, the grid, the text and the waterfall
+  /// stay as they are. Off, as always: the picture opaque on black.
+  var blackIsClear = false {
+    didSet {
+      guard blackIsClear != oldValue else { return }
+      layer?.backgroundColor = (blackIsClear ? NSColor.clear : NSColor.black).cgColor
+      if let shown { show(shown) }
+    }
+  }
+  /// The picture as it came, kept to draw again as `blackIsClear` changes.
+  private var shown: CGImage?
+
+  /// `image` with its pure black pixels clear and every other pixel as it is.
+  static func clearingBlack(_ image: CGImage) -> CGImage? {
+    let (width, height) = (image.width, image.height)
+    guard width > 0, height > 0,
+      let context = CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { return nil }
+    context.interpolationQuality = .none
+    context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+    guard let data = context.data else { return nil }
+    let pixels = data.bindMemory(to: UInt32.self, capacity: width * height)
+    // Opaque black: the bytes red, green, blue and alpha as one number, as a Mac reads them.
+    let black = UInt32(littleEndian: 0xFF00_0000)
+    for i in 0..<(width * height) where pixels[i] == black { pixels[i] = 0 }
+    return context.makeImage()
+  }
+
   func show(_ image: CGImage) {
+    shown = image
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    picture.contents = image
+    picture.contents = blackIsClear ? Self.clearingBlack(image) ?? image : image
     CATransaction.commit()
     let size = CGSize(width: image.width, height: image.height)
     if size != pictureSize {
