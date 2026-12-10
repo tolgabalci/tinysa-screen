@@ -68,20 +68,25 @@ final class GlassSegmentsTests: XCTestCase {
     XCTAssertEqual(segments.fittingSize.width, one, accuracy: 0.5)
   }
 
-  /// A group's segments show their words together or their pictures alone together: one button told to show its
-  /// picture alone has the rest do so too, and the group is narrower.
-  func testWordsOnEverySegmentOrOnNone() {
+  /// Each button shows its words or its picture alone as it's told, whatever the rest of its group shows: the words go
+  /// one button at a time as the room runs out, and the group is narrower by that button's words each time.
+  func testEachSegmentGivesUpItsWordsOnItsOwn() {
     _ = NSApplication.shared
     let target = Target()
-    let (decay, waterfall) = (button("Max Decay", target, toggle: true), button("Waterfall", target, toggle: true))
-    let segments = GlassSegments([decay, waterfall])
+    let (peaks, clear) = (button("Peaks", target), button("Clear", target))
+    let segments = GlassSegments([peaks, clear])
     let worded = segments.fittingSize.width
-    decay.imagePosition = .imageOnly
+    clear.imagePosition = .imageOnly
+    XCTAssertEqual(segments.label(forSegment: 1), "")
+    XCTAssertEqual(segments.label(forSegment: 0), "Peaks", "Peaks keeps its word after Clear gives up its own")
+    let one = segments.fittingSize.width
+    XCTAssertLessThan(one, worded - 20)
+    peaks.imagePosition = .imageOnly
     XCTAssertEqual(segments.label(forSegment: 0), "")
-    XCTAssertEqual(segments.label(forSegment: 1), "", "Waterfall's words go with Max Decay's")
-    XCTAssertLessThan(segments.fittingSize.width, worded - 80)
-    decay.imagePosition = .imageLeading
-    XCTAssertEqual(segments.label(forSegment: 1), "Waterfall")
+    XCTAssertLessThan(segments.fittingSize.width, one - 20)
+    peaks.imagePosition = .imageLeading
+    clear.imagePosition = .imageLeading
+    XCTAssertEqual(segments.label(forSegment: 1), "Clear")
     XCTAssertEqual(segments.fittingSize.width, worded, accuracy: 0.5)
   }
 

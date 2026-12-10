@@ -9,8 +9,6 @@ import AppKit
 /// (`sync`). A click on a segment turns a toggle on or off and sends its button's action, from the button. A hidden
 /// button has no segment (Clear Peaks while the hold is off, the four Trace buttons while one stands for them).
 ///
-/// A group's segments show their words together or their pictures alone together, never mixed.
-///
 /// On is the system's selected segment in a neutral grey, as Finder's view switcher shows its choice: the accent colour
 /// on every button that's on would shout beside the analyzer's traces. A button with a tint that's on takes its tint
 /// (Stop's red while recording), the one colour in the toolbar.
@@ -73,9 +71,10 @@ final class GlassSegments: NSSegmentedControl {
     steadyDigits()
     var tint: NSColor?
     var resized = false
-    // Words on every segment or on none: one that shows its picture alone has the rest do so too.
-    let alone = shown.contains { $0.imagePosition == .imageOnly || $0.title.isEmpty }
     for (i, button) in shown.enumerated() {
+      // Each button its words or its picture alone, as it's told: the words go one button at a time as the room runs
+      // out, in the order the toolbar always gave them up, so none goes before it did in the look from before.
+      let alone = button.imagePosition == .imageOnly || button.title.isEmpty
       let picture = button.image.map { self.picture($0, for: button) }
       if image(forSegment: i) !== picture {
         setImage(picture, forSegment: i)
@@ -185,8 +184,8 @@ final class GlassSegments: NSSegmentedControl {
 
   /// About where a segment begins: the control tells no segment's frame, so by each one's words and picture.
   private func left(ofSegment index: Int) -> CGFloat {
-    let alone = shown.contains { $0.imagePosition == .imageOnly || $0.title.isEmpty }
     func weight(_ button: ToolbarButton) -> CGFloat {
+      let alone = button.imagePosition == .imageOnly || button.title.isEmpty
       let words = alone ? 0 : (button.title as NSString).size(withAttributes: [.font: font ?? .systemFont(ofSize: 13)]).width
       return 30 + words + (button.menuOnPress == nil ? 0 : 12)
     }

@@ -73,9 +73,9 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
   drawn through its frame view, which `Showcase.picture(of:)` does, and `ShowcasePictureTests` checks it.
   `TINYSA_SCREEN_SHOWCASE_TYPING=2433.5m` types those keys on the last frame (a number keypad's picture, such as
   `Tests/TinySAKitTests/Fixtures/screen-keypad-center.png`) as the window gets them, a picture after each.
-- A SwiftPM debug build says macOS 13's SDK, so it has the look from before. For macOS 26's look, stamp a copy and
-  sign it again: `vtool -set-build-version macos 13.0 "$(xcrun --show-sdk-version)" -replace -output <copy>
-  .build/debug/tinysa-screen`, then `codesign -f -s - <copy>`.
+- A SwiftPM debug build says macOS 13's SDK, so it has the look from before. `scripts/glass-debug.sh` builds it and
+  prints the path of a copy with macOS 26's look (`.build/debug/tinysa-screen-glass`, which says the SDK it was built
+  with). Run the showcase with that copy, and remove its settings after: `defaults delete tinysa-screen-glass`.
 - Pictures can't show glass. Offscreen, a glass platter and the window's material draw as flat fills, the words of
   segments that aren't on draw near black and their symbols white whatever the appearance, and controls draw as in a
   window behind. The pictures are right for layout, grouping and sizes. Judge the material on the screen.
@@ -137,13 +137,16 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
 - **The system draws the glass.** In macOS 26's look the toolbar's buttons are segments of the system's segmented
   controls, a group to a glass platter (`GlassSegments`), with the system's hover, press, dividers and menu chevrons.
   The buttons themselves (`ToolbarButton`) stay out of the window as the segments' models. Never draw an imitation of
-  glass. On is the selected segment in a neutral grey, and Stop's red while recording is the toolbar's one colour. A
-  group holds buttons that act or buttons that hold a state, not both, and shows its words together or its pictures
-  alone together. In the look from before the toolbar draws its own outlined buttons (`OutlinedToolbarItem`).
+  glass. On is the selected segment in a neutral grey, and Stop's red while recording is the toolbar's one colour. The
+  traces have a platter of their own. A group holds buttons that act or buttons that hold a state, not both. The
+  toolbar's own room separates the groups: no gap items, which get a 44-point slot each there. In the look from before the toolbar draws its own outlined buttons (`OutlinedToolbarItem`).
 - **No overflow menu in the toolbar.** As room runs out, `ToolbarFit` shortens Clear Peaks to Clear, then Max Decay to
   Decay, then the trace buttons to T1 to T4, then joins them into one Traces button, then hides the window's title,
-  then shows icons only. A new toolbar item needs a shorter form for these steps. Check a change with the width sweep
-  (`TINYSA_SCREEN_SHOWCASE_TOOLBAR`) in both looks: it must say "All passed."
+  then shows icons only, one button at a time. A new toolbar item needs a shorter form for these steps. Check a change
+  with the width sweep (`TINYSA_SCREEN_SHOWCASE_TOOLBAR`) in both looks: it must say "All passed."
+- **Room never costs buttons.** In macOS 26's look every step must come at a width no wider than in the look from
+  before (compare the two sweeps' reports), the separate trace buttons above all. Its narrowest window is 638 points,
+  where the look from before goes to 480: twelve of the system's 36-point segments don't fit in less.
 - **Feedback.** Every button shows hover and press. An action with no visible result gives feedback, as a screenshot
   plays the system's screen capture sound and flashes the picture.
 - **UI text.** Labels name things instead of describing them. Menus and buttons use Title Case, and Settings rows,
