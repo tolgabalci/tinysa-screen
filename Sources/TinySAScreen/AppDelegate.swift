@@ -119,9 +119,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if #available(macOS 13.0, *) { host.sizingOptions = [] }
     return host
   }()
-  /// The screen, and the list at its right while it's shown (out of the window while it isn't).
-  private lazy var screenAndList = ScreenAndList(
-    screen: view, list: listView, listWidth: peakList.width, glass: ToolbarLook.glass)
+  /// The screen, and the list at its right while it's shown: out of the window while it isn't, or in macOS 26's look
+  /// the system's inspector, hidden.
+  private lazy var screenAndList: PictureAndList =
+    ToolbarLook.glass
+    ? ScreenAndInspector(
+      screen: view, list: listView, listWidth: peakList.width,
+      materialAboveThePicture: Self.materialAboveThePicture, forPictures: Self.pictured)
+    : ScreenAndList(screen: view, list: listView, listWidth: peakList.width)
+  /// In macOS 26's look, the sidebar's translucent material behind the title bar above the picture too, for trying it
+  /// (`defaults write io.github.tolgabalci.tinysa-screen titleBarMaterial -bool true`). Read as the app starts. In
+  /// debug builds `TINYSA_SCREEN_TITLE_BAR_MATERIAL` does the same.
+  private static let materialAboveThePicture: Bool = {
+    #if DEBUG
+      if ProcessInfo.processInfo.environment["TINYSA_SCREEN_TITLE_BAR_MATERIAL"] != nil { return true }
+    #endif
+    return Preferences.defaults.bool(forKey: "titleBarMaterial")
+  }()
   private var listShown = false
   /// The side list's columns as they widen for a wider value, for the list to take the room from the picture.
   private var listColumns: AnyCancellable?
@@ -294,14 +308,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     view.onEscape = { [weak self] in self?.escape(nil) }
     window.title = TitleBar.title(Bundle.main.infoDictionary)
     updateSubtitle()
-    if ToolbarLook.glass {
-      // The content under the title bar, where one material lies behind the toolbar's glass and the side list
-      // (`ScreenAndList`); no line under the title bar.
+    if let inspector = screenAndList as? ScreenAndInspector {
+      // The content under the title bar, so the side list's panel runs the window's whole height, its glass behind the
+      // title bar above it (`ScreenAndInspector`); no line under the title bar.
       window.styleMask.insert(.fullSizeContentView)
       window.titlebarAppearsTransparent = true
       window.titlebarSeparatorStyle = .none
+      // A window takes its content view controller's size, next to nothing here: its frame stays as it is.
+      let frame = window.frame
+      window.contentViewController = inspector
+      window.setFrame(frame, display: false)
+    } else if let content = screenAndList as? NSView {
+      window.contentView = content
     }
-    window.contentView = screenAndList
     peakList.onHover = { [weak self] entry in
       self?.hoveredRow = entry?.id
       self?.ringHoveredRow()
@@ -587,6 +606,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// Opened by a program (`--show`, TINYSA_SCREEN_BACKGROUND set): the window shown without taking the focus.
   static let openedInBackground = ProcessInfo.processInfo.environment["TINYSA_SCREEN_BACKGROUND"] != nil
+  /// The window drawn for the README's pictures, never shown (Showcase, in debug builds only).
+  static var pictured: Bool {
+    #if DEBUG
+      Showcase.windowAsked
+    #else
+      false
+    #endif
+  }
   /// The window drawn for the README's pictures or the title bar's check, never shown (Showcase, in debug builds only).
   static var neverShown: Bool {
     #if DEBUG
@@ -928,12 +955,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     listShown = shown
     screenAndList.listWidth = width
-    screenAndList.listShown = shown
+    if !shown { screenAndList.listShown = false }
     updateWindowShape()
-    guard !window.styleMask.contains(.fullScreen) else { return }
-    let least = window.frameRect(forContentRect: NSRect(origin: .zero, size: window.contentMinSize)).width
-    let frame = Self.frameForList(window.frame, least: least, visible: window.screen?.visibleFrame)
-    if frame != window.frame { window.setFrame(frame, display: true) }
+    if !window.styleMask.contains(.fullScreen) {
+      let least = window.frameRect(forContentRect: NSRect(origin: .zero, size: window.contentMinSize)).width
+      let frame = Self.frameForList(window.frame, least: least, visible: window.screen?.visibleFrame)
+      if frame != window.frame { window.setFrame(frame, display: true) }
+    }
+    // Into a window that has its room by now: the system's inspector, short of room, would grow the window itself,
+    // from its left edge whichever edge is docked.
+    if shown { screenAndList.listShown = true }
   }
 
   /// The window's frame as the side list shows, hides or changes width: `frame` as it is, unless it's narrower than

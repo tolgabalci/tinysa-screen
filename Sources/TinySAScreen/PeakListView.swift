@@ -291,7 +291,7 @@ struct PeakListView: View {
       rows
     }
     .frame(width: list.width)
-    // In macOS 26's look the window's own material shows through (`ScreenAndList`).
+    // In macOS 26's look the list is on the system's glass, the inspector's (`ScreenAndInspector`).
     .background(ToolbarLook.glass ? Color.clear : Color(nsColor: .windowBackgroundColor))
   }
 

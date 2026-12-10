@@ -76,9 +76,11 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
 - A SwiftPM debug build says macOS 13's SDK, so it has the look from before. `scripts/glass-debug.sh` builds it and
   prints the path of a copy with macOS 26's look (`.build/debug/tinysa-screen-glass`, which says the SDK it was built
   with). Run the showcase with that copy, and remove its settings after: `defaults delete tinysa-screen-glass`.
-- Pictures can't show glass. Offscreen, a glass platter and the window's material draw as flat fills, the words of
-  segments that aren't on draw near black and their symbols white whatever the appearance, and controls draw as in a
-  window behind. The pictures are right for layout, grouping and sizes. Judge the material on the screen.
+- Pictures can't show glass. Offscreen, a glass platter draws as a flat fill, the words of segments that aren't on
+  draw near black and their symbols white whatever the appearance, and controls draw as in a window behind. Text on
+  the side list's glass would draw near black too, so the showcase puts the list in a plain panel of the same place
+  and size (`ScreenAndInspector`'s `forPictures`). The pictures are right for layout, grouping and sizes. Judge the
+  material on the screen.
 - Don't use `cacheDisplay`, which blurs the analyzer's pixels. On macOS 27, `CGWindowListCreateImage` returns blank
   pictures of the app's own windows.
 - The other demos (`TINYSA_SCREEN_EDITOR_DEMO`, `TINYSA_SCREEN_RECORD_DEMO`, `TINYSA_SCREEN_WINDOW_DEMO`,
@@ -139,7 +141,15 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   The buttons themselves (`ToolbarButton`) stay out of the window as the segments' models. Never draw an imitation of
   glass. On is the selected segment in a neutral grey, and Stop's red while recording is the toolbar's one colour. The
   traces have a platter of their own. A group holds buttons that act or buttons that hold a state, not both. The
-  toolbar's own room separates the groups: no gap items, which get a 44-point slot each there. In the look from before the toolbar draws its own outlined buttons (`OutlinedToolbarItem`).
+  toolbar's own room separates the groups: no gap items, which get a 44-point slot each there. In the look from before
+  the toolbar draws its own outlined buttons (`OutlinedToolbarItem`).
+- **The side list is the system's inspector.** In macOS 26's look the window's content is a split view controller
+  (`ScreenAndInspector`): the picture, and the side list as `NSSplitViewItem(inspectorWithViewController:)`, which
+  gives it the system's glass. The content runs under the title bar, so the panel runs the window's whole height and
+  what's behind the window shows through it and the title bar above it. The picture stays opaque. No toolbar item
+  tracks the inspector's edge, which would split the toolbar in two and take `ToolbarFit`'s room. Showing, hiding or
+  widening the panel never changes the window's frame, and the split view keeps no click for its divider. In the look
+  from before the list is a plain view beside the picture (`ScreenAndList`).
 - **No overflow menu in the toolbar.** As room runs out, `ToolbarFit` shortens Clear Peaks to Clear, then Max Decay to
   Decay, then the trace buttons to T1 to T4, then joins them into one Traces button, then hides the window's title,
   then shows icons only, one button at a time. A new toolbar item needs a shorter form for these steps. Check a change
