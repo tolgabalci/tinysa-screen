@@ -201,8 +201,10 @@ public struct MarkerPlacement: Equatable, Sendable {
 
   /// The same, each with its peak's number.
   /// `avoiding`: the points of markers the person pinned, whose peaks the others leave to them.
+  /// `reversed`: the List's order the other way round, the markers after marker 1 following it.
   public static func targets(
-    for peaks: [Peak], count: Int, order: PeakLog.Order, levels: [Double], span: Span, avoiding: [Int] = []
+    for peaks: [Peak], count: Int, order: PeakLog.Order, reversed: Bool = false, levels: [Double], span: Span,
+    avoiding: [Int] = []
   ) -> [(peak: Int, spot: Spot)] {
     let most = min(max(count, 1), AnalyzerMarkers.count)
     guard levels.count == span.points, span.points > 1 else { return [] }
@@ -226,7 +228,7 @@ public struct MarkerPlacement: Equatable, Sendable {
     let byLevel = found.sorted { (levels[$0.spot.point], -$0.peak.number) > (levels[$1.spot.point], -$1.peak.number) }
     guard let first = byLevel.first else { return [] }
     let rest = found.filter { $0.spot.point != first.spot.point }
-    let ordered: [(peak: Peak, spot: Spot)]
+    var ordered: [(peak: Peak, spot: Spot)]
     switch order {
     case .level:
       ordered = Array(byLevel.dropFirst())
@@ -238,6 +240,7 @@ public struct MarkerPlacement: Equatable, Sendable {
     case .frequency:
       ordered = rest.sorted { ($0.spot.point, $0.peak.number) < ($1.spot.point, $1.peak.number) }
     }
+    if reversed { ordered.reverse() }
     return ([first] + ordered).prefix(most).map { ($0.peak.number, $0.spot) }
   }
 

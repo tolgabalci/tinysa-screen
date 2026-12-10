@@ -43,13 +43,15 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   Everything in the list scales.
 - The side list's top has **Peak hold time** and **Number of peaks** in place of the hold's period as text. They're the
   same settings as in Settings and the View menu. With tinySA Markers, the number goes up to 8.
-- The side list's header is two rows: the title with Pause, Number of peaks and Peak hold time at its right, how many
-  peaks for how long, then the order and Save. Where the list is narrow, the popups show their choices short ("1 min" or
-  "1m", "5", ∞ for Until Cleared), their menus in full.
-- The side list shows each frequency in its own unit, as the tinySA does: kHz under 1 MHz, MHz under 1 GHz and GHz
-  from there, the unit a little lighter than the number. It has the decimals the span resolves, GHz to 3 at most
-  ("915.20 MHz", "5.800 GHz"). Copies and CSV files keep plain megahertz to every decimal resolved (5800.125), so a
-  spreadsheet's column stays one unit. The column is named Frequency, and its sort button **Freq**.
+- The side list's header is the title with Pause, Number of peaks and Peak hold time at its right, how many peaks for
+  how long. **Save** is in a thin bar under the rows. Where the list is narrow, the popups show their choices short ("1
+  min" or "1m", "5", ∞ for Until Cleared), their menus in full.
+
+- The side list shows each frequency in its own unit, as the tinySA does: kHz under 1 MHz, MHz under 1 GHz and GHz from
+  there, the unit a little lighter than the number. It has the decimals the span resolves, GHz to 3 at most ("915.20
+  MHz", "5.800 GHz"). Copies and CSV files keep plain megahertz to every decimal resolved (5800.125), so a spreadsheet's
+  column stays one unit. The column is named Frequency.
+
 - A side list row whose signal lasted a second or more says how long after its time, a little lighter: "7:42:58 PM + 2
   secs", in whole seconds rounded down ("+ 1 sec" from 1.00 to 1.99 s, "+ 125 secs"). It's measured in the live sweeps,
   from the first sweep that saw the signal near the peak to the last, at the tinySA's own pace (about 0.75 s a sweep on
@@ -69,9 +71,14 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   View › Peaks too, and in a text field the ⌥ keys still type their characters.
 - **Peaks › Custom Labels…** shows how custom labels work, with a picture, and turns on Labels where Peaks is None or
   tinySA Markers.
-- The peaks list sorts by frequency too: **Freq**, between the clock and **dBm**, puts the lowest frequency at the top.
-  It leaves the list scrolled where it is, as it's chosen and as peaks come. The choice is kept, and with tinySA
-  Markers the markers after marker 1 follow it, as with the other orders.
+- The side list sorts by clicking its column heads, as in Finder: **Time** the oldest at the top, **Frequency** the
+  lowest, the level the strongest, and a second click the other way round. The sorted column shows an arrow, and its
+  tooltip and VoiceOver say how it's sorted. Only Time with the oldest at the top follows new rows to the bottom. Every
+  other order goes to its top when chosen and then stays where it's scrolled, and with the newest at the top, new rows
+  leave the rows shown in place while the list is scrolled down. The column and its direction are kept, an order kept
+  from before taking its column's first click. Copies, CSV files and Save go in the order shown, and with tinySA Markers
+  the markers after marker 1 follow it, reversed too. It replaces the sort buttons.
+
 - The docs say when a clean start's recording begins: once the first sweep after the clear is drawn, with that sweep
   as the GIF's first frame and not counted, and the reply's `t0` the moment its drawing ended. They say how a program
   gets every counted sweep read from the levels: the first `waitscan 1` and `data 2` in one job at once after the reply

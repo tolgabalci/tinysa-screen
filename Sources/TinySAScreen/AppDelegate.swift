@@ -953,7 +953,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// The list as a CSV file, in the order it shows, in the folder GIFs go to.
   private func savePeakList() {
-    saveCSV(peakList.shown.csv(order: peakList.order), label: nil)
+    saveCSV(peakList.shown.csv(peakList.rows), label: nil)
   }
 
   /// The side list's Save Rows as CSV: those rows, named for how many ("(3 rows)").
@@ -2542,7 +2542,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     heldMarkers.run(
       HeldMarkers.Settings(
         window: Preferences.peakWindow, count: max(Preferences.peakCount, 1), rule: Preferences.peakRule(),
-        order: Preferences.peakListOrder))
+        order: Preferences.peakListOrder, reversed: Preferences.peakListReversed))
   }
 
   /// The analyzer's held trace started over (Clear Peaks): its markers on the peaks since. Not while a program holds

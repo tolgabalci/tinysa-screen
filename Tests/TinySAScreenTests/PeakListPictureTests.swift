@@ -120,29 +120,31 @@ final class PeakListPictureTests: XCTestCase {
     }
   }
 
-  /// By frequency nothing scrolls the list: not when chosen, not when shown, not as rows come or go, pointer over it or
-  /// not. By time and by level it scrolls as before.
-  func testTheListByFrequencyLeavesItsScroll() {
+  /// Only by time, oldest first, does the list follow new rows to its bottom (not while the pointer is over it). Every
+  /// other order goes to its top when shown or chosen, then never moves on its own.
+  func testOnlyOldestFirstFollows() {
     let list = PeakList()
     list.update(state([(1, 120, 110, -36, 0), (2, 260, 150, -52, 2), (3, 330, 90, -28, 5)]))
-    let log = list.log
-    for cause in [PeakListView.ScrollCause.shown, .chosen, .rowsCame] {
-      for pointer in [false, true] {
-        XCTAssertNil(PeakListView.scroll(.frequency, log, cause, pointerOver: pointer), "\(cause), pointer \(pointer)")
-      }
-    }
     list.update(state([(1, 120, 110, -36, 0), (3, 330, 90, -28, 5), (4, 400, 170, -61, 8)]))
-    XCTAssertNil(PeakListView.scroll(.frequency, list.log, .rowsCame, pointerOver: false), "a new peak")
-    XCTAssertEqual(list.log.entries(in: .frequency).map(\.number), [1, 2, 3, 4])
-
-    let newest = try! XCTUnwrap(list.log.entries.last).id
-    XCTAssertEqual(PeakListView.scroll(.time, list.log, .rowsCame, pointerOver: false)?.row, newest)
-    XCTAssertEqual(PeakListView.scroll(.time, list.log, .rowsCame, pointerOver: false)?.anchor, .bottom)
-    XCTAssertNil(PeakListView.scroll(.time, list.log, .rowsCame, pointerOver: true))
-    XCTAssertNil(PeakListView.scroll(.level, list.log, .rowsCame, pointerOver: false))
-    let strongest = try! XCTUnwrap(list.log.entries(in: .level).first).id
-    XCTAssertEqual(PeakListView.scroll(.level, list.log, .chosen, pointerOver: false)?.row, strongest)
-    XCTAssertEqual(PeakListView.sortName(.frequency), "Sort by frequency")
+    let log = list.log
+    let newest = try! XCTUnwrap(log.entries.last).id
+    XCTAssertEqual(PeakListView.scroll(.time, reversed: false, log, .rowsCame, pointerOver: false)?.row, newest)
+    XCTAssertEqual(PeakListView.scroll(.time, reversed: false, log, .rowsCame, pointerOver: false)?.anchor, .bottom)
+    XCTAssertNil(PeakListView.scroll(.time, reversed: false, log, .rowsCame, pointerOver: true))
+    for (order, reversed) in [
+      (PeakLog.Order.time, true), (.frequency, false), (.frequency, true), (.level, false), (.level, true),
+    ] {
+      let top = log.entries(in: order, reversed: reversed).first!.id
+      for cause in [PeakListView.ScrollCause.shown, .chosen] {
+        let to = PeakListView.scroll(order, reversed: reversed, log, cause, pointerOver: true)
+        XCTAssertEqual(to?.row, top, "\(order) reversed \(reversed), \(cause): its top")
+        XCTAssertEqual(to?.anchor, .top)
+      }
+      XCTAssertNil(
+        PeakListView.scroll(order, reversed: reversed, log, .rowsCame, pointerOver: false), "\(order): rows came")
+    }
+    XCTAssertEqual(log.entries(in: .frequency).map(\.number), [1, 2, 3, 4])
+    XCTAssertEqual(log.entries(in: .frequency, reversed: true).map(\.number), [4, 3, 2, 1])
   }
 
   /// The window's tags over a screen, as the window draws them: right above each peak where there's room, the labels'

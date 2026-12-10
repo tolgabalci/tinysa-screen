@@ -30,9 +30,46 @@ final class PeakList: ObservableObject {
   @Published private(set) var columns = SideListColumns.measure(
     scale: Preferences.sideListTextSize.scale, numbered: true, hours24: Preferences.peakTimes24, unit: "dBm",
     numbers: [], lasted: [], frequencies: [], levels: [])
-  /// How the rows are ordered, kept in the settings.
+  /// How the rows are ordered, by the column whose head was clicked, and whether the other way round from its first
+  /// click (clicked again), both kept in the settings.
   @Published var order = Preferences.peakListOrder {
     didSet { Preferences.peakListOrder = order }
+  }
+  @Published var reversed = Preferences.peakListReversed {
+    didSet { Preferences.peakListReversed = reversed }
+  }
+
+  /// The rows as the list shows them, in its order.
+  var rows: [PeakLog.Entry] { shown.entries(in: order, reversed: reversed) }
+
+  /// Frequency's first click: the lowest at the top, as the screen goes left to right.
+  static let frequencyLowestFirst = true
+
+  /// A column's head clicked: sorted by it, its first click's way (Time oldest first, the level strongest first,
+  /// Frequency `frequencyLowestFirst`), or the other way round if it already was.
+  func sort(by column: PeakLog.Order) {
+    if order == column {
+      reversed.toggle()
+    } else {
+      order = column
+      reversed = column == .frequency && !Self.frequencyLowestFirst
+    }
+  }
+
+  /// By time, oldest first: the list follows new rows to its bottom.
+  var follows: Bool { order == .time && !reversed }
+
+  /// Whether the order goes up from the top (earliest, lowest, weakest first), for its head's arrow.
+  static func ascending(_ order: PeakLog.Order, reversed: Bool) -> Bool { order == .level ? reversed : !reversed }
+
+  /// The order in words, for VoiceOver: "oldest first", "highest first", "strongest first".
+  static func sortState(_ order: PeakLog.Order, reversed: Bool) -> String {
+    let up = ascending(order, reversed: reversed)
+    switch order {
+    case .time: return up ? "oldest first" : "newest first"
+    case .frequency: return up ? "lowest first" : "highest first"
+    case .level: return up ? "weakest first" : "strongest first"
+    }
   }
   /// The peaks' times on a 24-hour clock (Settings).
   @Published var hours24 = Preferences.peakTimes24 {
@@ -126,7 +163,7 @@ final class PeakList: ObservableObject {
   /// `entry` alone.
   func rowsToCopy(from entry: PeakLog.Entry) -> [PeakLog.Entry] {
     guard highlighted.contains(entry.id) else { return [entry] }
-    let order = shown.entries(in: self.order)
+    let order = rows
     return order.filter { highlighted.contains($0.id) }
   }
 
@@ -173,7 +210,7 @@ final class PeakList: ObservableObject {
   /// after), else the whole list.
   func save() {
     guard !highlighted.isEmpty else { return onSave() }
-    let rows = shown.entries(in: order).filter { highlighted.contains($0.id) }
+    let rows = self.rows.filter { highlighted.contains($0.id) }
     highlighted = []
     onSaveRows(rows)
   }
@@ -236,7 +273,7 @@ struct PeakListView: View {
       return NSHostingView(rootView: view.titleLine(.shortest).fixedSize()).fittingSize.width
     }.max() ?? 0
     let view = PeakListView(list: list)
-    let order = NSHostingView(rootView: view.orderLine.fixedSize()).fittingSize.width
+    let order = NSHostingView(rootView: view.footer.fixedSize()).fittingSize.width
     let width = (max(title, order) + 20 * size.scale).rounded(.up)
     headerWidths[key] = width
     return width
@@ -254,6 +291,7 @@ struct PeakListView: View {
       columnHeads
       Divider()
       rows
+      footer
     }
     .frame(width: list.width)
     .background(Color(nsColor: .windowBackgroundColor))
@@ -262,11 +300,22 @@ struct PeakListView: View {
   /// Two rows: the title, with Pause, Number of peaks and Peak hold time at the right, then the order at the left and
   /// Save at the right. (Drawn in a window never shown for pictures, as the popups are AppKit's.)
   var header: some View {
-    VStack(alignment: .leading, spacing: 6 * s) {
-      titleLine
-      orderLine
+    titleLine
+      .padding(.horizontal, 10 * s)
+      .padding(.vertical, 8 * s)
+  }
+
+  /// A thin bar under the rows, a hairline above it, with Save at its right.
+  var footer: some View {
+    VStack(spacing: 0) {
+      Divider()
+      HStack {
+        Spacer(minLength: 0)
+        saveButton
+      }
+      .padding(.horizontal, 10 * s)
+      .padding(.vertical, 4 * s)
     }
-    .padding(10 * s)
   }
 
   /// The title, then Pause, Number of peaks and Peak hold time at the right (how many peaks for how long), Pause an orange Paused with Play while
@@ -290,16 +339,6 @@ struct PeakListView: View {
         .fixedSize()
       Spacer(minLength: 4 * s)
       settings(words)
-    }
-    .frame(minHeight: 24 * s)
-  }
-
-  /// The order at the left and Save at the right.
-  var orderLine: some View {
-    HStack(alignment: .center, spacing: 6 * s) {
-      orderButtons
-      Spacer(minLength: 4 * s)
-      saveButton
     }
     .frame(minHeight: 24 * s)
   }
@@ -383,12 +422,16 @@ struct PeakListView: View {
     Array((markers ? 1 : 0)...(markers ? AnalyzerMarkers.count : PeakHold.mostPeaks)).map { ($0, "\($0)") }
   }
 
+  /// The columns' heads: Time, Frequency and the level sort the list, as in Finder, the sorted one with an arrow.
   var columnHeads: some View {
-    row(SideListColumns.names(unit: list.shown.unit), helps: Self.headHelps(markers: list.source == .markers))
+    row(SideListColumns.names(unit: list.shown.unit), helps: Self.headHelps(markers: list.source == .markers), heads: true)
       .font(.system(size: 12 * s, weight: .semibold))
       .foregroundStyle(.secondary)
-      .padding(.vertical, 5 * s)
+      .padding(.vertical, 3 * s)
   }
+
+  /// The column each head sorts by.
+  static let headOrders: [Int: PeakLog.Order] = [1: .time, 2: .frequency, 3: .level]
 
   /// The column heads' tooltips.
   static func headHelps(markers: Bool) -> [Int: String] {
@@ -402,50 +445,10 @@ struct PeakListView: View {
     ]
   }
 
-  /// The three orders as small buttons side by side, the chosen one lit, in the columns' order: a clock (by time), Freq
-  /// (by frequency) and dBm (by level).
-  private var orderButtons: some View {
-    HStack(spacing: 2 * s) {
-      orderButton(.time, help: "Sorts by time, oldest at the top.") {
-        Image(systemName: "clock")
-      }
-      orderButton(.frequency, help: "Sorts by frequency, lowest at the top.") {
-        Text("Freq")
-      }
-      orderButton(.level, help: "Sorts by level, strongest at the top.") {
-        Text(list.shown.unit)
-      }
-    }
-    .padding(2 * s)
-    .background(RoundedRectangle(cornerRadius: 6 * s).fill(Color.primary.opacity(0.06)))
-    .fixedSize()
-  }
-
-  private func orderButton<Face: View>(
-    _ order: PeakLog.Order, help: String, @ViewBuilder face: () -> Face
-  ) -> some View {
-    let chosen = list.order == order
-    return Button {
-      list.order = order
-    } label: {
-      face()
-        .font(.system(size: 11 * s, weight: .semibold))
-        .frame(minWidth: 26 * s, minHeight: 18 * s)
-        .padding(.horizontal, 3 * s)
-        .foregroundStyle(chosen ? Color.primary : Color.secondary)
-        .background(RoundedRectangle(cornerRadius: 4 * s).fill(chosen ? Color.accentColor.opacity(0.3) : Color.clear))
-        .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .help(help)
-    .accessibilityLabel(Self.sortName(order))
-    .accessibilityAddTraits(chosen ? .isSelected : [])
-  }
-
   /// A row a peak, in the list's order.
   var rowsInOrder: some View {
     LazyVStack(alignment: .leading, spacing: 0) {
-      ForEach(list.shown.entries(in: list.order)) { entry in
+      ForEach(list.rows) { entry in
         peakRow(entry).id(entry.id)
       }
     }
@@ -473,7 +476,7 @@ struct PeakListView: View {
 
   /// The rows from the one at `from` to the one at `to` highlighted; past the list's top or bottom, it scrolls.
   private func highlight(from: CGFloat, to: CGFloat) {
-    let rows = list.shown.entries(in: list.order)
+    let rows = list.rows
     guard !rows.isEmpty else { return }
     let (a, b) = (rowIndex(at: from, count: rows.count), rowIndex(at: to, count: rows.count))
     let run = rows[min(a, b)...max(a, b)].map(\.id)
@@ -504,7 +507,7 @@ struct PeakListView: View {
         clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: min(max(moved, 0), most)))
         scroll.reflectScrolledClipView(clip)
         reach += step
-        let rows = list.shown.entries(in: list.order)
+        let rows = list.rows
         guard !rows.isEmpty else { return }
         let index = { (y: CGFloat) in min(max(Int(((y - pad) / height).rounded(.down)), 0), rows.count - 1) }
         let (a, b) = (index(start), index(reach))
@@ -534,7 +537,10 @@ struct PeakListView: View {
       ScrollView {
         rowsInOrder
           // A list at its bottom stays there as the window or the text changes size.
-          .background(BottomPin(textSize: list.textSize, list: list))
+          .background(
+            BottomPin(
+              textSize: list.textSize, list: list, follows: list.follows,
+              keepsFromBottom: list.order == .time && list.reversed))
       }
       .onHover { pointerOver = $0 }
       .onAppear { scroll(scroller, .shown) }
@@ -542,6 +548,7 @@ struct PeakListView: View {
         // Once the rows are in their new order.
         DispatchQueue.main.async { scroll(scroller, .chosen) }
       }
+      .onChange(of: list.reversed) { _ in DispatchQueue.main.async { scroll(scroller, .chosen) } }
       .onChange(of: list.shown.entries.count) { _ in
         withAnimation(.easeOut(duration: 0.2)) { scroll(scroller, .rowsCame) }
       }
@@ -557,37 +564,27 @@ struct PeakListView: View {
   private func scroll(_ scroller: ScrollViewProxy, _ cause: ScrollCause) {
     guard
       let to = Self.scroll(
-        list.order, list.shown, cause, pointerOver: pointerOver, highlighted: !list.highlighted.isEmpty)
+        list.order, reversed: list.reversed, list.shown, cause, pointerOver: pointerOver,
+        highlighted: !list.highlighted.isEmpty)
     else { return }
     scroller.scrollTo(to.row, anchor: to.anchor)
   }
 
-  /// Where the list scrolls to, if anywhere. By time, to the newest row at the bottom, as rows come too unless the
-  /// pointer is over the list; by level, to the strongest at the top when shown or chosen; by frequency, nowhere.
+  /// Where the list scrolls to, if anywhere. By time, oldest first, to the newest row at the bottom, as rows come too
+  /// unless the pointer is over the list. Every other order to its top when shown or chosen, then nowhere on its own.
   static func scroll(
-    _ order: PeakLog.Order, _ log: PeakLog, _ cause: ScrollCause, pointerOver: Bool, highlighted: Bool = false
+    _ order: PeakLog.Order, reversed: Bool, _ log: PeakLog, _ cause: ScrollCause, pointerOver: Bool,
+    highlighted: Bool = false
   ) -> (row: Int, anchor: UnitPoint)? {
     // Rows highlighted: new rows don't move the list from under them.
     if highlighted, cause == .rowsCame { return nil }
-    switch order {
-    case .time:
-      guard cause != .rowsCame || !pointerOver, let last = log.entries(in: .time).last else { return nil }
+    let rows = log.entries(in: order, reversed: reversed)
+    if order == .time, !reversed {
+      guard cause != .rowsCame || !pointerOver, let last = rows.last else { return nil }
       return (last.id, .bottom)
-    case .level:
-      guard cause != .rowsCame, let first = log.entries(in: .level).first else { return nil }
-      return (first.id, .top)
-    case .frequency:
-      return nil
     }
-  }
-
-  /// The order's name for VoiceOver.
-  static func sortName(_ order: PeakLog.Order) -> String {
-    switch order {
-    case .time: "Sort by time"
-    case .frequency: "Sort by frequency"
-    case .level: "Sort by level"
-    }
+    guard cause != .rowsCame, let first = rows.first else { return nil }
+    return (first.id, .top)
   }
 
   /// A row of the list's columns, the number's left out unless the list is `numbered`; `byHand`: its number filled in
@@ -596,7 +593,7 @@ struct PeakListView: View {
   /// signal lasted, after its time).
   private func row(
     _ texts: [String], byHand: Bool = false, lighter: [Int: String] = [:], units: Bool = false,
-    helps: [Int: String] = [:]
+    helps: [Int: String] = [:], heads: Bool = false
   ) -> some View {
     let columns = list.columns
     let mark = columns.shown[0]  // the cell a custom label fills
@@ -607,7 +604,15 @@ struct PeakListView: View {
         let width = columns.widths[i]
         let alignment: Alignment = i == 1 ? .leading : .trailing
         Group {
-          if i == mark, byHand {
+          if heads, let order = Self.headOrders[i] {
+            let sorted = list.order == order
+            HeadButton(
+              name: texts[i], clock: order == .time, scale: s, width: width, alignment: alignment,
+              arrow: sorted ? (PeakList.ascending(order, reversed: list.reversed) ? "chevron.up" : "chevron.down") : nil,
+              help: (helps[i] ?? "") + " Click to sort, click again to reverse.",
+              state: sorted ? "sorted, " + PeakList.sortState(order, reversed: list.reversed) : "not sorted"
+            ) { list.sort(by: order) }
+          } else if i == mark, byHand {
             HStack(spacing: 0) {
               Text(texts[i])
                 .foregroundStyle(.black)
@@ -636,7 +641,7 @@ struct PeakListView: View {
             Text(texts[i]).lineLimit(1).frame(width: width, alignment: alignment)
           }
         }
-        .modifier(Tip(helps[i]))
+        .modifier(Tip(heads && Self.headOrders[i] != nil ? nil : helps[i]))
         .padding(.leading, i == mark ? 0 : columns.gap(before: i) + extra)
       }
     }
@@ -741,11 +746,18 @@ struct BottomPin: NSViewRepresentable {
   var textSize: SideListTextSize
   /// Told the scroll view, for a highlighting drag past its edges.
   var list: PeakList?
+  /// By time, oldest first: kept at the bottom through a resize. Any other order keeps its top, as a scroll view does.
+  var follows = true
+  /// By time, newest first: rows coming at the top leave the rows shown where they are, unless the list is at its top,
+  /// where they show.
+  var keepsFromBottom = false
 
   func makeNSView(context: Context) -> PinView { PinView() }
 
   func updateNSView(_ view: PinView, context: Context) {
     view.list = list
+    view.follows = follows
+    view.keepsFromBottom = keepsFromBottom
     view.attach()
     if view.textSize != textSize {
       if view.textSize != nil { view.resized() }
@@ -756,6 +768,14 @@ struct BottomPin: NSViewRepresentable {
   final class PinView: NSView {
     var textSize: SideListTextSize?
     weak var list: PeakList?
+    var follows = true
+    var keepsFromBottom = false
+    /// The rows' height when last seen, and where they were scrolled to while that was their height, for rows coming
+    /// at the top.
+    private var rowsHeight: CGFloat?
+    private var steadyOrigin: CGFloat?
+    /// Until when the list stays at its top: rows came there while it was (the scroll view would keep the rows shown).
+    private var topUntil = Date.distantPast
     private weak var scroll: NSScrollView?
     private var watching: [NSObjectProtocol] = []
     /// What showed when last scrolled, and whether that was the bottom (nil until first seen).
@@ -841,25 +861,52 @@ struct BottomPin: NSViewRepresentable {
         atBottom = PeakListView.atBottom(gap: gap, row: row)
         return
       }
+      if Date() < topUntil, scroll.contentView.bounds.origin.y > 0.5 {
+        toTop()
+        return
+      }
       if size != shown {
         shownSize = size
         resized()
-      } else if Date() < resizingUntil, atBottom == true {
+      } else if Date() < resizingUntil, atBottom == true, follows {
         toBottom()  // the rows laid out again after a resize (larger text): still at the bottom
       } else {
         atBottom = PeakListView.atBottom(gap: gap, row: row)  // scrolled
       }
+      // Where it's scrolled to, unless the rows' height has just changed (rows came, and may have moved it).
+      if let document = scroll.documentView, rowsHeight == nil || document.frame.height == rowsHeight {
+        steadyOrigin = scroll.contentView.bounds.origin.y
+      }
     }
 
     private func rowsChanged() {
+      defer { rowsHeight = scroll?.documentView?.frame.height }
       guard atBottom != nil else { return }
-      if Date() < resizingUntil, atBottom == true { toBottom() }
+      if Date() < resizingUntil {
+        if atBottom == true, follows { toBottom() }
+        return
+      }
+      // Rows came at the top (by time, newest first). The scroll view keeps the rows shown where they are, as it
+      // should while the list is scrolled down; at its top, the new ones show.
+      guard keepsFromBottom, let scroll, let document = scroll.documentView, let before = rowsHeight,
+        document.frame.height > before, let origin = steadyOrigin, origin <= row / 2
+      else { return }
+      topUntil = Date().addingTimeInterval(0.3)
+      toTop()
+    }
+
+    private func toTop() {
+      guard let scroll else { return }
+      let clip = scroll.contentView
+      clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: 0))
+      scroll.reflectScrolledClipView(clip)
+      steadyOrigin = 0
     }
 
     /// The window, the panel or the text changed size: back to the bottom if the rows were there.
     func resized() {
       resizingUntil = Date().addingTimeInterval(0.5)
-      if atBottom == true { toBottom() }
+      if atBottom == true, follows { toBottom() }
     }
 
     private func toBottom() {
@@ -943,7 +990,11 @@ struct SideListColumns: Equatable {
     let typicalTexts = [
       ["20"], Self.times(hours24: hours24).map { $0 + " + 99 secs" }, ["7.300 GHz", "915.20 MHz"], ["−120.5"],
     ]
-    let typical = typicalTexts.indices.map { (max(widest(typicalTexts[$0]), text(head, names[$0])) + 1).rounded(.up) }
+    // A head that sorts has room for its arrow, and Time for its clock too.
+    let headRoom: [CGFloat] = [0, 30 * scale, 15 * scale, 15 * scale]
+    let typical = typicalTexts.indices.map {
+      (max(widest(typicalTexts[$0]), text(head, names[$0]) + headRoom[$0]) + 1).rounded(.up)
+    }
     // A time and how long it lasted never widen it: past "+ 99 secs" it ends in an ellipsis.
     let values = [numbers, [], frequencies, levels]
     return Self(
@@ -963,6 +1014,54 @@ struct SideListColumns: Equatable {
 
   private static func text(_ font: NSFont, _ text: String) -> CGFloat {
     NSAttributedString(string: text, attributes: [.font: font]).size().width
+  }
+}
+
+/// A column's head that sorts the list: its name (Time with a clock), and the sorted one's arrow, up for earliest,
+/// lowest or weakest first. Lit while the pointer is over it, darker while pressed. For VoiceOver, a button whose value
+/// says how it's sorted.
+struct HeadButton: View {
+  var name: String
+  var clock: Bool
+  var scale: CGFloat
+  var width: CGFloat
+  var alignment: Alignment
+  var arrow: String?
+  var help: String
+  var state: String
+  var action: () -> Void
+  @State private var hovering = false
+
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 3 * scale) {
+        if clock { Image(systemName: "clock").font(.system(size: 10 * scale, weight: .semibold)) }
+        Text(name).lineLimit(1)
+        if let arrow { Image(systemName: arrow).font(.system(size: 8 * scale, weight: .bold)) }
+      }
+      .foregroundStyle(arrow == nil ? Color.secondary : Color.primary)
+      .padding(.horizontal, 2 * scale)
+      .padding(.vertical, 2 * scale)
+      .frame(width: width, alignment: alignment)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(HeadButtonStyle(hovering: hovering, scale: scale))
+    .onHover { hovering = $0 }
+    .help(help)
+    .accessibilityLabel(name)
+    .accessibilityValue(state)
+  }
+}
+
+private struct HeadButtonStyle: ButtonStyle {
+  var hovering: Bool
+  var scale: CGFloat
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .background(
+        RoundedRectangle(cornerRadius: 4 * scale)
+          .fill(Color.primary.opacity(configuration.isPressed ? 0.16 : hovering ? 0.08 : 0)))
   }
 }
 

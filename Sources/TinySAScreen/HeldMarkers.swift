@@ -26,6 +26,8 @@ final class HeldMarkers: @unchecked Sendable {
     var count: Int
     var rule: PeakRule
     var order: PeakLog.Order
+    /// The side list's order the other way round (its head clicked again): the markers after marker 1 follow it.
+    var reversed = false
   }
 
   private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "markers")
@@ -48,7 +50,7 @@ final class HeldMarkers: @unchecked Sendable {
   private var frames: UUID?
   private var timer: DispatchSourceTimer?
   /// The peaks the markers were last placed for (`signature`), and the settings then.
-  private var placedFor: (signature: [Int], count: Int, order: PeakLog.Order)?
+  private var placedFor: (signature: [Int], count: Int, order: PeakLog.Order, reversed: Bool)?
   /// Trace 2 read in another mode than Max Hold (a program or the person changed it): nothing written until it's back.
   private var otherMode: String?
   /// The app couldn't act as the queue last looked (a program's session open, say): the markers were handed back once
@@ -946,7 +948,7 @@ final class HeldMarkers: @unchecked Sendable {
       let peaks = heldPeaks.peaks(in: model.held, span: span, count: count, rule: settings.rule, at: Date())
       let signature = peaks.map { span.point(nearest: $0.frequency) } + peaks.map(\.number)
       if let placedFor, placement.placed != nil, placedFor.signature == signature, placedFor.count == count,
-        placedFor.order == settings.order
+        placedFor.order == settings.order, placedFor.reversed == settings.reversed
       {
         return nil
       }
@@ -955,9 +957,9 @@ final class HeldMarkers: @unchecked Sendable {
       let targets =
         others > 0
         ? MarkerPlacement.targets(
-          for: peaks, count: others, order: settings.order, levels: model.held, span: span,
-          avoiding: placement.pinnedPoints) : []
-      placedFor = (signature, count, settings.order)
+          for: peaks, count: others, order: settings.order, reversed: settings.reversed, levels: model.held,
+          span: span, avoiding: placement.pinnedPoints) : []
+      placedFor = (signature, count, settings.order, settings.reversed)
       let slots = placement.assign(targets)
       let turnedOn = Set(slots.indices.filter { slots[$0] != nil }.map { $0 + 1 })
       // When each marker's peak came in, for the side list.

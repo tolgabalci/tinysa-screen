@@ -20,7 +20,8 @@
       super.setUp()
       _ = NSApplication.shared
       for key in [
-        Preferences.Key.peakListOrder, Preferences.Key.sideListTextSize, Preferences.Key.peakWindow,
+        Preferences.Key.peakListOrder, Preferences.Key.peakListReversed, Preferences.Key.sideListTextSize,
+        Preferences.Key.peakWindow,
         Preferences.Key.peakCount,
       ] {
         kept[key] = Preferences.defaults.object(forKey: key)
@@ -53,8 +54,9 @@
     }
 
     /// A list of `count` rows, each a peak that came and went.
-    func list(_ count: Int, order: PeakLog.Order) -> PeakList {
+    func list(_ count: Int, order: PeakLog.Order, reversed: Bool = false) -> PeakList {
       Preferences.peakListOrder = order
+      Preferences.peakListReversed = reversed
       let list = PeakList()
       for i in 0..<count { list.update(state(40 + (i * 10) % 430, Double(i), level: -30 - Double(i % 7), number: i % 5 + 1)) }
       return list
@@ -111,10 +113,11 @@
       XCTAssertEqual(try gap(window).bottom, 0, accuracy: 3, "larger text, the list wider: still at the bottom")
     }
 
-    /// By level and by frequency too: at the bottom, it stays there; at the top, it stays there.
-    func testByLevelAndFrequencyAtTheTopOrTheBottom() throws {
-      for order in [PeakLog.Order.level, .frequency] {
-        let list = list(40, order: order)
+    /// Every other order keeps its top: at the top it stays there, and scrolled to the bottom, its top row stays as the
+    /// window shrinks.
+    func testOtherOrdersKeepTheirTop() throws {
+      for (order, reversed) in [(PeakLog.Order.level, false), (.frequency, false), (.time, true)] {
+        let list = list(40, order: order, reversed: reversed)
         let window = window(list, height: 700)
         XCTAssertEqual(try gap(window).top, 0, accuracy: 3, "\(order): at the top")
         window.setContentSize(NSSize(width: window.frame.width, height: 400))
@@ -127,10 +130,79 @@
         scroll.reflectScrolledClipView(scroll.contentView)
         settle(window)
         XCTAssertEqual(try gap(window).bottom, 0, accuracy: 3, "\(order): scrolled to the bottom")
+        let top = scroll.contentView.bounds.origin.y
         window.setContentSize(NSSize(width: window.frame.width, height: 300))
         settle(window)
-        XCTAssertEqual(try gap(window).bottom, 0, accuracy: 3, "\(order): shrunk, still at the bottom")
+        XCTAssertEqual(scroll.contentView.bounds.origin.y, top, accuracy: 3, "\(order): shrunk, its top row kept")
       }
+    }
+
+    /// By time, newest first: new rows come at the top. At the top they show; scrolled elsewhere, the rows shown stay
+    /// where they are.
+    func testNewestFirstKeepsTheRowsShown() throws {
+      let list = list(40, order: .time, reversed: true)
+      let window = window(list, height: 400)
+      let scroll = try XCTUnwrap(scrollView(in: window.contentView))
+      XCTAssertEqual(scroll.contentView.bounds.origin.y, 0, accuracy: 3, "at its top")
+      list.update(state(300, 100))
+      settle(window)
+      XCTAssertEqual(scroll.contentView.bounds.origin.y, 0, accuracy: 3, "at its top: the new row shows")
+      scroll.contentView.scroll(to: NSPoint(x: 0, y: 200))
+      scroll.reflectScrolledClipView(scroll.contentView)
+      settle(window)
+      let height = try XCTUnwrap(scroll.documentView).frame.height
+      list.update(state(350, 101))
+      settle(window)
+      let grown = try XCTUnwrap(scroll.documentView).frame.height - height
+      XCTAssertGreaterThan(grown, 0)
+      XCTAssertEqual(scroll.contentView.bounds.origin.y, 200 + grown, accuracy: 2, "scrolled: the rows shown stay put")
+    }
+
+    /// Sorting by clicking the column heads, as in Finder: Time first oldest at the top, the level strongest at the
+    /// top, Frequency lowest at the top; again, the other way round; never unsorted. Kept across launches, and an order
+    /// kept from before (no direction kept) is its column's first click. Copies, CSV and Save go by the order shown.
+    func testSortingByTheColumnHeads() {
+      let list = list(6, order: .level)
+      Preferences.defaults.removeObject(forKey: Preferences.Key.peakListReversed)
+      XCTAssertFalse(PeakList().reversed, "an order kept from 1.7: its first click")
+      XCTAssertEqual(PeakList().order, .level)
+      list.sort(by: .time)
+      XCTAssertEqual(list.order, .time)
+      XCTAssertFalse(list.reversed)
+      XCTAssertEqual(list.rows.map(\.id), list.shown.entries(in: .time).map(\.id), "oldest at the top")
+      XCTAssertTrue(list.follows)
+      XCTAssertTrue(PeakList.ascending(.time, reversed: false))
+      XCTAssertEqual(PeakList.sortState(.time, reversed: false), "oldest first")
+      list.sort(by: .time)
+      XCTAssertTrue(list.reversed, "again: the other way round")
+      XCTAssertEqual(list.rows.map(\.id), list.shown.entries(in: .time).reversed().map(\.id), "newest at the top")
+      XCTAssertFalse(list.follows)
+      XCTAssertEqual(PeakList.sortState(.time, reversed: true), "newest first")
+      XCTAssertTrue(Preferences.peakListReversed, "kept")
+      XCTAssertTrue(PeakList().reversed)
+      list.sort(by: .level)
+      XCTAssertEqual(list.order, .level)
+      XCTAssertFalse(list.reversed, "another column: its first click")
+      XCTAssertEqual(list.rows.first?.level, list.shown.entries.map(\.level).max(), "strongest at the top")
+      XCTAssertFalse(PeakList.ascending(.level, reversed: false))
+      XCTAssertEqual(PeakList.sortState(.level, reversed: false), "strongest first")
+      list.sort(by: .level)
+      XCTAssertEqual(list.rows.first?.level, list.shown.entries.map(\.level).min(), "weakest at the top")
+      list.sort(by: .frequency)
+      XCTAssertEqual(list.reversed, !PeakList.frequencyLowestFirst)
+      XCTAssertEqual(list.rows.first?.frequency, list.shown.entries.map(\.frequency).min(), "lowest at the top")
+      XCTAssertEqual(PeakList.sortState(.frequency, reversed: false), "lowest first")
+      list.sort(by: .frequency)
+      XCTAssertEqual(list.rows.first?.frequency, list.shown.entries.map(\.frequency).max(), "highest at the top")
+      XCTAssertEqual(PeakList.sortState(.frequency, reversed: true), "highest first")
+      // Copies and Save go by the order shown, reversed too.
+      list.highlighted = list.rows.prefix(3).map(\.id)
+      XCTAssertEqual(list.rowsToCopy(from: list.rows[0]).map(\.id), list.rows.prefix(3).map(\.id))
+      var saved: [Int] = []
+      list.onSaveRows = { saved = $0.map(\.id) }
+      list.save()
+      XCTAssertEqual(saved, list.rows.prefix(3).map(\.id))
+      XCTAssertEqual(PeakListView.headOrders, [1: .time, 2: .frequency, 3: .level], "# doesn't sort")
     }
 
     /// In the middle, it keeps its top row as the window shrinks.
@@ -165,11 +237,11 @@
       XCTAssertEqual(PeakListView.countChoices(markers: true).map(\.0), Array(1...8))
     }
 
-    /// The header is two rows at every text size: the title with Pause, Peak hold time and Number of peaks, then the
-    /// order and Save. Every hold time, with the most peaks and paused, or tinySA Markers' 8, fits the list's width
+    /// The header is one row at every text size: the title with Pause, Number of peaks and Peak hold time, Save in the
+    /// footer. Every hold time, with the most peaks and paused, or tinySA Markers' 8, fits the list's width
     /// without clipping, the popups shown short or shortest where their full words don't fit, and the header's height
     /// is the same for all.
-    func testTheHeaderIsTwoRowsThatFit() {
+    func testTheHeaderIsOneRowThatFits() {
       let list = list(6, order: .time)
       list.updateMarkers(
         [PeakLog.MarkerReading(number: 1, frequency: 915_000_000, level: -30, time: start)], step: 57_000)
@@ -196,16 +268,15 @@
             }
             XCTAssertNotNil(fits, "\(size) \(source) \(window) s: fits shortest")
             words[fits ?? .shortest, default: []].append("\(source) \(SettingsView.holding(window))\(paused ? " paused" : "")")
-            let order = NSHostingView(rootView: view.orderLine.fixedSize()).fittingSize.width
             list.highlighted = Array(list.shown.entries.prefix(3).map(\.id))
-            let saving = NSHostingView(rootView: view.orderLine.fixedSize()).fittingSize.width
+            let saving = NSHostingView(rootView: view.footer.fixedSize()).fittingSize.width
             list.highlighted = []
-            XCTAssertLessThanOrEqual(max(order, saving), room, "\(size): the order and Save 3 Rows fit")
+            XCTAssertLessThanOrEqual(saving, room, "\(size): Save 3 Rows fits")
             let header = NSHostingView(rootView: view.header.frame(width: list.width))
             heights.insert(Int(header.fittingSize.height.rounded()))
           }
         }
-        XCTAssertEqual(heights.count, 1, "\(size): one height for all, two rows: \(heights)")
+        XCTAssertEqual(heights.count, 1, "\(size): one height for all, one row: \(heights)")
         for kind in [PeakListView.Words.short, .shortest] {
           print("header \(size) \(kind): \(words[kind]?.joined(separator: ", ") ?? "none")")
         }
@@ -327,6 +398,26 @@
       list.paused = true
       list.paused = false
       XCTAssertEqual(list.shown.entries[0].duration ?? -1, 3.0, accuracy: 1e-6)
+    }
+
+    /// The column heads at each text size, dark and light: the arrow on Time both ways, on Frequency and on the level,
+    /// and the footer with Save 3 Rows.
+    func testTheSortedHeadsPictured() throws {
+      for size in SideListTextSize.allCases {
+        for (order, reversed) in [(PeakLog.Order.time, false), (.time, true), (.frequency, false), (.level, false)] {
+          for dark in [false, true] {
+            let list = list(12, order: order, reversed: reversed)
+            list.textSize = size
+            list.highlighted = Array(list.rows.prefix(3).map(\.id))
+            let window = window(list, height: 330)
+            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            settle(window)
+            try save(
+              try XCTUnwrap(Showcase.picture(of: window)),
+              "side-list-sorted-\(order)\(reversed ? "-reversed" : "")-\(size.rawValue)-\(dark ? "dark" : "light")")
+          }
+        }
+      }
     }
 
     /// The widest rows a text size is sized for, at each size, light and dark: 12:22:22 PM + 99 secs, 7.300 GHz (the
@@ -609,8 +700,8 @@
       let list = list(4, order: .time)
       let rows = list.shown.entries
       list.highlighted = rows.prefix(2).map(\.id)
-      XCTAssertNil(PeakListView.scroll(.time, list.shown, .rowsCame, pointerOver: false, highlighted: true))
-      XCTAssertNotNil(PeakListView.scroll(.time, list.shown, .rowsCame, pointerOver: false, highlighted: false))
+      XCTAssertNil(PeakListView.scroll(.time, reversed: false, list.shown, .rowsCame, pointerOver: false, highlighted: true))
+      XCTAssertNotNil(PeakListView.scroll(.time, reversed: false, list.shown, .rowsCame, pointerOver: false, highlighted: false))
       list.copy(list.text(rows, header: false), rows: Array(rows.prefix(2)))
       XCTAssertTrue(list.highlighted.isEmpty, "copied: gone")
       XCTAssertEqual(list.flashing, Set(rows.prefix(2).map(\.id)), "the copied rows flash")

@@ -50,6 +50,7 @@ enum Preferences {
     static let sideList = "peakSideList"
     static let sideListTextSize = "sideListTextSize"
     static let peakListOrder = "peakListOrder"
+    static let peakListReversed = "peakListReversed"
     static let peakLabelColor = "peakLabelColor"
     static let screenshotPeaks = "screenshotPeaks"
     static let gifPeaks = "gifPeaks"
@@ -241,6 +242,13 @@ enum Preferences {
   static var peakListOrder: PeakLog.Order {
     get { PeakLog.Order(rawValue: defaults.string(forKey: Key.peakListOrder) ?? "") ?? .time }
     set { defaults.set(newValue.rawValue, forKey: Key.peakListOrder) }
+  }
+
+  /// The side list's order turned the other way round from its column's first click (its head clicked again). Up to
+  /// 1.8 there was no other way: an order kept from then is its column's first click.
+  static var peakListReversed: Bool {
+    get { defaults.bool(forKey: Key.peakListReversed) }
+    set { defaults.set(newValue, forKey: Key.peakListReversed) }
   }
 
   /// Screenshots show the peak hold while it's on.

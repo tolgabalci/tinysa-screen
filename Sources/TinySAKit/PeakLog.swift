@@ -141,6 +141,11 @@ public struct PeakLog: Sendable {
   /// The rows in `order`: by time, as their signals were first seen, or as they came where not measured; by level, the
   /// strongest first (of two the same, the newer row first); or by frequency, the lowest first (of two the same, the
   /// older row first).
+  public func entries(in order: Order, reversed: Bool) -> [Entry] {
+    let sorted = entries(in: order)
+    return reversed ? sorted.reversed() : sorted
+  }
+
   public func entries(in order: Order) -> [Entry] {
     switch order {
     case .time: return entries.sorted { ($0.firstSeen ?? $0.came, $0.id) < ($1.firstSeen ?? $1.came, $1.id) }
