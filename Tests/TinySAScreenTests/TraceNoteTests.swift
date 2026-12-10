@@ -84,6 +84,10 @@ final class TraceNoteTests: XCTestCase {
   /// then one Traces button stands for them (its menu has each trace's menu and Reset), narrower; and they come back.
   /// Measuring hides and shows nothing.
   func testTheFourTraceButtonsGiveWayToOneTracesButton() throws {
+    // The look from before macOS 26's, whatever this Mac's is: a row of outlined buttons.
+    let look = ToolbarLook.glass
+    ToolbarLook.glass = false
+    defer { ToolbarLook.glass = look }
     let view = ScreenView(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
     let session = Session()
     let traces = TraceController(session: session, keeper: SetupKeeper(session: session), view: view, menuBarMenu: nil)
@@ -114,6 +118,43 @@ final class TraceNoteTests: XCTestCase {
     XCTAssertEqual(menu.items.first?.title, "Reset tinySA Setup")
     XCTAssertEqual(menu.items.compactMap { $0.submenu?.title }, ["Trace 1", "Trace 2", "Trace 3", "Trace 4"])
     XCTAssertEqual(traces.togetherButton.accessibilityLabel(), "Traces")
+    traces.together = false
+    XCTAssertEqual(shown(), ["Trace 1", "Trace 2", "Trace 3", "Trace 4"])
+  }
+
+  /// The same in macOS 26's look, where the four are segments of one system control on one glass platter, each with
+  /// its menu, and the one Traces button's segment takes their place.
+  func testTheFourTraceSegmentsGiveWayToOneTracesSegment() throws {
+    let look = ToolbarLook.glass
+    ToolbarLook.glass = true
+    defer { ToolbarLook.glass = look }
+    let view = ScreenView(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
+    let session = Session()
+    let traces = TraceController(session: session, keeper: SetupKeeper(session: session), view: view, menuBarMenu: nil)
+    let segments = try XCTUnwrap(traces.makeView() as? GlassSegments)
+    func shown() -> [String] { (0..<segments.segmentCount).map { segments.label(forSegment: $0) ?? "" } }
+    XCTAssertEqual(shown(), ["Trace 1", "Trace 2", "Trace 3", "Trace 4"])
+    XCTAssertTrue((0..<4).allSatisfy { segments.menu(forSegment: $0) != nil && segments.showsMenuIndicator(forSegment: $0) })
+    let four = traces.rowWidth(together: false, short: false)
+    let short = traces.rowWidth(together: false, short: true)
+    let one = traces.rowWidth(together: true, short: false)
+    XCTAssertLessThan(short, four - 4 * 20, "T1 to T4: each at least 20 points narrower")
+    XCTAssertLessThan(one, short / 2, "one segment, not four")
+    XCTAssertEqual(shown(), ["Trace 1", "Trace 2", "Trace 3", "Trace 4"], "measuring changes nothing shown")
+
+    traces.short = true
+    XCTAssertEqual(shown(), ["T1", "T2", "T3", "T4"])
+    XCTAssertEqual(
+      (0..<4).map { segments.image(forSegment: $0)?.accessibilityDescription }, ["Trace 1", "Trace 2", "Trace 3", "Trace 4"])
+    XCTAssertEqual(traces.rowWidth(together: false, short: true), short, accuracy: 0.5)
+    XCTAssertEqual(traces.rowWidth(together: false, short: false), four, accuracy: 0.5)
+    XCTAssertEqual(shown(), ["T1", "T2", "T3", "T4"], "measuring changes nothing shown")
+    traces.short = false
+
+    traces.together = true
+    XCTAssertEqual(shown(), ["Traces"])
+    XCTAssertTrue(segments.menu(forSegment: 0) === traces.togetherButton.menuOnPress)
+    XCTAssertEqual(segments.fittingSize.width, one, accuracy: 0.5)
     traces.together = false
     XCTAssertEqual(shown(), ["Trace 1", "Trace 2", "Trace 3", "Trace 4"])
   }

@@ -4,6 +4,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ## 1.8.0 (unreleased)
 
+- On macOS 26 and later the app has the system's look, Liquid Glass. The title bar's buttons sit in groups, each group
+  on one glass platter: Pointer and Pen, Reset, Max Decay and Waterfall, the traces, Peaks and Clear Peaks, Band,
+  Replay and Record, and Side List. A button that's on shows a grey pill, and Stop is red while recording. The side
+  list is a translucent panel as tall as the window, and the same material lies behind the title bar. The buttons,
+  their words, menus and shortcuts are the same, and as the window narrows they give way in the same order, never
+  into a » menu. The window's narrowest is now 638 points. On macOS 13 to 15 the app looks as it did.
 - Click a peak to give it a custom label, and click the label or its peak to take it away. A click near the peak's line
   or anywhere inside the peak, under its line, counts. A plain click labels only a peak that stands the Minimum height
   over the live sweep's floor, its neighbours however close, so a click on the floor or in the empty graph still goes to

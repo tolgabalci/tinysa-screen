@@ -34,7 +34,7 @@ enum ToolbarLook {
 
   /// The size of the toolbar's words and symbols (macOS's own are 13 points): larger in the look from before, the
   /// system's own in macOS 26's.
-  static var textSize: CGFloat { glass ? 13 : 16 }
+  static var textSize: CGFloat { glass ? GlassSegments.textSize ?? 13 : 16 }
 
   /// Digits of one width, so Stop's time doesn't jiggle as it counts.
   static var font: NSFont { .monospacedDigitSystemFont(ofSize: textSize, weight: .regular) }

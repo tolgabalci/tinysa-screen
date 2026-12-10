@@ -22,7 +22,9 @@ final class GlassSegments: NSSegmentedControl {
   /// A menu of a segment's began to show during the press going on, so its button's action needn't show it.
   private var menuShownByPress = false
   private var pressing = false
-  private var pictures: [ObjectIdentifier: (label: String, image: NSImage)] = [:]
+  /// Each button's picture as named for VoiceOver: the picture it was made from (kept, so it's the same one), its name
+  /// and the named copy.
+  private var pictures: [ObjectIdentifier: (from: NSImage, label: String, image: NSImage)] = [:]
 
   init(_ buttons: [ToolbarButton]) {
     self.buttons = buttons
@@ -39,36 +41,81 @@ final class GlassSegments: NSSegmentedControl {
 
   required init?(coder: NSCoder) { fatalError("not from a nib") }
 
+  /// The words' size where it isn't the system's own (13 points, which the toolbar gives the control): the hidden
+  /// setting `toolbarTextSize`, 11 to 18 points, read as the app starts, for trying a larger one
+  /// (`defaults write io.github.tolgabalci.tinysa-screen toolbarTextSize 15`). In debug builds
+  /// TINYSA_SCREEN_TOOLBAR_TEXT too.
+  static let textSize: CGFloat? = {
+    var asked = Preferences.defaults.double(forKey: "toolbarTextSize")
+    #if DEBUG
+      if let tried = ProcessInfo.processInfo.environment["TINYSA_SCREEN_TOOLBAR_TEXT"].flatMap(Double.init) {
+        asked = tried
+      }
+    #endif
+    return (11...18).contains(asked) ? CGFloat(asked) : nil
+  }()
+
   /// The pill behind a segment that's on: a grey the system's white words and picture on it read well against, in
   /// light and dark (the system draws a selected segment's content white on any bezel colour).
   static let on = NSColor(name: nil) { appearance in
     let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-    return dark ? NSColor(white: 1, alpha: 0.28) : NSColor(white: 0, alpha: 0.5)
+    return dark ? NSColor(white: 0.42, alpha: 1) : NSColor(white: 0.56, alpha: 1)
   }
 
-  /// The segments as the buttons are now.
+  /// The segments as the buttons are now. Only what changed is set: a tooltip set again would go from under the
+  /// pointer, and Stop's time changes every second.
   func sync() {
     let shown = buttons.filter { !$0.isHidden }
     if shown != self.shown {
       self.shown = shown
       segmentCount = shown.count
     }
+    steadyDigits()
     var tint: NSColor?
+    var resized = false
     // Words on every segment or on none: one that shows its picture alone has the rest do so too.
     let alone = shown.contains { $0.imagePosition == .imageOnly || $0.title.isEmpty }
     for (i, button) in shown.enumerated() {
-      setImage(button.image.map { picture($0, for: button) }, forSegment: i)
-      setLabel(alone ? "" : button.title, forSegment: i)
-      setWidth(0, forSegment: i)  // as wide as its words and picture
-      setEnabled(button.isEnabled, forSegment: i)
-      setToolTip(button.toolTip, forSegment: i)
-      setMenu(button.menuOnPress, forSegment: i)
-      setShowsMenuIndicator(button.menuOnPress != nil, forSegment: i)
+      let picture = button.image.map { self.picture($0, for: button) }
+      if image(forSegment: i) !== picture {
+        setImage(picture, forSegment: i)
+        resized = true
+      }
+      let words = alone ? "" : button.title
+      if label(forSegment: i) != words {
+        setLabel(words, forSegment: i)
+        resized = true
+      }
+      if width(forSegment: i) != 0 { setWidth(0, forSegment: i) }  // as wide as its words and picture
+      if isEnabled(forSegment: i) != button.isEnabled { setEnabled(button.isEnabled, forSegment: i) }
+      if toolTip(forSegment: i) != button.toolTip { setToolTip(button.toolTip, forSegment: i) }
+      if menu(forSegment: i) !== button.menuOnPress { setMenu(button.menuOnPress, forSegment: i) }
+      let chevron = button.menuOnPress != nil
+      if showsMenuIndicator(forSegment: i) != chevron {
+        setShowsMenuIndicator(chevron, forSegment: i)
+        resized = true
+      }
       let on = button.state == .on
-      setSelected(on, forSegment: i)
+      if isSelected(forSegment: i) != on { setSelected(on, forSegment: i) }
       if on, let own = button.contentTintColor { tint = own }
     }
-    selectedSegmentBezelColor = tint ?? Self.on
+    let pill = tint ?? Self.on
+    if selectedSegmentBezelColor != pill { selectedSegmentBezelColor = pill }
+    if resized { invalidateIntrinsicContentSize() }
+  }
+
+  /// Digits of one width, in the system's font at the size the toolbar gave the control: Stop's time doesn't change the
+  /// segment's width as it counts, which would move every button left of it each second.
+  private func steadyDigits() {
+    let size = Self.textSize ?? font?.pointSize ?? NSFont.systemFontSize
+    let steady = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .regular)
+    if font?.fontName != steady.fontName || font?.pointSize != size { font = steady }
+  }
+
+  /// The toolbar sets the control's size and font as it takes it in: the digits' font again after.
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    steadyDigits()
     invalidateIntrinsicContentSize()
   }
 
@@ -79,11 +126,11 @@ final class GlassSegments: NSSegmentedControl {
       return image
     }
     let key = ObjectIdentifier(image)
-    if let known = pictures[key], known.label == label { return known.image }
+    if let known = pictures[key], known.from === image, known.label == label { return known.image }
     guard let named = image.copy() as? NSImage else { return image }
     named.accessibilityDescription = label
     if pictures.count > 64 { pictures.removeAll() }
-    pictures[key] = (label, named)
+    pictures[key] = (image, label, named)
     return named
   }
 

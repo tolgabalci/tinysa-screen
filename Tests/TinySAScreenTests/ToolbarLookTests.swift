@@ -8,6 +8,20 @@ import XCTest
 /// button's symbol vanished in dark mode while a program had the tinySA, and in light mode no symbol dimmed at all.
 @MainActor
 final class ToolbarLookTests: XCTestCase {
+  /// These are of the look from before macOS 26's, with the ink and outlines drawn by the app, whatever this Mac's is.
+  private var look = false
+
+  override func setUp() async throws {
+    try await super.setUp()
+    look = ToolbarLook.glass
+    ToolbarLook.glass = false
+  }
+
+  override func tearDown() async throws {
+    ToolbarLook.glass = look
+    try await super.tearDown()
+  }
+
   /// The grey (0 to 255) a symbol filling its square comes out in, tinted `ink` and drawn over `background`.
   private func grey(_ ink: NSColor, over background: NSColor) throws -> Double {
     let symbol = try XCTUnwrap(NSImage(systemSymbolName: "square.fill", accessibilityDescription: nil))

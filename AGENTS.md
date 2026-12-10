@@ -73,6 +73,12 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
   drawn through its frame view, which `Showcase.picture(of:)` does, and `ShowcasePictureTests` checks it.
   `TINYSA_SCREEN_SHOWCASE_TYPING=2433.5m` types those keys on the last frame (a number keypad's picture, such as
   `Tests/TinySAKitTests/Fixtures/screen-keypad-center.png`) as the window gets them, a picture after each.
+- A SwiftPM debug build says macOS 13's SDK, so it has the look from before. For macOS 26's look, stamp a copy and
+  sign it again: `vtool -set-build-version macos 13.0 "$(xcrun --show-sdk-version)" -replace -output <copy>
+  .build/debug/tinysa-screen`, then `codesign -f -s - <copy>`.
+- Pictures can't show glass. Offscreen, a glass platter and the window's material draw as flat fills, the words of
+  segments that aren't on draw near black and their symbols white whatever the appearance, and controls draw as in a
+  window behind. The pictures are right for layout, grouping and sizes. Judge the material on the screen.
 - Don't use `cacheDisplay`, which blurs the analyzer's pixels. On macOS 27, `CGWindowListCreateImage` returns blank
   pictures of the app's own windows.
 - The other demos (`TINYSA_SCREEN_EDITOR_DEMO`, `TINYSA_SCREEN_RECORD_DEMO`, `TINYSA_SCREEN_WINDOW_DEMO`,
@@ -123,12 +129,20 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
 
 ## Design rules to keep
 
-- **The classic look.** `scripts/build-app.sh` stamps the binary as built with the macOS 13 SDK, so macOS 26 and later
-  keep the look from before Liquid Glass. Keep the stamp and stay away from glass styles. The toolbar draws its own
-  outlined buttons (`ToolbarLook`, `OutlinedToolbarItem`).
+- **Two looks, one binary.** Built with the macOS 26 SDK or later and run on macOS 26 or later, the app has the
+  system's look, Liquid Glass (`ToolbarLook.glass`). Otherwise it has the look from before: on macOS 13 to 15, built
+  with Xcode 16 (CI's zip), or built with `scripts/build-app.sh --classic`, which says macOS 13's SDK. Keep both
+  working, and call no macOS 26 API without `#if compiler(>=6.2)` and `#available`, so CI's Xcode 16 still builds.
+- **The system draws the glass.** In macOS 26's look the toolbar's buttons are segments of the system's segmented
+  controls, a group to a glass platter (`GlassSegments`), with the system's hover, press, dividers and menu chevrons.
+  The buttons themselves (`ToolbarButton`) stay out of the window as the segments' models. Never draw an imitation of
+  glass. On is the selected segment in a neutral grey, and Stop's red while recording is the toolbar's one colour. A
+  group holds buttons that act or buttons that hold a state, not both, and shows its words together or its pictures
+  alone together. In the look from before the toolbar draws its own outlined buttons (`OutlinedToolbarItem`).
 - **No overflow menu in the toolbar.** As room runs out, `ToolbarFit` shortens Clear Peaks to Clear, then Max Decay to
   Decay, then the trace buttons to T1 to T4, then joins them into one Traces button, then hides the window's title,
-  then shows icons only. A new toolbar item needs a shorter form for these steps.
+  then shows icons only. A new toolbar item needs a shorter form for these steps. Check a change with the width sweep
+  (`TINYSA_SCREEN_SHOWCASE_TOOLBAR`) in both looks: it must say "All passed."
 - **Feedback.** Every button shows hover and press. An action with no visible result gives feedback, as a screenshot
   plays the system's screen capture sound and flashes the picture.
 - **UI text.** Labels name things instead of describing them. Menus and buttons use Title Case, and Settings rows,

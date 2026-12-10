@@ -5474,6 +5474,16 @@ final class LinkButton: NSButton {
         if apart < 25 { fail("\(name): Waterfall's symbol, on and out of reach, hardly shows (\(apart) greys)") }
         if fainter < 25 { fail("\(name): the Pointer's symbol hardly dims behind another window (\(fainter) greys)") }
       }
+      // In macOS 26's look: a click in the middle of each group goes to its control (on a macOS 27 beta one app's
+      // toolbar item views were reported to get no clicks).
+      size(widest)
+      fitToolbar()
+      frame.layoutSubtreeIfNeeded()
+      for item in toolbar.items {
+        guard let group = item.view as? GlassSegments else { continue }
+        let middle = group.convert(NSPoint(x: group.bounds.midX, y: group.bounds.midY), to: frame.superview)
+        if frame.hitTest(middle) !== group { fail("\(item.label): a click in its middle doesn't reach it") }
+      }
       NSApp.appearance = appearance
       ToolbarLook.drawnInFront = true
       waterfallButton.state = waterfallWas.state

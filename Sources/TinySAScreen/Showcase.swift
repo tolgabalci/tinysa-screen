@@ -18,8 +18,9 @@
   /// (`AppDelegate.toolbarSweep`). TINYSA_SCREEN_SHOWCASE_EDITOR_SIZES pictures the editor once at each content size
   /// it lists instead of playing it, and TINYSA_SCREEN_SHOWCASE_DRAG_TO drags its start back to that many seconds after
   /// the first frame as soon as it's ready, then plays it from there. TINYSA_SCREEN_SHOWCASE_BANDS pictures Edit Band
-  /// List (`bandsIfAsked`), and TINYSA_SCREEN_SHOWCASE_SHORTCUTS Help › Keyboard Shortcuts in light and dark
-  /// (`shortcutsIfAsked`). TINYSA_SCREEN_SHOWCASE_HAND pictures a peak labelled by hand beside the rule's
+  /// List (`bandsIfAsked`), TINYSA_SCREEN_SHOWCASE_SHORTCUTS Help › Keyboard Shortcuts in light and dark
+  /// (`shortcutsIfAsked`), and TINYSA_SCREEN_SHOWCASE_SETTINGS Settings in light and dark (`settingsIfAsked`, its
+  /// window TINYSA_SCREEN_SHOWCASE_HEIGHT points tall). TINYSA_SCREEN_SHOWCASE_LIGHT pictures the window in light. TINYSA_SCREEN_SHOWCASE_HAND pictures a peak labelled by hand beside the rule's
   /// (`AppDelegate.handLabelShowcase`). TINYSA_SCREEN_SHOWCASE_CLICKS pictures the window's note as Send Clicks to the tinySA is
   /// turned off and on. TINYSA_SCREEN_SHOWCASE_TYPING types its characters on the Mac's keyboard after the frames (a
   /// number keypad's picture, say: "2433.5m"), a picture after each key, `typing-N.png`. The windows are drawn without
@@ -46,6 +47,8 @@
     /// Help › Keyboard Shortcuts' pictures asked for (TINYSA_SCREEN_SHOWCASE_SHORTCUTS): its window is drawn, never
     /// shown.
     static var shortcutsAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_SHORTCUTS"] != nil }
+    /// Settings' pictures asked for (TINYSA_SCREEN_SHOWCASE_SETTINGS): its window is drawn, never shown.
+    static var settingsAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_SETTINGS"] != nil }
     /// The title bar checked at every width (TINYSA_SCREEN_SHOWCASE_TOOLBAR, `AppDelegate.toolbarSweep`): the window
     /// is drawn, never shown.
     static var toolbarAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_TOOLBAR"] != nil }
@@ -184,7 +187,8 @@
       }
       let pictures = out.appendingPathComponent("window")
       try? FileManager.default.createDirectory(at: pictures, withIntermediateDirectories: true)
-      NSApp.appearance = NSAppearance(named: .darkAqua)  // as the README's pictures have it, whatever the Mac's is
+      // Dark, as the README's pictures have it, whatever the Mac's is: light with TINYSA_SCREEN_SHOWCASE_LIGHT.
+      NSApp.appearance = NSAppearance(named: environment["TINYSA_SCREEN_SHOWCASE_LIGHT"] == nil ? .darkAqua : .aqua)
       let defaults = Preferences.defaults
       // "list": Labels with the Side List, as Peaks › List was up to 1.7.
       let asked = environment["TINYSA_SCREEN_SHOWCASE_DISPLAY"] ?? "labels"
@@ -516,6 +520,42 @@
         print("Pictured Edit Band List, \(Int(size.width)) × \(Int(size.height))")
         exit(0)
       }
+      app.run()
+      return true
+    }
+
+    /// Settings pictured in dark and light (`settings-dark.png`, `settings-light.png`), all of it (its window as tall
+    /// as its rows), its window drawn, never shown.
+    static func settingsIfAsked() -> Bool {
+      guard let folder = environment["TINYSA_SCREEN_SHOWCASE_SETTINGS"] else { return false }
+      let app = NSApplication.shared
+      app.setActivationPolicy(.prohibited)  // nothing shown: no window, no icon in the Dock
+      Preferences.register()
+      SettingsWindow.shared.show()
+      guard let window = SettingsWindow.shared.window else { return true }
+      window.setContentSize(NSSize(width: 480, height: Double(environment["TINYSA_SCREEN_SHOWCASE_HEIGHT"] ?? "") ?? 620))
+      if let retina = NSScreen.screens.first(where: { $0.backingScaleFactor >= 2 }) {
+        let frame = retina.visibleFrame
+        let size = window.frame.size
+        window.setFrameOrigin(NSPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2))
+      }
+      EditorDemo.drawInFront(window)
+      let looks: [(NSAppearance.Name, String)] = [(.darkAqua, "dark"), (.aqua, "light")]
+      func picture(_ index: Int) {
+        guard index < looks.count else {
+          let size = window.frame.size
+          print("Pictured Settings, \(Int(size.width)) × \(Int(size.height))")
+          exit(0)
+        }
+        let (look, name) = looks[index]
+        app.appearance = NSAppearance(named: look)
+        EditorDemo.drawInFront(window, again: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+          save(Showcase.picture(of: window), URL(fileURLWithPath: folder).appendingPathComponent("settings-\(name).png"))
+          picture(index + 1)
+        }
+      }
+      DispatchQueue.main.async { picture(0) }
       app.run()
       return true
     }

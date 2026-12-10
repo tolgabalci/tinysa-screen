@@ -396,7 +396,7 @@ struct SettingsView: View {
 @MainActor
 final class SettingsWindow {
   static let shared = SettingsWindow()
-  private var window: NSWindow?
+  private(set) var window: NSWindow?
 
   func show() {
     if window == nil {
@@ -410,6 +410,9 @@ final class SettingsWindow {
       window.center()
       self.window = window
     }
+    #if DEBUG
+      if Showcase.settingsAsked { return }  // drawn for a picture, never shown
+    #endif
     window?.makeKeyAndOrderFront(nil)
   }
 }

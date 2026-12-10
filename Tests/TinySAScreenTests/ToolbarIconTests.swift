@@ -9,6 +9,20 @@
   /// (with TINYSA_SCREEN_TEST_PICTURES set, into that folder). Nothing is shown.
   @MainActor
   final class ToolbarIconTests: XCTestCase {
+    /// These are of the look from before macOS 26's, with the ink and outlines drawn by the app, whatever this Mac's is.
+    private var look = false
+
+    override func setUp() async throws {
+      try await super.setUp()
+      look = ToolbarLook.glass
+      ToolbarLook.glass = false
+    }
+
+    override func tearDown() async throws {
+      ToolbarLook.glass = look
+      try await super.tearDown()
+    }
+
     private let symbols = [("Pointer", "cursorarrow.rays"), ("Pen", "pencil.tip"), ("Side List", "sidebar.right")]
 
     private func button(_ title: String, _ symbol: String) -> ToolbarButton {
