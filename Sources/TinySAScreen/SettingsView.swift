@@ -399,17 +399,21 @@ final class SettingsWindow {
   private var window: NSWindow?
 
   func show() {
-    if window == nil {
-      let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
-      window.title = "tinySA Screen Settings"
-      // Resizable and scrolling: all of it is taller than a small display.
-      window.styleMask = [.titled, .closable, .resizable]
-      window.isReleasedWhenClosed = false
-      let visible = NSScreen.main?.visibleFrame.height ?? 800
-      window.setContentSize(NSSize(width: 480, height: min(620, visible - 80)))
-      window.center()
-      self.window = window
-    }
-    window?.makeKeyAndOrderFront(nil)
+    make().makeKeyAndOrderFront(nil)
+  }
+
+  /// The window, made when first asked for, not yet shown.
+  func make() -> NSWindow {
+    if let window { return window }
+    let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
+    window.title = "tinySA Screen Settings"
+    // Resizable and scrolling: all of it is taller than a small display.
+    window.styleMask = [.titled, .closable, .resizable]
+    window.isReleasedWhenClosed = false
+    let visible = NSScreen.main?.visibleFrame.height ?? 800
+    window.setContentSize(NSSize(width: 480, height: min(620, visible - 80)))
+    window.center()
+    self.window = window
+    return window
   }
 }

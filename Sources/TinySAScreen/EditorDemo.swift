@@ -19,6 +19,7 @@
       if Showcase.spanIfAsked() { return true }
       if Showcase.bandsIfAsked() { return true }
       if Showcase.shortcutsIfAsked() { return true }
+      if Showcase.settingsIfAsked() { return true }
       if SpanDemo.runIfAsked() { return true }
       let environment = ProcessInfo.processInfo.environment
       if let folder = environment["TINYSA_SCREEN_RECORD_DEMO"],
