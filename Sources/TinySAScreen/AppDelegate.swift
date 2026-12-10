@@ -125,7 +125,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     ToolbarLook.glass
     ? ScreenAndInspector(
       screen: view, list: listView, listWidth: peakList.width, pictureUnderGlass: true,
-      seeThrough: Self.translucent, listOnGlass: !Self.translucentOneSurface, forPictures: Self.pictured)
+      seeThrough: Self.translucent, listOnGlass: !Self.translucentOneSurface, frosted: Self.frostAll,
+      forPictures: Self.pictured)
     : ScreenAndList(screen: view, list: listView, listWidth: peakList.width)
   /// The translucent look, a trial to compare with the picture's surroundings under the glass: a material that shows
   /// what's behind the window under the whole of it, black of this strength over the material, and the picture's
@@ -149,6 +150,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     #endif
     guard asked, ToolbarLook.glass else { return nil }
     return (material, CGFloat(min(max(tint ?? translucentTint, 0), 1)))
+  }()
+  /// The side list's frost under the whole window, a trial beside the translucent look and in its place: the
+  /// system's inspector as wide as the window, the picture's black clear on its glass (`ScreenAndInspector`'s
+  /// `frosted`). `lookFrostAll`, in debug builds `TINYSA_SCREEN_LOOK_FROST_ALL`. Not for pictures of a window that's
+  /// never shown, where glass draws as a flat fill.
+  static let frostAll: Bool = {
+    var asked = Preferences.defaults.bool(forKey: "lookFrostAll")
+    #if DEBUG
+      if ProcessInfo.processInfo.environment["TINYSA_SCREEN_LOOK_FROST_ALL"] != nil { asked = true }
+    #endif
+    guard asked, ToolbarLook.glass, !pictured else { return false }
+    #if compiler(>=6.2)
+      if #available(macOS 26, *) { return true }
+    #endif
+    return false
   }()
   /// The translucent look with the side list on the same material and tint as the picture, no panel of glass under
   /// it, so the two read as one surface: `lookTranslucentOneSurface` (in debug builds
@@ -343,9 +359,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       window.titlebarSeparatorStyle = .none
       // A window takes its content view controller's size, next to nothing here: its frame stays as it is.
       let frame = window.frame
-      window.contentViewController = inspector
+      window.contentViewController = inspector.windowContent
       window.setFrame(frame, display: false)
-      if Self.translucent != nil {
+      if Self.translucent != nil || Self.frostAll {
         // The translucent look: the picture's black clear over the material, and the window dark whatever the Mac's
         // appearance, since the traces and the title are read against what's behind.
         view.blackIsClear = true

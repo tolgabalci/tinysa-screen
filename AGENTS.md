@@ -177,8 +177,11 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   glass under the toolbar's right end made the toolbar look cut off. The traces, grid, text and waterfall stay opaque.
   `lookTranslucentOneSurface` (`TINYSA_SCREEN_LOOK_ONE_SURFACE`) leaves the panel of glass out, a second trial: the
   list lies on the same material and tint as the picture, the two as one surface. The window is dark there whatever
-  the Mac's appearance. Recordings, GIFs and screenshots take the analyzer's own
-  pictures and don't change. Off by default until the owner chooses.
+  the Mac's appearance. A third trial, `lookFrostAll` (`TINYSA_SCREEN_LOOK_FROST_ALL`), puts the side list's own frost
+  under the whole window in place of the material: the window's content is the system's inspector as wide as the
+  window (`ScreenAndInspector`'s `frosted`), since a glass view made by the app isn't set up as the system sets up an
+  inspector's. Recordings, GIFs and screenshots take the analyzer's own pictures and don't change. Off by default
+  until the owner chooses.
 - **No overflow menu in the toolbar.** As room runs out, `ToolbarFit` shortens Clear Peaks to Clear, then Max Decay to
   Decay, then the trace buttons to T1 to T4, then joins them into one Traces button, then hides the window's title,
   then shows icons only, one button at a time. A new toolbar item needs a shorter form for these steps. Check a change

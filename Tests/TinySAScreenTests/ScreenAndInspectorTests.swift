@@ -325,4 +325,82 @@ final class ScreenAndInspectorTests: XCTestCase {
     // The two panes meet with nothing between them.
     XCTAssertEqual(screen.convert(screen.bounds, to: nil).maxX, list.convert(list.bounds, to: nil).minX, accuracy: 0.5)
   }
+
+  /// Frosted: the window's content is the system's inspector as wide as the window, one glass from edge to edge and up
+  /// under the title bar, with the picture and the list on it and nothing of their own under them. The list shows and
+  /// hides with the window's frame as it is, and the picture has every click to the window's left edge.
+  func testFrostedTheSystemsInspectorGlassLiesUnderTheWholeWindow() throws {
+    #if compiler(>=6.2)
+      guard #available(macOS 26, *) else { throw XCTSkip("the system's glass is macOS 26's") }
+      _ = NSApplication.shared
+      let screen = NSView()
+      let list = NSView()
+      let content = ScreenAndInspector(
+        screen: screen, list: list, listWidth: 300, pictureUnderGlass: true, seeThrough: (.hudWindow, 0.75),
+        frosted: true)
+      XCTAssertFalse(content.windowContent === content)
+      let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 900, height: 500),
+        styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      window.titlebarAppearsTransparent = true
+      let frame = window.frame
+      window.contentViewController = content.windowContent
+      window.setFrame(frame, display: false)
+      window.layoutIfNeeded()
+      let below = window.contentLayoutRect.height
+      XCTAssertGreaterThan(frame.height, below)
+
+      // One glass, the system's, as big as the window.
+      func glasses(in view: NSView) -> [NSGlassEffectView] {
+        (view as? NSGlassEffectView).map { [$0] } ?? view.subviews.flatMap(glasses)
+      }
+      let all = glasses(in: try XCTUnwrap(window.contentView))
+      XCTAssertEqual(all.count, 1)
+      let glass = try XCTUnwrap(all.first)
+      XCTAssertEqual(glass.convert(glass.bounds, to: nil), NSRect(origin: .zero, size: frame.size))
+      XCTAssertTrue(screen.isDescendant(of: glass))
+      // Nothing of the panes' own under the picture or the list: no material, no surroundings, no panel.
+      XCTAssertNil(content.materialBehind)
+      XCTAssertNil(content.materialBehindTheList)
+      XCTAssertNil(content.listPanel)
+      XCTAssertFalse(content.pictureIsUnderGlass)
+      XCTAssertEqual(content.splitViewItems[1].behavior, .default)
+      XCTAssertEqual(screen.convert(screen.bounds, to: nil), NSRect(x: 0, y: 0, width: 900, height: below))
+      for x: CGFloat in [0.5, 1, 2, 3, 4, 8, -0.5, -3] {
+        XCTAssertTrue(try hit(window, x) === screen, "the picture takes the click at \(x)")
+      }
+
+      content.listShown = true
+      window.layoutIfNeeded()
+      XCTAssertEqual(window.frame, frame)
+      XCTAssertEqual(screen.convert(screen.bounds, to: nil), NSRect(x: 0, y: 0, width: 600, height: below))
+      XCTAssertEqual(list.convert(list.bounds, to: nil), NSRect(x: 600, y: 0, width: 300, height: below))
+      XCTAssertTrue(list.isDescendant(of: glass))
+      XCTAssertEqual(glass.convert(glass.bounds, to: nil), NSRect(origin: .zero, size: frame.size))
+      content.listShown = false
+      window.layoutIfNeeded()
+      XCTAssertEqual(window.frame, frame)
+      XCTAssertEqual(screen.convert(screen.bounds, to: nil).width, 900)
+
+      // A wider and a narrower window: the glass and the picture follow.
+      window.setFrame(NSRect(x: 0, y: 0, width: 1400, height: 700), display: false)
+      window.layoutIfNeeded()
+      XCTAssertEqual(glass.convert(glass.bounds, to: nil).size, NSSize(width: 1400, height: 700))
+      XCTAssertEqual(screen.convert(screen.bounds, to: nil).width, 1400)
+      window.setFrame(NSRect(x: 0, y: 0, width: 640, height: 500), display: false)
+      window.layoutIfNeeded()
+      XCTAssertEqual(window.frame.width, 640)
+      XCTAssertEqual(screen.convert(screen.bounds, to: nil).width, 640)
+    #else
+      throw XCTSkip("built without macOS 26's SDK")
+    #endif
+  }
+
+  /// For pictures, frosted is left out: glass draws as a flat fill in a window that's never shown.
+  func testFrostedIsLeftOutForPictures() {
+    let content = ScreenAndInspector(
+      screen: NSView(), list: NSView(), listWidth: 300, frosted: true, forPictures: true)
+    XCTAssertTrue(content.windowContent === content)
+  }
 }

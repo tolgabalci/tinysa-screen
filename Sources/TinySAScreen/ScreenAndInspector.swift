@@ -57,6 +57,16 @@ final class ScreenAndInspector: NSSplitViewController, PictureAndList {
   var materialBehindTheList: NSVisualEffectView? { listPane.backdrop?.material }
   var listPanel: NSView? { listPane.panel }
 
+  /// What the window takes as its content: this controller, or with `frosted` the system's inspector as wide as the
+  /// window with this controller on its glass.
+  private(set) lazy var windowContent: NSViewController = {
+    #if compiler(>=6.2)
+      if frosted, #available(macOS 26, *) { return WholeWindowInspector(self) }
+    #endif
+    return self
+  }()
+  private let frosted: Bool
+
   /// - Parameters:
   ///   - pictureUnderGlass: The picture's surroundings carried on under the title bar and the panel, in the dark
   ///     appearance.
@@ -65,6 +75,11 @@ final class ScreenAndInspector: NSSplitViewController, PictureAndList {
   ///     black is drawn clear (`ScreenView.blackIsClear`), with black of this strength over it (0 none, 1 all black)
   ///     for the traces to be read against. The title bar is one strip of it from edge to edge, and the list's panel
   ///     starts below the title bar: no inspector's glass up under the toolbar's right end, which looked cut off there.
+  ///   - frosted: The frost of the system's inspector under the whole window, a trial beside the others and in their
+  ///     place: the window's content (`windowContent`) is the system's inspector as wide as the window, and the picture
+  ///     and the list lie on its glass with nothing of their own under them, the title bar too. The picture's black is
+  ///     drawn clear (`ScreenView.blackIsClear`), so the frost shows there and in the bands. One glass, the system's
+  ///     own, so no seam. Not for pictures, where glass draws as a flat fill.
   ///   - listOnGlass: In the translucent look, the list on a panel of the system's glass. Without it the list lies
   ///     on the same material and tint as the picture, the two as one surface with no seam.
   ///   - forPictures: The list in a plain panel of the same place and size, for pictures of a window that's never
@@ -75,25 +90,32 @@ final class ScreenAndInspector: NSSplitViewController, PictureAndList {
   init(
     screen: NSView, list: NSView, listWidth: CGFloat, pictureUnderGlass: Bool = false,
     seeThrough: (material: NSVisualEffectView.Material, tint: CGFloat)? = nil, listOnGlass: Bool = true,
-    forPictures: Bool = false
+    frosted: Bool = false, forPictures: Bool = false
   ) {
     self.screen = screen
     self.list = list
     self.listWidth = listWidth
+    var frost = false
+    #if compiler(>=6.2)
+      if #available(macOS 26, *) { frost = frosted && !forPictures }
+    #endif
+    self.frosted = frost
+    let translucent = frost ? nil : seeThrough
     pane = PicturePane(
-      screen, underGlass: pictureUnderGlass && seeThrough == nil && !forPictures, seeThrough: seeThrough)
+      screen, underGlass: pictureUnderGlass && translucent == nil && !forPictures && !frost, seeThrough: translucent,
+      clear: frost)
     picture = NSSplitViewItem(viewController: pane)
-    let translucent = seeThrough
     let panel = BelowTheTitleBar(list, over: translucent, onGlass: listOnGlass && !forPictures)
     // The system's inspector, whose glass runs the window's whole height. In the translucent look, and for pictures,
     // a plain pane: the look's panel starts below the title bar, which is one strip of one material across the window.
+    // Frosted, a plain pane too: the whole of this is on the one inspector's glass.
     inspector =
-      forPictures || translucent != nil
+      forPictures || translucent != nil || frost
       ? NSSplitViewItem(viewController: panel) : NSSplitViewItem(inspectorWithViewController: panel)
     listPane = panel
     super.init(nibName: nil, bundle: nil)
     // Side by side, with the thin divider a split view controller's own split view has.
-    let panes = translucent == nil ? PanesOnly() : PanesWithNoLine()
+    let panes = translucent == nil && !frost ? PanesOnly() : PanesWithNoLine()
     panes.isVertical = true
     panes.dividerStyle = .thin
     splitView = panes
@@ -144,11 +166,13 @@ final class ScreenAndInspector: NSSplitViewController, PictureAndList {
 /// system's background extension fills what's outside the safe area with a soft mirror of the picture's edges.
 ///
 /// With `seeThrough` (the translucent look), a material that shows what's behind the window fills the pane, under the
-/// title bar too, and the picture lies on it in the safe area.
+/// title bar too, and the picture lies on it in the safe area. With `clear` the picture lies in the safe area with
+/// nothing of the pane's under it: what the pane is on shows.
 private final class PicturePane: NSViewController {
   private let screen: NSView
   private let underGlass: Bool
   private let seeThrough: (material: NSVisualEffectView.Material, tint: CGFloat)?
+  private let clear: Bool
   /// The material behind the window, in the translucent look, and the black over it.
   private(set) var material: NSVisualEffectView?
   private(set) var tint: NSView?
@@ -158,11 +182,13 @@ private final class PicturePane: NSViewController {
   var placed: (Bool) -> Void = { _ in }
 
   init(
-    _ screen: NSView, underGlass: Bool, seeThrough: (material: NSVisualEffectView.Material, tint: CGFloat)? = nil
+    _ screen: NSView, underGlass: Bool, seeThrough: (material: NSVisualEffectView.Material, tint: CGFloat)? = nil,
+    clear: Bool = false
   ) {
     self.screen = screen
     self.underGlass = underGlass
     self.seeThrough = seeThrough
+    self.clear = clear
     super.init(nibName: nil, bundle: nil)
   }
 
@@ -180,9 +206,9 @@ private final class PicturePane: NSViewController {
   override func loadView() {
     let root = Root()
     view = root
-    if let seeThrough {
+    if seeThrough != nil || clear {
       // Under the title bar, as far as the pane goes. The list's pane has the same under it.
-      let backdrop = Backdrop(seeThrough.material, tint: seeThrough.tint, in: root)
+      let backdrop = seeThrough.map { Backdrop($0.material, tint: $0.tint, in: root) }
       screen.translatesAutoresizingMaskIntoConstraints = false
       root.addSubview(screen)
       let safe = root.safeAreaLayoutGuide
@@ -192,8 +218,8 @@ private final class PicturePane: NSViewController {
         screen.topAnchor.constraint(equalTo: safe.topAnchor),
         screen.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
       ])
-      material = backdrop.material
-      tint = backdrop.tint
+      material = backdrop?.material
+      tint = backdrop?.tint
       placed(false)
       return
     }
@@ -253,6 +279,41 @@ private final class PicturePane: NSViewController {
     placed(extended)
   }
 }
+
+#if compiler(>=6.2)
+  /// The system's inspector as wide as the window, for its frost under the whole of it (`ScreenAndInspector`'s
+  /// `frosted`): the one pane beside it is empty and collapsed, so the inspector's glass takes the window from edge to
+  /// edge and up under the title bar. The glass is the system's own, set up as it sets up an inspector's, which a
+  /// glass view made here isn't.
+  @available(macOS 26, *)
+  private final class WholeWindowInspector: NSSplitViewController {
+    init(_ content: NSViewController) {
+      super.init(nibName: nil, bundle: nil)
+      let panes = PanesOnly()
+      panes.isVertical = true
+      panes.dividerStyle = .thin
+      splitView = panes
+      let nothing = NSViewController()
+      nothing.view = NSView()
+      let beside = NSSplitViewItem(viewController: nothing)
+      beside.canCollapse = true
+      beside.isCollapsed = true
+      let whole = NSSplitViewItem(inspectorWithViewController: content)
+      whole.maximumThickness = NSSplitViewItem.unspecifiedDimension
+      whole.canCollapse = false
+      addSplitViewItem(beside)
+      addSplitViewItem(whole)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not from a nib") }
+
+    /// No band of the window's left edge is the divider's, to drag the empty pane out.
+    override func splitView(
+      _ splitView: NSSplitView, effectiveRect proposedEffectiveRect: NSRect, forDrawnRect drawnRect: NSRect,
+      ofDividerAt dividerIndex: Int
+    ) -> NSRect { .zero }
+  }
+#endif
 
 /// A split view whose clicks all go to its panes. The divider is a view of its own half a point wide, over the
 /// picture's last column of pixels beside the list: a click there is the picture's.
