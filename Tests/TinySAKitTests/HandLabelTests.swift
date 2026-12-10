@@ -359,6 +359,59 @@ final class HandLabelTests: XCTestCase {
     XCTAssertTrue(left.peaks.allSatisfy { !$0.byHand })
   }
 
+  /// The owner's wall (902–928 MHz, hold 5 minutes): the held line strong peaks near +4 dBm (row 17) across almost the
+  /// whole span, 24 columns apart, with dips of only 5 to 15 dB between neighbours, the floor at −80 dBm (row 261) at
+  /// its ends. The live sweep's floor is still −80. A plain click inside any of those peaks labels it: each stands far
+  /// over the floor and is a top, not a ripple. On build 516 they all went to the tinySA, as the valleys either side,
+  /// and the held line's middle taken as its floor, were within the Minimum height of the tops.
+  private func wall() -> (rows: [Int?], tops: [Int]) {
+    var rows = [Int?](repeating: 261, count: 450)
+    let tops = Array(stride(from: 52, through: 460, by: 24))
+    let dips = [5.0, 15.0, 8.0, 12.0, 6.0, 10.0, 14.0, 7.0]  // dB under the tops, between neighbours
+    for (k, top) in tops.enumerated() {
+      let level = 4.0 - Double(k % 3)  // +4, +3, +2 dBm
+      let row = Int(((10 - level) * 2.9).rounded())
+      for d in -12...12 {
+        let i = top - 30 + d
+        guard i >= 0, i < 450 else { continue }
+        let dip = dips[(d < 0 ? k : k + 1) % dips.count]
+        let dipRow = Int(((10 - 4.0 + dip) * 2.9).rounded())
+        rows[i] = min(rows[i] ?? 261, row + abs(d) * max(dipRow - row, 12) / 12)
+      }
+    }
+    return (rows, tops)
+  }
+
+  func testAPlainClickLabelsAPeakInAWallOfThem() throws {
+    let (rows, tops) = wall()
+    var held = state(rows: rows)
+    held.liveFloor = 261  // the live sweep's floor, −80 dBm
+    let rule = PeakRule.standard
+    let labelled = Set(held.peaks.map(\.column))
+    for top in tops where !labelled.contains(top) {
+      let row = try XCTUnwrap(rows[top - 30])
+      for (dx, dy) in [(0, 3), (1, 8), (-1, 18)] {
+        let pick = PeakHold.plainPick(at: top + dx, row + dy, in: held, rule: rule)
+        XCTAssertEqual(pick, .top(.init(column: top, row: row)), "inside the peak at \(top), \(dx) \(dy)")
+      }
+    }
+    // As reported: clicks at 372 55, 355 34, 355 39, 433 35 and 425 33 on such a line went to the tinySA.
+    for (x, y) in [(372, 55), (355, 34), (355, 39), (433, 35), (425, 33), (242, 23)] {
+      XCTAssertNotEqual(PeakHold.plainPick(at: x, y, in: held, rule: rule), .none, "the click at \(x) \(y)")
+    }
+    // The floor at the wall's ends, and the empty graph over it, still go to the tinySA. (Under the wall's line is
+    // inside one of its peaks.)
+    for (x, y) in [(35, 261), (35, 250), (475, 262), (35, 180)] {
+      XCTAssertEqual(PeakHold.plainPick(at: x, y, in: held, rule: rule), .none, "the floor or empty graph at \(x) \(y)")
+    }
+    // Without the live floor (a hold replayed from before), the held line's lowest point stands for it.
+    held.liveFloor = nil
+    let top = tops[4]
+    XCTAssertEqual(
+      PeakHold.plainPick(at: top, try XCTUnwrap(rows[top - 30]) + 3, in: held, rule: rule),
+      .top(.init(column: top, row: try XCTUnwrap(rows[top - 30]))))
+  }
+
   /// A plain click labels as a ⌘-click picks, but only a top that stands as a peak by the labels' own minimum height
   /// (6 dB, 17 rows here): a ripple of the floor that a ⌘-click labels (3 rows over its valleys) is the tinySA's tap
   /// for a plain click, and so is a click on the floor beside a peak. A click under a peak's line labels that peak

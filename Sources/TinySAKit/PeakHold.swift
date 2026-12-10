@@ -70,6 +70,9 @@ public final class PeakHold: @unchecked Sendable {
     /// the same hold, for GIFs as for the window.
     public var sweep: Date?
     public var liveTops: [Int] = []
+    /// That sweep's floor: the middle of its own rows (most of a sweep is the floor, however many peaks the hold
+    /// holds), for a plain click's Minimum height (`plainPick`). Left out of `==` too.
+    public var liveFloor: Int?
 
     public static func == (a: State, b: State) -> Bool {
       a.graph == b.graph && a.rows == b.rows && a.times == b.times && a.scale == b.scale && a.peaks == b.peaks
@@ -620,6 +623,8 @@ public final class PeakHold: @unchecked Sendable {
       state.peaks = number(byHand(Self.peaks(in: state, count: count, rule: labelRule), in: state), width: graph.right - graph.left)
       state.sweep = time
       state.liveTops = Self.liveTops(rows, graph: graph, scale: scale, rule: labelRule)
+      let live = rows.compactMap { $0 }.sorted()
+      state.liveFloor = live.isEmpty ? nil : live[live.count / 2]
       current = state
       return state
     }
@@ -833,20 +838,27 @@ public final class PeakHold: @unchecked Sendable {
     return .none
   }
 
-  /// What a plain click at the screen's pixel `x`, `y` labels: as a ⌘-click (`handPick`), but only a top that stands
-  /// as a peak by the labels' own minimum height over the floor and its valleys (`rule`'s, as `peaks(in:)` measures it,
-  /// without the relative height, which only decides which peaks Peak hold labels by itself). A click on the floor or
-  /// in the empty graph, outside any such peak, is `.none`, and the tinySA's tap, so its menu still opens.
+  /// What a plain click at the screen's pixel `x`, `y` labels: as a ⌘-click (`handPick`), a top and not a ripple (2
+  /// rows over its valleys), but only one standing `rule`'s Minimum height over the floor: the live sweep's
+  /// (`liveFloor`), else the held line's lowest point. Not over its valleys: in a wall of strong peaks, as a busy band
+  /// held for minutes, the dips between neighbours are shallow, and the held line's middle is the wall, so up to 1.8 a
+  /// plain click on any of them went to the tinySA. A click on the floor or in the empty graph is `.none`, and the
+  /// tinySA's tap, so its menu still opens.
   public static func plainPick(at x: Int, _ y: Int, in state: State, rule: PeakRule) -> HandPick {
-    let peaks = peaks(
-      in: state, count: state.rows.count, rule: PeakRule(minimumHeight: rule.minimumHeight, relativeHeight: 0))
-    for top in climbs(at: x, y, in: state)
-    where peaks.contains(where: {
-      abs($0.column - top.column) <= 2 || samePeak(Top(column: $0.column, row: $0.row), top, in: state)
-    }) {
+    guard let floor = state.liveFloor ?? state.rows.compactMap({ $0 }).max() else { return .none }
+    let minimum = minimumRows(rule, in: state)
+    for top in climbs(at: x, y, in: state) where standsAsAPeak(top, in: state) && floor - top.row >= minimum {
       return pick(top, in: state)
     }
     return .none
+  }
+
+  /// `rule`'s Minimum height in the graph's rows: its decibels at the labels' scale, or a grid division as 10 dB
+  /// before they're read. 2 at least.
+  static func minimumRows(_ rule: PeakRule, in state: State) -> Int {
+    if let scale = state.scale, scale.perRow != 0 { return max(2, Int((rule.minimum / abs(scale.perRow)).rounded())) }
+    let division = state.graph.gridRows.count > 1 ? state.graph.gridRows[1] - state.graph.gridRows[0] : 10
+    return max(2, Int((rule.minimum / 10 * Double(division)).rounded()))
   }
 
   /// Whether `top` stands at least 2 rows over the deeper of the valleys either side, as `peaks(in:)` reckons them.

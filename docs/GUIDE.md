@@ -272,11 +272,12 @@ peak, to take it away. **Peaks › Custom Labels…** shows how, with a picture.
 
 A click near a peak's line or anywhere inside the peak, under its line, labels that peak. A plain click labels only a
 real peak, so the tinySA's menu still opens from the graph: the peak must stand the Minimum height (Settings › Peak
-hold) over the floor and the valleys beside it. A click on the floor, in the empty graph or on a label Peak hold picked
-goes to the tinySA as before. So do a drag (it moves the window), a press held still (the tinySA's long press), a
-Control-click, a right-click and the click that brings the window forward. A press the tinySA takes at once still goes
-to it first: on a marker, the trigger line, and the tinySA's menus, forms and keypads. With Send Clicks to the tinySA
-off, a click on a peak labels it all the same.
+hold) over the floor of the live sweep, and be a top, not a ripple. Its neighbours may be close beside it, as in a busy
+band held for minutes. A click on the floor, in the empty graph or on a label Peak hold picked goes to the tinySA as
+before. So do a drag (it moves the window), a press held still (the tinySA's long press), a Control-click, a right-click
+and the click that brings the window forward. A press the tinySA takes at once still goes to it first: on a marker, the
+trigger line, and the tinySA's menus, forms and keypads. With Send Clicks to the tinySA off, a click on a peak labels it
+all the same.
 
 ⌘-click always works. It labels any top that stands 2 rows over its valleys, even a small ripple of the floor, and takes
 a custom label away. Where there's nothing to label it plays the error sound. A ⌘-click never taps the tinySA or moves

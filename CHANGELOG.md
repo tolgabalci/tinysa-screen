@@ -6,10 +6,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 - Click a peak to give it a custom label, and click the label or its peak to take it away. A click near the peak's line
   or anywhere inside the peak, under its line, counts. A plain click labels only a peak that stands the Minimum height
-  over the floor, so a click on the floor or in the empty graph still goes to the tinySA and opens its menu. A click on
-  a label Peak hold picked, a drag, a press held still and the click that brings the window forward are as before.
-  ⌘-click still labels any peak, and counts a click inside one too. **Settings › Peak hold › Custom labels need
-  ⌘-click** keeps plain clicks for the tinySA, as in 1.7.
+  over the live sweep's floor, its neighbours however close, so a click on the floor or in the empty graph still goes to
+  the tinySA and opens its menu. A click on a label Peak hold picked, a drag, a press held still and the click that
+  brings the window forward are as before. ⌘-click still labels any peak, and counts a click inside one too. **Settings
+  › Peak hold › Custom labels need ⌘-click** keeps plain clicks for the tinySA, as in 1.7.
 - Peaks › List is now **Side List** (⌘B), turned on or off with Labels, Box or tinySA Markers. With Labels the list has
   no numbers, as the labels have none, and a custom label's time is filled in. With tinySA Markers it lists the markers
   the app placed, by the tinySA's own numbers, with their frequency, level and when each one's signal came in. It's off
