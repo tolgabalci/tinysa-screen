@@ -234,7 +234,7 @@
       }
     }
 
-    /// One width a text size, for a time with "+ 2 secs", "5.800 GHz" or "915.20 MHz" and a level: a 900 MHz list and a
+    /// One width a text size, for a time with "+ 99 secs", "7.300 GHz" or "915.20 MHz" and "−120.5": a 900 MHz list and a
     /// 5.8 GHz one alike. A value a little longer takes from the gap before its column, the list as wide; one much
     /// longer widens it at once, and it narrows again only when cleared. Without numbers (Labels) the number's column
     /// and its gap go. A unit other than dBm sizes the level's column by its name and values.
@@ -260,20 +260,17 @@
           frequencies: ["915.200 MHz"], levels: [])
         XCTAssertGreaterThan(digit.widths[2], digit.typical[2])
         XCTAssertLessThan(digit.gap(before: 2), digit.gap)
-        XCTAssertEqual(digit.width, columns.width, accuracy: 1, "\(size): a digit more, from the gap")
-        // How long a signal lasted after its time: "+ 2 secs" fits as it is, a minute's takes from the gap.
+        let grown = digit.widths[2] - digit.typical[2]
+        XCTAssertEqual(
+          digit.width, columns.width + max(0, grown - (digit.gap - digit.leastGap)), accuracy: 1,
+          "\(size): a digit more, from the gap first")
+        // How long a signal lasted after its time never widens it: past "+ 99 secs" it ends in an ellipsis.
         func lasting(_ words: [String]) -> SideListColumns {
           SideListColumns.measure(
             scale: size.scale, numbered: true, hours24: list.hours24, unit: "dBm", numbers: [], lasted: words,
             frequencies: [], levels: [])
         }
-        let seconds = lasting(["+ 2 secs", "+ 59 secs"])
-        XCTAssertEqual(seconds.width, columns.width, accuracy: 1, "\(size): seconds fit")
-        let minute = lasting(["+ 1 min 5 secs"])
-        let worst = lasting(["+ 59 mins 59 secs", "+ 23 hrs 59 mins"])
-        print(
-          "side list \(size): + 1 min 5 secs \(Int(minute.width)) (gap before Freq "
-            + "\(String(format: "%.1f", minute.gap(before: 2)))), worst \(Int(worst.width)) (+ 59 mins 59 secs)")
+        XCTAssertEqual(lasting(["+ 2 secs", "+ 999 secs"]).width, columns.width, accuracy: 1, "\(size): as wide")
         // A 30 kHz span: five decimals of a megahertz, far longer. Wider at once, and still as other rows come.
         list.update(state(300, 30, from: 900_000_000, span: 30_000))
         XCTAssertEqual(list.shown.entries.last?.megahertz.count, 9, "900.00xxx")
@@ -330,6 +327,53 @@
       list.paused = true
       list.paused = false
       XCTAssertEqual(list.shown.entries[0].duration ?? -1, 3.0, accuracy: 1e-6)
+    }
+
+    /// The widest rows a text size is sized for, at each size, light and dark: 12:22:22 PM + 99 secs, 7.300 GHz (the
+    /// highest a tinySA reaches) and −120.5 dBm whole; + 999 secs ending in an ellipsis; + 1 sec; two rows that lasted
+    /// under a second.
+    func testTheWidestRowsPictured() throws {
+      var calendar = Calendar.current
+      calendar.timeZone = .current
+      let noon = calendar.startOfDay(for: Date()).addingTimeInterval(12 * 3600 + 22 * 60 + 22)
+      // One span over every row's frequency, a tenth of a dB a row: each row its own column.
+      let scale = GraphScale(level0: 0, perRow: -0.2, start: 100_000_000, stop: 7_300_000_000)
+      let rows: [(column: Int, hertz: Int64, level: Double)] = [
+        (470, 7_300_000_000, -120.5), (200, 2_400_000_000, -48), (60, 915_200_000, -52.5), (40, 433_920_000, -61),
+        (400, 5_800_000_000, -70),
+      ]
+      // Sweeps at 0, 1.2, 99.5 and 999.5 s: the first three rows seen in them as long as they lasted.
+      let sweeps: [(TimeInterval, [Int])] = [(0, [0, 1, 2, 3, 4]), (1.2, [0, 1, 2]), (99.5, [0, 1]), (999.5, [1])]
+      for size in SideListTextSize.allCases {
+        for dark in [false, true] {
+          let list = PeakList()
+          list.textSize = size
+          list.numbered = true
+          list.order = .time
+          for (seconds, seen) in sweeps {
+            var swept = PeakHold.State(
+              graph: graph, rows: Array(repeating: 200, count: graph.right - graph.left), scale: scale,
+              peaks: rows.enumerated().map { n, row in
+                PeakHold.Peak(
+                  number: n + 1, column: row.column, row: 50, frequency: row.hertz, level: row.level, time: noon)
+              }, since: noon, window: nil)
+            swept.sweep = noon.addingTimeInterval(seconds)
+            swept.liveTops = seen.map { rows[$0].column }
+            list.update(swept)
+          }
+          let entries = list.shown.entries
+          XCTAssertEqual(entries.map(PeakLog.lasted), ["+ 99 secs", "+ 999 secs", "+ 1 sec", nil, nil])
+          XCTAssertEqual(PeakList.frequencyText(entries[0]), "7.300 GHz")
+          XCTAssertEqual(entries[0].dBm, "−120.5")
+          XCTAssertEqual(list.columns.widths, list.columns.typical, "\(size): the widest rows fit as it is")
+          let window = window(list, height: 330)
+          window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+          settle(window)
+          try save(
+            try XCTUnwrap(Showcase.picture(of: window)), "side-list-widest-\(size.rawValue)-\(dark ? "dark" : "light")")
+          print("side list \(size): \(Int(list.width)) wide, columns \(list.columns.typical.map { Int($0) })")
+        }
+      }
     }
 
     /// The side list, header and rows, at each text size, light and dark: 900 MHz rows, MHz and GHz mixed with how

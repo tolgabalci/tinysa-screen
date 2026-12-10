@@ -70,18 +70,14 @@ public struct PeakLog: Sendable {
     return (String(format: "%.\(min(3, decimals + 3))f", value / 1e9), "GHz")
   }
 
-  /// How long a row's signal lasted as the list adds it to its time: nothing under a second, then whole seconds,
-  /// rounded ("+ 1 sec", "+ 2 secs"), minutes and seconds ("+ 1 min 5 secs") and hours and minutes ("+ 1 hr 2 mins").
+  /// How long a row's signal lasted as the list adds it to its time, in whole seconds rounded down, from the first
+  /// sighting to the last: nothing under a second, then "+ 1 sec" (1.00 to 1.99 s), "+ 2 secs", "+ 125 secs".
   public static func lasted(_ entry: Entry) -> String? {
     guard let duration = entry.duration, duration >= 1 else { return nil }
-    let whole = max(1, Int(duration.rounded()))
-    func count(_ n: Int, _ unit: String) -> String { "\(n) \(unit)\(n == 1 ? "" : "s")" }
-    if whole < 60 { return "+ " + count(whole, "sec") }
-    if whole < 3600 {
-      return "+ " + count(whole / 60, "min") + (whole % 60 == 0 ? "" : " " + count(whole % 60, "sec"))
-    }
-    return "+ " + count(whole / 3600, "hr") + (whole % 3600 / 60 == 0 ? "" : " " + count(whole % 3600 / 60, "min"))
+    let whole = Int(duration.rounded(.down))
+    return "+ \(whole) sec\(whole == 1 ? "" : "s")"
   }
+
 
   /// How the list orders its rows.
   public enum Order: String, CaseIterable, Sendable {

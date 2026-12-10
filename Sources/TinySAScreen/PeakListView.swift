@@ -259,7 +259,7 @@ struct PeakListView: View {
     .background(Color(nsColor: .windowBackgroundColor))
   }
 
-  /// Two rows: the title, with Pause, Peak hold time and Number of peaks at the right, then the order at the left and
+  /// Two rows: the title, with Pause, Number of peaks and Peak hold time at the right, then the order at the left and
   /// Save at the right. (Drawn in a window never shown for pictures, as the popups are AppKit's.)
   var header: some View {
     VStack(alignment: .leading, spacing: 6 * s) {
@@ -269,7 +269,7 @@ struct PeakListView: View {
     .padding(10 * s)
   }
 
-  /// The title, then Pause, Peak hold time and Number of peaks at the right, Pause an orange Paused with Play while
+  /// The title, then Pause, Number of peaks and Peak hold time at the right (how many peaks for how long), Pause an orange Paused with Play while
   /// the peaks are paused. Where that doesn't fit, the popups show their choices short ("1 min", "5"), or shorter
   /// still ("1m"), their menus as before.
   var titleLine: some View {
@@ -325,7 +325,7 @@ struct PeakListView: View {
     .accessibilityLabel(PeakList.saveTitle(highlighted: list.highlighted.count))
   }
 
-  /// Pause, Peak hold time and Number of peaks, the same settings as Settings' and the View menu's. With tinySA
+  /// Pause, Number of peaks and Peak hold time, the same settings as Settings' and the View menu's. With tinySA
   /// Markers, the markers' number, 8 at most, and no Pause, the popups' choices in `words`.
   private func settings(_ words: Words) -> some View {
     let most = list.source == .markers ? AnalyzerMarkers.count : PeakHold.mostPeaks
@@ -335,13 +335,6 @@ struct PeakListView: View {
     return HStack(spacing: 4 * s) {
       if list.canPause { pauseButton }
       HeaderPopup(
-        title: words == .full ? SettingsView.holding(hold) : Self.holdingShort(hold, shortest: words == .shortest),
-        name: SettingsView.holding(hold), scale: s,
-        help: "Peak hold time: how long a peak stays after its level was last reached",
-        choices: Self.holdChoices,
-        chosen: peakWindow
-      ) { peakWindow = $0 }
-      HeaderPopup(
         title: words == .full ? countName : "\(count)", name: countName, scale: s,
         help: list.source == .markers
           ? "Number of peaks: how many of the tinySA's markers mark the highest peaks, up to 8"
@@ -349,6 +342,13 @@ struct PeakListView: View {
         choices: Self.countChoices(markers: list.source == .markers),
         chosen: count
       ) { peakCount = $0 }
+      HeaderPopup(
+        title: words == .full ? SettingsView.holding(hold) : Self.holdingShort(hold, shortest: words == .shortest),
+        name: SettingsView.holding(hold), scale: s,
+        help: "Peak hold time: how long a peak stays after its level was last reached",
+        choices: Self.holdChoices,
+        chosen: peakWindow
+      ) { peakWindow = $0 }
     }
     .fixedSize()
   }
@@ -384,10 +384,22 @@ struct PeakListView: View {
   }
 
   var columnHeads: some View {
-    row(SideListColumns.names(unit: list.shown.unit))
+    row(SideListColumns.names(unit: list.shown.unit), helps: Self.headHelps(markers: list.source == .markers))
       .font(.system(size: 12 * s, weight: .semibold))
       .foregroundStyle(.secondary)
       .padding(.vertical, 5 * s)
+  }
+
+  /// The column heads' tooltips.
+  static func headHelps(markers: Bool) -> [Int: String] {
+    [
+      0: markers ? "The marker's number, as on the tinySA." : "The peak's number, as on the screen.",
+      1: markers
+        ? "When the marker's signal came in."
+        : "When the signal was first seen. A signal that lasted a second or more shows how long, as + 2 secs.",
+      2: "Frequency of the peak, in the unit that suits it. Copies give it in MHz.",
+      3: "Highest level the peak reached while held.",
+    ]
   }
 
   /// The three orders as small buttons side by side, the chosen one lit, in the columns' order: a clock (by time), Freq
@@ -583,7 +595,8 @@ struct PeakListView: View {
   /// frequency's unit drawn lighter than its number; `lighter`: words drawn lighter after a column's text (how long the
   /// signal lasted, after its time).
   private func row(
-    _ texts: [String], byHand: Bool = false, lighter: [Int: String] = [:], units: Bool = false
+    _ texts: [String], byHand: Bool = false, lighter: [Int: String] = [:], units: Bool = false,
+    helps: [Int: String] = [:]
   ) -> some View {
     let columns = list.columns
     let mark = columns.shown[0]  // the cell a custom label fills
@@ -605,12 +618,13 @@ struct PeakListView: View {
             .lineLimit(1)
             .frame(width: width, alignment: alignment)
           } else if let after = lighter[i] {
+            // Past the column's edge, it ends in an ellipsis ("+ 999 se…"), its tooltip in full.
             HStack(spacing: 0) {
-              Text(texts[i])
-              Text(after).opacity(0.6)
+              Text(texts[i]).fixedSize()
+              Text(after).opacity(0.6).lineLimit(1).truncationMode(.tail)
             }
-            .lineLimit(1)
             .frame(width: width, alignment: alignment)
+            .modifier(Tip(after.count > " + 99 secs".count ? texts[i] + after : nil))
           } else if i == 2, units, let space = texts[i].lastIndex(of: " ") {
             HStack(spacing: 0) {
               Text(texts[i][..<space])
@@ -622,6 +636,7 @@ struct PeakListView: View {
             Text(texts[i]).lineLimit(1).frame(width: width, alignment: alignment)
           }
         }
+        .modifier(Tip(helps[i]))
         .padding(.leading, i == mark ? 0 : columns.gap(before: i) + extra)
       }
     }
@@ -860,9 +875,10 @@ struct BottomPin: NSViewRepresentable {
   }
 }
 
-/// The side list's columns at a text size: the number, the time, the frequency and the level, each as wide as a
-/// typical value needs (`typical`: the widest time of day as the Mac writes it with "+ 2 secs", "5.800 GHz" or
-/// "915.20 MHz", "−120") and at least its name, with even gaps, so the list is one width a text size. A longer value takes
+/// The side list's columns at a text size: the number, the time, the frequency and the level, each as wide as its
+/// widest usual value needs (`typical`: the widest time of day as the Mac writes it with "+ 99 secs", "7.300 GHz" (the
+/// highest a tinySA reaches) or "915.20 MHz", "−120.5") and at least its name, with even gaps, so the list is one width
+/// a text size. A time that lasted longer ends in an ellipsis. A longer value takes
 /// from the gap before its column, down to `leastGap`, and only past that widens the column, and the list.
 struct SideListColumns: Equatable {
   var scale: CGFloat
@@ -874,7 +890,7 @@ struct SideListColumns: Equatable {
   var typical: [CGFloat]
   var widths: [CGFloat]
 
-  var gap: CGFloat { 14 * scale }
+  var gap: CGFloat { 10 * scale }
   /// About 6 points at Medium.
   var leastGap: CGFloat { 5.2 * scale }
   var padding: CGFloat { 10 * scale }
@@ -925,13 +941,11 @@ struct SideListColumns: Equatable {
     }
     let names = names(unit: unit)
     let typicalTexts = [
-      ["20"], Self.times(hours24: hours24).map { $0 + " + 2 secs" }, ["5.800 GHz", "915.20 MHz"], ["−120"],
+      ["20"], Self.times(hours24: hours24).map { $0 + " + 99 secs" }, ["7.300 GHz", "915.20 MHz"], ["−120.5"],
     ]
     let typical = typicalTexts.indices.map { (max(widest(typicalTexts[$0]), text(head, names[$0])) + 1).rounded(.up) }
-    // A time with how long it lasted is measured as the widest time of day with it.
-    let shapes = Set(lasted.map { String($0.map { $0.isNumber ? "0" : $0 }) })
-    let times = Self.times(hours24: hours24).flatMap { time in shapes.map { time + " " + $0 } }
-    let values = [numbers, times, frequencies, levels]
+    // A time and how long it lasted never widen it: past "+ 99 secs" it ends in an ellipsis.
+    let values = [numbers, [], frequencies, levels]
     return Self(
       scale: scale, numbered: numbered, hours24: hours24, unit: unit, typical: typical,
       widths: typical.indices.map { max(typical[$0], (widest(values[$0]) + 1).rounded(.up)) })
@@ -949,6 +963,16 @@ struct SideListColumns: Equatable {
 
   private static func text(_ font: NSFont, _ text: String) -> CGFloat {
     NSAttributedString(string: text, attributes: [.font: font]).size().width
+  }
+}
+
+/// A tooltip where there's one to give, so a cell without one keeps its row's.
+private struct Tip: ViewModifier {
+  var text: String?
+  init(_ text: String?) { self.text = text }
+
+  func body(content: Content) -> some View {
+    if let text { content.help(text) } else { content }
   }
 }
 

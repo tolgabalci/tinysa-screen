@@ -226,20 +226,25 @@ final class PeakLogTests: XCTestCase {
     XCTAssertEqual(log.entries[0].sweeps, 1)
   }
 
-  /// The words after the time: nothing under a second, then whole seconds rounded (1.0 s is "+ 1 sec", 1.5 s
-  /// "+ 2 secs"), minutes and seconds, hours and minutes.
+  /// The words after the time: whole seconds from the first sighting to the last, rounded down, never minutes.
+  /// 0.71 s across a second's boundary (12:22:22.990 to 12:22:23.700) is nothing.
   func testHowLongItLastedInWords() {
     var entry = PeakLog.Entry(
       id: 0, number: 1, column: 0, time: start, frequency: 1, megahertz: "0", level: 0, dBm: "0", held: true)
-    entry.firstSeen = start
     entry.sweeps = 9
+    entry.firstSeen = start.addingTimeInterval(0.99)
+    entry.lastSeen = start.addingTimeInterval(1.70)
+    XCTAssertNil(PeakLog.lasted(entry), "0.71 s, across a second: nothing")
+    entry.firstSeen = start
     for (seconds, words) in [
-      (0.99, nil), (1.0, "+ 1 sec"), (1.4, "+ 1 sec"), (1.5, "+ 2 secs"), (59.4, "+ 59 secs"), (60, "+ 1 min"),
-      (65, "+ 1 min 5 secs"), (121, "+ 2 mins 1 sec"), (3600, "+ 1 hr"), (3720, "+ 1 hr 2 mins"),
+      (0.99, nil), (1.0, "+ 1 sec"), (1.99, "+ 1 sec"), (2.0, "+ 2 secs"), (99.9, "+ 99 secs"), (125.4, "+ 125 secs"),
+      (3720, "+ 3720 secs"),
     ] as [(Double, String?)] {
       entry.lastSeen = start.addingTimeInterval(seconds)
       XCTAssertEqual(PeakLog.lasted(entry), words, "\(seconds) s")
     }
+    entry.lastSeen = start.addingTimeInterval(1.99)
+    XCTAssertEqual(PeakLog.measured(entry).duration, "2.0", "the data keep the duration to a tenth")
   }
 
   /// Each frequency in its own unit, as the tinySA writes one: kHz under 1 MHz, MHz under 1 GHz, GHz from there, the
