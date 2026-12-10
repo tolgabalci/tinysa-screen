@@ -105,7 +105,7 @@ final class ScreenView: NSView {
   override init(frame: NSRect) {
     super.init(frame: frame)
     wantsLayer = true
-    layer?.backgroundColor = NSColor.black.cgColor
+    layer?.backgroundColor = Frost.whole ? NSColor.clear.cgColor : NSColor.black.cgColor
     picture.contentsGravity = .resizeAspect
     picture.magnificationFilter = .nearest  // the analyzer's pixels, sharp, as on its own screen
     picture.minificationFilter = .trilinear
@@ -382,7 +382,7 @@ final class ScreenView: NSView {
   func show(_ image: CGImage) {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    picture.contents = image
+    picture.contents = Frost.whole ? Frost.withoutBlack(image) ?? image : image
     CATransaction.commit()
     let size = CGSize(width: image.width, height: image.height)
     if size != pictureSize {

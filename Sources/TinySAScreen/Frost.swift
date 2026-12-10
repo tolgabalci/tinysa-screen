@@ -17,6 +17,44 @@ final class Frost: NSVisualEffectView {
   }
 
   required init?(coder: NSCoder) { fatalError("not from a nib") }
+
+  /// A trial, off in the app: the whole window frosted. The material is under the picture too, the picture's black is
+  /// see-through and its traces, grid and words stay opaque over a wash of black that keeps them readable. Turned on by
+  /// the showcase alone (TINYSA_SCREEN_SHOWCASE_FROST=whole, in debug builds).
+  static let whole: Bool = {
+    #if DEBUG
+      return ProcessInfo.processInfo.environment["TINYSA_SCREEN_SHOWCASE_FROST"] == "whole"
+    #else
+      return false
+    #endif
+  }()
+
+  /// How dark the wash under the picture is while the whole window is frosted.
+  static let washUnderPicture: CGFloat = 0.45
+
+  /// `image` with its black see-through: every pixel darker than `floor` in red, green and blue is cleared, the rest
+  /// kept as they are, so the analyzer's pixels stay sharp.
+  static func withoutBlack(_ image: CGImage, floor: UInt8 = 20) -> CGImage? {
+    let width = image.width
+    let height = image.height
+    guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+      let context = CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { return nil }
+    context.interpolationQuality = .none
+    context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+    guard let data = context.data else { return nil }
+    let pixels = data.bindMemory(to: UInt8.self, capacity: width * height * 4)
+    for i in stride(from: 0, to: width * height * 4, by: 4)
+    where pixels[i] < floor && pixels[i + 1] < floor && pixels[i + 2] < floor {
+      pixels[i] = 0
+      pixels[i + 1] = 0
+      pixels[i + 2] = 0
+      pixels[i + 3] = 0
+    }
+    return context.makeImage()
+  }
 }
 
 /// `Frost` behind SwiftUI's views.

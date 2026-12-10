@@ -98,4 +98,26 @@ final class ScreenAndListTests: XCTestCase {
       XCTAssertEqual(Double(window.contentLayoutRect.height), 480, accuracy: 0.5, under ? "under the bar" : "below it")
     }
   }
+
+  /// The trial of a whole window frosted clears the picture's black and keeps every other pixel as it is.
+  func testThePicturesBlackIsCleared() throws {
+    let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+    let context = try XCTUnwrap(
+      CGContext(
+        data: nil, width: 4, height: 1, bitsPerComponent: 8, bytesPerRow: 16, space: space,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    let colors: [(CGFloat, CGFloat, CGFloat)] = [(0, 0, 0), (0.05, 0.05, 0.05), (0, 1, 0), (0, 0, 0.5)]
+    for (x, color) in colors.enumerated() {
+      context.setFillColor(CGColor(srgbRed: color.0, green: color.1, blue: color.2, alpha: 1))
+      context.fill(CGRect(x: x, y: 0, width: 1, height: 1))
+    }
+    let cleared = try XCTUnwrap(Frost.withoutBlack(try XCTUnwrap(context.makeImage())))
+    let bytes = try XCTUnwrap(cleared.dataProvider?.data as Data?)
+    let step = cleared.bitsPerPixel / 8
+    XCTAssertEqual(bytes[3], 0, "black is see-through")
+    XCTAssertEqual(bytes[step + 3], 0, "and so is nearly black")
+    XCTAssertEqual(Array(bytes[(2 * step)..<(2 * step + 4)]), [0, 255, 0, 255], "a trace's green stays opaque")
+    XCTAssertEqual(bytes[3 * step + 3], 255, "the waterfall's dark blue stays opaque")
+    XCTAssertFalse(Frost.whole, "off unless the showcase asks for it")
+  }
 }

@@ -78,6 +78,8 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
   pictures are drawn, in front, over a backdrop of its own that covers the screen (`Showcase.onScreen`). It waits for a
   file named `show` in the pictures' folder, changes the backdrop at each file named `next` and quits after the last.
   It takes the focus and covers a screen, so run it only when the person at the Mac agrees.
+  `TINYSA_SCREEN_SHOWCASE_FROST=whole` is a trial of the whole window frosted, the picture's black see-through
+  (`Frost.whole`). It's off in the app.
 - Don't use `cacheDisplay`, which blurs the analyzer's pixels. On macOS 27, `CGWindowListCreateImage` returns blank
   pictures of the app's own windows.
 - The other demos (`TINYSA_SCREEN_EDITOR_DEMO`, `TINYSA_SCREEN_RECORD_DEMO`, `TINYSA_SCREEN_WINDOW_DEMO`,

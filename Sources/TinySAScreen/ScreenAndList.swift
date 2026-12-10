@@ -47,6 +47,23 @@ final class ScreenAndList: NSView {
       screen.bottomAnchor.constraint(equalTo: bottomAnchor),
       screenToEdge,
     ])
+    if Frost.whole {
+      // The trial of a whole window frosted: the material under the picture too, darkened to keep it readable.
+      let under = Frost()
+      let wash = NSView()
+      wash.wantsLayer = true
+      wash.layer?.backgroundColor = NSColor.black.withAlphaComponent(Frost.washUnderPicture).cgColor
+      for view in [under, wash] {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(view, positioned: .below, relativeTo: screen)
+        NSLayoutConstraint.activate([
+          view.leadingAnchor.constraint(equalTo: screen.leadingAnchor),
+          view.trailingAnchor.constraint(equalTo: screen.trailingAnchor),
+          view.topAnchor.constraint(equalTo: screen.topAnchor),
+          view.bottomAnchor.constraint(equalTo: screen.bottomAnchor),
+        ])
+      }
+    }
   }
 
   required init?(coder: NSCoder) { fatalError("not from a nib") }
