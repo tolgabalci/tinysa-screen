@@ -121,7 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }()
   /// The screen, and the list at its right while it's shown (out of the window while it isn't).
   private lazy var screenAndList = ScreenAndList(
-    screen: view, list: listView, listWidth: peakList.width)
+    screen: view, list: listView, listWidth: peakList.width, glass: ToolbarLook.glass)
   private var listShown = false
   /// The side list's columns as they widen for a wider value, for the list to take the room from the picture.
   private var listColumns: AnyCancellable?
@@ -268,6 +268,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     peaksButton.toolTip = Shortcut.tip(
       [(.peakHold, "Turns Peak hold on or off")], "Shows held peaks as labels or in a box, and lists them beside the screen with Side List. Click a peak on the screen to give it a custom label.")
     setUpToolbarButton(clearPeaksButton, "Clear Peaks", symbol: "eraser", action: #selector(clearPeakHold(_:)))
+    if ToolbarLook.glass { clearPeaksButton.isHidden = true }  // a segment beside Peaks' only while the hold is on
     clearPeaksButton.toolTip = Shortcut.tip(.clearPeaks, Self.clearPeaksTip)
     peakHold.onChange = { [weak self] state, frame in
       // When the hold had it: GIFs draw it from then. A frame's own time when a frame changed it (a feeder's picture
@@ -293,6 +294,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     view.onEscape = { [weak self] in self?.escape(nil) }
     window.title = TitleBar.title(Bundle.main.infoDictionary)
     updateSubtitle()
+    if ToolbarLook.glass {
+      // The content under the title bar, where one material lies behind the toolbar's glass and the side list
+      // (`ScreenAndList`); no line under the title bar.
+      window.styleMask.insert(.fullSizeContentView)
+      window.titlebarAppearsTransparent = true
+      window.titlebarSeparatorStyle = .none
+    }
     window.contentView = screenAndList
     peakList.onHover = { [weak self] entry in
       self?.hoveredRow = entry?.id
@@ -333,7 +341,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     toolbar.displayMode = .iconOnly
     toolbar.allowsUserCustomization = false
     window.toolbar = toolbar
-    window.toolbarStyle = .unifiedCompact
+    // macOS 26's look: the toolbar at the system's own height, as Finder's and Notes', the subtitle under the title.
+    window.toolbarStyle = ToolbarLook.glass ? .unified : .unifiedCompact
     if !window.setFrameUsingName("tinySA Screen") { window.center() }
     window.setFrameAutosaveName("tinySA Screen")
     window.delegate = self
@@ -859,7 +868,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // Never narrower than the title bar's buttons fit at their narrowest (`toolbarNarrowest`): once they've given all
     // the room they can, the window goes no smaller. Today that's under 480 points.
     let width = max(480, toolbarNarrowest - listSpace)
-    window.contentMinSize = NSSize(width: width + listSpace, height: width * picture.height / picture.width)
+    window.contentMinSize = NSSize(
+      width: width + listSpace, height: width * picture.height / picture.width + window.barOverContent)
     window.contentResizeIncrements = NSSize(width: 1, height: 1)
   }
 
@@ -891,8 +901,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// for, the list beside it while it's shown, its top left kept where it can be; again, the window back as it was.
   func windowWillUseStandardFrame(_ sender: NSWindow, defaultFrame newFrame: NSRect) -> NSRect {
     guard sender === window, let visible = sender.screen?.visibleFrame else { return newFrame }
-    let size = Self.exactFit(
-      in: visible.size, chrome: sender.frameRect(forContentRect: .zero).size, list: listSpace, picture: pictureSize)
+    let size = Self.exactFit(in: visible.size, chrome: sender.chrome, list: listSpace, picture: pictureSize)
     var frame = NSRect(x: sender.frame.minX, y: sender.frame.maxY - size.height, width: size.width, height: size.height)
     frame.origin.x = min(max(frame.minX, visible.minX), visible.maxX - frame.width)
     frame.origin.y = min(max(frame.minY, visible.minY), visible.maxY - frame.height)
@@ -1712,6 +1721,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+    // macOS 26's look: a group to an item, each on its own glass platter, the toolbar's own room between them.
+    if ToolbarLook.glass {
+      return [.flexibleSpace, .pointer, .reset, .maxDecay, .traces, .peaks, .band, .replay, .sideList]
+    }
     let gaps = NSToolbarItem.Identifier.gaps
     return [
       .flexibleSpace, .pointer, .pen, gaps[6], .reset, gaps[8], .maxDecay, gaps[0], .waterfall, gaps[1], .traces,
@@ -1730,6 +1743,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let item = NSToolbarItem(itemIdentifier: identifier)
     func menuForm(_ title: String, _ action: Selector) -> NSMenuItem {
       NSMenuItem(title: title, action: action, keyEquivalent: "")
+    }
+    if ToolbarLook.glass, let group = glassGroup(identifier) {
+      item.label = group.label
+      item.view = group.view
+      item.visibilityPriority = .high
+      return item
     }
     switch identifier {
     case .pointer:
@@ -1797,6 +1816,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     case .lastGIF:
       item.label = "Last recording"
       item.view = lastGIFLink
+      // Plain words in macOS 26's look: no glass of its own, and none shared with the platter beside it.
+      if ToolbarLook.glass { item.isBordered = false }
       item.menuFormRepresentation = menuForm("Open Last Recording", #selector(openLastGIF(_:)))
       item.visibilityPriority = .high
     case let gap where NSToolbarItem.Identifier.gaps.contains(gap):
@@ -1815,11 +1836,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     return item
   }
 
+  /// In macOS 26's look, the toolbar's groups, an item each: the system's segmented control, its buttons the segments,
+  /// on one glass platter (`GlassSegments`). Buttons that hold a state apart from those that act, as the Human Interface
+  /// Guidelines ask of a segmented control: Pointer and Pen; Reset; Max Decay and Waterfall; the traces; Peaks and
+  /// Clear Peaks; Band; Replay and Record; Side List. The same control again when the toolbar asks again.
+  private func glassGroup(_ identifier: NSToolbarItem.Identifier) -> (label: String, view: NSView)? {
+    let label: String
+    let buttons: [ToolbarButton]
+    switch identifier {
+    case .pointer: (label, buttons) = ("Pointer and Pen", [pointerButton, penButton])
+    case .reset: (label, buttons) = ("Reset", [resetButton])
+    case .maxDecay: (label, buttons) = ("Max Decay and Waterfall", [traces.decayButton, waterfallButton])
+    case .traces: return ("Traces", traces.makeView())
+    case .peaks: (label, buttons) = ("Peaks", [peaksButton, clearPeaksButton])
+    case .band: (label, buttons) = ("Band", [bandButton])
+    case .replay: (label, buttons) = ("Replay and Record", [replayButton, recordButton])
+    case .sideList: (label, buttons) = ("Side List", [sideListButton])
+    default: return nil
+    }
+    if let made = glassGroups[identifier] { return (label, made) }
+    let group = GlassSegments(buttons)
+    glassGroups[identifier] = group
+    return (label, group)
+  }
+  private var glassGroups: [NSToolbarItem.Identifier: GlassSegments] = [:]
+  /// The room the toolbar leaves between two items in macOS 26's look (measured on macOS 27).
+  static let glassSpacing: CGFloat = 8
+
   /// The Record button turns into Stop while recording, with the GIF's length so far (from the lead-in before Record),
   /// and into Stop & Save while ⌥ is down.
   private func updateGIFControls() {
     let wide = recordButton.title.count
     defer { if recordButton.title.count != wide { fitToolbarSoon() } }  // Stop & Save 1:05 takes more room
+    // In macOS 26's look Stop is on, in its red: the toolbar's one colour.
+    if ToolbarLook.glass { recordButton.state = gifs.isRecording ? .on : .off }
     if gifs.isRecording {
       let length = gifs.length.rounded(.down)
       let time = TimeText.duration(length)
@@ -2078,7 +2128,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// macOS 27 with the classic look (`AppDelegate.toolbarSweep`): 2 points more since Waterfall's button has words in an
   /// outline, as the toolbar lays out an AppKit-bordered button 2 points narrower than one of these.
   private var titleBarReserve = startingReserve
-  private static let startingReserve: (titled: CGFloat, untitled: CGFloat) = (237, 77)
+  /// In macOS 26's look 20 points more: the toolbar keeps more room around its platters (the same sweep there).
+  private static let startingReserve: (titled: CGFloat, untitled: CGFloat) =
+    ToolbarLook.glass ? (257, 97) : (237, 77)
   /// The room between two buttons, an item of nothing this wide (they touched): 13 points, 4 in the narrowest title
   /// bars.
   static func gapWidth(_ fit: ToolbarFit) -> CGFloat { fit >= .narrowGaps ? 4 : 13 }
@@ -2145,12 +2197,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let shown = toolbarFit
     showWords(fit)
     defer { showWords(shown) }
+    // In macOS 26's look there are no gaps of the app's: the toolbar leaves its own room between two items.
+    let between = ToolbarLook.glass ? Self.glassSpacing : 0
     return toolbar.items.reduce(CGFloat(0)) { sum, item in
       let id = item.itemIdentifier
       if NSToolbarItem.Identifier.gaps.contains(id) { return sum + Self.gapWidth(fit) }
       guard id != .flexibleSpace else { return sum }
-      if id == .traces { return sum + traces.rowWidth(together: fit >= .tracesTogether, short: fit >= .shortTraces) }
-      return sum + (item.view?.fittingSize.width ?? 0)
+      if id == .traces {
+        return sum + between + traces.rowWidth(together: fit >= .tracesTogether, short: fit >= .shortTraces)
+      }
+      let width = item.view?.fittingSize.width ?? 0
+      // The link, with no glass, gets a place of its own kind from the toolbar: no room beside it, 38 points at least
+      // (measured on macOS 27).
+      if ToolbarLook.glass, id == .lastGIF { return sum + max(width - 3, 38) }
+      return sum + between + width
     }
   }
 
@@ -2244,7 +2304,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     defer { fitToolbarSoon() }
     guard let toolbar = window.toolbar else { return }
     let at = toolbar.items.firstIndex { $0.itemIdentifier == .lastGIF }
-    if shown, at == nil {
+    if shown, at == nil, ToolbarLook.glass {
+      // Right of Replay and Record's platter, plain words with no glass of their own.
+      let record = toolbar.items.firstIndex { $0.itemIdentifier == .replay } ?? toolbar.items.count - 1
+      toolbar.insertItem(withItemIdentifier: .lastGIF, at: record + 1)
+    } else if shown, at == nil {
       let record = toolbar.items.firstIndex { $0.itemIdentifier == .record } ?? toolbar.items.count - 1
       toolbar.insertItem(withItemIdentifier: NSToolbarItem.Identifier.gaps[4], at: record + 1)
       toolbar.insertItem(withItemIdentifier: .lastGIF, at: record + 2)
@@ -3751,6 +3815,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func showClearPeaks(_ shown: Bool) {
     guard let toolbar = window.toolbar else { return }
     defer { fitToolbarSoon() }
+    // In macOS 26's look it's a segment beside Peaks', on the same platter.
+    if ToolbarLook.glass {
+      if clearPeaksButton.isHidden == shown { clearPeaksButton.isHidden = !shown }
+      return
+    }
     let showing = toolbar.items.contains { $0.itemIdentifier == .clearPeaks }
     if shown, !showing, let peaks = toolbar.items.firstIndex(where: { $0.itemIdentifier == .peaks }) {
       toolbar.insertItem(withItemIdentifier: NSToolbarItem.Identifier.gaps[5], at: peaks + 1)
@@ -3892,16 +3961,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // At least as wide as the title bar's items need (the window's narrowest): the picture its size all the same, the
     // bands either side of it.
     let least = window.contentMinSize.width
+    let bar = window.barOverContent
     var frame = window.frameRect(
       forContentRect: NSRect(
-        origin: .zero, size: CGSize(width: max(picture.width + listSpace, least), height: picture.height)))
+        origin: .zero, size: CGSize(width: max(picture.width + listSpace, least), height: picture.height + bar)))
     if let visible = window.screen?.visibleFrame, frame.width > visible.width || frame.height > visible.height {
-      let chrome = window.frameRect(forContentRect: .zero).size
+      let chrome = window.chrome
       let fit = min(
         (visible.width - chrome.width - listSpace) / picture.width, (visible.height - chrome.height) / picture.height)
       picture = CGSize(width: picture.width * fit, height: picture.height * fit)
       frame = window.frameRect(
-        forContentRect: NSRect(origin: .zero, size: CGSize(width: picture.width + listSpace, height: picture.height)))
+        forContentRect: NSRect(
+          origin: .zero, size: CGSize(width: picture.width + listSpace, height: picture.height + bar)))
     }
     frame.origin = CGPoint(x: window.frame.midX - frame.width / 2, y: window.frame.maxY - frame.height)
     window.setFrame(window.constrainFrameRect(frame, to: window.screen), display: true, animate: true)
@@ -4171,6 +4242,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 }
 
+extension NSWindow {
+  /// The height of the title bar where the window's content runs under it (macOS 26's look), where the picture can't
+  /// go: none where the content starts below the title bar.
+  var barOverContent: CGFloat {
+    guard styleMask.contains(.fullSizeContentView), !styleMask.contains(.fullScreen) else { return 0 }
+    return max(0, frame.height - contentLayoutRect.height)
+  }
+
+  /// The window's size that isn't the picture's or the list's: its frame around the content, and the title bar where
+  /// the content runs under it.
+  var chrome: NSSize {
+    let around = frameRect(forContentRect: .zero).size
+    return NSSize(width: around.width, height: around.height + barOverContent)
+  }
+}
+
 extension NSToolbarItem.Identifier {
   static let pointer = NSToolbarItem.Identifier("pointer")
   static let pen = NSToolbarItem.Identifier("pen")
@@ -4287,6 +4374,7 @@ final class LastGIFLink: NSView {
     super.init(frame: frame)
     glow.wantsLayer = true
     glow.alphaValue = 0
+    if ToolbarLook.glass { setContentCompressionResistancePriority(.required, for: .horizontal) }
     for view in [glow, button] {
       view.translatesAutoresizingMaskIntoConstraints = false
       addSubview(view)
@@ -4340,8 +4428,18 @@ final class LastGIFLink: NSView {
 final class LinkButton: NSButton {
   override init(frame: NSRect) {
     super.init(frame: frame)
-    bezelStyle = .texturedRounded
-    showsBorderOnlyWhileMouseInside = true
+    // No bezel in macOS 26's look, where the toolbar gives a bordered button a glass platter.
+    if ToolbarLook.glass {
+      isBordered = false
+      // On one line, as wide as its words: the toolbar gives an item with no glass less room than it asks for.
+      cell?.wraps = false
+      cell?.lineBreakMode = .byClipping
+      setContentCompressionResistancePriority(.required, for: .horizontal)
+      setContentHuggingPriority(.required, for: .horizontal)
+    } else {
+      bezelStyle = .texturedRounded
+      showsBorderOnlyWhileMouseInside = true
+    }
   }
 
   required init?(coder: NSCoder) { fatalError("not from a nib") }
@@ -5150,8 +5248,18 @@ final class LinkButton: NSButton {
         var low = narrowest - 1  // taken not to fit
         while fits - low > 1 {
           let middle = (fits + low) / 2
+          // Come to from wider, as a window being narrowed: in macOS 26's look the toolbar puts back an item it left
+          // out only with some room to spare.
+          if ToolbarLook.glass {
+            size(widest)
+            _ = allIn()
+          }
           size(middle)
           if allIn() { fits = middle } else { low = middle }
+        }
+        if ToolbarLook.glass {
+          size(widest)
+          _ = allIn()
         }
         size(fits)
         if !allIn() { fail("\(name(fit)): the search's \(fits) points don't fit after all") }
@@ -5189,7 +5297,7 @@ final class LinkButton: NSButton {
             say(line + " (all in at the narrowest)")
           } else if reckons < fits {
             fail(line + ": less, so the toolbar leaves things out before the next step is taken")
-          } else if reckons > fits + 4 {
+          } else if reckons > fits + (ToolbarLook.glass ? 12 : 4) {
             fail(line + ": more, so room is left empty")
           } else {
             say(line)
@@ -5245,10 +5353,13 @@ final class LinkButton: NSButton {
         if let last { close(last, to: widths.last!) }
       }
 
-      say("The title bar from \(widest) points to the narrowest, \(narrowest) (Actual Size), the window drawn, never shown")
+      say("The title bar from \(widest) points to the narrowest (Actual Size), the window drawn, never shown")
       size(widest)  // laid out once first: until then the pointer's, pen's and Waterfall's buttons measure wider
       fitToolbar()
       _ = laidOut()
+      // The window's narrowest as fitted now: in macOS 26's look the items' own narrowest is more than 480 points.
+      narrowest = Int(
+        window.frameRect(forContentRect: NSRect(origin: .zero, size: window.contentMinSize)).width.rounded(.up))
       var down = Array(stride(from: widest, through: narrowest, by: -1))
       for pass in ["no-link", "link"] {
         if pass == "link" {
@@ -5334,7 +5445,8 @@ final class LinkButton: NSButton {
       let waterfallWas = (state: waterfallButton.state, enabled: waterfallButton.isEnabled)
       waterfallButton.state = .on
       waterfallButton.isEnabled = false
-      let looks: [(NSAppearance.Name, String)] = [(.darkAqua, "dark"), (.aqua, "light")]
+      // In macOS 26's look the system draws the segments, dimmed and behind as it draws every toolbar's: not checked.
+      let looks: [(NSAppearance.Name, String)] = ToolbarLook.glass ? [] : [(.darkAqua, "dark"), (.aqua, "light")]
       for (look, name) in looks {
         NSApp.appearance = NSAppearance(named: look)
         ToolbarLook.drawnInFront = true

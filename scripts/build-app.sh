@@ -4,8 +4,18 @@
 # needs; scripts/release.sh does that and the rest).
 #   scripts/build-app.sh            the app
 #   scripts/build-app.sh --zip      the app, and build/tinySA-Screen-<version>.zip for a release
+#   scripts/build-app.sh --classic  the app with the look from before macOS 26 on every macOS, to compare
 set -euo pipefail
 cd "$(dirname "$0")/.."
+CLASSIC=
+ZIP=
+for option in "$@"; do
+  case "$option" in
+    --classic) CLASSIC=1 ;;
+    --zip) ZIP=1 ;;
+    *) echo "Unknown option: $option" >&2; exit 2 ;;
+  esac
+done
 VERSION=$(cat VERSION)
 BUILD=$(git rev-list --count HEAD 2>/dev/null || echo 1)
 APP="build/tinySA Screen.app"
@@ -18,19 +28,23 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/python"
 cp "$BINARY" "$APP/Contents/MacOS/tinysa-screen"
 # The Python module comes with the app, the same version as it: `tinysa-screen version --json` says where ("python").
 cp integrations/python/tinysa_screen.py "$APP/Contents/Resources/python/"
-# The app keeps macOS 13's look on macOS 26 and later: bordered toolbar buttons, the editor's controls as they were.
-# macOS gives an app the look of the SDK it says it was built with: from 26's SDK on, Liquid Glass, and macOS 27 no
-# longer lets an app opt out (it ignores UIDesignRequiresCompatibility). So the app says macOS 13's SDK, the oldest
-# macOS it runs on. Its builds always said so until 1.4.0, by accident: SwiftPM's build engine linked without naming
-# the SDK, and clang wrote the deployment target as the SDK's version.
+# macOS gives an app the look of the SDK it says it was built with: from macOS 26's SDK on, Liquid Glass, which the app
+# takes up (`ToolbarLook.glass`): its toolbar's buttons are segments of the system's own controls on glass platters,
+# and one translucent material lies behind its title bar and its side list. Built with an older SDK (Xcode 16, as on
+# CI), or with --classic, the same code keeps the look from before on every macOS. --classic says macOS 13's SDK, the
+# oldest macOS the app runs on, as every build did up to 1.7 (macOS 27 ignores UIDesignRequiresCompatibility, so the
+# SDK's version is the one switch there is).
 MACOS_BINARY="$APP/Contents/MacOS/tinysa-screen"
-vtool -set-build-version macos 13.0 13.0 -replace -output "$MACOS_BINARY" "$MACOS_BINARY" 2>/dev/null
+if [[ -n "$CLASSIC" ]]; then
+  vtool -set-build-version macos 13.0 13.0 -replace -output "$MACOS_BINARY" "$MACOS_BINARY" 2>/dev/null
+fi
 for arch in $(lipo -archs "$MACOS_BINARY"); do
   BUILT_WITH=$(vtool -arch "$arch" -show-build "$MACOS_BINARY" | awk '$1 == "sdk" { print $2 }')
-  [[ "$BUILT_WITH" == "13.0" ]] || {
+  if [[ -n "$CLASSIC" && "$BUILT_WITH" != "13.0" ]]; then
     echo "The $arch app says it was built with the macOS $BUILT_WITH SDK, not 13.0: it would get Liquid Glass" >&2
     exit 1
-  }
+  fi
+  echo "The $arch app says the macOS $BUILT_WITH SDK"
 done
 sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD/" Resources/Info.plist >"$APP/Contents/Info.plist"
 
@@ -51,7 +65,7 @@ else
 fi
 echo "Built $APP ($VERSION, build $BUILD): $(lipo -archs "$APP/Contents/MacOS/tinysa-screen")"
 
-if [[ "${1:-}" == "--zip" ]]; then
+if [[ -n "$ZIP" ]]; then
   ZIP="build/tinySA-Screen-$VERSION.zip"
   rm -f "$ZIP"
   ditto -c -k --keepParent "$APP" "$ZIP"

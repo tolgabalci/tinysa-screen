@@ -1,4 +1,5 @@
 import AppKit
+import MachO
 
 /// The toolbar's look: macOS 13's (the app keeps it, see scripts/build-app.sh), with larger words and symbols, bright
 /// while the window is the one in front and dimmer behind, as macOS draws the toolbars of apps in its current look. In
@@ -6,8 +7,34 @@ import AppKit
 /// buttons with words are borderless, in an outline of their own like that border (`OutlinedToolbarItem`).
 @MainActor
 enum ToolbarLook {
-  /// The size of the toolbar's words and symbols (macOS's own are 13 points).
-  static let textSize: CGFloat = 16
+  /// The app has macOS 26's look, Liquid Glass: it runs on macOS 26 or later and was built with that SDK or a later
+  /// one (macOS gives an app the look of the SDK it says it was built with). The toolbar's buttons are then segments of
+  /// the system's own segmented controls, a group to a glass platter (`GlassSegments`), and the window's content runs
+  /// under its title bar. Otherwise the look from before, with the outlines drawn here.
+  static var glass: Bool = {
+    guard #available(macOS 26.0, *) else { return false }
+    return (builtWithSDK ?? 0) >= 26
+  }()
+
+  /// The major version of the macOS SDK the running program says it was built with (its `LC_BUILD_VERSION`).
+  nonisolated static let builtWithSDK: Int? = {
+    guard let header = _dyld_get_image_header(0) else { return nil }
+    let raw = UnsafeRawPointer(header)
+    guard raw.load(as: UInt32.self) == MH_MAGIC_64 else { return nil }
+    var command = raw + MemoryLayout<mach_header_64>.size
+    for _ in 0..<raw.load(as: mach_header_64.self).ncmds {
+      let load = command.load(as: load_command.self)
+      if load.cmd == UInt32(LC_BUILD_VERSION) {
+        return Int(command.load(as: build_version_command.self).sdk >> 16)
+      }
+      command += Int(load.cmdsize)
+    }
+    return nil
+  }()
+
+  /// The size of the toolbar's words and symbols (macOS's own are 13 points): larger in the look from before, the
+  /// system's own in macOS 26's.
+  static var textSize: CGFloat { glass ? 13 : 16 }
 
   /// Digits of one width, so Stop's time doesn't jiggle as it counts.
   static var font: NSFont { .monospacedDigitSystemFont(ofSize: textSize, weight: .regular) }
@@ -40,9 +67,12 @@ enum ToolbarLook {
   /// How much of the label color a button that can't be used shows.
   static let dimmed: CGFloat = 0.3
 
+  /// A toolbar button's symbol: at the toolbar's own size in the look from before, as the system sizes it in macOS
+  /// 26's.
   static func symbol(_ name: String) -> NSImage? {
-    NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-      .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: textSize, weight: .regular))
+    let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)
+    if glass { return symbol }
+    return symbol?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: textSize, weight: .regular))
   }
 
   /// The toolbar's buttons drawn again: the window came in front or went behind. All the way down: the Trace buttons
@@ -146,7 +176,44 @@ final class ToolbarButton: NSButton {
 
   // The outline around it shows it on, or pressed.
   override var state: NSControl.StateValue {
-    didSet { superview?.needsDisplay = true }
+    didSet {
+      superview?.needsDisplay = true
+      if state != oldValue { segments?.sync() }
+    }
+  }
+
+  /// In macOS 26's look the button isn't in the window: it's the model of one segment of the system's segmented
+  /// control (`GlassSegments`), which shows its words, picture, tooltip and state as they change here, sends its action
+  /// and shows its menu.
+  weak var segments: GlassSegments?
+  /// Stays on once clicked, until clicked again (a push-on-push-off button).
+  private(set) var isToggle = false
+
+  override func setButtonType(_ type: NSButton.ButtonType) {
+    super.setButtonType(type)
+    isToggle = type == .pushOnPushOff || type == .toggle || type == .onOff
+  }
+
+  override var title: String {
+    didSet { if title != oldValue { segments?.sync() } }
+  }
+  override var image: NSImage? {
+    didSet { if image !== oldValue { segments?.sync() } }
+  }
+  override var imagePosition: NSControl.ImagePosition {
+    didSet { if imagePosition != oldValue { segments?.sync() } }
+  }
+  override var isEnabled: Bool {
+    didSet { if isEnabled != oldValue { segments?.sync() } }
+  }
+  override var isHidden: Bool {
+    didSet { if isHidden != oldValue { segments?.sync() } }
+  }
+  override var toolTip: String? {
+    didSet { if toolTip != oldValue { segments?.sync() } }
+  }
+  override var contentTintColor: NSColor? {
+    didSet { if contentTintColor != oldValue { segments?.sync() } }
   }
 
   /// Drawn pressed until then at least, so that a quick click shows too.
@@ -171,7 +238,9 @@ final class ToolbarButton: NSButton {
 
   /// A menu shown below the button as it's pressed, as a pop-up button shows its menu (Band's): its outline has the
   /// pop-up's chevron.
-  var menuOnPress: NSMenu?
+  var menuOnPress: NSMenu? {
+    didSet { segments?.sync() }
+  }
 
   override func mouseDown(with event: NSEvent) {
     guard menuOnPress != nil, isEnabled else { return super.mouseDown(with: event) }
@@ -194,6 +263,7 @@ final class ToolbarButton: NSButton {
   /// The menu below the button's outline, the button pressed while it's open.
   func showMenu() {
     guard let menu = menuOnPress else { return }
+    if let segments { return segments.showMenu(of: self) }
     let outline = superview ?? self
     highlight(true)
     menu.popUp(positioning: nil, at: NSPoint(x: 0, y: outline.isFlipped ? outline.bounds.height + 4 : -4), in: outline)

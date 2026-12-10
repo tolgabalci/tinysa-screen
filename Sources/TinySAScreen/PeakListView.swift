@@ -291,7 +291,8 @@ struct PeakListView: View {
       rows
     }
     .frame(width: list.width)
-    .background(Color(nsColor: .windowBackgroundColor))
+    // In macOS 26's look the window's own material shows through (`ScreenAndList`).
+    .background(ToolbarLook.glass ? Color.clear : Color(nsColor: .windowBackgroundColor))
   }
 
   /// Two rows: the title with Pause and, while paused, Paused; then Number of peaks and Peak hold time at the left (how
@@ -321,7 +322,7 @@ struct PeakListView: View {
           .fixedSize()
           .padding(.horizontal, 5 * s)
           .padding(.vertical, 1 * s)
-          .background(Color.orange, in: RoundedRectangle(cornerRadius: 4 * s))
+          .background(Color.orange, in: RoundedRectangle(cornerRadius: ToolbarLook.glass ? 9 * s : 4 * s))
       }
       Spacer(minLength: 0)
     }
@@ -1079,6 +1080,9 @@ private struct Tip: ViewModifier {
 /// The side list's header controls, Pause, Number of peaks, Peak hold time and Save, as one family: a dark grey fill,
 /// one height and corner, lit while the pointer is over one, darker while pressed (or its menu open), everything
 /// scaled with the text.
+///
+/// In macOS 26's look they're capsules, as its buttons and pop-ups are, a fill and no glass: the panel under them is
+/// the window's material, and glass belongs to what floats over content.
 struct HeaderControlStyle: ButtonStyle {
   /// Their height, at Small.
   static let height: CGFloat = 22
@@ -1086,13 +1090,18 @@ struct HeaderControlStyle: ButtonStyle {
   var scale: CGFloat
   var held = false
 
+  /// The room either side of a control's words: a little more inside a capsule's round ends.
+  static var inset: CGFloat { ToolbarLook.glass ? 9 : 7 }
+
+  /// Their corner: a capsule's in macOS 26's look.
+  static func corner(_ scale: CGFloat) -> CGFloat { ToolbarLook.glass ? height * scale / 2 : 5 * scale }
+
   func makeBody(configuration: Configuration) -> some View {
+    let shape = RoundedRectangle(cornerRadius: Self.corner(scale), style: .continuous)
     configuration.label
       .frame(height: Self.height * scale)
-      .background(
-        RoundedRectangle(cornerRadius: 5 * scale)
-          .fill(Color.primary.opacity(configuration.isPressed || held ? 0.26 : hovering ? 0.19 : 0.12)))
-      .contentShape(RoundedRectangle(cornerRadius: 5 * scale))
+      .background(shape.fill(Color.primary.opacity(configuration.isPressed || held ? 0.26 : hovering ? 0.19 : 0.12)))
+      .contentShape(shape)
   }
 }
 
@@ -1120,7 +1129,7 @@ struct HeaderPopup<Value: Hashable>: View {
         Image(systemName: "chevron.down").font(.system(size: 8 * scale, weight: .bold))
       }
       .font(.system(size: 11 * scale, weight: .medium))
-      .padding(.horizontal, 7 * scale)
+      .padding(.horizontal, HeaderControlStyle.inset * scale)
       .fixedSize()
     }
     .buttonStyle(HeaderControlStyle(hovering: hovering, scale: scale, held: open))
@@ -1206,7 +1215,7 @@ struct HeaderLabelButton: View {
         Image(systemName: symbol).font(.system(size: 11 * scale, weight: .medium))
         Text(title).font(.system(size: 11 * scale, weight: .medium)).lineLimit(1)
       }
-      .padding(.horizontal, 7 * scale)
+      .padding(.horizontal, HeaderControlStyle.inset * scale)
       .fixedSize()
     }
     .buttonStyle(HeaderControlStyle(hovering: hovering && enabled, scale: scale))

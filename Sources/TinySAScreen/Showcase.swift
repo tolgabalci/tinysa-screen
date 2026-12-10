@@ -207,7 +207,7 @@
       show(first.image)
       let width = Double(environment["TINYSA_SCREEN_SHOWCASE_WIDTH"] ?? "") ?? 960
       let list = sideList ? PeakListView.headerWidth(.small, markers: false) : 0  // the window wider for the list, as the app makes it
-      window.setContentSize(NSSize(width: width + list, height: width * 2 / 3))
+      window.setContentSize(NSSize(width: width + list, height: width * 2 / 3 + window.barOverContent))
       // Placed on a Retina screen, if there is one, so that what's drawn in layers is drawn at two pixels a point too.
       if let retina = NSScreen.screens.first(where: { $0.backingScaleFactor >= 2 }) {
         let frame = retina.visibleFrame

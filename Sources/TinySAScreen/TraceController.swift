@@ -116,7 +116,14 @@ final class TraceController: NSObject, NSMenuDelegate {
 
   /// The title bar's four buttons, side by side, a little apart (or the one Traces button standing for them): one row,
   /// however often the toolbar asks for it.
-  func makeView() -> NSView { row }
+  func makeView() -> NSView { ToolbarLook.glass ? segments : row }
+  /// In macOS 26's look: the four as segments of one control on one glass platter, each with its menu's chevron, or
+  /// the one Traces button's segment in their place.
+  private lazy var segments: GlassSegments = {
+    togetherButton.isHidden = !together
+    for button in buttons { button.isHidden = together }
+    return GlassSegments(buttons + [togetherButton])
+  }()
   private lazy var fourItems = buttons.map { OutlinedToolbarItem($0) }
   private lazy var row: NSStackView = {
     let stack = NSStackView(views: fourItems + [togetherItem])
@@ -135,6 +142,7 @@ final class TraceController: NSObject, NSMenuDelegate {
   var together = false {
     didSet {
       guard together != oldValue else { return }
+      if ToolbarLook.glass { return show(together: together) }
       for item in row.arrangedSubviews { item.isHidden = (item === togetherItem) != together }
     }
   }
@@ -148,6 +156,12 @@ final class TraceController: NSObject, NSMenuDelegate {
     }
   }
 
+  /// In macOS 26's look: the one Traces button's segment, or the four's.
+  private func show(together: Bool) {
+    togetherButton.isHidden = !together
+    for button in buttons { button.isHidden = together }
+  }
+
   private func name(short: Bool) {
     for (i, button) in buttons.enumerated() {
       let title = short ? "T\(i + 1)" : "Trace \(i + 1)"
@@ -158,6 +172,16 @@ final class TraceController: NSObject, NSMenuDelegate {
   /// The row's width with the four buttons (their words short or not) or the one, whatever it shows now: measured
   /// without hiding or showing a button (one with the keyboard's or VoiceOver's focus would lose it).
   func rowWidth(together wanted: Bool, short wantedShort: Bool) -> CGFloat {
+    if ToolbarLook.glass {
+      // The control's own width with those segments: put as asked, measured, and put back before anything is drawn.
+      if wantedShort != short { name(short: wantedShort) }
+      if wanted != together { show(together: wanted) }
+      defer {
+        if wantedShort != short { name(short: short) }
+        if wanted != together { show(together: together) }
+      }
+      return segments.fittingSize.width
+    }
     if wanted { return togetherItem.fittingSize.width }
     if wantedShort != short { name(short: wantedShort) }
     defer { if wantedShort != short { name(short: short) } }
