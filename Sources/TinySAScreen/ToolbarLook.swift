@@ -99,14 +99,26 @@ final class InkedButtonCell: NSButtonCell {
     // A symbol's frame here is its alignment box, which the symbol overhangs: drawn whole around it, in the ink. A copy
     // fitted to the frame lost the foot of Reset's arrow, the edges of Record's ring and the Pointer's rays.
     let box = image.alignmentRect
-    guard box.width > 0, box.height > 0 else { return super.drawImage(tinted(image, ink), withFrame: frame, in: controlView) }
+    guard box.width > 0, box.height > 0 else {
+      return super.drawImage(tinted(image, ink), withFrame: frame, in: controlView)
+    }
     let (across, down) = (frame.width / box.width, frame.height / box.height)
     let above = controlView.isFlipped ? image.size.height - box.maxY : box.minY
     let whole = NSRect(
       x: frame.minX - box.minX * across, y: frame.minY - above * down, width: image.size.width * across,
       height: image.size.height * down)
-    tinted(image, ink).draw(in: whole, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+    tinted(image, ink).draw(
+      in: pixelAligned(whole), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
   }
+}
+
+/// `rect` moved to the nearest whole pixel of what it's drawn into. A symbol's alignment box is often a half point tall
+/// (11.5 for the toolbar's), which put the symbols half a pixel off on a 1x screen, every line across them blurred.
+func pixelAligned(_ rect: NSRect) -> NSRect {
+  guard let context = NSGraphicsContext.current?.cgContext else { return rect }
+  let device = context.convertToDeviceSpace(rect.origin)
+  let snapped = context.convertToUserSpace(CGPoint(x: device.x.rounded(), y: device.y.rounded()))
+  return NSRect(origin: snapped, size: rect.size)
 }
 
 /// A toolbar button in the toolbar's ink: with words, borderless, a little room either side of them, inside an

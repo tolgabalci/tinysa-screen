@@ -14,8 +14,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   no numbers, as the labels have none, and a custom label's time is filled in. With tinySA Markers it lists the markers
   the app placed, by the tinySA's own numbers, with their frequency, level and when each one's signal came in. It's off
   unless you turn it on. Peaks › List from before is Labels with the Side List on, the same look.
-- The side list has a button of its own at the title bar's right (⌘B), lit while the list shows. The list shows
-  whatever Peaks is set to, None included, and stays until you close it. With None it keeps what it has.
+- The side list has a button of its own at the title bar's right (⌘B), lit while the list shows. The list shows whatever
+  Peaks is set to, None included, and stays until you close it. With None it keeps what it has. It's a symbol alone, as
+  Pointer and Pen are, with room between it and the window's edge.
+- The title bar's symbols land on whole pixels. Their boxes are half a point tall, which put them half a pixel off on a
+  screen without Retina, every line across them blurred.
 - Copy from the side list: right-click a row for **Copy** (the row, its columns separated by tabs, so it pastes into
   Numbers or Excel as columns, its time with a plain space before AM or PM) or **Copy Frequency** (the megahertz alone,
   such as 915.20). Press on a row and drag up or down to highlight a run of rows, scrolling past the list's edge. Copy

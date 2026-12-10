@@ -275,15 +275,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       let moment = frame ?? Date()
       DispatchQueue.main.async { self?.peaksChanged(state, at: moment) }
     }
-    for button in [pointerButton, penButton] {
+    setUpToolbarButton(sideListButton, "Side List", symbol: "sidebar.right", action: #selector(toggleSideList(_:)))
+    // Symbols alone in AppKit's own toolbar border, lit while on, as Pointer and Pen are.
+    for button in [pointerButton, penButton, sideListButton] {
       button.setButtonType(.pushOnPushOff)
       button.imagePosition = .imageOnly
       button.setAccessibilityLabel(button.title)
     }
     waterfallButton.setButtonType(.pushOnPushOff)  // its words beside its picture, in an outline, as Max Decay's
-    setUpToolbarButton(sideListButton, "Side List", symbol: "sidebar.right", action: #selector(toggleSideList(_:)))
-    sideListButton.setButtonType(.pushOnPushOff)
-    sideListButton.imagePosition = .imageOnly  // its picture alone at every width: already its shortest
     sideListButton.toolTip = Shortcut.tip(.sideList, Self.sideListTip)
     pointerButton.toolTip = Shortcut.tip(
       [(.pointer, "Turns the pointer on or off"), (.escape, "Turns it off")],
@@ -1688,6 +1687,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     return [
       .flexibleSpace, .pointer, .pen, gaps[6], .reset, gaps[8], .maxDecay, gaps[0], .waterfall, gaps[1], .traces,
       gaps[7], .peaks, gaps[2], .band, gaps[3], .replay, gaps[9], .record, gaps[10], .sideList,
+      gaps[11],  // room between the side list's button and the window's edge
     ]
   }
 
@@ -1762,7 +1762,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       item.visibilityPriority = .high
     case .sideList:
       item.label = "Side List"
-      item.view = OutlinedToolbarItem(sideListButton)
+      item.view = sideListButton
       item.menuFormRepresentation = menuForm("Side List", #selector(toggleSideList(_:)))
       item.visibilityPriority = .high
     case .lastGIF:
@@ -2106,8 +2106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       if button.imagePosition != position { button.imagePosition = position }
       (button.superview as? OutlinedToolbarItem)?.snug = fit >= .snugPictures
     }
-    for button in [pointerButton, penButton] { button.snug = fit >= .snugPictures }
-    (sideListButton.superview as? OutlinedToolbarItem)?.snug = fit >= .snugPictures
+    for button in [pointerButton, penButton, sideListButton] { button.snug = fit >= .snugPictures }
   }
 
   /// The toolbar's items' width as `fit` shows them, with the gaps between them: short of room, the toolbar leaves the
@@ -4162,7 +4161,7 @@ extension NSToolbarItem.Identifier {
   static let sideList = NSToolbarItem.Identifier("sideList")
   /// The room between the buttons: before the waterfall's the first, before the link to the last GIF the fifth, before
   /// Clear Peaks the sixth.
-  static let gaps = (1...11).map { NSToolbarItem.Identifier("gap\($0)") }
+  static let gaps = (1...12).map { NSToolbarItem.Identifier("gap\($0)") }
 }
 
 /// The analyzer's waterfall asked on or off with its button, until a picture shows it so: each press of its own menu
