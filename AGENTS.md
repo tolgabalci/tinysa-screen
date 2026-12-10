@@ -129,9 +129,10 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
 
 ## Design rules to keep
 
-- **Two looks, one binary.** Built with the macOS 26 SDK or later and run on macOS 26 or later, the app has the
-  system's look, Liquid Glass (`ToolbarLook.glass`). Otherwise it has the look from before: on macOS 13 to 15, built
-  with Xcode 16 (CI's zip), or built with `scripts/build-app.sh --classic`, which says macOS 13's SDK. Keep both
+- **Two looks, one binary.** Saying the macOS 26 SDK or later and run on macOS 26 or later, the app has the system's
+  look, Liquid Glass (`ToolbarLook.glass`). Otherwise it has the look from before: on macOS 13 to 15, built with
+  Xcode 16 (CI's zip), or built with `scripts/build-app.sh --classic`. SwiftPM's link names no SDK, so the binary says
+  macOS 13's until `scripts/build-app.sh` tells it the SDK it was built with (`vtool`): keep that stamp. Keep both
   working, and call no macOS 26 API without `#if compiler(>=6.2)` and `#available`, so CI's Xcode 16 still builds.
 - **The system draws the glass.** In macOS 26's look the toolbar's buttons are segments of the system's segmented
   controls, a group to a glass platter (`GlassSegments`), with the system's hover, press, dividers and menu chevrons.

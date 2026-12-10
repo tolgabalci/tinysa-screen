@@ -30,22 +30,27 @@ cp "$BINARY" "$APP/Contents/MacOS/tinysa-screen"
 cp integrations/python/tinysa_screen.py "$APP/Contents/Resources/python/"
 # macOS gives an app the look of the SDK it says it was built with: from macOS 26's SDK on, Liquid Glass, which the app
 # takes up (`ToolbarLook.glass`): its toolbar's buttons are segments of the system's own controls on glass platters,
-# and one translucent material lies behind its title bar and its side list. Built with an older SDK (Xcode 16, as on
-# CI), or with --classic, the same code keeps the look from before on every macOS. --classic says macOS 13's SDK, the
-# oldest macOS the app runs on, as every build did up to 1.7 (macOS 27 ignores UIDesignRequiresCompatibility, so the
-# SDK's version is the one switch there is).
+# and one translucent material lies behind its title bar and its side list. SwiftPM links without naming the SDK, and
+# the linker then writes the deployment target (macOS 13) as the SDK's version, so the binary is told the SDK it was
+# really built with. With an older SDK (Xcode 16, as on CI), or with --classic, the same code keeps the look from before
+# on every macOS: --classic says macOS 13's SDK, as every build did up to 1.7 (macOS 27 ignores
+# UIDesignRequiresCompatibility, so the SDK's version is the one switch there is).
 MACOS_BINARY="$APP/Contents/MacOS/tinysa-screen"
-if [[ -n "$CLASSIC" ]]; then
-  vtool -set-build-version macos 13.0 13.0 -replace -output "$MACOS_BINARY" "$MACOS_BINARY" 2>/dev/null
-fi
+SDK=$(xcrun --sdk macosx --show-sdk-version)
+[[ -n "$CLASSIC" ]] && SDK=13.0
+vtool -set-build-version macos 13.0 "$SDK" -replace -output "$MACOS_BINARY" "$MACOS_BINARY" 2>/dev/null
 for arch in $(lipo -archs "$MACOS_BINARY"); do
   BUILT_WITH=$(vtool -arch "$arch" -show-build "$MACOS_BINARY" | awk '$1 == "sdk" { print $2 }')
-  if [[ -n "$CLASSIC" && "$BUILT_WITH" != "13.0" ]]; then
-    echo "The $arch app says it was built with the macOS $BUILT_WITH SDK, not 13.0: it would get Liquid Glass" >&2
+  [[ "$BUILT_WITH" == "$SDK" ]] || {
+    echo "The $arch app says it was built with the macOS $BUILT_WITH SDK, not $SDK" >&2
     exit 1
-  fi
-  echo "The $arch app says the macOS $BUILT_WITH SDK"
+  }
 done
+if [[ "${SDK%%.*}" -ge 26 ]]; then
+  echo "Says the macOS $SDK SDK: Liquid Glass on macOS 26 and later"
+else
+  echo "Says the macOS $SDK SDK: the look from before macOS 26 on every macOS"
+fi
 sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD/" Resources/Info.plist >"$APP/Contents/Info.plist"
 
 ICONS=$(mktemp -d)/AppIcon.iconset
