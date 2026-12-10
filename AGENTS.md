@@ -165,9 +165,11 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   lookTranslucent -bool true` (in debug builds `TINYSA_SCREEN_LOOK_TRANSLUCENT`) puts a behind-window material under
   the whole window in place of the picture's surroundings, black over it at `lookTranslucentTint` (0.75 unless set),
   and draws the picture's pure black clear (`ScreenView.blackIsClear`), so the desktop shows through the title bar,
-  the panel, the bands and the picture's black. The traces, grid, text and waterfall stay opaque. The window is dark
-  there whatever the Mac's appearance. Recordings, GIFs and screenshots take the analyzer's own pictures and don't
-  change. Off by default until the owner chooses.
+  the panel, the bands and the picture's black. The title bar is one strip of that material from edge to edge, and the
+  side list is on a panel of the system's glass that starts below the title bar, not the full-height inspector, whose
+  glass under the toolbar's right end made the toolbar look cut off. The traces, grid, text and waterfall stay opaque.
+  The window is dark there whatever the Mac's appearance. Recordings, GIFs and screenshots take the analyzer's own
+  pictures and don't change. Off by default until the owner chooses.
 - **No overflow menu in the toolbar.** As room runs out, `ToolbarFit` shortens Clear Peaks to Clear, then Max Decay to
   Decay, then the trace buttons to T1 to T4, then joins them into one Traces button, then hides the window's title,
   then shows icons only, one button at a time. A new toolbar item needs a shorter form for these steps. Check a change

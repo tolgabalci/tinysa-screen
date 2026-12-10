@@ -202,10 +202,10 @@ final class ScreenAndInspectorTests: XCTestCase {
     XCTAssertTrue(screen.superview === content.splitViewItems[0].viewController.view)
   }
 
-  /// The translucent look: a material that shows what's behind the window fills the picture's pane, under the title
-  /// bar and (macOS 26 and later) the panel, black of the asked strength lies over all of it, and the picture stays
-  /// where it is, beside the panel and below the title bar.
-  func testTheTranslucentLooksMaterialLiesUnderTheWholePaneAndThePictureStaysWhereItIs() throws {
+  /// The translucent look: a material that shows what's behind the window lies under the whole window, black of the
+  /// asked strength over all of it. The title bar is one strip of it from edge to edge, the list's panel starts below
+  /// the title bar, and the picture stays where it is, beside the panel and below the title bar.
+  func testTheTranslucentLooksMaterialLiesUnderTheWholeWindowAndThePanelStartsBelowTheTitleBar() throws {
     let screen = NSView()
     let list = NSView()
     let content = ScreenAndInspector(
@@ -215,7 +215,9 @@ final class ScreenAndInspectorTests: XCTestCase {
     window.layoutIfNeeded()
     let frame = window.frame
     let below = window.contentLayoutRect.height
+    XCTAssertGreaterThan(frame.height, below)
     XCTAssertFalse(content.pictureIsUnderGlass, "in place of the picture's surroundings")
+    XCTAssertEqual(content.splitViewItems[1].behavior, .default, "not the inspector, whose glass is full height")
     let material = try XCTUnwrap(content.materialBehind)
     let tint = try XCTUnwrap(content.tintOverMaterial)
     XCTAssertEqual(material.material, .hudWindow)
@@ -227,30 +229,45 @@ final class ScreenAndInspectorTests: XCTestCase {
     XCTAssertTrue(pane.subviews[1] === tint)
     XCTAssertTrue(pane.subviews[2] === screen, "the picture in front")
     XCTAssertEqual(screen.convert(screen.bounds, to: nil), NSRect(x: 0, y: 0, width: 900, height: below))
+    XCTAssertEqual(material.convert(material.bounds, to: nil), NSRect(origin: .zero, size: frame.size))
 
     content.listShown = true
     window.layoutIfNeeded()
     XCTAssertEqual(window.frame, frame)
     XCTAssertEqual(screen.convert(screen.bounds, to: nil), NSRect(x: 0, y: 0, width: 600, height: below))
     XCTAssertEqual(list.convert(list.bounds, to: nil), NSRect(x: 600, y: 0, width: 300, height: below))
-    XCTAssertEqual(material.frame, pane.bounds)
-    XCTAssertEqual(tint.frame, pane.bounds)
-    var system = false
-    #if compiler(>=6.2)
-      if #available(macOS 26, *) { system = true }
-    #endif
+    // The title bar: the picture's pane's material to the panel's edge, the list's pane's from there on.
     XCTAssertEqual(
-      material.convert(material.bounds, to: nil).width, system ? 900 : 600,
-      "under the panel too where the system lets a pane lie under it")
-    XCTAssertEqual(material.convert(material.bounds, to: nil).height, window.frame.height, "under the title bar")
+      material.convert(material.bounds, to: nil), NSRect(x: 0, y: 0, width: 600, height: frame.height))
+    let beside = try XCTUnwrap(content.materialBehindTheList)
+    XCTAssertEqual(beside.material, .hudWindow)
+    XCTAssertEqual(beside.convert(beside.bounds, to: nil), NSRect(x: 600, y: 0, width: 300, height: frame.height))
+    #if compiler(>=6.2)
+      if #available(macOS 26, *) {
+        let panel = try XCTUnwrap(content.listPanel)
+        XCTAssertEqual(
+          panel.convert(panel.bounds, to: nil), NSRect(x: 600, y: 0, width: 300, height: below),
+          "the panel starts below the title bar")
+        XCTAssertTrue(list.isDescendant(of: panel))
+      }
+    #endif
     XCTAssertTrue(try hit(window, 599) === screen)
+    XCTAssertTrue(try hit(window, 599.75) === screen)
     XCTAssertTrue(try hit(window, 601) === list)
+
+    content.listWidth = 340
+    window.layoutIfNeeded()
+    XCTAssertEqual(window.frame, frame)
+    XCTAssertEqual(screen.bounds.width, 560)
+    XCTAssertEqual(list.bounds.width, 340)
 
     content.listShown = false
     window.layoutIfNeeded()
     XCTAssertEqual(window.frame, frame)
     XCTAssertEqual(screen.convert(screen.bounds, to: nil), NSRect(x: 0, y: 0, width: 900, height: below))
-    XCTAssertTrue(try hit(window, -1) === screen)
+    for x: CGFloat in [-0.5, -1, -3, -150] {
+      XCTAssertTrue(try hit(window, x) === screen, "the picture takes the click \(-x) points from its right edge")
+    }
   }
 
   /// For pictures the list is in a plain panel, in the same place at the same size.
