@@ -292,7 +292,9 @@ struct PeakListView: View {
     }
     .frame(width: list.width)
     // On the window's own frosted sheet (`ScreenAndList`), a line down the edge toward the picture.
-    .background(alignment: .leading) { Rectangle().fill(Color(nsColor: Look.hairline)).frame(width: 1) }
+    .background(alignment: .leading) {
+      Rectangle().fill(Color(nsColor: Frost.one ? .clear : Look.hairline)).frame(width: 1)
+    }
   }
 
   /// Two rows: the title with Pause and, while paused, Paused; then Number of peaks and Peak hold time at the left (how

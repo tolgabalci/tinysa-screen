@@ -58,7 +58,8 @@ final class ScreenAndList: NSView {
         addSubview(view, positioned: .below, relativeTo: screen)
         NSLayoutConstraint.activate([
           view.leadingAnchor.constraint(equalTo: screen.leadingAnchor),
-          view.trailingAnchor.constraint(equalTo: screen.trailingAnchor),
+          // One sheet under the picture and the list (`Frost.one`), or the picture's alone.
+          view.trailingAnchor.constraint(equalTo: Frost.one ? trailingAnchor : screen.trailingAnchor),
           view.topAnchor.constraint(equalTo: screen.topAnchor),
           view.bottomAnchor.constraint(equalTo: screen.bottomAnchor),
         ])
@@ -75,13 +76,13 @@ final class ScreenAndList: NSView {
       guard listShown != oldValue else { return }
       if listShown {
         screenToEdge.isActive = false
-        addSubview(listFrost)
+        if Frost.one {
+          list.appearance = NSAppearance(named: .darkAqua)  // on the picture's sheet, dark whatever the window's look
+        } else {
+          addSubview(listFrost)
+        }
         addSubview(list)
         besideList = [
-          listFrost.leadingAnchor.constraint(equalTo: list.leadingAnchor),
-          listFrost.trailingAnchor.constraint(equalTo: list.trailingAnchor),
-          listFrost.topAnchor.constraint(equalTo: list.topAnchor),
-          listFrost.bottomAnchor.constraint(equalTo: list.bottomAnchor),
           screen.trailingAnchor.constraint(equalTo: list.leadingAnchor),
           list.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
           list.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -89,6 +90,14 @@ final class ScreenAndList: NSView {
           list.widthAnchor.constraint(equalToConstant: listWidth),
         ]
         listWidthConstraint = besideList.last  // the list's width
+        if !Frost.one {
+          besideList += [
+            listFrost.leadingAnchor.constraint(equalTo: list.leadingAnchor),
+            listFrost.trailingAnchor.constraint(equalTo: list.trailingAnchor),
+            listFrost.topAnchor.constraint(equalTo: list.topAnchor),
+            listFrost.bottomAnchor.constraint(equalTo: list.bottomAnchor),
+          ]
+        }
         NSLayoutConstraint.activate(besideList)
       } else {
         NSLayoutConstraint.deactivate(besideList)

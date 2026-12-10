@@ -23,7 +23,18 @@ final class Frost: NSVisualEffectView {
   /// the showcase alone (TINYSA_SCREEN_SHOWCASE_FROST=whole, in debug builds).
   static let whole: Bool = {
     #if DEBUG
-      return ProcessInfo.processInfo.environment["TINYSA_SCREEN_SHOWCASE_FROST"] == "whole"
+      return ["whole", "one"].contains(ProcessInfo.processInfo.environment["TINYSA_SCREEN_SHOWCASE_FROST"] ?? "")
+    #else
+      return false
+    #endif
+  }()
+
+  /// A second trial, off in the app too: the whole window frosted as `whole` has it, and the side list on the very
+  /// sheet the picture is on, the same material under the same wash, with no line between them. The list wears the
+  /// dark look whatever the window's, as the picture does (TINYSA_SCREEN_SHOWCASE_FROST=one, in debug builds).
+  static let one: Bool = {
+    #if DEBUG
+      return ProcessInfo.processInfo.environment["TINYSA_SCREEN_SHOWCASE_FROST"] == "one"
     #else
       return false
     #endif
