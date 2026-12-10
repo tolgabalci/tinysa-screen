@@ -78,7 +78,7 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
   pictures are drawn, in front, over a backdrop of its own that covers the screen (`Showcase.onScreen`). It waits for a
   file named `show` in the pictures' folder, changes the backdrop at each file named `next` and quits after the last.
   A backdrop can be a color such as `#D02020`, `TINYSA_SCREEN_SHOWCASE_THEN=light` shows them all again in the light
-  look, and `TINYSA_SCREEN_SHOWCASE_SIZE=1280x780` sizes the whole window.
+  look, and `TINYSA_SCREEN_SHOWCASE_SIZE=1280x750` sizes the whole window.
   It takes the focus and covers a screen, so run it only when the person at the Mac agrees.
   `TINYSA_SCREEN_SHOWCASE_FROST=whole` is a trial of the whole window frosted, the picture's black see-through
   (`Frost.whole`), and `=one` has the side list on the picture's own sheet as well (`Frost.one`). Both are off in the

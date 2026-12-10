@@ -214,7 +214,7 @@
       let width = Double(environment["TINYSA_SCREEN_SHOWCASE_WIDTH"] ?? "") ?? 960
       let list = sideList ? PeakListView.headerWidth(.small, markers: false) : 0  // the window wider for the list, as the app makes it
       window.setSizeBelowBar(NSSize(width: width + list, height: width * 2 / 3))
-      // TINYSA_SCREEN_SHOWCASE_SIZE=1280x780: the whole window that size instead, its bar counted.
+      // TINYSA_SCREEN_SHOWCASE_SIZE=1280x750: the whole window that size instead, its bar counted.
       let size = (environment["TINYSA_SCREEN_SHOWCASE_SIZE"] ?? "").split(separator: "x").compactMap { Double($0) }
       if size.count == 2 {
         window.setFrame(NSRect(origin: window.frame.origin, size: NSSize(width: size[0], height: size[1])), display: true)
@@ -338,7 +338,7 @@
     // MARK: On the screen
 
     /// The window on the screen for real, in front, over a backdrop of the showcase's own that covers the screen it's
-    /// on, the menu bar too: for pictures of what a window that's never shown can't draw, the frosted material with what's behind the
+    /// on: for pictures of what a window that's never shown can't draw, the frosted material with what's behind the
     /// window showing through it (`Frost`). TINYSA_SCREEN_SHOWCASE_ON_SCREEN lists the backdrops, each a colour's name
     /// ("red", "blue", "white", "black") or an image file's path, with commas between. The first shows until a file
     /// named `next` appears in the pictures' folder, then the next, and after the last the app quits. A colour can be
@@ -374,12 +374,10 @@
       guard let screen = window.screen ?? NSScreen.main else { exit(1) }
       let next = signals.appendingPathComponent("next")
       try? FileManager.default.removeItem(at: next)
-      // The backdrop over the whole screen, its menu bar too, the window over that.
+      // The backdrop over the whole screen, under its menu bar, the window over that.
       let behind = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
       behind.isReleasedWhenClosed = false
       behind.ignoresMouseEvents = true
-      behind.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 1)
-      window.level = NSWindow.Level(rawValue: behind.level.rawValue + 1)
       let picture = NSImageView(frame: NSRect(origin: .zero, size: screen.frame.size))
       picture.imageScaling = .scaleAxesIndependently
       picture.wantsLayer = true
@@ -417,12 +415,13 @@
         window.contentView?.needsDisplay = true
         window.displayIfNeeded()
       }
-      let frame = screen.frame
+      let frame = screen.visibleFrame
       window.setFrameOrigin(
         NSPoint(x: frame.midX - window.frame.width / 2, y: frame.midY - window.frame.height / 2))
       show(backdrops[0])
       behind.orderFront(nil)
       window.makeKeyAndOrderFront(nil)
+      behind.addChildWindow(window, ordered: .above)  // over its backdrop, whatever comes in front
       NSApp.activate(ignoringOtherApps: true)
       var shown = 0
       Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
