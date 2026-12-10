@@ -224,6 +224,10 @@
       let width = Double(environment["TINYSA_SCREEN_SHOWCASE_WIDTH"] ?? "") ?? 960
       let list = sideList ? PeakListView.headerWidth(.small, markers: false) : 0  // the window wider for the list, as the app makes it
       window.setContentSize(NSSize(width: width + list, height: width * 2 / 3 + window.barOverContent))
+      // The whole window at one size (TINYSA_SCREEN_SHOWCASE_SIZE=1280x800, the list within it), for pictures that are
+      // to match others.
+      let size = (environment["TINYSA_SCREEN_SHOWCASE_SIZE"] ?? "").split(separator: "x").compactMap { Double($0) }
+      if size.count == 2 { window.setFrame(NSRect(origin: window.frame.origin, size: NSSize(width: size[0], height: size[1])), display: false) }
       // Placed on a Retina screen, if there is one, so that what's drawn in layers is drawn at two pixels a point too.
       let corner = (environment["TINYSA_SCREEN_SHOWCASE_ORIGIN"] ?? "").split(separator: ",").compactMap { Double($0) }
       if onScreen != nil, corner.count == 2 {
@@ -239,6 +243,13 @@
         ) { _ in exit(0) }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+        if let asked = environment["TINYSA_SCREEN_SHOWCASE_BACKDROP"] {
+          let area = (environment["TINYSA_SCREEN_SHOWCASE_BACKDROP_FRAME"] ?? "").split(separator: ",").compactMap { Double($0) }
+          let frame =
+            area.count == 4
+            ? NSRect(x: area[0], y: area[1], width: area[2], height: area[3]) : (window.screen ?? NSScreen.screens[0]).frame
+          backdrop = Backdrop(asked.split(separator: ",").map(String.init), frame: frame, behind: window)
+        }
       } else {
         EditorDemo.drawInFront(window)
       }
@@ -343,7 +354,10 @@
           }
         }
         if let onScreen {
-          print("On the screen for \(Int(onScreen)) seconds")
+          let frame = window.frame
+          print(
+            "On the screen for \(Int(onScreen)) seconds: the window at \(Int(frame.minX)),\(Int(frame.minY)), "
+              + "\(Int(frame.width)) × \(Int(frame.height))")
           fflush(stdout)
           DispatchQueue.main.asyncAfter(deadline: .now() + onScreen) { exit(0) }
           return
@@ -355,6 +369,63 @@
         _ = labels.scale(of: first.screen)
         if onScreen == nil { EditorDemo.drawInFront(window, again: true) }  // on another screen, it may have lost it
         step(0)
+      }
+    }
+
+    /// What's behind the showcase's window on the screen (TINYSA_SCREEN_SHOWCASE_BACKDROP), kept while it's up.
+    private static var backdrop: Backdrop?
+
+    /// A plain window behind the showcase's window on the screen, to see glass and see-through looks over known
+    /// colours: TINYSA_SCREEN_SHOWCASE_BACKDROP lists what it shows, each "red", a colour as #RRGGBB or a picture's
+    /// file, with commas between. A click on it shows the next, and the first again after the last. It covers the
+    /// window's screen, or TINYSA_SCREEN_SHOWCASE_BACKDROP_FRAME ("x,y,width,height" in the screen's points). It never
+    /// becomes the key window, so the showcase's window stays the active one.
+    final class Backdrop: NSView {
+      private let shown: [String]
+      private var index = 0
+      private let panel: NSWindow
+      private weak var front: NSWindow?
+
+      init(_ shown: [String], frame: NSRect, behind front: NSWindow) {
+        self.shown = shown.isEmpty ? ["red"] : shown
+        self.front = front
+        panel = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        super.init(frame: NSRect(origin: .zero, size: frame.size))
+        wantsLayer = true
+        layer?.contentsGravity = .resizeAspectFill
+        layer?.masksToBounds = true
+        panel.isReleasedWhenClosed = false
+        panel.contentView = self
+        panel.setFrame(frame, display: false)
+        show()
+      }
+
+      required init?(coder: NSCoder) { fatalError("not from a nib") }
+
+      override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+      override func mouseDown(with event: NSEvent) {
+        index = (index + 1) % shown.count
+        show()
+      }
+
+      private func show() {
+        let what = shown[index]
+        var colour = NSColor(srgbRed: 0xD0 / 255.0, green: 0x20 / 255.0, blue: 0x20 / 255.0, alpha: 1)
+        var picture: CGImage?
+        if what.hasPrefix("#"), let rgb = UInt32(what.dropFirst(), radix: 16) {
+          colour = NSColor(
+            srgbRed: CGFloat((rgb >> 16) & 0xFF) / 255, green: CGFloat((rgb >> 8) & 0xFF) / 255,
+            blue: CGFloat(rgb & 0xFF) / 255, alpha: 1)
+        } else if what != "red", let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: what) as CFURL, nil) {
+          picture = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        }
+        layer?.backgroundColor = colour.cgColor
+        layer?.contents = picture
+        // Right behind the showcase's window, where a click on it would have brought it forward.
+        if let front { panel.order(.below, relativeTo: front.windowNumber) } else { panel.orderFront(nil) }
+        print("Backdrop \(index + 1) of \(shown.count): \(what)")
+        fflush(stdout)
       }
     }
 

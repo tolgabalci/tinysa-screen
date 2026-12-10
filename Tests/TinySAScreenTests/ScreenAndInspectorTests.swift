@@ -306,4 +306,23 @@ final class ScreenAndInspectorTests: XCTestCase {
     XCTAssertEqual(list.convert(list.bounds, to: nil).maxX, 900)
     XCTAssertEqual(list.bounds.height, screen.bounds.height)
   }
+
+  /// The translucent look as one surface: the list on the same material as the picture, with no panel of glass.
+  func testTheTranslucentLookAsOneSurfaceHasNoGlassUnderTheList() throws {
+    let screen = NSView()
+    let list = NSView()
+    let content = ScreenAndInspector(
+      screen: screen, list: list, listWidth: 300, seeThrough: (.hudWindow, 0), listOnGlass: false)
+    let window = window(content)
+    let frame = window.frame
+    content.listShown = true
+    window.layoutIfNeeded()
+    XCTAssertEqual(window.frame, frame)
+    XCTAssertNil(content.listPanel)
+    XCTAssertEqual(content.materialBehind?.material, content.materialBehindTheList?.material)
+    XCTAssertEqual(content.materialBehindTheList?.blendingMode, .behindWindow)
+    XCTAssertEqual(list.bounds.width, 300)
+    // The two panes meet with nothing between them.
+    XCTAssertEqual(screen.convert(screen.bounds, to: nil).maxX, list.convert(list.bounds, to: nil).minX, accuracy: 0.5)
+  }
 }

@@ -125,7 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     ToolbarLook.glass
     ? ScreenAndInspector(
       screen: view, list: listView, listWidth: peakList.width, pictureUnderGlass: true,
-      seeThrough: Self.translucent, forPictures: Self.pictured)
+      seeThrough: Self.translucent, listOnGlass: !Self.translucentOneSurface, forPictures: Self.pictured)
     : ScreenAndList(screen: view, list: listView, listWidth: peakList.width)
   /// The translucent look, a trial to compare with the picture's surroundings under the glass: a material that shows
   /// what's behind the window under the whole of it, black of this strength over the material, and the picture's
@@ -149,6 +149,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     #endif
     guard asked, ToolbarLook.glass else { return nil }
     return (material, CGFloat(min(max(tint ?? translucentTint, 0), 1)))
+  }()
+  /// The translucent look with the side list on the same material and tint as the picture, no panel of glass under
+  /// it, so the two read as one surface: `lookTranslucentOneSurface` (in debug builds
+  /// `TINYSA_SCREEN_LOOK_ONE_SURFACE`), a trial beside the panel of glass.
+  static let translucentOneSurface: Bool = {
+    var asked = Preferences.defaults.bool(forKey: "lookTranslucentOneSurface")
+    #if DEBUG
+      if ProcessInfo.processInfo.environment["TINYSA_SCREEN_LOOK_ONE_SURFACE"] != nil { asked = true }
+    #endif
+    return asked
   }()
   /// The translucent look's tint unless another is asked for. On the screen over bright stripes the traces were hard
   /// to read with none, readable at 0.5 and clean at 0.75, where the desktop's colours still show.

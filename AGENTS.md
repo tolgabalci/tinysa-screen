@@ -88,7 +88,10 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
 - To look at the glass, `TINYSA_SCREEN_SHOWCASE_ON_SCREEN=<seconds>` puts the showcase's window on the screen for
   that long after its frames (closing it ends the run), at `TINYSA_SCREEN_SHOWCASE_ORIGIN=x,y` if given. Only when
   the person at the Mac agrees. A theme colour or glass level for that run alone goes in the binary's own settings
-  (`AppleAccentColor`, `NSGlassTintAmount` from 0 to 1), never the Mac's.
+  (`AppleAccentColor`, `NSGlassTintAmount` from 0 to 1), never the Mac's. `TINYSA_SCREEN_SHOWCASE_BACKDROP=red,<picture
+  file>` puts a plain window of the showcase's own behind it, each click on which shows the next backdrop
+  (`_BACKDROP_FRAME=x,y,width,height` where it shouldn't cover the screen), and `TINYSA_SCREEN_SHOWCASE_SIZE=1280x800`
+  sets the whole window's size.
 - Don't use `cacheDisplay`, which blurs the analyzer's pixels. On macOS 27, `CGWindowListCreateImage` returns blank
   pictures of the app's own windows.
 - The other demos (`TINYSA_SCREEN_EDITOR_DEMO`, `TINYSA_SCREEN_RECORD_DEMO`, `TINYSA_SCREEN_WINDOW_DEMO`,
@@ -172,7 +175,9 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   the panel, the bands and the picture's black. The title bar is one strip of that material from edge to edge, and the
   side list is on a panel of the system's glass that starts below the title bar, not the full-height inspector, whose
   glass under the toolbar's right end made the toolbar look cut off. The traces, grid, text and waterfall stay opaque.
-  The window is dark there whatever the Mac's appearance. Recordings, GIFs and screenshots take the analyzer's own
+  `lookTranslucentOneSurface` (`TINYSA_SCREEN_LOOK_ONE_SURFACE`) leaves the panel of glass out, a second trial: the
+  list lies on the same material and tint as the picture, the two as one surface. The window is dark there whatever
+  the Mac's appearance. Recordings, GIFs and screenshots take the analyzer's own
   pictures and don't change. Off by default until the owner chooses.
 - **No overflow menu in the toolbar.** As room runs out, `ToolbarFit` shortens Clear Peaks to Clear, then Max Decay to
   Decay, then the trace buttons to T1 to T4, then joins them into one Traces button, then hides the window's title,

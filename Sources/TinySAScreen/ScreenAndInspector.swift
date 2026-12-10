@@ -65,6 +65,8 @@ final class ScreenAndInspector: NSSplitViewController, PictureAndList {
   ///     black is drawn clear (`ScreenView.blackIsClear`), with black of this strength over it (0 none, 1 all black)
   ///     for the traces to be read against. The title bar is one strip of it from edge to edge, and the list's panel
   ///     starts below the title bar: no inspector's glass up under the toolbar's right end, which looked cut off there.
+  ///   - listOnGlass: In the translucent look, the list on a panel of the system's glass. Without it the list lies
+  ///     on the same material and tint as the picture, the two as one surface with no seam.
   ///   - forPictures: The list in a plain panel of the same place and size, for pictures of a window that's never
   ///     shown (`Showcase`). Off the screen the system's glass draws as a flat fill and takes what's behind it for
   ///     bright, so the list's text on it draws near black whatever the appearance. With `seeThrough` the translucent
@@ -72,7 +74,8 @@ final class ScreenAndInspector: NSSplitViewController, PictureAndList {
   ///     nothing of a desktop behind it.
   init(
     screen: NSView, list: NSView, listWidth: CGFloat, pictureUnderGlass: Bool = false,
-    seeThrough: (material: NSVisualEffectView.Material, tint: CGFloat)? = nil, forPictures: Bool = false
+    seeThrough: (material: NSVisualEffectView.Material, tint: CGFloat)? = nil, listOnGlass: Bool = true,
+    forPictures: Bool = false
   ) {
     self.screen = screen
     self.list = list
@@ -81,7 +84,7 @@ final class ScreenAndInspector: NSSplitViewController, PictureAndList {
       screen, underGlass: pictureUnderGlass && seeThrough == nil && !forPictures, seeThrough: seeThrough)
     picture = NSSplitViewItem(viewController: pane)
     let translucent = seeThrough
-    let panel = BelowTheTitleBar(list, over: translucent, onGlass: !forPictures)
+    let panel = BelowTheTitleBar(list, over: translucent, onGlass: listOnGlass && !forPictures)
     // The system's inspector, whose glass runs the window's whole height. In the translucent look, and for pictures,
     // a plain pane: the look's panel starts below the title bar, which is one strip of one material across the window.
     inspector =
