@@ -175,8 +175,8 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   the strongest at the top. The order you choose is kept. A list at its bottom stays there as the window or its text
   changes size. **Clear Peaks** empties it too, and it starts again from scratch ("No peaks" until the next). With None,
   it keeps what it has and nothing new comes. **Pause** at its top (⌥P, or Peaks › Pause Peaks) holds the peaks as they
-  are: no new ones and none let go, while the screen stays live, and the top says Paused. **Play** (Peaks › Resume
-  Peaks) carries on, the paused time not counted in Peak hold time. Screenshots and the GIFs that draw the window's
+  are: no new ones and none let go, while the screen stays live, and the button turns orange and says Paused.
+  **Paused**, with its Play (Peaks › Resume Peaks), carries on, the paused time not counted in Peak hold time. Screenshots and the GIFs that draw the window's
   peaks show them as they were paused, and programs' `status`, `screenshot`, `peaks` and `trace` replies say
   `peaksPaused`. Clear Peaks while paused empties everything and stays paused. Every launch starts playing. There's no
   Pause with tinySA Markers, as the tinySA keeps holding Trace 2 itself. Point at a peak's row and its peak gets a ring
@@ -190,8 +190,9 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   are highlighted the list doesn't follow new ones. ⌘C stays Copy Screenshot. At its top, **Peak hold time** and
   **Number of peaks** are the same settings as in Settings (with tinySA Markers, the markers' number, up to 8). **View ›
   Larger Text** (⌘+ or ⌘=) and **Smaller Text** (⌘−) make everything in the list larger or smaller: Small, Medium (the
-  default) or Large, also in Settings › Peak hold › Side list text size. Medium and Large widen the list, taking the
-  room from the screen. With the list hidden, the keys change the size it shows at next. Peaks › List, a choice of its
+  default) or Large, also in Settings › Peak hold › Side list text size. The list is as wide as its columns' widest
+  text at that size, taking the room from the screen, and a wider value, as 5800.125 MHz, widens it until Clear Peaks.
+  Where the list is narrow, its top shows Peak hold time and Number of peaks short ("1 min", "5"). With the list hidden, the keys change the size it shows at next. Peaks › List, a choice of its
   own up to 1.7, is Labels with the Side List on now.
 - **tinySA Markers**: the analyzer's markers on its highest peaks, with their readouts at the top of its
   screen, just as on the analyzer itself, and Peak hold off. As many as Settings labels, up to the

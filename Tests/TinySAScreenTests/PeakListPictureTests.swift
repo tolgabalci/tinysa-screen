@@ -62,7 +62,7 @@ final class PeakListPictureTests: XCTestCase {
           Divider()
           view.rowsInOrder
         }
-        .frame(width: PeakListView.width(list.textSize))
+        .frame(width: list.width)
         .background(Color(nsColor: .windowBackgroundColor))
         .environment(\.colorScheme, dark ? .dark : .light)
         let renderer = ImageRenderer(content: picture)
@@ -70,7 +70,7 @@ final class PeakListPictureTests: XCTestCase {
         var image: CGImage?
         NSAppearance(named: dark ? .darkAqua : .aqua)!.performAsCurrentDrawingAppearance { image = renderer.cgImage }
         let drawn = try XCTUnwrap(image, "\(order), dark \(dark)")
-        XCTAssertEqual(drawn.width, Int(PeakListView.width(list.textSize)) * 2)
+        XCTAssertEqual(drawn.width, Int(list.width) * 2)
         try save(drawn, "list-by-\(order)-\(dark ? "dark" : "light")")
       }
     }
@@ -106,7 +106,7 @@ final class PeakListPictureTests: XCTestCase {
           Divider()
           view.rowsInOrder
         }
-        .frame(width: PeakListView.width(list.textSize))
+        .frame(width: list.width)
         .background(Color(nsColor: .windowBackgroundColor))
         .environment(\.colorScheme, dark ? .dark : .light)
         let renderer = ImageRenderer(content: picture)
@@ -114,7 +114,7 @@ final class PeakListPictureTests: XCTestCase {
         var image: CGImage?
         NSAppearance(named: dark ? .darkAqua : .aqua)!.performAsCurrentDrawingAppearance { image = renderer.cgImage }
         let drawn = try XCTUnwrap(image, "\(name), dark \(dark)")
-        XCTAssertEqual(drawn.width, Int(PeakListView.width(list.textSize)) * 2)
+        XCTAssertEqual(drawn.width, Int(list.width) * 2)
         try save(drawn, "side-list-\(name)-\(dark ? "dark" : "light")")
       }
     }

@@ -9,21 +9,39 @@ final class PeakList: ObservableObject {
   /// Where the rows come from: the app's peak hold, or the tinySA's markers the app places.
   enum Source { case peaks, markers }
 
-  @Published private(set) var log = PeakLog()
+  @Published private(set) var log = PeakLog() {
+    didSet { if source == .peaks { fitColumns() } }
+  }
   /// The tinySA's markers as the app placed them, a row a marker on a signal.
-  @Published private(set) var markerLog = PeakLog()
-  @Published var source = Source.peaks
+  @Published private(set) var markerLog = PeakLog() {
+    didSet { if source == .markers { fitColumns() } }
+  }
+  @Published var source = Source.peaks {
+    didSet { if source != oldValue { fitColumns(afresh: true) } }
+  }
   /// Its first column numbers the rows, as the box's and the markers' numbers: with Labels, which have none, it's left
   /// out, and a custom label's time is filled in the labels' colour instead.
-  @Published var numbered = true
+  @Published var numbered = true {
+    didSet { if numbered != oldValue { fitColumns(afresh: true) } }
+  }
+  /// The columns' widths, from their widest text at the text size (`SideListColumns`): wider at once as a wider value
+  /// comes, narrower only afresh, on Clear Peaks or a change of text size, numbers, rows or clock, so the list doesn't
+  /// jump back and forth as rows come and go.
+  @Published private(set) var columns = SideListColumns.measure(
+    scale: Preferences.sideListTextSize.scale, numbered: true, hours24: Preferences.peakTimes24, unit: "dBm",
+    numbers: [], megahertz: [], levels: [])
   /// How the rows are ordered, kept in the settings.
   @Published var order = Preferences.peakListOrder {
     didSet { Preferences.peakListOrder = order }
   }
   /// The peaks' times on a 24-hour clock (Settings).
-  @Published var hours24 = Preferences.peakTimes24
+  @Published var hours24 = Preferences.peakTimes24 {
+    didSet { if hours24 != oldValue { fitColumns(afresh: true) } }
+  }
   /// The text's size (View › Larger Text and Smaller Text, Settings): every part of the list scales with it.
-  @Published var textSize = Preferences.sideListTextSize
+  @Published var textSize = Preferences.sideListTextSize {
+    didSet { if textSize != oldValue { fitColumns(afresh: true) } }
+  }
   /// The row the pointer is over, for its peak to be ringed on the screen; nil when it's over none.
   var onHover: (PeakLog.Entry?) -> Void = { _ in }
   /// Save: the list as a CSV file.
@@ -54,6 +72,31 @@ final class PeakList: ObservableObject {
     log.clear()
     markerLog.clear()
     highlighted = []
+    fitColumns(afresh: true)
+  }
+
+  /// The columns fitted to the rows shown: as wide as their widest text needs, never narrower than before unless
+  /// `afresh` or the level's unit changed.
+  func fitColumns(afresh: Bool = false) {
+    let entries = shown.entries
+    let needed = SideListColumns.measure(
+      scale: textSize.scale, numbered: numbered, hours24: hours24, unit: shown.unit,
+      numbers: entries.map { "\($0.number)" }, megahertz: entries.map(\.megahertz), levels: entries.map(\.dBm))
+    let next = afresh || !columns.sameKind(as: needed) ? needed : columns.widened(to: needed)
+    if next != columns { columns = next }
+  }
+
+  /// The list's width: its columns and the gaps between, but never narrower than its header needs at the text size,
+  /// and the scroll bar's where it takes room from the rows (`scrollerRoom`).
+  var width: CGFloat {
+    max(columns.width + Self.scrollerRoom, PeakListView.headerWidth(textSize, markers: source == .markers))
+  }
+
+  /// The room a scroll bar takes beside the rows: none where scroll bars show over what they scroll (a trackpad's),
+  /// its width where they're always shown (a mouse's, or System Settings › Appearance).
+  static var scrollerRoom: CGFloat {
+    NSScroller.preferredScrollerStyle == .legacy
+      ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
   }
 
   // MARK: Copying
@@ -145,12 +188,32 @@ struct PeakListView: View {
   @AppStorage(Preferences.Key.peakWindow, store: Preferences.defaults) private var peakWindow = 60
   @AppStorage(Preferences.Key.peakCount, store: Preferences.defaults) private var peakCount = 5
 
-  /// Small's width, as up to 1.7.
-  static let width: CGFloat = 300
-  private static let columns: [CGFloat] = [24, 96, 82, 48]
-
-  /// The list's width at a text size: Small's, scaled.
-  static func width(_ size: SideListTextSize) -> CGFloat { (width * size.scale).rounded() }
+  /// The header's width at a text size, the widest it can be with its words shortest: paused, the widest Peak hold
+  /// time and the most peaks, and Save 99 Rows (more rows say "123 Rows"). Measured
+  /// once a size.
+  static func headerWidth(_ size: SideListTextSize, markers: Bool) -> CGFloat {
+    let key = "\(size.rawValue)\(markers)"
+    if let width = headerWidths[key] { return width }
+    let list = PeakList()
+    list.textSize = size
+    list.source = markers ? .markers : .peaks
+    list.canPause = !markers
+    list.paused = !markers
+    list.highlighted = Array(0..<99)
+    let title = Preferences.peakWindows.map { hold in
+      var view = PeakListView(list: list)
+      view.widest = hold
+      return NSHostingView(rootView: view.titleLine(.shortest).fixedSize()).fittingSize.width
+    }.max() ?? 0
+    let view = PeakListView(list: list)
+    let order = NSHostingView(rootView: view.orderLine.fixedSize()).fittingSize.width
+    let width = (max(title, order) + 20 * size.scale).rounded(.up)
+    headerWidths[key] = width
+    return width
+  }
+  private static var headerWidths: [String: CGFloat] = [:]
+  /// For `headerWidth`: this Peak hold time and the most peaks shown.
+  var widest: Int?
 
   private var s: CGFloat { list.textSize.scale }
 
@@ -162,12 +225,12 @@ struct PeakListView: View {
       Divider()
       rows
     }
-    .frame(width: Self.width(list.textSize))
+    .frame(width: list.width)
     .background(Color(nsColor: .windowBackgroundColor))
   }
 
-  /// The title and Save, then the settings and the order. (Drawn in a window never shown for pictures, as the popups
-  /// are AppKit's.)
+  /// Two rows: the title, with Pause, Peak hold time and Number of peaks at the right, then the order at the left and
+  /// Save at the right. (Drawn in a window never shown for pictures, as the popups are AppKit's.)
   var header: some View {
     VStack(alignment: .leading, spacing: 6 * s) {
       titleLine
@@ -176,72 +239,80 @@ struct PeakListView: View {
     .padding(10 * s)
   }
 
-  private var titleLine: some View {
-    HStack(alignment: .center, spacing: 8 * s) {
+  /// The title, then Pause, Peak hold time and Number of peaks at the right, Pause an orange Paused with Play while
+  /// the peaks are paused. Where that doesn't fit, the popups show their choices short ("1 min", "5"), or shorter
+  /// still ("1m"), their menus as before.
+  var titleLine: some View {
+    ViewThatFits(in: .horizontal) {
+      titleLine(.full)
+      titleLine(.short)
+      titleLine(.shortest)
+    }
+  }
+
+  /// How the header's popups show their choices: "1 minute" and "5 peaks", "1 min" and "5", or "1m" and "5".
+  enum Words: CaseIterable { case full, short, shortest }
+
+  func titleLine(_ words: Words) -> some View {
+    HStack(alignment: .center, spacing: 6 * s) {
       Text(list.source == .markers ? "tinySA Markers" : "Peaks").font(.system(size: 13 * s, weight: .bold))
         .lineLimit(1)
-      if list.paused {
-        Text("Paused")
-          .font(.system(size: 11 * s, weight: .semibold))
-          .foregroundStyle(.black)
-          .padding(.horizontal, 5 * s)
-          .padding(.vertical, 1 * s)
-          .background(Color.orange, in: RoundedRectangle(cornerRadius: 4 * s))
-      }
-      Spacer()
-      Button {
-        list.save()
-      } label: {
-        Label(PeakList.saveTitle(highlighted: list.highlighted.count), systemImage: "square.and.arrow.down")
-          .font(.system(size: 12 * s))
-          .lineLimit(1)
-      }
-      .controlSize(list.textSize == .large ? .large : .regular)
-      .fixedSize()
-      .disabled(list.shown.entries.isEmpty)
-      .help(
-        (list.highlighted.isEmpty
-          ? "Saves the list as a CSV file, in the order shown, "
-          : "Saves the \(list.highlighted.count) highlighted rows alone as a CSV file, in the order shown, ")
-          + "to the folder where GIFs are saved. Columns: number, date and time, MHz, \(list.shown.unit).")
+        .fixedSize()
+      Spacer(minLength: 4 * s)
+      settings(words)
     }
+    .frame(minHeight: 24 * s)
   }
 
-  /// Peak hold time and Number of peaks, and the order, on one line where they fit, else the order on a line of its
-  /// own. (Drawn by SwiftUI alone, like the column heads and the rows, so a test can picture the order without a
-  /// window.)
+  /// The order at the left and Save at the right.
   var orderLine: some View {
+    HStack(alignment: .center, spacing: 6 * s) {
+      orderButtons
+      Spacer(minLength: 4 * s)
+      saveButton
+    }
+    .frame(minHeight: 24 * s)
+  }
+
+  /// Save, its words without "Save" where they don't fit ("123 Rows").
+  private var saveButton: some View {
     ViewThatFits(in: .horizontal) {
-      HStack(alignment: .center, spacing: 6 * s) {
-        settings
-        Spacer(minLength: 4 * s)
-        orderButtons
-      }
-      VStack(alignment: .leading, spacing: 6 * s) {
-        settings
-        HStack {
-          Spacer()
-          orderButtons
-        }
-      }
+      saveButton(PeakList.saveTitle(highlighted: list.highlighted.count))
+      saveButton(PeakList.saveTitle(highlighted: list.highlighted.count).replacingOccurrences(of: "Save ", with: ""))
     }
   }
 
-  /// Peak hold time and Number of peaks, the same settings as Settings' and the View menu's. With tinySA Markers, the
-  /// markers' number, 8 at most.
-  private var settings: some View {
+  private func saveButton(_ title: String) -> some View {
+    HeaderLabelButton(
+      title: title, symbol: "square.and.arrow.down", scale: s,
+      help: (list.highlighted.isEmpty
+        ? "Saves the list as a CSV file, in the order shown, "
+        : "Saves the \(list.highlighted.count) highlighted rows alone as a CSV file, in the order shown, ")
+        + "to the folder where GIFs are saved. Columns: number, date and time, MHz, \(list.shown.unit).",
+      action: list.save
+    )
+    .disabled(list.shown.entries.isEmpty)
+    .accessibilityLabel(PeakList.saveTitle(highlighted: list.highlighted.count))
+  }
+
+  /// Pause, Peak hold time and Number of peaks, the same settings as Settings' and the View menu's. With tinySA
+  /// Markers, the markers' number, 8 at most, and no Pause, the popups' choices in `words`.
+  private func settings(_ words: Words) -> some View {
     let most = list.source == .markers ? AnalyzerMarkers.count : PeakHold.mostPeaks
-    let count = min(peakCount, most)
+    let count = widest != nil ? most : min(peakCount, most)
+    let hold = widest ?? peakWindow
+    let countName = list.source == .markers ? "\(count) markers" : "\(count) peaks"
     return HStack(spacing: 4 * s) {
       if list.canPause { pauseButton }
       HeaderPopup(
-        title: SettingsView.holding(peakWindow), scale: s,
+        title: words == .full ? SettingsView.holding(hold) : Self.holdingShort(hold, shortest: words == .shortest),
+        name: SettingsView.holding(hold), scale: s,
         help: "Peak hold time: how long a peak stays after its level was last reached",
         choices: Self.holdChoices,
         chosen: peakWindow
       ) { peakWindow = $0 }
       HeaderPopup(
-        title: list.source == .markers ? "\(count) markers" : "\(count) peaks", scale: s,
+        title: words == .full ? countName : "\(count)", name: countName, scale: s,
         help: list.source == .markers
           ? "Number of peaks: how many of the tinySA's markers mark the highest peaks, up to 8"
           : "Number of peaks: how many of the highest peaks get labels",
@@ -249,16 +320,29 @@ struct PeakListView: View {
         chosen: count
       ) { peakCount = $0 }
     }
+    .fixedSize()
   }
 
-  /// Pause, then Play: the peak hold as it is, or going on.
-  private var pauseButton: some View {
-    HeaderButton(
-      symbol: list.paused ? "play.fill" : "pause.fill", scale: s,
-      help: (list.paused ? "Resume Peaks" : "Pause Peaks") + " (\(Shortcut.pausePeaks.text))\n" + AppDelegate.pauseTip,
-      action: list.onPause
-    )
-    .accessibilityLabel(list.paused ? "Resume Peaks" : "Pause Peaks")
+  /// Peak hold time, short, where the header is narrow: "10 s", "1 min", "2 h", and ∞ for Until Cleared; `shortest`,
+  /// "10s", "1m", "2h".
+  static func holdingShort(_ seconds: Int, shortest: Bool = false) -> String {
+    guard seconds > 0 else { return "∞" }
+    let space = shortest ? "" : " "
+    if seconds % 3600 == 0 { return "\(seconds / 3600)\(space)h" }
+    if seconds % 60 == 0 { return "\(seconds / 60)\(space)\(shortest ? "m" : "min")" }
+    return "\(seconds)\(space)s"
+  }
+
+  /// Pause, then, while the peaks are paused, Paused in orange with Play, which resumes them.
+  @ViewBuilder private var pauseButton: some View {
+    let help = (list.paused ? "Resume Peaks" : "Pause Peaks") + " (\(Shortcut.pausePeaks.text))\n" + AppDelegate.pauseTip
+    if list.paused {
+      PausedButton(scale: s, help: help, action: list.onPause)
+        .accessibilityLabel("Resume Peaks")
+    } else {
+      HeaderButton(symbol: "pause.fill", scale: s, help: help, action: list.onPause)
+        .accessibilityLabel("Pause Peaks")
+    }
   }
 
   /// Peak hold time's choices, as Settings and View › Hold Peaks For have them.
@@ -469,9 +553,13 @@ struct PeakListView: View {
   private func row(_ texts: [String], byHand: Bool = false) -> some View {
     let first = list.numbered ? 0 : 1
     let mark = first  // the cell a custom label fills
-    return HStack(spacing: 8 * s) {
+    let columns = list.columns
+    // Room the header asks for past the columns' goes evenly into the gaps.
+    let gaps = CGFloat(list.numbered ? 3 : 2)
+    let gap = columns.gap + max(0, list.width - PeakList.scrollerRoom - columns.width) / gaps
+    return HStack(spacing: gap) {
       ForEach(Array(texts.enumerated()).dropFirst(first), id: \.offset) { i, text in
-        let width = (Self.columns[i] + (i == 1 && !list.numbered ? Self.columns[0] + 8 : 0)) * s
+        let width = columns.widths[i]
         if i == mark, byHand {
           Text(text)
             .foregroundStyle(.black)
@@ -479,11 +567,11 @@ struct PeakListView: View {
             .background(Color(nsColor: Preferences.peakLabelColor.color), in: RoundedRectangle(cornerRadius: 3 * s))
             .frame(width: width, alignment: i == 1 ? .leading : .trailing)
         } else {
-          Text(text).frame(width: width, alignment: i == 1 ? .leading : .trailing)
+          Text(text).lineLimit(1).frame(width: width, alignment: i == 1 ? .leading : .trailing)
         }
       }
     }
-    .padding(.horizontal, 10 * s)
+    .padding(.horizontal, columns.padding)
   }
 
   /// A row's tooltip: the marker or the peak, on the screen or not.
@@ -717,10 +805,86 @@ struct BottomPin: NSViewRepresentable {
   }
 }
 
+/// The side list's columns, each as wide as its widest text at a text size: the number, the time (the widest time of
+/// day, "12:59:59 PM" as the Mac writes it, or "23:59:59"), the megahertz and the level, each at least as wide as its
+/// column's name, and the megahertz and the level as a typical value ("915.20", "−120"), so a list of 900 MHz peaks is
+/// compact and one of 5.8 GHz widens just enough. Between them even gaps.
+struct SideListColumns: Equatable {
+  var scale: CGFloat
+  var numbered: Bool
+  var hours24: Bool
+  var unit: String
+  /// The number's, the time's, the megahertz's and the level's.
+  var widths: [CGFloat]
+
+  var gap: CGFloat { 14 * scale }
+  var padding: CGFloat { 10 * scale }
+
+  /// The rows' width: the columns shown, the gaps between and the sides.
+  var width: CGFloat {
+    let shown = numbered ? widths : Array(widths.dropFirst())
+    return (shown.reduce(0, +) + gap * CGFloat(shown.count - 1) + 2 * padding).rounded(.up)
+  }
+
+  /// The same text size, numbers, clock and unit: one can widen the other.
+  func sameKind(as other: Self) -> Bool {
+    scale == other.scale && numbered == other.numbered && hours24 == other.hours24 && unit == other.unit
+  }
+
+  /// Each column as wide as the wider of the two.
+  func widened(to other: Self) -> Self {
+    var wider = self
+    wider.widths = zip(widths, other.widths).map { max($0, $1) }
+    return wider
+  }
+
+  /// The rows' font and the column names', as the list draws them.
+  static func rowFont(_ scale: CGFloat) -> NSFont { .monospacedDigitSystemFont(ofSize: 14 * scale, weight: .regular) }
+  static func headFont(_ scale: CGFloat) -> NSFont { .systemFont(ofSize: 12 * scale, weight: .semibold) }
+
+  static func measure(
+    scale: CGFloat, numbered: Bool, hours24: Bool, unit: String, numbers: [String], megahertz: [String],
+    levels: [String]
+  ) -> Self {
+    let row = rowFont(scale)
+    let head = headFont(scale)
+    func widest(_ texts: [String], name: String) -> CGFloat {
+      // Digits are all as wide, so a text's shape (its digits as 0s) stands for every text of that shape.
+      let shapes = Set(texts.map { String($0.map { $0.isNumber ? "0" : $0 }) })
+      let most = shapes.map { text(row, $0) }.max() ?? 0
+      return (max(most, text(head, name)) + 1).rounded(.up)
+    }
+    return Self(
+      scale: scale, numbered: numbered, hours24: hours24, unit: unit,
+      widths: [
+        widest(numbers + ["10"], name: "#"),
+        widest(times(hours24: hours24), name: "Time"),
+        widest(megahertz + ["915.20"], name: "MHz"),
+        widest(levels + ["−120"], name: unit),
+      ])
+  }
+
+  /// The widest times of day: 12:59:59 at noon and at midnight, as the Mac writes them, or 23:59:59.
+  static func times(hours24: Bool) -> [String] {
+    var calendar = Calendar.current
+    calendar.timeZone = .current
+    let day = calendar.startOfDay(for: Date(timeIntervalSinceReferenceDate: 800_000_000))
+    return [0, 12, 23].map { hour in
+      PeakHold.clock(day.addingTimeInterval(TimeInterval(hour * 3600 + 59 * 60 + 59)), hours24: hours24)
+    } + [hours24 ? "23:59:59" : "12:59:59"]
+  }
+
+  private static func text(_ font: NSFont, _ text: String) -> CGFloat {
+    NSAttributedString(string: text, attributes: [.font: font]).size().width
+  }
+}
+
 /// A small popup in the side list's header: its choice's name and a chevron, lit while the pointer is over it, pressed
 /// while its menu is open, as every button in the app shows hover and press. The choices check the one chosen.
 struct HeaderPopup<Value: Hashable>: View {
   var title: String
+  /// What VoiceOver reads: the title in full, also where it's shown short.
+  var name: String? = nil
   var scale: CGFloat
   var help: String
   var choices: [(Value, String)]
@@ -751,6 +915,7 @@ struct HeaderPopup<Value: Hashable>: View {
         .fill(Color.primary.opacity(hovering ? 0.12 : 0.05)))
     .onHover { hovering = $0 }
     .help(help)
+    .accessibilityLabel(name ?? title)
   }
 }
 
@@ -772,6 +937,74 @@ struct HeaderButton: View {
     .buttonStyle(HeaderButtonStyle(hovering: hovering, scale: scale))
     .onHover { hovering = $0 }
     .help(help)
+  }
+}
+
+/// A small button in the side list's header with words and a picture, as Save: lit while the pointer is over it,
+/// darker while pressed, dimmed while it can't be used.
+struct HeaderLabelButton: View {
+  var title: String
+  var symbol: String
+  var scale: CGFloat
+  var help: String
+  var action: () -> Void
+  @State private var hovering = false
+  @Environment(\.isEnabled) private var enabled
+
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 4 * scale) {
+        Image(systemName: symbol).font(.system(size: 11 * scale, weight: .medium))
+        Text(title).font(.system(size: 11 * scale, weight: .medium)).lineLimit(1)
+      }
+      .padding(.horizontal, 6 * scale)
+      .frame(height: 20 * scale)
+      .fixedSize()
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(HeaderButtonStyle(hovering: hovering && enabled, scale: scale))
+    .opacity(enabled ? 1 : 0.45)
+    .onHover { hovering = $0 }
+    .help(help)
+  }
+}
+
+/// The side list's Pause while the peaks are paused: Paused in black on orange, with Play, lit while the pointer is
+/// over it, darker while pressed.
+struct PausedButton: View {
+  var scale: CGFloat
+  var help: String
+  var action: () -> Void
+  @State private var hovering = false
+
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 3 * scale) {
+        Image(systemName: "play.fill").font(.system(size: 9 * scale, weight: .semibold))
+        Text("Paused").font(.system(size: 11 * scale, weight: .semibold)).lineLimit(1)
+      }
+      .foregroundStyle(.black)
+      .padding(.horizontal, 5 * scale)
+      .frame(height: 18 * scale)
+      .fixedSize()
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(PausedButtonStyle(hovering: hovering, scale: scale))
+    .onHover { hovering = $0 }
+    .help(help)
+  }
+}
+
+private struct PausedButtonStyle: ButtonStyle {
+  var hovering: Bool
+  var scale: CGFloat
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .background(
+        RoundedRectangle(cornerRadius: 5 * scale)
+          .fill(Color.orange)
+          .brightness(configuration.isPressed ? -0.15 : hovering ? 0.08 : 0))
   }
 }
 

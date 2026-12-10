@@ -19,7 +19,10 @@
     override func setUp() {
       super.setUp()
       _ = NSApplication.shared
-      for key in [Preferences.Key.peakListOrder, Preferences.Key.sideListTextSize] {
+      for key in [
+        Preferences.Key.peakListOrder, Preferences.Key.sideListTextSize, Preferences.Key.peakWindow,
+        Preferences.Key.peakCount,
+      ] {
         kept[key] = Preferences.defaults.object(forKey: key)
       }
     }
@@ -32,16 +35,19 @@
     }
 
     /// The hold with one peak at `column`, `seconds` from `start`.
-    func state(_ column: Int, _ seconds: TimeInterval, level: Double = -40, number: Int = 1) -> PeakHold.State {
+    func state(
+      _ column: Int, _ seconds: TimeInterval, level: Double = -40, number: Int = 1, from low: Int64 = 900_000_000,
+      span: Int64 = 30_000_000
+    ) -> PeakHold.State {
       var rows: [Int?] = Array(repeating: 200, count: graph.right - graph.left)
       rows[column - graph.left] = 100
       return PeakHold.State(
         graph: graph, rows: rows,
-        scale: GraphScale(level0: 10, perRow: -10.0 / 24, start: 900_000_000, stop: 930_000_000),
+        scale: GraphScale(level0: 10, perRow: -10.0 / 24, start: low, stop: low + span),
         peaks: [
           PeakHold.Peak(
             number: number, column: column, row: 100,
-            frequency: 900_000_000 + Int64(column - graph.left) * 30_000_000 / 449, level: level,
+            frequency: low + Int64(column - graph.left) * span / 449, level: level,
             time: start.addingTimeInterval(seconds))
         ], since: start, window: 60)
     }
@@ -56,7 +62,7 @@
 
     func window(_ list: PeakList, height: CGFloat) -> NSWindow {
       let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: PeakListView.width(list.textSize), height: height),
+        contentRect: NSRect(x: 0, y: 0, width: list.width, height: height),
         styleMask: [.titled], backing: .buffered, defer: false)
       window.contentView = NSHostingView(rootView: PeakListView(list: list))
       settle(window)
@@ -100,7 +106,7 @@
       settle(window)
       XCTAssertEqual(try gap(window).bottom, 0, accuracy: 3, "grown: still at the bottom")
       list.textSize = .large
-      window.setContentSize(NSSize(width: PeakListView.width(.large), height: 550))
+      window.setContentSize(NSSize(width: list.width, height: 550))
       settle(window)
       XCTAssertEqual(try gap(window).bottom, 0, accuracy: 3, "larger text, the list wider: still at the bottom")
     }
@@ -159,11 +165,149 @@
       XCTAssertEqual(PeakListView.countChoices(markers: true).map(\.0), Array(1...8))
     }
 
+    /// The header is two rows at every text size: the title with Pause, Peak hold time and Number of peaks, then the
+    /// order and Save. Every hold time, with the most peaks and paused, or tinySA Markers' 8, fits the list's width
+    /// without clipping, the popups shown short or shortest where their full words don't fit, and the header's height
+    /// is the same for all.
+    func testTheHeaderIsTwoRowsThatFit() {
+      let list = list(6, order: .time)
+      list.updateMarkers(
+        [PeakLog.MarkerReading(number: 1, frequency: 915_000_000, level: -30, time: start)], step: 57_000)
+      XCTAssertEqual(PeakListView.holdingShort(0), "∞")
+      XCTAssertEqual(PeakListView.holdingShort(30), "30 s")
+      XCTAssertEqual(PeakListView.holdingShort(600), "10 min")
+      XCTAssertEqual(PeakListView.holdingShort(600, shortest: true), "10m")
+      XCTAssertEqual(PeakListView.holdingShort(24 * 3600), "24 h")
+      for size in SideListTextSize.allCases {
+        list.textSize = size
+        var heights: Set<Int> = []
+        var words: [PeakListView.Words: [String]] = [:]
+        for (source, count, paused) in [(PeakList.Source.peaks, 10, true), (.peaks, 10, false), (.markers, 8, false)] {
+          list.source = source
+          list.paused = paused
+          list.canPause = source == .peaks
+          let room = list.width - 20 * size.scale
+          Preferences.defaults.set(count, forKey: Preferences.Key.peakCount)
+          for window in Preferences.peakWindows {
+            Preferences.defaults.set(window, forKey: Preferences.Key.peakWindow)
+            let view = PeakListView(list: list)
+            let fits = PeakListView.Words.allCases.first {
+              NSHostingView(rootView: view.titleLine($0).fixedSize()).fittingSize.width <= room
+            }
+            XCTAssertNotNil(fits, "\(size) \(source) \(window) s: fits shortest")
+            words[fits ?? .shortest, default: []].append("\(source) \(SettingsView.holding(window))\(paused ? " paused" : "")")
+            let order = NSHostingView(rootView: view.orderLine.fixedSize()).fittingSize.width
+            list.highlighted = Array(list.shown.entries.prefix(3).map(\.id))
+            let saving = NSHostingView(rootView: view.orderLine.fixedSize()).fittingSize.width
+            list.highlighted = []
+            XCTAssertLessThanOrEqual(max(order, saving), room, "\(size): the order and Save 3 Rows fit")
+            let header = NSHostingView(rootView: view.header.frame(width: list.width))
+            heights.insert(Int(header.fittingSize.height.rounded()))
+          }
+        }
+        XCTAssertEqual(heights.count, 1, "\(size): one height for all, two rows: \(heights)")
+        for kind in [PeakListView.Words.short, .shortest] {
+          print("header \(size) \(kind): \(words[kind]?.joined(separator: ", ") ?? "none")")
+        }
+      }
+    }
+
+    /// The header at each text size, light and dark, running and paused, with Save 3 Rows.
+    func testTheHeaderPictured() throws {
+      let list = list(12, order: .time)
+      Preferences.defaults.set(60, forKey: Preferences.Key.peakWindow)
+      Preferences.defaults.set(5, forKey: Preferences.Key.peakCount)
+      list.highlighted = Array(list.shown.entries.prefix(3).map(\.id))
+      for size in SideListTextSize.allCases {
+        list.textSize = size
+        for paused in [false, true] {
+          list.paused = paused
+          for dark in [false, true] {
+            let window = window(list, height: 260)
+            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            settle(window)
+            try save(
+              try XCTUnwrap(Showcase.picture(of: window)),
+              "side-list-header-\(size.rawValue)-\(paused ? "paused" : "running")-\(dark ? "dark" : "light")")
+          }
+        }
+      }
+    }
+
+    /// The columns as wide as their widest text: a 900 MHz list narrower than up to 1.8.0 (300, 345 and 390 points) at
+    /// every size, a 5.8 GHz one with three decimals ("5800.125") wider just enough, at once, and narrower again only
+    /// when cleared. Without numbers (Labels) the number's column and its gap go. A unit other than dBm sizes the level's
+    /// column by its name and values.
+    func testTheColumnsFitTheirWidestText() {
+      for size in SideListTextSize.allCases {
+        Preferences.sideListTextSize = size
+        let list = list(12, order: .time)
+        list.textSize = size
+        XCTAssertEqual(list.shown.entries.first?.megahertz.count, 6, "900.00")
+        let old: CGFloat = size == .small ? 300 : size == .medium ? 345 : 390
+        let compact = list.width
+        XCTAssertLessThan(compact, old, "\(size): narrower")
+        let columns = list.columns
+        list.numbered = false
+        XCTAssertEqual(
+          list.columns.width, columns.width - columns.widths[0] - columns.gap, accuracy: 1,
+          "\(size): no number, no gap where it was")
+        list.numbered = true
+        // A 5.8 GHz peak on a 3 MHz span: three decimals.
+        list.update(state(200, 20, from: 5_800_000_000, span: 3_000_000))
+        let wide = list.shown.entries.map(\.megahertz).max { $0.count < $1.count } ?? ""
+        XCTAssertEqual(wide.count, 8, "5800.125: \(wide)")
+        XCTAssertGreaterThan(list.columns.widths[2], columns.widths[2], "\(size): the MHz column wider")
+        let widened = list.width
+        XCTAssertGreaterThanOrEqual(widened, compact)
+        for i in 0..<5 { list.update(state(60 + i * 40, 30 + Double(i))) }
+        XCTAssertEqual(list.width, widened, "\(size): 900 MHz rows come, the list as wide")
+        list.clear()
+        list.update(state(200, 50))
+        XCTAssertEqual(list.width, compact, "\(size): cleared, narrow again")
+        print(
+          "side list \(size): was \(Int(old)), 900 MHz \(Int(compact)), 5.8 GHz \(Int(widened)); columns "
+            + "\(columns.widths.map { Int($0) }) gap \(Int(columns.gap)); header needs "
+            + "\(Int(PeakListView.headerWidth(size, markers: false))) (markers \(Int(PeakListView.headerWidth(size, markers: true))))")
+      }
+      let dBm = SideListColumns.measure(
+        scale: 1, numbered: true, hours24: false, unit: "dBm", numbers: [], megahertz: [], levels: ["−52"])
+      let dBuV = SideListColumns.measure(
+        scale: 1, numbered: true, hours24: false, unit: "dBµV", numbers: [], megahertz: [], levels: ["105.5"])
+      XCTAssertGreaterThan(dBuV.widths[3], dBm.widths[3], "dBµV and 105.5: wider")
+      let tenths = SideListColumns.measure(
+        scale: 1, numbered: true, hours24: false, unit: "dBm", numbers: [], megahertz: [], levels: ["−120.5"])
+      XCTAssertGreaterThan(tenths.widths[3], dBm.widths[3], "−120.5: wider than −120")
+      XCTAssertFalse(dBm.sameKind(as: dBuV), "another unit starts afresh")
+    }
+
+    /// The side list, header and rows, at each text size, light and dark, for a 900 MHz list, one of 5.8 GHz and one
+    /// without numbers (Labels).
+    func testTheNarrowerListPictured() throws {
+      for size in SideListTextSize.allCases {
+        for kind in ["900mhz", "5800mhz", "labels"] {
+          for dark in [false, true] {
+            let list = list(kind == "5800mhz" ? 0 : 12, order: .time)
+            if kind == "5800mhz" {
+              for i in 0..<12 {
+                list.update(state(40 + i * 35, Double(i), level: -30 - Double(i % 7), number: i % 5 + 1,
+                  from: 5_790_000_000, span: 3_000_000))
+              }
+            }
+            list.textSize = size
+            list.numbered = kind != "labels"
+            let window = window(list, height: 420)
+            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            settle(window)
+            try save(
+              try XCTUnwrap(Showcase.picture(of: window)), "side-list-\(kind)-\(size.rawValue)-\(dark ? "dark" : "light")")
+          }
+        }
+      }
+    }
+
     /// The text sizes: Small as up to 1.7, Medium and Large wider, every step kept and stopping at the ends.
     func testTheTextSizes() {
-      XCTAssertEqual(PeakListView.width(.small), 300)
-      XCTAssertEqual(PeakListView.width(.medium), 345)
-      XCTAssertEqual(PeakListView.width(.large), 390)
       XCTAssertEqual(SideListTextSize.small.larger, .medium)
       XCTAssertNil(SideListTextSize.large.larger)
       XCTAssertNil(SideListTextSize.small.smaller)
@@ -196,10 +340,10 @@
       let screen = ScreenView(frame: NSRect(x: 0, y: 0, width: 720, height: 480))
       screen.show(try XCTUnwrap(CustomLabelExample.scene().screen.image()))
       let both = ScreenAndList(
-        screen: screen, list: NSHostingView(rootView: PeakListView(list: list)), listWidth: PeakListView.width(.large))
+        screen: screen, list: NSHostingView(rootView: PeakListView(list: list)), listWidth: list.width)
       both.listShown = true
       let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 720 + PeakListView.width(.large), height: 480),
+        contentRect: NSRect(x: 0, y: 0, width: 720 + list.width, height: 480),
         styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
       window.appearance = NSAppearance(named: .darkAqua)
       window.contentView = both
@@ -335,7 +479,7 @@
         var heights: [CGFloat] = []
         for highlight in [[], rows[0...11].map(\.id)] {
           list.highlighted = highlight
-          let header = NSHostingView(rootView: PeakListView(list: list).header.frame(width: PeakListView.width(size)))
+          let header = NSHostingView(rootView: PeakListView(list: list).header.frame(width: list.width))
           heights.append(header.fittingSize.height)
         }
         XCTAssertEqual(heights[0], heights[1], accuracy: 0.5, "\(size): the header's height the same with Save 12 Rows")

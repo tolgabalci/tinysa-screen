@@ -29,7 +29,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   highlight it saves the whole list, as before.
 - **Clear Peaks** empties the side list too, so it starts from scratch. It kept every peak since the app started.
 - **Pause** in the side list's top (⌥P, Peaks › Pause Peaks) holds the peaks as they are, no new ones and none let go,
-  while the screen stays live. **Play** carries on, and the paused time isn't counted in Peak hold time. Screenshots
+  while the screen stays live. Pause turns orange and says **Paused**, and clicking it carries on, the paused time not
+  counted in Peak hold time. Screenshots
   show the peaks as paused, and programs' replies say `peaksPaused`. Not with tinySA Markers, whose held trace the
   tinySA keeps itself.
 - Dragging an edge or a corner of the window resizes it as any Mac window: only what you drag changes, and the picture
@@ -39,9 +40,16 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   as large as it is, the picture giving the list its room, as Finder's sidebar does.
 - The side list's text comes in three sizes, Small as before, Medium (now the default) and Large. **View › Larger
   Text** (⌘+ or ⌘=) and **Smaller Text** (⌘−) change it, and so does Settings › Peak hold › Side list text size.
-  Everything in the list scales, and Medium and Large widen it.
+  Everything in the list scales.
 - The side list's top has **Peak hold time** and **Number of peaks** in place of the hold's period as text. They're the
   same settings as in Settings and the View menu. With tinySA Markers, the number goes up to 8.
+- The side list's header is two rows: the title with Pause, Peak hold time and Number of peaks at its right, then the
+  order and Save. Where the list is narrow, the popups show their choices short ("1 min" or "1m", "5", ∞ for Until
+  Cleared), their menus in full.
+- The side list is as narrow as its columns allow, each as wide as its widest text at the text size, with even gaps:
+  251, 285 and 319 points at Small, Medium and Large for 900 MHz peaks, where it was 300, 345 and 390. A wider value,
+  as 5800.125 MHz, widens it at once, and it narrows again only on Clear Peaks or a change of text size. Where scroll
+  bars always show, the list makes room for one.
 - A side list scrolled to its bottom stays there as the window shrinks or grows. It was left part way up, its newest
   rows out of sight, because the list kept its top where it was.
 - The Peaks menu's choices have keys: None ⌥0, Labels ⌥L, Box ⌥B, Custom Labels… ⌥C and tinySA Markers ⌥M. They're in

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import ImageIO
 import OSLog
 import SwiftUI
@@ -120,8 +121,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }()
   /// The screen, and the list at its right while it's shown (out of the window while it isn't).
   private lazy var screenAndList = ScreenAndList(
-    screen: view, list: listView, listWidth: PeakListView.width(Preferences.sideListTextSize))
+    screen: view, list: listView, listWidth: peakList.width)
   private var listShown = false
+  /// The side list's columns as they widen for a wider value, for the list to take the room from the picture.
+  private var listColumns: AnyCancellable?
   private var peakFrames: UUID?
   private var peakSettings: (TimeInterval?, Int)?
   private var keptSeconds = -1
@@ -297,6 +300,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       self?.ringHoveredRow()
     }
     peakList.onSave = { [weak self] in self?.savePeakList() }
+    // As the columns widen, or scroll bars come to take room beside the rows (a mouse plugged in) or go.
+    listColumns = peakList.$columns.dropFirst().map { _ in () }
+      .merge(
+        with: NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)
+          .map { _ in () }
+      )
+      .receive(on: RunLoop.main).sink { [weak self] in
+        guard let self else { return }
+        self.peakList.objectWillChange.send()
+        self.showList(self.listShown)
+      }
     peakList.onSaveRows = { [weak self] rows in self?.savePeakRows(rows) }
     peakList.onPause = { [weak self] in self?.togglePausePeaks(nil) }
     // The side list's markers, once a second while it shows them: those the app placed, their levels as Trace 2 holds
@@ -897,8 +911,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// (`frameForList`). Up to build 510 the window grew and shrank by the list, so a window docked to the screen's right
   /// edge left it.
   private func showList(_ shown: Bool) {
-    // Its width follows its text size.
-    let width = PeakListView.width(Preferences.sideListTextSize)
+    // Its width follows its text size and its columns' widest values.
+    let width = peakList.width
     guard shown != listShown || (shown && width != screenAndList.listWidth) else {
       screenAndList.listWidth = width
       return
