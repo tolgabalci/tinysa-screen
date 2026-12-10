@@ -124,18 +124,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private lazy var screenAndList: PictureAndList =
     ToolbarLook.glass
     ? ScreenAndInspector(
-      screen: view, list: listView, listWidth: peakList.width,
-      materialAboveThePicture: Self.materialAboveThePicture, forPictures: Self.pictured)
+      screen: view, list: listView, listWidth: peakList.width, pictureUnderGlass: true, forPictures: Self.pictured)
     : ScreenAndList(screen: view, list: listView, listWidth: peakList.width)
-  /// In macOS 26's look, the sidebar's translucent material behind the title bar above the picture too, for trying it
-  /// (`defaults write io.github.tolgabalci.tinysa-screen titleBarMaterial -bool true`). Read as the app starts. In
-  /// debug builds `TINYSA_SCREEN_TITLE_BAR_MATERIAL` does the same.
-  private static let materialAboveThePicture: Bool = {
-    #if DEBUG
-      if ProcessInfo.processInfo.environment["TINYSA_SCREEN_TITLE_BAR_MATERIAL"] != nil { return true }
-    #endif
-    return Preferences.defaults.bool(forKey: "titleBarMaterial")
-  }()
   private var listShown = false
   /// The side list's columns as they widen for a wider value, for the list to take the room from the picture.
   private var listColumns: AnyCancellable?
@@ -606,10 +596,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// Opened by a program (`--show`, TINYSA_SCREEN_BACKGROUND set): the window shown without taking the focus.
   static let openedInBackground = ProcessInfo.processInfo.environment["TINYSA_SCREEN_BACKGROUND"] != nil
-  /// The window drawn for the README's pictures, never shown (Showcase, in debug builds only).
+  /// The window drawn for the README's pictures, never shown (Showcase, in debug builds only): not while the showcase
+  /// is asked onto the screen (`Showcase.onScreen`).
   static var pictured: Bool {
     #if DEBUG
-      Showcase.windowAsked
+      Showcase.windowAsked && Showcase.onScreen == nil
     #else
       false
     #endif
@@ -617,7 +608,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The window drawn for the README's pictures or the title bar's check, never shown (Showcase, in debug builds only).
   static var neverShown: Bool {
     #if DEBUG
-      Showcase.windowAsked || Showcase.toolbarAsked
+      pictured || Showcase.toolbarAsked
     #else
       false
     #endif

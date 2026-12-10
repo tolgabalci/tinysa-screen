@@ -139,6 +139,23 @@ final class GlassSegmentsTests: XCTestCase {
     XCTAssertEqual(segments.selectedSegmentBezelColor, GlassSegments.on)
   }
 
+  /// A toggle alone on its platter is on in the system's accent (no colour set for the pill), so it follows the theme
+  /// colour. A toggle in a group, and a lone button that isn't a toggle, keep the neutral grey.
+  func testAToggleAloneIsOnInTheSystemsAccent() {
+    _ = NSApplication.shared
+    let target = Target()
+    let sideList = button("Side List", target, toggle: true)
+    let alone = GlassSegments([sideList])
+    XCTAssertNil(alone.selectedSegmentBezelColor)
+    sideList.state = .on
+    XCTAssertTrue(alone.isSelected(forSegment: 0))
+    XCTAssertNil(alone.selectedSegmentBezelColor)
+
+    let grouped = GlassSegments([button("Pointer", target, toggle: true), button("Pen", target, toggle: true)])
+    XCTAssertEqual(grouped.selectedSegmentBezelColor, GlassSegments.on)
+    XCTAssertEqual(GlassSegments([button("Reset", target)]).selectedSegmentBezelColor, GlassSegments.on)
+  }
+
   /// A button with a menu: its segment has the menu and its chevron, and a click that didn't show the menu sends the
   /// button's action, which shows it. A button that can't be used sends nothing.
   func testAMenuButtonsSegment() {

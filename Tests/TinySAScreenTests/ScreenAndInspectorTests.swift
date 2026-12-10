@@ -106,7 +106,6 @@ final class ScreenAndInspectorTests: XCTestCase {
     window.layoutIfNeeded()
     XCTAssertEqual(content.splitViewItems.count, 2)
     XCTAssertEqual(content.splitViewItems[1].behavior, .inspector)
-    XCTAssertNil(content.titleBarMaterial)
     let bar = window.frame.height - window.contentLayoutRect.height
     XCTAssertGreaterThan(bar, 0)
     let panel = try XCTUnwrap(list.superview)
@@ -124,18 +123,83 @@ final class ScreenAndInspectorTests: XCTestCase {
     }
   }
 
-  func testTheMaterialAboveThePictureLiesBehindItAndTakesNoClick() throws {
+  /// In the dark appearance the picture's surroundings carry on under the title bar and the panel (macOS 26 and
+  /// later). The picture itself stays beside the panel and below the title bar, where it is without them, and the
+  /// window's frame stays as the panel shows and hides. In the light appearance the picture's pane ends at the panel.
+  func testThePicturesSurroundingsCarryOnUnderTheGlassInDarkAndThePictureStaysWhereItIs() throws {
     let screen = NSView()
     let list = NSView()
-    let content = ScreenAndInspector(screen: screen, list: list, listWidth: 300, materialAboveThePicture: true)
+    let content = ScreenAndInspector(screen: screen, list: list, listWidth: 300, pictureUnderGlass: true)
     let window = window(content)
-    let material = try XCTUnwrap(content.titleBarMaterial)
-    XCTAssertEqual(material.material, .sidebar)
-    XCTAssertEqual(material.blendingMode, .behindWindow)
-    XCTAssertEqual(material.convert(material.bounds, to: nil), NSRect(origin: .zero, size: window.frame.size))
-    XCTAssertTrue(material.superview === screen.superview)
-    XCTAssertTrue(material.superview?.subviews.first === material, "behind the picture")
-    XCTAssertTrue(try hit(window, 450) === screen)
+    window.appearance = NSAppearance(named: .darkAqua)
+    window.layoutIfNeeded()
+    let frame = window.frame
+    let bar = window.frame.height - window.contentLayoutRect.height
+    let below = window.frame.height - bar
+    var system = false
+    #if compiler(>=6.2)
+      if #available(macOS 26, *) { system = true }
+    #endif
+    XCTAssertEqual(content.pictureIsUnderGlass, system)
+    XCTAssertEqual(screen.convert(screen.bounds, to: nil), NSRect(x: 0, y: 0, width: 900, height: below))
+
+    content.listShown = true
+    window.layoutIfNeeded()
+    XCTAssertEqual(window.frame, frame)
+    XCTAssertEqual(screen.convert(screen.bounds, to: nil), NSRect(x: 0, y: 0, width: 600, height: below))
+    XCTAssertEqual(list.convert(list.bounds, to: nil), NSRect(x: 600, y: 0, width: 300, height: below))
+    XCTAssertTrue(try hit(window, 599) === screen)
+    XCTAssertTrue(try hit(window, 601) === list)
+    XCTAssertTrue(try hit(window, -1) === list)
+    if system {
+      let surroundings = try XCTUnwrap(screen.superview)
+      XCTAssertEqual(
+        surroundings.convert(surroundings.bounds, to: nil), NSRect(origin: .zero, size: window.frame.size),
+        "under the title bar and the panel")
+    }
+
+    content.listWidth = 340
+    window.layoutIfNeeded()
+    XCTAssertEqual(window.frame, frame)
+    XCTAssertEqual(screen.convert(screen.bounds, to: nil), NSRect(x: 0, y: 0, width: 560, height: below))
+
+    content.listShown = false
+    window.layoutIfNeeded()
+    XCTAssertEqual(window.frame, frame)
+    XCTAssertEqual(screen.convert(screen.bounds, to: nil), NSRect(x: 0, y: 0, width: 900, height: below))
+    for x: CGFloat in [-0.5, -1, -3, -150] {
+      XCTAssertTrue(try hit(window, x) === screen, "the picture takes the click \(-x) points from its right edge")
+    }
+
+    // Light: the picture's pane ends at the panel and below the title bar, as without the surroundings.
+    content.listShown = true
+    window.appearance = NSAppearance(named: .aqua)
+    window.layoutIfNeeded()
+    XCTAssertFalse(content.pictureIsUnderGlass)
+    XCTAssertEqual(window.frame, frame)
+    XCTAssertEqual(screen.convert(screen.bounds, to: nil), NSRect(x: 0, y: 0, width: 560, height: below))
+    XCTAssertTrue(screen.superview === content.splitViewItems[0].viewController.view)
+    XCTAssertTrue(try hit(window, 559) === screen)
+    XCTAssertTrue(try hit(window, 561) === list)
+
+    // And dark again.
+    window.appearance = NSAppearance(named: .darkAqua)
+    window.layoutIfNeeded()
+    XCTAssertEqual(content.pictureIsUnderGlass, system)
+    XCTAssertEqual(window.frame, frame)
+    XCTAssertEqual(screen.convert(screen.bounds, to: nil), NSRect(x: 0, y: 0, width: 560, height: below))
+    XCTAssertTrue(try hit(window, 559) === screen)
+  }
+
+  /// Not asked for, the surroundings stay out in either appearance.
+  func testWithoutTheSurroundingsThePaneIsTheSameInDark() throws {
+    let screen = NSView()
+    let content = ScreenAndInspector(screen: screen, list: NSView(), listWidth: 300)
+    let window = window(content)
+    window.appearance = NSAppearance(named: .darkAqua)
+    window.layoutIfNeeded()
+    XCTAssertFalse(content.pictureIsUnderGlass)
+    XCTAssertTrue(screen.superview === content.splitViewItems[0].viewController.view)
   }
 
   /// For pictures the list is in a plain panel, in the same place at the same size.

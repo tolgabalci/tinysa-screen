@@ -9,9 +9,11 @@ import AppKit
 /// (`sync`). A click on a segment turns a toggle on or off and sends its button's action, from the button. A hidden
 /// button has no segment (Clear Peaks while the hold is off, the four Trace buttons while one stands for them).
 ///
-/// On is the system's selected segment in a neutral grey, as Finder's view switcher shows its choice: the accent colour
-/// on every button that's on would shout beside the analyzer's traces. A button with a tint that's on takes its tint
-/// (Stop's red while recording), the one colour in the toolbar.
+/// On is the system's selected segment in a neutral grey, as Finder's view switcher and the groups in Apple's Icon
+/// Composer show their choice: the accent colour on every button that's on would shout beside the analyzer's traces. A
+/// toggle alone on its platter (Side List) is on in the system's accent, as Icon Composer's lone toggle is, so the
+/// window follows the theme colour of Settings › Appearance. A button with a tint that's on takes its tint (Stop's red
+/// while recording).
 @MainActor
 final class GlassSegments: NSSegmentedControl {
   private let buttons: [ToolbarButton]
@@ -98,7 +100,9 @@ final class GlassSegments: NSSegmentedControl {
       if isSelected(forSegment: i) != on { setSelected(on, forSegment: i) }
       if on, let own = button.contentTintColor { tint = own }
     }
-    let pill = tint ?? Self.on
+    // No colour of its own leaves the system's: the accent.
+    let alone = buttons.count == 1 && buttons[0].isToggle
+    let pill = tint ?? (alone ? nil : Self.on)
     if selectedSegmentBezelColor != pill { selectedSegmentBezelColor = pill }
     if resized { invalidateIntrinsicContentSize() }
   }

@@ -38,6 +38,13 @@
     static let look = PeakLook(color: .cyan, readouts: .labels, labelColor: .orange)
     /// The window's pictures asked for (TINYSA_SCREEN_SHOWCASE): the window is drawn, never shown.
     static var windowAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE"] != nil }
+    /// The showcase's window on the screen for this many seconds after its frames (TINYSA_SCREEN_SHOWCASE_ON_SCREEN),
+    /// to look at what pictures can't show, the glass above all: nil when not asked for. Only when the person at the
+    /// Mac agrees. Closing the window ends it sooner. TINYSA_SCREEN_SHOWCASE_ORIGIN ("x,y", the screen's points from
+    /// the main display's bottom left) puts the window's bottom left corner there.
+    static var onScreen: TimeInterval? {
+      windowAsked ? environment["TINYSA_SCREEN_SHOWCASE_ON_SCREEN"].flatMap(TimeInterval.init) : nil
+    }
     /// The editor's pictures asked for (TINYSA_SCREEN_SHOWCASE_EDITOR): its window is drawn, never shown.
     static var editorAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_EDITOR"] != nil }
     /// Custom Span's picture asked for (TINYSA_SCREEN_SHOWCASE_SPAN): its window is drawn, never shown.
@@ -213,11 +220,23 @@
       let list = sideList ? PeakListView.headerWidth(.small, markers: false) : 0  // the window wider for the list, as the app makes it
       window.setContentSize(NSSize(width: width + list, height: width * 2 / 3 + window.barOverContent))
       // Placed on a Retina screen, if there is one, so that what's drawn in layers is drawn at two pixels a point too.
-      if let retina = NSScreen.screens.first(where: { $0.backingScaleFactor >= 2 }) {
+      let corner = (environment["TINYSA_SCREEN_SHOWCASE_ORIGIN"] ?? "").split(separator: ",").compactMap { Double($0) }
+      if onScreen != nil, corner.count == 2 {
+        window.setFrameOrigin(NSPoint(x: corner[0], y: corner[1]))
+      } else if let retina = NSScreen.screens.first(where: { $0.backingScaleFactor >= 2 }) {
         let frame = retina.visibleFrame
         window.setFrameOrigin(NSPoint(x: frame.midX - window.frame.width / 2, y: frame.midY - window.frame.height / 2))
       }
-      EditorDemo.drawInFront(window)
+      if onScreen != nil {
+        // On the screen: over once the window is closed.
+        NotificationCenter.default.addObserver(
+          forName: NSWindow.willCloseNotification, object: window, queue: .main
+        ) { _ in exit(0) }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+      } else {
+        EditorDemo.drawInFront(window)
+      }
       ToolbarLook.drawnInFront = true
       ToolbarLook.redraw(window.toolbar)
       made(out.appendingPathComponent("tinySA 2026-11-28 at 09.41.07.gif"))
@@ -315,12 +334,18 @@
             print("The app's GIF: \(gif.data.count / 1024) KB, \(gif.width) × \(gif.height), \(gif.duration) s")
           }
         }
+        if let onScreen {
+          print("On the screen for \(Int(onScreen)) seconds")
+          fflush(stdout)
+          DispatchQueue.main.asyncAfter(deadline: .now() + onScreen) { exit(0) }
+          return
+        }
         exit(0)
       }
       // The Last recording link's pulse over, the labels of the first frame read (the first read takes a while).
-      DispatchQueue.main.asyncAfter(deadline: .now() + 5.5) {
+      DispatchQueue.main.asyncAfter(deadline: .now() + (onScreen == nil ? 5.5 : 0.5)) {
         _ = labels.scale(of: first.screen)
-        EditorDemo.drawInFront(window, again: true)  // placed on another screen, the window may have lost it
+        if onScreen == nil { EditorDemo.drawInFront(window, again: true) }  // on another screen, it may have lost it
         step(0)
       }
     }

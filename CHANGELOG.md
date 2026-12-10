@@ -8,8 +8,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   on one glass platter: Pointer and Pen, Reset, Max Decay and Waterfall, the traces, Peaks and Clear Peaks, Band,
   Replay and Record, and Side List. A button that's on shows a grey pill, and Stop is red while recording. The side
   list is the system's own panel of glass at the window's right, as tall as the window: what's behind the window shows
-  through it and through the title bar above it. Showing or hiding it keeps the window where and as big as it is. The
-  buttons,
+  through it and through the title bar above it. In the dark appearance the picture's colours glow on under the panel
+  and the title bar, and the picture itself stays whole beside them. Showing or hiding the list keeps the window where
+  and as big as it is. The Side List button is on in your theme colour. The buttons,
   their words, menus and shortcuts are the same, and as the window narrows they give way in the same order, each at a
   narrower width than before, never into a » menu. The four trace buttons stay apart down to 1,418 points, where
   they joined at 1,518. The window's narrowest is now 638 points. On macOS 13 to 15 the app looks as it did.
