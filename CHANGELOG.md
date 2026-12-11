@@ -74,6 +74,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   same settings as in Settings and the View menu. With tinySA Markers, the number goes up to 8.
 - Settings has no notes under its controls. What they said is in tooltips: of the controls they were about, and of
   the section's name for GIFs and Peak hold.
+- The Settings window opens tall enough that its tallest section, Recommended Setup, shows whole with no scrolling.
+  On a screen too short for that it opens as tall as fits, clear of the screen's top and bottom, and the taller
+  sections scroll. It still resizes, and a section scrolls again in a window smaller than it.
 - The side list's header is one row: the title, Pause, Number of peaks and Peak hold time (how many peaks for how
   long), and **Save** at the right. While the peaks are paused, the orange Paused takes the place of the two popups,
   and Play brings them back. The controls share one look and one height, and all of them scale with the text size, the

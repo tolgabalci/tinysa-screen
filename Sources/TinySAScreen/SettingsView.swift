@@ -63,25 +63,52 @@ struct SettingsView: View {
     HStack(spacing: 0) {
       sections
       ScrollView {
-        VStack(alignment: .leading, spacing: 0) {
-          Text(choice.section.name)
-            .font(.system(size: 20, weight: .semibold))
-            .foregroundStyle(Color(nsColor: Look.text))
-            .padding(.bottom, 10)
-            .modifier(Tip(Self.tip(for: choice.section)))
-          page
-        }
-        .padding(.horizontal, 28)
-        .padding(.top, 44)
-        .padding(.bottom, 24)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        content(choice.section)
       }
       .background(Color(nsColor: Look.window))
     }
     .font(.system(size: Look.textSize))
     .foregroundStyle(Color(nsColor: Look.text))
-    .frame(minWidth: 640, idealWidth: 720, maxWidth: 920, minHeight: 360, idealHeight: 580)
+    .frame(minWidth: 640, idealWidth: Self.openingWidth, maxWidth: 920, minHeight: Self.leastHeight, idealHeight: 580)
     .ignoresSafeArea()
+  }
+
+  /// The window's width as it opens, and the width of its list of sections.
+  static let openingWidth: CGFloat = 720
+  static let sectionsWidth: CGFloat = 224
+  /// The least height the window takes: a section taller than the window scrolls.
+  static let leastHeight: CGFloat = 360
+
+  /// A section as the window shows it beside the list: its name and its rows, with the room around them.
+  private func content(_ section: SettingsSection) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Text(section.name)
+        .font(.system(size: 20, weight: .semibold))
+        .foregroundStyle(Color(nsColor: Look.text))
+        .padding(.bottom, 10)
+        .modifier(Tip(Self.tip(for: section)))
+      page(section)
+    }
+    .padding(.horizontal, 28)
+    .padding(.top, 44)
+    .padding(.bottom, 24)
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  /// How tall each section is in a window `width` points wide, as it is now (its rows come and go with what's
+  /// chosen): the window opens tall enough for the tallest (`SettingsWindow.make`).
+  static func heights(width: CGFloat = openingWidth) -> [SettingsSection: CGFloat] {
+    let view = SettingsView(choice: SettingsChoice())
+    var heights: [SettingsSection: CGFloat] = [:]
+    for section in SettingsSection.allCases {
+      let host = NSHostingView(
+        rootView: view.content(section)
+          .font(.system(size: Look.textSize))
+          .frame(width: width - sectionsWidth)
+          .fixedSize(horizontal: false, vertical: true))
+      heights[section] = host.fittingSize.height.rounded(.up)
+    }
+    return heights
   }
 
   /// The sections, down the left: the one shown filled.
@@ -96,12 +123,12 @@ struct SettingsView: View {
     .padding(.horizontal, 8)
     .padding(.top, 44)
     .padding(.bottom, 8)
-    .frame(width: 224)
+    .frame(width: Self.sectionsWidth)
     .background(SidePanel(line: .trailing))
   }
 
-  @ViewBuilder private var page: some View {
-    switch choice.section {
+  @ViewBuilder private func page(_ section: SettingsSection) -> some View {
+    switch section {
     case .recording: recording
     case .gifs: gifs
     case .peakHold: peakHoldPage
@@ -749,7 +776,8 @@ final class SettingsWindow {
 
   /// The window, made when first asked for, not yet shown: its sections' list down its left side to the top, under
   /// the window's buttons, the title bar one surface with the rest.
-  func make() -> NSWindow {
+  /// `screen`: the room for windows of the screen it opens on (the main screen's when nil; tests say).
+  func make(on screen: NSRect? = nil) -> NSWindow {
     if let window { return window }
     let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(choice: choice)))
     window.title = "tinySA Screen Settings"
@@ -759,10 +787,37 @@ final class SettingsWindow {
     window.titleVisibility = .hidden
     window.backgroundColor = Look.window
     window.isReleasedWhenClosed = false
-    let visible = NSScreen.main?.visibleFrame.height ?? 800
-    window.setContentSize(NSSize(width: 720, height: min(580, visible - 80)))
+    // Tall enough that no section scrolls, on a screen that has the room. On a shorter one, as tall as fits with
+    // room above and below, and the taller sections scroll.
+    let visible = screen ?? NSScreen.main?.visibleFrame
+    let tallest = SettingsView.heights().values.max() ?? 580
+    let height = Self.openingHeight(tallest: tallest, visible: visible?.height)
+    window.setContentSize(NSSize(width: SettingsView.openingWidth, height: height))
     window.center()
+    if let visible { window.setFrameOrigin(Self.placed(window.frame, in: visible).origin) }
     self.window = window
     return window
+  }
+
+  /// The room left between the window and its screen's top and bottom, where the screen is too short for it.
+  nonisolated static let margin: CGFloat = 24
+
+  /// The window's height as it opens: the tallest section's (`tallest`), on a screen whose room for windows
+  /// (`visible` points tall) fits it with `margin` above and below; else as tall as fits so. Never under the least
+  /// height the window takes.
+  nonisolated static func openingHeight(tallest: CGFloat, visible: CGFloat?) -> CGFloat {
+    let wanted = max(tallest, SettingsView.leastHeight)
+    guard let visible else { return wanted }
+    return max(SettingsView.leastHeight, min(wanted, visible - 2 * margin))
+  }
+
+  /// `frame` where it is across, moved up or down as far as it takes to keep `margin` between it and the top and
+  /// the bottom of `visible`, a screen's room for windows; in the middle of it where it's too tall for both.
+  nonisolated static func placed(_ frame: NSRect, in visible: NSRect) -> NSRect {
+    var frame = frame
+    let (low, high) = (visible.minY + margin, visible.maxY - margin - frame.height)
+    frame.origin.y = low <= high ? min(max(frame.origin.y, low), high) : visible.midY - frame.height / 2
+    frame.origin.x = min(max(frame.origin.x, visible.minX), max(visible.minX, visible.maxX - frame.width))
+    return frame
   }
 }
