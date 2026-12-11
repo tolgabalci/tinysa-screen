@@ -793,7 +793,7 @@ struct PeakListView: View {
 
 /// Empty space of the side list: around the header's controls, and below the last row where the rows don't fill the
 /// list. A press there dragged past `ScreenView.dragDistance` moves the window, from the press's own mouse-down, as a
-/// drag in the empty space around the picture does (`ScreenView.moveWindow`). Let go before that, it's a click, which
+/// drag in the empty space around the picture does (`ScreenView.moveWindow`, `SystemDrag`). Let go before that, it's a click, which
 /// below the rows takes the highlight away. A press is judged by where it starts: the view is only where the space is.
 /// The click that brings the window forward moves the window too, and does nothing else. Not in the window's resize
 /// band, which stays macOS's.
@@ -817,7 +817,7 @@ struct ListSpace: NSViewRepresentable {
   final class SpaceView: NSView {
     var place = ""
     var clicked: () -> Void = {}
-    /// Moves the window with the mouse from a press (`performDrag`); tests watch it instead.
+    /// Told a press's mouse-down in place of the window's drag from it (`SystemDrag`): tests watch it.
     var dragWindow: ((NSEvent) -> Void)?
     /// The press under way: its mouse-down, and whether it's the click that brought the window forward.
     private var held: (down: NSEvent, activating: Bool)?
@@ -851,7 +851,7 @@ struct ListSpace: NSViewRepresentable {
       held = nil
       Self.log.notice("press in the side list's empty space moved: the window's drag")
       if let dragWindow { return dragWindow(press.down) }
-      window?.performDrag(with: press.down)
+      SystemDrag.begin(window, from: press.down, in: .sideList)
     }
 
     override func mouseUp(with event: NSEvent) {

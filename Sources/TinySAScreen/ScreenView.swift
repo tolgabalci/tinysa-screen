@@ -852,7 +852,7 @@ final class ScreenView: NSView {
   /// Whether a click at the screen's pixel `x`, `y` would add or take away a custom label (`command`: with ⌘), as the
   /// click decides it: the pointer is a crosshair there (`labelCursor`).
   var clickLabels: ((_ x: Int, _ y: Int, _ command: Bool) -> Bool)?
-  /// Moves the window with the mouse from a press (`performDrag`); tests watch it instead.
+  /// Told a press's mouse-down in place of the window's drag from it (`SystemDrag`): tests watch it.
   var dragWindow: ((NSEvent) -> Void)?
   /// How far the mouse goes, in points, before a held press is a drag.
   static let dragDistance: CGFloat = 5
@@ -989,7 +989,7 @@ final class ScreenView: NSView {
     held = nil
     Self.log.notice("press moved: the window's drag, nothing sent")
     if let dragWindow { return dragWindow(press.down) }
-    window?.performDrag(with: press.down)
+    SystemDrag.begin(window, from: press.down, in: press.offPicture ? .band : .graph)
   }
 
   override func mouseDown(with event: NSEvent) {
@@ -1195,7 +1195,7 @@ final class ScreenView: NSView {
       claimed = press
       Self.log.notice("claimed press moved: the window's drag, no click")
       if let dragWindow { return dragWindow(press.down) }
-      window?.performDrag(with: press.down)
+      SystemDrag.begin(window, from: press.down, in: .claimed)
       return
     }
     // A press the window kept (on a note, stopping a replay): nothing for the tinySA, even while a right-click's touch
