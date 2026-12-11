@@ -9,7 +9,6 @@ import XCTest
 @MainActor
 final class LastRecordingOpenerTests: XCTestCase {
   private var opened: [(url: URL, done: (Error?) -> Void)] = []
-  private var apps: [URL?] = []
   private var waits: [(seconds: TimeInterval, then: () -> Void)] = []
   private var changes: [URL?] = []
   private var failures: [String] = []
@@ -19,10 +18,7 @@ final class LastRecordingOpenerTests: XCTestCase {
 
   private func opener() -> LastRecordingOpener {
     let opener = LastRecordingOpener()
-    opener.open = { [unowned self] url, app, done in
-      self.apps.append(app)
-      self.opened.append((url, done))
-    }
+    opener.open = { [unowned self] url, done in self.opened.append((url, done)) }
     opener.uptime = { [unowned self] in self.clock }
     opener.after = { [unowned self] seconds, then in self.waits.append((seconds, then)) }
     opener.changed = { [unowned self, unowned opener] in self.changes.append(opener.opening) }
@@ -107,7 +103,7 @@ final class LastRecordingOpenerTests: XCTestCase {
   }
 
   /// The button while its recording opens, in both looks: its picture dimmed, and it takes no press. Opened, it's a
-  /// button again. An open from the menu, in a chosen app, is the same one open at a time.
+  /// button again.
   func testTheButtonShowsTheOpenInBothLooks() {
     let look = ToolbarLook.glass
     defer { ToolbarLook.glass = look }
@@ -128,11 +124,20 @@ final class LastRecordingOpenerTests: XCTestCase {
       button.shows = .picture
       XCTAssertEqual(button.title, "Last recording")
     }
-    let opener = opener()
+  }
+
+  /// The app a click opens the recording in: the Mac's app for GIFs where it plays them, the browser where that app
+  /// shows them still or there's none, and the Mac's app all the same with no browser.
+  func testTheAppARecordingOpensIn() {
+    let preview = (url: URL(fileURLWithPath: "/System/Applications/Preview.app"), id: "com.apple.Preview" as String?)
+    let player = (url: URL(fileURLWithPath: "/Applications/GIF Player.app"), id: "com.example.gifplayer" as String?)
     let chrome = URL(fileURLWithPath: "/Applications/Google Chrome.app")
-    XCTAssertTrue(opener.press(first, with: chrome))
-    XCTAssertFalse(opener.press(first), "a click while the menu's open is under way does nothing")
-    XCTAssertFalse(opener.press(first, with: chrome))
-    XCTAssertEqual(apps, [chrome], "opened once, in the app chosen")
+    let safari = URL(fileURLWithPath: "/Applications/Safari.app")
+    XCTAssertEqual(LastRecordingOpener.viewer(gifApp: preview, browser: chrome), chrome, "Preview shows a GIF still")
+    XCTAssertEqual(LastRecordingOpener.viewer(gifApp: preview, browser: safari), safari, "whichever browser the Mac has")
+    XCTAssertEqual(LastRecordingOpener.viewer(gifApp: player, browser: chrome), player.url, "an app that plays GIFs")
+    XCTAssertEqual(LastRecordingOpener.viewer(gifApp: nil, browser: safari), safari, "no app for GIFs")
+    XCTAssertEqual(LastRecordingOpener.viewer(gifApp: preview, browser: nil), preview.url, "no browser: the Mac's app")
+    XCTAssertNil(LastRecordingOpener.viewer(gifApp: nil, browser: nil))
   }
 }

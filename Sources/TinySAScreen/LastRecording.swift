@@ -329,19 +329,20 @@ final class LastRecordingButton: ToolbarButton {
 /// Last recording's menu, on an Option-click or a right-click: what else to do with the recording.
 enum RecordingMenu {
   enum Item: Equatable {
-    case openInBrowser, showInFinder, separator, copyFileName, copyFullPath, copyAnimatedGIF
+    case openInViewer, showInFinder, separator, copyFileName, copyFullPath, copyAnimatedGIF
   }
 
   /// The menu's items, in order.
   static let items: [Item] = [
-    .openInBrowser, .showInFinder, .separator, .copyFileName, .copyFullPath, .separator, .copyAnimatedGIF,
+    .openInViewer, .showInFinder, .separator, .copyFileName, .copyFullPath, .separator, .copyAnimatedGIF,
   ]
 
-  /// An item's title. Open in Chrome names the browser the recording opens in: Chrome where it's installed, else the
-  /// Mac's browser ("Open in Safari").
-  static func title(_ item: Item, browser: String) -> String {
+  /// An item's title. The first names the app a click opens the recording in (`LastRecordingOpener.viewer`), as the
+  /// tooltip's last line does: "Open in Chrome" where that's the browser the Mac opens it with, "Open in Safari"
+  /// where it's Safari.
+  static func title(_ item: Item, viewer: String) -> String {
     switch item {
-    case .openInBrowser: "Open in \(browser)"
+    case .openInViewer: "Open in \(viewer)"
     case .showInFinder: "Show in Finder"
     case .copyFileName: "Copy File Name"
     case .copyFullPath: "Copy Full Path"
@@ -350,26 +351,16 @@ enum RecordingMenu {
     }
   }
 
-  /// The browser Open in… opens the recording in, and its name: Chrome where it's installed, else the app the Mac
-  /// opens web pages with. Nil with no browser at all.
-  static func browser(
-    chrome: URL? = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome"),
-    fallback: URL? = URL(string: "https://github.com").flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) }
-  ) -> (app: URL, name: String)? {
-    if let chrome { return (chrome, "Chrome") }
-    guard let fallback else { return nil }
-    return (fallback, name(ofApp: fallback))
-  }
-
   /// An app's name as the menu says it: its file's name with no ".app", and Chrome for Google Chrome.
   static func name(ofApp url: URL) -> String {
     let name = url.deletingPathExtension().lastPathComponent
     return name == "Google Chrome" ? "Chrome" : name
   }
 
-  /// The menu itself: `items` in order, each sending `action(item)` to `target`. Open in… is dimmed with no browser.
+  /// The menu itself: `items` in order, each sending `action(item)` to `target`. With no app known for the recording
+  /// the first says Open, and the Mac decides.
   @MainActor
-  static func menu(browser: String?, target: AnyObject?, action: (Item) -> Selector) -> NSMenu {
+  static func menu(viewer: String?, target: AnyObject?, action: (Item) -> Selector) -> NSMenu {
     let menu = NSMenu()
     menu.autoenablesItems = false
     for item in items {
@@ -377,9 +368,9 @@ enum RecordingMenu {
         menu.addItem(.separator())
         continue
       }
-      let entry = NSMenuItem(title: title(item, browser: browser ?? "Browser"), action: action(item), keyEquivalent: "")
+      let words = item == .openInViewer && viewer == nil ? "Open" : title(item, viewer: viewer ?? "")
+      let entry = NSMenuItem(title: words, action: action(item), keyEquivalent: "")
       entry.target = target
-      entry.isEnabled = item != .openInBrowser || browser != nil
       menu.addItem(entry)
     }
     return menu

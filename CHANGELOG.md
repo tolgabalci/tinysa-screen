@@ -91,11 +91,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   row does. Rows, buttons and menus do what they did.
 - **Last recording** is a small picture of the recording itself, a button beside Replay and Record (on their glass
   platter in Liquid Glass). The picture is the recording's busiest moment, not its first frame, which is often idle.
-  Its tooltip names the file. As a recording is saved its border glows in your accent color for five seconds (one slow
+  Its tooltip has its shortcut (⌘O), the file's name and folder, and the app it opens in. As a recording is saved its border glows in your accent color for five seconds (one slow
   glow with Reduce Motion), and a press ends the glow. It was a link of words that shortened to GIF in a narrow
   window. The picture has nothing to shorten.
-- Option-click or right-click **Last recording** for its menu: **Open in Chrome** (or the Mac's browser where Chrome
-  isn't installed), **Show in Finder**, **Copy File Name**, **Copy Full Path**, and **Copy Animated GIF**, which puts
+- Option-click or right-click **Last recording** for its menu: **Open in Chrome** (it names the app the recording
+  opens in on your Mac, as the tooltip does), **Show in Finder**, **Copy File Name**, **Copy Full Path**, and **Copy Animated GIF**, which puts
   the GIF itself on the pasteboard, as a file and as GIF data, so it pastes animated where an app takes either.
 - **Last recording** opens the recording once, however often it's pressed. While the app that plays it starts (a
   browser that wasn't running takes seconds), its picture dims and it takes no more presses, until the recording is

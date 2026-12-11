@@ -2172,9 +2172,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     showLastGIFState(pulsing: lastGIFState.making(what))
   }
 
-  /// Last recording's tooltip: its name, its shortcut, and the recording's file.
-  static func lastRecordingTip(_ url: URL) -> String {
-    "Last recording (\(Shortcut.openLastRecording.text))\n\(url.lastPathComponent)"
+  /// Last recording's tooltip, as the toolbar's other tooltips are written: its shortcut and what it does, the
+  /// Option-click and what it does, then the recording's file name, its folder (the home folder as ~), and the app a
+  /// click opens it in (`viewer`: `LastRecordingOpener.viewer`'s name, left out when no app is known).
+  static func lastRecordingTip(_ url: URL, viewer: String?) -> String {
+    var lines = [
+      "\(Shortcut.openLastRecording.text)  Opens the last recording",
+      "⌥-click  Shows more options",
+      url.lastPathComponent,
+      Self.folderText(url),
+    ]
+    if let viewer { lines.append("Opens in \(viewer)") }
+    return lines.joined(separator: "\n")
+  }
+
+  /// The tooltip while the recording is being opened: where, and which.
+  static func openingRecordingTip(_ url: URL, viewer: String?) -> String {
+    [viewer.map { "Opening in \($0)" } ?? "Opening", url.lastPathComponent, Self.folderText(url)]
+      .joined(separator: "\n")
+  }
+
+  /// A file's folder as a tooltip says it: its full path, the home folder as ~.
+  static func folderText(_ url: URL) -> String {
+    (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
   }
 
   /// Last recording's place as `LastGIFState` has it: nothing, the GIF in the making's words (not a button), or the
@@ -2185,7 +2205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       showLastGIFItem(false)
     case .busy(let what):
       lastGIFButton.shows = .busy(lastGIFShort ? "GIF…" : what)
-      lastGIFButton.toolTip = "Making the GIF. Last recording shows it when it's ready."
+      lastGIFButton.toolTip = "Saving the recording. Its picture shows here when it's ready."
       lastGIFButton.setAccessibilityLabel(what)
       showLastGIFItem(true)
     case .link(let url):
@@ -2193,11 +2213,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       if recordingOpener.opening == url {
         // Being opened: not a button until the app that plays it has it.
         lastGIFButton.shows = .opening
-        lastGIFButton.toolTip = "Opening the last recording\n\(url.lastPathComponent)"
+        lastGIFButton.toolTip = Self.openingRecordingTip(url, viewer: LastRecordingOpener.viewer(for: url)?.name)
         lastGIFButton.setAccessibilityLabel("Opening the last recording")
       } else {
         lastGIFButton.shows = .picture
-        lastGIFButton.toolTip = Self.lastRecordingTip(url)
+        lastGIFButton.toolTip = Self.lastRecordingTip(url, viewer: LastRecordingOpener.viewer(for: url)?.name)
         lastGIFButton.setAccessibilityLabel("Open the last recording")
       }
       showLastGIFItem(true)
@@ -2513,24 +2533,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   // MARK: Last recording's menu
 
-  /// The menu an Option-click or a right-click on Last recording shows (`RecordingMenu`): nil with no recording.
+  /// The menu an Option-click or a right-click on Last recording shows (`RecordingMenu`): nil with no recording. Its
+  /// first item names the app a click opens the recording in, as the tooltip does.
   func lastRecordingMenu() -> NSMenu? {
-    guard case .link = lastGIFState.shown else { return nil }
-    return RecordingMenu.menu(browser: RecordingMenu.browser()?.name, target: self) { item in
+    guard case .link(let url) = lastGIFState.shown else { return nil }
+    return RecordingMenu.menu(viewer: LastRecordingOpener.viewer(for: url)?.name, target: self) { item in
       switch item {
-      case .openInBrowser: #selector(openLastGIFInBrowser(_:))
+      case .openInViewer: #selector(openLastGIF(_:))
       case .showInFinder: #selector(showLastGIFInFinder(_:))
       case .copyFileName: #selector(copyLastGIFName(_:))
       case .copyFullPath: #selector(copyLastGIFPath(_:))
       case .copyAnimatedGIF, .separator: #selector(copyLastGIFAnimated(_:))
       }
     }
-  }
-
-  /// Open in Chrome (or the Mac's browser): the recording in the browser, one open at a time as a click's.
-  @objc func openLastGIFInBrowser(_ sender: Any?) {
-    guard let url = lastRecording(), let browser = RecordingMenu.browser() else { return }
-    recordingOpener.press(url, with: browser.app)
   }
 
   @objc func showLastGIFInFinder(_ sender: Any?) {
@@ -4575,9 +4590,8 @@ final class LastRecordingOpener {
   /// How long an open may take before the link is a link again.
   static let patience: TimeInterval = 10
 
-  /// Opens a recording where it plays, or in the app given, and says when that's done, with the error if it failed.
-  /// Tests give a slow one.
-  var open: (URL, URL?, @escaping (Error?) -> Void) -> Void = LastRecordingOpener.openWhereItPlays
+  /// Opens a recording where it plays and says when that's done, with the error if it failed. Tests give a slow one.
+  var open: (URL, @escaping (Error?) -> Void) -> Void = { LastRecordingOpener.openWhereItPlays($0, done: $1) }
   var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
   /// Calls back after some seconds, on the main thread. Tests call it themselves.
   var after: (TimeInterval, @escaping () -> Void) -> Void = { seconds, then in
@@ -4596,10 +4610,9 @@ final class LastRecordingOpener {
   /// The recording being opened now, if any.
   var opening: URL? { under?.url }
 
-  /// A press for `url`: opened (in `app`, or where it plays), unless its open is under way already. Whether it
-  /// opened it.
+  /// A press for `url`: opened, unless its open is under way already. Whether it opened it.
   @discardableResult
-  func press(_ url: URL, with app: URL? = nil) -> Bool {
+  func press(_ url: URL) -> Bool {
     let now = uptime()
     if let under, under.url == url, now - under.since < Self.patience {
       Self.log.notice(
@@ -4611,7 +4624,7 @@ final class LastRecordingOpener {
     under = (url, now, number)
     Self.log.notice("Last recording pressed: opening \(url.lastPathComponent, privacy: .public)")
     changed()
-    open(url, app) { [weak self] error in
+    open(url) { [weak self] error in
       // Wherever the opener answers: back on the main thread.
       DispatchQueue.main.async { MainActor.assumeIsolated { self?.done(number, error) } }
     }
@@ -4642,26 +4655,34 @@ final class LastRecordingOpener {
     changed()
   }
 
-  /// The recording opened where it plays: in the app the Mac opens GIFs with, or in the browser when that app shows a
-  /// GIF still (Preview, an image editor) or no app opens GIFs (`GIFViewer`). `done` as that app has it.
-  static func openWhereItPlays(_ url: URL, in chosen: URL? = nil, done: @escaping (Error?) -> Void) {
+  /// The app a recording opens in, where it plays: the app the Mac opens GIFs with, or the browser when that app
+  /// shows a GIF still (Preview, an image editor) or no app opens GIFs (`GIFViewer`). With no browser, the Mac's app
+  /// for GIFs all the same. `gifApp`: that app and its bundle identifier. Nil when neither is there.
+  nonisolated static func viewer(gifApp: (url: URL, id: String?)?, browser: URL?) -> URL? {
+    if let gifApp, !GIFViewer.usesBrowser(insteadOf: gifApp.id) { return gifApp.url }
+    return browser ?? gifApp?.url
+  }
+
+  /// The app `url` opens in on this Mac now, and its name as the tooltip and the menu say it. What a click does, what
+  /// the tooltip says and what the menu's first item says all come from here, so they always agree.
+  static func viewer(for url: URL) -> (app: URL, name: String)? {
+    let workspace = NSWorkspace.shared
+    let gifApp = workspace.urlForApplication(toOpen: url).map { ($0, Bundle(url: $0)?.bundleIdentifier) }
+    let browser = URL(string: "https://github.com").flatMap { workspace.urlForApplication(toOpen: $0) }
+    return viewer(gifApp: gifApp, browser: browser).map { ($0, RecordingMenu.name(ofApp: $0)) }
+  }
+
+  /// The recording opened in the app `viewer(for:)` names. `done` as that app has it.
+  static func openWhereItPlays(_ url: URL, done: @escaping (Error?) -> Void) {
     let workspace = NSWorkspace.shared
     let configuration = NSWorkspace.OpenConfiguration()
-    if let chosen {
-      log.notice("Last recording: with \(chosen.lastPathComponent, privacy: .public), as chosen in its menu")
-      workspace.open([url], withApplicationAt: chosen, configuration: configuration) { _, error in done(error) }
-      return
-    }
-    let app = workspace.urlForApplication(toOpen: url).flatMap { Bundle(url: $0)?.bundleIdentifier }
-    guard GIFViewer.usesBrowser(insteadOf: app),
-      let browser = workspace.urlForApplication(toOpen: URL(string: "https://github.com")!)
-    else {
-      log.notice("Last recording: with the app that opens GIFs (\(app ?? "none", privacy: .public))")
+    guard let app = viewer(for: url)?.app else {
+      log.notice("Last recording: no app known for it, left to the Mac")
       workspace.open(url, configuration: configuration) { _, error in done(error) }
       return
     }
-    log.notice("Last recording: with the browser (\(browser.lastPathComponent, privacy: .public))")
-    workspace.open([url], withApplicationAt: browser, configuration: configuration) { _, error in done(error) }
+    log.notice("Last recording: with \(app.lastPathComponent, privacy: .public)")
+    workspace.open([url], withApplicationAt: app, configuration: configuration) { _, error in done(error) }
   }
 }
 

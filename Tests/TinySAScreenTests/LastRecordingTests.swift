@@ -250,39 +250,84 @@ final class LastRecordingTests: XCTestCase {
 
   // MARK: Its tooltip and its menu
 
-  func testTheTooltipNamesTheFile() {
-    let url = URL(fileURLWithPath: "/Users/someone/Desktop/tinySA 2026-12-11 at 14.20.05.gif")
-    XCTAssertEqual(AppDelegate.lastRecordingTip(url), "Last recording (⌘O)\ntinySA 2026-12-11 at 14.20.05.gif")
+  /// The tooltip, as the toolbar's others are written: the shortcut and what it does, the Option-click and what it
+  /// does, the file's name, its folder with the home folder as ~, and the app a click opens it in.
+  func testTheTooltipsLines() {
+    let home = FileManager.default.homeDirectoryForCurrentUser
+    let url = home.appendingPathComponent("Desktop/Recordings/tinySA 2026-12-11 at 14.20.05.gif")
+    let lines = AppDelegate.lastRecordingTip(url, viewer: "Chrome").components(separatedBy: "\n")
+    XCTAssertEqual(
+      lines,
+      [
+        "⌘O  Opens the last recording", "⌥-click  Shows more options", "tinySA 2026-12-11 at 14.20.05.gif",
+        "~/Desktop/Recordings", "Opens in Chrome",
+      ])
+    XCTAssertEqual(lines[0], Shortcut.tip([(.openLastRecording, "Opens the last recording")], "").components(separatedBy: "\n")[0], "written as the other buttons' shortcut lines are")
+    XCTAssertFalse(lines.contains { $0.contains(": ") }, "no colon joins two parts")
+    // Outside the home folder the path is whole. With no app known, no last line.
+    let other = URL(fileURLWithPath: "/Volumes/Bench/GIFs/run 7.gif")
+    XCTAssertEqual(
+      AppDelegate.lastRecordingTip(other, viewer: nil).components(separatedBy: "\n"),
+      ["⌘O  Opens the last recording", "⌥-click  Shows more options", "run 7.gif", "/Volumes/Bench/GIFs"])
+    XCTAssertEqual(
+      AppDelegate.openingRecordingTip(url, viewer: "Safari").components(separatedBy: "\n"),
+      ["Opening in Safari", "tinySA 2026-12-11 at 14.20.05.gif", "~/Desktop/Recordings"])
   }
 
-  /// The menu's items in their order, in Title Case, with the browser named: Chrome where it's installed, else the
-  /// Mac's own browser.
-  func testTheMenusItemsAndOrder() {
-    XCTAssertEqual(
-      RecordingMenu.items,
-      [.openInBrowser, .showInFinder, .separator, .copyFileName, .copyFullPath, .separator, .copyAnimatedGIF])
-    let chrome = URL(fileURLWithPath: "/Applications/Google Chrome.app")
-    let safari = URL(fileURLWithPath: "/Applications/Safari.app")
-    XCTAssertEqual(RecordingMenu.browser(chrome: chrome, fallback: safari)?.name, "Chrome")
-    XCTAssertEqual(RecordingMenu.browser(chrome: chrome, fallback: safari)?.app, chrome)
-    XCTAssertEqual(RecordingMenu.browser(chrome: nil, fallback: safari)?.name, "Safari", "no Chrome: the Mac's browser")
-    XCTAssertEqual(RecordingMenu.browser(chrome: nil, fallback: chrome)?.name, "Chrome")
-    XCTAssertEqual(RecordingMenu.browser(chrome: nil, fallback: URL(fileURLWithPath: "/Applications/Firefox.app"))?.name, "Firefox")
-    XCTAssertNil(RecordingMenu.browser(chrome: nil, fallback: nil))
-
+  /// The tooltip's last line, the menu's first item and what a click does name one app, from one place
+  /// (`LastRecordingOpener.viewer`): whatever the Mac opens the recording in.
+  func testTheTooltipAndTheMenuNameTheAppAClickOpens() {
+    let preview = (url: URL(fileURLWithPath: "/System/Applications/Preview.app"), id: "com.apple.Preview" as String?)
+    let player = (url: URL(fileURLWithPath: "/Applications/GIF Player.app"), id: "com.example.gifplayer" as String?)
+    let recording = URL(fileURLWithPath: "/tmp/recording.gif")
     final class Target: NSObject {
       @objc func act(_ sender: Any?) {}
     }
     let target = Target()
-    let menu = RecordingMenu.menu(browser: "Chrome", target: target) { _ in #selector(Target.act(_:)) }
+    for (gifApp, browser, name) in [
+      (preview, URL(fileURLWithPath: "/Applications/Google Chrome.app") as URL?, "Chrome"),
+      (preview, URL(fileURLWithPath: "/Applications/Safari.app"), "Safari"),
+      (player, URL(fileURLWithPath: "/Applications/Safari.app"), "GIF Player"),
+      (preview, nil, "Preview"),
+    ] {
+      let app = LastRecordingOpener.viewer(gifApp: gifApp, browser: browser)
+      let viewer = app.map(RecordingMenu.name(ofApp:))
+      XCTAssertEqual(viewer, name)
+      XCTAssertEqual(AppDelegate.lastRecordingTip(recording, viewer: viewer).components(separatedBy: "\n").last, "Opens in \(name)")
+      let menu = RecordingMenu.menu(viewer: viewer, target: target) { _ in #selector(Target.act(_:)) }
+      XCTAssertEqual(menu.items.first?.title, "Open in \(name)", "the menu's first item names the same app")
+    }
+    // On this Mac, whatever it has: the same name in both, from the opener's own choice.
+    let here = LastRecordingOpener.viewer(for: recording)
+    let tip = AppDelegate.lastRecordingTip(recording, viewer: here?.name)
+    let menu = RecordingMenu.menu(viewer: here?.name, target: target) { _ in #selector(Target.act(_:)) }
+    if let here {
+      XCTAssertEqual(tip.components(separatedBy: "\n").last, "Opens in \(here.name)")
+      XCTAssertEqual(menu.items.first?.title, "Open in \(here.name)")
+    } else {
+      XCTAssertEqual(menu.items.first?.title, "Open")
+    }
+  }
+
+  /// The menu's items in their order, in Title Case.
+  func testTheMenusItemsAndOrder() {
+    XCTAssertEqual(
+      RecordingMenu.items,
+      [.openInViewer, .showInFinder, .separator, .copyFileName, .copyFullPath, .separator, .copyAnimatedGIF])
+    XCTAssertEqual(RecordingMenu.name(ofApp: URL(fileURLWithPath: "/Applications/Google Chrome.app")), "Chrome")
+    XCTAssertEqual(RecordingMenu.name(ofApp: URL(fileURLWithPath: "/Applications/Safari.app")), "Safari")
+    XCTAssertEqual(RecordingMenu.name(ofApp: URL(fileURLWithPath: "/Applications/Firefox.app")), "Firefox")
+    final class Target: NSObject {
+      @objc func act(_ sender: Any?) {}
+    }
+    let target = Target()
+    let menu = RecordingMenu.menu(viewer: "Chrome", target: target) { _ in #selector(Target.act(_:)) }
     XCTAssertEqual(
       menu.items.map { $0.isSeparatorItem ? "-" : $0.title },
       ["Open in Chrome", "Show in Finder", "-", "Copy File Name", "Copy Full Path", "-", "Copy Animated GIF"])
     XCTAssertTrue(menu.items.filter { !$0.isSeparatorItem }.allSatisfy { $0.isEnabled && $0.target === target })
-    let safariMenu = RecordingMenu.menu(browser: "Safari", target: target) { _ in #selector(Target.act(_:)) }
-    XCTAssertEqual(safariMenu.items.first?.title, "Open in Safari")
-    let none = RecordingMenu.menu(browser: nil, target: target) { _ in #selector(Target.act(_:)) }
-    XCTAssertEqual(none.items.first?.isEnabled, false, "no browser at all: dimmed")
+    let none = RecordingMenu.menu(viewer: nil, target: target) { _ in #selector(Target.act(_:)) }
+    XCTAssertEqual(none.items.first?.title, "Open", "no app known: the Mac decides")
     XCTAssertEqual(none.items.count, 7)
   }
 
