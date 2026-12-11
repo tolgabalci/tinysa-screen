@@ -243,11 +243,11 @@
       XCTAssertTrue(
         lines.contains("window movable true byBackground false resizable true"),
         "\(name): \(lines.first { $0.hasPrefix("window ") } ?? "no window line")")
-      // At rest AppKit is told the window has a frame kept for each screen. While it's dragged it's told no, so a
-      // drag by the title bar to another screen leaves it under the pointer (`MainWindow`, `MainWindowTests`).
+      // The main window holds a drag asked for a press in its title bar, so a drag by the title bar to another
+      // screen stays under the pointer (`MainWindow`, `MainWindowTests`).
       XCTAssertTrue(
-        lines.contains("window kept for each screen true"),
-        "\(name): \(lines.first { $0.hasPrefix("window kept") } ?? "no line: the window isn't a MainWindow")")
+        lines.contains("window class MainWindow"),
+        "\(name): \(lines.first { $0.hasPrefix("window class") } ?? "no line")")
       var presses: [String: (taker: String, moves: Bool)] = [:]
       for line in lines where line.hasPrefix("press ") {
         let parts = line.dropFirst(6).split(separator: "|", omittingEmptySubsequences: false).map(String.init)

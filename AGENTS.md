@@ -232,11 +232,15 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
 - **App Nap.** The session holds an activity with `.latencyCritical` while the port is open. Without it, macOS slows
   every thread 30 seconds after launch while the window can't be seen, as with the display asleep. Test throughput
   that way.
-- **The main window stays under the pointer.** AppKit keeps a frame for a window on each screen and puts the window
-  back in it when it comes to that screen. On macOS 27 it did so in the middle of a drag by the title bar, so the
-  window jumped as the pointer crossed to another screen. The main window is a `MainWindow`, which tells AppKit it
-  has no such frame while it's dragged (AppKit's own `_isScreenLayoutAware`) and has one otherwise. Keep the main
-  window that class. A drag from the picture's empty space is the window server's alone and never jumped.
+- **One move for a press in the title bar.** For a press in the title bar the window server moves the window by
+  itself, and tells AppKit as the pointer first moves. Because the window's content runs under its title bar, AppKit
+  also asks for a drag by hand at the press (`performDrag(with:)`, from its title bar's `mouseDown`) whenever the
+  press lands on a view there, and on macOS 27 that second request leaves AppKit never told a move began. It then
+  takes each step for the end of a move, and as the window comes to another screen puts it where it last was there:
+  the window jumped away from the pointer. The main window is a `MainWindow`, which holds a drag asked for a press in
+  the title bar, drops it once the window server has begun the move, and asks it at the pointer's second movement
+  if it hasn't. Keep the main window that class, and never ask `performDrag` yourself for a press in the title
+  bar's strip. A drag asked from the content (the picture's empty space, the side list's) goes straight on.
 - **Nothing hidden covers the picture.** Up to 1.6.3 the hidden peak list took the clicks along the window's right edge.
   The picture's cursor area stops 4 points short of the window's left, right and bottom edges, out of the resize band.
 
@@ -255,11 +259,11 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   down after `performDrag` and the window stayed where it was (`SystemDrag`). It's the Mac's state, not the app's: a
   bare AppKit window is refused too, and restarting the Mac cleared it. `performDrag` comes back at once from a drag
   that works too (macOS 27), so nothing can be judged as it returns.
-- AppKit follows a drag by the title bar step by step: a move event about every 110 ms, each handled by
-  `-[NSWindow _setFrameAfterMove:]`, which also saves the window's frame, so `UserDefaults.didChangeNotification`
-  comes ten times a second all through the drag. A drag from `performDrag` reports once, at its end. AppKit logs what
-  it does to a window's frame as it changes screens, in its "Screen" category, once a build's own settings have
-  `NSScreenLoggingEnabled` set to YES.
+- A window's move that AppKit was told of begins with `NSWindow.willMoveNotification` and reports once, at its end.
+  One it wasn't told of sends every step through `-[NSWindow _setFrameAfterMove:]`, saves the window's frame at each
+  (so `UserDefaults.didChangeNotification` comes ten times a second), and ends with AppKit's "Window move completed
+  without beginning" in the log. AppKit says what it does to a window's frame as it changes screens, in its "Screen"
+  category, once a build's own settings have `NSScreenLoggingEnabled` set to YES.
 - Debug builds keep every byte to and from the analyzer when `TINYSA_SCREEN_BYTE_LOG=<file>` is set. The file is
   written when the port closes.
 - Reproduce a reported bug before fixing it: the reporter's firmware and app version, their exact steps, and the cause

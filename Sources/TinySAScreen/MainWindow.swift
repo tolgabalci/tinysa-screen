@@ -1,52 +1,95 @@
 import AppKit
 
-/// The app's main window: one that macOS leaves where it's dragged.
+/// The app's main window: one move for a press in its title bar, the window server's.
 ///
-/// AppKit keeps a frame for a window on each screen, and puts the window back in it when the window comes to that
-/// screen (`NSWindow(NSScreenLayout)`: a display unplugged and plugged in again, Move to another display). On macOS 27
-/// it did the same in the middle of a drag by the title bar: about 30 points after the pointer crossed to the other
-/// screen the window jumped to where it last was there, at the size it had there, away from the pointer. Measured on
-/// 2026-12-11 with a Dell at 1x left of a MacBook's screen at 2x: during such a drag the window gets a move event
-/// from the window server about every 110 ms, each handled by `-[NSWindow _setFrameAfterMove:]`, and the first one on
-/// the other screen calls `-[NSWindow(NSScreenLayout) _setFrame:fromAdjustmentToScreen:anchorIfNeeded:animate:]`.
-/// A drag from the picture's empty space gets no such events and never jumped, and nothing of the app's own ran in
-/// between (the same with its toolbar, its settings handler and its saved frame each turned off).
+/// For a press in a window's title bar the window server moves the window by itself: as the pointer first moves it
+/// begins the move and tells AppKit (`NSWindow.willMoveNotification`). In a window whose content runs under its title
+/// bar (`.fullSizeContentView`, as this one's does in both looks), AppKit also asks for a drag by hand at the press,
+/// whenever the press lands on a view in the bar: `performDrag(with:)`, from its title bar's or the view's own
+/// `mouseDown`. On macOS 27 that second request goes wrong. AppKit is never told a move began, so it takes every step
+/// of the drag for the end of a move, and at the first step on another screen it puts the window where it keeps it
+/// for that screen: the window jumped away from the pointer, to where it last was there and at the size it had there.
+/// At the release AppKit logs "Window move completed without beginning".
 ///
-/// AppKit asks the window whether it takes part (`_isScreenLayoutAware`, which its menu and status bar windows
-/// answer no to). This window answers no while it's being dragged, and yes otherwise, so a display that comes back
-/// still finds it. With the answer no, the same drags crossed with the window under the pointer all the way, in both
-/// looks, and AppKit's own frame for the window stayed right. Leaving out AppKit's change of the frame instead (an
-/// override of `setFrame(_:display:animate:)`) stopped the jump too, but left `frame` and `screen` where the window
-/// was before it crossed.
+/// Shown on 2026-12-11 with a plain AppKit window given this window's properties one at a time, a display at 1x left
+/// of one at 2x: no jump until the content ran under the title bar and the press was on a view in it, and with
+/// AppKit's own calls recorded, `performWindowDragWithEvent:` at the press in every run that jumped and in none that
+/// didn't. A drag asked from the content, as the picture's empty space asks one, is fine: the window server starts
+/// nothing of its own there.
 ///
-/// The method is AppKit's own and not public. Should a later macOS drop it or stop asking, nothing here breaks: the
-/// window is dragged as macOS has it.
+/// So a drag asked for a press in the title bar is held here. If the window server begins the move as the pointer
+/// first moves, the request is dropped. If none has begun by the pointer's second movement (a system that leaves the
+/// move to the program), it's asked then.
 final class MainWindow: NSWindow {
-  /// The mouse buttons down now (the left one is bit 0) and the time: tests give their own.
-  static var buttonsDown: () -> Int = { NSEvent.pressedMouseButtons }
-  static var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+  /// macOS's own move: tests give their own.
+  static var perform: (MainWindow, NSEvent) -> Void = { $0.systemDrag(with: $1) }
 
-  /// How long after the button comes up the window still counts as dragged: the window server's last word of a move
-  /// comes after the release.
-  static let settles: TimeInterval = 0.5
+  /// The pointer's movements the window server is given to begin the move itself.
+  static let waits = 2
 
-  private var lastDragged: TimeInterval?
+  /// The drag asked for a press in the title bar, held; whether a move began since the press; the pointer's
+  /// movements since.
+  private(set) var asked: NSEvent?
+  private var moveBegan = false
+  private var movements = 0
+  private var watching: NSObjectProtocol?
 
-  /// Whether the window is being dragged: the left button is down, or was within `settles`, and it isn't an edge
-  /// being dragged to resize it (a resize is kept for its screen as ever).
-  var isBeingDragged: Bool {
-    guard !inLiveResize else { return false }
-    let now = Self.uptime()
-    if Self.buttonsDown() & 1 != 0 {
-      lastDragged = now
-      return true
+  override init(
+    contentRect: NSRect, styleMask style: NSWindow.StyleMask, backing backingStoreType: NSWindow.BackingStoreType,
+    defer flag: Bool
+  ) {
+    super.init(contentRect: contentRect, styleMask: style, backing: backingStoreType, defer: flag)
+    watching = NotificationCenter.default.addObserver(
+      forName: NSWindow.willMoveNotification, object: self, queue: nil
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.moveBegan = true }
     }
-    guard let lastDragged else { return false }
-    return now - lastDragged < Self.settles
   }
 
-  /// AppKit's question, by its own name: whether the window has a frame kept for each screen and is put back in it.
-  @objc(_isScreenLayoutAware) func takesPartInScreenLayouts() -> Bool {
-    !isBeingDragged
+  deinit {
+    if let watching { NotificationCenter.default.removeObserver(watching) }
+  }
+
+  /// Whether a press is in the title bar's strip, above the room the content has below the bar.
+  func isInTitleBar(_ event: NSEvent) -> Bool {
+    event.locationInWindow.y > contentLayoutRect.maxY
+  }
+
+  override func performDrag(with event: NSEvent) {
+    guard event.type == .leftMouseDown, isInTitleBar(event) else { return Self.perform(self, event) }
+    asked = event
+  }
+
+  private func systemDrag(with event: NSEvent) {
+    super.performDrag(with: event)
+  }
+
+  /// The mouse followed, for a held request: a new press starts over, the pointer's movements drop the request once
+  /// the window server has begun the move or ask it at the second, and the release ends it.
+  func follow(_ event: NSEvent) {
+    switch event.type {
+    case .leftMouseDown:
+      asked = nil
+      moveBegan = false
+      movements = 0
+    case .leftMouseDragged:
+      guard let down = asked else { return }
+      movements += 1
+      if moveBegan {
+        asked = nil
+      } else if movements >= Self.waits {
+        asked = nil
+        Self.perform(self, down)
+      }
+    case .leftMouseUp:
+      asked = nil
+    default:
+      break
+    }
+  }
+
+  override func sendEvent(_ event: NSEvent) {
+    follow(event)
+    super.sendEvent(event)
   }
 }

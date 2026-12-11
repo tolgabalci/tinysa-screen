@@ -5379,8 +5379,8 @@ final class LastRecordingOpener {
       var lines = [
         "window movable \(window.isMovable) byBackground \(window.isMovableByWindowBackground) "
           + "resizable \(window.styleMask.contains(.resizable))",
-        // Left where it's dragged across screens (`MainWindow`): what AppKit is told, by its own question.
-        "window kept for each screen \((window.value(forKey: "_isScreenLayoutAware") as? Bool).map { "\($0)" } ?? "not asked")",
+        // One move for a press in the title bar, so a drag across screens stays under the pointer (`MainWindow`).
+        "window class \(type(of: window))",
       ]
       let items = (toolbar.visibleItems ?? []).filter {
         $0.itemIdentifier != .flexibleSpace && !ToolbarPlan.isGap($0.itemIdentifier) && $0.view != nil

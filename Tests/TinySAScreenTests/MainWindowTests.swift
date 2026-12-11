@@ -3,92 +3,137 @@ import XCTest
 
 @testable import TinySAScreen
 
-/// The main window tells AppKit it has no frame kept for each screen while it's being dragged, so a drag by the
-/// title bar from one screen to another leaves it under the pointer (`MainWindow`). Otherwise it has, so a display
-/// that comes back still finds it. The mouse and the clock are stubbed, and the window is never shown.
+/// The main window holds a drag that is asked for a press in its title bar (`MainWindow`): AppKit asks for one by
+/// hand there when the content runs under the bar, and with the window server's own move for the same press that
+/// made the window jump as it crossed to another screen. The request is dropped once the window server has begun
+/// the move, asked at the pointer's second movement if it hasn't, and passed straight on for a press in the content.
+/// macOS's own move is stubbed, and the window is never shown.
 @MainActor
 final class MainWindowTests: XCTestCase {
-  private var buttons = 0
-  private var clock: TimeInterval = 100
-  private var kept: (buttons: () -> Int, uptime: () -> TimeInterval)!
+  private var asked: [NSEvent] = []
+  private var kept: ((MainWindow, NSEvent) -> Void)!
 
   override func setUp() async throws {
     await MainActor.run {
       _ = NSApplication.shared
-      kept = (MainWindow.buttonsDown, MainWindow.uptime)
-      MainWindow.buttonsDown = { [unowned self] in self.buttons }
-      MainWindow.uptime = { [unowned self] in self.clock }
+      kept = MainWindow.perform
+      MainWindow.perform = { [unowned self] _, event in self.asked.append(event) }
     }
   }
 
   override func tearDown() async throws {
-    await MainActor.run { (MainWindow.buttonsDown, MainWindow.uptime) = kept }
+    await MainActor.run { MainWindow.perform = kept }
   }
 
+  /// A window as the app's: its content under the title bar.
   private func window() -> MainWindow {
     let window = MainWindow(
-      contentRect: NSRect(x: 200, y: 200, width: 600, height: 400), styleMask: [.titled, .resizable],
-      backing: .buffered, defer: true)
+      contentRect: NSRect(x: 200, y: 200, width: 600, height: 400),
+      styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: true)
     window.isReleasedWhenClosed = false
     return window
   }
 
-  /// AppKit asks by its own name (`_isScreenLayoutAware`), and gets the window's answer.
-  private func asked(_ window: NSWindow) -> Bool? { window.value(forKey: "_isScreenLayoutAware") as? Bool }
+  private func event(_ type: NSEvent.EventType, _ window: NSWindow, _ point: NSPoint) throws -> NSEvent {
+    try XCTUnwrap(
+      NSEvent.mouseEvent(
+        with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+  }
 
-  func testAtRestTheWindowHasAFrameForEachScreen() {
+  /// A point in the title bar's strip and one in the content below it.
+  private func inBar(_ window: NSWindow) -> NSPoint { NSPoint(x: 150, y: window.frame.height - 10) }
+  private let inContent = NSPoint(x: 150, y: 200)
+
+  func testTheTitleBarIsAboveTheContentsRoom() throws {
     let window = window()
-    XCTAssertFalse(window.isBeingDragged)
-    XCTAssertEqual(asked(window), true)
-    XCTAssertTrue(window.takesPartInScreenLayouts())
+    XCTAssertLessThan(window.contentLayoutRect.maxY, window.frame.height, "the content's room ends under the bar")
+    XCTAssertTrue(window.isInTitleBar(try event(.leftMouseDown, window, inBar(window))))
+    XCTAssertFalse(window.isInTitleBar(try event(.leftMouseDown, window, inContent)))
+    XCTAssertFalse(
+      window.isInTitleBar(try event(.leftMouseDown, window, NSPoint(x: 150, y: window.contentLayoutRect.maxY - 1))))
   }
 
-  /// The left button down: dragged, and AppKit is told no. For half a second after it comes up too, since the last
-  /// of the move comes after the release. Then yes again.
-  func testWhileDraggedItHasNone() {
+  /// The window server begins the move itself as the pointer first moves: the request made at the press is dropped,
+  /// and macOS is never asked.
+  func testADragAskedInTheTitleBarIsDroppedOnceTheMoveHasBegun() throws {
     let window = window()
-    buttons = 1
-    XCTAssertTrue(window.isBeingDragged)
-    XCTAssertEqual(asked(window), false)
-    clock += 3  // a long drag
-    XCTAssertEqual(asked(window), false)
-    buttons = 0
-    clock += 0.1
-    XCTAssertEqual(asked(window), false, "just let go: the window server's last move is still to come")
-    clock += 0.39
-    XCTAssertEqual(asked(window), false)
-    clock += 0.02
-    XCTAssertEqual(asked(window), true, "settled")
-    XCTAssertFalse(window.isBeingDragged)
+    let down = try event(.leftMouseDown, window, inBar(window))
+    window.follow(down)
+    window.performDrag(with: down)  // AppKit's title bar, at the press
+    XCTAssertTrue(asked.isEmpty, "held")
+    XCTAssertTrue(window.asked === down)
+    NotificationCenter.default.post(name: NSWindow.willMoveNotification, object: window)
+    window.follow(try event(.leftMouseDragged, window, NSPoint(x: 160, y: inBar(window).y)))
+    XCTAssertNil(window.asked, "dropped")
+    for step in 1...20 {
+      window.follow(try event(.leftMouseDragged, window, NSPoint(x: 160 + CGFloat(step) * 10, y: inBar(window).y)))
+    }
+    window.follow(try event(.leftMouseUp, window, NSPoint(x: 360, y: inBar(window).y)))
+    XCTAssertTrue(asked.isEmpty, "the move is the window server's alone")
   }
 
-  /// The right button alone isn't a drag of the window, and a button that was never down leaves nothing to settle.
-  func testOtherButtonsDoNotCount() {
+  /// No move has begun by the pointer's second movement: the request is made then, once, with the press's own event.
+  func testItIsAskedAtTheSecondMovementIfNoMoveBegan() throws {
     let window = window()
-    buttons = 2
-    XCTAssertEqual(asked(window), true)
-    buttons = 3
-    XCTAssertEqual(asked(window), false)
+    let down = try event(.leftMouseDown, window, inBar(window))
+    window.follow(down)
+    window.performDrag(with: down)
+    window.follow(try event(.leftMouseDragged, window, NSPoint(x: 153, y: inBar(window).y)))
+    XCTAssertTrue(asked.isEmpty, "the first movement: the window server may yet begin")
+    window.follow(try event(.leftMouseDragged, window, NSPoint(x: 160, y: inBar(window).y)))
+    XCTAssertEqual(asked.count, 1)
+    XCTAssertTrue(asked.first === down)
+    window.follow(try event(.leftMouseDragged, window, NSPoint(x: 170, y: inBar(window).y)))
+    XCTAssertEqual(asked.count, 1, "once")
+    XCTAssertEqual(MainWindow.waits, 2)
   }
 
-  /// Each window settles on its own.
-  func testWindowsDoNotShareTheDrag() {
-    let (one, other) = (window(), window())
-    buttons = 1
-    XCTAssertEqual(asked(one), false)
-    buttons = 0
-    XCTAssertEqual(asked(other), true, "never asked while the button was down")
-    XCTAssertEqual(asked(one), false)
+  /// A press let go where it was (a click, each click of a double-click) asks for nothing at all.
+  func testAClickAsksForNothing() throws {
+    let window = window()
+    for _ in 0..<2 {
+      let down = try event(.leftMouseDown, window, inBar(window))
+      window.follow(down)
+      window.performDrag(with: down)
+      window.follow(try event(.leftMouseUp, window, inBar(window)))
+      XCTAssertNil(window.asked)
+    }
+    window.follow(try event(.leftMouseDragged, window, NSPoint(x: 170, y: inBar(window).y)))
+    window.follow(try event(.leftMouseDragged, window, NSPoint(x: 180, y: inBar(window).y)))
+    XCTAssertTrue(asked.isEmpty)
   }
 
-  /// A plain window answers AppKit's question itself, where this macOS has it: the override changes nothing else.
-  func testAPlainWindowIsNotChanged() throws {
-    let plain = NSWindow(
-      contentRect: NSRect(x: 200, y: 200, width: 600, height: 400), styleMask: [.titled], backing: .buffered,
-      defer: true)
-    plain.isReleasedWhenClosed = false
-    try XCTSkipUnless(plain.responds(to: Selector(("_isScreenLayoutAware"))), "this macOS doesn't ask")
-    buttons = 1
-    XCTAssertEqual(asked(plain), true)
+  /// A drag asked from the content, as the picture's empty space and the side list's ask one, goes straight to macOS,
+  /// whether or not a move began before.
+  func testADragAskedInTheContentGoesStraightOn() throws {
+    let window = window()
+    let down = try event(.leftMouseDown, window, inContent)
+    window.follow(down)
+    window.performDrag(with: down)
+    XCTAssertEqual(asked.count, 1)
+    XCTAssertTrue(asked.first === down)
+    XCTAssertNil(window.asked)
+  }
+
+  /// A move that began before this press doesn't count for it: each press starts over.
+  func testEachPressStartsOver() throws {
+    let window = window()
+    NotificationCenter.default.post(name: NSWindow.willMoveNotification, object: window)
+    let down = try event(.leftMouseDown, window, inBar(window))
+    window.follow(down)
+    window.performDrag(with: down)
+    window.follow(try event(.leftMouseDragged, window, NSPoint(x: 153, y: inBar(window).y)))
+    window.follow(try event(.leftMouseDragged, window, NSPoint(x: 160, y: inBar(window).y)))
+    XCTAssertEqual(asked.count, 1, "the earlier move was another press's")
+    // Another window's move isn't this one's either.
+    let other = self.window()
+    let again = try event(.leftMouseDown, window, inBar(window))
+    window.follow(again)
+    window.performDrag(with: again)
+    NotificationCenter.default.post(name: NSWindow.willMoveNotification, object: other)
+    window.follow(try event(.leftMouseDragged, window, NSPoint(x: 153, y: inBar(window).y)))
+    window.follow(try event(.leftMouseDragged, window, NSPoint(x: 160, y: inBar(window).y)))
+    XCTAssertEqual(asked.count, 2)
   }
 }
