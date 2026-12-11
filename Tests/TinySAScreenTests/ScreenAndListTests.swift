@@ -71,7 +71,7 @@ final class ScreenAndListTests: XCTestCase {
     let below = NSRect(x: 0, y: 0, width: 900, height: 600)
     XCTAssertEqual(content.sheet.frame, below)
     XCTAssertEqual(content.wash.frame, below)
-    XCTAssertEqual(content.wash.layer?.backgroundColor?.alpha ?? 0, Frost.washUnderPicture, accuracy: 0.001)
+    XCTAssertEqual(content.wash.layer?.backgroundColor?.alpha ?? 0, Frost.wash(lighter: content.lighter), accuracy: 0.001)
     func place(_ view: NSView) throws -> Int { try XCTUnwrap(content.subviews.firstIndex { $0 === view }) }
     XCTAssertLessThan(try place(content.sheet), try place(content.wash), "the wash over the sheet")
     XCTAssertLessThan(try place(content.wash), try place(screen), "the picture over both")

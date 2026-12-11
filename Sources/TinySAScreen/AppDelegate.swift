@@ -122,10 +122,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }()
   /// The screen, and the list at its right while it's shown: on one frosted sheet in the app's own look
   /// (`ScreenAndList`), on the system's glass in macOS 26's (`ScreenAndInspector`).
-  private lazy var screenAndList: PictureAndList =
-    ToolbarLook.glass
-    ? ScreenAndInspector(screen: view, list: listView, listWidth: peakList.width, forPictures: Self.pictured)
-    : ScreenAndList(screen: view, list: listView, listWidth: peakList.width)
+  private lazy var screenAndList: PictureAndList = {
+    if ToolbarLook.glass {
+      return ScreenAndInspector(screen: view, list: listView, listWidth: peakList.width, forPictures: Self.pictured)
+    }
+    let content = ScreenAndList(screen: view, list: listView, listWidth: peakList.width)
+    // The lighter form of the look, as the window's appearance changes: the list's ink follows, and its width.
+    content.onLighter = { [weak self] lighter in self?.peakList.lighterWindow = lighter }
+    DispatchQueue.main.async { [weak self, weak content] in
+      if let content { self?.peakList.lighterWindow = content.lighter }
+    }
+    return content
+  }()
   private var listShown = false
   /// The side list's columns as they widen for a wider value, for the list to take the room from the picture.
   private var listColumns: AnyCancellable?

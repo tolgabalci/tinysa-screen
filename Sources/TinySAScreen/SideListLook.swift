@@ -7,7 +7,10 @@ import SwiftUI
 @MainActor
 struct SideListLook {
   /// The look the app has.
-  static var current: SideListLook { ToolbarLook.glass ? glass : own }
+  static var current: SideListLook { ToolbarLook.glass ? glass : lighterWindow ? ownLighter : own }
+
+  /// The app's own look in its lighter form (`Frost.lighter`), as the list's model has it (`PeakList.lighterWindow`).
+  static var lighterWindow = false
 
   // MARK: Words
 
@@ -15,8 +18,11 @@ struct SideListLook {
   var text: Color
   var secondary: Color
   var titleWeight: Font.Weight
-  /// The column heads' weight.
+  /// The column heads' weight, and the ink of one the list isn't sorted by.
   var headWeight: Font.Weight
+  var headInk: Color
+  /// The rows' words at medium weight, or regular.
+  var rowsMedium = false
   /// A row's words: highlighted by a drag, lit for the moment after a copy, or showing a peak still held.
   var rowInk: (_ highlighted: Bool, _ flashing: Bool, _ held: Bool) -> Color
 
@@ -67,7 +73,7 @@ struct SideListLook {
   /// highlighted row.
   static let own = SideListLook(
     text: Color(nsColor: Look.text), secondary: Color(nsColor: Look.secondary), titleWeight: .semibold,
-    headWeight: .medium,
+    headWeight: .medium, headInk: Color(nsColor: Look.secondary),
     rowInk: { highlighted, flashing, held in
       Color(nsColor: highlighted && !flashing ? Look.onAccent : held || highlighted || flashing ? Look.text : Look.secondary)
     },
@@ -84,11 +90,22 @@ struct SideListLook {
     },
     rowInset: 4, rowCorner: 6, systemSymbols: false)
 
+  /// The app's own look in the light appearance, where the sheet under the list is lighter and shows more of what's
+  /// behind the window: the same list with stronger ink. Every row's words are white at medium weight, a peak still
+  /// held or not, and the column heads white at 85%. The rest is `own`.
+  static let ownLighter: SideListLook = {
+    var look = own
+    look.rowInk = { highlighted, flashing, _ in highlighted && !flashing ? Color(nsColor: Look.onAccent) : .white }
+    look.rowsMedium = true
+    look.headInk = Color.white.opacity(0.85)
+    return look
+  }()
+
   /// macOS 26's look: the system's colours, weights and symbols. The controls are capsules, as its buttons and
   /// pop-ups are, with a fill at rest too and no glass: the list is on the window's glass, and glass belongs to what
   /// floats over content. A highlighted row has the system's selection colour from edge to edge.
   static let glass = SideListLook(
-    text: .primary, secondary: .secondary, titleWeight: .bold, headWeight: .semibold,
+    text: .primary, secondary: .secondary, titleWeight: .bold, headWeight: .semibold, headInk: .secondary,
     rowInk: { highlighted, flashing, held in highlighted || flashing ? .white : held ? .primary : .secondary },
     pausedWeight: .semibold, pausedInk: .black, pausedFill: .orange, pausedPadding: (5, 1),
     pausedCorner: 9, controlSpacing: 6, beforeSave: 6, controlsHang: false,

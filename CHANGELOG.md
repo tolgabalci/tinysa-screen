@@ -15,8 +15,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - The whole window is frosted, with the Mac's own sidebar material. What's behind the window shows through the title
   bar, the side list and the black of the analyzer's picture, blurred, while the window is in front. The traces, the
   grid, the text and the waterfall stay opaque and sharp, and the side list is on the same surface as the picture.
-  Settings' list of sections is frosted the same way. With **Reduce transparency** on in the Mac's Accessibility
-  settings, the frost is a plain grey. Recordings, GIFs and screenshots keep the analyzer's black.
+  Settings' list of sections is frosted the same way. In the light appearance the frost under the picture and the
+  side list is tinted a little darker than in the dark one, and the side list's rows are white and a little heavier,
+  so the traces and the list read well over a bright desktop. With **Reduce transparency** on in the Mac's
+  Accessibility settings, the frost is a plain grey. Recordings, GIFs and screenshots keep the analyzer's black.
 - **Settings › Appearance** is new. **Appearance** shows tinySA Screen's windows in Light or Dark, or follows the Mac
   with System, and changes at once. On macOS 26 and later, **Liquid Glass** gives the window the system's look,
   always dark: one sheet of the system's glass under the whole window, the picture's black clear on it, with no seam

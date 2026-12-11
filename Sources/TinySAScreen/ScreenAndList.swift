@@ -5,7 +5,8 @@ import AppKit
 ///
 /// The whole window is frosted (`Frost`). The window's content runs under its title bar, where one sheet of the
 /// material is behind the toolbar. Below it a second sheet is under the picture and the list, the two on one surface
-/// with no line between them, under a wash of black that keeps the traces readable. The picture's black is drawn
+/// with no line between them, under a wash of black that keeps the traces readable (darker in the light appearance:
+/// `Frost.wash`). The picture's black is drawn
 /// clear (`ScreenView.blackIsClear`), and its traces, grid and words stay opaque. The list wears the dark look
 /// whatever the window's, as the picture does.
 ///
@@ -51,7 +52,6 @@ final class ScreenAndList: NSView {
       screenToEdge,
     ])
     wash.wantsLayer = true
-    wash.layer?.backgroundColor = NSColor.black.withAlphaComponent(Frost.washUnderPicture).cgColor
     for view in [sheet, wash] {
       view.translatesAutoresizingMaskIntoConstraints = false
       addSubview(view, positioned: .below, relativeTo: screen)
@@ -62,9 +62,41 @@ final class ScreenAndList: NSView {
         view.bottomAnchor.constraint(equalTo: bottomAnchor),
       ])
     }
+    updateLighter()
   }
 
   required init?(coder: NSCoder) { fatalError("not from a nib") }
+
+  /// The look in its lighter form (`Frost.lighter`): the window light, the frost showing through. The wash is
+  /// darker then, and the side list's ink stronger (`SideListLook.ownLighter`). Told as it changes.
+  private(set) var lighter = false
+  var onLighter: ((Bool) -> Void)?
+  private var transparencyWatch: NSObjectProtocol?
+
+  /// The wash and the list's ink as the window's appearance and the Mac's transparency have them now.
+  func updateLighter() {
+    let now = Frost.lighter(effectiveAppearance, reducesTransparency: Frost.reducesTransparency())
+    wash.layer?.backgroundColor = NSColor.black.withAlphaComponent(Frost.wash(lighter: now)).cgColor
+    guard now != lighter else { return }
+    lighter = now
+    onLighter?(now)
+  }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    updateLighter()
+  }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    updateLighter()
+    if let transparencyWatch { NSWorkspace.shared.notificationCenter.removeObserver(transparencyWatch) }
+    transparencyWatch = nil
+    guard window != nil else { return }
+    transparencyWatch = NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
+    ) { [weak self] _ in MainActor.assumeIsolated { self?.updateLighter() } }
+  }
 
   /// Whether the list shows at the picture's right. Hidden, it's taken out of the window and the picture reaches the
   /// window's right edge.

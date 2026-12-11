@@ -18,8 +18,18 @@ final class Frost: NSVisualEffectView {
 
   required init?(coder: NSCoder) { fatalError("not from a nib") }
 
-  /// How dark the wash is over the sheet under the picture and the list.
-  static let washUnderPicture: CGFloat = 0.45
+  /// How dark the wash of black is over the sheet under the picture and the list: 45%, and 55% in the lighter look
+  /// (`lighter`), where more of what's behind the window would otherwise show through the traces and the list.
+  static func wash(lighter: Bool) -> CGFloat { lighter ? 0.55 : 0.45 }
+
+  /// Whether the app's own look is in its lighter form: the window in the light appearance, the frost showing what's
+  /// behind it. With Reduce Transparency on the material is a plain grey, and the look stays as it was.
+  static func lighter(_ appearance: NSAppearance, reducesTransparency: Bool) -> Bool {
+    !reducesTransparency && appearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua
+  }
+
+  /// Whether the Mac reduces transparency (System Settings › Accessibility › Display). Tests say.
+  static var reducesTransparency: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency }
   /// The picture's pixels darker than this in red, green and blue are drawn clear over the sheet.
   static let blackFloor: UInt8 = 20
 
