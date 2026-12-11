@@ -1,7 +1,8 @@
-import Foundation
+import AppKit
 
-/// Which of the app's two looks a launch has: the app's own (`Look`, on every macOS, light and dark) or macOS 26's,
-/// Liquid Glass (`ToolbarLook.glass`), which the person turns on in Settings and which shows while the Mac is dark.
+/// Which of the app's two looks a launch has: the app's own (`Look`, on every macOS, light or dark as Settings ›
+/// Appearance says) or macOS 26's, Liquid Glass (`ToolbarLook.glass`), which Settings turns on or off and which is
+/// always dark.
 ///
 /// macOS gives a program the look of the SDK its file says it was built with, once, as it starts: glass in every
 /// control, title bar and menu, or in none. Nothing can change that while the program runs, and no window or control
@@ -21,23 +22,13 @@ enum LookChoice {
   /// Whether the running program is the copy with macOS 26's look.
   static var runsGlassCopy: Bool { (ToolbarLook.builtWithSDK ?? 0) >= 26 }
 
-  /// macOS 26's look for this launch: Liquid Glass is on in Settings, the Mac is dark, and it can be had.
-  static func wantsGlass(setting: Bool, macIsDark: Bool, canGlass: Bool) -> Bool {
-    canGlass && setting && macIsDark
-  }
+  /// macOS 26's look for this launch: Liquid Glass is on in Settings, and it can be had.
+  static func wantsGlass(setting: Bool, canGlass: Bool) -> Bool { canGlass && setting }
 
   /// Whether this Mac can show macOS 26's look at all: macOS 26 or later.
   static var macHasGlass: Bool {
     if #available(macOS 26.0, *) { return true }
     return false
-  }
-
-  /// The Mac is in its dark appearance now, as System Settings › Appearance has it (Auto as it stands at the moment).
-  static var macIsDark: Bool {
-    #if DEBUG
-      if let tried = ProcessInfo.processInfo.environment["TINYSA_SCREEN_MAC_APPEARANCE"] { return tried == "dark" }
-    #endif
-    return UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
   }
 
   /// The folder the running program's file is in, if that's an app's (`…/Contents/MacOS`).
@@ -60,7 +51,8 @@ enum LookChoice {
     return FileManager.default.isExecutableFile(atPath: other.path) ? other : nil
   }
 
-  /// Whether Settings offers Liquid Glass: the app can change between its looks here.
+  /// Whether Settings offers Liquid Glass: the app can change between its looks here. Elsewhere it has its own look
+  /// alone, whatever the setting says.
   static var offered: Bool {
     #if DEBUG
       if ProcessInfo.processInfo.environment["TINYSA_SCREEN_LOOK_OFFERED"] != nil { return true }
@@ -71,7 +63,7 @@ enum LookChoice {
   /// Whether the look wanted now isn't the running program's, so a restart would change it.
   static var restartChangesLook: Bool {
     guard otherCopy != nil else { return false }
-    return wantsGlass(setting: Preferences.liquidGlass, macIsDark: macIsDark, canGlass: true) != runsGlassCopy
+    return wantsGlass(setting: Preferences.liquidGlass, canGlass: true) != runsGlassCopy
   }
 
   /// Set for the copy handed over to, so it never hands back: one hand-over a launch.
@@ -91,5 +83,38 @@ enum LookChoice {
     // Still here: it couldn't be started.
     unsetenv(handedOver)
     for argument in arguments { free(argument) }
+  }
+}
+
+/// Settings › Appearance: the app's windows light, dark, or as the Mac is (System Settings › Appearance). It's the
+/// app's own look that follows it, at once and as the Mac changes. Liquid Glass is always dark.
+enum AppAppearance: String, CaseIterable {
+  case system, light, dark
+
+  /// Its name in Settings.
+  var name: String {
+    switch self {
+    case .system: "System"
+    case .light: "Light"
+    case .dark: "Dark"
+    }
+  }
+
+  /// What the app's appearance is set to for it: nothing for the Mac's own.
+  var appearance: NSAppearance? {
+    switch self {
+    case .system: nil
+    case .light: NSAppearance(named: .aqua)
+    case .dark: NSAppearance(named: .darkAqua)
+    }
+  }
+
+  /// What the app wears: dark in Liquid Glass, else as chosen.
+  static func worn(chosen: AppAppearance, glass: Bool) -> AppAppearance { glass ? .dark : chosen }
+
+  /// The app's appearance set as Settings has it now, every window following at once.
+  @MainActor
+  static func apply() {
+    NSApp.appearance = worn(chosen: Preferences.appearance, glass: ToolbarLook.glass).appearance
   }
 }

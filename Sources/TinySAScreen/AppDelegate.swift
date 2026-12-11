@@ -155,6 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       }
     #endif
     Preferences.register()
+    AppAppearance.apply()  // light, dark or as the Mac is, before a window shows
     Preferences.useFiveMinutes()
     Preferences.moveListToSideList()
     NSWindow.allowsAutomaticWindowTabbing = false  // one window: no tab bar items in the menus
@@ -561,6 +562,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
           made: { [weak self] url in self?.showLastGIF(url) },
           peaks: { [weak self] state in self?.peaksChanged(state) },
           say: { [weak self] note in self?.view.say(note) },
+          toolbar: { [weak self] in self?.toolbarReport() ?? "" },
           status: { [weak self] status in
             // The window's alone: told the session's way, the window would look for the analyzer and set it up.
             self?.status = status
@@ -893,15 +895,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The quit under way is a restart (`restart`).
   private var restarting = false
 
-  /// Settings › Appearance › Liquid Glass changed. The look is the program's from its start (`LookChoice`), so where
-  /// the change means the other look now, a restart is offered. Where it doesn't (Liquid Glass turned on while the
-  /// Mac is light), nothing is asked.
+  /// Settings › Appearance › Liquid Glass changed. The look is the program's from its start (`LookChoice`), so a
+  /// restart is offered each time the setting isn't the running look's. Changed back before a restart, nothing is
+  /// asked.
   @objc func lookChanged(_ sender: Any?) {
     guard LookChoice.restartChangesLook else { return }
     let alert = NSAlert()
     alert.messageText =
       "Liquid Glass turns \(Preferences.liquidGlass ? "on" : "off") when tinySA Screen restarts"
-    alert.informativeText = "A recording in progress is stopped and saved."
+    alert.informativeText = Self.restartNote(recording: gifs.isRecording)
     alert.addButton(withTitle: "Restart")
     alert.addButton(withTitle: "Later")
     let settings = SettingsWindow.shared.make()
@@ -914,6 +916,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       // Once the sheet is gone: a quit settles the sheets still open first.
       DispatchQueue.main.async { self?.restart() }
     }
+  }
+
+  /// What the restart's question adds: what a restart does to a recording under way, or nothing.
+  static func restartNote(recording: Bool) -> String {
+    recording ? "A recording is in progress. Restarting stops it and saves it." : ""
   }
 
   /// The app quits as from its menu, with every question a quit asks, and starts again.
@@ -1810,153 +1817,167 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     button.setAccessibilityLabel(title)
   }
 
-  func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    [
-      .flexibleSpace, .pointer, .pen, .reset, .maxDecay, .waterfall, .traces, .peaks, .clearPeaks, .band, .replay,
-      .record, .lastGIF, .sideList,
-    ] + NSToolbarItem.Identifier.gaps
-  }
+  // The toolbar's buttons, their order and their groups are `ToolbarPlan`'s, the same in both looks. Here: what each
+  // button is (`toolbarEntry`), and how each look draws the plan's items.
+
+  func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { ToolbarPlan.allowed }
 
   func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    // macOS 26's look: a group to an item, each on its own glass platter, the toolbar's own room between them.
-    if ToolbarLook.glass {
-      return [.flexibleSpace, .pointer, .reset, .maxDecay, .traces, .peaks, .band, .replay, .sideList]
+    ToolbarPlan.items(glass: ToolbarLook.glass, showing: toolbarShowing)
+  }
+
+  /// The plan's optional buttons that are in the toolbar now (Clear Peaks, the Last recording link).
+  private var toolbarShowing: Set<NSToolbarItem.Identifier> = []
+
+  /// One of the toolbar's buttons, as either look needs it: its name, the button itself (or a view of its own in the
+  /// button's place: the traces' row, the link), its menu item should the toolbar ever move it to a » menu, and how
+  /// long it stays if it came to that.
+  private struct ToolbarEntry {
+    let label: String
+    var button: ToolbarButton?
+    var view: (() -> NSView)?
+    let menuForm: () -> NSMenuItem
+    var priority = NSToolbarItem.VisibilityPriority.standard
+  }
+
+  /// The items give way in steps as the window narrows (`ToolbarFit`), so none goes to the overflow menu. Should one
+  /// all the same, the pointer, pen and peaks go first, Record and its link last; there each is a menu item (Band
+  /// with its bands).
+  private func toolbarEntry(_ identifier: NSToolbarItem.Identifier) -> ToolbarEntry? {
+    func item(_ title: String, _ action: Selector) -> () -> NSMenuItem {
+      { NSMenuItem(title: title, action: action, keyEquivalent: "") }
     }
-    let gaps = NSToolbarItem.Identifier.gaps
-    return [
-      .flexibleSpace, .pointer, .pen, gaps[6], .reset, gaps[8], .maxDecay, gaps[0], .waterfall, gaps[1], .traces,
-      gaps[7], .peaks, gaps[2], .band, gaps[3], .replay, gaps[9], .record, gaps[10], .sideList,
-      gaps[11],  // room between the side list's button and the window's edge
-    ]
+    func menu(_ title: String, _ submenu: @escaping () -> NSMenu) -> () -> NSMenuItem {
+      {
+        let form = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        form.submenu = submenu()
+        return form
+      }
+    }
+    switch identifier {
+    case .pointer:
+      return ToolbarEntry(
+        label: "Pointer", button: pointerButton, menuForm: item("Pointer", #selector(togglePointer(_:))),
+        priority: .low)
+    case .pen:
+      return ToolbarEntry(
+        label: "Pen", button: penButton, menuForm: item("Pen", #selector(togglePen(_:))), priority: .low)
+    case .reset:
+      return ToolbarEntry(
+        label: "Reset", button: resetButton, menuForm: item("Reset tinySA Setup", #selector(resetSetup(_:))),
+        priority: .low)
+    case .maxDecay:
+      return ToolbarEntry(
+        label: "Max Decay", button: traces.decayButton,
+        menuForm: item("Max Decay", #selector(toggleMaxDecay(_:))), priority: .low)
+    case .waterfall:
+      return ToolbarEntry(
+        label: "Waterfall", button: waterfallButton, menuForm: item("Waterfall", #selector(toggleWaterfall(_:))),
+        priority: .low)
+    case .traces:
+      return ToolbarEntry(
+        label: "Traces", view: { [traces] in traces.makeView() },
+        menuForm: menu("Traces") { [traces] in traces.overflowMenu }, priority: .low)
+    case .peaks:
+      return ToolbarEntry(label: "Peaks", button: peaksButton, menuForm: menu("Peaks") { Self.peaksMenu() })
+    case .clearPeaks:
+      return ToolbarEntry(
+        label: "Clear Peaks", button: clearPeaksButton, menuForm: item("Clear Peaks", #selector(clearPeakHold(_:))))
+    case .band:
+      return ToolbarEntry(label: "Band", button: bandButton, menuForm: menu("Band") { [bands] in bands.overflowMenu })
+    case .replay:
+      return ToolbarEntry(label: "Replay", button: replayButton, menuForm: item("Replay", #selector(toggleReplay(_:))))
+    case .record:
+      return ToolbarEntry(
+        label: "Record", button: recordButton, menuForm: item("Record GIF", #selector(toggleRecording(_:))),
+        priority: .high)
+    case .lastGIF:
+      return ToolbarEntry(
+        label: "Last recording", view: { [lastGIFLink] in lastGIFLink },
+        menuForm: item("Open Last Recording", #selector(openLastGIF(_:))), priority: .high)
+    case .sideList:
+      return ToolbarEntry(
+        label: "Side List", button: sideListButton, menuForm: item("Side List", #selector(toggleSideList(_:))),
+        priority: .high)
+    default:
+      return nil
+    }
   }
 
   func toolbar(
     _ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
     willBeInsertedIntoToolbar flag: Bool
   ) -> NSToolbarItem? {
-    // The items give way in steps as the window narrows (`ToolbarFit`), so none goes to the overflow menu. Should one
-    // all the same, the pointer, pen and peaks go first, Record and its link last; there each is a menu item (Band
-    // with its bands).
     let item = NSToolbarItem(itemIdentifier: identifier)
-    func menuForm(_ title: String, _ action: Selector) -> NSMenuItem {
-      NSMenuItem(title: title, action: action, keyEquivalent: "")
-    }
-    if ToolbarLook.glass, let group = glassGroup(identifier) {
-      item.label = group.label
-      item.view = group.view
-      item.visibilityPriority = .high
-      return item
-    }
-    switch identifier {
-    case .pointer:
-      item.label = "Pointer"
-      item.view = OutlinedToolbarItem(pointerButton)
-      item.menuFormRepresentation = menuForm("Pointer", #selector(togglePointer(_:)))
-      item.visibilityPriority = .low
-    case .pen:
-      item.label = "Pen"
-      item.view = OutlinedToolbarItem(penButton)
-      item.menuFormRepresentation = menuForm("Pen", #selector(togglePen(_:)))
-      item.visibilityPriority = .low
-    case .maxDecay:
-      item.label = "Max Decay"
-      item.view = OutlinedToolbarItem(traces.decayButton)
-      item.menuFormRepresentation = menuForm("Max Decay", #selector(toggleMaxDecay(_:)))
-      item.visibilityPriority = .low
-    case .waterfall:
-      item.label = "Waterfall"
-      item.view = OutlinedToolbarItem(waterfallButton)
-      item.menuFormRepresentation = menuForm("Waterfall", #selector(toggleWaterfall(_:)))
-      item.visibilityPriority = .low
-    case .replay:
-      item.label = "Replay"
-      item.view = OutlinedToolbarItem(replayButton)
-      item.menuFormRepresentation = menuForm("Replay", #selector(toggleReplay(_:)))
-    case .reset:
-      item.label = "Reset"
-      item.view = OutlinedToolbarItem(resetButton)
-      item.menuFormRepresentation = menuForm("Reset tinySA Setup", #selector(resetSetup(_:)))
-      item.visibilityPriority = .low
-    case .traces:
-      item.label = "Traces"
-      item.view = traces.makeView()
-      let form = NSMenuItem(title: "Traces", action: nil, keyEquivalent: "")
-      form.submenu = traces.overflowMenu
-      item.menuFormRepresentation = form
-      item.visibilityPriority = .low
-    case .peaks:
-      item.label = "Peaks"
-      item.view = OutlinedToolbarItem(peaksButton)
-      let form = NSMenuItem(title: "Peaks", action: nil, keyEquivalent: "")
-      form.submenu = Self.peaksMenu()
-      item.menuFormRepresentation = form
-    case .clearPeaks:
-      item.label = "Clear Peaks"
-      item.view = OutlinedToolbarItem(clearPeaksButton)
-      item.menuFormRepresentation = menuForm("Clear Peaks", #selector(clearPeakHold(_:)))
-    case .band:
-      item.label = "Band"
-      item.view = OutlinedToolbarItem(bandButton)
-      let form = NSMenuItem(title: "Band", action: nil, keyEquivalent: "")
-      form.submenu = bands.overflowMenu
-      item.menuFormRepresentation = form
-    case .record:
-      item.label = "Record"
-      item.view = OutlinedToolbarItem(recordButton)
-      item.menuFormRepresentation = menuForm("Record GIF", #selector(toggleRecording(_:)))
-      item.visibilityPriority = .high
-    case .sideList:
-      item.label = "Side List"
-      item.view = OutlinedToolbarItem(sideListButton)
-      item.menuFormRepresentation = menuForm("Side List", #selector(toggleSideList(_:)))
-      item.visibilityPriority = .high
-    case .lastGIF:
-      item.label = "Last recording"
-      item.view = lastGIFLink
-      // Plain words in macOS 26's look: no glass of its own, and none shared with the platter beside it.
-      if ToolbarLook.glass { item.isBordered = false }
-      item.menuFormRepresentation = menuForm("Open Last Recording", #selector(openLastGIF(_:)))
-      item.visibilityPriority = .high
-    case let gap where NSToolbarItem.Identifier.gaps.contains(gap):
-      // Room between the buttons: an item of nothing, `gapWidth` wide. The first items to give way when the window is
-      // narrow; the » menu leaves them out.
+    if ToolbarPlan.isGap(identifier) {
+      // Room between the buttons: an item of nothing, as wide as the plan says. The first items to give way when the
+      // window is narrow; the » menu leaves them out.
       let nothing = NSView()
       nothing.translatesAutoresizingMaskIntoConstraints = false
-      nothing.widthAnchor.constraint(equalToConstant: Self.gapWidth(toolbarFit, gap)).isActive = true
+      nothing.widthAnchor.constraint(
+        equalToConstant: ToolbarPlan.gapWidth(identifier, narrow: toolbarFit >= .narrowGaps)
+      ).isActive = true
       item.view = nothing
       item.isBordered = false
       item.visibilityPriority = NSToolbarItem.VisibilityPriority(
         rawValue: NSToolbarItem.VisibilityPriority.low.rawValue - 1)
-    default:
-      return nil
+      return item
     }
+    guard let entry = toolbarEntry(identifier) else { return nil }
+    if ToolbarLook.glass, let platter = ToolbarPlan.platter(named: identifier) {
+      // macOS 26's look: a platter of the plan is one item, the system's segmented control with the platter's
+      // buttons as its segments, on one glass platter (`GlassSegments`).
+      item.label = ToolbarPlan.name(of: platter) { [weak self] in self?.toolbarEntry($0)?.label ?? "" }
+      item.view = entry.view?() ?? segments(named: identifier, platter)
+      item.visibilityPriority = .high
+      return item
+    }
+    // The app's own look: a button is one item, in a fill of its own (`OutlinedToolbarItem`). In macOS 26's look only
+    // a plain button comes here, the link: plain words, no glass of its own and none shared with the platter beside
+    // it.
+    item.label = entry.label
+    item.view = entry.view?() ?? entry.button.map { OutlinedToolbarItem($0) }
+    if ToolbarLook.glass { item.isBordered = false }
+    item.menuFormRepresentation = entry.menuForm()
+    item.visibilityPriority = entry.priority
     return item
   }
 
-  /// In macOS 26's look, the toolbar's groups, an item each: the system's segmented control, its buttons the segments,
-  /// on one glass platter (`GlassSegments`). Buttons that hold a state apart from those that act, as the Human Interface
-  /// Guidelines ask of a segmented control: Pointer and Pen; Reset; Max Decay and Waterfall; the traces; Peaks and
-  /// Clear Peaks; Band; Replay and Record; Side List. The same control again when the toolbar asks again.
-  private func glassGroup(_ identifier: NSToolbarItem.Identifier) -> (label: String, view: NSView)? {
-    let label: String
-    let buttons: [ToolbarButton]
-    switch identifier {
-    case .pointer: (label, buttons) = ("Pointer and Pen", [pointerButton, penButton])
-    case .reset: (label, buttons) = ("Reset", [resetButton])
-    case .maxDecay: (label, buttons) = ("Max Decay and Waterfall", [traces.decayButton, waterfallButton])
-    case .traces: return ("Traces", traces.makeView())
-    case .peaks: (label, buttons) = ("Peaks", [peaksButton, clearPeaksButton])
-    case .band: (label, buttons) = ("Band", [bandButton])
-    case .replay: (label, buttons) = ("Replay and Record", [replayButton, recordButton])
-    case .sideList: (label, buttons) = ("Side List", [sideListButton])
-    default: return nil
+  /// In macOS 26's look, a platter's control: the same one again when the toolbar asks again. An optional button has
+  /// no segment while it isn't in the toolbar.
+  private func segments(named identifier: NSToolbarItem.Identifier, _ platter: [ToolbarPlan.Member]) -> GlassSegments {
+    if let made = glassGroups[identifier] { return made }
+    for member in platter where member.optional {
+      toolbarEntry(member.id)?.button?.isHidden = !toolbarShowing.contains(member.id)
     }
-    if let made = glassGroups[identifier] { return (label, made) }
-    let group = GlassSegments(buttons)
+    let group = GlassSegments(platter.compactMap { toolbarEntry($0.id)?.button })
     glassGroups[identifier] = group
-    return (label, group)
+    return group
   }
   private var glassGroups: [NSToolbarItem.Identifier: GlassSegments] = [:]
+
+  /// One of the plan's optional buttons put in the toolbar or taken out. In the app's own look its item goes in or
+  /// out with the room before it. In macOS 26's look a button on a platter is a segment, there while its button isn't
+  /// hidden, and a plain one is an item.
+  private func showInToolbar(_ identifier: NSToolbarItem.Identifier, _ shown: Bool) {
+    defer { fitToolbarSoon() }
+    if shown { toolbarShowing.insert(identifier) } else { toolbarShowing.remove(identifier) }
+    guard let toolbar = window.toolbar else { return }
+    if ToolbarLook.glass, ToolbarPlan.members.contains(where: { $0.id == identifier && !$0.plain }),
+      let button = toolbarEntry(identifier)?.button, button.isHidden == shown
+    {
+      button.isHidden = !shown
+    }
+    let wanted = ToolbarPlan.items(glass: ToolbarLook.glass, showing: toolbarShowing)
+    for (at, item) in toolbar.items.enumerated().reversed() where !wanted.contains(item.itemIdentifier) {
+      toolbar.removeItem(at: at)
+    }
+    for (at, wantedHere) in wanted.enumerated()
+    where !(at < toolbar.items.count && toolbar.items[at].itemIdentifier == wantedHere) {
+      toolbar.insertItem(withItemIdentifier: wantedHere, at: at)
+    }
+  }
+
   /// The room the toolbar leaves between two items in macOS 26's look (measured on macOS 27).
   static let glassSpacing: CGFloat = 8
 
@@ -2228,21 +2249,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// In macOS 26's look more: the toolbar keeps more room around its platters (the same sweep there).
   private static let startingReserve: (titled: CGFloat, untitled: CGFloat) =
     ToolbarLook.glass ? (257, 97) : (241, 81)
-  /// The room between two buttons, an item of nothing this wide. The buttons have no outlines, and each has room of
-  /// its own either side of its words, so buttons of one group are 2 points apart and no more. The groups are 8 points
-  /// apart: Pointer and Pen, Reset with Max Decay and Waterfall, the Trace buttons, Peaks with Clear Peaks, Band, Replay
-  /// with Record and the link, and Side List. 1 point everywhere in the narrowest title bars.
-  static func gapWidth(_ fit: ToolbarFit, _ gap: NSToolbarItem.Identifier) -> CGFloat {
-    if fit >= .narrowGaps { return 1 }
-    if gap == NSToolbarItem.Identifier.gaps[11] { return 4 }  // before the window's edge
-    return gapsBetweenGroups.contains(gap) ? 8 : 2
-  }
-
-  /// The gaps with a group either side: after Pen, before and after the Trace buttons, after Peaks or Clear Peaks,
-  /// after Band, and before Side List.
-  static let gapsBetweenGroups: Set<NSToolbarItem.Identifier> = Set(
-    [6, 1, 7, 2, 3, 10].map { NSToolbarItem.Identifier.gaps[$0] })
-
   /// The button with words that `worded` names: the narrower the window, the more of them show their pictures alone.
   private func wordedButton(_ worded: ToolbarFit.Worded) -> ToolbarButton {
     switch worded {
@@ -2266,8 +2272,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     showWords(fit)
     traces.short = fit >= .shortTraces
     traces.together = fit >= .tracesTogether
-    for item in window.toolbar?.items ?? [] where NSToolbarItem.Identifier.gaps.contains(item.itemIdentifier) {
-      let gap = Self.gapWidth(fit, item.itemIdentifier)
+    for item in window.toolbar?.items ?? [] where ToolbarPlan.isGap(item.itemIdentifier) {
+      let gap = ToolbarPlan.gapWidth(item.itemIdentifier, narrow: fit >= .narrowGaps)
       if let width = item.view?.constraints.first(where: { $0.firstAttribute == .width }), width.constant != gap {
         width.constant = gap
       }
@@ -2295,8 +2301,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       if button.imagePosition != position { button.imagePosition = position }
       (button.superview as? OutlinedToolbarItem)?.snug = fit >= .snugPictures
     }
-    for button in [pointerButton, penButton, sideListButton] {
-      (button.superview as? OutlinedToolbarItem)?.snug = fit >= .snugPictures
+    // The rest of the plan's buttons, those with their pictures alone, snug as well.
+    for member in ToolbarPlan.members {
+      (toolbarEntry(member.id)?.button?.superview as? OutlinedToolbarItem)?.snug = fit >= .snugPictures
     }
   }
 
@@ -2311,7 +2318,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let between = ToolbarLook.glass ? Self.glassSpacing : 0
     return toolbar.items.reduce(CGFloat(0)) { sum, item in
       let id = item.itemIdentifier
-      if NSToolbarItem.Identifier.gaps.contains(id) { return sum + Self.gapWidth(fit, id) }
+      if ToolbarPlan.isGap(id) { return sum + ToolbarPlan.gapWidth(id, narrow: fit >= .narrowGaps) }
       guard id != .flexibleSpace else { return sum }
       if id == .traces {
         return sum + between + traces.rowWidth(together: fit >= .tracesTogether, short: fit >= .shortTraces)
@@ -2409,26 +2416,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
   private var settleFit: DispatchWorkItem?
 
-  /// The link's place in the toolbar, right of Record (a gap between), put in or taken out.
-  private func showLastGIFItem(_ shown: Bool) {
-    defer { fitToolbarSoon() }
-    guard let toolbar = window.toolbar else { return }
-    let at = toolbar.items.firstIndex { $0.itemIdentifier == .lastGIF }
-    if shown, at == nil, ToolbarLook.glass {
-      // Right of Replay and Record's platter, plain words with no glass of their own.
-      let record = toolbar.items.firstIndex { $0.itemIdentifier == .replay } ?? toolbar.items.count - 1
-      toolbar.insertItem(withItemIdentifier: .lastGIF, at: record + 1)
-    } else if shown, at == nil {
-      let record = toolbar.items.firstIndex { $0.itemIdentifier == .record } ?? toolbar.items.count - 1
-      toolbar.insertItem(withItemIdentifier: NSToolbarItem.Identifier.gaps[4], at: record + 1)
-      toolbar.insertItem(withItemIdentifier: .lastGIF, at: record + 2)
-    } else if !shown, let at {
-      toolbar.removeItem(at: at)
-      if at > 0, toolbar.items[at - 1].itemIdentifier == NSToolbarItem.Identifier.gaps[4] {
-        toolbar.removeItem(at: at - 1)
-      }
-    }
-  }
+  /// The link's place in the toolbar, right of Record, put in or taken out.
+  private func showLastGIFItem(_ shown: Bool) { showInToolbar(.lastGIF, shown) }
 
   /// Opens the latest GIF where it plays: in the app the Mac opens GIFs with, or in the browser when that app shows a
   /// GIF still (Preview, an image editor) or no app opens GIFs (`GIFViewer`).
@@ -3922,24 +3911,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   /// Clear Peaks beside Peaks, while the hold is on.
-  private func showClearPeaks(_ shown: Bool) {
-    guard let toolbar = window.toolbar else { return }
-    defer { fitToolbarSoon() }
-    // In macOS 26's look it's a segment beside Peaks', on the same platter.
-    if ToolbarLook.glass {
-      if clearPeaksButton.isHidden == shown { clearPeaksButton.isHidden = !shown }
-      return
-    }
-    let showing = toolbar.items.contains { $0.itemIdentifier == .clearPeaks }
-    if shown, !showing, let peaks = toolbar.items.firstIndex(where: { $0.itemIdentifier == .peaks }) {
-      toolbar.insertItem(withItemIdentifier: NSToolbarItem.Identifier.gaps[5], at: peaks + 1)
-      toolbar.insertItem(withItemIdentifier: .clearPeaks, at: peaks + 2)
-    } else if !shown, showing {
-      for id in [NSToolbarItem.Identifier.clearPeaks, NSToolbarItem.Identifier.gaps[5]] {
-        if let index = toolbar.items.firstIndex(where: { $0.itemIdentifier == id }) { toolbar.removeItem(at: index) }
-      }
-    }
-  }
+  private func showClearPeaks(_ shown: Bool) { showInToolbar(.clearPeaks, shown) }
 
   /// Whether a tap at `x`, `y` on the analyzer's screen is on the start frequency under its graph, where the app opens
   /// Custom Span (the analyzer would open its number keypad: a first tap there picks the start, a second opens the
@@ -4385,9 +4357,6 @@ extension NSToolbarItem.Identifier {
   /// Clear Peaks, beside Peaks while the hold is on.
   static let clearPeaks = NSToolbarItem.Identifier("clearPeaks")
   static let sideList = NSToolbarItem.Identifier("sideList")
-  /// The room between the buttons: before the waterfall's the first, before the link to the last GIF the fifth, before
-  /// Clear Peaks the sixth.
-  static let gaps = (1...12).map { NSToolbarItem.Identifier("gap\($0)") }
 }
 
 /// The analyzer's waterfall asked on or off with its button, until a picture shows it so: each press of its own menu
@@ -5270,6 +5239,24 @@ final class LinkButton: ToolbarButton, RecordingLink {
       }
     }
 
+    /// What the title bar holds now, for a check of the showcase's pictures (`BothLooksTests`): the look and the step
+    /// the buttons are at, then a line for each item that isn't a gap, with its name, its place in the window's
+    /// frame in points from the top left, and whether the toolbar has it in (not moved to a » menu).
+    func toolbarReport() -> String {
+      guard let toolbar = window.toolbar, let frame = window.contentView?.superview else { return "" }
+      frame.layoutSubtreeIfNeeded()
+      let visible = toolbar.visibleItems ?? []
+      var lines = ["look \(ToolbarLook.glass ? "glass" : "own") step \(toolbarFit) width \(Int(window.frame.width))"]
+      for item in toolbar.items where item.itemIdentifier != .flexibleSpace && !ToolbarPlan.isGap(item.itemIdentifier) {
+        let place = item.view.map { $0.convert($0.bounds, to: frame) } ?? .zero
+        let top = frame.bounds.height - place.maxY
+        lines.append(
+          "item \(item.itemIdentifier.rawValue)|\(item.label)|\(Int(place.minX.rounded())) \(Int(top.rounded())) "
+            + "\(Int(place.width.rounded())) \(Int(place.height.rounded()))|\(visible.contains(item) ? "in" : "out")")
+      }
+      return lines.joined(separator: "\n") + "\n"
+    }
+
     func toolbarSweep(screen: URL) {
       let environment = ProcessInfo.processInfo.environment
       guard let out = environment["TINYSA_SCREEN_EDITOR_SNAPSHOTS"].map({ URL(fileURLWithPath: $0) }),
@@ -5308,7 +5295,7 @@ final class LinkButton: ToolbarButton, RecordingLink {
         failures += 1
         say("FAIL " + line)
       }
-      let gaps = Set(NSToolbarItem.Identifier.gaps)
+      let gaps = Set(ToolbarPlan.gaps)
       let height = window.frame.height
       // The window's narrowest as its items have it now: wider with the Last recording link while they need it.
       var narrowest = Int(

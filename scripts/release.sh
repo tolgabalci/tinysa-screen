@@ -42,6 +42,12 @@ if [[ -n "${NOTARY_SUBMISSION:-}" ]]; then
 else
   echo "Building $VERSION, signed by $IDENTITY"
   SIGN_IDENTITY="$IDENTITY" scripts/build-app.sh
+  # A release has both looks. Built with an SDK before macOS 26's, the app would have its own look alone and no
+  # Liquid Glass switch, as CI's zip has.
+  [[ -x "$APP/Contents/MacOS/tinysa-screen-glass" ]] || {
+    echo "No Liquid Glass in this build: its SDK is before macOS 26's. Build with a current Xcode (xcode-select -p)" >&2
+    exit 1
+  }
   rm -f "$ZIP"
   ditto -c -k --keepParent "$APP" "$ZIP"
   echo "Sending it to Apple to notarize"

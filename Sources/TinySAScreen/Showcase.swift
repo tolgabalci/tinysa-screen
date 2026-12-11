@@ -66,7 +66,14 @@
     /// Settings' pictures asked for (TINYSA_SCREEN_SHOWCASE_SETTINGS): its window is drawn, never shown.
     static var settingsAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_SETTINGS"] != nil }
     /// The look the window's pictures are drawn in (TINYSA_SCREEN_SHOWCASE_LOOK, "light" or "dark"): dark unless asked.
-    static var lookAsked: NSAppearance.Name { environment["TINYSA_SCREEN_SHOWCASE_LOOK"] == "light" ? .aqua : .darkAqua }
+    /// "app" leaves the app's own in force, as Settings › Appearance has it (nil).
+    static var lookAsked: NSAppearance.Name? {
+      switch environment["TINYSA_SCREEN_SHOWCASE_LOOK"] {
+      case "app": nil
+      case "light": .aqua
+      default: .darkAqua
+      }
+    }
 
     /// `window` as the screen shows it in front, drawn without it being shown: its frame (the title bar, the toolbar)
     /// and all in it, SwiftUI's views too, at two pixels a point, its corners cut round. In the app's own look AppKit
@@ -142,11 +149,14 @@
       }
     }
 
-    /// The span and levels the labels say, read once for each fingerprint, as the app reads them.
+    /// The span and levels the labels say, read once for each fingerprint, as the app reads them. Not read at all with
+    /// TINYSA_SCREEN_SHOWCASE_NO_LABELS: a program's first read takes most of a minute (Vision's models compiled for
+    /// its name), and a check of the window's look needs none. The peaks have no frequencies or levels then.
     final class Labels {
       private var scales: [Int: GraphScale] = [:]
 
       func scale(of screen: Snapshot) -> GraphScale? {
+        guard ProcessInfo.processInfo.environment["TINYSA_SCREEN_SHOWCASE_NO_LABELS"] == nil else { return nil }
         guard let graph = Graph.find(on: screen) else { return nil }
         let print = graph.labelPrint(on: screen)
         if let known = scales[print] { return known }
@@ -191,7 +201,8 @@
     /// then the GIF the editor would make of them all (New peak capture from the first), and the app quits.
     static func window(
       _ window: NSWindow, frames folder: URL, show: @escaping (CGImage) -> Void, made: @escaping (URL) -> Void,
-      peaks: @escaping (PeakHold.State?) -> Void, say: @escaping (String?) -> Void, status: (Status) -> Void,
+      peaks: @escaping (PeakHold.State?) -> Void, say: @escaping (String?) -> Void,
+      toolbar: @escaping () -> String = { "" }, status: (Status) -> Void,
       type: @escaping (NSEvent) -> Void = { _ in }
     ) {
       guard let out = environment["TINYSA_SCREEN_EDITOR_SNAPSHOTS"].map({ URL(fileURLWithPath: $0) }) else { exit(1) }
@@ -202,7 +213,8 @@
       }
       let pictures = out.appendingPathComponent("window")
       try? FileManager.default.createDirectory(at: pictures, withIntermediateDirectories: true)
-      NSApp.appearance = NSAppearance(named: lookAsked)  // dark as the README's pictures have it, whatever the Mac's is
+      // Dark as the README's pictures have it, whatever the Mac's is, unless told.
+      if let look = lookAsked { NSApp.appearance = NSAppearance(named: look) }
       let defaults = Preferences.defaults
       // "list": Labels with the Side List, as Peaks › List was up to 1.7.
       let asked = environment["TINYSA_SCREEN_SHOWCASE_DISPLAY"] ?? "labels"
@@ -336,6 +348,8 @@
       }
       func finish() {
         print("Pictured \(frames.count) frames of the window, \(Int(window.frame.width)) × \(Int(window.frame.height))")
+        // What the title bar holds, beside the pictures: for a check of them (`AppDelegate.toolbarReport`).
+        try? toolbar().write(to: pictures.appendingPathComponent("toolbar.txt"), atomically: true, encoding: .utf8)
         if environment["TINYSA_SCREEN_SHOWCASE_STILL"] != nil, let last = frames.last, let state = hold.state {
           var shown = look
           if display == .box { shown.readouts = .box }  // as the window showed them
@@ -652,7 +666,7 @@
       }
       EditorDemo.drawInFront(window)
       let looks: [(NSAppearance.Name, String)] = [(.darkAqua, "dark"), (.aqua, "light")]
-      let pages = SettingsSection.shown.flatMap { section in looks.map { (section, $0.0, $0.1) } }
+      let pages = SettingsSection.allCases.flatMap { section in looks.map { (section, $0.0, $0.1) } }
       func picture(_ index: Int) {
         guard index < pages.count else {
           let size = window.frame.size

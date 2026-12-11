@@ -294,15 +294,14 @@ struct PeakListView: View {
     .frame(width: list.width)
   }
 
-  /// macOS 26's look, where the list keeps the system's colours, weights and symbols and its controls are capsules.
-  /// Otherwise the app's own look (`Look`).
-  private var glass: Bool { ToolbarLook.glass }
+  /// How the look in force draws the list (`SideListLook`).
+  private var look: SideListLook { .current }
 
   /// Two rows: the title with Pause and, while paused, Paused; then Number of peaks and Peak hold time at the left (how
   /// many peaks for how long) and Save at the right. Every control in one style (`HeaderControlStyle`), scaled with
   /// the text.
   var header: some View {
-    VStack(alignment: .leading, spacing: (glass ? 6 : 4) * s) {
+    VStack(alignment: .leading, spacing: look.headerSpacing * s) {
       titleLine
       settingsLine
     }
@@ -313,22 +312,20 @@ struct PeakListView: View {
   /// The title, Pause (Play while paused) right after it, and the orange Paused tag while the peaks are paused.
   var titleLine: some View {
     HStack(alignment: .center, spacing: 6 * s) {
-      Text(list.source == .markers ? "tinySA Markers" : "Peaks").font(.system(size: 13 * s, weight: glass ? .bold : .semibold))
-        .foregroundStyle(glass ? Color.primary : Color(nsColor: Look.text))
+      Text(list.source == .markers ? "tinySA Markers" : "Peaks").font(.system(size: 13 * s, weight: look.titleWeight))
+        .foregroundStyle(look.text)
         .lineLimit(1)
         .fixedSize()
       if list.canPause { pauseButton }
       if list.paused {
         Text("Paused")
-          .font(.system(size: 11 * s, weight: glass ? .semibold : .medium))
-          .foregroundStyle(glass ? Color.black : Color(nsColor: Look.warning))
+          .font(.system(size: 11 * s, weight: look.pausedWeight))
+          .foregroundStyle(look.pausedInk)
           .lineLimit(1)
           .fixedSize()
-          .padding(.horizontal, (glass ? 5 : 6) * s)
-          .padding(.vertical, (glass ? 1 : 2) * s)
-          .background(
-            glass ? Color.orange : Color(nsColor: Look.warning).opacity(0.16),
-            in: RoundedRectangle(cornerRadius: (glass ? 9 : 5) * s))
+          .padding(.horizontal, look.pausedPadding.across * s)
+          .padding(.vertical, look.pausedPadding.upDown * s)
+          .background(look.pausedFill, in: RoundedRectangle(cornerRadius: look.pausedCorner * s))
       }
       Spacer(minLength: 0)
     }
@@ -349,15 +346,14 @@ struct PeakListView: View {
   enum Words: CaseIterable { case full, short, shortest }
 
   func settingsLine(_ words: Words) -> some View {
-    HStack(alignment: .center, spacing: (glass ? 6 : 2) * s) {
+    HStack(alignment: .center, spacing: look.controlSpacing * s) {
       settings(words)
-      Spacer(minLength: (glass ? 6 : 4) * s)
+      Spacer(minLength: look.beforeSave * s)
       saveButton
     }
     .frame(height: HeaderControlStyle.height * s)
-    // In the app's own look the controls have no fill at rest: their words in line with the title's, and with the
-    // rows' at the right.
-    .padding(.horizontal, glass ? 0 : -HeaderControlStyle.padding * s)
+    // Where the controls have no fill at rest: their words in line with the title's, and with the rows' at the right.
+    .padding(.horizontal, look.controlsHang ? -look.controlPadding * s : 0)
   }
 
   /// Save, its words without "Save" where they don't fit ("123 Rows").
@@ -388,7 +384,7 @@ struct PeakListView: View {
     let count = widest != nil ? most : min(peakCount, most)
     let hold = widest ?? peakWindow
     let countName = list.source == .markers ? "\(count) markers" : "\(count) peaks"
-    return HStack(spacing: (glass ? 6 : 2) * s) {
+    return HStack(spacing: look.controlSpacing * s) {
       HeaderPopup(
         title: words == .full ? countName : "\(count)", name: countName, scale: s,
         help: list.source == .markers
@@ -436,8 +432,8 @@ struct PeakListView: View {
   /// The columns' heads: Time, Frequency and the level sort the list, as in Finder, the sorted one with an arrow.
   var columnHeads: some View {
     row(SideListColumns.names(unit: list.shown.unit), helps: Self.headHelps(markers: list.source == .markers), heads: true)
-      .font(.system(size: 12 * s, weight: glass ? .semibold : .medium))
-      .foregroundStyle(glass ? Color.secondary : Color(nsColor: Look.secondary))
+      .font(.system(size: 12 * s, weight: look.headWeight))
+      .foregroundStyle(look.secondary)
       .padding(.vertical, 3 * s)
   }
 
@@ -536,7 +532,7 @@ struct PeakListView: View {
     if list.shown.entries.isEmpty {
       Text(list.source == .markers ? "No markers" : "No peaks")
         .font(.system(size: 13 * s))
-        .foregroundStyle(glass ? Color.secondary : Color(nsColor: Look.secondary))
+        .foregroundStyle(look.secondary)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     } else {
       scrolledRows
@@ -675,11 +671,7 @@ struct PeakListView: View {
       byHand: entry.byHand, lighter: PeakLog.lasted(entry).map { [1: " " + $0] } ?? [:], units: true)
       .font(.system(size: 14 * s).monospacedDigit())
       .foregroundStyle(
-        glass
-          ? (lit(entry) ? Color.white : entry.held ? Color.primary : Color.secondary)
-          : Color(
-            nsColor: list.highlighted.contains(entry.id) && !list.flashing.contains(entry.id)
-              ? Look.onAccent : entry.held || lit(entry) ? Look.text : Look.secondary))
+        look.rowInk(list.highlighted.contains(entry.id), list.flashing.contains(entry.id), entry.held))
       .padding(.vertical, 3 * s)
       .frame(maxWidth: .infinity, minHeight: rowHeight, maxHeight: rowHeight, alignment: .leading)
       .background(rowBackground(entry))
@@ -708,32 +700,13 @@ struct PeakListView: View {
     list.highlighted.contains(entry.id) || list.flashing.contains(entry.id)
   }
 
-  /// A row's fill, a little in from the panel's edges, its corners round: grey under the pointer, more of it while
-  /// highlighted, most for the moment after a copy. Highlighted rows one after another make one block, round at its
-  /// ends only.
-  ///
-  /// In macOS 26's look the system's selection colour from edge to edge, fainter for the moment after a copy, and
-  /// the accent, faint, under the pointer.
-  @ViewBuilder
+  /// A row's fill, as the look has it (`SideListLook`): under the pointer, highlighted, or lit for the moment after a
+  /// copy. In the app's own look a little in from the panel's edges with round corners, and highlighted rows one
+  /// after another make one block, round at its ends only.
   private func rowBackground(_ entry: PeakLog.Entry) -> some View {
-    if glass {
-      if list.flashing.contains(entry.id) {
-        Color(nsColor: .selectedContentBackgroundColor).opacity(0.55)
-      } else if list.highlighted.contains(entry.id) {
-        Color(nsColor: .selectedContentBackgroundColor)
-      } else {
-        hovered == entry.id ? Color.accentColor.opacity(0.25) : Color.clear
-      }
-    } else {
-      ownRowBackground(entry)
-    }
-  }
-
-  private func ownRowBackground(_ entry: PeakLog.Entry) -> some View {
     let flashing = list.flashing.contains(entry.id)
     let highlighted = list.highlighted.contains(entry.id)
-    let colour =
-      flashing ? Look.pressed : highlighted ? Look.accentFill() : hovered == entry.id ? Look.hover : NSColor.clear
+    let colour = look.rowFill(highlighted, flashing, hovered == entry.id)
     var above = false
     var below = false
     if highlighted || flashing, let at = list.rows.firstIndex(where: { $0.id == entry.id }) {
@@ -741,10 +714,10 @@ struct PeakListView: View {
       above = lit(at - 1)
       below = lit(at + 1)
     }
-    let corner = 6 * s
+    let corner = look.rowCorner * s
     return RowFill(top: above ? 0 : corner, bottom: below ? 0 : corner)
-      .fill(Color(nsColor: colour))
-      .padding(.horizontal, 4 * s)
+      .fill(colour)
+      .padding(.horizontal, look.rowInset * s)
   }
 
   /// A row's right-click menu: Copy and Copy Frequency (every highlighted row when it's one of them), and Copy Rows
@@ -1085,25 +1058,17 @@ struct HeadButton: View {
     Button(action: action) {
       HStack(spacing: 3 * scale) {
         if clock {
-          if ToolbarLook.glass {
-            Image(systemName: "clock").font(.system(size: 10 * scale, weight: .semibold))
-          } else {
-            Image(.clock, size: 13 * scale, weight: 1.25)
-          }
+          ListIcon(
+            symbol: "clock", points: 10 * scale, weight: .semibold, line: .clock, lineSize: 13 * scale, stroke: 1.25)
         }
         Text(name).lineLimit(1)
         if let arrow {
-          if ToolbarLook.glass {
-            Image(systemName: arrow).font(.system(size: 8 * scale, weight: .bold))
-          } else {
-            Image(LineIcon.named(arrow) ?? .chevronDown, size: 9 * scale)
-          }
+          ListIcon(
+            symbol: arrow, points: 8 * scale, weight: .bold, line: LineIcon.named(arrow) ?? .chevronDown,
+            lineSize: 9 * scale)
         }
       }
-      .foregroundStyle(
-        ToolbarLook.glass
-          ? (arrow == nil ? Color.secondary : Color.primary)
-          : Color(nsColor: arrow == nil ? Look.secondary : Look.text))
+      .foregroundStyle(arrow == nil ? SideListLook.current.secondary : SideListLook.current.text)
       .padding(.horizontal, 2 * scale)
       .padding(.vertical, 2 * scale)
       .frame(width: width, alignment: alignment)
@@ -1124,11 +1089,8 @@ private struct HeadButtonStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
       .background(
-        RoundedRectangle(cornerRadius: (ToolbarLook.glass ? 4 : 5) * scale)
-          .fill(
-            ToolbarLook.glass
-              ? Color.primary.opacity(configuration.isPressed ? 0.16 : hovering ? 0.08 : 0)
-              : Color(nsColor: configuration.isPressed ? Look.pressed : hovering ? Look.hover : .clear)))
+        RoundedRectangle(cornerRadius: SideListLook.current.headCorner * scale)
+          .fill(SideListLook.current.headFill(configuration.isPressed, hovering)))
   }
 }
 
@@ -1142,34 +1104,25 @@ private struct Tip: ViewModifier {
   }
 }
 
-/// The side list's header controls, Pause, Number of peaks, Peak hold time and Save, as one family, as the toolbar's
-/// buttons are: no fill at rest, one height and corner, filled while the pointer is over one, more while pressed (or
-/// its menu open), everything scaled with the text.
-///
-/// In macOS 26's look they're capsules, as its buttons and pop-ups are, a fill at rest too and no glass: the panel
-/// under them is the window's glass, and glass belongs to what floats over content.
+/// The side list's header controls, Pause, Number of peaks, Peak hold time and Save, as one family: one height and
+/// corner, filled while the pointer is over one, more while pressed (or its menu open), everything scaled with the
+/// text. Their sizes and fills are the look's (`SideListLook`): no fill at rest in the app's own, capsules with a fill
+/// in macOS 26's.
 struct HeaderControlStyle: ButtonStyle {
-  /// Their height, at Small, and the room either side of their words: a little more inside a capsule's round ends.
-  static var height: CGFloat { ToolbarLook.glass ? 22 : 24 }
-  static var padding: CGFloat { ToolbarLook.glass ? 9 : 7 }
+  /// Their height, at Small, and the room either side of their words.
+  static var height: CGFloat { SideListLook.current.controlHeight }
+  static var padding: CGFloat { SideListLook.current.controlPadding }
   var hovering: Bool
   var scale: CGFloat
   var held = false
 
-  /// Their corner: a capsule's in macOS 26's look.
-  static func corner(_ scale: CGFloat) -> CGFloat { ToolbarLook.glass ? height * scale / 2 : 6 * scale }
-
   func makeBody(configuration: Configuration) -> some View {
-    let shape = RoundedRectangle(cornerRadius: Self.corner(scale), style: .continuous)
-    let pressed = configuration.isPressed || held
+    let look = SideListLook.current
+    let shape = RoundedRectangle(cornerRadius: look.controlCorner(scale), style: .continuous)
     return configuration.label
-      .foregroundStyle(ToolbarLook.glass ? Color.primary : Color(nsColor: Look.text))
-      .frame(height: Self.height * scale)
-      .background(
-        shape.fill(
-          ToolbarLook.glass
-            ? Color.primary.opacity(pressed ? 0.26 : hovering ? 0.19 : 0.12)
-            : Color(nsColor: pressed ? Look.pressed : hovering ? Look.hover : .clear)))
+      .foregroundStyle(look.text)
+      .frame(height: look.controlHeight * scale)
+      .background(shape.fill(look.controlFill(configuration.isPressed || held, hovering)))
       .contentShape(shape)
   }
 }
@@ -1243,13 +1196,12 @@ struct HeaderPopup<Value: Hashable>: View {
     } label: {
       HStack(spacing: 3 * scale) {
         Text(title).lineLimit(1)
-        if ToolbarLook.glass {
-          Image(systemName: "chevron.down").font(.system(size: 8 * scale, weight: .bold))
-        } else {
-          Image(.chevronDown, size: 9 * scale).foregroundStyle(Color(nsColor: Look.secondary))
-        }
+        ListIcon(
+          symbol: "chevron.down", points: 8 * scale, weight: .bold, line: .chevronDown, lineSize: 9 * scale
+        )
+        .foregroundStyle(SideListLook.current.chevronInk ?? SideListLook.current.text)
       }
-      .font(ToolbarLook.glass ? .system(size: 11 * scale, weight: .medium) : .system(size: 12 * scale))
+      .font(SideListLook.current.controlFont(scale))
       .padding(.horizontal, HeaderControlStyle.padding * scale)
       .fixedSize()
     }
@@ -1311,11 +1263,11 @@ struct HeaderButton: View {
 
   var body: some View {
     Button(action: action) {
-      if ToolbarLook.glass {
-        Image(systemName: symbol).font(.system(size: 10 * scale, weight: .semibold)).frame(width: 26 * scale)
-      } else {
-        Image(LineIcon.named(symbol) ?? .pause, size: 16 * scale).frame(width: HeaderControlStyle.height * scale)
-      }
+      ListIcon(
+        symbol: symbol, points: 10 * scale, weight: .semibold, line: LineIcon.named(symbol) ?? .pause,
+        lineSize: 16 * scale
+      )
+      .frame(width: SideListLook.current.pauseWidth * scale)
     }
     .buttonStyle(HeaderControlStyle(hovering: hovering, scale: scale))
     .onHover { hovering = $0 }
@@ -1336,13 +1288,10 @@ struct HeaderLabelButton: View {
   var body: some View {
     Button(action: action) {
       HStack(spacing: 4 * scale) {
-        if ToolbarLook.glass {
-          Image(systemName: symbol).font(.system(size: 11 * scale, weight: .medium))
-          Text(title).font(.system(size: 11 * scale, weight: .medium)).lineLimit(1)
-        } else {
-          Image(LineIcon.named(symbol) ?? .save, size: 14 * scale)
-          Text(title).font(.system(size: 12 * scale)).lineLimit(1)
-        }
+        ListIcon(
+          symbol: symbol, points: 11 * scale, weight: .medium, line: LineIcon.named(symbol) ?? .save,
+          lineSize: 14 * scale)
+        Text(title).font(SideListLook.current.controlFont(scale)).lineLimit(1)
       }
       .padding(.horizontal, HeaderControlStyle.padding * scale)
       .fixedSize()

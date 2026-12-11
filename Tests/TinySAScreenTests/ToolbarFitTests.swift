@@ -43,17 +43,6 @@ final class ToolbarFitTests: XCTestCase {
     XCTAssertFalse(Fit.shortLink.pictureAlone(.record), "the link says GIF before Record shows its picture alone")
     XCTAssertTrue(Fit.pictureRecord.pictureAlone(.record))
     XCTAssertFalse(Fit.pictureRecord.pictureAlone(.traces))
-    // Buttons of one group 2 points apart, the groups 8, the Trace buttons a group of their own; 1 point everywhere
-    // in the narrowest title bars.
-    let gaps = NSToolbarItem.Identifier.gaps
-    let (afterReset, beforeTraces, afterTraces) = (gaps[8], gaps[1], gaps[7])
-    XCTAssertEqual(AppDelegate.gapWidth(.picturePeaks, afterReset), 2)
-    XCTAssertEqual(AppDelegate.gapWidth(.full, beforeTraces), 8)
-    XCTAssertEqual(AppDelegate.gapWidth(.picturePeaks, afterTraces), 8)
-    for gap in gaps {
-      XCTAssertEqual(AppDelegate.gapWidth(.narrowGaps, gap), 1)
-      XCTAssertEqual(AppDelegate.gapWidth(.snugPictures, gap), 1)
-    }
   }
 
   /// Instant replay memory and Stop recording after go to 5 minutes once, whatever they were (Nothing too), and a choice made

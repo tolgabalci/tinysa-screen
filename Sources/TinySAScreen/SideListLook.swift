@@ -1,0 +1,127 @@
+import SwiftUI
+
+/// How the side list is drawn in each of the app's looks. The list itself is one (`PeakListView`): its parts, their
+/// order, their words and what they do. Here is what differs: colours, weights, sizes and where the pictures come
+/// from. A new part of the list reads what it needs from `SideListLook.current`, and a value that should differ gets a
+/// field here with one value for each look.
+@MainActor
+struct SideListLook {
+  /// The look the app has.
+  static var current: SideListLook { ToolbarLook.glass ? glass : own }
+
+  // MARK: Words
+
+  /// Words, and words that say less.
+  var text: Color
+  var secondary: Color
+  var titleWeight: Font.Weight
+  /// The column heads' weight.
+  var headWeight: Font.Weight
+  /// A row's words: highlighted by a drag, lit for the moment after a copy, or showing a peak still held.
+  var rowInk: (_ highlighted: Bool, _ flashing: Bool, _ held: Bool) -> Color
+
+  // MARK: The header
+
+  /// The room between the title's line and the controls' line.
+  var headerSpacing: CGFloat
+  /// The Paused tag: its words' weight and colour, its fill, the room inside it and its corner.
+  var pausedWeight: Font.Weight
+  var pausedInk: Color
+  var pausedFill: Color
+  var pausedPadding: (across: CGFloat, upDown: CGFloat)
+  var pausedCorner: CGFloat
+  /// The room between two of the header's controls, and before Save.
+  var controlSpacing: CGFloat
+  var beforeSave: CGFloat
+  /// The controls reach out past the header's margins by their own padding, so their words line up with the title's
+  /// and the rows': where they have no fill at rest.
+  var controlsHang: Bool
+
+  // MARK: The header's controls
+
+  /// Their height at Small, the room either side of their words, their corner at a scale, their fill and their font.
+  var controlHeight: CGFloat
+  var controlPadding: CGFloat
+  var controlCorner: (_ scale: CGFloat) -> CGFloat
+  var controlFill: (_ pressed: Bool, _ hovering: Bool) -> Color
+  var controlFont: (_ scale: CGFloat) -> Font
+  /// Pause's width at Small.
+  var pauseWidth: CGFloat
+  /// A pop-up's chevron, where it isn't in the control's own ink.
+  var chevronInk: Color?
+
+  // MARK: The column heads and the rows
+
+  var headCorner: CGFloat
+  var headFill: (_ pressed: Bool, _ hovering: Bool) -> Color
+  /// A row's fill: highlighted, lit for the moment after a copy, or under the pointer.
+  var rowFill: (_ highlighted: Bool, _ flashing: Bool, _ hovered: Bool) -> Color
+  /// The rows' fill a little in from the list's edges with round corners, or from edge to edge and square (0).
+  var rowInset: CGFloat
+  var rowCorner: CGFloat
+
+  // MARK: Pictures
+
+  /// The system's symbols, or the app's own line icons (`LineIcon`).
+  var systemSymbols: Bool
+
+  /// The app's own look (`Look`): its greys and inks, no fill on a control at rest, line icons, the accent for a
+  /// highlighted row.
+  static let own = SideListLook(
+    text: Color(nsColor: Look.text), secondary: Color(nsColor: Look.secondary), titleWeight: .semibold,
+    headWeight: .medium,
+    rowInk: { highlighted, flashing, held in
+      Color(nsColor: highlighted && !flashing ? Look.onAccent : held || highlighted || flashing ? Look.text : Look.secondary)
+    },
+    headerSpacing: 4, pausedWeight: .medium, pausedInk: Color(nsColor: Look.warning),
+    pausedFill: Color(nsColor: Look.warning).opacity(0.16), pausedPadding: (6, 2), pausedCorner: 5,
+    controlSpacing: 2, beforeSave: 4, controlsHang: true,
+    controlHeight: 24, controlPadding: 7, controlCorner: { 6 * $0 },
+    controlFill: { pressed, hovering in Color(nsColor: pressed ? Look.pressed : hovering ? Look.hover : .clear) },
+    controlFont: { .system(size: 12 * $0) }, pauseWidth: 24, chevronInk: Color(nsColor: Look.secondary),
+    headCorner: 5,
+    headFill: { pressed, hovering in Color(nsColor: pressed ? Look.pressed : hovering ? Look.hover : .clear) },
+    rowFill: { highlighted, flashing, hovered in
+      Color(nsColor: flashing ? Look.pressed : highlighted ? Look.accentFill() : hovered ? Look.hover : .clear)
+    },
+    rowInset: 4, rowCorner: 6, systemSymbols: false)
+
+  /// macOS 26's look: the system's colours, weights and symbols. The controls are capsules, as its buttons and
+  /// pop-ups are, with a fill at rest too and no glass: the list is on the window's glass, and glass belongs to what
+  /// floats over content. A highlighted row has the system's selection colour from edge to edge.
+  static let glass = SideListLook(
+    text: .primary, secondary: .secondary, titleWeight: .bold, headWeight: .semibold,
+    rowInk: { highlighted, flashing, held in highlighted || flashing ? .white : held ? .primary : .secondary },
+    headerSpacing: 6, pausedWeight: .semibold, pausedInk: .black, pausedFill: .orange, pausedPadding: (5, 1),
+    pausedCorner: 9, controlSpacing: 6, beforeSave: 6, controlsHang: false,
+    controlHeight: 22, controlPadding: 9, controlCorner: { 22 * $0 / 2 },
+    controlFill: { pressed, hovering in Color.primary.opacity(pressed ? 0.26 : hovering ? 0.19 : 0.12) },
+    controlFont: { .system(size: 11 * $0, weight: .medium) }, pauseWidth: 26, chevronInk: nil,
+    headCorner: 4,
+    headFill: { pressed, hovering in Color.primary.opacity(pressed ? 0.16 : hovering ? 0.08 : 0) },
+    rowFill: { highlighted, flashing, hovered in
+      flashing
+        ? Color(nsColor: .selectedContentBackgroundColor).opacity(0.55)
+        : highlighted ? Color(nsColor: .selectedContentBackgroundColor) : hovered ? Color.accentColor.opacity(0.25) : .clear
+    },
+    rowInset: 0, rowCorner: 0, systemSymbols: true)
+}
+
+/// A picture in the side list: the system's symbol in macOS 26's look, at a font's size and weight, or the app's own
+/// line icon in its own look, at its size and stroke.
+struct ListIcon: View {
+  var symbol: String
+  var points: CGFloat
+  var weight: Font.Weight
+  var line: LineIcon
+  var lineSize: CGFloat
+  var stroke = Look.stroke
+
+  var body: some View {
+    if SideListLook.current.systemSymbols {
+      Image(systemName: symbol).font(.system(size: points, weight: weight))
+    } else {
+      Image(line, size: lineSize, weight: stroke)
+    }
+  }
+}

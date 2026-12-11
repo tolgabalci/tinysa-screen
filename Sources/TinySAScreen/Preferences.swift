@@ -39,6 +39,7 @@ enum Preferences {
     static let inkSeconds = "inkSeconds"
     static let floatOnTop = "floatOnTop"
     static let liquidGlass = "liquidGlass"
+    static let appearance = "appearance"
     static let peakHold = "peakHold"
     static let peakWindow = "peakWindow"
     static let peakCount = "peakCount"
@@ -111,6 +112,7 @@ enum Preferences {
       Key.inkSeconds: 3,
       Key.floatOnTop: false,
       Key.liquidGlass: true,
+      Key.appearance: AppAppearance.system.rawValue,
       Key.peakHold: true,
       Key.peaksBeforeMarkers: true,
       Key.peakWindow: 60,  // the latest minute, as a monitor holds peaks; 0 keeps them until cleared
@@ -428,8 +430,14 @@ enum Preferences {
   static var peakColor: PeakColor { PeakColor(rawValue: defaults.string(forKey: Key.peakColor) ?? "") ?? .cyan }
 
   /// The window stays above other apps' windows.
-  /// Settings › Appearance › Liquid Glass: macOS 26's look while the Mac is dark (`LookChoice`). On unless turned
-  /// off. Read as the app starts, before the settings' first values are registered.
+  /// Settings › Appearance › Appearance: light, dark, or as the Mac is (`AppAppearance`). As the Mac is unless set.
+  static var appearance: AppAppearance {
+    get { defaults.string(forKey: Key.appearance).flatMap(AppAppearance.init) ?? .system }
+    set { defaults.set(newValue.rawValue, forKey: Key.appearance) }
+  }
+
+  /// Settings › Appearance › Liquid Glass: macOS 26's look (`LookChoice`). On unless turned off. Read as the app
+  /// starts, before the settings' first values are registered.
   static var liquidGlass: Bool {
     get { defaults.object(forKey: Key.liquidGlass) as? Bool ?? true }
     set { defaults.set(newValue, forKey: Key.liquidGlass) }

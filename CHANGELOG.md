@@ -17,14 +17,15 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   grid, the text and the waterfall stay opaque and sharp, and the side list is on the same surface as the picture.
   Settings' list of sections is frosted the same way. With **Reduce transparency** on in the Mac's Accessibility
   settings, the frost is a plain grey. Recordings, GIFs and screenshots keep the analyzer's black.
-- On macOS 26 and later, **Settings › Appearance › Liquid Glass** gives the window the system's look while the Mac is
-  in Dark mode. The whole window is one sheet of the system's glass, the picture's black clear on it, with no seam
+- **Settings › Appearance** is new. **Appearance** shows tinySA Screen's windows in Light or Dark, or follows the Mac
+  with System, and changes at once. On macOS 26 and later, **Liquid Glass** gives the window the system's look,
+  always dark: one sheet of the system's glass under the whole window, the picture's black clear on it, with no seam
   between the picture and the side list. The title bar's buttons sit in groups, each group on one glass platter:
   Pointer and Pen, Reset, Max Decay and Waterfall, the traces, Peaks and Clear Peaks, Band, Replay and Record, and
   Side List. A button that's on is in your theme colour, and Stop is red while recording. The buttons, their words,
   menus and shortcuts are the same in both looks, and as the window narrows they give way in the same order, never
-  into a » menu. Liquid Glass is on unless you turn it off, and tinySA Screen restarts to change its look. While the
-  Mac is in Light mode, and on macOS 13 to 15, the window has the app's own look.
+  into a » menu. Liquid Glass is on unless you turn it off, and tinySA Screen restarts to change it. With Liquid
+  Glass off, and on macOS 13 to 15, the window has the app's own look.
 - Click a peak to give it a custom label, and click the label or its peak to take it away. A click near the peak's line
   or anywhere inside the peak, under its line, counts. A plain click labels only a peak that stands the Minimum height
   over the live sweep's floor, its neighbours however close, so a click on the floor or in the empty graph still goes to

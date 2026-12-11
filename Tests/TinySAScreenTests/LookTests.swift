@@ -209,8 +209,7 @@ final class LookTests: XCTestCase {
     XCTAssertEqual((words.attribute(.font, at: 12, effectiveRange: nil) as? NSFont)?.pointSize, Look.textSize)
   }
 
-  /// Settings has a page for every section, each with a name and an icon. Appearance is listed only where the app can
-  /// change its look (`LookChoiceTests`).
+  /// Settings has a page for every section, each with a name and an icon.
   func testSettingsSections() {
     XCTAssertEqual(
       SettingsSection.allCases.map(\.name),

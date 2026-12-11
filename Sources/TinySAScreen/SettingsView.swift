@@ -48,6 +48,7 @@ struct SettingsView: View {
   @AppStorage(Preferences.Key.checkSetupAtLaunch) private var checkSetupAtLaunch = true
   @AppStorage(Preferences.Key.refLevelHold) private var refLevelHold = Preferences.refLevelHoldSameAsReplay
   @AppStorage(Preferences.Key.liquidGlass) private var liquidGlass = true
+  @AppStorage(Preferences.Key.appearance) private var appearanceChosen = AppAppearance.system.rawValue
 
   /// How many bands the Band menu has (its list read again as it changes).
   private var bandCount: Int {
@@ -85,7 +86,7 @@ struct SettingsView: View {
   /// The sections, down the left: the one shown filled.
   private var sections: some View {
     VStack(alignment: .leading, spacing: 2) {
-      ForEach(SettingsSection.shown) { section in
+      ForEach(SettingsSection.allCases) { section in
         SectionRow(section: section, chosen: choice.section == section) { choice.section = section }
       }
       Spacer(minLength: 0)
@@ -271,20 +272,38 @@ struct SettingsView: View {
     }
   }
 
-  /// The window's look: Liquid Glass, where the Mac has it.
+  /// The windows light, dark or as the Mac is, and Liquid Glass where the Mac has it. Liquid Glass is always dark, so
+  /// while it's on the choice above it waits, dimmed, for when it's off.
   private var appearance: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      toggle(
-        "Liquid Glass",
+    let glass = LookChoice.offered && liquidGlass
+    return VStack(alignment: .leading, spacing: 0) {
+      popup(
+        "Appearance",
         Binding(
-          get: { liquidGlass },
-          set: { on in
-            liquidGlass = on
-            // Once the switch has moved: a restart is offered where the look changes.
-            DispatchQueue.main.async { NSApp.sendAction(#selector(AppDelegate.lookChanged(_:)), to: nil, from: nil) }
+          get: { appearanceChosen },
+          set: { chosen in
+            appearanceChosen = chosen
+            AppAppearance.apply()
           }),
-        help: "Shows the window on the Mac's Liquid Glass while the Mac is in Dark mode. tinySA Screen restarts to "
-          + "change its look")
+        AppAppearance.allCases.map { PopupChoice($0.rawValue, $0.name) },
+        help: glass
+          ? "Liquid Glass is always dark. Turn it off to choose"
+          : "Shows tinySA Screen's windows light or dark. System follows the Mac's appearance",
+        enabled: !glass)
+      if LookChoice.offered {
+        toggle(
+          "Liquid Glass",
+          Binding(
+            get: { liquidGlass },
+            set: { on in
+              liquidGlass = on
+              // Once the switch has moved: a restart is offered, since the look is the program's from its start.
+              DispatchQueue.main.async {
+                NSApp.sendAction(#selector(AppDelegate.lookChanged(_:)), to: nil, from: nil)
+              }
+            }),
+          help: "Shows the window on the Mac's Liquid Glass, always dark. tinySA Screen restarts to change it")
+      }
     }
   }
 
@@ -428,9 +447,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
   case recording, gifs, peakHold, setup, bands, clicks, appearance
 
   var id: String { rawValue }
-
-  /// The sections Settings lists: Appearance only where the app can change its look (`LookChoice.offered`).
-  static var shown: [SettingsSection] { allCases.filter { $0 != .appearance || LookChoice.offered } }
 
   var name: String {
     switch self {

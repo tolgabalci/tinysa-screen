@@ -94,8 +94,8 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
   on which shows the next backdrop (`_BACKDROP_FRAME=x,y,width,height` where it shouldn't cover the screen), and
   `TINYSA_SCREEN_SHOWCASE_SIZE=1280x800` sets the whole window's size.
 - A debug build in an app bundle beside a copy named `tinysa-screen-glass` hands over as the app does (`LookChoice`).
-  `TINYSA_SCREEN_MAC_APPEARANCE=light` or `dark` stands in for the Mac's appearance there, and
-  `TINYSA_SCREEN_LOOK_OFFERED` shows Settings › Appearance where there's no second copy, for its picture.
+  `TINYSA_SCREEN_LOOK_OFFERED` shows Settings' Liquid Glass switch where there's no second copy, for its picture, and
+  `TINYSA_SCREEN_SHOWCASE_LOOK=app` leaves the showcase's window in the app's own appearance, as Settings has it.
 - Don't use `cacheDisplay`, which blurs the analyzer's pixels. On macOS 27, `CGWindowListCreateImage` returns blank
   pictures of the app's own windows.
 - The other demos (`TINYSA_SCREEN_EDITOR_DEMO`, `TINYSA_SCREEN_RECORD_DEMO`, `TINYSA_SCREEN_WINDOW_DEMO`,
@@ -146,17 +146,27 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
 
 ## Design rules to keep
 
-- **Two looks, two copies of one program.** The app's own look (`Look`) is the same on every macOS, in light and
-  dark. On macOS 26 and later, Settings › Appearance › Liquid Glass (on unless turned off) gives the window the
-  system's look instead while the Mac is dark (`ToolbarLook.glass`). macOS decides a program's look once, as it
-  starts, from the SDK its file says it was built with: glass in every control, title bar and menu, or in none. So
-  `scripts/build-app.sh` puts the program in the app twice, `tinysa-screen` saying macOS 13's SDK and
-  `tinysa-screen-glass` saying the real one, and the copy that starts hands over to the other if its look is the one
-  wanted (`LookChoice`, before anything of AppKit's). Changing the setting offers a restart. A Mac that turns light
-  or dark while the app runs keeps the launch's look until the next launch. Built with Xcode 16 (CI's zip) there's no
-  second copy, and Settings has no Appearance section. Keep both stamps, keep both looks working, and call no
-  macOS 26 API without `#if compiler(>=6.2)` and `#available`, so CI's Xcode 16 still builds. Code that differs
-  between the looks asks `ToolbarLook.glass`.
+- **Two looks, two copies of one program.** The app's own look (`Look`) is the same on every macOS, light or dark as
+  Settings › Appearance says (System, Light or Dark: `AppAppearance`, the app's appearance set at once, no restart,
+  and System follows the Mac as it changes). On macOS 26 and later, Settings › Appearance › Liquid Glass (on unless
+  turned off) gives the window the system's look instead, always dark, and the Appearance choice waits dimmed
+  (`ToolbarLook.glass`). macOS decides a program's look once, as it starts, from the SDK its file says it was built
+  with: glass in every control, title bar and menu, or in none. So `scripts/build-app.sh` puts the program in the
+  app twice, `tinysa-screen` saying macOS 13's SDK and `tinysa-screen-glass` saying the real one, and the copy that
+  starts hands over to the other if its look is the one wanted (`LookChoice`, before anything of AppKit's). Only the
+  Liquid Glass switch needs a restart, which it offers each time. Built with Xcode 16 (CI's zip) there's no second
+  copy and no Liquid Glass switch, and `scripts/release.sh` refuses to release such a build. Keep both stamps, keep
+  both looks working, and call no macOS 26 API without `#if compiler(>=6.2)` and `#available`, so CI's Xcode 16
+  still builds.
+- **One model, a style for each look.** What the window has is said once, and each look only draws it. The
+  toolbar's buttons, their order and their groups are `ToolbarPlan`'s, what each button is `AppDelegate.toolbarEntry`'s,
+  and how they give way as the window narrows `ToolbarFit`'s. The app's own look draws a button as an item with room
+  between, macOS 26's a platter as one segmented control. A new button is one member of the plan, one entry, and a
+  shorter form among the steps if it has words. The side list is one view (`PeakListView`) that reads its colours,
+  weights, sizes and pictures from `SideListLook`, one value for each look. The window's content is a
+  `PictureAndList` either way. Code that must differ asks `ToolbarLook.glass`, in as few places as it can.
+  `BothLooksTests` pictures both looks at three widths from the program's own showcase and checks each against the
+  plan, so add what a new part needs to `AppDelegate.toolbarReport` or that test.
 - **The app's own look.** The app draws it (`Look`, `LineIcon`, `ToolbarLook`, `MenuLook`): neutral greys, buttons
   with no outline that fill while the pointer is over them and while pressed, and thin line icons on a grid of 20
   points. Color is kept for what it says: the Mac's accent (`Look.accentFill`) for a button that's on and a row that's

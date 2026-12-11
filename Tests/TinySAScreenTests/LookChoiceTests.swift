@@ -5,11 +5,33 @@ import XCTest
 /// Which look a launch has (`LookChoice`), and that a program outside an app never hands over to another.
 @MainActor
 final class LookChoiceTests: XCTestCase {
-  func testLiquidGlassShowsWhenItsOnTheMacIsDarkAndItCanBeHad() {
-    XCTAssertTrue(LookChoice.wantsGlass(setting: true, macIsDark: true, canGlass: true))
-    XCTAssertFalse(LookChoice.wantsGlass(setting: false, macIsDark: true, canGlass: true), "turned off in Settings")
-    XCTAssertFalse(LookChoice.wantsGlass(setting: true, macIsDark: false, canGlass: true), "the Mac is light")
-    XCTAssertFalse(LookChoice.wantsGlass(setting: true, macIsDark: true, canGlass: false), "a Mac before macOS 26")
+  func testLiquidGlassShowsWhenItsOnAndItCanBeHad() {
+    XCTAssertTrue(LookChoice.wantsGlass(setting: true, canGlass: true))
+    XCTAssertFalse(LookChoice.wantsGlass(setting: false, canGlass: true), "turned off in Settings")
+    XCTAssertFalse(LookChoice.wantsGlass(setting: true, canGlass: false), "a Mac before macOS 26")
+  }
+
+  /// Liquid Glass is always dark. The app's own look is light, dark or as the Mac is, as Settings has it.
+  func testTheAppearanceWorn() throws {
+    for chosen in AppAppearance.allCases {
+      XCTAssertEqual(AppAppearance.worn(chosen: chosen, glass: true), .dark)
+      XCTAssertEqual(AppAppearance.worn(chosen: chosen, glass: false), chosen)
+    }
+    XCTAssertNil(AppAppearance.system.appearance, "nothing set: the Mac's own, followed as it changes")
+    XCTAssertEqual(AppAppearance.light.appearance?.name, .aqua)
+    XCTAssertEqual(AppAppearance.dark.appearance?.name, .darkAqua)
+    XCTAssertEqual(AppAppearance.allCases.map(\.name), ["System", "Light", "Dark"])
+    let name = "tinysa-screen-tests-appearance-\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    Preferences.register(in: defaults)
+    XCTAssertEqual(defaults.string(forKey: Preferences.Key.appearance), "system")
+  }
+
+  /// A restart's question says what it does to a recording only while one is under way.
+  func testTheRestartsNote() {
+    XCTAssertEqual(AppDelegate.restartNote(recording: false), "")
+    XCTAssertTrue(AppDelegate.restartNote(recording: true).contains("stops it and saves it"))
   }
 
   /// The tests' program isn't in an app, as a debug build isn't: it has no other copy, Settings offers no choice of
@@ -20,7 +42,6 @@ final class LookChoiceTests: XCTestCase {
     XCTAssertFalse(LookChoice.restartChangesLook)
     if ProcessInfo.processInfo.environment["TINYSA_SCREEN_LOOK_OFFERED"] == nil {
       XCTAssertFalse(LookChoice.offered)
-      XCTAssertFalse(SettingsSection.shown.contains(.appearance))
     }
     LookChoice.handOver()  // returns: still this program
   }
