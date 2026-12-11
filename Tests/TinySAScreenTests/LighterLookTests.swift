@@ -106,7 +106,10 @@
           content.wash.layer?.backgroundColor?.alpha ?? 0, light ? 0.55 : 0.45, accuracy: 0.001, "step \(step)")
         let look = SideListLook.current
         XCTAssertEqual(look.rowsMedium, light, "step \(step)")
-        XCTAssertEqual(look.rowInk(false, false, false), light ? .white : Color(nsColor: Look.secondary), "step \(step): a row no longer held")
+        XCTAssertEqual(
+          look.rowInk(false, false, false), light ? Color.white.opacity(0.65) : Color(nsColor: Look.secondary),
+          "step \(step): a row no longer held")
+        XCTAssertNotEqual(look.rowInk(false, false, false), look.rowInk(false, false, true), "step \(step): gone and held differ")
         XCTAssertEqual(look.rowInk(false, false, true), light ? .white : Color(nsColor: Look.text), "step \(step): a held row")
         XCTAssertEqual(look.rowInk(true, false, true), Color(nsColor: Look.onAccent), "step \(step): highlighted, as ever")
         XCTAssertEqual(look.headInk, light ? Color.white.opacity(0.85) : Color(nsColor: Look.secondary), "step \(step)")
@@ -143,6 +146,44 @@
         scale: list.textSize.scale, numbered: list.numbered, hours24: list.hours24, unit: list.shown.unit, numbers: [],
         lasted: [], frequencies: [], levels: [])
       XCTAssertEqual(list.columns, regular)
+    }
+
+    /// The contrast of two greys (0 to 255), as WCAG has it: the lighter's luminance over the darker's.
+    private func contrast(_ a: Double, _ b: Double) -> Double {
+      func luminance(_ grey: Double) -> Double {
+        let c = grey / 255
+        return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+      }
+      let (high, low) = (max(luminance(a), luminance(b)), min(luminance(a), luminance(b)))
+      return (high + 0.05) / (low + 0.05)
+    }
+
+    /// In the lighter look a row whose peak is gone is dimmer than a held one, as in the dark look, and still reads:
+    /// white at 65% is at least 3 to 1 against the sheet, as pictured (the light material under the 55% wash) and
+    /// over the lightest the material can be. A held row is white.
+    func testAGoneRowIsDimmerThanAHeldOneAndStillReads() throws {
+      let look = SideListLook.ownLighter
+      XCTAssertEqual(look.rowInk(false, false, true), .white, "held")
+      XCTAssertEqual(look.rowInk(false, false, false), Color.white.opacity(SideListLook.goneRowInk), "gone")
+      XCTAssertNotEqual(look.rowInk(false, false, false), look.rowInk(false, false, true))
+      XCTAssertEqual(look.rowInk(false, true, false), .white, "lit after a copy, as a held row")
+      XCTAssertEqual(look.rowInk(true, false, false), Color(nsColor: Look.onAccent), "highlighted, as ever")
+      XCTAssertTrue(look.rowsMedium, "both at medium weight")
+      XCTAssertEqual(SideListLook.goneRowInk, 0.65)
+      // The sheet as pictured, and over a material of pure white.
+      let list = PeakList()
+      let (window, content) = content(list)
+      window.appearance = NSAppearance(named: .aqua)
+      settle(window)
+      XCTAssertTrue(content.lighter)
+      let pictured = try grey(try XCTUnwrap(Showcase.picture(of: window)), 300, window.barOverContent + 300)
+      for (name, sheet) in [("as pictured", pictured), ("over white", 255 * (1 - Frost.wash(lighter: true)))] {
+        let gone = 255 * SideListLook.goneRowInk + sheet * (1 - SideListLook.goneRowInk)
+        let ratio = contrast(gone, sheet)
+        print("lighter look gone row \(name): sheet \(Int(sheet)), words \(Int(gone)), contrast \(String(format: "%.2f", ratio)), held \(String(format: "%.2f", contrast(255, sheet)))")
+        XCTAssertGreaterThanOrEqual(ratio, 3, "\(name): a gone row's words against the sheet (\(sheet))")
+        XCTAssertGreaterThan(contrast(255, sheet), ratio + 1, "\(name): a held row stands out from a gone one")
+      }
     }
 
     /// With Reduce Transparency on, the light appearance keeps the 45% wash and the list's ink as it was.

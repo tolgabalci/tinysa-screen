@@ -176,8 +176,8 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
 - **Its frost.** In the app's own look the whole window is on the Mac's sidebar material (`Frost`, in
   `ScreenAndList`), which shows what's behind the window while the window is in front: one sheet behind the toolbar,
   and one under the picture and the side list with a wash of black over it, the two on one surface with no line
-  between them. The wash is 45%. In the light appearance it's 55% and the list's ink is stronger, its rows white at
-  medium weight (`Frost.lighter`, `SideListLook.ownLighter`), unless the Mac reduces transparency. The picture's black, and what's nearly black, is drawn clear (`ScreenView.blackIsClear`), and its
+  between them. The wash is 45%. In the light appearance it's 55% and the list's ink is stronger, its rows at medium
+  weight, white for a held peak and white at 65% for one that's gone (`Frost.lighter`, `SideListLook.ownLighter`), unless the Mac reduces transparency. The picture's black, and what's nearly black, is drawn clear (`ScreenView.blackIsClear`), and its
   traces, grid, words and waterfall stay opaque. The list wears the dark look whatever the window's. The window's
   content runs under its title bar (`.fullSizeContentView`), so the window's sizes count the bar: use
   `NSWindow.barOverContent`, `chrome` or `setSizeBelowBar`, and pin a view below the bar with the content view's

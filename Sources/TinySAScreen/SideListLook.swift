@@ -91,15 +91,22 @@ struct SideListLook {
     rowInset: 4, rowCorner: 6, systemSymbols: false)
 
   /// The app's own look in the light appearance, where the sheet under the list is lighter and shows more of what's
-  /// behind the window: the same list with stronger ink. Every row's words are white at medium weight, a peak still
-  /// held or not, and the column heads white at 85%. The rest is `own`.
+  /// behind the window: the same list with stronger ink. A row's words are at medium weight, white for a peak still
+  /// held and white at 65% for one that's gone (`goneRowInk`), and the column heads white at 85%. The rest is `own`.
   static let ownLighter: SideListLook = {
     var look = own
-    look.rowInk = { highlighted, flashing, _ in highlighted && !flashing ? Color(nsColor: Look.onAccent) : .white }
+    look.rowInk = { highlighted, flashing, held in
+      highlighted && !flashing
+        ? Color(nsColor: Look.onAccent) : held || highlighted || flashing ? .white : Color.white.opacity(goneRowInk)
+    }
     look.rowsMedium = true
     look.headInk = Color.white.opacity(0.85)
     return look
   }()
+
+  /// How much of white the words of a row whose peak is gone are in `ownLighter`: plainly dimmer than a held row's,
+  /// and still 3 to 1 against the sheet's 55% wash over the lightest material (3.0 over white itself).
+  nonisolated static let goneRowInk = 0.65
 
   /// macOS 26's look: the system's colours, weights and symbols. The controls are capsules, as its buttons and
   /// pop-ups are, with a fill at rest too and no glass: the list is on the window's glass, and glass belongs to what
