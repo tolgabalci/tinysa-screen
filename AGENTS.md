@@ -73,25 +73,29 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
   drawn through its frame view, which `Showcase.picture(of:)` does, and `ShowcasePictureTests` checks it.
   `TINYSA_SCREEN_SHOWCASE_TYPING=2433.5m` types those keys on the last frame (a number keypad's picture, such as
   `Tests/TinySAKitTests/Fixtures/screen-keypad-center.png`) as the window gets them, a picture after each.
-- A SwiftPM debug build says macOS 13's SDK, so it has the look from before. `scripts/glass-debug.sh` builds it and
+- A SwiftPM debug build says macOS 13's SDK, so it has the app's own look. `scripts/glass-debug.sh` builds it and
   prints the path of a copy with macOS 26's look (`.build/debug/tinysa-screen-glass`, which says the SDK it was built
   with). Run the showcase with that copy, and remove its settings after: `defaults delete tinysa-screen-glass`.
-- Pictures can't show glass. Offscreen, a glass platter draws as a flat fill, the words of segments that aren't on
-  draw near black and their symbols white whatever the appearance, and controls draw as in a window behind. Text on
-  the side list's glass would draw near black too, so the showcase puts the list in a plain panel of the same place
-  and size (`ScreenAndInspector`'s `forPictures`). A segment that's on draws in the accent with white words and
-  symbols, where the screen draws them dark on a light accent such as yellow. The translucent look is laid out as on
-  the screen, its material a flat fill with no desktop behind it. The pictures are right for layout, grouping, sizes
-  and which buttons are on. Judge the material and the words on the accent on the screen.
+- Pictures can't show what's behind a window. In the app's own look the frosted material (`Frost`) draws as a plain
+  grey. In macOS 26's look a glass platter draws as a flat fill, the words of segments that aren't on draw near black
+  and their symbols white whatever the appearance, and controls draw as in a window behind. Text on the window's
+  glass would draw near black too, so for pictures the glass is left out and the picture keeps its black
+  (`ScreenAndInspector`'s `forPictures`). A segment that's on draws in the accent with white words and symbols, where
+  the screen draws them dark on a light accent such as yellow. The pictures are right for layout, grouping, sizes and
+  which buttons are on. Judge the material and the words on the accent on the screen.
 - `TINYSA_SCREEN_SHOWCASE_TRACES=1,2` shows the Trace buttons as with those traces on (and Max Decay with Trace 2),
-  and `TINYSA_SCREEN_SHOWCASE_NO_LINK` leaves out the Last recording link.
-- To look at the glass, `TINYSA_SCREEN_SHOWCASE_ON_SCREEN=<seconds>` puts the showcase's window on the screen for
-  that long after its frames (closing it ends the run), at `TINYSA_SCREEN_SHOWCASE_ORIGIN=x,y` if given. Only when
-  the person at the Mac agrees. A theme colour or glass level for that run alone goes in the binary's own settings
-  (`AppleAccentColor`, `NSGlassTintAmount` from 0 to 1), never the Mac's. `TINYSA_SCREEN_SHOWCASE_BACKDROP=red,<picture
-  file>` puts a plain window of the showcase's own behind it, each click on which shows the next backdrop
-  (`_BACKDROP_FRAME=x,y,width,height` where it shouldn't cover the screen), and `TINYSA_SCREEN_SHOWCASE_SIZE=1280x800`
-  sets the whole window's size.
+  `TINYSA_SCREEN_SHOWCASE_NO_LINK` leaves out the Last recording link, and `TINYSA_SCREEN_SHOWCASE_LOOK=light` draws
+  the window in the light appearance.
+- To look at the frost or the glass, `TINYSA_SCREEN_SHOWCASE_ON_SCREEN=<seconds>` puts the showcase's window on the
+  screen for that long after its frames (closing it ends the run), at `TINYSA_SCREEN_SHOWCASE_ORIGIN=x,y` if given.
+  Only when the person at the Mac agrees. A theme colour or glass level for that run alone goes in the binary's own
+  settings (`AppleAccentColor`, `NSGlassTintAmount` from 0 to 1), never the Mac's.
+  `TINYSA_SCREEN_SHOWCASE_BACKDROP=red,<picture file>` puts a plain window of the showcase's own behind it, each click
+  on which shows the next backdrop (`_BACKDROP_FRAME=x,y,width,height` where it shouldn't cover the screen), and
+  `TINYSA_SCREEN_SHOWCASE_SIZE=1280x800` sets the whole window's size.
+- A debug build in an app bundle beside a copy named `tinysa-screen-glass` hands over as the app does (`LookChoice`).
+  `TINYSA_SCREEN_MAC_APPEARANCE=light` or `dark` stands in for the Mac's appearance there, and
+  `TINYSA_SCREEN_LOOK_OFFERED` shows Settings › Appearance where there's no second copy, for its picture.
 - Don't use `cacheDisplay`, which blurs the analyzer's pixels. On macOS 27, `CGWindowListCreateImage` returns blank
   pictures of the app's own windows.
 - The other demos (`TINYSA_SCREEN_EDITOR_DEMO`, `TINYSA_SCREEN_RECORD_DEMO`, `TINYSA_SCREEN_WINDOW_DEMO`,
@@ -142,53 +146,57 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
 
 ## Design rules to keep
 
-- **Two looks, one binary.** Saying the macOS 26 SDK or later and run on macOS 26 or later, the app has the system's
-  look, Liquid Glass (`ToolbarLook.glass`). Otherwise it has the look from before: on macOS 13 to 15, built with
-  Xcode 16 (CI's zip), or built with `scripts/build-app.sh --classic`. SwiftPM's link names no SDK, so the binary says
-  macOS 13's until `scripts/build-app.sh` tells it the SDK it was built with (`vtool`): keep that stamp. Keep both
-  working, and call no macOS 26 API without `#if compiler(>=6.2)` and `#available`, so CI's Xcode 16 still builds.
-- **The system draws the glass.** In macOS 26's look the toolbar's buttons are segments of the system's segmented
+- **Two looks, two copies of one program.** The app's own look (`Look`) is the same on every macOS, in light and
+  dark. On macOS 26 and later, Settings › Appearance › Liquid Glass (on unless turned off) gives the window the
+  system's look instead while the Mac is dark (`ToolbarLook.glass`). macOS decides a program's look once, as it
+  starts, from the SDK its file says it was built with: glass in every control, title bar and menu, or in none. So
+  `scripts/build-app.sh` puts the program in the app twice, `tinysa-screen` saying macOS 13's SDK and
+  `tinysa-screen-glass` saying the real one, and the copy that starts hands over to the other if its look is the one
+  wanted (`LookChoice`, before anything of AppKit's). Changing the setting offers a restart. A Mac that turns light
+  or dark while the app runs keeps the launch's look until the next launch. Built with Xcode 16 (CI's zip) there's no
+  second copy, and Settings has no Appearance section. Keep both stamps, keep both looks working, and call no
+  macOS 26 API without `#if compiler(>=6.2)` and `#available`, so CI's Xcode 16 still builds. Code that differs
+  between the looks asks `ToolbarLook.glass`.
+- **The app's own look.** The app draws it (`Look`, `LineIcon`, `ToolbarLook`, `MenuLook`): neutral greys, buttons
+  with no outline that fill while the pointer is over them and while pressed, and thin line icons on a grid of 20
+  points. Color is kept for what it says: the Mac's accent (`Look.accentFill`) for a button that's on and a row that's
+  chosen, in the window in front, the app's blue for checkmarks and switches, red for recording, orange for paused, a
+  trace's own color. A new icon is drawn in `LineIcon`, and a new menu of the window's takes `MenuLook.adopt`. The
+  menu bar's menus stay the Mac's. Stay away from glass styles there.
+- **Its frost.** In the app's own look the whole window is on the Mac's sidebar material (`Frost`, in
+  `ScreenAndList`), which shows what's behind the window while the window is in front: one sheet behind the toolbar,
+  and one under the picture and the side list with a wash of black over it, the two on one surface with no line
+  between them. The picture's black, and what's nearly black, is drawn clear (`ScreenView.blackIsClear`), and its
+  traces, grid, words and waterfall stay opaque. The list wears the dark look whatever the window's. The window's
+  content runs under its title bar (`.fullSizeContentView`), so the window's sizes count the bar: use
+  `NSWindow.barOverContent`, `chrome` or `setSizeBelowBar`, and pin a view below the bar with the content view's
+  `safeAreaLayoutGuide`. Showing or hiding the side list leaves the window's frame alone.
+- **In Liquid Glass the system draws the glass.** The toolbar's buttons are segments of the system's segmented
   controls, a group to a glass platter (`GlassSegments`), with the system's hover, press, dividers and menu chevrons.
   The buttons themselves (`ToolbarButton`) stay out of the window as the segments' models. Never draw an imitation of
-  glass. On is the system's selected segment with no colour set for it (`selectedSegmentBezelColor` left nil), so every
-  button that's on is in the system's accent and follows the theme colour as it changes. Never a grey or a colour of
-  the app's own for on. Stop is red while recording. The traces have a platter of their own. A group holds buttons that act or buttons that hold a state, not both. The toolbar's own room separates the
-  groups: no gap items, which get a 44-point slot each there. In the look from before the toolbar draws its own
-  outlined buttons (`OutlinedToolbarItem`).
-- **The side list is the system's inspector.** In macOS 26's look the window's content is a split view controller
-  (`ScreenAndInspector`): the picture, and the side list as `NSSplitViewItem(inspectorWithViewController:)`, which
-  gives it the system's glass. The content runs under the title bar, so the panel runs the window's whole height and
-  what's behind the window shows through it and the title bar above it. The picture stays opaque. No toolbar item
-  tracks the inspector's edge, which would split the toolbar in two and take `ToolbarFit`'s room. Showing, hiding or
-  widening the panel never changes the window's frame, and the split view keeps no click for its divider. In the look
-  from before the list is a plain view beside the picture (`ScreenAndList`).
-- **The picture is never under glass, its surroundings are.** In the dark appearance the system's background
-  extension (`NSBackgroundExtensionView`) fills the title bar and the room under the side list's panel with a soft
-  mirror of the picture's edges, as the canvas of Apple's Icon Composer shows under its panels. The picture is held
-  to the safe area by constraints: left to place it, the extension didn't follow the panel. In the light appearance
-  the window's dark title can't be read over the picture's black, so the title bar keeps the window's background
-  there.
-- **The translucent look is a trial behind a switch.** `defaults write io.github.tolgabalci.tinysa-screen
-  lookTranslucent -bool true` (in debug builds `TINYSA_SCREEN_LOOK_TRANSLUCENT`) puts a behind-window material under
-  the whole window in place of the picture's surroundings, black over it at `lookTranslucentTint` (0.75 unless set),
-  and draws the picture's pure black clear (`ScreenView.blackIsClear`), so the desktop shows through the title bar,
-  the panel, the bands and the picture's black. The title bar is one strip of that material from edge to edge, and the
-  side list is on a panel of the system's glass that starts below the title bar, not the full-height inspector, whose
-  glass under the toolbar's right end made the toolbar look cut off. The traces, grid, text and waterfall stay opaque.
-  `lookTranslucentOneSurface` (`TINYSA_SCREEN_LOOK_ONE_SURFACE`) leaves the panel of glass out, a second trial: the
-  list lies on the same material and tint as the picture, the two as one surface. The window is dark there whatever
-  the Mac's appearance. A third trial, `lookFrostAll` (`TINYSA_SCREEN_LOOK_FROST_ALL`), puts the side list's own frost
-  under the whole window in place of the material: the window's content is the system's inspector as wide as the
-  window (`ScreenAndInspector`'s `frosted`), since a glass view made by the app isn't set up as the system sets up an
-  inspector's. Recordings, GIFs and screenshots take the analyzer's own pictures and don't change. Off by default
-  until the owner chooses.
+  glass. On is the system's selected segment with no colour set for it (`selectedSegmentBezelColor` left nil), so
+  every button that's on is in the system's accent and follows the theme colour as it changes. Never a grey or a
+  colour of the app's own for on. Stop is red while recording. The traces have a platter of their own. A group holds
+  buttons that act or buttons that hold a state, not both. The toolbar's own room separates the groups: no gap items,
+  which get a 44-point slot each there. The window's menus are the system's, and the side list keeps the system's
+  colours and symbols, its controls capsules.
+- **In Liquid Glass the whole window is one sheet of the system's glass.** The window's content is the system's
+  inspector as wide as the window (`ScreenAndInspector`'s `windowContent`), since a glass view made by the app isn't
+  set up as the system sets up an inspector's. The picture and the side list lie on it with nothing of their own
+  under them, the title bar too, so there's no seam. The picture's pure black is drawn clear, and the window is dark
+  whatever the Mac's appearance. No toolbar item tracks the list's edge, which would split the toolbar in two and
+  take `ToolbarFit`'s room. Showing, hiding or widening the list never changes the window's frame, and the split
+  view keeps no click for its divider.
+- **Recordings never change with the look.** Recordings, GIFs and screenshots take the analyzer's own pictures, black
+  and all.
 - **No overflow menu in the toolbar.** As room runs out, `ToolbarFit` shortens Clear Peaks to Clear, then Max Decay to
   Decay, then the trace buttons to T1 to T4, then joins them into one Traces button, then hides the window's title,
   then shows icons only, one button at a time. A new toolbar item needs a shorter form for these steps. Check a change
   with the width sweep (`TINYSA_SCREEN_SHOWCASE_TOOLBAR`) in both looks: it must say "All passed."
-- **Room never costs buttons.** In macOS 26's look every step must come at a width no wider than in the look from
-  before (compare the two sweeps' reports), the separate trace buttons above all. Its narrowest window is 638 points,
-  where the look from before goes to 480: twelve of the system's 36-point segments don't fit in less.
+- **Room for buttons.** The app's own look keeps every step to a narrower window than the look up to 1.7 did, and
+  goes down to 480 points. Liquid Glass needs more room for the same step, since the system's segments are wider: its
+  narrowest window is 638 points, 676 with the Last recording link, as twelve of the system's 36-point segments don't
+  fit in less. Compare a change's sweep with the one before it, in each look, and let no step come at a wider window.
 - **Feedback.** Every button shows hover and press. An action with no visible result gives feedback, as a screenshot
   plays the system's screen capture sound and flashes the picture.
 - **UI text.** Labels name things instead of describing them. Menus and buttons use Title Case, and Settings rows,

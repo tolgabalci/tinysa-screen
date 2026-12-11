@@ -47,6 +47,7 @@ struct SettingsView: View {
   @AppStorage(Preferences.Key.setup(.multiBand)) private var setupMultiBand = true
   @AppStorage(Preferences.Key.checkSetupAtLaunch) private var checkSetupAtLaunch = true
   @AppStorage(Preferences.Key.refLevelHold) private var refLevelHold = Preferences.refLevelHoldSameAsReplay
+  @AppStorage(Preferences.Key.liquidGlass) private var liquidGlass = true
 
   /// How many bands the Band menu has (its list read again as it changes).
   private var bandCount: Int {
@@ -54,190 +55,237 @@ struct SettingsView: View {
     return Preferences.bandList.entries.filter { $0.band != nil }.count
   }
 
+  /// The section shown, chosen in the list at the left.
+  @ObservedObject var choice: SettingsChoice
+
   var body: some View {
-    Form {
-      recording
-      Section {
-        Toggle("Date", isOn: $showsDate)
-          .help("Shows the day and date under the screen")
-        Toggle("Time", isOn: $showsTime)
-          .help("Shows the time of day under the screen, to the second")
-        Toggle("Elapsed and total time", isOn: $showsElapsed)
-          .help("Shows the elapsed and total time under the screen (0:10 / 2:30)")
-        Toggle("Progress bar", isOn: $showsProgress)
-          .help("Shows a bar under the screen that fills as the GIF plays")
-        Toggle("Speed", isOn: $showsSpeed)
-          .help("Shows the speed (20×) when a GIF plays faster than real time")
-        Picker("Resolution", selection: $scale) {
-          Text("Large (2×)").tag(2)
-          Text("Actual (1×)").tag(1)
+    HStack(spacing: 0) {
+      sections
+      ScrollView {
+        VStack(alignment: .leading, spacing: 0) {
+          Text(choice.section.name)
+            .font(.system(size: 20, weight: .semibold))
+            .foregroundStyle(Color(nsColor: Look.text))
+            .padding(.bottom, 10)
+          page
         }
-        .help("Large draws each pixel of the screen as a 2 × 2 square, so the GIF stays sharp when shown larger")
-        Toggle("Loop", isOn: $loops)
-        Stepper(value: $pauseAtEnd, in: 0...10) {
-          HStack {
-            Text("Pause at the end")
-              .foregroundStyle(loops ? .primary : .tertiary)  // a disabled stepper's label stays bright
-            Spacer()
-            Text(pauseAtEnd == 0 ? "None" : "\(pauseAtEnd) s").monospacedDigit()
-              .foregroundStyle(loops ? .secondary : .tertiary)
-          }
-        }
-        .accessibilityValue(pauseAtEnd == 0 ? "None" : "\(pauseAtEnd) seconds")
-        .disabled(!loops)  // played once, a GIF stays on its last frame: no pause to set
-        .help(
-          loops
-            ? "Holds the last frame this long before the GIF plays again. At 2 seconds or more, END OF RECORDING "
-              + "appears under the screen."
-            : "With Loop off, a GIF stops on its last frame, with END OF RECORDING under the screen.")
-      } header: {
-        Text("GIFs")
-      } footer: {
-        Text(
-          "Stop & Save uses these settings, and the editor starts with them. GIFs and screenshots (⌘S) are saved to "
-            + "the folder in the editor's Save to field. It's the Desktop until you change it.")
-          .foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 28)
+        .padding(.top, 44)
+        .padding(.bottom, 24)
+        .frame(maxWidth: .infinity, alignment: .leading)
       }
-      Section {
-        Picker("Peak hold time", selection: $peakWindow) {
-          ForEach(Preferences.peakWindows, id: \.self) { seconds in
-            Text(Self.holding(seconds)).tag(seconds)
-          }
-        }
-        .help(Self.peakHoldTimeTip)
-        Picker("Line color", selection: $peakColor) {
-          ForEach(PeakColor.allCases) { color in
-            Label {
-              Text(color.name)
-            } icon: {
-              Image(nsImage: color.swatch)
-            }
-            .tag(color.rawValue)
-          }
-        }
-        Stepper(value: $peakCount, in: 0...PeakHold.mostPeaks) {
-          HStack {
-            Text("Number of peaks")
-            Spacer()
-            Text("\(peakCount)").monospacedDigit().foregroundStyle(.secondary)
-          }
-        }
-        .accessibilityValue("\(peakCount) peaks")
-        .help(
-          "Sets how many of the highest peaks are labeled, up to \(PeakHold.mostPeaks). tinySA Markers marks the "
-            + "same peaks, \(AnalyzerMarkers.count) at most, and turns off the markers with no peak to mark. Their "
-            + "readouts go two to a row at the top of the tinySA's screen, so fewer markers leave more room above the "
-            + "peaks.")
-        Stepper(value: $peakMinHeight, in: Self.whole(PeakRule.minimumHeights)) {
-          HStack {
-            Text("Minimum height")
-            Spacer()
-            Text("\(peakMinHeight) dB").monospacedDigit().foregroundStyle(.secondary)
-          }
-        }
-        .accessibilityValue("\(peakMinHeight) decibels")
-        .help(
-          "Labels a peak only when it stands at least this high over the noise floor and over the dips beside it. "
-            + "The noise floor is the middle level of the held trace.")
-        Stepper(value: $peakRelativeHeight, in: Self.whole(PeakRule.relativeHeights)) {
-          HStack {
-            Text("Relative height")
-            Spacer()
-            Text(peakRelativeHeight == 0 ? "Off" : "\(peakRelativeHeight)%").monospacedDigit()
-              .foregroundStyle(.secondary)
-          }
-        }
-        .accessibilityValue(peakRelativeHeight == 0 ? "Off" : "\(peakRelativeHeight) percent")
-        .help(
-          "Labels a peak only when it rises at least this share of the way from the noise floor to the strong peaks, "
-            + "the average of the highest three quarters of the 20 highest. Strong signals raise the bar, so noise near "
-            + "the floor beside them goes unlabeled. With no strong signal, the minimum height decides.")
-        Toggle("24-hour time", isOn: $peakTimes24)
-          .help("Shows peak times on a 24-hour clock (17:05:32) in labels, the box, the list, screenshots and GIFs")
-        Picker("Show peaks as", selection: $peakDisplay) {
-          ForEach(PeakDisplay.allCases) { display in Text(display.name).tag(display.rawValue) }
-        }
-        .help(
-          "Labels shows each peak's time, frequency and level above it. Box numbers the peaks and shows the details in "
-            + "a box.")
-        Toggle("Side list", isOn: $sideList)
-          .help(AppDelegate.sideListTip)
-        Picker("Side list text size", selection: $sideListTextSize) {
-          ForEach(SideListTextSize.allCases) { size in Text(size.name).tag(size.rawValue) }
-        }
-        .help(
-          "Sets the size of everything in the side list. Larger sizes widen it. View › Larger Text "
-            + "(\(Shortcut.largerText.text)) and Smaller Text (\(Shortcut.smallerText.text)) change it too.")
-        Picker("Label color", selection: $peakLabelColor) {
-          ForEach(PeakColor.allCases) { color in
-            Label {
-              Text(color.name)
-            } icon: {
-              Image(nsImage: color.swatch)
-            }
-            .tag(color.rawValue)
-          }
-        }
-        .disabled(peakDisplay == PeakDisplay.box.rawValue)
-        .help(
-          "Sets the color of label borders and arrows, and of the ring around the peak selected in the list")
-        Toggle(CustomLabels.needCommandTitle, isOn: $customLabelsNeedCommand)
-          .help(CustomLabels.needCommandTip)
-        Toggle("Include in screenshots", isOn: $screenshotPeaks)
-          .help(
-            "Screenshots (\(Shortcut.saveScreenshot.text), \(Shortcut.copyScreenshot.text)) include the peak hold "
-              + "while it's on, at twice the screen's size so it can be read")
-      } header: {
-        Text("Peak hold")
-      } footer: {
-        Text(
-          "Peak hold (\(Shortcut.peakHold.text)) reads the live trace from the tinySA's screen after each sweep. "
-            + "Levels are as precise as "
-            + "the screen's pixels, about 0.4 dB at 10 dB per division."
-        )
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
+      .background(Color(nsColor: Look.window))
+    }
+    .font(.system(size: Look.textSize))
+    .foregroundStyle(Color(nsColor: Look.text))
+    .frame(minWidth: 640, idealWidth: 720, maxWidth: 920, minHeight: 360, idealHeight: 580)
+    .ignoresSafeArea()
+  }
+
+  /// The sections, down the left: the one shown filled.
+  private var sections: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      ForEach(SettingsSection.shown) { section in
+        SectionRow(section: section, chosen: choice.section == section) { choice.section = section }
       }
-      recommendedSetup
-      Section {
-        HStack {
-          Text("Band menu: \(bandCount) bands")
-          Spacer()
-          Button("Edit Band List…") { BandListWindow.shared.show() }
-        }
-        Text(
-          "Add, rename, reorder and remove bands, and group them with separators. To add any span as a band, use "
-            + "Band › Custom Span."
-        )
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
-      } header: {
-        Text("Bands")
+      Spacer(minLength: 0)
+    }
+    .padding(.horizontal, 8)
+    .padding(.top, 44)
+    .padding(.bottom, 8)
+    .frame(width: 224)
+    .background(SidePanel(line: .trailing))
+  }
+
+  @ViewBuilder private var page: some View {
+    switch choice.section {
+    case .recording: recording
+    case .gifs: gifs
+    case .peakHold: peakHoldPage
+    case .setup: recommendedSetup
+    case .bands: bands
+    case .clicks: clicks
+    case .appearance: appearance
+    }
+  }
+
+  // MARK: Rows
+
+  private func toggle(_ label: String, _ isOn: Binding<Bool>, help: String? = nil, enabled: Bool = true) -> some View {
+    SettingRow(label, help: help, enabled: enabled) {
+      Toggle(label, isOn: isOn)
+        .labelsHidden()
+        .toggleStyle(.switch)
+        .controlSize(.small)
+        .tint(Color(nsColor: Look.accent))
+        .disabled(!enabled)
+    }
+  }
+
+  private func popup<Value: Hashable>(
+    _ label: String, _ selection: Binding<Value>, _ choices: [PopupChoice<Value>], help: String? = nil,
+    enabled: Bool = true
+  ) -> some View {
+    SettingRow(label, help: help, enabled: enabled) {
+      SettingPopup(name: label, choices: choices, selection: selection).disabled(!enabled)
+    }
+  }
+
+  /// A number with a stepper: `text` as it shows ("3 s", "Off"), `spoken` for VoiceOver.
+  private func stepper(
+    _ label: String, _ value: Binding<Int>, in range: ClosedRange<Int>, text: String, spoken: String,
+    help: String? = nil, enabled: Bool = true
+  ) -> some View {
+    SettingRow(label, help: help, enabled: enabled) {
+      HStack(spacing: 10) {
+        Text(text).monospacedDigit().foregroundStyle(Color(nsColor: Look.secondary))
+        SettingStepper(value: value, range: range).disabled(!enabled)
       }
-      Section {
-        Toggle("Send clicks to the tinySA", isOn: $controlEnabled)
-        Stepper(value: $inkSeconds, in: 1...30) {
-          HStack {
-            Text("Pen strokes fade after")
-            Spacer()
-            Text("\(inkSeconds) s").monospacedDigit().foregroundStyle(.secondary)
-          }
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(label)
+      .accessibilityValue(spoken)
+      .accessibilityAdjustableAction { direction in
+        switch direction {
+        case .increment: value.wrappedValue = min(range.upperBound, value.wrappedValue + 1)
+        case .decrement: value.wrappedValue = max(range.lowerBound, value.wrappedValue - 1)
+        @unknown default: break
         }
-        .accessibilityValue("\(inkSeconds) seconds")
-      } header: {
-        Text("Clicks")
-      } footer: {
-        Text(
-          "Clicks work over USB, or through another program that sends the pictures, if it passes clicks on. While "
-            + "Pointer (\(Shortcut.pointer.text)) or Pen (\(Shortcut.pen.text)) is on, clicks go to it instead. Press "
-            + "Esc to turn it off.")
-          .foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true)
       }
     }
-    .formStyle(.grouped)
-    .frame(minWidth: 460, idealWidth: 480, maxWidth: 640, minHeight: 320, idealHeight: 620)
+  }
+
+  private func footer(_ text: String) -> some View {
+    Text(text)
+      .font(.system(size: Look.smallTextSize))
+      .foregroundStyle(Color(nsColor: Look.secondary))
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.top, 14)
+  }
+
+  private static func colours() -> [PopupChoice<String>] {
+    PeakColor.allCases.map { PopupChoice($0.rawValue, $0.name, image: $0.swatch) }
+  }
+
+  // MARK: Sections
+
+  private var gifs: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      toggle("Date", $showsDate, help: "Shows the day and date under the screen")
+      toggle("Time", $showsTime, help: "Shows the time of day under the screen, to the second")
+      toggle(
+        "Elapsed and total time", $showsElapsed,
+        help: "Shows the elapsed and total time under the screen (0:10 / 2:30)")
+      toggle("Progress bar", $showsProgress, help: "Shows a bar under the screen that fills as the GIF plays")
+      toggle("Speed", $showsSpeed, help: "Shows the speed (20×) when a GIF plays faster than real time")
+      popup(
+        "Resolution", $scale, [PopupChoice(2, "Large (2×)"), PopupChoice(1, "Actual (1×)")],
+        help: "Large draws each pixel of the screen as a 2 × 2 square, so the GIF stays sharp when shown larger")
+      toggle("Loop", $loops)
+      // Played once, a GIF stays on its last frame: no pause to set.
+      stepper(
+        "Pause at the end", $pauseAtEnd, in: 0...10, text: pauseAtEnd == 0 ? "None" : "\(pauseAtEnd) s",
+        spoken: pauseAtEnd == 0 ? "None" : "\(pauseAtEnd) seconds",
+        help: loops
+          ? "Holds the last frame this long before the GIF plays again. At 2 seconds or more, END OF RECORDING "
+            + "appears under the screen."
+          : "With Loop off, a GIF stops on its last frame, with END OF RECORDING under the screen.",
+        enabled: loops)
+      footer(
+        "Stop & Save uses these settings, and the editor starts with them. GIFs and screenshots (⌘S) are saved to "
+          + "the folder in the editor's Save to field. It's the Desktop until you change it.")
+    }
+  }
+
+  private var peakHoldPage: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      popup(
+        "Peak hold time", $peakWindow, Preferences.peakWindows.map { PopupChoice($0, Self.holding($0)) },
+        help: Self.peakHoldTimeTip)
+      popup("Line color", $peakColor, Self.colours())
+      stepper(
+        "Number of peaks", $peakCount, in: 0...PeakHold.mostPeaks, text: "\(peakCount)", spoken: "\(peakCount) peaks",
+        help: "Sets how many of the highest peaks are labeled, up to \(PeakHold.mostPeaks). tinySA Markers marks the "
+          + "same peaks, \(AnalyzerMarkers.count) at most, and turns off the markers with no peak to mark. Their "
+          + "readouts go two to a row at the top of the tinySA's screen, so fewer markers leave more room above the "
+          + "peaks.")
+      stepper(
+        "Minimum height", $peakMinHeight, in: Self.whole(PeakRule.minimumHeights), text: "\(peakMinHeight) dB",
+        spoken: "\(peakMinHeight) decibels",
+        help: "Labels a peak only when it stands at least this high over the noise floor and over the dips beside it. "
+          + "The noise floor is the middle level of the held trace.")
+      stepper(
+        "Relative height", $peakRelativeHeight, in: Self.whole(PeakRule.relativeHeights),
+        text: peakRelativeHeight == 0 ? "Off" : "\(peakRelativeHeight)%",
+        spoken: peakRelativeHeight == 0 ? "Off" : "\(peakRelativeHeight) percent",
+        help: "Labels a peak only when it rises at least this share of the way from the noise floor to the strong peaks, "
+          + "the average of the highest three quarters of the 20 highest. Strong signals raise the bar, so noise near "
+          + "the floor beside them goes unlabeled. With no strong signal, the minimum height decides.")
+      toggle(
+        "24-hour time", $peakTimes24,
+        help: "Shows peak times on a 24-hour clock (17:05:32) in labels, the box, the list, screenshots and GIFs")
+      popup(
+        "Show peaks as", $peakDisplay, PeakDisplay.allCases.map { PopupChoice($0.rawValue, $0.name) },
+        help: "Labels shows each peak's time, frequency and level above it. Box numbers the peaks and shows the details "
+          + "in a box.")
+      toggle("Side list", $sideList, help: AppDelegate.sideListTip)
+      popup(
+        "Side list text size", $sideListTextSize, SideListTextSize.allCases.map { PopupChoice($0.rawValue, $0.name) },
+        help: "Sets the size of everything in the side list. Larger sizes widen it. View › Larger Text "
+          + "(\(Shortcut.largerText.text)) and Smaller Text (\(Shortcut.smallerText.text)) change it too.")
+      popup(
+        "Label color", $peakLabelColor, Self.colours(),
+        help: "Sets the color of label borders and arrows, and of the ring around the peak selected in the list",
+        enabled: peakDisplay != PeakDisplay.box.rawValue)
+      toggle(CustomLabels.needCommandTitle, $customLabelsNeedCommand, help: CustomLabels.needCommandTip)
+      toggle(
+        "Include in screenshots", $screenshotPeaks,
+        help: "Screenshots (\(Shortcut.saveScreenshot.text), \(Shortcut.copyScreenshot.text)) include the peak hold "
+          + "while it's on, at twice the screen's size so it can be read")
+      footer(
+        "Peak hold (\(Shortcut.peakHold.text)) reads the live trace from the tinySA's screen after each sweep. "
+          + "Levels are as precise as "
+          + "the screen's pixels, about 0.4 dB at 10 dB per division.")
+    }
+  }
+
+  private var bands: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      SettingRow("Band menu: \(bandCount) bands") {
+        LookButton("Edit Band List…") { BandListWindow.shared.show() }
+      }
+      footer(
+        "Add, rename, reorder and remove bands, and group them with separators. To add any span as a band, use "
+          + "Band › Custom Span.")
+    }
+  }
+
+  private var clicks: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      toggle("Send clicks to the tinySA", $controlEnabled)
+      stepper(
+        "Pen strokes fade after", $inkSeconds, in: 1...30, text: "\(inkSeconds) s", spoken: "\(inkSeconds) seconds")
+      footer(
+        "Clicks work over USB, or through another program that sends the pictures, if it passes clicks on. While "
+          + "Pointer (\(Shortcut.pointer.text)) or Pen (\(Shortcut.pen.text)) is on, clicks go to it instead. Press "
+          + "Esc to turn it off.")
+    }
+  }
+
+  /// The window's look: Liquid Glass, where the Mac has it.
+  private var appearance: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      toggle(
+        "Liquid Glass",
+        Binding(
+          get: { liquidGlass },
+          set: { on in
+            liquidGlass = on
+            // Once the switch has moved: a restart is offered where the look changes.
+            DispatchQueue.main.async { NSApp.sendAction(#selector(AppDelegate.lookChanged(_:)), to: nil, from: nil) }
+          }),
+        help: "Shows the window on the Mac's Liquid Glass while the Mac is in Dark mode. tinySA Screen restarts to "
+          + "change its look")
+    }
   }
 
   /// A setting's range in whole numbers, for its stepper.
@@ -247,10 +295,8 @@ struct SettingsView: View {
 
   /// What Reset sets, the check at launch and programs' work: Trace 1 always, the rest as checked.
   private var recommendedSetup: some View {
-    Section {
-      Toggle(AnalyzerSetup.Item.trace1.title, isOn: .constant(true))
-        .disabled(true)
-        .help(AnalyzerSetup.Item.trace1.help)
+    VStack(alignment: .leading, spacing: 0) {
+      toggle(AnalyzerSetup.Item.trace1.title, .constant(true), help: AnalyzerSetup.Item.trace1.help, enabled: false)
       setupToggle(.trace2, $setupTrace2)
       setupToggle(.trace3, $setupTrace3)
       setupToggle(.trace4, $setupTrace4)
@@ -260,43 +306,43 @@ struct SettingsView: View {
       setupToggle(.sweeping, $setupSweeping)
       setupToggle(.analyzer, $setupAnalyzer)
       setupToggle(.dBm, $setupDBm)
-      setupToggle(.span, $setupSpan)
-      setupToggle(.multiBand, $setupMultiBand)
-      setupToggle(.reference, $setupReference)
-      Picker("Ref level hold", selection: $refLevelHold) {
-        Text("Same as instant replay memory (\(Self.spoken(keepRecent ? keepRecentSeconds : 300)))")
-          .tag(Preferences.refLevelHoldSameAsReplay)
-        Divider()
-        Text("Off").tag(0)
-        ForEach(Self.refLevelHoldChoices, id: \.self) { Text(Self.spoken($0)).tag($0) }
-      }
-      .help(
-        "After the tinySA's AUTO raises the reference level for a strong signal, tinySA Screen keeps it there until "
-          + "nothing strong has come for this long and no recording is running, then turns AUTO back on")
-      setupToggle(.attenuation, $setupAttenuation)
-      Toggle("Check setup at launch", isOn: $checkSetupAtLaunch)
-        .help(
-          "Lists what differs from the checked items the first time the tinySA is found after launch, and offers to "
-            + "set it up")
-      HStack {
-        Spacer()
-        Button("Reset tinySA Setup") { NSApp.sendAction(#selector(AppDelegate.resetSetup(_:)), to: nil, from: nil) }
+      Group {
+        setupToggle(.span, $setupSpan)
+        setupToggle(.multiBand, $setupMultiBand)
+        setupToggle(.reference, $setupReference)
+        popup(
+          "Ref level hold", $refLevelHold,
+          [
+            PopupChoice(
+              Preferences.refLevelHoldSameAsReplay,
+              "Same as instant replay memory (\(Self.spoken(keepRecent ? keepRecentSeconds : 300)))"),
+            .divider, PopupChoice(0, "Off"),
+          ] + Self.refLevelHoldChoices.map { PopupChoice($0, Self.spoken($0)) },
+          help: "After the tinySA's AUTO raises the reference level for a strong signal, tinySA Screen keeps it there "
+            + "until nothing strong has come for this long and no recording is running, then turns AUTO back on")
+        setupToggle(.attenuation, $setupAttenuation)
+        toggle(
+          "Check setup at launch", $checkSetupAtLaunch,
+          help: "Lists what differs from the checked items the first time the tinySA is found after launch, and offers "
+            + "to set it up")
+        HStack {
+          Spacer()
+          LookButton("Reset tinySA Setup") {
+            NSApp.sendAction(#selector(AppDelegate.resetSetup(_:)), to: nil, from: nil)
+          }
           .help(TraceController.resetTip)
+        }
+        .padding(.top, 14)
+        footer(
+          "Reset applies the checked items and changes only what differs. It's in the toolbar, View › Traces and each "
+            + "Trace menu. When a program asks for screenshots, recordings, peaks or levels, they're applied first, "
+            + "unless it uses --no-reset. Trace 1 is always set to Live because Peak hold reads it.")
       }
-    } header: {
-      Text("Recommended Setup")
-    } footer: {
-      Text(
-        "Reset applies the checked items and changes only what differs. It's in the toolbar, View › Traces and each "
-          + "Trace menu. When a program asks for screenshots, recordings, peaks or levels, they're applied first, unless "
-          + "it uses --no-reset. Trace 1 is always set to Live because Peak hold reads it.")
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
     }
   }
 
   private func setupToggle(_ item: AnalyzerSetup.Item, _ isOn: Binding<Bool>) -> some View {
-    Toggle(item.title, isOn: isOn).help(item.help)
+    toggle(item.title, isOn, help: item.help)
   }
 
   /// How far back a recording starts, how far back the editor can take it, and how long it runs.
@@ -304,46 +350,31 @@ struct SettingsView: View {
     let kept = keepRecent ? min(max(keepRecentSeconds, 5), Int(FrameRecorder.longestAllowed)) : 0
     let keptChoices = Set(Self.keptChoices + (kept > 0 ? [kept] : [])).sorted()
     let leadIns = Self.leadInChoices.filter { $0 <= kept }
-    return Section {
-      Picker(
+    return VStack(alignment: .leading, spacing: 0) {
+      popup(
         "Instant replay memory",
-        selection: Binding(
+        Binding(
           get: { kept },
           set: { seconds in
             keepRecent = seconds > 0
             if seconds > 0 { keepRecentSeconds = seconds }
-          })
-      ) {
-        Text("Off").tag(0)
-        ForEach(keptChoices, id: \.self) { Text("Last \(Self.spoken($0))").tag($0) }
-      }
-      Picker(
+          }),
+        [PopupChoice(0, "Off")] + keptChoices.map { PopupChoice($0, "Last \(Self.spoken($0))") })
+      popup(
         "Start recording",
-        selection: Binding(get: { leadIns.last { $0 <= recordLeadIn } ?? 0 }, set: { recordLeadIn = $0 })
-      ) {
-        ForEach(leadIns, id: \.self) { seconds in
-          Text(seconds == 0 ? "Immediately" : "\(Self.spoken(seconds)) early").tag(seconds)
-        }
-      }
-      .disabled(kept == 0)
-      .help("Starts a recording this long before you press Record, from what's kept in memory")
-      Picker(
+        Binding(get: { leadIns.last { $0 <= recordLeadIn } ?? 0 }, set: { recordLeadIn = $0 }),
+        leadIns.map { PopupChoice($0, $0 == 0 ? "Immediately" : "\(Self.spoken($0)) early") },
+        help: "Starts a recording this long before you press Record, from what's kept in memory",
+        enabled: kept > 0)
+      popup(
         "Stop recording after",
-        selection: Binding(
+        Binding(
           get: { Self.longestChoices.last { $0 <= recordLongest } ?? Self.longestChoices[0] },
-          set: { recordLongest = $0 })
-      ) {
-        ForEach(Self.longestChoices, id: \.self) { Text(Self.spoken($0)).tag($0) }
-      }
-    } header: {
-      Text("Recording")
-    } footer: {
-      Text(
+          set: { recordLongest = $0 }),
+        Self.longestChoices.map { PopupChoice($0, Self.spoken($0)) })
+      footer(
         "Recent frames are kept in memory only. A recording can start before you press Record (⌘R), and the editor "
-          + "can move its start earlier. To save without the editor, Option-click Stop (⌥⌘R)."
-      )
-      .foregroundStyle(.secondary)
-      .fixedSize(horizontal: false, vertical: true)
+          + "can move its start earlier. To save without the editor, Option-click Stop (⌥⌘R).")
     }
   }
 
@@ -392,27 +423,316 @@ struct SettingsView: View {
 }
 
 
+/// Settings' sections, each a page: the list at the window's left names them.
+enum SettingsSection: String, CaseIterable, Identifiable {
+  case recording, gifs, peakHold, setup, bands, clicks, appearance
+
+  var id: String { rawValue }
+
+  /// The sections Settings lists: Appearance only where the app can change its look (`LookChoice.offered`).
+  static var shown: [SettingsSection] { allCases.filter { $0 != .appearance || LookChoice.offered } }
+
+  var name: String {
+    switch self {
+    case .recording: "Recording"
+    case .gifs: "GIFs"
+    case .peakHold: "Peak hold"
+    case .setup: "Recommended Setup"
+    case .bands: "Bands"
+    case .clicks: "Clicks"
+    case .appearance: "Appearance"
+    }
+  }
+
+  var icon: LineIcon {
+    switch self {
+    case .recording: .record
+    case .gifs: .film
+    case .peakHold: .peaks
+    case .setup: .sliders
+    case .bands: .band
+    case .clicks: .cursor
+    case .appearance: .sidebar
+    }
+  }
+}
+
+/// The section Settings shows.
+final class SettingsChoice: ObservableObject {
+  @Published var section = SettingsSection.recording
+}
+
+/// A section's row in the list: its icon and name, filled while it's the one shown, lighter under the pointer.
+private struct SectionRow: View {
+  var section: SettingsSection
+  var chosen: Bool
+  var choose: () -> Void
+  @State private var hovering = false
+
+  var body: some View {
+    Button(action: choose) {
+      HStack(spacing: 8) {
+        Image(section.icon, size: 18)
+        Text(section.name).lineLimit(1)
+        Spacer(minLength: 0)
+      }
+      .padding(.horizontal, 8)
+      .frame(height: 30)
+    }
+    .buttonStyle(Fill(chosen: chosen, hovering: hovering))
+    .onHover { hovering = $0 }
+    .accessibilityAddTraits(chosen ? .isSelected : [])
+  }
+
+  private struct Fill: ButtonStyle {
+    var chosen: Bool
+    var hovering: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+      let colour =
+        chosen
+        ? Look.accentFill(hovering: hovering, pressed: configuration.isPressed)
+        : configuration.isPressed ? Look.pressed : hovering ? Look.hover : .clear
+      return configuration.label
+        .foregroundStyle(chosen ? Color(nsColor: Look.onAccent) : Color(nsColor: Look.text))
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: colour)))
+        .contentShape(RoundedRectangle(cornerRadius: 8))
+    }
+  }
+}
+
+/// A setting: its name at the left, its control at the right, a line under it.
+private struct SettingRow<Control: View>: View {
+  var label: String
+  var help: String?
+  var enabled: Bool
+  @ViewBuilder var control: () -> Control
+
+  init(_ label: String, help: String? = nil, enabled: Bool = true, @ViewBuilder control: @escaping () -> Control) {
+    self.label = label
+    self.help = help
+    self.enabled = enabled
+    self.control = control
+  }
+
+  var body: some View {
+    VStack(spacing: 0) {
+      HStack(spacing: 12) {
+        Text(label).opacity(enabled ? 1 : Double(Look.dimmed) + 0.15)
+        Spacer(minLength: 12)
+        control()
+      }
+      .frame(minHeight: 42)
+      Hairline()
+    }
+    .modifier(Help(help))
+  }
+
+  private struct Help: ViewModifier {
+    var text: String?
+    init(_ text: String?) { self.text = text }
+
+    func body(content: Content) -> some View {
+      if let text { content.help(text) } else { content }
+    }
+  }
+}
+
+/// A popup's choice: a value with its name and, for a colour, its dot; or a line between choices.
+struct PopupChoice<Value: Hashable> {
+  var value: Value?
+  var title: String
+  var image: NSImage?
+
+  init(_ value: Value, _ title: String, image: NSImage? = nil) {
+    self.value = value
+    self.title = title
+    self.image = image
+  }
+
+  private init() { title = "" }
+
+  static var divider: PopupChoice { PopupChoice() }
+}
+
+/// A control that stands filled at rest, as Settings' popups and buttons do: more filled under the pointer, most while
+/// pressed or while its menu is open.
+struct FilledControlStyle: ButtonStyle {
+  var hovering: Bool
+  var held = false
+  var height: CGFloat = 28
+  @Environment(\.isEnabled) private var enabled
+
+  func makeBody(configuration: Configuration) -> some View {
+    let corner = Look.corner(height: height)
+    configuration.label
+      .frame(height: height)
+      .background(
+        RoundedRectangle(cornerRadius: corner)
+          .fill(
+            Color(
+              nsColor: configuration.isPressed || held
+                ? Look.pressed : hovering && enabled ? Look.onHover : Look.button)))
+      .contentShape(RoundedRectangle(cornerRadius: corner))
+      .opacity(enabled ? 1 : Double(Look.dimmed) + 0.15)
+  }
+}
+
+/// A popup in Settings: its choice's name and a chevron, and its menu of choices in the window's look, the chosen one
+/// checked.
+struct SettingPopup<Value: Hashable>: View {
+  var name: String
+  var choices: [PopupChoice<Value>]
+  @Binding var selection: Value
+  @State private var hovering = false
+  @State private var open = false
+  @State private var anchor = MenuAnchor.Box()
+
+  private var chosen: PopupChoice<Value>? { choices.first { $0.value == selection } }
+
+  var body: some View {
+    Button {
+      showMenu()
+    } label: {
+      HStack(spacing: 6) {
+        if let image = chosen?.image { Image(nsImage: image) }
+        Text(chosen?.title ?? "").lineLimit(1)
+        Image(.chevronDown, size: 10).foregroundStyle(Color(nsColor: Look.secondary))
+      }
+      .padding(.leading, 10)
+      .padding(.trailing, 8)
+      .fixedSize()
+    }
+    .buttonStyle(FilledControlStyle(hovering: hovering, held: open))
+    .background(MenuAnchor(box: anchor))
+    .onHover { hovering = $0 }
+    .accessibilityLabel(name)
+    .accessibilityValue(chosen?.title ?? "")
+  }
+
+  private func showMenu() {
+    guard let view = anchor.view else { return }
+    let target = MenuTarget()
+    let menu = Self.menu(choices, chosen: selection, target: target)
+    target.chosen = { k in
+      if let value = choices[k].value { selection = value }
+    }
+    open = true
+    MenuLook.adopt(menu)
+    menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.isFlipped ? view.bounds.height + 4 : -4), in: view)
+    open = false
+  }
+
+  /// The popup's menu: a row a choice, the chosen one checked.
+  static func menu(_ choices: [PopupChoice<Value>], chosen: Value, target: MenuTarget) -> NSMenu {
+    let menu = NSMenu()
+    for (k, choice) in choices.enumerated() {
+      guard let value = choice.value else {
+        menu.addItem(.separator())
+        continue
+      }
+      let item = NSMenuItem(title: choice.title, action: #selector(MenuTarget.chose(_:)), keyEquivalent: "")
+      item.target = target
+      item.tag = k
+      item.image = choice.image
+      item.state = value == chosen ? .on : .off
+      menu.addItem(item)
+    }
+    return menu
+  }
+}
+
+/// Less and more, side by side in one filled control: a step down, a step up.
+struct SettingStepper: View {
+  @Binding var value: Int
+  var range: ClosedRange<Int>
+
+  var body: some View {
+    HStack(spacing: 0) {
+      StepButton(icon: .minus) { value = max(range.lowerBound, value - 1) }.disabled(value <= range.lowerBound)
+      Rectangle().fill(Color(nsColor: Look.hairline)).frame(width: 1, height: 14)
+      StepButton(icon: .plus) { value = min(range.upperBound, value + 1) }.disabled(value >= range.upperBound)
+    }
+    .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: Look.button)))
+  }
+
+  private struct StepButton: View {
+    var icon: LineIcon
+    var action: () -> Void
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+      Button(action: action) {
+        Image(icon, size: 14)
+          .frame(width: 30, height: 28)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(Pressed(hovering: hovering && enabled))
+      .opacity(enabled ? 1 : Double(Look.dimmed))
+      .onHover { hovering = $0 }
+    }
+  }
+
+  private struct Pressed: ButtonStyle {
+    var hovering: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+      configuration.label.background(
+        RoundedRectangle(cornerRadius: 8)
+          .fill(Color(nsColor: configuration.isPressed ? Look.pressed : hovering ? Look.hover : .clear)))
+    }
+  }
+}
+
+/// A button with words, filled at rest.
+struct LookButton: View {
+  var title: String
+  var action: () -> Void
+  @State private var hovering = false
+
+  init(_ title: String, action: @escaping () -> Void) {
+    self.title = title
+    self.action = action
+  }
+
+  var body: some View {
+    Button(action: action) {
+      Text(title).lineLimit(1).padding(.horizontal, 12).fixedSize()
+    }
+    .buttonStyle(FilledControlStyle(hovering: hovering))
+    .onHover { hovering = $0 }
+  }
+}
+
 /// The Settings window, made when first opened.
 @MainActor
 final class SettingsWindow {
   static let shared = SettingsWindow()
-  private(set) var window: NSWindow?
+  private var window: NSWindow?
+  /// The section it shows.
+  let choice = SettingsChoice()
 
   func show() {
-    if window == nil {
-      let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
-      window.title = "tinySA Screen Settings"
-      // Resizable and scrolling: all of it is taller than a small display.
-      window.styleMask = [.titled, .closable, .resizable]
-      window.isReleasedWhenClosed = false
-      let visible = NSScreen.main?.visibleFrame.height ?? 800
-      window.setContentSize(NSSize(width: 480, height: min(620, visible - 80)))
-      window.center()
-      self.window = window
-    }
-    #if DEBUG
-      if Showcase.settingsAsked { return }  // drawn for a picture, never shown
-    #endif
-    window?.makeKeyAndOrderFront(nil)
+    make().makeKeyAndOrderFront(nil)
+  }
+
+  /// The window, made when first asked for, not yet shown: its sections' list down its left side to the top, under
+  /// the window's buttons, the title bar one surface with the rest.
+  func make() -> NSWindow {
+    if let window { return window }
+    let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(choice: choice)))
+    window.title = "tinySA Screen Settings"
+    // Resizable and scrolling: a section can be taller than a small display.
+    window.styleMask = [.titled, .closable, .resizable, .fullSizeContentView]
+    window.titlebarAppearsTransparent = true
+    window.titleVisibility = .hidden
+    window.backgroundColor = Look.window
+    window.isReleasedWhenClosed = false
+    let visible = NSScreen.main?.visibleFrame.height ?? 800
+    window.setContentSize(NSSize(width: 720, height: min(580, visible - 80)))
+    window.center()
+    self.window = window
+    return window
   }
 }

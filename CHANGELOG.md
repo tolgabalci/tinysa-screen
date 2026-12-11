@@ -4,16 +4,27 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ## 1.8.0 (unreleased)
 
-- On macOS 26 and later the app has the system's look, Liquid Glass. The title bar's buttons sit in groups, each group
-  on one glass platter: Pointer and Pen, Reset, Max Decay and Waterfall, the traces, Peaks and Clear Peaks, Band,
-  Replay and Record, and Side List. A button that's on is in your theme colour, and Stop is red while recording. The
-  side list is the system's own panel of glass at the window's right, as tall as the window: what's behind the window
-  shows through it and through the title bar above it. In the dark appearance the picture's colours glow on under the
-  panel and the title bar, and the picture itself stays whole beside them. Showing or hiding the list keeps the window
-  where and as big as it is. The buttons, their words, menus and shortcuts are the same, and as the window narrows they
-  give way in the same order, each at a narrower width than before, never into a » menu. The four trace buttons stay
-  apart down to 1,418 points, where they joined at 1,518. The window's narrowest is now 638 points. On macOS 13 to 15
-  the app looks as it did.
+- A new look for the window, quieter and the same in light and dark. The toolbar's buttons have no outlines. Each fills
+  while the pointer is over it and more while it's pressed, and a button that's on has the Mac's accent color while the
+  window is in front, with thin line icons the app draws itself and words a little smaller, so the buttons keep their
+  words in narrower windows. Each trace has a dot in its color. The window's own menus (Peaks, Band, the Trace menus,
+  the side list's and Settings' popups) show the row under the pointer in grey with round corners, the checkmark at
+  the right and shortcuts in a lighter ink. The side list's controls match the toolbar's, and its highlighted rows
+  have the accent color too. Settings has its sections in a list at the left, a page each, with the same settings as
+  before.
+- The whole window is frosted, with the Mac's own sidebar material. What's behind the window shows through the title
+  bar, the side list and the black of the analyzer's picture, blurred, while the window is in front. The traces, the
+  grid, the text and the waterfall stay opaque and sharp, and the side list is on the same surface as the picture.
+  Settings' list of sections is frosted the same way. With **Reduce transparency** on in the Mac's Accessibility
+  settings, the frost is a plain grey. Recordings, GIFs and screenshots keep the analyzer's black.
+- On macOS 26 and later, **Settings › Appearance › Liquid Glass** gives the window the system's look while the Mac is
+  in Dark mode. The whole window is one sheet of the system's glass, the picture's black clear on it, with no seam
+  between the picture and the side list. The title bar's buttons sit in groups, each group on one glass platter:
+  Pointer and Pen, Reset, Max Decay and Waterfall, the traces, Peaks and Clear Peaks, Band, Replay and Record, and
+  Side List. A button that's on is in your theme colour, and Stop is red while recording. The buttons, their words,
+  menus and shortcuts are the same in both looks, and as the window narrows they give way in the same order, never
+  into a » menu. Liquid Glass is on unless you turn it off, and tinySA Screen restarts to change its look. While the
+  Mac is in Light mode, and on macOS 13 to 15, the window has the app's own look.
 - Click a peak to give it a custom label, and click the label or its peak to take it away. A click near the peak's line
   or anywhere inside the peak, under its line, counts. A plain click labels only a peak that stands the Minimum height
   over the live sweep's floor, its neighbours however close, so a click on the floor or in the empty graph still goes to

@@ -128,7 +128,7 @@ final class TraceController: NSObject, NSMenuDelegate {
   private lazy var row: NSStackView = {
     let stack = NSStackView(views: fourItems + [togetherItem])
     stack.orientation = .horizontal
-    stack.spacing = 6
+    stack.spacing = 2
     stack.detachesHiddenViews = true
     togetherItem.isHidden = true
     return stack
@@ -425,8 +425,17 @@ final class TraceController: NSObject, NSMenuDelegate {
     decayButton.setAccessibilityValue(decay.accessibilityValue)
   }
 
-  /// A peak held, then fading: the Max Decay button's picture, in the toolbar's ink like a symbol.
-  static let decayGlyph: NSImage = {
+  /// A peak held, then fading: the Max Decay button's picture, in the toolbar's ink, as each look draws it.
+  static var decayGlyph: NSImage { ToolbarLook.glass ? glassDecayGlyph : ownDecayGlyph }
+
+  private static let ownDecayGlyph: NSImage = {
+    let image = LineIcon.decay.image()
+    image.accessibilityDescription = "Max Decay"
+    return image
+  }()
+
+  /// In macOS 26's look, beside the system's symbols: the fall fainter as it goes.
+  private static let glassDecayGlyph: NSImage = {
     let image = NSImage(size: NSSize(width: 17, height: 17), flipped: false) { _ in
       let rise = NSBezierPath()
       rise.move(to: NSPoint(x: 1, y: 2.5))
@@ -479,8 +488,11 @@ final class TraceController: NSObject, NSMenuDelegate {
     togetherButton.setAccessibilityValue(traceOneProblem.map { "Trace 1 is \($0)" } ?? "")
   }
 
-  /// The live trace under the green, as the analyzer draws them recommended: the Traces button's picture.
-  private static let togetherGlyph: NSImage = {
+  /// The one Traces button's picture: two traces in the toolbar's ink, or in macOS 26's look the live trace under the
+  /// green, as the analyzer draws them recommended.
+  private static var togetherGlyph: NSImage { ToolbarLook.glass ? glassTogetherGlyph : ownTogetherGlyph }
+  private static let ownTogetherGlyph = LineIcon.traces.image()
+  private static let glassTogetherGlyph: NSImage = {
     let image = NSImage(size: NSSize(width: 18, height: 16), flipped: false) { _ in
       for (colour, lift) in [(colours[0], CGFloat(-2.5)), (colours[1], CGFloat(2.5))] {
         let path = NSBezierPath()
@@ -585,7 +597,24 @@ final class TraceController: NSObject, NSMenuDelegate {
   }
 
   /// Trace 1 not live: a warning in place of its colour.
-  private static let warning: NSImage = {
+  private static var warning: NSImage { ToolbarLook.glass ? glassWarning : ownWarning }
+
+  /// The app's own triangle, in an orange that shows on light and dark.
+  private static let ownWarning: NSImage = {
+    let triangle = LineIcon.warning.image()
+    let image = NSImage(size: triangle.size, flipped: false) { rect in
+      triangle.draw(in: rect)
+      NSColor(srgbRed: 0.93, green: 0.53, blue: 0.16, alpha: 1).set()
+      rect.fill(using: .sourceIn)
+      return true
+    }
+    image.isTemplate = false
+    image.accessibilityDescription = "Not live"
+    return image
+  }()
+
+  /// The system's symbol, in macOS 26's look.
+  private static let glassWarning: NSImage = {
     let symbol =
       NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: "Not live")?
       .withSymbolConfiguration(
@@ -596,9 +625,31 @@ final class TraceController: NSObject, NSMenuDelegate {
     return symbol
   }()
 
-  /// A little trace in the trace's colour, outlined so the yellow shows on a light title bar; fainter while it's off.
+  /// A dot in the trace's colour, a thin rim around it so the yellow shows on a light title bar; fainter while the
+  /// trace is off.
   private static func glyph(_ n: Int, on: Bool) -> NSImage {
+    if ToolbarLook.glass { return glassGlyph(n, on: on) }
     let key = n * 2 + (on ? 1 : 0)
+    if let image = glyphs[key] { return image }
+    let colour = colours[n - 1]
+    let image = NSImage(size: NSSize(width: 12, height: 20), flipped: false) { _ in
+      let alpha: CGFloat = on ? 1 : 0.3
+      let dot = NSBezierPath(ovalIn: NSRect(x: 1.25, y: 5.25, width: 9.5, height: 9.5))
+      colour.withAlphaComponent(alpha).setFill()
+      dot.fill()
+      NSColor(white: 0, alpha: 0.3 * alpha).setStroke()
+      dot.lineWidth = 0.5
+      dot.stroke()
+      return true
+    }
+    image.isTemplate = false
+    glyphs[key] = image
+    return image
+  }
+  /// In macOS 26's look a little trace in the trace's colour, outlined so the yellow shows on a light title bar;
+  /// fainter while it's off.
+  private static func glassGlyph(_ n: Int, on: Bool) -> NSImage {
+    let key = 100 + n * 2 + (on ? 1 : 0)
     if let image = glyphs[key] { return image }
     let colour = colours[n - 1]
     let image = NSImage(size: NSSize(width: 18, height: 16), flipped: false) { _ in

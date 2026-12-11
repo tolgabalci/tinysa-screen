@@ -1,6 +1,13 @@
 import AppKit
 
-/// The window's content: the analyzer's picture, and the peak list at its right while it shows (Peaks › Side List).
+/// The window's content in the app's own look: the analyzer's picture, and the peak list at its right while it shows
+/// (Peaks › Side List).
+///
+/// The whole window is frosted (`Frost`). The window's content runs under its title bar, where one sheet of the
+/// material is behind the toolbar. Below it a second sheet is under the picture and the list, the two on one surface
+/// with no line between them, under a wash of black that keeps the traces readable. The picture's black is drawn
+/// clear (`ScreenView.blackIsClear`), and its traces, grid and words stay opaque. The list wears the dark look
+/// whatever the window's, as the picture does.
 ///
 /// A hidden list is out of the window, not in it at no width. From 1.4.0 to 1.6.3 it stayed in, zero points wide at the
 /// window's right edge, its content 300 points wide and centered there, and the window gave it every click in the 150
@@ -14,6 +21,12 @@ final class ScreenAndList: NSView {
   }
   private var listWidthConstraint: NSLayoutConstraint?
 
+  /// The material behind the toolbar, the window's whole width.
+  private let barFrost = Frost()
+  /// The material under the picture and the list, and the black over it.
+  let sheet = Frost()
+  let wash = NSView()
+
   private lazy var screenToEdge = screen.trailingAnchor.constraint(equalTo: trailingAnchor)
   private var besideList: [NSLayoutConstraint] = []
 
@@ -24,13 +37,31 @@ final class ScreenAndList: NSView {
     super.init(frame: .zero)
     screen.translatesAutoresizingMaskIntoConstraints = false
     list.translatesAutoresizingMaskIntoConstraints = false
+    barFrost.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(barFrost)
     addSubview(screen)
     NSLayoutConstraint.activate([
+      barFrost.leadingAnchor.constraint(equalTo: leadingAnchor),
+      barFrost.trailingAnchor.constraint(equalTo: trailingAnchor),
+      barFrost.topAnchor.constraint(equalTo: topAnchor),
+      barFrost.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
       screen.leadingAnchor.constraint(equalTo: leadingAnchor),
-      screen.topAnchor.constraint(equalTo: topAnchor),
+      screen.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
       screen.bottomAnchor.constraint(equalTo: bottomAnchor),
       screenToEdge,
     ])
+    wash.wantsLayer = true
+    wash.layer?.backgroundColor = NSColor.black.withAlphaComponent(Frost.washUnderPicture).cgColor
+    for view in [sheet, wash] {
+      view.translatesAutoresizingMaskIntoConstraints = false
+      addSubview(view, positioned: .below, relativeTo: screen)
+      NSLayoutConstraint.activate([
+        view.leadingAnchor.constraint(equalTo: leadingAnchor),
+        view.trailingAnchor.constraint(equalTo: trailingAnchor),
+        view.topAnchor.constraint(equalTo: screen.topAnchor),
+        view.bottomAnchor.constraint(equalTo: bottomAnchor),
+      ])
+    }
   }
 
   required init?(coder: NSCoder) { fatalError("not from a nib") }
@@ -42,15 +73,16 @@ final class ScreenAndList: NSView {
       guard listShown != oldValue else { return }
       if listShown {
         screenToEdge.isActive = false
+        list.appearance = NSAppearance(named: .darkAqua)  // on the picture's sheet, dark whatever the window's look
         addSubview(list)
         besideList = [
           screen.trailingAnchor.constraint(equalTo: list.leadingAnchor),
-          list.topAnchor.constraint(equalTo: topAnchor),
+          list.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
           list.bottomAnchor.constraint(equalTo: bottomAnchor),
           list.trailingAnchor.constraint(equalTo: trailingAnchor),
           list.widthAnchor.constraint(equalToConstant: listWidth),
         ]
-        listWidthConstraint = besideList.last
+        listWidthConstraint = besideList.last  // the list's width
         NSLayoutConstraint.activate(besideList)
       } else {
         NSLayoutConstraint.deactivate(besideList)

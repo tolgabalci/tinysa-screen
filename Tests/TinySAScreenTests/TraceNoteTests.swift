@@ -84,7 +84,7 @@ final class TraceNoteTests: XCTestCase {
   /// then one Traces button stands for them (its menu has each trace's menu and Reset), narrower; and they come back.
   /// Measuring hides and shows nothing.
   func testTheFourTraceButtonsGiveWayToOneTracesButton() throws {
-    // The look from before macOS 26's, whatever this Mac's is: a row of outlined buttons.
+    // The app's own look, whatever this Mac's is: a row of the app's buttons.
     let look = ToolbarLook.glass
     ToolbarLook.glass = false
     defer { ToolbarLook.glass = look }

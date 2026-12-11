@@ -66,7 +66,7 @@ final class GlassSegments: NSSegmentedControl {
     var resized = false
     for (i, button) in shown.enumerated() {
       // Each button its words or its picture alone, as it's told: the words go one button at a time as the room runs
-      // out, in the order the toolbar always gave them up, so none goes before it did in the look from before.
+      // out, in the order the toolbar always gave them up, so none goes out of its turn.
       let alone = button.imagePosition == .imageOnly || button.title.isEmpty
       let picture = button.image.map { self.picture($0, for: button) }
       if image(forSegment: i) !== picture {

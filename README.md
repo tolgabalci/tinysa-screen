@@ -64,6 +64,10 @@ That builds the app and puts it in `~/Applications`, where Spotlight finds it.
 
 On a call, share the **tinySA Screen** window. It keeps updating while the call's window is in front.
 
+The window is frosted. What's behind it shows through, blurred, while it's in front, and the traces stay sharp. On
+macOS 26 and later it's on Liquid Glass while the Mac is in Dark mode. Turn **Liquid Glass** off in
+**Settings › Appearance** to keep tinySA Screen's own look there too.
+
 ### Mouse and keys
 
 The picture is the tinySA's touch screen. Click to tap, hold the button to keep touching, and right-click for a long

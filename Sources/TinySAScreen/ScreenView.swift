@@ -379,9 +379,9 @@ final class ScreenView: NSView {
     }
   }
 
-  /// The translucent look (a trial, `ScreenAndInspector`): the picture's pure black is clear, and so are the bands
-  /// beside the picture, so what lies under the view shows through. The traces, the grid, the text and the waterfall
-  /// stay as they are. Off, as always: the picture opaque on black.
+  /// The picture's black is clear, and so are the bands beside the picture, so the frost the view lies on shows
+  /// through (`ScreenAndInspector`, `ScreenAndList`). The traces, the grid, the text and the waterfall stay as they
+  /// are. Off, the picture is opaque on black. Recordings, GIFs and screenshots take the analyzer's own pictures.
   var blackIsClear = false {
     didSet {
       guard blackIsClear != oldValue else { return }
@@ -389,8 +389,17 @@ final class ScreenView: NSView {
       if let shown { show(shown) }
     }
   }
+  /// What counts as black while it's clear: pure black alone (0), or every pixel darker than this in red, green and
+  /// blue (`Frost.withoutBlack`).
+  var blackFloor: UInt8 = 0 {
+    didSet { if blackFloor != oldValue, blackIsClear, let shown { show(shown) } }
+  }
   /// The picture as it came, kept to draw again as `blackIsClear` changes.
   private var shown: CGImage?
+
+  private func clearingBlack(_ image: CGImage) -> CGImage? {
+    blackFloor == 0 ? Self.clearingBlack(image) : Frost.withoutBlack(image, floor: blackFloor)
+  }
 
   /// `image` with its pure black pixels clear and every other pixel as it is.
   static func clearingBlack(_ image: CGImage) -> CGImage? {
@@ -415,7 +424,7 @@ final class ScreenView: NSView {
     shown = image
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    picture.contents = blackIsClear ? Self.clearingBlack(image) ?? image : image
+    picture.contents = blackIsClear ? clearingBlack(image) ?? image : image
     CATransaction.commit()
     let size = CGSize(width: image.width, height: image.height)
     if size != pictureSize {

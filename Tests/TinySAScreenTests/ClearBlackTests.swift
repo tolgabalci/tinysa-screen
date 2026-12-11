@@ -3,7 +3,7 @@ import XCTest
 
 @testable import TinySAScreen
 
-/// The translucent look draws the picture's pure black clear, for what's under the picture to show through, and
+/// Over the system's glass the picture's pure black is drawn clear, for what's under the picture to show through, and
 /// leaves every other pixel as it is: the traces, the grid, the text, the waterfall and its near blacks.
 @MainActor
 final class ClearBlackTests: XCTestCase {

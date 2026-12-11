@@ -1,6 +1,6 @@
 #!/bin/bash
 # A debug build with macOS 26's look, for the showcase's pictures: .build/debug/tinysa-screen-glass.
-# SwiftPM links without naming the SDK, so a debug build says macOS 13's and has the look from before. This builds it,
+# SwiftPM links without naming the SDK, so a debug build says macOS 13's and has the app's own look. This builds it,
 # and makes a copy that says the SDK it was built with, signed again (changing the binary breaks its signature).
 #   scripts/glass-debug.sh        builds, and prints the copy's path
 # The copy keeps its settings in a domain of its own: remove them with `defaults delete tinysa-screen-glass`.

@@ -148,21 +148,27 @@ line and its MCP server. The files, by part (`.swift` left out):
   replies, server and client), `Automation` (what programs can ask), `Sessions` and `SessionInput` (programs'
   sessions).
 - **The app** (TinySAScreen, and `TitleBar` in TinySAKit): `main` (the menu bar), `AppDelegate` (the window, its toolbar
-  and the menus' actions), `ScreenAndList`, `ScreenView` (the picture, its clicks sent as taps), `ClickGate` (clicks
+  and the menus' actions), `ScreenView` (the picture, its clicks sent as taps), `ClickGate` (clicks
   kept from the tinySA), `QuitQuestions` (the questions a quit settles), `EscapeRun`, `PeakOverlay`, `PeakListView`,
   `BandController`, `BandListEditor`, `SpanPicker`, `ScrubField`, `TraceController`, `SetupReads` (when the window reads
   the setup), `DecayRule` (when the window hides or shows Max Decay, the person's choice with the Max Decay button, and
   the button), `GIFController`, `RecordingEditor`, `GIFChoices`, `SettingsView`, `Preferences`, `Shortcut`,
-  `ShortcutsWindow` (Help › Keyboard Shortcuts, from `Shortcut`'s list), `ToolbarLook`, `TitleBar`.
+  `ShortcutsWindow` (Help › Keyboard Shortcuts, from `Shortcut`'s list), `TitleBar`. The app's own look: `Look` (its
+  colors and sizes), `LineIcon` (the icons, drawn by the app), `ToolbarLook` (the toolbar's buttons), `MenuLook` (the
+  rows of the window's own menus), `Frost` and `ScreenAndList` (the frosted material under the whole window). Liquid
+  Glass, on macOS 26 and later: `GlassSegments` (the toolbar's groups, the system's segmented controls) and
+  `ScreenAndInspector` (the window on one sheet of the system's glass). `LookChoice` picks the look as the app
+  starts.
 - **The command line and MCP** (TinySAScreen): `CommandLineTool`, `CommandLineExtras` (waiting, the console, zsh
   completions), `Help`, `MCPServer`.
 - **Debug builds only** (TinySAScreen): `DebugHost` (`debug-host`, for `scripts/mcp-check.py`), `Showcase` (the
   README's pictures, drawn without a window), `EditorDemo`, `SpanDemo`.
 - `Tests/TinySAKitTests` (with recordings from a tinySA Ultra+ in `Fixtures`) and `Tests/TinySAScreenTests` (the app's
   own logic, with no window).
-- `scripts`: building, installing and releasing the app (`build-app.sh`, `install.sh`, `release.sh`), what CI runs on a
-  clean checkout of a commit (`check.sh`), the checks with stand-ins (`live-check.py`, `mcp-check.py`,
-  `standin-analyzer.py`, `standin-feeder.py`), and a long recording's memory measured (`recording-memory.py`).
+- `scripts`: building, installing and releasing the app (`build-app.sh`, `install.sh`, `release.sh`), a debug build
+  with macOS 26's look (`glass-debug.sh`), what CI runs on a clean checkout of a commit (`check.sh`), the checks with
+  stand-ins (`live-check.py`, `mcp-check.py`, `standin-analyzer.py`, `standin-feeder.py`), and a long recording's
+  memory measured (`recording-memory.py`).
 - `tools/make-icon.swift`: draws the app's icon.
 - `integrations/python`: the Python client for other programs, with examples.
 - `packaging/homebrew`: the Homebrew cask, as the tap starts from.

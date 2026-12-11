@@ -157,6 +157,9 @@ if CommandLineTool.isAsked(CommandLine.arguments) {
   exit(CommandLineTool.run(CommandLine.arguments))
 }
 
+// The app's other copy in this one's place, if its look is the one wanted (`LookChoice`): before anything of AppKit's.
+LookChoice.handOver()
+
 #if DEBUG
   if MainActor.assumeIsolated({ EditorDemo.runIfAsked() }) { exit(0) }
 #endif

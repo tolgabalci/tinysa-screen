@@ -4,14 +4,11 @@
 # needs; scripts/release.sh does that and the rest).
 #   scripts/build-app.sh            the app
 #   scripts/build-app.sh --zip      the app, and build/tinySA-Screen-<version>.zip for a release
-#   scripts/build-app.sh --classic  the app with the look from before macOS 26 on every macOS, to compare
 set -euo pipefail
 cd "$(dirname "$0")/.."
-CLASSIC=
 ZIP=
 for option in "$@"; do
   case "$option" in
-    --classic) CLASSIC=1 ;;
     --zip) ZIP=1 ;;
     *) echo "Unknown option: $option" >&2; exit 2 ;;
   esac
@@ -28,28 +25,37 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/python"
 cp "$BINARY" "$APP/Contents/MacOS/tinysa-screen"
 # The Python module comes with the app, the same version as it: `tinysa-screen version --json` says where ("python").
 cp integrations/python/tinysa_screen.py "$APP/Contents/Resources/python/"
-# macOS gives an app the look of the SDK it says it was built with: from macOS 26's SDK on, Liquid Glass, which the app
-# takes up (`ToolbarLook.glass`): its toolbar's buttons are segments of the system's own controls on glass platters,
-# and one translucent material lies behind its title bar and its side list. SwiftPM links without naming the SDK, and
-# the linker then writes the deployment target (macOS 13) as the SDK's version, so the binary is told the SDK it was
-# really built with. With an older SDK (Xcode 16, as on CI), or with --classic, the same code keeps the look from before
-# on every macOS: --classic says macOS 13's SDK, as every build did up to 1.7 (macOS 27 ignores
-# UIDesignRequiresCompatibility, so the SDK's version is the one switch there is).
+# macOS gives a program the look of the SDK its file says it was built with, as it starts: from macOS 26's SDK on,
+# Liquid Glass in every control, title bar and menu. The app has two looks, its own and Liquid Glass, and the person
+# chooses in Settings, so the app holds the program twice (`LookChoice`):
+#   tinysa-screen        says macOS 13's SDK: the app's own look on every macOS. The app's program, and the command line.
+#   tinysa-screen-glass  the same program saying the SDK it was really built with: Liquid Glass on macOS 26 and later.
+# As the app starts, the copy that's running hands over to the other one if the other's look is the one wanted.
+# SwiftPM links without naming the SDK, and the linker then writes the deployment target (macOS 13) as the SDK's
+# version, so each copy is told what to say (macOS 27 ignores UIDesignRequiresCompatibility, so the SDK's version is
+# the one switch there is). With an SDK older than macOS 26's (Xcode 16, as on CI) there's no second copy: the app has
+# its own look alone, and Settings doesn't offer Liquid Glass.
+says_sdk() {  # says_sdk <file> <version>: the file told to say that SDK, and checked
+  vtool -set-build-version macos 13.0 "$2" -replace -output "$1" "$1" 2>/dev/null
+  for arch in $(lipo -archs "$1"); do
+    BUILT_WITH=$(vtool -arch "$arch" -show-build "$1" | awk '$1 == "sdk" { print $2 }')
+    [[ "$BUILT_WITH" == "$2" ]] || {
+      echo "The $arch $(basename "$1") says it was built with the macOS $BUILT_WITH SDK, not $2" >&2
+      exit 1
+    }
+  done
+}
 MACOS_BINARY="$APP/Contents/MacOS/tinysa-screen"
+GLASS_BINARY="$APP/Contents/MacOS/tinysa-screen-glass"
 SDK=$(xcrun --sdk macosx --show-sdk-version)
-[[ -n "$CLASSIC" ]] && SDK=13.0
-vtool -set-build-version macos 13.0 "$SDK" -replace -output "$MACOS_BINARY" "$MACOS_BINARY" 2>/dev/null
-for arch in $(lipo -archs "$MACOS_BINARY"); do
-  BUILT_WITH=$(vtool -arch "$arch" -show-build "$MACOS_BINARY" | awk '$1 == "sdk" { print $2 }')
-  [[ "$BUILT_WITH" == "$SDK" ]] || {
-    echo "The $arch app says it was built with the macOS $BUILT_WITH SDK, not $SDK" >&2
-    exit 1
-  }
-done
+says_sdk "$MACOS_BINARY" 13.0
 if [[ "${SDK%%.*}" -ge 26 ]]; then
-  echo "Says the macOS $SDK SDK: Liquid Glass on macOS 26 and later"
+  cp "$MACOS_BINARY" "$GLASS_BINARY"
+  says_sdk "$GLASS_BINARY" "$SDK"
+  echo "Two looks: the app's own, and Liquid Glass (the macOS $SDK SDK) on macOS 26 and later"
 else
-  echo "Says the macOS $SDK SDK: the look from before macOS 26 on every macOS"
+  GLASS_BINARY=
+  echo "One look, the app's own: the macOS $SDK SDK has no Liquid Glass"
 fi
 sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD/" Resources/Info.plist >"$APP/Contents/Info.plist"
 
@@ -62,10 +68,16 @@ done
 iconutil -c icns "$ICONS" -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf "$(dirname "$ICONS")"
 
+# The second copy first, under the app's own identifier: it's the same program, and macOS knows it as the same app.
+IDENTIFIER=$(plutil -extract CFBundleIdentifier raw "$APP/Contents/Info.plist")
 if [[ -n "${SIGN_IDENTITY:-}" ]]; then
+  if [[ -n "$GLASS_BINARY" ]]; then
+    codesign --force --options runtime --timestamp --identifier "$IDENTIFIER" --sign "$SIGN_IDENTITY" "$GLASS_BINARY"
+  fi
   codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP"
   codesign --verify --strict --verbose=2 "$APP"
 else
+  [[ -n "$GLASS_BINARY" ]] && codesign --force --identifier "$IDENTIFIER" --sign - "$GLASS_BINARY"
   codesign --force --sign - "$APP"
 fi
 echo "Built $APP ($VERSION, build $BUILD): $(lipo -archs "$APP/Contents/MacOS/tinysa-screen")"

@@ -8,7 +8,7 @@ import XCTest
 /// button's symbol vanished in dark mode while a program had the tinySA, and in light mode no symbol dimmed at all.
 @MainActor
 final class ToolbarLookTests: XCTestCase {
-  /// These are of the look from before macOS 26's, with the ink and outlines drawn by the app, whatever this Mac's is.
+  /// These are of the app's own look, with the ink and fills drawn by the app, whatever this Mac's is.
   private var look = false
 
   override func setUp() async throws {
@@ -105,6 +105,30 @@ final class ToolbarLookTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(apart, 25, "\(look.rawValue), on \(on): \(greys)")
       }
     }
+  }
+
+  /// A button that's on has the Mac's accent and white words in the window in front, and the grey behind or out of
+  /// reach.
+  @MainActor
+  func testAButtonThatIsOnHasTheAccentInFront() {
+    let button = ToolbarButton()
+    button.title = "Waterfall"
+    button.setButtonType(.pushOnPushOff)
+    let item = OutlinedToolbarItem(button)
+    let was = ToolbarLook.drawnInFront
+    defer { ToolbarLook.drawnInFront = was }
+    ToolbarLook.drawnInFront = true
+    XCTAssertFalse(item.accented)
+    button.state = .on
+    XCTAssertTrue(item.accented)
+    XCTAssertEqual(ToolbarLook.ink(for: button, tint: Look.danger), Look.onAccent)
+    button.isEnabled = false
+    XCTAssertFalse(item.accented)
+    XCTAssertEqual(ToolbarLook.ink(for: button, tint: nil), ToolbarLook.dimmedInk)
+    button.isEnabled = true
+    ToolbarLook.drawnInFront = false
+    XCTAssertFalse(item.accented)
+    XCTAssertGreaterThan(item.fill, 0)
   }
 
   func testASeeThroughInkDrawsTheSymbolFainterNotDarker() throws {
