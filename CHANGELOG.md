@@ -70,8 +70,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   Everything in the list scales.
 - The side list's top has **Peak hold time** and **Number of peaks** in place of the hold's period as text. They're the
   same settings as in Settings and the View menu. With tinySA Markers, the number goes up to 8.
-- Settings › Recording has no note under its controls. What it said is in the tooltips of Instant replay memory and
-  Stop recording after.
+- Settings has no notes under its controls. What they said is in tooltips: of the controls they were about, and of
+  the section's name for GIFs and Peak hold.
 - The side list's header is one row: the title, Pause, Number of peaks and Peak hold time (how many peaks for how
   long), and **Save** at the right. While the peaks are paused, the orange Paused takes the place of the two popups,
   and Play brings them back. The controls share one look and one height, and all of them scale with the text size, the

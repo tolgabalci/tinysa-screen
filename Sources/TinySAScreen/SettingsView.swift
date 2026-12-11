@@ -68,6 +68,7 @@ struct SettingsView: View {
             .font(.system(size: 20, weight: .semibold))
             .foregroundStyle(Color(nsColor: Look.text))
             .padding(.bottom, 10)
+            .modifier(Tip(Self.tip(for: choice.section)))
           page
         }
         .padding(.horizontal, 28)
@@ -88,6 +89,7 @@ struct SettingsView: View {
     VStack(alignment: .leading, spacing: 2) {
       ForEach(SettingsSection.allCases) { section in
         SectionRow(section: section, chosen: choice.section == section) { choice.section = section }
+          .modifier(Tip(Self.tip(for: section)))
       }
       Spacer(minLength: 0)
     }
@@ -107,6 +109,22 @@ struct SettingsView: View {
     case .bands: bands
     case .clicks: clicks
     case .appearance: appearance
+    }
+  }
+
+  /// What a section is about as a whole, where no one control says it: its tooltip, on its row in the list and on
+  /// its heading. Explanations go in tooltips, never in a note under the controls.
+  static func tip(for section: SettingsSection) -> String? {
+    switch section {
+    case .gifs:
+      return "Stop & Save uses these settings, and the editor starts with them. GIFs and screenshots "
+        + "(\(Shortcut.saveScreenshot.text)) are saved to the folder in the editor's Save to field. It's the Desktop "
+        + "until you change it."
+    case .peakHold:
+      return "Peak hold (\(Shortcut.peakHold.text)) reads the live trace from the tinySA's screen after each sweep. "
+        + "Levels are as precise as the screen's pixels, about 0.4 dB at 10 dB per division."
+    default:
+      return nil
     }
   }
 
@@ -155,14 +173,6 @@ struct SettingsView: View {
     }
   }
 
-  private func footer(_ text: String) -> some View {
-    Text(text)
-      .font(.system(size: Look.smallTextSize))
-      .foregroundStyle(Color(nsColor: Look.secondary))
-      .fixedSize(horizontal: false, vertical: true)
-      .padding(.top, 14)
-  }
-
   private static func colours() -> [PopupChoice<String>] {
     PeakColor.allCases.map { PopupChoice($0.rawValue, $0.name, image: $0.swatch) }
   }
@@ -191,9 +201,6 @@ struct SettingsView: View {
             + "appears under the screen."
           : "With Loop off, a GIF stops on its last frame, with END OF RECORDING under the screen.",
         enabled: loops)
-      footer(
-        "Stop & Save uses these settings, and the editor starts with them. GIFs and screenshots (⌘S) are saved to "
-          + "the folder in the editor's Save to field. It's the Desktop until you change it.")
     }
   }
 
@@ -242,33 +249,30 @@ struct SettingsView: View {
         "Include in screenshots", $screenshotPeaks,
         help: "Screenshots (\(Shortcut.saveScreenshot.text), \(Shortcut.copyScreenshot.text)) include the peak hold "
           + "while it's on, at twice the screen's size so it can be read")
-      footer(
-        "Peak hold (\(Shortcut.peakHold.text)) reads the live trace from the tinySA's screen after each sweep. "
-          + "Levels are as precise as "
-          + "the screen's pixels, about 0.4 dB at 10 dB per division.")
     }
   }
 
   private var bands: some View {
     VStack(alignment: .leading, spacing: 0) {
-      SettingRow("Band menu: \(bandCount) bands") {
+      SettingRow(
+        "Band menu: \(bandCount) bands",
+        help: "Add, rename, reorder and remove bands, and group them with separators. To add any span as a band, use "
+          + "Band › Custom Span."
+      ) {
         LookButton("Edit Band List…") { BandListWindow.shared.show() }
       }
-      footer(
-        "Add, rename, reorder and remove bands, and group them with separators. To add any span as a band, use "
-          + "Band › Custom Span.")
     }
   }
 
   private var clicks: some View {
     VStack(alignment: .leading, spacing: 0) {
-      toggle("Send clicks to the tinySA", $controlEnabled)
-      stepper(
-        "Pen strokes fade after", $inkSeconds, in: 1...30, text: "\(inkSeconds) s", spoken: "\(inkSeconds) seconds")
-      footer(
-        "Clicks work over USB, or through another program that sends the pictures, if it passes clicks on. While "
+      toggle(
+        "Send clicks to the tinySA", $controlEnabled,
+        help: "Clicks work over USB, or through another program that sends the pictures, if it passes clicks on. While "
           + "Pointer (\(Shortcut.pointer.text)) or Pen (\(Shortcut.pen.text)) is on, clicks go to it instead. Press "
           + "Esc to turn it off.")
+      stepper(
+        "Pen strokes fade after", $inkSeconds, in: 1...30, text: "\(inkSeconds) s", spoken: "\(inkSeconds) seconds")
     }
   }
 
@@ -349,13 +353,13 @@ struct SettingsView: View {
           LookButton("Reset tinySA Setup") {
             NSApp.sendAction(#selector(AppDelegate.resetSetup(_:)), to: nil, from: nil)
           }
-          .help(TraceController.resetTip)
+          .help(
+            "Applies the checked items and changes only what differs. Reset is in the toolbar, View › Traces and each "
+              + "Trace menu too. When a program asks for screenshots, recordings, peaks or levels, the checked items "
+              + "are applied first, unless it uses --no-reset. Trace 1 is always set to Live because Peak hold reads "
+              + "it.")
         }
         .padding(.top, 14)
-        footer(
-          "Reset applies the checked items and changes only what differs. It's in the toolbar, View › Traces and each "
-            + "Trace menu. When a program asks for screenshots, recordings, peaks or levels, they're applied first, "
-            + "unless it uses --no-reset. Trace 1 is always set to Live because Peak hold reads it.")
       }
     }
   }
@@ -551,6 +555,16 @@ private struct SettingRow<Control: View>: View {
     func body(content: Content) -> some View {
       if let text { content.help(text) } else { content }
     }
+  }
+}
+
+/// A tooltip where there's one to show.
+private struct Tip: ViewModifier {
+  var text: String?
+  init(_ text: String?) { self.text = text }
+
+  func body(content: Content) -> some View {
+    if let text { content.help(text) } else { content }
   }
 }
 
