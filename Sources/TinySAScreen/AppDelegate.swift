@@ -5722,6 +5722,16 @@ final class LastRecordingOpener {
         for (i, width) in widths.enumerated() {
           size(width)
           fitToolbar()
+          // A steady width keeps its step: fitted again where the step just changed, and at every eighth width, the
+          // step stays.
+          if last != toolbarFit || i % 8 == 0 {
+            let fitted = toolbarFit
+            fitToolbar()
+            fitToolbar()
+            if toolbarFit != fitted {
+              fail("\(pass) at \(width) points: fitted again, \(name(fitted)) became \(name(toolbarFit))")
+            }
+          }
           let (moved, gapsOut, room) = laidOut()
           if !moved.isEmpty || gapsOut > 0 {
             fail(
