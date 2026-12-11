@@ -378,7 +378,9 @@ struct SettingsView: View {
             keepRecent = seconds > 0
             if seconds > 0 { keepRecentSeconds = seconds }
           }),
-        [PopupChoice(0, "Off")] + keptChoices.map { PopupChoice($0, "Last \(Self.spoken($0))") })
+        [PopupChoice(0, "Off")] + keptChoices.map { PopupChoice($0, "Last \(Self.spoken($0))") },
+        help: "Keeps the most recent frames, in memory only. A recording can start before you press Record (⌘R), and "
+          + "the editor can move its start earlier.")
       popup(
         "Start recording",
         Binding(get: { leadIns.last { $0 <= recordLeadIn } ?? 0 }, set: { recordLeadIn = $0 }),
@@ -390,10 +392,8 @@ struct SettingsView: View {
         Binding(
           get: { Self.longestChoices.last { $0 <= recordLongest } ?? Self.longestChoices[0] },
           set: { recordLongest = $0 }),
-        Self.longestChoices.map { PopupChoice($0, Self.spoken($0)) })
-      footer(
-        "Recent frames are kept in memory only. A recording can start before you press Record (⌘R), and the editor "
-          + "can move its start earlier. To save without the editor, Option-click Stop (⌥⌘R).")
+        Self.longestChoices.map { PopupChoice($0, Self.spoken($0)) },
+        help: "Stops a recording that has run this long. To save without the editor, Option-click Stop (⌥⌘R).")
     }
   }
 
