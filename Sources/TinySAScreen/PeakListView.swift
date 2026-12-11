@@ -1,4 +1,5 @@
 import AppKit
+import os
 import SwiftUI
 import TinySAKit
 
@@ -308,6 +309,8 @@ struct PeakListView: View {
     headerLine
       .padding(.horizontal, 10 * s)
       .padding(.vertical, 8 * s)
+      // Around its controls and between them, a drag moves the window.
+      .background(ListSpace(place: "header"))
   }
 
   /// The header's row. Where it doesn't fit, the popups show their choices short ("5", "1 min"), or shorter still
@@ -344,6 +347,7 @@ struct PeakListView: View {
             .foregroundStyle(look.text)
             .lineLimit(1)
             .fixedSize()
+            .allowsHitTesting(false)  // a press on it is the empty space's (`ListSpace`)
         case .pause:
           pauseButton.padding(.leading, 6 * s)
         case .paused:
@@ -356,6 +360,7 @@ struct PeakListView: View {
             .padding(.vertical, look.pausedPadding.upDown * s)
             .background(look.pausedFill, in: RoundedRectangle(cornerRadius: look.pausedCorner * s))
             .padding(.leading, 6 * s)
+            .allowsHitTesting(false)
         case .settings:
           // After Pause, as far as one popup is from the next. After the title or the tag, as far as Pause is.
           settings(words).padding(.leading, (parts.contains(.paused) || !parts.contains(.pause) ? 6 : look.controlSpacing) * s)
@@ -485,7 +490,7 @@ struct PeakListView: View {
   }
 
   private static let rowsSpace = "side list rows content"
-  private static let rowsPadding: CGFloat = 2
+  static let rowsPadding: CGFloat = 2
 
   /// A row's height: every row is one line of the same font.
   private var rowHeight: CGFloat { (14 * s * 1.2).rounded() + 6 * s }
@@ -548,9 +553,21 @@ struct PeakListView: View {
         .font(.system(size: 13 * s))
         .foregroundStyle(look.secondary)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(ListSpace(place: "no rows"))
     } else {
       scrolledRows
     }
+  }
+
+  /// How tall the rows are together, with the room above the first and below the last.
+  static func rowsHeight(count: Int, size: SideListTextSize) -> CGFloat {
+    let s = size.scale
+    return CGFloat(count) * ((14 * s * 1.2).rounded() + 6 * s) + 2 * rowsPadding * s
+  }
+
+  /// How much of a list `shown` points tall its rows leave empty below the last one: none once they fill it.
+  static func spaceBelowRows(count: Int, size: SideListTextSize, shown: CGFloat) -> CGFloat {
+    max(0, (shown - rowsHeight(count: count, size: size)).rounded(.down))
   }
 
   private var scrolledRows: some View {
@@ -562,6 +579,18 @@ struct PeakListView: View {
             BottomPin(
               textSize: list.textSize, list: list, follows: list.follows,
               keepsFromBottom: list.order == .time && list.reversed))
+      }
+      // Below the last row, where the rows don't fill the list: a drag moves the window, and a click takes the
+      // highlight away as a click on a row does. Rows that fill the list leave no such space.
+      .overlay(alignment: .bottom) {
+        GeometryReader { area in
+          let space = Self.spaceBelowRows(count: list.rows.count, size: list.textSize, shown: area.size.height)
+          if space >= 1 {
+            ListSpace(place: "below the rows", clicked: { list.highlighted = [] })
+              .frame(height: space)
+              .frame(maxHeight: .infinity, alignment: .bottom)
+          }
+        }
       }
       .onHover { pointerOver = $0 }
       .onAppear { scroll(scroller, .shown) }
@@ -771,6 +800,77 @@ struct PeakListView: View {
   private func copyFrequency(from entry: PeakLog.Entry) {
     let rows = list.rowsToCopy(from: entry)
     list.copy(list.frequencies(rows), rows: rows)
+  }
+}
+
+/// Empty space of the side list: around the header's controls, and below the last row where the rows don't fill the
+/// list. A press there dragged past `ScreenView.dragDistance` moves the window, from the press's own mouse-down, as a
+/// drag in the empty space around the picture does (`ScreenView.moveWindow`). Let go before that, it's a click, which
+/// below the rows takes the highlight away. A press is judged by where it starts: the view is only where the space is.
+/// The click that brings the window forward moves the window too, and does nothing else. Not in the window's resize
+/// band, which stays macOS's.
+struct ListSpace: NSViewRepresentable {
+  /// Which space, for the log.
+  var place: String
+  var clicked: () -> Void = {}
+
+  func makeNSView(context: Context) -> SpaceView {
+    let view = SpaceView()
+    view.place = place
+    view.clicked = clicked
+    return view
+  }
+
+  func updateNSView(_ view: SpaceView, context: Context) {
+    view.place = place
+    view.clicked = clicked
+  }
+
+  final class SpaceView: NSView {
+    var place = ""
+    var clicked: () -> Void = {}
+    /// Moves the window with the mouse from a press (`performDrag`); tests watch it instead.
+    var dragWindow: ((NSEvent) -> Void)?
+    /// The press under way: its mouse-down, and whether it's the click that brought the window forward.
+    private var held: (down: NSEvent, activating: Bool)?
+    /// The mouse-down of the click that brings the window forward, by its time (`acceptsFirstMouse`).
+    private var activatingDown: TimeInterval?
+    private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "clicks")
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+      if let event { activatingDown = event.timestamp }
+      return true
+    }
+
+    /// Whether a point of the window is clear of its resize band along its left, right and bottom edges.
+    private func clearOfResizeBand(_ point: NSPoint) -> Bool {
+      guard let window else { return true }
+      let band = ScreenView.resizeBand
+      return point.x >= band && point.x <= window.frame.width - band && point.y >= band
+    }
+
+    override func mouseDown(with event: NSEvent) {
+      guard clearOfResizeBand(event.locationInWindow) else { return super.mouseDown(with: event) }
+      held = (event, event.timestamp == activatingDown)
+      activatingDown = nil
+      Self.log.notice("press in the side list's empty space (\(self.place, privacy: .public)): held, its drag the window's")
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+      guard let press = held else { return super.mouseDragged(with: event) }
+      let (from, to) = (press.down.locationInWindow, event.locationInWindow)
+      guard hypot(to.x - from.x, to.y - from.y) > ScreenView.dragDistance else { return }
+      held = nil
+      Self.log.notice("press in the side list's empty space moved: the window's drag")
+      if let dragWindow { return dragWindow(press.down) }
+      window?.performDrag(with: press.down)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+      guard let press = held else { return super.mouseUp(with: event) }
+      held = nil
+      if !press.activating { clicked() }
+    }
   }
 }
 

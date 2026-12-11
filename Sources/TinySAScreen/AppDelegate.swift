@@ -5271,7 +5271,8 @@ final class LinkButton: ToolbarButton, RecordingLink {
     /// "bar" and the view's class (the title bar or the toolbar's own room), "item" and its name, "picture", "band"
     /// (the empty space around the picture, whose drag the picture's view gives the window), "edge" (the same view
     /// inside the window's resize band, which it leaves to the window), "frame" (the window's own frame, as along its
-    /// edges, where it resizes), "list", or else "content" and the view's class.
+    /// edges, where it resizes), "list", "list space" (the list's empty space, whose drag `ListSpace` gives the
+    /// window), or else "content" and the view's class.
     func pressReport() -> String {
       guard let toolbar = window.toolbar, let frame = window.contentView?.superview, let content = window.contentView
       else { return "" }
@@ -5304,7 +5305,8 @@ final class LinkButton: ToolbarButton, RecordingLink {
               taker = "edge"
             }
           } else if hit === listView || hit.isDescendant(of: listView) {
-            (taker, moves) = ("list", lets)
+            // The list's empty space gives the window its drag itself (`ListSpace`), as the band does.
+            (taker, moves) = hit is ListSpace.SpaceView ? ("list space", true) : ("list", lets)
           } else if let item = items.first(where: { hit === $0.view || hit.isDescendant(of: $0.view!) }) {
             (taker, moves) = ("item \(item.itemIdentifier.rawValue)", lets)
           } else if hit === frame {
@@ -5347,7 +5349,24 @@ final class LinkButton: ToolbarButton, RecordingLink {
       // The side list: its header's row and the empty space under its rows.
       if listShown, listView.window === window {
         let list = listView.convert(listView.bounds, to: nil)
-        press("list header", NSPoint(x: list.midX, y: list.maxY - 20 * peakList.textSize.scale))
+        // Across the header's row: the middle of each stretch of its empty space, and of each control between.
+        let row = list.maxY - (8 + HeaderControlStyle.height / 2) * peakList.textSize.scale
+        var runs: [(space: Bool, from: CGFloat, to: CGFloat)] = []
+        for x in stride(from: list.minX + 0.5, to: list.maxX - ScreenView.resizeBand, by: 1) {
+          let space = frame.hitTest(NSPoint(x: x, y: row)) is ListSpace.SpaceView
+          if runs.last?.space == space { runs[runs.count - 1].to = x } else { runs.append((space, x, x)) }
+        }
+        for (k, gap) in runs.filter({ $0.space }).enumerated() {
+          press("list header gap \(k + 1)", NSPoint(x: (gap.from + gap.to) / 2, y: row))
+        }
+        for (k, control) in runs.filter({ !$0.space && $0.to - $0.from >= 8 }).enumerated() {
+          press("list header control \(k + 1)", NSPoint(x: (control.from + control.to) / 2, y: row))
+        }
+        // The first row, and the empty space under the last where the rows don't fill the list.
+        if let rows = peakList.scrollView?.documentView.map({ $0.convert($0.bounds, to: nil) }), rows.height > 12 {
+          press("list row", NSPoint(x: list.midX, y: rows.maxY - 12))
+          lines.append("list rows \(Int(rows.height.rounded())) of \(Int((peakList.scrollView?.frame.height ?? 0).rounded()))")
+        }
         press("list space", NSPoint(x: list.midX, y: list.minY + 40))
         press("right edge", NSPoint(x: frame.bounds.maxX - 2, y: list.midY))
       }

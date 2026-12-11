@@ -284,12 +284,23 @@
         XCTAssertFalse(at.moves, "\(name): a drag from the \(place) would move the window, not resize it")
         XCTAssertFalse(at.taker == "picture" || at.taker == "band", "\(name): \(place): \(at.taker)")
       }
-      // The side list keeps its presses: its header's row and the empty space under its rows move nothing.
-      XCTAssertEqual(try press("list header").taker, "list", name)
-      XCTAssertFalse(try press("list header").moves, name)
-      let space = try press("list space")
-      XCTAssertTrue(space.taker == "list" || space.taker.hasPrefix("content"), "\(name): list space: \(space.taker)")
-      XCTAssertFalse(space.moves, "\(name): a drag in the list's empty space would move the window")
+      // The side list: its header's controls and its rows keep their presses, and the empty space between the
+      // header's controls and under the last row gives its drag to the window (`ListSpace`).
+      let gaps = presses.keys.filter { $0.hasPrefix("list header gap") }.sorted()
+      let controls = presses.keys.filter { $0.hasPrefix("list header control") }.sorted()
+      XCTAssertGreaterThanOrEqual(gaps.count, 3, "\(name): the header's empty space: \(gaps)")
+      XCTAssertEqual(controls.count, 4, "\(name): the header's controls: \(controls)")
+      for place in gaps + ["list space"] {
+        let at = try press(place)
+        XCTAssertEqual(at.taker, "list space", "\(name): \(place)")
+        XCTAssertTrue(at.moves, "\(name): a drag from \(place) doesn't move the window")
+      }
+      // A row, where the run has any (`SideListTests` has the rows in both looks).
+      for place in controls + ["list row"].filter({ presses[$0] != nil }) {
+        let at = try press(place)
+        XCTAssertEqual(at.taker, "list", "\(name): \(place)")
+        XCTAssertFalse(at.moves, "\(name): a drag from \(place) would move the window")
+      }
       // A press in the title bar's strip never reaches the picture's view, whose drag would be its own to begin: the
       // view begins at the bar's bottom edge, as the window is and after everything that lays it out again.
       let bars = lines.filter { $0.hasPrefix("bar ") }.map { $0.dropFirst(4).split(separator: "|").map(String.init) }

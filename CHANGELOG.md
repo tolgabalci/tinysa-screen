@@ -77,6 +77,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   and Play brings them back. The controls share one look and one height, and all of them scale with the text size, the
   popups too. Where the list is narrow, the popups show their choices short ("1 min" or "1m", "5", ∞ for Until
   Cleared), their menus in full.
+- A drag in the side list's empty space moves the window: below the last row, where the rows don't fill the list, and
+  in the header's row around its buttons and menus. A click below the rows takes the highlight away, as a click on a
+  row does. Rows, buttons and menus do what they did.
 - The side list shows each frequency in its own unit, as the tinySA does: kHz under 1 MHz, MHz under 1 GHz and GHz from
   there, the unit a little lighter than the number. It has the decimals the span resolves, GHz to 3 at most ("915.20
   MHz", "5.800 GHz"). Copies and CSV files keep plain megahertz to every decimal resolved (5800.125), so a spreadsheet's
