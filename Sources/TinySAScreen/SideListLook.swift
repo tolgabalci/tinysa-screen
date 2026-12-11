@@ -22,8 +22,6 @@ struct SideListLook {
 
   // MARK: The header
 
-  /// The room between the title's line and the controls' line.
-  var headerSpacing: CGFloat
   /// The Paused tag: its words' weight and colour, its fill, the room inside it and its corner.
   var pausedWeight: Font.Weight
   var pausedInk: Color
@@ -73,7 +71,7 @@ struct SideListLook {
     rowInk: { highlighted, flashing, held in
       Color(nsColor: highlighted && !flashing ? Look.onAccent : held || highlighted || flashing ? Look.text : Look.secondary)
     },
-    headerSpacing: 4, pausedWeight: .medium, pausedInk: Color(nsColor: Look.warning),
+    pausedWeight: .medium, pausedInk: Color(nsColor: Look.warning),
     pausedFill: Color(nsColor: Look.warning).opacity(0.16), pausedPadding: (6, 2), pausedCorner: 5,
     controlSpacing: 2, beforeSave: 4, controlsHang: true,
     controlHeight: 24, controlPadding: 7, controlCorner: { 6 * $0 },
@@ -92,7 +90,7 @@ struct SideListLook {
   static let glass = SideListLook(
     text: .primary, secondary: .secondary, titleWeight: .bold, headWeight: .semibold,
     rowInk: { highlighted, flashing, held in highlighted || flashing ? .white : held ? .primary : .secondary },
-    headerSpacing: 6, pausedWeight: .semibold, pausedInk: .black, pausedFill: .orange, pausedPadding: (5, 1),
+    pausedWeight: .semibold, pausedInk: .black, pausedFill: .orange, pausedPadding: (5, 1),
     pausedCorner: 9, controlSpacing: 6, beforeSave: 6, controlsHang: false,
     controlHeight: 22, controlPadding: 9, controlCorner: { 22 * $0 / 2 },
     controlFill: { pressed, hovering in Color.primary.opacity(pressed ? 0.26 : hovering ? 0.19 : 0.12) },

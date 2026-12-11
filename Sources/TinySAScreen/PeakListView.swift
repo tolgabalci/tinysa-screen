@@ -239,11 +239,11 @@ final class PeakList: ObservableObject {
   func dismiss(near column: Int) { log.dismiss(near: column) }
 }
 
-/// The list as the window shows it, at the screen's right: its title and Save at its top, then Peak hold time, Number
-/// of peaks and the order (by time, the oldest at the top and the newest at the bottom; by frequency, the lowest at the
-/// top; or by level, the strongest at the top), then a row a peak, its number (on the screen too, left out with
-/// Labels), when its level came in, its frequency to as many decimals as the graph resolves, and its level; a peak no
-/// longer held greyed. By time it follows the newest row as they come, unless the pointer is over it (so a row being
+/// The list as the window shows it, at the screen's right: one row at its top with its title, Pause, Number of peaks,
+/// Peak hold time and Save, then the columns' heads, which set the order (by time, the oldest at the top and the newest
+/// at the bottom; by frequency, the lowest at the top; or by level, the strongest at the top), then a row a peak, its
+/// number (on the screen too, left out with Labels), when its level came in, its frequency to as many decimals as the
+/// graph resolves, and its level; a peak no longer held greyed. By time it follows the newest row as they come, unless the pointer is over it (so a row being
 /// read doesn't move away); by frequency and by level it stays where it is. Choosing time or level scrolls to where it
 /// starts: the newest row at the bottom, or the strongest at the top. Choosing frequency leaves the scroll where it is
 /// (`scroll`). A list at its bottom stays there as the window or the text changes size. The pointer over a held peak's
@@ -255,24 +255,28 @@ struct PeakListView: View {
   @AppStorage(Preferences.Key.peakWindow, store: Preferences.defaults) private var peakWindow = 60
   @AppStorage(Preferences.Key.peakCount, store: Preferences.defaults) private var peakCount = 5
 
-  /// The header's width at a text size, the widest it can be with its words shortest: paused, the most peaks, the
-  /// widest Peak hold time, and Save 99 Rows (more rows say "123 Rows"). Measured once a size.
+  /// The header's width at a text size, the widest its one row can be with its words shortest: the most peaks, the
+  /// widest Peak hold time and Save 99 Rows (more rows say "123 Rows"), or paused if that's wider. Measured once a
+  /// size and look.
   static func headerWidth(_ size: SideListTextSize, markers: Bool) -> CGFloat {
-    let key = "\(size.rawValue)\(markers)"
+    let key = "\(size.rawValue)\(markers)\(ToolbarLook.glass)"
     if let width = headerWidths[key] { return width }
     let list = PeakList()
     list.textSize = size
     list.source = markers ? .markers : .peaks
     list.canPause = !markers
-    list.paused = !markers
     list.highlighted = Array(0..<99)
-    let settings = Preferences.peakWindows.map { hold in
+    func line(_ hold: Int) -> CGFloat {
       var view = PeakListView(list: list)
       view.widest = hold
-      return NSHostingView(rootView: view.settingsLine(.shortest).fixedSize()).fittingSize.width
-    }.max() ?? 0
-    let title = NSHostingView(rootView: PeakListView(list: list).titleLine.fixedSize()).fittingSize.width
-    let width = (max(title, settings) + 20 * size.scale).rounded(.up)
+      return NSHostingView(rootView: view.headerLine(.shortest).fixedSize()).fittingSize.width
+    }
+    var row = Preferences.peakWindows.map(line).max() ?? 0
+    if !markers {
+      list.paused = true
+      row = max(row, line(Preferences.peakWindows.first ?? 60))
+    }
+    let width = (row + 20 * size.scale).rounded(.up)
     headerWidths[key] = width
     return width
   }
@@ -297,63 +301,73 @@ struct PeakListView: View {
   /// How the look in force draws the list (`SideListLook`).
   private var look: SideListLook { .current }
 
-  /// Two rows: the title with Pause and, while paused, Paused; then Number of peaks and Peak hold time at the left (how
-  /// many peaks for how long) and Save at the right. Every control in one style (`HeaderControlStyle`), scaled with
-  /// the text.
+  /// One row: the title, Pause (Play while paused), Number of peaks and Peak hold time (how many peaks for how long),
+  /// and Save at the right. While the peaks are paused the orange Paused tag takes the two popups' place, and Play
+  /// brings them back. Every control in one style (`HeaderControlStyle`), scaled with the text.
   var header: some View {
-    VStack(alignment: .leading, spacing: look.headerSpacing * s) {
-      titleLine
-      settingsLine
-    }
-    .padding(.horizontal, 10 * s)
-    .padding(.vertical, 8 * s)
+    headerLine
+      .padding(.horizontal, 10 * s)
+      .padding(.vertical, 8 * s)
   }
 
-  /// The title, Pause (Play while paused) right after it, and the orange Paused tag while the peaks are paused.
-  var titleLine: some View {
-    HStack(alignment: .center, spacing: 6 * s) {
-      Text(list.source == .markers ? "tinySA Markers" : "Peaks").font(.system(size: 13 * s, weight: look.titleWeight))
-        .foregroundStyle(look.text)
-        .lineLimit(1)
-        .fixedSize()
-      if list.canPause { pauseButton }
-      if list.paused {
-        Text("Paused")
-          .font(.system(size: 11 * s, weight: look.pausedWeight))
-          .foregroundStyle(look.pausedInk)
-          .lineLimit(1)
-          .fixedSize()
-          .padding(.horizontal, look.pausedPadding.across * s)
-          .padding(.vertical, look.pausedPadding.upDown * s)
-          .background(look.pausedFill, in: RoundedRectangle(cornerRadius: look.pausedCorner * s))
-      }
-      Spacer(minLength: 0)
-    }
-    .frame(height: HeaderControlStyle.height * s)
-  }
-
-  /// Number of peaks and Peak hold time at the left, Save at the right. Where that doesn't fit, the popups show their
-  /// choices short ("1 min", "5"), or shorter still ("1m"), their menus as before.
-  var settingsLine: some View {
+  /// The header's row. Where it doesn't fit, the popups show their choices short ("5", "1 min"), or shorter still
+  /// ("1m"), their menus as before, and then Save's words go without "Save".
+  var headerLine: some View {
     ViewThatFits(in: .horizontal) {
-      settingsLine(.full)
-      settingsLine(.short)
-      settingsLine(.shortest)
+      headerLine(.full)
+      headerLine(.short)
+      headerLine(.shortest)
     }
   }
 
   /// How the header's popups show their choices: "5 peaks" and "1 minute", "5" and "1 min", or "5" and "1m".
   enum Words: CaseIterable { case full, short, shortest }
 
-  func settingsLine(_ words: Words) -> some View {
-    HStack(alignment: .center, spacing: look.controlSpacing * s) {
-      settings(words)
-      Spacer(minLength: look.beforeSave * s)
-      saveButton
+  /// A part of the header's row.
+  enum HeaderPart: Hashable { case title, pause, paused, settings, save }
+
+  /// What the header's row holds, left to right, the same in both looks: the title, Pause where the peaks can be
+  /// paused, then the Paused tag while they are or else Number of peaks and Peak hold time, and Save. Paused with no
+  /// Pause to end it (which the app never is), the popups stay beside the tag.
+  nonisolated static func headerParts(paused: Bool, canPause: Bool) -> [HeaderPart] {
+    [.title] + (canPause ? [.pause] : []) + (paused ? [.paused] : []) + (paused && canPause ? [] : [.settings]) + [.save]
+  }
+
+  func headerLine(_ words: Words) -> some View {
+    let parts = Self.headerParts(paused: list.paused, canPause: list.canPause)
+    return HStack(alignment: .center, spacing: 0) {
+      ForEach(parts, id: \.self) { part in
+        switch part {
+        case .title:
+          Text(list.source == .markers ? "tinySA Markers" : "Peaks")
+            .font(.system(size: 13 * s, weight: look.titleWeight))
+            .foregroundStyle(look.text)
+            .lineLimit(1)
+            .fixedSize()
+        case .pause:
+          pauseButton.padding(.leading, 6 * s)
+        case .paused:
+          Text("Paused")
+            .font(.system(size: 11 * s, weight: look.pausedWeight))
+            .foregroundStyle(look.pausedInk)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, look.pausedPadding.across * s)
+            .padding(.vertical, look.pausedPadding.upDown * s)
+            .background(look.pausedFill, in: RoundedRectangle(cornerRadius: look.pausedCorner * s))
+            .padding(.leading, 6 * s)
+        case .settings:
+          // After Pause, as far as one popup is from the next. After the title or the tag, as far as Pause is.
+          settings(words).padding(.leading, (parts.contains(.paused) || !parts.contains(.pause) ? 6 : look.controlSpacing) * s)
+        case .save:
+          Spacer(minLength: look.beforeSave * s)
+          saveButton
+        }
+      }
     }
     .frame(height: HeaderControlStyle.height * s)
-    // Where the controls have no fill at rest: their words in line with the title's, and with the rows' at the right.
-    .padding(.horizontal, look.controlsHang ? -look.controlPadding * s : 0)
+    // Where the controls have no fill at rest: Save's words in line with the rows' at the right.
+    .padding(.trailing, look.controlsHang ? -look.controlPadding * s : 0)
   }
 
   /// Save, its words without "Save" where they don't fit ("123 Rows").

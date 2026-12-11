@@ -51,6 +51,9 @@
     static var tracesShown: Set<Int>? {
       environment["TINYSA_SCREEN_SHOWCASE_TRACES"].map { Set($0.split(separator: ",").compactMap { Int($0) }) }
     }
+    /// The peaks as paused in the window's pictures (TINYSA_SCREEN_SHOWCASE_PAUSED): the side list's header shows
+    /// Play and Paused.
+    static var pausedAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_PAUSED"] != nil }
     /// The editor's pictures asked for (TINYSA_SCREEN_SHOWCASE_EDITOR): its window is drawn, never shown.
     static var editorAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_EDITOR"] != nil }
     /// Custom Span's picture asked for (TINYSA_SCREEN_SHOWCASE_SPAN): its window is drawn, never shown.

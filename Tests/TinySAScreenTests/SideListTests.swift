@@ -237,11 +237,12 @@
       XCTAssertEqual(PeakListView.countChoices(markers: true).map(\.0), Array(1...8))
     }
 
-    /// The header is two rows at every text size: the title with Pause (and Paused while paused), then Number of peaks
-    /// and Peak hold time with Save at the right. Every hold time, with the most peaks and paused, or tinySA Markers' 8, fits the list's width
-    /// without clipping, the popups shown short or shortest where their full words don't fit, and the header's height
-    /// is the same for all.
-    func testTheHeaderIsTwoRowsThatFit() {
+    /// The header is one row at every text size: the title, Pause, Number of peaks and Peak hold time, with Save at
+    /// the right. Paused, the Paused tag takes the popups' place. Every hold time with the most peaks, paused, or
+    /// tinySA Markers' 8, fits the list's width without clipping, with Save 3 Rows too, the popups shown short or
+    /// shortest where their full words don't fit, and the header's height is the same for all: one control's and the
+    /// room above and below it.
+    func testTheHeaderIsOneRowThatFits() {
       let list = list(6, order: .time)
       list.updateMarkers(
         [PeakLog.MarkerReading(number: 1, frequency: 915_000_000, level: -30, time: start)], step: 57_000)
@@ -250,38 +251,81 @@
       XCTAssertEqual(PeakListView.holdingShort(600), "10 min")
       XCTAssertEqual(PeakListView.holdingShort(600, shortest: true), "10m")
       XCTAssertEqual(PeakListView.holdingShort(24 * 3600), "24 h")
-      for size in SideListTextSize.allCases {
-        list.textSize = size
-        var heights: Set<Int> = []
-        var words: [PeakListView.Words: [String]] = [:]
-        for (source, count, paused) in [(PeakList.Source.peaks, 10, true), (.peaks, 10, false), (.markers, 8, false)] {
-          list.source = source
-          list.paused = paused
-          list.canPause = source == .peaks
-          let room = list.width - 20 * size.scale
-          Preferences.defaults.set(count, forKey: Preferences.Key.peakCount)
-          for window in Preferences.peakWindows {
-            Preferences.defaults.set(window, forKey: Preferences.Key.peakWindow)
-            let view = PeakListView(list: list)
-            let fits = PeakListView.Words.allCases.first {
-              NSHostingView(rootView: view.settingsLine($0).fixedSize()).fittingSize.width <= room
+      let look = ToolbarLook.glass
+      defer { ToolbarLook.glass = look }
+      for (glass, numbered) in [(false, true), (false, false), (true, true), (true, false)] {
+        ToolbarLook.glass = glass  // each look's controls have their own sizes
+        list.numbered = numbered  // Labels have no numbers: the list at its narrowest
+        for size in SideListTextSize.allCases {
+          list.textSize = size
+          var heights: Set<Int> = []
+          var words: [PeakListView.Words: [String]] = [:]
+          for (source, count, paused) in [(PeakList.Source.peaks, 10, true), (.peaks, 10, false), (.markers, 8, false)] {
+            list.source = source
+            list.paused = paused
+            list.canPause = source == .peaks
+            let room = list.width - 20 * size.scale
+            Preferences.defaults.set(count, forKey: Preferences.Key.peakCount)
+            for window in Preferences.peakWindows {
+              Preferences.defaults.set(window, forKey: Preferences.Key.peakWindow)
+              let view = PeakListView(list: list)
+              let fits = PeakListView.Words.allCases.first {
+                NSHostingView(rootView: view.headerLine($0).fixedSize()).fittingSize.width <= room
+              }
+              XCTAssertNotNil(fits, "\(size) \(source) \(window) s: fits shortest")
+              words[fits ?? .shortest, default: []].append(
+                "\(source) \(SettingsView.holding(window))\(paused ? " paused" : "")")
+              list.highlighted = Array(list.shown.entries.prefix(3).map(\.id))
+              let saving = NSHostingView(rootView: view.headerLine(.shortest).fixedSize()).fittingSize.width
+              list.highlighted = []
+              XCTAssertLessThanOrEqual(saving, room, "\(size): with Save 3 Rows, it fits")
+              let header = NSHostingView(rootView: view.header.frame(width: list.width))
+              heights.insert(Int(header.fittingSize.height.rounded()))
             }
-            XCTAssertNotNil(fits, "\(size) \(source) \(window) s: fits shortest")
-            words[fits ?? .shortest, default: []].append("\(source) \(SettingsView.holding(window))\(paused ? " paused" : "")")
-            list.highlighted = Array(list.shown.entries.prefix(3).map(\.id))
-            let saving = NSHostingView(rootView: view.settingsLine(fits ?? .shortest).fixedSize()).fittingSize.width
-            list.highlighted = []
-            XCTAssertLessThanOrEqual(saving, room, "\(size): with Save 3 Rows, it fits")
-            let title = NSHostingView(rootView: view.titleLine.fixedSize()).fittingSize.width
-            XCTAssertLessThanOrEqual(title, room, "\(size): the title, Pause and Paused fit")
-            let header = NSHostingView(rootView: view.header.frame(width: list.width))
-            heights.insert(Int(header.fittingSize.height.rounded()))
+          }
+          XCTAssertEqual(heights.count, 1, "\(size): one height for all: \(heights)")
+          XCTAssertEqual(
+            CGFloat(heights.first ?? 0), (HeaderControlStyle.height + 16) * size.scale, accuracy: 1,
+            "\(size): one row, a control's height and 8 above and below")
+          for kind in [PeakListView.Words.short, .shortest] {
+            print(
+              "header \(glass ? "glass" : "own") \(numbered ? "numbered" : "labels") \(size) \(Int(list.width)) wide "
+                + "(columns \(Int(list.columns.width)), header needs "
+                + "\(Int(PeakListView.headerWidth(size, markers: false)))), \(kind): "
+                + "\(words[kind]?.joined(separator: ", ") ?? "none")")
           }
         }
-        XCTAssertEqual(heights.count, 1, "\(size): one height for all, two rows: \(heights)")
-        for kind in [PeakListView.Words.short, .shortest] {
-          print("header \(size) \(kind): \(words[kind]?.joined(separator: ", ") ?? "none")")
+      }
+      list.numbered = true
+    }
+
+    /// Paused, the header shows the Paused tag where Number of peaks and Peak hold time were, so it's narrower than
+    /// running, and Play brings the two popups back. tinySA Markers, which can't pause, keep their popups. The same
+    /// parts in the same order in both looks.
+    func testPausedHidesThePopups() {
+      XCTAssertEqual(PeakListView.headerParts(paused: false, canPause: true), [.title, .pause, .settings, .save])
+      XCTAssertEqual(PeakListView.headerParts(paused: true, canPause: true), [.title, .pause, .paused, .save])
+      XCTAssertEqual(PeakListView.headerParts(paused: false, canPause: false), [.title, .settings, .save], "markers, None")
+      XCTAssertEqual(
+        PeakListView.headerParts(paused: true, canPause: false), [.title, .paused, .settings, .save],
+        "paused with nothing to end it (the app never is): the popups stay")
+      let list = list(6, order: .time)
+      Preferences.defaults.set(9, forKey: Preferences.Key.peakCount)
+      Preferences.defaults.set(300, forKey: Preferences.Key.peakWindow)
+      let look = ToolbarLook.glass
+      defer { ToolbarLook.glass = look }
+      for glass in [false, true] {
+        ToolbarLook.glass = glass
+        func width() -> CGFloat {
+          NSHostingView(rootView: PeakListView(list: list).headerLine(.full).fixedSize()).fittingSize.width
         }
+        let running = width()
+        list.paused = true
+        let paused = width()
+        XCTAssertLessThan(paused, running, "\(glass): Paused is narrower than the two popups")
+        list.paused = false
+        XCTAssertEqual(width(), running, accuracy: 0.5, "\(glass): Play brings them back")
+        print("header \(glass ? "glass" : "own") full words, small: running \(Int(running)), paused \(Int(paused))")
       }
     }
 

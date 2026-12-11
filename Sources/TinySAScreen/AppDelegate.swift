@@ -574,6 +574,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
               self?.traces.pictured = AnalyzerTraces.State(
                 (1...AnalyzerTraces.count).map { .init(on: shown.contains($0), mode: $0 == 1 ? .live : .maxDecay) })
             }
+            // The peaks as paused (TINYSA_SCREEN_SHOWCASE_PAUSED): the side list's header as while paused.
+            if Showcase.pausedAsked {
+              self?.peakHold.paused = true
+              self?.peakList.paused = true
+            }
           },
           type: { [weak self] event in
             // A key typed on the picture as it shows now (no session judges the frames here), as with v1.4-345.

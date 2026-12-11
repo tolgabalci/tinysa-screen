@@ -84,8 +84,8 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
   the screen draws them dark on a light accent such as yellow. The pictures are right for layout, grouping, sizes and
   which buttons are on. Judge the material and the words on the accent on the screen.
 - `TINYSA_SCREEN_SHOWCASE_TRACES=1,2` shows the Trace buttons as with those traces on (and Max Decay with Trace 2),
-  `TINYSA_SCREEN_SHOWCASE_NO_LINK` leaves out the Last recording link, and `TINYSA_SCREEN_SHOWCASE_LOOK=light` draws
-  the window in the light appearance.
+  `TINYSA_SCREEN_SHOWCASE_NO_LINK` leaves out the Last recording link, `TINYSA_SCREEN_SHOWCASE_PAUSED` shows the
+  peaks as paused, and `TINYSA_SCREEN_SHOWCASE_LOOK=light` draws the window in the light appearance.
 - To look at the frost or the glass, `TINYSA_SCREEN_SHOWCASE_ON_SCREEN=<seconds>` puts the showcase's window on the
   screen for that long after its frames (closing it ends the run), at `TINYSA_SCREEN_SHOWCASE_ORIGIN=x,y` if given.
   Only when the person at the Mac agrees. A theme colour or glass level for that run alone goes in the binary's own
