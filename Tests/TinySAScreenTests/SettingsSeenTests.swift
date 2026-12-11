@@ -39,15 +39,20 @@ final class SettingsSeenTests: XCTestCase {
     XCTAssertTrue(seen.changed(settings), "one of the app's own, with AppKit's beside it")
   }
 
-  /// None of the app's own settings has a name AppKit's keys would hide.
+  /// None of the app's own settings has a name AppKit's keys would hide: the settings it registers, as it
+  /// registers them.
   func testNoSettingOfTheAppsBeginsWithNS() throws {
+    final class Registered: UserDefaults {
+      var keys: Set<String> = []
+      override func register(defaults registrationDictionary: [String: Any]) {
+        keys.formUnion(registrationDictionary.keys)
+      }
+    }
     let name = "SettingsSeenTests-\(UUID().uuidString)"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+    let defaults = try XCTUnwrap(Registered(suiteName: name))
     defer { defaults.removePersistentDomain(forName: name) }
-    let before = Set(defaults.volatileDomain(forName: UserDefaults.registrationDomain).keys)
     Preferences.register(in: defaults)
-    let keys = Set(defaults.volatileDomain(forName: UserDefaults.registrationDomain).keys).subtracting(before)
-    XCTAssertGreaterThan(keys.count, 20)
-    for key in keys { XCTAssertFalse(key.hasPrefix("NS"), key) }
+    XCTAssertGreaterThan(defaults.keys.count, 20)
+    for key in defaults.keys { XCTAssertFalse(key.hasPrefix("NS"), key) }
   }
 }
