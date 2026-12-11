@@ -31,7 +31,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   over the live sweep's floor, its neighbours however close, so a click on the floor or in the empty graph still goes to
   the tinySA and opens its menu. A click on a label Peak hold picked, a drag, a press held still and the click that
   brings the window forward are as before. ⌘-click still labels any peak, and counts a click inside one too. **Settings
-  › Peak hold › Custom labels need ⌘-click** keeps plain clicks for the tinySA, as in 1.7.
+  › Peaks › Custom labels need ⌘-click** keeps plain clicks for the tinySA, as in 1.7.
 - The pointer shows what a click on the picture will do: a crosshair where it adds a custom label or takes one away,
   the hand elsewhere. Holding ⌘ shows where a ⌘-click labels, and with Custom labels need ⌘-click on, only ⌘ shows the
   crosshair. It goes by the click's own decision, so the two always agree, with Labels or Box on the tinySA's graph.
@@ -68,12 +68,14 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   its title bar's buttons need. Showing or hiding the side list, or changing its text size, keeps the window where and
   as large as it is, the picture giving the list its room, as Finder's sidebar does.
 - The side list's text comes in three sizes, Small as before, Medium (now the default) and Large. **View › Larger
-  Text** (⌘+ or ⌘=) and **Smaller Text** (⌘−) change it, and so does Settings › Peak hold › Side list text size.
+  Text** (⌘+ or ⌘=) and **Smaller Text** (⌘−) change it, and so does Settings › Peaks › Side list text size.
   Everything in the list scales.
 - The side list's top has **Peak hold time** and **Number of peaks** in place of the hold's period as text. They're the
   same settings as in Settings and the View menu. With tinySA Markers, the number goes up to 8.
+- Settings › Peak hold is now **Settings › Peaks**, as the Peaks menu says: it has the peaks' settings and the side
+  list's.
 - Settings has no notes under its controls. What they said is in tooltips: of the controls they were about, and of
-  the section's name for GIFs and Peak hold.
+  the section's name for GIFs and Peaks.
 - The Settings window opens tall enough that its tallest section, Recommended Setup, shows whole with no scrolling.
   On a screen too short for that it opens as tall as fits, clear of the screen's top and bottom, and the taller
   sections scroll. It still resizes, and a section scrolls again in a window smaller than it.

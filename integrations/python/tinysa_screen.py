@@ -635,7 +635,7 @@ class Session:
               relative_height: float | None = None) -> dict:
         """The highest peaks on the screen, held over `seconds` (10 by default). Which peaks count: at least min_height
         dB over the noise floor and the dips beside them, and relative_height percent of the way up to the strong
-        peaks (0 for none). Without them, Settings › Peak hold's (6 dB and 33% unless changed there)."""
+        peaks (0 for none). Without them, Settings › Peaks' (6 dB and 33% unless changed there)."""
         return self.request('peaks', seconds=seconds, count=count, min_height=min_height,
                             relative_height=relative_height)
 

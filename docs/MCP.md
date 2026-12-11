@@ -94,12 +94,12 @@ sweep before. `peaks` holds them over its own seconds only, and its picture labe
 hold over those seconds, so it can show peaks the reply left out, unlabeled. A recording starts with the peaks tinySA
 Screen's window holds, as the window shows them, so a short GIF can list peaks from before it began. Each peak's
 `first` and `at` say when it came. `clear_peaks` just before a recording starts that one with none. Which peaks count
-is tinySA Screen's Settings › Peak hold: at least 6 dB over the noise floor (Minimum height) and, next to strong
+is tinySA Screen's Settings › Peaks: at least 6 dB over the noise floor (Minimum height) and, next to strong
 signals, a third of the way up to them (Relative height), so the noise near the floor beside a strong signal isn't
 listed. `min_height_db` and `relative_height_percent` change them for one call. A picture can also
 show the analyzer's own green trace, Trace 2. The Recommended Setup puts it in Max Decay, which keeps a signal for a
 while after it's gone, so it can show one from before the call. It's hidden while tinySA Screen keeps peaks for under
-a minute (Settings › Peak hold time), still in Max Decay, unless the person shows it with the app's Max Decay button. While the app's Peaks shows tinySA Markers, Trace 2 holds
+a minute (Settings › Peaks › Peak hold time), still in Max Decay, unless the person shows it with the app's Max Decay button. While the app's Peaks shows tinySA Markers, Trace 2 holds
 their peaks in Max Hold instead, each level kept the Peak hold time after the live trace last reached it, and Max Decay
 is on Trace 3, so `data 1` reads the held levels. They aren't lowered while a session is open.
 

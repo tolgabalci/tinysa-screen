@@ -358,14 +358,14 @@ final class MCPServer: @unchecked Sendable {
   static func boolean(_ description: String) -> [String: Any] { ["type": "boolean", "description": description] }
   static func string(_ description: String) -> [String: Any] { ["type": "string", "description": description] }
 
-  /// Which peaks get labels, for one call: Settings › Peak hold's Minimum height and Relative height otherwise.
+  /// Which peaks get labels, for one call: Settings › Peaks' Minimum height and Relative height otherwise.
   static let ruleOptions: [String: [String: Any]] = [
     "min_height_db": number(
-      "Labels only peaks at least this many dB over the noise floor and the dips beside them (Settings › Peak hold › "
+      "Labels only peaks at least this many dB over the noise floor and the dips beside them (Settings › Peaks › "
         + "Minimum height, 6 by default).", minimum: R.minHeight.lowerBound, maximum: R.minHeight.upperBound),
     "relative_height_percent": number(
       "Labels only peaks at least this share of the way from the noise floor up to the strong peaks, 0 for none "
-        + "(Settings › Peak hold › Relative height, 33 by default).", minimum: R.relativeHeight.lowerBound,
+        + "(Settings › Peaks › Relative height, 33 by default).", minimum: R.relativeHeight.lowerBound,
       maximum: R.relativeHeight.upperBound),
   ]
 

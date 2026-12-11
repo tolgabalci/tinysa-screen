@@ -182,7 +182,7 @@ class SessionTests(unittest.TestCase):
 
     def test_which_peaks_count_by_name(self):
         """peaks, follow and screenshot take min_height and relative_height, sent as the protocol's minHeight and
-        relativeHeight (0 too: no relative height). Left out, they aren't sent, and Settings › Peak hold decides."""
+        relativeHeight (0 too: no relative height). Left out, they aren't sent, and Settings › Peaks decides."""
         with Session(stand_in=StandIn()) as s:
             with mock.patch.object(s, '_send_line', wraps=s._send_line) as sending:
                 s.peaks(seconds=1, min_height=8, relative_height=50)

@@ -100,4 +100,5 @@ final class SettingsWindowTests: XCTestCase {
     }
     window.close()
   }
+
 }

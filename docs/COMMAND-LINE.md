@@ -110,9 +110,9 @@ The same choices as the app's editor. The strip under the screen shows each of i
 | `--speed N` | Plays N times faster than it happened (1 to 20). It says so on the GIF ("20×", left of the date). |
 | `--fps N\|full` | A faster GIF's frames a second at most (1 to 10); `full`, or without it, every frame (every picture that came). |
 | `--min-playing S` | Plays at least S seconds: slower than `--speed` if need be, never under 1×. |
-| `--no-peaks` | No peaks over the screen. With them (the default), they're held and labelled as the window holds them (Settings › Peak hold), and listed in the reply. Through the open app, a recording starts with the peaks the window holds (peak hold is on by default), so it can list peaks from before it began: `first` says when each came. In a session, `{"command":"clear-peaks"}` just before `record-start` starts it with none, and so does `--clean-start`. |
+| `--no-peaks` | No peaks over the screen. With them (the default), they're held and labelled as the window holds them (Settings › Peaks), and listed in the reply. Through the open app, a recording starts with the peaks the window holds (peak hold is on by default), so it can list peaks from before it began: `first` says when each came. In a session, `{"command":"clear-peaks"}` just before `record-start` starts it with none, and so does `--clean-start`. |
 | `--peak-hold S` | Holds each level S seconds, so peaks fade. Without it a program's recording holds every peak until it's cleared. |
-| `--min-height DB`, `--relative-height P` | Which peaks get labels in this GIF, as for [peaks](#peaks). Without them, Settings › Peak hold's. |
+| `--min-height DB`, `--relative-height P` | Which peaks get labels in this GIF, as for [peaks](#peaks). Without them, Settings › Peaks'. |
 | `--no-reset` | Leaves the tinySA's settings as they are. Without it, a recording (as screenshots, `peaks` and `trace`) first sets the tinySA up as recommended, only what differs (Settings › Recommended Setup; guide: [The tinySA's setup](GUIDE.md#the-tinysas-setup)), unless its session changed the analyzer's settings itself. Peaks and levels get Trace 1 live either way. |
 | `--caption TEXT` | A line under the screen with these words. |
 | `--caption-purpose` | A line under the screen saying the session's purpose, changing where it changed. |
@@ -165,7 +165,7 @@ cleared and nothing recorded.
 [peak hold](GUIDE.md#peak-hold) does. Over USB it first sets the tinySA up as recommended (`--no-reset`: as it is,
 Trace 1 still made live). On fed pictures it asks the analyzer nothing. Up to
 `--count` peaks (5; at most 20), each at least 6 dB above its valleys and the noise floor and, next to strong signals, a
-third of the way up to them (Settings › Peak hold's Minimum height and Relative height; `--min-height` and
+third of the way up to them (Settings › Peaks' Minimum height and Relative height; `--min-height` and
 `--relative-height` for one command). Their frequencies and levels come
 from the screen's labels, read by the Mac's text recognition. That's at once as a rule, but the first time after a
 macOS update it prepares itself for tinySA Screen first, which takes most of a minute. `peaks` waits up to 90 s for it,
@@ -180,8 +180,8 @@ focus), and through it the text recognition is ready.
 | `--until-above L [--timeout S]` | Follows the peaks until one is at or above L dBm: that one, and exit 0. None within S seconds (60): exit 3, `[timeout]`. |
 | `--start F --stop F` | Only the peaks from F to F, alone or with `--above` or `--until-above` (the span stays as it is). Not with `--follow`, which refuses them. |
 | `-o FILE.png [--scale 2]` | Also saves a PNG of the screen with the peaks labelled, held over the same seconds, at the screen's own size or twice it. Not with `--follow` or `--until-above`. It labels the peaks the reply lists: with `--above`, or `--start` and `--stop`, only those. The result says where it was saved, and its size (`file`, `width`, `height`, `bytes`). |
-| `--min-height DB` | Only peaks at least DB over the noise floor (the held trace's middle level) and over the dips beside them, 1 to 40. Without it, Settings › Peak hold › Minimum height (6 dB unless changed). `peaks`, `trace --peaks`, recordings, `capture` and `screenshot` take it. |
-| `--relative-height P` | Only peaks at least P% of the way from the noise floor up to the strong peaks (the average of the highest three quarters of the 20 highest), 0 to 90, 0 for none. Without it, Settings › Peak hold › Relative height (33% unless changed). Taken where `--min-height` is. |
+| `--min-height DB` | Only peaks at least DB over the noise floor (the held trace's middle level) and over the dips beside them, 1 to 40. Without it, Settings › Peaks › Minimum height (6 dB unless changed). `peaks`, `trace --peaks`, recordings, `capture` and `screenshot` take it. |
+| `--relative-height P` | Only peaks at least P% of the way from the noise floor up to the strong peaks (the average of the highest three quarters of the 20 highest), 0 to 90, 0 for none. Without it, Settings › Peaks › Relative height (33% unless changed). Taken where `--min-height` is. |
 | `--follow [--events]` | The peaks as they change, a line each time, until Control-C (or `--seconds`). With `--events`: a line each time a peak appears, rises or leaves. Until the screen's labels are first read, its lines say so (or that they can't be read), without peaks. It shows every peak, so `--above`, `--start` and `--stop` with it are usage errors: `--until-above` waits for a peak at a level or in a range. |
 
 **How long a peak was seen.** A `peaks` reply from the screen gives each peak `firstSeen` and `lastSeen`, when its
@@ -518,7 +518,7 @@ version, so a program looks for the one it needs rather than a version number. W
 | `setup` | screenshots, recordings, `peaks` and `trace` set the tinySA up as recommended first, only what differs (`reset` false: as it is, but Trace 1 live for peaks and levels; not in a session that changed the settings itself; in a session, from what tinySA Screen knows, nothing read and the waterfall not pressed), their reply's `setUp` saying what was set |
 | `unread-exact` | a recording's and `peaks`' `unread` and `from` hold through a Mac held up in the middle of a drawing, a read lost or answered with what isn't levels and sent again, a measuring the analyzer makes faster without a program's setting (once learned, from a few sweeps the Mac reads under 16 KB behind), a keypad or menu over the graph as the live screen starts, a recording started while a sweep is drawn, and a recording of hours: a sweep counts as read only once its levels reached the recording |
 | `peaks-range` | `peaks` takes `start` and `stop`, in hertz: only the peaks from one to the other, in the reply and in its picture, the span left as it is |
-| `peak-heights` | `peaks`, `trace`, recordings, `capture` and `screenshot` take `minHeight` (dB over the noise floor and the dips beside a peak) and `relativeHeight` (percent of the way up to the strong peaks): which peaks get labels, Settings › Peak hold's otherwise |
+| `peak-heights` | `peaks`, `trace`, recordings, `capture` and `screenshot` take `minHeight` (dB over the noise floor and the dips beside a peak) and `relativeHeight` (percent of the way up to the strong peaks): which peaks get labels, Settings › Peaks' otherwise |
 | `record-kept` | a `record` still running when its program goes away, its session is interrupted or the app quits is saved with what it recorded, and is among the session's `files` |
 | `session-close` | `close` asked in a session closes the window as the session ends, under the same rules as `closeAtEnd` |
 | `clean-start` | `record` and `record-start` take `cleanStart`: a quiet spell waited for (`quietFor`, `quietBelow`, `quietWait`), the tinySA's held traces cleared, the recording begun once the next sweep is drawn, that sweep its first frame, its reply's `tracesCleared`, `quiet` and `quietWaited` saying what was done |
@@ -554,7 +554,7 @@ Requests are read strictly: a field no request has, or one a command doesn't tak
 | `capture` | `seconds` and the GIF's |
 | `screenshot` | `output`, `scale`, `peaks`, `minHeight`, `relativeHeight` |
 | `sweep` | `start`, `stop` (hertz) |
-| `peaks` | `seconds`, `count`, `above` (dBm: only peaks at or above it), `start` and `stop` (hertz: only peaks from one to the other, the span left as it is, not with `follow`; since 1.6.5), `output` and `scale` (a PNG of the screen labelled with the peaks the reply lists, not with `follow`), `follow`, `events`, `peakHold`, `minHeight` (dB) and `relativeHeight` (percent): which peaks count, Settings › Peak hold's otherwise |
+| `peaks` | `seconds`, `count`, `above` (dBm: only peaks at or above it), `start` and `stop` (hertz: only peaks from one to the other, the span left as it is, not with `follow`; since 1.6.5), `output` and `scale` (a PNG of the screen labelled with the peaks the reply lists, not with `follow`), `follow`, `events`, `peakHold`, `minHeight` (dB) and `relativeHeight` (percent): which peaks count, Settings › Peaks' otherwise |
 | `trace` | `sweeps`, `seconds`, `follow`, `trace`, `peaks`, `count`, `peakHold`, `minHeight`, `relativeHeight` |
 | `send` | `lines`, `keepGoing` |
 | `session` | `hold`, `purpose`, `closeAtEnd`, `cwd` |

@@ -406,7 +406,7 @@ enum Preferences {
 
   static var peakCount: Int { min(max(defaults.integer(forKey: Key.peakCount), 0), PeakHold.mostPeaks) }
 
-  /// Which tops get labels, as Settings › Peak hold has it (Minimum height, Relative height): the window, its GIFs
+  /// Which tops get labels, as Settings › Peaks has it (Minimum height, Relative height): the window, its GIFs
   /// and programs' peaks. The defaults where nothing is set or a value isn't a number (a setting edited by hand: `min`
   /// and `max` would let NaN through), each within its range.
   static func peakRule(in defaults: UserDefaults = Preferences.defaults) -> PeakRule {

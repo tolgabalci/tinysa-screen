@@ -131,7 +131,7 @@ struct SettingsView: View {
     switch section {
     case .recording: recording
     case .gifs: gifs
-    case .peakHold: peakHoldPage
+    case .peaks: peaksPage
     case .setup: recommendedSetup
     case .bands: bands
     case .clicks: clicks
@@ -147,7 +147,7 @@ struct SettingsView: View {
       return "Stop & Save uses these settings, and the editor starts with them. GIFs and screenshots "
         + "(\(Shortcut.saveScreenshot.text)) are saved to the folder in the editor's Save to field. It's the Desktop "
         + "until you change it."
-    case .peakHold:
+    case .peaks:
       return "Peak hold (\(Shortcut.peakHold.text)) reads the live trace from the tinySA's screen after each sweep. "
         + "Levels are as precise as the screen's pixels, about 0.4 dB at 10 dB per division."
     default:
@@ -231,7 +231,7 @@ struct SettingsView: View {
     }
   }
 
-  private var peakHoldPage: some View {
+  private var peaksPage: some View {
     VStack(alignment: .leading, spacing: 0) {
       popup(
         "Peak hold time", $peakWindow, Preferences.peakWindows.map { PopupChoice($0, Self.holding($0)) },
@@ -475,7 +475,7 @@ struct SettingsView: View {
 
 /// Settings' sections, each a page: the list at the window's left names them.
 enum SettingsSection: String, CaseIterable, Identifiable {
-  case recording, gifs, peakHold, setup, bands, clicks, appearance
+  case recording, gifs, peaks, setup, bands, clicks, appearance
 
   var id: String { rawValue }
 
@@ -483,7 +483,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     switch self {
     case .recording: "Recording"
     case .gifs: "GIFs"
-    case .peakHold: "Peak hold"
+    case .peaks: "Peaks"
     case .setup: "Recommended Setup"
     case .bands: "Bands"
     case .clicks: "Clicks"
@@ -495,7 +495,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     switch self {
     case .recording: .record
     case .gifs: .film
-    case .peakHold: .peaks
+    case .peaks: .peaks
     case .setup: .sliders
     case .bands: .band
     case .clicks: .cursor

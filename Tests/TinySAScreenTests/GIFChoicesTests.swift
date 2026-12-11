@@ -107,7 +107,7 @@ final class GIFChoicesTests: XCTestCase {
     XCTAssertEqual(choices.peaks, .labels)
   }
 
-  /// Settings › Peak hold's heights set by hand: brought within their ranges, and the standard ones for a value that
+  /// Settings › Peaks' heights set by hand: brought within their ranges, and the standard ones for a value that
   /// isn't a number, which `min` and `max` would let through.
   func testPeakHeightsSetByHand() {
     XCTAssertEqual(Preferences.peakRule(in: defaults), .standard)

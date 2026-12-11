@@ -1281,7 +1281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     automation.announce = { [weak self] note in
       DispatchQueue.main.async { self?.view.flash(note) }
     }
-    // Programs' peaks as the window holds them (Settings › Peak hold), and the window's own hold for screenshots.
+    // Programs' peaks as the window holds them (Settings › Peaks), and the window's own hold for screenshots.
     Preferences.configure(automation)
     let windowHold = peakHold
     automation.windowPeaks = { Preferences.peakHold ? windowHold.state : nil }

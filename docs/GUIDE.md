@@ -138,7 +138,7 @@ the tinySA's own screen, without the value you're typing.
 | Help › Keyboard Shortcuts | | Every shortcut, grouped: the window's, the recording editor's, Custom Span's and Edit Band List's |
 | Help › tinySA Screen on GitHub | | The project's page |
 | Help › Working with Other Programs | | How programs share the tinySA with tinySA Screen |
-| tinySA Screen › Settings… | ⌘, | Recording, GIFs, the peak hold, the recommended setup, the band list, clicks and the pen |
+| tinySA Screen › Settings… | ⌘, | Recording, GIFs, the peaks and the side list, the recommended setup, the band list, clicks and the pen, and the appearance |
 
 ## Peak hold
 
@@ -153,7 +153,7 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   a little at first, then beside or below its peak, when there's no room above. An arrow always starts at the middle of
   a label's edge, and no arrow crosses another or runs behind a label. Labels stay put from one sweep to the next: one
   moves only to make room for a new peak, or to go back right above its own when there's room again. They keep off the
-  held line where they can, and they're edged in orange so they're never mistaken for it (Settings › Peak hold › Label
+  held line where they can, and they're edged in orange so they're never mistaken for it (Settings › Peaks › Label
   color chooses another colour). Peaks that would read alike, at the same MHz and dBm, get one label, with the time the
   signal began.
 - **Box**: a box over the graph, which finds itself an empty spot: the hold's period, then each peak by its number, in
@@ -205,7 +205,7 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   doesn't follow new ones. ⌘C stays Copy Screenshot. At its top, **Peak hold time** and **Number of peaks** are the same
   settings as in Settings (with tinySA Markers, the markers' number, up to 8). **View › Larger Text** (⌘+ or ⌘=) and
   **Smaller Text** (⌘−) make everything in the list larger or smaller: Small, Medium (the default) or Large, also in
-  Settings › Peak hold › Side list text size. The list is one width at each size, taking the room from the screen. A
+  Settings › Peaks › Side list text size. The list is one width at each size, taking the room from the screen. A
   longer value takes from the gap before its column, and only a much longer one widens the list, until Clear Peaks.
   Where the list is narrow, its top shows Peak hold time and Number of peaks short ("1 min", "5"). With the list hidden,
   the keys change the size it shows at next. Peaks › List, a choice of its own up to 1.7, is Labels with the Side List
@@ -243,7 +243,7 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   small waterfall (24 pixels a division) at 10 dB a division, one row takes the graph's top 12 pixels (5 dB), two 28
   (11.7 dB), three 44 (18.3 dB) and eight markers' four rows 60 (25 dB), so a reader's marker at −10 dBm under AUTO's
   +10 dBm takes the level to +20 dBm only with seven or eight markers, and one at 0 dBm to +20 dBm with three to six
-  and +30 dBm with seven or eight. Fewer markers leave more room (Settings › Peak hold › Number of peaks). With Ref level hold off, the reference level is left to the tinySA. Max Decay
+  and +30 dBm with seven or eight. Fewer markers leave more room (Settings › Peaks › Number of peaks). With Ref level hold off, the reference level is left to the tinySA. Max Decay
   moves to Trace 3 meanwhile (hidden while peaks are kept for under a minute), where its magenta over the green draws
   white, apart from the live yellow. Clear Peaks starts Max Decay over too, as every calculation starts over together
   on the tinySA, but lowering Trace 2's points starts nothing over. Programs that read Trace 2 (`data 1`) get the
@@ -275,7 +275,7 @@ peak, to take it away. **Peaks › Custom Labels…** shows how, with a picture.
 The pointer shows where a click labels: a crosshair over a peak a click would label, or a custom label it would take
 away, and the hand elsewhere. Hold ⌘ to see where a ⌘-click labels. A click near a peak's line or anywhere inside the
 peak, under its line, labels that peak. A plain click labels only a real peak, so the tinySA's menu still opens from the
-graph: the peak must stand the Minimum height (Settings › Peak hold) over the floor of the live sweep, and be a top, not
+graph: the peak must stand the Minimum height (Settings › Peaks) over the floor of the live sweep, and be a top, not
 a ripple. Its neighbours may be close beside it, as in a busy band held for minutes. A click on the floor, in the empty
 graph or on a label Peak hold picked goes to the tinySA as before. So do a drag (it moves the window), a press held
 still (the tinySA's long press), a Control-click, a right-click and the click that brings the window forward. A press
@@ -284,7 +284,7 @@ keypads. With Send Clicks to the tinySA off, a click on a peak labels it all the
 
 ⌘-click always works. It labels any top that stands 2 rows over its valleys, even a small ripple of the floor, and takes
 a custom label away. Where there's nothing to label it plays the error sound. A ⌘-click never taps the tinySA or moves
-the window. With the pointer or the pen on, a click or a ⌘-click is the tool's. **Settings › Peak hold › Custom labels
+the window. With the pointer or the pen on, a click or a ⌘-click is the tool's. **Settings › Peaks › Custom labels
 need ⌘-click** leaves every plain click to the tinySA, as before 1.8.0.
 
 Either way, a click under a peak's line means that peak. Elsewhere the click picks the point of the held line nearest
@@ -304,7 +304,7 @@ and a row (about 0.4 dB at 10 dB a division). On a sweep that caught a reader's 
 and −23 dBm where the analyzer's own marker said 902.231 MHz and −23.2 dBm.
 
 A peak is a top that stands at least 6 dB above the valleys around it and above the noise floor, the middle level of the
-held trace (Settings › Peak hold › **Minimum height**). Next to strong signals, a labeled peak also rises at least a
+held trace (Settings › Peaks › **Minimum height**). Next to strong signals, a labeled peak also rises at least a
 third of the way from the floor up to the strong peaks, the average of the highest three quarters of the 20 highest
 (**Relative height**, 33%). With an RFID reader's hops at +8 dBm over a floor at −73 dBm, the noise 7 to 11 dB over
 the floor goes unlabeled, and the reader's skirts 14 dB and more over it keep their labels. On a quiet band the minimum
@@ -314,11 +314,11 @@ while it's held, the way an analyzer's markers stay on their peaks: a higher one
 others, and a new peak takes the lowest number free. The analyzer's menus and keypads aren't taken for the trace.
 
 - **How long**: each level stays a minute after the trace last reached it, then goes, the way a monitoring hold keeps
-  the last minute. **View › Hold Peaks For** (or Settings › Peak hold time) makes that anything from 10 seconds to 24
+  the last minute. **View › Hold Peaks For** (or Settings › Peaks › Peak hold time) makes that anything from 10 seconds to 24
   hours, or until cleared. Under a minute, the tinySA's Trace 2 is hidden while peaks are kept, unless you show it
   with the **Max Decay** button ([The tinySA's setup](#the-tinysas-setup)).
 - **Its colour**: cyan, the one colour none of the analyzer's own traces use (they're yellow, green, red and magenta),
-  so the held line never passes for one of them. Settings › Peak hold › Line color chooses another.
+  so the held line never passes for one of them. Settings › Peaks › Line color chooses another.
 - **When the levels change**, by hand or by the analyzer's automatic reference level as strong signals come and go,
   what's held moves to the new scale and every peak keeps its number and time. A level above the new top stays at the
   top, as the analyzer draws it.
@@ -328,7 +328,7 @@ others, and a new peak takes the lowest number free. The analyzer's menus and ke
 Settings also chooses how many peaks to label (5 unless you change it, up to 20; past ten, the box lists them in two
 columns), the two heights above, whether the peaks' times are on a 24-hour clock (17:05:32), and whether custom labels
 need ⌘-click. Screenshots show the peak hold while it's on, at twice the screen's size so it can be read (Settings ›
-Peak hold › Include in screenshots turns that off), and GIFs show it where it was on while recording. With the list
+Peaks › Include in screenshots turns that off), and GIFs show it where it was on while recording. With the list
 shown, a window near the screen's right edge moves left so the list fits. `tinysa-screen peaks` gives the same peaks to
 scripts ([The command line](../README.md#the-command-line)).
 

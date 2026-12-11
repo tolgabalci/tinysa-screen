@@ -40,10 +40,10 @@ enum Help {
     "--speed": "--speed N           play N times faster than it happened (\(ControlRequest.Ranges.said(ControlRequest.Ranges.speed)))",
     "--fps": "--fps N|full        at most N frames a second in a faster GIF (\(ControlRequest.Ranges.said(ControlRequest.Ranges.fps))), or full for every frame, the default",
     "--min-playing": "--min-playing S     play for at least S seconds, slower than --speed if needed but never below 1×",
-    "--no-peaks": "--no-peaks          leave out the peaks, otherwise held and labelled as in the window (Settings › Peak hold)\n                    and listed in the reply",
+    "--no-peaks": "--no-peaks          leave out the peaks, otherwise held and labelled as in the window (Settings › Peaks)\n                    and listed in the reply",
     "--peak-hold":
       "--peak-hold S       hold each level for S seconds so peaks fade (0: until cleared, as GIFs hold without it)\n"
-      + "                    Without it, peaks --follow and trace --peaks hold for Settings › Peak hold time",
+      + "                    Without it, peaks --follow and trace --peaks hold for Settings › Peaks › Peak hold time",
     "--no-reset": "--no-reset          leave the tinySA's settings as they are, though Trace 1 is still made live for peaks\n                    Without it, settings that differ from Settings › Recommended Setup are changed first",
     "--clean-start": "--clean-start       clear the tinySA's held traces first, such as Trace 2 in Max Decay, and hold no peaks\n"
       + "                    from before. The tinySA clears every held trace at once, Traces 3 and 4 too.\n"
@@ -62,10 +62,10 @@ enum Help {
     "--count": "--count N           how many peaks (5 by default, \(ControlRequest.Ranges.count.upperBound) at most)",
     "--min-height":
       "--min-height DB     label only peaks at least DB over the noise floor and the dips beside them\n"
-      + "                    Without it, Settings › Peak hold › Minimum height (6 dB by default)",
+      + "                    Without it, Settings › Peaks › Minimum height (6 dB by default)",
     "--relative-height":
       "--relative-height P label only peaks at least P% of the way from the noise floor up to the strong peaks\n"
-      + "                    0 turns it off. Without it, Settings › Peak hold › Relative height (33% by default)",
+      + "                    0 turns it off. Without it, Settings › Peaks › Relative height (33% by default)",
     "--follow": "--follow            follow the peaks as they change, until Control-C or --seconds",
     "--events": "--events            with --follow, a line each time a peak appears, rises or leaves",
     "--sweeps": "--sweeps N          how many sweeps (by default, until Control-C or --seconds)",
