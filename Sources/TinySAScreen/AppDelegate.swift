@@ -562,7 +562,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
           made: { [weak self] url in self?.showLastGIF(url) },
           peaks: { [weak self] state in self?.peaksChanged(state) },
           say: { [weak self] note in self?.view.say(note) },
-          toolbar: { [weak self] in (self?.toolbarReport() ?? "") + (self?.pressReport() ?? "") },
+          toolbar: { [weak self] in (self?.toolbarReport() ?? "") + (self?.pressReport() ?? "")
+              + (Showcase.onScreen == nil ? self?.barReport() ?? "" : "")
+          },
           status: { [weak self] status in
             // The window's alone: told the session's way, the window would look for the analyzer and set it up.
             self?.status = status
@@ -5355,6 +5357,53 @@ final class LinkButton: ToolbarButton, RecordingLink {
         lines.append(
           "\(name) left \(Int(area.minX.rounded())) right \(Int((frame.bounds.maxX - area.maxX).rounded())) "
             + "bottom \(Int(area.minY.rounded()))")
+      }
+      return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// Whether a press in the title bar's strip can reach the picture's view, for a check of both looks
+    /// (`BothLooksTests`): a line for the window as it is and after each thing that lays it out again (the peaks
+    /// paused and played, the window moved and put back, made larger and put back, the side list hidden and shown),
+    /// with where the picture's view begins under the window's top, the bar's height, how many points of the strip
+    /// reach the picture's view (every second point across the window at three heights in the bar), and how many do
+    /// just below the bar, where the view begins. The window ends as it began. Not for a window on the screen.
+    func barReport() -> String {
+      guard let frame = window.contentView?.superview else { return "" }
+      var lines: [String] = []
+      let bar = window.barOverContent
+      func look(_ state: String) {
+        frame.layoutSubtreeIfNeeded()
+        let height = frame.bounds.height
+        func reached(_ down: CGFloat) -> Int {
+          stride(from: CGFloat(2), to: frame.bounds.width, by: 2).filter { x in
+            frame.hitTest(NSPoint(x: x, y: height - down)).map { $0 === view || $0.isDescendant(of: view) } ?? false
+          }.count
+        }
+        let top = height - view.convert(view.bounds, to: nil).maxY
+        lines.append(
+          "bar \(state)|\(Int(top.rounded()))|\(Int(bar.rounded()))|\(reached(3) + reached(bar / 2) + reached(bar - 2))|"
+            + "\(reached(bar + 3))")
+      }
+      look("as it is")
+      let paused = peakList.paused
+      peakList.paused = !paused
+      look("paused")
+      peakList.paused = paused
+      look("played")
+      let home = window.frame
+      window.setFrameOrigin(NSPoint(x: home.minX + 34, y: home.minY - 21))
+      look("moved")
+      window.setFrame(home, display: true)
+      look("put back")
+      window.setFrame(home.insetBy(dx: -20, dy: -20), display: true)
+      look("larger")
+      window.setFrame(home, display: true)
+      look("as large as before")
+      if listShown {
+        showList(false)
+        look("list hidden")
+        showList(true)
+        look("list shown")
       }
       return lines.joined(separator: "\n") + "\n"
     }

@@ -892,7 +892,8 @@ final class ScreenView: NSView {
     pressNumber += 1
     held = Held(
       down: event, point: point, x: -1, y: -1, asking: false, activating: activating, offPicture: true, id: pressNumber)
-    Self.log.notice("press off the picture: held, its drag the window's")
+    Self.log.notice(
+      "press off the picture, at \(Int(point.x), privacy: .public) \(Int(point.y), privacy: .public) of the view's \(Int(self.bounds.width), privacy: .public) × \(Int(self.bounds.height), privacy: .public): held, its drag the window's")
   }
   /// The number of the latest press routed (`routePress`), which it keeps once held: an answer about markers names it
   /// (`pressAnswered`), so one for an earlier press, let go meanwhile, finds nothing to act on.

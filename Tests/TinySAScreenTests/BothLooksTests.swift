@@ -290,6 +290,16 @@
       let space = try press("list space")
       XCTAssertTrue(space.taker == "list" || space.taker.hasPrefix("content"), "\(name): list space: \(space.taker)")
       XCTAssertFalse(space.moves, "\(name): a drag in the list's empty space would move the window")
+      // A press in the title bar's strip never reaches the picture's view, whose drag would be its own to begin: the
+      // view begins at the bar's bottom edge, as the window is and after everything that lays it out again.
+      let bars = lines.filter { $0.hasPrefix("bar ") }.map { $0.dropFirst(4).split(separator: "|").map(String.init) }
+      XCTAssertGreaterThanOrEqual(bars.count, 7, "\(name): the bar's lines")
+      for line in bars where line.count == 5 {
+        XCTAssertEqual(line[1], line[2], "\(name), \(line[0]): the picture's view begins where the bar ends")
+        XCTAssertEqual(line[3], "0", "\(name), \(line[0]): presses in the bar reach the picture's view")
+        XCTAssertGreaterThan(Int(line[4]) ?? 0, 100, "\(name), \(line[0]): just below the bar the view isn't reached")
+      }
+      XCTAssertTrue(bars.allSatisfy { $0.count == 5 }, "\(name): \(bars)")
       // The pointer's area: 4 points or more from the window's left, right and bottom edges, the picture however near.
       func edges(_ prefix: String) throws -> [Int] {
         let line = try XCTUnwrap(lines.first { $0.hasPrefix(prefix + " ") }, "\(name): no \(prefix) line")
