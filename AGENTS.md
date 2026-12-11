@@ -246,9 +246,10 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
     --predicate 'subsystem == "io.github.tolgabalci.tinysa-screen" AND category == "clicks"'
   ```
 
-- A fault in "window" that begins "the window's drag was refused by macOS" means `performDrag` came back at once with
-  the mouse still down and the window unmoved (`SystemDrag`). It's the Mac's state, not the app's: a bare AppKit
-  window is refused too, and restarting the Mac cleared it.
+- A fault in "window" that begins "the window's drag was refused by macOS" means the pointer went on with the button
+  down after `performDrag` and the window stayed where it was (`SystemDrag`). It's the Mac's state, not the app's: a
+  bare AppKit window is refused too, and restarting the Mac cleared it. `performDrag` comes back at once from a drag
+  that works too (macOS 27), so nothing can be judged as it returns.
 - Debug builds keep every byte to and from the analyzer when `TINYSA_SCREEN_BYTE_LOG=<file>` is set. The file is
   written when the port closes.
 - Reproduce a reported bug before fixing it: the reporter's firmware and app version, their exact steps, and the cause

@@ -3,30 +3,52 @@ import XCTest
 
 @testable import TinySAScreen
 
-/// A drag of the window that macOS refuses is seen and logged (`SystemDrag`): it comes back with the mouse still down
-/// and the window where it was. The first is logged, then every tenth. A drag that moves the window, and a click let
-/// go, log nothing. Each view that asks for the window's drag says where the press was. macOS's own move is stubbed
-/// here, and the windows are never shown.
+/// A drag of the window that macOS refuses is seen and logged (`SystemDrag`): the pointer goes on with the button
+/// down and the window stays where it was. The first is logged, then every tenth. A drag that moves the window, a
+/// click let go and a press held in place log nothing: macOS's move comes back at once either way, so a drag isn't
+/// judged as it comes back. Each view that asks for the window's drag says where the press was. macOS's own move is
+/// stubbed here, and the windows are never shown.
 @MainActor
 final class SystemDragTests: XCTestCase {
   private var moves: [(window: NSWindow, down: NSEvent)] = []
   private var logged: [SystemDrag.Refusal] = []
-  /// What the stubbed move does to the window, the buttons down after it, and how long it takes.
+  /// What the stubbed move does to the window, the buttons down after it, how long it takes, and how far sideways
+  /// the pointer has gone by the time it's back.
   private var move: (NSWindow) -> Void = { _ in }
   private var buttons = 0
   private var took: TimeInterval = 0
+  private var drift: CGFloat = 0
   private var clock: TimeInterval = 100
-  private var kept: (perform: (NSWindow, NSEvent) -> Void, buttons: () -> Int, uptime: () -> TimeInterval)!
+  private var pointer = NSPoint(x: 500, y: 500)
+  /// The looks asked for later, run by hand.
+  private var later: [@MainActor () -> Void] = []
+  private var kept: (
+    perform: (NSWindow, NSEvent) -> Void, buttons: () -> Int, uptime: () -> TimeInterval, pointer: () -> NSPoint,
+    later: (TimeInterval, @escaping @MainActor () -> Void) -> Void
+  )!
+
+  /// The next look that was asked for, if any: whether there was one.
+  @discardableResult private func lookAgain() -> Bool {
+    guard !later.isEmpty else { return false }
+    later.removeFirst()()
+    return true
+  }
 
   override func setUp() async throws {
     await MainActor.run {
       _ = NSApplication.shared
-      kept = (SystemDrag.perform, SystemDrag.buttonsDown, SystemDrag.uptime)
+      kept = (SystemDrag.perform, SystemDrag.buttonsDown, SystemDrag.uptime, SystemDrag.pointer, SystemDrag.later)
       SystemDrag.startOver()
       SystemDrag.perform = { [unowned self] window, down in
         self.moves.append((window, down))
         self.move(window)
         self.clock += self.took
+        self.pointer.x += self.drift
+      }
+      SystemDrag.pointer = { [unowned self] in self.pointer }
+      SystemDrag.later = { [unowned self] seconds, block in
+        XCTAssertEqual(seconds, SystemDrag.looks)
+        self.later.append(block)
       }
       SystemDrag.buttonsDown = { [unowned self] in self.buttons }
       SystemDrag.uptime = { [unowned self] in self.clock }
@@ -36,7 +58,7 @@ final class SystemDragTests: XCTestCase {
 
   override func tearDown() async throws {
     await MainActor.run {
-      (SystemDrag.perform, SystemDrag.buttonsDown, SystemDrag.uptime) = kept
+      (SystemDrag.perform, SystemDrag.buttonsDown, SystemDrag.uptime, SystemDrag.pointer, SystemDrag.later) = kept
       SystemDrag.logged = nil
       SystemDrag.startOver()
     }
@@ -58,8 +80,9 @@ final class SystemDragTests: XCTestCase {
         windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
   }
 
-  /// Refused: back at once, the left button still down, the frame as it was. Logged once, with where the press was,
-  /// the window's frame and how long it took.
+  /// Refused: the pointer goes on sideways with the left button down and the frame stays as it was. Not judged as
+  /// macOS's move comes back (it comes back at once from a drag that works too), but at a look after. Logged once,
+  /// with where the press was, the window's frame, how far the pointer went and how long the move took.
   func testARefusedDragIsLoggedOnce() throws {
     let window = window(NSSize(width: 600, height: 400))
     let frame = window.frame
@@ -68,17 +91,25 @@ final class SystemDragTests: XCTestCase {
     SystemDrag.begin(window, from: down, in: .band)
     XCTAssertEqual(moves.count, 1, "macOS is asked, as ever")
     XCTAssertTrue(moves[0].down === down, "with the press's own mouse-down")
+    XCTAssertTrue(logged.isEmpty, "back at once with the button down says nothing yet")
+    pointer.x += 10
+    XCTAssertTrue(lookAgain())
+    XCTAssertTrue(logged.isEmpty, "10 points isn't far enough")
+    pointer.x -= 40  // 30 points the other way
+    XCTAssertTrue(lookAgain())
     XCTAssertEqual(logged.count, 1)
     XCTAssertEqual(SystemDrag.refusals, 1)
+    XCTAssertFalse(lookAgain(), "judged: no more looks")
     let refusal = try XCTUnwrap(logged.first)
     XCTAssertEqual(refusal.place, .band)
     XCTAssertEqual(refusal.frame, frame)
     XCTAssertEqual(refusal.seconds, 0.018, accuracy: 1e-9)
+    XCTAssertEqual(refusal.travel, 30)
     XCTAssertEqual(refusal.count, 1)
     XCTAssertTrue(
       refusal.message.hasPrefix(
-        "the window's drag was refused by macOS: it returned at once with the mouse still down and the window didn't "
-          + "move. Restarting the Mac fixed this before."), refusal.message)
+        "the window's drag was refused by macOS: the pointer went 30 points with the button down and the window "
+          + "didn't move. Restarting the Mac fixed this before."), refusal.message)
     XCTAssertTrue(refusal.message.contains("the empty space around the picture"), refusal.message)
     XCTAssertTrue(refusal.message.contains("600 × \(Int(frame.height))"), refusal.message)
     XCTAssertTrue(refusal.message.contains("took 18 ms"), refusal.message)
@@ -89,7 +120,7 @@ final class SystemDragTests: XCTestCase {
   func testRepeatsAreLoggedEveryTenth() throws {
     let window = window(NSSize(width: 600, height: 400))
     let down = try event(.leftMouseDown, window, NSPoint(x: 100, y: 100))
-    buttons = 1
+    (buttons, drift) = (1, 30)
     for _ in 1...25 { SystemDrag.begin(window, from: down, in: .graph) }
     XCTAssertEqual(SystemDrag.refusals, 25)
     XCTAssertEqual(logged.map(\.count), [1, 10, 20])
@@ -97,35 +128,68 @@ final class SystemDragTests: XCTestCase {
     XCTAssertTrue(logged[1].message.hasSuffix("Refusal 10 since the app started."), logged[1].message)
   }
 
-  /// A drag that works comes back at the mouse-up, the window moved or not. A click let go comes back with the button
-  /// up. A window that moved with the button still down (macOS handing back early) isn't a refusal either. None logs.
+  /// A drag that works comes back at once with the button down, as a refused one does (macOS 27), and the window
+  /// then follows the pointer: seen moved at the next look, and not looked at again. A click let go comes back with
+  /// the button up. A press held in place and let go, a drag straight up under the menu bar, and the right button
+  /// alone aren't refusals either. None logs.
   func testAWorkingDragLogsNothing() throws {
     let window = window(NSSize(width: 600, height: 400))
     let down = try event(.leftMouseDown, window, NSPoint(x: 100, y: 100))
-    (buttons, took) = (0, 1.4)
-    move = { $0.setFrameOrigin(NSPoint(x: $0.frame.minX + 60, y: $0.frame.minY - 40)) }
+    // The drag that works: back within a millisecond, then the window goes with the pointer.
+    (buttons, took) = (1, 0.001)
     SystemDrag.begin(window, from: down, in: .band)
-    move = { _ in }
-    SystemDrag.begin(window, from: down, in: .band)  // held and let go where it was
-    took = 0.01
-    SystemDrag.begin(window, from: down, in: .sideList)  // a quick click and release
-    buttons = 1
+    pointer.x += 60
+    window.setFrameOrigin(NSPoint(x: window.frame.minX + 60, y: window.frame.minY))
+    XCTAssertTrue(lookAgain())
+    XCTAssertFalse(lookAgain(), "it moved: not looked at again")
+    // One whose window had moved by the time macOS's move came back.
     move = { $0.setFrameOrigin(NSPoint(x: $0.frame.minX + 5, y: $0.frame.minY)) }
+    drift = 30
     SystemDrag.begin(window, from: down, in: .graph)
-    buttons = 2  // the right button alone
-    move = { _ in }
+    XCTAssertFalse(lookAgain())
+    (move, drift) = ({ _ in }, 0)
+    // A quick click and release.
+    buttons = 0
+    SystemDrag.begin(window, from: down, in: .sideList)
+    XCTAssertFalse(lookAgain())
+    // Held in place, then let go: looked at while it's held, never judged.
+    buttons = 1
+    SystemDrag.begin(window, from: down, in: .band)
+    XCTAssertTrue(lookAgain())
+    XCTAssertTrue(lookAgain())
+    buttons = 0
+    XCTAssertTrue(lookAgain())
+    XCTAssertFalse(lookAgain(), "let go: no more looks")
+    // Straight up, where a window under the menu bar can't follow: not far enough sideways.
+    buttons = 1
+    SystemDrag.begin(window, from: down, in: .band)
+    pointer.y += 200
+    pointer.x += 23
+    XCTAssertTrue(lookAgain())
+    buttons = 0
+    XCTAssertTrue(lookAgain())
+    // The pointer far away once the button is up: the drag is over, and it isn't judged.
+    buttons = 1
+    SystemDrag.begin(window, from: down, in: .band)
+    buttons = 0
+    pointer.x += 300
+    XCTAssertTrue(lookAgain())
+    XCTAssertFalse(lookAgain())
+    // The right button alone.
+    (buttons, drift) = (2, 30)
     SystemDrag.begin(window, from: down, in: .graph)
-    XCTAssertEqual(moves.count, 5)
+    XCTAssertFalse(lookAgain())
+    XCTAssertEqual(moves.count, 7)
     XCTAssertTrue(logged.isEmpty, "\(logged)")
     XCTAssertEqual(SystemDrag.refusals, 0)
     SystemDrag.begin(nil, from: down, in: .band)
-    XCTAssertEqual(moves.count, 5, "no window, nothing asked")
+    XCTAssertEqual(moves.count, 7, "no window, nothing asked")
   }
 
   /// Each view asks through the same place and says where its press was: the picture's view for the empty space and
   /// the graph, the side list's empty space for its own. Refused, each is logged with its place.
   func testEachCallerSaysWhereThePressWas() throws {
-    buttons = 1
+    (buttons, drift) = (1, 30)
     let view = ScreenView(frame: NSRect(x: 0, y: 0, width: 960, height: 900))
     let main = window(NSSize(width: 960, height: 900), content: view)
     view.frame = NSRect(x: 0, y: 0, width: 960, height: 900)
