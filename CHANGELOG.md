@@ -102,6 +102,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   open or 10 seconds have passed. It showed nothing meanwhile, so eight presses opened eight tabs.
 - If macOS refuses to move the window from a drag in the picture's empty space, on the graph or in the side list, the
   app's log says so, in the "window" category. A Mac did that once to every app until it was restarted.
+- A trace that stays still for a few sweeps and then moves isn't taken for a frozen Trace 1 over and over. Each time
+  a trace told frozen moves again within half a minute, the next one must stay twice as long, so the message comes
+  once or twice and no more. Peak hold went off and on with it, and Clear Peaks left and rejoined the toolbar.
 - A drag by the title bar from one screen to another keeps the window under the pointer. On macOS 27 the window
   jumped a moment after the pointer crossed, to where it last was on that screen and at the size it had there.
 - The side list shows each frequency in its own unit, as the tinySA does: kHz under 1 MHz, MHz under 1 GHz and GHz from

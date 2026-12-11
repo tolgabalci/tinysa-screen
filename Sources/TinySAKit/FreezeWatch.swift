@@ -11,11 +11,21 @@ import Foundation
 /// it every 8 points, and redraws the traces bit by bit when a sweep takes over 10 s). While that line shows, nothing
 /// is judged. Trace 1 is held up against the run's first picture, so a run starts again once it has changed by more
 /// than the few columns another trace may cover.
+///
+/// A trace that stays for a few sweeps and then moves isn't frozen, however often it does so: a frozen one stays
+/// until someone unfreezes it. So a trace told frozen that moves again within `brief` doubles the time the next one
+/// must stay (`needed`), up to `longest`, and a verdict that would come and go every few seconds comes once or twice
+/// and no more. A frozen trace that stays `brief` puts the time back to `span`. Seen with a stand-in analyzer that
+/// redraws parts of one recorded screen: Trace 1 stayed for about 3.4 s of every 5.7 s, was told frozen in each
+/// round, and Peak hold went off and on with it.
 public struct FreezeWatch: Sendable {
   /// Sweeps in a row drawn with the same Trace 1 (the run's first picture and three more that changed elsewhere), over
   /// at least `span` seconds: frozen.
   public static let frames = 4
   public static let span: TimeInterval = 2
+  /// A frozen trace that moves again sooner than this wasn't frozen, and the longest a trace is ever made to stay.
+  public static let brief: TimeInterval = 30
+  public static let longest: TimeInterval = 64
   /// The share of the columns compared that are the same for a picture to show the same trace (a few may differ where
   /// another trace is drawn over it), and the share under which the trace has moved: live.
   static let same = 0.97
@@ -39,11 +49,19 @@ public struct FreezeWatch: Sendable {
   private var runFrames = 0
   /// The latest verdict: true frozen, false live, nil not known yet.
   public private(set) var frozen: Bool?
+  /// How long Trace 1 must stay now before it's told frozen: `span`, doubled by each verdict that didn't last.
+  public private(set) var needed: TimeInterval = FreezeWatch.span
+  private var toldFrozenAt: Date?
 
   public init() {}
 
-  /// Starts over: the verdict not known, nothing seen.
-  public mutating func reset() { self = FreezeWatch() }
+  /// Starts over: the verdict not known, nothing seen. How long a trace must stay is kept: what made it longer is
+  /// the screen's own way, which a read or a command doesn't change.
+  public mutating func reset() {
+    let needed = needed
+    self = FreezeWatch()
+    self.needed = needed
+  }
 
   /// The next picture of the graph, drawn at `time`: the verdict when it changes (true frozen, false live), else nil.
   public mutating func seen(_ screen: Snapshot, at time: Date) -> Bool? {
@@ -78,7 +96,7 @@ public struct FreezeWatch: Sendable {
     let share = Double(equal) / Double(compared)
     if share < Self.moved {
       startRun(picture, at: time)
-      return verdict(false)
+      return verdict(false, at: time)
     }
     // A sweep slower than a second (its progress drawn under the graph) isn't judged: until it ends only some of the
     // trace is new, and over 10 s it's redrawn bit by bit, so a live trace can look kept for a while.
@@ -90,8 +108,8 @@ public struct FreezeWatch: Sendable {
     // only a slow sweep's progress line, isn't one).
     guard Self.restChanged(before.pixels, picture.pixels, width: picture.width, graph: graph) else { return nil }
     runFrames += 1
-    guard runFrames >= Self.frames, let runStart, time.timeIntervalSince(runStart) >= Self.span else { return nil }
-    return verdict(true)
+    guard runFrames >= Self.frames, let runStart, time.timeIntervalSince(runStart) >= needed else { return nil }
+    return verdict(true, at: time)
   }
 
   private mutating func startRun(_ picture: Picture, at time: Date) {
@@ -100,8 +118,15 @@ public struct FreezeWatch: Sendable {
     runFrames = 1
   }
 
-  private mutating func verdict(_ now: Bool) -> Bool? {
+  private mutating func verdict(_ now: Bool, at time: Date) -> Bool? {
     guard frozen != now else { return nil }
+    if now {
+      toldFrozenAt = time
+    } else if frozen == true, let told = toldFrozenAt {
+      // It moved again: frozen for real if it had stayed a while, and a trace that only stays for a few sweeps if not.
+      needed = time.timeIntervalSince(told) < Self.brief ? min(needed * 2, Self.longest) : Self.span
+      toldFrozenAt = nil
+    }
     frozen = now
     return now
   }

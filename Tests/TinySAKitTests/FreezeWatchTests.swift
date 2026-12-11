@@ -45,6 +45,77 @@ final class FreezeWatchTests: XCTestCase {
     XCTAssertEqual(watch.frozen, false)
   }
 
+  /// A screen whose trace stays for a few sweeps and then moves, round after round, as a stand-in analyzer's did (six
+  /// sweeps the same, one moved, one moved back, 0.7 s apart): told frozen in the first two rounds and never again,
+  /// since each verdict that doesn't last doubles how long the trace must stay.
+  func testATraceThatStaysAFewSweepsAndMovesIsToldFrozenTwiceAtMost() throws {
+    let screen = try Fixture.screen("screen-915.png")
+    var watch = FreezeWatch()
+    var verdicts: [(round: Int, frozen: Bool)] = []
+    var sweep = 0
+    for round in 0..<12 {
+      for step in 0..<8 {
+        let picture = step == 6 ? moved(swept(screen, sweep % 9), by: 4) : swept(screen, sweep % 9)
+        if let verdict = watch.seen(picture, at: at(Double(sweep) * 0.7)) { verdicts.append((round, verdict)) }
+        sweep += 1
+      }
+    }
+    let frozen = verdicts.filter(\.frozen)
+    XCTAssertEqual(frozen.map(\.round), [0, 1], "\(verdicts)")
+    XCTAssertEqual(watch.needed, 8, "2 s, then 4, then 8: longer than the trace ever stays")
+    XCTAssertEqual(watch.frozen, false)
+  }
+
+  /// After such verdicts a trace that's frozen for real is still told, once it has stayed the longer time. Left
+  /// frozen for half a minute and then unfrozen, it puts the time back to 2 s.
+  func testARealFreezeIsStillToldAndPutsTheTimeBack() throws {
+    let screen = try Fixture.screen("screen-915.png")
+    var watch = FreezeWatch()
+    var time = 0.0
+    func sweeps(_ count: Int, moving: Bool = false) -> [Bool] {
+      var verdicts: [Bool] = []
+      for k in 0..<count {
+        let picture = moving && k % 2 == 1 ? moved(swept(screen, k % 9), by: 4) : swept(screen, k % 9)
+        if let verdict = watch.seen(picture, at: at(time)) { verdicts.append(verdict) }
+        time += 0.7
+      }
+      return verdicts
+    }
+    XCTAssertEqual(sweeps(4), [true])
+    XCTAssertEqual(sweeps(2, moving: true), [false], "moved 1.4 s after: it wasn't frozen")
+    XCTAssertEqual(watch.needed, 4)
+    XCTAssertEqual(sweeps(6), [], "3.5 s the same: not yet")
+    XCTAssertEqual(sweeps(1), [true], "over 4 s: frozen")
+    XCTAssertEqual(sweeps(50), [], "and it stays, for 35 s")
+    XCTAssertEqual(sweeps(2, moving: true), [false], "unfrozen")
+    XCTAssertEqual(watch.needed, FreezeWatch.span, "a verdict that lasted: back to 2 s")
+    XCTAssertEqual(sweeps(3), [], "1.4 s since it moved back")
+    XCTAssertEqual(sweeps(1), [true], "2.1 s: frozen, as at first")
+  }
+
+  /// Starting over (a read, a command followed) keeps how long a trace must stay, and it never passes a minute or so.
+  func testStartingOverKeepsTheTimeAndItHasALongest() throws {
+    let screen = try Fixture.screen("screen-915.png")
+    var watch = FreezeWatch()
+    var time = 0.0
+    for _ in 0..<8 {  // told frozen, moved at once, again and again
+      var k = 0
+      while watch.seen(swept(screen, k % 9), at: at(time)) != true {
+        k += 1
+        time += 0.7
+        XCTAssertLessThan(k, 200)
+      }
+      time += 0.7
+      XCTAssertEqual(watch.seen(moved(swept(screen, 3), by: 4), at: at(time)), false)
+      time += 0.7
+    }
+    XCTAssertEqual(watch.needed, FreezeWatch.longest)
+    watch.reset()
+    XCTAssertNil(watch.frozen)
+    XCTAssertEqual(watch.needed, FreezeWatch.longest)
+    XCTAssertEqual(FreezeWatch().needed, FreezeWatch.span, "a new watch starts at 2 s")
+  }
+
   func testALiveTraceIsLiveAtItsFirstMove() throws {
     let screen = try Fixture.screen("screen-915.png")
     var watch = FreezeWatch()
