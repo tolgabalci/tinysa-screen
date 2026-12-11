@@ -183,6 +183,62 @@ final class ScreenAndInspectorTests: XCTestCase {
     #endif
   }
 
+  /// The toolbar's own room lets a press through to the pane under the title bar. A double-click there does what the
+  /// title bar does with one, a single click and a double-click below the bar are left alone, and the view lets the
+  /// window move, which is how the system moves it by a drag there.
+  func testADoubleClickUnderTheTitleBarIsTheTitleBars() throws {
+    let content = ScreenAndInspector(screen: NSView(), list: NSView(), listWidth: 300)
+    let window = window(content)
+    // Asked of the content, which is what a press reaches where the title bar lets it through.
+    let frame = try XCTUnwrap(window.contentView)
+    var zoomed = 0
+    func press(_ point: NSPoint, clicks: Int) throws {
+      let under = try XCTUnwrap(frame.hitTest(point) as? UnderTheBar, "what takes a press at \(point)")
+      under.doubleClicked = { _ in zoomed += 1 }
+      XCTAssertTrue(under.mouseDownCanMoveWindow, "the system moves the window by a drag from here")
+      under.mouseDown(
+        with: try XCTUnwrap(
+          NSEvent.mouseEvent(
+            with: .leftMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)))
+    }
+    // In the title bar's strip, over the picture's pane and over the list's.
+    let bar = window.barOverContent
+    XCTAssertGreaterThan(bar, 20)
+    let inBar = window.frame.height - bar / 2
+    try press(NSPoint(x: 300, y: inBar), clicks: 2)
+    XCTAssertEqual(zoomed, 1, "over the picture's pane")
+    content.listShown = true
+    window.layoutIfNeeded()
+    try press(NSPoint(x: window.frame.width - 100, y: inBar), clicks: 2)
+    XCTAssertEqual(zoomed, 2, "over the list's pane")
+    try press(NSPoint(x: 300, y: inBar), clicks: 1)
+    XCTAssertEqual(zoomed, 2, "a single click does nothing")
+    // Below the bar the pane's own view isn't what a press reaches, and wouldn't act if it were.
+    let under = try XCTUnwrap(frame.hitTest(NSPoint(x: 300, y: inBar)) as? UnderTheBar)
+    XCTAssertTrue(under.isUnderTheBar(under.convert(NSPoint(x: 300, y: inBar), from: nil)))
+    XCTAssertFalse(under.isUnderTheBar(under.convert(NSPoint(x: 300, y: 200), from: nil)))
+  }
+
+  /// A double-click on a title bar does what the Mac's setting says: minimize or nothing by name, else zoom.
+  func testTheTitleBarsDoubleClickFollowsTheMacsSetting() throws {
+    let name = "tinysa-screen-test-\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    func said(_ action: String?) -> TitleBarDoubleClick {
+      if let action { defaults.set(action, forKey: "AppleActionOnDoubleClick") } else { defaults.removeObject(forKey: "AppleActionOnDoubleClick") }
+      return TitleBarDoubleClick.setting(defaults)
+    }
+    XCTAssertEqual(said("Maximize"), .zoom)
+    XCTAssertEqual(said("Fill"), .zoom)
+    XCTAssertEqual(said("Minimize"), .minimize)
+    XCTAssertEqual(said("None"), .nothing)
+    // Read through this suite the Mac's own setting may show, so only what the suite itself says is checked.
+    defaults.set(true, forKey: "AppleMiniaturizeOnDoubleClick")
+    defaults.set("Minimize", forKey: "AppleActionOnDoubleClick")
+    XCTAssertEqual(TitleBarDoubleClick.setting(defaults), .minimize)
+  }
+
   /// For pictures, the glass is left out: it draws as a flat fill in a window that's never shown.
   func testTheGlassIsLeftOutForPictures() {
     let content = ScreenAndInspector(screen: NSView(), list: NSView(), listWidth: 300, forPictures: true)

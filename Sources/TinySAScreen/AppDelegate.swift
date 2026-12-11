@@ -5321,11 +5321,9 @@ final class LinkButton: ToolbarButton, RecordingLink {
       // The title bar: over the window's title, and in the widest room between two of its buttons.
       press("title", NSPoint(x: 150, y: height - bar / 2))
       let places = items.map { $0.view!.convert($0.view!.bounds, to: nil) }.sorted { $0.minX < $1.minX }
-      if let room = zip(places, places.dropFirst()).map({ ($1.minX - $0.maxX, ($0.maxX + $1.minX) / 2) }).max(by: { $0.0 < $1.0 }),
-        room.0 >= 3
-      {
-        press("toolbar room", NSPoint(x: room.1, y: height - bar / 2))
-      }
+      // The room between each two of the buttons, where there's any: numbered from the left.
+      let rooms = zip(places, places.dropFirst()).map { ($1.minX - $0.maxX, ($0.maxX + $1.minX) / 2) }.filter { $0.0 >= 3 }
+      for (k, room) in rooms.enumerated() { press("toolbar room \(k + 1)", NSPoint(x: room.1, y: height - bar / 2)) }
       if let first = places.first, first.minX > 260 {
         press("before the buttons", NSPoint(x: first.minX - 20, y: height - bar / 2))
       }

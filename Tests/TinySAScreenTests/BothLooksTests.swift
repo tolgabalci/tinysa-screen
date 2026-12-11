@@ -253,7 +253,9 @@
         try XCTUnwrap(presses[place], "\(name): no press \(place)")
       }
       // The title bar and the toolbar's own room move the window, whatever takes the press there.
-      for place in ["title", "toolbar room", "before the buttons"] {
+      let rooms = presses.keys.filter { $0.hasPrefix("toolbar room") }.sorted()
+      XCTAssertFalse(rooms.isEmpty, "\(name): no room between the buttons to press")
+      for place in ["title", "before the buttons"] + rooms {
         guard let at = presses[place] else { continue }
         XCTAssertTrue(at.moves, "\(name): a drag from \(place) doesn't move the window (\(at.taker) takes it)")
         XCTAssertFalse(

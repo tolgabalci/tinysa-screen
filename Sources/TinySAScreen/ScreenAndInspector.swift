@@ -183,7 +183,7 @@ private final class BelowTheTitleBar: NSViewController {
   required init?(coder: NSCoder) { fatalError("not from a nib") }
 
   override func loadView() {
-    let root = NSView()
+    let root = UnderTheBar()
     view = root
     content.translatesAutoresizingMaskIntoConstraints = false
     root.addSubview(content)
@@ -194,5 +194,53 @@ private final class BelowTheTitleBar: NSViewController {
       content.topAnchor.constraint(equalTo: safe.topAnchor),
       content.bottomAnchor.constraint(equalTo: inSafeArea ? safe.bottomAnchor : root.bottomAnchor),
     ])
+  }
+}
+
+/// A pane's own view, in a window whose content runs under its title bar. In macOS 26's look the toolbar's own room,
+/// between and around its groups of buttons, lets a press through to what's under it, which is this view. The
+/// system moves the window by a drag there, as by the title bar, since the view lets it (`mouseDownCanMoveWindow`).
+/// A double-click there never reached the title bar, so the view does what the title bar does with one
+/// (`TitleBarDoubleClick`).
+final class UnderTheBar: NSView {
+  /// What a double-click under the title bar does: the title bar's own, but for tests.
+  var doubleClicked: (NSWindow) -> Void = TitleBarDoubleClick.perform
+
+  override func mouseDown(with event: NSEvent) {
+    if event.clickCount == 2, let window, isUnderTheBar(convert(event.locationInWindow, from: nil)) {
+      return doubleClicked(window)
+    }
+    super.mouseDown(with: event)
+  }
+
+  /// Whether a point of the view is under the window's title bar: above the safe area, which starts at the bar's
+  /// bottom edge.
+  func isUnderTheBar(_ point: NSPoint) -> Bool {
+    bounds.contains(point) && (isFlipped ? point.y < safeAreaRect.minY : point.y > safeAreaRect.maxY)
+  }
+}
+
+/// What a double-click on a window's title bar does, as System Settings › Desktop & Dock says: zoom the window,
+/// minimize it, or nothing.
+enum TitleBarDoubleClick: Equatable {
+  case zoom, minimize, nothing
+
+  /// The Mac's setting, as its own defaults have it: "Minimize" and "None" by name, and anything else zooms (Zoom, or
+  /// Fill on the Macs that have it, or no setting at all). Before the setting had names, a switch said minimize.
+  static func setting(_ defaults: UserDefaults = .standard) -> TitleBarDoubleClick {
+    switch defaults.string(forKey: "AppleActionOnDoubleClick") {
+    case "Minimize": return .minimize
+    case "None": return .nothing
+    case .some: return .zoom
+    case nil: return defaults.bool(forKey: "AppleMiniaturizeOnDoubleClick") ? .minimize : .zoom
+    }
+  }
+
+  @MainActor static func perform(on window: NSWindow) {
+    switch setting() {
+    case .zoom: window.performZoom(nil)
+    case .minimize: window.performMiniaturize(nil)
+    case .nothing: break
+    }
   }
 }
