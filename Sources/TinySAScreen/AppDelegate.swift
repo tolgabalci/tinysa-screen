@@ -2171,6 +2171,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     showLastGIFState(pulsing: lastGIFState.making(what))
   }
 
+  /// What the link says while its recording is being opened.
+  static let openingWords = "Opening…"
+
   /// The link's place as `LastGIFState` has it: nothing, the GIF in the making's words (not a link), or the link.
   private func showLastGIFState(pulsing: Bool) {
     switch lastGIFState.shown {
@@ -2180,6 +2183,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       lastGIFButton.setBusy(lastGIFShort ? "GIF…" : what)
       lastGIFButton.toolTip = "Making the GIF. The link appears when it's ready."
       lastGIFButton.setAccessibilityLabel(what)
+      showLastGIFItem(true)
+    case .link(let url) where recordingOpener.opening == url:
+      // Being opened: not a link until the app that plays it has it.
+      lastGIFButton.setBusy(lastGIFShort ? "GIF…" : Self.openingWords)
+      lastGIFButton.toolTip = "Opening the last recording, \(url.lastPathComponent)."
+      lastGIFButton.setAccessibilityLabel("Opening the last recording")
       showLastGIFItem(true)
     case .link(let url):
       lastGIFButton.setLink(lastGIFShort ? "GIF" : "Last recording")
@@ -2302,6 +2311,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       lastGIFShort = fit.linkShort
       switch lastGIFState.shown {
       case .busy(let what): lastGIFButton.setBusy(lastGIFShort ? "GIF…" : what)
+      case .link(let url) where recordingOpener.opening == url:
+        lastGIFButton.setBusy(lastGIFShort ? "GIF…" : Self.openingWords)
       case .link: lastGIFButton.setLink(lastGIFShort ? "GIF" : "Last recording")
       case .none: break
       }
@@ -2434,29 +2445,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The link's place in the toolbar, right of Record, put in or taken out.
   private func showLastGIFItem(_ shown: Bool) { showInToolbar(.lastGIF, shown) }
 
-  /// Opens the latest GIF where it plays: in the app the Mac opens GIFs with, or in the browser when that app shows a
-  /// GIF still (Preview, an image editor) or no app opens GIFs (`GIFViewer`).
+  /// Opens the latest GIF where it plays (`LastRecordingOpener`): once a press, the link saying Opening… until the
+  /// app that plays it has it.
   @objc func openLastGIF(_ sender: Any?) {
     guard case .link(let url) = lastGIFState.shown else { return }
     guard FileManager.default.fileExists(atPath: url.path) else {
       view.flash("Couldn't find \(url.lastPathComponent). It may have been moved or deleted.")
       return
     }
-    let workspace = NSWorkspace.shared
-    let app = workspace.urlForApplication(toOpen: url).flatMap { Bundle(url: $0)?.bundleIdentifier }
-    guard GIFViewer.usesBrowser(insteadOf: app),
-      let browser = workspace.urlForApplication(toOpen: URL(string: "https://github.com")!)
-    else {
-      workspace.open(url)
-      return
-    }
-    workspace.open([url], withApplicationAt: browser, configuration: NSWorkspace.OpenConfiguration()) { _, error in
-      guard let error else { return }
-      DispatchQueue.main.async {
-        MainActor.assumeIsolated { self.view.flash("Couldn't open the GIF. \(error.localizedDescription)") }
-      }
-    }
+    recordingOpener.press(url)
   }
+
+  /// The last recording's opener, the link following it.
+  private lazy var recordingOpener: LastRecordingOpener = {
+    let opener = LastRecordingOpener()
+    opener.changed = { [weak self] in
+      guard let self else { return }
+      self.showLastGIFState(pulsing: false)
+      // Shown now: the app the recording opens in may take the Mac's attention for seconds.
+      self.lastGIFLink.displayIfNeeded()
+    }
+    opener.failed = { [weak self] _, error in self?.view.flash("Couldn't open the GIF. \(error.localizedDescription)") }
+    return opener
+  }()
 
   // MARK: Presenting
 
@@ -4455,6 +4466,98 @@ struct LastGIFState: Equatable {
       return false
     }
     return true
+  }
+}
+
+/// Opening the last recording from its link, its menu item or its shortcut, one open at a time. The app that plays it
+/// may take seconds to start (a browser that wasn't running), and nothing showed meanwhile: eight presses opened it
+/// eight times. Now a press shows at once (`changed`: the link says Opening…), and further presses for the same
+/// recording do nothing until its open is done, or `patience` seconds have gone with no word of it.
+@MainActor
+final class LastRecordingOpener {
+  /// How long an open may take before the link is a link again.
+  static let patience: TimeInterval = 10
+
+  /// Opens a recording where it plays and says when that's done, with the error if it failed. Tests give a slow one.
+  var open: (URL, @escaping (Error?) -> Void) -> Void = LastRecordingOpener.openWhereItPlays
+  var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+  /// Calls back after some seconds, on the main thread. Tests call it themselves.
+  var after: (TimeInterval, @escaping () -> Void) -> Void = { seconds, then in
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { MainActor.assumeIsolated(then) }
+  }
+  /// Told as an open begins or ends, for the link to show it, and of an open that failed.
+  var changed: () -> Void = {}
+  var failed: (URL, Error) -> Void = { _, _ in }
+
+  private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "clicks")
+
+  /// The open under way: which recording, since when, and its number (a later open of the same file is another).
+  private var under: (url: URL, since: TimeInterval, number: Int)?
+  private var opens = 0
+
+  /// The recording being opened now, if any.
+  var opening: URL? { under?.url }
+
+  /// A press for `url`: opened, unless its open is under way already. Whether it opened it.
+  @discardableResult
+  func press(_ url: URL) -> Bool {
+    let now = uptime()
+    if let under, under.url == url, now - under.since < Self.patience {
+      Self.log.notice(
+        "Last recording pressed again \(Int(((now - under.since) * 1000).rounded()), privacy: .public) ms into its open: nothing more done")
+      return false
+    }
+    opens += 1
+    let number = opens
+    under = (url, now, number)
+    Self.log.notice("Last recording pressed: opening \(url.lastPathComponent, privacy: .public)")
+    changed()
+    open(url) { [weak self] error in
+      // Wherever the opener answers: back on the main thread.
+      DispatchQueue.main.async { MainActor.assumeIsolated { self?.done(number, error) } }
+    }
+    after(Self.patience) { [weak self] in self?.givenUp(number) }
+    return true
+  }
+
+  /// An open answered: the link is a link again.
+  private func done(_ number: Int, _ error: Error?) {
+    guard let under, under.number == number else { return }
+    let took = Int(((uptime() - under.since) * 1000).rounded())
+    if let error {
+      Self.log.notice(
+        "Last recording: couldn't open after \(took, privacy: .public) ms: \(error.localizedDescription, privacy: .public)")
+    } else {
+      Self.log.notice("Last recording: opened after \(took, privacy: .public) ms")
+    }
+    self.under = nil
+    changed()
+    if let error { failed(under.url, error) }
+  }
+
+  /// No word of an open after `patience` seconds: the link is a link again.
+  private func givenUp(_ number: Int) {
+    guard let under, under.number == number else { return }
+    Self.log.notice("Last recording: no word of its open after \(Int(Self.patience), privacy: .public) s: the link is back")
+    self.under = nil
+    changed()
+  }
+
+  /// The recording opened where it plays: in the app the Mac opens GIFs with, or in the browser when that app shows a
+  /// GIF still (Preview, an image editor) or no app opens GIFs (`GIFViewer`). `done` as that app has it.
+  static func openWhereItPlays(_ url: URL, done: @escaping (Error?) -> Void) {
+    let workspace = NSWorkspace.shared
+    let app = workspace.urlForApplication(toOpen: url).flatMap { Bundle(url: $0)?.bundleIdentifier }
+    let configuration = NSWorkspace.OpenConfiguration()
+    guard GIFViewer.usesBrowser(insteadOf: app),
+      let browser = workspace.urlForApplication(toOpen: URL(string: "https://github.com")!)
+    else {
+      log.notice("Last recording: with the app that opens GIFs (\(app ?? "none", privacy: .public))")
+      workspace.open(url, configuration: configuration) { _, error in done(error) }
+      return
+    }
+    log.notice("Last recording: with the browser (\(browser.lastPathComponent, privacy: .public))")
+    workspace.open([url], withApplicationAt: browser, configuration: configuration) { _, error in done(error) }
   }
 }
 
