@@ -11,11 +11,9 @@ enum ToolbarPlan {
   /// One button's place in the toolbar.
   struct Member: Equatable {
     let id: NSToolbarItem.Identifier
-    /// In the toolbar only while it has something to do: Clear Peaks while peaks are held, the link once there's a
-    /// recording.
+    /// In the toolbar only while it has something to do: Clear Peaks while peaks are held, Last recording once
+    /// there's a recording.
     var optional = false
-    /// Plain words with no platter of their own in macOS 26's look: the Last recording link.
-    var plain = false
   }
 
   /// Buttons that belong together. In the app's own look they're `apart` points from each other, and the sections
@@ -34,10 +32,7 @@ enum ToolbarPlan {
     Section(platters: [[Member(id: .traces)]]),
     Section(platters: [[Member(id: .peaks), Member(id: .clearPeaks, optional: true)]]),
     Section(platters: [[Member(id: .band)]]),
-    Section(
-      platters: [
-        [Member(id: .replay), Member(id: .record)], [Member(id: .lastGIF, optional: true, plain: true)],
-      ]),
+    Section(platters: [[Member(id: .replay), Member(id: .record), Member(id: .lastGIF, optional: true)]]),
     Section(platters: [[Member(id: .sideList)]]),
   ]
 
@@ -76,8 +71,8 @@ enum ToolbarPlan {
   /// The toolbar's items in a look, in order, with those of the optional buttons in `showing`.
   ///
   /// The app's own look: every button an item, a gap before each but the first (none where a section's buttons
-  /// touch), and one before the window's edge. macOS 26's look: every platter an item, named by its first button, and
-  /// a plain button an item of its own. The toolbar keeps its own room between them there.
+  /// touch), and one before the window's edge. macOS 26's look: every platter an item, named by its first button.
+  /// The toolbar keeps its own room between them there.
   static func items(glass: Bool, showing: Set<NSToolbarItem.Identifier> = []) -> [NSToolbarItem.Identifier] {
     var items: [NSToolbarItem.Identifier] = [.flexibleSpace]
     func shown(_ member: Member) -> Bool { !member.optional || showing.contains(member.id) }
@@ -106,9 +101,9 @@ enum ToolbarPlan {
   static let allowed: [NSToolbarItem.Identifier] = [.flexibleSpace] + members.map(\.id) + gaps
 
   /// In macOS 26's look, the buttons on the platter that `id` names (its first button's), or nil where `id` isn't a
-  /// platter's: a plain button, a gap, a button further along a platter.
+  /// platter's: a gap, a button further along a platter.
   static func platter(named id: NSToolbarItem.Identifier) -> [Member]? {
-    sections.flatMap(\.platters).first { $0.first?.id == id && $0.first?.plain == false }
+    sections.flatMap(\.platters).first { $0.first?.id == id }
   }
 
   /// A platter's name, from the names of its buttons that are always there: "Pointer and Pen", "Peaks".

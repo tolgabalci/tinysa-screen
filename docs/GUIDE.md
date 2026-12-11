@@ -400,9 +400,12 @@ Hold ⌥ while recording and Stop becomes **Stop & Save**, which saves the GIF a
 **Stop & Copy** (⌥⌘C) copies it as it is instead, to paste into a chat or an email. A recording stops by itself 5
 minutes after Record and opens the editor, and quitting saves a recording that's running or waiting in the editor.
 
-**Last recording** (⌘O), a link next to Record once you've made a GIF, opens the latest one to watch. It pulses for a
-few seconds when a GIF is saved, so you can see where it went. While a GIF is being written it says Saving… (or
-Copying…) instead, so it never opens the one before.
+**Last recording** (⌘O), a small picture of your latest GIF next to Record once you've made one, opens it to watch.
+The picture is the recording's busiest moment, and its tooltip names the file. Its border glows for five seconds when
+a GIF is saved, so you can see where it went. While a GIF is being written it says Saving… (or Copying…) instead, so
+it never opens the one before, and while the GIF opens its picture dims and takes no more presses. Option-click or
+right-click it for more: **Open in Chrome** (or the Mac's browser), **Show in Finder**, **Copy File Name**, **Copy Full
+Path**, and **Copy Animated GIF**, which puts the GIF itself on the pasteboard.
 
 ![A GIF made by tinySA Screen: the 2.4 GHz band with Wi-Fi, its peaks labeled, the date and time ticking under the screen](images/gif-2400mhz-wifi.gif)
 

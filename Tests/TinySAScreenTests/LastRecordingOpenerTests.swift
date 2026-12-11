@@ -9,6 +9,7 @@ import XCTest
 @MainActor
 final class LastRecordingOpenerTests: XCTestCase {
   private var opened: [(url: URL, done: (Error?) -> Void)] = []
+  private var apps: [URL?] = []
   private var waits: [(seconds: TimeInterval, then: () -> Void)] = []
   private var changes: [URL?] = []
   private var failures: [String] = []
@@ -18,7 +19,10 @@ final class LastRecordingOpenerTests: XCTestCase {
 
   private func opener() -> LastRecordingOpener {
     let opener = LastRecordingOpener()
-    opener.open = { [unowned self] url, done in self.opened.append((url, done)) }
+    opener.open = { [unowned self] url, app, done in
+      self.apps.append(app)
+      self.opened.append((url, done))
+    }
     opener.uptime = { [unowned self] in self.clock }
     opener.after = { [unowned self] seconds, then in self.waits.append((seconds, then)) }
     opener.changed = { [unowned self, unowned opener] in self.changes.append(opener.opening) }
@@ -102,23 +106,33 @@ final class LastRecordingOpenerTests: XCTestCase {
     XCTAssertEqual(failures, ["recording-2.gif: No app opens it."])
   }
 
-  /// The link while its recording opens, in both looks: its words say Opening…, dimmed as while a GIF is made, and it
-  /// takes no press. Opened, it's the link again.
-  func testTheLinkShowsTheOpenInBothLooks() {
+  /// The button while its recording opens, in both looks: its picture dimmed, and it takes no press. Opened, it's a
+  /// button again. An open from the menu, in a chosen app, is the same one open at a time.
+  func testTheButtonShowsTheOpenInBothLooks() {
     let look = ToolbarLook.glass
     defer { ToolbarLook.glass = look }
     for glass in [false, true] {
       ToolbarLook.glass = glass
-      let link = LastGIFLink()
-      link.button.setLink("Last recording")
-      XCTAssertTrue(link.button.isEnabled, "glass \(glass)")
-      link.button.setBusy(AppDelegate.openingWords)
-      XCTAssertFalse(link.button.isEnabled, "glass \(glass): no press while it opens")
-      let words = glass ? link.button.attributedTitle.string : link.button.title
-      XCTAssertEqual(words, "Opening…", "glass \(glass)")
-      link.button.setLink("Last recording")
-      XCTAssertTrue(link.button.isEnabled, "glass \(glass): a link again")
-      XCTAssertEqual(glass ? link.button.attributedTitle.string : link.button.title, "Last recording")
+      let button = LastRecordingButton()
+      XCTAssertTrue(button.isEnabled, "glass \(glass)")
+      XCTAssertEqual(button.imagePosition, .imageOnly)
+      button.shows = .opening
+      XCTAssertFalse(button.isEnabled, "glass \(glass): no press while it opens")
+      XCTAssertEqual(button.imagePosition, .imageOnly, "glass \(glass): still its picture")
+      button.shows = .picture
+      XCTAssertTrue(button.isEnabled, "glass \(glass): a button again")
+      button.shows = .busy("Saving…")
+      XCTAssertFalse(button.isEnabled)
+      XCTAssertEqual(button.title, "Saving…", "glass \(glass): a GIF in the making is words")
+      XCTAssertEqual(button.imagePosition, .noImage)
+      button.shows = .picture
+      XCTAssertEqual(button.title, "Last recording")
     }
+    let opener = opener()
+    let chrome = URL(fileURLWithPath: "/Applications/Google Chrome.app")
+    XCTAssertTrue(opener.press(first, with: chrome))
+    XCTAssertFalse(opener.press(first), "a click while the menu's open is under way does nothing")
+    XCTAssertFalse(opener.press(first, with: chrome))
+    XCTAssertEqual(apps, [chrome], "opened once, in the app chosen")
   }
 }

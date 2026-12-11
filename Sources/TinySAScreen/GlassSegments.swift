@@ -126,9 +126,43 @@ final class GlassSegments: NSSegmentedControl {
     return named
   }
 
+  /// The button whose segment is at a point of the window: by the segments' places as Accessibility has them (the
+  /// control says them no other way), or the only button.
+  func button(at locationInWindow: NSPoint) -> ToolbarButton? {
+    guard let window else { return nil }
+    if shown.count == 1, bounds.contains(convert(locationInWindow, from: nil)) { return shown[0] }
+    let onScreen = window.convertPoint(toScreen: locationInWindow)
+    let segments = (accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElementProtocol }
+    for (i, segment) in segments.enumerated() where i < shown.count && segment.accessibilityFrame().contains(onScreen) {
+      return shown[i]
+    }
+    return nil
+  }
+
+  /// The menu of the button at a point that has one for an Option-click or a right-click (Last recording's), its glow
+  /// ended as by a press.
+  private func alternateMenu(at locationInWindow: NSPoint) -> NSMenu? {
+    guard let button = button(at: locationInWindow) as? LastRecordingButton, button.isEnabled,
+      let menu = button.alternateMenu?()
+    else { return nil }
+    button.endAttention()
+    return menu
+  }
+
+  /// A right-click on a segment whose button has such a menu shows it.
+  override func menu(for event: NSEvent) -> NSMenu? {
+    alternateMenu(at: event.locationInWindow) ?? super.menu(for: event)
+  }
+
   /// A press: the control tracks it, shows a segment's menu, and sends `pressed` as it's let go on a segment. The
   /// segments back as the buttons' states say, whatever the press left.
   override func mouseDown(with event: NSEvent) {
+    // An Option-click on Last recording: its menu, not its press.
+    if event.modifierFlags.contains(.option), let menu = alternateMenu(at: event.locationInWindow) {
+      let at = convert(event.locationInWindow, from: nil)
+      menu.popUp(positioning: nil, at: NSPoint(x: at.x, y: isFlipped ? bounds.height + 4 : -4), in: self)
+      return
+    }
     pressing = true
     menuShownByPress = false
     super.mouseDown(with: event)

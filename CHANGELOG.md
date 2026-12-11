@@ -89,9 +89,17 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - A drag in the side list's empty space moves the window: below the last row, where the rows don't fill the list, and
   in the header's row around its buttons and menus. A click below the rows takes the highlight away, as a click on a
   row does. Rows, buttons and menus do what they did.
+- **Last recording** is a small picture of the recording itself, a button beside Replay and Record (on their glass
+  platter in Liquid Glass). The picture is the recording's busiest moment, not its first frame, which is often idle.
+  Its tooltip names the file. As a recording is saved its border glows in your accent color for five seconds (one slow
+  glow with Reduce Motion), and a press ends the glow. It was a link of words that shortened to GIF in a narrow
+  window. The picture has nothing to shorten.
+- Option-click or right-click **Last recording** for its menu: **Open in Chrome** (or the Mac's browser where Chrome
+  isn't installed), **Show in Finder**, **Copy File Name**, **Copy Full Path**, and **Copy Animated GIF**, which puts
+  the GIF itself on the pasteboard, as a file and as GIF data, so it pastes animated where an app takes either.
 - **Last recording** opens the recording once, however often it's pressed. While the app that plays it starts (a
-  browser that wasn't running takes seconds), the link says Opening… and takes no more presses, until the recording
-  is open or 10 seconds have passed. It showed nothing meanwhile, so eight presses opened eight tabs.
+  browser that wasn't running takes seconds), its picture dims and it takes no more presses, until the recording is
+  open or 10 seconds have passed. It showed nothing meanwhile, so eight presses opened eight tabs.
 - If macOS refuses to move the window from a drag in the picture's empty space, on the graph or in the side list, the
   app's log says so, in the "window" category. A Mac did that once to every app until it was restarted.
 - The side list shows each frequency in its own unit, as the tinySA does: kHz under 1 MHz, MHz under 1 GHz and GHz from

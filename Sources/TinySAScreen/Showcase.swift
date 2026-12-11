@@ -206,7 +206,7 @@
       _ window: NSWindow, frames folder: URL, show: @escaping (CGImage) -> Void, made: @escaping (URL) -> Void,
       peaks: @escaping (PeakHold.State?) -> Void, say: @escaping (String?) -> Void,
       toolbar: @escaping () -> String = { "" }, status: (Status) -> Void,
-      type: @escaping (NSEvent) -> Void = { _ in }
+      type: @escaping (NSEvent) -> Void = { _ in }, glow: @escaping (CGFloat) -> Void = { _ in }
     ) {
       guard let out = environment["TINYSA_SCREEN_EDITOR_SNAPSHOTS"].map({ URL(fileURLWithPath: $0) }) else { exit(1) }
       let frames = frames(in: folder)
@@ -351,6 +351,22 @@
       }
       func finish() {
         print("Pictured \(frames.count) frames of the window, \(Int(window.frame.width)) × \(Int(window.frame.height))")
+        // Last recording's glow (TINYSA_SCREEN_SHOWCASE_GLOW=<pictures a second>, ",still" after it for the one with
+        // Reduce Motion): a picture of the window at each moment of it, `glow/NNNN.png`, then as it was.
+        if let asked = environment["TINYSA_SCREEN_SHOWCASE_GLOW"], let rate = Double(asked.split(separator: ",")[0]),
+          rate > 0
+        {
+          let still = asked.contains("still")
+          let folder = pictures.appendingPathComponent("glow")
+          try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+          let count = Int((ThumbnailGlow.duration(reducedMotion: still) * rate).rounded(.up))
+          for k in 0...count {
+            glow(ThumbnailGlow.level(at: Double(k) / rate, reducedMotion: still))
+            save(picture(of: window), folder.appendingPathComponent(String(format: "%04d.png", k)))
+          }
+          glow(0)
+          print("Pictured Last recording's glow: \(count + 1) pictures at \(Int(rate)) a second")
+        }
         // What the title bar holds, beside the pictures: for a check of them (`AppDelegate.toolbarReport`).
         try? toolbar().write(to: pictures.appendingPathComponent("toolbar.txt"), atomically: true, encoding: .utf8)
         if environment["TINYSA_SCREEN_SHOWCASE_STILL"] != nil, let last = frames.last, let state = hold.state {
@@ -380,6 +396,11 @@
             "On the screen for \(Int(onScreen)) seconds: the window at \(Int(frame.minX)),\(Int(frame.minY)), "
               + "\(Int(frame.width)) × \(Int(frame.height))")
           fflush(stdout)
+          // Last recording's glow held at a level on the screen (TINYSA_SCREEN_SHOWCASE_GLOW_HOLD=0.5), to look at:
+          // a glow under way moves on too fast to capture.
+          if let held = environment["TINYSA_SCREEN_SHOWCASE_GLOW_HOLD"].flatMap(Double.init) {
+            glow(CGFloat(min(max(held, 0), 1)))
+          }
           DispatchQueue.main.asyncAfter(deadline: .now() + onScreen) { exit(0) }
           return
         }

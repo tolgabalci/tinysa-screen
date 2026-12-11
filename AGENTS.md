@@ -84,7 +84,8 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
   the screen draws them dark on a light accent such as yellow. The pictures are right for layout, grouping, sizes and
   which buttons are on. Judge the material and the words on the accent on the screen.
 - `TINYSA_SCREEN_SHOWCASE_TRACES=1,2` shows the Trace buttons as with those traces on (and Max Decay with Trace 2),
-  `TINYSA_SCREEN_SHOWCASE_NO_LINK` leaves out the Last recording link, `TINYSA_SCREEN_SHOWCASE_PAUSED` shows the
+  `TINYSA_SCREEN_SHOWCASE_NO_LINK` leaves out Last recording, `TINYSA_SCREEN_SHOWCASE_GLOW=20` pictures its glow
+  20 times a second into `glow/` (`TINYSA_SCREEN_SHOWCASE_GLOW_HOLD=1` holds it at a level on the screen), `TINYSA_SCREEN_SHOWCASE_PAUSED` shows the
   peaks as paused, and `TINYSA_SCREEN_SHOWCASE_LOOK=light` draws the window in the light appearance.
 - To look at the frost or the glass, `TINYSA_SCREEN_SHOWCASE_ON_SCREEN=<seconds>` puts the showcase's window on the
   screen for that long after its frames (closing it ends the run), at `TINYSA_SCREEN_SHOWCASE_ORIGIN=x,y` if given.
@@ -187,7 +188,9 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   The buttons themselves (`ToolbarButton`) stay out of the window as the segments' models. Never draw an imitation of
   glass. On is the system's selected segment with no colour set for it (`selectedSegmentBezelColor` left nil), so
   every button that's on is in the system's accent and follows the theme colour as it changes. Never a grey or a
-  colour of the app's own for on. Stop is red while recording. The traces have a platter of their own. A group holds
+  colour of the app's own for on. Stop is red while recording. The traces have a platter of their own. Last recording is a segment of Replay and Record's platter whose picture
+  is the app's own image (`RecordingThumbnail`), laid out by the picture alone (its alignment rectangle), so the room
+  around it for its glow takes no width. A group holds
   buttons that act or buttons that hold a state, not both. The toolbar's own room separates the groups: no gap items,
   which get a 44-point slot each there. The window's menus are the system's, and the side list keeps the system's
   colours and symbols, its controls capsules.
@@ -202,12 +205,14 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   and all.
 - **No overflow menu in the toolbar.** As room runs out, `ToolbarFit` shortens Clear Peaks to Clear, then Max Decay to
   Decay, then the trace buttons to T1 to T4, then joins them into one Traces button, then hides the window's title,
-  then shows icons only, one button at a time. A new toolbar item needs a shorter form for these steps. Check a change
+  then shows icons only, one button at a time. A new toolbar item needs a shorter form for these steps. Last recording
+  is a picture with no words: in Liquid Glass it's smaller from the step where its words GIF used to come
+  (`ToolbarFit.linkShort`), since a segment is wider than those words were. Check a change
   with the width sweep (`TINYSA_SCREEN_SHOWCASE_TOOLBAR`) in both looks: it must say "All passed."
 - **Room for buttons.** The app's own look keeps every step to a narrower window than the look up to 1.7 did, and
   goes down to 480 points. Liquid Glass needs more room for the same step, since the system's segments are wider: its
-  narrowest window is 638 points, 676 with the Last recording link, as twelve of the system's 36-point segments don't
-  fit in less. Compare a change's sweep with the one before it, in each look, and let no step come at a wider window.
+  narrowest window is 638 points, 673 with Last recording, as twelve of the system's 36-point segments don't fit in
+  less. Compare a change's sweep with the one before it, in each look, and let no step come at a wider window.
 - **Feedback.** Every button shows hover and press. An action with no visible result gives feedback, as a screenshot
   plays the system's screen capture sound and flashes the picture.
 - **UI text.** Labels name things instead of describing them. Menus and buttons use Title Case, and Settings rows,

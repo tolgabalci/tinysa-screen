@@ -1,0 +1,67 @@
+import XCTest
+
+@testable import TinySAKit
+
+/// The frame that stands for a recording in its small picture (`BusiestFrame`): a busy one, not the idle start, away
+/// from the very ends where it can, and the middle one where nothing happens.
+final class BusiestFrameTests: XCTestCase {
+  /// A frame 12 by 8: a floor line across it, and a burst `tall` pixels high at `column` (none for nil), lit.
+  private func frame(burst column: Int? = nil, tall: Int = 0, waterfall: Int = 0) -> BusiestFrame.Small {
+    var levels = [UInt8](repeating: 10, count: 12 * 8)
+    for x in 0..<12 { levels[6 * 12 + x] = 200 }
+    if let column { for y in (6 - tall)..<6 { levels[y * 12 + column] = 220 } }
+    for x in 0..<waterfall { levels[7 * 12 + x] = 180 }
+    return BusiestFrame.Small(width: 12, height: 8, levels: levels)
+  }
+
+  /// An idle start, then signals: a busy later frame is picked, not the first.
+  func testAnIdleStartPicksABusyLaterFrame() throws {
+    var frames = [BusiestFrame.Small](repeating: frame(), count: 8)
+    frames += [frame(burst: 3, tall: 2), frame(burst: 3, tall: 4, waterfall: 3), frame(burst: 3, tall: 4, waterfall: 3)]
+    frames += [BusiestFrame.Small](repeating: frame(), count: 9)
+    let picked = try XCTUnwrap(BusiestFrame.index(frames))
+    XCTAssertEqual(picked, 9, "the frame where the burst came up whole, with its waterfall row")
+    XCTAssertNotEqual(picked, 0)
+    let scores = BusiestFrame.scores(frames)
+    XCTAssertEqual(scores[0], 0, "the idle first frame scores nothing")
+    XCTAssertGreaterThan(scores[9], scores[8], "more lit and more changed than the frame before")
+    XCTAssertGreaterThan(scores[9], scores[10], "the same picture again changed nothing")
+  }
+
+  /// Of two frames as busy, the one away from the recording's very ends.
+  func testAwayFromTheVeryEnds() throws {
+    var frames = [BusiestFrame.Small](repeating: frame(), count: 20)
+    frames[0] = frame(burst: 5, tall: 4)  // busy as it starts
+    frames[1] = frame()
+    frames[11] = frame(burst: 5, tall: 4)
+    frames[19] = frame(burst: 5, tall: 4)  // and as it's stopped
+    XCTAssertEqual(try XCTUnwrap(BusiestFrame.index(frames)), 11)
+    let scores = BusiestFrame.scores(frames)
+    XCTAssertEqual(scores[19], scores[11] * BusiestFrame.atTheEnds, accuracy: 1e-9, "the last tenth counts for less")
+    // A recording busy only at its end still shows that.
+    var late = [BusiestFrame.Small](repeating: frame(), count: 20)
+    late[19] = frame(burst: 5, tall: 4)
+    XCTAssertEqual(try XCTUnwrap(BusiestFrame.index(late)), 19)
+  }
+
+  /// Nothing happens: the middle frame. One frame: that one. None: nil.
+  func testAQuietRecordingGivesItsMiddle() throws {
+    XCTAssertEqual(BusiestFrame.index([BusiestFrame.Small](repeating: frame(), count: 11)), 5)
+    XCTAssertEqual(BusiestFrame.index([BusiestFrame.Small](repeating: frame(), count: 10)), 4)
+    XCTAssertEqual(BusiestFrame.index([frame()]), 0)
+    XCTAssertNil(BusiestFrame.index([]))
+    XCTAssertEqual(BusiestFrame.index([frame(), frame(burst: 2, tall: 3)]), 1, "two frames: the busy one")
+  }
+
+  /// A long recording is looked at evenly, its first and last frames among those.
+  func testALongRecordingIsSampled() {
+    XCTAssertEqual(BusiestFrame.sampled(5), [0, 1, 2, 3, 4])
+    let some = BusiestFrame.sampled(2000)
+    XCTAssertEqual(some.count, 240)
+    XCTAssertEqual(some.first, 0)
+    XCTAssertEqual(some.last, 1999)
+    XCTAssertEqual(some, some.sorted())
+    XCTAssertEqual(Set(some).count, 240)
+    XCTAssertEqual(BusiestFrame.sampled(0), [])
+  }
+}

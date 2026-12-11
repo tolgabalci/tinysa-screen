@@ -86,8 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// ⌥ is down: Stop is Stop & Save.
   private var optionDown = false
   /// The link to the latest GIF, right of Record, once there is one.
-  private let lastGIFLink = LastGIFLink()
-  private var lastGIFButton: NSButton & RecordingLink { lastGIFLink.button }
+  private let lastGIFButton = LastRecordingButton()
   private var lastGIFState = LastGIFState()
   private let pointerButton = ToolbarButton()
   private let penButton = ToolbarButton()
@@ -266,6 +265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     lastGIFButton.target = self
     lastGIFButton.action = #selector(openLastGIF(_:))
+    lastGIFButton.alternateMenu = { [weak self] in self?.lastRecordingMenu() }
     setUpToolbarButton(recordButton, "Record", symbol: "record.circle", action: #selector(toggleRecording(_:)))
     setUpToolbarButton(pointerButton, "Pointer", symbol: "cursorarrow.rays", action: #selector(togglePointer(_:)))
     setUpToolbarButton(penButton, "Pen", symbol: "pencil.tip", action: #selector(togglePen(_:)))
@@ -597,6 +597,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self.liveCover = ScreenState.of(screen)
             self.view.cover = self.liveCover
             print("typed \(event.characters ?? ""): \(self.keypadKey(event) ? "the keypad's" : "the window's")")
+          },
+          glow: { [weak self] level in
+            // Last recording at a level of its glow, for its pictures (TINYSA_SCREEN_SHOWCASE_GLOW).
+            self?.lastGIFButton.endAttention()
+            self?.lastGIFButton.show(glow: level)
           })
         return
       }
@@ -1908,7 +1913,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         priority: .high)
     case .lastGIF:
       return ToolbarEntry(
-        label: "Last recording", view: { [lastGIFLink] in lastGIFLink },
+        label: "Last recording", button: lastGIFButton,
         menuForm: item("Open Last Recording", #selector(openLastGIF(_:))), priority: .high)
     case .sideList:
       return ToolbarEntry(
@@ -1947,12 +1952,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       item.visibilityPriority = .high
       return item
     }
-    // The app's own look: a button is one item, in a fill of its own (`OutlinedToolbarItem`). In macOS 26's look only
-    // a plain button comes here, the link: plain words, no glass of its own and none shared with the platter beside
-    // it.
+    // The app's own look: a button is one item, in a fill of its own (`OutlinedToolbarItem`).
     item.label = entry.label
     item.view = entry.view?() ?? entry.button.map { OutlinedToolbarItem($0) }
-    if ToolbarLook.glass { item.isBordered = false }
     item.menuFormRepresentation = entry.menuForm()
     item.visibilityPriority = entry.priority
     return item
@@ -1978,8 +1980,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     defer { fitToolbarSoon() }
     if shown { toolbarShowing.insert(identifier) } else { toolbarShowing.remove(identifier) }
     guard let toolbar = window.toolbar else { return }
-    if ToolbarLook.glass, ToolbarPlan.members.contains(where: { $0.id == identifier && !$0.plain }),
-      let button = toolbarEntry(identifier)?.button, button.isHidden == shown
+    if ToolbarLook.glass, let button = toolbarEntry(identifier)?.button, button.isHidden == shown
     {
       button.isHidden = !shown
     }
@@ -2160,8 +2161,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     ToolbarLook.redraw(window.toolbar)
   }
 
-  /// A GIF just made: the link to it, right of Record, pulsing for a few seconds to show where it is (with more GIFs
-  /// still in the making, once they're written too).
+  /// A GIF just made: Last recording shows its picture, right of Record, its border glowing for a few seconds to show
+  /// where it is (with more GIFs still in the making, once they're written too).
   private func showLastGIF(_ url: URL) {
     showLastGIFState(pulsing: lastGIFState.made(url))
   }
@@ -2171,34 +2172,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     showLastGIFState(pulsing: lastGIFState.making(what))
   }
 
-  /// What the link says while its recording is being opened.
-  static let openingWords = "Opening…"
+  /// Last recording's tooltip: its name, its shortcut, and the recording's file.
+  static func lastRecordingTip(_ url: URL) -> String {
+    "Last recording (\(Shortcut.openLastRecording.text))\n\(url.lastPathComponent)"
+  }
 
-  /// The link's place as `LastGIFState` has it: nothing, the GIF in the making's words (not a link), or the link.
+  /// Last recording's place as `LastGIFState` has it: nothing, the GIF in the making's words (not a button), or the
+  /// recording's picture, dimmed while it's being opened.
   private func showLastGIFState(pulsing: Bool) {
     switch lastGIFState.shown {
     case .none:
       showLastGIFItem(false)
     case .busy(let what):
-      lastGIFButton.setBusy(lastGIFShort ? "GIF…" : what)
-      lastGIFButton.toolTip = "Making the GIF. The link appears when it's ready."
+      lastGIFButton.shows = .busy(lastGIFShort ? "GIF…" : what)
+      lastGIFButton.toolTip = "Making the GIF. Last recording shows it when it's ready."
       lastGIFButton.setAccessibilityLabel(what)
       showLastGIFItem(true)
-    case .link(let url) where recordingOpener.opening == url:
-      // Being opened: not a link until the app that plays it has it.
-      lastGIFButton.setBusy(lastGIFShort ? "GIF…" : Self.openingWords)
-      lastGIFButton.toolTip = "Opening the last recording, \(url.lastPathComponent)."
-      lastGIFButton.setAccessibilityLabel("Opening the last recording")
-      showLastGIFItem(true)
     case .link(let url):
-      lastGIFButton.setLink(lastGIFShort ? "GIF" : "Last recording")
-      lastGIFButton.toolTip = Shortcut.tip(.openLastRecording, "Opens the last recording, \(url.lastPathComponent).")
-      lastGIFButton.setAccessibilityLabel("Open the last recording")
+      showPicture(of: url)
+      if recordingOpener.opening == url {
+        // Being opened: not a button until the app that plays it has it.
+        lastGIFButton.shows = .opening
+        lastGIFButton.toolTip = "Opening the last recording\n\(url.lastPathComponent)"
+        lastGIFButton.setAccessibilityLabel("Opening the last recording")
+      } else {
+        lastGIFButton.shows = .picture
+        lastGIFButton.toolTip = Self.lastRecordingTip(url)
+        lastGIFButton.setAccessibilityLabel("Open the last recording")
+      }
       showLastGIFItem(true)
-      // Once the toolbar has put the link in its place.
-      if pulsing { DispatchQueue.main.async { [weak self] in self?.lastGIFLink.drawAttention() } }
+      // Once the toolbar has put the button in its place.
+      if pulsing { DispatchQueue.main.async { [weak self] in self?.lastGIFButton.drawAttention() } }
     }
   }
+
+  /// The recording whose picture the button has, or is reading.
+  private var pictured: URL?
+
+  /// The button's picture as `url`'s busiest frame (`RecordingPicture`), read off the main thread: a GIF of minutes
+  /// has hundreds of frames to look at. A recording written again under the same name is read again.
+  private func showPicture(of url: URL) {
+    let stamp = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+    guard pictured != url || picturedStamp != stamp else { return }
+    pictured = url
+    picturedStamp = stamp
+    #if DEBUG
+      // The showcase makes no GIF file: the screen as it is stands for the recording there.
+      if Showcase.windowAsked, !FileManager.default.fileExists(atPath: url.path) {
+        lastGIFButton.picture = image
+        return
+      }
+    #endif
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      let read = RecordingPicture.busiest(of: url)
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated {
+          guard let self, self.pictured == url else { return }
+          self.lastGIFButton.picture = read?.image
+          Self.log.info(
+            "Last recording's picture: frame \(read.map { "\($0.index + 1)" } ?? "none", privacy: .public) of \(url.lastPathComponent, privacy: .public)")
+        }
+      }
+    }
+  }
+  private var picturedStamp: Date?
 
   /// How far the title bar's buttons give way to fit the window, each step only when the one before isn't enough, and
   /// back as room comes: never into a » menu.
@@ -2309,13 +2346,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func showWords(_ fit: ToolbarFit) {
     if lastGIFShort != fit.linkShort {
       lastGIFShort = fit.linkShort
-      switch lastGIFState.shown {
-      case .busy(let what): lastGIFButton.setBusy(lastGIFShort ? "GIF…" : what)
-      case .link(let url) where recordingOpener.opening == url:
-        lastGIFButton.setBusy(lastGIFShort ? "GIF…" : Self.openingWords)
-      case .link: lastGIFButton.setLink(lastGIFShort ? "GIF" : "Last recording")
-      case .none: break
-      }
+      // The words of a GIF in the making shorten. The recording's picture has no words to give up: in macOS 26's
+      // look it's smaller from here on, its segment no wider than the words GIF were.
+      if case .busy(let what) = lastGIFState.shown { lastGIFButton.shows = .busy(lastGIFShort ? "GIF…" : what) }
+      lastGIFButton.small = ToolbarLook.glass && lastGIFShort
     }
     let clear = fit >= .shortClear ? "Clear" : "Clear Peaks"
     if clearPeaksButton.title != clear { clearPeaksButton.title = clear }
@@ -2445,29 +2479,92 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The link's place in the toolbar, right of Record, put in or taken out.
   private func showLastGIFItem(_ shown: Bool) { showInToolbar(.lastGIF, shown) }
 
-  /// Opens the latest GIF where it plays (`LastRecordingOpener`): once a press, the link saying Opening… until the
-  /// app that plays it has it.
-  @objc func openLastGIF(_ sender: Any?) {
-    guard case .link(let url) = lastGIFState.shown else { return }
+  /// The last recording's file, if it's still there: said if it isn't.
+  private func lastRecording() -> URL? {
+    guard case .link(let url) = lastGIFState.shown else { return nil }
     guard FileManager.default.fileExists(atPath: url.path) else {
       view.flash("Couldn't find \(url.lastPathComponent). It may have been moved or deleted.")
-      return
+      return nil
     }
+    return url
+  }
+
+  /// Opens the latest GIF where it plays (`LastRecordingOpener`): once a press, the button's picture dimmed until the
+  /// app that plays it has it.
+  @objc func openLastGIF(_ sender: Any?) {
+    lastGIFButton.endAttention()  // found: by its button, the menu or its shortcut
+    guard let url = lastRecording() else { return }
     recordingOpener.press(url)
   }
 
-  /// The last recording's opener, the link following it.
+  /// The last recording's opener, the button following it.
   private lazy var recordingOpener: LastRecordingOpener = {
     let opener = LastRecordingOpener()
     opener.changed = { [weak self] in
       guard let self else { return }
       self.showLastGIFState(pulsing: false)
       // Shown now: the app the recording opens in may take the Mac's attention for seconds.
-      self.lastGIFLink.displayIfNeeded()
+      self.lastGIFButton.superview?.displayIfNeeded()
+      self.lastGIFButton.segments?.displayIfNeeded()
     }
     opener.failed = { [weak self] _, error in self?.view.flash("Couldn't open the GIF. \(error.localizedDescription)") }
     return opener
   }()
+
+  // MARK: Last recording's menu
+
+  /// The menu an Option-click or a right-click on Last recording shows (`RecordingMenu`): nil with no recording.
+  func lastRecordingMenu() -> NSMenu? {
+    guard case .link = lastGIFState.shown else { return nil }
+    return RecordingMenu.menu(browser: RecordingMenu.browser()?.name, target: self) { item in
+      switch item {
+      case .openInBrowser: #selector(openLastGIFInBrowser(_:))
+      case .showInFinder: #selector(showLastGIFInFinder(_:))
+      case .copyFileName: #selector(copyLastGIFName(_:))
+      case .copyFullPath: #selector(copyLastGIFPath(_:))
+      case .copyAnimatedGIF, .separator: #selector(copyLastGIFAnimated(_:))
+      }
+    }
+  }
+
+  /// Open in Chrome (or the Mac's browser): the recording in the browser, one open at a time as a click's.
+  @objc func openLastGIFInBrowser(_ sender: Any?) {
+    guard let url = lastRecording(), let browser = RecordingMenu.browser() else { return }
+    recordingOpener.press(url, with: browser.app)
+  }
+
+  @objc func showLastGIFInFinder(_ sender: Any?) {
+    guard let url = lastRecording() else { return }
+    Self.clickLog.notice("Last recording: shown in Finder")
+    NSWorkspace.shared.activateFileViewerSelecting([url])
+  }
+
+  @objc func copyLastGIFName(_ sender: Any?) {
+    guard case .link(let url) = lastGIFState.shown else { return }
+    copyText(url.lastPathComponent, said: "Copied the file name, \(url.lastPathComponent).")
+  }
+
+  @objc func copyLastGIFPath(_ sender: Any?) {
+    guard case .link(let url) = lastGIFState.shown else { return }
+    copyText(url.path, said: "Copied the full path of \(url.lastPathComponent).")
+  }
+
+  private func copyText(_ text: String, said: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
+    view.flash(said)
+  }
+
+  /// Copy Animated GIF: the GIF itself, as a file and as GIF data.
+  @objc func copyLastGIFAnimated(_ sender: Any?) {
+    guard let url = lastRecording() else { return }
+    guard let data = try? Data(contentsOf: url) else {
+      view.flash("Couldn't read \(url.lastPathComponent).")
+      return
+    }
+    RecordingMenu.copyAnimated(url, data: data)
+    view.flash("Copied the GIF, \(url.lastPathComponent).")
+  }
 
   // MARK: Presenting
 
@@ -4478,8 +4575,9 @@ final class LastRecordingOpener {
   /// How long an open may take before the link is a link again.
   static let patience: TimeInterval = 10
 
-  /// Opens a recording where it plays and says when that's done, with the error if it failed. Tests give a slow one.
-  var open: (URL, @escaping (Error?) -> Void) -> Void = LastRecordingOpener.openWhereItPlays
+  /// Opens a recording where it plays, or in the app given, and says when that's done, with the error if it failed.
+  /// Tests give a slow one.
+  var open: (URL, URL?, @escaping (Error?) -> Void) -> Void = LastRecordingOpener.openWhereItPlays
   var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
   /// Calls back after some seconds, on the main thread. Tests call it themselves.
   var after: (TimeInterval, @escaping () -> Void) -> Void = { seconds, then in
@@ -4498,9 +4596,10 @@ final class LastRecordingOpener {
   /// The recording being opened now, if any.
   var opening: URL? { under?.url }
 
-  /// A press for `url`: opened, unless its open is under way already. Whether it opened it.
+  /// A press for `url`: opened (in `app`, or where it plays), unless its open is under way already. Whether it
+  /// opened it.
   @discardableResult
-  func press(_ url: URL) -> Bool {
+  func press(_ url: URL, with app: URL? = nil) -> Bool {
     let now = uptime()
     if let under, under.url == url, now - under.since < Self.patience {
       Self.log.notice(
@@ -4512,7 +4611,7 @@ final class LastRecordingOpener {
     under = (url, now, number)
     Self.log.notice("Last recording pressed: opening \(url.lastPathComponent, privacy: .public)")
     changed()
-    open(url) { [weak self] error in
+    open(url, app) { [weak self] error in
       // Wherever the opener answers: back on the main thread.
       DispatchQueue.main.async { MainActor.assumeIsolated { self?.done(number, error) } }
     }
@@ -4545,10 +4644,15 @@ final class LastRecordingOpener {
 
   /// The recording opened where it plays: in the app the Mac opens GIFs with, or in the browser when that app shows a
   /// GIF still (Preview, an image editor) or no app opens GIFs (`GIFViewer`). `done` as that app has it.
-  static func openWhereItPlays(_ url: URL, done: @escaping (Error?) -> Void) {
+  static func openWhereItPlays(_ url: URL, in chosen: URL? = nil, done: @escaping (Error?) -> Void) {
     let workspace = NSWorkspace.shared
-    let app = workspace.urlForApplication(toOpen: url).flatMap { Bundle(url: $0)?.bundleIdentifier }
     let configuration = NSWorkspace.OpenConfiguration()
+    if let chosen {
+      log.notice("Last recording: with \(chosen.lastPathComponent, privacy: .public), as chosen in its menu")
+      workspace.open([url], withApplicationAt: chosen, configuration: configuration) { _, error in done(error) }
+      return
+    }
+    let app = workspace.urlForApplication(toOpen: url).flatMap { Bundle(url: $0)?.bundleIdentifier }
     guard GIFViewer.usesBrowser(insteadOf: app),
       let browser = workspace.urlForApplication(toOpen: URL(string: "https://github.com")!)
     else {
@@ -4559,148 +4663,6 @@ final class LastRecordingOpener {
     log.notice("Last recording: with the browser (\(browser.lastPathComponent, privacy: .public))")
     workspace.open([url], withApplicationAt: browser, configuration: configuration) { _, error in done(error) }
   }
-}
-
-/// The link to the last GIF in the toolbar, with a glow behind it that pulses for a few seconds when a GIF is saved,
-/// to show where to find it.
-final class LastGIFLink: NSView {
-  /// The link itself: a toolbar button as the others in the app's own look, plain words in macOS 26's.
-  let button: NSButton & RecordingLink = ToolbarLook.glass ? PlainLinkButton() : LinkButton()
-  private let glow = NSView()
-
-  override init(frame: NSRect) {
-    super.init(frame: frame)
-    glow.wantsLayer = true
-    glow.alphaValue = 0
-    let front: NSView
-    if ToolbarLook.glass {
-      setContentCompressionResistancePriority(.required, for: .horizontal)
-      front = button
-    } else {
-      front = (button as? ToolbarButton).map(OutlinedToolbarItem.init) ?? button
-    }
-    for view in [glow, front] {
-      view.translatesAutoresizingMaskIntoConstraints = false
-      addSubview(view)
-      NSLayoutConstraint.activate([
-        view.leadingAnchor.constraint(equalTo: leadingAnchor), view.trailingAnchor.constraint(equalTo: trailingAnchor),
-        view.topAnchor.constraint(equalTo: topAnchor), view.bottomAnchor.constraint(equalTo: bottomAnchor),
-      ])
-    }
-  }
-
-  required init?(coder: NSCoder) { fatalError("not from a nib") }
-
-  override func layout() {
-    super.layout()
-    glow.layer?.cornerRadius = ToolbarLook.glass ? glow.bounds.height / 2 : Look.corner(height: glow.bounds.height)
-  }
-
-  /// The glow, a ring in the accent color around a light wash of it, pulses three times in 4.5 seconds; with Reduce
-  /// Motion on, it holds still as long.
-  func drawAttention() {
-    guard let layer = glow.layer else { return }
-    effectiveAppearance.performAsCurrentDrawingAppearance {
-      // The accent as this appearance has it, then see-through: the Mac's in macOS 26's look, the app's in its own.
-      let accent =
-        ToolbarLook.glass ? NSColor.controlAccentColor : Look.accent.usingColorSpace(.sRGB) ?? .controlAccentColor
-      layer.backgroundColor = accent.withAlphaComponent(ToolbarLook.glass ? 0.2 : 0.16).cgColor
-      layer.borderColor = accent.cgColor
-    }
-    layer.borderWidth = ToolbarLook.glass ? 2 : 1.5
-    let seconds: CFTimeInterval = 4.5
-    let animation: CAAnimation
-    if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-      let still = CAKeyframeAnimation(keyPath: "opacity")
-      still.values = [0, 1, 1, 0]
-      still.keyTimes = [0, 0.05, 0.93, 1]
-      still.duration = seconds
-      animation = still
-    } else {
-      let pulse = CABasicAnimation(keyPath: "opacity")
-      pulse.fromValue = 0
-      pulse.toValue = 1
-      pulse.duration = seconds / 6
-      pulse.autoreverses = true
-      pulse.repeatCount = 3
-      pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-      animation = pulse
-    }
-    layer.add(animation, forKey: "attention")  // replacing one still running
-  }
-}
-
-/// The toolbar's link to the last recording, in either look.
-@MainActor
-protocol RecordingLink {
-  /// A link that says `title`.
-  func setLink(_ title: String)
-  /// Not a link for now: `text` dimmed, nothing done on a click, no pointing hand.
-  func setBusy(_ text: String)
-}
-
-/// The link in macOS 26's look: plain words in the link color with no glass of their own, the pointing hand over them.
-final class PlainLinkButton: NSButton, RecordingLink {
-  override init(frame: NSRect) {
-    super.init(frame: frame)
-    // No bezel: the toolbar gives a bordered button a glass platter.
-    isBordered = false
-    // On one line, as wide as its words: the toolbar gives an item with no glass less room than it asks for.
-    cell?.wraps = false
-    cell?.lineBreakMode = .byClipping
-    setContentCompressionResistancePriority(.required, for: .horizontal)
-    setContentHuggingPriority(.required, for: .horizontal)
-  }
-
-  required init?(coder: NSCoder) { fatalError("not from a nib") }
-
-  func setLink(_ title: String) {
-    isEnabled = true
-    attributedTitle = NSAttributedString(
-      string: title,
-      attributes: [.foregroundColor: NSColor.linkColor, .font: NSFont.systemFont(ofSize: ToolbarLook.textSize)])
-    window?.invalidateCursorRects(for: self)
-  }
-
-  func setBusy(_ text: String) {
-    isEnabled = false
-    attributedTitle = NSAttributedString(
-      string: text,
-      attributes: [
-        .foregroundColor: NSColor.secondaryLabelColor, .font: NSFont.systemFont(ofSize: ToolbarLook.textSize),
-      ])
-    window?.invalidateCursorRects(for: self)
-  }
-
-  override func resetCursorRects() { if isEnabled { addCursorRect(bounds, cursor: .pointingHand) } }
-}
-
-/// The link in the app's own look: a toolbar button as the others are, a film for its icon, the pointing hand over it.
-/// While a GIF is being made it says so, dimmed, and does nothing.
-final class LinkButton: ToolbarButton, RecordingLink {
-  override init(frame: NSRect) {
-    super.init(frame: frame)
-    image = ToolbarLook.symbol("film")
-    imagePosition = .imageLeading
-    font = ToolbarLook.font
-  }
-
-  required init?(coder: NSCoder) { fatalError("not from a nib") }
-
-  func setLink(_ title: String) {
-    isEnabled = true
-    if self.title != title { self.title = title }
-    window?.invalidateCursorRects(for: self)
-  }
-
-  /// Not a link for now: `text` dimmed, nothing done on a click, no pointing hand.
-  func setBusy(_ text: String) {
-    isEnabled = false
-    if title != text { title = text }
-    window?.invalidateCursorRects(for: self)
-  }
-
-  override func resetCursorRects() { if isEnabled { addCursorRect(bounds, cursor: .pointingHand) } }
 }
 
 #if DEBUG

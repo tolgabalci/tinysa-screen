@@ -55,21 +55,22 @@ final class ToolbarPlanTests: XCTestCase {
   }
 
   /// macOS 26's look: a platter an item, named by its first button. Clear Peaks is a segment of Peaks' platter, so no
-  /// item of its own, and the link is plain words beside Replay and Record's.
+  /// item of its own, and Last recording a segment of Replay and Record's platter.
   func testLiquidGlasssItems() {
     XCTAssertEqual(
       ToolbarPlan.items(glass: true),
       [.flexibleSpace, .pointer, .reset, .maxDecay, .traces, .peaks, .band, .replay, .sideList])
     XCTAssertEqual(ToolbarPlan.items(glass: true, showing: [.clearPeaks]), ToolbarPlan.items(glass: true))
     XCTAssertEqual(
-      ToolbarPlan.items(glass: true, showing: [.clearPeaks, .lastGIF]),
-      [.flexibleSpace, .pointer, .reset, .maxDecay, .traces, .peaks, .band, .replay, .lastGIF, .sideList])
+      ToolbarPlan.items(glass: true, showing: [.clearPeaks, .lastGIF]), ToolbarPlan.items(glass: true),
+      "Last recording is a segment of Replay and Record's platter, not an item")
     XCTAssertEqual(ToolbarPlan.platter(named: .pointer)?.map(\.id), [.pointer, .pen])
     XCTAssertEqual(ToolbarPlan.platter(named: .reset)?.map(\.id), [.reset], "Reset acts: apart from what holds a state")
     XCTAssertEqual(ToolbarPlan.platter(named: .maxDecay)?.map(\.id), [.maxDecay, .waterfall])
     XCTAssertEqual(ToolbarPlan.platter(named: .peaks)?.map(\.id), [.peaks, .clearPeaks])
     XCTAssertNil(ToolbarPlan.platter(named: .pen), "not a platter's first button")
-    XCTAssertNil(ToolbarPlan.platter(named: .lastGIF), "plain words, no platter")
+    XCTAssertNil(ToolbarPlan.platter(named: .lastGIF), "not a platter's first button")
+    XCTAssertEqual(ToolbarPlan.platter(named: .replay)?.map(\.id), [.replay, .record, .lastGIF])
     let names: [ID: String] = [
       .pointer: "Pointer", .pen: "Pen", .peaks: "Peaks", .clearPeaks: "Clear Peaks", .replay: "Replay",
       .record: "Record",
