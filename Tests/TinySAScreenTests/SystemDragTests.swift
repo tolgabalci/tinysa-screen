@@ -97,7 +97,13 @@ final class SystemDragTests: XCTestCase {
     XCTAssertTrue(logged.isEmpty, "10 points isn't far enough")
     pointer.x -= 40  // 30 points the other way
     XCTAssertTrue(lookAgain())
-    XCTAssertEqual(logged.count, 1)
+    XCTAssertTrue(logged.isEmpty, "far enough, but only now: the window's own frame follows a step behind")
+    clock += 0.4
+    XCTAssertTrue(lookAgain())
+    XCTAssertTrue(logged.isEmpty, "0.4 s unmoved: not yet")
+    clock += 0.1
+    XCTAssertTrue(lookAgain())
+    XCTAssertEqual(logged.count, 1, "half a second on, the frame as it was")
     XCTAssertEqual(SystemDrag.refusals, 1)
     XCTAssertFalse(lookAgain(), "judged: no more looks")
     let refusal = try XCTUnwrap(logged.first)
@@ -121,7 +127,11 @@ final class SystemDragTests: XCTestCase {
     let window = window(NSSize(width: 600, height: 400))
     let down = try event(.leftMouseDown, window, NSPoint(x: 100, y: 100))
     (buttons, drift) = (1, 30)
-    for _ in 1...25 { SystemDrag.begin(window, from: down, in: .graph) }
+    for _ in 1...25 {
+      SystemDrag.begin(window, from: down, in: .graph)
+      clock += 0.5
+      XCTAssertTrue(lookAgain())
+    }
     XCTAssertEqual(SystemDrag.refusals, 25)
     XCTAssertEqual(logged.map(\.count), [1, 10, 20])
     XCTAssertEqual((1...31).filter(SystemDrag.shouldLog), [1, 10, 20, 30])
@@ -135,13 +145,29 @@ final class SystemDragTests: XCTestCase {
   func testAWorkingDragLogsNothing() throws {
     let window = window(NSSize(width: 600, height: 400))
     let down = try event(.leftMouseDown, window, NSPoint(x: 100, y: 100))
-    // The drag that works: back within a millisecond, then the window goes with the pointer.
+    // The drag that works: back within a millisecond, then the window goes with the pointer, its own frame a step
+    // behind (30 points on at the first look, the frame as it was; moved by the second).
     (buttons, took) = (1, 0.001)
     SystemDrag.begin(window, from: down, in: .band)
-    pointer.x += 60
-    window.setFrameOrigin(NSPoint(x: window.frame.minX + 60, y: window.frame.minY))
+    pointer.x += 30
+    clock += 0.1
+    XCTAssertTrue(lookAgain())
+    pointer.x += 30
+    clock += 0.1
+    window.setFrameOrigin(NSPoint(x: window.frame.minX + 40, y: window.frame.minY))
     XCTAssertTrue(lookAgain())
     XCTAssertFalse(lookAgain(), "it moved: not looked at again")
+    // Far for a moment and back near where it began: the wait starts over, and it never comes to half a second.
+    SystemDrag.begin(window, from: down, in: .band)
+    for step in 0..<12 {
+      pointer.x += step % 2 == 0 ? 30 : -30
+      clock += 0.3
+      XCTAssertTrue(lookAgain())
+    }
+    buttons = 0
+    XCTAssertTrue(lookAgain())
+    XCTAssertFalse(lookAgain())
+    buttons = 1
     // One whose window had moved by the time macOS's move came back.
     move = { $0.setFrameOrigin(NSPoint(x: $0.frame.minX + 5, y: $0.frame.minY)) }
     drift = 30
@@ -179,11 +205,11 @@ final class SystemDragTests: XCTestCase {
     (buttons, drift) = (2, 30)
     SystemDrag.begin(window, from: down, in: .graph)
     XCTAssertFalse(lookAgain())
-    XCTAssertEqual(moves.count, 7)
+    XCTAssertEqual(moves.count, 8)
     XCTAssertTrue(logged.isEmpty, "\(logged)")
     XCTAssertEqual(SystemDrag.refusals, 0)
     SystemDrag.begin(nil, from: down, in: .band)
-    XCTAssertEqual(moves.count, 7, "no window, nothing asked")
+    XCTAssertEqual(moves.count, 8, "no window, nothing asked")
   }
 
   /// Each view asks through the same place and says where its press was: the picture's view for the empty space and
@@ -202,6 +228,8 @@ final class SystemDragTests: XCTestCase {
       view.mouseDown(with: try event(.leftMouseDown, main, at))
       view.mouseDragged(with: try event(.leftMouseDragged, main, NSPoint(x: at.x + 3, y: at.y)))
       view.mouseDragged(with: try event(.leftMouseDragged, main, NSPoint(x: at.x + 20, y: at.y)))
+      clock += SystemDrag.patience
+      XCTAssertTrue(lookAgain())
       view.mouseUp(with: try event(.leftMouseUp, main, NSPoint(x: at.x + 20, y: at.y)))
       SystemDrag.startOver()  // each logged, for its place
     }
@@ -212,6 +240,8 @@ final class SystemDragTests: XCTestCase {
     let at = NSPoint(x: 150, y: 200)
     space.mouseDown(with: try event(.leftMouseDown, side, at))
     space.mouseDragged(with: try event(.leftMouseDragged, side, NSPoint(x: at.x + 20, y: at.y)))
+    clock += SystemDrag.patience
+    XCTAssertTrue(lookAgain())
     space.mouseUp(with: try event(.leftMouseUp, side, NSPoint(x: at.x + 20, y: at.y)))
     XCTAssertEqual(moves.count, 3, "one drag asked of macOS a press")
     XCTAssertEqual(logged.map(\.place), [.band, .graph, .sideList])

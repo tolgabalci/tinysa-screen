@@ -256,7 +256,7 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   ```
 
 - A fault in "window" that begins "the window's drag was refused by macOS" means the pointer went on with the button
-  down after `performDrag` and the window stayed where it was (`SystemDrag`). It's the Mac's state, not the app's: a
+  down after `performDrag`, and half a second later the window was still where it was (`SystemDrag`). It's the Mac's state, not the app's: a
   bare AppKit window is refused too, and restarting the Mac cleared it. `performDrag` comes back at once from a drag
   that works too (macOS 27), so nothing can be judged as it returns.
 - A window's move that AppKit was told of begins with `NSWindow.willMoveNotification` and reports once, at its end.
