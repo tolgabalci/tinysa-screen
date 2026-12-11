@@ -1043,7 +1043,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // Its width follows its text size and its columns' widest values.
     let width = peakList.width
     guard shown != listShown || (shown && width != screenAndList.listWidth) else {
-      screenAndList.listWidth = width
+      if screenAndList.listWidth != width { screenAndList.listWidth = width }  // hidden, for when it shows
       return
     }
     listShown = shown
@@ -1506,6 +1506,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// Settings changed (here or in the Settings window): the seconds kept are what they say, clicks tap or don't.
   @objc private func preferencesChanged() {
+    // Not for AppKit's own keys: it saves the window's frame at every step of a drag by the title bar.
+    guard settingsSeen.changed(Preferences.defaults.dictionaryRepresentation()) else { return }
     let clicksOn = Preferences.controlEnabled
     view.controllable = status.controllable && clicksOn
     // Send Clicks to the tinySA turned on or off (its menu item, its shortcut, Settings): said over the picture, where
@@ -1550,6 +1552,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// Send Clicks to the tinySA as the settings last said, to tell when it's turned on or off.
   private var clicksOnBefore: Bool?
+  /// The settings as the handler last saw them.
+  private var settingsSeen = SettingsSeen()
 
   @objc func showSettings(_ sender: Any?) {
     SettingsWindow.shared.show()
