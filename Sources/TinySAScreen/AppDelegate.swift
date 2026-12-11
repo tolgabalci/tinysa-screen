@@ -12,7 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 {
   static let repository = URL(string: "https://github.com/tolgabalci/tinysa-screen")!
 
-  private let window = NSWindow(
+  private let window = MainWindow(
     contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
     styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered,
     defer: false)
@@ -5374,7 +5374,9 @@ final class LastRecordingOpener {
       let height = frame.bounds.height
       var lines = [
         "window movable \(window.isMovable) byBackground \(window.isMovableByWindowBackground) "
-          + "resizable \(window.styleMask.contains(.resizable))"
+          + "resizable \(window.styleMask.contains(.resizable))",
+        // Left where it's dragged across screens (`MainWindow`): what AppKit is told, by its own question.
+        "window kept for each screen \((window.value(forKey: "_isScreenLayoutAware") as? Bool).map { "\($0)" } ?? "not asked")",
       ]
       let items = (toolbar.visibleItems ?? []).filter {
         $0.itemIdentifier != .flexibleSpace && !ToolbarPlan.isGap($0.itemIdentifier) && $0.view != nil
