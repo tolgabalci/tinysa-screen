@@ -87,9 +87,6 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - A drag in the side list's empty space moves the window: below the last row, where the rows don't fill the list, and
   in the header's row around its buttons and menus. A click below the rows takes the highlight away, as a click on a
   row does. Rows, buttons and menus do what they did.
-- A drag in the empty space around the picture, or on the graph where the tinySA picks nothing up, moves the window.
-  It was meant to since 1.7.1 and didn't: macOS never began the move the app asked it for, so the window stayed. The
-  app now moves the window itself as the mouse goes, kept where its title bar can be reached. A click is still a click.
 - The side list shows each frequency in its own unit, as the tinySA does: kHz under 1 MHz, MHz under 1 GHz and GHz from
   there, the unit a little lighter than the number. It has the decimals the span resolves, GHz to 3 at most ("915.20
   MHz", "5.800 GHz"). Copies and CSV files keep plain megahertz to every decimal resolved (5800.125), so a spreadsheet's
