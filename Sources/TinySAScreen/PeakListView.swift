@@ -792,8 +792,8 @@ struct PeakListView: View {
 }
 
 /// Empty space of the side list: around the header's controls, and below the last row where the rows don't fill the
-/// list. A press there dragged past `ScreenView.dragDistance` moves the window, from the press's own mouse-down, as a
-/// drag in the empty space around the picture does (`ScreenView.moveWindow`). Let go before that, it's a click, which
+/// list. A press there dragged past `ScreenView.dragDistance` moves the window, from where the press went down, as a
+/// drag in the empty space around the picture does (`WindowDrag`). Let go before that, it's a click, which
 /// below the rows takes the highlight away. A press is judged by where it starts: the view is only where the space is.
 /// The click that brings the window forward moves the window too, and does nothing else. Not in the window's resize
 /// band, which stays macOS's.
@@ -817,10 +817,12 @@ struct ListSpace: NSViewRepresentable {
   final class SpaceView: NSView {
     var place = ""
     var clicked: () -> Void = {}
-    /// Moves the window with the mouse from a press (`performDrag`); tests watch it instead.
+    /// Told a press's mouse-down in place of moving the window with the mouse from it: for tests.
     var dragWindow: ((NSEvent) -> Void)?
     /// The press under way: its mouse-down, and whether it's the click that brought the window forward.
     private var held: (down: NSEvent, activating: Bool)?
+    /// The window being moved with the mouse by a press here (`WindowDrag`).
+    private var moving: WindowDrag?
     /// The mouse-down of the click that brings the window forward, by its time (`acceptsFirstMouse`).
     private var activatingDown: TimeInterval?
     private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "clicks")
@@ -838,6 +840,7 @@ struct ListSpace: NSViewRepresentable {
     }
 
     override func mouseDown(with event: NSEvent) {
+      moving = nil  // one before may not have had its mouse-up
       guard clearOfResizeBand(event.locationInWindow) else { return super.mouseDown(with: event) }
       held = (event, event.timestamp == activatingDown)
       activatingDown = nil
@@ -845,16 +848,19 @@ struct ListSpace: NSViewRepresentable {
     }
 
     override func mouseDragged(with event: NSEvent) {
+      if let moving { return moving.follow(window) }
       guard let press = held else { return super.mouseDragged(with: event) }
       let (from, to) = (press.down.locationInWindow, event.locationInWindow)
       guard hypot(to.x - from.x, to.y - from.y) > ScreenView.dragDistance else { return }
       held = nil
       Self.log.notice("press in the side list's empty space moved: the window's drag")
       if let dragWindow { return dragWindow(press.down) }
-      window?.performDrag(with: press.down)
+      moving = WindowDrag(window, down: press.down)
+      moving?.follow(window)
     }
 
     override func mouseUp(with event: NSEvent) {
+      if moving != nil { return moving = nil }
       guard let press = held else { return super.mouseUp(with: event) }
       held = nil
       if !press.activating { clicked() }

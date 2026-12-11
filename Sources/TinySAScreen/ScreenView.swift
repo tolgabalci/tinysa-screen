@@ -852,7 +852,7 @@ final class ScreenView: NSView {
   /// Whether a click at the screen's pixel `x`, `y` would add or take away a custom label (`command`: with ⌘), as the
   /// click decides it: the pointer is a crosshair there (`labelCursor`).
   var clickLabels: ((_ x: Int, _ y: Int, _ command: Bool) -> Bool)?
-  /// Moves the window with the mouse from a press (`performDrag`); tests watch it instead.
+  /// Told a press's mouse-down in place of moving the window with the mouse from it (`beginWindowDrag`): for tests.
   var dragWindow: ((NSEvent) -> Void)?
   /// How far the mouse goes, in points, before a held press is a drag.
   static let dragDistance: CGFloat = 5
@@ -988,9 +988,19 @@ final class ScreenView: NSView {
   private func moveWindow(_ press: Held) {
     held = nil
     Self.log.notice("press moved: the window's drag, nothing sent")
-    if let dragWindow { return dragWindow(press.down) }
-    window?.performDrag(with: press.down)
+    beginWindowDrag(from: press.down)
   }
+
+  /// The window's drag begun from a press's mouse-down: the window follows the mouse from here to the mouse-up
+  /// (`WindowDrag`). Tests watch it instead (`dragWindow`).
+  private func beginWindowDrag(from down: NSEvent) {
+    if let dragWindow { return dragWindow(down) }
+    moving = WindowDrag(window, down: down)
+    moving?.follow(window)
+  }
+
+  /// The window being moved with the mouse by a press of this view (`beginWindowDrag`).
+  private var moving: WindowDrag?
 
   override func mouseDown(with event: NSEvent) {
     let point = convert(event.locationInWindow, from: nil)
@@ -1102,7 +1112,7 @@ final class ScreenView: NSView {
   /// note's, the replay's, claimed) is forgotten, the pen's stroke ends, and a touch still down is let go.
   func pressesEnd(_ why: String) {
     guard held != nil || touching != nil || claimed != nil || toolWaits != nil || notePress || replayPress
-      || drawing != nil
+      || drawing != nil || moving != nil
     else { return }
     Self.log.notice("\(why, privacy: .public): the press under way ends")
     forgetPressesKept()
@@ -1113,6 +1123,7 @@ final class ScreenView: NSView {
   /// The presses the window kept or was waiting on, forgotten: a new press begins (one before it may not have had its
   /// mouse-up), or the mouse went elsewhere (`pressesEnd`).
   private func forgetPressesKept() {
+    moving = nil
     held = nil
     claimed = nil
     toolWaits = nil
@@ -1149,6 +1160,8 @@ final class ScreenView: NSView {
   }
 
   override func mouseDragged(with event: NSEvent) {
+    // The window's drag under way: it follows the mouse.
+    if let moving { return moving.follow(window) }
     // A press off the picture, whatever the tool: the window's drag once it's moved past `dragDistance`.
     if let press = held, press.offPicture {
       let point = convert(event.locationInWindow, from: nil)
@@ -1194,8 +1207,7 @@ final class ScreenView: NSView {
       press.moved = true
       claimed = press
       Self.log.notice("claimed press moved: the window's drag, no click")
-      if let dragWindow { return dragWindow(press.down) }
-      window?.performDrag(with: press.down)
+      beginWindowDrag(from: press.down)
       return
     }
     // A press the window kept (on a note, stopping a replay): nothing for the tinySA, even while a right-click's touch
@@ -1208,6 +1220,7 @@ final class ScreenView: NSView {
   }
 
   override func mouseUp(with event: NSEvent) {
+    moving = nil
     toolWaits = nil
     if tool == .pen { endStroke() }
     if replayPress {
