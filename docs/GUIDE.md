@@ -205,7 +205,7 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   doesn't follow new ones. ⌘C stays Copy Screenshot. At its top, **Peak hold time** and **Number of peaks** are the same
   settings as in Settings (with tinySA Markers, the markers' number, up to 8). **View › Larger Text** (⌘+ or ⌘=) and
   **Smaller Text** (⌘−) make everything in the list larger or smaller: Small, Medium (the default) or Large, also in
-  Settings › Peaks › Side list text size. The list is one width at each size, taking the room from the screen. A
+  Settings › Peaks › Side list text size, which Settings › Appearance shows too. The list is one width at each size, taking the room from the screen. A
   longer value takes from the gap before its column, and only a much longer one widens the list, until Clear Peaks.
   Where the list is narrow, its top shows Peak hold time and Number of peaks short ("1 min", "5"). With the list hidden,
   the keys change the size it shows at next. Peaks › List, a choice of its own up to 1.7, is Labels with the Side List

@@ -73,7 +73,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - The side list's top has **Peak hold time** and **Number of peaks** in place of the hold's period as text. They're the
   same settings as in Settings and the View menu. With tinySA Markers, the number goes up to 8.
 - Settings › Peak hold is now **Settings › Peaks**, as the Peaks menu says: it has the peaks' settings and the side
-  list's.
+  list's. **Side list text size** shows in Settings › Appearance too. It's the one setting in both places.
 - Settings has no notes under its controls. What they said is in tooltips: of the controls they were about, and of
   the section's name for GIFs and Peaks.
 - The Settings window opens tall enough that its tallest section, Recommended Setup, shows whole with no scrolling.

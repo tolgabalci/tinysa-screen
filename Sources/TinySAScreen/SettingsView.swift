@@ -263,10 +263,7 @@ struct SettingsView: View {
         help: "Labels shows each peak's time, frequency and level above it. Box numbers the peaks and shows the details "
           + "in a box.")
       toggle("Side list", $sideList, help: AppDelegate.sideListTip)
-      popup(
-        "Side list text size", $sideListTextSize, SideListTextSize.allCases.map { PopupChoice($0.rawValue, $0.name) },
-        help: "Sets the size of everything in the side list. Larger sizes widen it. View › Larger Text "
-          + "(\(Shortcut.largerText.text)) and Smaller Text (\(Shortcut.smallerText.text)) change it too.")
+      sideListTextSizeRow
       popup(
         "Label color", $peakLabelColor, Self.colours(),
         help: "Sets the color of label borders and arrows, and of the ring around the peak selected in the list",
@@ -335,8 +332,22 @@ struct SettingsView: View {
             }),
           help: "Shows the window on the Mac's Liquid Glass, always dark. tinySA Screen restarts to change it")
       }
+      sideListTextSizeRow
     }
   }
+
+  /// The side list's text size: one setting, shown in Peaks and in Appearance, so a change in one shows in the other
+  /// (and in View › Larger Text and Smaller Text).
+  private var sideListTextSizeRow: some View {
+    popup(
+      Self.sideListTextSizeName, sideListTextSizeChoice,
+      SideListTextSize.allCases.map { PopupChoice($0.rawValue, $0.name) },
+      help: "Sets the size of everything in the side list. Larger sizes widen it. View › Larger Text "
+        + "(\(Shortcut.largerText.text)) and Smaller Text (\(Shortcut.smallerText.text)) change it too.")
+  }
+  static let sideListTextSizeName = "Side list text size"
+  /// What that row shows and sets, in either section.
+  var sideListTextSizeChoice: Binding<String> { $sideListTextSize }
 
   /// A setting's range in whole numbers, for its stepper.
   private static func whole(_ range: ClosedRange<Double>) -> ClosedRange<Int> {
