@@ -56,10 +56,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - While rows are highlighted, the side list's **Save** saves them alone, and says so: "Save 3 Rows". Without a
   highlight it saves the whole list, as before.
 - **Clear Peaks** empties the side list too, so it starts from scratch. It kept every peak since the app started.
-- **Pause** in the side list's top (⌥P, Peaks › Pause Peaks) holds the peaks as they are, no new ones and none let go,
-  while the screen stays live. Pause turns to **Play**, with an orange Paused beside it, and Play carries on, the paused
-  time not counted in Peak hold time. Screenshots show the peaks as paused, and programs' replies say `peaksPaused`. Not
-  with tinySA Markers, whose held trace the tinySA keeps itself.
+- **Pause** in the side list's top (⌥P, Peaks › Pause Peaks) stops new peaks from being picked up, and that's all it
+  does. The peaks already there go on by their usual rules: their levels and times follow the signal, and each drops
+  off when Peak hold time says, paused or not. The side list keeps its rows, and their times never change. Pause turns
+  to **Play**, with an orange Paused beside it, and Play picks up new peaks again. A signal that came up during the
+  pause gets its peak then, timed from when it's picked up. Programs' replies say `peaksPaused`. Not with tinySA
+  Markers, whose held trace the tinySA keeps itself.
 - Dragging an edge or a corner of the window resizes it as any Mac window: only what you drag changes, and the picture
   fits inside, centred. It kept the picture's shape, so a window docked to a side of the screen left its place when its
   edge was dragged. Zoom gives the largest window of the picture's shape, and Actual Size keeps the window as wide as
@@ -89,8 +91,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   secs", in whole seconds rounded down ("+ 1 sec" from 1.00 to 1.99 s, "+ 125 secs"). It's measured in the live sweeps,
   from the first sweep that saw the signal near the peak to the last, at the tinySA's own pace (about 0.75 s a sweep on
   a 902–928 MHz span), a gap of up to two sweeps counting as seen. The time is when the signal was first seen, and the
-  list orders by it. It grows while the signal is seen and stops while the peaks are paused, the paused time not
-  counted. tinySA Markers rows have none, as the list has only the held trace's levels there. Copies, Save and the CSV
+  list orders by it. It grows while the signal is seen. tinySA Markers rows have none, as the list has only the held trace's levels there. Copies, Save and the CSV
   files add First seen, Last seen, Duration (s) and Sweeps, and `peaks` replies over the screen add `firstSeen`,
   `lastSeen`, `durationSeconds` and `sweeps` (feature `peaks-seen`).
 - The side list is one width at each text size, for its widest usual row, "12:22:22 PM + 99 secs", "7.300 GHz" (the

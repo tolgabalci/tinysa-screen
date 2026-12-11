@@ -173,8 +173,8 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   second or more, how long follows it, a little lighter in whole seconds rounded down ("+ 2 secs", "+ 125 secs", a very
   long one ending in an ellipsis, its tooltip in full): from the first sweep that saw it near the peak to the last, a
   gap of up to two sweeps without it counting as seen (a burst between the sweep's passes, or a signal just at the
-  Minimum height, flickers). Of a signal's runs, the longest counts. It grows while the signal is seen, and stops while
-  the peaks are paused, the paused time not counted. With tinySA Markers the rows are the markers the app placed,
+  Minimum height, flickers). Of a signal's runs, the longest counts. It grows while the signal is seen, paused or
+  not. With tinySA Markers the rows are the markers the app placed,
   numbered as the tinySA numbers them, with when each one's signal came in, and no "+ secs", as the list has only the
   held trace's levels there. A marker moved to another signal starts a new row. The rows on the screen now are bright,
   and a peak or a marker no longer there stays, grayed. Click a column's head to sort by it, as in Finder, and again for
@@ -185,11 +185,13 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   and leave the rows shown in place while it's scrolled down. A list at its bottom by Time stays there as the window or
   its text changes size, and in any other order it keeps its top. **Clear Peaks** empties it too, and it starts again
   from scratch ("No peaks" until the next). With None, it keeps what it has and nothing new comes. **Pause**, right
-  after the list's title, (⌥P, or Peaks › Pause Peaks) holds the peaks as they are: no new ones and none let go, while
-  the screen stays live, Pause turns to Play, and an orange Paused shows beside it. **Play** (Peaks › Resume Peaks)
-  carries on, the paused time not counted in Peak hold time. Screenshots and the GIFs that draw the window's peaks show
-  them as they were paused, and programs' `status`, `screenshot`, `peaks` and `trace` replies say `peaksPaused`. Clear
-  Peaks while paused empties everything and stays paused. Every launch starts playing. There's no Pause with tinySA
+  after the list's title, (⌥P, or Peaks › Pause Peaks) stops new peaks from being picked up, and that's all it does.
+  The peaks already there go on by their usual rules: their levels and times follow the signal, and each drops off when
+  Peak hold time says, paused or not. The list keeps its rows, and their times never change. Pause turns to Play, and
+  an orange Paused shows beside it. **Play** (Peaks › Resume Peaks) picks up new peaks again. A signal that came up
+  during the pause gets its peak then, timed from when it's picked up. A label added by ⌘-click while paused stays.
+  Programs' `status`, `screenshot`, `peaks` and `trace` replies say `peaksPaused`. Clear Peaks while paused empties
+  everything and stays paused, so no peaks show until Play. Every launch starts playing. There's no Pause with tinySA
   Markers, as the tinySA keeps holding Trace 2 itself. Point at a peak's row and its peak gets a ring on the screen.
   **Save**, at the right of the popups, writes the list in the order shown, as a CSV file for a spreadsheet. Right-click
   a row for **Copy**, the row with its columns separated by tabs (pasted into Numbers or Excel, they're columns, the

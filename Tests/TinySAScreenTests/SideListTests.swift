@@ -465,10 +465,13 @@
       let csv = list.shown.csv([row]).split(separator: "\n")[1]
       XCTAssertTrue(csv.hasSuffix(",3.0,5"), String(csv))
       XCTAssertTrue(csv.contains(",\(row.megahertz),"))
-      // Paused: nothing comes, and the time paused isn't counted after.
+      // Paused and played again: the row's times as they were.
+      let seen = (list.shown.entries[0].firstSeen, list.shown.entries[0].lastSeen)
       list.paused = true
       list.paused = false
       XCTAssertEqual(list.shown.entries[0].duration ?? -1, 3.0, accuracy: 1e-6)
+      XCTAssertEqual(list.shown.entries[0].firstSeen, seen.0)
+      XCTAssertEqual(list.shown.entries[0].lastSeen, seen.1)
     }
 
     /// The column heads at each text size, dark and light: the arrow on Time both ways, on Frequency and on the level,

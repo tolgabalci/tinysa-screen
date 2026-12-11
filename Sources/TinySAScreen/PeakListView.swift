@@ -87,19 +87,7 @@ final class PeakList: ObservableObject {
   /// Save Rows as CSV: some of the rows as a CSV file, as Save writes the list.
   var onSaveRows: ([PeakLog.Entry]) -> Void = { _ in }
   /// The peak hold paused (its Pause and Play, Peaks › Pause Peaks), and whether it can be: with the app's peaks.
-  @Published var paused = false {
-    didSet {
-      guard paused != oldValue else { return }
-      if paused {
-        pausedAt = Date()
-      } else if let pausedAt {
-        // The paused time isn't counted in Duration, as in Peak hold time.
-        log.resumed(after: Date().timeIntervalSince(pausedAt))
-        self.pausedAt = nil
-      }
-    }
-  }
-  private var pausedAt: Date?
+  @Published var paused = false
   @Published var canPause = true
   var onPause: () -> Void = {}
 

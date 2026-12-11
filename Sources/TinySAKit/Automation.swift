@@ -222,7 +222,7 @@ public final class Automation: @unchecked Sendable {
       reply = carryOut(request, cancelled: cancelled, send: line, stopped: stopped)
     }
     // The window's peak hold paused (its header's Pause, ⌥P): said in the replies that tell of its peaks or show them,
-    // as screenshots draw its hold as it was paused.
+    // as screenshots draw its hold with no new peaks picked up.
     if ["status", "screenshot", "peaks", "trace"].contains(request.command), reply.ok, windowPeaksPaused?() == true {
       reply.peaksPaused = true
     }

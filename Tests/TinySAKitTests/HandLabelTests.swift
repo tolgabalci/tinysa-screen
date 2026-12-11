@@ -329,6 +329,22 @@ final class HandLabelTests: XCTestCase {
     XCTAssertGreaterThan(filled, edged * 3, "edged \(edged), filled \(filled)")
   }
 
+  /// Paused, a label added by hand is still the person's to add and to take away: it comes on top of the peaks held,
+  /// and taken away it goes, its peak not picked up in its place though the peak count has room.
+  func testPausedALabelByHandComesAndGoes() throws {
+    let hold = PeakHold(readsLabels: false)
+    hold.peakCount = 1
+    hold.seed(state())
+    hold.pause(true, at: Date())
+    hold.peakCount = 5
+    XCTAssertEqual(hold.label(at: 300, 205), .top(.init(column: 300, row: 200)))
+    XCTAssertEqual(try XCTUnwrap(hold.state).peaks.map(\.column).sorted(), [100, 300])
+    XCTAssertEqual(try XCTUnwrap(hold.state).peaks.filter(\.byHand).map(\.column), [300])
+    XCTAssertEqual(hold.label(at: 303, 228), .removed(.init(column: 300, row: 200, placed: 300, standing: 50)))
+    XCTAssertEqual(try XCTUnwrap(hold.state).peaks.map(\.column), [100], "taken away: not picked up by the rule")
+    hold.pause(false, at: Date())
+  }
+
   /// A GIF's own hold (its period and count, made again from the recording's frames) labels by hand what the window
   /// had labelled by hand by then, and keeps it as long as it holds its peak.
   /// A ⌘-click on a label added by hand, on its peak or its side, takes it away; one on a label the rule picked plays

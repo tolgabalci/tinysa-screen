@@ -214,13 +214,18 @@ final class PeakLogTests: XCTestCase {
     XCTAssertEqual(far.entries[0].shownTime, far.entries[0].time, "not seen: when its level came in")
   }
 
-  /// Paused, nothing is swept, and the paused time isn't counted when it goes on. Clear Peaks starts afresh.
-  func testDurationOverAPause() {
+  /// The list has no pause of its own: sweeps a minute apart are a new run, a row's times are never moved, and Clear
+  /// Peaks starts afresh.
+  func testTimesAreNeverMoved() {
     var log = PeakLog()
     for k in 0..<3 { log.update(with: sweep(0.75 * Double(k), tops: [100])) }
-    log.resumed(after: 60)
-    log.update(with: sweep(61.5 + 0.75, tops: [100]))
-    XCTAssertEqual(log.entries[0].duration ?? -1, 2.25, accuracy: 1e-9, "the minute paused not counted")
+    let before = log.entries[0]
+    XCTAssertEqual(before.firstSeen, start)
+    XCTAssertEqual(before.duration ?? -1, 1.5, accuracy: 1e-9)
+    log.update(with: sweep(61.5, tops: []))
+    XCTAssertEqual(log.entries[0].firstSeen, start, "a sweep without it: its times as they were")
+    XCTAssertEqual(log.entries[0].lastSeen, before.lastSeen)
+    XCTAssertEqual(log.entries[0].shownTime, start)
     log.clear()
     log.update(with: sweep(100, tops: [100]))
     XCTAssertEqual(log.entries[0].sweeps, 1)

@@ -111,18 +111,6 @@ public struct PeakLog: Sendable {
     lastSweep = nil
   }
 
-  /// The peaks paused for `seconds` and going on: the times seen moved on as much, so the pause isn't counted.
-  public mutating func resumed(after seconds: TimeInterval) {
-    guard seconds > 0 else { return }
-    lastSweep = lastSweep?.addingTimeInterval(seconds)
-    for i in entries.indices {
-      entries[i].firstSeen = entries[i].firstSeen?.addingTimeInterval(seconds)
-      entries[i].lastSeen = entries[i].lastSeen?.addingTimeInterval(seconds)
-      entries[i].run?.first.addTimeInterval(seconds)
-      entries[i].run?.last.addTimeInterval(seconds)
-    }
-  }
-
   /// A label added by hand at the screen's column `column` taken away (a ⌘-click on it): its row goes at the next
   /// update, unless the hold's rule labels its peak too, when the row stays, no longer marked by hand.
   public mutating func dismiss(near column: Int) {

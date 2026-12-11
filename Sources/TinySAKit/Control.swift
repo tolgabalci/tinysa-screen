@@ -470,8 +470,9 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public var personKeeps: Bool?
   public var personRecording: Bool?
   public var labels: String?
-  /// The window's peak hold is paused: `status`, `screenshot`, `peaks` and `trace` say so. Screenshots draw it as it
-  /// was paused. `peaks` and `trace` read the tinySA's sweeps over their own seconds, as always.
+  /// The window's peak hold is paused: `status`, `screenshot`, `peaks` and `trace` say so. It picks up no new peaks,
+  /// so screenshots show only the ones it had. `peaks` and `trace` read the tinySA's sweeps over their own seconds,
+  /// as always.
   public var peaksPaused: Bool?
   public var analyzers: [AnalyzerOnUSB]?
 

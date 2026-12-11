@@ -780,34 +780,100 @@ final class PeakHoldTests: XCTestCase {
     XCTAssertEqual(forever.state?.since, start)
   }
 
-  /// Paused, the hold takes no picture: no new peak, none let go. Played again, the paused time doesn't count toward
-  /// the hold's period, and when each level came in stays as it was. Cleared while paused, it's empty and stays paused.
-  func testPausedItStaysAsItIs() throws {
+  /// Paused, no new peak is picked up, and that's all: the held line goes on, and a peak held drops off when the
+  /// hold's period says, as it would playing. Played again, a signal that came up meanwhile gets its peak, timed from
+  /// the sweep that picks it up until its level rises.
+  func testPausedNoNewPeakIsPickedUp() throws {
     let start = Date(timeIntervalSinceReferenceDate: 1000)
     let hold = PeakHold()
     hold.window = 2
     hold.add(screen(peakAt: 100, row: 50), at: start)
-    let before = try XCTUnwrap(hold.state)
     hold.pause(true, at: start.addingTimeInterval(0.5))
     XCTAssertTrue(hold.paused)
     XCTAssertTrue(try XCTUnwrap(hold.state).paused)
-    for second in 1...5 { hold.add(screen(peakAt: 300, row: 120), at: start.addingTimeInterval(Double(second))) }
-    XCTAssertEqual(hold.state?.peaks.map(\.column), [100], "nothing new, nothing let go")
-    XCTAssertEqual(hold.state?.rows, before.rows)
+    hold.add(screen(peakAt: 300, row: 120), at: start.addingTimeInterval(1))
+    let paused = try XCTUnwrap(hold.state)
+    XCTAssertTrue(paused.paused, "a state made while paused says so")
+    XCTAssertEqual(paused.peaks.map(\.column), [100], "the one held stays, the new one isn't picked up")
+    XCTAssertEqual(paused.peaks.first?.time, start)
+    XCTAssertEqual(paused.rows[300 - 30], 120, "the held line goes on")
+    for second in 2...5 { hold.add(screen(peakAt: 300, row: 120), at: start.addingTimeInterval(Double(second))) }
+    XCTAssertEqual(hold.state?.peaks.map(\.column), [], "2 s on it drops off, paused or not, and still nothing new")
+    XCTAssertEqual(hold.state?.rows[100 - 30], 200, "its level let go")
     hold.pause(false, at: start.addingTimeInterval(5.5))
     XCTAssertFalse(try XCTUnwrap(hold.state).paused)
     hold.add(screen(peakAt: 300, row: 120), at: start.addingTimeInterval(6))
-    XCTAssertEqual(hold.state?.peaks.map(\.column), [100, 300], "the paused 5 s not counted: still held")
-    XCTAssertEqual(hold.state?.peaks.first?.time, start, "when it came in, as it was")
-    hold.add(screen(peakAt: 300, row: 120), at: start.addingTimeInterval(7.5))
-    XCTAssertEqual(hold.state?.peaks.map(\.column), [300], "2 s of playing since: let go")
+    XCTAssertEqual(hold.state?.peaks.map(\.column), [300], "picked up by the first sweep after Play")
+    XCTAssertEqual(hold.state?.times[300 - 30], start.addingTimeInterval(5), "its level came in during the pause")
+    XCTAssertEqual(hold.state?.peaks.first?.time, start.addingTimeInterval(6), "timed from the sweep that picks it up")
+    hold.add(screen(peakAt: 300, row: 120), at: start.addingTimeInterval(6.5))
+    XCTAssertEqual(hold.state?.peaks.first?.time, start.addingTimeInterval(6), "and stays so")
+    hold.add(screen(peakAt: 300, row: 100), at: start.addingTimeInterval(7))
+    XCTAssertEqual(hold.state?.peaks.first?.time, start.addingTimeInterval(7), "a higher level: when that came in")
+    // One that comes up after Play is timed as ever.
+    hold.add(screen(peaks: [(300, 100), (200, 60)]), at: start.addingTimeInterval(7.5))
+    XCTAssertEqual(hold.state?.peaks.first { $0.column == 200 }?.time, start.addingTimeInterval(7.5))
+  }
 
-    hold.pause(true, at: start.addingTimeInterval(8))
+  /// Paused, the peaks held go on as they do playing: a level that rises is the peak's, with its time, and each keeps
+  /// its number. A new signal stronger than them takes no one's place, at the peak count or under it, until Play.
+  func testPausedThePeaksHeldGoOn() throws {
+    let start = Date(timeIntervalSinceReferenceDate: 1000)
+    for count in [2, 5] {
+      let hold = PeakHold()
+      hold.peakCount = count
+      hold.add(screen(peaks: [(100, 80), (300, 120)]), at: start)
+      let numbers = self.numbers(hold)
+      XCTAssertEqual(numbers.keys.sorted(), [100, 300])
+      hold.pause(true, at: start.addingTimeInterval(1))
+      hold.add(screen(peaks: [(100, 60), (300, 120), (200, 40)]), at: start.addingTimeInterval(2))
+      let state = try XCTUnwrap(hold.state)
+      XCTAssertEqual(state.peaks.map(\.column), [100, 300], "\(count) peaks: the stronger new one isn't picked up")
+      XCTAssertEqual(self.numbers(hold), numbers, "\(count) peaks: their numbers kept")
+      XCTAssertEqual(state.peaks[0].row, 60, "\(count) peaks: its level follows the signal")
+      XCTAssertEqual(state.peaks[0].time, start.addingTimeInterval(2), "\(count) peaks: and its time")
+      XCTAssertEqual(state.peaks[1].time, start, "\(count) peaks: the other's as it was")
+      hold.add(screen(peaks: [(100, 60), (300, 120), (200, 40)]), at: start.addingTimeInterval(3))
+      XCTAssertEqual(hold.state?.peaks.map(\.column), [100, 300], "\(count) peaks: sweep after sweep")
+      hold.pause(false, at: start.addingTimeInterval(4))
+      hold.add(screen(peaks: [(100, 60), (300, 120), (200, 40)]), at: start.addingTimeInterval(5))
+      let played = try XCTUnwrap(hold.state)
+      XCTAssertEqual(
+        played.peaks.map(\.column), count == 2 ? [200, 100] : [200, 100, 300], "\(count) peaks: picked up after Play")
+      XCTAssertEqual(played.peaks[0].time, start.addingTimeInterval(5), "\(count) peaks: timed from when it's picked up")
+      XCTAssertEqual(played.peaks[1].time, start.addingTimeInterval(2), "\(count) peaks: the held one's time unchanged")
+      XCTAssertEqual(self.numbers(hold)[100], numbers[100], "\(count) peaks: and its number")
+    }
+  }
+
+  /// Cleared while paused, the hold has no peaks until it's played again. A peak that drops off and comes back during
+  /// the pause is a new one, and waits for Play too.
+  func testPausedAfterClearPeaksNothingIsPickedUp() throws {
+    let start = Date(timeIntervalSinceReferenceDate: 1000)
+    let hold = PeakHold()
+    hold.add(screen(peakAt: 100, row: 50), at: start)
+    hold.pause(true, at: start.addingTimeInterval(1))
     hold.reset()
     XCTAssertNil(hold.state)
-    hold.add(screen(peakAt: 200, row: 60), at: start.addingTimeInterval(9))
-    XCTAssertNil(hold.state, "cleared while paused: empty, still paused")
-    XCTAssertTrue(hold.paused)
+    XCTAssertTrue(hold.paused, "cleared while paused: still paused")
+    hold.add(screen(peakAt: 200, row: 60), at: start.addingTimeInterval(2))
+    XCTAssertEqual(hold.state?.peaks.count, 0, "no peaks until Play")
+    XCTAssertEqual(hold.state?.paused, true)
+    hold.pause(false, at: start.addingTimeInterval(3))
+    hold.add(screen(peakAt: 200, row: 60), at: start.addingTimeInterval(4))
+    XCTAssertEqual(hold.state?.peaks.map(\.column), [200])
+
+    let short = PeakHold()
+    short.window = 2
+    short.add(screen(peakAt: 100, row: 50), at: start)
+    short.pause(true, at: start.addingTimeInterval(0.5))
+    for second in 1...4 { short.add(screen(peakAt: 300, row: 120), at: start.addingTimeInterval(Double(second))) }
+    XCTAssertEqual(short.state?.peaks.count, 0, "dropped off")
+    short.add(screen(peakAt: 100, row: 50), at: start.addingTimeInterval(5))
+    XCTAssertEqual(short.state?.peaks.count, 0, "back during the pause: a new peak, not picked up")
+    short.pause(false, at: start.addingTimeInterval(5.5))
+    short.add(screen(peakAt: 100, row: 50), at: start.addingTimeInterval(6))
+    XCTAssertEqual(short.state?.peaks.map(\.column), [100])
   }
 
   /// After the hold starts over (Clear, a setting changed), the readouts come back at once: the labels read before are

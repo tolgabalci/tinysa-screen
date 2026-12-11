@@ -61,7 +61,7 @@ public final class PeakHold: @unchecked Sendable {
       self.unit = unit
     }
 
-    /// The hold paused (`PeakHold.paused`): as it was when paused, nothing new and nothing let go.
+    /// The hold paused (`PeakHold.paused`): no new peak is picked up.
     public var paused = false
 
     /// The latest sweep the hold took in: when the tinySA drew it (the frame's time given to `add`), and the columns of
@@ -207,6 +207,10 @@ public final class PeakHold: @unchecked Sendable {
   /// The peaks numbered before what's shown was kept apart (the labels changed to ones not read yet), numbered again
   /// when the labels turn out to be the same span's.
   private var numberedBefore: [Peak]?
+  /// The numbers of the peaks the rule picked at the latest numbering, labelled by hand too or not: while paused,
+  /// only these stay (`number`). Set aside and brought back with `numberedBefore`.
+  private var ruleNumbers: Set<Int> = []
+  private var ruleNumbersBefore: Set<Int>?
 
   /// The span and levels the labels of `screen` say, read before (by the recording's own hold): not read again.
   public func know(_ scale: GraphScale, for screen: Snapshot) {
@@ -278,6 +282,7 @@ public final class PeakHold: @unchecked Sendable {
       heldSince = state.since
       rowsScale = state.scale
       numbered = state.peaks
+      ruleNumbers = Set(state.peaks.map(\.number))
       hand = state.peaks.filter(\.byHand).map { Top(column: $0.column, row: $0.row) }
       current = state
     }
@@ -296,9 +301,11 @@ public final class PeakHold: @unchecked Sendable {
   private var unitPrint: UInt64?
   private var asideSaid: String?
 
-  /// Paused: the hold stays as it is, taking no picture, so no new peak comes and none is let go. Played again, each
-  /// level is let go as late as the pause was long, so the paused time doesn't count toward Peak hold time; when each
-  /// came in stays as it was. Cleared while paused, it's empty and stays paused.
+  /// Paused: no new peak is picked up, and that's all. The peaks held go on by their usual rules: their levels and
+  /// times follow the sweeps, and each is let go when Peak hold time says, paused or not. Played again, new peaks are
+  /// picked up as before: one whose level came in while paused is timed from the sweep that picks it up
+  /// (`pickedUp`). A label added by hand while paused is the person's own, and stays. Cleared while paused, the hold
+  /// has no peaks until it's played again.
   public var paused: Bool {
     get { lock.locked { pausedAt != nil } }
     set { pause(newValue, at: Date()) }
@@ -312,19 +319,21 @@ public final class PeakHold: @unchecked Sendable {
         if newValue {
           pausedAt = time
         } else if let since = pausedAt {
-          let seconds = Int(time.timeIntervalSince(since).rounded())
-          for i in buckets.indices { buckets[i].second += seconds }
-          for i in apart.indices { apart[i].second += seconds }
+          lastPause = (since, time)
           pausedAt = nil
         }
         current?.paused = newValue
         return current
       }
-      note(newValue ? "Paused" : "Played again")
+      note(newValue ? "Paused: no new peaks picked up" : "Played again")
       if let state { onChange?(state, nil) }
     }
   }
   private var pausedAt: Date?
+  /// The latest pause, from Pause to Play, and the peaks picked up since whose levels came in during it, by number:
+  /// the sweep that picked each up, which its time shows until its level rises (`number`).
+  private var lastPause: (from: Date, to: Date)?
+  private var pickedUp: [Int: Date] = [:]
 
   public func reset() {
     lock.locked { startOver() }
@@ -340,6 +349,9 @@ public final class PeakHold: @unchecked Sendable {
     apartSince = nil
     apartUnderMenu = true
     numbered.removeAll()
+    ruleNumbers.removeAll()
+    ruleNumbersBefore = nil
+    pickedUp.removeAll()
     hand.removeAll()
     numberedBefore = nil
     current = nil
@@ -362,7 +374,7 @@ public final class PeakHold: @unchecked Sendable {
     }
     guard let rowsScale, rowsScale != scale else {
       buckets += apart
-      if let numberedBefore { numbered = numberedBefore }
+      if let numberedBefore { (numbered, ruleNumbers) = (numberedBefore, ruleNumbersBefore ?? ruleNumbers) }
       return
     }
     guard rowsScale.start == scale.start, rowsScale.stop == scale.stop else {
@@ -383,7 +395,7 @@ public final class PeakHold: @unchecked Sendable {
       // Measured again at its next look, in the new scale's rows.
       Top(column: top.column, row: Self.moved(top.row, from: rowsScale, to: scale, on: graph), placed: top.placed)
     }
-    if let numberedBefore { numbered = numberedBefore }
+    if let numberedBefore { (numbered, ruleNumbers) = (numberedBefore, ruleNumbersBefore ?? ruleNumbers) }
   }
 
   /// A bucket's rows at other levels: each where its level is now, at the graph's top or bottom when it's beyond them
@@ -423,15 +435,59 @@ public final class PeakHold: @unchecked Sendable {
     return formatter.string(from: time)
   }
 
+  /// The peaks the rule picks on `state`'s held line. While paused, as many as there can be, so that a new signal
+  /// stronger than a peak held doesn't take its place among them: `number` keeps the ones held. Under the lock.
+  private func picked(in state: State) -> [Peak] {
+    Self.peaks(in: state, count: pausedAt == nil ? count : max(count, Self.mostPeaks), rule: labelRule)
+  }
+
   /// Numbers for the peaks found (highest first), as an analyzer's markers stay on their peaks: a peak within 2 % of
   /// the graph's width of one numbered before keeps its number (the nearest, each number once; half a megahertz of a
-  /// 26 MHz span), a new one takes the lowest number free, the higher new peak first.
-  private func number(_ found: [Peak], width: Int) -> [Peak] {
-    let numbers = Self.numbers(for: found.map(\.column), keeping: numbered.map { ($0.number, $0.column) }, width: width)
-    let peaks = found.indices.map { k -> Peak in
+  /// 26 MHz span), a new one takes the lowest number free, the higher new peak first. `rule`: the ones among them the
+  /// rule picked (nil: as at the numbering before). While paused (`paused`) only the peaks the rule had picked before
+  /// stay, the peak count of them at most, with the labels by hand: a new one isn't picked up. A peak picked up after
+  /// a pause, at `time`, whose level came in during it shows that time until its level rises. Under the lock.
+  private func number(_ found: [Peak], rule: [Peak]? = nil, width: Int, at time: Date? = nil) -> [Peak] {
+    let old = numbered.map { ($0.number, $0.column) }
+    var found = found
+    var (numbers, kept) = Self.numbersKept(for: found.map(\.column), keeping: old, width: width)
+    if pausedAt != nil {
+      var room = count
+      let stays = found.indices.map { k -> Bool in
+        if kept[k], ruleNumbers.contains(numbers[k]), room > 0 {
+          room -= 1
+          return true
+        }
+        return found[k].byHand
+      }
+      found = found.indices.filter { stays[$0] }.map { found[$0] }
+      (numbers, kept) = Self.numbersKept(for: found.map(\.column), keeping: old, width: width)
+    }
+    var peaks = found.indices.map { k -> Peak in
       var peak = found[k]
       peak.number = numbers[k]
       return peak
+    }
+    if pausedAt == nil, let rule {
+      let columns = Set(rule.map(\.column))
+      ruleNumbers = Set(peaks.filter { columns.contains($0.column) }.map(\.number))
+    } else {
+      // Paused, or numbered again with no new picking: those of before still there.
+      ruleNumbers.formIntersection(peaks.indices.filter { kept[$0] }.map { peaks[$0].number })
+    }
+    // Picked up now, after a pause, with a level that came in during it: timed from this sweep.
+    if let time {
+      for k in peaks.indices where !kept[k] {
+        if pausedAt == nil, let pause = lastPause, let came = peaks[k].time, came >= pause.from, came < pause.to {
+          pickedUp[peaks[k].number] = time
+        } else {
+          pickedUp[peaks[k].number] = nil
+        }
+      }
+    }
+    pickedUp = pickedUp.filter { entry in peaks.contains { $0.number == entry.key } }
+    for k in peaks.indices {
+      if let since = pickedUp[peaks[k].number], let came = peaks[k].time, came < since { peaks[k].time = since }
     }
     numbered = peaks
     return peaks
@@ -440,6 +496,13 @@ public final class PeakHold: @unchecked Sendable {
   /// The numbers for peaks found at `columns` (highest first), those numbered before at theirs (`old`), across a graph
   /// `width` columns wide (`number`): the levels' peaks are numbered so too (`LevelPeaks`, a sweep point a column).
   static func numbers(for columns: [Int], keeping old: [(number: Int, column: Int)], width: Int) -> [Int] {
+    numbersKept(for: columns, keeping: old, width: width).numbers
+  }
+
+  /// `numbers`, and which of the peaks found kept a number from before.
+  static func numbersKept(for columns: [Int], keeping old: [(number: Int, column: Int)], width: Int)
+    -> (numbers: [Int], kept: [Bool])
+  {
     let near = max(3, width / 50)
     var numbers = [Int?](repeating: nil, count: columns.count)
     for old in old.sorted(by: { $0.number < $1.number }) {
@@ -448,13 +511,14 @@ public final class PeakHold: @unchecked Sendable {
         numbers[k] = old.number
       }
     }
+    let kept = numbers.map { $0 != nil }
     var taken = Set(numbers.compactMap { $0 })
     for k in columns.indices where numbers[k] == nil {
       let free = (1...).first { !taken.contains($0) } ?? 1
       numbers[k] = free
       taken.insert(free)
     }
-    return numbers.map { $0 ?? 0 }
+    return (numbers.map { $0 ?? 0 }, kept)
   }
 
   /// `rows`, which came in at `time`, into the bucket for its second, or its stretch of seconds for a long period
@@ -496,8 +560,6 @@ public final class PeakHold: @unchecked Sendable {
   /// (found with the menu over it, it's narrower, and the hold would start over). `labels`: what its labels say, as
   /// read before (a hold replayed from a recording, as the recording's own hold had read them then), not read again.
   public func add(_ screen: Snapshot, at time: Date, labels known: GraphScale? = nil) {
-    // Paused: as it is (`paused`).
-    if lock.locked({ pausedAt != nil }) { return }
     // The copy of the screen may still be stale (`Snapshot.levelsMayBeStale`): its labels over a trace drawn at other
     // levels. Passed over, live and in replays alike.
     guard !screen.levelsMayBeStale else { return }
@@ -592,6 +654,7 @@ public final class PeakHold: @unchecked Sendable {
         note("Meanwhile only what comes in shows, the rest held apart")
         apartSince = time
         numberedBefore = numbered
+        ruleNumbersBefore = ruleNumbers
         numbered.removeAll()  // what's shown now may be another span: its peaks aren't the ones before
       }
       if heldSince == nil { heldSince = time }
@@ -620,7 +683,9 @@ public final class PeakHold: @unchecked Sendable {
           screen, graph: graph, size: Self.readoutSize(peaks: count),
           staying: current?.graph == graph ? current?.quietSpot : nil),
         unit: unitKnown?.name)
-      state.peaks = number(byHand(Self.peaks(in: state, count: count, rule: labelRule), in: state), width: graph.right - graph.left)
+      state.paused = pausedAt != nil
+      let rule = picked(in: state)
+      state.peaks = number(byHand(rule, in: state), rule: rule, width: graph.right - graph.left, at: time)
       state.sweep = time
       state.liveTops = Self.liveTops(rows, graph: graph, scale: scale, rule: labelRule)
       let live = rows.compactMap { $0 }.sorted()
@@ -964,9 +1029,8 @@ public final class PeakHold: @unchecked Sendable {
   /// hand left, made `current`: the one taken out. Under the lock.
   private func removeByHand(at i: Int, in state: inout State) -> Top {
     let gone = hand.remove(at: i)
-    state.peaks = number(
-      Self.adding(hand, to: Self.peaks(in: state, count: count, rule: labelRule), in: state),
-      width: state.graph.right - state.graph.left)
+    let rule = picked(in: state)
+    state.peaks = number(Self.adding(hand, to: rule, in: state), rule: rule, width: state.graph.right - state.graph.left)
     current = state
     return gone
   }
@@ -1066,7 +1130,8 @@ public final class PeakHold: @unchecked Sendable {
     (state.rows, state.times) = Self.highest(buckets, count: state.rows.count)
     state.since = heldSince ?? state.since
     state.scale = scale
-    state.peaks = number(byHand(Self.peaks(in: state, count: count, rule: labelRule), in: state), width: job.graph.right - job.graph.left)
+    let rule = picked(in: state)
+    state.peaks = number(byHand(rule, in: state), rule: rule, width: job.graph.right - job.graph.left, at: Date())
     current = state
     return state
   }

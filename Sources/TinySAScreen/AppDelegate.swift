@@ -2519,11 +2519,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// Pause Peaks' tooltip, the menu item's and the side list's button's.
   static let pauseTip =
-    "Pauses the peak hold: no new peaks, and none let go, while the screen stays live. Resume Peaks carries on, the "
-    + "paused time not counted in Peak hold time."
+    "Stops new peaks from being picked up. The peaks already there go on as usual, and each drops off when Peak "
+    + "hold time says. Resume Peaks picks up new ones again."
 
-  /// Peaks › Pause Peaks and Resume Peaks (⌥P), and the side list's Pause and Play: the app's peak hold as it is, or
-  /// going on. Not kept: every launch starts going. Not with tinySA Markers, whose held trace the tinySA keeps itself.
+  /// Peaks › Pause Peaks and Resume Peaks (⌥P), and the side list's Pause and Play: the app's peak hold picking up
+  /// no new peaks, or picking them up again (`PeakHold.paused`). Not kept: every launch starts going. Not with tinySA Markers, whose held trace the tinySA keeps itself.
   @objc func togglePausePeaks(_ sender: Any?) {
     guard Preferences.peakHold, !Preferences.analyzerMarkers else { return NSSound.beep() }
     peakHold.paused.toggle()
