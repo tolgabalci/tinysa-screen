@@ -225,11 +225,81 @@
           picture.count(in: screen) { r, g, b in r < 120 && g > 200 && b < 120 }, 100, "\(name): no green trace")
         let side = CGRect(x: CGFloat(frameWidth) - list + 8, y: below, width: list - 16, height: 120)
         XCTAssertGreaterThan(picture.drawn(in: side), 400, "\(name): no side list")
+        try checkPresses(lines, items: items.map(\.id), name: name)
       }
       for (narrow, wide) in zip(runs.map(\.width).sorted(), runs.map(\.width).sorted().dropFirst()) {
         if let narrower = step[narrow], let wider = step[wide] {
           XCTAssertLessThanOrEqual(wider, narrower, "\(look) look: fewer words at \(wide) points than at \(narrow)")
         }
+      }
+    }
+
+    /// Where presses land, from the run's report (`AppDelegate.pressReport`), the same in both looks and as up to
+    /// 1.7: the window moves by its title bar and the toolbar's own room and not by its background; a press on a
+    /// button stays the button's; the picture's view takes the picture and the empty space around it, whose drag it
+    /// gives the window; nothing of the content takes the window's edges, where it resizes; the side list keeps its
+    /// presses; and the pointer's area stays out of the resize band.
+    private func checkPresses(_ lines: [String], items: [String], name: String) throws {
+      XCTAssertTrue(
+        lines.contains("window movable true byBackground false resizable true"),
+        "\(name): \(lines.first { $0.hasPrefix("window ") } ?? "no window line")")
+      var presses: [String: (taker: String, moves: Bool)] = [:]
+      for line in lines where line.hasPrefix("press ") {
+        let parts = line.dropFirst(6).split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 4 else { continue }
+        presses[parts[0]] = (parts[2], parts[3] == "moves")
+      }
+      func press(_ place: String) throws -> (taker: String, moves: Bool) {
+        try XCTUnwrap(presses[place], "\(name): no press \(place)")
+      }
+      // The title bar and the toolbar's own room move the window, whatever takes the press there.
+      for place in ["title", "toolbar room", "before the buttons"] {
+        guard let at = presses[place] else { continue }
+        XCTAssertTrue(at.moves, "\(name): a drag from \(place) doesn't move the window (\(at.taker) takes it)")
+        XCTAssertFalse(
+          at.taker.hasPrefix("item") || at.taker == "list" || at.taker == "picture", "\(name): \(place): \(at.taker)")
+      }
+      XCTAssertNotNil(presses["title"], "\(name): no press in the title bar")
+      // A button takes its press, and a drag begun on it never moves the window.
+      for id in items {
+        let at = try press("item \(id)")
+        XCTAssertEqual(at.taker, "item \(id)", "\(name): a press on \(id) goes elsewhere")
+        XCTAssertFalse(at.moves, "\(name): a drag begun on \(id) would move the window")
+      }
+      // The picture, and the empty space around it.
+      XCTAssertEqual(try press("picture").taker, "picture", name)
+      XCTAssertFalse(try press("picture").moves, name)
+      let around = ["above the picture", "below the picture", "left of the picture", "right of the picture"]
+      XCTAssertFalse(around.allSatisfy { presses[$0] == nil }, "\(name): no empty space around the picture to press")
+      for place in around {
+        guard let at = presses[place] else { continue }
+        XCTAssertEqual(at.taker, "band", "\(name): \(place)")
+        XCTAssertTrue(at.moves, "\(name): a drag \(place) doesn't move the window")
+      }
+      // The window's edges: its frame's (or the picture's view, which leaves its band alone), never a drag.
+      for place in ["left edge", "bottom edge", "right edge"] {
+        let at = try press(place)
+        XCTAssertFalse(at.moves, "\(name): a drag from the \(place) would move the window, not resize it")
+        XCTAssertFalse(at.taker == "picture" || at.taker == "band", "\(name): \(place): \(at.taker)")
+      }
+      // The side list keeps its presses: its header's row and the empty space under its rows move nothing.
+      XCTAssertEqual(try press("list header").taker, "list", name)
+      XCTAssertFalse(try press("list header").moves, name)
+      let space = try press("list space")
+      XCTAssertTrue(space.taker == "list" || space.taker.hasPrefix("content"), "\(name): list space: \(space.taker)")
+      XCTAssertFalse(space.moves, "\(name): a drag in the list's empty space would move the window")
+      // The pointer's area: 4 points or more from the window's left, right and bottom edges, the picture however near.
+      func edges(_ prefix: String) throws -> [Int] {
+        let line = try XCTUnwrap(lines.first { $0.hasPrefix(prefix + " ") }, "\(name): no \(prefix) line")
+        let words = line.split(separator: " ").map(String.init)
+        return [2, 4, 6].compactMap { words.count > $0 ? Int(words[$0]) : nil }
+      }
+      let (picture, pointer) = (try edges("picture"), try edges("pointer"))
+      XCTAssertEqual(pointer.count, 3, name)
+      XCTAssertEqual(picture.count, 3, name)
+      for (edge, (near, kept)) in zip(["left", "right", "bottom"], zip(picture, pointer)) {
+        XCTAssertGreaterThanOrEqual(kept, Int(ScreenView.resizeBand), "\(name): the pointer's area at the \(edge) edge")
+        XCTAssertEqual(kept, max(near, Int(ScreenView.resizeBand)), "\(name): the pointer's area at the \(edge) edge")
       }
     }
 

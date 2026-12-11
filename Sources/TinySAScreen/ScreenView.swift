@@ -574,6 +574,9 @@ final class ScreenView: NSView {
     return (CGRect(origin: origin, size: size), scale)
   }
 
+  /// Where the picture is in the view: the rest of the view is the empty space around it.
+  var pictureArea: CGRect { pictureRect.rect }
+
   /// The analyzer's pixel under a point of the view (its screen counts from the top left).
   private func pixel(at event: NSEvent) -> (x: Int, y: Int)? {
     pixel(atPoint: convert(event.locationInWindow, from: nil))

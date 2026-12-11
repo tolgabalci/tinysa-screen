@@ -562,7 +562,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
           made: { [weak self] url in self?.showLastGIF(url) },
           peaks: { [weak self] state in self?.peaksChanged(state) },
           say: { [weak self] note in self?.view.say(note) },
-          toolbar: { [weak self] in self?.toolbarReport() ?? "" },
+          toolbar: { [weak self] in (self?.toolbarReport() ?? "") + (self?.pressReport() ?? "") },
           status: { [weak self] status in
             // The window's alone: told the session's way, the window would look for the analyzer and set it up.
             self?.status = status
@@ -5258,6 +5258,105 @@ final class LinkButton: ToolbarButton, RecordingLink {
         lines.append(
           "item \(item.itemIdentifier.rawValue)|\(item.label)|\(Int(place.minX.rounded())) \(Int(top.rounded())) "
             + "\(Int(place.width.rounded())) \(Int(place.height.rounded()))|\(visible.contains(item) ? "in" : "out")")
+      }
+      return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// Where a press lands in the window as it is now, for a check of both looks (`BothLooksTests`): a line for the
+    /// window (whether it moves, whether by its background, whether it resizes), then a line for each place a press
+    /// can begin, with the place's name, its point in the window's frame from the top left, what takes the press there
+    /// and whether a drag begun there is the window's ("moves") or stays with what took it ("keeps"). What takes it:
+    /// "bar" and the view's class (the title bar or the toolbar's own room), "item" and its name, "picture", "band"
+    /// (the empty space around the picture, whose drag the picture's view gives the window), "edge" (the same view
+    /// inside the window's resize band, which it leaves to the window), "frame" (the window's own frame, as along its
+    /// edges, where it resizes), "list", or else "content" and the view's class.
+    func pressReport() -> String {
+      guard let toolbar = window.toolbar, let frame = window.contentView?.superview, let content = window.contentView
+      else { return "" }
+      frame.layoutSubtreeIfNeeded()
+      let height = frame.bounds.height
+      var lines = [
+        "window movable \(window.isMovable) byBackground \(window.isMovableByWindowBackground) "
+          + "resizable \(window.styleMask.contains(.resizable))"
+      ]
+      let items = (toolbar.visibleItems ?? []).filter {
+        $0.itemIdentifier != .flexibleSpace && !ToolbarPlan.isGap($0.itemIdentifier) && $0.view != nil
+      }
+      // A press at a point of the window (its own coordinates, from the bottom left). A drag is the window's from the
+      // empty space around the picture (the view's own doing), and from a view that lets the window move
+      // (`mouseDownCanMoveWindow`) in the title bar's strip, or anywhere in a window that moves by its background.
+      let bar = window.barOverContent
+      func press(_ name: String, _ point: NSPoint) {
+        let hit = frame.hitTest(point)
+        var taker = "nothing"
+        var moves = false
+        if let hit {
+          let lets = hit.mouseDownCanMoveWindow && (point.y > height - bar || window.isMovableByWindowBackground)
+          if hit === view || hit.isDescendant(of: view) {
+            let inView = view.convert(point, from: nil)
+            if view.pictureArea.contains(inView) {
+              taker = "picture"
+            } else if view.dragArea.contains(inView) {
+              (taker, moves) = ("band", true)
+            } else {
+              taker = "edge"
+            }
+          } else if hit === listView || hit.isDescendant(of: listView) {
+            (taker, moves) = ("list", lets)
+          } else if let item = items.first(where: { hit === $0.view || hit.isDescendant(of: $0.view!) }) {
+            (taker, moves) = ("item \(item.itemIdentifier.rawValue)", lets)
+          } else if hit === frame {
+            // The window's own frame takes it: its resize band along the edges.
+            taker = "frame"
+          } else if hit === content || hit.isDescendant(of: content) {
+            (taker, moves) = ("content \(type(of: hit))", lets)
+          } else {
+            (taker, moves) = ("bar \(type(of: hit))", lets)
+          }
+        }
+        lines.append(
+          "press \(name)|\(Int(point.x.rounded())) \(Int((height - point.y).rounded()))|\(taker)|\(moves ? "moves" : "keeps")")
+      }
+      func middle(_ view: NSView) -> NSPoint { view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil) }
+      // The title bar: over the window's title, and in the widest room between two of its buttons.
+      press("title", NSPoint(x: 150, y: height - bar / 2))
+      let places = items.map { $0.view!.convert($0.view!.bounds, to: nil) }.sorted { $0.minX < $1.minX }
+      if let room = zip(places, places.dropFirst()).map({ ($1.minX - $0.maxX, ($0.maxX + $1.minX) / 2) }).max(by: { $0.0 < $1.0 }),
+        room.0 >= 3
+      {
+        press("toolbar room", NSPoint(x: room.1, y: height - bar / 2))
+      }
+      if let first = places.first, first.minX > 260 {
+        press("before the buttons", NSPoint(x: first.minX - 20, y: height - bar / 2))
+      }
+      // Each button: the first control of an item that holds several (the middle of a row may be the room between).
+      func control(in view: NSView) -> NSView? {
+        view is NSControl ? view : view.subviews.lazy.compactMap(control).first
+      }
+      for item in items { press("item \(item.itemIdentifier.rawValue)", middle(control(in: item.view!) ?? item.view!)) }
+      // The picture, the empty space around it and the window's edges.
+      let picture = view.convert(view.pictureArea, to: nil)
+      let whole = view.convert(view.bounds, to: nil)
+      press("picture", NSPoint(x: picture.midX, y: picture.midY))
+      if whole.maxY - picture.maxY >= 12 { press("above the picture", NSPoint(x: picture.midX, y: (whole.maxY + picture.maxY) / 2)) }
+      if picture.minY - whole.minY >= 12 { press("below the picture", NSPoint(x: picture.midX, y: (whole.minY + picture.minY) / 2)) }
+      if picture.minX - whole.minX >= 12 { press("left of the picture", NSPoint(x: (whole.minX + picture.minX) / 2, y: picture.midY)) }
+      if whole.maxX - picture.maxX >= 12 { press("right of the picture", NSPoint(x: (whole.maxX + picture.maxX) / 2, y: picture.midY)) }
+      press("left edge", NSPoint(x: 2, y: whole.midY))
+      press("bottom edge", NSPoint(x: whole.midX, y: 2))
+      // The side list: its header's row and the empty space under its rows.
+      if listShown, listView.window === window {
+        let list = listView.convert(listView.bounds, to: nil)
+        press("list header", NSPoint(x: list.midX, y: list.maxY - 20 * peakList.textSize.scale))
+        press("list space", NSPoint(x: list.midX, y: list.minY + 40))
+        press("right edge", NSPoint(x: frame.bounds.maxX - 2, y: list.midY))
+      }
+      // How far the picture, and the area where the pointer is the picture's, are from the window's left, right and
+      // bottom edges: the pointer's area stays out of the window's resize band (`ScreenView.pointerRect`).
+      for (name, area) in [("picture", picture), ("pointer", view.convert(view.pointerRect, to: nil))] {
+        lines.append(
+          "\(name) left \(Int(area.minX.rounded())) right \(Int((frame.bounds.maxX - area.maxX).rounded())) "
+            + "bottom \(Int(area.minY.rounded()))")
       }
       return lines.joined(separator: "\n") + "\n"
     }
