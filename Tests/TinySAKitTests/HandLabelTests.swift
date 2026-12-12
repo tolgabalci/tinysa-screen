@@ -263,7 +263,8 @@ final class HandLabelTests: XCTestCase {
     XCTAssertEqual(back.peaks.map(\.byHand), [false, true])
     var plain = state()
     plain.peaks = []
-    var older = [UInt8](plain.packed.dropLast(9))  // without the threshold's flag and row, which came in format 3
+    // Without the threshold's flag and row (format 3) and the empty count of when levels were last reached (format 4).
+    var older = [UInt8](plain.packed.dropLast(13))
     older[0] = 1  // a state packed before the by-hand flag, with no peaks: the same bytes but the format
     XCTAssertEqual(PeakHold.State(packed: Data(older)), plain)
     XCTAssertEqual(PeakMoment(time: start, state: held).byHand.map(\.column), [300])

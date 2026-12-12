@@ -64,6 +64,15 @@ public final class PeakHold: @unchecked Sendable {
     /// The hold paused (`PeakHold.paused`): no new peak is picked up.
     public var paused = false
 
+    /// The second each column's held level was last reached in (since the reference date, as the hold files its
+    /// levels; `never` where nothing is held), where the hold has a time, and empty without one, where nothing is let
+    /// go. A level is let go that long after it was last reached, not after it first came in (`times`), so a hold
+    /// begun from this state (`PeakHold.seed`, a GIF's) lets go of each level when this one does. Four bytes a
+    /// column, a tenth more for a state. Left out of `==`: a level reached again is the same hold. What notes states
+    /// keeps the latest (`FrameRecorder`).
+    public var lastReached: [Int32] = []
+    public static let never = Int32.min
+
     /// The latest sweep the hold took in: when the tinySA drew it (the frame's time given to `add`), and the columns of
     /// its live tops, each standing the rule's Minimum height over its valleys and the floor, as the side list's
     /// Duration tells a signal there from none (`PeakLog`). Left out of `==`: a state that changed only by a sweep is
@@ -281,6 +290,7 @@ public final class PeakHold: @unchecked Sendable {
         let held = Self.highest(apartSince == nil ? buckets : apart, count: state.rows.count)
         state.rows = held.rows
         state.times = held.times
+        state.lastReached = new == nil ? [] : held.last
         state.threshold = Self.thresholdRow(in: state, rule: labelRule)
         let rule = picked(in: state)
         state.peaks = number(byHand(rule, in: state), rule: rule, width: state.graph.right - state.graph.left)
@@ -396,22 +406,36 @@ public final class PeakHold: @unchecked Sendable {
   /// again from a later frame.
   public var readingLabels: Bool { lock.locked { readsLabels && (reading || unread != nil) } }
 
-  /// Starts from `state`, as a hold had it (a recording's at its start): each column's highest row held from when it
-  /// came in, so the period lets go of it on time, the peaks keeping their numbers.
-  public func seed(_ state: State) {
+  /// Starts from `state`, as a hold had it (a recording's at its start, `now`): each column's highest row held from
+  /// when it came in and from when it was last reached, so the period lets go of it when that hold did, the peaks
+  /// keeping their numbers. Held only from when it first came in, a level whose signal had stopped before, or was
+  /// under the tinySA's menu, went from a GIF up to a whole period before it went from the window.
+  public func seed(_ state: State, at now: Date? = nil) {
     lock.locked {
       startOver()
       let count = state.rows.count
       let none = [Int?](repeating: nil, count: count)
       var seconds: [Int: Bucket] = [:]
+      func file(_ row: Int, column: Int, at time: Date) {
+        let key = holdWindow.map { HoldBuckets.key(time, window: $0) } ?? 0
+        var bucket = seconds[key] ?? Bucket(second: key, rows: none, times: Array(repeating: nil, count: count))
+        if bucket.rows[column] == nil {
+          bucket.rows[column] = row
+          bucket.times[column] = time
+        }
+        seconds[key] = bucket
+      }
       for i in state.rows.indices {
         guard let row = state.rows[i] else { continue }
         let time = i < state.times.count ? state.times[i] ?? state.since : state.since
-        let key = holdWindow.map { HoldBuckets.key(time, window: $0) } ?? 0
-        var bucket = seconds[key] ?? Bucket(second: key, rows: none, times: Array(repeating: nil, count: count))
-        bucket.rows[i] = row
-        bucket.times[i] = time
-        seconds[key] = bucket
+        file(row, column: i, at: time)
+        // Where it was last reached, when the state says (`State.lastReached`): held from then, as the state's own
+        // hold holds it, and not only from when it first came in. Never later than `now`: what reached it since
+        // comes with the frames from then.
+        guard holdWindow != nil, i < state.lastReached.count, state.lastReached[i] != State.never else { continue }
+        var last = Date(timeIntervalSinceReferenceDate: Double(state.lastReached[i]))
+        if let now { last = min(last, now) }
+        if last > time { file(row, column: i, at: last) }
       }
       buckets = seconds.keys.sorted().compactMap { seconds[$0] }
       heldSince = state.since
@@ -689,19 +713,26 @@ public final class PeakHold: @unchecked Sendable {
     set[set.count - 1] = last
   }
 
-  /// The highest row of each column over some buckets, and when it first came in.
-  private static func highest(_ set: [Bucket], count: Int) -> (rows: [Int?], times: [Date?]) {
+  /// The highest row of each column over some buckets, when it first came in, and when it came into the latest
+  /// bucket that has it (`State.lastReached`).
+  private static func highest(_ set: [Bucket], count: Int) -> (rows: [Int?], times: [Date?], last: [Int32]) {
     var held = [Int?](repeating: nil, count: count)
     var times = [Date?](repeating: nil, count: count)
+    var last = [Int32](repeating: State.never, count: count)
     for bucket in set where bucket.rows.count == count {
+      let second = Int32(clamping: bucket.second)
       for i in held.indices {
-        if let row = bucket.rows[i], row < held[i] ?? .max {
+        guard let row = bucket.rows[i], row <= held[i] ?? .max else { continue }
+        if row < held[i] ?? .max {
           held[i] = row
           times[i] = bucket.times[i]
+          last[i] = second
+        } else {
+          last[i] = max(last[i], second)
         }
       }
     }
-    return (held, times)
+    return (held, times, last)
   }
 
   /// The screen after a sweep. What covers the graph isn't the trace: with a keypad over it nothing is read (the
@@ -841,6 +872,7 @@ public final class PeakHold: @unchecked Sendable {
       if let before = current {
         if held.rows == before.rows { held.rows = before.rows }
         if held.times == before.times { held.times = before.times }
+        if held.last == before.lastReached { held.last = before.lastReached }
       }
       var state = State(
         graph: graph, rows: held.rows, times: held.times, scale: scale,
@@ -850,6 +882,7 @@ public final class PeakHold: @unchecked Sendable {
           staying: current?.graph == graph ? current?.quietSpot : nil),
         unit: unitKnown?.name)
       state.paused = pausedAt != nil
+      state.lastReached = holdWindow == nil ? [] : held.last
       state.threshold = Self.thresholdRow(in: state, rule: labelRule)
       let rule = picked(in: state)
       state.peaks = number(byHand(rule, in: state), rule: rule, width: graph.right - graph.left, at: time)
@@ -1312,7 +1345,8 @@ public final class PeakHold: @unchecked Sendable {
     // Labels that changed again meanwhile are read next.
     guard var state = current, state.graph == job.graph, job.print == labels else { return nil }
     settle(scale, at: Date(), graph: job.graph)
-    (state.rows, state.times) = Self.highest(buckets, count: state.rows.count)
+    let held = Self.highest(buckets, count: state.rows.count)
+    (state.rows, state.times, state.lastReached) = (held.rows, held.times, holdWindow == nil ? [] : held.last)
     state.since = heldSince ?? state.since
     state.scale = scale
     let rule = picked(in: state)

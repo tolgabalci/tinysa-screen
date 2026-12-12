@@ -1,7 +1,7 @@
 import Foundation
 
 /// A peak hold's moments in order, for as long as a recording runs. A state is the hold's whole line (a row and a time
-/// for every column of the graph, 16 KB on a tinySA Ultra's screen), and with a period the hold has a new one nearly
+/// for every column of the graph, 18 KB on a tinySA Ultra's screen), and with a period the hold has a new one nearly
 /// every sweep: a megabyte a minute. So the states older than a moment (`file(before:)`), or than `seconds` behind the
 /// latest, go to a file (`SpillFile`) and are read back when they're asked for. The state held at that moment stays in
 /// memory, and the latest always does, to compare the next with.
@@ -29,6 +29,16 @@ struct MomentList: Sendable {
   mutating func append(_ moment: PeakMoment) {
     all.append(moment)
     if let seconds { file(before: moment.time.addingTimeInterval(-seconds)) }
+  }
+
+  /// The latest moment's state again, the same but for when its levels were last reached (`State.lastReached`,
+  /// which `==` leaves out): kept in its place, at its time, so a hold begun from it later holds each level as long
+  /// as this one did. The latest is always in memory.
+  mutating func refreshLast(_ state: PeakHold.State) {
+    guard let last = all.last, !last.onDisk, let held = last.state, held.lastReached != state.lastReached else {
+      return
+    }
+    all[all.count - 1] = PeakMoment(time: last.time, state: state, hidden: last.hidden)
   }
 
   /// The states no longer held at `moment` (each one's next had come by then) go to the file.
@@ -61,7 +71,9 @@ extension PeakHold.State {
   /// one.
   var packed: Data {
     var out = Packer()
-    out.byte(3)  // the format: 2 has each peak's by-hand flag, 3 the threshold's row after the unit
+    // The format: 2 has each peak's by-hand flag, 3 the threshold's row after the unit, 4 when each level was last
+    // reached after that.
+    out.byte(4)
     for value in [graph.left, graph.right, graph.top, graph.bottom] { out.int(value) }
     out.count(graph.gridRows.count)
     graph.gridRows.forEach { out.int($0) }
@@ -107,13 +119,15 @@ extension PeakHold.State {
     unitBytes.forEach { out.byte($0) }
     out.byte(threshold == nil ? 0 : 1)
     out.int(threshold ?? 0)
+    out.count(lastReached.count)
+    lastReached.forEach { out.fixed($0) }
     return Data(out.bytes)
   }
 
   /// A state from its bytes (`packed`): nil when they aren't one's.
   init?(packed data: Data) {
     var bytes = Unpacker(data)
-    guard let format = bytes.byte(), (1...3).contains(format), let left = bytes.int(), let right = bytes.int(),
+    guard let format = bytes.byte(), (1...4).contains(format), let left = bytes.int(), let right = bytes.int(),
       let top = bytes.int(),
       let bottom = bytes.int(), let lines = bytes.count()
     else { return nil }
@@ -181,6 +195,15 @@ extension PeakHold.State {
       guard let known = bytes.byte(), let row = bytes.int() else { return nil }
       threshold = known == 1 ? row : nil
     }
+    var lastReached: [Int32] = []
+    if format >= 4 {
+      guard let reached = bytes.count() else { return nil }
+      lastReached.reserveCapacity(reached)
+      for _ in 0..<reached {
+        guard let second = bytes.fixed(Int32.self) else { return nil }
+        lastReached.append(second)
+      }
+    }
     guard bytes.atEnd else { return nil }
     self.init(
       graph: Graph(left: left, right: right, top: top, bottom: bottom, gridRows: gridRows), rows: rows, times: times,
@@ -188,11 +211,13 @@ extension PeakHold.State {
       window: windowed == 1 ? window : nil, quietSpot: (x, y),
       unit: unitBytes.isEmpty ? nil : String(decoding: unitBytes, as: UTF8.self))
     self.threshold = threshold
+    self.lastReached = lastReached
   }
 
   /// Bytes it takes in memory, about: its line's rows and times, and its peaks.
   var size: Int {
     MemoryLayout<Int?>.stride * rows.count + MemoryLayout<Date?>.stride * times.count
+      + MemoryLayout<Int32>.stride * lastReached.count
       + MemoryLayout<PeakHold.Peak>.stride * peaks.count + MemoryLayout<Int>.stride * graph.gridRows.count + 256
   }
 }

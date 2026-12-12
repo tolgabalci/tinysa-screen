@@ -355,7 +355,7 @@ public struct Clip: Sendable {
       guard let scale, scale != before, let screen = frame(at: moment.time)?.snapshot() else { continue }
       hold.know(scale, for: screen)
     }
-    if !fresh, let then = held(at: from)?.state { hold.seed(then) }  // held back from the window or not
+    if !fresh, let then = held(at: from)?.state { hold.seed(then, at: from) }  // held back from the window or not
     // Labels added by hand taken away in the window: here too from then on, and not kept from a note before it.
     var dismissal = dismissals.startIndex
     func dismiss(until time: Date) {
@@ -392,6 +392,8 @@ public struct Clip: Sendable {
       let hidden = noted?.hidden ?? false
       if moments.last?.state != state || moments.last?.hidden != hidden {
         moments.append(PeakMoment(time: until, state: state, hidden: hidden))
+      } else if let state {
+        moments.refreshLast(state)
       }
     }
     let first = frames.lastIndex { $0.time <= from } ?? frames.startIndex
@@ -426,6 +428,8 @@ public struct Clip: Sendable {
       let hidden = after > peaks.startIndex && peaks[after - 1].hidden
       if moments.last?.state != state || moments.last?.hidden != hidden {
         moments.append(PeakMoment(time: time, state: state, hidden: hidden))
+      } else if let state {
+        moments.refreshLast(state)
       }
     }
     while stop < stops.endIndex, stops[stop].at <= end { clear(before: end) }
@@ -544,7 +548,10 @@ public final class FrameRecorder: @unchecked Sendable {
   /// `hidden`: the window held them back (a feeding program's markers still going off), the hold holding on.
   public func notePeaks(_ state: PeakHold.State?, at time: Date, hidden: Bool = false) {
     lock.locked {
-      if let last = peakMoments.last, last.state == state, last.hidden == hidden { return }
+      if let last = peakMoments.last, last.state == state, last.hidden == hidden {
+        if let state { peakMoments.refreshLast(state) }  // the same hold, its levels reached again
+        return
+      }
       peakMoments.append(PeakMoment(time: max(time, peakMoments.last?.time ?? time), state: state, hidden: hidden))
       prune(now: time)
     }

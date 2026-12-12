@@ -87,6 +87,20 @@ final class ScenarioTests: XCTestCase {
     XCTAssertEqual(rig.held?.peaks.count, 2)
   }
 
+  /// A recording begun under the tinySA's menu while the peaks are paused ends holding the window's peaks, the one
+  /// under the menu's columns too (1.8.0: a GIF's hold let go of a level a hold time after it first came in, where
+  /// the window lets go that long after it was last reached, and the menu's columns aren't reached under it; paused,
+  /// the GIF never picked the peak up again). Its signal goes as the menu opens, so nothing gives it back to the GIF.
+  func testARecordingBegunUnderTheMenuWhilePaused() throws {
+    let rig = ScenarioRig(count: 5, window: 30)
+    let two = [455: 86, 130: 100]
+    let one = [130: 100]
+    rig.run(
+      settle(two, 20) + [.cover(.menu), .pause(true), .record(true)] + settle(one, 14) + [.cover(.none)]
+        + settle(one, 2) + [.record(false)])
+    XCTAssertEqual(rig.held?.peaks.count, 2)
+  }
+
   /// A number keypad open for a while and closed again: nothing held is lost meanwhile.
   func testAKeypadOpenAndClosed() throws {
     let rig = ScenarioRig(count: 5)

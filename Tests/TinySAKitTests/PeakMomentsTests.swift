@@ -63,7 +63,7 @@ final class PeakMomentsTests: XCTestCase {
       states.append(hold.state)
       if let inMemory {
         // A sweep a second: the seconds' frames and states, and the ones on the screen as they began.
-        XCTAssertLessThanOrEqual(recorder.peaksMemory, (Int(inMemory) + 3) * 17_000, "sweep \(n): its states in memory")
+        XCTAssertLessThanOrEqual(recorder.peaksMemory, (Int(inMemory) + 3) * 19_000, "sweep \(n): its states in memory")
         XCTAssertLessThanOrEqual(recorder.memory, (Int(inMemory) + 2) * 40_000, "sweep \(n): its frames in memory")
       }
     }
@@ -114,6 +114,57 @@ final class PeakMomentsTests: XCTestCase {
     XCTAssertEqual(Set(replayed.peaks(at: at(8.5))?.peaks.map(\.column) ?? []), [100, 300])
   }
 
+  /// A GIF lets go of a held level when the window did. A signal on for 20 s that stopped before the recording
+  /// began: with a Peak hold time of 30 s the window holds its peak until 30 s after its last sweep. A GIF's hold
+  /// begins from the window's state, which said only when each level first came in, so the GIF let it go 30 s after
+  /// its first sweep, 19 s early here. The state now says when each level was last reached too, and the note of an
+  /// unchanged state keeps the latest (this picture's state never changes while the signal is on).
+  func testAGIFLetsGoOfALevelWhenTheWindowDid() throws {
+    func picture(_ on: Bool, _ n: Int) -> Snapshot {
+      var screen = self.screen(4)
+      let yellow = Snapshot.pixel(r: 255, g: 255, b: 0)
+      screen.pixels[310 * 480 + 5 + n % 400] = yellow  // a pixel under the graph: a frame for every sweep
+      if on { for y in 100...204 { screen.pixels[y * 480 + 300] = yellow } }
+      return screen
+    }
+    for inMemory in [nil, 5.0] as [TimeInterval?] {
+      let recorder = FrameRecorder()
+      if let inMemory { recorder.secondsInMemory = inMemory }  // the notes before then in the file
+      let hold = PeakHold(readsLabels: false)
+      hold.window = 30
+      var now = at(0)
+      hold.onChange = { state, time in recorder.notePeaks(state, at: time ?? now) }
+      var id: UUID?
+      var held: [Int: Bool] = [:]  // the window's: whether the peak at column 300 is held after each sweep
+      for n in 0..<56 {
+        if n == 22 { id = recorder.begin(at: at(22), longest: 60) }
+        let screen = picture(n < 20, n)
+        now = at(Double(n))
+        recorder.add(screen, at: now)
+        hold.add(screen, at: now, labels: Self.span)
+        held[n] = hold.state?.peaks.contains { $0.column == 300 } ?? false
+      }
+      XCTAssertEqual(held[48], true, "30 s after its last sweep, at 19 s")
+      XCTAssertEqual(held[49], false)
+      XCTAssertEqual(hold.state?.lastReached.count, 450, "four bytes a column")
+      let clip = try XCTUnwrap(recorder.end(try XCTUnwrap(id), at: at(56)))
+      let gif = clip.peaksReplayed(window: 30, fresh: false, count: 5)
+      for n in 22..<56 {
+        let there = gif.peaks(at: at(Double(n) + 0.5))?.peaks.contains { $0.column == 300 } ?? false
+        XCTAssertEqual(there, held[n], "\(n) s, states in memory for \(inMemory.map { "\($0) s" } ?? "all")")
+      }
+      // A GIF with a hold time of its own goes by that, from the last sweep too.
+      let short = clip.peaksReplayed(window: 10, fresh: false, count: 5)
+      XCTAssertEqual(short.peaks(at: at(28.5))?.peaks.contains { $0.column == 300 }, true)
+      XCTAssertEqual(short.peaks(at: at(29.5))?.peaks.contains { $0.column == 300 }, false)
+    }
+    // Until cleared nothing is let go, and a state keeps no such times.
+    let forever = PeakHold(readsLabels: false)
+    forever.window = nil
+    forever.add(picture(true, 0), at: at(0), labels: Self.span)
+    XCTAssertEqual(forever.state?.lastReached, [])
+  }
+
   /// A state packed for the file and read back is the same state: every row, every time to its last bit, its peaks,
   /// its labels, with or without each of them.
   func testAStateReadBackFromItsBytesIsTheSame() throws {
@@ -127,8 +178,10 @@ final class PeakMomentsTests: XCTestCase {
       XCTAssertEqual(back, state)
       func bits(_ times: [Date?]) -> [UInt64?] { times.map { $0?.timeIntervalSinceReferenceDate.bitPattern } }
       XCTAssertEqual(bits(back.times), bits(state.times))
+      XCTAssertEqual(back.lastReached, state.lastReached, "which == leaves out")
     }
-    XCTAssertLessThan(try XCTUnwrap(held.last).packed.count, 6_000, "a tinySA Ultra's line, about 5 KB")
+    XCTAssertTrue(held.contains { $0.lastReached.contains { $0 != PeakHold.State.never } })
+    XCTAssertLessThan(try XCTUnwrap(held.last).packed.count, 8_000, "a tinySA Ultra's line, about 7 KB")
 
     // Made by hand: nothing seen in some columns, no times, numbers of any size, no labels, peaks without theirs.
     let graph = Graph(left: -3, right: 9, top: 0, bottom: 240, gridRows: [0, 24, 240])
@@ -157,7 +210,8 @@ final class PeakMomentsTests: XCTestCase {
     let bytes = small.packed
     for count in 0..<bytes.count { XCTAssertNil(PeakHold.State(packed: bytes.prefix(count)), "\(count) bytes of it") }
     XCTAssertNil(PeakHold.State(packed: bytes + [0]))
-    XCTAssertNil(PeakHold.State(packed: [4] + bytes.dropFirst()), "a format to come")
+    XCTAssertNil(PeakHold.State(packed: [5] + bytes.dropFirst()), "a format to come")
+    XCTAssertNil(PeakHold.State(packed: [3] + bytes.dropFirst()), "format 3 has no last-reached seconds: left over")
     XCTAssertNil(PeakHold.State(packed: [2] + bytes.dropFirst()), "format 2 has no threshold: it's left over")
     XCTAssertNil(PeakHold.State(packed: [1] + bytes.dropFirst()), "format 1 has no by-hand flags: they're left over")
     // The threshold's row travels with the state, and a state packed before it had one reads back with none.
@@ -165,7 +219,16 @@ final class PeakMomentsTests: XCTestCase {
     judged.threshold = 150
     XCTAssertEqual(PeakHold.State(packed: judged.packed)?.threshold, 150)
     XCTAssertNotEqual(PeakHold.State(packed: judged.packed), small, "a state with a threshold isn't one without")
-    var before = [UInt8](empty.packed.dropLast(9))  // the format's last addition: a flag and the row's 8 bytes
+    // Format 4's addition is the count of the last-reached seconds and four bytes each; format 3's a flag and the
+    // threshold's row, 8 bytes.
+    var reached = small
+    reached.lastReached = [PeakHold.State.never, 800_000_019, 0, .max]
+    XCTAssertEqual(PeakHold.State(packed: reached.packed)?.lastReached, reached.lastReached)
+    XCTAssertEqual(reached.packed.count, small.packed.count + 16)
+    var three = [UInt8](empty.packed.dropLast(4))  // the count, with none to follow
+    three[0] = 3
+    XCTAssertEqual(PeakHold.State(packed: Data(three)), empty, "as format 3 wrote it")
+    var before = [UInt8](empty.packed.dropLast(9 + 4))
     before[0] = 2
     XCTAssertEqual(PeakHold.State(packed: Data(before)), empty, "as format 2 wrote it")
     XCTAssertNil(PeakHold.State(packed: Data(repeating: 0xFF, count: 400)))

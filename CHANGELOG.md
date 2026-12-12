@@ -98,7 +98,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   off when Peak hold time says, paused or not. The side list keeps its rows, and their times never change. Pause turns
   to **Play**, with an orange Paused beside it, and Play picks up new peaks again. A signal that came up during the
   pause gets its peak then, timed from when it's picked up. A GIF of a recording made meanwhile pauses where the
-  window did, so it labels what the window labelled. Programs' replies say `peaksPaused`. Not with tinySA Markers,
+  window did, so it labels what the window labelled. A GIF with a Peak hold time also keeps each peak as long as
+  the window did: a peak whose signal had stopped before the recording began, or was under the tinySA's menu, went
+  from the GIF up to a whole hold time before it went from the window. Programs' replies say `peaksPaused`. Not with tinySA Markers,
   whose held trace the tinySA keeps itself.
 - Dragging an edge or a corner of the window resizes it as any Mac window: only what you drag changes, and the picture
   fits inside, centred. It kept the picture's shape, so a window docked to a side of the screen left its place when its
