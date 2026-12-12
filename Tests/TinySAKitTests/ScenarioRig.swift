@@ -164,6 +164,8 @@ final class ScenarioRig {
       guard holdOn else { break }  // Pause is the side list's only while the app's peaks show
       if p, !paused { heldAtPause = Set(held?.peaks.map(\.column) ?? []) }
       paused = p
+      // Pressed between sweeps, as a person does: noted then.
+      now = now.addingTimeInterval(0.25)
       hold.pause(p, at: now)
     case .clear:
       mayTellNothing = true

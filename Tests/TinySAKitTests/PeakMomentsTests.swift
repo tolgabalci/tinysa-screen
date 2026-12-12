@@ -74,9 +74,12 @@ final class PeakMomentsTests: XCTestCase {
   /// one picked up once they played again. Up to 1.8.0's build 605 a GIF's own hold knew nothing of Pause and labelled
   /// a signal that came up meanwhile.
   func testAGIFFollowsTheWindowsPause() throws {
-    func picture(_ columns: [Int]) -> Snapshot {
-      var screen = self.screen(4)  // the grid and the floor, no burst
+    /// The grid and the floor, a signal at each of `columns`, and a pixel under the graph that differs each sweep, as
+    /// the analyzer's screen does (an unchanged screen brings no frame).
+    func picture(_ columns: [Int], _ n: Int) -> Snapshot {
+      var screen = self.screen(4)
       let yellow = Snapshot.pixel(r: 255, g: 255, b: 0)
+      screen.pixels[310 * 480 + 5 + n] = yellow
       for column in columns { for y in 100...204 { screen.pixels[y * 480 + column] = yellow } }
       return screen
     }
@@ -87,7 +90,7 @@ final class PeakMomentsTests: XCTestCase {
     hold.onChange = { state, time in recorder.notePeaks(state, at: time ?? now) }
     let id = recorder.begin(at: at(0), longest: 60)
     func sweep(_ n: Int, _ columns: [Int]) {
-      let screen = picture(columns)
+      let screen = picture(columns, n)
       now = at(Double(n))
       recorder.add(screen, at: at(Double(n)))
       hold.add(screen, at: at(Double(n)), labels: Self.span)

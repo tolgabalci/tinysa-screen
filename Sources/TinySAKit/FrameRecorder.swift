@@ -416,8 +416,9 @@ public struct Clip: Sendable {
         let since = dismissals.filter { $0.time > note.time && $0.time <= time }
         hold.keepByHand(note.byHand.filter { peak in !since.contains { abs($0.column - peak.column) <= 2 } })
       }
-      // Paused where the window's peaks were: no new peak picked up there, as the window showed.
-      hold.pause(after > peaks.startIndex && peaks[after - 1].paused, at: time)
+      // Paused where the window's peaks were when this frame came (a pause pressed after it counts from the next):
+      // no new peak picked up there, as the window showed.
+      hold.pause(held(at: time)?.paused ?? false, at: time)
       hold.add(screen, at: time, labels: after > peaks.startIndex ? peaks[after - 1].scale : nil)
       let state = hold.state
       // Held back from the window then (as noted just after this frame, as its labels are): the GIF's hold holds on
