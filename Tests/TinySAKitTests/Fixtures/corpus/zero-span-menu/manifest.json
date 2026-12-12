@@ -1,0 +1,16 @@
+{
+  "about": "The menu open in zero span, over the 915 MHz graph's place: no peak is picked up under it.",
+  "analyzer": "tinySA Ultra+ ZS406",
+  "firmware": "v1.4-345",
+  "source": {
+    "kind": "screens",
+    "frames": [
+      {"file": "screen-915.png", "t": 0, "labels": "915"},
+      {"file": "screen-915.png", "t": 1, "labels": "915"},
+      {"file": "screen-zero-span-menu.png", "t": 2},
+      {"file": "screen-zero-span-menu.png", "t": 3}
+    ]
+  },
+  "labels": {"915": {"level0": 10, "perRow": -0.4166666667, "start": 902000000, "stop": 928000000}},
+  "expect": {"noPeaksFrom": 400}
+}

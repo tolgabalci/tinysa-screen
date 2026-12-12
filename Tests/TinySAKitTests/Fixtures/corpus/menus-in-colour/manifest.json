@@ -1,0 +1,57 @@
+{
+  "about": "The tinySA's TRACE menu opens over the 915 MHz graph, its coloured buttons in the screen's last 80 columns: none is a peak, and the peak held goes on.",
+  "analyzer": "tinySA Ultra+ ZS406",
+  "firmware": "v1.4-345",
+  "source": {
+    "kind": "screens",
+    "frames": [
+      {
+        "file": "screen-915.png",
+        "t": 0,
+        "labels": "915"
+      },
+      {
+        "file": "screen-915.png",
+        "t": 1,
+        "labels": "915"
+      },
+      {
+        "file": "screen-915.png",
+        "t": 2,
+        "labels": "915"
+      },
+      {
+        "file": "screen-menu-trace.png",
+        "t": 3
+      },
+      {
+        "file": "screen-menu-trace.png",
+        "t": 4
+      },
+      {
+        "file": "screen-915.png",
+        "t": 5,
+        "labels": "915"
+      },
+      {
+        "file": "screen-915.png",
+        "t": 6,
+        "labels": "915"
+      }
+    ]
+  },
+  "labels": {
+    "915": {
+      "level0": 10,
+      "perRow": -0.4166666667,
+      "start": 902000000,
+      "stop": 928000000
+    }
+  },
+  "expect": {
+    "noPeaksFrom": 400,
+    "keepsPeaks": true,
+    "minPeaksAtEnd": 1
+  },
+  "knownFailure": "The weak peak at column 460, under the menu's columns, goes as the menu opens and isn't held again after it closes."
+}

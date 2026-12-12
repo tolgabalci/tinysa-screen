@@ -1,0 +1,7 @@
+{
+  "about": "A number keypad's value typed over USB: the value line's fills run 4 rows past the screen's bottom, and the keypad's range must not stay behind the digits.",
+  "analyzer": "tinySA Ultra+ ZS406",
+  "firmware": "v1.4-345",
+  "source": {"kind": "stream", "start": "screen-keypad-center.png", "file": "stream-keypad-v1.4-345.bin"},
+  "expect": {"states": ["numberKeypad"], "final": "screen-keypad-center-45.png"}
+}

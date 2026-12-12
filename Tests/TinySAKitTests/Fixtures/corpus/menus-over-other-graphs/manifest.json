@@ -1,0 +1,37 @@
+{
+  "about": "The tinySA's main, FREQUENCY and SPEED menus, each open over a graph of its own, their buttons coloured: none is a peak.",
+  "analyzer": "tinySA Ultra+ ZS406",
+  "firmware": "v1.4-345",
+  "source": {
+    "kind": "screens",
+    "frames": [
+      {
+        "file": "screen-menu.png",
+        "t": 0
+      },
+      {
+        "file": "screen-menu.png",
+        "t": 1
+      },
+      {
+        "file": "screen-menu-frequency.png",
+        "t": 2
+      },
+      {
+        "file": "screen-menu-frequency.png",
+        "t": 3
+      },
+      {
+        "file": "screen-menu-speed.png",
+        "t": 4
+      },
+      {
+        "file": "screen-menu-speed.png",
+        "t": 5
+      }
+    ]
+  },
+  "expect": {
+    "noPeaksFrom": 400
+  }
+}
