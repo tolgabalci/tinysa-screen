@@ -205,6 +205,30 @@ final class PeakAccentTests: XCTestCase {
     XCTAssertEqual(view.peakDraws, before + 1, "the same spots: not drawn again")
   }
 
+  // MARK: Under the tinySA's menu
+
+  /// With the tinySA's menu open the overlay is drawn up to the menu's left edge and no further, by a mask: the
+  /// line, the labels, their arrows and the rings where they were, cut where the menu begins (column 400 of 480).
+  func testTheOverlayStopsAtTheMenusEdge() throws {
+    let overlay = PeakOverlay()
+    overlay.readouts = .labels
+    let state = state()
+    overlay.highlighted = state.peaks.map { PeakOverlay.Ring(number: $0.number, column: $0.column) }
+    let parent = CALayer()
+    parent.frame = CGRect(x: 0, y: 0, width: 960, height: 640)
+    parent.addSublayer(overlay.layer)
+    overlay.show(state, in: parent.bounds, scale: 2, contentsScale: 2)
+    XCTAssertNil(overlay.layer.mask, "on the graph: nothing cut")
+    let free = layers(overlay.layer).map(\.frame)
+    let across = ScreenState.menu.peaksWidth(480)
+    XCTAssertEqual(across, 400)
+    overlay.show(state, in: parent.bounds, scale: 2, contentsScale: 2, across: across)
+    let mask = try XCTUnwrap(overlay.layer.mask)
+    XCTAssertEqual(mask.frame, CGRect(x: 0, y: 0, width: 800, height: 640), "up to the menu's edge, at two points a pixel")
+    XCTAssertEqual(layers(overlay.layer).map(\.frame), free, "nothing moved: the same labels, arrows and rings in the same places")
+    XCTAssertEqual(overlay.ringsDrawn, state.peaks.count)
+  }
+
   // MARK: Labels
 
   /// The labels' edges and arrows take the Mac's accent colour unless another was chosen, and the edge is two points

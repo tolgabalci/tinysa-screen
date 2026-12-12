@@ -240,6 +240,12 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   rise out of it. That's the line's look alone, in the window, GIFs and screenshots: the peaks, the side list, `peaks`
   and MCP go by the held rows. A custom label goes only on a top at or above it (`handPick`'s `underLine`), and a
   labelled peak under it has the held line itself around it, so no label points at something the line covers.
+- **Under the tinySA's menu the hold carries on.** The menu covers the levels at the graph's right edge, which the
+  labels' fingerprint goes by, so the hold tells whether the labels changed by what the menu leaves in sight
+  (`Graph.sidePrint`). The hold is drawn up to the menu's edge (`PeakHold.menuEdge`, 80 pixels from the right on
+  every model) and never over it, nothing moved. Don't hide or move labels for a menu.
+- **Settings never clear the hold.** Another Peak hold time or Number of peaks keeps what's held (`PeakHold.window`,
+  `peakCount`). Only Clear Peaks, another span, another unit or the Peaks choice start it over.
 - **Traces.** Trace 1 belongs to tinySA Screen, whose peak hold reads it. Trace 2 is recommended in Max Decay, and
   Traces 3 and 4 are the user's. Reset and Settings › Recommended Setup set these, and the check at launch offers to.
 - **Adaptive over fixed.** When one of the analyzer's AUTO features misbehaves, keep it automatic and calm it with a

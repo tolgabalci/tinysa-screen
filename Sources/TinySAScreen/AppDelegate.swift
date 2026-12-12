@@ -583,7 +583,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             guard let self else { return }
             self.session(self.session, show: image)
             // Its waterfall, as the session's frame handler judges each picture: Waterfall's button shows it.
-            if let screen = Snapshot(image) { self.waterfallSeen(Waterfall.on(screen), at: Date()) }
+            if let screen = Snapshot(image) {
+              self.waterfallSeen(Waterfall.on(screen), at: Date())
+              // What covers the graph in this frame (the tinySA's menu, a keypad), as a session's frames say it:
+              // the hold isn't drawn over it.
+              self.liveCover = ScreenState.of(screen)
+              self.view.cover = self.liveCover
+            }
             // The tinySA's markers ringed as the side list's rows would have them
             // (TINYSA_SCREEN_SHOWCASE_MARKERS=3: the first three the picture shows), each at its point.
             if Showcase.markersAsked != nil { self.ringRows() }

@@ -271,6 +271,9 @@ public final class PeakHold: @unchecked Sendable {
 
   /// When the latest sweep was taken in: what a new hold time counts the held levels' ages from.
   private var lastSweep: Date?
+  /// What the latest picture without a menu showed beside where a menu goes (`Graph.sidePrint`): the labels as
+  /// they are known, for telling under a menu whether they changed.
+  private var labelsSide: Int?
 
   /// `set`'s levels in the buckets another hold time keeps them in (`HoldBuckets`): each in the bucket of when it
   /// came in, a column's highest of a bucket kept, the earlier where two are as high. With a time and a latest
@@ -430,6 +433,7 @@ public final class PeakHold: @unchecked Sendable {
     buckets.removeAll()
     apart.removeAll()
     lastSweep = nil
+    labelsSide = nil
     heldSince = nil
     apartSince = nil
     apartUnderMenu = true
@@ -698,8 +702,18 @@ public final class PeakHold: @unchecked Sendable {
       let menu = Self.menuLeft(screen)
       for i in rows.indices where graph.left + i >= menu { rows[i] = nil }
     }
-    let print = graph.labelPrint(on: screen)
+    // The labels' fingerprint. Under the tinySA's menu the levels at the right edge, which it goes by, are covered,
+    // so every menu looked like other labels: what was held went apart, labels came with their times alone and the
+    // list took nothing until the menu closed. What the menu leaves in sight (`sidePrint`) says whether the span
+    // or the levels changed: unchanged, the labels are the ones known before the menu opened.
+    let side = graph.sidePrint(on: screen, upTo: Self.menuEdge(screen))
+    var print = graph.labelPrint(on: screen)
     let state = lock.locked { () -> State? in
+      if covered == .menu {
+        if let labels, labelsSide == side { print = labels }
+      } else {
+        labelsSide = side
+      }
       if let known { scales[print] = known }
       // Another layout: the grid's rows elsewhere with the same columns (the waterfall's size changed) keeps what's
       // held, moved to the levels there, when both layouts' labels have been read; else it starts over.
@@ -1177,6 +1191,13 @@ public final class PeakHold: @unchecked Sendable {
   /// a little to the left for their edges.
   public static func menuLeft(_ screen: Snapshot) -> Int { menuLeft(width: screen.width) }
   public static func menuLeft(width: Int) -> Int { width - width / 6 - 6 }
+
+  /// The tinySA's menu's left edge, exactly: its buttons are 80 pixels wide down the screen's right edge on every
+  /// model (the firmware's MENU_BUTTON_WIDTH), and the graph is drawn up to them. The hold is drawn up to here and
+  /// no further (`ScreenState.peaksWidth`). The trace is read a little short of it (`menuLeft`), clear of the
+  /// buttons' edges.
+  public static func menuEdge(_ screen: Snapshot) -> Int { menuEdge(width: screen.width) }
+  public static func menuEdge(width: Int) -> Int { max(0, width - 80) }
 
   private func readLabelsIfNeeded() {
     guard readsLabels else { return }

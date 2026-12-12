@@ -282,6 +282,37 @@ public struct Graph: Equatable, Sendable {
     return Int(bitPattern: UInt(hash))
   }
 
+  /// A fingerprint of what still says the span and the levels while the tinySA's menu covers the screen's right
+  /// side (`upTo`: the menu's left edge): the span's text under the graph left of the menu, and the panel's top
+  /// left, where the reference level, the unit and the decibels a division are written (the first three lines,
+  /// whatever their colour: green set by hand, white on AUTO). The levels at the graph's right edge, which
+  /// `labelPrint` goes by, are under the menu. The same before the menu opens and while it's open means the labels
+  /// haven't changed.
+  public func sidePrint(on screen: Snapshot, upTo edge: Int) -> Int {
+    var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+    func combine(_ value: Int) {
+      var v = UInt64(bitPattern: Int64(value))
+      for _ in 0..<8 {
+        hash ^= v & 0xFF
+        hash = hash &* 0x100_0000_01b3
+        v >>= 8
+      }
+    }
+    let span = labelRegions(screen)[1]
+    for y in max(span.minY, screen.height - 9)..<span.maxY {
+      for x in span.minX..<min(span.maxX, edge) where Self.isLabel(screen.pixels[y * screen.width + x]) {
+        combine(x &* 31 &+ y)
+      }
+    }
+    for y in 0..<min(46, screen.height) {
+      for x in 0..<max(0, min(left - 2, screen.width)) {
+        let (r, g, b) = screen.rgb(x: x, y: y)
+        if r > 150 || g > 150 || b > 150 { combine(-(x &* 31 &+ y) - 1) }
+      }
+    }
+    return Int(bitPattern: UInt(hash))
+  }
+
   /// A label's pixel: white (the span) or light grey (the levels), not the darker grid or a trace's colour.
   static func isLabel(_ pixel: UInt32) -> Bool {
     let (r, g, b) = (pixel & 0xFF, pixel >> 8 & 0xFF, pixel >> 16 & 0xFF)

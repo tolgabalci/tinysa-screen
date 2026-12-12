@@ -610,8 +610,8 @@ final class PeakPictureTests: XCTestCase {
       case .unheld(let screen, let seconds):
         frames.append(RecordedFrame(screen, at: start.addingTimeInterval(seconds)))
       case .period(let window, let seconds):
-        hold.window = window  // as the window's hold: it starts over
-        peaks.append(PeakMoment(time: start.addingTimeInterval(seconds), state: nil))
+        hold.window = window  // as the window's hold: what's held is kept, by the new period
+        peaks.append(PeakMoment(time: start.addingTimeInterval(seconds), state: hold.state))
       }
     }
     return try XCTUnwrap(Clip(frames: frames, from: start, to: start.addingTimeInterval(end), peaks: peaks))
@@ -694,15 +694,15 @@ final class PeakPictureTests: XCTestCase {
     }
   }
 
-  /// Another period chosen while recording (the window's hold started over for it): the GIF holds for one period all
-  /// through, nothing let go there; the period it's given.
+  /// Another period chosen while recording (the window's hold keeps what it held, by the new period): the GIF holds
+  /// for one period all through; the period it's given.
   func testAGIFHoldsForOnePeriod() throws {
     let clip = try recorded(
       [
         .period(5, 0), .frame(screen(peaks: [(100, 120)]), 0), .frame(screen(peaks: [(200, 100)]), 2),
         .period(60, 4), .frame(screen(peaks: [(300, 110)]), 5), .frame(screen(peaks: [(300, 110)]), 10),
       ], end: 12)
-    XCTAssertEqual(columns(clip.peaks(at: at(6))), [300], "the window's hold started over for the new period")
+    XCTAssertEqual(columns(clip.peaks(at: at(6))), [100, 200, 300], "the window's hold kept what it held, for the longer period")
     XCTAssertEqual(clip.lastHoldSeconds, 60)
     let minute = clip.peaksReplayed(window: 60, fresh: false, count: 5)
     XCTAssertEqual(columns(minute.peaks(at: at(6))), [100, 200, 300], "a minute all through: nothing let go")

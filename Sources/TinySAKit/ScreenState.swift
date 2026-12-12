@@ -82,7 +82,7 @@ public enum ScreenState: Equatable, Sendable {
   public func peaksWidth(_ width: Int) -> Int {
     switch self {
     case .graph: return width
-    case .menu: return PeakHold.menuLeft(width: width)
+    case .menu: return PeakHold.menuEdge(width: width)
     case .numberKeypad, .nameKeyboard, .fileBrowser, .fileError, .form, .other: return 0
     }
   }
