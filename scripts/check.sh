@@ -10,6 +10,10 @@
 # The checkout is a git worktree, removed afterwards. A failed step's log stays beside it, and the last lines say
 # where. It takes as long as a clean build and all the tests do.
 #
+# Each run is added to a local log of failures (CHECK_FAILURE_LOG, by default check-failures.tsv in the main working
+# tree's .pending folder, which git ignores; "off" for none): a line for the run, and one for each test that failed, so
+# tests that never catch anything can be found later (scripts/check-failures.py).
+#
 # What it can't check: CI runs on GitHub's macos-15 runner, with an older Swift and a macOS whose text recognition
 # reads the screen's labels a little differently. Only GitHub's own run, on a pull request or a push to main, covers
 # that.
@@ -40,6 +44,14 @@ git worktree add --detach --quiet "$WORK" "$COMMIT" || exit 2
 trap 'cd "$ROOT" && git worktree remove --force "$WORK" 2>/dev/null' EXIT
 
 echo "Checking $(git log -1 --format='%h %s' "$COMMIT")"
+COMMON=$(git rev-parse --path-format=absolute --git-common-dir)
+FAILURE_LOG=${CHECK_FAILURE_LOG:-$(dirname "$COMMON")/.pending/check-failures.tsv}
+# A line of the failure log: when, the commit, the step's number, and what's said.
+record() {
+  [ "$FAILURE_LOG" = off ] && return
+  mkdir -p "$(dirname "$FAILURE_LOG")" 2>/dev/null || return
+  printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${COMMIT:0:9}" "$1" "$2" "$3" >>"$FAILURE_LOG"
+}
 echo "on macOS $(sw_vers -productVersion) (GitHub runs macOS 15), from a clean checkout in $WORK"
 failed=0
 n=0
@@ -67,6 +79,11 @@ for step in "${STEPS[@]}"; do
     fi
   done | sed -E 's/^[[:space:]]+//' | paste -sd ' ' -)
   echo "$result $step ($((SECONDS - start)) s)${summary:+: $summary}"
+  record "$n" "step" "$result $step${summary:+: $summary}"
+  # Each test that failed: XCTest's "-[Target.Class test]", unittest's "test (module.Class)".
+  { grep -oE "Test Case '-\[[^]]+\]' failed" "$LOGS/$n.log" | sed -E "s/Test Case '-\[([^]]+)\]' failed/\1/"
+    grep -oE '^(FAIL|ERROR): [^ ]+ \([^)]+\)' "$LOGS/$n.log" | sed -E 's/^(FAIL|ERROR): ([^ ]+) \(([^)]+)\)/\3 \2/'
+  } | sort -u | while IFS= read -r test; do record "$n" "failed" "$test"; done
   if [ "$result" = "✗" ]; then
     echo "  What failed (all of it in $LOGS/$n.log):"
     errors=$(grep -E "error:|failed \(|^(FAIL|ERROR):|Error:" "$LOGS/$n.log" | head -15)

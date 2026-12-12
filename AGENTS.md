@@ -76,6 +76,24 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
 - A bare debug build keeps its settings in the defaults domain `tinysa-screen`, apart from the app's. Remove them with
   `defaults delete tinysa-screen`.
 
+## Scenarios and the real-analyzer corpus
+
+- `ScenarioRig` (Tests/TinySAKitTests) drives the peak hold, the side list's log and a recording through what a
+  person does: sweeps, the tinySA's menu, a keypad, another span, Pause, Clear, Number of peaks, Peak hold time, the
+  Peaks choice, a recording. After every step it checks the rules: held peaks go only by Clear, a span or Peaks
+  change, their time, a lower count or stronger peaks; labels keep their megahertz; every held peak has a held row;
+  rows never vanish and their times never move; nothing outlives Peak hold time; nothing is drawn over the menu; a
+  recording ends holding the window's peaks. A bug found by using the app becomes a scripted scenario in
+  `ScenarioTests`, failing on the code before its fix. The random runs take `SCENARIO_SEEDS`, `SCENARIO_STEPS` and
+  `SCENARIO_PICTURES` for longer runs, and a failure prints the steps that led to it.
+- The corpus (`Tests/TinySAKitTests/Fixtures/corpus`, played by `CorpusTests`) is what a real tinySA showed and said,
+  an entry for each firmware quirk the stand-in doesn't have, with what must hold when it's played. A long recording
+  stays out of the repository, in the folder `TINYSA_SCREEN_CORPUS` names (`corpus:` in a manifest).
+  `scripts/replay-analyzer.py` plays a byte log on a pseudo-terminal for a debug build's own session, as the stand-in
+  does.
+- `scripts/check.sh` adds each run, and each test that failed, to `.pending/check-failures.tsv`;
+  `scripts/check-failures.py --never` lists the tests that never failed.
+
 ## Pictures of the window without a window
 
 - Debug builds have a showcase that replays real frames through the real window (`TINYSA_SCREEN_SHOWCASE=<frames>`)
