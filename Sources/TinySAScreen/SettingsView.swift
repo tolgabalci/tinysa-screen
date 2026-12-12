@@ -5,52 +5,60 @@ import TinySAKit
 
 /// Settings (⌘,): how recordings start and stop, how GIFs look, and whether clicks tap the analyzer.
 struct SettingsView: View {
-  @AppStorage(Preferences.Key.keepRecent) private var keepRecent = true
-  @AppStorage(Preferences.Key.keepRecentSeconds) private var keepRecentSeconds = 300
-  @AppStorage(Preferences.Key.recordLeadIn) private var recordLeadIn = 5
-  @AppStorage(Preferences.Key.recordLongest) private var recordLongest = 300
-  @AppStorage(Preferences.Key.gifShowsDate) private var showsDate = true
-  @AppStorage(Preferences.Key.gifShowsTime) private var showsTime = true
-  @AppStorage(Preferences.Key.gifShowsElapsed) private var showsElapsed = true
-  @AppStorage(Preferences.Key.gifShowsProgress) private var showsProgress = true
-  @AppStorage(Preferences.Key.gifShowsSpeed) private var showsSpeed = true
-  @AppStorage(Preferences.Key.gifScale) private var scale = 2
-  @AppStorage(Preferences.Key.gifLoops) private var loops = true
-  @AppStorage(Preferences.Key.gifPauseAtEnd) private var pauseAtEnd = 3
-  @AppStorage(Preferences.Key.controlEnabled) private var controlEnabled = true
-  @AppStorage(Preferences.Key.inkSeconds) private var inkSeconds = 3
-  @AppStorage(Preferences.Key.peakWindow) private var peakWindow = 60
-  @AppStorage(Preferences.Key.peakColor) private var peakColor = PeakColor.cyan.rawValue
-  @AppStorage(Preferences.Key.peakCount) private var peakCount = 5
-  @AppStorage(Preferences.Key.peakMinHeight) private var peakMinHeight = Int(PeakRule.standard.minimumHeight)
-  @AppStorage(Preferences.Key.peakRelativeHeight) private var peakRelativeHeight = Int(PeakRule.standard.relativeHeight)
-  @AppStorage(Preferences.Key.peakTimes24) private var peakTimes24 = false
-  @AppStorage(Preferences.Key.customLabelsNeedCommand) private var customLabelsNeedCommand = false
-  @AppStorage(Preferences.Key.sideList) private var sideList = false
-  @AppStorage(Preferences.Key.sideListTextSize) private var sideListTextSize = SideListTextSize.medium.rawValue
-  @AppStorage(Preferences.Key.peakDisplay) private var peakDisplay = PeakDisplay.labels.rawValue
-  @AppStorage(Preferences.Key.peakLabelColor) private var peakLabelColor = PeakColor.accent.rawValue
-  @AppStorage(Preferences.Key.screenshotPeaks) private var screenshotPeaks = true
-  @AppStorage(Preferences.Key.bandList) private var bandListData = Data()
-  @AppStorage(Preferences.Key.setup(.trace2)) private var setupTrace2 = true
-  @AppStorage(Preferences.Key.setup(.trace3)) private var setupTrace3 = true
-  @AppStorage(Preferences.Key.setup(.trace4)) private var setupTrace4 = true
-  @AppStorage(Preferences.Key.setup(.waterfall)) private var setupWaterfall = true
-  @AppStorage(Preferences.Key.setup(.measure)) private var setupMeasure = true
-  @AppStorage(Preferences.Key.setup(.markers)) private var setupMarkers = true
-  @AppStorage(Preferences.Key.setup(.sweeping)) private var setupSweeping = true
-  @AppStorage(Preferences.Key.setup(.analyzer)) private var setupAnalyzer = true
-  @AppStorage(Preferences.Key.setup(.dBm)) private var setupDBm = true
-  @AppStorage(Preferences.Key.setup(.span)) private var setupSpan = true
-  @AppStorage(Preferences.Key.setup(.reference)) private var setupReference = true
-  @AppStorage(Preferences.Key.setup(.attenuation)) private var setupAttenuation = true
-  @AppStorage(Preferences.Key.setup(.multiBand)) private var setupMultiBand = true
-  @AppStorage(Preferences.Key.checkSetupAtLaunch) private var checkSetupAtLaunch = true
-  @AppStorage(Preferences.Key.refLevelHold) private var refLevelHold = Preferences.refLevelHoldSameAsReplay
+  @AppStorage(Preferences.Key.keepRecent, store: Preferences.defaults) private var keepRecent = true
+  @AppStorage(Preferences.Key.keepRecentSeconds, store: Preferences.defaults) private var keepRecentSeconds = 300
+  @AppStorage(Preferences.Key.recordLeadIn, store: Preferences.defaults) private var recordLeadIn = 5
+  @AppStorage(Preferences.Key.recordLongest, store: Preferences.defaults) private var recordLongest = 300
+  @AppStorage(Preferences.Key.gifShowsDate, store: Preferences.defaults) private var showsDate = true
+  @AppStorage(Preferences.Key.gifShowsTime, store: Preferences.defaults) private var showsTime = true
+  @AppStorage(Preferences.Key.gifShowsElapsed, store: Preferences.defaults) private var showsElapsed = true
+  @AppStorage(Preferences.Key.gifShowsProgress, store: Preferences.defaults) private var showsProgress = true
+  @AppStorage(Preferences.Key.gifShowsSpeed, store: Preferences.defaults) private var showsSpeed = true
+  @AppStorage(Preferences.Key.gifScale, store: Preferences.defaults) private var scale = 2
+  @AppStorage(Preferences.Key.gifLoops, store: Preferences.defaults) private var loops = true
+  @AppStorage(Preferences.Key.gifPauseAtEnd, store: Preferences.defaults) private var pauseAtEnd = 3
+  @AppStorage(Preferences.Key.controlEnabled, store: Preferences.defaults) private var controlEnabled = true
+  @AppStorage(Preferences.Key.inkSeconds, store: Preferences.defaults) private var inkSeconds = 3
+  @AppStorage(Preferences.Key.peakWindow, store: Preferences.defaults) private var peakWindow = 60
+  @AppStorage(Preferences.Key.peakColor, store: Preferences.defaults) private var peakColor = PeakColor.cyan.rawValue
+  @AppStorage(Preferences.Key.peakCount, store: Preferences.defaults) private var peakCount = 5
+  @AppStorage(Preferences.Key.peakMinHeight, store: Preferences.defaults)
+    private var peakMinHeight = Int(PeakRule.standard.minimumHeight)
+  @AppStorage(Preferences.Key.peakRelativeHeight, store: Preferences.defaults)
+    private var peakRelativeHeight = Int(PeakRule.standard.relativeHeight)
+  @AppStorage(Preferences.Key.peakTimes24, store: Preferences.defaults) private var peakTimes24 = false
+  @AppStorage(Preferences.Key.customLabelsNeedCommand, store: Preferences.defaults)
+    private var customLabelsNeedCommand = false
+  @AppStorage(Preferences.Key.sideList, store: Preferences.defaults) private var sideList = false
+  @AppStorage(Preferences.Key.sideListTextSize, store: Preferences.defaults)
+    private var sideListTextSize = SideListTextSize.medium.rawValue
+  @AppStorage(Preferences.Key.peakDisplay, store: Preferences.defaults)
+    private var peakDisplay = PeakDisplay.labels.rawValue
+  @AppStorage(Preferences.Key.peakLabelColor, store: Preferences.defaults)
+    private var peakLabelColor = PeakColor.accent.rawValue
+  @AppStorage(Preferences.Key.screenshotPeaks, store: Preferences.defaults) private var screenshotPeaks = true
+  @AppStorage(Preferences.Key.bandList, store: Preferences.defaults) private var bandListData = Data()
+  @AppStorage(Preferences.Key.setup(.trace2), store: Preferences.defaults) private var setupTrace2 = true
+  @AppStorage(Preferences.Key.setup(.trace3), store: Preferences.defaults) private var setupTrace3 = true
+  @AppStorage(Preferences.Key.setup(.trace4), store: Preferences.defaults) private var setupTrace4 = true
+  @AppStorage(Preferences.Key.setup(.waterfall), store: Preferences.defaults) private var setupWaterfall = true
+  @AppStorage(Preferences.Key.setup(.measure), store: Preferences.defaults) private var setupMeasure = true
+  @AppStorage(Preferences.Key.setup(.markers), store: Preferences.defaults) private var setupMarkers = true
+  @AppStorage(Preferences.Key.setup(.sweeping), store: Preferences.defaults) private var setupSweeping = true
+  @AppStorage(Preferences.Key.setup(.analyzer), store: Preferences.defaults) private var setupAnalyzer = true
+  @AppStorage(Preferences.Key.setup(.dBm), store: Preferences.defaults) private var setupDBm = true
+  @AppStorage(Preferences.Key.setup(.span), store: Preferences.defaults) private var setupSpan = true
+  @AppStorage(Preferences.Key.setup(.reference), store: Preferences.defaults) private var setupReference = true
+  @AppStorage(Preferences.Key.setup(.attenuation), store: Preferences.defaults) private var setupAttenuation = true
+  @AppStorage(Preferences.Key.setup(.multiBand), store: Preferences.defaults) private var setupMultiBand = true
+  @AppStorage(Preferences.Key.checkSetupAtLaunch, store: Preferences.defaults) private var checkSetupAtLaunch = true
+  @AppStorage(Preferences.Key.refLevelHold, store: Preferences.defaults)
+    private var refLevelHold = Preferences.refLevelHoldSameAsReplay
   /// The theme as stored, read so the page is made again as it changes. What's shown is the theme in force
   /// (`Preferences.theme`), which is also what the settings before it said until one is chosen.
-  @AppStorage(Preferences.Key.theme) private var themeStored = ""
-  @AppStorage(Preferences.Key.themeColor) private var themeColor = ThemeColor.macOS.rawValue
+  @AppStorage(Preferences.Key.theme, store: Preferences.defaults) private var themeStored = ""
+  @AppStorage(Preferences.Key.themeColor, store: Preferences.defaults)
+    private var themeColor = ThemeColor.macOS.rawValue
 
   /// How many bands the Band menu has (its list read again as it changes).
   private var bandCount: Int {
@@ -653,7 +661,8 @@ private struct SectionRow: View {
   var choose: () -> Void
   @State private var hovering = false
   /// Read so the row is made again as the theme colour changes: the chosen row is filled in it.
-  @AppStorage(Preferences.Key.themeColor) private var themeColor = ThemeColor.macOS.rawValue
+  @AppStorage(Preferences.Key.themeColor, store: Preferences.defaults)
+    private var themeColor = ThemeColor.macOS.rawValue
 
   var body: some View {
     let _ = themeColor

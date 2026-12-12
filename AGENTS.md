@@ -64,6 +64,11 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
 - Tests never put a window on the screen and never open a USB port. In a debug build with XCTest loaded,
   `DeviceFinder.instruments()` finds nothing unless `TINYSA_SCREEN_STANDIN_PORT` is set.
   `InstrumentTests.testNoAnalyzerOnUSBInTests` checks it.
+- A test run has settings of its own. Under XCTest `Preferences.defaults` is a file in a temporary folder that goes
+  as the run ends (`TestSettings`), since every `swift test` on a Mac shares the test runner's standard settings and
+  a run stopped midway, or two runs at once, left settings there that failed later runs. Tests set the app's
+  settings through `Preferences`, never `UserDefaults.standard`, and every `@AppStorage` names
+  `store: Preferences.defaults` (`TestSettingsTests`).
 - `tinysa-screen` with no arguments starts the app, and the app opens the first tinySA it finds on USB. Use `--help`
   to see the commands.
 - To check the live screen without an analyzer, run `python3 -I scripts/live-check.py` on a debug build. It runs the

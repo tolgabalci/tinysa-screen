@@ -108,11 +108,11 @@ final class SettingsWindowTests: XCTestCase {
     /// shown: it's pictured as the showcase pictures one.
     func testTheSideListsTextSizeIsOneSettingInTwoPlaces() throws {
       let key = Preferences.Key.sideListTextSize
-      let kept = UserDefaults.standard.object(forKey: key)
+      let kept = Preferences.defaults.object(forKey: key)
       defer {
-        if let kept { UserDefaults.standard.set(kept, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+        if let kept { Preferences.defaults.set(kept, forKey: key) } else { Preferences.defaults.removeObject(forKey: key) }
       }
-      UserDefaults.standard.set(SideListTextSize.medium.rawValue, forKey: key)
+      Preferences.defaults.set(SideListTextSize.medium.rawValue, forKey: key)
       let settings = SettingsWindow()
       let window = settings.make(on: NSRect(x: 0, y: 0, width: 2560, height: 1400))
       func picture(_ section: SettingsSection) throws -> Data {
@@ -130,14 +130,14 @@ final class SettingsWindowTests: XCTestCase {
       let row = SettingsView(choice: SettingsChoice()).sideListTextSizeChoice
       XCTAssertEqual(row.wrappedValue, "medium", "the row shows the setting")
       row.wrappedValue = SideListTextSize.large.rawValue
-      XCTAssertEqual(UserDefaults.standard.string(forKey: key), "large", "the one setting the side list reads")
+      XCTAssertEqual(Preferences.defaults.string(forKey: key), "large", "the one setting the side list reads")
       let large = (peaks: try picture(.peaks), appearance: try picture(.appearance), recording: try picture(.recording))
       XCTAssertNotEqual(large.appearance, medium.appearance, "Appearance shows the new size")
       XCTAssertNotEqual(large.peaks, medium.peaks, "and so does Peaks")
       XCTAssertEqual(large.recording, medium.recording, "Recording has no such row")
 
       // Set back elsewhere (View › Smaller Text writes the same setting): both rows follow.
-      UserDefaults.standard.set(SideListTextSize.medium.rawValue, forKey: key)
+      Preferences.defaults.set(SideListTextSize.medium.rawValue, forKey: key)
       XCTAssertEqual(try picture(.appearance), medium.appearance, "Appearance as it was")
       XCTAssertEqual(try picture(.peaks), medium.peaks, "Peaks as it was")
       window.close()

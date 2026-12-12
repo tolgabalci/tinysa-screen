@@ -73,8 +73,12 @@ enum Preferences {
     static let fiveMinutesSet = "fiveMinutesSet"
   }
 
-  /// The app's settings: the command line run through its link to the app's program reads the app's too.
+  /// The app's settings: the command line run through its link to the app's program reads the app's too. Every
+  /// SwiftUI setting names this store (`@AppStorage(…, store: Preferences.defaults)`), so the two never part.
   static let defaults: UserDefaults = {
+    #if DEBUG
+      if let own = TestSettings.own { return own }
+    #endif
     if Bundle.main.bundleIdentifier == nil, let id = CommandLineTool.appBundle.bundleIdentifier,
       let app = UserDefaults(suiteName: id)
     {
@@ -650,3 +654,25 @@ enum PeakColor: String, CaseIterable, Identifiable {
     return image
   }
 }
+
+#if DEBUG
+  /// Under tests the settings are a file of the run's own, in a temporary folder that goes as the run ends. Every test
+  /// run on a Mac has the same standard settings (the test runner's), so two runs at once changed each other's, and
+  /// a run stopped midway left its settings for the next: a theme colour left there failed the tests that have none.
+  enum TestSettings {
+    /// The folder, for removing at the end.
+    nonisolated(unsafe) private static var folder: String?
+
+    static let own: UserDefaults? = {
+      guard NSClassFromString("XCTestCase") != nil else { return nil }
+      let path = NSTemporaryDirectory() + "tinysa-screen-tests-\(getpid())"
+      guard (try? FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)) != nil else {
+        return nil
+      }
+      folder = path
+      atexit { if let folder = TestSettings.folder { try? FileManager.default.removeItem(atPath: folder) } }
+      // A settings store named by a path is that file, and nothing in the user's Preferences.
+      return UserDefaults(suiteName: path + "/settings")
+    }()
+  }
+#endif
