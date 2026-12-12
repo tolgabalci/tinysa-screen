@@ -363,31 +363,17 @@ final class LastRecordingTests: XCTestCase {
 
   // MARK: Its tooltip and its menu
 
-  /// The tooltip, as the toolbar's others are written: the shortcut and what it does, the Option-click and what it
-  /// does, the file's name, its folder with the home folder as ~, and the app a click opens it in.
-  func testTheTooltipsLines() {
+  /// The tooltip while the recording is being opened. The button itself has none any more: the pointer brings up
+  /// its preview (`RecordingPreviewTests`).
+  func testTheTooltipWhileItOpens() {
     let home = FileManager.default.homeDirectoryForCurrentUser
     let url = home.appendingPathComponent("Desktop/Recordings/tinySA 2026-12-11 at 14.20.05.gif")
-    let lines = AppDelegate.lastRecordingTip(url, viewer: "Chrome").components(separatedBy: "\n")
-    XCTAssertEqual(
-      lines,
-      [
-        "⌘O  Opens the last recording", "⌥-click  Shows more options", "tinySA 2026-12-11 at 14.20.05.gif",
-        "~/Desktop/Recordings", "Opens in Chrome",
-      ])
-    XCTAssertEqual(lines[0], Shortcut.tip([(.openLastRecording, "Opens the last recording")], "").components(separatedBy: "\n")[0], "written as the other buttons' shortcut lines are")
-    XCTAssertFalse(lines.contains { $0.contains(": ") }, "no colon joins two parts")
-    // Outside the home folder the path is whole. With no app known, no last line.
-    let other = URL(fileURLWithPath: "/Volumes/Bench/GIFs/run 7.gif")
-    XCTAssertEqual(
-      AppDelegate.lastRecordingTip(other, viewer: nil).components(separatedBy: "\n"),
-      ["⌘O  Opens the last recording", "⌥-click  Shows more options", "run 7.gif", "/Volumes/Bench/GIFs"])
     XCTAssertEqual(
       AppDelegate.openingRecordingTip(url, viewer: "Safari").components(separatedBy: "\n"),
       ["Opening in Safari", "tinySA 2026-12-11 at 14.20.05.gif", "~/Desktop/Recordings"])
   }
 
-  /// The tooltip's last line, the menu's first item and what a click does name one app, from one place
+  /// The preview's first hint, the menu's first item and what a click does name one app, from one place
   /// (`LastRecordingOpener.viewer`): whatever the Mac opens the recording in.
   func testTheTooltipAndTheMenuNameTheAppAClickOpens() {
     let preview = (url: URL(fileURLWithPath: "/System/Applications/Preview.app"), id: "com.apple.Preview" as String?)
@@ -406,16 +392,16 @@ final class LastRecordingTests: XCTestCase {
       let app = LastRecordingOpener.viewer(gifApp: gifApp, browser: browser)
       let viewer = app.map(RecordingMenu.name(ofApp:))
       XCTAssertEqual(viewer, name)
-      XCTAssertEqual(AppDelegate.lastRecordingTip(recording, viewer: viewer).components(separatedBy: "\n").last, "Opens in \(name)")
+      XCTAssertEqual(RecordingPreview.hints(viewer: viewer).first?.does, "Opens in \(name)")
       let menu = RecordingMenu.menu(viewer: viewer, target: target) { _ in #selector(Target.act(_:)) }
       XCTAssertEqual(menu.items.first?.title, "Open in \(name)", "the menu's first item names the same app")
     }
     // On this Mac, whatever it has: the same name in both, from the opener's own choice.
     let here = LastRecordingOpener.viewer(for: recording)
-    let tip = AppDelegate.lastRecordingTip(recording, viewer: here?.name)
+    let hint = RecordingPreview.hints(viewer: here?.name).first?.does
     let menu = RecordingMenu.menu(viewer: here?.name, target: target) { _ in #selector(Target.act(_:)) }
     if let here {
-      XCTAssertEqual(tip.components(separatedBy: "\n").last, "Opens in \(here.name)")
+      XCTAssertEqual(hint, "Opens in \(here.name)")
       XCTAssertEqual(menu.items.first?.title, "Open in \(here.name)")
     } else {
       XCTAssertEqual(menu.items.first?.title, "Open")

@@ -679,6 +679,47 @@
       return true
     }
 
+    /// Last recording's preview pictured for a GIF (TINYSA_SCREEN_SHOWCASE_PREVIEW, a GIF's file), in dark and light
+    /// (`preview-dark.png`, `preview-light.png` in the folder TINYSA_SCREEN_EDITOR_SNAPSHOTS names): what the popover
+    /// holds, in a borderless window that's never shown. The popover's own frame and arrow aren't in it. It says
+    /// which frame was picked.
+    static func previewIfAsked() -> Bool {
+      guard let file = environment["TINYSA_SCREEN_SHOWCASE_PREVIEW"], let folder = environment["TINYSA_SCREEN_EDITOR_SNAPSHOTS"]
+      else { return false }
+      let app = NSApplication.shared
+      app.setActivationPolicy(.prohibited)  // nothing shown: no window, no icon in the Dock
+      Preferences.register()
+      try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+      let url = URL(fileURLWithPath: file)
+      guard let read = RecordingPicture.busiest(of: url) else {
+        print("\(file) isn't a picture")
+        exit(1)
+      }
+      print("Picked frame \(read.index + 1) of \(read.count)")
+      let recorded =
+        GIFComment.text(of: url).flatMap(GIFComment.recorded(in:)) ?? (Date().addingTimeInterval(-24), Date())
+      // Under a name as a recording's is, in the home folder's Downloads, so the picture shows a path of that kind.
+      let shownAs = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Downloads/tinySA 2026-12-12 at 10.42.31.gif")
+      let content = RecordingPreview.Content(
+        url: shownAs, frame: RecordingPicture.screen(of: read.image), recorded: recorded,
+        viewer: LastRecordingOpener.viewer(for: url)?.name)
+      let looks: [(NSAppearance.Name, String)] = [(.darkAqua, "dark"), (.aqua, "light")]
+      for (look, name) in looks {
+        app.appearance = NSAppearance(named: look)
+        let controller = RecordingPreviewController(content, screen: nil, backing: 2, room: NSSize(width: 960, height: 700))
+        let window = NSWindow(contentViewController: controller)
+        window.styleMask = [.borderless]
+        window.backgroundColor = .windowBackgroundColor
+        window.setContentSize(controller.view.fittingSize)
+        window.contentView?.layoutSubtreeIfNeeded()
+        save(Showcase.picture(of: window), URL(fileURLWithPath: folder).appendingPathComponent("preview-\(name).png"))
+        let size = window.frame.size
+        print("Pictured the preview, \(name), \(Int(size.width)) × \(Int(size.height))")
+      }
+      exit(0)
+    }
+
     /// Settings pictured, every section in dark and light (`settings-recording-dark.png` and so on, in the folder
     /// TINYSA_SCREEN_SHOWCASE_SETTINGS names), its window drawn, never shown: as tall as TINYSA_SCREEN_SHOWCASE_HEIGHT
     /// says, in points (640 unless told).

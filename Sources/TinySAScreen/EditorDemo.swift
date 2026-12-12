@@ -20,6 +20,7 @@
       if Showcase.bandsIfAsked() { return true }
       if Showcase.shortcutsIfAsked() { return true }
       if Showcase.settingsIfAsked() { return true }
+      if Showcase.previewIfAsked() { return true }
       if Showcase.menusIfAsked() { return true }
       if SpanDemo.runIfAsked() { return true }
       let environment = ProcessInfo.processInfo.environment

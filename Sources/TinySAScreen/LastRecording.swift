@@ -332,6 +332,7 @@ final class LastRecordingButton: ToolbarButton {
 
   override func mouseDown(with event: NSEvent) {
     endAttention()
+    pressBegan?()
     if event.modifierFlags.contains(.option), isEnabled, let menu = alternateMenu?() {
       MenuLook.adopt(menu)
       menu.popUp(positioning: nil, at: NSPoint(x: 0, y: isFlipped ? bounds.height + 4 : -4), in: self)
@@ -343,6 +344,7 @@ final class LastRecordingButton: ToolbarButton {
   override func menu(for event: NSEvent) -> NSMenu? {
     guard isEnabled, let menu = alternateMenu?() else { return nil }
     endAttention()
+    pressBegan?()
     MenuLook.adopt(menu)
     return menu
   }

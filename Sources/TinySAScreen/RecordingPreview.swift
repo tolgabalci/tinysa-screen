@@ -1,0 +1,404 @@
+import AppKit
+import TinySAKit
+
+/// Last recording's preview: a popover under the toolbar's picture while the pointer rests on it, in place of a
+/// tooltip. It has the recording's frame at the screen's own pixels, when it was recorded, its file as a link that
+/// opens it, and what a click and an Option-click do. It stays while the pointer is over the picture or over the
+/// preview itself, so its link can be clicked.
+@MainActor
+final class RecordingPreview: NSObject {
+  /// What it shows.
+  struct Content {
+    var url: URL
+    /// The recording's frame, the analyzer's screen without a GIF's caption (nil until it's read).
+    var frame: CGImage?
+    /// When the recording began and ended, where its file says.
+    var recorded: (start: Date, end: Date)?
+    /// The app a click opens it in.
+    var viewer: String?
+  }
+
+  // MARK: Its words
+
+  /// The times after the title: the start with its seconds, a dash and the end, by the Mac's 12 or 24 hours, with
+  /// AM and PM where it's 12.
+  static func times(_ recorded: (start: Date, end: Date), locale: Locale = .current, timeZone: TimeZone = .current) -> String {
+    let format = DateFormatter()
+    format.locale = locale
+    format.timeZone = timeZone
+    format.dateStyle = .none
+    format.timeStyle = .medium
+    return "\(format.string(from: recorded.start)) – \(format.string(from: recorded.end))"
+  }
+
+  /// The file as its link says it: the whole path, with the home folder as ~ only where the whole path doesn't
+  /// fit the preview's width (`fits`).
+  static func path(_ url: URL, fits: (String) -> Bool) -> String {
+    let whole = url.path
+    return fits(whole) ? whole : (whole as NSString).abbreviatingWithTildeInPath
+  }
+
+  /// What a click and an Option-click do, as the toolbar's tooltips say such things: the keys, then what they do.
+  static func hints(viewer: String?) -> [(keys: String, does: String)] {
+    [
+      ("\(Shortcut.openLastRecording.text) or click", viewer.map { "Opens in \($0)" } ?? "Opens the recording"),
+      ("⌥-click", "Shows more options"),
+    ]
+  }
+
+  /// What VoiceOver's help and a tooltip would say of the button: the same lines, with the file.
+  static func help(_ url: URL, viewer: String?) -> String {
+    (hints(viewer: viewer).map { "\($0.keys)  \($0.does)" } + [url.path]).joined(separator: "\n")
+  }
+
+  /// The frame's size in points: its own pixels on this screen (`backing` pixels a point), no smaller than the
+  /// analyzer's 480 across, no larger than `most` (the room the screen has for it).
+  static func pictureSize(pixels: NSSize, backing: CGFloat, most: NSSize) -> NSSize {
+    guard pixels.width > 0, pixels.height > 0 else { return NSSize(width: 480, height: 320) }
+    var width = max(pixels.width / max(backing, 1), 480)
+    width = min(width, max(most.width, 240), max(most.height, 160) * pixels.width / pixels.height)
+    return NSSize(width: width.rounded(), height: (width * pixels.height / pixels.width).rounded())
+  }
+
+  // MARK: When it shows
+
+  /// How long the pointer rests on the picture before the preview shows, and how long after it has left both the
+  /// picture and the preview the preview stays: time to cross from one to the other.
+  static let rest: TimeInterval = 0.6
+  static let grace: TimeInterval = 0.3
+
+  /// What it shows now (nil: nothing to show, as while a GIF is being made).
+  var content: () -> Content? = { nil }
+  /// Where it points: a view of the toolbar and a rectangle in it.
+  var anchor: () -> (view: NSView, rect: NSRect)? = { nil }
+  /// Its link was clicked.
+  var open: () -> Void = {}
+
+  /// Runs a block later, and gives what cancels it: tests give their own clock.
+  var later: (TimeInterval, @escaping @MainActor () -> Void) -> () -> Void = { seconds, block in
+    let work = DispatchWorkItem { MainActor.assumeIsolated { block() } }
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    return { work.cancel() }
+  }
+  /// Puts the preview on the screen and takes it off: tests show nothing.
+  var present: (RecordingPreviewController, NSView, NSRect) -> Void = { _, _, _ in }
+  var dismiss: () -> Void = {}
+  /// Whether the app is in front: nothing shows for a pointer over a window behind another app's.
+  var appIsActive: () -> Bool = { NSApp.isActive }
+
+  private(set) var shown: RecordingPreviewController?
+  private var overPicture = false
+  private var overPreview = false
+  /// Pressed: nothing shows again until the pointer has left the picture.
+  private var held = false
+  private var cancelShow: (() -> Void)?
+  private var cancelHide: (() -> Void)?
+  private let popover = NSPopover()
+  private var monitor: Any?
+
+  override init() {
+    super.init()
+    popover.behavior = .applicationDefined
+    popover.animates = true
+    present = { [weak self] controller, view, rect in
+      guard let self, view.window != nil else { return }
+      self.popover.contentViewController = controller
+      self.popover.contentSize = controller.view.fittingSize
+      // Under the toolbar: the bottom edge of the picture, whichever way its view counts.
+      self.popover.show(relativeTo: rect, of: view, preferredEdge: view.isFlipped ? .maxY : .minY)
+      self.watch(view.window)
+    }
+    dismiss = { [weak self] in
+      self?.popover.close()
+      self?.unwatch()
+    }
+  }
+
+  /// The pointer came over the toolbar's picture, or left it.
+  func pointer(overPicture over: Bool) {
+    overPicture = over
+    if over {
+      cancelHide?()
+      cancelHide = nil
+      guard shown == nil, !held, cancelShow == nil else { return }
+      cancelShow = later(Self.rest) { [weak self] in
+        self?.cancelShow = nil
+        self?.show()
+      }
+    } else {
+      held = false
+      cancelShow?()
+      cancelShow = nil
+      leaveSoon()
+    }
+  }
+
+  /// The pointer came over the preview, or left it.
+  func pointer(overPreview over: Bool) {
+    overPreview = over
+    if over {
+      cancelHide?()
+      cancelHide = nil
+    } else {
+      leaveSoon()
+    }
+  }
+
+  /// The picture was pressed (a click, an Option-click, a right-click): the preview goes, and stays away until the
+  /// pointer has left the picture.
+  func pressed() {
+    held = overPicture
+    close()
+  }
+
+  private func leaveSoon() {
+    guard shown != nil, !overPicture, !overPreview, cancelHide == nil else { return }
+    cancelHide = later(Self.grace) { [weak self] in
+      guard let self else { return }
+      self.cancelHide = nil
+      if !self.overPicture, !self.overPreview { self.close() }
+    }
+  }
+
+  private func show() {
+    guard shown == nil, overPicture, !held, appIsActive(), let content = content(), let anchor = anchor() else { return }
+    let controller = RecordingPreviewController(content, screen: anchor.view.window?.screen)
+    controller.open = { [weak self] in
+      self?.close()
+      self?.open()
+    }
+    controller.pointerOver = { [weak self] over in self?.pointer(overPreview: over) }
+    shown = controller
+    present(controller, anchor.view, anchor.rect)
+  }
+
+  /// The preview gone, whatever the pointer is over: its recording changed, the window moved, Escape, a press.
+  func close() {
+    cancelShow?()
+    cancelShow = nil
+    cancelHide?()
+    cancelHide = nil
+    overPreview = false
+    guard shown != nil else { return }
+    shown = nil
+    dismiss()
+  }
+
+  // MARK: What takes it away
+
+  /// While it's shown: a press anywhere else or Escape takes it away, and so does the app leaving the front, another
+  /// window of the app coming to it, and the toolbar's window moving or changing size.
+  private func watch(_ window: NSWindow?) {
+    guard monitor == nil else { return }
+    monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]) {
+      [weak self] event in
+      guard let self, self.shown != nil else { return event }
+      if event.type == .keyDown {
+        guard event.keyCode == 53 else { return event }  // Escape closes it, and is its alone
+        self.pressed()
+        return nil
+      }
+      if event.window !== self.previewWindow { self.pressed() }
+      return event
+    }
+    let center = NotificationCenter.default
+    center.addObserver(self, selector: #selector(left(_:)), name: NSApplication.didResignActiveNotification, object: nil)
+    center.addObserver(self, selector: #selector(cameForward(_:)), name: NSWindow.didBecomeKeyNotification, object: nil)
+    for name in [NSWindow.willMoveNotification, NSWindow.didResizeNotification, NSWindow.willCloseNotification] {
+      center.addObserver(self, selector: #selector(left(_:)), name: name, object: window)
+    }
+    anchorWindow = window
+  }
+
+  private weak var anchorWindow: NSWindow?
+  private var previewWindow: NSWindow? { popover.contentViewController?.view.window }
+
+  private func unwatch() {
+    if let monitor { NSEvent.removeMonitor(monitor) }
+    monitor = nil
+    NotificationCenter.default.removeObserver(self)
+  }
+
+  @objc private func left(_ note: Notification) { close() }
+
+  /// A window came to the front: the preview stays for its own (a click on its link) and the toolbar's.
+  @objc private func cameForward(_ note: Notification) {
+    guard let window = note.object as? NSWindow, window !== previewWindow, window !== anchorWindow else { return }
+    close()
+  }
+}
+
+/// The preview's content: the title and when it was recorded, the frame, the file as a link, and the two hints.
+final class RecordingPreviewController: NSViewController {
+  static let padding: CGFloat = 12
+  static let textSize: CGFloat = 12
+
+  let content: RecordingPreview.Content
+  private let room: NSSize
+  private let backing: CGFloat
+  var open: () -> Void = {}
+  var pointerOver: (Bool) -> Void = { _ in }
+
+  private(set) var titleLabel = NSTextField(labelWithString: "")
+  private(set) var timesLabel = NSTextField(labelWithString: "")
+  private(set) var picture = NSView()
+  private(set) var link = LinkButton()
+  private(set) var hintLabels: [(keys: NSTextField, does: NSTextField)] = []
+
+  /// `screen`: the screen it shows on, for its pixels a point and the room it has (the main one's when nil).
+  init(_ content: RecordingPreview.Content, screen: NSScreen?, backing: CGFloat? = nil, room: NSSize? = nil) {
+    self.content = content
+    let visible = (screen ?? NSScreen.main)?.visibleFrame.size ?? NSSize(width: 1440, height: 900)
+    // Room for the frame: the screen's, less the toolbar above, the words under it and a margin.
+    self.room = room ?? NSSize(width: min(960, visible.width - 80), height: visible.height - 260)
+    self.backing = backing ?? (screen ?? NSScreen.main)?.backingScaleFactor ?? 2
+    super.init(nibName: nil, bundle: nil)
+  }
+
+  required init?(coder: NSCoder) { fatalError("not from a nib") }
+
+  /// The frame's size in points.
+  var pictureSize: NSSize {
+    let pixels = content.frame.map { NSSize(width: $0.width, height: $0.height) } ?? NSSize(width: 960, height: 640)
+    return RecordingPreview.pictureSize(pixels: pixels, backing: backing, most: room)
+  }
+
+  override func loadView() {
+    let size = pictureSize
+    let font = NSFont.systemFont(ofSize: Self.textSize)
+
+    titleLabel.stringValue = "Last Recording"
+    titleLabel.font = .systemFont(ofSize: Self.textSize + 1, weight: .semibold)
+    titleLabel.textColor = .labelColor
+    timesLabel.stringValue = content.recorded.map { RecordingPreview.times($0) } ?? ""
+    timesLabel.font = .monospacedDigitSystemFont(ofSize: Self.textSize + 1, weight: .regular)
+    timesLabel.textColor = .secondaryLabelColor
+    timesLabel.isHidden = content.recorded == nil
+    let heading = NSStackView(views: [titleLabel, timesLabel])
+    heading.orientation = .horizontal
+    heading.spacing = 8
+    heading.alignment = .firstBaseline
+
+    // The frame at the screen's own pixels: each of the GIF's pixels a whole number of the screen's where it can.
+    picture.wantsLayer = true
+    picture.layer?.backgroundColor = NSColor.black.cgColor
+    picture.layer?.contents = content.frame
+    picture.layer?.contentsGravity = .resize
+    picture.layer?.magnificationFilter = .nearest
+    picture.layer?.minificationFilter = .trilinear
+    picture.layer?.cornerRadius = 4
+    picture.layer?.masksToBounds = true
+    picture.setAccessibilityElement(true)
+    picture.setAccessibilityRole(.image)
+    picture.setAccessibilityLabel("The recording's picture")
+    picture.translatesAutoresizingMaskIntoConstraints = false
+
+    // The file: its whole path where it fits the frame's width, else with ~ for the home folder.
+    let width = size.width
+    link.title = RecordingPreview.path(content.url) { path in
+      (path as NSString).size(withAttributes: [.font: font]).width <= width
+    }
+    link.font = font
+    link.toolTip = content.url.path
+    link.target = self
+    link.action = #selector(linkPressed(_:))
+    link.setAccessibilityLabel("Open \(content.url.lastPathComponent)")
+
+    let hints = NSGridView()
+    hints.rowSpacing = 2
+    hints.columnSpacing = 10
+    for hint in RecordingPreview.hints(viewer: content.viewer) {
+      let keys = NSTextField(labelWithString: hint.keys)
+      keys.font = font
+      keys.textColor = .secondaryLabelColor
+      let does = NSTextField(labelWithString: hint.does)
+      does.font = font
+      does.textColor = .labelColor
+      hints.addRow(with: [keys, does])
+      hintLabels.append((keys, does))
+    }
+
+    let stack = NSStackView(views: [heading, picture, link, hints])
+    stack.orientation = .vertical
+    stack.alignment = .leading
+    stack.spacing = 8
+    stack.setCustomSpacing(10, after: picture)
+    stack.setCustomSpacing(6, after: link)
+    stack.edgeInsets = NSEdgeInsets(top: Self.padding, left: Self.padding, bottom: Self.padding, right: Self.padding)
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      picture.widthAnchor.constraint(equalToConstant: size.width),
+      picture.heightAnchor.constraint(equalToConstant: size.height),
+      link.widthAnchor.constraint(lessThanOrEqualToConstant: size.width),
+    ])
+    let root = PointerView()
+    root.pointerOver = { [weak self] over in self?.pointerOver(over) }
+    root.addSubview(stack)
+    NSLayoutConstraint.activate([
+      stack.topAnchor.constraint(equalTo: root.topAnchor), stack.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+      stack.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+      stack.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+      root.widthAnchor.constraint(equalToConstant: size.width + 2 * Self.padding),
+    ])
+    view = root
+  }
+
+  @objc private func linkPressed(_ sender: Any?) { open() }
+
+  /// A view that says when the pointer is over it.
+  final class PointerView: NSView {
+    var pointerOver: (Bool) -> Void = { _ in }
+
+    override func updateTrackingAreas() {
+      super.updateTrackingAreas()
+      trackingAreas.forEach(removeTrackingArea)
+      addTrackingArea(
+        NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { pointerOver(true) }
+    override func mouseExited(with event: NSEvent) { pointerOver(false) }
+  }
+
+  /// A link: words in the link colour that a click follows, underlined under the pointer, the pointing hand over
+  /// them. One line, its middle left out where it's too long.
+  final class LinkButton: NSButton {
+    private var hovering = false { didSet { if hovering != oldValue { restyle() } } }
+
+    override init(frame: NSRect) {
+      super.init(frame: frame)
+      isBordered = false
+      setButtonType(.momentaryChange)
+      lineBreakMode = .byTruncatingMiddle
+      alignment = .left
+      focusRingType = .exterior
+    }
+
+    required init?(coder: NSCoder) { fatalError("not from a nib") }
+
+    override var title: String { didSet { restyle() } }
+    override var font: NSFont? { didSet { restyle() } }
+
+    private func restyle() {
+      let style = NSMutableParagraphStyle()
+      style.lineBreakMode = .byTruncatingMiddle
+      var attributes: [NSAttributedString.Key: Any] = [
+        .foregroundColor: NSColor.linkColor, .font: font ?? NSFont.systemFont(ofSize: 12), .paragraphStyle: style,
+      ]
+      if hovering { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+      attributedTitle = NSAttributedString(string: title, attributes: attributes)
+    }
+
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+
+    override func updateTrackingAreas() {
+      super.updateTrackingAreas()
+      trackingAreas.forEach(removeTrackingArea)
+      addTrackingArea(
+        NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+  }
+}

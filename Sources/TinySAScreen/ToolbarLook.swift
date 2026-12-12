@@ -156,6 +156,12 @@ class ToolbarButton: NSButton {
     set {}
   }
 
+  /// Told as the pointer comes over the button and leaves it, in either look: by its item in the app's own, by
+  /// its segment in macOS 26's (Last recording's preview).
+  var pointerOver: ((Bool) -> Void)?
+  /// Told as a press on it begins, in either look.
+  var pressBegan: (() -> Void)?
+
   override init(frame: NSRect) {
     super.init(frame: frame)
     isBordered = false
@@ -346,7 +352,11 @@ final class OutlinedToolbarItem: NSView {
   private var trailing: NSLayoutConstraint?
   /// The mouse is over it.
   private(set) var hovering = false {
-    didSet { if hovering != oldValue { needsDisplay = true } }
+    didSet {
+      guard hovering != oldValue else { return }
+      needsDisplay = true
+      button.pointerOver?(hovering)
+    }
   }
 
   init(_ button: ToolbarButton) {

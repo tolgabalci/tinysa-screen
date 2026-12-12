@@ -139,6 +139,54 @@ final class GlassSegments: NSSegmentedControl {
     return nil
   }
 
+  /// Where a button's segment is, in the control's own coordinates: where its preview points (Last recording's).
+  func rect(of button: ToolbarButton) -> NSRect? {
+    guard let window, let index = shown.firstIndex(of: button) else { return nil }
+    if shown.count == 1 { return bounds }
+    let segments = (accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElementProtocol }
+    guard index < segments.count else { return nil }
+    return convert(window.convertFromScreen(segments[index].accessibilityFrame()), from: nil)
+  }
+
+  // MARK: The pointer over a segment
+
+  /// The button whose segment the pointer is over, told as it comes and goes (`ToolbarButton.pointerOver`).
+  private weak var pointed: ToolbarButton?
+  private var pointerArea: NSTrackingArea?
+
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    if let pointerArea { removeTrackingArea(pointerArea) }
+    let area = NSTrackingArea(
+      rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+    addTrackingArea(area)
+    pointerArea = area
+  }
+
+  override func mouseEntered(with event: NSEvent) {
+    super.mouseEntered(with: event)
+    if event.trackingArea === pointerArea { pointer(at: event.locationInWindow) }
+  }
+
+  override func mouseMoved(with event: NSEvent) {
+    super.mouseMoved(with: event)
+    pointer(at: event.locationInWindow)
+  }
+
+  override func mouseExited(with event: NSEvent) {
+    super.mouseExited(with: event)
+    if event.trackingArea === pointerArea { pointer(at: nil) }
+  }
+
+  /// The pointer at a point of the window, or gone (nil).
+  func pointer(at locationInWindow: NSPoint?) {
+    let now = locationInWindow.flatMap { button(at: $0) }
+    guard now !== pointed else { return }
+    pointed?.pointerOver?(false)
+    pointed = now
+    now?.pointerOver?(true)
+  }
+
   /// The menu of the button at a point that has one for an Option-click or a right-click (Last recording's), its glow
   /// ended as by a press.
   private func alternateMenu(at locationInWindow: NSPoint) -> NSMenu? {
@@ -146,6 +194,7 @@ final class GlassSegments: NSSegmentedControl {
       let menu = button.alternateMenu?()
     else { return nil }
     button.endAttention()
+    button.pressBegan?()
     return menu
   }
 
@@ -163,6 +212,7 @@ final class GlassSegments: NSSegmentedControl {
       menu.popUp(positioning: nil, at: NSPoint(x: at.x, y: isFlipped ? bounds.height + 4 : -4), in: self)
       return
     }
+    button(at: event.locationInWindow)?.pressBegan?()
     pressing = true
     menuShownByPress = false
     super.mouseDown(with: event)

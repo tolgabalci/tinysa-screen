@@ -268,6 +268,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     lastGIFButton.target = self
     lastGIFButton.action = #selector(openLastGIF(_:))
     lastGIFButton.alternateMenu = { [weak self] in self?.lastRecordingMenu() }
+    setUpRecordingPreview()
     setUpToolbarButton(recordButton, "Record", symbol: "record.circle", action: #selector(toggleRecording(_:)))
     setUpToolbarButton(pointerButton, "Pointer", symbol: "cursorarrow.rays", action: #selector(togglePointer(_:)))
     setUpToolbarButton(penButton, "Pen", symbol: "pencil.tip", action: #selector(togglePen(_:)))
@@ -2204,18 +2205,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     showLastGIFState(pulsing: lastGIFState.making(what))
   }
 
-  /// Last recording's tooltip, as the toolbar's other tooltips are written: its shortcut and what it does, the
-  /// Option-click and what it does, then the recording's file name, its folder (the home folder as ~), and the app a
-  /// click opens it in (`viewer`: `LastRecordingOpener.viewer`'s name, left out when no app is known).
-  static func lastRecordingTip(_ url: URL, viewer: String?) -> String {
-    var lines = [
-      "\(Shortcut.openLastRecording.text)  Opens the last recording",
-      "⌥-click  Shows more options",
-      url.lastPathComponent,
-      Self.folderText(url),
-    ]
-    if let viewer { lines.append("Opens in \(viewer)") }
-    return lines.joined(separator: "\n")
+  // MARK: Last recording's preview
+
+  /// The preview the pointer brings up under Last recording's picture, in place of a tooltip (`RecordingPreview`).
+  let recordingPreview = RecordingPreview()
+
+  private func setUpRecordingPreview() {
+    lastGIFButton.pointerOver = { [weak self] over in self?.recordingPreview.pointer(overPicture: over) }
+    lastGIFButton.pressBegan = { [weak self] in self?.recordingPreview.pressed() }
+    recordingPreview.content = { [weak self] in self?.previewContent() }
+    recordingPreview.anchor = { [weak self] in self?.previewAnchor() }
+    recordingPreview.open = { [weak self] in self?.openLastGIF(nil) }
+  }
+
+  /// What the preview shows: the recording the button stands for, while it's a button.
+  func previewContent() -> RecordingPreview.Content? {
+    guard case .link(let url) = lastGIFState.shown, lastGIFButton.shows == .picture else { return nil }
+    return RecordingPreview.Content(
+      url: url, frame: lastGIFButton.picture.map(RecordingPicture.screen(of:)),
+      recorded: pictured == url ? picturedRecorded : nil, viewer: LastRecordingOpener.viewer(for: url)?.name)
+  }
+
+  /// Where the preview points: the button's item in the app's own look, its segment in macOS 26's.
+  private func previewAnchor() -> (view: NSView, rect: NSRect)? {
+    if let segments = lastGIFButton.segments {
+      guard let rect = segments.rect(of: lastGIFButton) else { return nil }
+      return (segments, rect)
+    }
+    let view = lastGIFButton.superview ?? lastGIFButton
+    return view.window == nil ? nil : (view, view.bounds)
   }
 
   /// The tooltip while the recording is being opened: where, and which.
@@ -2232,6 +2250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Last recording's place as `LastGIFState` has it: nothing, the GIF in the making's words (not a button), or the
   /// recording's picture, dimmed while it's being opened.
   private func showLastGIFState(pulsing: Bool) {
+    recordingPreview.close()  // what it showed may have changed
     switch lastGIFState.shown {
     case .none:
       showLastGIFItem(false)
@@ -2249,7 +2268,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         lastGIFButton.setAccessibilityLabel("Opening the last recording")
       } else {
         lastGIFButton.shows = .picture
-        lastGIFButton.toolTip = Self.lastRecordingTip(url, viewer: LastRecordingOpener.viewer(for: url)?.name)
+        // No tooltip: the pointer brings up its preview. VoiceOver's help has the preview's words.
+        lastGIFButton.toolTip = nil
+        lastGIFButton.setAccessibilityHelp(
+          RecordingPreview.help(url, viewer: LastRecordingOpener.viewer(for: url)?.name))
         lastGIFButton.setAccessibilityLabel("Open the last recording")
       }
       showLastGIFItem(true)
@@ -2268,19 +2290,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     guard pictured != url || picturedStamp != stamp else { return }
     pictured = url
     picturedStamp = stamp
+    picturedRecorded = nil
     #if DEBUG
       // The showcase makes no GIF file: the screen as it is stands for the recording there.
       if Showcase.windowAsked, !FileManager.default.fileExists(atPath: url.path) {
         lastGIFButton.picture = image
+        picturedRecorded = (Date().addingTimeInterval(-24), Date())
         return
       }
     #endif
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       let read = RecordingPicture.busiest(of: url)
+      let recorded = GIFComment.text(of: url).flatMap(GIFComment.recorded(in:))
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
           guard let self, self.pictured == url else { return }
           self.lastGIFButton.picture = read?.image
+          self.picturedRecorded = recorded
           Self.log.info(
             "Last recording's picture: frame \(read.map { "\($0.index + 1)" } ?? "none", privacy: .public) of \(url.lastPathComponent, privacy: .public)")
         }
@@ -2288,6 +2314,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
   }
   private var picturedStamp: Date?
+  /// When that recording began and ended, as its file says (`GIFComment`).
+  private var picturedRecorded: (start: Date, end: Date)?
 
   /// How far the title bar's buttons give way to fit the window, each step only when the one before isn't enough, and
   /// back as room comes: never into a » menu.
