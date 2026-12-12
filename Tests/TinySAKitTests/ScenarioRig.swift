@@ -218,7 +218,8 @@ final class ScenarioRig {
 
   private func broke(_ rule: String) {
     let trail = steps.suffix(12).map(\.description).joined(separator: " → ")
-    fail("\(rule)\n  after \(steps.count) steps, the last: \(trail)")
+    let at = "mode .\(mode), cover .\(cover)\(paused ? ", paused" : ""), count \(count), hold \(window.map { "\(Int($0)) s" } ?? "until cleared")"
+    fail("\(rule) [\(at)]\n  after \(steps.count) steps, the last: \(trail)")
   }
 
   /// The latest time a signal at least as strong as `row` was drawn in a slot near `column`.
@@ -260,7 +261,8 @@ final class ScenarioRig {
       }
     }
     // Nothing outlives its hold time: a peak's level goes once nothing as strong came for longer than Peak hold time.
-    if let window, let state, holdOn {
+    // Under a keypad or another span the analyzer sweeps none of it: what expires does at the graph's next sweep.
+    if let window, let state, holdOn, cover == .none || cover == .menu {
       for peak in state.peaks where !peak.byHand {
         guard let seen = lastSeen(near: peak.column, row: peak.row) else { continue }
         if now.timeIntervalSince(seen) > window + 2 {
