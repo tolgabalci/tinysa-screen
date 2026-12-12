@@ -1,8 +1,10 @@
 #!/bin/bash
-# The on-demand suite: the scenario tests (ScenarioRig) and the real-analyzer corpus, which `swift test` skips. Run it
-# when a change touches their area, before a release, or whenever.
+# The on-demand suite, which `swift test` skips: the scenario tests (ScenarioRig), the real-analyzer corpus, and slow
+# tests moved out of the ordinary run (the side list's every text size, long replays, the freeze watch, the feeders'
+# real waits). check.sh runs it with --changed, so an area's tests run whenever its files change; CI and a release run
+# --all.
 #
-#   scripts/scenarios.sh                every area
+#   scripts/scenarios.sh [--all]        every area (CI and before a release)
 #   scripts/scenarios.sh peaks menu     those areas
 #   scripts/scenarios.sh --changed      the areas the files changed since main touch (committed or not)
 #   scripts/scenarios.sh --long …       longer random runs: 20 seeds of 200 steps, the menu pictured
@@ -18,8 +20,11 @@ AREAS=(
   "peaks;TinySAKitTests.ScenarioTests;Sources/TinySAKit/(PeakHold|PeakLog|PeakRule|PeakLabels|PeakMoments|PeakTally|LevelPeaks|LevelHold|RollingHold|Graph|ReferenceHold|LevelUnit)\.swift"
   "menu;TinySAKitTests.ScenarioTests/testTheMenu;TinySAKitTests.ScenarioTests/testAPeakUnderTheMenu;TinySAKitTests.ScenarioTests/testAKeypad;TinySAKitTests.CorpusTests;Sources/TinySAKit/(ScreenState|Graph|NumberKeypad|KeypadInput|PeakHold)\.swift"
   "sidelist;TinySAScreenTests.SideListTests/testTheSideListThroughASession;TinySAKitTests.ScenarioTests/testRandomSequences;Sources/TinySAScreen/(PeakListView|SideListLook)\.swift;Sources/TinySAKit/PeakLog\.swift"
-  "recording;TinySAKitTests.ScenarioTests/testARecordingMatchesTheWindow;TinySAKitTests.ScenarioTests/testRandomSequences;Sources/TinySAKit/(FrameRecorder|PeakMoments)\.swift;Sources/TinySAKit/GIF/"
+  "recording;TinySAKitTests.ScenarioTests/testARecordingMatchesTheWindow;TinySAKitTests.ScenarioTests/testRandomSequences;TinySAKitTests.PeakMomentsTests/testAReplayItsPeaksAndItsGIFAreTheSameFromTheFile;TinySAKitTests.PeakMomentsTests/testAProgramsLongRecordingIsKeptOutOfMemory;Sources/TinySAKit/(FrameRecorder|PeakMoments)\.swift;Sources/TinySAKit/GIF/"
   "corpus;TinySAKitTests.CorpusTests;Sources/TinySAKit/(ScreenStream|Framebuffer|Capture|ScreenState)\.swift;Tests/TinySAKitTests/(CorpusPlayer|CorpusTests)\.swift;Tests/TinySAKitTests/Fixtures/corpus/"
+  "freeze;TinySAKitTests.FreezeWatchTests;Sources/TinySAKit/(FreezeWatch|QuietSpell)\.swift"
+  "feeder;TinySAKitTests.IntegrationTests/testAFeederThatLentBeforeIsntTakenForOneThatDoesnt;TinySAKitTests.IntegrationTests/testAFeederThatDoesntLendIsNotAskedAgain;TinySAKitTests.IntegrationTests/testAKeypadPictureNeverGoesStale;Sources/TinySAKit/(Integration|Session|SessionInput|ScreenState)\.swift"
+  "sidelist-pictures;TinySAScreenTests.SideListTests/test.*Pictured;Sources/TinySAScreen/(PeakListView|SideListLook|Look|ThemeColor)\.swift"
   "rig;TinySAKitTests.ScenarioTests;TinySAScreenTests.SideListTests/testTheSideListThroughASession;Tests/TinySAKitTests/Scenario;Tests/TinySAScreenTests/SideListScenarioTests\.swift"
 )
 
@@ -32,6 +37,7 @@ changed=0
 for arg in "$@"; do
   case "$arg" in
     --long) long=1 ;;
+    --all) ;;
     --changed) changed=1 ;;
     --list)
       for a in "${AREAS[@]}"; do

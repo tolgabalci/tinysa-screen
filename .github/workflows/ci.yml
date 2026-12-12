@@ -20,6 +20,8 @@ jobs:
         run: swift --version
       - name: Test
         run: swift test
+      - name: Test the on-demand suite
+        run: scripts/scenarios.sh --all
       - name: Test the Python helpers
         run: python3 -m unittest discover -s integrations/python -v
       - name: Build the app

@@ -183,6 +183,7 @@ final class PeakMomentsTests: XCTestCase {
   /// frames and its hold's older states are in the file. Its clip has every frame and every state, in order, as it
   /// was. Once it has ended, they're let go.
   func testAProgramsLongRecordingIsKeptOutOfMemory() throws {
+    try onlyOnDemand("recording")
     let (clip, states) = try recorded(sweeps: 120, window: 20, inMemory: 8)
     XCTAssertEqual(clip.frames.count, 120)
     XCTAssertEqual(clip.frames.filter(\.onDisk).count, 111, "all but its last 8 seconds, and the frame as they began")
@@ -243,6 +244,7 @@ final class PeakMomentsTests: XCTestCase {
   /// The GIF's hold made again from the frames is the same whether the recording's states, and its own, were in
   /// memory or in the file; so are the peaks a reply lists, and the GIF, byte for byte.
   func testAReplayItsPeaksAndItsGIFAreTheSameFromTheFile() throws {
+    try onlyOnDemand("recording")
     let (inMemory, _) = try recorded(sweeps: 24, window: 6, inMemory: nil)
     let (inFile, _) = try recorded(sweeps: 24, window: 6, inMemory: 0)
     XCTAssertFalse(inMemory.peaks.contains(where: \.onDisk) || inMemory.frames.contains(where: \.onDisk))

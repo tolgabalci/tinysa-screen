@@ -12,6 +12,12 @@
   @MainActor
   final class SideListTests: XCTestCase {
     let start = Date(timeIntervalSinceReferenceDate: 1000)
+
+    /// The text sizes the list's pictures are drawn at: Medium alone in `swift test`'s run, every size in the
+    /// on-demand suite (`scripts/scenarios.sh sidelist`), which runs as the list's files change.
+    static var pictureSizes: [SideListTextSize] {
+      ProcessInfo.processInfo.environment["TINYSA_SCREEN_SCENARIOS"] != nil ? SideListTextSize.allCases : [.medium]
+    }
     let graph = Graph(
       left: 30, right: 480, top: 0, bottom: 240, gridRows: [0, 24, 48, 72, 96, 120, 144, 168, 192, 216, 240])
     private var kept: [String: Any?] = [:]
@@ -360,7 +366,7 @@
       Preferences.defaults.set(60, forKey: Preferences.Key.peakWindow)
       Preferences.defaults.set(5, forKey: Preferences.Key.peakCount)
       list.highlighted = Array(list.shown.entries.prefix(3).map(\.id))
-      for size in SideListTextSize.allCases {
+      for size in Self.pictureSizes {
         list.textSize = size
         for paused in [false, true] {
           list.paused = paused
@@ -477,7 +483,7 @@
     /// The column heads at each text size, dark and light: the arrow on Time both ways, on Frequency and on the level,
     /// and Save 3 Rows.
     func testTheSortedHeadsPictured() throws {
-      for size in SideListTextSize.allCases {
+      for size in Self.pictureSizes {
         for (order, reversed) in [(PeakLog.Order.time, false), (.time, true), (.frequency, false), (.level, false)] {
           for dark in [false, true] {
             let list = list(12, order: order, reversed: reversed)
@@ -509,7 +515,7 @@
       ]
       // Sweeps at 0, 1.2, 99.5 and 999.5 s: the first three rows seen in them as long as they lasted.
       let sweeps: [(TimeInterval, [Int])] = [(0, [0, 1, 2, 3, 4]), (1.2, [0, 1, 2]), (99.5, [0, 1]), (999.5, [1])]
-      for size in SideListTextSize.allCases {
+      for size in Self.pictureSizes {
         for dark in [false, true] {
           let list = PeakList()
           list.textSize = size
@@ -544,7 +550,7 @@
     /// The side list, header and rows, at each text size, light and dark: 900 MHz rows, MHz and GHz mixed with how
     /// long some lasted, and without numbers (Labels).
     func testTheListPictured() throws {
-      for size in SideListTextSize.allCases {
+      for size in Self.pictureSizes {
         for kind in ["900mhz", "mixed", "labels"] {
           for dark in [false, true] {
             let list = list(kind == "mixed" ? 0 : 12, order: .time)
@@ -595,7 +601,7 @@
     /// The side list at each text size, light and dark, header and all, in a window never shown; and Large's wider panel
     /// beside the screen.
     func testTheTextSizesPictured() throws {
-      for size in SideListTextSize.allCases {
+      for size in Self.pictureSizes {
         for dark in [false, true] {
           let list = list(12, order: .time)
           list.textSize = size

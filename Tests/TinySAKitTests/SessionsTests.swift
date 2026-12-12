@@ -915,6 +915,7 @@ final class SessionsTests: XCTestCase {
   func testASessionsConnectionTakesItsRequests() throws {
     let path = folder.appendingPathComponent("control.sock")
     let automation = Automation(session: Session(), isApp: true, version: "test")
+    automation.pictureWait = 0.3  // no analyzer: its commands fail at once, not after 15 s
     let server = ControlServer(path: path) { request, connection in automation.handle(request, on: connection) }
     try server.start()
     defer { server.stop() }

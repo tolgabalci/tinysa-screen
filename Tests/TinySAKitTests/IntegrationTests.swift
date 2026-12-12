@@ -334,6 +334,7 @@ final class IntegrationTests: XCTestCase {
   /// A feeder that doesn't lend the analyzer (written before lending was asked of feeders): the first span waits the
   /// lending time out and says why; after that the feeder isn't offered as one that lends, and spans fail at once.
   func testAFeederThatDoesntLendIsNotAskedAgain() throws {
+    try onlyOnDemand("feeder")  // waits out the real lending and picture times
     try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)
     let other = try otherProcess()
     try #"{"state": "holding", "pid": \#(other.processIdentifier), "name": "Old Feeder"}"#
@@ -364,6 +365,7 @@ final class IntegrationTests: XCTestCase {
   /// A feeder that has lent the analyzer before and is slow once (the lending time running out) is still one that
   /// lends: the work says to try again, and the next span asks it again.
   func testAFeederThatLentBeforeIsntTakenForOneThatDoesnt() throws {
+    try onlyOnDemand("feeder")  // waits out the real lending and picture times
     try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)
     let other = try otherProcess()
     func feeder(_ state: String, _ program: String = "") throws {
@@ -534,6 +536,7 @@ final class IntegrationTests: XCTestCase {
   /// A feeder's picture of the analyzer's keypad never goes stale: the analyzer doesn't sweep while its keypad is open
   /// and draws nothing until a key is pressed, so no picture comes after it. A graph's picture does go stale.
   func testAKeypadPictureNeverGoesStale() throws {
+    try onlyOnDemand("feeder")  // waits out the real lending and picture times
     try FileManager.default.createDirectory(at: Integration.feedFolder, withIntermediateDirectories: true)
     let other = try otherProcess()
     try #"{"state": "holding", "pid": \#(other.processIdentifier), "name": "Monitor"}"#

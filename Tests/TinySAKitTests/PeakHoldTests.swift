@@ -895,7 +895,8 @@ final class PeakHoldTests: XCTestCase {
     let hold = PeakHold()
     hold.window = 24 * 3600
     hold.add(screen(peakAt: 100, row: 50), at: start)
-    for step in 1...360 { hold.add(screen(peakAt: 300, row: 120), at: start.addingTimeInterval(Double(step * 10))) }
+    // A sweep every 100 s: 36 in the hour, more than the hour's 25 buckets, so one bucket a sweep would show.
+    for step in 1...36 { hold.add(screen(peakAt: 300, row: 120), at: start.addingTimeInterval(Double(step * 100))) }
     XCTAssertLessThanOrEqual(hold.bucketCount, 3600 / 144 + 2, "an hour of sweeps")
     XCTAssertEqual(hold.state?.peaks.map(\.column), [100, 300], "the first peak held all the hour")
   }

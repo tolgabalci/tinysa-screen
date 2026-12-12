@@ -49,6 +49,7 @@ final class FreezeWatchTests: XCTestCase {
   /// sweeps the same, one moved, one moved back, 0.7 s apart): told frozen in the first two rounds and never again,
   /// since each verdict that doesn't last doubles how long the trace must stay.
   func testATraceThatStaysAFewSweepsAndMovesIsToldFrozenTwiceAtMost() throws {
+    try onlyOnDemand("freeze")
     let screen = try Fixture.screen("screen-915.png")
     var watch = FreezeWatch()
     var verdicts: [(round: Int, frozen: Bool)] = []
@@ -95,6 +96,7 @@ final class FreezeWatchTests: XCTestCase {
 
   /// Starting over (a read, a command followed) keeps how long a trace must stay, and it never passes a minute or so.
   func testStartingOverKeepsTheTimeAndItHasALongest() throws {
+    try onlyOnDemand("freeze")
     let screen = try Fixture.screen("screen-915.png")
     var watch = FreezeWatch()
     var time = 0.0

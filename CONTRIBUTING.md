@@ -207,7 +207,8 @@ line and its MCP server. The files, by part (`.swift` left out):
 
 ## Releasing (maintainers)
 
-1. Set `VERSION`, date the version's heading in `CHANGELOG.md`, commit, push, and see the CI pass.
+1. Set `VERSION`, date the version's heading in `CHANGELOG.md`, commit, run `CHECK_SCENARIOS=all scripts/check.sh` (the
+   on-demand suite whole, as CI runs it), push, and see the CI pass.
 2. Push a tag `v<VERSION>`: the Release workflow tests, builds the app (signed ad hoc) and creates the release as a
    draft, with the changelog's section as its notes. Only maintainers see a draft, so nobody downloads that build.
    The workflow's Xcode 16 builds the app's own look alone, so the draft's zip has no Liquid Glass.

@@ -6,6 +6,8 @@
 #
 #   scripts/check.sh [COMMIT]    a branch, tag or hash of this repository (default: HEAD)
 #   CHECK_DIR=<folder> scripts/check.sh    where the throwaway checkout goes (default: the temporary folder)
+#   CHECK_SCENARIOS=all scripts/check.sh   the whole on-demand suite (scripts/scenarios.sh), as CI runs it; by default
+#                                          only the areas the commit's changes since main touch
 #
 # The checkout is a git worktree, removed afterwards. A failed step's log stays beside it, and the last lines say
 # where. It takes as long as a clean build and all the tests do.
@@ -57,6 +59,11 @@ failed=0
 n=0
 for step in "${STEPS[@]}"; do
   n=$((n + 1))
+  # The on-demand suite CI runs whole: here only the areas the commit's changes since main touch (CHECK_SCENARIOS=all
+  # for all of it, as before a release).
+  if [ "$step" = "scripts/scenarios.sh --all" ] && [ "${CHECK_SCENARIOS:-changed}" != all ]; then
+    step="scripts/scenarios.sh --changed"
+  fi
   start=$SECONDS
   if (cd "$WORK" && bash -c "$step") >"$LOGS/$n.log" 2>&1; then
     result="✓"
@@ -64,7 +71,7 @@ for step in "${STEPS[@]}"; do
     result="✗"
     failed=1
   fi
-  summary=$(for pattern in "Swift version" "EXECUTED" "^Ran [0-9]+ tests? in" "^(OK|FAILED)" "^Built "; do
+  summary=$(for pattern in "Swift version" "EXECUTED" "^Ran [0-9]+ tests? in" "^(OK|FAILED)" "^Built " "^Areas: " "^(Passed|Failed) in [0-9]+ s|^Nothing changed"; do
     if [ "$pattern" = EXECUTED ]; then
       # swift test runs a bundle for each test target, each with its own count: add them up.
       grep -A1 -E "Test Suite '.*\.xctest' (passed|failed)" "$LOGS/$n.log" | awk '/Executed/ {
