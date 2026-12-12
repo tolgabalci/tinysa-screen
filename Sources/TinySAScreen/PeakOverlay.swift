@@ -145,9 +145,10 @@ final class PeakOverlay {
         }
       }
       for (peak, (text, place)) in zip(state.peaks, zip(texts, places)) {
-        let box = peak.byHand ? filledBox(scale: scale) : readoutBox(scale: scale, edge: labelColor, width: Self.labelEdge)
         let r = place.rect
-        box.frame = CGRect(x: rect.minX + r.minX, y: rect.maxY - r.maxY, width: r.width, height: r.height)
+        let frame = CGRect(x: rect.minX + r.minX, y: rect.maxY - r.maxY, width: r.width, height: r.height)
+        let box = peak.byHand ? filledBox(scale: scale) : labelBox(frame.size, scale: scale)
+        box.frame = frame
         text.frame = CGRect(x: padding, y: padding, width: r.width - 2 * padding, height: r.height - 2 * padding)
         box.addSublayer(text)
         marks.addSublayer(box)
@@ -289,6 +290,11 @@ final class PeakOverlay {
     layer.path = tip
     layer.fillColor = labelColor.cgColor
     layer.addSublayer(shaft)
+    // A little translucent, shaft, head and shadow as one, so what's under an arrow shows through it and two that
+    // cross both stay in sight.
+    layer.name = "arrow"
+    layer.allowsGroupOpacity = true
+    layer.opacity = Float(markAlpha)
     layer.shadowColor = NSColor.black.cgColor
     layer.shadowOpacity = 0.8
     layer.shadowRadius = 1
@@ -306,6 +312,27 @@ final class PeakOverlay {
     box.cornerRadius = 3 * scale
     return box
   }
+
+  /// A label's box: its background black and mostly opaque, its edge in the labels' colour and a little translucent
+  /// too (`markAlpha`), so the traces and the grid show through it where labels crowd. The background stops at the
+  /// edge's inside, or the black under the edge would hide what the edge lets through.
+  private func labelBox(_ size: CGSize, scale: CGFloat) -> CALayer {
+    let box = CALayer()
+    box.borderColor = labelColor.withAlphaComponent(markAlpha).cgColor
+    box.borderWidth = Self.labelEdge
+    box.cornerRadius = 3 * scale
+    let inside = CALayer()
+    inside.name = "label background"
+    inside.backgroundColor = NSColor(white: 0, alpha: 0.72).cgColor
+    inside.frame = CGRect(origin: .zero, size: size).insetBy(dx: Self.labelEdge, dy: Self.labelEdge)
+    inside.cornerRadius = max(0, 3 * scale - Self.labelEdge)
+    box.addSublayer(inside)
+    return box
+  }
+
+  /// How opaque the labels' edges and arrows are: 0.8 for a bright colour, more for one that would be too dim
+  /// over the graph's black (`PeakLook.Color.markAlpha`).
+  var markAlpha: CGFloat { CGFloat(PeakColor.look(labelColor).markAlpha) }
 
   /// A label added by hand: a solid box in the labels' colour, edged a little darker so it holds its shape over the
   /// trace.

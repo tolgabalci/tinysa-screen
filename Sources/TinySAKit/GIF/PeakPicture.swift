@@ -45,6 +45,32 @@ public struct PeakLook: Hashable, Sendable {
 
     var pixel: UInt32 { Snapshot.pixel(r: red, g: green, b: blue) }
 
+    /// How opaque the labels' edges and arrows are in this colour, so the traces and the grid show through them
+    /// where labels crowd: 0.8, which lets a fifth of what's under a mark through and keeps a bright colour (orange,
+    /// pink, cyan, blue) over 3 to 1 against the graph's black. A darker colour is made more opaque, in steps of
+    /// 0.05, until it has 3 to 1 there (a purple 0.95), and is solid where even that isn't enough.
+    public var markAlpha: Double {
+      func linear(_ value: Double) -> Double {
+        value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+      }
+      for step in 0...3 {
+        let alpha = 0.8 + 0.05 * Double(step)
+        // Over black, a mark at `alpha` shows each channel at that share of itself.
+        let luminance =
+          0.2126 * linear(alpha * Double(red) / 255) + 0.7152 * linear(alpha * Double(green) / 255)
+          + 0.0722 * linear(alpha * Double(blue) / 255)
+        if (luminance + 0.05) / 0.05 >= 3 { return alpha }
+      }
+      return 1
+    }
+
+    /// The colour as a translucent mark's pixel in a peaks' picture: its opacity in the pixel's top byte, for
+    /// `PeakPicture.shown(_:over:)` to mix with the screen under it. Solid at 1.
+    func pixel(alpha: Double) -> UInt32 {
+      let byte = UInt32((min(max(alpha, 0), 1) * 255).rounded())
+      return (UInt32(red) | UInt32(green) << 8 | UInt32(blue) << 16 | byte << 24).littleEndian
+    }
+
     /// Whether black words read better on the colour than white ones (a label added by hand is filled in the labels'
     /// colour, which may be any accent colour): the greater contrast of the two, by the colour's luminance.
     public var takesDarkWords: Bool {
@@ -276,8 +302,9 @@ struct PeakPicture {
       let rect = place.rect
       drawBox(
         lines, x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), padding: layout.padding,
-        edge: look.labelColor.pixel, centred: true, filled: peak.byHand,
-        darkWords: look.labelColor.takesDarkWords, into: &pixels)
+        edge: peak.byHand ? look.labelColor.pixel : look.labelColor.pixel(alpha: look.labelColor.markAlpha),
+        centred: true, filled: peak.byHand, darkWords: look.labelColor.takesDarkWords, edgeWidth: labelEdge,
+        clear: !peak.byHand, into: &pixels)
     }
   }
 
@@ -312,7 +339,8 @@ struct PeakPicture {
   func labelLayout(
     _ state: PeakHold.State, memory: LabelMemory? = nil
   ) -> (lines: [[String]], tops: [CGPoint], places: [PeakLabels.Place], padding: Int) {
-    let padding = 2 * scale
+    // The words as far from the edge's inside as they were from a one-pixel edge.
+    let padding = 2 * scale + (labelEdge - 1)
     let labels = state.peaks.map {
       $0.label(locale: locale, timeZone: timeZone, hours24: look.hours24, unit: state.unit)
     }
@@ -389,8 +417,41 @@ struct PeakPicture {
         if inside { mask[y * width + x] = true }
       }
     }
-    let ink = look.labelColor.pixel
+    // A little translucent, as the labels' edges are: what's under an arrow shows through it.
+    let ink = look.labelColor.pixel(alpha: look.labelColor.markAlpha)
     for i in pixels.indices where mask[i] { pixels[i] = ink }
+  }
+
+  /// A label's background: black, mostly opaque, as the window's.
+  static let boxAlpha = 0.72
+  /// A label's edge in the picture's pixels: two at twice the analyzer's size or more (the window's two points),
+  /// one in a picture at the analyzer's own size.
+  var labelEdge: Int { scale >= 2 ? 2 : 1 }
+
+  /// A letter's soft edge on a translucent background: `ink` covering `share` of the pixel, the rest `under` at
+  /// `through`. One translucent pixel that shows over any screen as the two layers would.
+  static func soft(_ ink: UInt32, _ share: Double, over under: UInt32, through: Double) -> UInt32 {
+    let alpha = share + (1 - share) * through
+    let (r, g, b) = Snapshot.rgb(ink)
+    let (r2, g2, b2) = Snapshot.rgb(under)
+    func mixed(_ ink: UInt8, _ under: UInt8) -> UInt8 {
+      UInt8(min(255, ((share * Double(ink) + (1 - share) * through * Double(under)) / alpha).rounded()))
+    }
+    return PeakLook.Color(red: mixed(r, r2), green: mixed(g, g2), blue: mixed(b, b2)).pixel(alpha: alpha)
+  }
+
+  /// A pixel of the peaks' picture as a GIF or a screenshot shows it over the screen's pixel under it: the
+  /// picture's own where it's solid, the screen's where it has nothing, and the two mixed where it's a translucent
+  /// mark (a label's edge or background, an arrow), by the opacity in its top byte.
+  static func shown(_ mark: UInt32, over screen: UInt32) -> UInt32 {
+    guard mark != 0 else { return screen }
+    let value = UInt32(littleEndian: mark)
+    let alpha = Int(value >> 24)
+    guard alpha < 255 else { return mark }
+    let (r, g, b) = Snapshot.rgb(mark)
+    let (r2, g2, b2) = Snapshot.rgb(screen)
+    func mixed(_ over: UInt8, _ under: UInt8) -> UInt8 { UInt8((Int(over) * alpha + Int(under) * (255 - alpha) + 127) / 255) }
+    return Snapshot.pixel(r: mixed(r, r2), g: mixed(g, g2), b: mixed(b, b2))
   }
 
   /// White words on black in a box edged in `edge` (the hold's colour for its box, the labels' for a label), each line
@@ -398,15 +459,23 @@ struct PeakPicture {
   /// white as reads better on it (`darkWords`).
   private func drawBox(
     _ lines: [String], x: Int, y: Int, width boxWidth: Int, padding: Int, edge: UInt32, centred: Bool = false,
-    filled: Bool = false, darkWords: Bool = true, into pixels: inout [UInt32]
+    filled: Bool = false, darkWords: Bool = true, edgeWidth: Int = 1, clear: Bool = false,
+    into pixels: inout [UInt32]
   ) {
     let boxHeight = lines.count * lineHeight + 2 * padding
     fill((x, y, boxWidth, boxHeight), edge, into: &pixels)
     let (ink, under) = filled ? (darkWords ? Self.black : Self.white, edge) : (Self.white, Self.black)
-    if !filled { fill((x + 1, y + 1, boxWidth - 2, boxHeight - 2), Self.black, into: &pixels) }
+    // A label's background lets a little of the screen through (`clear`), as its edge does; the hold's box is solid.
+    let inside = clear ? PeakLook.Color(red: 0, green: 0, blue: 0).pixel(alpha: Self.boxAlpha) : Self.black
+    if !filled {
+      fill(
+        (x + edgeWidth, y + edgeWidth, boxWidth - 2 * edgeWidth, boxHeight - 2 * edgeWidth), inside, into: &pixels)
+    }
     for (i, line) in lines.enumerated() {
       let left = centred ? x + (boxWidth - measure(line)) / 2 : x + padding
-      write(line, x: left, y: y + padding + i * lineHeight, ink: ink, over: under, into: &pixels)
+      write(
+        line, x: left, y: y + padding + i * lineHeight, ink: ink, over: under,
+        through: clear && !filled ? Self.boxAlpha : 1, into: &pixels)
     }
   }
 
@@ -437,7 +506,11 @@ struct PeakPicture {
   }
 
   /// `text` from its top left at `x`, `y`, in `ink` over `under` (what's there already), in eight shades.
-  private func write(_ text: String, x: Int, y: Int, ink: UInt32, over under: UInt32, into pixels: inout [UInt32]) {
+  /// `text` in `ink` over `under`, a letter's soft edge a mix of the two. `through`: how opaque `under` is where
+  /// it's a label's background, so a soft edge lets as much of the screen through as the background beside it does.
+  private func write(
+    _ text: String, x: Int, y: Int, ink: UInt32, over under: UInt32, through: Double = 1, into pixels: inout [UInt32]
+  ) {
     let textWidth = measure(text)
     guard textWidth > 0 else { return }
     var coverage = [UInt8](repeating: 0, count: textWidth * lineHeight)
@@ -456,7 +529,11 @@ struct PeakPicture {
     for row in 0..<lineHeight where y + row >= 0 && y + row < height {
       for column in 0..<textWidth where x + column >= 0 && x + column < width {
         let level = (Int(coverage[row * textWidth + column]) * top + 127) / 255
-        if level > 0 { pixels[(y + row) * width + x + column] = CaptionStrip.blend(under, ink, level) }
+        guard level > 0 else { continue }
+        pixels[(y + row) * width + x + column] =
+          through < 1 && level < top
+          ? Self.soft(ink, Double(level) / Double(top), over: under, through: through)
+          : CaptionStrip.blend(under, ink, level)
       }
     }
   }

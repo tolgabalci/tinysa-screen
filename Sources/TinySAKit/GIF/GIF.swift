@@ -371,7 +371,7 @@ public enum GIF {
           let top = y * canvasWidth
           for x in 0..<canvasWidth {
             let hold = over[top + x]
-            own[i] = palette.index(hold != 0 ? hold : pixels[row + x / scale])
+            own[i] = palette.index(PeakPicture.shown(hold, over: pixels[row + x / scale]))
             i += 1
           }
         } else if y < screenHeight {
@@ -429,7 +429,9 @@ public enum GIF {
         timeZone: options.timeZone)
       // None over a keypad, and only the graph left of a menu, as the window draws it.
       let drawn = hold.pixels(for: peaks, memory: labels)
-      for (i, pixel) in drawn.enumerated() where pixel != 0 && i % width < across { pixels[i] = pixel }
+      for (i, pixel) in drawn.enumerated() where pixel != 0 && i % width < across {
+        pixels[i] = PeakPicture.shown(pixel, over: pixels[i])
+      }
     }
     if let words = strip?.words(caption), let colors = strip?.pixels(for: words) {
       for (i, color) in colors.enumerated() { pixels[screenHeight * width + i] = color }

@@ -7,6 +7,73 @@ import XCTest
 /// The peak hold in pictures (GIFs, screenshots) and its words: when each peak came in, the box in the order they came,
 /// the labels by them.
 final class PeakPictureTests: XCTestCase {
+  // MARK: Translucent edges and arrows
+
+  /// How opaque a label's edge and arrows are: 0.8 for a colour that then still has 3 to 1 over black, more in
+  /// steps of 0.05 for one that doesn't, solid when nothing less would do.
+  func testAMarksOpacityKeepsItReadableOverBlack() {
+    XCTAssertEqual(PeakLook.Color.orange.markAlpha, 0.8, accuracy: 0.001)
+    XCTAssertEqual(PeakLook.Color.cyan.markAlpha, 0.8, accuracy: 0.001)
+    XCTAssertEqual(PeakLook.Color(red: 247, green: 79, blue: 158).markAlpha, 0.8, accuracy: 0.001, "pink")
+    XCTAssertEqual(PeakLook.Color(red: 0, green: 122, blue: 255).markAlpha, 0.8, accuracy: 0.001, "blue")
+    XCTAssertEqual(PeakLook.Color(red: 149, green: 61, blue: 150).markAlpha, 0.95, accuracy: 0.001, "purple")
+    XCTAssertEqual(PeakLook.Color(red: 40, green: 40, blue: 40).markAlpha, 1, "too dark at any opacity: solid")
+  }
+
+  /// A pixel of the peaks' picture over the screen's: its own where it's solid, the screen's where it has nothing,
+  /// the two mixed where it's a translucent mark.
+  func testATranslucentMarkIsMixedWithTheScreenUnderIt() {
+    let pink = PeakLook.Color(red: 247, green: 79, blue: 158)
+    let black = Snapshot.pixel(r: 0, g: 0, b: 0)
+    let cyan = Snapshot.pixel(r: 0, g: 255, b: 255)
+    XCTAssertEqual(PeakPicture.shown(0, over: cyan), cyan, "nothing drawn: the screen")
+    XCTAssertEqual(PeakPicture.shown(pink.pixel, over: cyan), pink.pixel, "solid: the picture's own")
+    XCTAssertEqual(pink.pixel(alpha: 1), pink.pixel)
+    let mark = pink.pixel(alpha: 0.8)
+    XCTAssertTrue(Snapshot.rgb(PeakPicture.shown(mark, over: black)) == (198, 63, 126), "four fifths of it over black")
+    XCTAssertTrue(
+      Snapshot.rgb(PeakPicture.shown(mark, over: cyan)) == (198, 114, 177), "a fifth of the trace under it shows")
+    // A label's background: black at 0.72, so a trace behind a label is dimmed, not hidden.
+    let inside = PeakLook.Color(red: 0, green: 0, blue: 0).pixel(alpha: PeakPicture.boxAlpha)
+    XCTAssertTrue(Snapshot.rgb(PeakPicture.shown(inside, over: cyan)) == (0, 71, 71))
+    XCTAssertEqual(PeakPicture.shown(mark, over: black) >> 24 & 0xFF, 0xFF, "the mixed pixel is solid")
+    // A letter's soft edge on that background: over black it's the grey it always was, and over a trace it lets
+    // through what the background beside it does, less the letter's share.
+    let white = Snapshot.pixel(r: 255, g: 255, b: 255)
+    let edge = PeakPicture.soft(white, 3.0 / 7, over: black, through: PeakPicture.boxAlpha)
+    XCTAssertTrue(Snapshot.rgb(PeakPicture.shown(edge, over: black)) == (109, 109, 109))
+    let seen = Snapshot.rgb(PeakPicture.shown(edge, over: cyan))
+    XCTAssertEqual(Int(seen.r), 109, accuracy: 1)
+    XCTAssertEqual(Int(seen.g), 109 + 41, accuracy: 2, "four sevenths of the 71 the background lets through")
+  }
+
+  /// A GIF of crowded labels with arrows keeps every colour as it was mixed: the translucent edges, arrows and
+  /// backgrounds add a few colours over the black, the grid and the trace, far from filling the GIF's 256.
+  func testTranslucentMarksLeaveAGIFsColoursAlone() throws {
+    let crowd = screen(peaks: [(200, 110), (206, 120), (212, 105), (218, 125), (224, 100), (360, 140)])
+    var state = try held([(crowd, 0)])
+    for i in state.peaks.indices { state.peaks[i].time = start.addingTimeInterval(Double(i)) }
+    let frames = [RecordedFrame(crowd, at: start)]
+    let clip = try XCTUnwrap(
+      Clip(
+        frames: frames, from: start, to: start.addingTimeInterval(1),
+        peaks: [PeakMoment(time: start, state: state)]))
+    func colours(_ look: PeakLook?) throws -> Set<UInt32> {
+      let options = GIFOptions(scale: 2, showsDate: false, showsTime: false, peaks: look)
+      let gif = try DecodedGIF(try XCTUnwrap(GIF.make(clip, options: options)).data)
+      return Set(try XCTUnwrap(gif.images.last).canvas)
+    }
+    let plain = try colours(nil)
+    let look = PeakLook(readouts: .labels)
+    let labeled = try colours(look)
+    XCTAssertLessThanOrEqual(labeled.count - plain.count, 40, "the labels' colours")
+    XCTAssertLessThan(labeled.count, 128)
+    // The edge over black, as mixed: four fifths of the labels' colour, exactly.
+    let edge = PeakPicture.shown(look.labelColor.pixel(alpha: look.labelColor.markAlpha), over: PeakPicture.black)
+    XCTAssertTrue(labeled.contains(GIFTests.rgb(edge)), "the edge's colour over black is in the GIF as mixed")
+    XCTAssertFalse(labeled.contains(GIFTests.rgb(look.labelColor.pixel)), "nothing of a label is solid in its colour")
+  }
+
   let start = Date(timeIntervalSinceReferenceDate: 1000)  // 2001-01-01 00:16:40 UTC
   let utc = TimeZone(identifier: "UTC")!
   let us = Locale(identifier: "en_US")

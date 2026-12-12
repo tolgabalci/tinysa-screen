@@ -155,8 +155,8 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   moves only to make room for a new peak, or to go back right above its own when there's room again. They keep off the
   held line where they can, and they're edged in your Mac's theme colour so they're never mistaken for it (Settings
   › Peaks › Label color chooses another colour, orange among them, and a GIF or screenshot keeps the colour it was made
-  with). Peaks that would read alike, at the same MHz and dBm, get one label, with the time the
-  signal began.
+  with). Their edges and arrows are a little translucent, as their backgrounds are, so a trace under one stays in
+  sight. Peaks that would read alike, at the same MHz and dBm, get one label, with the time the signal began.
 - **Box**: a box over the graph, which finds itself an empty spot: the hold's period, then each peak by its number, in
   the order they came in. On the screen each number sits right above its peak, as a label would:
 

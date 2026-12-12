@@ -108,8 +108,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - Peak labels take your Mac's theme colour, their edges and their arrows, and follow it as it changes. Settings ›
   Peaks › Label color has it as **Theme Color**, the choice it starts with. Orange and the other colours are still
   there, and a colour you chose stays. A GIF or a screenshot keeps the colour it was made with. The labels' edges are
-  a point thicker, and a label you added by hand, which is filled in the colour, has white words where black wouldn't
-  read, as on a purple theme colour.
+  a point thicker, and they and the arrows are a little translucent, as a label's background is, so the traces and
+  the grid show through where labels crowd. GIFs and screenshots draw them the same way. A label you added by hand,
+  which is filled in the colour, has white words where black wouldn't read, as on a purple theme colour.
 - The circle around the peak of the side list's row under the pointer is in your Mac's theme colour, as the row is.
   Every highlighted row's peak that's on the picture is circled too, and the pointer over another row adds that one.
 - The pen draws over everything on the picture. Its strokes went under the peak labels, so a circle drawn around a

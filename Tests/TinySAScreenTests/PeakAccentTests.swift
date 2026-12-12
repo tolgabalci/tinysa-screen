@@ -162,6 +162,38 @@ final class PeakAccentTests: XCTestCase {
     XCTAssertEqual(words.frame.minY, 5)
   }
 
+  /// The labels' edges and arrows are a little translucent, as their background is, so the traces and the grid show
+  /// through where labels crowd: 0.8 for a bright colour, more for a dim one. The background stops at the edge's
+  /// inside, so nothing black lies under the edge.
+  func testLabelEdgesAndArrowsAreALittleTranslucent() throws {
+    let overlay = PeakOverlay()
+    overlay.readouts = .labels
+    overlay.labelColor = PeakColor.orange.color
+    XCTAssertEqual(overlay.markAlpha, 0.8, accuracy: 0.001)
+    // Peaks so close that labels must move aside, with arrows to their peaks.
+    let all = drawn(overlay, state(columns: [200, 214, 228, 242, 256]))
+    let labels = all.filter { $0.borderWidth == 2 }
+    XCTAssertEqual(labels.count, 5)
+    for label in labels {
+      XCTAssertEqual(label.borderColor?.alpha ?? 0, 0.8, accuracy: 0.001)
+      XCTAssertNil(label.backgroundColor, "the box itself has no background under its edge")
+      let inside = try XCTUnwrap(label.sublayers?.first { $0.name == "label background" })
+      XCTAssertEqual(inside.frame, label.bounds.insetBy(dx: 2, dy: 2), "the background ends where the edge begins")
+      XCTAssertEqual(inside.backgroundColor?.alpha ?? 0, 0.72, accuracy: 0.001)
+    }
+    let arrows = all.filter { $0.name == "arrow" }
+    XCTAssertGreaterThan(arrows.count, 0, "crowded labels have arrows")
+    for arrow in arrows {
+      XCTAssertEqual(arrow.opacity, 0.8, accuracy: 0.001)
+      XCTAssertTrue(arrow.allowsGroupOpacity, "shaft, head and shadow fade as one")
+    }
+    // A dim colour is more opaque, so it still reads over black.
+    overlay.labelColor = NSColor(srgbRed: 149 / 255, green: 61 / 255, blue: 150 / 255, alpha: 1)
+    XCTAssertEqual(overlay.markAlpha, 0.95, accuracy: 0.001)
+    overlay.labelColor = PeakColor.white.color
+    XCTAssertEqual(overlay.markAlpha, 0.8, accuracy: 0.001)
+  }
+
   // MARK: The setting
 
   /// The Mac's accent colour is a choice for the labels, the first, and their default. The fixed colours stay, and
