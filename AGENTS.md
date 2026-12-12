@@ -219,9 +219,9 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
 - **The app's own look.** The app draws it (`Look`, `LineIcon`, `ToolbarLook`, `MenuLook`): neutral greys, buttons
   with no outline that fill while the pointer is over them and while pressed, and thin line icons on a grid of 20
   points. Color is kept for what it says: the theme colour (`Look.accentFill`, the Mac's accent unless Settings › Appearance ›
-  Theme color says another: `ThemeColor`) for a button that's on and a row that's
-  chosen, in the window in front, the app's blue for checkmarks and switches, red for recording, orange for paused, a
-  trace's own color. A new icon is drawn in `LineIcon`, and a new menu of the window's takes `MenuLook.adopt`. The
+  Theme color says another: `ThemeColor`) for every option that's on: a button that's on, a row that's chosen (in the
+  window in front), a switch that's on and a checkmark (`Look.checked`). Never a grey or a colour of the app's own
+  for on. Red for recording, orange for paused, a trace's own color. A new icon is drawn in `LineIcon`, and a new menu of the window's takes `MenuLook.adopt`. The
   menu bar's menus stay the Mac's. Stay away from glass styles there.
 - **Its frost.** In the app's own look the whole window is on the Mac's sidebar material (`Frost`, in
   `ScreenAndList`), which shows what's behind the window while the window is in front: one sheet behind the toolbar,

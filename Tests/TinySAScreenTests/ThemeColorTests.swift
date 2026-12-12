@@ -69,12 +69,13 @@ final class ThemeColorTests: XCTestCase {
     XCTAssertEqual(rgb(ThemeColor.selection), [201, 96, 3], "a highlighted row in macOS 26's look: the shade the system gives it")
     XCTAssertEqual(rgb(ThemeColor.selection, dark: false), [217, 107, 10])
     XCTAssertEqual(rgb(PeakColor.cyan.color), rgb(PeakColor.cyan.color), "a fixed colour stays")
-    XCTAssertNotEqual(rgb(Look.accent), orange, "checkmarks and switches keep the app's blue")
+    XCTAssertEqual(rgb(Look.checked), orange, "a switch that's on and a checkmark, as every option that's on")
 
     Preferences.themeColor = .macOS
     XCTAssertEqual(rgb(ThemeColor.color), rgb(.controlAccentColor))
     XCTAssertEqual(rgb(Look.accentFill()), rgb(.controlAccentColor))
     XCTAssertEqual(rgb(PeakOverlay().ringColor), rgb(.controlAccentColor))
+    XCTAssertEqual(rgb(Look.checked), rgb(.controlAccentColor))
     XCTAssertEqual(rgb(ThemeColor.selection), rgb(.selectedContentBackgroundColor))
   }
 

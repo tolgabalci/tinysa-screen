@@ -1,8 +1,9 @@
 import AppKit
 
 /// The window's look, in one place: neutral greys, controls with no outline that fill while the pointer is over them,
-/// pressed or on, thin line icons the app draws itself (`LineIcon`), and one accent kept for checkmarks, switches and
-/// the keyboard's focus. Each colour has a light and a dark value and follows the appearance it's drawn in.
+/// pressed or on, thin line icons the app draws itself (`LineIcon`), and the theme colour (`ThemeColor`) for what's on
+/// or chosen: a button, a row, a switch, a checkmark. Each colour has a light and a dark value and follows the
+/// appearance it's drawn in.
 enum Look {
   /// `light` in the light appearances, `dark` in the dark ones.
   static func color(light: NSColor, dark: NSColor) -> NSColor {
@@ -76,10 +77,8 @@ enum Look {
 
   // MARK: Colour, kept for what it says
 
-  /// Checkmarks, switches that are on, the keyboard's focus.
-  static let accent = color(
-    light: NSColor(srgbRed: 0.137, green: 0.439, blue: 0.804, alpha: 1),
-    dark: NSColor(srgbRed: 0.29, green: 0.58, blue: 0.93, alpha: 1))
+  /// A checkmark, and a switch that's on: the theme colour, as every other option that's on (`ThemeColor`).
+  static var checked: NSColor { ThemeColor.color }
   /// Recording, and what can't be undone.
   static let danger = color(
     light: NSColor(srgbRed: 0.784, green: 0.22, blue: 0.224, alpha: 1),

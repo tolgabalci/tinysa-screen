@@ -179,7 +179,7 @@ struct SettingsView: View {
         .labelsHidden()
         .toggleStyle(.switch)
         .controlSize(.small)
-        .tint(Color(nsColor: Look.accent))
+        .tint(Color(nsColor: Look.checked))  // the theme colour, as Settings shows it now
         .disabled(!enabled)
     }
   }
