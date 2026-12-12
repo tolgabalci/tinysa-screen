@@ -662,7 +662,7 @@ struct PeakListView: View {
           } else if i == mark, byHand {
             HStack(spacing: 0) {
               Text(texts[i])
-                .foregroundStyle(.black)
+                .foregroundStyle(Color(nsColor: PeakColor.words(on: Preferences.peakLabelColor.color)))
                 .padding(.horizontal, 3 * s)
                 .background(Color(nsColor: Preferences.peakLabelColor.color), in: RoundedRectangle(cornerRadius: 3 * s))
               if let after = lighter[i] { Text(after).opacity(0.6) }

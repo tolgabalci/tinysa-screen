@@ -30,8 +30,13 @@ final class PeakOverlay {
   /// The readouts in a box, the peaks numbered; beside each peak; or the numbers only (the list beside the screen has
   /// the rest).
   var readouts = PeakLook.Readouts.box
-  /// The peak whose row the pointer is over in the list: a ring around its top.
-  var highlighted: Ring?
+  /// The peaks ringed for the list: the rows highlighted there and the one the pointer is over, each a ring around
+  /// its top where the picture has it now.
+  var highlighted: [Ring] = []
+  /// The rings' colour: the Mac's accent, as a highlighted row and a button that's on have it.
+  var ringColor = NSColor.controlAccentColor
+  /// How many rings the last picture drew (the tests).
+  private(set) var ringsDrawn = 0
 
   /// A peak to ring: its number, and where the list has it (nil: wherever it is). In a replayed picture, a peak with
   /// that number somewhere else is another one: numbers go to new peaks as old ones go.
@@ -43,8 +48,10 @@ final class PeakOverlay {
       peak.number == number && (column.map { abs($0 - peak.column) <= PeakLog.nearby(graph) } ?? true)
     }
   }
-  /// The labels' colour: their edges, the arrows from labels moved away from their peaks, and the ring for the list.
-  var labelColor = PeakColor.orange.color
+  /// The labels' colour: their edges, and the arrows from labels moved away from their peaks.
+  var labelColor = PeakColor.accent.color
+  /// A label's edge, in points: one more than the box of readouts has (`readoutBox`).
+  static let labelEdge: CGFloat = 2
   /// The peaks' times on a 24-hour clock, "17:05:32".
   var hours24 = false
   /// Where the labels went last frame: a label stays where it was, where it can.
@@ -75,6 +82,7 @@ final class PeakOverlay {
     layer.frame = layer.superlayer?.bounds ?? rect
     marks.sublayers = nil
     boxes = []
+    ringsDrawn = 0
     if let across {
       let mask = layer.mask ?? CALayer()
       mask.backgroundColor = NSColor.black.cgColor
@@ -106,20 +114,24 @@ final class PeakOverlay {
     line.lineWidth = max(1, scale * 0.75)
 
     let font = NSFont.monospacedDigitSystemFont(ofSize: max(8, 5.5 * scale), weight: .semibold)
-    if let wanted = highlighted, let peak = state.peaks.first(where: { wanted.matches($0, in: state.graph) }) {
-      marks.addSublayer(ring(around: point(peak.column, peak.row), scale: scale))
-    }
+    // A ring for each peak a wanted row names: one a peak, however many rows name it, none for a row whose peak
+    // isn't in the picture.
+    let ringed = state.peaks.filter { peak in highlighted.contains { $0.matches(peak, in: state.graph) } }
+    ringsDrawn = ringed.count
+    for peak in ringed { marks.addSublayer(ring(around: point(peak.column, peak.row), scale: scale)) }
     // From the picture's top-down points to the layer's.
     func inLayer(_ point: CGPoint) -> CGPoint { CGPoint(x: rect.minX + point.x, y: rect.maxY - point.y) }
     guard readouts != .labels else {
       // By each peak (above it, where there's room): when, the megahertz and the level, centred, placed as a GIF
       // places them.
-      let padding = 2 * scale
-      // A label added by hand: filled in the labels' colour, its words black.
+      // The words as far in from the edge's inside as they were from a one-point edge.
+      let padding = 2 * scale + (Self.labelEdge - 1)
+      // A label added by hand: filled in the labels' colour, its words black, or white where that reads better.
+      let onFill = PeakColor.words(on: labelColor)
       let texts = state.peaks.map {
         text(
           $0.label(hours24: hours24, unit: state.unit).joined(separator: "\n"), font: font,
-          color: $0.byHand ? .black : .white, contentsScale: contentsScale, centred: true)
+          color: $0.byHand ? onFill : .white, contentsScale: contentsScale, centred: true)
       }
       let sizes = texts.map { text in
         let size = text.preferredFrameSize()
@@ -132,7 +144,7 @@ final class PeakOverlay {
         }
       }
       for (peak, (text, place)) in zip(state.peaks, zip(texts, places)) {
-        let box = peak.byHand ? filledBox(scale: scale) : readoutBox(scale: scale, edge: labelColor)
+        let box = peak.byHand ? filledBox(scale: scale) : readoutBox(scale: scale, edge: labelColor, width: Self.labelEdge)
         let r = place.rect
         box.frame = CGRect(x: rect.minX + r.minX, y: rect.maxY - r.maxY, width: r.width, height: r.height)
         text.frame = CGRect(x: padding, y: padding, width: r.width - 2 * padding, height: r.height - 2 * padding)
@@ -145,7 +157,12 @@ final class PeakOverlay {
 
     // Each peak's number in a tag of the hold's colour, placed as the labels are: right above its peak, centred,
     // where there's room; else higher with an arrow, aside or below.
-    let tags = state.peaks.map { text("\($0.number)", font: font, color: .black, contentsScale: contentsScale) }
+    // A tag's number in black on the hold's colour; on the labels' colour (one added by hand), black or white as
+    // reads better.
+    let onLabelColor = PeakColor.words(on: labelColor)
+    let tags = state.peaks.map {
+      text("\($0.number)", font: font, color: $0.byHand ? onLabelColor : .black, contentsScale: contentsScale)
+    }
     let sizes = tags.map { tag in
       let size = tag.preferredFrameSize()
       return CGSize(width: size.width + 4 * scale, height: size.height)
@@ -230,14 +247,14 @@ final class PeakOverlay {
     return (tops, places)
   }
 
-  /// A ring in the labels' colour around a peak's top, for the list's row the pointer is over.
+  /// A ring in the Mac's accent colour around a peak's top, for a row of the list (highlighted, or under the pointer).
   private func ring(around top: CGPoint, scale: CGFloat) -> CAShapeLayer {
     let layer = CAShapeLayer()
     let radius = 7 * scale
     layer.path = CGPath(
       ellipseIn: CGRect(x: top.x - radius, y: top.y - radius, width: 2 * radius, height: 2 * radius), transform: nil)
     layer.fillColor = nil
-    layer.strokeColor = labelColor.cgColor
+    layer.strokeColor = ringColor.cgColor
     layer.lineWidth = max(2, scale)
     layer.shadowColor = NSColor.black.cgColor
     layer.shadowOpacity = 0.9
@@ -280,11 +297,11 @@ final class PeakOverlay {
 
   /// A box for words over the graph: black, mostly opaque, edged in `edge` (the hold's colour for its box, the labels'
   /// for a label).
-  private func readoutBox(scale: CGFloat, edge: NSColor) -> CALayer {
+  private func readoutBox(scale: CGFloat, edge: NSColor, width: CGFloat = 1) -> CALayer {
     let box = CALayer()
     box.backgroundColor = NSColor(white: 0, alpha: 0.72).cgColor
     box.borderColor = edge.withAlphaComponent(0.8).cgColor
-    box.borderWidth = 1
+    box.borderWidth = width
     box.cornerRadius = 3 * scale
     return box
   }
@@ -295,7 +312,7 @@ final class PeakOverlay {
     let box = CALayer()
     box.backgroundColor = labelColor.cgColor
     box.borderColor = NSColor.black.withAlphaComponent(0.5).cgColor
-    box.borderWidth = 1
+    box.borderWidth = Self.labelEdge
     box.cornerRadius = 3 * scale
     return box
   }

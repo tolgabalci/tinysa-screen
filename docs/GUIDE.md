@@ -153,8 +153,9 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   a little at first, then beside or below its peak, when there's no room above. An arrow always starts at the middle of
   a label's edge, and no arrow crosses another or runs behind a label. Labels stay put from one sweep to the next: one
   moves only to make room for a new peak, or to go back right above its own when there's room again. They keep off the
-  held line where they can, and they're edged in orange so they're never mistaken for it (Settings › Peaks › Label
-  color chooses another colour). Peaks that would read alike, at the same MHz and dBm, get one label, with the time the
+  held line where they can, and they're edged in your Mac's accent colour so they're never mistaken for it (Settings
+  › Peaks › Label color chooses another colour, orange among them, and a GIF or screenshot keeps the colour it was made
+  with). Peaks that would read alike, at the same MHz and dBm, get one label, with the time the
   signal began.
 - **Box**: a box over the graph, which finds itself an empty spot: the hold's period, then each peak by its number, in
   the order they came in. On the screen each number sits right above its peak, as a label would:
@@ -202,7 +203,8 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   a line naming the columns first. **Copy as CSV** gives the same rows as Save's CSV file has them, its header first,
   and **Save Rows as CSV** saves them as Save does, the file's name saying how many rows. The copied rows flash. A click
   in the list, Esc or Clear Peaks takes the highlight away, as a copy does, and while rows are highlighted the list
-  doesn't follow new ones. ⌘C stays Copy Screenshot. At its top, **Peak hold time** and **Number of peaks** are the same
+  doesn't follow new ones. The peak of the row under the pointer is circled on the picture in your Mac's accent colour,
+  and so is the peak of every highlighted row that's on the picture. ⌘C stays Copy Screenshot. At its top, **Peak hold time** and **Number of peaks** are the same
   settings as in Settings (with tinySA Markers, the markers' number, up to 8). **View › Larger Text** (⌘+ or ⌘=) and
   **Smaller Text** (⌘−) make everything in the list larger or smaller: Small, Medium (the default) or Large, also in
   Settings › Peaks › Side list text size, which Settings › Appearance shows too. The list is one width at each size, taking the room from the screen. A
@@ -621,8 +623,9 @@ read as the session opens, before the session says hello, so never in the middle
 
 The **Band** menu, in the title bar and the menu bar, sets the analyzer to sweep a band in one click: FM radio,
 airband, marine VHF, the 2 m and 70 cm amateur bands, 433 MHz, 868 MHz (Europe) and 915 MHz (Americas) for LoRa and
-RFID, 2.4 GHz and 5 GHz Wi-Fi, cellular 700–900 MHz, ADS-B and GPS. **Back to** returns to the span the analyzer had
-before the first band you chose.
+RFID, 2.4 GHz and 5 GHz Wi-Fi, cellular 700–900 MHz, ADS-B and GPS. A checkmark shows the band the tinySA sweeps now,
+when its start and stop are a band's, however they were set: from the menu, in Custom Span, or on the tinySA itself.
+**Back to** returns to the span the analyzer had before the first band you chose.
 
 **Custom Span** (or a click on the start frequency under the analyzer's graph) shows the analyzer's whole range
 as a chart of the bands in it, from AM radio to Wi-Fi, colored by what they're for: broadcast, aviation, marine,

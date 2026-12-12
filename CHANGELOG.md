@@ -102,6 +102,16 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   open or 10 seconds have passed. It showed nothing meanwhile, so eight presses opened eight tabs.
 - If macOS refuses to move the window from a drag in the picture's empty space, on the graph or in the side list, the
   app's log says so, in the "window" category. A Mac did that once to every app until it was restarted.
+- The **Band** menu checks the band the tinySA sweeps now, when its start and stop are a band's, however they were
+  set: from the menu, in Custom Span, or on the tinySA itself. It allows for the tinySA's rounding, and checks none
+  when no band matches.
+- Peak labels take your Mac's accent colour, their edges and their arrows, and follow it as it changes. Settings ›
+  Peaks › Label color has it as **Accent Color**, the choice it starts with. Orange and the other colours are still
+  there, and a colour you chose stays. A GIF or a screenshot keeps the colour it was made with. The labels' edges are
+  a point thicker, and a label you added by hand, which is filled in the colour, has white words where black wouldn't
+  read, as on a purple accent.
+- The circle around the peak of the side list's row under the pointer is in your Mac's accent colour, as the row is.
+  Every highlighted row's peak that's on the picture is circled too, and the pointer over another row adds that one.
 - A trace that stays still for a few sweeps and then moves isn't taken for a frozen Trace 1 over and over. Each time
   a trace told frozen moves again within half a minute, the next one must stay twice as long, so the message comes
   once or twice and no more. Peak hold went off and on with it, and Clear Peaks left and rejoined the toolbar.

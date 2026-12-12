@@ -102,4 +102,74 @@ final class BandTests: XCTestCase {
       XCTAssertLessThanOrEqual(band.range.stop, 6_000_000_000, band.name)
     }
   }
+
+  // MARK: The band the analyzer sweeps now (the Band menu's checkmark)
+
+  private let list = [
+    BandPreset(name: "433 MHz ISM", start: 433_050_000, stop: 434_790_000),
+    BandPreset(name: "868", start: 863_000_000, stop: 870_000_000),
+    BandPreset(name: "915", start: 902_000_000, stop: 928_000_000),
+    BandPreset(name: "2.4 GHz", start: 2_400_000_000, stop: 2_483_500_000),
+  ]
+
+  /// The analyzer's own span: 902 to 928 MHz is 915, however it was set, and to within the analyzer's rounding (a
+  /// hertz per megahertz). A span that's no band's checks none.
+  func testTheBandWhoseStartAndStopTheAnalyzerSweeps() {
+    func current(_ start: Int64, _ stop: Int64) -> String? {
+      BandPreset.current(of: list, said: SweepRange(start: start, stop: stop, points: 450), onScreen: nil)?.name
+    }
+    XCTAssertEqual(current(902_000_000, 928_000_000), "915")
+    XCTAssertEqual(current(901_999_500, 928_000_600), "915", "rounded by the analyzer")
+    XCTAssertEqual(current(2_399_998_000, 2_483_501_500), "2.4 GHz", "more slack at more megahertz")
+    XCTAssertNil(current(902_000_000, 927_000_000), "another stop")
+    XCTAssertNil(current(901_990_000, 928_000_000), "10 kHz off isn't rounding")
+    XCTAssertNil(current(900_000_000, 930_000_000))
+    XCTAssertNil(current(915_000_000, 915_000_000), "zero span")
+    XCTAssertNil(BandPreset.current(of: list, said: nil, onScreen: nil), "nothing known")
+    XCTAssertNil(BandPreset.current(of: [], said: SweepRange(start: 902_000_000, stop: 928_000_000), onScreen: nil))
+  }
+
+  /// The screen's labels alone (a program has the analyzer, or nothing has read its span): rounded more, so a band
+  /// within three of the sweep's points either end is the one, and the nearest of two.
+  func testTheBandTheScreensLabelsShow() {
+    func current(_ start: Int64, _ stop: Int64, of bands: [BandPreset]? = nil) -> String? {
+      BandPreset.current(of: bands ?? list, said: nil, onScreen: SweepRange(start: start, stop: stop))?.name
+    }
+    XCTAssertEqual(current(902_000_000, 928_000_000), "915")
+    XCTAssertEqual(current(902_100_000, 927_900_000), "915", "100 kHz off a 26 MHz span: the labels' rounding")
+    XCTAssertNil(current(902_300_000, 928_000_000), "300 kHz is more than three points")
+    XCTAssertEqual(current(433_050_000, 434_790_000), "433 MHz ISM")
+    XCTAssertNil(current(433_000_000, 434_790_000), "50 kHz off a 1.74 MHz span isn't the band")
+    XCTAssertEqual(BandPreset.onScreenSlack(SweepRange(start: 902_000_000, stop: 928_000_000)), 173_719)
+    XCTAssertEqual(BandPreset.onScreenSlack(SweepRange(start: 100_000, stop: 110_000)), 1000, "a kilohertz at least")
+    let two = [
+      BandPreset(name: "wide", start: 902_000_000, stop: 928_000_000),
+      BandPreset(name: "nearly", start: 902_100_000, stop: 928_000_000),
+    ]
+    XCTAssertEqual(current(902_090_000, 928_000_000, of: two), "nearly", "the nearer of two that fit")
+    XCTAssertEqual(current(902_010_000, 928_000_000, of: two), "wide")
+  }
+
+  /// Both known. Where they agree the analyzer's own counts, being exact. Where they don't, the screen is the newer
+  /// (a span typed on the tinySA shows there before anything reads it), so the labels count.
+  func testTheScreenIsNewerThanTheLastSpanRead() {
+    let read915 = SweepRange(start: 902_000_000, stop: 928_000_000, points: 450)
+    // Agreeing, the labels a little off: the exact span decides, and it's 915.
+    XCTAssertEqual(
+      BandPreset.current(of: list, said: read915, onScreen: SweepRange(start: 902_050_000, stop: 927_950_000))?.name,
+      "915")
+    // The analyzer's span close to a band but not it, the labels agreeing with it: none (the labels alone would
+    // have taken it for 915).
+    XCTAssertNil(
+      BandPreset.current(
+        of: list, said: SweepRange(start: 902_100_000, stop: 928_000_000),
+        onScreen: SweepRange(start: 902_100_000, stop: 928_000_000)))
+    // 868 typed on the tinySA since the read: the screen shows it.
+    XCTAssertEqual(
+      BandPreset.current(of: list, said: read915, onScreen: SweepRange(start: 863_000_000, stop: 870_000_000))?.name,
+      "868")
+    // A span that's no band's on the screen, an old band in the last read: none.
+    XCTAssertNil(
+      BandPreset.current(of: list, said: read915, onScreen: SweepRange(start: 880_000_000, stop: 960_000_000)))
+  }
 }

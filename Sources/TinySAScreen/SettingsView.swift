@@ -29,7 +29,7 @@ struct SettingsView: View {
   @AppStorage(Preferences.Key.sideList) private var sideList = false
   @AppStorage(Preferences.Key.sideListTextSize) private var sideListTextSize = SideListTextSize.medium.rawValue
   @AppStorage(Preferences.Key.peakDisplay) private var peakDisplay = PeakDisplay.labels.rawValue
-  @AppStorage(Preferences.Key.peakLabelColor) private var peakLabelColor = PeakColor.orange.rawValue
+  @AppStorage(Preferences.Key.peakLabelColor) private var peakLabelColor = PeakColor.accent.rawValue
   @AppStorage(Preferences.Key.screenshotPeaks) private var screenshotPeaks = true
   @AppStorage(Preferences.Key.bandList) private var bandListData = Data()
   @AppStorage(Preferences.Key.setup(.trace2)) private var setupTrace2 = true
@@ -200,8 +200,9 @@ struct SettingsView: View {
     }
   }
 
-  private static func colours() -> [PopupChoice<String>] {
-    PeakColor.allCases.map { PopupChoice($0.rawValue, $0.name, image: $0.swatch) }
+  /// The colours to choose from: the fixed ones, and for the labels the Mac's accent colour first.
+  private static func colours(accent: Bool = false) -> [PopupChoice<String>] {
+    (accent ? PeakColor.allCases : PeakColor.fixed).map { PopupChoice($0.rawValue, $0.name, image: $0.swatch) }
   }
 
   // MARK: Sections
@@ -265,8 +266,9 @@ struct SettingsView: View {
       toggle("Side list", $sideList, help: AppDelegate.sideListTip)
       sideListTextSizeRow
       popup(
-        "Label color", $peakLabelColor, Self.colours(),
-        help: "Sets the color of label borders and arrows, and of the ring around the peak selected in the list",
+        "Label color", $peakLabelColor, Self.colours(accent: true),
+        help: "Sets the color of label borders and arrows. Accent Color follows the color chosen in System Settings › "
+          + "Appearance.",
         enabled: peakDisplay != PeakDisplay.box.rawValue)
       toggle(CustomLabels.needCommandTitle, $customLabelsNeedCommand, help: CustomLabels.needCommandTip)
       toggle(

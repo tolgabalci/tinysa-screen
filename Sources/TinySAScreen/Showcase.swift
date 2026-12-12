@@ -54,6 +54,15 @@
     /// The peaks as paused in the window's pictures (TINYSA_SCREEN_SHOWCASE_PAUSED): the side list's header shows
     /// Play and Paused.
     static var pausedAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_PAUSED"] != nil }
+    /// Rows of the side list highlighted in the window's pictures, and one with the pointer over it
+    /// (TINYSA_SCREEN_SHOWCASE_HIGHLIGHT=3 or 3,5: the first three rows as the list shows them, and the pointer over
+    /// the sixth): their peaks are ringed on the picture.
+    static var highlightAsked: (rows: Int, hovered: Int?)? {
+      guard let numbers = environment["TINYSA_SCREEN_SHOWCASE_HIGHLIGHT"]?.split(separator: ",").map({ Int($0) }),
+        let rows = numbers.first ?? nil
+      else { return nil }
+      return (rows, numbers.count > 1 ? numbers[1] : nil)
+    }
     /// The editor's pictures asked for (TINYSA_SCREEN_SHOWCASE_EDITOR): its window is drawn, never shown.
     static var editorAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_EDITOR"] != nil }
     /// Custom Span's picture asked for (TINYSA_SCREEN_SHOWCASE_SPAN): its window is drawn, never shown.
@@ -729,7 +738,7 @@
       let hold = SettingPopup<Int>.menu(
         Preferences.peakWindows.map { PopupChoice($0, SettingsView.holding($0)) }, chosen: 300, target: target)
       let colours = SettingPopup<String>.menu(
-        PeakColor.allCases.map { PopupChoice($0.rawValue, $0.name, image: $0.swatch) },
+        PeakColor.fixed.map { PopupChoice($0.rawValue, $0.name, image: $0.swatch) },
         chosen: PeakColor.cyan.rawValue, target: target)
       let menus: [(String, NSMenu, Int)] = [("peaks", peaks, 3), ("hold-time", hold, 2), ("line-color", colours, 1)]
       for (name, menu, highlighted) in menus {

@@ -203,6 +203,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       guard Preferences.peakHold else { return nil }
       return self?.peakHold.state?.scale.map { SweepRange(start: $0.start, stop: $0.stop) }
     }
+    // The span the analyzer itself gave or was set to, for the Band menu's checkmark beside the screen's.
+    bands.analyzerSpan = { [weak self] in self?.setupKeeper?.state.span }
     bands.locked = { [weak self] in self?.programLock }  // a program holding the analyzer: Set and bands locked
     // A span set: the analyzer's markers drawn on it are waited for a moment before none count as gone.
     bands.spanSet = { [weak self] in self?.markersSettled() }
@@ -330,7 +332,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     peakList.onHover = { [weak self] entry in
       self?.hoveredRow = entry?.id
-      self?.ringHoveredRow()
+      self?.ringRows()
+    }
+    // Rows highlighted in the list, or the highlight gone: their peaks ringed on the picture, or no longer.
+    highlightWatch = peakList.$highlighted.removeDuplicates().sink { [weak self] rows in
+      self?.ringRows(highlighted: rows)
     }
     peakList.onSave = { [weak self] in self?.savePeakList() }
     // As the columns widen, or scroll bars come to take room beside the rows (a mouse plugged in) or go.
@@ -571,7 +577,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if let screen = Snapshot(image) { self.waterfallSeen(Waterfall.on(screen), at: Date()) }
           },
           made: { [weak self] url in self?.showLastGIF(url) },
-          peaks: { [weak self] state in self?.peaksChanged(state) },
+          peaks: { [weak self] state in
+            self?.peaksChanged(state)
+            // Rows highlighted and one hovered (TINYSA_SCREEN_SHOWCASE_HIGHLIGHT=3,5), as a drag and the pointer
+            // leave them: their peaks ringed.
+            if let self, let asked = Showcase.highlightAsked {
+              let rows = self.peakList.rows
+              self.peakList.highlighted = rows.prefix(asked.rows).map(\.id)
+              self.hoveredRow = asked.hovered.flatMap { $0 < rows.count ? rows[$0].id : nil }
+              self.ringRows()
+            }
+          },
           say: { [weak self] note in self?.view.say(note) },
           toolbar: { [weak self] in (self?.toolbarReport() ?? "") + (self?.pressReport() ?? "")
               + (Showcase.onScreen == nil ? self?.barReport() ?? "" : "")
@@ -620,7 +636,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
           show: { [weak self] image in self.map { $0.session($0.session, show: image) } },
           made: { [weak self] url in self?.showLastGIF(url) },
           peaks: { [weak self] state in self?.peaksChanged(state) },
-          ring: { [weak self] number in self?.view.highlightedPeak = number.map { PeakOverlay.Ring(number: $0) } })
+          ring: { [weak self] number in
+            self?.view.highlightedPeaks = number.map { [PeakOverlay.Ring(number: $0)] } ?? []
+          })
         return
       }
     #endif
@@ -3560,6 +3578,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// The analyzer's set-up as read or changed: the trace buttons and menus, and the window's peaks with Trace 1.
   private func setupChanged() {
+    bands.spanMayHaveChanged()  // the Band menu's checkmark follows the span
     traces.refresh()
     followTraceOne()
     followOutputMode()
@@ -4072,10 +4091,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   /// The hold drawn while it's on, over a spectrum (a NanoVNA's yellow trace is a measurement, not a level).
+  /// The span the screen's labels showed at the last change of the peaks.
+  private var spanOnScreenSeen: SweepRange?
+
   private func peaksChanged(_ state: PeakHold.State?, at moment: Date? = nil) {
     // For GIFs to draw it as the window does: not while the analyzer's markers show or are going, the hold holding on,
     // nor once the hold is off (the picture that turned the analyzer's markers on, its state on its way already).
     if let moment { session.recorder.notePeaks(state, at: moment, hidden: markersInTheWay || !Preferences.peakHold) }
+    // The span the screen's labels show, read anew: the Band menu's checkmark follows it.
+    let onScreen = state?.scale.map { SweepRange(start: $0.start, stop: $0.stop) }
+    if onScreen != spanOnScreenSeen {
+      spanOnScreenSeen = onScreen
+      bands.spanMayHaveChanged()
+    }
     let shown = Preferences.peakHold && status.instrument != .nanoVNA && !markersInTheWay ? state : nil
     livePeaks = shown
     if replay == nil { view.showPeaks(shown) }
@@ -4083,22 +4111,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // again after.
     if state == nil || !markersInTheWay {
       peakList.update(shown)
-      ringHoveredRow()  // the row's peak as the list has it now
+      ringRows()  // the rows' peaks as the list has them now
     }
   }
 
   /// The list's row the pointer is over, by its id.
   private var hoveredRow: Int?
 
-  /// The hovered row's peak ringed where the picture has it: its number near where the list has it now (the list
-  /// follows a held peak as it drifts), so not another peak given the number later; none once it's no longer held,
-  /// unless a replay shows it then.
-  private func ringHoveredRow() {
-    // The markers' rows ring nothing: the tinySA draws its markers itself.
-    let entry =
-      peakList.source == .markers ? nil : hoveredRow.flatMap { id in peakList.log.entries.first { $0.id == id } }
-    let ring = entry.flatMap { $0.held || replay != nil ? PeakOverlay.Ring(number: $0.number, column: $0.column) : nil }
-    if view.highlightedPeak != ring { view.highlightedPeak = ring }
+  private var highlightWatch: AnyCancellable?
+
+  /// The list's highlighted rows' peaks and the hovered row's ringed where the picture has them: each by its number
+  /// near where the list has it now (the list follows a held peak as it drifts), so not another peak given the
+  /// number later; none for a row no longer held, unless a replay shows it then. `highlighted`: the highlighted rows
+  /// as they're about to be (the list tells of a change before it has it).
+  private func ringRows(highlighted: [Int]? = nil) {
+    let rings = Self.rings(
+      highlighted: highlighted ?? peakList.highlighted, hovered: hoveredRow, entries: peakList.log.entries,
+      // The markers' rows ring nothing: the tinySA draws its markers itself.
+      markers: peakList.source == .markers, replaying: replay != nil)
+    if view.highlightedPeaks != rings { view.highlightedPeaks = rings }
+  }
+
+  /// The rings for the list's rows: one for each highlighted row and for the hovered one (once, when it's one of the
+  /// highlighted), in the rows' order, for those whose peaks are held now, or any while a replay shows.
+  nonisolated static func rings(
+    highlighted: [Int], hovered: Int?, entries: [PeakLog.Entry], markers: Bool, replaying: Bool
+  ) -> [PeakOverlay.Ring] {
+    guard !markers else { return [] }
+    var wanted = Set(highlighted)
+    if let hovered { wanted.insert(hovered) }
+    return entries.filter { wanted.contains($0.id) && ($0.held || replaying) }
+      .map { PeakOverlay.Ring(number: $0.number, column: $0.column) }
   }
 
   /// The analyzer's markers on the latest picture, or asked off and not known off yet (a feeder that follows the
@@ -5384,6 +5427,10 @@ final class LastRecordingOpener {
           + "resizable \(window.styleMask.contains(.resizable))",
         // One move for a press in the title bar, so a drag across screens stays under the pointer (`MainWindow`).
         "window class \(type(of: window))",
+        // The peaks ringed for the list's rows (highlighted, and the one under the pointer): how many rows ask for a
+        // ring, and how many of their peaks the picture has.
+        "rings \(view.peakRingsDrawn) drawn for \(view.highlightedPeaks.count) rows, \(peakList.highlighted.count) highlighted",
+        "label color \(Preferences.peakLabelColor.rawValue)",
         // A double-click on the clear title bar's empty room: the title bar's own to handle in the app's own look,
         // the content's in macOS 26's (`TitleBarDoubleClick`).
         "window double-click \(TitleBarDoubleClick.isHandledByTitleBar(of: window).map { $0 ? "the title bar's" : "the content's" } ?? "no switch")",

@@ -41,6 +41,22 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
   /// The span the screen's labels say, when they've been read: the picker opens there while a feeder has the analyzer,
   /// rather than borrowing it just to read its span.
   var screenSpan: () -> SweepRange? = { nil }
+  /// The span the analyzer itself last gave, or was last set to: with the screen's, what says which band is the
+  /// current one (`BandPreset.current`).
+  var analyzerSpan: () -> SweepRange? = { nil }
+
+  /// The band the analyzer sweeps now, if its span is one of the list's: checked in the menus.
+  var currentBand: BandPreset? {
+    BandPreset.current(of: Preferences.bandList.groups.flatMap { $0 }, said: analyzerSpan(), onScreen: screenSpan())
+  }
+  /// The band the menus have checked, to fill them again when it changes.
+  private var checked: BandPreset?
+
+  /// The span may have changed (a set-up read, the screen's labels read anew): the menus filled again if another band
+  /// is the current one now, or none.
+  func spanMayHaveChanged() {
+    if currentBand != checked { refresh() }
+  }
   /// Why the span can't be set now, though the analyzer is there: a program holds it (the window's reason to show).
   var locked: () -> String? = { nil }
   /// Run before a band's span is set, off the main thread: the tinySA's MULTI BAND turned off when it's on (a span set
@@ -114,9 +130,18 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
       menu.addItem(note)
       menu.addItem(.separator())
     }
+    let current = currentBand
+    checked = current
     for (i, group) in Preferences.bandList.groups.enumerated() {
       if i > 0 { menu.addItem(.separator()) }
-      for band in group { menu.addItem(item(for: band)) }
+      for band in group {
+        let item = item(for: band)
+        if band == current {
+          item.state = .on
+          item.setAccessibilityLabel("\(band.name), \(band.range.label), the current span")
+        }
+        menu.addItem(item)
+      }
     }
     menu.addItem(.separator())
     if let original {

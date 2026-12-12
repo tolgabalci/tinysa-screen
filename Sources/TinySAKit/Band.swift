@@ -114,6 +114,36 @@ public struct BandPreset: Equatable, Codable, Sendable, Identifiable {
     range = SweepRange(start: start, stop: stop)
   }
 
+  /// The band of `bands` the analyzer sweeps now, if its start and stop are one's: the Band menu's checkmark, however
+  /// the span was set (a band chosen, Custom Span, the tinySA's own keypad, a program).
+  ///
+  /// `said` is the span the analyzer itself gave (`sweep`), which it rounds to its step: a band matches it to within
+  /// a hertz per megahertz (`SweepRange.matches`). `onScreen` is the span the screen's labels show, which are
+  /// rounded more: a band matches it to within three of the sweep's points (`onScreenSlack`), and of several that
+  /// do, the nearest. The labels are the newer of the two (a span typed on the tinySA shows there at once), so where
+  /// both are known and disagree the labels count, and where they agree the analyzer's own does, being exact. With
+  /// neither known, or zero span, no band is the current one.
+  public static func current(of bands: [BandPreset], said: SweepRange?, onScreen: SweepRange?) -> BandPreset? {
+    func near(_ a: SweepRange, _ b: SweepRange) -> Bool {
+      let slack = onScreenSlack(b)
+      return abs(a.start - b.start) <= slack && abs(a.stop - b.stop) <= slack
+    }
+    if let said, said.start < said.stop, onScreen.map({ near(said, $0) }) ?? true {
+      return bands.first { $0.range.matches(said) }
+    }
+    guard let onScreen, onScreen.start < onScreen.stop else { return nil }
+    return bands.filter { near($0.range, onScreen) }.min {
+      abs($0.range.start - onScreen.start) + abs($0.range.stop - onScreen.stop)
+        < abs($1.range.start - onScreen.start) + abs($1.range.stop - onScreen.stop)
+    }
+  }
+
+  /// How far a span read from the screen's labels may be from the real one, either end: three of a 450-point sweep's
+  /// steps, a kilohertz at least.
+  public static func onScreenSlack(_ span: SweepRange) -> Int64 {
+    max(1000, 3 * (span.stop - span.start) / 449)
+  }
+
   /// The bands the menu starts with, in groups: common bands to look at with a tinySA Ultra, by where they are used.
   public static let builtIn: [[BandPreset]] = [
     [

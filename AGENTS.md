@@ -86,7 +86,9 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
 - `TINYSA_SCREEN_SHOWCASE_TRACES=1,2` shows the Trace buttons as with those traces on (and Max Decay with Trace 2),
   `TINYSA_SCREEN_SHOWCASE_NO_LINK` leaves out Last recording, `TINYSA_SCREEN_SHOWCASE_GLOW=20` pictures its glow
   20 times a second into `glow/` (`TINYSA_SCREEN_SHOWCASE_GLOW_HOLD=1` holds it at a level on the screen), `TINYSA_SCREEN_SHOWCASE_PAUSED` shows the
-  peaks as paused, and `TINYSA_SCREEN_SHOWCASE_LOOK=light` draws the window in the light appearance.
+  peaks as paused, `TINYSA_SCREEN_SHOWCASE_HIGHLIGHT=3,4` highlights the side list's first three rows with the pointer
+  over the fifth, their peaks circled, and `TINYSA_SCREEN_SHOWCASE_LOOK=light` draws the window in the light
+  appearance.
 - To look at the frost or the glass, `TINYSA_SCREEN_SHOWCASE_ON_SCREEN=<seconds>` puts the showcase's window on the
   screen for that long after its frames (closing it ends the run), at `TINYSA_SCREEN_SHOWCASE_ORIGIN=x,y` if given.
   Only when the person at the Mac agrees. A theme colour or glass level for that run alone goes in the binary's own
@@ -222,7 +224,10 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
 - **Peaks.** Peaks that read the same MHz and dBm, as the screen shows them, get one label, timed from when the signal
   began (`PeakHold.together`). A label goes right above its peak, or else higher with an arrow, shifted, beside or
   below. Arrows start at the middle of a side and never cross or run behind a label, and labels stay put unless they
-  must move (`PeakLabels`). Test a placement change by replaying real recordings, and require zero faults.
+  must move (`PeakLabels`). Test a placement change by replaying real recordings, and require zero faults. The
+  labels' edges and arrows are in the Mac's accent colour unless Settings › Peaks › Label color says another
+  (`PeakColor.accent`), and the circles for the side list's rows are always in it. A recording keeps the colour of
+  when it was made.
 - **Traces.** Trace 1 belongs to tinySA Screen, whose peak hold reads it. Trace 2 is recommended in Max Decay, and
   Traces 3 and 4 are the user's. Reset and Settings › Recommended Setup set these, and the check at launch offers to.
 - **Adaptive over fixed.** When one of the analyzer's AUTO features misbehaves, keep it automatic and calm it with a

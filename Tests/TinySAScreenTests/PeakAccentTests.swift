@@ -1,0 +1,205 @@
+import AppKit
+import XCTest
+
+@testable import TinySAKit
+@testable import TinySAScreen
+
+/// The peaks' marks in the Mac's accent colour: a ring around the peak of every highlighted row of the side list and
+/// of the row under the pointer, and the labels' edges and arrows unless another colour was chosen, with an edge of
+/// two points. No window is shown: the overlay's layer is drawn into a layer of its own.
+@MainActor
+final class PeakAccentTests: XCTestCase {
+  private let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+
+  /// A hold with peaks at these columns, numbered from 1.
+  private func state(columns: [Int] = [120, 220, 320, 420]) -> PeakHold.State {
+    let graph = Graph(left: 30, right: 480, top: 0, bottom: 290, gridRows: Array(stride(from: 0, through: 290, by: 29)))
+    let scale = GraphScale(level0: 10, perRow: -10.0 / 29, start: 902_000_000, stop: 928_000_000)
+    var rows = [Int?](repeating: 250, count: 450)
+    var peaks: [PeakHold.Peak] = []
+    for (i, column) in columns.enumerated() {
+      for d in -6...6 { rows[column - 30 + d] = 150 + abs(d) * 8 }
+      var peak = PeakHold.Peak(column: column, row: 150, time: start.addingTimeInterval(Double(i)))
+      peak.number = i + 1
+      peak.frequency = scale.frequency(column: column, of: graph)
+      peak.level = scale.level(atRow: 150)
+      peaks.append(peak)
+    }
+    var state = PeakHold.State(
+      graph: graph, rows: rows, times: Array(repeating: start, count: 450), scale: scale, peaks: peaks, since: start,
+      window: 60)
+    state.peaks = peaks
+    return state
+  }
+
+  private func layers(_ layer: CALayer) -> [CALayer] { [layer] + (layer.sublayers ?? []).flatMap(layers) }
+
+  private func rgb(_ color: CGColor?) -> [Int] {
+    guard let color, let srgb = color.converted(to: CGColorSpace(name: CGColorSpace.sRGB)!, intent: .defaultIntent, options: nil),
+      let parts = srgb.components, parts.count >= 3
+    else { return [] }
+    return parts.prefix(3).map { Int(($0 * 255).rounded()) }
+  }
+
+  private func drawn(_ overlay: PeakOverlay, _ state: PeakHold.State) -> [CALayer] {
+    let parent = CALayer()
+    parent.frame = CGRect(x: 0, y: 0, width: 960, height: 640)
+    parent.addSublayer(overlay.layer)
+    overlay.show(state, in: parent.bounds, scale: 2, contentsScale: 2)
+    return layers(overlay.layer)
+  }
+
+  /// The rings: stroked circles with no fill.
+  private func rings(_ layers: [CALayer]) -> [CAShapeLayer] {
+    layers.compactMap { $0 as? CAShapeLayer }.filter {
+      $0.fillColor == nil && $0.strokeColor != nil && ($0.path?.boundingBox.width ?? 0) == 28
+    }
+  }
+
+  // MARK: Rings
+
+  /// A ring for every row that names a peak the picture has, in the Mac's accent colour whatever the labels' colour,
+  /// and none for a row whose peak isn't there.
+  func testEveryHighlightedRowsPeakIsRingedInTheAccentColour() {
+    let overlay = PeakOverlay()
+    overlay.labelColor = PeakColor.orange.color
+    overlay.highlighted = [.init(number: 1, column: 120), .init(number: 3, column: 320), .init(number: 9, column: 60)]
+    let all = drawn(overlay, state())
+    let circles = rings(all)
+    XCTAssertEqual(circles.count, 2, "peaks 1 and 3: the ninth isn't in the picture")
+    XCTAssertEqual(overlay.ringsDrawn, 2)
+    let accent = rgb(NSColor.controlAccentColor.cgColor)
+    XCTAssertFalse(accent.isEmpty)
+    for circle in circles { XCTAssertEqual(rgb(circle.strokeColor), accent, "the Mac's accent, not the labels' orange") }
+    XCTAssertNotEqual(accent, rgb(PeakColor.orange.color.cgColor))
+    // Around the peaks' tops: column 120 and 320, row 150, at two points a pixel.
+    let centres = circles.compactMap { $0.path?.boundingBox }.map { Int($0.midX.rounded()) }.sorted()
+    XCTAssertEqual(centres, [241, 641])
+  }
+
+  func testNoRowsNoRingsAndARowNamedTwiceIsRingedOnce() {
+    let overlay = PeakOverlay()
+    XCTAssertEqual(rings(drawn(overlay, state())).count, 0)
+    XCTAssertEqual(overlay.ringsDrawn, 0)
+    overlay.highlighted = [.init(number: 2, column: 220), .init(number: 2, column: 221), .init(number: 2)]
+    XCTAssertEqual(rings(drawn(overlay, state())).count, 1)
+    overlay.highlighted = (1...4).map { .init(number: $0) }
+    XCTAssertEqual(rings(drawn(overlay, state())).count, 4, "all four")
+    overlay.show(nil, in: CGRect(x: 0, y: 0, width: 960, height: 640), scale: 2, contentsScale: 2)
+    XCTAssertEqual(overlay.ringsDrawn, 0, "no hold, no rings")
+  }
+
+  /// Which rows ask for a ring: the highlighted ones and the one under the pointer, once each. Hovering another row
+  /// adds it and keeps the rest; hovering one of the highlighted changes nothing; with no highlight it's the hovered
+  /// row alone. A row whose peak is no longer held asks for none, unless a replay shows it; the tinySA's markers'
+  /// rows never do.
+  func testTheRowsThatAskForARing() {
+    var log = PeakLog()
+    let state = state()
+    _ = log.update(with: state)
+    let entries = log.entries
+    XCTAssertEqual(entries.count, 4)
+    let ids = entries.map(\.id)
+    func rings(_ highlighted: [Int], _ hovered: Int?, entries: [PeakLog.Entry]? = nil, markers: Bool = false, replaying: Bool = false) -> [Int] {
+      AppDelegate.rings(
+        highlighted: highlighted, hovered: hovered, entries: entries ?? log.entries, markers: markers, replaying: replaying
+      ).map(\.number)
+    }
+    let numbers = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0.number) })
+    XCTAssertEqual(rings([], nil), [])
+    XCTAssertEqual(rings([], ids[1]), [numbers[ids[1]]!], "hover only")
+    XCTAssertEqual(Set(rings([ids[0], ids[1], ids[2]], nil)), Set(ids.prefix(3).map { numbers[$0]! }))
+    XCTAssertEqual(Set(rings([ids[0], ids[1], ids[2]], ids[3])), Set(numbers.values), "another row hovered: added")
+    XCTAssertEqual(rings([ids[0], ids[1], ids[2]], ids[1]).count, 3, "hovering inside the highlight changes nothing")
+    XCTAssertEqual(rings([ids[0], ids[1]], ids[3], markers: true), [], "the tinySA's markers' rows")
+    // A peak that's gone: its row stays in the list, greyed, with no ring, unless a replay shows it.
+    var gone = entries
+    gone[0].held = false
+    XCTAssertEqual(rings([ids[0], ids[1]], nil, entries: gone), [numbers[ids[1]]!])
+    XCTAssertEqual(rings([ids[0], ids[1]], nil, entries: gone, replaying: true).count, 2)
+    // Each ring by its row's number and where the list has the peak.
+    let ring = AppDelegate.rings(highlighted: [ids[2]], hovered: nil, entries: entries, markers: false, replaying: false)
+    XCTAssertEqual(ring, [PeakOverlay.Ring(number: entries[2].number, column: entries[2].column)])
+  }
+
+  // MARK: Labels
+
+  /// The labels' edges and arrows take the Mac's accent colour unless another was chosen, and the edge is two points
+  /// (one more than the box of readouts keeps).
+  func testLabelsAreEdgedInTheAccentColourTwoPointsThick() {
+    let overlay = PeakOverlay()
+    overlay.readouts = .labels
+    let accent = rgb(NSColor.controlAccentColor.cgColor)
+    func boxes(_ all: [CALayer]) -> [CALayer] { all.filter { $0.borderWidth > 0 && !($0 is CAShapeLayer) } }
+    var labels = boxes(drawn(overlay, state()))
+    XCTAssertEqual(labels.count, 4)
+    XCTAssertEqual(PeakOverlay.labelEdge, 2)
+    for label in labels {
+      XCTAssertEqual(label.borderWidth, 2)
+      XCTAssertEqual(rgb(label.borderColor), accent)
+    }
+    overlay.labelColor = PeakColor.orange.color
+    labels = boxes(drawn(overlay, state()))
+    for label in labels {
+      XCTAssertEqual(label.borderWidth, 2, "any colour")
+      XCTAssertEqual(rgb(label.borderColor), rgb(PeakColor.orange.color.cgColor))
+    }
+    // The box of readouts keeps its one-point edge, in the hold's colour.
+    overlay.readouts = .box
+    let box = boxes(drawn(overlay, state())).filter { $0.borderWidth == 1 }
+    XCTAssertEqual(box.count, 1)
+  }
+
+  /// The words keep their distance from the edge's inside: a label is two points wider and taller than with the
+  /// one-point edge (a point more padding each side).
+  func testALabelsWordsKeepTheirRoomInsideTheThickerEdge() throws {
+    let overlay = PeakOverlay()
+    overlay.readouts = .labels
+    let label = try XCTUnwrap(drawn(overlay, state(columns: [220])).first { $0.borderWidth == 2 })
+    let words = try XCTUnwrap(label.sublayers?.compactMap { $0 as? CATextLayer }.first)
+    XCTAssertEqual(words.frame.minX, 5, "2 points a pixel at this size, and one more")
+    XCTAssertEqual(label.bounds.width - words.frame.maxX, 5)
+    XCTAssertEqual(words.frame.minY, 5)
+  }
+
+  // MARK: The setting
+
+  /// The Mac's accent colour is a choice for the labels, the first, and their default. The fixed colours stay, and
+  /// someone who chose one keeps it. The peak line's choices are the fixed colours alone.
+  func testAccentColorIsTheLabelsDefaultAndAChoice() throws {
+    XCTAssertEqual(PeakColor.allCases.first, .accent)
+    XCTAssertEqual(PeakColor.accent.name, "Accent Color")
+    XCTAssertEqual(PeakColor.fixed.map(\.name), ["Cyan", "Green", "Magenta", "Orange", "Red", "White"])
+    XCTAssertEqual(rgb(PeakColor.accent.color.cgColor), rgb(NSColor.controlAccentColor.cgColor))
+    let name = "PeakAccentTests-\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    Preferences.register(in: defaults)
+    XCTAssertEqual(defaults.string(forKey: Preferences.Key.peakLabelColor), "accent", "never chosen: the accent")
+    XCTAssertEqual(defaults.string(forKey: Preferences.Key.peakColor), "cyan", "the line's colour as it was")
+    defaults.set("orange", forKey: Preferences.Key.peakLabelColor)
+    XCTAssertEqual(
+      PeakColor(rawValue: defaults.string(forKey: Preferences.Key.peakLabelColor) ?? ""), .orange, "chosen: kept")
+  }
+
+  /// A GIF or a screenshot takes the accent colour as it is when it's made.
+  func testARecordingKeepsTheAccentOfWhenItWasMade() {
+    let now = rgb(NSColor.controlAccentColor.cgColor)
+    let baked = PeakColor.accent.gifColor
+    XCTAssertEqual([Int(baked.red), Int(baked.green), Int(baked.blue)], now)
+  }
+
+  /// A label added by hand is filled in the labels' colour, which can now be any accent: its words are black, or
+  /// white where that reads better (a purple accent), on the picture, in the list and in a GIF alike.
+  func testWordsOnTheLabelColourReadOnAnyAccent() {
+    XCTAssertTrue(PeakLook.Color.orange.takesDarkWords)
+    XCTAssertTrue(PeakLook.Color(red: 247, green: 79, blue: 158).takesDarkWords, "pink")
+    XCTAssertTrue(PeakLook.Color(red: 0, green: 122, blue: 255).takesDarkWords, "blue: black still reads better")
+    XCTAssertFalse(PeakLook.Color(red: 149, green: 61, blue: 150).takesDarkWords, "purple: white")
+    XCTAssertFalse(PeakLook.Color(red: 40, green: 40, blue: 40).takesDarkWords)
+    XCTAssertTrue(PeakLook.Color(red: 152, green: 152, blue: 152).takesDarkWords, "graphite")
+    XCTAssertEqual(PeakColor.words(on: PeakColor.orange.color), .black)
+    XCTAssertEqual(PeakColor.words(on: NSColor(srgbRed: 0.58, green: 0.24, blue: 0.59, alpha: 1)), .white)
+    XCTAssertEqual(PeakColor.look(PeakColor.orange.color), PeakLook.Color(red: 255, green: 153, blue: 26))
+  }
+}

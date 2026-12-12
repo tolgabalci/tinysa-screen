@@ -122,7 +122,7 @@ enum Preferences {
       Key.peakRelativeHeight: Int(PeakRule.standard.relativeHeight),
       Key.peakDisplay: PeakDisplay.labels.rawValue,
       Key.sideListTextSize: SideListTextSize.medium.rawValue,
-      Key.peakLabelColor: PeakColor.orange.rawValue,
+      Key.peakLabelColor: PeakColor.accent.rawValue,
       Key.screenshotPeaks: true,
       Key.gifPeaks: GIFPeaks.labels.rawValue,
       Key.gifFreshPeaks: true,
@@ -232,9 +232,10 @@ enum Preferences {
     set { defaults.set(newValue, forKey: Key.customLabelsNeedCommand) }
   }
 
-  /// The peak labels' colour: their edges, and the arrows from labels moved away from their peaks.
+  /// The peak labels' colour: their edges, and the arrows from labels moved away from their peaks. The Mac's accent
+  /// colour unless one was chosen (orange up to 1.7, which a choice of it keeps).
   static var peakLabelColor: PeakColor {
-    PeakColor(rawValue: defaults.string(forKey: Key.peakLabelColor) ?? "") ?? .orange
+    PeakColor(rawValue: defaults.string(forKey: Key.peakLabelColor) ?? "") ?? .accent
   }
 
   /// How the window shows the peak hold's readouts: beside each peak, in a box, or in a list beside the screen.
@@ -558,13 +559,20 @@ enum GIFPeaks: String, CaseIterable, Identifiable {
 /// line never passes for one of the analyzer's (a green max hold, say). Yellow isn't offered: the held line runs along
 /// the yellow live trace.
 enum PeakColor: String, CaseIterable, Identifiable {
+  /// The Mac's own accent colour (System Settings › Appearance), followed as it changes: a choice for the labels,
+  /// and their default. The rest are fixed colours.
+  case accent
   case cyan, green, magenta, orange, red, white
 
+  /// The fixed colours: the peak line's choices.
+  static let fixed = allCases.filter { $0 != .accent }
+
   var id: String { rawValue }
-  var name: String { rawValue.capitalized }
+  var name: String { self == .accent ? "Accent Color" : rawValue.capitalized }
 
   var color: NSColor {
     switch self {
+    case .accent: return .controlAccentColor
     case .cyan: return NSColor(srgbRed: 0.15, green: 0.9, blue: 1, alpha: 1)
     case .green: return NSColor(srgbRed: 0.25, green: 1, blue: 0.25, alpha: 1)
     case .magenta: return NSColor(srgbRed: 1, green: 0.25, blue: 1, alpha: 1)
@@ -574,12 +582,23 @@ enum PeakColor: String, CaseIterable, Identifiable {
     }
   }
 
-  /// The colour in a GIF or a screenshot.
-  var gifColor: PeakLook.Color {
-    let rgb = color.usingColorSpace(.sRGB) ?? color
+  /// The colour in a GIF or a screenshot: as it is now, so a recording keeps the accent colour of when it was made.
+  var gifColor: PeakLook.Color { Self.look(color) }
+
+  /// A colour as a GIF has it, in sRGB bytes: the Mac's accent colour as it is now. Orange where a colour has no
+  /// such form.
+  static func look(_ color: NSColor) -> PeakLook.Color {
+    guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+      let parts = color.cgColor.converted(to: space, intent: .defaultIntent, options: nil)?.components,
+      parts.count >= 3
+    else { return .orange }
     func byte(_ value: CGFloat) -> UInt8 { UInt8((min(max(value, 0), 1) * 255).rounded()) }
-    return PeakLook.Color(red: byte(rgb.redComponent), green: byte(rgb.greenComponent), blue: byte(rgb.blueComponent))
+    return PeakLook.Color(red: byte(parts[0]), green: byte(parts[1]), blue: byte(parts[2]))
   }
+
+  /// The ink for words on `color` (a label added by hand is filled in the labels' colour): black, or white where
+  /// that reads better, as on a purple accent.
+  static func words(on color: NSColor) -> NSColor { look(color).takesDarkWords ? .black : .white }
 
   /// A dot of the colour, for menus.
   var swatch: NSImage {

@@ -44,6 +44,17 @@ public struct PeakLook: Hashable, Sendable {
     public static let orange = Color(red: 255, green: 153, blue: 26)
 
     var pixel: UInt32 { Snapshot.pixel(r: red, g: green, b: blue) }
+
+    /// Whether black words read better on the colour than white ones (a label added by hand is filled in the labels'
+    /// colour, which may be any accent colour): the greater contrast of the two, by the colour's luminance.
+    public var takesDarkWords: Bool {
+      func linear(_ byte: UInt8) -> Double {
+        let value = Double(byte) / 255
+        return value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+      }
+      let luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+      return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05)
+    }
   }
 }
 
@@ -265,7 +276,8 @@ struct PeakPicture {
       let rect = place.rect
       drawBox(
         lines, x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), padding: layout.padding,
-        edge: look.labelColor.pixel, centred: true, filled: peak.byHand, into: &pixels)
+        edge: look.labelColor.pixel, centred: true, filled: peak.byHand,
+        darkWords: look.labelColor.takesDarkWords, into: &pixels)
     }
   }
 
@@ -281,7 +293,8 @@ struct PeakPicture {
       let box = (x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), height: Int(rect.height))
       let under = peak.byHand ? look.labelColor.pixel : color  // one added by hand in the labels' colour
       fill(box, under, into: &pixels)
-      write(number, x: box.x + (box.width - measure(number)) / 2, y: box.y, ink: Self.black, over: under, into: &pixels)
+      let ink = peak.byHand && !look.labelColor.takesDarkWords ? Self.white : Self.black
+      write(number, x: box.x + (box.width - measure(number)) / 2, y: box.y, ink: ink, over: under, into: &pixels)
     }
   }
 
@@ -381,14 +394,15 @@ struct PeakPicture {
   }
 
   /// White words on black in a box edged in `edge` (the hold's colour for its box, the labels' for a label), each line
-  /// `centred` (a label's) or from the left; `filled` (a label added by hand), black words on the edge's colour.
+  /// `centred` (a label's) or from the left; `filled` (a label added by hand), words on the edge's colour, black or
+  /// white as reads better on it (`darkWords`).
   private func drawBox(
     _ lines: [String], x: Int, y: Int, width boxWidth: Int, padding: Int, edge: UInt32, centred: Bool = false,
-    filled: Bool = false, into pixels: inout [UInt32]
+    filled: Bool = false, darkWords: Bool = true, into pixels: inout [UInt32]
   ) {
     let boxHeight = lines.count * lineHeight + 2 * padding
     fill((x, y, boxWidth, boxHeight), edge, into: &pixels)
-    let (ink, under) = filled ? (Self.black, edge) : (Self.white, Self.black)
+    let (ink, under) = filled ? (darkWords ? Self.black : Self.white, edge) : (Self.white, Self.black)
     if !filled { fill((x + 1, y + 1, boxWidth - 2, boxHeight - 2), Self.black, into: &pixels) }
     for (i, line) in lines.enumerated() {
       let left = centred ? x + (boxWidth - measure(line)) / 2 : x + padding

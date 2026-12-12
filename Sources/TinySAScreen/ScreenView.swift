@@ -337,8 +337,8 @@ final class ScreenView: NSView {
     }
   }
 
-  /// A peak ringed: the list's row the pointer is over.
-  var highlightedPeak: PeakOverlay.Ring? {
+  /// The peaks ringed for the list: its highlighted rows and the one the pointer is over.
+  var highlightedPeaks: [PeakOverlay.Ring] {
     get { peaks.highlighted }
     set {
       guard newValue != peaks.highlighted else { return }
@@ -346,14 +346,38 @@ final class ScreenView: NSView {
       drawPeaks()
     }
   }
+  /// How many of them the picture has, so drew a ring for (the tests).
+  var peakRingsDrawn: Int { peaks.ringsDrawn }
 
   private func drawPeaks() {
     let (rect, scale) = pictureRect
     let width = Int(pictureSize.width)
     let across = cover.peaksWidth(width)
-    peaks.show(
-      peakState, in: rect, scale: scale, contentsScale: window?.backingScaleFactor ?? 2,
-      across: across < width ? across : nil)
+    // In the view's own appearance, so the Mac's accent colour (the rings', and the labels' unless another is chosen)
+    // is the one the window shows.
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      peaks.show(
+        peakState, in: rect, scale: scale, contentsScale: window?.backingScaleFactor ?? 2,
+        across: across < width ? across : nil)
+    }
+  }
+
+  /// The Mac's colours changed (its accent colour among them), or the view's appearance: the peaks drawn again, their
+  /// rings and labels in the new one.
+  private var coloursWatch: NSObjectProtocol?
+
+  private func watchColours() {
+    guard coloursWatch == nil else { return }
+    coloursWatch = NotificationCenter.default.addObserver(
+      forName: NSColor.systemColorsDidChangeNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.drawPeaks() }
+    }
+  }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    drawPeaks()
   }
 
   override func viewDidChangeBackingProperties() {
@@ -1127,6 +1151,7 @@ final class ScreenView: NSView {
     windowWatch.forEach(NotificationCenter.default.removeObserver)
     windowWatch = []
     watchFlags()
+    watchColours()
     guard let window else { return }
     for (name, why) in [
       (NSWindow.didResignKeyNotification, "the window isn't the key one now"),
