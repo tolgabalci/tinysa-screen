@@ -66,7 +66,8 @@ final class ThemeColorTests: XCTestCase {
     XCTAssertEqual(rgb(PeakOverlay().ringColor), orange, "the circles around the list's peaks")
     XCTAssertEqual(rgb(PeakColor.accent.color), orange, "the labels, where their colour is Theme Color")
     XCTAssertEqual(PeakColor.accent.gifColor, PeakColor.look(ThemeColor.orange.fixed!), "and in a GIF made now")
-    XCTAssertEqual(rgb(ThemeColor.selection), orange, "a highlighted row in macOS 26's look")
+    XCTAssertEqual(rgb(ThemeColor.selection), [201, 96, 3], "a highlighted row in macOS 26's look: the shade the system gives it")
+    XCTAssertEqual(rgb(ThemeColor.selection, dark: false), [217, 107, 10])
     XCTAssertEqual(rgb(PeakColor.cyan.color), rgb(PeakColor.cyan.color), "a fixed colour stays")
     XCTAssertNotEqual(rgb(Look.accent), orange, "checkmarks and switches keep the app's blue")
 

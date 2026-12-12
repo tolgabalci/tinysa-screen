@@ -31,8 +31,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   into a » menu. Liquid Glass is the theme unless you choose another, and tinySA Screen restarts to change to it or
   from it. With another theme, and on macOS 13 to 15, the window has the app's own look.
 - **Settings › Appearance › Theme color** sets the colour of what's on or chosen: a toolbar button that's on,
-  highlighted rows, the circles around the list's peaks, the peak labels where their colour is Theme Color, and
-  Last recording's glow. It starts as **macOS Theme Color**, which follows your Mac's. Blue, Purple, Pink, Red,
+  highlighted rows, the circles around the list's peaks, the peak labels where their colour is Theme Color,
+  Last recording's glow, and the editor's sliders and checkboxes. It starts as **macOS Theme Color**, which follows your Mac's. Blue, Purple, Pink, Red,
   Orange, Yellow, Green and Graphite set it for tinySA Screen alone. Menus' highlights and the keyboard's focus ring
   stay the Mac's. Appearance also has the peaks' line colour, label colour and side list text size, the same
   settings as in Peaks.

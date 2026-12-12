@@ -62,13 +62,33 @@ enum ThemeColor: String, CaseIterable, Identifiable {
 
   /// The colour, for the choices that are one of the Mac's palette: as macOS 27 has each in light and in dark
   /// (read from `NSColor.controlAccentColor` with the Mac's setting at each). Nil for the Mac's own.
-  var fixed: NSColor? {
-    func both(_ light: (CGFloat, CGFloat, CGFloat), _ dark: (CGFloat, CGFloat, CGFloat)) -> NSColor {
-      NSColor(name: nil) { appearance in
-        let (r, g, b) = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
-        return NSColor(srgbRed: r / 255, green: g / 255, blue: b / 255, alpha: 1)
-      }
+  private static func both(_ light: (CGFloat, CGFloat, CGFloat), _ dark: (CGFloat, CGFloat, CGFloat)) -> NSColor {
+    NSColor(name: nil) { appearance in
+      let (r, g, b) = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+      return NSColor(srgbRed: r / 255, green: g / 255, blue: b / 255, alpha: 1)
     }
+  }
+
+  /// The fill the system gives a selected row with that colour as the Mac's theme
+  /// (`NSColor.selectedContentBackgroundColor`, a shade darker than the colour itself), read the same way: so a
+  /// colour chosen here looks as the Mac's own would. Nil for the Mac's own.
+  var fixedSelection: NSColor? {
+    let both = Self.both
+    switch self {
+    case .macOS: return nil
+    case .blue: return both((0, 100, 225), (0, 89, 209))
+    case .purple: return both((125, 42, 126), (128, 52, 130))
+    case .pink: return both((217, 59, 134), (201, 51, 121))
+    case .red: return both((196, 38, 43), (209, 53, 57))
+    case .orange: return both((217, 107, 10), (201, 96, 3))
+    case .yellow: return both((225, 172, 21), (209, 158, 0))
+    case .green: return both((77, 160, 51), (67, 147, 42))
+    case .graphite: return both((128, 128, 128), (105, 105, 105))
+    }
+  }
+
+  var fixed: NSColor? {
+    let both = Self.both
     switch self {
     case .macOS: return nil
     case .blue: return both((0, 122, 255), (0, 122, 255))
@@ -90,7 +110,7 @@ enum ThemeColor: String, CaseIterable, Identifiable {
 
   /// A highlighted row's fill where the system's own is used (the side list in macOS 26's look): the choice's
   /// colour, or the system's for the Mac's own.
-  static var selection: NSColor { chosen.fixed ?? .selectedContentBackgroundColor }
+  static var selection: NSColor { chosen.fixedSelection ?? .selectedContentBackgroundColor }
 
   /// A dot of the colour, for the menu: the Mac's own as it is now.
   var swatch: NSImage {

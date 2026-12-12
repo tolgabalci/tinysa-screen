@@ -780,7 +780,8 @@ final class EditorWindow: NSObject, NSWindowDelegate {
 
   init(model: TrimModel, note: String?, done: @escaping (RecordingEditor.Action?) -> Void) {
     self.model = model
-    let host = NSHostingController(rootView: RecordingEditor(model: model, note: note, done: done))
+    let host = NSHostingController(
+      rootView: RecordingEditor(model: model, note: note, done: done).tint(Color(nsColor: ThemeColor.color)))
     host.sizingOptions = [.minSize]
     window = NSWindow(contentViewController: host)
     window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
