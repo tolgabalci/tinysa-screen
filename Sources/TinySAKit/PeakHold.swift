@@ -65,11 +65,11 @@ public final class PeakHold: @unchecked Sendable {
     public var paused = false
 
     /// The second each column's held level was last reached in (since the reference date, as the hold files its
-    /// levels; `never` where nothing is held), where the hold has a time, and empty without one, where nothing is let
-    /// go. A level is let go that long after it was last reached, not after it first came in (`times`), so a hold
-    /// begun from this state (`PeakHold.seed`, a GIF's) lets go of each level when this one does. Four bytes a
-    /// column, a tenth more for a state. Left out of `==`: a level reached again is the same hold. What notes states
-    /// keeps the latest (`FrameRecorder`).
+    /// levels; `never` where nothing is held or it isn't known). A level is let go that long after it was last
+    /// reached, not after it first came in (`times`), so a hold begun from this state (`PeakHold.seed`, a GIF's) lets
+    /// go of each level when this one does, and held until cleared, a GIF with a time of its own lets go of it that
+    /// long after it was last reached. Four bytes a column, a tenth more for a state. Left out of `==`: a level
+    /// reached again is the same hold. What notes states keeps the latest (`FrameRecorder`).
     public var lastReached: [Int32] = []
     public static let never = Int32.min
 
@@ -283,14 +283,19 @@ public final class PeakHold: @unchecked Sendable {
           set.removeAll { Double(second - $0.second) >= new }
           if apartSince == nil { buckets = set } else { apart = set }
         }
-        reached = []
+        // Until cleared from a time: each held level's last reach carried over, so a time given again lets it go that
+        // long after it, and not from when it first came in (a level not reached since Until cleared was chosen went
+        // at once).
+        reached =
+          new == nil && before != nil && apartSince == nil
+          ? untilCleared.last.map { $0 == State.never ? nil : Date(timeIntervalSinceReferenceDate: Double($0)) } : []
         // What's held now, by the new time: the line and its peaks at once, not at the next sweep.
         guard var state = current else { return (true, nil) }
         state.window = new
         let held = Self.highest(apartSince == nil ? buckets : apart, count: state.rows.count)
         state.rows = held.rows
         state.times = held.times
-        state.lastReached = new == nil ? [] : held.last
+        state.lastReached = lastReached(held.last)
         state.threshold = Self.thresholdRow(in: state, rule: labelRule)
         let rule = picked(in: state)
         state.peaks = number(byHand(rule, in: state), rule: rule, width: state.graph.right - state.graph.left)
@@ -309,6 +314,16 @@ public final class PeakHold: @unchecked Sendable {
   private var latestRows: [Int?]?
   /// Held until cleared: when each column last reached the level held, for when it's given a time (`window`).
   private var reached: [Date?] = []
+
+  /// A state's `lastReached`: with a time, the buckets' (`held`); until cleared, `reached`, so a hold begun from the
+  /// state with a time of its own (a GIF's) lets go of each level that long after it was last reached. Under the lock.
+  private func lastReached(_ held: [Int32]) -> [Int32] {
+    guard holdWindow == nil else { return held }
+    guard apartSince == nil, !reached.isEmpty else { return [] }
+    return reached.map { time in
+      time.map { Int32(clamping: Int($0.timeIntervalSinceReferenceDate.rounded(.down))) } ?? State.never
+    }
+  }
 
   /// `row`, which came in at `came`, held in `column` of the bucket for `time` (made, in order, if there's none).
   private static func place(
@@ -882,7 +897,7 @@ public final class PeakHold: @unchecked Sendable {
           staying: current?.graph == graph ? current?.quietSpot : nil),
         unit: unitKnown?.name)
       state.paused = pausedAt != nil
-      state.lastReached = holdWindow == nil ? [] : held.last
+      state.lastReached = lastReached(held.last)
       state.threshold = Self.thresholdRow(in: state, rule: labelRule)
       let rule = picked(in: state)
       state.peaks = number(byHand(rule, in: state), rule: rule, width: graph.right - graph.left, at: time)
@@ -1346,7 +1361,7 @@ public final class PeakHold: @unchecked Sendable {
     guard var state = current, state.graph == job.graph, job.print == labels else { return nil }
     settle(scale, at: Date(), graph: job.graph)
     let held = Self.highest(buckets, count: state.rows.count)
-    (state.rows, state.times, state.lastReached) = (held.rows, held.times, holdWindow == nil ? [] : held.last)
+    (state.rows, state.times, state.lastReached) = (held.rows, held.times, lastReached(held.last))
     state.since = heldSince ?? state.since
     state.scale = scale
     let rule = picked(in: state)

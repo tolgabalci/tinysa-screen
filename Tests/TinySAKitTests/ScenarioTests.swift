@@ -65,6 +65,19 @@ final class ScenarioTests: XCTestCase {
     XCTAssertTrue(after.peaks.contains { abs($0.column - 210) <= 2 }, "newer: kept")
   }
 
+  /// From a time to Until cleared and back to a time: a level reached under the first time and not since keeps its
+  /// level while it's younger than the new time (build 616: it fell to the latest sweep's level at once, and a signal
+  /// that had stopped lost its peak; the scenario rig's seed 18 of 300 steps).
+  func testATimeUntilClearedAndATimeAgain() throws {
+    let rig = ScenarioRig(count: 5, window: 60)
+    rig.run(settle([330: 60]) + [.wait(20), .window(nil)] + settle([330: 110]) + [.wait(10)])
+    XCTAssertEqual(rig.held?.peaks.first { abs($0.column - 330) <= 2 }?.row, 60, "held until cleared")
+    rig.run([.window(30)])
+    XCTAssertEqual(rig.held?.peaks.first { abs($0.column - 330) <= 2 }?.row, 60, "reached 13 s before: held at 30 s")
+    rig.run([.wait(20)])
+    XCTAssertEqual(rig.held?.peaks.first { abs($0.column - 330) <= 2 }?.row, 110, "and let go 30 s after it")
+  }
+
   // MARK: The analyzer's menu, keypads and screens
 
   /// With the tinySA's menu open the hold carries on: labels keep their text and the side list takes new peaks

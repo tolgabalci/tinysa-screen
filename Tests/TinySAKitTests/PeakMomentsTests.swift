@@ -158,11 +158,45 @@ final class PeakMomentsTests: XCTestCase {
       XCTAssertEqual(short.peaks(at: at(28.5))?.peaks.contains { $0.column == 300 }, true)
       XCTAssertEqual(short.peaks(at: at(29.5))?.peaks.contains { $0.column == 300 }, false)
     }
-    // Until cleared nothing is let go, and a state keeps no such times.
+    // Until cleared nothing is let go, and a state says when each level was last reached all the same
+    // (`testAGIFFromAWindowHeldUntilCleared`).
     let forever = PeakHold(readsLabels: false)
     forever.window = nil
     forever.add(picture(true, 0), at: at(0), labels: Self.span)
-    XCTAssertEqual(forever.state?.lastReached, [])
+    XCTAssertEqual(forever.state?.lastReached.count, 450)
+  }
+
+  /// A GIF with a hold time of its own, from the window's peaks held until cleared, lets go of a level that long
+  /// after it was last reached, not after it first came in: on from 0 to 19 s, Record at 22 s, the GIF's 10 s holds
+  /// it to 29 s (build 616: not at all, the window held it until cleared). On demand: 40 sweeps.
+  func testAGIFFromAWindowHeldUntilCleared() throws {
+    try onlyOnDemand("recording")
+    func picture(_ on: Bool, _ n: Int) -> Snapshot {
+      var screen = self.screen(4)
+      let yellow = Snapshot.pixel(r: 255, g: 255, b: 0)
+      screen.pixels[310 * 480 + 5 + n % 400] = yellow  // a pixel under the graph: a frame for every sweep
+      if on { for y in 100...204 { screen.pixels[y * 480 + 300] = yellow } }
+      return screen
+    }
+    let recorder = FrameRecorder()
+    let forever = PeakHold(readsLabels: false)
+    forever.window = nil
+    var now = at(0)
+    forever.onChange = { state, time in recorder.notePeaks(state, at: time ?? now) }
+    var id: UUID?
+    for n in 0..<40 {
+      if n == 22 { id = recorder.begin(at: at(22), longest: 60) }
+      now = at(Double(n))
+      recorder.add(picture(n < 20, n), at: now)
+      forever.add(picture(n < 20, n), at: now, labels: Self.span)
+    }
+    XCTAssertEqual(forever.state?.peaks.contains { $0.column == 300 }, true, "held until cleared")
+    let clip = try XCTUnwrap(recorder.end(try XCTUnwrap(id), at: at(40)))
+    let gif = clip.peaksReplayed(window: 10, fresh: false, count: 5)
+    for n in 22..<40 {
+      let there = gif.peaks(at: at(Double(n) + 0.5))?.peaks.contains { $0.column == 300 } ?? false
+      XCTAssertEqual(there, n < 29, "\(n) s")
+    }
   }
 
   /// A state packed for the file and read back is the same state: every row, every time to its last bit, its peaks,

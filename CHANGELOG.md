@@ -59,8 +59,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   was Copy on ⌘C. Copy Frame leaves the editor open, with the shutter's sound and "Frame copied."
 - Changing **Number of peaks** or **Peak hold time** no longer clears the held peaks. More peaks keep those
   labelled and add the next highest, and fewer take away only those beyond the count. A longer hold time keeps
-  everything, each level going that long after it came in, and a shorter one lets go at once of what's already
-  older than it. The side list keeps its rows and their times. Any change started the hold over.
+  everything, each level going that long after it was last reached, from Until cleared too, and a shorter one lets go
+  at once of what's already older than it. The side list keeps its rows and their times. Any change started the hold over.
 - With the tinySA's own menu open on the picture, the peaks carry on as they were. Every held label went, new ones
   came with their times alone, and the side list took no new peak until the menu closed: the menu covers the
   levels at the graph's right edge, which looked like other labels to read. The labels, the held line and the
@@ -100,7 +100,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   pause gets its peak then, timed from when it's picked up. A GIF of a recording made meanwhile pauses where the
   window did, so it labels what the window labelled. A GIF with a Peak hold time also keeps each peak as long as
   the window did: a peak whose signal had stopped before the recording began, or was under the tinySA's menu, went
-  from the GIF up to a whole hold time before it went from the window. Programs' replies say `peaksPaused`. Not with tinySA Markers,
+  from the GIF up to a whole hold time before it went from the window. From peaks held until cleared, a GIF with a
+  Peak hold time of its own keeps each one that long after its signal was last seen. Programs' replies say
+  `peaksPaused`. Not with tinySA Markers,
   whose held trace the tinySA keeps itself.
 - Dragging an edge or a corner of the window resizes it as any Mac window: only what you drag changes, and the picture
   fits inside, centred. It kept the picture's shape, so a window docked to a side of the screen left its place when its
