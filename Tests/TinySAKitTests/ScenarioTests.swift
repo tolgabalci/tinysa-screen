@@ -4,10 +4,15 @@ import XCTest
 @testable import TinySAKit
 
 /// Sequences a person goes through, driven through the hold, the side list's log and a recording (`ScenarioRig`), the
-/// rules checked after every step. The scripted ones are bugs found by using the app, each failing on the code before
+/// rules checked after every step, on demand (`scripts/scenarios.sh`). The scripted ones are bugs found by using the app, each failing on the code before
 /// its fix; the random ones mix every step, from fixed seeds (`SCENARIO_SEEDS` and `SCENARIO_STEPS` for longer runs).
 final class ScenarioTests: XCTestCase {
   typealias Step = ScenarioRig.Step
+
+  /// On demand only (`scripts/scenarios.sh`): not part of `swift test`'s ordinary run.
+  override func setUpWithError() throws {
+    try XCTSkipUnless(ProcessInfo.processInfo.environment["TINYSA_SCREEN_SCENARIOS"] != nil, "scripts/scenarios.sh runs these")
+  }
 
   /// Three signals, held a few sweeps.
   private let three: [Int: Int] = [90: 80, 210: 100, 330: 120]

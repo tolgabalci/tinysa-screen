@@ -79,7 +79,7 @@ for step in "${STEPS[@]}"; do
     fi
   done | sed -E 's/^[[:space:]]+//' | paste -sd ' ' -)
   echo "$result $step ($((SECONDS - start)) s)${summary:+: $summary}"
-  record "$n" "step" "$result $step${summary:+: $summary}"
+  record "$n" "step" "$result $step ($((SECONDS - start)) s)${summary:+: $summary}"
   # Each test that failed: XCTest's "-[Target.Class test]", unittest's "test (module.Class)".
   { grep -oE "Test Case '-\[[^]]+\]' failed" "$LOGS/$n.log" | sed -E "s/Test Case '-\[([^]]+)\]' failed/\1/"
     grep -oE '^(FAIL|ERROR): [^ ]+ \([^)]+\)' "$LOGS/$n.log" | sed -E 's/^(FAIL|ERROR): ([^ ]+) \(([^)]+)\)/\3 \2/'

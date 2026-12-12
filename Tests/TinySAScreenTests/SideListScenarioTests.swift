@@ -32,6 +32,8 @@
     }
 
     func testTheSideListThroughASession() throws {
+      // On demand only (`scripts/scenarios.sh`): not part of `swift test`'s ordinary run.
+      try XCTSkipUnless(ProcessInfo.processInfo.environment["TINYSA_SCREEN_SCENARIOS"] != nil, "scripts/scenarios.sh runs this")
       let look = ToolbarLook.glass
       defer { ToolbarLook.glass = look }
       for glass in [false, true] {

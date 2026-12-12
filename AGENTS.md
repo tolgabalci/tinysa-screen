@@ -83,9 +83,13 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
   Peaks choice, a recording. After every step it checks the rules: held peaks go only by Clear, a span or Peaks
   change, their time, a lower count or stronger peaks; labels keep their megahertz; every held peak has a held row;
   rows never vanish and their times never move; nothing outlives Peak hold time; nothing is drawn over the menu; a
-  recording ends holding the window's peaks. A bug found by using the app becomes a scripted scenario in
-  `ScenarioTests`, failing on the code before its fix. The random runs take `SCENARIO_SEEDS`, `SCENARIO_STEPS` and
-  `SCENARIO_PICTURES` for longer runs, and a failure prints the steps that led to it.
+  recording ends holding the window's peaks. The random runs take `SCENARIO_SEEDS`, `SCENARIO_STEPS` and
+  `SCENARIO_PICTURES`, and a failure prints the steps that led to it.
+- The scenarios and the corpus are an on-demand suite, which `swift test` skips: `scripts/scenarios.sh` runs them,
+  by area or `--changed` (the areas the files changed since main touch), `--long` for longer random runs. Run it when
+  a change touches their area and before a release. check.sh stays lean: a fixed bug gets a test there only when its
+  area changes often and the test takes milliseconds, with no window and no waits. Otherwise it's a scenario, a line
+  of the review's checklist, or nothing.
 - The corpus (`Tests/TinySAKitTests/Fixtures/corpus`, played by `CorpusTests`) is what a real tinySA showed and said,
   an entry for each firmware quirk the stand-in doesn't have, with what must hold when it's played. A long recording
   stays out of the repository, in the folder `TINYSA_SCREEN_CORPUS` names (`corpus:` in a manifest).

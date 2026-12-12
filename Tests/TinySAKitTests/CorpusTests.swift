@@ -6,6 +6,11 @@ import XCTest
 /// Every entry of the real-analyzer corpus (`CorpusEntry`), played through the hold and the side list's log, with what
 /// its manifest expects. An entry whose files are in a local corpus that isn't here is skipped, and said.
 final class CorpusTests: XCTestCase {
+  /// On demand only (`scripts/scenarios.sh`): not part of `swift test`'s ordinary run.
+  override func setUpWithError() throws {
+    try XCTSkipUnless(ProcessInfo.processInfo.environment["TINYSA_SCREEN_SCENARIOS"] != nil, "scripts/scenarios.sh runs these")
+  }
+
   func testEveryEntry() throws {
     let entries = try CorpusEntry.all()
     XCTAssertFalse(entries.isEmpty)
