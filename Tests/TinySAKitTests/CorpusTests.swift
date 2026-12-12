@@ -73,6 +73,15 @@ final class CorpusTests: XCTestCase {
         held = columns
       }
     }
+    if expect["scaleKnown"] as? Bool == true {
+      // Once read, the span stays known on the graph and under a menu over it.
+      var known = false
+      for s in run.seen where s.screen == .graph || s.screen == .menu {
+        if s.state?.scale != nil { known = true } else if known {
+          XCTFail("\(name): the span went unknown on the \(s.screen) screen at \(s.time.timeIntervalSince(CorpusEntry.start)) s")
+        }
+      }
+    }
     if let least = expect["minPeaksAtEnd"] as? Int {
       XCTAssertGreaterThanOrEqual(run.seen.last?.state?.peaks.count ?? 0, least, "\(name): peaks held at the end")
     }

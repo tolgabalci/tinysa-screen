@@ -26,6 +26,7 @@ import XCTest
 ///         "final": "screen-keypad-center-45.png",      the last picture, pixel for pixel
 ///         "noPeaksFrom": 400,                          no peak picked up at or right of this column while a menu shows
 ///         "keepsPeaks": true,                          no peak held is lost while the screen isn't the graph
+///         "scaleKnown": true,                          once read, the span stays known on the graph and under a menu
 ///         "minPeaksAtEnd": 2                           at least this many peaks held at the end
 ///       },
 ///       "knownFailure": "what still goes wrong"          expected to fail until it's fixed (then the test says so)
