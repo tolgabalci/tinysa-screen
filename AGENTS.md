@@ -232,7 +232,8 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   below. Arrows start at the middle of a side and never cross or run behind a label, and labels stay put unless they
   must move (`PeakLabels`). Test a placement change by replaying real recordings, and require zero faults. The
   labels' edges and arrows are in the theme colour (`ThemeColor`), a little translucent, unless Settings › Peaks ›
-  Label color says another (`PeakColor.accent`), and the circles for the side list's rows are always in it. A recording keeps the colour of
+  Label color says another (`PeakColor.accent`), and the circles for the side list's rows are always in it, around a peak's top or, with tinySA Markers, around the
+  marker's point as the tinySA draws it (`MarkerSpots`). A recording keeps the colour of
   when it was made.
 - **Traces.** Trace 1 belongs to tinySA Screen, whose peak hold reads it. Trace 2 is recommended in Max Decay, and
   Traces 3 and 4 are the user's. Reset and Settings › Recommended Setup set these, and the check at launch offers to.

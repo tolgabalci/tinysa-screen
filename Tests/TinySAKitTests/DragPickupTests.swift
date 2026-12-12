@@ -39,6 +39,48 @@ final class DragPickupTests: XCTestCase {
     XCTAssertNil(edge.pickedUp(x: pickup.columns.lowerBound - 4, y: 120))
   }
 
+  /// The side list's markers are circled where the tinySA draws them: each at the point under its symbol's tip,
+  /// and one whose symbol is under another's at its own column, on the held trace.
+  func testMarkersSpotsOnThePicture() throws {
+    let screen = try Fixture.screen("screen-915-markers-trace2.png")
+    let graph = try XCTUnwrap(Graph.find(on: screen))
+    let seen = try XCTUnwrap(DragPickup(screen: screen)).markers
+    XCTAssertEqual(seen.count, 5)
+    let width = screen.width - graph.left
+    // The tinySA's list, as it would say them: a sweep point a column.
+    let listed = seen.enumerated().map { i, marker in DragPickup.Listed(number: i + 1, index: marker.x - graph.left) }
+    let spots = MarkerSpots.find(on: screen, markers: listed, points: width)
+    XCTAssertEqual(spots.map(\.number), [1, 2, 3, 4, 5])
+    for (spot, marker) in zip(spots, seen) {
+      XCTAssertEqual(spot.x, marker.x)
+      XCTAssertEqual(spot.y, marker.rows.first, "the point under the symbol's tip")
+      XCTAssertTrue(DragPickup.isTrace(screen.pixels[spot.y * screen.width + spot.x]), "on a trace, marker \(spot.number)")
+    }
+    // A point off, as while a marker is being moved: still its symbol's point.
+    let off = listed.map { DragPickup.Listed(number: $0.number, index: $0.index + 1) }
+    XCTAssertEqual(MarkerSpots.find(on: screen, markers: off, points: width), spots)
+    // A marker with no symbol of its own in sight (markers 7 and 8 sit under marker 1's here; this one is put
+    // where no symbol is): at its column, on the highest trace there.
+    let alone = try XCTUnwrap(
+      stride(from: 60, to: width - 60, by: 7).first { index in seen.allSatisfy { abs($0.x - graph.left - index) > 12 } })
+    let hidden = try XCTUnwrap(
+      MarkerSpots.find(on: screen, markers: [.init(number: 6, index: alone)], points: width).first)
+    XCTAssertEqual(hidden.number, 6)
+    XCTAssertEqual(hidden.x, graph.left + alone)
+    XCTAssertTrue(DragPickup.isTrace(screen.pixels[hidden.y * screen.width + hidden.x]))
+    XCTAssertGreaterThan(hidden.y, graph.top + 16 - 5, "under the readouts' text, which is in the traces' colours too")
+    XCTAssertFalse(
+      (graph.top + 12..<hidden.y).contains { DragPickup.isTrace(screen.pixels[$0 * screen.width + hidden.x]) },
+      "the highest trace under them")
+    // No graph (the file browser): no spots.
+    XCTAssertEqual(MarkerSpots.find(on: try Fixture.screen("screen-browser.png"), markers: listed, points: width), [])
+    // A marker known by its frequency: its sweep point.
+    XCTAssertEqual(MarkerSpots.point(of: 915_000_000, start: 902_000_000, stop: 928_000_000, points: 450), 225)
+    XCTAssertEqual(MarkerSpots.point(of: 902_000_000, start: 902_000_000, stop: 928_000_000, points: 450), 0)
+    XCTAssertEqual(MarkerSpots.point(of: 928_000_000, start: 902_000_000, stop: 928_000_000, points: 450), 449)
+    XCTAssertNil(MarkerSpots.point(of: 930_000_000, start: 902_000_000, stop: 928_000_000, points: 450), "off the span")
+  }
+
   /// The waterfall under the grid is the lever's, as the frequencies are: a press there waits, as on the grid.
   func testAPressOnTheWaterfallWaits() throws {
     let screen = try Fixture.screen("screen-915-waterfall-biggest.png")

@@ -360,6 +360,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let self, self.peakList.source == .markers, self.listShown else { return }
         let readings = self.heldMarkers.readings
         self.peakList.updateMarkers(readings?.markers, step: readings?.step ?? 1)
+        if self.markerRowsWanted { self.ringRows() }
       }
     }
     // The side list as it was, before the window's frame is put back as it was saved (with the list or without), so
@@ -998,6 +999,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let sizeChanged = self.image.map { $0.width != image.width || $0.height != image.height } ?? true
     self.image = image
     if replay == nil { view.show(image) }  // a replay shows its own; the latest live picture as it ends
+    if markerRowsWanted { ringRows() }  // the markers' rings follow their markers as the picture changes
     if sizeChanged { updateWindowShape() }
   }
 
@@ -3528,6 +3530,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // marking custom labels with Labels, which have no numbers.
     let markers = Preferences.analyzerMarkers
     peakList.source = markers ? .markers : .peaks
+    ringRows()  // the rows are the other list's now
     peakList.numbered = markers || Preferences.peakDisplay == .box
     if peakList.textSize != Preferences.sideListTextSize { peakList.textSize = Preferences.sideListTextSize }
     showList(Preferences.sideList)
@@ -4180,11 +4183,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// number later; none for a row no longer held, unless a replay shows it then. `highlighted`: the highlighted rows
   /// as they're about to be (the list tells of a change before it has it).
   private func ringRows(highlighted: [Int]? = nil) {
+    let wanted = highlighted ?? peakList.highlighted
+    let markers = peakList.source == .markers
     let rings = Self.rings(
-      highlighted: highlighted ?? peakList.highlighted, hovered: hoveredRow, entries: peakList.log.entries,
-      // The markers' rows ring nothing: the tinySA draws its markers itself.
-      markers: peakList.source == .markers, replaying: replay != nil)
+      highlighted: wanted, hovered: hoveredRow, entries: peakList.log.entries, markers: markers,
+      replaying: replay != nil)
     if view.highlightedPeaks != rings { view.highlightedPeaks = rings }
+    // The markers' rows: each ringed at its marker's point on the picture, as the tinySA draws it.
+    let spots = markers ? markerSpots(highlighted: wanted) : []
+    if view.highlightedSpots != spots { view.highlightedSpots = spots }
+  }
+
+  /// Whether a row of the tinySA's markers is highlighted or under the pointer, so its ring follows the picture.
+  private var markerRowsWanted: Bool {
+    peakList.source == .markers && (hoveredRow != nil || !peakList.highlighted.isEmpty)
+  }
+
+  /// Where the markers of the list's highlighted rows and of the hovered one are on the picture as it is now
+  /// (`MarkerSpots`): none while a replay shows, or a keypad or a menu is over the graph.
+  private func markerSpots(highlighted: [Int]) -> [MarkerSpots.Spot] {
+    guard replay == nil, liveCover == .graph else { return [] }
+    let placed = heldMarkers.placedMarkers
+    let span = setupKeeper.state.span ?? placed?.span
+    let wanted = Self.markerPoints(
+      highlighted: highlighted, hovered: hoveredRow, entries: peakList.markerLog.entries, placed: placed?.markers,
+      span: span)
+    guard !wanted.isEmpty, let screen = image.flatMap(Snapshot.init) else { return [] }
+    return MarkerSpots.find(on: screen, markers: wanted, points: span?.points, on: placed?.markers.count)
+  }
+
+  /// The markers of the list's rows that are wanted (highlighted, or under the pointer) and still on the tinySA,
+  /// each with its sweep point: as the app placed it (`placed`), else where its frequency is in `span`. One marker
+  /// once, however many rows name it.
+  nonisolated static func markerPoints(
+    highlighted: [Int], hovered: Int?, entries: [PeakLog.Entry], placed: [DragPickup.Listed]?, span: SweepRange?
+  ) -> [DragPickup.Listed] {
+    var wanted = Set(highlighted)
+    if let hovered { wanted.insert(hovered) }
+    var points: [DragPickup.Listed] = []
+    for entry in entries where wanted.contains(entry.id) && entry.held {
+      guard !points.contains(where: { $0.number == entry.number }) else { continue }
+      if let known = placed?.first(where: { $0.number == entry.number }) {
+        points.append(known)
+      } else if let span, let count = span.points,
+        let index = MarkerSpots.point(of: entry.frequency, start: span.start, stop: span.stop, points: count)
+      {
+        points.append(DragPickup.Listed(number: entry.number, index: index))
+      }
+    }
+    return points
   }
 
   /// The rings for the list's rows: one for each highlighted row and for the hovered one (once, when it's one of the
@@ -4192,6 +4239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   nonisolated static func rings(
     highlighted: [Int], hovered: Int?, entries: [PeakLog.Entry], markers: Bool, replaying: Bool
   ) -> [PeakOverlay.Ring] {
+    // The markers' rows have rings of their own, at the markers' points (`markerSpots`).
     guard !markers else { return [] }
     var wanted = Set(highlighted)
     if let hovered { wanted.insert(hovered) }

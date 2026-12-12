@@ -123,8 +123,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   a point thicker, and they and the arrows are a little translucent, as a label's background is, so the traces and
   the grid show through where labels crowd. GIFs and screenshots draw them the same way. A label you added by hand,
   which is filled in the colour, has white words where black wouldn't read, as on a purple theme colour.
-- The circle around the peak of the side list's row under the pointer is in your Mac's theme colour, as the row is.
+- The circle around the peak of the side list's row under the pointer is in your theme colour, as the row is.
   Every highlighted row's peak that's on the picture is circled too, and the pointer over another row adds that one.
+  With **Peaks › tinySA Markers** the rows are the tinySA's markers, and they're circled the same way, each at its
+  marker's point on the picture. Their rows had no circles.
 - The pen draws over everything on the picture. Its strokes went under the peak labels, so a circle drawn around a
   label disappeared behind it.
 - The toolbar has no menu of its own on a right-click (Icon and Text, Icon Only, Text Only). Its choices didn't suit

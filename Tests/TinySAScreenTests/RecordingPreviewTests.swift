@@ -258,6 +258,32 @@ final class RecordingPreviewTests: XCTestCase {
     XCTAssertEqual(behind.presented, 0)
   }
 
+  /// In macOS 26's look the button is a segment's model: the segments say when the pointer comes over its segment
+  /// and leaves it, and where the segment is, for the preview to point at.
+  func testAGlassSegmentSaysWhenThePointerIsOverIt() throws {
+    let button = LastRecordingButton()
+    var over: [Bool] = []
+    button.pointerOver = { over.append($0) }
+    let segments = GlassSegments([button])
+    segments.frame = NSRect(origin: NSPoint(x: 20, y: 10), size: segments.fittingSize)
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 300, height: 60), styleMask: [.borderless], backing: .buffered, defer: true)
+    window.contentView?.addSubview(segments)
+    let inside = segments.convert(NSPoint(x: segments.bounds.midX, y: segments.bounds.midY), to: nil)
+    segments.pointer(at: inside)
+    segments.pointer(at: inside)
+    XCTAssertEqual(over, [true], "told once as the pointer comes over it")
+    XCTAssertEqual(segments.rect(of: button), segments.bounds, "where the preview points")
+    segments.pointer(at: NSPoint(x: 290, y: 55))
+    XCTAssertEqual(over, [true, false], "and once as it leaves")
+    segments.pointer(at: nil)
+    XCTAssertEqual(over, [true, false])
+    // A platter whose buttons don't ask isn't looked through.
+    let plain = GlassSegments([ToolbarButton()])
+    plain.pointer(at: inside)
+    XCTAssertFalse(window.isVisible, "never shown")
+  }
+
   /// The link opens the recording and the preview goes.
   func testTheLinkOpensTheRecording() throws {
     let trial = Trial(url: url)

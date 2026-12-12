@@ -185,6 +185,8 @@ final class GlassSegments: NSSegmentedControl {
 
   /// The pointer at a point of the window, or gone (nil).
   func pointer(at locationInWindow: NSPoint?) {
+    // Only a platter with a button that asks is looked through: the segments' places come from Accessibility.
+    guard pointed != nil || shown.contains(where: { $0.pointerOver != nil }) else { return }
     let now = locationInWindow.flatMap { button(at: $0) }
     guard now !== pointed else { return }
     pointed?.pointerOver?(false)

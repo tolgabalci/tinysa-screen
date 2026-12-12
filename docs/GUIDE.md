@@ -203,8 +203,9 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   a line naming the columns first. **Copy as CSV** gives the same rows as Save's CSV file has them, its header first,
   and **Save Rows as CSV** saves them as Save does, the file's name saying how many rows. The copied rows flash. A click
   in the list, Esc or Clear Peaks takes the highlight away, as a copy does, and while rows are highlighted the list
-  doesn't follow new ones. The peak of the row under the pointer is circled on the picture in your Mac's theme colour,
-  and so is the peak of every highlighted row that's on the picture. ⌘C stays Copy Screenshot. At its top, **Peak hold time** and **Number of peaks** are the same
+  doesn't follow new ones. The peak of the row under the pointer is circled on the picture in your theme colour,
+  and so is the peak of every highlighted row that's on the picture. With tinySA Markers the circles are around the
+  markers' points. ⌘C stays Copy Screenshot. At its top, **Peak hold time** and **Number of peaks** are the same
   settings as in Settings (with tinySA Markers, the markers' number, up to 8). **View › Larger Text** (⌘+ or ⌘=) and
   **Smaller Text** (⌘−) make everything in the list larger or smaller: Small, Medium (the default) or Large, also in
   Settings › Peaks › Side list text size, which Settings › Appearance shows too. The list is one width at each size, taking the room from the screen. A

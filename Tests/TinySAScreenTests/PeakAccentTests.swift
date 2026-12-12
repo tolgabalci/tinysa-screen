@@ -122,6 +122,89 @@ final class PeakAccentTests: XCTestCase {
     XCTAssertEqual(ring, [PeakOverlay.Ring(number: entries[2].number, column: entries[2].column)])
   }
 
+  /// With the peaks in a box (Show peaks as Box) the side list's rows ring their peaks as with labels.
+  func testTheRowsPeaksAreRingedWithTheBoxToo() {
+    let state = state()
+    for readouts in [PeakLook.Readouts.labels, .box] {
+      let overlay = PeakOverlay()
+      overlay.readouts = readouts
+      overlay.highlighted = state.peaks.prefix(3).map { PeakOverlay.Ring(number: $0.number, column: $0.column) }
+      XCTAssertEqual(rings(drawn(overlay, state)).count, 3, "\(readouts)")
+      XCTAssertEqual(overlay.ringsDrawn, 3, "\(readouts)")
+    }
+  }
+
+  // MARK: The tinySA's markers' rings
+
+  /// With Peaks › tinySA Markers the list's rows are the tinySA's markers: the highlighted rows' markers and the
+  /// hovered row's are the ones ringed, each once, with the sweep point the app placed it at, or the point its
+  /// frequency is at where the app didn't place it. A marker no longer on the tinySA has none.
+  func testTheMarkersRowsThatAskForARing() {
+    var log = PeakLog()
+    let readings = [
+      PeakLog.MarkerReading(number: 1, frequency: 915_000_000, level: -30, time: start),
+      PeakLog.MarkerReading(number: 2, frequency: 905_000_000, level: -41, time: start),
+      PeakLog.MarkerReading(number: 3, frequency: 921_500_000, level: -52, time: start),
+    ]
+    log.update(markers: readings, step: 57_906, near: 170_000)
+    let ids = log.entries.map(\.id)
+    let placed = [DragPickup.Listed(number: 1, index: 224), DragPickup.Listed(number: 2, index: 52)]
+    let span = SweepRange(start: 902_000_000, stop: 928_000_000, points: 450)
+    func points(_ highlighted: [Int], _ hovered: Int?, entries: [PeakLog.Entry]? = nil) -> [DragPickup.Listed] {
+      AppDelegate.markerPoints(
+        highlighted: highlighted, hovered: hovered, entries: entries ?? log.entries, placed: placed, span: span)
+    }
+    XCTAssertEqual(points([], nil), [], "no row wanted: no rings")
+    XCTAssertEqual(points([], ids[1]), [placed[1]], "the row under the pointer alone")
+    XCTAssertEqual(points([ids[0], ids[1]], nil), placed, "every highlighted row's marker")
+    XCTAssertEqual(points([ids[0]], ids[1]), placed, "and the hovered one's as well")
+    XCTAssertEqual(points([ids[0], ids[1]], ids[0]), placed, "hovering inside the highlight adds nothing")
+    // Marker 3 isn't among those the app placed: its point from its frequency, 19.5 of the span's 26 MHz along.
+    XCTAssertEqual(points([ids[2]], nil), [DragPickup.Listed(number: 3, index: 337)])
+    XCTAssertEqual(
+      AppDelegate.markerPoints(highlighted: [ids[2]], hovered: nil, entries: log.entries, placed: placed, span: nil), [],
+      "nor known by a span: no ring")
+    // A marker that's off now: its row stays, greyed, with no ring.
+    log.update(markers: [readings[1]], step: 57_906, near: 170_000)
+    XCTAssertEqual(points([ids[0], ids[1]], nil), [placed[1]])
+  }
+
+  /// The markers' rings are drawn at the markers' points on the picture, in the theme colour, with or without
+  /// peaks of the app's own showing (they wait while the tinySA's markers show).
+  func testTheMarkersRingsAreDrawnAtTheirPoints() throws {
+    let overlay = PeakOverlay()
+    overlay.spots = [MarkerSpots.Spot(number: 1, x: 199, y: 99), MarkerSpots.Spot(number: 4, x: 416, y: 203)]
+    let parent = CALayer()
+    parent.frame = CGRect(x: 0, y: 0, width: 960, height: 640)
+    parent.addSublayer(overlay.layer)
+    overlay.show(nil, in: parent.bounds, scale: 2, contentsScale: 2)
+    let circles = rings(layers(overlay.layer))
+    XCTAssertEqual(circles.count, 2, "no peaks of the app's own: the rings all the same")
+    XCTAssertEqual(overlay.ringsDrawn, 2)
+    let centres = circles.compactMap { $0.path?.boundingBox }.map { CGPoint(x: $0.midX, y: $0.midY) }
+    XCTAssertEqual(centres.map(\.x), [399, 833], "the middle of the marker's pixel, at two points a pixel")
+    XCTAssertEqual(centres.map(\.y), [640 - 199, 640 - 407])
+    for circle in circles { XCTAssertEqual(rgb(circle.strokeColor), rgb(ThemeColor.color.cgColor)) }
+    // Under a keypad the graph isn't there: none. With the app's peaks too, both kinds.
+    overlay.show(nil, in: parent.bounds, scale: 2, contentsScale: 2, across: 0)
+    XCTAssertEqual(rings(layers(overlay.layer)).count, 0)
+    let state = state()
+    overlay.highlighted = [PeakOverlay.Ring(number: state.peaks[0].number, column: state.peaks[0].column)]
+    overlay.show(state, in: parent.bounds, scale: 2, contentsScale: 2)
+    XCTAssertEqual(rings(layers(overlay.layer)).count, 3)
+    XCTAssertEqual(overlay.ringsDrawn, 3)
+    overlay.spots = []
+    overlay.show(nil, in: parent.bounds, scale: 2, contentsScale: 2)
+    XCTAssertEqual(rings(layers(overlay.layer)).count, 0, "the highlight gone: no rings")
+    // The view draws them as they're set.
+    let view = ScreenView(frame: NSRect(x: 0, y: 0, width: 480, height: 320))
+    let before = view.peakDraws
+    view.highlightedSpots = [MarkerSpots.Spot(number: 2, x: 403, y: 201)]
+    XCTAssertEqual(view.peakDraws, before + 1)
+    view.highlightedSpots = [MarkerSpots.Spot(number: 2, x: 403, y: 201)]
+    XCTAssertEqual(view.peakDraws, before + 1, "the same spots: not drawn again")
+  }
+
   // MARK: Labels
 
   /// The labels' edges and arrows take the Mac's accent colour unless another was chosen, and the edge is two points

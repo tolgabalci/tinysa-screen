@@ -361,6 +361,16 @@ final class ScreenView: NSView {
       drawPeaks()
     }
   }
+  /// The tinySA's markers ringed for the list (Peaks › tinySA Markers): its highlighted rows' and the one the
+  /// pointer is over, each at its point on the picture.
+  var highlightedSpots: [MarkerSpots.Spot] {
+    get { peaks.spots }
+    set {
+      guard newValue != peaks.spots else { return }
+      peaks.spots = newValue
+      drawPeaks()
+    }
+  }
   /// How many of them the picture has, so drew a ring for (the tests).
   var peakRingsDrawn: Int { peaks.ringsDrawn }
 

@@ -34,6 +34,9 @@ final class PeakOverlay {
   /// The peaks ringed for the list: the rows highlighted there and the one the pointer is over, each a ring around
   /// its top where the picture has it now.
   var highlighted: [Ring] = []
+  /// The tinySA's markers ringed for the list (Peaks › tinySA Markers): each at its point on the picture, as the
+  /// tinySA draws it, whether or not the app's own peaks show.
+  var spots: [MarkerSpots.Spot] = []
   /// The rings' colour: the Mac's accent, as a highlighted row and a button that's on have it.
   var ringColor: NSColor { ThemeColor.color }
   /// How many rings the last picture drew (the tests).
@@ -92,14 +95,19 @@ final class PeakOverlay {
     } else {
       layer.mask = nil
     }
+    func point(_ column: Int, _ row: Int) -> CGPoint {
+      CGPoint(x: rect.minX + (CGFloat(column) + 0.5) * scale, y: rect.maxY - (CGFloat(row) + 0.5) * scale)
+    }
+    // The markers' rings, with or without peaks of the app's own under them.
+    if scale > 0, across != 0 {
+      for spot in spots { marks.addSublayer(ring(around: point(spot.x, spot.y), scale: scale)) }
+      ringsDrawn = spots.count
+    }
     guard let state, scale > 0, across != 0 else {
       line.path = nil
       return
     }
     line.strokeColor = color.cgColor
-    func point(_ column: Int, _ row: Int) -> CGPoint {
-      CGPoint(x: rect.minX + (CGFloat(column) + 0.5) * scale, y: rect.maxY - (CGFloat(row) + 0.5) * scale)
-    }
     let path = CGMutablePath()
     var drawing = false
     for (i, row) in state.rows.enumerated() {
@@ -118,7 +126,7 @@ final class PeakOverlay {
     // A ring for each peak a wanted row names: one a peak, however many rows name it, none for a row whose peak
     // isn't in the picture.
     let ringed = state.peaks.filter { peak in highlighted.contains { $0.matches(peak, in: state.graph) } }
-    ringsDrawn = ringed.count
+    ringsDrawn += ringed.count
     for peak in ringed { marks.addSublayer(ring(around: point(peak.column, peak.row), scale: scale)) }
     // From the picture's top-down points to the layer's.
     func inLayer(_ point: CGPoint) -> CGPoint { CGPoint(x: rect.minX + point.x, y: rect.maxY - point.y) }
