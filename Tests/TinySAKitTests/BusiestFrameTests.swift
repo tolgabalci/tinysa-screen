@@ -28,6 +28,21 @@ final class BusiestFrameTests: XCTestCase {
     XCTAssertGreaterThan(scores[9], scores[10], "the same picture again changed nothing")
   }
 
+  /// What stands in a frame is its score, and what changed only settles between equals: a later frame with more
+  /// standing wins over the frame that changed the most.
+  func testMoreStandingWinsOverMoreChange() throws {
+    var frames = [BusiestFrame.Small](repeating: frame(), count: 20)
+    // A big change at frame 6: a burst comes up, then is gone.
+    frames[6] = frame(burst: 3, tall: 4, waterfall: 8)
+    // From frame 10 on more stands, a little more each frame, as held peaks' labels do.
+    for i in 10..<20 { frames[i] = frame(burst: 5, tall: 5, waterfall: min(i - 4, 12)) }
+    let tally = frames.reduce(into: BusiestFrame.Tally()) { $0.add($1) }
+    XCTAssertEqual(tally.changed.max(), tally.changed[6], "frame 6 changed the most")
+    XCTAssertEqual(try XCTUnwrap(tally.index), 16, "the most standing, away from the last tenth")
+    XCTAssertEqual(BusiestFrame.index(frames), 16)
+    XCTAssertLessThanOrEqual(BusiestFrame.changeCounts, 0.1, "a tiebreaker")
+  }
+
   /// Of two frames as busy, the one away from the recording's very ends.
   func testAwayFromTheVeryEnds() throws {
     var frames = [BusiestFrame.Small](repeating: frame(), count: 20)

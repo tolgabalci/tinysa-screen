@@ -4,12 +4,28 @@ import TinySAKit
 
 /// The picture that stands for a recording: its busiest frame (`BusiestFrame`), read from the GIF.
 enum RecordingPicture {
-  /// A frame of a GIF looked at small: 48 by 32, its pixels' brightness.
-  static func small(_ source: CGImageSource, at index: Int) -> BusiestFrame.Small? {
-    let options: [CFString: Any] = [
-      kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 96,
-    ]
-    guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary) else { return nil }
+  /// A picture's pixels (`ThumbnailPicture.Pixels`), as sRGB. Nil where it can't be drawn.
+  static func pixels(_ image: CGImage) -> ThumbnailPicture.Pixels? {
+    let (width, height) = (image.width, image.height)
+    guard width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+    var bytes = [UInt8](repeating: 0, count: width * height * 4)
+    let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+      guard
+        let context = CGContext(
+          data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+          space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+      else { return false }
+      context.interpolationQuality = .none
+      context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+      return true
+    }
+    return drawn ? ThumbnailPicture.Pixels(width: width, height: height, rgba: bytes) : nil
+  }
+
+  /// A frame as the busiest is looked for: its graph's pixels where it's the analyzer's screen (`crop`), else the
+  /// whole of it, small.
+  static func looked(_ image: CGImage, crop: ThumbnailPicture.Crop?) -> BusiestFrame.Small? {
+    if let crop, let pixels = pixels(image) { return ThumbnailPicture.graph(of: pixels, crop: crop) }
     return small(image)
   }
 
@@ -28,22 +44,42 @@ enum RecordingPicture {
     return drawn ? BusiestFrame.Small(width: width, height: height, levels: levels) : nil
   }
 
-  /// The GIF's busiest frame, whole, and which frame it is. Nil for a file that isn't there or isn't a picture.
-  static func busiest(of url: URL) -> (image: CGImage, index: Int)? {
+  /// The GIF's busiest frame, whole, which frame it is and of how many. Nil for a file that isn't there or isn't
+  /// a picture. The part the small picture shows is found once, in the recording's middle frame, and every frame
+  /// is scored by what stands in that part's graph.
+  static func busiest(of url: URL) -> (image: CGImage, index: Int, count: Int)? {
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
     let count = CGImageSourceGetCount(source)
     guard count > 0 else { return nil }
+    let crop = CGImageSourceCreateImageAtIndex(source, count / 2, nil).flatMap(pixels).flatMap(ThumbnailPicture.crop(of:))
     let looked = BusiestFrame.sampled(count)
-    let frames = looked.compactMap { index in small(source, at: index).map { (index, $0) } }
-    let picked = BusiestFrame.index(frames.map(\.1)).map { frames[$0].0 } ?? 0
+    var tally = BusiestFrame.Tally()
+    var indices: [Int] = []
+    for index in looked {
+      guard let image = CGImageSourceCreateImageAtIndex(source, index, nil), let small = Self.looked(image, crop: crop)
+      else { continue }
+      tally.add(small)
+      indices.append(index)
+    }
+    let picked = tally.index.map { indices[$0] } ?? 0
     guard let image = CGImageSourceCreateImageAtIndex(source, picked, nil) else { return nil }
-    return (image, picked)
+    return (image, picked, count)
+  }
+
+  /// The analyzer's screen in a frame: the frame without the caption a GIF has under it. The frame itself where
+  /// it's of another shape.
+  static func screen(of frame: CGImage) -> CGImage {
+    guard let height = ThumbnailPicture.screenHeight(width: frame.width, height: frame.height), height < frame.height
+    else { return frame }
+    return frame.cropping(to: CGRect(x: 0, y: 0, width: frame.width, height: height)) ?? frame
   }
 }
 
-/// The toolbar's picture of the last recording: the recording's own frame, small, its corners round as the look's,
-/// with a thin edge. Around it there's room for its glow (`ThumbnailGlow`), so the picture's size never changes as it
-/// glows. It's drawn from the whole frame each time it's shown, so it's as sharp as the screen is.
+/// The toolbar's picture of the last recording: the graph and the top half of the waterfall of the recording's own
+/// frame (`ThumbnailPicture`), three times as wide as tall while the title bar has the room, its corners round as
+/// the look's, with a thin edge. Around it there's room for its glow (`ThumbnailGlow`), so the picture's size never
+/// changes as it glows. It's made small for the screen's own pixels, at one and at two a point, so a trace stays
+/// a sharp line.
 @MainActor
 enum RecordingThumbnail {
   /// The picture's size, the room around it for the glow, and its corners: a little more room in macOS 26's look,
@@ -61,8 +97,16 @@ enum RecordingThumbnail {
     /// rectangle), so the glow's room lies over the segment's own padding and takes no width.
     var place: NSRect { NSRect(origin: NSPoint(x: margin.width, y: margin.height), size: picture) }
 
-    /// The look's, `small` in macOS 26's look where the title bar is short of room (`ToolbarFit.linkShort`).
-    @MainActor static func current(small: Bool = false) -> Metrics { ToolbarLook.glass ? (small ? glassSmall : glass) : own }
+    /// The look's: `wide` while the title bar has the room (`ToolbarFit.linkWide`), and `small` in macOS 26's look
+    /// where it's short of it (`ToolbarFit.linkShort`).
+    @MainActor static func current(wide: Bool = true, small: Bool = false) -> Metrics {
+      if ToolbarLook.glass { return small ? glassSmall : wide ? glassWide : glass }
+      return wide ? ownWide : own
+    }
+    /// Three to one, as tall as the look's buttons allow: 24 points in the app's own 28-point buttons, 28 in the
+    /// system's 36-point segments.
+    static let ownWide = Metrics(picture: NSSize(width: 72, height: 24), margin: NSSize(width: 5, height: 2), corner: 5, halo: 3)
+    static let glassWide = Metrics(picture: NSSize(width: 84, height: 28), margin: NSSize(width: 5, height: 4), corner: 7, halo: 4.5)
     static let own = Metrics(picture: NSSize(width: 27, height: 18), margin: NSSize(width: 5, height: 2), corner: 4, halo: 3)
     static let glass = Metrics(picture: NSSize(width: 27, height: 18), margin: NSSize(width: 5, height: 4), corner: 5, halo: 4.5)
     /// The system's segments are wider than the app's own buttons, and a segment as wide as the full picture's came
@@ -70,13 +114,37 @@ enum RecordingThumbnail {
     static let glassSmall = Metrics(picture: NSSize(width: 18, height: 12), margin: NSSize(width: 5, height: 4), corner: 3.5, halo: 4)
   }
 
+  /// A frame's part for the picture (`ThumbnailPicture.crop`) made `size` points, for screens of one and of two
+  /// pixels a point. Nil for a frame that isn't the analyzer's screen, which is drawn whole instead.
+  static func reduced(_ frame: CGImage, to size: NSSize) -> NSImage? {
+    guard let pixels = RecordingPicture.pixels(frame), let crop = ThumbnailPicture.crop(of: pixels) else { return nil }
+    let image = NSImage(size: size)
+    for scale in [1, 2] {
+      let (width, height) = (Int(size.width) * scale, Int(size.height) * scale)
+      var small = ThumbnailPicture.reduced(pixels, crop: crop, width: width, height: height)
+      guard small.width == width, small.height == height, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+      let made = small.rgba.withUnsafeMutableBytes { buffer in
+        CGContext(
+          data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+          space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage()
+      }
+      guard let made else { return nil }
+      let rep = NSBitmapImageRep(cgImage: made)
+      rep.size = size
+      image.addRepresentation(rep)
+    }
+    return image
+  }
+
   /// The picture of `frame` (a dark blank until the recording's frame is read), `dimmed` while the recording is being
-  /// opened, its border glowing at `glow` (0 to 1) in `accent`.
+  /// opened, its border glowing at `glow` (0 to 1) in `accent`. `reduced`: the frame's part already made small for
+  /// this size (`reduced(_:to:)`), which a button keeps while it glows.
   static func image(
-    frame: CGImage?, glow: CGFloat = 0, accent: NSColor = .controlAccentColor, dimmed: Bool = false,
-    metrics given: Metrics? = nil
+    frame: CGImage?, reduced given: NSImage? = nil, glow: CGFloat = 0, accent: NSColor = .controlAccentColor,
+    dimmed: Bool = false, metrics givenMetrics: Metrics? = nil
   ) -> NSImage {
-    let metrics = given ?? .current()
+    let metrics = givenMetrics ?? .current()
+    let small = given ?? frame.flatMap { reduced($0, to: metrics.picture) }
     let image = NSImage(size: metrics.canvas, flipped: false) { canvas in
       let place = canvas.insetBy(dx: metrics.margin.width, dy: metrics.margin.height)
       let shape = NSBezierPath(roundedRect: place.insetBy(dx: 0.5, dy: 0.5), xRadius: metrics.corner, yRadius: metrics.corner)
@@ -101,7 +169,11 @@ enum RecordingThumbnail {
       shape.addClip()
       NSColor.black.setFill()
       place.fill()
-      if let frame {
+      if let small {
+        // Made for this size: its pixels are the screen's.
+        NSGraphicsContext.current?.imageInterpolation = .none
+        small.draw(in: place, from: .zero, operation: .sourceOver, fraction: dimmed ? 0.4 : 1)
+      } else if let frame {
         NSGraphicsContext.current?.imageInterpolation = .high
         let (w, h) = (CGFloat(frame.width), CGFloat(frame.height))
         let scale = max(place.width / w, place.height / h)
@@ -195,9 +267,33 @@ final class LastRecordingButton: ToolbarButton {
     }
   }
 
+  /// Its picture three times as wide as tall, while the title bar has the room (`ToolbarFit.linkWide`).
+  var wide = true {
+    didSet {
+      guard wide != oldValue else { return }
+      redraw()
+      invalidateIntrinsicContentSize()
+    }
+  }
+
   /// The recording's frame, once read (`RecordingPicture`).
   var picture: CGImage? {
     didSet { if picture !== oldValue { redraw() } }
+  }
+
+  /// The size its picture has now.
+  var metrics: RecordingThumbnail.Metrics { .current(wide: wide, small: small) }
+
+  /// The frame's part made small for the size it has now, kept while the picture and the size stay: the glow
+  /// draws the button thirty times a second.
+  private var reducedKept: (frame: CGImage, size: NSSize, image: NSImage?)?
+  private func reducedPicture() -> NSImage? {
+    guard let picture else { return nil }
+    let size = metrics.picture
+    if let kept = reducedKept, kept.frame === picture, kept.size == size { return kept.image }
+    let image = RecordingThumbnail.reduced(picture, to: size)
+    reducedKept = (picture, size, image)
+    return image
   }
 
   /// The button as `shows` has it.
@@ -211,7 +307,8 @@ final class LastRecordingButton: ToolbarButton {
       isEnabled = shows == .picture
       if title != "Last recording" { title = "Last recording" }
       let image = RecordingThumbnail.image(
-        frame: picture, glow: glowLevel, accent: accent, dimmed: shows == .opening, metrics: .current(small: small))
+        frame: picture, reduced: reducedPicture(), glow: glowLevel, accent: accent, dimmed: shows == .opening,
+        metrics: metrics)
       image.accessibilityDescription = accessibilityLabel()
       self.image = image
       if imagePosition != .imageOnly { imagePosition = .imageOnly }
@@ -223,7 +320,7 @@ final class LastRecordingButton: ToolbarButton {
   /// As wide as its picture with the glow's room, whatever the title bar's room: it has nothing to shorten.
   override var intrinsicContentSize: NSSize {
     guard imagePosition == .imageOnly else { return super.intrinsicContentSize }
-    return NSSize(width: RecordingThumbnail.Metrics.current(small: small).canvas.width, height: ToolbarLook.height)
+    return NSSize(width: metrics.canvas.width, height: ToolbarLook.height)
   }
 
   override func resetCursorRects() { if isEnabled { addCursorRect(bounds, cursor: .pointingHand) } }

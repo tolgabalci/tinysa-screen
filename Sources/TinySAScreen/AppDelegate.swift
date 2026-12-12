@@ -2304,6 +2304,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     case tracesTogether
     /// The window's title hidden, the buttons keeping their words (Double Size).
     case noTitle
+    /// Last recording's picture no longer three times as wide as tall: the last thing given up before a button
+    /// loses its words.
+    case narrowLink
     /// From here the buttons show their pictures alone, one more at each step, in `Worded`'s order (their words in
     /// their tooltips and for VoiceOver): Reset's first, then Max Decay's and Waterfall's.
     case pictureReset
@@ -2332,7 +2335,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// How many of the buttons with words show their pictures alone at this step, the first in `Worded`'s order.
     var pictures: Int {
       switch self {
-      case .full, .shortClear, .shortDecay, .shortTraces, .tracesTogether, .noTitle: 0
+      case .full, .shortClear, .shortDecay, .shortTraces, .tracesTogether, .noTitle, .narrowLink: 0
       case .pictureReset: 1
       case .pictureDecay: 2
       case .pictureWaterfall: 3
@@ -2350,6 +2353,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// The Last recording link says GIF.
     var linkShort: Bool { self >= .shortLink }
+
+    /// Last recording's picture is three times as wide as tall.
+    var linkWide: Bool { self < .narrowLink }
 
     static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
   }
@@ -2403,6 +2409,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       if case .busy(let what) = lastGIFState.shown { lastGIFButton.shows = .busy(lastGIFShort ? "GIF…" : what) }
       lastGIFButton.small = ToolbarLook.glass && lastGIFShort
     }
+    if lastGIFButton.wide != fit.linkWide { lastGIFButton.wide = fit.linkWide }
     let clear = fit >= .shortClear ? "Clear" : "Clear Peaks"
     if clearPeaksButton.title != clear { clearPeaksButton.title = clear }
     let decay = fit >= .shortDecay ? "Decay" : "Max Decay"  // VoiceOver still says Max Decay

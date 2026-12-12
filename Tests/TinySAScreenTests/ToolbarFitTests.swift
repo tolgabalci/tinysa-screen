@@ -30,8 +30,17 @@ final class ToolbarFitTests: XCTestCase {
     }
     XCTAssertEqual(alone, order, "every one at the narrowest")
     XCTAssertEqual(
-      Fit.allCases.filter { $0 > .noTitle && $0 <= .picturePeaks }.count, 10, "nine buttons and the link, a step each")
+      Fit.allCases.filter { $0 > .noTitle && $0 <= .picturePeaks }.count, 11,
+      "nine buttons, the link's words and its wide picture, a step each")
     XCTAssertFalse(Fit.noTitle.pictureAlone(.reset), "the title goes before any button's words")
+    // Last recording's picture is three to one while every button has its words and the title is gone, and
+    // narrows before the first button gives its words up.
+    XCTAssertTrue(Fit.noTitle.linkWide)
+    XCTAssertFalse(Fit.narrowLink.linkWide)
+    XCTAssertFalse(Fit.narrowLink.pictureAlone(.reset), "the picture narrows before Reset loses its word")
+    XCTAssertEqual(Fit.narrowLink.rawValue, Fit.noTitle.rawValue + 1)
+    XCTAssertEqual(Fit.pictureReset.rawValue, Fit.narrowLink.rawValue + 1)
+    XCTAssertFalse(Fit.snugPictures.linkWide)
     XCTAssertTrue(Fit.pictureReset.pictureAlone(.reset))
     XCTAssertFalse(Fit.pictureReset.pictureAlone(.decay))
     XCTAssertTrue(Fit.pictureDecay.pictureAlone(.decay), "Max Decay's words go right after Reset's")

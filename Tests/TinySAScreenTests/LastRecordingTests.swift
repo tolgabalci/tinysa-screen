@@ -79,47 +79,160 @@ final class LastRecordingTests: XCTestCase {
     XCTAssertNil(RecordingPicture.busiest(of: URL(fileURLWithPath: "/tmp/no-such-recording.gif")))
   }
 
-  /// The thumbnail in each look: the picture with room around it for the glow, no taller than the look's button,
-  /// drawn from the whole frame at the screen's own scale (twice the points on Retina).
+  /// A real recording, the guide's 915 MHz inventory: the part its picture shows, and the frame picked for what
+  /// stands in that part's graph.
+  func testTheGuides915RecordingsPicture() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent()
+    let url = root.appendingPathComponent("docs/images/gif-915mhz-inventory.gif")
+    let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
+    let count = CGImageSourceGetCount(source)
+    let middle = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, count / 2, nil))
+    let pixels = try XCTUnwrap(RecordingPicture.pixels(middle))
+    let crop = try XCTUnwrap(ThumbnailPicture.crop(of: pixels))
+    XCTAssertEqual(count, 18)
+    // The graph from its left edge, and the waterfall (rows 240 to 310 of the screen) down to its middle.
+    XCTAssertEqual(crop, ThumbnailPicture.Crop(x: 60, y: 0, width: 900, height: 551, waterfallTop: 480))
+    var tally = BusiestFrame.Tally()
+    for index in 0..<count {
+      let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, index, nil))
+      tally.add(try XCTUnwrap(RecordingPicture.looked(image, crop: crop)))
+    }
+    XCTAssertEqual(tally.lit.max(), tally.lit[15], "frame 16 has the most standing in its graph: labels and peaks")
+    XCTAssertLessThan(tally.lit[6], tally.lit[15] * 0.9, "frame 7, which changed the most, has less standing")
+    let read = try XCTUnwrap(RecordingPicture.busiest(of: url))
+    XCTAssertEqual(read.index, 15, "frame 16 of 18")
+    XCTAssertEqual(read.count, 18)
+    // The hover's picture: the screen without the GIF's caption.
+    let screen = RecordingPicture.screen(of: read.image)
+    XCTAssertEqual(screen.width, 960)
+    XCTAssertEqual(screen.height, 640)
+  }
+
+  /// The thumbnail in each look: the picture with room around it for the glow, no taller than the look's button.
+  /// Three to one while the title bar has the room, and the size it had before where it's short of it.
   func testTheThumbnailsSizeInEachLook() throws {
-    let own = RecordingThumbnail.Metrics.own
-    XCTAssertEqual(own.picture, NSSize(width: 27, height: 18))
-    XCTAssertEqual(own.canvas, NSSize(width: 37, height: 22), "as tall as the own look's buttons are in the bar")
-    XCTAssertEqual(RecordingThumbnail.Metrics.glass.canvas, NSSize(width: 37, height: 26))
-    XCTAssertEqual(RecordingThumbnail.Metrics.glassSmall.picture, NSSize(width: 18, height: 12), "short of room, in glass")
+    typealias Metrics = RecordingThumbnail.Metrics
+    XCTAssertEqual(Metrics.ownWide.picture, NSSize(width: 72, height: 24), "three to one")
+    XCTAssertEqual(Metrics.ownWide.canvas, NSSize(width: 82, height: 28), "as tall as the own look's buttons")
+    XCTAssertEqual(Metrics.glassWide.picture, NSSize(width: 84, height: 28), "three to one")
+    XCTAssertEqual(Metrics.glassWide.canvas, NSSize(width: 94, height: 36), "as tall as the system's segments")
+    XCTAssertEqual(Metrics.own.picture, NSSize(width: 27, height: 18))
+    XCTAssertEqual(Metrics.own.canvas, NSSize(width: 37, height: 22))
+    XCTAssertEqual(Metrics.glass.canvas, NSSize(width: 37, height: 26))
+    XCTAssertEqual(Metrics.glassSmall.picture, NSSize(width: 18, height: 12), "short of room, in glass")
     // A glass segment is as wide as the picture and its own padding: the glow's room adds nothing.
-    func segment(_ metrics: RecordingThumbnail.Metrics) -> CGFloat {
+    func segment(_ metrics: Metrics) -> CGFloat {
       let control = NSSegmentedControl(
         images: [RecordingThumbnail.image(frame: nil, metrics: metrics)], trackingMode: .momentary, target: nil, action: nil)
       control.segmentDistribution = .fit
       return control.fittingSize.width
     }
     XCTAssertEqual(segment(.glass) - segment(.glassSmall), 9, accuracy: 0.5, "9 points narrower, as the picture is")
+    // A test's segments are shorter than macOS 26's 36 points, so the wide picture is fitted to their height here.
+    XCTAssertGreaterThanOrEqual(segment(.glassWide) - segment(.glass), 45, "wider by the picture alone")
+    XCTAssertLessThanOrEqual(segment(.glassWide) - segment(.glass), 57.5)
     XCTAssertLessThan(segment(.glass), 27 + 14, "no wider than the picture and a segment's padding")
-    for (glass, metrics) in [(false, own), (true, RecordingThumbnail.Metrics.glass)] {
+    for (glass, wide, narrow) in [(false, Metrics.ownWide, Metrics.own), (true, Metrics.glassWide, Metrics.glass)] {
       ToolbarLook.glass = glass
-      XCTAssertEqual(RecordingThumbnail.Metrics.current(), metrics)
-      XCTAssertEqual(RecordingThumbnail.Metrics.current(small: true), glass ? .glassSmall : metrics, "smaller in glass alone")
-      let image = RecordingThumbnail.image(frame: try frame(busy: true))
-      XCTAssertEqual(image.size, metrics.canvas, "glass \(glass)")
-      XCTAssertEqual(image.alignmentRect, metrics.place, "glass \(glass): laid out by the picture, not the glow's room")
-      XCTAssertFalse(image.isTemplate, "its own colours, not the toolbar's ink")
-      // Drawn at two pixels a point, its middle is the frame's own pixels, not a blur of a small copy.
-      let rep = try XCTUnwrap(
-        NSBitmapImageRep(
-          bitmapDataPlanes: nil, pixelsWide: Int(metrics.canvas.width) * 2, pixelsHigh: Int(metrics.canvas.height) * 2,
-          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-          bytesPerRow: 0, bitsPerPixel: 0))
-      rep.size = metrics.canvas
-      NSGraphicsContext.saveGraphicsState()
-      NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-      image.draw(in: NSRect(origin: .zero, size: metrics.canvas))
-      NSGraphicsContext.restoreGraphicsState()
-      let corner = try XCTUnwrap(rep.colorAt(x: 1, y: 1))
-      XCTAssertLessThan(corner.alphaComponent, 0.05, "glass \(glass): clear around the picture, for the glow's room")
-      let middle = try XCTUnwrap(rep.colorAt(x: Int(metrics.canvas.width), y: Int(metrics.canvas.height)))
-      XCTAssertEqual(middle.alphaComponent, 1, accuracy: 0.01, "glass \(glass): the picture itself")
+      XCTAssertEqual(Metrics.current(), wide)
+      XCTAssertEqual(Metrics.current(wide: false), narrow)
+      XCTAssertEqual(Metrics.current(wide: false, small: true), glass ? .glassSmall : narrow, "smaller in glass alone")
+      let button = LastRecordingButton()
+      XCTAssertEqual(button.intrinsicContentSize.width, wide.canvas.width, "glass \(glass): wide as it starts")
+      button.wide = false
+      XCTAssertEqual(button.intrinsicContentSize.width, narrow.canvas.width, "glass \(glass): and narrow")
+      for metrics in [wide, narrow] {
+        let image = RecordingThumbnail.image(frame: try frame(busy: true), metrics: metrics)
+        XCTAssertEqual(image.size, metrics.canvas, "glass \(glass)")
+        XCTAssertEqual(image.alignmentRect, metrics.place, "glass \(glass): laid out by the picture, not the glow's room")
+        XCTAssertFalse(image.isTemplate, "its own colours, not the toolbar's ink")
+        let rep = try XCTUnwrap(
+          NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(metrics.canvas.width) * 2, pixelsHigh: Int(metrics.canvas.height) * 2,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0))
+        rep.size = metrics.canvas
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        image.draw(in: NSRect(origin: .zero, size: metrics.canvas))
+        NSGraphicsContext.restoreGraphicsState()
+        let corner = try XCTUnwrap(rep.colorAt(x: 1, y: 1))
+        XCTAssertLessThan(corner.alphaComponent, 0.05, "glass \(glass): clear around the picture, for the glow's room")
+        let middle = try XCTUnwrap(rep.colorAt(x: Int(metrics.canvas.width), y: Int(metrics.canvas.height)))
+        XCTAssertEqual(middle.alphaComponent, 1, accuracy: 0.01, "glass \(glass): the picture itself")
+      }
     }
+  }
+
+  /// The analyzer's screen with one yellow trace a pixel wide across the graph and a red row in the waterfall,
+  /// at two pixels a pixel as a GIF has it.
+  private func screen(scale: Int = 2) -> ThumbnailPicture.Pixels {
+    let (width, height) = (480 * scale, 320 * scale)
+    var rgba = [UInt8](repeating: 0, count: width * height * 4)
+    func set(_ x: Int, _ y: Int, _ r: UInt8, _ g: UInt8, _ b: UInt8) {
+      for dy in 0..<scale {
+        for dx in 0..<scale {
+          let i = ((y * scale + dy) * width + x * scale + dx) * 4
+          (rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]) = (r, g, b, 255)
+        }
+      }
+    }
+    for x in 30..<480 {
+      set(x, 150, 255, 255, 0)  // a trace, one pixel wide
+      for y in 240..<311 { set(x, y, 0, 0, 160) }  // the waterfall's blue
+      set(x, 250, 255, 40, 0)  // a signal's row in it
+    }
+    for x in 0..<28 { for y in stride(from: 10, to: 300, by: 3) { set(x, y, 255, 255, 255) } }  // the panel's words
+    return ThumbnailPicture.Pixels(width: width, height: height, rgba: rgba)
+  }
+
+  /// The picture shows the graph and the top half of the waterfall, and a trace one pixel wide stays a bright
+  /// line in it instead of fading into the black around it.
+  func testThePictureIsTheGraphAndHalfTheWaterfallItsTracesKept() throws {
+    let pixels = screen()
+    let crop = try XCTUnwrap(ThumbnailPicture.crop(of: pixels))
+    XCTAssertEqual(crop.x, 60, "from the graph's left edge: no panel")
+    XCTAssertEqual(crop.width, 900)
+    XCTAssertEqual(crop.waterfallTop, 480)
+    XCTAssertEqual(crop.height, 480 + (622 - 480) / 2, "down to the middle of the waterfall")
+    XCTAssertEqual(crop.graphRows, 480)
+    let small = ThumbnailPicture.reduced(pixels, crop: crop, width: 72, height: 24)
+    XCTAssertEqual(small.width, 72)
+    XCTAssertEqual(small.height, 24)
+    func at(_ x: Int, _ y: Int) -> (Int, Int, Int) {
+      let i = (y * 72 + x) * 4
+      return (Int(small.rgba[i]), Int(small.rgba[i + 1]), Int(small.rgba[i + 2]))
+    }
+    XCTAssertEqual(ThumbnailPicture.graph(of: pixels, crop: crop).levels.filter { $0 >= BusiestFrame.lit }.count, 450,
+      "what stands in the graph: the trace's 450 pixels, at the analyzer's own size")
+    // The trace's row: analyzer row 150 of the crop's 275.5 is row 13 of 24.
+    for x in [0, 20, 40, 71] {
+      XCTAssertTrue(at(x, 13) == (255, 255, 0), "column \(x): the trace at full strength, not an average with black")
+      XCTAssertTrue(at(x, 5) == (0, 0, 0), "column \(x): black above it")
+    }
+    // The waterfall's rows: the signal's red kept over the blue, and plain blue under it.
+    XCTAssertTrue(at(30, 21) == (255, 40, 0), "the signal's row in the waterfall")
+    XCTAssertTrue(at(30, 23) == (0, 0, 160))
+    // No waterfall: the whole graph down to the frequency line. Not the analyzer's screen: no part.
+    var plain = pixels
+    for i in stride(from: 480 * 960 * 4, to: plain.rgba.count, by: 1) { plain.rgba[i] = 0 }
+    let whole = try XCTUnwrap(ThumbnailPicture.crop(of: plain))
+    XCTAssertNil(whole.waterfallTop)
+    XCTAssertEqual(whole.height, 622)
+    XCTAssertNil(ThumbnailPicture.crop(of: ThumbnailPicture.Pixels(width: 96, height: 64, rgba: [UInt8](repeating: 0, count: 96 * 64 * 4))))
+    // The button's picture has it at one and at two pixels a point.
+    let image = try XCTUnwrap(
+      pixels.rgba.withUnsafeBytes { bytes -> CGImage? in
+        CGContext(
+          data: UnsafeMutableRawPointer(mutating: bytes.baseAddress), width: 960, height: 640, bitsPerComponent: 8,
+          bytesPerRow: 960 * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage()
+      })
+    let reduced = try XCTUnwrap(RecordingThumbnail.reduced(image, to: NSSize(width: 72, height: 24)))
+    XCTAssertEqual(reduced.size, NSSize(width: 72, height: 24))
+    XCTAssertEqual(reduced.representations.map(\.pixelsWide).sorted(), [72, 144])
+    XCTAssertNil(RecordingThumbnail.reduced(try frame(busy: true), to: NSSize(width: 72, height: 24)), "another shape: drawn whole")
   }
 
   // MARK: The glow
