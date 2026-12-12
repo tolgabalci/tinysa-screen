@@ -12,9 +12,10 @@
 # The checkout is a git worktree, removed afterwards. A failed step's log stays beside it, and the last lines say
 # where. It takes as long as a clean build and all the tests do.
 #
-# Each run is added to a local log of failures (CHECK_FAILURE_LOG, by default check-failures.tsv in the main working
-# tree's .pending folder, which git ignores; "off" for none): a line for the run, and one for each test that failed, so
-# tests that never catch anything can be found later (scripts/check-failures.py).
+# Where the main working tree has a .pending folder (git ignores it), each run is added to a log of failures there,
+# check-failures.tsv: a line for the run, and one for each test that failed, so tests that never catch anything can be
+# found later (scripts/check-failures.py). Without the folder there's no log, and none is made. CHECK_FAILURE_LOG
+# names another file, in a folder that exists, or "off" for none.
 #
 # What it can't check: CI runs on GitHub's macos-15 runner, with an older Swift and a macOS whose text recognition
 # reads the screen's labels a little differently. Only GitHub's own run, on a pull request or a push to main, covers
@@ -51,8 +52,10 @@ FAILURE_LOG=${CHECK_FAILURE_LOG:-$(dirname "$COMMON")/.pending/check-failures.ts
 # A line of the failure log: when, the commit, the step's number, and what's said.
 record() {
   [ "$FAILURE_LOG" = off ] && return
-  mkdir -p "$(dirname "$FAILURE_LOG")" 2>/dev/null || return
-  printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${COMMIT:0:9}" "$1" "$2" "$3" >>"$FAILURE_LOG"
+  # Only where its folder is already there: a checkout with no .pending gets none made, and no log.
+  [ -d "$(dirname "$FAILURE_LOG")" ] || return 0
+  { printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${COMMIT:0:9}" "$1" "$2" "$3" >>"$FAILURE_LOG"; } 2>/dev/null
+  return 0
 }
 echo "on macOS $(sw_vers -productVersion) (GitHub runs macOS 15), from a clean checkout in $WORK"
 failed=0

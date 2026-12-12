@@ -103,8 +103,9 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
   stays out of the repository, in the folder `TINYSA_SCREEN_CORPUS` names (`corpus:` in a manifest).
   `scripts/replay-analyzer.py` plays a byte log on a pseudo-terminal for a debug build's own session, as the stand-in
   does.
-- `scripts/check.sh` adds each run, and each test that failed, to `.pending/check-failures.tsv`;
-  `scripts/check-failures.py --never` lists the tests that never failed.
+- Where `.pending` exists, `scripts/check.sh` adds each run, and each test that failed, to
+  `.pending/check-failures.tsv`, and `scripts/check-failures.py --never` lists the tests that never failed. It never
+  makes the folder.
 
 ## Pictures of the window without a window
 
