@@ -224,10 +224,11 @@ final class PeakList: ObservableObject {
   /// The rows' frequencies alone, as shown, a line each: plain numbers (915.20), the megahertz understood.
   func frequencies(_ entries: [PeakLog.Entry]) -> String { entries.map(\.megahertz).joined(separator: "\n") }
 
-  /// `text` on the pasteboard, its rows flashing a moment, and the highlight gone.
-  func copy(_ text: String, rows: [PeakLog.Entry]) {
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(text, forType: .string)
+  /// `text` on the pasteboard, its rows flashing a moment, and the highlight gone. `pasteboard`: tests give their
+  /// own, never the Mac's.
+  func copy(_ text: String, rows: [PeakLog.Entry], to pasteboard: NSPasteboard = .general) {
+    pasteboard.clearContents()
+    pasteboard.setString(text, forType: .string)
     highlighted = []
     flashing = Set(rows.map(\.id))
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.flashing = [] }

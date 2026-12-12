@@ -1,0 +1,101 @@
+import AppKit
+import TinySAKit
+import XCTest
+
+@testable import TinySAScreen
+
+/// The copies and their keys: ⌘C copies what's selected (the side list's highlighted rows, else a screenshot) and
+/// ⌥⌘C the recording, in the window and in the editor alike, each saying what it copied.
+@MainActor
+final class CopyShortcutsTests: XCTestCase {
+  private let start = Date(timeIntervalSinceReferenceDate: 100_000)
+
+  func testTheWindowsCopySaysWhatItCopies() {
+    XCTAssertEqual(AppDelegate.copyTitle(highlighted: 0), "Copy Screenshot")
+    XCTAssertEqual(AppDelegate.copyTitle(highlighted: 1), "Copy 1 Row")
+    XCTAssertEqual(AppDelegate.copyTitle(highlighted: 3), "Copy 3 Rows")
+    XCTAssertEqual(AppDelegate.copiedNote(rows: 1), "1 row copied.")
+    XCTAssertEqual(AppDelegate.copiedNote(rows: 3), "3 rows copied.")
+    XCTAssertEqual(AppDelegate.copyRecordingTitle(recording: true), "Stop & Copy Recording")
+    XCTAssertEqual(AppDelegate.copyRecordingTitle(recording: false), "Copy Last Recording")
+    XCTAssertTrue(GIFController.copiedNote(bytes: 354_000).hasPrefix("Recording copied ("))
+    XCTAssertTrue(GIFController.copiedNote(bytes: 354_000).hasSuffix(")."))
+    XCTAssertEqual(Shortcut.copyScreenshot.text, "⌘C")
+    XCTAssertEqual(Shortcut.stopAndCopy.text, "⌥⌘C")
+  }
+
+  /// The editor's two are the window's two again: ⌘C the picture (the frame), ⌥⌘C the recording (its GIF).
+  func testTheEditorsKeys() {
+    XCTAssertEqual(Shortcut.copyFrame.text, "⌘C")
+    XCTAssertEqual(Shortcut.copyGIF.text, "⌥⌘C")
+    XCTAssertEqual(Shortcut.copyFrame, Shortcut.copyScreenshot, "the same key as the window's picture")
+    XCTAssertEqual(Shortcut.copyGIF, Shortcut.stopAndCopy, "and as its recording")
+    let editor = Shortcut.windowGroups.first { $0.title.contains("Editor") }
+    let names = editor?.entries.map(\.name) ?? []
+    XCTAssertTrue(names.contains("Copy Frame"), "\(names)")
+    XCTAssertTrue(names.contains("Copy GIF"))
+    XCTAssertFalse(names.contains("Copy"), "no bare Copy left")
+    // Their tooltips put the key first, as the app's do.
+    XCTAssertTrue(Shortcut.tip(.copyFrame, "Copies the picture at the playhead, as the GIF shows it").hasPrefix("⌘C"))
+    XCTAssertTrue(Shortcut.tip(.copyGIF, "Copies the GIF to paste into a chat or an email").hasPrefix("⌥⌘C"))
+  }
+
+  /// What the side list's rows copy as with ⌘C: the same text its own Copy puts on the pasteboard, the rows in the
+  /// list's order, flashing, the highlight gone.
+  func testTheHighlightedRowsCopyAsTheListsOwnCopyDoes() throws {
+    let list = PeakList()
+    list.source = .markers
+    list.updateMarkers(
+      [
+        PeakLog.MarkerReading(number: 1, frequency: 915_000_000, level: -30, time: start),
+        PeakLog.MarkerReading(number: 2, frequency: 905_000_000, level: -41, time: start),
+        PeakLog.MarkerReading(number: 3, frequency: 921_500_000, level: -52, time: start),
+      ], step: 57_906)
+    let shown = list.rows
+    XCTAssertEqual(shown.count, 3)
+    list.highlighted = [shown[0].id, shown[2].id]
+    let rows = list.rows.filter { list.highlighted.contains($0.id) }
+    let text = list.text(rows, header: false)
+    XCTAssertEqual(text, list.text(list.rowsToCopy(from: shown[0]), header: false), "as the row's own Copy takes them")
+    XCTAssertEqual(text.split(separator: "\n").count, 2)
+    let pasteboard = NSPasteboard(name: NSPasteboard.Name("tinysa-screen-tests-\(UUID().uuidString)"))
+    defer { pasteboard.releaseGlobally() }
+    list.copy(text, rows: rows, to: pasteboard)
+    XCTAssertEqual(pasteboard.string(forType: .string), text)
+    XCTAssertEqual(list.flashing, Set(rows.map(\.id)), "the copied rows flash")
+    XCTAssertTrue(list.highlighted.isEmpty, "the highlight goes, as after the list's Copy")
+  }
+
+  /// A recording of three frames of a real screen, a second apart.
+  private func model() throws -> TrimModel {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    let url = root.appendingPathComponent("TinySAKitTests/Fixtures/screen-915.png")
+    let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
+    let screen = try XCTUnwrap(Snapshot(try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))))
+    let recorder = FrameRecorder()
+    recorder.keepRecent = 10
+    for i in 0..<3 { recorder.add(screen, at: start.addingTimeInterval(Double(i))) }
+    let clip = try XCTUnwrap(recorder.recent(at: start.addingTimeInterval(3)))
+    return TrimModel(clip: clip, began: start, trim: Trim(clip, began: start, leadIn: 0))
+  }
+
+  /// Copy Frame: the frame at the playhead as the GIF has it, at the GIF's own size with the strip under the
+  /// screen, on the pasteboard as a picture.
+  func testCopyFrameIsThePictureTheGIFHasAtThePlayhead() throws {
+    let model = try model()
+    var options = GIFOptions(scale: 2, showsDate: true, showsTime: true)
+    let frame = try XCTUnwrap(RecordingEditor.frame(model, options: options, fresh: false))
+    XCTAssertEqual(frame.width, 960, "the GIF's own size")
+    XCTAssertGreaterThan(frame.height, 640, "with the strip under the screen")
+    options = GIFOptions(scale: 1, showsDate: false, showsTime: false)
+    let bare = try XCTUnwrap(RecordingEditor.frame(model, options: options, fresh: false))
+    XCTAssertEqual(bare.width, 480)
+    XCTAssertEqual(bare.height, 320, "no strip: the screen alone")
+    let pasteboard = NSPasteboard(name: NSPasteboard.Name("tinysa-screen-tests-\(UUID().uuidString)"))
+    defer { pasteboard.releaseGlobally() }
+    XCTAssertTrue(RecordingEditor.copy(frame, to: pasteboard))
+    let image = try XCTUnwrap(pasteboard.readObjects(forClasses: [NSImage.self])?.first as? NSImage)
+    XCTAssertEqual(image.size, NSSize(width: 960, height: CGFloat(frame.height)), "the frame, pixel for pixel")
+    XCTAssertEqual(RecordingEditor.frameCopied, "Frame copied.")
+  }
+}

@@ -79,7 +79,8 @@ value on the Mac's keyboard (`915M`, `-30`) and press Return.
 | --- | --- |
 | <kbd>⌘</kbd> <kbd>R</kbd> | Record, and again to stop |
 | <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>R</kbd> | Stop & Save, without the editor |
-| <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>C</kbd> | Stop & Copy, without the editor |
+| <kbd>⌘</kbd> <kbd>C</kbd> | Copy the highlighted rows of the side list, or a screenshot |
+| <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>C</kbd> | Copy the recording: Stop & Copy while recording, else the last recording |
 | <kbd>⌘</kbd> <kbd>O</kbd> | Open the last recording |
 | <kbd>⌫</kbd> | Replay, or on the tinySA's keypad erase |
 | <kbd>Esc</kbd> | Back to the tinySA's main screen |
@@ -141,7 +142,8 @@ where you can:
 - save it, or copy it straight into a chat or an email
 
 Hold ⌥ and **Stop** becomes **Stop & Save**, which saves the GIF without the editor. ⌥⌘C stops and copies the GIF
-without the editor.
+without the editor, and with no recording running it copies the last one. In the editor, ⌘C copies the frame at
+the playhead and ⌥⌘C the GIF.
 
 ![A GIF made by tinySA Screen: 11 seconds of an RFID reader at 902–928 MHz, the peaks labeled as they came in, the date and time under the screen](docs/images/gif-915mhz-inventory.gif)
 

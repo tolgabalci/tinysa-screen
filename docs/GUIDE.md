@@ -108,10 +108,10 @@ the tinySA's own screen, without the value you're typing.
 | File › Save Screenshot to Desktop (or the folder's name) | ⌘S | The analyzer's screen as a PNG, at its own size (twice that with the peak hold over it), named `tinySA <date> at <time>.png`, on the Desktop or in the folder the GIF editor last saved to. It plays the Mac's screenshot sound and flashes the picture |
 | File › Record GIF | ⌘R | Records the screen, starting 5 seconds before you pressed it, until you stop it (⌘R again); Stop opens the editor ([Recording GIFs](#recording-gifs)) |
 | File › Stop & Save Recording | ⌥⌘R | Stops and saves the GIF as it is, without the editor |
-| File › Stop & Copy Recording | ⌥⌘C | Stops and copies the GIF as it is, without the editor, to paste into a chat or an email |
+| File › Stop & Copy Recording, or Copy Last Recording | ⌥⌘C | Copies the recording. While one is running it stops and copies the GIF as it is, without the editor, to paste into a chat or an email. Otherwise it copies the last recording's GIF |
 | File › Open Last Recording | ⌘O | The latest GIF, to watch (**Last recording** in the title bar) |
 | File › Close | ⌘W | Closes the window and quits tinySA Screen. While programs use the tinySA, it asks first, and quits once they've all gone |
-| Edit › Copy Screenshot | ⌘C | The screenshot, to paste anywhere, with the same sound and flash |
+| Edit › Copy Screenshot, or Copy 3 Rows | ⌘C | Copies what's selected: the side list's highlighted rows while there are some, as the list's own Copy does, else the screenshot, to paste anywhere, with the same sound and flash |
 | View › Actual Size, Double Size, Triple Size | ⌘1, ⌘2, ⌘3 | The window at one, two or three of the Mac's points per analyzer pixel |
 | View › Send Clicks to the tinySA | ⌘K | Clicks become taps on the tinySA (on by default) |
 | View › Back to the tinySA's Main Screen | Esc | Closes what's open on the analyzer's screen |
@@ -205,7 +205,8 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   in the list, Esc or Clear Peaks takes the highlight away, as a copy does, and while rows are highlighted the list
   doesn't follow new ones. The peak of the row under the pointer is circled on the picture in your theme colour,
   and so is the peak of every highlighted row that's on the picture. With tinySA Markers the circles are around the
-  markers' points. ⌘C stays Copy Screenshot. At its top, **Peak hold time** and **Number of peaks** are the same
+  markers' points. ⌘C copies the highlighted rows, as Copy in a row's menu does, and a screenshot when none is
+  highlighted. At its top, **Peak hold time** and **Number of peaks** are the same
   settings as in Settings (with tinySA Markers, the markers' number, up to 8). **View › Larger Text** (⌘+ or ⌘=) and
   **Smaller Text** (⌘−) make everything in the list larger or smaller: Small, Medium (the default) or Large, also in
   Settings › Peaks › Side list text size, which Settings › Appearance shows too. The list is one width at each size, taking the room from the screen. A
@@ -400,7 +401,8 @@ yellow handles:
 - In a wide window the choices take two columns, and those that fit share a line, so there's less to scroll. In a
   tall window they go under the picture, in three columns or two, spread evenly and centered under it, so the picture
   can take the window's width.
-- **Copy** (⌘C) puts the GIF on the clipboard to paste into a chat or an email; **Save** (Return) writes it, as `tinySA
+- **Copy Frame** (⌘C) copies the picture at the playhead, as the GIF shows it, and the editor stays open. **Copy GIF**
+  (⌥⌘C) puts the GIF on the clipboard to paste into a chat or an email. **Save** (Return) writes it, as `tinySA
   <date> at <time>.gif`, to the folder in **Save to** (⌘S does too); **Cancel** (Esc) asks before it throws the
   recording away.
 - Your choices are kept for the next GIF once you save or copy one: the next editor starts with them, all but the trim,

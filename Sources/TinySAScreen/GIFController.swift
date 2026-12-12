@@ -299,7 +299,7 @@ final class GIFController {
         item.setData(result.data, forType: NSPasteboard.PasteboardType("com.compuserve.gif"))
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects([item])
-        self.view.flash(note + "GIF copied (\(Self.size(result.data.count))).")
+        self.view.flash(note + Self.copiedNote(bytes: result.data.count))
         self.onMade?(url)
       } catch {
         self.view.flash("Couldn't copy the GIF. \(error.localizedDescription)")
@@ -308,6 +308,9 @@ final class GIFController {
   }
 
   // MARK: Files
+
+  /// What the picture says once a recording's GIF is copied, with its size (what a chat or an email will take).
+  static func copiedNote(bytes: Int) -> String { "Recording copied (\(size(bytes)))." }
 
   static func size(_ bytes: Int) -> String {
     ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)

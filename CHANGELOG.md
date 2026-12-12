@@ -49,6 +49,13 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   counts a click inside a peak too. **Settings › Peaks › Custom labels need ⌘-click** keeps plain clicks for the
   tinySA, as in 1.7. A custom label whose peak is under the line later, as the floor rises, keeps its label, and
   the line comes down to it there.
+- ⌘C copies what's selected, and ⌥⌘C the recording, in the window and in the editor alike. In the window, ⌘C
+  copies the side list's highlighted rows as the list's own Copy does, and a screenshot when none is highlighted
+  (it always took a screenshot). ⌥⌘C is Stop & Copy while recording, and otherwise copies the last recording as
+  an animated GIF. The Edit and File menus name what each would copy, and the picture says what was copied:
+  "Screenshot copied.", "3 rows copied.", "Recording copied (354 KB)."
+- The editor has **Copy Frame** (⌘C), the picture at the playhead as the GIF shows it, and **Copy GIF** (⌥⌘C), which
+  was Copy on ⌘C. Copy Frame leaves the editor open, with the shutter's sound and "Frame copied."
 - Changing **Number of peaks** or **Peak hold time** no longer clears the held peaks. More peaks keep those
   labelled and add the next highest, and fewer take away only those beyond the count. A longer hold time keeps
   everything, each level going that long after it came in, and a shorter one lets go at once of what's already

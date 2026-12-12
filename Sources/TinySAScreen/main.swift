@@ -63,7 +63,8 @@ func makeMenuBar() -> NSMenu {
       .separator(),
       item("Record GIF", #selector(AppDelegate.toggleRecording(_:)), .record),
       alternate("Stop & Save Recording", #selector(AppDelegate.stopAndSaveRecording(_:)), .stopAndSave),
-      item("Stop & Copy Recording", #selector(AppDelegate.stopAndCopyRecording(_:)), .stopAndCopy),
+      // "Stop & Copy Recording" while one is running, else "Copy Last Recording", when shown.
+      item("Copy Recording", #selector(AppDelegate.stopAndCopyRecording(_:)), .stopAndCopy),
       item("Open Last Recording", #selector(AppDelegate.openLastGIF(_:)), .openLastRecording),
       .separator(),
       item("Close", #selector(NSWindow.performClose(_:)), .close),
@@ -76,7 +77,8 @@ func makeMenuBar() -> NSMenu {
       item("Redo", Selector(("redo:")), .redo),
       .separator(),
       item("Cut", #selector(NSText.cut(_:)), .cut),
-      item("Copy Screenshot", #selector(AppDelegate.copy(_:)), .copyScreenshot),
+      // "Copy 3 Rows" while rows of the side list are highlighted, else "Copy Screenshot", when shown.
+      item("Copy Screenshot or Rows", #selector(AppDelegate.copy(_:)), .copyScreenshot),
       item("Paste", #selector(NSText.paste(_:)), .paste),
       item("Select All", #selector(NSText.selectAll(_:)), .selectAll),
     ])

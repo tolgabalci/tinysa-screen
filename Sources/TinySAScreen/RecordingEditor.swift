@@ -574,19 +574,33 @@ struct RecordingEditor: View {
     }
   }
 
-  // MARK: The bottom: Copy, and where the GIF is saved
+  // MARK: The bottom: the copies, and where the GIF is saved
 
-  /// Copy at the left; at the right, the folder the GIF goes to (the one kept from the last GIF saved, the Desktop at
-  /// first: typed over, chosen with Choose…, or a folder dropped on it), then Save and Cancel. The folder is kept for
-  /// the next once the GIF is saved there, and made then if it's new.
+  /// Copy Frame and Copy GIF at the left, as the window's ⌘C and ⌥⌘C copy the picture and the recording; at the
+  /// right, the folder the GIF goes to (the one kept from the last GIF saved, the Desktop at first: typed over,
+  /// chosen with Choose…, or a folder dropped on it), then Save and Cancel. The folder is kept for the next once the
+  /// GIF is saved there, and made then if it's new.
   private var bottomBar: some View {
     HStack(spacing: 10) {
-      Button("Copy") { done(.copy) }
+      Button("Copy Frame") { copyFrame() }
+        .keyboardShortcut(typingFolder ? nil : KeyboardShortcut("c"))  // in the folder, ⌘C copies its text
+        .help(Shortcut.tip(.copyFrame, "Copies the picture at the playhead, as the GIF shows it"))
+        .modifier(HoverLift())
+        .fixedSize()
+      Button("Copy GIF") { done(.copy) }
         .buttonStyle(.borderedProminent)
         .tint(Color(nsColor: .systemGreen))
-        .keyboardShortcut(typingFolder ? nil : KeyboardShortcut("c"))  // in the folder, ⌘C copies its text
+        .keyboardShortcut(KeyboardShortcut("c", modifiers: [.command, .option]))
         .help(Shortcut.tip(.copyGIF, "Copies the GIF to paste into a chat or an email"))
+        .modifier(HoverLift())
         .fixedSize()
+      if let copiedNote {
+        Text(copiedNote)
+          .font(.callout)
+          .foregroundStyle(.secondary)
+          .fixedSize()
+          .transition(.opacity)
+      }
       if let note = folderNote {
         Text(note.text)
           .font(.callout)
@@ -646,6 +660,45 @@ struct RecordingEditor: View {
         .opacity(0)
         .accessibilityHidden(true)
     }
+  }
+
+  /// Said beside the copies for a moment once a frame is copied, with the Mac's shutter sound.
+  @State private var copiedNote: String?
+
+  /// ⌘C: the frame at the playhead on the pasteboard as a picture, as the GIF has it (its size, the peaks, the
+  /// strip under the screen). The editor stays open.
+  private func copyFrame() {
+    guard let frame = Self.frame(model, options: options, fresh: freshWanted), Self.copy(frame) else {
+      NSSound.beep()
+      return
+    }
+    Shutter.play()
+    withAnimation(.easeOut(duration: 0.15)) { copiedNote = Self.frameCopied }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+      withAnimation(.easeIn(duration: 0.3)) { copiedNote = nil }
+    }
+  }
+
+  static let frameCopied = "Frame copied."
+
+  /// The frame at the playhead as the GIF shows it: the recording's picture at that moment at the GIF's own size,
+  /// with its peaks and the strip under it. `fresh`: New peak capture, whose peaks are the editor's own hold's.
+  static func frame(_ model: TrimModel, options: GIFOptions, fresh: Bool) -> Snapshot? {
+    let moment = model.shownMoment(options)
+    let caption = model.clip.caption(
+      at: moment, from: model.trim.start, to: model.trim.end, window: max(1, options.stepOfRecording),
+      ended: model.pausing && options.pauseAtEnd > 1 || model.playedThrough && model.playhead >= model.trim.end)
+    let peaks = options.peaks == nil ? nil : (model.heldPeaks ?? (fresh ? nil : model.clip))?.peaks(at: moment)
+    return model.clip.frame(at: moment)?.snapshot().map {
+      GIF.still($0, caption: caption, options: options, peaks: peaks)
+    }
+  }
+
+  /// A picture on the pasteboard, for an app that takes images. Whether it went.
+  @discardableResult static func copy(_ frame: Snapshot, to pasteboard: NSPasteboard = .general) -> Bool {
+    guard let image = frame.image() else { return false }
+    pasteboard.clearContents()
+    return pasteboard.writeObjects([NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))])
   }
 
   private var folderNote: (text: String, problem: Bool)? {
@@ -1669,5 +1722,18 @@ struct EvenColumns: Layout {
       defer { x += width + gap }
       return x
     }
+  }
+}
+
+/// A button a little brighter under the pointer, as the app's own buttons fill there: the editor's copies, which
+/// are the system's buttons.
+struct HoverLift: ViewModifier {
+  @State private var hovering = false
+  @Environment(\.isEnabled) private var enabled
+
+  func body(content: Content) -> some View {
+    content
+      .brightness(hovering && enabled ? 0.08 : 0)
+      .onHover { hovering = $0 }
   }
 }

@@ -42,6 +42,7 @@ final class RecordingPreview: NSObject {
   static func hints(viewer: String?) -> [(keys: String, does: String)] {
     [
       ("\(Shortcut.openLastRecording.text) or click", viewer.map { "Opens in \($0)" } ?? "Opens the recording"),
+      (Shortcut.stopAndCopy.text, "Copies the recording"),
       ("⌥-click", "Shows more options"),
     ]
   }

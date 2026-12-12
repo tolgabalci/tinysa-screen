@@ -63,9 +63,9 @@ final class ShortcutTests: XCTestCase {
     walk(bar)
     XCTAssertEqual(shortcuts["Record GIF"], .record)
     XCTAssertEqual(shortcuts["Stop & Save Recording"], .stopAndSave)
-    XCTAssertEqual(shortcuts["Stop & Copy Recording"], .stopAndCopy)
+    XCTAssertEqual(shortcuts["Copy Recording"], .stopAndCopy)
     XCTAssertEqual(shortcuts["Open Last Recording"], .openLastRecording)
-    XCTAssertEqual(shortcuts["Copy Screenshot"], .copyScreenshot)
+    XCTAssertEqual(shortcuts["Copy Screenshot or Rows"], .copyScreenshot)
     XCTAssertEqual(shortcuts["Back to the tinySA's Main Screen"], .escape)
     XCTAssertEqual(shortcuts["Pointer"], .pointer)
     XCTAssertEqual(shortcuts["Pen"], .pen)
@@ -122,7 +122,8 @@ final class ShortcutTests: XCTestCase {
     XCTAssertEqual(menuBar["Clear Peaks"]?.text, "⌘⌫")
     XCTAssertEqual(menuBar["Waterfall"]?.text, "⌥W")
     XCTAssertEqual(menuBar["Stop & Save Recording"]?.text, "⌥⌘R")
-    XCTAssertEqual(menuBar["Stop & Copy Recording"]?.text, "⌥⌘C")
+    XCTAssertEqual(menuBar["Copy Recording"]?.text, "⌥⌘C")
+    XCTAssertEqual(menuBar["Copy Screenshot or Rows"]?.text, "⌘C")
     XCTAssertEqual(menuBar["Reset tinySA Setup"]?.text, "⌃⌘R")
     // The Peaks menu's (2026-12-09): ⌥ and a letter, None ⌥0 as ⌥N starts an accent, Side List ⌘B.
     XCTAssertEqual(menuBar["None"]?.text, "⌥0")
@@ -152,11 +153,11 @@ final class ShortcutTests: XCTestCase {
   }
 
   /// The menu bar's keys that also work while another window is in front share no key with that window's own, but for
-  /// those meant to go to it there first (⌘C, ⌘S, Esc and Delete, which the window's own buttons and lists take) and
-  /// ⌘Z, which undoes in each.
+  /// those meant to go to it there first (⌘C, ⌥⌘C, ⌘S, Esc and Delete, which the window's own buttons and lists
+  /// take: the editor's Copy Frame and Copy GIF are the window's two copies again) and ⌘Z, which undoes in each.
   func testNoMenuKeyTakesAnotherWindowsOwn() {
     let menuBar = Set(menuBarShortcuts().map(\.shortcut.text))
-    let meant: Set<String> = ["⌘C", "⌘S", "⎋", "⌫", "⌘Z", "⌘⌫"]
+    let meant: Set<String> = ["⌘C", "⌥⌘C", "⌘S", "⎋", "⌫", "⌘Z", "⌘⌫"]
     for group in Shortcut.windowGroups {
       for key in group.entries.flatMap(\.keys).flatMap({ $0 }) where menuBar.contains(key.text) {
         XCTAssertTrue(meant.contains(key.text), "\(group.title): \(key.text) is also the menu bar's")

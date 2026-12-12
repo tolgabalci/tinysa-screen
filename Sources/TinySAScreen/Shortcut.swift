@@ -133,7 +133,10 @@ extension Shortcut {
   static let space = Shortcut(" ", [])
   static let returnKey = Shortcut("\r", [])
   static let delete = Shortcut("\u{8}", [])
-  static let copyGIF = Shortcut("c")
+  /// The editor's two copies, as the window's are: ⌘C the picture (the frame at the playhead), ⌥⌘C the recording
+  /// (its GIF, as edited).
+  static let copyFrame = Shortcut("c")
+  static let copyGIF = Shortcut("c", [.command, .option])
   static let saveGIF = Shortcut("s")
 
   // The editor's playhead (`RecordingEditor`'s keys), its In and Out points; Custom Span's line the same way.
@@ -179,9 +182,10 @@ extension Shortcut {
     Group(
       title: "Screenshots and Recordings",
       entries: [
-        Entry("Save Screenshot", .saveScreenshot), Entry("Copy Screenshot", .copyScreenshot),
+        Entry("Save Screenshot", .saveScreenshot), Entry("Copy Screenshot or Rows", .copyScreenshot),
         Entry("Record GIF", .record), Entry("Stop & Save Recording", .stopAndSave),
-        Entry("Stop & Copy Recording", .stopAndCopy), Entry("Open Last Recording", .openLastRecording),
+        Entry("Copy Recording", .stopAndCopy),
+        Entry("Open Last Recording", .openLastRecording),
       ]),
     Group(
       title: "The tinySA's Screen",
@@ -229,7 +233,8 @@ extension Shortcut {
           "To the GIF's Start or End",
           pairs: [[.toStart, .toEnd], [Shortcut(up, []), Shortcut(down, [])], [Shortcut(home, []), Shortcut(end, [])]]),
         Entry("Set In Point", .setIn), Entry("Set Out Point", .setOut), Entry("Undo", .undo),
-        Entry("Copy", .copyGIF), Entry("Save", .returnKey, .saveGIF), Entry("Cancel", .escape),
+        Entry("Copy Frame", .copyFrame), Entry("Copy GIF", .copyGIF), Entry("Save", .returnKey, .saveGIF),
+        Entry("Cancel", .escape),
       ]),
     Group(
       title: "Custom Span",

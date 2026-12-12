@@ -2189,8 +2189,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   /// File › Stop & Copy Recording (⌥⌘C): the GIF made as it is and copied, to paste into a chat or an email.
+  /// ⌥⌘C copies the recording: while one is running, Stop & Copy (it stops, and the GIF is copied); else the last
+  /// recording, as its picture's Copy Animated GIF does.
   @objc func stopAndCopyRecording(_ sender: Any?) {
-    guard gifs.isRecording else { return }
+    guard gifs.isRecording else { return copyLastGIFAnimated(sender) }
     gifs.stopRecording(.copy)
   }
 
@@ -2664,7 +2666,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return
     }
     RecordingMenu.copyAnimated(url, data: data)
-    view.flash("Copied the GIF, \(url.lastPathComponent).")
+    view.flash(GIFController.copiedNote(bytes: data.count))
   }
 
   // MARK: Presenting
@@ -4335,13 +4337,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
   }
 
+  /// ⌘C copies what's selected: the side list's highlighted rows while there are some, as its own Copy does (the
+  /// same text, the rows flashing, the highlight gone), else a screenshot. The picture says which.
   @objc func copy(_ sender: Any?) {
+    let rows = highlightedRows
+    if !rows.isEmpty {
+      peakList.copy(peakList.text(rows, header: false), rows: rows)
+      view.flash(Self.copiedNote(rows: rows.count))
+      return
+    }
     guard let image = screenshot() else { return }
     let pasteboard = NSPasteboard.general
     pasteboard.clearContents()
     pasteboard.writeObjects([NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))])
     tookScreenshot()
     view.flash("Screenshot copied.")
+  }
+
+  /// The side list's highlighted rows, in the order it shows them: what ⌘C copies. None while the list is hidden.
+  private var highlightedRows: [PeakLog.Entry] {
+    guard listShown, !peakList.highlighted.isEmpty else { return [] }
+    return peakList.rows.filter { peakList.highlighted.contains($0.id) }
+  }
+
+  /// Edit › Copy's title: what ⌘C would copy now.
+  nonisolated static func copyTitle(highlighted rows: Int) -> String {
+    rows == 0 ? "Copy Screenshot" : rows == 1 ? "Copy 1 Row" : "Copy \(rows) Rows"
+  }
+
+  /// What the picture says once rows are copied.
+  nonisolated static func copiedNote(rows: Int) -> String { rows == 1 ? "1 row copied." : "\(rows) rows copied." }
+
+  /// File › Stop & Copy Recording's title: while recording it stops, saves and copies, else it copies the last
+  /// recording.
+  nonisolated static func copyRecordingTitle(recording: Bool) -> String {
+    recording ? "Stop & Copy Recording" : "Copy Last Recording"
   }
 
   /// A screenshot taken (⌘S, ⌘C): the Mac's shutter sound and a flash over the picture, as a camera does.
@@ -4554,7 +4584,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       item.title = "Save Screenshot to \(Preferences.saveFolderName)"
       return image != nil && window.attachedSheet == nil && !gifs.isEditorKey  // ⌘S in the editor saves its GIF
     case #selector(copy(_:)):
-      return image != nil && window.attachedSheet == nil && !gifs.isEditorKey  // ⌘C in the editor copies its GIF
+      // ⌘C in the editor copies its frame. Here it copies what's selected, and the item says what.
+      let rows = highlightedRows.count
+      item.title = Self.copyTitle(highlighted: rows)
+      return (rows > 0 || image != nil) && window.attachedSheet == nil && !gifs.isEditorKey
     case #selector(toggleControl(_:)):
       item.state = Preferences.controlEnabled ? .on : .off
       return true
@@ -4627,7 +4660,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       item.title = gifs.isRecording ? "Stop & Save Recording" : "Record GIF"
       return gifs.canRecord
     case #selector(stopAndCopyRecording(_:)):
-      return gifs.isRecording
+      // ⌥⌘C in the editor copies its GIF. Here it's the recording: the one running, or the last one made.
+      item.title = Self.copyRecordingTitle(recording: gifs.isRecording)
+      if gifs.isEditorKey { return false }
+      if gifs.isRecording { return true }
+      if case .link = lastGIFState.shown { return true }
+      return false
     case #selector(toggleWaterfall(_:)):
       item.state = waterfallButton.state
       if keyIsForTyping || !window.isKeyWindow || window.attachedSheet != nil { return false }  // ⌥W types ∑ there

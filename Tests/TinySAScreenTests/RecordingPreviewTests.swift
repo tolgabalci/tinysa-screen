@@ -57,15 +57,16 @@ final class RecordingPreviewTests: XCTestCase {
     XCTAssertEqual(RecordingPreview.path(home) { !$0.hasPrefix("/") }, "~/Downloads/a.gif", "too wide whole")
   }
 
-  /// The two hints, written as the toolbar's tooltips are: the keys, then what they do.
+  /// The hints, written as the toolbar's tooltips are: the keys, then what they do.
   func testTheHints() {
     let hints = RecordingPreview.hints(viewer: "Chrome")
-    XCTAssertEqual(hints.map(\.keys), ["⌘O or click", "⌥-click"])
-    XCTAssertEqual(hints.map(\.does), ["Opens in Chrome", "Shows more options"])
+    XCTAssertEqual(hints.map(\.keys), ["⌘O or click", "⌥⌘C", "⌥-click"])
+    XCTAssertEqual(hints.map(\.does), ["Opens in Chrome", "Copies the recording", "Shows more options"])
     XCTAssertEqual(RecordingPreview.hints(viewer: nil).first?.does, "Opens the recording", "no app known")
     XCTAssertEqual(
       RecordingPreview.help(url, viewer: "Chrome"),
-      "⌘O or click  Opens in Chrome\n⌥-click  Shows more options\n/Users/name/Downloads/tinySA 2026-12-12 at 10.42.31.gif")
+      "⌘O or click  Opens in Chrome\n⌥⌘C  Copies the recording\n⌥-click  Shows more options\n"
+        + "/Users/name/Downloads/tinySA 2026-12-12 at 10.42.31.gif")
   }
 
   /// The frame at the screen's own pixels: a GIF at two pixels a pixel is 480 points across on a Retina screen and
@@ -101,8 +102,9 @@ final class RecordingPreviewTests: XCTestCase {
     XCTAssertEqual(controller.picture.frame.size, NSSize(width: 480, height: 320), "every pixel of the frame, on Retina")
     XCTAssertEqual(controller.picture.layer?.magnificationFilter, .nearest, "the analyzer's pixels stay sharp")
     XCTAssertEqual(controller.link.title, "/Users/name/Downloads/tinySA 2026-12-12 at 10.42.31.gif")
-    XCTAssertEqual(controller.hintLabels.map { $0.keys.stringValue }, ["⌘O or click", "⌥-click"])
-    XCTAssertEqual(controller.hintLabels.map { $0.does.stringValue }, ["Opens in Chrome", "Shows more options"])
+    XCTAssertEqual(controller.hintLabels.map { $0.keys.stringValue }, ["⌘O or click", "⌥⌘C", "⌥-click"])
+    XCTAssertEqual(
+      controller.hintLabels.map { $0.does.stringValue }, ["Opens in Chrome", "Copies the recording", "Shows more options"])
     XCTAssertEqual(view.fittingSize.width, 480 + 2 * RecordingPreviewController.padding, "as wide as the frame and its padding")
     // In order, down the preview.
     func top(_ part: NSView) -> CGFloat { view.convert(part.bounds, from: part).maxY }
@@ -110,6 +112,7 @@ final class RecordingPreviewTests: XCTestCase {
     XCTAssertGreaterThan(top(controller.picture), top(controller.link))
     XCTAssertGreaterThan(top(controller.link), top(controller.hintLabels[0].does))
     XCTAssertGreaterThan(top(controller.hintLabels[0].does), top(controller.hintLabels[1].does))
+    XCTAssertGreaterThan(top(controller.hintLabels[1].does), top(controller.hintLabels[2].does))
     // The link is a link: a click on it opens the recording.
     controller.link.performClick(nil)
     XCTAssertEqual(opened, 1)
