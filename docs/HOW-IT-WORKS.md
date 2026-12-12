@@ -457,7 +457,7 @@ Some items take more than a command:
   unit's text under the reference level (rows 15 to 23 of the panel, lit or not, whatever its colour) shows a change at
   once; the unit's name is the one seen with that print before, or the tinySA's own list (`trace`, asked between
   drawings, again every 5 s until it answers). The peak hold starts over on another print, live and in replays, and
-  stands aside in a unit that isn't decibels; its state says the unit for the labels, the box, the List, its CSV and
+  stands aside in a unit that isn't decibels; its state says the unit for the labels, the box, the Side List, its CSV and
   `peaks` (`ControlReply.unit`). The Ref level hold acts only in a known decibel unit, its margins in decibels, and
   puts AUTO back on as the unit changes if it had set the level. tinySA Markers write Trace 2 in dBm (dBmV 46.99 dB
   over it, dBµV 106.99, dBV −13.01) and write nothing in the others.
@@ -599,9 +599,13 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   'subsystem == "io.github.tolgabalci.tinysa-screen"' --last 1h` (the full path, as zsh has a `log` command of its own).
 - **What covers the graph**: the analyzer's menu, its light buttons down the screen's right side, and its keypads,
   light over most of the screen, are told from the graph by their pixels (`ScreenState`, as Escape tells them). Under
-  a menu nothing is read (its buttons and their edges read as levels at the top of the graph) and the graph stays the
-  one held (found beside the menu it's narrower, and the hold would start over); with a keypad open nothing is read at
-  all (the analyzer doesn't sweep while one is).
+  a menu the hold carries on: the trace is read left of the menu (its buttons and their edges would read as levels at
+  the top of the graph), the graph stays the one held (found beside the menu it's narrower, and the hold would start
+  over), and what's held under the menu stays as it was. The menu covers the levels at the graph's right edge, which
+  the labels' fingerprint goes by, so there the hold tells whether the span or the levels changed by what the menu
+  leaves in sight (`Graph.sidePrint`: the span's text left of the menu, and the panel's reference level, unit and
+  decibels a division). The hold is drawn up to the menu's left edge and not over it (`PeakHold.menuEdge`). With a
+  keypad open nothing is read at all (the analyzer doesn't sweep while one is).
 - **Peaks**: a top of the held trace that stands at least the minimum height (6 dB) above the valleys on either side
   (before the next higher ground) and above the trace's median, its noise floor, and at least the relative height (33%)
   of the way from the floor up to the strong peaks (`PeakRule`): the average height of the highest three quarters of
@@ -752,7 +756,7 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   read. The markers then go where Trace 2's own peaks changed (`HeldPeaks`: `LevelHold.peaks` on the model's levels,
   exact from `data 1` and raised by the pictures since, by the Labels' rule, a peak keeping its number while its top
   stays within 2 % of the points), once a second at most: marker 1 on the highest, the others each kept on its signal
-  while that's held (so the readouts stay put), a new peak taking the lowest marker free in the List's order. Not the
+  while that's held (so the readouts stay put), a new peak taking the lowest marker free in the Side List's order. Not the
   Labels' peaks from the pictures: with Max Decay on Trace 3 its magenta over the green draws white, which the
   pictures' live trace takes in, and markers landed on flanks while a peak the green held went unmarked; and a new hold
   time started the pictures' hold over, every marker off. Each sits on its peak's highest point, refined as the
@@ -775,19 +779,37 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   once it's gone; a peak that comes again after it went is a new row. Its CSV file is the rows as the list shows them,
   the time with its date and a plain minus for the level, for a spreadsheet.
 
-## The app's look
+## The app's two looks
 
-The app keeps macOS 13's look on macOS 26 and later: macOS draws an app the way of the SDK it says it was built with,
-Liquid Glass from 26's on, and from macOS 27 an app built with a newer SDK can't opt out
-(`UIDesignRequiresCompatibility` is ignored). So `scripts/build-app.sh` writes macOS 13's SDK, the oldest macOS the app
-runs on, into the app (`vtool -set-build-version`), and stops if either architecture says otherwise. Builds said so
-until 1.4.0 by accident:
-SwiftPM's build engine links without naming the SDK, and clang then writes the deployment target as the SDK's version.
+The app has two looks, and Settings › Appearance › Theme chooses between them (`AppTheme`): its own, in Dark, Light
+or Auto, and on macOS 26 and later Liquid Glass, always dark.
 
-That look leaves a bordered toolbar button's words grey with the window in front too, whatever colour they're given,
-so the buttons with words are borderless, in an outline drawn like that border (`OutlinedToolbarItem`), their words
-and symbols drawn in the toolbar's own ink: bright while the window is the main window of the app in front, dimmer
-behind (`ToolbarLook`). Band is such a button, its menu shown below it from a press.
+macOS draws a program the way of the SDK its file says it was built with, Liquid Glass from macOS 26's on, and
+decides it once, as the program starts: glass in every control, title bar and menu, or in none. From macOS 27 a
+program built with a newer SDK can't opt out (`UIDesignRequiresCompatibility` is ignored). So `scripts/build-app.sh`
+puts the program in the app twice. `tinysa-screen` has macOS 13's SDK written into it (`vtool -set-build-version`),
+the oldest macOS the app runs on, and has the app's own look on every macOS. `tinysa-screen-glass` is the same
+program saying the SDK it was really built with, and has macOS 26's look. As the app starts, before anything of
+AppKit's is asked for, the copy that's running hands over to the other one if the other's look is the one wanted
+(`LookChoice.handOver`, an `execv`): the same process, so the Dock, the window's place and the settings are the
+same. Dark, Light and Auto change at once. Only a change to or from Liquid Glass takes a restart, which Settings
+offers. Built with Xcode 16 there's no second copy, and the Liquid Glass choice isn't offered.
+
+- **The app's own look** is drawn by the app (`Look`, `LineIcon`, `ToolbarLook`, `MenuLook`): neutral greys, buttons
+  with no outline that fill under the pointer and while pressed, and thin line icons. The whole window is on the
+  Mac's sidebar material (`Frost`), which shows what's behind the window, blurred, while the window is in front,
+  with a wash of black over it under the picture and the side list. The picture's black is drawn clear, and its
+  traces, grid, words and waterfall stay opaque.
+- **In Liquid Glass** the system draws the glass. The toolbar's buttons are segments of the system's segmented
+  controls, a group to a glass platter (`GlassSegments`), and the window's content is the system's inspector as wide
+  as the window (`ScreenAndInspector`), so the picture and the side list lie on one sheet of the system's glass.
+- **One model.** What the window has is said once and each look only draws it: the toolbar's buttons, their order
+  and groups (`ToolbarPlan`), how they give way as the window narrows (`ToolbarFit`), and the side list
+  (`PeakListView`, its colours and sizes from `SideListLook`).
+- **The theme colour** (`ThemeColor`) is the Mac's own unless Settings › Appearance › Theme color says another: a
+  button that's on, a highlighted row, the circles around the list's peaks and the labels' edges are in it.
+- **Recordings never change with the look.** Recordings, GIFs and screenshots take the analyzer's own pictures,
+  black and all.
 
 ## Firmware without the live screen
 

@@ -201,6 +201,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - Pressing Peaks, Traces or Band with VoiceOver, or another Accessibility tool, opens its menu and returns at once.
   The press waited until the menu closed, so the tool timed out. The app is brought forward too, where macOS allows it,
   so the menu takes the keys.
+- The guide has an [Appearance](docs/GUIDE.md#appearance) section, and How it works describes
+  [the app's two looks](docs/HOW-IT-WORKS.md#the-apps-two-looks) and what the peak hold does under the tinySA's menu.
+  Building the Liquid Glass copy takes Xcode 26, which CONTRIBUTING.md now says.
 
 ## 1.7.1 (2026-12-09)
 

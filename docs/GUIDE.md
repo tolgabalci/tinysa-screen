@@ -44,13 +44,16 @@ would, and a press held still for half a second is a touch held, as before. On t
 screens, a drag goes to the tinySA as before (it slides a value in a form, say). With Send Clicks to the tinySA off, a
 drag anywhere on the picture moves the window, and the pointer and the pen keep their own drags. The empty space
 around the picture, above and below it or beside it when the window's shape differs from the picture's, moves the
-window with any tool and from the first click too. A click there does nothing.
+window with any tool and from the first click too. A click there does nothing. The side list's empty space moves the
+window the same way: below its last row, and in its header around the controls. A click below the rows takes the
+highlight away.
 
 One click is the app's own: the start frequency, at the left under the graph, opens **Custom Span** ([Bands](#bands))
 instead of the analyzer's number keypad. ⌥-click for the keypad. The rest of that line is the analyzer's, as on the
 tinySA itself: a click on the word STOP switches the line to center and span and back, and one on the stop frequency
-picks it. Peak hold isn't drawn over a keypad or a menu that covers the graph, nor over a screen of the tinySA's with no
-graph on it (CONFIG › VERSION, say: click the picture to close that one).
+picks it. Peak hold isn't drawn over a keypad, nor over a screen of the tinySA's with no graph on it (CONFIG › VERSION, say:
+click the picture to close that one). With the tinySA's menu open it carries on and is drawn up to the menu's edge: a
+label the menu covers half of shows its other half.
 
 Turning **View › Send Clicks to the tinySA** on or off (⌘K) says so over the picture, and while it's off a click on the
 picture says so. Clicks are never sent to the tinySA's touch calibration screen (CONFIG › TOUCH CAL): the tinySA would
@@ -129,7 +132,7 @@ the tinySA's own screen, without the value you're typing.
 | View › Hold Peaks For | | How long the peak hold keeps each level: 10 seconds to 24 hours (a minute unless you change it), or until cleared |
 | View › Enter Full Screen | ⌃⌘F | The picture as large as the screen allows |
 | Window › Zoom (or a double-click on the title bar) | | The window fills the screen, the picture as large as it fits; again, back as it was |
-| Band › (a band) | | Sets the analyzer to sweep that band ([Bands](#bands)) |
+| Band › (a band) | | Sets the analyzer to sweep that band, checked while it's the one being swept ([Bands](#bands)) |
 | Band › Back to … | | Returns to the span the analyzer had before the first band you chose |
 | Band › Custom Span… | | Any span, picked on a chart of the bands in the analyzer's range |
 | Band › Save Current Span as a Band… | | Asks for a name, then puts the span the tinySA sweeps now at the top of the Band menu |
@@ -153,7 +156,8 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   a little at first, then beside or below its peak, when there's no room above. An arrow always starts at the middle of
   a label's edge, and no arrow crosses another or runs behind a label. Labels stay put from one sweep to the next: one
   moves only to make room for a new peak, or to go back right above its own when there's room again. They keep off the
-  held line where they can, and they're edged in your Mac's theme colour so they're never mistaken for it (Settings
+  held line where they can, and they're edged in the theme colour (Settings › Appearance › Theme color, your Mac's
+  own unless you choose another) so they're never mistaken for it (Settings
   › Peaks › Label color chooses another colour, orange among them, and a GIF or screenshot keeps the colour it was made
   with). Their edges and arrows are a little translucent, as their backgrounds are, so a trace under one stays in
   sight. Peaks that would read alike, at the same MHz and dBm, get one label, with the time the signal began.
@@ -203,7 +207,7 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   a line naming the columns first. **Copy as CSV** gives the same rows as Save's CSV file has them, its header first,
   and **Save Rows as CSV** saves them as Save does, the file's name saying how many rows. The copied rows flash. A click
   in the list, Esc or Clear Peaks takes the highlight away, as a copy does, and while rows are highlighted the list
-  doesn't follow new ones. The peak of the row under the pointer is circled on the picture in your theme colour,
+  doesn't follow new ones. The peak of the row under the pointer is circled on the picture in the theme colour,
   and so is the peak of every highlighted row that's on the picture. With tinySA Markers the circles are around the
   markers' points. ⌘C copies the highlighted rows, as Copy in a row's menu does, and a screenshot when none is
   highlighted. At its top, **Peak hold time** and **Number of peaks** are the same
@@ -217,7 +221,7 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
 - **tinySA Markers**: the analyzer's markers on its highest peaks, with their readouts at the top of its
   screen, just as on the analyzer itself, and Peak hold off. As many as Settings labels, up to the
   analyzer's eight. tinySA Screen puts them on the peaks the green trace holds, by Peak hold's rule (Minimum height
-  and Relative height), one to a signal: marker 1 on the highest, the others in the List's order as they come. A
+  and Relative height), one to a signal: marker 1 on the highest, the others in the Side List's order as they come. A
   marker is always on a peak the green shows, never on its flank, and a new Peak hold time keeps every marker where it
   is. Each gets the frequency the tinySA's own tracking would give
   it, worked out from its peak's three points, and markers with no peak to mark are turned off, so the readouts show
@@ -339,8 +343,8 @@ others, and a new peak takes the lowest number free. The analyzer's menus and ke
 Settings also chooses how many peaks to label (5 unless you change it, up to 20; past ten, the box lists them in two
 columns), the two heights above, whether the peaks' times are on a 24-hour clock (17:05:32), and whether custom labels
 need ⌘-click. Screenshots show the peak hold while it's on, at twice the screen's size so it can be read (Settings ›
-Peaks › Include in screenshots turns that off), and GIFs show it where it was on while recording. With the list
-shown, a window near the screen's right edge moves left so the list fits. `tinysa-screen peaks` gives the same peaks to
+Peaks › Include in screenshots turns that off), and GIFs show it where it was on while recording. Showing
+the list keeps the window where it is: the picture gives the list its room. `tinysa-screen peaks` gives the same peaks to
 scripts ([The command line](../README.md#the-command-line)).
 
 ## Replay
@@ -523,9 +527,9 @@ side of the screen.
 
 In a narrower window the title bar's buttons give way in steps, as far as each window needs and back as it widens,
 never into a » menu: **Clear Peaks** says **Clear**, **Max Decay** says **Decay**, the Trace buttons say **T1** to
-**T4**, then the four become one **Traces** button (each trace's menu in it), the window's title goes, and then the
-buttons show their pictures alone, one at a time: Reset, Max Decay, Waterfall, Clear, Band, Replay, Record (its **Last
-recording** link saying **GIF**), Traces, and Peaks. At the narrowest (Actual Size) the gaps between them narrow and
+**T4**, then the four become one **Traces** button (each trace's menu in it), the window's title goes, **Last
+recording**'s picture narrows from three times as wide as tall to a small one, and then the buttons show their
+pictures alone, one at a time: Reset, Max Decay, Waterfall, Clear, Band, Replay, Record, Traces, and Peaks. At the narrowest (Actual Size) the gaps between them narrow and
 every button sits snug around its picture.
 Each button's tooltip starts with its keys and then says what it does, and the menus in the title bar show their keys
 at the right, as the menu bar does.
@@ -551,7 +555,7 @@ program. Settings › **Recommended Setup** chooses what it sets:
 | Ref Level | Auto (set by hand, it can leave the trace above or below the graph) | LEVEL › REF LEVEL › AUTO |
 | Attenuation | Manual, 0 dB if it was on AUTO. On AUTO a strong signal lifts the noise and the whole trace until it goes | LEVEL › ATTENUATE › MANUAL |
 
-In another level unit (LEVEL › UNIT), tinySA Screen follows the tinySA. In dBmV, dBµV or dBV the peaks, the List, its
+In another level unit (LEVEL › UNIT), tinySA Screen follows the tinySA. In dBmV, dBµV or dBV the peaks, the Side List, its
 CSV file, `peaks` and MCP say the unit ("−58 dBµV"), and the Ref level hold works as in dBm. The peaks start over as
 the unit changes, so no two units are mixed, and a reference level the hold set by hand goes back to AUTO. In V, Vpp,
 W or RAW, whose levels aren't decibels, the peaks and the Ref level hold stand aside, and tinySA Markers leave the
@@ -673,6 +677,34 @@ A band sets only the span, the analyzer's start and stop. Its other settings sta
 out from the span (resolution bandwidth, sweep time) follow, just as when you set the span on the analyzer. Bands need
 a tinySA Ultra on USB here. When a program feeds its pictures, tinySA Screen borrows the analyzer from it for the few
 seconds a band takes, as any program can, and the program carries on at the new span.
+
+## Appearance
+
+**Settings › Appearance** is the first section of Settings, and sets how tinySA Screen looks.
+
+- **Theme** chooses the look, and light or dark:
+  - **Liquid Glass (Dark)**, on macOS 26 and later, where it's the theme until you choose another. The window is one
+    sheet of the Mac's Liquid Glass, always dark, with the title bar's buttons in groups on glass platters.
+  - **Dark** and **Light** are tinySA Screen's own look, the same on every macOS: frosted, with plain buttons that
+    fill under the pointer.
+  - **Auto** is that look following the Mac's appearance (System Settings › Appearance) as it changes.
+
+  Dark, Light and Auto change at once. A change to or from Liquid Glass takes a restart, which tinySA Screen offers
+  then. It says so first if a recording is running, since the restart stops and saves it. On macOS 13 to 15 there's
+  no Liquid Glass, and the choices are Dark, Light and Auto.
+- **Theme color** is the colour of what's on or chosen: a title bar button that's on, highlighted rows, the circles
+  around the list's peaks, the peak labels where their colour is Theme Color, and Last recording's glow. **macOS
+  Theme Color** follows your Mac's own (System Settings › Appearance) as it changes. Blue, Purple, Pink, Red, Orange,
+  Yellow, Green and Graphite set it for tinySA Screen alone. The menus' highlights and the keyboard's focus ring
+  stay the Mac's.
+- **Peaks line color**, **Peaks side list text size** and **Peaks label color** are the same settings as in Settings
+  › Peaks, shown here too.
+
+In either look, what's behind the window shows through it, blurred, while the window is in front: through the title
+bar, the side list and the black of the analyzer's picture. The traces, the grid, the words and the waterfall stay
+opaque and sharp. With **Reduce transparency** on in the Mac's Accessibility settings, the window is a plain grey
+instead. Recordings, GIFs and screenshots never change with the look: they keep the analyzer's own picture, black
+and all.
 
 ## Presenting
 

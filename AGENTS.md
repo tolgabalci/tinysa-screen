@@ -46,6 +46,17 @@ stay the place for what's public.
 - `VERSION` holds the version. `scripts/build-app.sh` uses the commit count (`git rev-list --count HEAD`) as the build
   number.
 
+## Which tests to run
+
+- The default suite (`swift test`, what CI runs) stays lean: the regressions worth running on every commit.
+- The deeper checks are picked by the area a change touches, not run for every change: the live checks with the
+  stand-ins, replays of real recordings for label placement, the toolbar's width sweep in both looks, the showcase's
+  pictures.
+- Before a release, walk the whole change as a review: read each change against the design rules below, and try what
+  it changed, beyond what its tests say.
+- A check on a real screen, with a window shown and real clicks and keys, is rare. One designated session does it,
+  and only with the agreement of the person at the Mac. Everything else is checked without a window.
+
 ## Never take a real analyzer, never show a window
 
 Whoever runs the tests may be using the Mac and its tinySA at the same time.
@@ -97,7 +108,8 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
   on which shows the next backdrop (`_BACKDROP_FRAME=x,y,width,height` where it shouldn't cover the screen), and
   `TINYSA_SCREEN_SHOWCASE_SIZE=1280x800` sets the whole window's size.
 - A debug build in an app bundle beside a copy named `tinysa-screen-glass` hands over as the app does (`LookChoice`).
-  `TINYSA_SCREEN_LOOK_OFFERED` shows Settings' Liquid Glass switch where there's no second copy, for its picture, and
+  `TINYSA_SCREEN_LOOK_OFFERED` shows Liquid Glass (Dark) among Settings' themes where there's no second copy, for its
+  picture, and
   `TINYSA_SCREEN_SHOWCASE_LOOK=app` leaves the showcase's window in the app's own appearance, as Settings has it.
 - `TINYSA_SCREEN_SHOWCASE_PREVIEW=<a GIF>` pictures what Last recording's preview holds for that GIF, dark and light,
   and says which frame it picked. The popover's own frame and arrow can't be pictured. A theme colour for a
@@ -276,7 +288,7 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
 ## Diagnosing
 
 - The app logs to the subsystem `io.github.tolgabalci.tinysa-screen`, in the categories "live console", "clicks",
-  "peak hold", "reference hold", "markers", "setup", "window", "replay" and "mcp". In zsh, `log` is a builtin, so use
+  "peak hold", "reference hold", "markers", "setup", "window", "replay", "typing" and "mcp". In zsh, `log` is a builtin, so use
   `/usr/bin/log`:
 
   ```bash

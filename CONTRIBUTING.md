@@ -16,8 +16,9 @@ Reports that it works, or doesn't, with a tinySA model or firmware version we ha
 
 ## Building and testing
 
-You need Xcode 15.3 or later, for Swift 5.10, and so macOS 14 or later. CI uses GitHub's macos-15 runner. The app
-itself runs on macOS 13. The Command Line Tools alone don't include XCTest, which the tests use.
+You need Xcode 15.3 or later, for Swift 5.10, and so macOS 14 or later. The app has a second look, Liquid Glass, only
+when it's built with Xcode 26 or later (the macOS 26 SDK): with an older Xcode `scripts/build-app.sh` makes the app
+with its own look alone. CI uses GitHub's macos-15 runner, with Xcode 16. The app itself runs on macOS 13. The Command Line Tools alone don't include XCTest, which the tests use.
 
 ```bash
 swift build                 # a debug build
@@ -133,27 +134,41 @@ line and its MCP server. The files, by part (`.swift` left out):
   `LiveConsole` (the sweeps the live screen shows), `Capture` (whole-screen captures), `LiveCaptures` (captures sent
   with a drawing, and the one a picture waits for), `Framebuffer` and `Snapshot` (the copy of the screen),
   `ScreenState` (what covers the graph), `DragPickup` (where a press on the graph picks up a marker or the trigger
-  line), `AnalyzerConsole` (what programs may send, and how the analyzer refuses a command).
+  line), `AnalyzerConsole` (what programs may send, and how the analyzer refuses a command), `NumberKeypad` (the
+  tinySA's number keypad, read from its picture) and `KeypadInput` (what a key typed on the Mac does to it).
 - **The setup** (TinySAKit): `AnalyzerSetup`, `AnalyzerTraces`, `SetupKeeper`, `FreezeWatch` (Trace 1 frozen),
-  `ReferenceHold` (Ref level hold).
+  `ReferenceHold` (Ref level hold), `LevelUnit` (the tinySA's level unit).
 - **Peaks** (TinySAKit): `Graph` (the graph, its trace and its labels, read with Vision), `LabelCache`, `PeakHold`,
   `PeakRule` (which tops get labels), `PeakLabels`, `MarkersWait`, `PeakLog` (the list beside the screen), `PeakTally`
-  (a recording's peaks), and `LevelHold` and `LevelPeaks` (peaks from levels read with `data 2`).
+  (a recording's peaks), `LevelHold` and `LevelPeaks` (peaks from levels read with `data 2`), and
+  `CustomLabelExample` (the scene Peaks › Custom Labels… pictures). The tinySA's own markers: `RollingHold` (the
+  held trace they sit on, let go point by point), `MarkerPlacement` (where the app puts them), `KnownMarkers` (where
+  they are, without asking) and `MarkerSpots` (where they are on the picture, for the side list's circles).
 - **Spans** (TinySAKit): `Band` (spans and frequencies), `FrequencyChart` (the span picker's scale, the band list, the
   analyzer's range, its markers and its waterfall), `ChartBands` (the span picker's bands).
 - **Recordings** (TinySAKit): `FrameRecorder` (the frames kept), `PeakMoments` (what a long recording keeps in a
-  file), `PictureLog` (when the picture stopped and came back), `Replay`, `Trim`, `GIF/` (the encoder, its LZW, the
-  strip under the screen and the peaks drawn in), `GIFViewer`, `SaveFolder`.
+  file), `PictureLog` (when the picture stopped and came back), `QuietSpell` (the quiet a recording that starts clean
+  waits for), `Replay`, `Trim`, `GIF/` (the encoder, its LZW, the strip under the screen, the peaks drawn in, and
+  `GIFComment`, what a GIF says of itself), `GIFViewer`, `SaveFolder`, and `BusiestFrame` and `ThumbnailPicture`
+  (the frame and the part of it that stand for a recording in the toolbar).
 - **Other programs** (TinySAKit): `Integration` (borrowing and feeding), `Control` (the control socket's requests,
   replies, server and client), `Automation` (what programs can ask), `Sessions` and `SessionInput` (programs'
   sessions).
 - **The app** (TinySAScreen, and `TitleBar` in TinySAKit): `main` (the menu bar), `AppDelegate` (the window, its toolbar
-  and the menus' actions), `ScreenView` (the picture, its clicks sent as taps), `ClickGate` (clicks
-  kept from the tinySA), `QuitQuestions` (the questions a quit settles), `EscapeRun`, `PeakOverlay`, `PeakListView`,
+  and the menus' actions), `MainWindow` and `SystemDrag` (a drag by the title bar, and one the app asks for),
+  `ScreenView` (the picture, its clicks sent as taps), `ClickGate` (clicks
+  kept from the tinySA), `QuitQuestions` (the questions a quit settles), `StartGate` (what waits for the set-up made
+  as the tinySA is found), `EscapeRun`, `KeypadTyping` (a value typed on the Mac for the tinySA's keypad),
+  `PeakOverlay`, `PeakListView`, `CustomLabels` (Peaks › Custom Labels…), `HeldMarkers` (tinySA Markers' held
+  trace and placement), `LastRecording` and `RecordingPreview` (the toolbar's picture of the last recording and its
+  preview),
   `BandController`, `BandListEditor`, `SpanPicker`, `ScrubField`, `TraceController`, `SetupReads` (when the window reads
   the setup), `DecayRule` (when the window hides or shows Max Decay, the person's choice with the Max Decay button, and
-  the button), `GIFController`, `RecordingEditor`, `GIFChoices`, `SettingsView`, `Preferences`, `Shortcut`,
-  `ShortcutsWindow` (Help › Keyboard Shortcuts, from `Shortcut`'s list), `TitleBar`. The app's own look: `Look` (its
+  the button), `GIFController`, `RecordingEditor`, `GIFChoices`, `SettingsView`, `SettingsSeen` (which changes of the settings
+  are the app's own), `Preferences`, `Shortcut`,
+  `ShortcutsWindow` (Help › Keyboard Shortcuts, from `Shortcut`'s list), `TitleBar`. Both looks: `ToolbarPlan` (the
+  toolbar's buttons, order and groups, said once), `SideListLook` (how the side list is drawn in each) and
+  `ThemeColor` (the theme, and the theme colour). The app's own look: `Look` (its
   colors and sizes), `LineIcon` (the icons, drawn by the app), `ToolbarLook` (the toolbar's buttons), `MenuLook` (the
   rows of the window's own menus), `Frost` and `ScreenAndList` (the frosted material under the whole window). Liquid
   Glass, on macOS 26 and later: `GlassSegments` (the toolbar's groups, the system's segmented controls) and
@@ -195,7 +210,9 @@ line and its MCP server. The files, by part (`.swift` left out):
 1. Set `VERSION`, date the version's heading in `CHANGELOG.md`, commit, push, and see the CI pass.
 2. Push a tag `v<VERSION>`: the Release workflow tests, builds the app (signed ad hoc) and creates the release as a
    draft, with the changelog's section as its notes. Only maintainers see a draft, so nobody downloads that build.
-3. On a Mac with a "Developer ID Application" certificate, an App Store Connect API key (`NOTARY_KEY_ID`,
+   The workflow's Xcode 16 builds the app's own look alone, so the draft's zip has no Liquid Glass.
+3. On a Mac with Xcode 26 or later (the macOS 26 SDK, for the Liquid Glass copy: `scripts/release.sh` refuses a
+   build without it), a "Developer ID Application" certificate, an App Store Connect API key (`NOTARY_KEY_ID`,
    `NOTARY_ISSUER_ID` and `NOTARY_KEY`, in the environment or in `~/.config/tinysa-screen/notary.env`) and `gh` logged
    in, run `scripts/release.sh` from a clean checkout of the tag. It builds whatever is checked out, and refuses only
    uncommitted changes. It signs the build with the Developer ID and the hardened runtime, has Apple notarize it,
