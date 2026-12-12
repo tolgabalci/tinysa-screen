@@ -248,9 +248,22 @@ public final class PeakHold: @unchecked Sendable {
       let new = newValue.map { max(1, $0) }
       let (changed, state) = lock.locked { () -> (Bool, State?) in
         guard new != holdWindow else { return (false, nil) }
+        let before = holdWindow
+        let untilCleared = Self.highest(apartSince == nil ? buckets : apart, count: latestRows?.count ?? 0)
         holdWindow = new
         buckets = Self.rebucketed(buckets, window: new, now: lastSweep)
         apart = Self.rebucketed(apart, window: new, now: lastSweep)
+        // Held until cleared, a level keeps only when it first came in: the latest sweep's levels came in then too,
+        // so a signal still on the air stays held under the new time (it was let go, and came back as a new peak),
+        // timed from when it first came in where the latest sweep reached the same level.
+        if before == nil, let new, let lastSweep, let latest = latestRows {
+          var set = apartSince == nil ? buckets : apart
+          Self.add(latest, at: lastSweep, window: new, to: &set)
+          for i in latest.indices where latest[i] != nil && latest[i] == untilCleared.rows[i] {
+            if let first = untilCleared.times[i] { set[set.count - 1].times[i] = first }
+          }
+          if apartSince == nil { buckets = set } else { apart = set }
+        }
         // What's held now, by the new time: the line and its peaks at once, not at the next sweep.
         guard var state = current else { return (true, nil) }
         state.window = new
@@ -271,6 +284,8 @@ public final class PeakHold: @unchecked Sendable {
 
   /// When the latest sweep was taken in: what a new hold time counts the held levels' ages from.
   private var lastSweep: Date?
+  /// The latest sweep's own levels, for a hold until cleared given a time (`window`).
+  private var latestRows: [Int?]?
   /// What the latest picture without a menu showed beside where a menu goes (`Graph.sidePrint`): the labels as
   /// they are known, for telling under a menu whether they changed.
   private var labelsSide: Int?
@@ -433,6 +448,7 @@ public final class PeakHold: @unchecked Sendable {
     buckets.removeAll()
     apart.removeAll()
     lastSweep = nil
+    latestRows = nil
     labelsSide = nil
     heldSince = nil
     apartSince = nil
@@ -769,6 +785,7 @@ public final class PeakHold: @unchecked Sendable {
       }
       if heldSince == nil { heldSince = time }
       lastSweep = time
+      latestRows = rows
       let second = Int(time.timeIntervalSinceReferenceDate.rounded(.down))
       if apartSince == nil {
         Self.add(rows, at: time, window: holdWindow, to: &buckets)

@@ -815,6 +815,29 @@ final class PeakHoldTests: XCTestCase {
     XCTAssertEqual(Set(numbers(hold).keys), [400], "the peak last seen 130 s ago is past two minutes")
   }
 
+  /// Held until cleared, then a shorter time: a signal still on the air stays held, with its number and the time it
+  /// came in, and only what the latest sweep didn't reach goes. Up to 1.8.0's build 605 every peak went, each came
+  /// back on the next sweep as a new peak, and the side list had a second row for each.
+  func testUntilClearedThenATimeKeepsWhatsStillOnTheAir() {
+    let hold = PeakHold(readsLabels: false)
+    hold.window = nil
+    var log = PeakLog()
+    hold.onChange = { state, _ in _ = log.update(with: state) }
+    let start = Date(timeIntervalSinceReferenceDate: 100_000)
+    let scale = GraphScale(level0: 10, perRow: -10.0 / 24, start: 900_000_000, stop: 930_000_000)
+    hold.add(screen(peaks: [(100, 120), (300, 150)]), at: start, labels: scale)
+    for k in [20, 40] { hold.add(screen(peakAt: 300, row: 150), at: start.addingTimeInterval(Double(k)), labels: scale) }
+    let kept = numbers(hold)
+    XCTAssertEqual(Set(kept.keys), [100, 300])
+    let came = hold.state?.peaks.first { $0.column == 300 }?.time
+    hold.window = 30
+    XCTAssertEqual(numbers(hold), [300: kept[300]!], "the one still on the air stays, the one gone 40 s goes")
+    XCTAssertEqual(hold.state?.peaks.first { $0.column == 300 }?.time, came, "timed from when it came in")
+    hold.add(screen(peakAt: 300, row: 150), at: start.addingTimeInterval(41), labels: scale)
+    XCTAssertEqual(numbers(hold), [300: kept[300]!])
+    XCTAssertEqual(log.entries.count, 2, "no second row")
+  }
+
   /// A long time's coarse buckets to a short time's fine ones and back: each level keeps the time it came in.
   func testTheHoldTimesBucketsKeepEachLevelsTime() {
     let hold = PeakHold()
