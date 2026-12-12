@@ -84,9 +84,9 @@ final class HeldMarkers: @unchecked Sendable {
   private var unit: String?
   private var unitListed = false
   private var unitWritable = false
-  /// The pictures show another unit than the latest read listed (`unitIs`): measured on the bench, the model took
-  /// dBµV levels for dBm and placed no marker for 41 s, until its next read. Until a read lists it, nothing is placed
-  /// and the pictures' levels aren't taken.
+  /// The pictures show another unit than the latest read listed (`unitIs`): measured on a tinySA Ultra+ ZS406, the
+  /// model took dBµV levels for dBm and placed no marker for 41 s, until its next read. Until a read lists it, nothing
+  /// is placed and the pictures' levels aren't taken.
   private var unitStale = false
   /// Counts `unitIs`: a read begun before the latest doesn't clear `unitStale`.
   private var unitChanges = 0
@@ -399,8 +399,8 @@ final class HeldMarkers: @unchecked Sendable {
   private var settling = 0
   /// Pictures passed over after the labels' levels change: the window's copy of the screen can show the new labels over
   /// the trace drawn at the old levels until the next whole capture (the live screen off a moment for the reference
-  /// level's change). Measured on the bench: right after a raise of 10 dB, the noise read 10 dB high, and those levels
-  /// were written back into Trace 2.
+  /// level's change). Measured on a tinySA Ultra+ ZS406: right after a raise of 10 dB, the noise read 10 dB high, and
+  /// those levels were written back into Trace 2.
   static let settlingPictures = 3
 
   /// A picture of a sweep (on the session's thread): the live trace at each point of Trace 2 into the model. A picture

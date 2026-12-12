@@ -361,8 +361,9 @@ struct SettingsView: View {
   }
 
   static let themeColorTip =
-    "Sets the color of buttons that are on, highlighted rows, the circles around the list's peaks, and the peak "
-    + "labels where their color is Theme Color. macOS Theme Color follows the color chosen in "
+    "Sets the color of buttons and switches that are on, checkmarks, highlighted rows, selected text, the circles "
+    + "around the list's peaks, and the peak labels where their color is Theme Color. macOS Theme Color follows the "
+    + "color chosen in "
     + PeakColor.themeColorPlace + ". The others set it for tinySA Screen alone."
 
   /// The names the three Peaks settings have in Appearance, where nothing else says they're the peaks'. In Peaks

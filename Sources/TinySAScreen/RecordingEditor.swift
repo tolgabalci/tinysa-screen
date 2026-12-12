@@ -539,7 +539,7 @@ struct RecordingEditor: View {
 
   private var loop: some View {
     Toggle("Loop", isOn: $model.choices.loops)
-      .help("Plays the GIF over and over. When this is off, it plays once and stops on the last frame.")
+      .help("Plays the GIF in a loop. When this is off, it plays once and stops on the last frame.")
   }
 
   private var pause: some View {

@@ -271,6 +271,17 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   tooltips and messages sentence case. Explanations go in tooltips or the README, never in a note under a control.
   Messages say what happened, then what to do. Avoid colons joining two clauses, semicolons, em dashes,
   personification and asides in parentheses.
+- **Tooltips teach the tinySA.** A tooltip or preview with a shortcut gives the shortcut first, then what it does. A
+  button that acts on the tinySA says in its tooltip where the same setting is in the tinySA's own menus, so using the
+  app teaches the tinySA instead of hiding it.
+- **Links and copying.** A link that shows is clickable, unless it's in a field being edited. Copying goes by what's in
+  front: ⌘C copies what's selected, else a screenshot, and ⌥⌘C the recording.
+- **Markers or peaks.** The tinySA's markers and the app's peaks never show at once.
+- **Programs stay generic.** What the app does for programs that use the tinySA through it works for any program and
+  names none.
+- **GIFs inform by default.** What a GIF shows beside the analyzer's picture to inform is on by default, each with a
+  switch of its own.
+- **The README tells its story in pictures,** and every picture of the window shows peaks.
 - **Peaks.** Peaks that read the same MHz and dBm, as the screen shows them, get one label, timed from when the signal
   began (`PeakHold.together`). A label goes right above its peak, or else higher with an arrow, shifted, beside or
   below. Arrows start at the middle of a side and never cross or run behind a label, and labels stay put unless they

@@ -202,8 +202,8 @@ public final class ReferenceHold: @unchecked Sendable {
     /// not shown yet (refused, a keypad open: still the hold's, and saved for the next launch). Nil: none.
     public var own: Double? { held ?? gaveUp?.level ?? released?.level }
 
-    /// AUTO sent and not answered yet: a let-go sends it again, as it may not have gone (measured on the bench: AUTO
-    /// sent a second before a quit never reached the tinySA, and +20 dBm was left set by hand).
+    /// AUTO sent and not answered yet: a let-go sends it again, as it may not have gone (measured on a tinySA Ultra+
+    /// ZS406: AUTO sent a second before a quit never reached the tinySA, and +20 dBm was left set by hand).
     public var autoOnItsWay: Bool { pending == .auto && !pendingSent && !pendingAnswered }
     /// The top shown last on AUTO, and the span then: a higher top under the same span is AUTO's rise.
     private var autoTop: Double?
@@ -667,7 +667,7 @@ public final class ReferenceHold: @unchecked Sendable {
   private var nextList = Date.distantPast
   private var listedOver: UInt64?
   /// Counts the level unit's changes: a list's levels are in the unit it was asked in, so one asked before the latest
-  /// change is dropped. Measured on the bench: back in dBm from V, a list taken in dBµV (a marker at 97.8) raised the
+  /// change is dropped. Measured on a tinySA Ultra+ ZS406: back in dBm from V, a list taken in dBµV (a marker at 97.8) raised the
   /// level to +130 dBm.
   private var units = 0
   /// The level unit last known (`unitChanged`).

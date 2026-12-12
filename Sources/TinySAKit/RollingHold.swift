@@ -453,8 +453,8 @@ public struct RollingHold: Equatable, Sendable {
     var missedLevels = [Double](repeating: -.infinity, count: levels.count)
     var anyMissed = false
     // Max Hold only rises where the live trace reached the new level: a rise since the last read that no picture
-    // showed (the point's own level not within the tolerance of it) is a level seen since then all the same (on the
-    // bench, noise rising 0.5 or 1 dB, no picture showing it, was let go a few seconds later). Counted as seen at the
+    // showed (the point's own level not within the tolerance of it) is a level seen since then all the same (on a
+    // tinySA Ultra+ ZS406, noise rising 0.5 or 1 dB, no picture showing it, was let go a few seconds later). Counted as seen at the
     // read, a little late rather than early. A rise a picture showed is timed by that picture.
     let before = lastRead.count == levels.count ? lastRead : held
     let shown = sinceRead.count == levels.count ? sinceRead : Array(repeating: -.infinity, count: levels.count)

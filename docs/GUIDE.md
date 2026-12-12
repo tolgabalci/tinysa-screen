@@ -51,9 +51,10 @@ highlight away.
 One click is the app's own: the start frequency, at the left under the graph, opens **Custom Span** ([Bands](#bands))
 instead of the analyzer's number keypad. ⌥-click for the keypad. The rest of that line is the analyzer's, as on the
 tinySA itself: a click on the word STOP switches the line to center and span and back, and one on the stop frequency
-picks it. Peak hold isn't drawn over a keypad, nor over a screen of the tinySA's with no graph on it (CONFIG › VERSION, say:
-click the picture to close that one). With the tinySA's menu open it carries on and is drawn up to the menu's edge: a
-label the menu covers half of shows its other half.
+picks it. Peak hold isn't drawn over the tinySA's keypads, forms and file browser, nor over a screen of the tinySA's
+with no graph on it (CONFIG › VERSION, say: click the picture to close that one). What it holds is kept meanwhile, with
+the side list's rows, and comes back with the graph, less what Peak hold time let go in the meantime. With the tinySA's
+menu open it carries on and is drawn up to the menu's edge: a label the menu covers half of shows its other half.
 
 Turning **View › Send Clicks to the tinySA** on or off (⌘K) says so over the picture, and while it's off a click on the
 picture says so. Clicks are never sent to the tinySA's touch calibration screen (CONFIG › TOUCH CAL): the tinySA would
@@ -328,8 +329,8 @@ while it's held, the way an analyzer's markers stay on their peaks: a higher one
 others, and a new peak takes the lowest number free. The analyzer's menus and keypads aren't taken for the trace.
 
 - **How long**: each level stays a minute after the trace last reached it, then goes, the way a monitoring hold keeps
-  the last minute. **View › Hold Peaks For** (or Settings › Peaks › Peak hold time) makes that anything from 10 seconds to 24
-  hours, or until cleared. Under a minute, the tinySA's Trace 2 is hidden while peaks are kept, unless you show it
+  the last minute. **View › Hold Peaks For** (or Settings › Peaks › Peak hold time) makes that anything from 10 seconds
+  to 24 hours, or until cleared. Under a minute, the tinySA's Trace 2 is hidden while peaks are kept, unless you show it
   with the **Max Decay** button ([The tinySA's setup](#the-tinysas-setup)).
 - **Its colour**: cyan, the one colour none of the analyzer's own traces use (they're yellow, green, red and magenta),
   so the held line never passes for one of them. Settings › Peaks › Line color chooses another.
@@ -495,15 +496,15 @@ for a moment, then lets it fade, so recent signals stay in sight beside the live
 while Peaks has tinySA Markers, Trace 2 holds their peaks and Max Decay moves to Trace 3. Each tooltip says where the
 setting is on the tinySA.
 
-**Trace 2 is hidden while peaks are kept for under a minute**, by Peak hold (Labels or Box) or tinySA Markers
-with a Peak hold time of 10 or 30 seconds (with tinySA Markers, it's Trace 3, which has Max Decay then). The tinySA's Max Decay holds a level about 20 sweeps, about 20 seconds while
-tinySA Screen shows its screen, then lets it fall 0.5 dB a sweep, so beside a 30-second hold the green would start
-fading just before the peak's label goes, and beside a 10-second one it would outlast it. Its decay time is set only on
-the tinySA. Hidden, Trace 2 stays in Max Decay (TRACE › TRACE 2 › ENABLE off), so programs still read it
-(`data 1`), and showing it again starts nothing over. A Peak hold time of 1 minute or more, Until Cleared, or Peaks ›
-None shows it again. tinySA Screen hides or shows it as you change these, and says so over the picture, while the
-tinySA is on USB, no program holds it, and Trace 2 is in Max Decay and checked in Settings › Recommended Setup. Reset,
-the check at launch and programs' set-ups go by the same rule.
+**Trace 2 is hidden while peaks are kept for under a minute**, by Peak hold (Labels or Box) or tinySA Markers with a
+Peak hold time of 10 or 30 seconds (with tinySA Markers, it's Trace 3, which has Max Decay then). The tinySA's Max Decay
+holds a new level for as many sweeps as its DECAY setting says (20 after a reset), then lets it fall 0.5 dB a sweep. At
+20 and about a sweep a second, beside a 30-second hold the green would start fading just before the peak's label goes,
+and beside a 10-second one it would outlast it. DECAY is set only on the tinySA. Hidden, Trace 2 stays in Max Decay
+(TRACE › TRACE 2 › ENABLE off), so programs still read it (`data 1`), and showing it again starts nothing over. A Peak
+hold time of 1 minute or more, Until Cleared, or Peaks › None shows it again. tinySA Screen hides or shows it as you
+change these, and says so over the picture, while the tinySA is on USB, no program holds it, and Trace 2 is in Max Decay
+and checked in Settings › Recommended Setup. Reset, the check at launch and programs' set-ups go by the same rule.
 
 **Max Decay** in the title bar (⌘D), left of Waterfall, shows or hides Max Decay's trace in one click: Trace 2, or Trace
 3 while Peaks has tinySA Markers. It's pressed in while the trace shows, and follows the tinySA, so a trace turned on or

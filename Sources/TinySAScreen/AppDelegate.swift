@@ -3648,7 +3648,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     followOutputMode()
     // Another span as the set-up follows it (a `sweep` sent, a band chosen, one set at the tinySA and read): every
     // trace started over, so the markers the person moved are the app's again. The markers' own reads can miss a span
-    // changed and put back between them (measured on the bench: 929 MHz for 12 s, the pin kept).
+    // changed and put back between them (measured on a tinySA Ultra+ ZS406: 929 MHz for 12 s, the pin kept).
     let span = setupKeeper.state.span
     if Self.anotherSpan(spanForPins, span) { heldMarkers.release(why: "another span") }
     if span != nil { spanForPins = span }
