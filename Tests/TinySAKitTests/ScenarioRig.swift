@@ -281,7 +281,7 @@ final class ScenarioRig {
     if !gone.isEmpty, !isClear(step) { broke("the side list lost rows \(gone.sorted()) on \(step)") }
     // Shown times never change once settled.
     for entry in log.entries {
-      if let first = entry.firstSeen {
+      if let first = entry.began {
         if let known = shownTimes[entry.id], known != first {
           broke("row \(entry.id)'s time moved from \(known.timeIntervalSince(now)) to \(first.timeIntervalSince(now)) s")
         }

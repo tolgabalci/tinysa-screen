@@ -33,10 +33,13 @@ public struct PeakLog: Sendable {
     public var sweeps = 0
     /// The run of sweeps seeing it now, or last.
     var run: Run?
+    /// When its signal was first seen in the live sweeps, the first run's start: it never moves, though a later run
+    /// that lasts longer gives the Duration (`firstSeen`).
+    public var began: Date?
 
     /// The time the list shows: when its signal was first seen, or when its level came in where that wasn't measured
-    /// (the tinySA's markers).
-    public var shownTime: Date { firstSeen ?? time }
+    /// (the tinySA's markers). It never moves.
+    public var shownTime: Date { began ?? firstSeen ?? time }
 
     /// How long its signal was seen: from the first sweep of its longest run to the last. Nil when not measured.
     public var duration: TimeInterval? {
@@ -204,6 +207,7 @@ public struct PeakLog: Sendable {
         entries[i].run?.missed += 1
         continue
       }
+      if entries[i].began == nil { entries[i].began = sweep }
       var run = entries[i].run ?? Run(first: sweep, last: sweep, sweeps: 0)
       if run.missed > Self.bridged { run = Run(first: sweep, last: sweep, sweeps: 0) }
       run.last = sweep

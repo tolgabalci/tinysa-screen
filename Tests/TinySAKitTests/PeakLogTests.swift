@@ -205,6 +205,7 @@ final class PeakLogTests: XCTestCase {
     for k in 8..<12 { longer.update(with: sweep(0.75 * Double(k), tops: [100])) }
     XCTAssertEqual(longer.entries[0].duration ?? -1, 3.75, accuracy: 1e-9, "the later run, now longer, counts")
     XCTAssertEqual(longer.entries[0].firstSeen, start.addingTimeInterval(4.5))
+    XCTAssertEqual(longer.entries[0].shownTime, start, "the row's time stays when the signal was first seen")
 
     // Far from the peak's column (past 2 % of the graph's width): not it.
     var far = PeakLog()
