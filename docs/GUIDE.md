@@ -138,7 +138,7 @@ the tinySA's own screen, without the value you're typing.
 | Help › Keyboard Shortcuts | | Every shortcut, grouped: the window's, the recording editor's, Custom Span's and Edit Band List's |
 | Help › tinySA Screen on GitHub | | The project's page |
 | Help › Working with Other Programs | | How programs share the tinySA with tinySA Screen |
-| tinySA Screen › Settings… | ⌘, | Recording, GIFs, the peaks and the side list, the recommended setup, the band list, clicks and the pen, and the appearance |
+| tinySA Screen › Settings… | ⌘, | Recording, GIFs, the peaks and the side list, the recommended setup, the band list, clicks and the pen, and the appearance. ↑ and ↓ move through its sections |
 
 ## Peak hold
 

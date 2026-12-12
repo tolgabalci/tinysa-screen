@@ -111,12 +111,17 @@ struct SettingsView: View {
     return heights
   }
 
-  /// The sections, down the left: the one shown filled.
+  /// The sections, down the left: the one shown filled. The list is one stop for the keyboard, as System Settings'
+  /// is (`SectionKeys`): ↑ and ↓ move through the sections while it has the keyboard, and Tab goes on to the
+  /// page's controls. A click on a row gives it the keyboard too.
   private var sections: some View {
     VStack(alignment: .leading, spacing: 2) {
       ForEach(SettingsSection.allCases) { section in
-        SectionRow(section: section, chosen: choice.section == section) { choice.section = section }
-          .modifier(Tip(Self.tip(for: section)))
+        SectionRow(section: section, chosen: choice.section == section) {
+          choice.section = section
+          choice.focusList()
+        }
+        .modifier(Tip(Self.tip(for: section)))
       }
       Spacer(minLength: 0)
     }
@@ -124,6 +129,7 @@ struct SettingsView: View {
     .padding(.top, 44)
     .padding(.bottom, 8)
     .frame(width: Self.sectionsWidth)
+    .background(SectionKeys(choice: choice))
     .background(SidePanel(line: .trailing))
   }
 
@@ -520,6 +526,92 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 /// The section Settings shows.
 final class SettingsChoice: ObservableObject {
   @Published var section = SettingsSection.recording
+  /// The view that takes the list's keys, once the window has made it.
+  weak var keys: SectionKeysView?
+
+  /// Gives the list of sections the keyboard, as the window opens and as a row is clicked.
+  @discardableResult func focusList() -> Bool {
+    guard let keys, let window = keys.window else { return false }
+    return window.makeFirstResponder(keys)
+  }
+}
+
+/// Where a key takes the list of sections.
+enum SectionMove: Equatable {
+  case up, down, first, last
+
+  /// The move for a key as the system's lists take it: ↑ and ↓ a row, ⌥↑ and ⌥↓ the first and the last, Home and
+  /// End those too, since this list has nothing to scroll. Nil for any other key, and for an arrow with ⌘ or ⌃,
+  /// which a list leaves alone.
+  init?(key: NSEvent.SpecialKey?, modifiers: NSEvent.ModifierFlags) {
+    let held = modifiers.intersection([.command, .control, .option])
+    switch (key, held) {
+    case (.upArrow?, []): self = .up
+    case (.downArrow?, []): self = .down
+    case (.upArrow?, .option), (.home?, []): self = .first
+    case (.downArrow?, .option), (.end?, []): self = .last
+    default: return nil
+    }
+  }
+}
+
+extension SettingsSection {
+  /// The section a move leads to: the one above or below, the first or the last. At an end it stays, with no
+  /// going round, as the system's lists do.
+  func moved(_ move: SectionMove) -> SettingsSection {
+    let all = SettingsSection.allCases
+    guard let index = all.firstIndex(of: self) else { return self }
+    switch move {
+    case .up: return all[max(index - 1, 0)]
+    case .down: return all[min(index + 1, all.count - 1)]
+    case .first: return all[0]
+    case .last: return all[all.count - 1]
+    }
+  }
+}
+
+/// The list of sections as the keyboard has it: one view behind the rows that takes the keyboard, so the list is
+/// one stop among the window's controls, whatever the Mac's keyboard navigation setting, as a list is. The rows
+/// stay buttons for the pointer and for VoiceOver.
+final class SectionKeysView: NSView {
+  var choice: SettingsChoice?
+
+  override var acceptsFirstResponder: Bool { true }
+  override var canBecomeKeyView: Bool { true }
+
+  /// An arrow moves the section shown. Every other key goes on, so Tab leaves for the page's controls.
+  override func keyDown(with event: NSEvent) {
+    guard let choice, let move = SectionMove(key: event.specialKey, modifiers: event.modifierFlags) else {
+      return super.keyDown(with: event)
+    }
+    let next = choice.section.moved(move)
+    guard next != choice.section else { return }
+    choice.section = next
+    NSAccessibility.post(element: self, notification: .valueChanged)
+  }
+
+  // VoiceOver follows the keyboard: with the list focused it says the list and the section shown, and the new
+  // section as an arrow changes it.
+  override func isAccessibilityElement() -> Bool { true }
+  override func accessibilityRole() -> NSAccessibility.Role? { .list }
+  override func accessibilityLabel() -> String? { "Settings sections" }
+  override func accessibilityValue() -> Any? { choice?.section.name }
+}
+
+private struct SectionKeys: NSViewRepresentable {
+  var choice: SettingsChoice
+
+  func makeNSView(context: Context) -> SectionKeysView {
+    let view = SectionKeysView()
+    view.choice = choice
+    choice.keys = view
+    return view
+  }
+
+  func updateNSView(_ view: SectionKeysView, context: Context) {
+    view.choice = choice
+    choice.keys = view
+  }
 }
 
 /// A section's row in the list: its icon and name, filled while it's the one shown, lighter under the pointer.
@@ -540,6 +632,8 @@ private struct SectionRow: View {
       .frame(height: 30)
     }
     .buttonStyle(Fill(chosen: chosen, hovering: hovering))
+    // Not a stop of its own with the Mac's keyboard navigation on: the list is one stop, its arrows choose.
+    .focusable(false)
     .onHover { hovering = $0 }
     .accessibilityAddTraits(chosen ? .isSelected : [])
   }
@@ -783,8 +877,22 @@ final class SettingsWindow {
   /// The section it shows.
   let choice = SettingsChoice()
 
+  /// Shows the window with the keyboard in its list of sections, as System Settings opens.
   func show() {
-    make().makeKeyAndOrderFront(nil)
+    let window = make()
+    window.makeKeyAndOrderFront(nil)
+    focusList(of: window)
+  }
+
+  /// Gives the list the keyboard: at once where the window has made its views, else as soon as it has.
+  func focusList(of window: NSWindow) {
+    window.contentView?.layoutSubtreeIfNeeded()
+    if let keys = choice.keys { window.initialFirstResponder = keys }
+    guard !choice.focusList() else { return }
+    DispatchQueue.main.async { [choice] in
+      if let keys = choice.keys { window.initialFirstResponder = keys }
+      choice.focusList()
+    }
   }
 
   /// The window, made when first asked for, not yet shown: its sections' list down its left side to the top, under

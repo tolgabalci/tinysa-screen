@@ -11,7 +11,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   the side list's and Settings' popups) show the row under the pointer in grey with round corners, the checkmark at
   the right and shortcuts in a lighter ink. The side list's controls match the toolbar's, and its highlighted rows
   have the theme color too. Settings has its sections in a list at the left, a page each, with the same settings as
-  before.
+  before. The list has the keyboard as Settings opens, as in System Settings: ↑ and ↓ move through the sections,
+  ⌥↑ and ⌥↓ go to the first and the last, and Tab goes on to the page's controls.
 - The whole window is frosted, with the Mac's own sidebar material. What's behind the window shows through the title
   bar, the side list and the black of the analyzer's picture, blurred, while the window is in front. The traces, the
   grid, the text and the waterfall stay opaque and sharp, and the side list is on the same surface as the picture.
