@@ -396,7 +396,7 @@ extension ScenarioRig.Step {
   /// Whether a recording under way can still be compared with the window at its end.
   var keepsRecordingComparable: Bool {
     switch self {
-    case .sweep, .wait, .record, .cover(.none), .cover(.menu): return true
+    case .sweep, .wait, .record, .pause, .cover(.none), .cover(.menu): return true
     default: return false
     }
   }

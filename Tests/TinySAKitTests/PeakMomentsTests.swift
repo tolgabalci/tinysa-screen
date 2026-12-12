@@ -70,6 +70,47 @@ final class PeakMomentsTests: XCTestCase {
     return (try XCTUnwrap(recorder.end(id, at: at(Double(sweeps)))), states)
   }
 
+  /// A GIF made of a recording shows what the window showed while its peaks were paused: no new peak picked up, and
+  /// one picked up once they played again. Up to 1.8.0's build 605 a GIF's own hold knew nothing of Pause and labelled
+  /// a signal that came up meanwhile.
+  func testAGIFFollowsTheWindowsPause() throws {
+    func picture(_ columns: [Int]) -> Snapshot {
+      var screen = self.screen(4)  // the grid and the floor, no burst
+      let yellow = Snapshot.pixel(r: 255, g: 255, b: 0)
+      for column in columns { for y in 100...204 { screen.pixels[y * 480 + column] = yellow } }
+      return screen
+    }
+    let recorder = FrameRecorder()
+    let hold = PeakHold(readsLabels: false)
+    hold.window = 60
+    var now = at(0)  // the window notes a change with no frame's time (a pause) at the time it happened
+    hold.onChange = { state, time in recorder.notePeaks(state, at: time ?? now) }
+    let id = recorder.begin(at: at(0), longest: 60)
+    func sweep(_ n: Int, _ columns: [Int]) {
+      let screen = picture(columns)
+      now = at(Double(n))
+      recorder.add(screen, at: at(Double(n)))
+      hold.add(screen, at: at(Double(n)), labels: Self.span)
+    }
+    for n in 0..<3 { sweep(n, [100]) }
+    now = at(2.5)
+    hold.pause(true, at: now)
+    for n in 3..<6 { sweep(n, [100, 300]) }  // a signal comes up while paused
+    XCTAssertEqual(hold.state?.peaks.map(\.column), [100], "the window picks up nothing new")
+    let clip = try XCTUnwrap(recorder.end(id, at: at(6)))
+    let gif = clip.peaksReplayed(window: 60, fresh: false, count: 5)
+    XCTAssertEqual(gif.peaks(at: at(5.5))?.peaks.map(\.column), [100], "nor does the GIF")
+    // Played again: picked up in both.
+    let more = recorder.begin(at: at(6), longest: 60)
+    now = at(6.5)
+    hold.pause(false, at: now)
+    for n in 7..<9 { sweep(n, [100, 300]) }
+    XCTAssertEqual(Set(hold.state?.peaks.map(\.column) ?? []), [100, 300])
+    let after = try XCTUnwrap(recorder.end(more, at: at(9)))
+    let replayed = after.peaksReplayed(window: 60, fresh: false, count: 5)
+    XCTAssertEqual(Set(replayed.peaks(at: at(8.5))?.peaks.map(\.column) ?? []), [100, 300])
+  }
+
   /// A state packed for the file and read back is the same state: every row, every time to its last bit, its peaks,
   /// its labels, with or without each of them.
   func testAStateReadBackFromItsBytesIsTheSame() throws {

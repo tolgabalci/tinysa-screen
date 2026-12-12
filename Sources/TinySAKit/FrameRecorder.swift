@@ -126,6 +126,8 @@ public struct PeakMoment: Sendable {
   /// Its peaks labelled by hand (`PeakHold.Peak.byHand`), without reading the state back: a GIF's own hold labels them
   /// too.
   public let byHand: [PeakHold.Peak]
+  /// The window's peaks paused then (`PeakHold.paused`): a GIF's own hold picks up no new peak there either.
+  public let paused: Bool
   private let storage: Storage
 
   private enum Storage: Sendable {
@@ -141,6 +143,7 @@ public struct PeakMoment: Sendable {
     window = state?.window
     scale = state?.scale
     byHand = state?.peaks.filter(\.byHand) ?? []
+    paused = state?.paused ?? false
     storage = state.map { .memory($0) } ?? .off
   }
 
@@ -151,6 +154,7 @@ public struct PeakMoment: Sendable {
     window = moment.window
     scale = moment.scale
     byHand = moment.byHand
+    paused = moment.paused
     self.storage = storage
   }
 
@@ -382,6 +386,7 @@ public struct Clip: Sendable {
       else { return }
       off = nil
       let noted = held(at: until)
+      hold.pause(noted?.paused ?? false, at: until)  // paused where the window's peaks were
       hold.add(screen, at: until, labels: noted?.scale)
       let state = hold.state
       let hidden = noted?.hidden ?? false
@@ -411,6 +416,8 @@ public struct Clip: Sendable {
         let since = dismissals.filter { $0.time > note.time && $0.time <= time }
         hold.keepByHand(note.byHand.filter { peak in !since.contains { abs($0.column - peak.column) <= 2 } })
       }
+      // Paused where the window's peaks were: no new peak picked up there, as the window showed.
+      hold.pause(after > peaks.startIndex && peaks[after - 1].paused, at: time)
       hold.add(screen, at: time, labels: after > peaks.startIndex ? peaks[after - 1].scale : nil)
       let state = hold.state
       // Held back from the window then (as noted just after this frame, as its labels are): the GIF's hold holds on
