@@ -248,6 +248,13 @@
       XCTAssertTrue(
         lines.contains("window class MainWindow"),
         "\(name): \(lines.first { $0.hasPrefix("window class") } ?? "no line")")
+      // A double-click on the clear title bar's empty room zooms in both looks: the title bar handles it in the
+      // app's own look (AppKit's switch, where this macOS has it), the content under the bar in macOS 26's.
+      let doubleClick = lines.first { $0.hasPrefix("window double-click ") } ?? "no line"
+      if doubleClick != "window double-click no switch" {
+        XCTAssertEqual(
+          doubleClick, "window double-click " + (name.contains("glass") ? "the content's" : "the title bar's"), name)
+      }
       var presses: [String: (taker: String, moves: Bool)] = [:]
       for line in lines where line.hasPrefix("press ") {
         let parts = line.dropFirst(6).split(separator: "|", omittingEmptySubsequences: false).map(String.init)

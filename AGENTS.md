@@ -241,6 +241,12 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   the title bar, drops it once the window server has begun the move, and asks it at the pointer's second movement
   if it hasn't. Keep the main window that class, and never ask `performDrag` yourself for a press in the title
   bar's strip. A drag asked from the content (the picture's empty space, the side list's) goes straight on.
+- **A double-click on the title bar zooms, in both looks.** A clear title bar handles a double-click only on its
+  title or an item's view, and leaves its empty room to the content under it. In macOS 26's look the press comes
+  through to the content, which does what the title bar would (`UnderTheBar`, `TitleBarDoubleClick`). In the app's
+  own look the press stays with the toolbar's flexible space, so the title bar is told to handle it itself
+  (`TitleBarDoubleClick.handledByTitleBar`, AppKit's own switch). Keep both, and never both in one look: the window
+  would zoom and go back.
 - **Nothing hidden covers the picture.** Up to 1.6.3 the hidden peak list took the clicks along the window's right edge.
   The picture's cursor area stops 4 points short of the window's left, right and bottom edges, out of the resize band.
 

@@ -236,6 +236,30 @@ enum TitleBarDoubleClick: Equatable {
     }
   }
 
+  /// The window's title bar told to handle a double-click though it's clear: whether AppKit has the switch.
+  ///
+  /// A clear title bar (`titlebarAppearsTransparent`) handles a double-click only on what it has under the pointer
+  /// itself, its title or an item's view. On its empty room (the toolbar's flexible space, the strip beside the
+  /// window's buttons) it leaves the double-click to the content under it. Recorded on macOS 27 in the app's own
+  /// look: at the free room the title bar's click recognizer isn't even asked, at the title it is and zooms. The
+  /// own look's content under the bar is a frosted sheet with nothing to say about double-clicks, so there the
+  /// title bar is told to handle them itself, with AppKit's own switch for it (not public; where a macOS hasn't
+  /// got it, the double-click on the free room does nothing, as before). In macOS 26's look the press comes through
+  /// to the content, which does it (`UnderTheBar`).
+  @MainActor @discardableResult static func handledByTitleBar(of window: NSWindow) -> Bool {
+    guard window.responds(to: Selector(("setTitlebarHandlesDoubleClickWhenTransparent:"))),
+      window.responds(to: Selector(("titlebarHandlesDoubleClickWhenTransparent")))
+    else { return false }
+    window.setValue(true, forKey: "titlebarHandlesDoubleClickWhenTransparent")
+    return true
+  }
+
+  /// Whether the window's clear title bar handles a double-click itself: nil where AppKit hasn't the switch.
+  @MainActor static func isHandledByTitleBar(of window: NSWindow) -> Bool? {
+    guard window.responds(to: Selector(("titlebarHandlesDoubleClickWhenTransparent"))) else { return nil }
+    return window.value(forKey: "titlebarHandlesDoubleClickWhenTransparent") as? Bool
+  }
+
   @MainActor static func perform(on window: NSWindow) {
     switch setting() {
     case .zoom: window.performZoom(nil)
