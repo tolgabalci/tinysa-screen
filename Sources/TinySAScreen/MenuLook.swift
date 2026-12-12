@@ -195,7 +195,7 @@ final class MenuRow: NSView {
       // The mark: a submenu's chevron, or a checkmark while the item is on (a dash while it's mixed).
       let mark: (LineIcon, NSColor)? =
         item.hasSubmenu
-        ? (.chevronRight, lighter) : item.state == .on ? (.check, Look.checked) : item.state == .mixed ? (.minus, Look.checked) : nil
+        ? (.chevronRight, lighter) : item.state == .on ? (.check, Look.checkmark) : item.state == .mixed ? (.minus, Look.checkmark) : nil
       if let (icon, colour) = mark {
         let picture = icon.image(item.hasSubmenu ? 12 : 16)
         let place = NSRect(

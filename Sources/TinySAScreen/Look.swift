@@ -79,6 +79,48 @@ enum Look {
 
   /// A checkmark, and a switch that's on: the theme colour, as every other option that's on (`ThemeColor`).
   static var checked: NSColor { ThemeColor.color }
+  /// A menu's checkmark: the theme colour, taken towards the menu's ink until it stands 3 to 1 against the menu
+  /// (`raised`). A switch is a filled shape and reads in any colour, where a mark is a thin line: yellow on a white
+  /// menu stands 1.5 to 1, and the mark is all that says which item is on.
+  static var checkmark: NSColor { legible(ThemeColor.color, on: raised) }
+
+  /// A colour's luminance, as contrast is counted from (sRGB, in the appearance being drawn).
+  static func luminance(_ colour: NSColor) -> CGFloat {
+    guard let c = colour.usingColorSpace(.sRGB) else { return 0 }
+    func linear(_ part: CGFloat) -> CGFloat { part <= 0.04045 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4) }
+    return 0.2126 * linear(c.redComponent) + 0.7152 * linear(c.greenComponent) + 0.0722 * linear(c.blueComponent)
+  }
+
+  /// How two colours stand against each other, from 1 (the same) to 21 (black on white).
+  static func contrast(_ one: NSColor, _ other: NSColor) -> CGFloat {
+    let (a, b) = (luminance(one), luminance(other))
+    return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+  }
+
+  /// `colour` as it is where it stands `ratio` to 1 against `surface`, or else as little towards black (on a light
+  /// surface) or white (on a dark one) as gets it there, in each appearance.
+  static func legible(_ colour: NSColor, on surface: NSColor, ratio: CGFloat = 3) -> NSColor {
+    NSColor(name: nil) { appearance in
+      var result = colour
+      appearance.performAsCurrentDrawingAppearance {
+        guard let own = colour.usingColorSpace(.sRGB), contrast(own, surface) < ratio else { return }
+        let towards: CGFloat = luminance(surface) > 0.18 ? 0 : 1
+        func mixed(_ amount: CGFloat) -> NSColor {
+          func part(_ value: CGFloat) -> CGFloat { value + (towards - value) * amount }
+          return NSColor(
+            srgbRed: part(own.redComponent), green: part(own.greenComponent), blue: part(own.blueComponent),
+            alpha: own.alphaComponent)
+        }
+        var (low, high): (CGFloat, CGFloat) = (0, 1)
+        for _ in 0..<12 {
+          let middle = (low + high) / 2
+          if contrast(mixed(middle), surface) < ratio { low = middle } else { high = middle }
+        }
+        result = mixed(high)
+      }
+      return result
+    }
+  }
   /// Recording, and what can't be undone.
   static let danger = color(
     light: NSColor(srgbRed: 0.784, green: 0.22, blue: 0.224, alpha: 1),

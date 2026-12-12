@@ -39,6 +39,33 @@ final class ThemeColorTests: XCTestCase {
     return parts
   }
 
+  /// A menu's checkmark is in the theme colour and can be seen: 3 to 1 against the menu in both appearances, for
+  /// every choice and for the Mac's own. A colour that stands so already is itself (blue, in light), and one that
+  /// doesn't keeps its hue, darker on the white menu (yellow stood 1.5 to 1) or lighter on the dark one.
+  @MainActor func testAMenusCheckmarkCanBeSeenInEveryThemeColour() {
+    func stands(dark: Bool) -> CGFloat {
+      var ratio: CGFloat = 0
+      NSAppearance(named: dark ? .darkAqua : .aqua)!.performAsCurrentDrawingAppearance {
+        ratio = Look.contrast(Look.checkmark, Look.raised)
+      }
+      return ratio
+    }
+    for choice in ThemeColor.allCases {
+      Preferences.themeColor = choice
+      for dark in [false, true] {
+        XCTAssertGreaterThanOrEqual(stands(dark: dark), 2.99, "\(choice) \(dark ? "dark" : "light")")
+      }
+    }
+    Preferences.themeColor = .blue
+    XCTAssertEqual(rgb(Look.checkmark, dark: false), [0, 122, 255], "as it is where it can be seen")
+    XCTAssertEqual(rgb(Look.checked, dark: false), [0, 122, 255])
+    Preferences.themeColor = .yellow
+    XCTAssertEqual(rgb(Look.checked, dark: false), [255, 199, 38], "a switch keeps the colour itself")
+    XCTAssertEqual(rgb(Look.checkmark, dark: true), [255, 198, 0], "and so does the mark on the dark menu")
+    let mark = rgb(Look.checkmark, dark: false)
+    XCTAssertTrue(mark[0] > mark[1] && mark[1] > mark[2] && mark[0] < 255, "still yellow, darker: \(mark)")
+  }
+
   /// The choices, in the menu's order: the Mac's own first, named for where it comes from, then the Mac's palette.
   func testTheChoices() {
     XCTAssertEqual(
