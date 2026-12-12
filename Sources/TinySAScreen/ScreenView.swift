@@ -384,12 +384,18 @@ final class ScreenView: NSView {
   /// The Mac's colours changed (its accent colour among them), or the view's appearance: the peaks drawn again, their
   /// rings and labels in the new one.
   private var coloursWatch: NSObjectProtocol?
+  private var themeWatch: NSObjectProtocol?
 
   private func watchColours() {
     guard coloursWatch == nil else { return }
     coloursWatch = NotificationCenter.default.addObserver(
       forName: NSColor.systemColorsDidChangeNotification, object: nil, queue: .main
     ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.drawPeaks() }
+    }
+    // And as Settings › Appearance › Theme color changes.
+    themeWatch = NotificationCenter.default.addObserver(forName: ThemeColor.didChange, object: nil, queue: .main) {
+      [weak self] _ in
       MainActor.assumeIsolated { self?.drawPeaks() }
     }
   }

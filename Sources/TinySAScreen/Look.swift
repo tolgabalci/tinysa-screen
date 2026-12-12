@@ -41,10 +41,11 @@ enum Look {
   static let onHover = ink(0.13, dark: 0.19)
   /// A control while it's pressed, or while its menu is open.
   static let pressed = ink(0.17, dark: 0.24)
-  /// A control that is on, or the row chosen, in the window in front: the Mac's accent, as the user set it in System
-  /// Settings. A little lighter under the pointer, darker while pressed.
+  /// A control that is on, or the row chosen, in the window in front: the theme colour (`ThemeColor`), the Mac's
+  /// own unless Settings › Appearance › Theme color says another. A little lighter under the pointer, darker while
+  /// pressed.
   static func accentFill(hovering: Bool = false, pressed: Bool = false) -> NSColor {
-    let accent = NSColor.controlAccentColor
+    let accent = ThemeColor.color
     guard pressed || hovering, let plain = accent.usingColorSpace(.sRGB) else { return accent }
     return (pressed ? plain.blended(withFraction: 0.2, of: .black) : plain.blended(withFraction: 0.12, of: .white))
       ?? accent

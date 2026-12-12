@@ -34,6 +34,8 @@ final class GlassSegments: NSSegmentedControl {
     for button in buttons { button.segments = self }
     NotificationCenter.default.addObserver(
       self, selector: #selector(menuBegan(_:)), name: NSMenu.didBeginTrackingNotification, object: nil)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(themeColorChanged(_:)), name: ThemeColor.didChange, object: nil)
     sync()
   }
 
@@ -91,8 +93,11 @@ final class GlassSegments: NSSegmentedControl {
       if isSelected(forSegment: i) != on { setSelected(on, forSegment: i) }
       if on, let own = button.contentTintColor { tint = own }
     }
-    // No colour of its own leaves the system's: the accent, which the system keeps to the theme colour as it changes.
-    if selectedSegmentBezelColor != tint { selectedSegmentBezelColor = tint }
+    // No colour of its own leaves the system's: the accent, which the system keeps to the Mac's theme colour as it
+    // changes. A theme colour chosen for this app alone (`ThemeColor`) is set, the only way a segment that's on
+    // takes another colour.
+    let wanted = tint ?? ThemeColor.chosen.fixed
+    if selectedSegmentBezelColor != wanted { selectedSegmentBezelColor = wanted }
     if resized { invalidateIntrinsicContentSize() }
   }
 
@@ -219,6 +224,8 @@ final class GlassSegments: NSSegmentedControl {
     pressing = false
     sync()
   }
+
+  @objc private func themeColorChanged(_ note: Notification) { sync() }
 
   @objc private func menuBegan(_ note: Notification) {
     guard pressing, let menu = note.object as? NSMenu else { return }

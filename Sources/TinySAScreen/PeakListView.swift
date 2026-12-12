@@ -251,6 +251,8 @@ struct PeakListView: View {
   @State private var pointerOver = false
   @State private var hovered: Int?
   @AppStorage(Preferences.Key.peakWindow, store: Preferences.defaults) private var peakWindow = 60
+  /// Read so the list is made again as the theme colour changes: its highlighted rows are in it.
+  @AppStorage(Preferences.Key.themeColor, store: Preferences.defaults) private var themeColor = ThemeColor.macOS.rawValue
   @AppStorage(Preferences.Key.peakCount, store: Preferences.defaults) private var peakCount = 5
 
   /// The header's width at a text size, the widest its one row can be with its words shortest: the most peaks, the
@@ -285,6 +287,7 @@ struct PeakListView: View {
   private var s: CGFloat { list.textSize.scale }
 
   var body: some View {
+    let _ = themeColor
     VStack(alignment: .leading, spacing: 0) {
       header
       Hairline()

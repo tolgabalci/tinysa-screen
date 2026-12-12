@@ -1534,9 +1534,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   // MARK: Settings
 
   /// Settings changed (here or in the Settings window): the seconds kept are what they say, clicks tap or don't.
+  private var themeColorBefore: ThemeColor?
+
   @objc private func preferencesChanged() {
     // Not for AppKit's own keys: it saves the window's frame at every step of a drag by the title bar.
     guard settingsSeen.changed(Preferences.defaults.dictionaryRepresentation()) else { return }
+    // The theme colour chosen: what's drawn in it is drawn again, once the peaks below have their colour.
+    let themeColor = Preferences.themeColor
+    let themeColorChanged = themeColorBefore != nil && themeColorBefore != themeColor
+    themeColorBefore = themeColor
+    defer { if themeColorChanged { ThemeColor.changed() } }
     let clicksOn = Preferences.controlEnabled
     view.controllable = status.controllable && clicksOn
     // Send Clicks to the tinySA turned on or off (its menu item, its shortcut, Settings): said over the picture, where
@@ -5482,7 +5489,7 @@ final class LastRecordingOpener {
         // ring, and how many of their peaks the picture has.
         "rings \(view.peakRingsDrawn) drawn for \(view.highlightedPeaks.count) rows, \(peakList.highlighted.count) highlighted",
         "label color \(Preferences.peakLabelColor.rawValue) \(PeakColor.look(Preferences.peakLabelColor.color)), "
-          + "theme color \(PeakColor.look(.controlAccentColor))",
+          + "theme color \(PeakColor.look(ThemeColor.color)) as \(ThemeColor.chosen.rawValue)",
         // A double-click on the clear title bar's empty room: the title bar's own to handle in the app's own look,
         // the content's in macOS 26's (`TitleBarDoubleClick`).
         "window double-click \(TitleBarDoubleClick.isHandledByTitleBar(of: window).map { $0 ? "the title bar's" : "the content's" } ?? "no switch")",

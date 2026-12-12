@@ -367,11 +367,11 @@ final class LastRecordingButton: ToolbarButton {
   var glowing: Bool { began != nil }
   private(set) var glowLevel: CGFloat = 0
 
-  /// The accent it glows in, as its appearance has it: the Mac's in macOS 26's look, the app's in its own.
+  /// The colour it glows in: the theme colour (`ThemeColor`), as its appearance has it.
   private var accent: NSColor {
     var accent = NSColor.controlAccentColor
     effectiveAppearance.performAsCurrentDrawingAppearance {
-      accent = (ToolbarLook.glass ? NSColor.controlAccentColor : Look.accent).usingColorSpace(.sRGB) ?? accent
+      accent = ThemeColor.color.usingColorSpace(.sRGB) ?? accent
     }
     return accent
   }

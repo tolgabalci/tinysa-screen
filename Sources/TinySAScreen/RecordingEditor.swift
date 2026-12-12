@@ -608,7 +608,7 @@ struct RecordingEditor: View {
         .accessibilityLabel("Save to folder")
         .overlay {
           RoundedRectangle(cornerRadius: 6)
-            .stroke(Color.accentColor, lineWidth: 2)
+            .stroke(Color(nsColor: ThemeColor.color), lineWidth: 2)
             .opacity(folderDropping ? 1 : 0)
         }
         .onDrop(of: [UTType.fileURL], isTargeted: $folderDropping) { providers in

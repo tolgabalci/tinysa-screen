@@ -38,6 +38,10 @@ enum Preferences {
     static let customLabelsNeedCommand = "customLabelsNeedCommand"
     static let inkSeconds = "inkSeconds"
     static let floatOnTop = "floatOnTop"
+    /// Settings › Appearance › Theme (`AppTheme`) and Theme color (`ThemeColor`).
+    static let theme = "theme"
+    static let themeColor = "themeColor"
+    /// What Theme replaced, read only until a theme is chosen: the Liquid Glass switch and the Appearance choice.
     static let liquidGlass = "liquidGlass"
     static let appearance = "appearance"
     static let peakHold = "peakHold"
@@ -91,6 +95,7 @@ enum Preferences {
   /// peak hold is on and shown as labels, and the editor's GIFs play at 10× and label their 10 highest peaks, held for
   /// the entire recording.
   static func register(in defaults: UserDefaults = Preferences.defaults) {
+    migrateTheme(in: defaults, glassOffered: LookChoice.offered)
     var setUp: [String: Any] = [Key.checkSetupAtLaunch: true]
     for item in AnalyzerSetup.Item.allCases { setUp[Key.setup(item)] = true }
     setUp[Key.refLevelHold] = refLevelHoldSameAsReplay
@@ -111,8 +116,7 @@ enum Preferences {
       Key.gifScale: 2,
       Key.inkSeconds: 3,
       Key.floatOnTop: false,
-      Key.liquidGlass: true,
-      Key.appearance: AppAppearance.system.rawValue,
+      Key.themeColor: ThemeColor.macOS.rawValue,
       Key.peakHold: true,
       Key.peaksBeforeMarkers: true,
       Key.peakWindow: 60,  // the latest minute, as a monitor holds peaks; 0 keeps them until cleared
@@ -431,17 +435,41 @@ enum Preferences {
   static var peakColor: PeakColor { PeakColor(rawValue: defaults.string(forKey: Key.peakColor) ?? "") ?? .cyan }
 
   /// The window stays above other apps' windows.
-  /// Settings › Appearance › Appearance: light, dark, or as the Mac is (`AppAppearance`). As the Mac is unless set.
-  static var appearance: AppAppearance {
-    get { defaults.string(forKey: Key.appearance).flatMap(AppAppearance.init) ?? .system }
-    set { defaults.set(newValue.rawValue, forKey: Key.appearance) }
+  /// Settings › Appearance › Theme (`AppTheme`): Liquid Glass where it can be had, else as the Mac is, until one is
+  /// chosen. Before the first choice it's what the two settings it replaced said. Read as the app starts, before
+  /// the settings' first values are registered.
+  static var theme: AppTheme {
+    get { theme(in: defaults, glassOffered: LookChoice.offered) }
+    set { defaults.set(newValue.rawValue, forKey: Key.theme) }
   }
 
-  /// Settings › Appearance › Liquid Glass: macOS 26's look (`LookChoice`). On unless turned off. Read as the app
-  /// starts, before the settings' first values are registered.
-  static var liquidGlass: Bool {
-    get { defaults.object(forKey: Key.liquidGlass) as? Bool ?? true }
-    set { defaults.set(newValue, forKey: Key.liquidGlass) }
+  static func theme(in defaults: UserDefaults, glassOffered: Bool) -> AppTheme {
+    AppTheme.resolved(
+      stored: defaults.string(forKey: Key.theme).flatMap(AppTheme.init),
+      legacyGlass: defaults.object(forKey: Key.liquidGlass) as? Bool,
+      legacyAppearance: defaults.string(forKey: Key.appearance).flatMap(AppAppearance.init),
+      glassOffered: glassOffered)
+  }
+
+  /// The two settings Theme replaced, brought into it once: where either was ever set, the theme they meant is
+  /// kept as the theme chosen. Where neither was, nothing is written and the theme is the one a new user gets.
+  static func migrateTheme(in defaults: UserDefaults, glassOffered: Bool) {
+    guard defaults.string(forKey: Key.theme) == nil,
+      defaults.object(forKey: Key.liquidGlass) != nil || defaults.object(forKey: Key.appearance) != nil
+    else { return }
+    defaults.set(theme(in: defaults, glassOffered: glassOffered).rawValue, forKey: Key.theme)
+  }
+
+  /// Light, dark or as the Mac is, by the theme.
+  static var appearance: AppAppearance { theme.appearance }
+
+  /// Whether the theme is Liquid Glass, macOS 26's look (`LookChoice`).
+  static var liquidGlass: Bool { theme.isGlass }
+
+  /// Settings › Appearance › Theme color (`ThemeColor`): the Mac's own unless one is chosen.
+  static var themeColor: ThemeColor {
+    get { defaults.string(forKey: Key.themeColor).flatMap(ThemeColor.init) ?? .macOS }
+    set { defaults.set(newValue.rawValue, forKey: Key.themeColor) }
   }
 
   static var floatOnTop: Bool {
@@ -580,7 +608,7 @@ enum PeakColor: String, CaseIterable, Identifiable {
 
   var color: NSColor {
     switch self {
-    case .accent: return .controlAccentColor
+    case .accent: return ThemeColor.color
     case .cyan: return NSColor(srgbRed: 0.15, green: 0.9, blue: 1, alpha: 1)
     case .green: return NSColor(srgbRed: 0.25, green: 1, blue: 0.25, alpha: 1)
     case .magenta: return NSColor(srgbRed: 1, green: 0.25, blue: 1, alpha: 1)

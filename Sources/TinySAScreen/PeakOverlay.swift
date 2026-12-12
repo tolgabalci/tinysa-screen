@@ -35,7 +35,7 @@ final class PeakOverlay {
   /// its top where the picture has it now.
   var highlighted: [Ring] = []
   /// The rings' colour: the Mac's accent, as a highlighted row and a button that's on have it.
-  var ringColor = NSColor.controlAccentColor
+  var ringColor: NSColor { ThemeColor.color }
   /// How many rings the last picture drew (the tests).
   private(set) var ringsDrawn = 0
 

@@ -123,8 +123,9 @@ struct SideListLook {
     headFill: { pressed, hovering in Color.primary.opacity(pressed ? 0.16 : hovering ? 0.08 : 0) },
     rowFill: { highlighted, flashing, hovered in
       flashing
-        ? Color(nsColor: .selectedContentBackgroundColor).opacity(0.55)
-        : highlighted ? Color(nsColor: .selectedContentBackgroundColor) : hovered ? Color.accentColor.opacity(0.25) : .clear
+        ? Color(nsColor: ThemeColor.selection).opacity(0.55)
+        : highlighted
+          ? Color(nsColor: ThemeColor.selection) : hovered ? Color(nsColor: ThemeColor.color).opacity(0.25) : .clear
     },
     rowInset: 0, rowCorner: 0, systemSymbols: true)
 }

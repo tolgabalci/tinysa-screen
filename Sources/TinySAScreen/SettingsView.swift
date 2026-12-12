@@ -47,8 +47,10 @@ struct SettingsView: View {
   @AppStorage(Preferences.Key.setup(.multiBand)) private var setupMultiBand = true
   @AppStorage(Preferences.Key.checkSetupAtLaunch) private var checkSetupAtLaunch = true
   @AppStorage(Preferences.Key.refLevelHold) private var refLevelHold = Preferences.refLevelHoldSameAsReplay
-  @AppStorage(Preferences.Key.liquidGlass) private var liquidGlass = true
-  @AppStorage(Preferences.Key.appearance) private var appearanceChosen = AppAppearance.system.rawValue
+  /// The theme as stored, read so the page is made again as it changes. What's shown is the theme in force
+  /// (`Preferences.theme`), which is also what the settings before it said until one is chosen.
+  @AppStorage(Preferences.Key.theme) private var themeStored = ""
+  @AppStorage(Preferences.Key.themeColor) private var themeColor = ThemeColor.macOS.rawValue
 
   /// How many bands the Band menu has (its list read again as it changes).
   private var bandCount: Int {
@@ -243,7 +245,7 @@ struct SettingsView: View {
       popup(
         "Peak hold time", $peakWindow, Preferences.peakWindows.map { PopupChoice($0, Self.holding($0)) },
         help: Self.peakHoldTimeTip)
-      popup("Line color", $peakColor, Self.colours())
+      popup("Line color", $peakColor, Self.colours(), help: Self.lineColorTip)
       stepper(
         "Number of peaks", $peakCount, in: 0...PeakHold.mostPeaks, text: "\(peakCount)", spoken: "\(peakCount) peaks",
         help: "Sets how many of the highest peaks are labeled, up to \(PeakHold.mostPeaks). tinySA Markers marks the "
@@ -270,12 +272,8 @@ struct SettingsView: View {
         help: "Labels shows each peak's time, frequency and level above it. Box numbers the peaks and shows the details "
           + "in a box.")
       toggle("Side list", $sideList, help: AppDelegate.sideListTip)
-      sideListTextSizeRow
-      popup(
-        "Label color", $peakLabelColor, Self.colours(accent: true),
-        help: "Sets the color of label borders and arrows. Theme Color follows the color chosen in "
-          + PeakColor.themeColorPlace + ".",
-        enabled: peakDisplay != PeakDisplay.box.rawValue)
+      sideListTextSizeRow()
+      labelColorRow()
       toggle(CustomLabels.needCommandTitle, $customLabelsNeedCommand, help: CustomLabels.needCommandTip)
       toggle(
         "Include in screenshots", $screenshotPeaks,
@@ -311,44 +309,66 @@ struct SettingsView: View {
   /// The windows light, dark or as the Mac is, and Liquid Glass where the Mac has it. Liquid Glass is always dark, so
   /// while it's on the choice above it waits, dimmed, for when it's off.
   private var appearance: some View {
-    let glass = LookChoice.offered && liquidGlass
-    return VStack(alignment: .leading, spacing: 0) {
+    VStack(alignment: .leading, spacing: 0) {
       popup(
-        "Appearance",
-        Binding(
-          get: { appearanceChosen },
-          set: { chosen in
-            appearanceChosen = chosen
-            AppAppearance.apply()
-          }),
-        AppAppearance.allCases.map { PopupChoice($0.rawValue, $0.name) },
-        help: glass
-          ? "Liquid Glass is always dark. Turn it off to choose"
-          : "Shows tinySA Screen's windows light or dark. System follows the Mac's appearance",
-        enabled: !glass)
-      if LookChoice.offered {
-        toggle(
-          "Liquid Glass",
-          Binding(
-            get: { liquidGlass },
-            set: { on in
-              liquidGlass = on
-              // Once the switch has moved: a restart is offered, since the look is the program's from its start.
-              DispatchQueue.main.async {
-                NSApp.sendAction(#selector(AppDelegate.lookChanged(_:)), to: nil, from: nil)
-              }
-            }),
-          help: "Shows the window on the Mac's Liquid Glass, always dark. tinySA Screen restarts to change it")
-      }
-      sideListTextSizeRow
+        "Theme", themeChoice,
+        AppTheme.choices(glassOffered: LookChoice.offered).map { PopupChoice($0.rawValue, $0.name) },
+        help: Self.themeTip(glassOffered: LookChoice.offered))
+      popup(
+        "Theme color", $themeColor,
+        [PopupChoice(ThemeColor.macOS.rawValue, ThemeColor.macOS.name, image: ThemeColor.macOS.swatch), .divider]
+          + ThemeColor.allCases.dropFirst().map { PopupChoice($0.rawValue, $0.name, image: $0.swatch) },
+        help: Self.themeColorTip)
+      popup(Self.peaksLineColorName, $peakColor, Self.colours(), help: Self.lineColorTip)
+      sideListTextSizeRow(Self.peaksSideListTextSizeName)
+      labelColorRow(Self.peaksLabelColorName)
     }
   }
 
+  /// The theme shown and chosen: the one in force. Choosing one stores it, shows light or dark at once, and offers
+  /// a restart where Liquid Glass comes or goes, since the look is the program's from its start.
+  var themeChoice: Binding<String> {
+    Binding(
+      get: {
+        _ = themeStored
+        return Preferences.theme.rawValue
+      },
+      set: { chosen in
+        guard let theme = AppTheme(rawValue: chosen) else { return }
+        Preferences.theme = theme
+        themeStored = theme.rawValue
+        AppAppearance.apply()
+        DispatchQueue.main.async {
+          NSApp.sendAction(#selector(AppDelegate.lookChanged(_:)), to: nil, from: nil)
+        }
+      })
+  }
+
+  static func themeTip(glassOffered: Bool) -> String {
+    (glassOffered
+      ? "Liquid Glass shows the window on the Mac's Liquid Glass, always dark. tinySA Screen restarts to change "
+        + "to it or from it. "
+      : "")
+      + "Dark and Light show tinySA Screen's windows that way. Auto follows the Mac's appearance."
+  }
+
+  static let themeColorTip =
+    "Sets the color of buttons that are on, highlighted rows, the circles around the list's peaks, and the peak "
+    + "labels where their color is Theme Color. macOS Theme Color follows the color chosen in "
+    + PeakColor.themeColorPlace + ". The others set it for tinySA Screen alone."
+
+  /// The names the three Peaks settings have in Appearance, where nothing else says they're the peaks'. In Peaks
+  /// they keep their short names. Each is one setting shown in both sections.
+  static let peaksLineColorName = "Peaks line color"
+  static let peaksSideListTextSizeName = "Peaks side list text size"
+  static let peaksLabelColorName = "Peaks label color"
+  static let lineColorTip = "Sets the color of the held line, the box and the peaks' numbers"
+
   /// The side list's text size: one setting, shown in Peaks and in Appearance, so a change in one shows in the other
   /// (and in View › Larger Text and Smaller Text).
-  private var sideListTextSizeRow: some View {
+  private func sideListTextSizeRow(_ name: String = sideListTextSizeName) -> some View {
     popup(
-      Self.sideListTextSizeName, sideListTextSizeChoice,
+      name, sideListTextSizeChoice,
       SideListTextSize.allCases.map { PopupChoice($0.rawValue, $0.name) },
       help: "Sets the size of everything in the side list. Larger sizes widen it. View › Larger Text "
         + "(\(Shortcut.largerText.text)) and Smaller Text (\(Shortcut.smallerText.text)) change it too.")
@@ -356,6 +376,17 @@ struct SettingsView: View {
   static let sideListTextSizeName = "Side list text size"
   /// What that row shows and sets, in either section.
   var sideListTextSizeChoice: Binding<String> { $sideListTextSize }
+
+  /// The peak labels' colour: one setting, shown in Peaks and in Appearance.
+  private func labelColorRow(_ name: String = "Label color") -> some View {
+    popup(
+      name, $peakLabelColor, Self.colours(accent: true),
+      help: "Sets the color of label borders and arrows. Theme Color follows Appearance › Theme color.",
+      enabled: peakDisplay != PeakDisplay.box.rawValue)
+  }
+  /// What the line's and the labels' colour rows show and set, in either section.
+  var lineColorChoice: Binding<String> { $peakColor }
+  var labelColorChoice: Binding<String> { $peakLabelColor }
 
   /// A setting's range in whole numbers, for its stepper.
   private static func whole(_ range: ClosedRange<Double>) -> ClosedRange<Int> {
@@ -494,7 +525,7 @@ struct SettingsView: View {
 
 /// Settings' sections, each a page: the list at the window's left names them.
 enum SettingsSection: String, CaseIterable, Identifiable {
-  case recording, gifs, peaks, setup, bands, clicks, appearance
+  case appearance, recording, gifs, peaks, setup, bands, clicks
 
   var id: String { rawValue }
 
@@ -525,7 +556,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 
 /// The section Settings shows.
 final class SettingsChoice: ObservableObject {
-  @Published var section = SettingsSection.recording
+  /// The first, Appearance, as Settings opens.
+  @Published var section = SettingsSection.allCases[0]
   /// The view that takes the list's keys, once the window has made it.
   weak var keys: SectionKeysView?
 
@@ -620,8 +652,11 @@ private struct SectionRow: View {
   var chosen: Bool
   var choose: () -> Void
   @State private var hovering = false
+  /// Read so the row is made again as the theme colour changes: the chosen row is filled in it.
+  @AppStorage(Preferences.Key.themeColor) private var themeColor = ThemeColor.macOS.rawValue
 
   var body: some View {
+    let _ = themeColor
     Button(action: choose) {
       HStack(spacing: 8) {
         Image(section.icon, size: 18)
