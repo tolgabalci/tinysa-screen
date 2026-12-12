@@ -284,6 +284,10 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
     --predicate 'subsystem == "io.github.tolgabalci.tinysa-screen" AND category == "clicks"'
   ```
 
+- An error in "window" that says this macOS has no `titlebarHandlesDoubleClickWhenTransparent` means AppKit dropped
+  the switch that isn't public (`TitleBarDoubleClick.handledByTitleBar`, checked before it's set). Nothing else
+  breaks: in the app's own look a double-click on the title bar's free room stops zooming, and the title and the
+  buttons' own double-clicks go on. The public way out is a view of the app's own in that room.
 - A fault in "window" that begins "the window's drag was refused by macOS" means the pointer went on with the button
   down after `performDrag`, and half a second later the window was still where it was (`SystemDrag`). It's the Mac's state, not the app's: a
   bare AppKit window is refused too, and restarting the Mac cleared it. `performDrag` comes back at once from a drag

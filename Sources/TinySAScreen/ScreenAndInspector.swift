@@ -1,4 +1,5 @@
 import AppKit
+import os
 
 /// The window's content in either look: the analyzer's picture, and the side list at its right while it shows.
 @MainActor
@@ -246,18 +247,33 @@ enum TitleBarDoubleClick: Equatable {
   /// title bar is told to handle them itself, with AppKit's own switch for it (not public; where a macOS hasn't
   /// got it, the double-click on the free room does nothing, as before). In macOS 26's look the press comes through
   /// to the content, which does it (`UnderTheBar`).
-  @MainActor @discardableResult static func handledByTitleBar(of window: NSWindow) -> Bool {
-    guard window.responds(to: Selector(("setTitlebarHandlesDoubleClickWhenTransparent:"))),
-      window.responds(to: Selector(("titlebarHandlesDoubleClickWhenTransparent")))
-    else { return false }
-    window.setValue(true, forKey: "titlebarHandlesDoubleClickWhenTransparent")
+  /// `key`: the switch's name (tests give one AppKit hasn't). Where the window has no such switch nothing is set,
+  /// nothing can fail, and the log says once what that costs.
+  @MainActor @discardableResult static func handledByTitleBar(of window: NSWindow, key: String = switchKey) -> Bool {
+    let setter = "set" + key.prefix(1).uppercased() + key.dropFirst() + ":"
+    guard window.responds(to: Selector((setter))), window.responds(to: Selector((key))) else {
+      missing(key)
+      return false
+    }
+    window.setValue(true, forKey: key)
     return true
   }
 
+  /// AppKit's switch, a property of NSWindow that isn't public.
+  static let switchKey = "titlebarHandlesDoubleClickWhenTransparent"
+
+  /// What's said when the switch isn't there, and where (the log's "window" category; tests listen instead).
+  static let missingNote =
+    "this macOS has no titlebarHandlesDoubleClickWhenTransparent: in the app's own look a double-click on the "
+    + "title bar's free room doesn't zoom"
+  @MainActor static var missing: (String) -> Void = { _ in
+    Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "window").error("\(missingNote, privacy: .public)")
+  }
+
   /// Whether the window's clear title bar handles a double-click itself: nil where AppKit hasn't the switch.
-  @MainActor static func isHandledByTitleBar(of window: NSWindow) -> Bool? {
-    guard window.responds(to: Selector(("titlebarHandlesDoubleClickWhenTransparent"))) else { return nil }
-    return window.value(forKey: "titlebarHandlesDoubleClickWhenTransparent") as? Bool
+  @MainActor static func isHandledByTitleBar(of window: NSWindow, key: String = switchKey) -> Bool? {
+    guard window.responds(to: Selector((key))) else { return nil }
+    return window.value(forKey: key) as? Bool
   }
 
   @MainActor static func perform(on window: NSWindow) {
