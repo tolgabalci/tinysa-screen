@@ -111,6 +111,48 @@ final class MenuOverHoldTests: XCTestCase {
     XCTAssertEqual(log.entries.count, rows + 1)
   }
 
+  /// A menu changes nothing of what the sweeps under it hold. A real TRACE menu over the 915 MHz graph, and the same
+  /// sweeps with the menu's columns as the graph had them: the same threshold, the same peaks and the same line left
+  /// of the menu, frame for frame.
+  ///
+  /// The quiet graph's one "peak" is a bump of the floor at column 460, 15 rows over the first sweep's floor where a
+  /// peak needs 14. The next different sweep raises the held floor two rows and the bump is under the bar: the rule
+  /// lets it go, with the menu and without it. That it went as the menu opened was the sweep, not the menu.
+  func testTheSameSweepsHoldTheSameWithAMenuAndWithout() throws {
+    let plain = try Fixture.screen("screen-915.png")
+    let open = try Fixture.screen("screen-menu-trace.png")
+    XCTAssertEqual(ScreenState.of(open), .menu)
+    // The menu's sweep with no menu over it: the graph's own columns where the menu was.
+    var bare = open
+    let left = PeakHold.menuLeft(open)
+    for y in 0..<open.height { for x in left..<open.width { bare.pixels[y * open.width + x] = plain.pixels[y * open.width + x] } }
+    XCTAssertEqual(ScreenState.of(bare), .graph)
+    func states(_ middle: Snapshot, labelled: Bool) throws -> [PeakHold.State] {
+      let hold = PeakHold(readsLabels: false)
+      let frames = [plain, plain, plain, middle, middle, plain, plain]
+      return try frames.enumerated().map { i, frame in
+        let known = frame.pixels == plain.pixels || labelled ? scale : nil
+        hold.add(frame, at: start.addingTimeInterval(Double(i)), labels: known)
+        return try XCTUnwrap(hold.state)
+      }
+    }
+    let under = try states(open, labelled: false)
+    let without = try states(bare, labelled: true)
+    for (i, (a, b)) in zip(under, without).enumerated() {
+      XCTAssertEqual(a.scale, scale, "frame \(i): the labels known all through")
+      XCTAssertEqual(a.threshold, b.threshold, "frame \(i): the same bar")
+      XCTAssertEqual(a.peaks.map(\.column), b.peaks.map(\.column), "frame \(i): the same peaks")
+      XCTAssertEqual(Array(a.rows.prefix(left - 30)), Array(b.rows.prefix(left - 30)), "frame \(i): the same line left of the menu")
+    }
+    // The floor's bump: a peak by the first sweep's floor, under the bar once the floor has risen.
+    XCTAssertEqual(under[0].peaks.map(\.column), [460])
+    XCTAssertEqual(under[0].peaks.first.map { PeakHold.floorRow(in: under[0])! - $0.row }, 15, "15 rows over the floor, the bar 14")
+    XCTAssertEqual(PeakHold.floorRow(in: under[3]), PeakHold.floorRow(in: under[0])! - 2, "the next sweep raises the held floor")
+    XCTAssertEqual(under[3].peaks.count, 0)
+    XCTAssertEqual(without[3].peaks.count, 0, "and with no menu too")
+    XCTAssertEqual(under[3].rows[460 - 30], under[0].rows[460 - 30], "its level is still held under the menu")
+  }
+
   /// Labels that did change under the menu (another span chosen in it) are still told: what's held goes apart
   /// until the new labels are read, as with no menu.
   func testOtherLabelsUnderTheMenuAreStillOtherLabels() throws {
