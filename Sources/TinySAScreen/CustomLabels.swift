@@ -89,7 +89,7 @@ final class CustomLabels: NSObject, NSWindowDelegate {
       return
     }
     let host = NSHostingController(rootView: CustomLabelsView(turnOnLabels: { [weak self] in self?.turnOnLabels() }))
-    let window = NSWindow(contentViewController: host)
+    let window = ThemedWindow(contentViewController: host)
     window.styleMask = [.titled, .closable]
     window.title = "Custom Labels"
     window.isReleasedWhenClosed = false

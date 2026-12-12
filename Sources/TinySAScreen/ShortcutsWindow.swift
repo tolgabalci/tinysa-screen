@@ -87,7 +87,7 @@ final class ShortcutsWindow: NSObject, NSWindowDelegate {
     }
     let whole = NSHostingView(rootView: ShortcutsList()).fittingSize
     let host = NSHostingController(rootView: ScrollView { ShortcutsList() })
-    let window = NSWindow(contentViewController: host)
+    let window = ThemedWindow(contentViewController: host)
     window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
     window.title = "Keyboard Shortcuts"
     window.isReleasedWhenClosed = false

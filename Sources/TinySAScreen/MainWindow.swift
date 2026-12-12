@@ -20,7 +20,7 @@ import AppKit
 /// So a drag asked for a press in the title bar is held here. If the window server begins the move as the pointer
 /// first moves, the request is dropped. If none has begun by the pointer's second movement (a system that leaves the
 /// move to the program), it's asked then.
-final class MainWindow: NSWindow {
+final class MainWindow: ThemedWindow {
   /// macOS's own move: tests give their own.
   static var perform: (MainWindow, NSEvent) -> Void = { $0.systemDrag(with: $1) }
 

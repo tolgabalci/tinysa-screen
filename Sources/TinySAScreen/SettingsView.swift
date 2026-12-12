@@ -935,7 +935,7 @@ final class SettingsWindow {
   /// `screen`: the room for windows of the screen it opens on (the main screen's when nil; tests say).
   func make(on screen: NSRect? = nil) -> NSWindow {
     if let window { return window }
-    let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(choice: choice)))
+    let window = ThemedWindow(contentViewController: NSHostingController(rootView: SettingsView(choice: choice)))
     window.title = "tinySA Screen Settings"
     // Resizable and scrolling: a section can be taller than a small display.
     window.styleMask = [.titled, .closable, .resizable, .fullSizeContentView]

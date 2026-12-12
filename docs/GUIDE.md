@@ -693,7 +693,7 @@ seconds a band takes, as any program can, and the program carries on at the new 
   then. It says so first if a recording is running, since the restart stops and saves it. On macOS 13 to 15 there's
   no Liquid Glass, and the choices are Dark, Light and Auto.
 - **Theme color** is the colour of what's on or chosen: a title bar button that's on, highlighted rows, the circles
-  around the list's peaks, the peak labels where their colour is Theme Color, and Last recording's glow. **macOS
+  around the list's peaks, the peak labels where their colour is Theme Color, Last recording's glow, and the text selected in a text field. **macOS
   Theme Color** follows your Mac's own (System Settings › Appearance) as it changes. Blue, Purple, Pink, Red, Orange,
   Yellow, Green and Graphite set it for tinySA Screen alone. The menus' highlights and the keyboard's focus ring
   stay the Mac's.

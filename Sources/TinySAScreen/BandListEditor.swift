@@ -283,7 +283,7 @@ final class BandListWindow: NSObject, NSWindowDelegate {
     let store = BandListStore()
     self.store = store
     let host = NSHostingController(rootView: BandListEditor(store: store) { [weak self] in self?.device ?? .of("") })
-    let window = NSWindow(contentViewController: host)
+    let window = ThemedWindow(contentViewController: host)
     window.styleMask = [.titled, .closable, .resizable, .miniaturizable]
     window.title = "Band List"
     window.isReleasedWhenClosed = false

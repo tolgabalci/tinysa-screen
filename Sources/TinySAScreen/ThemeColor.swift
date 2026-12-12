@@ -87,6 +87,24 @@ enum ThemeColor: String, CaseIterable, Identifiable {
     }
   }
 
+  /// The fill the system gives selected text with that colour as the Mac's theme
+  /// (`NSColor.selectedTextBackgroundColor`, a pale shade of it in light and a dim one in dark), read the same way.
+  /// Nil for the Mac's own.
+  var fixedTextSelection: NSColor? {
+    let both = Self.both
+    switch self {
+    case .macOS: return nil
+    case .blue: return both((179, 215, 255), (63, 99, 139))
+    case .purple: return both((223, 197, 224), (112, 87, 113))
+    case .pink: return both((253, 203, 226), (137, 87, 110))
+    case .red: return both((246, 196, 197), (139, 87, 89))
+    case .orange: return both((253, 218, 187), (137, 102, 71))
+    case .yellow: return both((255, 238, 190), (139, 122, 63))
+    case .green: return both((208, 234, 200), (92, 118, 84))
+    case .graphite: return both((224, 224, 224), (105, 105, 105))
+    }
+  }
+
   var fixed: NSColor? {
     let both = Self.both
     switch self {
@@ -111,6 +129,9 @@ enum ThemeColor: String, CaseIterable, Identifiable {
   /// A highlighted row's fill where the system's own is used (the side list in macOS 26's look): the choice's
   /// colour, or the system's for the Mac's own.
   static var selection: NSColor { chosen.fixedSelection ?? .selectedContentBackgroundColor }
+
+  /// Selected text's fill in the app's text fields (`themeSelection`): the choice's shade, or the system's.
+  static var textSelection: NSColor { chosen.fixedTextSelection ?? .selectedTextBackgroundColor }
 
   /// A dot of the colour, for the menu: the Mac's own as it is now.
   var swatch: NSImage {
@@ -138,6 +159,44 @@ enum ThemeColor: String, CaseIterable, Identifiable {
       view.needsDisplay = true
       for sub in view.subviews { redraw(sub) }
     }
-    for window in NSApp.windows { (window.contentView?.superview ?? window.contentView).map(redraw) }
+    for window in NSApp.windows {
+      (window.contentView?.superview ?? window.contentView).map(redraw)
+      themeSelection(of: window.firstResponder)  // a field being typed in, an alert's too
+    }
+  }
+}
+
+extension ThemeColor {
+  /// The text being typed (`responder`, a field's editor or a text view) selects in the theme colour's shade
+  /// (`textSelection`). AppKit sets an editor's selection colours afresh, to the system's, each time a field
+  /// begins editing, so this is done once it has, and again as the theme colour changes. The editor is whichever
+  /// the field has: SwiftUI's text fields bring one of their own, and take no other.
+  @MainActor static func themeSelection(of responder: NSResponder?) {
+    guard let text = responder as? NSTextView else { return }
+    var attributes = text.selectedTextAttributes
+    guard attributes[.backgroundColor] as? NSColor != textSelection else { return }
+    attributes[.backgroundColor] = textSelection
+    text.selectedTextAttributes = attributes
+  }
+}
+
+/// A window of the app's whose text fields select in the theme colour: as a field takes the keyboard, its editor's
+/// selection is given the colour (`ThemeColor.themeSelection`). Every window the app makes is one (`MainWindow` and
+/// `PickerWindow` among them).
+class ThemedWindow: NSWindow {
+  override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+    let made = super.makeFirstResponder(responder)
+    ThemeColor.themeSelection(of: firstResponder)
+    return made
+  }
+}
+
+/// A text field in a window that isn't the app's (an alert's): it gives its own editor the colour as it takes the
+/// keyboard.
+final class ThemedTextField: NSTextField {
+  override func becomeFirstResponder() -> Bool {
+    let became = super.becomeFirstResponder()
+    ThemeColor.themeSelection(of: currentEditor())
+    return became
   }
 }

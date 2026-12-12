@@ -1254,7 +1254,7 @@ struct SpanChart: View {
 
 /// The picker's window: Return and Escape go to a box being typed in (Return uses what's typed and stays, Escape puts
 /// the box back) before its buttons take them as Set and Cancel, whichever way AppKit offers keys first.
-final class PickerWindow: NSWindow {
+final class PickerWindow: ThemedWindow {
   /// The chart's keys (← →, I and O), unless a box is being typed in: whether the chart took the key.
   var chartKey: ((NSEvent) -> Bool)?
 

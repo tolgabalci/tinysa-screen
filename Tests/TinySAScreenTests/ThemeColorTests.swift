@@ -115,6 +115,81 @@ final class ThemeColorTests: XCTestCase {
     XCTAssertFalse(window.isVisible, "never shown")
   }
 
+  // MARK: Text selection
+
+  /// The selection's fill of the text being typed in `field`, once it has the keyboard.
+  private func selection(in field: NSTextField, of window: NSWindow) throws -> NSColor {
+    window.makeFirstResponder(nil)
+    XCTAssertTrue(window.makeFirstResponder(field))
+    let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+    return try XCTUnwrap(editor.selectedTextAttributes[.backgroundColor] as? NSColor)
+  }
+
+  /// Text selected in a text field of the app's is in the theme colour's own shade, as the system would give that
+  /// colour (pale in light, dim in dark), each time a field begins editing (AppKit sets the system's afresh then),
+  /// and as the choice changes while one is being typed in. With the Mac's own colour it's the system's.
+  func testSelectedTextIsInTheThemeColoursShade() throws {
+    let window = ThemedWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.titled], backing: .buffered, defer: true)
+    let field = NSTextField(string: "902.000")
+    field.frame = NSRect(x: 20, y: 40, width: 200, height: 24)
+    window.contentView?.addSubview(field)
+    Preferences.themeColor = .orange
+    XCTAssertEqual(rgb(try selection(in: field, of: window), dark: false), [253, 218, 187])
+    XCTAssertEqual(rgb(try selection(in: field, of: window), dark: true), [137, 102, 71], "the second time too")
+    // The choice changes while the field is being typed in.
+    Preferences.themeColor = .blue
+    ThemeColor.changed()
+    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+    XCTAssertEqual(rgb(try XCTUnwrap(editor.selectedTextAttributes[.backgroundColor] as? NSColor)), [63, 99, 139])
+    XCTAssertNotNil(editor.selectedTextAttributes[.foregroundColor], "the words' own colour as the system set it")
+    Preferences.themeColor = .macOS
+    XCTAssertEqual(try selection(in: field, of: window), NSColor.selectedTextBackgroundColor, "the Mac's own: the system's")
+    XCTAssertFalse(window.isVisible, "never shown")
+    // Every choice has its shade, lighter than the colour in light and darker in dark.
+    for choice in ThemeColor.allCases.dropFirst() {
+      let shade = try XCTUnwrap(choice.fixedTextSelection, choice.rawValue)
+      XCTAssertGreaterThan(rgb(shade, dark: false).reduce(0, +), rgb(shade, dark: true).reduce(0, +), choice.rawValue)
+    }
+    XCTAssertNil(ThemeColor.macOS.fixedTextSelection)
+  }
+
+  /// Every window of the app's gives the text being typed in it the colour, and so does a field in an alert, which
+  /// is in a window of the system's.
+  func testEveryTextFieldOfTheAppsHasTheThemedEditor() throws {
+    XCTAssertTrue(SettingsWindow().make(on: NSRect(x: 0, y: 0, width: 1440, height: 900)) is ThemedWindow)
+    let main: NSWindow = MainWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: true)
+    XCTAssertTrue(main is ThemedWindow)
+    let picker: NSWindow = PickerWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: true)
+    XCTAssertTrue(picker is ThemedWindow)
+    // A SwiftUI text field, as the editor's Save to and the band list's boxes are, has an editor of SwiftUI's own
+    // (it takes no other): that one gets the colour.
+    let host = NSHostingController(rootView: TextField("Folder", text: .constant("~/Desktop")).frame(width: 200))
+    let hosted = ThemedWindow(contentViewController: host)
+    hosted.contentView?.layoutSubtreeIfNeeded()
+    func textField(in view: NSView?) -> NSTextField? {
+      guard let view else { return nil }
+      if let field = view as? NSTextField, field.isEditable { return field }
+      for sub in view.subviews { if let found = textField(in: sub) { return found } }
+      return nil
+    }
+    let swiftUIField = try XCTUnwrap(textField(in: hosted.contentView), "SwiftUI's text field is an NSTextField")
+    Preferences.themeColor = .pink
+    XCTAssertEqual(rgb(try selection(in: swiftUIField, of: hosted), dark: true), [137, 87, 110])
+    XCTAssertEqual(rgb(try selection(in: swiftUIField, of: hosted), dark: true), [137, 87, 110], "each time it begins")
+    // An alert's window isn't the app's: the field itself gives its editor the colour.
+    Preferences.themeColor = .green
+    let plain = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.titled], backing: .buffered, defer: true)
+    let field = ThemedTextField(string: "915 MHz")
+    field.frame = NSRect(x: 20, y: 40, width: 200, height: 24)
+    plain.contentView?.addSubview(field)
+    XCTAssertEqual(rgb(try selection(in: field, of: plain), dark: true), [92, 118, 84])
+  }
+
   // MARK: In Settings
 
   /// Appearance is the first section and the one Settings opens on.

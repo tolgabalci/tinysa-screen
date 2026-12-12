@@ -364,7 +364,7 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     alert.messageText = "Save \(range.label) as a band?"
     alert.informativeText =
       "It's added at the top of the Band menu. To move or remove it, choose Band › Edit Band List."
-    let field = NSTextField(string: range.label)
+    let field = ThemedTextField(string: range.label)  // in the alert's own window: its selection in the theme colour
     field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
     alert.accessoryView = field
     alert.addButton(withTitle: "Save")

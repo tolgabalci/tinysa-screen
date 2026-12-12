@@ -783,7 +783,7 @@ final class EditorWindow: NSObject, NSWindowDelegate {
     let host = NSHostingController(
       rootView: RecordingEditor(model: model, note: note, done: done).tint(Color(nsColor: ThemeColor.color)))
     host.sizingOptions = [.minSize]
-    window = NSWindow(contentViewController: host)
+    window = ThemedWindow(contentViewController: host)
     window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
     window.title = "Recording at \(TimeText.clock(model.began))"
     window.isReleasedWhenClosed = false
