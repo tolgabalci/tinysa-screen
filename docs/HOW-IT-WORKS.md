@@ -643,7 +643,7 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   places (`LabelMemory`, by peak number while the peak is within three columns of where it was) are tried first and
   priced 80 lower, so a label stays put unless a new peak needs the room or a clearly better spot opens up. About 7 ms a
   frame in the app as built, 20 at most in a busy 915 MHz band. The labels' edges and the arrows are in a colour of
-  their own, the Mac's accent colour unless another is chosen, so neither is taken for the held line. With the peaks listed (in a box, or
+  their own, the Mac's theme colour unless another is chosen, so neither is taken for the held line. With the peaks listed (in a box, or
   in the list beside the screen), each peak's number goes in a small tag of the hold's colour, placed the same way:
   right above its peak where there's room, by the same rules where peaks crowd or the graph's top is too near. A tag
   keeps 2 of the screen's pixels from its peak, a label 4 (`PeakLabels.tagGap`, `labelGap`), so that a tag beside its

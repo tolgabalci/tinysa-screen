@@ -116,7 +116,10 @@ final class ScreenView: NSView {
     typed.isHidden = true
     layer?.addSublayer(typed)
     layer?.addSublayer(peaks.layer)
+    // The pen draws over everything that's on the picture: the held line, the labels, their arrows and the circles.
+    ink.zPosition = Self.inkOnTop
     layer?.addSublayer(ink)
+    (picture.name, typed.name, peaks.layer.name, ink.name, pointer.name) = ("picture", "typed", "peaks", "ink", "pointer")
     pointer.bounds = CGRect(x: 0, y: 0, width: 18, height: 18)
     pointer.cornerRadius = 9
     pointer.backgroundColor = NSColor.systemRed.cgColor
@@ -206,6 +209,18 @@ final class ScreenView: NSView {
 
   /// Above the peak hold's line and labels (`PeakOverlay`) and the pointer: the notes, the replay's title and its badge.
   static let wordsOnTop: CGFloat = 20
+  /// The pen's strokes: above the peaks' line, labels, arrows and circles (`PeakOverlay.zPosition`), under the
+  /// pointer's dot, which is where the pen is, and the window's words. Up to build 575 the labels were drawn over
+  /// the strokes, so a circle drawn around a label went behind it.
+  static let inkOnTop: CGFloat = 8
+
+  /// What's drawn on the picture, from the back to the front, by name (the tests): layers further front in the
+  /// list cover those before them.
+  var drawingOrder: [String] {
+    (layer?.sublayers ?? []).enumerated()
+      .sorted { ($0.element.zPosition, $0.offset) < ($1.element.zPosition, $1.offset) }
+      .compactMap(\.element.name)
+  }
 
   /// Replay's title over the middle of the picture as it starts, fading after a moment; said by VoiceOver.
   func showReplayTitle(_ text: String) {
@@ -349,7 +364,11 @@ final class ScreenView: NSView {
   /// How many of them the picture has, so drew a ring for (the tests).
   var peakRingsDrawn: Int { peaks.ringsDrawn }
 
+  /// How many times the peaks have been drawn (the tests).
+  private(set) var peakDraws = 0
+
   private func drawPeaks() {
+    peakDraws += 1
     let (rect, scale) = pictureRect
     let width = Int(pictureSize.width)
     let across = cover.peaksWidth(width)

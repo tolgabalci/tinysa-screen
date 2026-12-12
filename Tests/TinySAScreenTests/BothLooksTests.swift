@@ -255,6 +255,12 @@
         XCTAssertEqual(
           doubleClick, "window double-click " + (name.contains("glass") ? "the content's" : "the title bar's"), name)
       }
+      // The toolbar has no menu of its own and keeps no display mode: icons only, the words the buttons' own.
+      let toolbarLine = lines.first { $0.hasPrefix("toolbar customization ") } ?? "no line"
+      XCTAssertTrue(
+        toolbarLine == "toolbar customization false autosaves false icons only true display menu false"
+          || toolbarLine == "toolbar customization false autosaves false icons only true display menu n/a",
+        "\(name): \(toolbarLine)")
       var presses: [String: (taker: String, moves: Bool)] = [:]
       for line in lines where line.hasPrefix("press ") {
         let parts = line.dropFirst(6).split(separator: "|", omittingEmptySubsequences: false).map(String.init)

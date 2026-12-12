@@ -5,12 +5,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 ## 1.8.0 (unreleased)
 
 - A new look for the window, quieter and the same in light and dark. The toolbar's buttons have no outlines. Each fills
-  while the pointer is over it and more while it's pressed, and a button that's on has the Mac's accent color while the
+  while the pointer is over it and more while it's pressed, and a button that's on has the Mac's theme color while the
   window is in front, with thin line icons the app draws itself and words a little smaller, so the buttons keep their
   words in narrower windows. Each trace has a dot in its color. The window's own menus (Peaks, Band, the Trace menus,
   the side list's and Settings' popups) show the row under the pointer in grey with round corners, the checkmark at
   the right and shortcuts in a lighter ink. The side list's controls match the toolbar's, and its highlighted rows
-  have the accent color too. Settings has its sections in a list at the left, a page each, with the same settings as
+  have the theme color too. Settings has its sections in a list at the left, a page each, with the same settings as
   before.
 - The whole window is frosted, with the Mac's own sidebar material. What's behind the window shows through the title
   bar, the side list and the black of the analyzer's picture, blurred, while the window is in front. The traces, the
@@ -91,7 +91,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   row does. Rows, buttons and menus do what they did.
 - **Last recording** is a small picture of the recording itself, a button beside Replay and Record (on their glass
   platter in Liquid Glass). The picture is the recording's busiest moment, not its first frame, which is often idle.
-  Its tooltip has its shortcut (⌘O), the file's name and folder, and the app it opens in. As a recording is saved its border glows in your accent color for five seconds (one slow
+  Its tooltip has its shortcut (⌘O), the file's name and folder, and the app it opens in. As a recording is saved its border glows in your theme color for five seconds (one slow
   glow with Reduce Motion), and a press ends the glow. It was a link of words that shortened to GIF in a narrow
   window. The picture has nothing to shorten.
 - Option-click or right-click **Last recording** for its menu: **Open in Chrome** (it names the app the recording
@@ -105,13 +105,17 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - The **Band** menu checks the band the tinySA sweeps now, when its start and stop are a band's, however they were
   set: from the menu, in Custom Span, or on the tinySA itself. It allows for the tinySA's rounding, and checks none
   when no band matches.
-- Peak labels take your Mac's accent colour, their edges and their arrows, and follow it as it changes. Settings ›
-  Peaks › Label color has it as **Accent Color**, the choice it starts with. Orange and the other colours are still
+- Peak labels take your Mac's theme colour, their edges and their arrows, and follow it as it changes. Settings ›
+  Peaks › Label color has it as **Theme Color**, the choice it starts with. Orange and the other colours are still
   there, and a colour you chose stays. A GIF or a screenshot keeps the colour it was made with. The labels' edges are
   a point thicker, and a label you added by hand, which is filled in the colour, has white words where black wouldn't
-  read, as on a purple accent.
-- The circle around the peak of the side list's row under the pointer is in your Mac's accent colour, as the row is.
+  read, as on a purple theme colour.
+- The circle around the peak of the side list's row under the pointer is in your Mac's theme colour, as the row is.
   Every highlighted row's peak that's on the picture is circled too, and the pointer over another row adds that one.
+- The pen draws over everything on the picture. Its strokes went under the peak labels, so a circle drawn around a
+  label disappeared behind it.
+- The toolbar has no menu of its own on a right-click (Icon and Text, Icon Only, Text Only). Its choices didn't suit
+  a toolbar that fits its buttons to the window. Last recording keeps its right-click menu.
 - A trace that stays still for a few sweeps and then moves isn't taken for a frozen Trace 1 over and over. Each time
   a trace told frozen moves again within half a minute, the next one must stay twice as long, so the message comes
   once or twice and no more. Peak hold went off and on with it, and Clear Peaks left and rejoined the toolbar.

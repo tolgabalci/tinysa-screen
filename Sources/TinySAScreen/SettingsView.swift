@@ -267,8 +267,8 @@ struct SettingsView: View {
       sideListTextSizeRow
       popup(
         "Label color", $peakLabelColor, Self.colours(accent: true),
-        help: "Sets the color of label borders and arrows. Accent Color follows the color chosen in System Settings › "
-          + "Appearance.",
+        help: "Sets the color of label borders and arrows. Theme Color follows the color chosen in "
+          + PeakColor.themeColorPlace + ".",
         enabled: peakDisplay != PeakDisplay.box.rawValue)
       toggle(CustomLabels.needCommandTitle, $customLabelsNeedCommand, help: CustomLabels.needCommandTip)
       toggle(

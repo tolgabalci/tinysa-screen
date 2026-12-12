@@ -9,7 +9,8 @@ import TinySAKit
 @MainActor
 final class PeakOverlay {
   let layer = CALayer()
-  /// Over the picture and the pen's ink; under the pointer and the window's words (`ScreenView.wordsOnTop`).
+  /// Over the picture; under the pen's ink (`ScreenView.inkOnTop`), the pointer and the window's words
+  /// (`ScreenView.wordsOnTop`).
   static let zPosition: CGFloat = 5
   private let line = CAShapeLayer()
   private let marks = CALayer()

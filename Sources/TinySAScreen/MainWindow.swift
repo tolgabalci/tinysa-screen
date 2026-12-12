@@ -89,7 +89,31 @@ final class MainWindow: NSWindow {
   }
 
   override func sendEvent(_ event: NSEvent) {
+    // The toolbar's own menu (Icon and Text, Icon Only, Text Only) never opens: its choices don't suit a toolbar that
+    // fits its buttons to the window itself.
+    if opensToolbarsMenu(event) { return }
     follow(event)
     super.sendEvent(event)
+  }
+
+  /// Whether an event would open the toolbar's own menu: a right-click, or a click with Control, in the title bar's
+  /// strip, on anything but a control. The app's buttons there are controls, and keep their own menus (Last
+  /// recording's). From macOS 15 the toolbar is also told not to offer the menu (`allowsDisplayModeCustomization`);
+  /// macOS 13 and 14 have no such switch, and there this is what keeps it shut.
+  func opensToolbarsMenu(_ event: NSEvent) -> Bool {
+    let contextClick =
+      event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+    guard contextClick, isInTitleBar(event) else { return false }
+    return !Self.isOnAControl(contentView?.superview?.hitTest(event.locationInWindow))
+  }
+
+  /// Whether a view is a control or inside one.
+  static func isOnAControl(_ view: NSView?) -> Bool {
+    var view = view
+    while let here = view {
+      if here is NSControl { return true }
+      view = here.superview
+    }
+    return false
   }
 }

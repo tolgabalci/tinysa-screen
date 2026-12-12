@@ -559,8 +559,9 @@ enum GIFPeaks: String, CaseIterable, Identifiable {
 /// line never passes for one of the analyzer's (a green max hold, say). Yellow isn't offered: the held line runs along
 /// the yellow live trace.
 enum PeakColor: String, CaseIterable, Identifiable {
-  /// The Mac's own accent colour (System Settings › Appearance), followed as it changes: a choice for the labels,
-  /// and their default. The rest are fixed colours.
+  /// The Mac's own theme colour (System Settings › Appearance: Color under Theme since macOS 26, Accent color up to
+  /// macOS 15; `NSColor.controlAccentColor` either way), followed as it changes: a choice for the labels, and their
+  /// default. The rest are fixed colours. Its stored name is from before the Mac renamed it.
   case accent
   case cyan, green, magenta, orange, red, white
 
@@ -568,7 +569,14 @@ enum PeakColor: String, CaseIterable, Identifiable {
   static let fixed = allCases.filter { $0 != .accent }
 
   var id: String { rawValue }
-  var name: String { self == .accent ? "Accent Color" : rawValue.capitalized }
+  var name: String { self == .accent ? "Theme Color" : rawValue.capitalized }
+
+  /// Where the Mac's theme colour is chosen, as this macOS names it. Apple's Mac User Guide has the setting as
+  /// "Accent color" for macOS 13, 14 and 15 and as "Color", under Theme, from macOS 26 (there is no version between).
+  static var themeColorPlace: String {
+    if #available(macOS 26.0, *) { return "System Settings › Appearance, under Theme" }
+    return "System Settings › Appearance, as Accent color"
+  }
 
   var color: NSColor {
     switch self {

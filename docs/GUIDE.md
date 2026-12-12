@@ -153,7 +153,7 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   a little at first, then beside or below its peak, when there's no room above. An arrow always starts at the middle of
   a label's edge, and no arrow crosses another or runs behind a label. Labels stay put from one sweep to the next: one
   moves only to make room for a new peak, or to go back right above its own when there's room again. They keep off the
-  held line where they can, and they're edged in your Mac's accent colour so they're never mistaken for it (Settings
+  held line where they can, and they're edged in your Mac's theme colour so they're never mistaken for it (Settings
   › Peaks › Label color chooses another colour, orange among them, and a GIF or screenshot keeps the colour it was made
   with). Peaks that would read alike, at the same MHz and dBm, get one label, with the time the
   signal began.
@@ -203,7 +203,7 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   a line naming the columns first. **Copy as CSV** gives the same rows as Save's CSV file has them, its header first,
   and **Save Rows as CSV** saves them as Save does, the file's name saying how many rows. The copied rows flash. A click
   in the list, Esc or Clear Peaks takes the highlight away, as a copy does, and while rows are highlighted the list
-  doesn't follow new ones. The peak of the row under the pointer is circled on the picture in your Mac's accent colour,
+  doesn't follow new ones. The peak of the row under the pointer is circled on the picture in your Mac's theme colour,
   and so is the peak of every highlighted row that's on the picture. ⌘C stays Copy Screenshot. At its top, **Peak hold time** and **Number of peaks** are the same
   settings as in Settings (with tinySA Markers, the markers' number, up to 8). **View › Larger Text** (⌘+ or ⌘=) and
   **Smaller Text** (⌘−) make everything in the list larger or smaller: Small, Medium (the default) or Large, also in

@@ -116,6 +116,36 @@ final class MainWindowTests: XCTestCase {
     XCTAssertNil(window.asked)
   }
 
+  // MARK: The toolbar's own menu
+
+  /// A right-click or a Control-click in the title bar's strip, on anything but a control, would open the toolbar's
+  /// menu of display modes: the window lets none through. A control's own right-click (Last recording's menu), a
+  /// plain click and anything in the content pass.
+  func testNoRightClickReachesTheToolbarsOwnRoom() throws {
+    let window = window()
+    XCTAssertTrue(window.opensToolbarsMenu(try event(.rightMouseDown, window, inBar(window))))
+    XCTAssertFalse(window.opensToolbarsMenu(try event(.rightMouseDown, window, inContent)), "the picture's own")
+    XCTAssertFalse(window.opensToolbarsMenu(try event(.leftMouseDown, window, inBar(window))), "a plain click")
+    let withControl = try XCTUnwrap(
+      NSEvent.mouseEvent(
+        with: .leftMouseDown, location: inBar(window), modifierFlags: [.control],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+        eventNumber: 0, clickCount: 1, pressure: 1))
+    XCTAssertTrue(window.opensToolbarsMenu(withControl), "Control-click is a right-click")
+    XCTAssertFalse(window.opensToolbarsMenu(try event(.rightMouseUp, window, inBar(window))))
+    // A control, and a view inside one, keep their right-click. A plain view, and none, don't count as one.
+    let holder = NSView()
+    let button = NSButton(title: "Last recording", target: nil, action: nil)
+    let inside = NSView()
+    button.addSubview(inside)
+    holder.addSubview(button)
+    XCTAssertTrue(MainWindow.isOnAControl(button))
+    XCTAssertTrue(MainWindow.isOnAControl(inside))
+    XCTAssertFalse(MainWindow.isOnAControl(holder))
+    XCTAssertFalse(MainWindow.isOnAControl(nil))
+    XCTAssertTrue(MainWindow.isOnAControl(NSSegmentedControl()), "a glass platter")
+  }
+
   /// A move that began before this press doesn't count for it: each press starts over.
   func testEachPressStartsOver() throws {
     let window = window()

@@ -168,7 +168,13 @@ final class PeakAccentTests: XCTestCase {
   /// someone who chose one keeps it. The peak line's choices are the fixed colours alone.
   func testAccentColorIsTheLabelsDefaultAndAChoice() throws {
     XCTAssertEqual(PeakColor.allCases.first, .accent)
-    XCTAssertEqual(PeakColor.accent.name, "Accent Color")
+    XCTAssertEqual(PeakColor.accent.name, "Theme Color")
+    // The tooltip says where the Mac has it: under Theme since macOS 26, as Accent color before.
+    if #available(macOS 26.0, *) {
+      XCTAssertEqual(PeakColor.themeColorPlace, "System Settings › Appearance, under Theme")
+    } else {
+      XCTAssertEqual(PeakColor.themeColorPlace, "System Settings › Appearance, as Accent color")
+    }
     XCTAssertEqual(PeakColor.fixed.map(\.name), ["Cyan", "Green", "Magenta", "Orange", "Red", "White"])
     XCTAssertEqual(rgb(PeakColor.accent.color.cgColor), rgb(NSColor.controlAccentColor.cgColor))
     let name = "PeakAccentTests-\(UUID().uuidString)"
@@ -201,5 +207,48 @@ final class PeakAccentTests: XCTestCase {
     XCTAssertEqual(PeakColor.words(on: PeakColor.orange.color), .black)
     XCTAssertEqual(PeakColor.words(on: NSColor(srgbRed: 0.58, green: 0.24, blue: 0.59, alpha: 1)), .white)
     XCTAssertEqual(PeakColor.look(PeakColor.orange.color), PeakLook.Color(red: 255, green: 153, blue: 26))
+  }
+}
+
+/// The pen draws over everything on the picture: the peaks' held line, their labels, arrows and circles. The
+/// pointer's dot stays above it. No window is shown.
+@MainActor
+final class DrawingOrderTests: XCTestCase {
+  func testThePensStrokesAreAboveThePeaksLabelsAndCircles() throws {
+    _ = NSApplication.shared
+    let view = ScreenView(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
+    let order = view.drawingOrder
+    let places = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($0.element, $0.offset) })
+    let picture = try XCTUnwrap(places["picture"])
+    let peaks = try XCTUnwrap(places["peaks"])
+    let ink = try XCTUnwrap(places["ink"])
+    let pointer = try XCTUnwrap(places["pointer"])
+    XCTAssertLessThan(picture, peaks, "the peaks over the picture: \(order)")
+    XCTAssertLessThan(peaks, ink, "the pen over the labels, their arrows and the circles: \(order)")
+    XCTAssertLessThan(ink, pointer, "the pointer's dot over the pen: \(order)")
+    XCTAssertGreaterThan(ScreenView.inkOnTop, PeakOverlay.zPosition)
+    XCTAssertLessThan(ScreenView.inkOnTop, ScreenView.wordsOnTop, "the window's notes stay readable over a stroke")
+    // The circles and labels are the peaks' layer's own, so the order holds for all of them.
+    view.highlightedPeaks = [.init(number: 1)]
+    XCTAssertEqual(view.drawingOrder, order)
+  }
+
+  /// The Mac's colours changed (its theme colour among them, Multicolor too, which gives the system's blue): the
+  /// peaks are drawn again, so their circles and labels take the new one at once. So are they when the view's
+  /// appearance changes.
+  func testThePeaksAreDrawnAgainWhenTheMacsColoursChange() {
+    _ = NSApplication.shared
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 960, height: 640), styleMask: [.titled], backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    let view = ScreenView(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
+    window.contentView = view
+    let before = view.peakDraws
+    NotificationCenter.default.post(name: NSColor.systemColorsDidChangeNotification, object: nil)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    XCTAssertGreaterThan(view.peakDraws, before, "the Mac's colours")
+    let again = view.peakDraws
+    view.viewDidChangeEffectiveAppearance()
+    XCTAssertGreaterThan(view.peakDraws, again, "the appearance")
   }
 }

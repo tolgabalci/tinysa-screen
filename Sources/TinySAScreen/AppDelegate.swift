@@ -372,7 +372,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     toolbar.delegate = self
     toolbar.displayMode = .iconOnly
     toolbar.allowsUserCustomization = false
+    // No menu of the toolbar's own (Icon and Text, Icon Only, Text Only), and no display mode kept from one: the
+    // buttons show their words or not as the window has room (`ToolbarFit`). macOS 15 has a switch for the menu,
+    // and on every version `MainWindow` lets no right-click reach the toolbar's own room.
+    toolbar.autosavesConfiguration = false
+    Preferences.defaults.removeObject(forKey: "NSToolbar Configuration tinySA Screen")
+    if #available(macOS 15.0, *) { toolbar.allowsDisplayModeCustomization = false }
     window.toolbar = toolbar
+    toolbar.displayMode = .iconOnly  // whatever a version before this one left saved
     if ToolbarLook.glass {
       // macOS 26's look: the toolbar at the system's own height, as Finder's and Notes', the subtitle under the title.
       window.toolbarStyle = .unified
@@ -4120,6 +4127,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   private var highlightWatch: AnyCancellable?
 
+  /// Whether the toolbar offers its own menu of display modes: "n/a" before macOS 15, which has no switch for it.
+  private static func displayMenuOffered(_ toolbar: NSToolbar) -> String {
+    if #available(macOS 15.0, *) { return "\(toolbar.allowsDisplayModeCustomization)" }
+    return "n/a"
+  }
+
   /// The list's highlighted rows' peaks and the hovered row's ringed where the picture has them: each by its number
   /// near where the list has it now (the list follows a held peak as it drifts), so not another peak given the
   /// number later; none for a row no longer held, unless a replay shows it then. `highlighted`: the highlighted rows
@@ -5427,10 +5440,14 @@ final class LastRecordingOpener {
           + "resizable \(window.styleMask.contains(.resizable))",
         // One move for a press in the title bar, so a drag across screens stays under the pointer (`MainWindow`).
         "window class \(type(of: window))",
+        // The toolbar's own menu is off, and its display mode is the app's.
+        "toolbar customization \(toolbar.allowsUserCustomization) autosaves \(toolbar.autosavesConfiguration) "
+          + "icons only \(toolbar.displayMode == .iconOnly) display menu \(Self.displayMenuOffered(toolbar))",
         // The peaks ringed for the list's rows (highlighted, and the one under the pointer): how many rows ask for a
         // ring, and how many of their peaks the picture has.
         "rings \(view.peakRingsDrawn) drawn for \(view.highlightedPeaks.count) rows, \(peakList.highlighted.count) highlighted",
-        "label color \(Preferences.peakLabelColor.rawValue)",
+        "label color \(Preferences.peakLabelColor.rawValue) \(PeakColor.look(Preferences.peakLabelColor.color)), "
+          + "theme color \(PeakColor.look(.controlAccentColor))",
         // A double-click on the clear title bar's empty room: the title bar's own to handle in the app's own look,
         // the content's in macOS 26's (`TitleBarDoubleClick`).
         "window double-click \(TitleBarDoubleClick.isHandledByTitleBar(of: window).map { $0 ? "the title bar's" : "the content's" } ?? "no switch")",
