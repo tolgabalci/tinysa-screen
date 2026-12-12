@@ -752,6 +752,143 @@ final class PeakHoldTests: XCTestCase {
     XCTAssertEqual(numbers(hold), [400: 1, 300: 2])
   }
 
+  // MARK: Settings changed while peaks are held
+
+  /// A longer Peak hold time keeps everything held, and each level goes that long after it came in: a peak a
+  /// minute's hold would have let go stays under five minutes', and goes when those are over.
+  func testALongerHoldTimeKeepsWhatsHeld() {
+    let hold = PeakHold()
+    hold.window = 60
+    var states: [PeakHold.State?] = []
+    hold.onChange = { state, _ in states.append(state) }
+    let start = Date(timeIntervalSinceReferenceDate: 100_000)
+    hold.add(screen(peaks: [(100, 120), (300, 150)]), at: start)
+    hold.add(screen(peakAt: 300, row: 150), at: start.addingTimeInterval(30))
+    XCTAssertEqual(numbers(hold), [100: 1, 300: 2])
+    let before = hold.state
+    states.removeAll()
+    hold.window = 300
+    XCTAssertEqual(numbers(hold), [100: 1, 300: 2], "nothing let go, the numbers kept")
+    XCTAssertEqual(hold.state?.rows, before?.rows, "the same line")
+    XCTAssertEqual(hold.state?.times, before?.times, "each level from when it came in")
+    XCTAssertEqual(hold.state?.window, 300)
+    XCTAssertFalse(states.contains { $0 == nil }, "never told there's nothing held: the side list keeps its rows")
+    XCTAssertEqual(states.count, 1, "told once, with what's held")
+    // A minute after it came in, the peak at 100 is still there: under a minute's hold it would be gone.
+    hold.add(screen(peakAt: 300, row: 150), at: start.addingTimeInterval(70))
+    XCTAssertEqual(numbers(hold), [100: 1, 300: 2])
+    // Five minutes after it came in, it goes. The other, seen again since, stays.
+    hold.add(screen(peakAt: 300, row: 150), at: start.addingTimeInterval(301))
+    XCTAssertEqual(numbers(hold), [300: 2])
+    // The same time set again changes nothing and tells nothing.
+    states.removeAll()
+    hold.window = 300
+    XCTAssertEqual(states.count, 0)
+  }
+
+  /// A shorter Peak hold time lets go at once of what's already older than it, and of nothing else.
+  func testAShorterHoldTimeLetsGoOnlyOfWhatsPastIt() {
+    let hold = PeakHold()
+    hold.window = 300
+    var states: [PeakHold.State?] = []
+    hold.onChange = { state, _ in states.append(state) }
+    let start = Date(timeIntervalSinceReferenceDate: 100_000)
+    hold.add(screen(peaks: [(100, 120), (300, 150)]), at: start)
+    hold.add(screen(peakAt: 300, row: 150), at: start.addingTimeInterval(200))
+    hold.add(screen(peakAt: 400, row: 140), at: start.addingTimeInterval(250))
+    XCTAssertEqual(Set(numbers(hold).keys), [100, 300, 400])
+    let kept = numbers(hold)
+    states.removeAll()
+    hold.window = 60
+    // With no new sweep: the peak 250 s old is gone, those seen in the last minute stay with their numbers.
+    XCTAssertEqual(numbers(hold), [300: kept[300]!, 400: kept[400]!])
+    XCTAssertEqual(hold.state?.rows[100 - 30], 200, "the floor where the old peak was")
+    XCTAssertEqual(hold.state?.rows[300 - 30], 150)
+    XCTAssertEqual(states.count, 1)
+    XCTAssertNotNil(states.first ?? nil)
+    // Until cleared, then a time again: what's held stays, and a level goes the time after it came in.
+    hold.window = nil
+    XCTAssertEqual(Set(numbers(hold).keys), [300, 400])
+    hold.window = 120
+    XCTAssertEqual(Set(numbers(hold).keys), [300, 400])
+    hold.add(screen(peakAt: 400, row: 140), at: start.addingTimeInterval(330))
+    XCTAssertEqual(Set(numbers(hold).keys), [400], "the peak last seen 130 s ago is past two minutes")
+  }
+
+  /// A long time's coarse buckets to a short time's fine ones and back: each level keeps the time it came in.
+  func testTheHoldTimesBucketsKeepEachLevelsTime() {
+    let hold = PeakHold()
+    hold.window = 24 * 3600
+    let start = Date(timeIntervalSinceReferenceDate: 144 * 7000)  // the first second of a day's bucket
+    hold.add(screen(peakAt: 100, row: 120), at: start)
+    hold.add(screen(peakAt: 300, row: 150), at: start.addingTimeInterval(100))
+    XCTAssertEqual(hold.bucketCount, 1, "both in a day's first 144 seconds")
+    hold.window = 600
+    XCTAssertEqual(hold.bucketCount, 2, "a bucket a second: each level in its own")
+    XCTAssertEqual(hold.state?.times[100 - 30], start)
+    XCTAssertEqual(hold.state?.times[300 - 30], start.addingTimeInterval(100))
+    hold.window = 24 * 3600
+    XCTAssertEqual(hold.bucketCount, 1)
+    XCTAssertEqual(hold.state?.times[300 - 30], start.addingTimeInterval(100))
+    XCTAssertEqual(Set(numbers(hold).keys), [100, 300])
+  }
+
+  /// More peaks asked for: those labelled stay, and the next highest are added. Fewer: only those beyond the count
+  /// go, the lowest first, the rest with their numbers. At once, with no new sweep.
+  func testAnotherNumberOfPeaksKeepsWhatsHeld() {
+    let hold = PeakHold()
+    hold.peakCount = 2
+    var states: [PeakHold.State?] = []
+    hold.onChange = { state, _ in states.append(state) }
+    let start = Date(timeIntervalSinceReferenceDate: 100_000)
+    hold.add(screen(peaks: [(100, 120), (200, 150), (300, 100), (400, 170)]), at: start)
+    XCTAssertEqual(numbers(hold), [300: 1, 100: 2], "the two highest")
+    let line = hold.state?.rows
+    states.removeAll()
+    hold.peakCount = 5
+    XCTAssertEqual(numbers(hold), [300: 1, 100: 2, 200: 3, 400: 4], "the two kept, the others added")
+    XCTAssertEqual(hold.state?.rows, line, "the line untouched")
+    XCTAssertEqual(states.count, 1)
+    XCTAssertNotNil(states.first ?? nil)
+    hold.peakCount = 3
+    XCTAssertEqual(numbers(hold), [300: 1, 100: 2, 200: 3], "the lowest goes")
+    hold.peakCount = 1
+    XCTAssertEqual(numbers(hold), [300: 1])
+    hold.peakCount = 5
+    XCTAssertEqual(Set(numbers(hold).keys), [100, 200, 300, 400], "back again: nothing was let go of the line")
+    XCTAssertEqual(numbers(hold)[300], 1)
+    states.removeAll()
+    hold.peakCount = 5
+    XCTAssertEqual(states.count, 0, "the same count: nothing told")
+  }
+
+  /// The side list through such changes: its rows stay, each with the time it had, none added twice.
+  func testTheListKeepsItsRowsAsTheSettingsChange() {
+    let hold = PeakHold()
+    hold.window = 60
+    hold.peakCount = 5
+    var log = PeakLog()
+    hold.onChange = { state, _ in log.update(with: state) }
+    let start = Date(timeIntervalSinceReferenceDate: 100_000)
+    // The labels as if read, so the list has the peaks' megahertz and decibels.
+    let scale = GraphScale(level0: 10, perRow: -10.0 / 24, start: 902_000_000, stop: 928_000_000)
+    hold.add(screen(peaks: [(100, 120), (300, 150)]), at: start, labels: scale)
+    hold.add(screen(peaks: [(100, 120), (300, 150)]), at: start.addingTimeInterval(1), labels: scale)
+    let rows = log.entries
+    XCTAssertEqual(rows.count, 2)
+    hold.window = 300
+    hold.peakCount = 3
+    hold.window = 3600
+    hold.add(screen(peaks: [(100, 120), (300, 150)]), at: start.addingTimeInterval(2), labels: scale)
+    XCTAssertEqual(log.entries.map(\.id), rows.map(\.id), "the same rows, none new")
+    XCTAssertEqual(log.entries.map(\.time), rows.map(\.time), "their times unchanged")
+    XCTAssertTrue(log.entries.allSatisfy(\.held))
+    // Fewer peaks: the row beyond the count stays in the list, no longer held.
+    hold.peakCount = 1
+    XCTAssertEqual(log.entries.map(\.id), rows.map(\.id))
+    XCTAssertEqual(log.entries.filter(\.held).count, 1)
+  }
+
   /// A day's hold keeps its rows in few buckets, 144 seconds each, not one a second (86,400 of a graph's rows each).
   func testADaysHoldKeepsFewBuckets() {
     let start = Date(timeIntervalSinceReferenceDate: 1_000_000)

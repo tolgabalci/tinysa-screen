@@ -49,6 +49,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   counts a click inside a peak too. **Settings › Peaks › Custom labels need ⌘-click** keeps plain clicks for the
   tinySA, as in 1.7. A custom label whose peak is under the line later, as the floor rises, keeps its label, and
   the line comes down to it there.
+- Changing **Number of peaks** or **Peak hold time** no longer clears the held peaks. More peaks keep those
+  labelled and add the next highest, and fewer take away only those beyond the count. A longer hold time keeps
+  everything, each level going that long after it came in, and a shorter one lets go at once of what's already
+  older than it. The side list keeps its rows and their times. Any change started the hold over.
 - After tinySA Markers, the held line no longer starts as a flat line at the graph's old bottom. The reference level
   was still raised for the markers' readouts as the hold began, the floor was drawn along the bottom line, and that
   level was kept as the reference level came back down.

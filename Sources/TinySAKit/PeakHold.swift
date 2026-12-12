@@ -238,23 +238,95 @@ public final class PeakHold: @unchecked Sendable {
     return lock.locked { scales[print] }
   }
 
-  /// How long a level is held: nil (the default) until the hold starts over, or the latest seconds.
+  /// How long a level is held: nil (the default) until the hold starts over, or the latest seconds. Another time
+  /// keeps what's held: a longer one lets each level go that long after it came in, and a shorter one lets go at
+  /// once of what's already older than it, and nothing else. Up to 1.8.0 any change started the hold over, and with
+  /// it every label and the side list's rows.
   public var window: TimeInterval? {
     get { lock.locked { holdWindow } }
     set {
-      lock.locked {
-        holdWindow = newValue.map { max(1, $0) }
-        startOver()
+      let new = newValue.map { max(1, $0) }
+      let (changed, state) = lock.locked { () -> (Bool, State?) in
+        guard new != holdWindow else { return (false, nil) }
+        holdWindow = new
+        buckets = Self.rebucketed(buckets, window: new, now: lastSweep)
+        apart = Self.rebucketed(apart, window: new, now: lastSweep)
+        // What's held now, by the new time: the line and its peaks at once, not at the next sweep.
+        guard var state = current else { return (true, nil) }
+        state.window = new
+        let held = Self.highest(apartSince == nil ? buckets : apart, count: state.rows.count)
+        state.rows = held.rows
+        state.times = held.times
+        state.threshold = Self.thresholdRow(in: state, rule: labelRule)
+        let rule = picked(in: state)
+        state.peaks = number(byHand(rule, in: state), rule: rule, width: state.graph.right - state.graph.left)
+        current = state
+        return (true, state)
       }
-      note("Hold period now \(newValue.map { "\(Int($0)) s" } ?? "until cleared"): starting over")
-      onChange?(nil, nil)
+      guard changed else { return }
+      note("Hold period now \(newValue.map { "\(Int($0)) s" } ?? "until cleared"): what's held is kept")
+      if let state { onChange?(state, nil) }
     }
   }
 
-  /// How many of the highest peaks to find.
+  /// When the latest sweep was taken in: what a new hold time counts the held levels' ages from.
+  private var lastSweep: Date?
+
+  /// `set`'s levels in the buckets another hold time keeps them in (`HoldBuckets`): each in the bucket of when it
+  /// came in, a column's highest of a bucket kept, the earlier where two are as high. With a time and a latest
+  /// sweep, without the buckets already older than the time.
+  private static func rebucketed(_ set: [Bucket], window: TimeInterval?, now: Date?) -> [Bucket] {
+    guard let count = set.last?.rows.count else { return [] }
+    var places: [Int: Int] = [:]
+    var out: [Bucket] = []
+    for bucket in set where bucket.rows.count == count {
+      for i in 0..<count {
+        guard let row = bucket.rows[i] else { continue }
+        let time = bucket.times[i]
+        let came = time ?? Date(timeIntervalSinceReferenceDate: Double(bucket.second))
+        let key = window.map { HoldBuckets.key(came, window: $0) } ?? 0
+        let at: Int
+        if let known = places[key] {
+          at = known
+        } else {
+          at = out.count
+          places[key] = at
+          out.append(
+            Bucket(
+              second: key, rows: Array(repeating: nil, count: count), times: Array(repeating: nil, count: count)))
+        }
+        if row < out[at].rows[i] ?? .max {
+          out[at].rows[i] = row
+          out[at].times[i] = time
+        }
+      }
+    }
+    out.sort { $0.second < $1.second }
+    if let window, let now {
+      let second = Int(now.timeIntervalSinceReferenceDate.rounded(.down))
+      out.removeAll { Double(second - $0.second) >= window }
+    }
+    return out
+  }
+
+  /// How many of the highest peaks to find. Another count keeps what's held: more, and the peaks labelled stay
+  /// with the next highest added. Fewer, and only those beyond the count go, the lowest first, as the rule ranks
+  /// them. At once, not at the next sweep.
   public var peakCount: Int {
     get { lock.locked { count } }
-    set { lock.locked { count = max(0, min(newValue, Self.mostPeaks)) } }
+    set {
+      let state = lock.locked { () -> State? in
+        let new = max(0, min(newValue, Self.mostPeaks))
+        guard new != count else { return nil }
+        count = new
+        guard var state = current, apartSince == nil else { return nil }
+        let rule = picked(in: state)
+        state.peaks = number(byHand(rule, in: state), rule: rule, width: state.graph.right - state.graph.left)
+        current = state
+        return state
+      }
+      if let state { onChange?(state, nil) }
+    }
   }
 
   /// Which tops get labels (`PeakRule`): from the next frame, as the count.
@@ -357,6 +429,7 @@ public final class PeakHold: @unchecked Sendable {
   private func startOver() {
     buckets.removeAll()
     apart.removeAll()
+    lastSweep = nil
     heldSince = nil
     apartSince = nil
     apartUnderMenu = true
@@ -681,6 +754,7 @@ public final class PeakHold: @unchecked Sendable {
         numbered.removeAll()  // what's shown now may be another span: its peaks aren't the ones before
       }
       if heldSince == nil { heldSince = time }
+      lastSweep = time
       let second = Int(time.timeIntervalSinceReferenceDate.rounded(.down))
       if apartSince == nil {
         Self.add(rows, at: time, window: holdWindow, to: &buckets)
