@@ -110,7 +110,9 @@ final class PeakOverlay {
     line.strokeColor = color.cgColor
     let path = CGMutablePath()
     var drawing = false
-    for (i, row) in state.rows.enumerated() {
+    // The line as it's drawn: flat at the level a peak must reach wherever nothing held reaches it.
+    let lineRows = state.lineRows
+    for (i, row) in lineRows.enumerated() {
       guard let row else {
         drawing = false
         continue
@@ -244,7 +246,7 @@ final class PeakOverlay {
         < (state.peaks[$1].time ?? .distantPast, state.peaks[$1].number)
     }
     // The held line, which they keep off where they can.
-    let trace = state.rows.enumerated().map { i, row -> CGPoint? in
+    let trace = state.lineRows.enumerated().map { i, row -> CGPoint? in
       row.map { CGPoint(x: (CGFloat(state.graph.left + i) + 0.5) * scale, y: (CGFloat($0) + 0.5) * scale) }
     }
     let others = PeakHold.unlabelled(in: state).map {

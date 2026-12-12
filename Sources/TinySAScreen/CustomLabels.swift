@@ -69,9 +69,10 @@ final class CustomLabels: NSObject, NSWindowDelegate {
       ]
       : [
         "Click a peak to add a custom label. Click the label or its peak again to remove it.",
-        "⌘-click always works, even where a plain click goes to the tinySA.",
+        "⌘-click labels a peak even where a plain click goes to the tinySA.",
       ])
       + [
+        "A peak stands over the held line. Under the line there's nothing to label.",
         "A custom label goes when its peak's hold time ends, and with Clear Peaks.",
         "Custom labels work with Peaks › Labels and Box, and show in the Side List.",
       ]

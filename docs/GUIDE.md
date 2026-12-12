@@ -271,22 +271,28 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
 
 **Clear Peaks**, next to Peaks while the hold is on (⌘⌫), starts it over. It's also the last item in the Peaks menu.
 
+**The held line.** Where nothing reaches a peak's height the line is flat, at the level a signal must reach to be a
+peak: the Minimum height over the floor. Signals rise out of it with their own shape, so you see what a peak has to
+stand over, and the line follows the floor as it moves. The peaks, the list and what programs read go by the held
+levels themselves. GIFs and screenshots draw the line the same way.
+
 **Custom labels.** Click near a peak of the held line that has no label, and it gets a custom label, filled in the
 labels' colour with black words so you can tell it from the ones Peak hold picks. Click it again, on its label or its
 peak, to take it away. **Peaks › Custom Labels…** shows how, with a picture.
 
 The pointer shows where a click labels: a crosshair over a peak a click would label, or a custom label it would take
 away, and the hand elsewhere. Hold ⌘ to see where a ⌘-click labels. A click near a peak's line or anywhere inside the
-peak, under its line, labels that peak. A plain click labels only a real peak, so the tinySA's menu still opens from the
-graph: the peak must stand the Minimum height (Settings › Peaks) over the floor of the live sweep, and be a top, not
-a ripple. Its neighbours may be close beside it, as in a busy band held for minutes. A click on the floor, in the empty
+peak, under its line, labels that peak. A click labels only a real peak, one that stands over the held line, so the
+tinySA's menu still opens from the graph: the peak must stand the Minimum height (Settings › Peaks) over the floor,
+and be a top, not a ripple. Its neighbours may be close beside it, as in a busy band held for minutes. A click on the floor, in the empty
 graph or on a label Peak hold picked goes to the tinySA as before. So do a drag (it moves the window), a press held
 still (the tinySA's long press), a Control-click, a right-click and the click that brings the window forward. A press
 the tinySA takes at once still goes to it first: on a marker, the trigger line, and the tinySA's menus, forms and
 keypads. With Send Clicks to the tinySA off, a click on a peak labels it all the same.
 
-⌘-click always works. It labels any top that stands 2 rows over its valleys, even a small ripple of the floor, and takes
-a custom label away. Where there's nothing to label it plays the error sound. A ⌘-click never taps the tinySA or moves
+⌘-click labels a peak that stands over the held line too, and takes a custom label away. Where there's nothing to
+label, as under the line, it plays the error sound. A custom label whose peak is under the line later, as the floor
+rises, stays, and the line comes down to it there. A ⌘-click never taps the tinySA or moves
 the window. With the pointer or the pen on, a click or a ⌘-click is the tool's. **Settings › Peaks › Custom labels
 need ⌘-click** leaves every plain click to the tinySA, as before 1.8.0.
 
@@ -312,7 +318,8 @@ third of the way from the floor up to the strong peaks, the average of the highe
 (**Relative height**, 33%). With an RFID reader's hops at +8 dBm over a floor at −73 dBm, the noise 7 to 11 dB over
 the floor goes unlabeled, and the reader's skirts 14 dB and more over it keep their labels. On a quiet band the minimum
 decides, so a signal 6 dB over the floor still gets one. A few very high peaks are averaged with the next ones, so they
-don't hide a signal well over the floor. The held line still shows every top, labeled or not. Each keeps its number
+don't hide a signal well over the floor. The held line still shows every top that reaches the Minimum height, labeled
+or not. Each keeps its number
 while it's held, the way an analyzer's markers stay on their peaks: a higher one coming along doesn't renumber the
 others, and a new peak takes the lowest number free. The analyzer's menus and keypads aren't taken for the trace.
 

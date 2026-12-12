@@ -32,13 +32,16 @@ final class CustomLabelsTests: XCTestCase {
     XCTAssertTrue(Preferences.defaults.bool(forKey: key))
   }
 
-  /// The words follow AGENTS.md's rules (no semicolons, no em dashes), say ⌘-click always works while plain clicks
+  /// The words follow AGENTS.md's rules (no semicolons, no em dashes), say ⌘-click labels a peak where plain clicks
   /// label, and say what's needed with Peaks › None or tinySA Markers.
   func testTheWords() {
     let plain = CustomLabels.lines(needCommand: false)
     let command = CustomLabels.lines(needCommand: true)
     XCTAssertTrue(plain[0].hasPrefix("Click a peak to add a custom label."))
-    XCTAssertTrue(plain.contains { $0.hasPrefix("⌘-click always works") })
+    XCTAssertTrue(plain.contains { $0.hasPrefix("⌘-click labels a peak even where a plain click") })
+    for lines in [plain, command] {
+      XCTAssertTrue(lines.contains { $0.contains("stands over the held line") }, "a label goes only on a true peak")
+    }
     XCTAssertTrue(command[0].hasPrefix("⌘-click a peak"))
     XCTAssertTrue(plain.contains { $0.contains("Clear Peaks") })
     XCTAssertTrue(plain.contains { $0.contains("Peaks › Labels and Box") })

@@ -263,7 +263,7 @@ final class HandLabelTests: XCTestCase {
     XCTAssertEqual(back.peaks.map(\.byHand), [false, true])
     var plain = state()
     plain.peaks = []
-    var older = [UInt8](plain.packed)
+    var older = [UInt8](plain.packed.dropLast(9))  // without the threshold's flag and row, which came in format 3
     older[0] = 1  // a state packed before the by-hand flag, with no peaks: the same bytes but the format
     XCTAssertEqual(PeakHold.State(packed: Data(older)), plain)
     XCTAssertEqual(PeakMoment(time: start, state: held).byHand.map(\.column), [300])
@@ -449,7 +449,7 @@ final class HandLabelTests: XCTestCase {
             let done: Bool
             switch hold.label(at: x, y, plain: plain) {
             case .top, .removed: done = true
-            case .none, .labelled: done = false
+            case .none, .labelled, .underLine: done = false
             }
             if shown != done { differ.append("\(x) \(y) plain \(plain): shows \(shown), does \(done)") }
           }
@@ -516,6 +516,8 @@ final class HandLabelTests: XCTestCase {
     let screen = try Fixture.screen("screen-915.png")
     let window = PeakHold(readsLabels: false)
     window.peakCount = 1
+    // A low bar, so the floor's bumps stand over the threshold line as peaks a label by hand can go on.
+    window.rule = PeakRule(minimumHeight: 1, relativeHeight: 0)
     window.add(screen, at: start)
     let plain = try XCTUnwrap(window.state)
     let top = try XCTUnwrap(
@@ -562,6 +564,8 @@ final class HandLabelTests: XCTestCase {
     let screen = try Fixture.screen("screen-915.png")
     let window = PeakHold(readsLabels: false)
     window.peakCount = 1
+    // A low bar, so the floor's bumps stand over the threshold line as peaks a label by hand can go on.
+    window.rule = PeakRule(minimumHeight: 1, relativeHeight: 0)
     window.add(screen, at: start)
     let plain = try XCTUnwrap(window.state)
     let tops = plain.rows.indices.compactMap { i -> PeakHold.Top? in

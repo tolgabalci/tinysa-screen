@@ -74,10 +74,22 @@ public final class PeakHold: @unchecked Sendable {
     /// holds), for a plain click's Minimum height (`plainPick`). Left out of `==` too.
     public var liveFloor: Int?
 
+    /// The row of the level a top must reach to be a peak: the rule's Minimum height over the held line's floor
+    /// (`PeakHold.thresholdRow`). The held line is drawn no lower than it (`lineRows`), and a custom label goes
+    /// only on a top at or above it. Nil before a rule has judged the state: the line as it's held.
+    public var threshold: Int?
+
+    /// The held line as it's drawn: each column's held level, or the threshold where that's higher, so where
+    /// nothing reaches a peak's height the line is flat, and what does stands out of it. Around a labelled peak
+    /// that's under the threshold (one labelled by hand whose floor has risen since), or barely over it, the line
+    /// is the held one from valley to valley, so the label never points at something the line covers. Only how the line looks: the
+    /// peaks, the list and what programs read go by `rows`.
+    public var lineRows: [Int?] { PeakHold.lineRows(of: self) }
+
     public static func == (a: State, b: State) -> Bool {
       a.graph == b.graph && a.rows == b.rows && a.times == b.times && a.scale == b.scale && a.peaks == b.peaks
         && a.since == b.since && a.window == b.window && a.quietSpot == b.quietSpot && a.unit == b.unit
-        && a.paused == b.paused
+        && a.paused == b.paused && a.threshold == b.threshold
     }
   }
 
@@ -399,10 +411,21 @@ public final class PeakHold: @unchecked Sendable {
   }
 
   /// A bucket's rows at other levels: each where its level is now, at the graph's top or bottom when it's beyond them
-  /// (as the analyzer draws a trace beyond them).
+  /// (as the analyzer draws a trace beyond them). A row that was on the graph's bottom line is let go: the analyzer
+  /// draws a level under the graph there, so what the level was isn't known, and held at the bottom's level it
+  /// stood as a flat line over the floor once the graph reached down to the floor again (the reference level
+  /// back down after tinySA Markers had raised it for their readouts).
   private static func move(_ bucket: Bucket, from old: GraphScale, to new: GraphScale, on graph: Graph) -> Bucket {
     var bucket = bucket
-    bucket.rows = bucket.rows.map { row in row.map { moved($0, from: old, to: new, on: graph) } }
+    for i in bucket.rows.indices {
+      guard let row = bucket.rows[i] else { continue }
+      if row >= graph.bottom {
+        bucket.rows[i] = nil
+        bucket.times[i] = nil
+      } else {
+        bucket.rows[i] = moved(row, from: old, to: new, on: graph)
+      }
+    }
     return bucket
   }
 
@@ -684,6 +707,7 @@ public final class PeakHold: @unchecked Sendable {
           staying: current?.graph == graph ? current?.quietSpot : nil),
         unit: unitKnown?.name)
       state.paused = pausedAt != nil
+      state.threshold = Self.thresholdRow(in: state, rule: labelRule)
       let rule = picked(in: state)
       state.peaks = number(byHand(rule, in: state), rule: rule, width: graph.right - graph.left, at: time)
       state.sweep = time
@@ -839,6 +863,9 @@ public final class PeakHold: @unchecked Sendable {
     case labelled
     /// A label added by hand on its peak, taken away: this top's.
     case removed(Top)
+    /// A top there, but under the held line as it's drawn (the level a peak must reach): nothing to label, since
+    /// the line covers it.
+    case underLine
   }
 
   /// The tops of the held line a click at the screen's pixel `x`, `y` may mean, the likelier first. Under the line, the
@@ -896,11 +923,18 @@ public final class PeakHold: @unchecked Sendable {
   /// mean (`climbs`: the peak it's inside, then the line nearest it, up to its own top) that stands at least 2 rows over
   /// the deeper of its valleys (a peak, not a ripple of the floor). `.labelled` when a label is on its peak already: on
   /// the same peak (`samePeak`), or one a label would show alike (`together`: the same megahertz and decibels).
+  /// Only a top at or above the threshold line (`State.threshold`), a true peak: one under it is `.underLine`,
+  /// and labels nothing.
   public static func handPick(at x: Int, _ y: Int, in state: State) -> HandPick {
+    var under = false
     for top in climbs(at: x, y, in: state) where standsAsAPeak(top, in: state) {
+      guard standsOverTheLine(top, in: state) else {
+        under = true
+        continue
+      }
       return pick(top, in: state)
     }
-    return .none
+    return under ? .underLine : .none
   }
 
   /// What a plain click at the screen's pixel `x`, `y` labels: as a ⌘-click (`handPick`), a top and not a ripple (2
@@ -912,7 +946,8 @@ public final class PeakHold: @unchecked Sendable {
   public static func plainPick(at x: Int, _ y: Int, in state: State, rule: PeakRule) -> HandPick {
     guard let floor = state.liveFloor ?? state.rows.compactMap({ $0 }).max() else { return .none }
     let minimum = minimumRows(rule, in: state)
-    for top in climbs(at: x, y, in: state) where standsAsAPeak(top, in: state) && floor - top.row >= minimum {
+    for top in climbs(at: x, y, in: state)
+    where standsAsAPeak(top, in: state) && floor - top.row >= minimum && standsOverTheLine(top, in: state) {
       return pick(top, in: state)
     }
     return .none
@@ -992,7 +1027,7 @@ public final class PeakHold: @unchecked Sendable {
     switch pick {
     case .top(let top): note("Labelled by hand at column \(top.column), row \(top.row)")
     case .removed(let top): note("The label added by hand at column \(top.column), row \(top.row) taken away")
-    case .none, .labelled: break
+    case .none, .labelled, .underLine: break
     }
     if let state { onChange?(state, nil) }
     return pick
@@ -1179,6 +1214,7 @@ public final class PeakHold: @unchecked Sendable {
   /// numbers them), a new one takes the lowest number free.
   public static func picked(_ state: State, count: Int, rule: PeakRule) -> State {
     var state = state
+    state.threshold = thresholdRow(in: state, rule: rule)
     let hand = state.peaks.filter(\.byHand).map { Top(column: $0.column, row: $0.row) }
     let found = adding(hand, to: peaks(in: state, count: count, rule: rule), in: state)
     let numbers = numbers(
@@ -1216,19 +1252,50 @@ public final class PeakHold: @unchecked Sendable {
   /// least the rule's minimum height (6 dB) above the lower of the two valleys around it and above the held noise (the
   /// trace's median, the floor), and the rule's relative height of the way up to the strong peaks (`PeakRule`), highest
   /// first. Before the labels are read, 10 dB is taken as a grid division (the usual).
+  /// The held line's floor: the middle of its rows (most of a span is the floor, whatever stands in it). Nil with
+  /// nothing held.
+  static func floorRow(in state: State) -> Int? {
+    let seen = state.rows.compactMap { $0 }.sorted()
+    return seen.isEmpty ? nil : seen[seen.count / 2]
+  }
+
+  /// The row of the level a top must reach to be a peak by `rule`: its Minimum height over the held line's floor
+  /// (`floorRow`), no higher than the graph's top. The same floor and height `peaks(in:)` judges by. One level across
+  /// the span, as the rule's floor is.
+  public static func thresholdRow(in state: State, rule: PeakRule) -> Int? {
+    floorRow(in: state).map { max($0 - minimumRows(rule, in: state), state.graph.top) }
+  }
+
+  /// `state`'s held line as it's drawn (`State.lineRows`).
+  static func lineRows(of state: State) -> [Int?] {
+    guard let threshold = state.threshold else { return state.rows }
+    var shown = state.rows.map { row in row.map { min($0, threshold) } }
+    // A labelled peak under the threshold, or so little over it that the flat line would swallow it (a top that
+    // just reaches a peak's height): the held line itself around it, from valley to valley.
+    for peak in state.peaks where peak.row > threshold - barelyOver {
+      for column in stretch(of: Top(column: peak.column, row: peak.row), in: state) {
+        let i = column - state.graph.left
+        if i >= 0, i < shown.count { shown[i] = state.rows[i] }
+      }
+    }
+    return shown
+  }
+
+  /// A labelled peak this many rows over the threshold or fewer has the held line drawn around it (`lineRows`):
+  /// about a decibel, under which a top is no more than a ripple on the flat line.
+  static let barelyOver = 3
+
+  /// Whether `top` is at or above the threshold line, so a peak a custom label may go on. Any top before a rule
+  /// has judged the state.
+  static func standsOverTheLine(_ top: Top, in state: State) -> Bool {
+    state.threshold.map { top.row <= $0 } ?? true
+  }
+
   public static func peaks(in state: State, count: Int, rule: PeakRule = .standard) -> [Peak] {
     let rows = state.rows
     guard count > 0, !rows.isEmpty else { return [] }
-    let minimum: Int
-    if let scale = state.scale, scale.perRow != 0 {
-      minimum = max(2, Int((rule.minimum / abs(scale.perRow)).rounded()))
-    } else {
-      let division = state.graph.gridRows.count > 1 ? state.graph.gridRows[1] - state.graph.gridRows[0] : 10
-      minimum = max(2, Int((rule.minimum / 10 * Double(division)).rounded()))
-    }
-    let seen = rows.compactMap { $0 }.sorted()
-    guard !seen.isEmpty else { return [] }
-    let noise = seen[seen.count / 2]
+    let minimum = minimumRows(rule, in: state)
+    guard let noise = floorRow(in: state) else { return [] }
     var found: [Peak] = []
     for i in rows.indices {
       guard let row = rows[i] else { continue }

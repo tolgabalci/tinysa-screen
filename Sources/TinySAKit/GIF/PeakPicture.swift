@@ -237,7 +237,7 @@ struct PeakPicture {
     var line = [Bool](repeating: false, count: width * height)
     var edge = line
     var previous: (x: Int, y: Int)?
-    for (i, row) in state.rows.enumerated() {
+    for (i, row) in state.lineRows.enumerated() {
       guard let row else {
         previous = nil
         continue
@@ -371,7 +371,7 @@ struct PeakPicture {
         < (state.peaks[$1].time ?? .distantPast, state.peaks[$1].number)
     }
     // The held line, which labels keep off where they can.
-    let trace = state.rows.enumerated().map { i, row -> CGPoint? in
+    let trace = state.lineRows.enumerated().map { i, row -> CGPoint? in
       guard let row else { return nil }
       let point = center(state.graph.left + i, row)
       return CGPoint(x: point.x, y: point.y)

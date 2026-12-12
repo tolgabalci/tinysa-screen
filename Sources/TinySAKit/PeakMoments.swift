@@ -61,7 +61,7 @@ extension PeakHold.State {
   /// one.
   var packed: Data {
     var out = Packer()
-    out.byte(2)  // the format: 2 has each peak's by-hand flag
+    out.byte(3)  // the format: 2 has each peak's by-hand flag, 3 the threshold's row after the unit
     for value in [graph.left, graph.right, graph.top, graph.bottom] { out.int(value) }
     out.count(graph.gridRows.count)
     graph.gridRows.forEach { out.int($0) }
@@ -105,13 +105,15 @@ extension PeakHold.State {
     let unitBytes = Array((unit ?? "").utf8)
     out.count(unitBytes.count)
     unitBytes.forEach { out.byte($0) }
+    out.byte(threshold == nil ? 0 : 1)
+    out.int(threshold ?? 0)
     return Data(out.bytes)
   }
 
   /// A state from its bytes (`packed`): nil when they aren't one's.
   init?(packed data: Data) {
     var bytes = Unpacker(data)
-    guard let format = bytes.byte(), format == 1 || format == 2, let left = bytes.int(), let right = bytes.int(),
+    guard let format = bytes.byte(), (1...3).contains(format), let left = bytes.int(), let right = bytes.int(),
       let top = bytes.int(),
       let bottom = bytes.int(), let lines = bytes.count()
     else { return nil }
@@ -157,7 +159,7 @@ extension PeakHold.State {
         let time = bytes.date()
       else { return nil }
       var byHand = false
-      if format == 2 {
+      if format >= 2 {
         guard let flag = bytes.byte() else { return nil }
         byHand = flag == 1
       }
@@ -174,12 +176,18 @@ extension PeakHold.State {
       guard let byte = bytes.byte() else { return nil }
       unitBytes.append(byte)
     }
+    var threshold: Int?
+    if format >= 3 {
+      guard let known = bytes.byte(), let row = bytes.int() else { return nil }
+      threshold = known == 1 ? row : nil
+    }
     guard bytes.atEnd else { return nil }
     self.init(
       graph: Graph(left: left, right: right, top: top, bottom: bottom, gridRows: gridRows), rows: rows, times: times,
       scale: scale, peaks: peaks, since: Date(timeIntervalSinceReferenceDate: since),
       window: windowed == 1 ? window : nil, quietSpot: (x, y),
       unit: unitBytes.isEmpty ? nil : String(decoding: unitBytes, as: UTF8.self))
+    self.threshold = threshold
   }
 
   /// Bytes it takes in memory, about: its line's rows and times, and its peaks.

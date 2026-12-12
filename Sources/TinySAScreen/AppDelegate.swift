@@ -1764,8 +1764,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private static let clickLog = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "clicks")
 
   /// A ⌘-click on the picture: a label added by hand to the held line's peak there (`PeakHold.label(at:_:)`), with
-  /// Peaks › Labels or Box. Anything else plays the error sound and does nothing: no peak there, one labelled
-  /// already, Peaks › None or tinySA Markers, a replay showing.
+  /// Peaks › Labels or Box. Anything else plays the error sound and does nothing: no peak there, one under the held
+  /// line as it's drawn (not a peak by the rule, and the line covers it), one labelled already, Peaks › None or
+  /// tinySA Markers, a replay showing.
   private func labelByHand(_ x: Int, _ y: Int) {
     let pick: PeakHold.HandPick = customLabelsShown ? peakHold.label(at: x, y) : .none
     Self.clickLog.notice("⌘-click at \(x, privacy: .public) \(y, privacy: .public): \(String(describing: pick), privacy: .public)")
@@ -1806,7 +1807,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       peakList.dismiss(near: top.column)
       session.recorder.noteDismissed(column: top.column, at: Date())
       return true
-    case .none, .labelled: return false
+    case .none, .labelled, .underLine: return false
     }
   }
 

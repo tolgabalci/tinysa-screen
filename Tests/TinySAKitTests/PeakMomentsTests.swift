@@ -113,8 +113,17 @@ final class PeakMomentsTests: XCTestCase {
     let bytes = small.packed
     for count in 0..<bytes.count { XCTAssertNil(PeakHold.State(packed: bytes.prefix(count)), "\(count) bytes of it") }
     XCTAssertNil(PeakHold.State(packed: bytes + [0]))
-    XCTAssertNil(PeakHold.State(packed: [3] + bytes.dropFirst()), "a format to come")
+    XCTAssertNil(PeakHold.State(packed: [4] + bytes.dropFirst()), "a format to come")
+    XCTAssertNil(PeakHold.State(packed: [2] + bytes.dropFirst()), "format 2 has no threshold: it's left over")
     XCTAssertNil(PeakHold.State(packed: [1] + bytes.dropFirst()), "format 1 has no by-hand flags: they're left over")
+    // The threshold's row travels with the state, and a state packed before it had one reads back with none.
+    var judged = small
+    judged.threshold = 150
+    XCTAssertEqual(PeakHold.State(packed: judged.packed)?.threshold, 150)
+    XCTAssertNotEqual(PeakHold.State(packed: judged.packed), small, "a state with a threshold isn't one without")
+    var before = [UInt8](empty.packed.dropLast(9))  // the format's last addition: a flag and the row's 8 bytes
+    before[0] = 2
+    XCTAssertEqual(PeakHold.State(packed: Data(before)), empty, "as format 2 wrote it")
     XCTAssertNil(PeakHold.State(packed: Data(repeating: 0xFF, count: 400)))
   }
 

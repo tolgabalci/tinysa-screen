@@ -36,12 +36,22 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   Orange, Yellow, Green and Graphite set it for tinySA Screen alone. Menus' highlights and the keyboard's focus ring
   stay the Mac's. Appearance also has the peaks' line colour, label colour and side list text size, the same
   settings as in Peaks.
+- The held line is flat where nothing reaches a peak's height. It's drawn at the level a signal must reach to be a
+  peak, the Minimum height over the floor, and signals rise out of it, so you see what a peak has to stand over.
+  The line follows the floor as it moves. It was the held level in every column, a jagged line among the traces
+  along the floor. Only the line's look changed: the peaks, the side list, `peaks` and what programs read are as
+  before, and GIFs and screenshots draw it the same way.
 - Click a peak to give it a custom label, and click the label or its peak to take it away. A click near the peak's line
-  or anywhere inside the peak, under its line, counts. A plain click labels only a peak that stands the Minimum height
-  over the live sweep's floor, its neighbours however close, so a click on the floor or in the empty graph still goes to
-  the tinySA and opens its menu. A click on a label Peak hold picked, a drag, a press held still and the click that
-  brings the window forward are as before. ⌘-click still labels any peak, and counts a click inside one too. **Settings
-  › Peaks › Custom labels need ⌘-click** keeps plain clicks for the tinySA, as in 1.7.
+  or anywhere inside the peak, under its line, counts. A custom label goes only on a peak that stands over the held
+  line, by a plain click or a ⌘-click. A plain click under the line, on the floor or in the empty graph still goes to
+  the tinySA and opens its menu, and a ⌘-click there labels nothing and plays the error sound. A click on a label Peak
+  hold picked, a drag, a press held still and the click that brings the window forward are as before. A ⌘-click
+  counts a click inside a peak too. **Settings › Peaks › Custom labels need ⌘-click** keeps plain clicks for the
+  tinySA, as in 1.7. A custom label whose peak is under the line later, as the floor rises, keeps its label, and
+  the line comes down to it there.
+- After tinySA Markers, the held line no longer starts as a flat line at the graph's old bottom. The reference level
+  was still raised for the markers' readouts as the hold began, the floor was drawn along the bottom line, and that
+  level was kept as the reference level came back down.
 - The pointer shows what a click on the picture will do: a crosshair where it adds a custom label or takes one away,
   the hand elsewhere. Holding ⌘ shows where a ⌘-click labels, and with Custom labels need ⌘-click on, only ⌘ shows the
   crosshair. It goes by the click's own decision, so the two always agree, with Labels or Box on the tinySA's graph.
