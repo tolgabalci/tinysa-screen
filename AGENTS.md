@@ -89,7 +89,7 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
   change, their time, a lower count or stronger peaks; labels keep their megahertz; every held peak has a held row;
   rows never vanish and their times never move; nothing outlives Peak hold time; nothing is drawn over the menu; a
   recording ends holding the window's peaks. The random runs take `SCENARIO_SEEDS`, `SCENARIO_STEPS` and
-  `SCENARIO_PICTURES`, and a failure prints the steps that led to it.
+  `SCENARIO_PICTURES`, and a failure prints the last 12 steps that led to it (`SCENARIO_TRAIL` for more).
 - The scenarios, the corpus and slow tests moved out of the ordinary run (the side list's pictures at every text
   size, long replays, the freeze watch, the feeders' real waits) are an on-demand suite, which `swift test` skips
   (`onlyOnDemand`). `scripts/scenarios.sh` runs it by area, `--changed` (the areas the files changed since main touch)

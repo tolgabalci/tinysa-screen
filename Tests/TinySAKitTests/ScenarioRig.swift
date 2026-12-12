@@ -88,6 +88,8 @@ final class ScenarioRig {
   /// The columns held as Pause was pressed: paused, nothing else is picked up (the same span coming back gives
   /// back what it held, which isn't new).
   private var heldAtPause: Set<Int> = []
+  /// The peaks held on the main span as another span came: the hold has them again as the span comes back.
+  private var heldOnMainSpan: Set<Int> = []
   private(set) var paused = false
   private(set) var count: Int
   private(set) var window: TimeInterval?
@@ -156,13 +158,17 @@ final class ScenarioRig {
       }
     case .cover(let c):
       if (c == .otherSpan) != (cover == .otherSpan) { mayTellNothing = true }
+      if c == .otherSpan, cover != .otherSpan { heldOnMainSpan = Set(held?.peaks.map(\.column) ?? []) }
       coverBefore = cover
       cover = c
       now = now.addingTimeInterval(sweepEvery)
       feed()
     case .pause(let p):
       guard holdOn else { break }  // Pause is the side list's only while the app's peaks show
-      if p, !paused { heldAtPause = Set(held?.peaks.map(\.column) ?? []) }
+      if p, !paused {
+        // Paused on another span: what the main span held comes back with it, and isn't picked up.
+        heldAtPause = Set(held?.peaks.map(\.column) ?? []).union(cover == .otherSpan ? heldOnMainSpan : [])
+      }
       paused = p
       // Pressed between sweeps, as a person does: noted then.
       now = now.addingTimeInterval(0.25)
@@ -219,7 +225,8 @@ final class ScenarioRig {
   // MARK: The rules
 
   private func broke(_ rule: String) {
-    let trail = steps.suffix(12).map(\.description).joined(separator: " → ")
+    let shown = Int(ProcessInfo.processInfo.environment["SCENARIO_TRAIL"] ?? "") ?? 12  // the steps a failure prints
+    let trail = steps.suffix(shown).map(\.description).joined(separator: " → ")
     let at = "mode .\(mode), cover .\(cover)\(paused ? ", paused" : ""), count \(count), hold \(window.map { "\(Int($0)) s" } ?? "until cleared")"
     fail("\(rule) [\(at)]\n  after \(steps.count) steps, the last: \(trail)")
   }
