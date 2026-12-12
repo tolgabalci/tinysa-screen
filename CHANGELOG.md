@@ -20,15 +20,22 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   side list is tinted a little darker than in the dark one, and the side list's rows are white and a little heavier
   (dimmer for a peak no longer held, as before), so the traces and the list read well over a bright desktop. With **Reduce transparency** on in the Mac's
   Accessibility settings, the frost is a plain grey. Recordings, GIFs and screenshots keep the analyzer's black.
-- **Settings › Appearance** is new. **Appearance** shows tinySA Screen's windows in Light or Dark, or follows the Mac
-  with System, and changes at once. On macOS 26 and later, **Liquid Glass** gives the window the system's look,
+- **Settings › Appearance** is new, and the section Settings opens on. **Theme** shows tinySA Screen's windows in
+  Dark or Light, or follows the Mac with Auto, and changes at once. On macOS 26 and later its first choice,
+  **Liquid Glass (Dark)**, gives the window the system's look,
   always dark: one sheet of the system's glass under the whole window, the picture's black clear on it, with no seam
   between the picture and the side list. The title bar's buttons sit in groups, each group on one glass platter:
   Pointer and Pen, Reset, Max Decay and Waterfall, the traces, Peaks and Clear Peaks, Band, Replay and Record, and
   Side List. A button that's on is in your theme colour, and Stop is red while recording. The buttons, their words,
   menus and shortcuts are the same in both looks, and as the window narrows they give way in the same order, never
-  into a » menu. Liquid Glass is on unless you turn it off, and tinySA Screen restarts to change it. With Liquid
-  Glass off, and on macOS 13 to 15, the window has the app's own look.
+  into a » menu. Liquid Glass is the theme unless you choose another, and tinySA Screen restarts to change to it or
+  from it. With another theme, and on macOS 13 to 15, the window has the app's own look.
+- **Settings › Appearance › Theme color** sets the colour of what's on or chosen: a toolbar button that's on,
+  highlighted rows, the circles around the list's peaks, the peak labels where their colour is Theme Color, and
+  Last recording's glow. It starts as **macOS Theme Color**, which follows your Mac's. Blue, Purple, Pink, Red,
+  Orange, Yellow, Green and Graphite set it for tinySA Screen alone. Menus' highlights and the keyboard's focus ring
+  stay the Mac's. Appearance also has the peaks' line colour, label colour and side list text size, the same
+  settings as in Peaks.
 - Click a peak to give it a custom label, and click the label or its peak to take it away. A click near the peak's line
   or anywhere inside the peak, under its line, counts. A plain click labels only a peak that stands the Minimum height
   over the live sweep's floor, its neighbours however close, so a click on the floor or in the empty graph still goes to
@@ -91,12 +98,16 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   in the header's row around its buttons and menus. A click below the rows takes the highlight away, as a click on a
   row does. Rows, buttons and menus do what they did.
 - **Last recording** is a small picture of the recording itself, a button beside Replay and Record (on their glass
-  platter in Liquid Glass). The picture is the recording's busiest moment, not its first frame, which is often idle.
-  Its tooltip has its shortcut (⌘O), the file's name and folder, and the app it opens in. As a recording is saved its border glows in your theme color for five seconds (one slow
-  glow with Reduce Motion), and a press ends the glow. It was a link of words that shortened to GIF in a narrow
-  window. The picture has nothing to shorten.
+  platter in Liquid Glass). The picture is the graph and the top of the waterfall at the recording's busiest
+  moment, the frame with the most peaks and labels standing, not its first frame, which is often idle. It's three
+  times as wide as tall while the title bar has the room, and its traces stay sharp lines. As a recording is saved
+  its border glows in your theme color for five seconds (one slow glow with Reduce Motion), and a press ends the
+  glow. It was a link of words that shortened to GIF in a narrow window.
+- Rest the pointer on **Last recording** for its preview: when it was recorded, that frame at the screen's own
+  pixels, the file's whole path as a link that opens it, and what a click (⌘O) and an Option-click do. The
+  preview stays while the pointer is over it, so the link can be clicked. Escape or a press anywhere takes it away.
 - Option-click or right-click **Last recording** for its menu: **Open in Chrome** (it names the app the recording
-  opens in on your Mac, as the tooltip does), **Show in Finder**, **Copy File Name**, **Copy Full Path**, and **Copy Animated GIF**, which puts
+  opens in on your Mac, as the preview does), **Show in Finder**, **Copy File Name**, **Copy Full Path**, and **Copy Animated GIF**, which puts
   the GIF itself on the pasteboard, as a file and as GIF data, so it pastes animated where an app takes either.
 - **Last recording** opens the recording once, however often it's pressed. While the app that plays it starts (a
   browser that wasn't running takes seconds), its picture dims and it takes no more presses, until the recording is

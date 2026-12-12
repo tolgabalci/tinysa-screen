@@ -65,8 +65,9 @@ That builds the app and puts it in `~/Applications`, where Spotlight finds it.
 On a call, share the **tinySA Screen** window. It keeps updating while the call's window is in front.
 
 The window is frosted. What's behind it shows through, blurred, while it's in front, and the traces stay sharp. On
-macOS 26 and later it's on Liquid Glass, always dark. Turn **Liquid Glass** off in **Settings › Appearance** for
-tinySA Screen's own look, which is light or dark as **Appearance** says there, or as the Mac is.
+macOS 26 and later it's on Liquid Glass, always dark. **Settings › Appearance › Theme** has tinySA Screen's own
+look too, as Dark, Light or Auto, which follows the Mac. **Theme color** there sets the colour of what's on or
+chosen for tinySA Screen alone, where you'd rather it weren't the Mac's.
 
 ### Mouse and keys
 

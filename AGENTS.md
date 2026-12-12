@@ -99,6 +99,9 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
 - A debug build in an app bundle beside a copy named `tinysa-screen-glass` hands over as the app does (`LookChoice`).
   `TINYSA_SCREEN_LOOK_OFFERED` shows Settings' Liquid Glass switch where there's no second copy, for its picture, and
   `TINYSA_SCREEN_SHOWCASE_LOOK=app` leaves the showcase's window in the app's own appearance, as Settings has it.
+- `TINYSA_SCREEN_SHOWCASE_PREVIEW=<a GIF>` pictures what Last recording's preview holds for that GIF, dark and light,
+  and says which frame it picked. The popover's own frame and arrow can't be pictured. A theme colour for a
+  picture goes in the binary's own settings (`defaults write tinysa-screen themeColor green`).
 - Don't use `cacheDisplay`, which blurs the analyzer's pixels. On macOS 27, `CGWindowListCreateImage` returns blank
   pictures of the app's own windows.
 - The other demos (`TINYSA_SCREEN_EDITOR_DEMO`, `TINYSA_SCREEN_RECORD_DEMO`, `TINYSA_SCREEN_WINDOW_DEMO`,
@@ -149,16 +152,16 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
 
 ## Design rules to keep
 
-- **Two looks, two copies of one program.** The app's own look (`Look`) is the same on every macOS, light or dark as
-  Settings › Appearance says (System, Light or Dark: `AppAppearance`, the app's appearance set at once, no restart,
-  and System follows the Mac as it changes). On macOS 26 and later, Settings › Appearance › Liquid Glass (on unless
-  turned off) gives the window the system's look instead, always dark, and the Appearance choice waits dimmed
-  (`ToolbarLook.glass`). macOS decides a program's look once, as it starts, from the SDK its file says it was built
+- **Two looks, two copies of one program.** Settings › Appearance › Theme is the one choice (`AppTheme`). Dark, Light
+  and Auto are the app's own look (`Look`), the same on every macOS, its appearance set at once with no restart, and
+  Auto follows the Mac as it changes. On macOS 26 and later the first choice, Liquid Glass (Dark), the theme until
+  another is chosen, gives the window the system's look instead, always dark (`ToolbarLook.glass`). The Liquid Glass
+  switch and the Appearance choice of before come into the theme once (`Preferences.migrateTheme`). macOS decides a program's look once, as it starts, from the SDK its file says it was built
   with: glass in every control, title bar and menu, or in none. So `scripts/build-app.sh` puts the program in the
   app twice, `tinysa-screen` saying macOS 13's SDK and `tinysa-screen-glass` saying the real one, and the copy that
-  starts hands over to the other if its look is the one wanted (`LookChoice`, before anything of AppKit's). Only the
-  Liquid Glass switch needs a restart, which it offers each time. Built with Xcode 16 (CI's zip) there's no second
-  copy and no Liquid Glass switch, and `scripts/release.sh` refuses to release such a build. Keep both stamps, keep
+  starts hands over to the other if its look is the one wanted (`LookChoice`, before anything of AppKit's). Only a
+  change to or from Liquid Glass needs a restart, which it offers each time. Built with Xcode 16 (CI's zip) there's
+  no second copy and no Liquid Glass choice, and `scripts/release.sh` refuses to release such a build. Keep both stamps, keep
   both looks working, and call no macOS 26 API without `#if compiler(>=6.2)` and `#available`, so CI's Xcode 16
   still builds.
 - **One model, a style for each look.** What the window has is said once, and each look only draws it. The
@@ -172,7 +175,8 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   plan, so add what a new part needs to `AppDelegate.toolbarReport` or that test.
 - **The app's own look.** The app draws it (`Look`, `LineIcon`, `ToolbarLook`, `MenuLook`): neutral greys, buttons
   with no outline that fill while the pointer is over them and while pressed, and thin line icons on a grid of 20
-  points. Color is kept for what it says: the Mac's accent (`Look.accentFill`) for a button that's on and a row that's
+  points. Color is kept for what it says: the theme colour (`Look.accentFill`, the Mac's accent unless Settings › Appearance ›
+  Theme color says another: `ThemeColor`) for a button that's on and a row that's
   chosen, in the window in front, the app's blue for checkmarks and switches, red for recording, orange for paused, a
   trace's own color. A new icon is drawn in `LineIcon`, and a new menu of the window's takes `MenuLook.adopt`. The
   menu bar's menus stay the Mac's. Stay away from glass styles there.
@@ -189,8 +193,9 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   controls, a group to a glass platter (`GlassSegments`), with the system's hover, press, dividers and menu chevrons.
   The buttons themselves (`ToolbarButton`) stay out of the window as the segments' models. Never draw an imitation of
   glass. On is the system's selected segment with no colour set for it (`selectedSegmentBezelColor` left nil), so
-  every button that's on is in the system's accent and follows the theme colour as it changes. Never a grey or a
-  colour of the app's own for on. Stop is red while recording. The traces have a platter of their own. Last recording is a segment of Replay and Record's platter whose picture
+  every button that's on is in the system's accent and follows the Mac's theme colour as it changes. Only a colour
+  the user chose in Settings › Appearance › Theme color is set there (`ThemeColor`). Never a grey or a colour of
+  the app's own for on. Stop is red while recording. The traces have a platter of their own. Last recording is a segment of Replay and Record's platter whose picture
   is the app's own image (`RecordingThumbnail`), laid out by the picture alone (its alignment rectangle), so the room
   around it for its glow takes no width. A group holds
   buttons that act or buttons that hold a state, not both. The toolbar's own room separates the groups: no gap items,
@@ -207,9 +212,10 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   and all.
 - **No overflow menu in the toolbar.** As room runs out, `ToolbarFit` shortens Clear Peaks to Clear, then Max Decay to
   Decay, then the trace buttons to T1 to T4, then joins them into one Traces button, then hides the window's title,
-  then shows icons only, one button at a time. A new toolbar item needs a shorter form for these steps. Last recording
-  is a picture with no words: in Liquid Glass it's smaller from the step where its words GIF used to come
-  (`ToolbarFit.linkShort`), since a segment is wider than those words were. Check a change
+  then narrows Last recording's picture, then shows icons only, one button at a time. A new toolbar item needs a
+  shorter form for these steps. Last recording is a picture with no words: three times as wide as tall until the
+  step before any button loses its words (`ToolbarFit.linkWide`), and in Liquid Glass smaller again from the step
+  where its words GIF used to come (`ToolbarFit.linkShort`), since a segment is wider than those words were. Check a change
   with the width sweep (`TINYSA_SCREEN_SHOWCASE_TOOLBAR`) in both looks: it must say "All passed."
 - **Room for buttons.** The app's own look keeps every step to a narrower window than the look up to 1.7 did, and
   goes down to 480 points. Liquid Glass needs more room for the same step, since the system's segments are wider: its
@@ -225,8 +231,8 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   began (`PeakHold.together`). A label goes right above its peak, or else higher with an arrow, shifted, beside or
   below. Arrows start at the middle of a side and never cross or run behind a label, and labels stay put unless they
   must move (`PeakLabels`). Test a placement change by replaying real recordings, and require zero faults. The
-  labels' edges and arrows are in the Mac's accent colour unless Settings › Peaks › Label color says another
-  (`PeakColor.accent`), and the circles for the side list's rows are always in it. A recording keeps the colour of
+  labels' edges and arrows are in the theme colour (`ThemeColor`), a little translucent, unless Settings › Peaks ›
+  Label color says another (`PeakColor.accent`), and the circles for the side list's rows are always in it. A recording keeps the colour of
   when it was made.
 - **Traces.** Trace 1 belongs to tinySA Screen, whose peak hold reads it. Trace 2 is recommended in Max Decay, and
   Traces 3 and 4 are the user's. Reset and Settings › Recommended Setup set these, and the check at launch offers to.

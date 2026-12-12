@@ -138,7 +138,7 @@ the tinySA's own screen, without the value you're typing.
 | Help › Keyboard Shortcuts | | Every shortcut, grouped: the window's, the recording editor's, Custom Span's and Edit Band List's |
 | Help › tinySA Screen on GitHub | | The project's page |
 | Help › Working with Other Programs | | How programs share the tinySA with tinySA Screen |
-| tinySA Screen › Settings… | ⌘, | Recording, GIFs, the peaks and the side list, the recommended setup, the band list, clicks and the pen, and the appearance. ↑ and ↓ move through its sections |
+| tinySA Screen › Settings… | ⌘, | The appearance (the theme and its colour), recording, GIFs, the peaks and the side list, the recommended setup, the band list, and clicks and the pen. ↑ and ↓ move through its sections |
 
 ## Peak hold
 
@@ -403,7 +403,9 @@ Hold ⌥ while recording and Stop becomes **Stop & Save**, which saves the GIF a
 minutes after Record and opens the editor, and quitting saves a recording that's running or waiting in the editor.
 
 **Last recording** (⌘O), a small picture of your latest GIF next to Record once you've made one, opens it to watch.
-The picture is the recording's busiest moment, and its tooltip names the file, its folder and the app it opens in. Its border glows for five seconds when
+The picture is the graph and the top of the waterfall at the recording's busiest moment. Rest the pointer on it for
+a preview: when it was recorded, that frame full size, the file's path as a link that opens it, and the app a
+click opens it in. Its border glows for five seconds when
 a GIF is saved, so you can see where it went. While a GIF is being written it says Saving… (or Copying…) instead, so
 it never opens the one before, and while the GIF opens its picture dims and takes no more presses. Option-click or
 right-click it for more: **Open in Chrome** (or whichever app plays it on your Mac), **Show in Finder**, **Copy File Name**, **Copy Full
