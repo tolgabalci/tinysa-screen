@@ -39,10 +39,11 @@ final class RecordingPreview: NSObject {
   }
 
   /// What a click and an Option-click do, as the toolbar's tooltips say such things: the keys, then what they do.
+  /// These two lines and no more: the preview has its title, the frame, the path and these (the owner's list).
+  /// Other keys, as the one that copies the recording, are in the menus and in Keyboard Shortcuts.
   static func hints(viewer: String?) -> [(keys: String, does: String)] {
     [
       ("\(Shortcut.openLastRecording.text) or click", viewer.map { "Opens in \($0)" } ?? "Opens the recording"),
-      (Shortcut.stopAndCopy.text, "Copies the recording"),
       ("⌥-click", "Shows more options"),
     ]
   }
