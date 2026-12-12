@@ -63,6 +63,9 @@
       else { return nil }
       return (rows, numbers.count > 1 ? numbers[1] : nil)
     }
+    /// How many of the tinySA's markers on the picture are ringed, as the side list's rows ring them with Peaks ›
+    /// tinySA Markers (TINYSA_SCREEN_SHOWCASE_MARKERS=3), for a picture of a screen with markers on it.
+    static var markersAsked: Int? { environment["TINYSA_SCREEN_SHOWCASE_MARKERS"].flatMap { Int($0) } }
     /// The editor's pictures asked for (TINYSA_SCREEN_SHOWCASE_EDITOR): its window is drawn, never shown.
     static var editorAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_EDITOR"] != nil }
     /// Custom Span's picture asked for (TINYSA_SCREEN_SHOWCASE_SPAN): its window is drawn, never shown.

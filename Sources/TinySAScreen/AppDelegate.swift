@@ -584,6 +584,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self.session(self.session, show: image)
             // Its waterfall, as the session's frame handler judges each picture: Waterfall's button shows it.
             if let screen = Snapshot(image) { self.waterfallSeen(Waterfall.on(screen), at: Date()) }
+            // The tinySA's markers ringed as the side list's rows would have them
+            // (TINYSA_SCREEN_SHOWCASE_MARKERS=3: the first three the picture shows), each at its point.
+            if Showcase.markersAsked != nil { self.ringRows() }
           },
           made: { [weak self] url in self?.showLastGIF(url) },
           peaks: { [weak self] state in
@@ -4190,9 +4193,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       replaying: replay != nil)
     if view.highlightedPeaks != rings { view.highlightedPeaks = rings }
     // The markers' rows: each ringed at its marker's point on the picture, as the tinySA draws it.
-    let spots = markers ? markerSpots(highlighted: wanted) : []
+    var spots = markers ? markerSpots(highlighted: wanted) : []
+    #if DEBUG
+      if let shown = showcaseMarkerSpots() { spots = shown }
+    #endif
     if view.highlightedSpots != spots { view.highlightedSpots = spots }
   }
+
+  #if DEBUG
+    /// The showcase's markers' rings (TINYSA_SCREEN_SHOWCASE_MARKERS=3): the first so many markers the picture
+    /// shows, as rows of theirs highlighted would ring them. The showcase has no tinySA to list its markers.
+    private func showcaseMarkerSpots() -> [MarkerSpots.Spot]? {
+      guard let count = Showcase.markersAsked, let screen = image.flatMap(Snapshot.init),
+        let graph = Graph.find(on: screen), let pickup = DragPickup(screen: screen)
+      else { return nil }
+      let listed = pickup.markers.prefix(count).enumerated().map {
+        DragPickup.Listed(number: $0 + 1, index: $1.x - graph.left)
+      }
+      return MarkerSpots.find(
+        on: screen, markers: listed, points: screen.width - graph.left, on: AnalyzerMarkers.count)
+    }
+  #endif
 
   /// Whether a row of the tinySA's markers is highlighted or under the pointer, so its ring follows the picture.
   private var markerRowsWanted: Bool {
