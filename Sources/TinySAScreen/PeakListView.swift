@@ -242,10 +242,10 @@ final class PeakList: ObservableObject {
 /// Peak hold time and Save, then the columns' heads, which set the order (by time, the oldest at the top and the newest
 /// at the bottom; by frequency, the lowest at the top; or by level, the strongest at the top), then a row a peak, its
 /// number (on the screen too, left out with Labels), when its level came in, its frequency to as many decimals as the
-/// graph resolves, and its level; a peak no longer held greyed. By time it follows the newest row as they come, unless the pointer is over it (so a row being
-/// read doesn't move away); by frequency and by level it stays where it is. Choosing time or level scrolls to where it
-/// starts: the newest row at the bottom, or the strongest at the top. Choosing frequency leaves the scroll where it is
-/// (`scroll`). A list at its bottom stays there as the window or the text changes size. The pointer over a held peak's
+/// graph resolves, and its level; a peak no longer held greyed. By time, oldest first, it follows the newest row to
+/// the bottom as rows come, and by level, strongest first, goes back to the strongest at the top, unless the pointer
+/// is over it (so a row being read doesn't move away). Every order goes to its top when chosen, and the others then
+/// stay where they are (`scroll`). A list at its bottom stays there as the window or the text changes size. The pointer over a held peak's
 /// row rings the peak on the screen. Every part scales with the text size (`SideListTextSize`).
 struct PeakListView: View {
   @ObservedObject var list: PeakList
@@ -621,8 +621,9 @@ struct PeakListView: View {
     scroller.scrollTo(to.row, anchor: to.anchor)
   }
 
-  /// Where the list scrolls to, if anywhere. By time, oldest first, to the newest row at the bottom, as rows come too
-  /// unless the pointer is over the list. Every other order to its top when shown or chosen, then nowhere on its own.
+  /// Where the list scrolls to, if anywhere. By time, oldest first, to the newest row at the bottom, and by level,
+  /// strongest first, to the strongest at the top, as rows come too unless the pointer is over the list. Every other
+  /// order to its top when shown or chosen, then nowhere on its own.
   static func scroll(
     _ order: PeakLog.Order, reversed: Bool, _ log: PeakLog, _ cause: ScrollCause, pointerOver: Bool,
     highlighted: Bool = false
@@ -633,6 +634,10 @@ struct PeakListView: View {
     if order == .time, !reversed {
       guard cause != .rowsCame || !pointerOver, let last = rows.last else { return nil }
       return (last.id, .bottom)
+    }
+    if order == .level, !reversed {
+      guard cause != .rowsCame || !pointerOver, let first = rows.first else { return nil }
+      return (first.id, .top)
     }
     guard cause != .rowsCame, let first = rows.first else { return nil }
     return (first.id, .top)

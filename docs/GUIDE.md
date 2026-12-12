@@ -178,46 +178,45 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   second or more, how long follows it, a little lighter in whole seconds rounded down ("+ 2 secs", "+ 125 secs", a very
   long one ending in an ellipsis, its tooltip in full): from the first sweep that saw it near the peak to the last, a
   gap of up to two sweeps without it counting as seen (a burst between the sweep's passes, or a signal just at the
-  Minimum height, flickers). Of a signal's runs, the longest counts. It grows while the signal is seen, paused or
-  not. With tinySA Markers the rows are the markers the app placed,
-  numbered as the tinySA numbers them, with when each one's signal came in, and no "+ secs", as the list has only the
-  held trace's levels there. A marker moved to another signal starts a new row. The rows on the screen now are bright,
-  and a peak or a marker no longer there stays, grayed. Click a column's head to sort by it, as in Finder, and again for
-  the other way round: **Time** (with its clock) the oldest at the top, **Frequency** the lowest, the level (**dBm**)
-  the strongest. The sorted column shows an arrow, and the order you choose is kept. Only Time with the oldest at the
-  top follows new rows to the bottom, unless the pointer is over the list. Every other order goes to its top when
+  Minimum height, flickers). Of a signal's runs, the longest counts. It grows while the signal is seen, paused or not.
+  With tinySA Markers the rows are the markers the app placed, numbered as the tinySA numbers them, with when each one's
+  signal came in, and no "+ secs", as the list has only the held trace's levels there. A marker moved to another signal
+  starts a new row. The rows on the screen now are bright, and a peak or a marker no longer there stays, grayed. Click a
+  column's head to sort by it, as in Finder, and again for the other way round: **Time** (with its clock) the oldest at
+  the top, **Frequency** the lowest, the level (**dBm**) the strongest. The sorted column shows an arrow, and the order
+  you choose is kept. Time with the oldest at the top follows new rows to the bottom, and dBm with the strongest at the
+  top goes back to its top as rows come, unless the pointer is over the list. Every other order goes to its top when
   chosen, then stays where you scroll it: with the newest at the top, new rows show at the top while the list is there,
   and leave the rows shown in place while it's scrolled down. A list at its bottom by Time stays there as the window or
   its text changes size, and in any other order it keeps its top. **Clear Peaks** empties it too, and it starts again
   from scratch ("No peaks" until the next). With None, it keeps what it has and nothing new comes. **Pause**, right
-  after the list's title, (⌥P, or Peaks › Pause Peaks) stops new peaks from being picked up, and that's all it does.
-  The peaks already there go on by their usual rules: their levels and times follow the signal, and each drops off when
-  Peak hold time says, paused or not. The list keeps its rows, and their times never change. Pause turns to Play, and
-  an orange Paused shows beside it. **Play** (Peaks › Resume Peaks) picks up new peaks again. A signal that came up
-  during the pause gets its peak then, timed from when it's picked up. A label added by ⌘-click while paused stays.
-  Programs' `status`, `screenshot`, `peaks` and `trace` replies say `peaksPaused`. Clear Peaks while paused empties
-  everything and stays paused, so no peaks show until Play. Every launch starts playing. There's no Pause with tinySA
-  Markers, as the tinySA keeps holding Trace 2 itself. Point at a peak's row and its peak gets a ring on the screen.
-  **Save**, at the right of the popups, writes the list in the order shown, as a CSV file for a spreadsheet. Right-click
-  a row for **Copy**, the row with its columns separated by tabs (pasted into Numbers or Excel, they're columns, the
-  levels with a plain minus, the frequency in plain megahertz to every decimal resolved, then First seen, Last seen,
-  Duration in seconds and Sweeps, the number of sweeps that saw it), or **Copy Frequency**, the megahertz alone (915.20,
-  5800.125), whatever unit the list shows. Press on a row and drag up or down to highlight a run of rows, past the
-  list's top or bottom to scroll it. Copy and Copy Frequency on a highlighted row take them all, and **Copy Rows** adds
-  a line naming the columns first. **Copy as CSV** gives the same rows as Save's CSV file has them, its header first,
-  and **Save Rows as CSV** saves them as Save does, the file's name saying how many rows. The copied rows flash. A click
-  in the list, Esc or Clear Peaks takes the highlight away, as a copy does, and while rows are highlighted the list
-  doesn't follow new ones. The peak of the row under the pointer is circled on the picture in the theme colour,
-  and so is the peak of every highlighted row that's on the picture. With tinySA Markers the circles are around the
-  markers' points. ⌘C copies the highlighted rows, as Copy in a row's menu does, and a screenshot when none is
-  highlighted. At its top, **Peak hold time** and **Number of peaks** are the same
-  settings as in Settings (with tinySA Markers, the markers' number, up to 8). **View › Larger Text** (⌘+ or ⌘=) and
-  **Smaller Text** (⌘−) make everything in the list larger or smaller: Small, Medium (the default) or Large, also in
-  Settings › Peaks › Side list text size, which Settings › Appearance shows too. The list is one width at each size, taking the room from the screen. A
-  longer value takes from the gap before its column, and only a much longer one widens the list, until Clear Peaks.
-  Where the list is narrow, its top shows Peak hold time and Number of peaks short ("1 min", "5"). With the list hidden,
-  the keys change the size it shows at next. Peaks › List, a choice of its own up to 1.7, is Labels with the Side List
-  on now.
+  after the list's title, (⌥P, or Peaks › Pause Peaks) stops new peaks from being picked up, and that's all it does. The
+  peaks already there go on by their usual rules: their levels and times follow the signal, and each drops off when Peak
+  hold time says, paused or not. The list keeps its rows, and their times never change. Pause turns to Play, and an
+  orange Paused shows beside it. **Play** (Peaks › Resume Peaks) picks up new peaks again. A signal that came up during
+  the pause gets its peak then, timed from when it's picked up. A label added by ⌘-click while paused stays. Programs'
+  `status`, `screenshot`, `peaks` and `trace` replies say `peaksPaused`. Clear Peaks while paused empties everything and
+  stays paused, so no peaks show until Play. Every launch starts playing. There's no Pause with tinySA Markers, as the
+  tinySA keeps holding Trace 2 itself. Point at a peak's row and its peak gets a ring on the screen. **Save**, at the
+  right of the popups, writes the list in the order shown, as a CSV file for a spreadsheet. Right-click a row for
+  **Copy**, the row with its columns separated by tabs (pasted into Numbers or Excel, they're columns, the levels with a
+  plain minus, the frequency in plain megahertz to every decimal resolved, then First seen, Last seen, Duration in
+  seconds and Sweeps, the number of sweeps that saw it), or **Copy Frequency**, the megahertz alone (915.20, 5800.125),
+  whatever unit the list shows. Press on a row and drag up or down to highlight a run of rows, past the list's top or
+  bottom to scroll it. Copy and Copy Frequency on a highlighted row take them all, and **Copy Rows** adds a line naming
+  the columns first. **Copy as CSV** gives the same rows as Save's CSV file has them, its header first, and **Save Rows
+  as CSV** saves them as Save does, the file's name saying how many rows. The copied rows flash. A click in the list,
+  Esc or Clear Peaks takes the highlight away, as a copy does, and while rows are highlighted the list doesn't follow
+  new ones. The peak of the row under the pointer is circled on the picture in the theme colour, and so is the peak of
+  every highlighted row that's on the picture. With tinySA Markers the circles are around the markers' points. ⌘C copies
+  the highlighted rows, as Copy in a row's menu does, and a screenshot when none is highlighted. At its top, **Peak hold
+  time** and **Number of peaks** are the same settings as in Settings (with tinySA Markers, the markers' number, up to
+  8). **View › Larger Text** (⌘+ or ⌘=) and **Smaller Text** (⌘−) make everything in the list larger or smaller: Small,
+  Medium (the default) or Large, also in Settings › Peaks › Side list text size, which Settings › Appearance shows too.
+  The list is one width at each size, taking the room from the screen. A longer value takes from the gap before its
+  column, and only a much longer one widens the list, until Clear Peaks. Where the list is narrow, its top shows Peak
+  hold time and Number of peaks short ("1 min", "5"). With the list hidden, the keys change the size it shows at next.
+  Peaks › List, a choice of its own up to 1.7, is Labels with the Side List on now.
 - **tinySA Markers**: the analyzer's markers on its highest peaks, with their readouts at the top of its
   screen, just as on the analyzer itself, and Peak hold off. As many as Settings labels, up to the
   analyzer's eight. tinySA Screen puts them on the peaks the green trace holds, by Peak hold's rule (Minimum height

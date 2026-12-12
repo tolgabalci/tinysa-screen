@@ -120,9 +120,10 @@ final class PeakListPictureTests: XCTestCase {
     }
   }
 
-  /// Only by time, oldest first, does the list follow new rows to its bottom (not while the pointer is over it). Every
-  /// other order goes to its top when shown or chosen, then never moves on its own.
-  func testOnlyOldestFirstFollows() {
+  /// By time, oldest first, the list follows new rows to its bottom, and by level, strongest first, back to its top
+  /// (not while the pointer is over it). Every other order goes to its top when shown or chosen, then never moves on
+  /// its own.
+  func testOldestAndStrongestFirstFollow() {
     let list = PeakList()
     list.update(state([(1, 120, 110, -36, 0), (2, 260, 150, -52, 2), (3, 330, 90, -28, 5)]))
     list.update(state([(1, 120, 110, -36, 0), (3, 330, 90, -28, 5), (4, 400, 170, -61, 8)]))
@@ -131,6 +132,10 @@ final class PeakListPictureTests: XCTestCase {
     XCTAssertEqual(PeakListView.scroll(.time, reversed: false, log, .rowsCame, pointerOver: false)?.row, newest)
     XCTAssertEqual(PeakListView.scroll(.time, reversed: false, log, .rowsCame, pointerOver: false)?.anchor, .bottom)
     XCTAssertNil(PeakListView.scroll(.time, reversed: false, log, .rowsCame, pointerOver: true))
+    let strongest = try! XCTUnwrap(log.entries(in: .level).first).id
+    XCTAssertEqual(PeakListView.scroll(.level, reversed: false, log, .rowsCame, pointerOver: false)?.row, strongest)
+    XCTAssertEqual(PeakListView.scroll(.level, reversed: false, log, .rowsCame, pointerOver: false)?.anchor, .top)
+    XCTAssertNil(PeakListView.scroll(.level, reversed: false, log, .rowsCame, pointerOver: true))
     for (order, reversed) in [
       (PeakLog.Order.time, true), (.frequency, false), (.frequency, true), (.level, false), (.level, true),
     ] {
@@ -140,6 +145,7 @@ final class PeakListPictureTests: XCTestCase {
         XCTAssertEqual(to?.row, top, "\(order) reversed \(reversed), \(cause): its top")
         XCTAssertEqual(to?.anchor, .top)
       }
+      if order == .level, !reversed { continue }
       XCTAssertNil(
         PeakListView.scroll(order, reversed: reversed, log, .rowsCame, pointerOver: false), "\(order): rows came")
     }

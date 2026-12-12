@@ -192,11 +192,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   tinySA Markers.
 - The side list sorts by clicking its column heads, as in Finder: **Time** the oldest at the top, **Frequency** the
   lowest, the level the strongest, and a second click the other way round. The sorted column shows an arrow, and its
-  tooltip and VoiceOver say how it's sorted. Only Time with the oldest at the top follows new rows to the bottom. Every
-  other order goes to its top when chosen and then stays where it's scrolled, and with the newest at the top, new rows
-  leave the rows shown in place while the list is scrolled down. The column and its direction are kept, an order kept
-  from before taking its column's first click. Copies, CSV files and Save go in the order shown, and with tinySA Markers
-  the markers after marker 1 follow it, reversed too. It replaces the sort buttons.
+  tooltip and VoiceOver say how it's sorted. Time with the oldest at the top follows new rows to the bottom, and the
+  level with the strongest at the top goes back to its top as rows come. Every other order goes to its top when chosen
+  and then stays where it's scrolled, and with the newest at the top, new rows leave the rows shown in place while the
+  list is scrolled down. The column and its direction are kept, an order kept from before taking its column's first
+  click. Copies, CSV files and Save go in the order shown, and with tinySA Markers the markers after marker 1 follow it,
+  reversed too. It replaces the sort buttons.
 
 - The docs say when a clean start's recording begins: once the first sweep after the clear is drawn, with that sweep
   as the GIF's first frame and not counted, and the reply's `t0` the moment its drawing ended. They say how a program
