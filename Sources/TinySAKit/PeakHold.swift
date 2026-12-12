@@ -258,12 +258,23 @@ public final class PeakHold: @unchecked Sendable {
         // timed from when it first came in where the latest sweep reached the same level.
         if before == nil, let new, let lastSweep, let latest = latestRows {
           var set = apartSince == nil ? buckets : apart
+          // Each held level where it was last reached, timed from when it first came in.
+          if apartSince == nil, reached.count == latest.count {
+            for i in reached.indices {
+              guard let when = reached[i], let row = untilCleared.rows[i] else { continue }
+              Self.place(
+                row, came: untilCleared.times[i] ?? when, column: i, of: latest.count, at: when, window: new, in: &set)
+            }
+          }
           Self.add(latest, at: lastSweep, window: new, to: &set)
           for i in latest.indices where latest[i] != nil && latest[i] == untilCleared.rows[i] {
             if let first = untilCleared.times[i] { set[set.count - 1].times[i] = first }
           }
+          let second = Int(lastSweep.timeIntervalSinceReferenceDate.rounded(.down))
+          set.removeAll { Double(second - $0.second) >= new }
           if apartSince == nil { buckets = set } else { apart = set }
         }
+        reached = []
         // What's held now, by the new time: the line and its peaks at once, not at the next sweep.
         guard var state = current else { return (true, nil) }
         state.window = new
@@ -286,6 +297,28 @@ public final class PeakHold: @unchecked Sendable {
   private var lastSweep: Date?
   /// The latest sweep's own levels, for a hold until cleared given a time (`window`).
   private var latestRows: [Int?]?
+  /// Held until cleared: when each column last reached the level held, for when it's given a time (`window`).
+  private var reached: [Date?] = []
+
+  /// `row`, which came in at `came`, held in `column` of the bucket for `time` (made, in order, if there's none).
+  private static func place(
+    _ row: Int, came: Date, column: Int, of count: Int, at time: Date, window: TimeInterval, in set: inout [Bucket]
+  ) {
+    guard column < count else { return }
+    let key = HoldBuckets.key(time, window: window)
+    let at: Int
+    if let found = set.firstIndex(where: { $0.second == key }) {
+      at = found
+    } else {
+      at = set.firstIndex { $0.second > key } ?? set.count
+      set.insert(
+        Bucket(second: key, rows: Array(repeating: nil, count: count), times: Array(repeating: nil, count: count)), at: at)
+    }
+    if row < set[at].rows[column] ?? .max || (row == set[at].rows[column] && came < set[at].times[column] ?? .distantFuture) {
+      set[at].rows[column] = row
+      set[at].times[column] = came
+    }
+  }
   /// What the latest picture without a menu showed beside where a menu goes (`Graph.sidePrint`): the labels as
   /// they are known, for telling under a menu whether they changed.
   private var labelsSide: Int?
@@ -449,6 +482,7 @@ public final class PeakHold: @unchecked Sendable {
     apart.removeAll()
     lastSweep = nil
     latestRows = nil
+    reached = []
     labelsSide = nil
     heldSince = nil
     apartSince = nil
@@ -789,6 +823,10 @@ public final class PeakHold: @unchecked Sendable {
       let second = Int(time.timeIntervalSinceReferenceDate.rounded(.down))
       if apartSince == nil {
         Self.add(rows, at: time, window: holdWindow, to: &buckets)
+        if holdWindow == nil, let held = buckets.last, held.rows.count == rows.count {
+          if reached.count != rows.count { reached = Array(repeating: nil, count: rows.count) }
+          for i in rows.indices where rows[i] != nil && rows[i] == held.rows[i] { reached[i] = time }
+        }
       } else {
         Self.add(rows, at: time, window: holdWindow, to: &apart)
         if covered != .menu { apartUnderMenu = false }

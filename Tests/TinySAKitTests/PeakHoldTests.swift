@@ -836,6 +836,16 @@ final class PeakHoldTests: XCTestCase {
     hold.add(screen(peakAt: 300, row: 150), at: start.addingTimeInterval(41), labels: scale)
     XCTAssertEqual(numbers(hold), [300: kept[300]!])
     XCTAssertEqual(log.entries.count, 2, "no second row")
+
+    // Its level reached a few seconds before the change, the latest sweep lower: still held at that level.
+    let other = PeakHold(readsLabels: false)
+    other.window = nil
+    other.add(screen(peakAt: 300, row: 120), at: start, labels: scale)
+    other.add(screen(peakAt: 300, row: 120), at: start.addingTimeInterval(38), labels: scale)
+    other.add(screen(peakAt: 300, row: 160), at: start.addingTimeInterval(40), labels: scale)
+    other.window = 30
+    XCTAssertEqual(other.state?.rows[300 - 30], 120, "reached 2 s ago: held at that level")
+    XCTAssertEqual(other.state?.peaks.first { $0.column == 300 }?.time, start, "timed from when it first came in")
   }
 
   /// A long time's coarse buckets to a short time's fine ones and back: each level keeps the time it came in.
