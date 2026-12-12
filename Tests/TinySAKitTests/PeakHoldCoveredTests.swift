@@ -124,7 +124,8 @@ final class PeakHoldCoveredTests: XCTestCase {
     let overMenu = GIF.still(menu, caption: Caption(clock: start), options: options, peaks: state)
     let columns = cyanColumns(overMenu, height: menu.height * 2)
     XCTAssertFalse(columns.isEmpty, "the hold left of the menu")
-    XCTAssertLessThan(columns.max() ?? 0, PeakHold.menuLeft(menu) * 2, "none over the menu")
+    XCTAssertLessThan(columns.max() ?? 0, PeakHold.menuEdge(menu) * 2, "none over the menu")
+    XCTAssertGreaterThanOrEqual(columns.max() ?? 0, PeakHold.menuLeft(menu) * 2, "and right up to its edge")
     let frames = [
       RecordedFrame(graph, at: start), RecordedFrame(keypad, at: start.addingTimeInterval(1)),
       RecordedFrame(graph, at: start.addingTimeInterval(2)),
