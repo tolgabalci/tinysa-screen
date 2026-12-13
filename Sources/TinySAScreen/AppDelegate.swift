@@ -2477,27 +2477,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// The toolbar's items' width as `fit` shows them, with the gaps between them: short of room, the toolbar leaves the
   /// gaps out first and the buttons touch, so the next step comes before that.
-  private func itemsWidth(_ fit: ToolbarFit) -> CGFloat {
-    guard let toolbar = window.toolbar else { return 0 }
+  private func itemsWidth(_ fit: ToolbarFit) -> CGFloat { itemWidths(fit).reduce(0) { $0 + $1.width } }
+
+  /// Each item's share of `itemsWidth`, by its name, in the toolbar's order.
+  private func itemWidths(_ fit: ToolbarFit) -> [(name: String, width: CGFloat)] {
+    guard let toolbar = window.toolbar else { return [] }
     let shown = toolbarFit
     showWords(fit)
     defer { showWords(shown) }
     // In macOS 26's look there are no gaps of the app's: the toolbar leaves its own room between two items.
     let between = ToolbarLook.glass ? Self.glassSpacing : 0
-    return toolbar.items.reduce(CGFloat(0)) { sum, item in
+    return toolbar.items.compactMap { item in
       let id = item.itemIdentifier
-      if ToolbarPlan.isGap(id) { return sum + ToolbarPlan.gapWidth(id, narrow: fit >= .narrowGaps) }
-      guard id != .flexibleSpace else { return sum }
+      if ToolbarPlan.isGap(id) { return (id.rawValue, ToolbarPlan.gapWidth(id, narrow: fit >= .narrowGaps)) }
+      guard id != .flexibleSpace else { return nil }
       if id == .traces {
-        return sum + between + traces.rowWidth(together: fit >= .tracesTogether, short: fit >= .shortTraces)
+        return (id.rawValue, between + traces.rowWidth(together: fit >= .tracesTogether, short: fit >= .shortTraces))
       }
       let width = item.view?.fittingSize.width ?? 0
       // The link, with no glass, gets a place of its own kind from the toolbar: no room beside it, 38 points at least
       // (measured on macOS 27).
-      if ToolbarLook.glass, id == .lastGIF { return sum + max(width - 3, 38) }
-      return sum + between + width
+      if ToolbarLook.glass, id == .lastGIF { return (id.rawValue, max(width - 3, 38)) }
+      return (id.rawValue, between + width)
     }
   }
+
+  /// The window's width and the items' widths at the step it was last fitted to, to say what made the step change
+  /// where the width didn't.
+  private var lastFitted: (width: CGFloat, fit: ToolbarFit, items: [(name: String, width: CGFloat)])?
 
   /// The title bar's buttons fitted to the window: the first step that leaves every item in it. The window's narrowest
   /// follows what its items need at their narrowest.
@@ -2518,7 +2525,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         break
       }
     }
+    // Another step at the same width: an item's width changed. Said, with what changed, so a change that shows
+    // nothing (1.8.0: steps came and went at a steady width) can be found.
+    if chosen != toolbarFit, let last = lastFitted, last.width == width, last.fit == toolbarFit {
+      let now = itemWidths(toolbarFit)
+      let changed = now.compactMap { item -> String? in
+        let before = last.items.first { $0.name == item.name }?.width
+        guard before.map({ abs($0 - item.width) >= 0.5 }) ?? true else { return nil }
+        return "\(item.name) \(before.map { "\(Int($0.rounded()))" } ?? "new") → \(Int(item.width.rounded()))"
+      } + last.items.filter { old in !now.contains { $0.name == old.name } }.map { "\($0.name) gone" }
+      Self.log.notice(
+        "toolbar: another step at the same \(Int(width)) points, as items changed: \(changed.joined(separator: ", "), privacy: .public)")
+    }
     apply(chosen)
+    lastFitted = (width, toolbarFit, itemWidths(toolbarFit))
   }
 
   /// The toolbar as `fit` has it, checked once it has laid its items out (a moment after: a block queued at once can
