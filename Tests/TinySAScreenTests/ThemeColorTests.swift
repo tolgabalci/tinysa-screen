@@ -245,6 +245,17 @@ final class ThemeColorTests: XCTestCase {
     XCTAssertEqual(SettingsView.sideListTextSizeName, "Side list text size", "its short name in Peaks")
   }
 
+  /// A popup's colour dots show in its menu in macOS 27's menus too, which hide items' pictures unless they ask
+  /// (1.8.0: the Theme color menu had no dots in Liquid Glass).
+  func testAPopupsColourDotsShowInItsMenu() {
+    let choices = ThemeColor.allCases.map { PopupChoice($0.rawValue, $0.name, image: $0.swatch) }
+    let menu = SettingPopup<String>.menu(choices, chosen: ThemeColor.macOS.rawValue, target: MenuTarget())
+    XCTAssertTrue(menu.items.allSatisfy { $0.image != nil })
+    #if compiler(>=6.4)
+      if #available(macOS 27.0, *) { XCTAssertTrue(menu.items.allSatisfy { $0.preferredImageVisibility == .visible }) }
+    #endif
+  }
+
   /// The Theme row shows the theme in force and stores the one chosen.
   func testTheThemeRowStoresTheChoice() {
     Preferences.defaults.removeObject(forKey: Preferences.Key.theme)

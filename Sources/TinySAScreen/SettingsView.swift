@@ -848,6 +848,10 @@ struct SettingPopup<Value: Hashable>: View {
       item.target = target
       item.tag = k
       item.image = choice.image
+      // A colour's dot shows in macOS 27's menus too, which hide items' pictures unless they ask.
+      #if compiler(>=6.4)
+        if #available(macOS 27.0, *), choice.image != nil { item.preferredImageVisibility = .visible }
+      #endif
       item.state = value == chosen ? .on : .off
       menu.addItem(item)
     }
