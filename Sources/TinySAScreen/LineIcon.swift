@@ -6,7 +6,7 @@ import SwiftUI
 /// stroke fills whole pixels at two pixels a point.
 enum LineIcon: String, CaseIterable {
   case pointer, pen, reset, decay, waterfall, traces, peaks, eraser, band, replay, record, stop, sidebar
-  case chevronDown, chevronUp, chevronRight, check, pause, play, save, clock, warning
+  case chevronDown, chevronUp, chevronRight, check, pause, play, save, clock, warning, arrowUp, arrowDown
   case film, sliders, cursor, minus, plus, analyzer
 
   /// The line icon that stands for what was an SF Symbol's name, where there is one.
@@ -17,6 +17,7 @@ enum LineIcon: String, CaseIterable {
       "eraser": .eraser, "sidebar.right": .sidebar, "antenna.radiowaves.left.and.right": .band, "film": .film,
       "pause.fill": .pause, "play.fill": .play, "square.and.arrow.down": .save, "clock": .clock,
       "chevron.down": .chevronDown, "chevron.up": .chevronUp, "chevron.right": .chevronRight, "checkmark": .check,
+      "arrow.up": .arrowUp, "arrow.down": .arrowDown,
     ][symbol]
   }
 
@@ -154,6 +155,12 @@ enum LineIcon: String, CaseIterable {
       line([(5.5, 12.25), (10, 7.75), (14.5, 12.25)])
     case .chevronRight:
       line([(7.75, 5.5), (12.25, 10), (7.75, 14.5)])
+    case .arrowUp:
+      line([(10, 4.25), (10, 15.75)])
+      line([(5.75, 8.5), (10, 4.25), (14.25, 8.5)])
+    case .arrowDown:
+      line([(10, 4.25), (10, 15.75)])
+      line([(5.75, 11.5), (10, 15.75), (14.25, 11.5)])
     case .check:
       line([(4.25, 10.75), (8, 14.5), (15.75, 5.75)])
     case .pause:

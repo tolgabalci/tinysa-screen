@@ -1059,21 +1059,12 @@ struct PeakListView: View {
 
   /// A hopping system's row's triangle before its time: its channels' rows shown under it, or not.
   static func disclosureButton(open: Bool, scale s: CGFloat, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-      Image(systemName: "chevron.right")
-        .font(.system(size: 9 * s, weight: .semibold))
-        .rotationEffect(.degrees(open ? 90 : 0))
-        .frame(width: 9 * s, height: 12 * s)
-        .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .opacity(0.7)
-    .help(open ? "Hides the channels' rows" : "Shows the channels' rows")
-    .accessibilityLabel(open ? "Hide Channels" : "Show Channels")
+    DisclosureTriangle(open: open, scale: s, action: action)
   }
 
   /// What VoiceOver says of a row, its columns in order: "New" first while it's marked (`NewMark`), its number where the
-  /// list shows numbers, its time and how long it lasted, its frequency and its level.
+  /// list shows numbers, its time and how long it lasted, its frequency and its level, and the level's warning sign in
+  /// the words of its tooltip.
   static func spoken(_ entry: PeakLog.Entry, list: PeakList, new: Bool) -> String {
     let time = PeakHold.clock(entry.shownTime, hours24: list.hours24) + (PeakLog.lasted(entry).map { " " + $0 } ?? "")
     // What the lighter words after the frequency say, in words: a hopping system and its channels, a signal's width.
@@ -1087,15 +1078,28 @@ struct PeakListView: View {
       kind = width + " wide"
     }
     let parts = [new ? "New" : nil, list.numbered ? "\(entry.number)" : nil, time, PeakList.frequencyText(entry), kind,
-      entry.dBm + " " + list.shown.unit]
+      entry.dBm + " " + list.shown.unit, list.inputWarning(entry).map(spokenWarning)]
     return parts.compactMap { $0 }.joined(separator: ", ")
   }
 
-  /// A row's state for VoiceOver, its value: labelled on the screen, seen now, or ended; a system's channels shown or not.
+  /// A level's warning as VoiceOver says it: its tooltip's first sentence, "The tinySA is compressing".
+  static func spokenWarning(_ warning: InputWarning) -> String {
+    let tip = warning.tip()
+    return String(tip[..<(tip.range(of: ". ")?.lowerBound ?? tip.endIndex)])
+  }
+
+  /// A row's state for VoiceOver, its value: labelled on the screen, seen now, or ended; a system's channels shown or
+  /// not; and what the attenuation check found, as its tooltip says it ("Made by the tinySA, not on air (attenuation
+  /// check at 21:14:05)"), the row struck through when the tinySA made it.
   static func spokenState(_ entry: PeakLog.Entry, list: PeakList) -> String {
-    let state = entry.held ? "labelled" : entry.present ? "seen now" : "ended"
-    guard entry.system != nil, let group = entry.group else { return state }
-    return state + (list.expandedGroups.contains(group) ? ", channels shown" : ", channels hidden")
+    var state = entry.held ? "labelled" : entry.present ? "seen now" : "ended"
+    if entry.system != nil, let group = entry.group {
+      state += list.expandedGroups.contains(group) ? ", channels shown" : ", channels hidden"
+    }
+    if let mark = list.spurMark(entry) {
+      state += ", " + mark.origin.tip(at: PeakHold.clock(mark.at, hours24: list.hours24))
+    }
+    return state
   }
 
   /// A row's tooltip: the marker or the peak, on the screen or not.
@@ -1594,6 +1598,46 @@ struct BottomPin: NSViewRepresentable {
   }
 }
 
+/// A hopping system's row's triangle: a chevron that turns down while the channels' rows show, in the look's picture
+/// (`ListIcon`). Filled while the pointer is over it, more while pressed, as the column heads are. The fill reaches a
+/// little past its box, which stays in the row's margin as before, so no column moves for it.
+struct DisclosureTriangle: View {
+  var open: Bool
+  var scale: CGFloat
+  var action: () -> Void
+  @State private var hovering = false
+
+  var body: some View {
+    Button(action: action) {
+      ListIcon(
+        symbol: "chevron.right", points: 9 * scale, weight: .semibold, line: .chevronRight, lineSize: 12 * scale,
+        stroke: 1.5
+      )
+      .rotationEffect(.degrees(open ? 90 : 0))
+      .frame(width: 9 * scale, height: 12 * scale)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(TriangleStyle(hovering: hovering, scale: scale))
+    .onHover { hovering = $0 }
+    .opacity(hovering ? 1 : 0.7)
+    .help(open ? "Hides the channels' rows" : "Shows the channels' rows")
+    .accessibilityLabel(open ? "Hide Channels" : "Show Channels")
+  }
+
+  private struct TriangleStyle: ButtonStyle {
+    var hovering: Bool
+    var scale: CGFloat
+
+    func makeBody(configuration: Configuration) -> some View {
+      configuration.label.background(
+        RoundedRectangle(cornerRadius: 3 * scale)
+          .fill(SideListLook.current.headFill(configuration.isPressed, hovering))
+          .padding(.horizontal, -2 * scale)
+          .padding(.vertical, -1 * scale))
+    }
+  }
+}
+
 /// The side list's "2 New": how many rows that just came are out of view, with an arrow toward them, in the theme
 /// colour. A click scrolls to the newest of them. Filled a little more while the pointer is over it, more while pressed.
 struct NewRowsButton: View {
@@ -1608,7 +1652,9 @@ struct NewRowsButton: View {
     let words = Color(nsColor: ThemeColor.takesDarkWords ? .black : .white)
     Button(action: action) {
       HStack(spacing: 3 * scale) {
-        Image(systemName: above ? "arrow.up" : "arrow.down").font(.system(size: 10 * scale, weight: .semibold))
+        ListIcon(
+          symbol: above ? "arrow.up" : "arrow.down", points: 10 * scale, weight: .semibold,
+          line: above ? .arrowUp : .arrowDown, lineSize: 12 * scale, stroke: 1.75)
         Text("\(count) New").font(.system(size: 12 * scale, weight: .semibold))
       }
       .foregroundStyle(words)
@@ -1633,7 +1679,7 @@ struct NewRowsButton: View {
 
 /// A side list row's new mark, worked out from its age: a wash of the theme colour over the row that holds 0.4 s and
 /// fades over 1.6 s (only for a batch that came after 2 s without new rows, so a burst doesn't wash the list), and a bar
-/// at its leading edge, steady for 10 s and fading over 2 s. With Reduce Motion, no wash, and the bar comes and goes with
+/// at its trailing edge, steady for 10 s and fading over 2 s. With Reduce Motion, no wash, and the bar comes and goes with
 /// short fades. Every fade eases in and out.
 enum NewMark {
   struct Shown: Equatable {

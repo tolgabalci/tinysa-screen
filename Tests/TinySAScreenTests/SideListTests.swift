@@ -77,8 +77,9 @@
       return window
     }
 
-    /// What VoiceOver says of a row names a hopping system and its channels, and a wide signal's width, and its state
-    /// says whether a system's channels show.
+    /// What VoiceOver says of a row names a hopping system and its channels, a wide signal's width and its level's
+    /// warning, and its state says whether a system's channels show and what the attenuation check found, each in its
+    /// tooltip's words.
     func testARowsSpokenWordsNameASystemAndAWidth() {
       let list = PeakList()
       list.marksShown = false
@@ -98,6 +99,25 @@
       XCTAssertTrue(PeakListView.spokenState(system, list: list).hasSuffix("channels hidden"))
       list.toggle(group: 3)
       XCTAssertTrue(PeakListView.spokenState(system, list: list).hasSuffix("channels shown"))
+
+      let plain = list.shown.entries[0]
+      XCTAssertFalse(PeakListView.spoken(plain, list: list, new: false).contains("tinySA"))
+      list.inputWarnings = [plain.id: .near]
+      XCTAssertTrue(
+        PeakListView.spoken(plain, list: list, new: false).hasSuffix("dBm, Near the tinySA's compression level"),
+        PeakListView.spoken(plain, list: list, new: false))
+      list.inputWarnings = [plain.id: .overLimit]
+      XCTAssertTrue(PeakListView.spoken(plain, list: list, new: false).hasSuffix("dBm, The tinySA is compressing"))
+      let before = PeakListView.spokenState(plain, list: list)
+      XCTAssertFalse(before.contains("air"))
+      list.spurMarks = [
+        SpurCheck.Mark(
+          frequency: plain.frequency, near: 100_000, level: plain.level, origin: .made,
+          at: Date(timeIntervalSince1970: 0), attenuation: 0)
+      ]
+      XCTAssertTrue(
+        PeakListView.spokenState(plain, list: list).hasPrefix(before + ", Made by the tinySA, not on air (attenuation "),
+        PeakListView.spokenState(plain, list: list))
     }
 
     func settle(_ window: NSWindow) {
