@@ -184,15 +184,17 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   "918 MHz", "13.6 MHz", "5.75 GHz", where they said "5746 MHz". The box's list writes it as the side list does.
 
 - A side list row whose signal lasted a second or more says how long after its time, a little lighter: "7:42:58 PM + 2
-  secs", in whole seconds rounded down ("+ 1 sec" from 1.00 to 1.99 s, "+ 125 secs"). It's measured in the live sweeps,
+  secs", in whole seconds rounded down ("+ 1 sec" from 1.00 to 1.99 s, "+ 125 secs"), and from five minutes in whole
+  minutes ("+ 5 mins", "+ 62 mins"). Its tooltip gives it in full with "± one sweep", how close a duration is at a
+  sweep either end. It's measured in the live sweeps,
   from the first sweep that saw the signal near the peak to the last, at the tinySA's own pace (about 0.75 s a sweep on
   a 902–928 MHz span), a gap of up to two sweeps counting as seen. The time is when the signal was first seen, and the
   list orders by it. It grows while the signal is seen. tinySA Markers rows have none, as the list has only the held trace's levels there. Copies, Save and the CSV
   files add First seen, Last seen, Duration (s) and Sweeps, and `peaks` replies over the screen add `firstSeen`,
   `lastSeen`, `durationSeconds` and `sweeps` (feature `peaks-seen`).
-- The side list is one width at each text size, for its widest usual row, "12:22:22 PM + 99 secs", "7.300 GHz" (the
-  highest a tinySA reaches) and "−120.5", with even gaps: 352, 398 and 445 points at Small, Medium and Large. A time
-  that lasted longer ends in an ellipsis, its tooltip in full. A longer frequency or level takes from the gap beside its
+- The side list is one width at each text size, for its widest usual row, "12:22:22 PM + 299 secs", "7.300 GHz" (the
+  highest a tinySA reaches) and "−120.5", with even gaps: 378, 425 and 473 points at Small, Medium and Large, so a
+  duration always shows whole. A longer frequency or level takes from the gap beside its
   column, down to about 6 points, and only past that widens the list, until Clear Peaks or a change of text size. The
   column heads have tooltips. Where scroll bars always show, the list makes room for one.
 - A side list scrolled to its bottom stays there as the window shrinks or grows. It was left part way up, its newest

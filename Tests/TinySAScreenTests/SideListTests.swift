@@ -382,8 +382,8 @@
       }
     }
 
-    /// One width a text size, for a time with "+ 99 secs", "7.300 GHz" or "915.20 MHz" and "−120.5": a 900 MHz list and a
-    /// 5.8 GHz one alike. A value a little longer takes from the gap before its column, the list as wide; one much
+    /// One width a text size, for a time with "+ 299 secs", "7.300 GHz" or "915.20 MHz" and "−120.5": a 900 MHz list
+    /// and a 5.8 GHz one alike. A value a little longer takes from the gap before its column, the list as wide; one much
     /// longer widens it at once, and it narrows again only when cleared. Without numbers (Labels) the number's column
     /// and its gap go. A unit other than dBm sizes the level's column by its name and values.
     func testOneWidthATextSize() {
@@ -412,13 +412,14 @@
         XCTAssertEqual(
           digit.width, columns.width + max(0, grown - (digit.gap - digit.leastGap)), accuracy: 1,
           "\(size): a digit more, from the gap first")
-        // How long a signal lasted after its time never widens it: past "+ 99 secs" it ends in an ellipsis.
+        // How long a signal lasted after its time never widens it: it's sized for the longest, "+ 299 secs".
         func lasting(_ words: [String]) -> SideListColumns {
           SideListColumns.measure(
             scale: size.scale, numbered: true, hours24: list.hours24, unit: "dBm", numbers: [], lasted: words,
             frequencies: [], levels: [])
         }
-        XCTAssertEqual(lasting(["+ 2 secs", "+ 999 secs"]).width, columns.width, accuracy: 1, "\(size): as wide")
+        XCTAssertEqual(
+          lasting(["+ 2 secs", "+ 299 secs", "+ 59 mins"]).width, columns.width, accuracy: 1, "\(size): as wide")
         // A 30 kHz span: five decimals of a megahertz, far longer. Wider at once, and still as other rows come.
         list.update(state(300, 30, from: 900_000_000, span: 30_000))
         XCTAssertEqual(list.shown.entries.last?.megahertz.count, 9, "900.00xxx")
@@ -500,9 +501,8 @@
       }
     }
 
-    /// The widest rows a text size is sized for, at each size, light and dark: 12:22:22 PM + 99 secs, 7.300 GHz (the
-    /// highest a tinySA reaches) and −120.5 dBm whole; + 999 secs ending in an ellipsis; + 1 sec; two rows that lasted
-    /// under a second.
+    /// The widest rows a text size is sized for, at each size, light and dark: 12:22:22 PM + 299 secs, 7.300 GHz (the
+    /// highest a tinySA reaches) and −120.5 dBm whole; + 16 mins whole; + 1 sec; two rows that lasted under a second.
     func testTheWidestRowsPictured() throws {
       var calendar = Calendar.current
       calendar.timeZone = .current
@@ -513,8 +513,8 @@
         (470, 7_300_000_000, -120.5), (200, 2_400_000_000, -48), (60, 915_200_000, -52.5), (40, 433_920_000, -61),
         (400, 5_800_000_000, -70),
       ]
-      // Sweeps at 0, 1.2, 99.5 and 999.5 s: the first three rows seen in them as long as they lasted.
-      let sweeps: [(TimeInterval, [Int])] = [(0, [0, 1, 2, 3, 4]), (1.2, [0, 1, 2]), (99.5, [0, 1]), (999.5, [1])]
+      // Sweeps at 0, 1.2, 299.5 and 999.5 s: the first three rows seen in them as long as they lasted.
+      let sweeps: [(TimeInterval, [Int])] = [(0, [0, 1, 2, 3, 4]), (1.2, [0, 1, 2]), (299.5, [0, 1]), (999.5, [1])]
       for size in Self.pictureSizes {
         for dark in [false, true] {
           let list = PeakList()
@@ -533,7 +533,7 @@
             list.update(swept)
           }
           let entries = list.shown.entries
-          XCTAssertEqual(entries.map(PeakLog.lasted), ["+ 99 secs", "+ 999 secs", "+ 1 sec", nil, nil])
+          XCTAssertEqual(entries.map(PeakLog.lasted), ["+ 299 secs", "+ 16 mins", "+ 1 sec", nil, nil])
           XCTAssertEqual(PeakList.frequencyText(entries[0]), "7.300 GHz")
           XCTAssertEqual(entries[0].dBm, "−120.5")
           XCTAssertEqual(list.columns.widths, list.columns.typical, "\(size): the widest rows fit as it is")

@@ -260,7 +260,8 @@ final class PeakLogTests: XCTestCase {
     entry.firstSeen = start
     for (seconds, words) in [
       (0.99, nil), (1.0, "+ 1 sec"), (1.99, "+ 1 sec"), (2.0, "+ 2 secs"), (99.9, "+ 99 secs"), (125.4, "+ 125 secs"),
-      (3720, "+ 3720 secs"),
+      (299.9, "+ 299 secs"), (300, "+ 5 mins"), (959, "+ 15 mins"), (3599.9, "+ 59 mins"),
+      (3720, "+ 62 mins"),
     ] as [(Double, String?)] {
       entry.lastSeen = start.addingTimeInterval(seconds)
       XCTAssertEqual(PeakLog.lasted(entry), words, "\(seconds) s")

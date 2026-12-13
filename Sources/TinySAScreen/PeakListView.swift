@@ -471,7 +471,8 @@ struct PeakListView: View {
       0: markers ? "The marker's number, as on the tinySA." : "The peak's number, as on the screen.",
       1: markers
         ? "When the marker's signal came in."
-        : "When the signal was first seen. A signal that lasted a second or more shows how long, as + 2 secs.",
+        : "When the signal was first seen. A signal that lasted a second or more shows how long, as + 2 secs "
+          + "or + 5 mins.",
       2: "Frequency of the peak, in the unit that suits it. Copies give it in MHz.",
       3: "Highest level the peak reached while held.",
     ]
@@ -690,13 +691,14 @@ struct PeakListView: View {
             .lineLimit(1)
             .frame(width: width, alignment: alignment)
           } else if let after = lighter[i] {
-            // Past the column's edge, it ends in an ellipsis ("+ 999 se…"), its tooltip in full.
+            // Sized for "+ 299 secs", the longest (`SideListColumns`): past the column's edge only if something longer
+            // ever came, in an ellipsis. Its tooltip has it in full, and how close a duration is: a sweep either way.
             HStack(spacing: 0) {
               Text(texts[i]).fixedSize()
               Text(after).opacity(0.6).lineLimit(1).truncationMode(.tail)
             }
             .frame(width: width, alignment: alignment)
-            .modifier(Tip(after.count > " + 99 secs".count ? texts[i] + after : nil))
+            .modifier(Tip(texts[i] + after + ", ± one sweep"))
           } else if i == 2, units, let space = texts[i].lastIndex(of: " ") {
             HStack(spacing: 0) {
               Text(texts[i][..<space])
@@ -1117,9 +1119,9 @@ struct BottomPin: NSViewRepresentable {
 }
 
 /// The side list's columns at a text size: the number, the time, the frequency and the level, each as wide as its
-/// widest usual value needs (`typical`: the widest time of day as the Mac writes it with "+ 99 secs", "7.300 GHz" (the
-/// highest a tinySA reaches) or "915.20 MHz", "−120.5") and at least its name, with even gaps, so the list is one width
-/// a text size. A time that lasted longer ends in an ellipsis. A longer value takes
+/// widest usual value needs (`typical`: the widest time of day as the Mac writes it with "+ 299 secs", the longest a
+/// duration says, "7.300 GHz" (the highest a tinySA reaches) or "915.20 MHz", "−120.5") and at least its name, with
+/// even gaps, so the list is one width a text size. A longer value takes
 /// from the gap before its column, down to `leastGap`, and only past that widens the column, and the list.
 struct SideListColumns: Equatable {
   var scale: CGFloat
@@ -1187,14 +1189,14 @@ struct SideListColumns: Equatable {
     }
     let names = names(unit: unit)
     let typicalTexts = [
-      ["20"], Self.times(hours24: hours24).map { $0 + " + 99 secs" }, ["7.300 GHz", "915.20 MHz"], ["−120.5"],
+      ["20"], Self.times(hours24: hours24).map { $0 + " + 299 secs" }, ["7.300 GHz", "915.20 MHz"], ["−120.5"],
     ]
     // A head that sorts has room for its arrow, and Time for its clock too.
     let headRoom: [CGFloat] = [0, 30 * scale, 15 * scale, 15 * scale]
     let typical = typicalTexts.indices.map {
       (max(widest(typicalTexts[$0]), text(head, names[$0]) + headRoom[$0]) + 1).rounded(.up)
     }
-    // A time and how long it lasted never widen it: past "+ 99 secs" it ends in an ellipsis.
+    // A time and how long it lasted never widen it: it's sized for the longest, "+ 299 secs".
     let values = [numbers, [], frequencies, levels]
     return Self(
       scale: scale, numbered: numbered, hours24: hours24, unit: unit, medium: medium, typical: typical,

@@ -75,11 +75,13 @@ public struct PeakLog: Sendable {
     return (String(format: "%.\(min(3, decimals + 3))f", value / 1e9), "GHz")
   }
 
-  /// How long a row's signal lasted as the list adds it to its time, in whole seconds rounded down, from the first
-  /// sighting to the last: nothing under a second, then "+ 1 sec" (1.00 to 1.99 s), "+ 2 secs", "+ 125 secs".
+  /// How long a row's signal lasted as the list adds it to its time, from the first sighting to the last, rounded
+  /// down: nothing under a second, then "+ 1 sec" (1.00 to 1.99 s), "+ 2 secs" up to "+ 299 secs", and from five
+  /// minutes in whole minutes, "+ 5 mins", "+ 59 mins", "+ 62 mins".
   public static func lasted(_ entry: Entry) -> String? {
     guard let duration = entry.duration, duration >= 1 else { return nil }
     let whole = Int(duration.rounded(.down))
+    if whole >= 300 { return "+ \(whole / 60) mins" }
     return "+ \(whole) sec\(whole == 1 ? "" : "s")"
   }
 
