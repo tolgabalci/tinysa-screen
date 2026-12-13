@@ -79,6 +79,7 @@ struct RecordingEditor: View {
               preview
                 .frame(height: max(rows * Self.crisp(max(fit, 0), displayScale: displayScale), 1))
               below
+                .modifier(ThemeTint())  // the choices in the theme colour: the bottom bar's plain buttons not
                 .fixedSize(horizontal: false, vertical: true)
                 .background(
                   GeometryReader { block in
@@ -93,6 +94,7 @@ struct RecordingEditor: View {
               preview
               ScrollView(.vertical) {
                 side
+                  .modifier(ThemeTint())
                   .background(
                     GeometryReader { column in Color.clear.onAppear { model.sideHeight = column.size.height } })
               }
@@ -640,6 +642,7 @@ struct RecordingEditor: View {
         .fixedSize()
       Button("Save") { save() }
         .keyboardShortcut(.defaultAction)
+        .modifier(ThemeTint())
         .disabled(!model.canSave)
         .help(
           Shortcut.tip(
@@ -783,7 +786,9 @@ final class EditorWindow: NSObject, NSWindowDelegate {
   /// README's editor GIFs).
   init(model: TrimModel, note: String?, inFront: Bool = false, done: @escaping (RecordingEditor.Action?) -> Void) {
     self.model = model
-    let editor = RecordingEditor(model: model, note: note, done: done).modifier(ThemeTint())
+    // The theme colour on the choices and Save alone (`ThemeTint`): on the whole window it put Choose…, Cancel and
+    // Copy Frame's words in it too, Cancel reading as an action, as in Custom Span (1.8.0).
+    let editor = RecordingEditor(model: model, note: note, done: done)
     let host = NSHostingController(
       rootView: inFront ? AnyView(editor.environment(\.controlActiveState, .key)) : AnyView(editor))
     host.sizingOptions = [.minSize]
