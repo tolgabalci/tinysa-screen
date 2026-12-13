@@ -1475,6 +1475,7 @@ public final class Automation: @unchecked Sendable {
   /// each one's reply and times, stopping at one the analyzer refuses. Through the window when it's open, over the
   /// analyzer's USB here otherwise (or borrowed from a program feeding pictures).
   private func send(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
+    let asked = Date()
     let lines = (request.lines ?? []).map { $0.trimmingCharacters(in: .whitespaces) }
     guard !lines.isEmpty else { return .failure("Give one or more commands, as typed at the tinySA's console.", code: .usage) }
     for line in lines {
@@ -1502,12 +1503,21 @@ public final class Automation: @unchecked Sendable {
     case .success(let run):
       let went = run.sent.filter { AnalyzerConsole.refusal($0.reply, to: $0.command) == nil }.map(\.command)
       // Another screen put up: its picture taken a moment later, so the window shows it and doesn't keep the graph.
-      if went.contains(where: Self.changesScreen), session.status.feeder == nil {
+      if let changing = went.last(where: Self.changesScreen), session.status.feeder == nil {
         let session = self.session
         // At once and the paused way: the screen is drawn as the command's reply comes, and no sweep drawing follows to
         // wait for (a wait of a second, then a moment and a half for a drawing, made the form take 4.6 s to show).
         DispatchQueue.global(qos: .userInitiated).async {
-          _ = session.screenNow(timeout: 10, atOnce: true, noDrawing: true)
+          let outcome = session.screenNow(timeout: 10, atOnce: true, noDrawing: true)
+          // Timed from the request: how soon the window shows the new screen, in the log with no screen to look at.
+          let seconds = String(format: "%.1f", Date().timeIntervalSince(asked))
+          if case .success? = outcome {
+            Self.pictureLog.info(
+              "Picture after a program's command (\(changing, privacy: .public)): \(seconds, privacy: .public) s")
+          } else {
+            Self.pictureLog.info(
+              "No picture after a program's command (\(changing, privacy: .public)) in \(seconds, privacy: .public) s")
+          }
         }
       }
       if went.contains(where: AnalyzerSetup.mayChange) {
@@ -3053,6 +3063,8 @@ public final class Automation: @unchecked Sendable {
   }
 
   private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "live console")
+  /// When the window shows the picture of a screen a program's command put up.
+  private static let pictureLog = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "window")
 
   /// The levels programs read while a request watches (`peaks`), for its peaks from them.
   private final class LevelsWatch: @unchecked Sendable {
