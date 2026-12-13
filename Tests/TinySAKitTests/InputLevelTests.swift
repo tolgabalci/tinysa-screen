@@ -198,62 +198,62 @@ final class InputLevelTests: XCTestCase {
     func read(_ texts: [String], manual: Bool? = true) -> InputSetting? {
       InputSetting.panel(from: texts.enumerated().map { (top: 50 + 9 * $0, text: $1) }, manual: manual)
     }
+    // The External gain is the set-up's to read (`SetupKeeper`): the panel's setting leaves it unknown.
     XCTAssertEqual(
       read(["10/", "Atten:", "0dB", "Spur:", "AUTO", "Gain:", "-20.0dB"]),
-      InputSetting(attenuation: 0, auto: false, externalGain: -20))
-    XCTAssertEqual(read(["Atten:", "6dB"], manual: false), InputSetting(attenuation: 6, auto: true, externalGain: 0))
-    XCTAssertEqual(read(["Atten: 12.5dB", "LNA:ON"]), InputSetting(attenuation: 12.5, auto: false, externalGain: 0, lna: true))
-    XCTAssertNil(read(["Atten:", "0dB", "Gain:", "-2O.OxB"]), "a Gain line not read: not known")
+      InputSetting(attenuation: 0, auto: false, externalGain: nil))
+    XCTAssertEqual(read(["Atten:", "6dB"], manual: false), InputSetting(attenuation: 6, auto: true, externalGain: nil))
+    XCTAssertEqual(read(["Atten: 12.5dB", "LNA:ON"]), InputSetting(attenuation: 12.5, auto: false, externalGain: nil, lna: true))
     XCTAssertNil(read(["Atten:", "0dB"], manual: nil), "its colour not told")
     XCTAssertNil(read(["Spur:", "AUTO"]))
   }
 
   func testTheSettingOnTheRecordedScreens() throws {
-    // Firmware v1.4-333 behind a 20 dB pad: Gain −20.0 dB in every recording.
+    // Firmware v1.4-333: by hand at 0 dB, AUTO at 6 dB (red), AUTO at 0 dB (white).
     XCTAssertEqual(
       InputSetting.read(on: try Fixture.screen("screen-915-burst.png")),
-      InputSetting(attenuation: 0, auto: false, externalGain: -20))
+      InputSetting(attenuation: 0, auto: false, externalGain: nil))
     XCTAssertEqual(
       InputSetting.read(on: try Fixture.screen("screen-ref-manual.png")),
-      InputSetting(attenuation: 6, auto: true, externalGain: -20), "AUTO at 6 dB, red")
+      InputSetting(attenuation: 6, auto: true, externalGain: nil), "AUTO at 6 dB, red")
     XCTAssertEqual(
       InputSetting.read(on: try Fixture.screen("screen-measure-off.png")),
-      InputSetting(attenuation: 0, auto: true, externalGain: -20), "AUTO at 0 dB, white")
-    // With no pad the firmware draws no Gain line: the same screen with it taken off reads 0 dB.
-    var bare = try Fixture.screen("screen-915-burst.png")
-    let green = (175..<210).filter { y in (0..<30).contains { x in
-      let (r, g, b) = bare.rgb(x: x, y: y)
-      return g > 180 && r < 120 && b < 120
-    } }
-    let rows = try XCTUnwrap(green.first)...(try XCTUnwrap(green.last) + 1)
-    let black = try XCTUnwrap(bare.pixels.first { pixel in
-      let (r, g, b) = Snapshot.rgb(pixel)
-      return r < 8 && g < 8 && b < 8
-    })
-    for y in rows { for x in 0..<31 { bare.pixels[y * bare.width + x] = black } }
-    XCTAssertEqual(InputSetting.read(on: bare), InputSetting(attenuation: 0, auto: false, externalGain: 0))
-    XCTAssertNotEqual(InputSetting.panelPrint(bare), InputSetting.panelPrint(try Fixture.screen("screen-915-burst.png")))
+      InputSetting(attenuation: 0, auto: true, externalGain: nil), "AUTO at 0 dB, white")
   }
 
-  /// The External gain the set-up read (`ext_gain`) comes first, the panel's own "Gain:" line after it: a panel with no
-  /// Gain line reads 0 dB, and the set-up's −20 dB wins.
-  func testTheExternalGainComesFromTheSetUpFirst() throws {
+  /// The trace moving in the graph's first column (OFFSETX, 30) leaves the panel's print as it is, so the panel isn't
+  /// read again; a change in the panel reads it again.
+  func testATraceThatMovesUnderAStillPanelDoesntReadItAgain() throws {
+    let screen = try Fixture.screen("screen-915-burst.png")
+    var moved = screen
+    let yellow = moved.pixels[0]  // any colour other than what's there
+    for y in 0..<282 { moved.pixels[y * moved.width + 30] = moved.pixels[y * moved.width + 30] == yellow ? 0 : yellow }
+    XCTAssertEqual(InputSetting.panelPrint(moved), InputSetting.panelPrint(screen), "the graph's first column")
+    var panel = screen
+    panel.pixels[100 * panel.width + 10] ^= 0x00FF_FFFF
+    XCTAssertNotEqual(InputSetting.panelPrint(panel), InputSetting.panelPrint(screen), "a pixel of the panel")
+    let watch = InputWatch()
+    watch.seen(screen, at: Date())
+    let until = Date() + 60
+    while watch.setting == nil, Date() < until { Thread.sleep(forTimeInterval: 0.05) }
+    XCTAssertEqual(watch.panelReadCount, 1)
+    for k in 0..<5 { watch.seen(k % 2 == 0 ? moved : screen, at: Date()) }
+    XCTAssertEqual(watch.panelReadCount, 1, "the trace moved, the panel didn't")
+  }
+
+  /// The External gain comes from the set-up (`ext_gain`, read by `SetupKeeper`), the one source: unknown without it.
+  func testTheExternalGainComesFromTheSetUp() throws {
     let keeper = SetupKeeper(session: Session())
     var state = AnalyzerSetup.State()
     state.externalGain = -20
     keeper.know(state, stale: false)
     XCTAssertEqual(keeper.externalGain, -20)
-    var bare = try Fixture.screen("screen-915-burst.png")
-    let black = try XCTUnwrap(bare.pixels.first { pixel in
-      let (r, g, b) = Snapshot.rgb(pixel)
-      return r < 8 && g < 8 && b < 8
-    })
-    for y in 178..<204 { for x in 0..<31 { bare.pixels[y * bare.width + x] = black } }
     let watch = InputWatch()
-    watch.seen(bare, at: Date())
+    watch.seen(try Fixture.screen("screen-915-burst.png"), at: Date())
     let until = Date() + 60
     while watch.setting == nil, Date() < until { Thread.sleep(forTimeInterval: 0.05) }
-    XCTAssertEqual(watch.setting?.externalGain, 0, "the panel alone: no Gain line, 0 dB")
+    XCTAssertEqual(watch.setting?.externalGain, nil, "no set-up: not known, taken as 0 dB")
+    XCTAssertEqual(watch.setting?.gain, 0)
     watch.externalGain = keeper
     XCTAssertEqual(watch.setting, InputSetting(attenuation: 0, auto: false, externalGain: -20))
   }

@@ -669,8 +669,8 @@ Behind a 20 dB pad with External gain set to −20 dB, a reading of −1 dBm is 
 the power of every signal in a sweep together, so two signals at −14 dBm count as −11 dBm. A hopping reader counts one
 channel at a time, as each sweep catches it. The External gain is the one tinySA Screen reads from the tinySA, which
 Settings › Recommended Setup › Input pad shows and sets. The attenuation, AUTO or manual, and the LNA are read from the
-tinySA's left panel ("Atten:", "LNA:ON"), only when it changes, and so is "Gain:" while the External gain isn't known
-yet. When it can't be told it's taken as 0 dB, and the warnings say so.
+tinySA's left panel ("Atten:", "LNA:ON"), only when it changes. While the External gain isn't known it's taken as
+0 dB, and the warnings say so.
 
 The figures are the tinySA Ultra's and Ultra+'s specification: a 1 dB compression point of −1 dBm and an absolute
 maximum input of +6 dBm, both at 0 dB attenuation.

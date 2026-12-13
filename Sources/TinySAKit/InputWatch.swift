@@ -108,8 +108,8 @@ public final class InputWatch: @unchecked Sendable {
     }
   }
 
-  /// The External gain from elsewhere (the tinySA's own setting, read or set by the app: `SetupKeeper`), used before
-  /// the panel's own "Gain:" line when it knows one.
+  /// The External gain: the tinySA's own setting, read or set by the app (`SetupKeeper`). Nil, or not known: 0 dB, and
+  /// the warnings say so.
   public var externalGain: ExternalGainSource?
   /// Minimum height, as the peaks' rule has it: what counts as a top. Asked at each sweep.
   public var minimumHeight: @Sendable () -> Double = { PeakRule.standard.minimumHeight }
@@ -119,6 +119,9 @@ public final class InputWatch: @unchecked Sendable {
   /// The panel as last read, and the print of its pixels then; whether a read is under way.
   private var panel: (print: UInt64, setting: InputSetting?)?
   private var readingPanel = false
+  private var panelReads = 0
+  /// How many times the panel has been read: a trace that moves under a still panel doesn't read it again.
+  public var panelReadCount: Int { lock.locked { panelReads } }
   private var latestSetting: InputSetting?
   private var latestSweep: Sweep?
   /// The labels read for each fingerprint (`Graph.labelPrint`), and whether a read is under way.
@@ -152,7 +155,7 @@ public final class InputWatch: @unchecked Sendable {
 
   private func withGain(_ setting: InputSetting) -> InputSetting {
     var setting = setting
-    if let gain = externalGain?.externalGain { setting.externalGain = gain }
+    setting.externalGain = externalGain?.externalGain
     return setting
   }
 
@@ -196,6 +199,7 @@ public final class InputWatch: @unchecked Sendable {
     let start = lock.locked { () -> Bool in
       guard panel?.print != print, !readingPanel else { return false }
       readingPanel = true
+      panelReads += 1
       return true
     }
     guard start else { return }
@@ -212,7 +216,7 @@ public final class InputWatch: @unchecked Sendable {
       }
       if changed, let read {
         Self.log.info(
-          "The tinySA's input: \(InputLimits.text(read.attenuation, signed: false), privacy: .public) dB attenuation \(read.auto ? "on AUTO" : "set by hand", privacy: .public), External gain \(InputLimits.text(read.gain), privacy: .public) dB\(read.lna ? ", LNA on" : "", privacy: .public)")
+          "The tinySA's input: \(InputLimits.text(read.attenuation, signed: false), privacy: .public) dB attenuation \(read.auto ? "on AUTO" : "set by hand", privacy: .public)\(read.lna ? ", LNA on" : "", privacy: .public)")
       }
     }
   }

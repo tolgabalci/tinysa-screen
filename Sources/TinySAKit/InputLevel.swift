@@ -95,21 +95,16 @@ public struct InputSetting: Equatable, Sendable {
   // MARK: Read from the screen's left panel
 
   /// The setting from the panel's lines as read (each line's top and words), with `manual` the colour of "Atten:"
-  /// (green when set by hand). Firmware v1.4-333 draws "Atten:" with the value under it ("0dB", "6dB"), "Gain:" with
-  /// its value only when the External gain isn't 0, and "LNA:ON" while the LNA is on (ui.c draw_cal_status). Nil
-  /// without an attenuation to read.
+  /// (green when set by hand). Firmware v1.4-333 draws "Atten:" with the value under it ("0dB", "6dB"), and "LNA:ON"
+  /// while the LNA is on (ui.c draw_cal_status). The External gain is left unknown: the set-up reads it (`SetupKeeper`,
+  /// `ext_gain` or the panel's "Gain:"), one source for the whole app. Nil without an attenuation to read.
   public static func panel(from lines: [(top: Int, text: String)], manual: Bool?) -> InputSetting? {
     let sorted = lines.sorted { $0.top < $1.top }.map { (top: $0.top, text: AnalyzerSetup.word($0.text)) }
     guard let atten = sorted.firstIndex(where: { $0.text.hasPrefix("ATT") }),
       let attenuation = value(after: atten, in: sorted), attenuation >= 0, attenuation <= 40, let manual
     else { return nil }
-    var gain = 0.0
-    if let at = sorted.firstIndex(where: { $0.text.hasPrefix("GAIN") }) {
-      guard let read = value(after: at, in: sorted) else { return nil }  // there, but not read: not known
-      gain = read
-    }
     let lna = sorted.contains { $0.text.hasPrefix("LNA") && $0.text.contains("ON") }
-    return InputSetting(attenuation: attenuation, auto: !manual, externalGain: gain, lna: lna)
+    return InputSetting(attenuation: attenuation, auto: !manual, externalGain: nil, lna: lna)
   }
 
   /// A value in decibels on the label's own line ("ATTEN: 6DB", as one line) or the next one down, within two text
@@ -154,13 +149,14 @@ public struct InputSetting: Equatable, Sendable {
     return nil
   }
 
-  /// A print of the panel's pixels, the same while nothing in it changes: read again only when it does.
+  /// A print of the panel's pixels, the same while nothing in it changes: read again only when it does. Its 30
+  /// columns alone: the 31st is the graph's first (OFFSETX), where the trace is drawn every sweep.
   public static func panelPrint(_ screen: Snapshot) -> UInt64 {
     var hash: UInt64 = 0xcbf2_9ce4_8422_2325
     guard screen.width == 480, screen.height == 320 else { return hash }
     for y in 0..<282 {
       let row = y * screen.width
-      for x in 0..<31 { hash = (hash ^ UInt64(screen.pixels[row + x])) &* 0x100_0000_01b3 }
+      for x in 0..<30 { hash = (hash ^ UInt64(screen.pixels[row + x])) &* 0x100_0000_01b3 }
     }
     return hash
   }
