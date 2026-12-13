@@ -59,4 +59,48 @@ final class SettingsThemeColorTests: XCTestCase {
     XCTAssertLessThan(try list(greenShades) + (try count(near: green).page), 20, "no green left")
     XCTAssertFalse(window.isVisible, "never shown")
   }
+
+  /// On Appearance, in the app's own look and the dark appearance, the Peaks label color dot (Theme Color) follows
+  /// the theme colour at once, as the Theme color dot does (1.8.0: it stayed pink through Yellow and Green, its
+  /// choice the same, SwiftUI keeping the dot it had drawn).
+  func testTheLabelColorDotFollowsOnAppearance() throws {
+    try XCTSkipUnless(ProcessInfo.processInfo.environment["TINYSA_SCREEN_SCENARIOS"] != nil, "scripts/scenarios.sh settings runs this")
+    _ = NSApplication.shared
+    let kept = (Preferences.defaults.object(forKey: Preferences.Key.themeColor), ToolbarLook.glass)
+    defer {
+      Preferences.defaults.set(kept.0, forKey: Preferences.Key.themeColor)
+      ToolbarLook.glass = kept.1
+    }
+    ToolbarLook.glass = false
+    Preferences.defaults.set(ThemeColor.pink.rawValue, forKey: Preferences.Key.themeColor)
+    let choice = SettingsChoice()
+    choice.section = .appearance
+    let window = ThemedWindow(contentViewController: NSHostingController(rootView: SettingsView(choice: choice)))
+    window.appearance = NSAppearance(named: .darkAqua)
+    window.setContentSize(NSSize(width: 700, height: 700))
+    RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+    /// The page's saturated colours, in steps of 8, and how many pixels of each.
+    func colours() throws -> [String: Int] {
+      let rep = NSBitmapImageRep(cgImage: try XCTUnwrap(Showcase.picture(of: window)))
+      var seen: [String: Int] = [:]
+      for y in 0..<rep.pixelsHigh {
+        for x in (rep.pixelsWide * 2 / 7)..<rep.pixelsWide {
+          guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+          let (r, g, b) = (Int(c.redComponent * 255), Int(c.greenComponent * 255), Int(c.blueComponent * 255))
+          if max(r, g, b) - min(r, g, b) > 90 { seen["\(r / 8 * 8),\(g / 8 * 8),\(b / 8 * 8)", default: 0] += 1 }
+        }
+      }
+      return seen
+    }
+    let before = try colours()
+    let pink = try XCTUnwrap(before.max { $0.value < $1.value }?.key, "the two pink dots")
+    XCTAssertGreaterThan(before[pink] ?? 0, 300, "both dots pink")
+    for next in [ThemeColor.yellow, .green] {
+      Preferences.defaults.set(next.rawValue, forKey: Preferences.Key.themeColor)
+      ThemeColor.changed()
+      RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+      XCTAssertLessThan(try colours()[pink] ?? 0, 20, "\(next): no pink dot left")
+    }
+    XCTAssertFalse(window.isVisible, "never shown")
+  }
 }

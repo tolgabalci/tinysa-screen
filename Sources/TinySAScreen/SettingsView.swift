@@ -400,6 +400,9 @@ struct SettingsView: View {
       name, $peakLabelColor, Self.colours(accent: true),
       help: "Sets the color of label borders and arrows, Box's arrows and custom labels too. Theme Color follows "
         + "Appearance › Theme color.")
+    // Made again as the theme colour changes: its choice stays Theme Color, and SwiftUI kept the dot it had drawn
+    // (1.8.0, on Appearance after a relaunch).
+    .id(themeColor)
   }
   /// What the line's and the labels' colour rows show and set, in either section.
   var lineColorChoice: Binding<String> { $peakColor }
