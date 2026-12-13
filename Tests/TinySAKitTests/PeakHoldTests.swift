@@ -3,6 +3,12 @@ import XCTest
 @testable import TinySAKit
 
 final class PeakHoldTests: XCTestCase {
+  /// Text recognition made ready first, untimed: these tests wait a limited time for labels (`VisionWarm`).
+  override class func setUp() {
+    super.setUp()
+    VisionWarm.once()
+  }
+
   /// How long to wait for the labels to be read: a second, as a rule, but the first read after a macOS update takes
   /// most of a minute, the Mac's text recognition preparing itself for the program (here the tests) first.
   let labelsRead: TimeInterval = 60

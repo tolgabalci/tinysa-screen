@@ -4,6 +4,12 @@ import XCTest
 @testable import TinySAKit
 
 final class IntegrationTests: XCTestCase {
+  /// Text recognition made ready first, untimed: these tests wait a limited time for labels (`VisionWarm`).
+  override class func setUp() {
+    super.setUp()
+    VisionWarm.once()
+  }
+
   private var home: URL!
   private var saved: URL!
   /// The screen a test's feeder shows (`show`), sent again every 0.4 s once `feeding` has started it, as a feeder sends

@@ -6,6 +6,12 @@ import XCTest
 /// A recording's list of peaks (`PeakTally`): each peak a row, kept after it leaves; its segment the clears before it;
 /// its first time never after its highest level's.
 final class PeakTallyTests: XCTestCase {
+  /// Text recognition made ready first, untimed: these tests wait a limited time for labels (`VisionWarm`).
+  override class func setUp() {
+    super.setUp()
+    VisionWarm.once()
+  }
+
   func testSegmentsAndFirstTimes() throws {
     let url = try XCTUnwrap(Bundle.module.url(forResource: "screen-915-burst.png", withExtension: nil, subdirectory: "Fixtures"))
     let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
