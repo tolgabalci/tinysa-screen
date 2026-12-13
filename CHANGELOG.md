@@ -242,6 +242,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - A program's `menu` or `text` command, which presses the tinySA's own buttons or sets a keypad's value, has the
   tinySA's settings read again after it, as a `measure` or `marker` command does, so what it changed is known: the
   markers or MEASURE it turned on, another mode.
+- `status` and MCP's status say the span the tinySA sweeps after a program's `menu`, `mode`, `text`, `load` or
+  `recall`, and whether it's paused after `menu 1` presses PAUSE. They kept what they said before.
 - The guide has an [Appearance](docs/GUIDE.md#appearance) section, and How it works describes
   [the app's two looks](docs/HOW-IT-WORKS.md#the-apps-two-looks) and what the peak hold does under the tinySA's menu.
   Building the Liquid Glass copy takes Xcode 26, which CONTRIBUTING.md now says.

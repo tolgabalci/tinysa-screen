@@ -75,6 +75,24 @@ public enum AnalyzerConsole {
     }
   }
 
+  /// Whether a command may change the span or its points another way: a menu's buttons pressed (ZERO SPAN, MARKER ›
+  /// SPAN, SWEEP POINTS), another mode (leaving the signal generator sets the analyzer's defaults), a keypad's value
+  /// set, a preset loaded. The span said before isn't known to hold after one.
+  public static func mayChangeSpan(_ line: String) -> Bool {
+    let words = line.split(separator: " ")
+    switch words.first?.lowercased() {
+    case "menu", "mode", "text", "load", "recall": return words.count > 1
+    default: return false
+    }
+  }
+
+  /// Whether a command presses PAUSE, a toggle: the top menu's first button, or DISPLAY › PAUSE SWEEP (firmware
+  /// v1.4-109 to v1.4-345).
+  public static func pressesPause(_ line: String) -> Bool {
+    let words = line.split(separator: " ").map { $0.lowercased() }
+    return words == ["menu", "1"] || words == ["menu", "6", "1"]
+  }
+
   /// Whether a command leaves a sweep's measuring and drawing as they were: one that only reads, or sets what's shown (a
   /// trace's calc, a marker, a level offset), pauses or resumes. Others (a span, RBW, a sweep time, another menu) may
   /// change them.

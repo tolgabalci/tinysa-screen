@@ -2284,7 +2284,9 @@ public final class Session {
     // A span the program set (`sweep` with frequencies, `span`, `center`…) read back at once, while the job goes the
     // paused way: reads to come have their frequencies (`peaks`, a recording's) without the analyzer asked between them.
     // (Not after a command the sweep never took: the read back would hold the console as long again, unwaited for.)
-    if unanswered == nil, lock.locked({ lastSpan == nil }), lines.contains(where: AnalyzerConsole.setsSpan) {
+    if unanswered == nil, lock.locked({ lastSpan == nil }),
+      lines.contains(where: { AnalyzerConsole.setsSpan($0) || AnalyzerConsole.mayChangeSpan($0) })
+    {
       _ = try? readSweep()
     }
     if changesTiming, onlySpans, let spanBefore, lock.locked({ lastSpan?.span == spanBefore }) {
@@ -2702,6 +2704,11 @@ public final class Session {
       let read = line.trimmingCharacters(in: .whitespaces).lowercased() == "sweep" ? SweepRange(reply: reply) : nil
       lock.locked { lastSpan = read.map { ($0, Date()) } }
       if line.lowercased().hasPrefix("scan") { analyzerPaused = true }  // its own sweep, the analyzer left paused
+    case _ where AnalyzerConsole.mayChangeSpan(line):
+      // A menu's button, another mode, a keypad's value, a preset: the span said before may not hold (read back after
+      // the commands), and PAUSE pressed turns pausing over.
+      lock.locked { lastSpan = nil }
+      if AnalyzerConsole.pressesPause(line) { analyzerPaused.toggle() }
     case "status":  // the analyzer says (a `menu 1` toggled it, say)
       if reply.localizedCaseInsensitiveContains("paused") { analyzerPaused = true }
       if reply.localizedCaseInsensitiveContains("resumed") { analyzerPaused = false }

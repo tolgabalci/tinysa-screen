@@ -534,6 +534,17 @@ final class ControlTests: XCTestCase {
     for other in ["sweep", "frequencies", "data 2", "sweeptime 0.1", "marker 1 off", "status"] {
       XCTAssertFalse(AnalyzerConsole.setsSpan(other), other)
     }
+    // A menu's button, another mode, a keypad's value or a preset may change the span or its points: read back too,
+    // so `status` doesn't keep the span from before (a tinySA Ultra+ on v1.4-345 swept 0–900 MHz after `mode input`
+    // and 25 points after `menu 6 6 1`, with the 902–928 MHz span and 450 points still said). PAUSE turns over.
+    for may in ["menu 6 6 1", "mode input", "text 915M", "load 0", "recall 1", "menu 1"] {
+      XCTAssertTrue(AnalyzerConsole.mayChangeSpan(may), may)
+    }
+    for not in ["menu", "mode", "sweep", "status", "marker 1 off"] {
+      XCTAssertFalse(AnalyzerConsole.mayChangeSpan(not), not)
+    }
+    XCTAssertTrue(AnalyzerConsole.pressesPause("menu 1") && AnalyzerConsole.pressesPause("menu 6 1"))
+    XCTAssertFalse(AnalyzerConsole.pressesPause("menu 1 2") || AnalyzerConsole.pressesPause("pause"))
     // What a sweep's measuring takes is kept through a recorder's quiet bracket, learned afresh after a setting
     // that may change it.
     for keeps in ["calc 2 off", "calc 2 maxh", "waitscan 1", "data 2", "status", "menu 1", "marker 1 off", "trace dBm",
