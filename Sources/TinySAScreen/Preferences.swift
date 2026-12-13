@@ -41,6 +41,7 @@ enum Preferences {
     /// Settings › Appearance › Theme (`AppTheme`) and Theme color (`ThemeColor`).
     static let theme = "theme"
     static let themeColor = "themeColor"
+    static let lastRecording = "lastRecording"
     /// What Theme replaced, read only until a theme is chosen: the Liquid Glass switch and the Appearance choice.
     static let liquidGlass = "liquidGlass"
     static let appearance = "appearance"
@@ -169,6 +170,17 @@ enum Preferences {
   static var sideListTextSize: SideListTextSize {
     get { SideListTextSize(rawValue: defaults.string(forKey: Key.sideListTextSize) ?? "") ?? .medium }
     set { defaults.set(newValue.rawValue, forKey: Key.sideListTextSize) }
+  }
+
+  /// The latest GIF made, for Last recording and ⌘O after the app starts again: nil once its file is gone.
+  static var lastRecording: URL? {
+    get {
+      guard let path = defaults.string(forKey: Key.lastRecording), FileManager.default.fileExists(atPath: path) else {
+        return nil
+      }
+      return URL(fileURLWithPath: path)
+    }
+    set { defaults.set(newValue?.path, forKey: Key.lastRecording) }
   }
 
   /// Clicks on the picture tap the analyzer's screen.

@@ -132,7 +132,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   moment, the frame with the most peaks and labels standing, not its first frame, which is often idle. It's three
   times as wide as tall while the title bar has the room, and its traces stay sharp lines. As a recording is saved
   its border glows in your theme color for five seconds (one slow glow with Reduce Motion), and a press ends the
-  glow. It was a link of words that shortened to GIF in a narrow window.
+  glow. It was a link of words that shortened to GIF in a narrow window. It's there when tinySA Screen starts
+  again, and ⌘O opens it, for as long as the file is.
 - Rest the pointer on **Last recording** for its preview: when it was recorded, that frame at the screen's own
   pixels, the file's whole path as a link that opens it, and what a click (⌘O) and an Option-click do. The
   preview stays while the pointer is over it, so the link can be clicked. Escape or a press anywhere takes it away.

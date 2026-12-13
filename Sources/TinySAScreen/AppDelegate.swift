@@ -406,6 +406,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     ) { [weak self] _ in
       MainActor.assumeIsolated { self?.fitToolbarSoon() }
     }
+    restoreLastRecording()
     fitToolbarSoon()
     updateWindowLevel()
     for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
@@ -2218,7 +2219,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// A GIF just made: Last recording shows its picture, right of Record, its border glowing for a few seconds to show
   /// where it is (with more GIFs still in the making, once they're written too).
   private func showLastGIF(_ url: URL) {
+    Preferences.lastRecording = url
     showLastGIFState(pulsing: lastGIFState.made(url))
+  }
+
+  /// The latest GIF of before the app started, while its file is there: its picture as Last recording, and ⌘O
+  /// opening it, as before the app quit. Not in the showcase's pictures, which have links of their own or none.
+  private func restoreLastRecording() {
+    #if DEBUG
+      if ProcessInfo.processInfo.environment.keys.contains(where: { $0.hasPrefix("TINYSA_SCREEN_SHOWCASE") }) { return }
+    #endif
+    guard case .none = lastGIFState.shown, let url = Preferences.lastRecording else { return }
+    _ = lastGIFState.made(url)
+    showLastGIFState(pulsing: false)  // no glow: it's where it was
   }
 
   /// A GIF in the making, to save or copy (`what`: "Saving…", "Copying…"), or none any more (nil).

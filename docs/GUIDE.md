@@ -417,6 +417,7 @@ Hold ⌥ while recording and Stop becomes **Stop & Save**, which saves the GIF a
 minutes after Record and opens the editor, and quitting saves a recording that's running or waiting in the editor.
 
 **Last recording** (⌘O), a small picture of your latest GIF next to Record once you've made one, opens it to watch.
+It's still there when tinySA Screen starts again, for as long as the file is.
 The picture is the graph and the top of the waterfall at the recording's busiest moment. Rest the pointer on it for
 a preview: when it was recorded, that frame full size, the file's path as a link that opens it, and the app a
 click opens it in. Its border glows for five seconds when
