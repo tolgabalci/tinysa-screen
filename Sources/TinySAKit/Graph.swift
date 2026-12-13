@@ -577,8 +577,12 @@ public struct GraphScale: Equatable, Sendable {
   static func parseSpan(_ text: String) -> (Int64, Int64)? {
     let values = spanValues(text)
     guard values.count >= 2, let first = values.first, let last = values.last else { return nil }
+    // CENTER and SPAN by their shapes, as the reading changes their letters: a tinySA Ultra+ ZS406 (v1.4-345) in
+    // CHANNEL POWER on 0–15 MHz read "CEHTER 7.500000MHz 2.0MHz/ SPAH 15.000000MHz" at one size, taken for a span
+    // from 7.5 to 15 MHz, so the sizes disagreed and the labels went unread (1.8.0, modes frame E8). START and STOP
+    // have neither shape.
     let upper = LabelReader.plain(text).uppercased()
-    if upper.contains("CENT") || upper.contains("SPAN") {
+    if upper.range(of: "C[E3]?[NHM]T|SP[A4]", options: .regularExpression) != nil {
       guard last > 0, first >= last / 2 else { return nil }
       return (first - last / 2, first + last / 2)
     }

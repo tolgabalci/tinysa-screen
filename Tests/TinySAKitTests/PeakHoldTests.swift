@@ -674,6 +674,8 @@ final class PeakHoldTests: XCTestCase {
     XCTAssertEqual(GraphScale.parseSpan("START 902.000000MHz 2.0MHz/ SToP 928.000000MHz").map { [$0.0, $0.1] }, [902_000_000, 928_000_000])
     XCTAssertEqual(GraphScale.parseSpan("START 2.400000GHz 10.0MHz/ STOP 2.483500GHz").map { [$0.0, $0.1] }, [2_400_000_000, 2_483_500_000])
     XCTAssertEqual(GraphScale.parseSpan("CENTER 915.000000MHz SPAN 26.000000MHz").map { [$0.0, $0.1] }, [902_000_000, 928_000_000])
+    // CENTER and SPAN with their letters misread, as CHANNEL POWER's 0–15 MHz read at one size (1.8.0, E8).
+    XCTAssertEqual(GraphScale.parseSpan("CEHTER 7.500000MHz 2.0МНz/ SPAH 15.000000MHz").map { [$0.0, $0.1] }, [0, 15_000_000])
     XCTAssertEqual(GraphScale.parseSpan("$TART 902.000000МHz 2.0MHzr $ToP 928.000000MHz").map { [$0.0, $0.1] }, [902_000_000, 928_000_000])
     XCTAssertNil(GraphScale.parseSpan("START 902-000000MH2 STOP 928.000000MHz"))
     // Words misspelled by recognition (seen on macOS 15): the values' places say which is which.
