@@ -1647,6 +1647,17 @@ public final class Automation: @unchecked Sendable {
         // The Version screen, the one screen with no graph Escape knows: touched once, as any touch closes it.
         if state == .other { versionTouched = true }
         if cancelled() { return .failure("Cancelled", code: .cancelled) }
+        // A menu on a tinySA Ultra whose `menu` alone closes it: closed by the console, no touch, so it closes while
+        // the display is locked (DISPLAY › LOCK DISPLAY), where touches do nothing.
+        if state == .menu, session.status.feeder == nil,
+          AnalyzerSetup.closesMenuByCommand(firmware: session.analyzer?.firmware),
+          case .success(let run) = session.console(["menu"]), run.stopped == nil
+        {
+          touches += 1
+          touched = (state, state.touchedPart(of: screen), Date())
+          Thread.sleep(forTimeInterval: 0.4)
+          continue
+        }
         guard let touch = state.escapeTouch(on: screen, cleared: nameCleared) else {
           return .failure("Nothing to tap", code: .failed)
         }

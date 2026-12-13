@@ -564,6 +564,9 @@ program. Settings › **Recommended Setup** chooses what it sets:
 | Ref Level | Auto (set by hand, it can leave the trace above or below the graph) | LEVEL › REF LEVEL › AUTO |
 | Attenuation | Manual, 0 dB if it was on AUTO. On AUTO a strong signal lifts the noise and the whole trace until it goes | LEVEL › ATTENUATE › MANUAL |
 
+Reset also unlocks the tinySA's display (DISPLAY › LOCK DISPLAY › UNLOCK DISPLAY), on firmware v1.4-333 to v1.4-345.
+A locked display ignores every touch, clicks in the window among them, and nothing shows that it's locked.
+
 In another level unit (LEVEL › UNIT), tinySA Screen follows the tinySA. In dBmV, dBµV or dBV the peaks, the Side List, its
 CSV file, `peaks` and MCP say the unit ("−58 dBµV"), and the Ref level hold works as in dBm. The peaks start over as
 the unit changes, so no two units are mixed, and a reference level the hold set by hand goes back to AUTO. In V, Vpp,

@@ -254,6 +254,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   dBm whatever the unit.
 - The reference level hold puts AUTO back when a level it set ran on the tinySA but didn't show on the screen in time,
   as on a busy Mac. It gave up and left the level set by hand, +20 dBm on every span after.
+- Escape closes a menu on the tinySA with the console's `menu` command, on firmware v1.4-109 and later, so it closes
+  while the display is locked (DISPLAY › LOCK DISPLAY). Touches did nothing there, and Escape said to close it on the
+  tinySA.
+- Reset unlocks the tinySA's display (DISPLAY › LOCK DISPLAY › UNLOCK DISPLAY) on firmware v1.4-333 to v1.4-345. A
+  locked display ignores every touch, clicks in the window among them, and nothing shows that it's locked.
 - The guide has an [Appearance](docs/GUIDE.md#appearance) section, and How it works describes
   [the app's two looks](docs/HOW-IT-WORKS.md#the-apps-two-looks) and what the peak hold does under the tinySA's menu.
   Building the Liquid Glass copy takes Xcode 26, which CONTRIBUTING.md now says.

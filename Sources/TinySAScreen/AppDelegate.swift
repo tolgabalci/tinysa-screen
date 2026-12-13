@@ -4169,7 +4169,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if items.contains(AnalyzerSetup.Item.traces[AnalyzerTraces.decayTrace(keeping: kept) - 1]) {
       decayRule.done(hidden: hidden, markers: Preferences.analyzerMarkers)
     }
+    let session = self.session
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      // Reset unlocks the display (DISPLAY › LOCK DISPLAY): a locked one takes no touch, and nothing tells it's locked.
+      if by == .reset, session.status.feeder == nil, AnalyzerSetup.pressesUnlock(firmware: session.analyzer?.firmware) {
+        _ = session.console(AnalyzerSetup.unlockPress)
+      }
       // Asked by the person: while the tinySA waits on its screen, it waits for that screen to close, as it did.
       let outcome = keeper.setUp(
         items, ownMarkers: own, keeping: kept, hidingDecay: hidden, fresh: true, unfreeze: true,

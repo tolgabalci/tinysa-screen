@@ -671,6 +671,35 @@ public enum AnalyzerSetup {
     return multiBandPressVersions.contains(number)
   }
 
+  // MARK: UNLOCK DISPLAY
+
+  /// DISPLAY › LOCK DISPLAY › UNLOCK DISPLAY pressed, then the menu closed. A locked display ignores every touch (firmware
+  /// `touch_check`), the window's and Escape's alike, and shows nothing of it, nor does the console say: so Reset presses
+  /// it each time, which changes nothing on a display that isn't locked.
+  public static let unlockPress = ["menu 6 9 2", "menu"]
+
+  /// The firmware versions whose DISPLAY menu has LOCK DISPLAY as its ninth button under the top menu's sixth, as read
+  /// from the source at v1.4-333 and v1.4-345 (LOCK DISPLAY came in v1.4-52).
+  public static let unlockPressVersions = 333...345
+
+  /// Whether `unlockPress` presses UNLOCK DISPLAY on firmware `version`; not when the version isn't known.
+  public static func pressesUnlock(firmware version: String?) -> Bool {
+    guard let version, let marker = version.range(of: "v1.4-") else { return false }
+    let digits = version[marker.upperBound...].prefix(while: { $0.isASCII && $0.isNumber })
+    guard let number = Int(digits) else { return false }
+    return unlockPressVersions.contains(number)
+  }
+
+  /// Whether `menu` alone closes a menu on firmware `version` ("v1.4-345", or "tinySA4_v1.4-345-gf38c7d7"): from
+  /// v1.4-109 the `menu` command starts from the main screen (firmware `cmd_menu`: `ui_mode_normal` first), so with no
+  /// buttons it only closes what's open. Not when the version isn't known.
+  public static func closesMenuByCommand(firmware version: String?) -> Bool {
+    guard let version, let marker = version.range(of: "v1.4-") else { return false }
+    let digits = version[marker.upperBound...].prefix(while: { $0.isASCII && $0.isNumber })
+    guard let number = Int(digits) else { return false }
+    return number >= multiBandPressVersions.lowerBound
+  }
+
   /// What a set-up says of a MULTI BAND it left on because its button isn't pressed on firmware `version` (nil: not
   /// known): what happened, then what to do.
   public static func multiBandLeftOn(firmware version: String?) -> String {

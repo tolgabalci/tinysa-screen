@@ -217,6 +217,24 @@ final class AnalyzerSetupTests: XCTestCase {
       XCTAssertFalse(AnalyzerSetup.pressesMultiBand(firmware: unknown), unknown)
     }
     XCTAssertFalse(AnalyzerSetup.pressesMultiBand(firmware: nil), "not known")
+    // Escape closes a menu with `menu` alone wherever it starts from the main screen (v1.4-109 on), its buttons' places
+    // aside: so a locked display's menu closes too.
+    for closes in ["v1.4-109", "v1.4-345", "v1.4-346", "tinySA4_v1.4-345-gf38c7d7"] {
+      XCTAssertTrue(AnalyzerSetup.closesMenuByCommand(firmware: closes), closes)
+    }
+    for not in ["v1.4-105", "v1.4-108", "v1.4", "v1.2.52", "", "tinySA4"] {
+      XCTAssertFalse(AnalyzerSetup.closesMenuByCommand(firmware: not), not)
+    }
+    XCTAssertFalse(AnalyzerSetup.closesMenuByCommand(firmware: nil))
+    // Reset presses UNLOCK DISPLAY where DISPLAY › LOCK DISPLAY's place is known from the source: v1.4-333 to v1.4-345.
+    XCTAssertEqual(AnalyzerSetup.unlockPress, ["menu 6 9 2", "menu"])
+    for known in ["v1.4-333", "v1.4-345", "tinySA4_v1.4-345-gf38c7d7"] {
+      XCTAssertTrue(AnalyzerSetup.pressesUnlock(firmware: known), known)
+    }
+    for unknown in ["v1.4-332", "v1.4-346", "v1.4", "", "tinySA4"] {
+      XCTAssertFalse(AnalyzerSetup.pressesUnlock(firmware: unknown), unknown)
+    }
+    XCTAssertFalse(AnalyzerSetup.pressesUnlock(firmware: nil))
 
     var state = AnalyzerSetup.State(traces: AnalyzerTraces.State(AnalyzerTraces.suggested), markers: [], paused: false)
     state.panel = AnalyzerSetup.Panel(multiBand: true)
