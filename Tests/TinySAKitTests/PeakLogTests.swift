@@ -71,6 +71,21 @@ final class PeakLogTests: XCTestCase {
     XCTAssertTrue(lines[2].hasPrefix("2,2001-01-01 12:16:45 AM,921.7"), lines[2])
   }
 
+  /// By time, the rows go by the time each shows, earliest first: a row that joined later but whose signal began
+  /// earlier is above (1.8.0: a row timed 11:58:07 sat under one timed 11:58:39).
+  func testByTimeTheRowsGoByTheTimeTheyShow() {
+    var log = PeakLog()
+    // Peak 1's signal began at 10 s, peak 2's at 12 s; peak 2's longest run of sweeps starts first, at 20 s.
+    log.update(with: state([peak(1, at: 100, 905, -60, 10), peak(2, at: 300, 920, -40, 12)]))
+    log.see([300], at: start.addingTimeInterval(20))
+    log.see([300], at: start.addingTimeInterval(21))
+    log.see([100, 300], at: start.addingTimeInterval(30))
+    log.see([100, 300], at: start.addingTimeInterval(31))
+    let rows = log.entries(in: .time)
+    XCTAssertEqual(rows.map(\.number), [1, 2], "by the times shown: \(rows.map(\.shownTime))")
+    XCTAssertEqual(rows.map(\.shownTime), rows.map(\.shownTime).sorted())
+  }
+
   /// By time the rows are as they came, the newest last; by level the strongest first, a peak gone included, and of
   /// two the same, the newer row first. A row whose peak came in higher moves up by level and stays put by time.
   func testTheListByTimeOrByLevel() {

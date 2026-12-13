@@ -141,7 +141,9 @@ public struct PeakLog: Sendable {
 
   public func entries(in order: Order) -> [Entry] {
     switch order {
-    case .time: return entries.sorted { ($0.firstSeen ?? $0.came, $0.id) < ($1.firstSeen ?? $1.came, $1.id) }
+    // By the time each row shows (`shownTime`), rows of one time in the order they came: by when they joined, a row
+    // timed 11:58:07 sat under one timed 11:58:39 (1.8.0).
+    case .time: return entries.sorted { ($0.shownTime, $0.id) < ($1.shownTime, $1.id) }
     case .level: return entries.sorted { ($0.level, $0.id) > ($1.level, $1.id) }
     case .frequency: return entries.sorted { ($0.frequency, $0.id) < ($1.frequency, $1.id) }
     }
