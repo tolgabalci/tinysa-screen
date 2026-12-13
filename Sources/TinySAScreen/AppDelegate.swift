@@ -1581,6 +1581,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let themeColorChanged = themeColorBefore != nil && themeColorBefore != themeColor
     themeColorBefore = themeColor
     defer { if themeColorChanged { ThemeColor.changed() } }
+    // Settings › Peaks › Flat held line: the held line drawn again as it now has it.
+    if PeakHold.flatLine != Preferences.flatHeldLine {
+      PeakHold.flatLine = Preferences.flatHeldLine
+      peaksChanged(peakHold.state)
+    }
     let clicksOn = Preferences.controlEnabled
     view.controllable = status.controllable && clicksOn
     // Send Clicks to the tinySA turned on or off (its menu item, its shortcut, Settings): said over the picture, where

@@ -53,6 +53,7 @@ enum Preferences {
     static let peakMinHeight = "peakMinHeight"
     static let peakRelativeHeight = "peakRelativeHeight"
     static let peakColor = "peakColor"
+    static let flatHeldLine = "flatHeldLine"
     static let peakDisplay = "peakDisplay"
     static let sideList = "peakSideList"
     static let sideListTextSize = "sideListTextSize"
@@ -126,6 +127,7 @@ enum Preferences {
       Key.peaksBeforeMarkers: true,
       Key.peakWindow: 60,  // the latest minute, as a monitor holds peaks; 0 keeps them until cleared
       Key.peakColor: PeakColor.cyan.rawValue,
+      Key.flatHeldLine: false,
       Key.peakCount: 5,
       Key.peakMinHeight: Int(PeakRule.standard.minimumHeight),
       Key.peakRelativeHeight: Int(PeakRule.standard.relativeHeight),
@@ -449,6 +451,12 @@ enum Preferences {
 
   /// The peak hold's colour.
   static var peakColor: PeakColor { PeakColor(rawValue: defaults.string(forKey: Key.peakColor) ?? "") ?? .cyan }
+
+  /// Settings › Peaks › Flat held line (`PeakHold.flatLine`): off unless chosen.
+  static var flatHeldLine: Bool {
+    get { defaults.bool(forKey: Key.flatHeldLine) }
+    set { defaults.set(newValue, forKey: Key.flatHeldLine) }
+  }
 
   /// The window stays above other apps' windows.
   /// Settings › Appearance › Theme (`AppTheme`): Liquid Glass where it can be had, else as the Mac is, until one is

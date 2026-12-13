@@ -37,14 +37,15 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   Orange, Yellow, Green and Graphite set it for tinySA Screen alone. Menus' highlights and the keyboard's focus ring
   stay the Mac's. Appearance also has the peaks' line colour, label colour and side list text size, the same
   settings as in Peaks.
-- The held line is flat where nothing reaches a peak's height. It's drawn at the level a signal must reach to be a
-  peak, the Minimum height over the floor, and signals rise out of it, so you see what a peak has to stand over.
-  The line follows the floor as it moves. It was the held level in every column, a jagged line among the traces
-  along the floor. Only the line's look changed: the peaks, the side list, `peaks` and what programs read are as
-  before, and GIFs and screenshots draw it the same way.
+- **Settings › Peaks › Flat held line** draws the held line flat where nothing reaches a peak's height, at the level
+  a signal must reach to be a peak, the Minimum height over the floor, so signals rise out of it and you see what a
+  peak has to stand over. It's off unless you turn it on: the held line follows the held levels, as a spectrum
+  analyzer's max hold does. Only the line's look changes: the peaks, the side list, `peaks` and what programs read are
+  the same either way, and GIFs and screenshots draw the line as the window does. With it on, a custom label goes only
+  on a peak over the line.
 - Click a peak to give it a custom label, and click the label or its peak to take it away. A click near the peak's line
-  or anywhere inside the peak, under its line, counts. A custom label goes only on a peak that stands over the held
-  line, by a plain click or a ⌘-click. A plain click under the line, on the floor or in the empty graph still goes to
+  or anywhere inside the peak, under its line, counts. With Flat held line on, a custom label goes only on a peak that
+  stands over the held line, by a plain click or a ⌘-click. A plain click on a peak too small to label, on the floor or in the empty graph still goes to
   the tinySA and opens its menu, and a ⌘-click there labels nothing and plays the error sound. A click on a label Peak
   hold picked, a drag, a press held still and the click that brings the window forward are as before. A ⌘-click
   counts a click inside a peak too. **Settings › Peaks › Custom labels need ⌘-click** keeps plain clicks for the

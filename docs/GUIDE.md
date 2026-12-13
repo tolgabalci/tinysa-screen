@@ -276,10 +276,12 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
 
 **Clear Peaks**, next to Peaks while the hold is on (⌘⌫), starts it over. It's also the last item in the Peaks menu.
 
-**The held line.** Where nothing reaches a peak's height the line is flat, at the level a signal must reach to be a
-peak: the Minimum height over the floor. Signals rise out of it with their own shape, so you see what a peak has to
-stand over, and the line follows the floor as it moves. The peaks, the list and what programs read go by the held
-levels themselves. GIFs and screenshots draw the line the same way.
+**The held line.** It follows the held levels, as a spectrum analyzer's max hold does. With **Settings › Peaks › Flat
+held line** on, where nothing reaches a peak's height the line is flat, at the level a signal must reach to be a peak:
+the Minimum height over the floor. Signals rise out of it with their own shape, so you see what a peak has to stand
+over, and the line follows the floor as it moves. Around a custom label on a peak that barely reaches the line, the
+line shows the peak and dips no more than a decibel. The peaks, the list and what programs read go by the held levels
+either way, and GIFs and screenshots draw the line as the window does.
 
 **Custom labels.** Click near a peak of the held line that has no label, and it gets a custom label, filled in the
 labels' colour with black words so you can tell it from the ones Peak hold picks. Click it again, on its label or its
@@ -287,8 +289,8 @@ peak, to take it away. **Peaks › Custom Labels…** shows how, with a picture.
 
 The pointer shows where a click labels: a crosshair over a peak a click would label, or a custom label it would take
 away, and the hand elsewhere. Hold ⌘ to see where a ⌘-click labels. A click near a peak's line or anywhere inside the
-peak, under its line, labels that peak. A click labels only a real peak, one that stands over the held line, so the
-tinySA's menu still opens from the graph: the peak must stand the Minimum height (Settings › Peaks) over the floor,
+peak, under its line, labels that peak. A click labels only a real peak (with Flat held line on, one that stands over the
+held line), so the tinySA's menu still opens from the graph: the peak must stand the Minimum height (Settings › Peaks) over the floor,
 and be a top, not a ripple. Its neighbours may be close beside it, as in a busy band held for minutes. A click on the floor, in the empty
 graph or on a label Peak hold picked goes to the tinySA as before. So do a drag (it moves the window), a press held
 still (the tinySA's long press), a Control-click, a right-click and the click that brings the window forward. A press

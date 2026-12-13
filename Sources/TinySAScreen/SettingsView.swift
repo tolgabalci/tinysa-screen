@@ -21,6 +21,7 @@ struct SettingsView: View {
   @AppStorage(Preferences.Key.inkSeconds, store: Preferences.defaults) private var inkSeconds = 3
   @AppStorage(Preferences.Key.peakWindow, store: Preferences.defaults) private var peakWindow = 60
   @AppStorage(Preferences.Key.peakColor, store: Preferences.defaults) private var peakColor = PeakColor.cyan.rawValue
+  @AppStorage(Preferences.Key.flatHeldLine, store: Preferences.defaults) private var flatHeldLine = false
   @AppStorage(Preferences.Key.peakCount, store: Preferences.defaults) private var peakCount = 5
   @AppStorage(Preferences.Key.peakMinHeight, store: Preferences.defaults)
     private var peakMinHeight = Int(PeakRule.standard.minimumHeight)
@@ -255,6 +256,7 @@ struct SettingsView: View {
         "Peak hold time", $peakWindow, Preferences.peakWindows.map { PopupChoice($0, Self.holding($0)) },
         help: Self.peakHoldTimeTip)
       popup("Line color", $peakColor, Self.colours(), help: Self.lineColorTip)
+      toggle("Flat held line", $flatHeldLine, help: Self.flatHeldLineTip)
       stepper(
         "Number of peaks", $peakCount, in: 0...PeakHold.mostPeaks, text: "\(peakCount)", spoken: "\(peakCount) peaks",
         help: "Sets how many of the highest peaks are labeled, up to \(PeakHold.mostPeaks). tinySA Markers marks the "
@@ -360,6 +362,11 @@ struct SettingsView: View {
       : "")
       + "Dark and Light show tinySA Screen's windows that way. Auto follows the Mac's appearance."
   }
+
+  static let flatHeldLineTip =
+    "Draws the held line flat at the level a signal must reach to be a peak, so signals rise out of it, and puts "
+    + "custom labels only on peaks above it. When this is off, the line follows the held levels, as a spectrum "
+    + "analyzer's max hold does."
 
   static let themeColorTip =
     "Sets the color of buttons and switches that are on, checkmarks, highlighted rows, selected text, the circles "

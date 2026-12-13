@@ -6,8 +6,22 @@ import XCTest
 
 /// The held line as it's drawn (`PeakHold.State.lineRows`): flat at the level a top must reach to be a peak wherever
 /// nothing held reaches it, with what does standing out of it. Only the line's look: the peaks, the list and what
-/// programs read go by the held rows. A custom label goes only on a top at or above the line.
+/// programs read go by the held rows. A custom label goes only on a top at or above the line. All with Settings ›
+/// Peaks › Flat held line on (`PeakHold.flatLine`), but the last, which has it off, as it is by default.
 final class HeldLineTests: XCTestCase {
+  override func setUp() { PeakHold.flatLine = true }
+  override func tearDown() { PeakHold.flatLine = false }
+
+  /// Off, the default: the held line is the held levels, as an analyzer's max hold is, and a custom label goes on
+  /// any top that stands as a peak, as up to 1.7 (the owner's choice, 1.8.0).
+  func testOffTheLineIsTheHeldLevels() {
+    PeakHold.flatLine = false
+    let held = state(rows(peaks: [(100, 60), (400, 190)]))
+    XCTAssertNil(held.threshold)
+    XCTAssertEqual(held.lineRows, held.rows, "the held levels, no flat line and no dip")
+    XCTAssertEqual(PeakHold.handPick(at: 400, 192, in: held), .top(.init(column: 400, row: 190)), "a small top: labelled")
+  }
+
   private let start = Date(timeIntervalSinceReferenceDate: 1000)
   private let graph = Graph(left: 30, right: 480, top: 0, bottom: 240, gridRows: Array(stride(from: 0, through: 240, by: 24)))
   /// +10 dBm at the top, 10 dB a division of 24 rows: 6 dB is 14 rows.

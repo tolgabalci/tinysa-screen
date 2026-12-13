@@ -1,4 +1,5 @@
 import AppKit
+import TinySAKit
 
 /// The menu bar: the app (settings), File (a screenshot, GIFs), Edit (copy the screenshot), View (sizes, control, the
 /// presenter's pointer and pen, the peaks, Max Decay, the waterfall and traces, full screen), Band (the analyzer's span), Window
@@ -154,6 +155,9 @@ func makeMenuBar() -> NSMenu {
   NSApp.helpMenu = help
   return bar
 }
+
+// The held line as Settings › Peaks has it, for the window, GIFs and programs' pictures alike (`PeakHold.flatLine`).
+PeakHold.flatLine = Preferences.flatHeldLine
 
 if CommandLineTool.isAsked(CommandLine.arguments) {
   exit(CommandLineTool.run(CommandLine.arguments))

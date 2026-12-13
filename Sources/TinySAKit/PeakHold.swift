@@ -1462,12 +1462,19 @@ public final class PeakHold: @unchecked Sendable {
   /// (`floorRow`), no higher than the graph's top. The same floor and height `peaks(in:)` judges by. One level across
   /// the span, as the rule's floor is.
   public static func thresholdRow(in state: State, rule: PeakRule) -> Int? {
-    floorRow(in: state).map { max($0 - minimumRows(rule, in: state), state.graph.top) }
+    guard flatLine else { return nil }
+    return floorRow(in: state).map { max($0 - minimumRows(rule, in: state), state.graph.top) }
   }
+
+  /// Settings › Peaks › Flat held line: the held line drawn flat at the threshold where nothing reaches a peak's
+  /// height, and custom labels only on a top over it. Off (the default, the owner's choice), the line follows the held
+  /// levels as an analyzer's max hold does, and a custom label goes on any top that stands as a peak, as up to 1.7.
+  /// Read as each line is drawn, so the window, GIFs and programs' pictures follow it at once.
+  nonisolated(unsafe) public static var flatLine = false
 
   /// `state`'s held line as it's drawn (`State.lineRows`).
   static func lineRows(of state: State) -> [Int?] {
-    guard let threshold = state.threshold else { return state.rows }
+    guard flatLine, let threshold = state.threshold else { return state.rows }
     var shown = state.rows.map { row in row.map { min($0, threshold) } }
     // A labelled peak under the threshold, or so little over it that the flat line would swallow it (a top that
     // just reaches a peak's height): the held line itself around it, from valley to valley, but no deeper than a
@@ -1491,7 +1498,8 @@ public final class PeakHold: @unchecked Sendable {
   /// Whether `top` is at or above the threshold line, so a peak a custom label may go on. Any top before a rule
   /// has judged the state.
   static func standsOverTheLine(_ top: Top, in state: State) -> Bool {
-    state.threshold.map { top.row <= $0 } ?? true
+    guard flatLine else { return true }
+    return state.threshold.map { top.row <= $0 } ?? true
   }
 
   public static func peaks(in state: State, count: Int, rule: PeakRule = .standard) -> [Peak] {

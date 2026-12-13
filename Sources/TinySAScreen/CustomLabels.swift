@@ -61,8 +61,9 @@ final class CustomLabels: NSObject, NSWindowDelegate {
   static let needCommandTip =
     "Only ⌘-click adds and removes custom labels, and every plain click on the screen goes to the tinySA"
 
-  /// What the window says, a line each.
-  static func lines(needCommand: Bool) -> [String] {
+  /// What the window says, a line each. `flat`: Settings › Peaks › Flat held line, under which a label goes only on
+  /// a peak over the line.
+  static func lines(needCommand: Bool, flat: Bool = PeakHold.flatLine) -> [String] {
     (needCommand
       ? [
         "⌘-click a peak to add a custom label. ⌘-click the label or its peak to remove it."
@@ -71,8 +72,8 @@ final class CustomLabels: NSObject, NSWindowDelegate {
         "Click a peak to add a custom label. Click the label or its peak again to remove it.",
         "⌘-click labels a peak even where a plain click goes to the tinySA.",
       ])
+      + (flat ? ["A peak stands over the held line. Under the line there's nothing to label."] : [])
       + [
-        "A peak stands over the held line. Under the line there's nothing to label.",
         "A custom label goes when its peak's hold time ends, and with Clear Peaks.",
         "Custom labels work with Peaks › Labels and Box, and show in the Side List.",
       ]
