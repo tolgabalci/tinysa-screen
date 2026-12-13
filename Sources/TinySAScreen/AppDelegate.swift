@@ -3907,8 +3907,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The note saying the analyzer is the signal generator is up.
   private var outputNoteShown = false
 
-  /// The analyzer switched to the signal generator (MODE › OUTPUT): it draws no spectrum and sends no new screen, so
-  /// the window says why its picture stands still, with a way back, for as long as it is.
+  /// The analyzer switched to the signal generator (MODE › Signal Generator): it draws no spectrum, so the window says
+  /// why it holds no peaks, with a way back, for as long as it is.
   private func followOutputMode() {
     let output = traces.available && setupKeeper.state.output == true
     guard output != outputNoteShown else { return }
@@ -3918,8 +3918,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // set up as recommended too.
     advise(
       .output,
-      "The tinySA is in signal generator mode (MODE › OUTPUT), so the picture isn't updating. tinySA Screen shows "
-        + "only the spectrum analyzer.", fix: "Switch to Spectrum Analyzer", for: nil
+      "The tinySA is in signal generator mode (MODE › Signal Generator). Peaks and the side list work in spectrum "
+        + "analyzer mode.", fix: "Switch to Spectrum Analyzer", for: nil
     ) { [weak self] in self?.setUp(Preferences.setupItems.union([.analyzer]), by: .reset) }
   }
 

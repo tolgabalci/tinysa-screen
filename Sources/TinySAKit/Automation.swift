@@ -84,6 +84,18 @@ public final class Automation: @unchecked Sendable {
     return words.first == "trace" && ((words.count == 3 && words[1] == "reflevel") || words == ["trace", "scale", "auto"])
   }
 
+  /// Whether a command may put another screen up on the tinySA: a menu's buttons pressed (a form, the file browser, the
+  /// Version screen), another mode, a keypad's value set, a preset loaded. The firmware draws such a screen once and
+  /// sends no sweep drawing after it, so the live screen brings nothing new: on a tinySA Ultra+ (v1.4-345) the window
+  /// kept the graph for 35 s after `menu 11 2` opened the signal generator's form.
+  public static func changesScreen(_ line: String) -> Bool {
+    let words = line.split(separator: " ").map { $0.lowercased() }
+    switch words.first {
+    case "menu", "mode", "text", "load", "recall": return words.count > 1
+    default: return false
+    }
+  }
+
   /// Before a program's work that shows or reads the analyzer (a screenshot, a recording, its peaks, its levels): the
   /// analyzer set up as recommended where it differs (Settings › Recommended Setup), unless the request says `reset`
   /// false or its session changed the analyzer's settings itself; Trace 1 made live for peaks and levels whatever it
@@ -1454,6 +1466,13 @@ public final class Automation: @unchecked Sendable {
       return .failure(error.description, code: Self.code(error))
     case .success(let run):
       let went = run.sent.filter { AnalyzerConsole.refusal($0.reply, to: $0.command) == nil }.map(\.command)
+      // Another screen put up: its picture taken a moment later, so the window shows it and doesn't keep the graph.
+      if went.contains(where: Self.changesScreen), session.status.feeder == nil {
+        let session = self.session
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1) {
+          _ = session.screenNow(timeout: 10, atOnce: true)
+        }
+      }
       if went.contains(where: AnalyzerSetup.mayChange) {
         // Followed (or read again before it's relied on); and the session's own settings kept from now on.
         setup.followed(went)

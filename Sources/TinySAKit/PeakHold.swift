@@ -819,7 +819,9 @@ public final class PeakHold: @unchecked Sendable {
       onChange?(nil, nil)
     }
     guard !aside else { return }
-    guard !covered.isKeypad else { return }
+    // Only a screen with the graph on it (alone or beside a menu): a keypad, the file browser or a form has none, and
+    // the signal generator's form's button edges were taken for a grid (the hold started over and read its "labels").
+    guard covered.drawsSweeps else { return }
     let held = covered == .menu ? lock.locked { current?.graph } : nil
     guard let graph = held ?? Graph.find(on: screen) else { return }
     if passesOverMarkers, AnalyzerMarkers.shown(on: screen, graph: graph, menuOpen: covered == .menu) { return }

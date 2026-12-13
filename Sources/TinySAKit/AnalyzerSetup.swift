@@ -573,7 +573,7 @@ public enum AnalyzerSetup {
         }
       case .analyzer:
         if state.output == true {
-          found.append(Difference(item: item, now: "The tinySA is in signal generator mode (MODE › OUTPUT)"))
+          found.append(Difference(item: item, now: "The tinySA is in signal generator mode (MODE › Signal Generator)"))
         }
       case .dBm:
         if let unit = state.unit, unit != "dBm" { found.append(Difference(item: item, now: "Levels are in \(unit)")) }
