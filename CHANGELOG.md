@@ -4,355 +4,221 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ## 1.8.0 (unreleased)
 
-- **Settings › Recommended Setup › Attenuation hold** keeps the tinySA's AUTO attenuation calm. While the tinySA is on
-  AUTO, tinySA Screen sets the attenuation to what the signals need, raises it at once when a signal nears the tinySA's
-  compression level, and lowers it only after the signals have needed less for the hold's time, so the noise floor no
-  longer jumps with every burst. AUTO goes back on as the app quits. Recommended Setup's Attenuation: Auto now puts
-  an attenuation of 0 dB set by hand, as earlier versions set it, on AUTO, kept calm by the hold, since 0 dB could
-  leave a strong signal over the input's limit. An attenuation set by hand above 0 dB is left as it is: it's your
-  protection. See [Attenuation hold](docs/GUIDE.md#attenuation-hold).
-- **Peaks › Check for tinySA Spurs** tells signals the tinySA makes itself from signals on air. It raises the
-  attenuation 10 dB for a few sweeps and puts it back exactly, AUTO or the level it had. A signal on air keeps its
-  level, one made inside the tinySA rises with the attenuation, and one the tinySA makes from a strong signal falls.
-  Rows of signals the tinySA made are grey and struck through in the side list, and the CSV file has an Origin
-  column. See [The tinySA's own signals](docs/GUIDE.md#the-tinysas-own-signals).
-- The side list warns when a signal overloads the tinySA. A level near the tinySA's compression point shows orange,
-  and one over it red, from the level at its mixer: the level shown (in dBm, whatever the tinySA's level unit) plus the
-  External gain less the attenuation, the sweep's signals added together. A signal over the tinySA's input limit
-  (+6 dBm at 0 dB attenuation) brings a message once, with a button that sets 20 dB of attenuation. `status` and
-  `peaks` say it too (`inputWarning`), and the CSV file has an Input warning column. See
-  [The tinySA's input](docs/GUIDE.md#the-tinysas-input).
-- A new look for the window, quieter and the same in light and dark. The toolbar's buttons have no outlines. Each fills
-  while the pointer is over it and more while it's pressed, and a button that's on has the Mac's theme color while the
-  window is in front, with thin line icons the app draws itself and words a little smaller, so the buttons keep their
-  words in narrower windows. Each trace has a dot in its color. The window's own menus (Peaks, Band, the Trace menus,
-  the side list's and Settings' popups) show the row under the pointer in grey with round corners, the checkmark at
-  the right and shortcuts in a lighter ink. The side list's controls match the toolbar's, and its highlighted rows
-  have the theme color too. Settings has its sections in a list at the left, a page each, with the same settings as
-  before. The list has the keyboard as Settings opens, as in System Settings: ↑ and ↓ move through the sections,
-  ⌥↑ and ⌥↓ go to the first and the last, and Tab goes on to the page's controls.
-- The whole window is frosted, with the Mac's own sidebar material. What's behind the window shows through the title
-  bar, the side list and the black of the analyzer's picture, blurred, while the window is in front. The traces, the
-  grid, the text and the waterfall stay opaque and sharp, and the side list is on the same surface as the picture.
-  Settings' list of sections is frosted the same way. In the light appearance the frost under the picture and the
-  side list is tinted a little darker than in the dark one, and the side list's rows are white and a little heavier
-  (dimmer for a peak no longer held, as before), so the traces and the list read well over a bright desktop. With **Reduce transparency** on in the Mac's
-  Accessibility settings, the frost is a plain grey. Recordings, GIFs and screenshots keep the analyzer's black.
-- **Settings › Appearance** is new, and the section Settings opens on. **Theme** shows tinySA Screen's windows in
-  Dark or Light, or follows the Mac with Auto, and changes at once. On macOS 26 and later its first choice,
-  **Liquid Glass (Dark)**, gives the window the system's look,
-  always dark: one sheet of the system's glass under the whole window, the picture's black clear on it, with no seam
-  between the picture and the side list. The title bar's buttons sit in groups, each group on one glass platter:
-  Pointer and Pen, Reset, Max Decay and Waterfall, the traces, Peaks and Clear Peaks, Band, Replay and Record, and
-  Side List. A button that's on is in your theme colour, and Stop is red while recording. The buttons, their words,
-  menus and shortcuts are the same in both looks, and as the window narrows they give way in the same order, never
-  into a » menu. Liquid Glass is the theme unless you choose another, and tinySA Screen restarts to change to it or
-  from it. With another theme, and on macOS 13 to 15, the window has the app's own look.
-- **Settings › Appearance › Theme color** sets the colour of what's on or chosen: a toolbar button that's on,
-  highlighted rows, the circles around the list's peaks, the peak labels where their colour is Theme Color,
-  Last recording's glow, the editor's sliders and checkboxes, Settings' switches, the checkmarks in the window's own
-  menus, and the text selected in a text field. It starts as **macOS Theme Color**, which follows your Mac's. Blue, Purple, Pink, Red,
-  Orange, Yellow, Green and Graphite set it for tinySA Screen alone. Menus' highlights and the keyboard's focus ring
-  stay the Mac's. Appearance also has the peaks' line colour, label colour and side list text size, the same
-  settings as in Peaks.
-- **Settings › Peaks › Line at peak minimum** draws the held line at the level a signal must reach to be a peak, the
-  Minimum height over the floor, wherever nothing reaches it, faint there, and what rises above it at full strength, so
-  you see what stands as a peak. It's off unless you turn it on: the held line follows the held levels, as a spectrum
-  analyzer's max hold does. Only the line's look changes: the peaks, the side list, `peaks` and what programs read are
-  the same either way, and GIFs, Copy GIF and screenshots draw the line as the window does. With it on, a custom label
-  goes only on a peak over the line, and goes when its peak falls under it.
-- Click a peak to give it a custom label, and click the label or its peak to take it away. A click near the peak's line
-  or anywhere inside the peak, under its line, counts. With Line at peak minimum on, a custom label goes only on a peak that
-  stands over the held line, by a plain click or a ⌘-click. A plain click on a peak too small to label, on the floor or in the empty graph still goes to
-  the tinySA and opens its menu, and a ⌘-click there labels nothing and plays the error sound. A click on a label Peak
-  hold picked, a drag, a press held still and the click that brings the window forward are as before. A ⌘-click
-  counts a click inside a peak too. **Settings › Peaks › Custom labels need ⌘-click** keeps plain clicks for the
-  tinySA, as in 1.7. A custom label whose peak is under the line later, as the floor rises, keeps its label, and
-  the line comes down to it there.
-- ⌘C copies what's selected, and ⌥⌘C the recording, in the window and in the editor alike. In the window, ⌘C
-  copies the side list's highlighted rows as the list's own Copy does, and a screenshot when none is highlighted
-  (it always took a screenshot). ⌥⌘C is Stop & Copy while recording, and otherwise copies the last recording as
-  an animated GIF. The Edit and File menus name what each would copy, and the picture says what was copied:
-  "Screenshot copied.", "3 rows copied.", "Recording copied (354 KB)."
-- The editor has **Copy Frame** (⌘C), the picture at the playhead as the GIF shows it, and **Copy GIF** (⌥⌘C), which
-  was Copy on ⌘C. Copy Frame leaves the editor open, with the shutter's sound and "Frame copied."
-- Changing **Number of peaks** or **Peak hold time** no longer clears the held peaks. More peaks keep those
-  labelled and add the next highest, and fewer take away only those beyond the count. A longer hold time keeps
-  everything, each level going that long after it was last reached, from Until cleared too, and a shorter one lets go
-  at once of what's already older than it. The side list keeps its rows and their times. Any change started the hold over.
-- With the tinySA's own menu open on the picture, the peaks carry on as they were. Every held label went, new ones
-  came with their times alone, and the side list took no new peak until the menu closed: the menu covers the
-  levels at the graph's right edge, which looked like other labels to read. The labels, the held line and the
-  circles are drawn up to the menu's edge and not over it, each where it was, so a label the menu covers half of
-  shows its other half. GIFs and screenshots too.
-- After tinySA Markers, the held line no longer starts as a flat line at the graph's old bottom. The reference level
-  was still raised for the markers' readouts as the hold began, the floor was drawn along the bottom line, and that
-  level was kept as the reference level came back down.
-- With tinySA Markers, the side list lists every marker on the tinySA, whoever turned it on: the markers the app
-  places, markers turned on at the tinySA or by a program, marker 1 after a reset, and a measurement's. It said "No
-  markers" while the tinySA showed some. Each row has the level the tinySA shows for its marker, from the tinySA's own
-  list of its markers. The app's markers had levels it worked out itself, and after MEASURE they said 9.4 dBm on
-  markers the tinySA showed at −84 to −90 dBm. A marker has one row, which follows it as it moves, and a marker
-  turned off keeps its row where it was last, grayed, until it's on again. A marker moved to another signal left a
-  gray copy where it had been.
-- With tinySA Markers, a marker's yellow readout at the top of the graph (a measurement's, or marker 1 after a reset)
-  is no longer taken for a signal where the noise under it was drawn white. The app put its markers on that noise.
-- With tinySA Markers, a program's screenshot draws no peaks over the tinySA's markers, as the window draws none. It
-  labelled a peak beside them.
-- With tinySA Markers, the app leaves the markers alone while a measurement runs (MEASURE: OCCUPIED WIDTH, SNR, phase
-  noise and the others place their own). It places, moves and turns off none of them, so the measurement's readout
-  stays as the tinySA gives it, and the side list goes on listing them. Once MEASURE is off, the app reads Trace 2
-  again and places its markers on what it holds then.
-- With tinySA Markers, the side list shows the markers where the app has just put them. It asked the tinySA every 2
-  seconds, and for a moment a row could show where its marker had been.
-- The pointer shows what a click on the picture will do: a crosshair where it adds a custom label or takes one away,
-  the hand elsewhere. Holding ⌘ shows where a ⌘-click labels, and with Custom labels need ⌘-click on, only ⌘ shows the
-  crosshair. It goes by the click's own decision, so the two always agree, with Labels or Box on the tinySA's graph.
-- Peaks › List is now **Side List** (⌘B), turned on or off with Labels, Box or tinySA Markers. With Labels the list has
-  no numbers, as the labels have none, and a custom label's time is filled in. With tinySA Markers it lists the tinySA's
-  markers, by the tinySA's own numbers, with their frequency, level and when each one's signal came in. It's off
-  unless you turn it on. Peaks › List from before is Labels with the Side List on, the same look.
-- The side list has a button of its own at the title bar's right (⌘B), lit while the list shows. The list shows whatever
-  Peaks is set to, None included, and stays until you close it. With None it keeps what it has. It's a symbol alone, as
-  Pointer and Pen are, with room between it and the window's edge.
-- The title bar's symbols land on whole pixels. Their boxes are half a point tall, which put them half a pixel off on a
-  screen without Retina, every line across them blurred.
-- Copy from the side list: right-click a row for **Copy** (the row, its columns separated by tabs, so it pastes into
-  Numbers or Excel as columns, its time with a plain space before AM or PM) or **Copy Frequency** (the megahertz alone,
-  such as 915.20). Press on a row and drag up or down to highlight a run of rows, scrolling past the list's edge. Copy
-  and Copy Frequency then take every highlighted row, and **Copy Rows** adds a line naming the columns. The copied rows
-  flash, and the highlight goes after a copy, a click in the list, Esc or Clear Peaks. While rows are highlighted the
-  list doesn't follow new rows. The rows line up under their column names, which they missed by a few points.
-- The side list's right-click menu has **Copy as CSV**, the rows as Save's CSV file has them, with its header, and
-  **Save Rows as CSV**, which saves them as Save does, to the folder GIFs go to, the file named for how many rows
-  ("tinySA 2026-12-09 at 18.40.00 (3 rows).csv"). Both take the highlighted rows, or the row clicked.
-- A side list row that just came has a bar in your theme colour at its right for 10 seconds, rows that came together
-  sharing one, and the first rows after a quiet moment are washed in the colour as they come, fading in two seconds. So
-  a glance tells which rows just appeared, without reading times, and a burst of rows doesn't wash the list. The bar
-  stays with its row in any order and goes by its age. When such rows are out of view, **2 New** at the list's edge says
-  how many, with an arrow up or down to where they are, and scrolls to them. A row is new only for a signal the list
-  hasn't shown: one coming back, as a wideband block over a row already listed, isn't marked or counted. VoiceOver says
-  "New" first on those rows. With Reduce Motion there's no wash, and with Increase Contrast the bar is wider.
-- A wideband signal, such as a Wi-Fi or LTE channel, is one row in the side list at its centre, with its width after
-  the frequency in a lighter ink: "5.775 GHz  78 MHz", measured 6 dB under the block's typical top, "≥ 40 MHz" where
-  the screen's edge cuts it. A carrier standing on the block keeps a row of its own. Two channels side by side with a
-  dip between them are two rows. The peaks' labels on the screen are as before.
-- A hopping transmitter, such as a UHF RFID reader on 902–928 MHz, is one row in the side list: "903–927 MHz  47 ch",
-  timed from when its first channel was seen, with how long it has been hopping. Its tooltip has its exact band and the
-  channels' spacing, and how often it was seen and how often each channel was. A reader hopping over 50 channels is
-  one row within about 30 sweeps, its spacing added once the sweeps show it. Neither it nor a wideband signal's width
-  makes the list wider. Click its triangle, or right-click it for **Show Channels**, the rows of its channels
-  under it. Nothing is set per band: the channels' spacing and timing come from what the sweeps saw, and unrelated
-  signals sharing a channel plan aren't taken for one. The CSV files have every row, with **Width (MHz)** and
-  **Group** columns.
-- The side list's CSV files, and Copy as CSV, begin with lines on how the peaks were measured, as monitoring logs give
-  them: the span's start and stop in MHz, the RBW in kHz and the sweep time as the tinySA gives them, the revisit time
-  from one sweep to the next, the Minimum height and the floor it's counted from. A blank line, then the table as
-  before. The RBW and the sweep time are read from the tinySA's console as they change, or from the left panel of a
-  program's pictures.
-- **Settings › Device** describes the tinySA connected: its model, firmware and connection, and the RBW, sweep time and
-  attenuation it uses now, as the app last read them. Its **Input pad** shows the attenuator on the tinySA's input and
-  sets it: choosing 20 dB sets the tinySA's own external gain to −20 dB (LEVEL › EXT GAIN), so the tinySA, its markers,
-  the labels, the side list, programs and the command line all show levels at the antenna. Reset leaves it as it is.
-- In zero span, whose axis is time, the app no longer tries to read the screen's labels: its TIME label changes with
-  every sweep, and every change was read again, for as long as the tinySA stayed there. After any other span is set
-  the labels are read every sweep until they're read, and labels that can't be read are tried again within 5 seconds
-  instead of waits that grew to 30.
-- Peak labels keep off the tinySA's own words on its graph, such as a measurement's readouts across the top (CHANNEL
-  POWER's "22.5dBm/5.0MHz") and the levels down the right edge, and a few pixels off the left panel, where a label at
-  the graph's edge sat right against the panel's Gain line.
-- `status` and MCP's `status` say the tinySA's RBW, sweep time and External gain while the window is open (`rbw`,
-  `sweepTime`, `externalGain`), as the app last read them, so asking costs no sweep.
-- While rows are highlighted, the side list's **Save** saves them alone, and says so: "Save 3 Rows". Without a
-  highlight it saves the whole list, as before.
-- **Clear Peaks** empties the side list too, so it starts from scratch. It kept every peak since the app started.
-- **Pause** in the side list's top (⌥P, Peaks › Pause Peaks) stops new peaks from being picked up, and that's all it
-  does. The peaks already there go on by their usual rules: their levels and times follow the signal, and each drops
-  off when Peak hold time says, paused or not. The side list keeps its rows, and their times never change. Pause turns
-  to **Play**, with an orange Paused beside it, and Play picks up new peaks again. A signal that came up during the
-  pause gets its peak then, timed from when it's picked up. A GIF of a recording made meanwhile pauses where the
-  window did, so it labels what the window labelled. A GIF with a Peak hold time also keeps each peak as long as
-  the window did: a peak whose signal had stopped before the recording began, or was under the tinySA's menu, went
-  from the GIF up to a whole hold time before it went from the window. From peaks held until cleared, a GIF with a
-  Peak hold time of its own keeps each one that long after its signal was last seen. Programs' replies say
-  `peaksPaused`. Not with tinySA Markers,
-  whose held trace the tinySA keeps itself.
-- Dragging an edge or a corner of the window resizes it as any Mac window: only what you drag changes, and the picture
-  fits inside, centred. It kept the picture's shape, so a window docked to a side of the screen left its place when its
-  edge was dragged. Zoom gives the largest window of the picture's shape, and Actual Size keeps the window as wide as
-  its title bar's buttons need. Showing or hiding the side list, or changing its text size, keeps the window where and
-  as large as it is, the picture giving the list its room, as Finder's sidebar does.
-- The side list's text comes in three sizes, Small as before, Medium (now the default) and Large. **View › Larger
-  Text** (⌘+ or ⌘=) and **Smaller Text** (⌘−) change it, and so does Settings › Peaks › Side list text size.
-  Everything in the list scales.
-- The side list's top has **Peak hold time** and **Number of peaks** in place of the hold's period as text. They're the
-  same settings as in Settings and the View menu. With tinySA Markers, the number goes up to 8.
-- Settings › Peak hold is now **Settings › Peaks**, as the Peaks menu says: it has the peaks' settings and the side
-  list's. **Side list text size** shows in Settings › Appearance too. It's the one setting in both places.
-- Settings has no notes under its controls. What they said is in tooltips: of the controls they were about, and of
-  the section's name for GIFs and Peaks.
-- The Settings window opens tall enough that its tallest section, Recommended Setup, shows whole with no scrolling.
-  On a screen too short for that it opens as tall as fits, clear of the screen's top and bottom, and the taller
-  sections scroll. It still resizes, and a section scrolls again in a window smaller than it.
-- The side list's header is one row: the title, Pause, Number of peaks and Peak hold time (how many peaks for how
-  long), and **Save** at the right. While the peaks are paused, the orange Paused takes the place of the two popups,
-  and Play brings them back. The controls share one look and one height, and all of them scale with the text size, the
-  popups too. Where the list is narrow, the popups show their choices short ("1 min" or "1m", "5", ∞ for Until
-  Cleared), their menus in full.
-- A drag in the side list's empty space moves the window: below the last row, where the rows don't fill the list, and
-  in the header's row around its buttons and menus. A click below the rows takes the highlight away, as a click on a
-  row does. Rows, buttons and menus do what they did.
-- **Last recording** is a small picture of the recording itself, a button beside Replay and Record (on their glass
-  platter in Liquid Glass). The picture is the graph and the top of the waterfall at the recording's busiest
-  moment, the frame with the most peaks and labels standing, not its first frame, which is often idle. It's three
-  times as wide as tall while the title bar has the room, and its traces stay sharp lines. As a recording is saved
-  its picture shows the new recording at once and its border breathes in your theme color for about 15 seconds,
-  dimmer between breaths but never out (a steady glow that fades with Reduce Motion), and a press ends the glow. It was a link of words that shortened to GIF in a narrow window. It's there when tinySA Screen starts
-  again, and ⌘O opens it, for as long as the file is.
-  While a GIF is saved, **Saving…** takes the old picture's place, no wider (a spinner where the words don't fit),
-  and the new picture comes once the GIF is written. A strip of black above the screen in the picture keeps a label at the screen's top clear of its edge.
-- Rest the pointer on **Last recording** for its preview: when it was recorded, that frame at the screen's own
-  pixels, the file's whole path as a link that opens it, and what a click (⌘O) and an Option-click do. The
-  preview stays while the pointer is over it, so the link can be clicked. Escape or a press anywhere takes it away.
-- Option-click or right-click **Last recording** for its menu: **Open in Chrome** (it names the app the recording
-  opens in on your Mac, as the preview does), **Show in Finder**, **Copy File Name**, **Copy Full Path**, and **Copy Animated GIF**, which puts
-  the GIF itself on the pasteboard, as a file and as GIF data, so it pastes animated where an app takes either.
-- **Last recording** opens the recording once, however often it's pressed. While the app that plays it starts (a
-  browser that wasn't running takes seconds), its picture dims and it takes no more presses, until the recording is
-  open or 10 seconds have passed. It showed nothing meanwhile, so eight presses opened eight tabs.
-- Programs' screenshots and GIFs, `tinysa-screen screenshot` among them, show the peaks as the window does, as Labels
-  or a Box. They always drew labels.
-- The window opens on the screen it was on. When that screen's menu bar or Dock had changed the room it leaves for
-  windows, it opened on the main screen instead.
-- After a change of band, the screen's labels are read within seconds, at 868 MHz, 2.4 GHz, 5 GHz and a span from
-  0 Hz too. On macOS 27 they could go unread for minutes, the peaks' labels showing only their times, the side list
-  waiting and the hold keeping the old band's span. The Mac's text recognition misreads a label, a unit or the grid's
-  spacing now and then, and the app needed every label read right twice. Now it puts the two reads together.
-- The side list follows signals, not labels. A row opens as soon as a signal is seen in two sweeps, labelled or not,
-  and the list is no longer limited to Number of peaks. A row follows its signal for as long as it's seen, whatever
-  Peak hold time, through dropouts of a few sweeps, more for a signal on longer or caught less often, and closes when it
-  goes. A signal on for an hour goes on in a new row, and one whose level moves Minimum height and stays there gets a
-  new row from when it moved. A row's Duration is when it was seen at its own frequency, over
-  the floor around it: at 5 GHz a Wi-Fi channel showed "+ 143 secs" for bursts of a few seconds, carried by nearby
-  signals and a noise floor higher in that part of the span. The tinySA's own signal at 0 Hz has no row or label.
-  Two rows never show one signal at the same time: under an RFID reader's hopping, a label whose own signal went
-  quiet took the row of the label beside it, and that label opened a second row for its signal in the same second.
-- Changing the waterfall's size keeps the held peaks, at their levels on the new scale. They went whenever the new
-  layout's labels weren't read yet, and a held level low on the old graph was let go.
-- The tinySA's own readouts in yellow (a marker's, MEASURE's) are no longer read as the live trace where other traces
-  are drawn over it under them. They were held as peaks at the graph's top, and raised the reference level.
-- A span set from the app or by a program starts the peak hold over at once. A span whose labels couldn't be read
-  left its held line over the next span's, labelled with the new span's frequencies.
-- If macOS refuses to move the window from a drag in the picture's empty space, on the graph or in the side list, the
-  app's log says so, in the "window" category. A Mac did that once to every app until it was restarted.
-- The **Band** menu checks the band the tinySA sweeps now, when its start and stop are a band's, however they were
-  set: from the menu, in Custom Span, or on the tinySA itself. It allows for the tinySA's rounding, and checks none
-  when no band matches.
-- Peak labels take your Mac's theme colour, their edges and their arrows, and follow it as it changes. Settings ›
-  Peaks › Label color has it as **Theme Color**, the choice it starts with. Orange and the other colours are still
-  there, and a colour you chose stays. A GIF or a screenshot keeps the colour it was made with. The labels' edges are
-  a point thicker, and they and the arrows are a little translucent, as a label's background is, so the traces and
-  the grid show through where labels crowd. GIFs and screenshots draw them the same way. A label you added by hand,
-  which is filled in the colour, has white words where black wouldn't read, as on a purple theme colour.
-- The circle around the peak of the side list's row under the pointer is in your theme colour, as the row is.
-  Every highlighted row's peak that's on the picture is circled too, and the pointer over another row adds that one.
-  With **Peaks › tinySA Markers** the rows are the tinySA's markers, and they're circled the same way, each at its
-  marker's point on the picture. Their rows had no circles.
-- The pen draws over everything on the picture. Its strokes went under the peak labels, so a circle drawn around a
-  label disappeared behind it.
-- The toolbar has no menu of its own on a right-click (Icon and Text, Icon Only, Text Only). Its choices didn't suit
-  a toolbar that fits its buttons to the window. Last recording keeps its right-click menu.
-- A trace that stays still for a few sweeps and then moves isn't taken for a frozen Trace 1 over and over. Each time
-  a trace told frozen moves again within half a minute, the next one must stay twice as long, so the message comes
-  once or twice and no more. Peak hold went off and on with it, and Clear Peaks left and rejoined the toolbar.
-- A drag by the title bar from one screen to another keeps the window under the pointer. On macOS 27 the window
-  jumped a moment after the pointer crossed, to where it last was on that screen and at the size it had there. Two
-  moves had been started for the one press, the window server's own and one asked by hand, and now there is one.
-- The side list shows each frequency in its own unit, as the tinySA does: kHz under 1 MHz, MHz under 1 GHz and GHz from
-  there, the unit a little lighter than the number. It has the decimals the span resolves, GHz to 3 at most ("915.20
-  MHz", "5.800 GHz"). Copies and CSV files keep plain megahertz to every decimal resolved (5800.125), so a spreadsheet's
-  column stays one unit. The column is named Frequency. Peak labels write a frequency in the same unit, to three figures:
-  "918 MHz", "13.6 MHz", "5.75 GHz", where they said "5746 MHz". The box's list writes it as the side list does.
+- **A new look.** On macOS 26 and later the window takes the system's Liquid Glass. Elsewhere, or with another theme,
+  it has a quieter look of its own, frosted, in Dark, Light or Auto, and in the theme colour you choose.
+- **The side list follows signals.** One row a signal, with how long it lasted, and a Wi-Fi or LTE channel as one row
+  with its width. New rows are marked as they come.
+- **Overload protection.** The side list warns when a signal overloads the tinySA, the Attenuation hold keeps AUTO
+  attenuation from jumping, and Check for tinySA Spurs tells the tinySA's own signals from signals on air.
+- **Click a peak to label it.** A plain click is enough, and a click on the label takes it away.
+- **Last recording is a picture** of a calm moment of the recording, its labels in a few boxes, with a preview and a
+  menu of its own.
+- **Settings › Device** shows the tinySA's model, firmware, RBW, sweep time and attenuation, and sets an Input pad.
+- **The peaks keep going.** Another Number of peaks, Peak hold time, RBW or waterfall size keeps what's held, and so
+  does opening the tinySA's own menu.
 
-- A side list row whose signal lasted a second or more says how long after its time, a little lighter: "7:42:58 PM + 2
-  secs", in whole seconds rounded down ("+ 1 sec" from 1.00 to 1.99 s, "+ 125 secs"), and from five minutes in whole
-  minutes ("+ 5 mins", "+ 62 mins"). Its tooltip gives it in full with "± one sweep", how close a duration is at a
-  sweep either end. It's measured in the live sweeps,
-  from the first sweep that saw the signal near the peak to the last, at the tinySA's own pace (about 0.75 s a sweep on
-  a 902–928 MHz span), a gap of up to two sweeps counting as seen. The time is when the signal was first seen, and the
-  list orders by it. It grows while the signal is seen. tinySA Markers rows have none, as the list has only the held trace's levels there. Copies, Save and the CSV
-  files add First seen, Last seen, Duration (s) and Sweeps, and `peaks` replies over the screen add `firstSeen`,
-  `lastSeen`, `durationSeconds` and `sweeps` (feature `peaks-seen`).
-- The side list is one width at each text size, for its widest usual row, "12:22:22 PM + 299 secs", "7.300 GHz" (the
-  highest a tinySA reaches) and "−120.5", with even gaps: 378, 425 and 473 points at Small, Medium and Large, so a
-  duration always shows whole. A longer frequency or level takes from the gap beside its
-  column, down to about 6 points, and only past that widens the list, until Clear Peaks or a change of text size. The
-  column heads have tooltips. Where scroll bars always show, the list makes room for one.
-- A side list scrolled to its bottom stays there as the window shrinks or grows. It was left part way up, its newest
-  rows out of sight, because the list kept its top where it was.
-- The Peaks menu's choices have keys: None ⌥0, Labels ⌥L, Box ⌥B, Custom Labels… ⌥C and tinySA Markers ⌥M. They're in
-  View › Peaks too, and in a text field the ⌥ keys still type their characters.
-- **Peaks › Custom Labels…** shows how custom labels work, with a picture, and turns on Labels where Peaks is None or
-  tinySA Markers.
-- The side list sorts by clicking its column heads, as in Finder: **Time** the oldest at the top, **Frequency** the
-  lowest, the level the strongest, and a second click the other way round. The sorted column shows an arrow, and its
-  tooltip and VoiceOver say how it's sorted. Time with the oldest at the top follows new rows to the bottom, and the
-  level with the strongest at the top goes back to its top as rows come. Every other order goes to its top when chosen
-  and then stays where it's scrolled, and with the newest at the top, new rows leave the rows shown in place while the
-  list is scrolled down. The column and its direction are kept, an order kept from before taking its column's first
-  click. Copies, CSV files and Save go in the order shown, and with tinySA Markers the markers after marker 1 follow it,
-  reversed too. It replaces the sort buttons.
+### The window and its looks
 
-- The docs say when a clean start's recording begins: once the first sweep after the clear is drawn, with that sweep
-  as the GIF's first frame and not counted, and the reply's `t0` the moment its drawing ended. They say how a program
-  gets every counted sweep read from the levels: the first `waitscan 1` and `data 2` in one job at once after the reply
+- **Settings › Appearance › Theme** is new, with Liquid Glass (Dark), the first choice on macOS 26 and later, and
+  Dark, Light or Auto in the app's own look. Changing to or from Liquid Glass restarts the app. See
+  [Appearance](docs/GUIDE.md#appearance).
+- In Liquid Glass the whole window is one sheet of the system's glass, and the toolbar's buttons sit in groups, each
+  on a glass platter.
+- The app's own look has buttons with no outlines that fill under the pointer, thin line icons, a dot in each trace's
+  colour and quieter menus, and its buttons keep their words in narrower windows.
+- The app's own look frosts the whole window with the Mac's sidebar material, so the desktop shows through the black
+  of the picture. With Reduce transparency on, the frost is plain grey. Recordings keep the tinySA's black.
+- **Theme color** sets the colour of what's on or chosen, from buttons and highlighted rows to label edges and
+  checkmarks. It follows the Mac unless you pick one of eight colours.
+- Settings lists its sections at the left, which ↑ and ↓ move through, opens tall enough to show each section whole,
+  and explains its controls in tooltips. Peak hold is now **Peaks**.
+- In the app's own look, the recording editor, the band list and Custom Span now draw the app's own line icons. A click
+  on the band list's warning shows how to type a frequency.
+- Edit Band List opens tall enough for every band and two empty rows below them, up to the screen's height less a
+  margin above and below, and the list scrolls past that.
+- Double-click a handle in Custom Span to take it to the chart's edge, as in the recording editor.
+- As the window narrows, the title shortens to tinySA Screen with its version under it before the four Trace buttons
+  become one Traces button, which gives the buttons more room and keeps the traces in sight longer, and it stays while
+  Decay, Waterfall, Band and Replay become icons. Last recording's preview shows the file's path larger, in a brighter
+  blue, on up to two lines.
+- The Traces button's menu marks each trace that's shown with a dot in your theme colour, so you can see which are on
+  without opening each.
+- The window resizes as any Mac window, the picture centred inside, and showing or hiding the side list keeps the
+  window's frame. Zoom and Actual Size fit the picture.
+- ⌘C copies what's selected, the side list's highlighted rows or else a screenshot, and ⌥⌘C the recording. The Edit
+  and File menus name what each copies, and the picture says what was copied.
+- The pointer shows what a click on the picture will do, a crosshair where it labels and the hand elsewhere.
+- A drag in the side list's empty space moves the window.
+- The pen draws over the peak labels.
+- The toolbar's right-click menu (Icon and Text, Icon Only, Text Only) is gone.
+
+### Peaks and labels
+
+- Click a peak to give it a custom label, and click the label or its peak to take it away. **Settings › Peaks ›
+  Custom labels need ⌘-click** keeps plain clicks for the tinySA, as in 1.7. **Peaks › Custom Labels…** shows how.
+- **Settings › Peaks › Line at peak minimum** draws the held line at the level a signal must reach to be a peak, so
+  what stands as a peak rises out of it. It's off unless you turn it on.
+- Changing Number of peaks or Peak hold time keeps what's held. More peaks add the next highest, fewer drop those
+  past the count, and a hold time counts from when each level was last reached.
+- An RBW change, a MEASURE mode or a new waterfall size keeps the held peaks too. A new span starts the hold over at
+  once.
+- With the tinySA's menu open, the peaks carry on as they were, drawn up to the menu's edge.
+- Peak labels stay near their peaks, however many there are. Only where a label's whole form has no room anywhere on the
+  graph does it show smaller, as its frequency and level on one line, then its frequency ("909 MHz"), then its figures
+  ("909"), and every label shows. It's whole again as soon as there's room, further from its peak with an arrow if it
+  must be. A signal's tips that began within a second, reading the same megahertz or within one RBW of each other, get
+  one label, on the highest, as they get one row in the side list.
+- The window keeps up in crowded scenes. Labels are placed in a twentieth of a second, and a label drawn smaller grows
+  back over the next moments. They no longer line up in a row away from their peaks and come straight back, or move onto
+  the analyzer's own words and off again, and they stay put while nothing on the screen changes. A label leaving makes
+  way at once for a new one with no room beside it.
+- A label that leaves no longer vanishes. It stays where it was and fades out, in the window, in Replay and in
+  recordings' GIFs, so you can see what left, and new labels keep clear of it. Its peak stays whole in the held line
+  until the label has gone, then goes at once, and the line joins it to the peak beside it with no dip to the noise
+  between. A label that comes back while it fades returns to full. With the peaks shown as Box or Numbers, a peak's
+  number tag that leaves fades out the same way.
+- A label that just appeared is washed in your theme colour and fades to black, as a new row of the side list does, so a
+  glance at a screen full of labels tells which one is new. Labels that appear together each wash, and so does a
+  signal's label that comes back. Recordings' GIFs and Replay wash new labels too, for 4 seconds at the speed it
+  happened, down to 2 seconds at 20×.
+- **Peak sounds** play a sound for each label that comes on the graph and one for labels that leave, so you hear and see
+  each change together. A new label shows dim until its sound, then lights up. New labels' sounds play in order, none
+  skipped, and when several wait they catch up in quick runs, with no silent gaps. Labels that leave together begin to
+  fade at once and play one leave sound as they fade, and labels that leave while it plays wait for it, then leave
+  together. A sonar ping and its return may sound together, like an echo. Other sounds take turns, a leave sound coming
+  as its labels are seen to fade. A label you add or take away by hand sounds at once. Peaks › Peak Sounds (⌥S) turns
+  them on and off. See [Peak hold](docs/GUIDE.md#peak-hold).
+- **Settings › Peak Sounds**, a section of its own under Peaks, turns the sounds on and off and chooses the sound for a
+  label's coming and for its going, the sonar's first: Sonar, Sonar Deep Water or Sonar Short Pulse to enter, and Sonar
+  Return, Sonar Shallows, Sonar Undertow, Sonar Abyss or Sonar Echo to leave, then the app's own, in the public domain
+  and in named groups, and your Mac's. Each plays as you move over it. Enter volume and Leave volume go from 1 to 10,
+  beginning at 7 and 3. At 10 every sound but the sonar's plays at one loudness, and the sonar's pings play 15 dB under
+  its returns so small speakers don't buzz. Each step down is 5 dB quieter. A volume slider plays its sound as it rests
+  a second at a level, and as it's let go. Peaks › Edit Sounds… opens the section.
+- A speaker button beside Peaks in the toolbar turns the peak sounds on and off.
+- Labels take the theme colour, with thicker, slightly translucent edges and arrows. A colour you chose before stays.
+- Labels write a frequency in its own unit to three figures ("13.6 MHz", "5.75 GHz") and keep off the tinySA's own
+  words on the graph and the left panel.
+- After a change of span or band, the labels are read within seconds, where before they could go unread for minutes.
+  Zero span's labels, which change every sweep, are no longer read over and over.
+- The Peaks menu's choices have keys: None ⌥0, Labels ⌥L, Box ⌥B, Custom Labels… ⌥C and tinySA Markers ⌥M.
+- The **Band** menu checks the band the tinySA sweeps, however it was set.
+- With **tinySA Markers**, the side list lists every marker the tinySA shows, with the tinySA's own levels, and follows
+  each placement at once, over USB, in a decibel unit and while no program is at work on the tinySA. The app leaves the
+  markers alone while MEASURE runs.
+
+### The side list
+
+- **Side List** (⌘B) has a button of its own at the title bar's right and shows with any Peaks choice. Peaks › List
+  from before is Labels with the side list on.
+- A row opens as soon as a signal is seen in two sweeps and follows it while it's seen, through short dropouts. The
+  list is no longer limited to Number of peaks.
+- A row says how long its signal lasted ("7:42:58 PM + 2 secs"), and the CSV files and `peaks` add when it was first
+  and last seen.
+- A wideband signal, such as a Wi-Fi or LTE channel, is one row with its width ("5.775 GHz  78 MHz"), one row for
+  each Wi-Fi channel. A width shows whole or not at all, and the row's tooltip has it either way.
+- Every new row is washed in the theme colour for four seconds, and has a bar at the row's right in it for 10 seconds.
+  **2 New** at the list's edge points up or down to new rows out of view and scrolls to them. A row is new only for a
+  signal the list hasn't shown, so a signal coming back, or a wide signal formed from rows already listed, doesn't flash
+  in the middle of the list or count as new.
+- Frequencies show in their own unit, kHz, MHz or GHz, and the list keeps one width at each text size.
+- The header is one row with Pause, **Number of peaks**, **Peak hold time** and **Save**. **Pause** stops new peaks
+  and nothing else.
+- The text comes in Small, Medium (the default) and Large, with **View › Larger Text** (⌘+) and **Smaller Text** (⌘−).
+- Click a column head to sort by it, as in Finder.
+- Right-click a row for **Copy**, **Copy Frequency**, **Copy Rows**, **Copy as CSV** and **Save Rows as CSV**, and drag
+  over rows to highlight a run of them. **Save** saves the highlighted rows alone when there are some.
+- The CSV files begin with how the peaks were measured, from the span and RBW to the Minimum height.
+- The CSV files add **Width (MHz)**, **Origin** and **Input warning** columns.
+- **Clear Peaks** empties the side list too.
+- The rows under the pointer or highlighted have their peaks circled on the picture, markers too.
+- VoiceOver reads each row's time, frequency, width, level and whether it's labelled, seen now or ended.
+
+### Recording
+
+- **Last recording** is a picture of a calm moment of the recording, its labels spread out in a few separate boxes,
+  beside Replay and Record. It comes once, as the GIF is read, and nothing in the window waits for it or its glow. It
+  glows as a new recording is saved, and shows **Saving…** while the GIF is written, or a spinner in a narrower toolbar.
+- Rest the pointer on Last recording for a preview with the file's path. A click on its picture opens the GIF, as the
+  path does. Option-click or right-click Last recording, or the preview's picture or path, for **Open in** the app that
+  opens GIFs, **Show in Finder**, **Copy File Name**, **Copy Full Path** and **Copy Animated GIF**.
+- Last recording opens the recording once, however often it's pressed.
+- The editor has **Copy Frame** (⌘C), the picture at the playhead, and **Copy GIF** (⌥⌘C).
+- The recording editor's preview keeps its labels from frame to frame as the saved GIF does, and a paused frame shows
+  the labels the GIF will have. A saved GIF gets the best labels however long that takes, and saving never holds up the
+  window.
+- A GIF made while the peaks were paused, or with a Peak hold time, labels what the window labelled.
+- A GIF made with the command line or MCP dissolves a label as it leaves, and washes a new one, as the app's GIFs do, in
+  the 24-hour clock if Settings has it.
+- Labels in GIFs, captures and screenshots write the tinySA's level unit, such as "100 dBµV".
+
+### The tinySA's set-up and Settings › Device
+
+- **Settings › Device** describes the tinySA connected, with its model, firmware and connection, and the RBW, sweep
+  time and attenuation it uses now.
+- Its **Input pad** sets the tinySA's External gain for an attenuator on its input, so every level shows at the
+  antenna. Reset leaves it as it is.
+- **Settings › Recommended Setup › Sweep Points: 450** is new. The check at launch and Reset put 450 back.
+- The check at launch no longer asks to hide or show Max Decay's trace. The window does it as it finds the tinySA, as it
+  does when Peak hold time changes.
+- Reset unlocks a locked display (DISPLAY › LOCK DISPLAY), and Escape closes the tinySA's menu while it's locked.
+- The window says when the tinySA waits on its trigger, with **Set Trigger to Auto**.
+- While MULTI BAND is on, Peak hold stands aside and the window says why, with **Turn MULTI BAND Off**.
+- The reference level hold stands aside while MEASURE runs or Trace 1 shows SUBTRACT, ignores levels the input
+  couldn't show, and puts AUTO back when a level it set didn't show in time.
+
+### Overload protection
+
+- **Settings › Recommended Setup › Attenuation hold** keeps AUTO attenuation calm. It raises the attenuation at once
+  near compression and lowers it only after the hold's time. See [Attenuation hold](docs/GUIDE.md#attenuation-hold).
+- **Attenuation: Auto** now puts an attenuation of 0 dB set by hand on AUTO, and the check at launch does it without
+  asking. One set by hand above 0 dB is left as it is.
+- The side list shows a level near the tinySA's compression point in orange, and one over it in red.
+- A signal over the tinySA's input limit brings a message once, with a button that sets 20 dB of attenuation or more,
+  unless the Attenuation hold is setting it. See [The tinySA's input](docs/GUIDE.md#the-tinysas-input).
+- **Peaks › Check for tinySA Spurs** raises the attenuation for a few sweeps to tell the tinySA's own signals from
+  signals on air, and greys out their rows. See [The tinySA's own signals](docs/GUIDE.md#the-tinysas-own-signals).
+
+### The command line and MCP
+
+- `status` says the RBW, sweep time and External gain (`rbw`, `sweepTime`, `externalGain`), whether the tinySA waits
+  on its trigger (`armed`), and `inputWarning` and `peaksPaused`.
+- `peaks` replies add `firstSeen`, `lastSeen`, `durationSeconds` and `sweeps` (feature `peaks-seen`), and
+  `inputWarning`.
+- After a program's `menu`, `mode`, `text`, `load` or `recall`, the app reads the tinySA's settings again, so
+  `status` has the new span, markers and paused state.
+- Programs' screenshots and GIFs show the peaks as the window does, as Labels or a Box, and none over the tinySA's
+  markers.
+- A program's session opens as soon as the tinySA's console answers, so an MCP client's first call no longer waits
+  minutes on a busy Mac.
+- A screen a program opens on the tinySA, such as the signal generator's form, shows in the window within seconds.
+- The command line says why there are no peaks with levels in Vrms, Vpp, W or RAW, and points a stuck `menu` to
+  `tinysa-screen escape`.
+- The docs say when a clean start's recording begins and how a program reads every counted sweep
   ([Starting clean](docs/COMMAND-LINE.md#starting-clean)).
-- Pressing Peaks, Traces or Band with VoiceOver, or another Accessibility tool, opens its menu and returns at once.
-  The press waited until the menu closed, so the tool timed out. The app is brought forward too, where macOS allows it,
-  so the menu takes the keys.
-- A program's `menu` or `text` command, which presses the tinySA's own buttons or sets a keypad's value, has the
-  tinySA's settings read again after it, as a `measure` or `marker` command does, so what it changed is known: the
-  markers or MEASURE it turned on, another mode.
-- `status` and MCP's status say the span the tinySA sweeps after a program's `menu`, `mode`, `text`, `load` or
-  `recall`, and whether it's paused after `menu 1` presses PAUSE. They kept what they said before.
-- tinySA Screen opens the tinySA's port even when the Mac is too busy to say at once whether another program has it.
-  It waited for that answer, which took over 10 seconds once.
-- A program's session through the command line opens once the tinySA's console has answered, and the left panel is
-  read off the screen after it. The first read of the panel compiles the Mac's text recognition, and an MCP client's
-  first call waited minutes for it on a busy Mac.
-- A screen a program opens on the tinySA, such as the signal generator's form or the SD card's file browser, shows in
-  the window within a few seconds. The window kept the graph and its labels until something asked for a picture, 35
-  seconds for the generator's form on a tinySA Ultra+ ZS406 (v1.4-345), and the peak hold took the form's buttons for
-  a graph.
-- The command line says why a recording or `peaks` has no peaks when the tinySA's levels are in Vrms, Vpp, W or RAW,
-  instead of blaming a menu. A note about labels still being read says that labels changing every sweep, such as zero
-  span's time, can't be read, and a `menu` command that gets no answer points to `tinysa-screen escape`.
-- Labels in GIFs, captures and screenshots write the tinySA's level unit, "100 dBµV", as the window does. They said
-  dBm whatever the unit.
-- The reference level hold puts AUTO back when a level it set ran on the tinySA but didn't show on the screen in time,
-  as on a busy Mac. It gave up and left the level set by hand, +20 dBm on every span after.
-- Escape closes a menu on the tinySA with the console's `menu` command, on firmware v1.4-109 and later, so it closes
-  while the display is locked (DISPLAY › LOCK DISPLAY). Touches did nothing there, and Escape said to close it on the
-  tinySA.
-- Reset unlocks the tinySA's display (DISPLAY › LOCK DISPLAY › UNLOCK DISPLAY) on firmware v1.4-333 to v1.4-345. A
-  locked display ignores every touch, clicks in the window among them, and nothing shows that it's locked.
-- **Settings › Recommended Setup › Sweep Points: 450** is new. The check at launch lists a tinySA sweeping fewer
-  points, and Reset puts 450 back on the same span. With fewer, a peak's frequency is known only to the nearest point.
-- Screenshots draw no peaks while the tinySA's own markers show, unless they're the Peaks menu's choice, as the window
-  holds its peaks back then. A screenshot labelled a peak beside four markers.
-- The window says when the tinySA waits on its trigger (LEVEL › TRIGGER on NORMAL or SINGLE), with **Set Trigger to
-  Auto**, and `status` says `armed`. The picture stood still with nothing to say why.
-- An RBW change or a MEASURE mode no longer clears the held peaks. A picture taken while the tinySA redrew its left
-  panel, its "dBm" half drawn, counted as another level unit.
-- While MULTI BAND is on (FREQUENCY › MULTI BAND), Peak hold stands aside and the window says why, with **Turn MULTI
-  BAND Off**. Its frequency line names no start or stop, so labels showed their times alone.
-- The reference level hold stands aside while MEASURE runs or Trace 1 shows SUBTRACT, as their levels aren't the
-  input's, and puts AUTO back if it held a level. It takes a level above what the tinySA's input could show (+20 dBm
-  less the External gain) for a misread, and sets none by hand more than two divisions over that. It had held +40 dBm
-  from a marker's readout read as the trace, and +80 dBm with NORMALIZE on.
-- The guide has an [Appearance](docs/GUIDE.md#appearance) section, and How it works describes
-  [the app's two looks](docs/HOW-IT-WORKS.md#the-apps-two-looks) and what the peak hold does under the tinySA's menu.
-  Building the Liquid Glass copy takes Xcode 26, which CONTRIBUTING.md now says.
+
+### Fixes
+
+- tinySA Screen takes much less of the Mac's CPU while signals come and go. The side list draws again only what changed,
+  the labels are laid out only when their peaks change, the picture comes in the display's colours, and nothing is drawn
+  while the window can't be seen, the peak hold, sounds and recordings carrying on. While another program uses the
+  tinySA, checking when it lets go no longer takes a steady 9% of a core.
+- A drag by the title bar from one screen to another keeps the window under the pointer on macOS 27.
+- The window opens on the screen it was on after that screen's menu bar or Dock changed.
+- A label leaving stays in the picture when the window changes size, never over the toolbar.
+- The reference level hold works again with the tinySA's level in dBµV or dBmV. Since 1.7.1 it did nothing there.
+- The title bar's symbols are sharp on a screen without Retina.
+- The tinySA's yellow readouts are no longer taken for signals or for the live trace.
+- Two side list rows no longer show one signal at once.
+- A hopping reader's neighbouring channels are no longer read as one wide signal.
+- The tinySA's own signal at 0 Hz and its skirt make no peak, row or wide signal.
+- After tinySA Markers, the held line no longer starts flat at the graph's old bottom.
+- A trace that moves after a few still sweeps no longer brings the frozen Trace 1 message over and over.
+- Pressing Peaks, Traces or Band with VoiceOver opens the menu at once.
+- While the Mac is slow to say whether another program has the tinySA's port, the window says it's checking.
+- A side list scrolled to its bottom stays there as the window changes size, and its rows line up under their column
+  names.
+- If macOS refuses to move the window from a drag, the app's log says so.
 
 ## 1.7.1 (2026-12-09)
 
