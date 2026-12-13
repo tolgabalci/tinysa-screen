@@ -77,6 +77,25 @@ final class SideListSignalsTests: XCTestCase {
     XCTAssertTrue(rows.first?.present == true)
   }
 
+  /// Every sweep reaches the trackers as the side list keeps its log, only when an update says it changed: with no
+  /// row changing, a sweep still changes the log.
+  func testASweepWithNoRowChangedStillCounts() {
+    let graph = Graph(
+      left: 30, right: 480, top: 0, bottom: 240, gridRows: [0, 24, 48, 72, 96, 120, 144, 168, 192, 216, 240])
+    let scale = GraphScale(level0: 10, perRow: -10.0 / 24, start: 902_000_000, stop: 928_000_000)
+    var log = PeakLog()
+    for n in 0..<5 {
+      let rows = PlateausTests.line()
+      var state = PeakHold.State(graph: graph, rows: rows, scale: scale, peaks: [], since: .distantPast, window: 60)
+      (state.liveRows, state.liveFloor, state.minimumRows) = (rows, PlateausTests.floor, 15)
+      state.sweep = Date(timeIntervalSinceReferenceDate: Double(n))
+      var copy = log
+      if copy.update(with: state) { log = copy }
+    }
+    XCTAssertTrue(log.entries.isEmpty)
+    XCTAssertEqual(log.signals.sweeps, 5, "every sweep kept")
+  }
+
   /// A hopping system's row: its own, its channels' rows under it (shown only when expanded), all of them in the CSV
   /// with the Group column naming it.
   func testAHoppingSystemsRowAndItsChannels() {

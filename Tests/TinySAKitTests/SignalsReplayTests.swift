@@ -227,7 +227,16 @@ final class SignalsReplayTests: XCTestCase {
         log.rbw = part.rbw
         // `SIGNALS_WINDOW`: the hold's seconds, 0 until cleared (60 by default).
         let seconds = ProcessInfo.processInfo.environment["SIGNALS_WINDOW"].flatMap(Double.init) ?? 60
-        SignalsReplay.states(of: part, window: seconds > 0 ? seconds : nil) { state, _ in log.update(with: state) }
+        // `SIGNALS_AS_THE_LIST`: the log kept as the side list keeps it, only when an update says it changed.
+        let asTheList = ProcessInfo.processInfo.environment["SIGNALS_AS_THE_LIST"] != nil
+        SignalsReplay.states(of: part, window: seconds > 0 ? seconds : nil) { state, _ in
+          if asTheList {
+            var copy = log
+            if copy.update(with: state) { log = copy }
+          } else {
+            log.update(with: state)
+          }
+        }
         let rows = log.entries
         SignalsReplay.report(
           String(
