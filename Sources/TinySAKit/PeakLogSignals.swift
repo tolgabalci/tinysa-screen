@@ -1,14 +1,8 @@
 import Foundation
 
-/// The side list's rows for wideband signals and hopping systems (`SideListSignals`): a wideband signal's row at its
-/// block's centre with its width, a hopping system's row of its own with its channels' rows under it.
+/// The side list's rows for wideband signals (`SideListSignals`): a wideband signal's row at its block's centre, with
+/// its width.
 extension PeakLog {
-  /// A hopping system's row's column: off the graph, so no label or detection is ever taken for its signal.
-  static let offGraph = -1_000_000
-
-  /// A hopping system's name in the CSV's Group column: "Hop 1".
-  public static func groupName(_ id: Int) -> String { "Hop \(id)" }
-
   /// A wideband signal's width in megahertz for the CSV, to the kilohertz; empty for a narrow one.
   static func widthMegahertz(_ entry: Entry) -> String {
     entry.width.map { String(format: "%.3f", Double($0) / 1e6) } ?? ""
@@ -78,7 +72,7 @@ extension PeakLog {
     return entries.firstIndex { $0.id == keeper } ?? 0
   }
 
-  /// One sweep's wideband signals and hopping systems into the rows.
+  /// One sweep's wideband signals into the rows.
   /// The sweeps after a block's row closed within which its block, found again over the same span, takes it back.
   static let blockBack = 30
   /// The widest a wideband signal's pieces join to, in hertz: a 2.4 GHz Wi-Fi channel's 22 MHz.
@@ -108,9 +102,9 @@ extension PeakLog {
     }
     // Blocks being judged claim the open rows inside them.
     for block in found.forming {
-      for k in entries.indices where entries[k].present && entries[k].system == nil && entries[k].span == nil {
+      for k in entries.indices where entries[k].present && entries[k].span == nil {
         let c = entries[k].column - left
-        if block.covers(c), !block.spikes.contains(where: { abs($0 - c) <= Hoppers.Channels.reach }) {
+        if block.covers(c), !block.spikes.contains(where: { abs($0 - c) <= SideListSignals.reach }) {
           entries[k].forming = block.number
         }
       }
@@ -127,11 +121,10 @@ extension PeakLog {
       // Its rows: one following it, a detection's inside it, and a block row over half the same span, its own
       // before the tracker gave it another number, and the rows open inside it while it was judged, open or not.
       var mine = entries.indices.filter { k in
-        entries[k].system == nil
-          && ((entries[k].present
-            && (entries[k].plateau == plateau.number || found.plateau(at: entries[k].column)?.number == plateau.number
-              || entries[k].span.map { overlapping($0, span) } == true))
-            || entries[k].forming == plateau.number)
+        (entries[k].present
+          && (entries[k].plateau == plateau.number || found.plateau(at: entries[k].column)?.number == plateau.number
+            || entries[k].span.map { overlapping($0, span) } == true))
+          || entries[k].forming == plateau.number
       }
       // And its pieces' rows that closed as it formed: a row inside it, a signal's or a block's over its span, last
       // seen no more than the sweeps a block is judged over (`SideListSignals.judged`) before it, or its row, began.
@@ -141,7 +134,7 @@ extension PeakLog {
       if let began {
         let formedSince = began.addingTimeInterval(-Double(SideListSignals.judged) * (sweepTime ?? 0))
         mine += entries.indices.filter { k in
-          guard !mine.contains(k), !entries[k].present, entries[k].system == nil, let last = entries[k].lastSeen,
+          guard !mine.contains(k), !entries[k].present, let last = entries[k].lastSeen,
             last >= formedSince
           else { return false }
           return entries[k].span.map { overlapping($0, span) }
@@ -155,7 +148,7 @@ extension PeakLog {
         i = join(mine.filter { $0 != earliest }.map { entries[$0].id }, into: entries[earliest].id)
         if !entries[i].present { (entries[i].present, entries[i].missed, entries[i].closedSweep) = (true, 0, nil) }
       } else if let back = entries.indices.filter({ k in
-        !entries[k].present && entries[k].system == nil && entries[k].span.map { overlapping($0, span) } == true
+        !entries[k].present && entries[k].span.map { overlapping($0, span) } == true
           && entries[k].closedSweep.map { sweeps - $0 <= Self.blockBack } == true
       }).min(by: { (since($0), entries[$0].id) < (since($1), entries[$1].id) }), seen {
         // A block found again soon over the same span: its row back, open again from when it began. Its bursts'
@@ -263,57 +256,6 @@ extension PeakLog {
     }
     for i in entries.indices where wasOpen.contains(entries[i].id) && !entries[i].present {
       entries[i].closedSweep = sweeps
-    }
-    // A hopping system: a row of its own, timed from when its first channel was first seen, its duration its run.
-    for group in found.groups {
-      let level = group.level
-      let (range, detail) = group.text
-      // Its latest row: after an hour, the one continuing it.
-      let i =
-        entries.lastIndex { $0.system != nil && $0.group == group.id }
-        ?? {
-          var entry = Entry(
-            id: nextID, number: 0, column: Self.offGraph, time: group.began, frequency: group.low,
-            megahertz: "", level: level, dBm: "", held: false)
-          entry.came = sweep
-          entry.group = group.id
-          nextID += 1
-          entries.append(entry)
-          return entries.count - 1
-        }()
-      entries[i].system = Entry.System(range: range, detail: detail, tooltip: group.tooltip)
-      // Timed from when it began, unless it continues an earlier hour's row: then from that hour's end.
-      if entries[i].continues == nil {
-        entries[i].time = group.began
-        entries[i].began = group.began
-        entries[i].firstSeen = group.runFirst
-      }
-      entries[i].frequency = group.low
-      // The CSV's frequency: the range in megahertz, a plain hyphen between.
-      entries[i].megahertz =
-        String(format: "%.3f", Double(group.low) / 1e6) + "-" + String(format: "%.3f", Double(group.high) / 1e6)
-      entries[i].level = level
-      entries[i].dBm = PeakHold.levelNumber(level, resolution: abs(scale.perRow))
-      entries[i].lastSeen = group.runLast
-      // Open while it's active, as any signal's row while it's seen: an active reader's row looks live.
-      entries[i].present = true
-    }
-    // A system no longer active: its row closed, there for its time.
-    for i in entries.indices where entries[i].present && entries[i].system != nil {
-      if !found.groups.contains(where: { $0.id == entries[i].group }) { entries[i].present = false }
-    }
-    // Its channels' rows: under it.
-    for i in entries.indices where entries[i].system == nil && entries[i].width == nil {
-      if let group = found.group(at: entries[i].column) { entries[i].group = group.id }
-    }
-    // A system began when the first of its channels was first seen, its channels' rows among them: its first hour's
-    // row.
-    for i in entries.indices where entries[i].system != nil && entries[i].continues == nil {
-      let id = entries[i].group
-      let earliest = entries.filter { $0.system == nil && $0.group == id }.map(\.shownTime).min()
-      if let earliest, earliest < entries[i].time {
-        (entries[i].time, entries[i].began) = (earliest, earliest)
-      }
     }
   }
 }

@@ -24,7 +24,6 @@ final class SideListSignalsTests: XCTestCase {
     XCTAssertNotNil(sweep.plateau(at: 30 + 200), "a detection inside the block is the block's")
     XCTAssertNil(sweep.plateau(at: 30 + 300), "the carrier beside it isn't")
     XCTAssertNil(sweep.plateau(at: 30 + 100))
-    XCTAssertTrue(sweep.groups.isEmpty)
   }
 
   /// Blocks come from the latest sweeps' own rows, never the held line: a held line showing nothing (or, held for a
@@ -122,7 +121,7 @@ final class SideListSignalsTests: XCTestCase {
       if copy.update(with: state) { log = copy }
     }
     XCTAssertTrue(log.entries.isEmpty)
-    XCTAssertEqual(log.signals.sweeps, 5, "every sweep kept")
+    XCTAssertEqual(log.signals.recent.count, 5, "every sweep kept")
   }
 
   /// One Wi-Fi channel's wide pieces are one row; channels 1 and 6, 45 MHz together, stay two.
@@ -223,54 +222,6 @@ final class SideListSignalsTests: XCTestCase {
     XCTAssertEqual(rows.count, 2, rows.map { "\($0.megahertz) \($0.width ?? 0)" }.joined(separator: ", "))
   }
 
-  /// A hopping system's row: its own, its channels' rows under it (shown only when expanded), all of them in the CSV
-  /// with the Group column naming it.
-  func testAHoppingSystemsRowAndItsChannels() {
-    let graph = Graph(
-      left: 30, right: 480, top: 0, bottom: 240, gridRows: [0, 24, 48, 72, 96, 120, 144, 168, 192, 216, 240])
-    let start = Date(timeIntervalSinceReferenceDate: 1000)
-    let scale = GraphScale(level0: 10, perRow: -10.0 / 24, start: 902_000_000, stop: 928_000_000)
-    func peak(_ number: Int, _ column: Int, _ level: Double) -> PeakHold.Peak {
-      PeakHold.Peak(
-        number: number, column: column, row: 50, frequency: scale.frequency(column: column, of: graph), level: level,
-        time: start)
-    }
-    let state = PeakHold.State(
-      graph: graph, rows: Array(repeating: 200, count: 450), scale: scale,
-      peaks: [peak(1, 43, -30), peak(2, 52, -31), peak(3, 300, -60)], since: start, window: 60)
-    var log = PeakLog()
-    log.update(with: state)
-    XCTAssertEqual(log.entries.count, 3)
-    var sweep = SideListSignals.Sweep()
-    sweep.left = graph.left
-    let group = Hoppers.Group(
-      id: 1, members: [1, 2], low: 902_750_000, high: 927_250_000, spacing: 500_000, channels: 47, level: -30.5,
-      seenShare: 0.92, channelShare: 0.02, together: 1.1, columnHertz: 26e6 / 450, began: start.addingTimeInterval(60),
-      runFirst: start, runLast: start.addingTimeInterval(3480))
-    sweep.groups = [group]
-    sweep.channelColumns = [1: [43, 52]]
-    log.takeSignals(sweep, state: state, at: start)
-    XCTAssertEqual(log.entries.count, 4)
-    guard let system = log.entries.first(where: { $0.system != nil }) else { return XCTFail("no system row") }
-    XCTAssertEqual(system.system?.range, "902.75–927.25 MHz")
-    XCTAssertTrue(system.present, "open while the reader hops")
-    XCTAssertEqual(system.shownTime, start, "from its channels' rows, the earliest")
-    XCTAssertEqual(PeakLog.afterFrequency(system), "47 ch, 0.5 MHz")
-    XCTAssertEqual(PeakLog.lasted(system), "+ 58 mins")
-    XCTAssertEqual(log.entries.filter { $0.group == 1 }.count, 3, "the system's row and its two channels")
-    let rows = log.entries(in: .time)
-    XCTAssertEqual(PeakLog.shown(rows, expanded: []).count, 2, "the system and the carrier at column 300")
-    XCTAssertEqual(PeakLog.shown(rows, expanded: [1]).map(\.column).suffix(3), [PeakLog.offGraph, 43, 52])
-    let csv = log.csv(timeZone: TimeZone(identifier: "UTC")!).split(separator: "\n").map(String.init)
-    XCTAssertEqual(csv.count, 5)
-    XCTAssertEqual(csv.filter { $0.hasSuffix(",Hop 1") }.count, 3, csv.joined(separator: "\n"))
-    XCTAssertTrue(csv.contains { $0.hasPrefix(",") && $0.contains(",902.750-927.250,") }, csv.joined(separator: "\n"))
-    var ended = SideListSignals.Sweep()
-    ended.left = graph.left
-    log.takeSignals(ended, state: state, at: start.addingTimeInterval(60))
-    XCTAssertEqual(log.entries.first(where: { $0.system != nil })?.present, false, "closed once it ends")
-  }
-
   /// A Wi-Fi channel held, its live tops anywhere in its block from sweep to sweep: one row, at its centre with its
   /// width, once it has settled, the rows its pieces opened closed, and a carrier beside it a row of its own.
   func testAWidebandSignalIsOneRow() {
@@ -299,45 +250,6 @@ final class SideListSignalsTests: XCTestCase {
     XCTAssertEqual(PeakLog.signalTip(row), "Width 78 MHz, 6 dB under its top.")
     let open = log.entries.filter { $0.present && $0.width == nil }
     XCTAssertEqual(open.map(\.column), [graph.left + 300], "the carrier's row, and no piece of the block's")
-  }
-
-  /// A reader hopping past an hour: its row closes at 60 minutes and a new one continues it at once, the same system,
-  /// updated from then on; nothing forms again.
-  func testASystemsRowGoesOnInANewRowAfterAnHour() {
-    let graph = Graph(
-      left: 30, right: 480, top: 0, bottom: 240, gridRows: [0, 24, 48, 72, 96, 120, 144, 168, 192, 216, 240])
-    let start = Date(timeIntervalSinceReferenceDate: 1000)
-    let scale = GraphScale(level0: 10, perRow: -10.0 / 24, start: 902_000_000, stop: 928_000_000)
-    let state = PeakHold.State(
-      graph: graph, rows: Array(repeating: 200, count: 450), scale: scale, peaks: [], since: start, window: 60)
-    var log = PeakLog()
-    func sweep(_ seconds: TimeInterval) {
-      var group = Hoppers.Group(
-        id: 1, members: [1, 2], low: 902_750_000, high: 927_250_000, spacing: 500_000, channels: 50, level: -30,
-        seenShare: 0.9, channelShare: 0.02, together: 1.1, columnHertz: 26e6 / 450, began: start, runFirst: start,
-        runLast: start.addingTimeInterval(seconds))
-      group.active = true
-      var found = SideListSignals.Sweep()
-      found.left = graph.left
-      found.groups = [group]
-      log.takeSignals(found, state: state, at: start.addingTimeInterval(seconds))
-      log.continueLongRows(at: start.addingTimeInterval(seconds))
-    }
-    sweep(0)
-    sweep(1800)
-    sweep(3601)
-    sweep(3700)
-    sweep(4000)
-    let rows = log.entries.filter { $0.system != nil }
-    XCTAssertEqual(rows.count, 2, "\(rows.map { ($0.id, $0.present, $0.continues) })")
-    guard rows.count == 2 else { return }
-    XCTAssertFalse(rows[0].present)
-    XCTAssertEqual(rows[0].lastSeen, start.addingTimeInterval(3600), "closed at 60 minutes")
-    XCTAssertTrue(rows[1].present)
-    XCTAssertEqual(rows[1].continues, rows[0].id)
-    XCTAssertEqual(rows[1].shownTime, start.addingTimeInterval(3600), "from where the first ended: no gap")
-    XCTAssertEqual(rows[1].lastSeen, start.addingTimeInterval(4000), "the one the system updates")
-    XCTAssertEqual(rows[1].group, 1)
   }
 
   /// Bursts of a Wi-Fi channel caught before its block fills in open rows on the usual evidence; when the block is

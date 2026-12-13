@@ -165,9 +165,9 @@ public struct PeakLog: Sendable {
   private var near = 3
   /// The latest sweep counted for Duration.
   private var lastSweep: Date?
-  /// The wideband signals and hopping systems the list gives rows of their own (`SideListSignals`).
+  /// The wideband signals the list gives rows of their own (`SideListSignals`).
   public internal(set) var signals = SideListSignals()
-  /// What the latest sweep's wideband signals and hopping systems were, for the labels on them.
+  /// What the latest sweep's wideband signals were, for the labels on them.
   var lastSignals = SideListSignals.Sweep()
   /// The tinySA's RBW in hertz, where known: how narrow a signal can be drawn, for the wideband signals' width test.
   public var rbw: Double?
@@ -450,7 +450,7 @@ public struct PeakLog: Sendable {
         return local - row < minimum
       }
     }
-    // Wideband signals and hopping systems (`SideListSignals`): a top inside a wideband signal's block is the block's,
+    // Wideband signals (`SideListSignals`): a top inside a wideband signal's block is the block's,
     // seen on the block's own row (`takeSignals`), not a row of its own. A block's pieces, as a top filling in shows
     // them, made a row each.
     let signalSweep = signals.take(state, at: sweep, rbw: rbw)
@@ -458,7 +458,7 @@ public struct PeakLog: Sendable {
     found.removeAll { signalSweep.plateau(at: $0.column) != nil }
     // Each open row: seen when a top is at its own frequency, or once seen, its level still stands half of Minimum
     // height over the floor there (`seen`). A block's row is seen by its block.
-    for i in entries.indices where entries[i].present && entries[i].plateau == nil && entries[i].system == nil {
+    for i in entries.indices where entries[i].present && entries[i].plateau == nil {
       let column = entries[i].column
       // Under the tinySA's menu (no level there in the sweep), nothing is known of its signal: neither seen nor missed.
       let k = column - left
@@ -548,13 +548,12 @@ public struct PeakLog: Sendable {
         candidates.append(Candidate(column: detection.column, row: row, first: sweep, sweep: sweeps))
       }
     }
-    // The wideband signals' rows, and the hopping systems' with their channels under them.
+    // The wideband signals' rows.
     takeSignals(signalSweep, state: state, at: sweep)
     continueLongRows(at: sweep)
   }
 
-  /// A signal on for an hour goes on in a new row, a hopping system's too: its system goes on as it was, its new row
-  /// the one it updates.
+  /// A signal on for an hour goes on in a new row.
   mutating func continueLongRows(at sweep: Date) {
     for i in entries.indices where entries[i].present {
       guard let began = entries[i].firstSeen, sweep.timeIntervalSince(began) >= Self.longest else { continue }
@@ -571,7 +570,7 @@ public struct PeakLog: Sendable {
       next.present = true
       next.continues = entries[i].id
       (next.width, next.widthCut, next.widthNotes) = (entries[i].width, entries[i].widthCut, entries[i].widthNotes)
-      (next.plateau, next.group, next.system) = (entries[i].plateau, entries[i].group, entries[i].system)
+      next.plateau = entries[i].plateau
       entries[i].plateau = nil
       entries[i].held = false
       nextID += 1
@@ -791,8 +790,7 @@ public struct PeakLog: Sendable {
     return entries != before || title != beforeTitle || unit != beforeUnit
   }
 
-  /// The list as a CSV file for a spreadsheet: a row a peak (a hopping system's row and each of its channels' rows, the
-  /// Group column naming the system on each), in `order` as the list shows it, its number, the date and
+  /// The list as a CSV file for a spreadsheet: a row a peak, in `order` as the list shows it, its number, the date and
   /// time its level came in, to the second ("2026-11-28 12:05:31 AM"), its frequency in megahertz and its level in the
   /// tinySA's unit (dBm when not known), as the list shows them (with a plain minus), then when its signal was first and
   /// last seen, to the millisecond, its Duration in seconds and in how many sweeps it was seen, empty where not
@@ -815,17 +813,17 @@ public struct PeakLog: Sendable {
     seen.timeZone = timeZone
     seen.dateFormat = "yyyy-MM-dd hh:mm:ss.SSS a"
     var lines = [
-      "Peak,Time,Frequency (MHz),Level (\(unit)),First seen,Last seen,Duration (s),Sweeps,Width (MHz),Group"
+      "Peak,Time,Frequency (MHz),Level (\(unit)),First seen,Last seen,Duration (s),Sweeps,Width (MHz)"
         + extra.map { "," + $0.name }.joined()
     ]
     for entry in rows {
       let level = entry.dBm.replacingOccurrences(of: "\u{2212}", with: "-")
       let measured = Self.measured(entry)
       lines.append(
-        "\(entry.system == nil ? "\(entry.number)" : ""),\(formatter.string(from: entry.shownTime)),\(entry.megahertz),"
+        "\(entry.number),\(formatter.string(from: entry.shownTime)),\(entry.megahertz),"
           + "\(level),\(entry.firstSeen.map(seen.string) ?? ""),\(entry.lastSeen.map(seen.string) ?? ""),"
-          + "\(measured.duration),\(entry.system == nil ? measured.sweeps : ""),\(Self.widthMegahertz(entry)),"
-          + "\(entry.group.map(Self.groupName) ?? "")" + extra.map { "," + $0.value(entry) }.joined())
+          + "\(measured.duration),\(measured.sweeps),\(Self.widthMegahertz(entry))"
+          + extra.map { "," + $0.value(entry) }.joined())
     }
     return lines.joined(separator: "\n") + "\n"
   }
