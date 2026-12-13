@@ -236,6 +236,8 @@ public final class AttenuationHold: @unchecked Sendable {
 
   /// A sweep (`InputWatch`): judged, and a command sent when one is due.
   public func seen(_ sweep: InputWatch.Sweep) {
+    // Levels in a unit not known or not decibels, or one no real signal could have (a misread): nothing done on them.
+    guard sweep.unitOffset != nil, sweep.plausible else { return }
     let strongest = sweep.strongestInput
     let clipped = sweep.inputTops.contains { $0.clipped }
     let (seconds, recording, mayAct, taken, waiting) =

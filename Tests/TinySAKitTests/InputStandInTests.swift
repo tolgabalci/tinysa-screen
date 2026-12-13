@@ -63,12 +63,14 @@ final class InputStandInTests: XCTestCase {
     }
 
     /// The next sweep's levels, read as a drawing begins (no sweep cut), as a sweep of the screen.
-    func sweep(externalGain: Double? = 0) -> InputWatch.Sweep? {
+    /// `unitOffset`: the decibels the levels stand over dBm, as the app has its unit (`LevelUnit.offset`).
+    func sweep(externalGain: Double? = 0, unitOffset: Double? = 0) -> InputWatch.Sweep? {
       guard case .success(let replies) = session.between(["data 2"], timeout: 10),
         let levels = replies.first.flatMap(LevelHold.levels), levels.count == 450
       else { return nil }
       return InputWatch.Sweep.levels(
-        levels, start: 902_000_000, stop: 928_000_000, setting: setting(externalGain: externalGain))
+        levels, start: 902_000_000, stop: 928_000_000, setting: setting(externalGain: externalGain),
+        unitOffset: unitOffset)
     }
 
     /// The commands the stand-in took that set its attenuation, in order.
@@ -190,5 +192,63 @@ final class InputStandInTests: XCTestCase {
       XCTAssertEqual(standIn.setting()?.auto, true, "AUTO back on as it lets go")
       XCTAssertNil(hold.held)
     }
+  }
+
+  /// The tinySA's levels in dBµV (LEVEL › UNIT): taken to dBm by the unit the tinySA lists, a +2 dBm signal (−2 dBm as
+  /// the tinySA compresses it at 0 dB) is near compression, and nothing is over the limit. Taken as dBm, the same
+  /// levels would be +105 dBm: a misread, so no message and no attenuation. With no unit known, nothing at all. And the
+  /// attenuation hold, on the levels read right, raises the attenuation as in dBm.
+  func testLevelsInDBuVAreTakenToDBm() throws {
+    try onlyOnDemand("input")
+    let strong = FileManager.default.temporaryDirectory.appendingPathComponent("strong-\(UUID().uuidString.prefix(8))")
+    FileManager.default.createFile(atPath: strong.path, contents: Data())
+    let standIn = try StandIn(
+      ["--attenuation", "auto", "--unit", "dBuV", "--strong-while", strong.path, "--strong", "2"])
+    defer {
+      standIn.stop()
+      try? FileManager.default.removeItem(at: strong)
+    }
+    XCTAssertTrue(standIn.session.status.controllable)
+    guard case .success(let listed) = standIn.session.send(["trace"], timeout: 10), let reply = listed.first else {
+      return XCTFail("trace")
+    }
+    let unit = try XCTUnwrap(AnalyzerSetup.unit(from: reply).flatMap(LevelUnit.init(listed:)))
+    XCTAssertEqual(unit.name, "dBµV")
+    let offset = try XCTUnwrap(unit.offset)
+    // The hold takes AUTO over at what the signal needs, then the warnings judge the sweeps at that attenuation.
+    let hold = AttenuationHold()
+    hold.holdSeconds = { 60 }
+    hold.mayAct = { true }
+    let session = standIn.session
+    hold.send = { commands in _ = session.send(commands, timeout: 10) }
+    let end = Date() + 20
+    while Date() < end, (standIn.setting()?.attenuation ?? 0) < 16 || standIn.setting()?.auto != false {
+      if let sweep = standIn.sweep(unitOffset: offset) { hold.seen(sweep) }
+    }
+    XCTAssertEqual(standIn.setting()?.auto, false, "AUTO taken over")
+    XCTAssertEqual(standIn.setting()?.attenuation, 16, "raised as in dBm: −14 dBm at the mixer")
+    // At 0 dB by hand: read right, near compression and no message; read as dBm, a misread; with no unit, nothing.
+    _ = session.send(["attenuate 0"], timeout: 10)
+    let at0 = Date() + 10
+    while Date() < at0, standIn.setting()?.attenuation != 0 { Thread.sleep(forTimeInterval: 0.1) }
+    var right = InputFlags()
+    var asDBm = InputFlags()
+    var unknown = InputFlags()
+    var messages: [OverLimit.Message] = []
+    for _ in 0..<4 {
+      guard let sweep = standIn.sweep(unitOffset: offset) else { continue }
+      var misread = sweep
+      misread.unitOffset = 0
+      var none = sweep
+      none.unitOffset = nil
+      if let message = right.sweep(sweep, rows: [], near: 9) { messages.append(message) }
+      if let message = asDBm.sweep(misread, rows: [], near: 9) { messages.append(message) }
+      if let message = unknown.sweep(none, rows: [], near: 9) { messages.append(message) }
+    }
+    XCTAssertEqual(right.worst, .near, "−2 dBm at the mixer")
+    XCTAssertEqual(messages, [], "no message, read right or wrong")
+    XCTAssertGreaterThan(try XCTUnwrap(asDBm.implausible), 100, "taken as dBm: +105 dBm, a misread")
+    XCTAssertNil(asDBm.worst)
+    XCTAssertNil(unknown.worst)
   }
 }

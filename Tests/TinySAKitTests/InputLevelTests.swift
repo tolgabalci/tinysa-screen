@@ -257,4 +257,76 @@ final class InputLevelTests: XCTestCase {
     watch.externalGain = keeper
     XCTAssertEqual(watch.setting, InputSetting(attenuation: 0, auto: false, externalGain: -20))
   }
+
+  /// Levels in the tinySA's unit are taken to dBm before any sum: dBµV less 107, dBmV less 47. In a unit not known, or
+  /// not decibels (V, W), nothing is judged. And a level at the input no real signal could have (over +30 dBm) is a
+  /// misread: no warning, no message, no attenuation offered (a reading of 101.7 dBµV once came out as +81.7 dBm).
+  func testLevelsInOtherUnitsAreTakenToDBm() throws {
+    let padded = InputSetting(attenuation: 0, auto: false, externalGain: -20)
+    let rows = [
+      PeakLog.Entry(
+        id: 0, number: 1, column: 200, time: Date(), frequency: 915_000_000, megahertz: "", level: 0, dBm: "",
+        held: true)
+    ]
+    func sweep(_ level: Double, unit: LevelUnit?, setting: InputSetting = padded) -> InputWatch.Sweep {
+      var sweep = InputWatch.Sweep(
+        time: Date(), tops: [InputWatch.Top(column: 200, frequency: 915_000_000, level: level)], floor: level - 60,
+        start: 902_000_000, stop: 928_000_000, perColumn: 57_778, setting: setting)
+      sweep.unitOffset = unit?.offset
+      return sweep
+    }
+    let dBuV = LevelUnit("dBµV")
+    let dBmV = LevelUnit("dBmV")
+    // 101.7 dBµV is −5.3 dBm shown, −25.3 dBm at the input behind the pad: nothing to warn of.
+    let microvolts = sweep(101.7, unit: dBuV)
+    XCTAssertEqual(try XCTUnwrap(microvolts.strongestInput), -25.29, accuracy: 0.01)
+    XCTAssertEqual(try XCTUnwrap(microvolts.mixer?.level), -25.29, accuracy: 0.01)
+    var flags = InputFlags()
+    XCTAssertNil(flags.sweep(microvolts, rows: rows, near: 9))
+    XCTAssertNil(flags.worst)
+    XCTAssertEqual(flags.rows, [:])
+    // 41.7 dBmV: −5.3 dBm too.
+    XCTAssertEqual(try XCTUnwrap(sweep(41.7, unit: dBmV).strongestInput), -25.29, accuracy: 0.01)
+    // Unpadded, 113 dBµV is +6 dBm at the input: over the limit at 0 dB, in dBm.
+    var bare = InputFlags()
+    let message = try XCTUnwrap(bare.sweep(sweep(113, unit: dBuV, setting: InputSetting(attenuation: 0, auto: false)), rows: rows, near: 9))
+    XCTAssertEqual(message.input, 6.01, accuracy: 0.01)
+    // A unit not known, or not decibels: nothing judged, every warning off.
+    for unit in [nil, LevelUnit("Vrms"), LevelUnit("W")] as [LevelUnit?] {
+      var off = InputFlags()
+      XCTAssertNil(off.sweep(sweep(101.7, unit: unit), rows: rows, near: 9), "\(String(describing: unit))")
+      XCTAssertNil(off.worst)
+      XCTAssertEqual(off.rows, [:])
+      XCTAssertNil(sweep(101.7, unit: unit).mixer)
+    }
+    // dBµV taken for dBm (the unit not followed): +81.7 dBm at the input, a misread. No message, no warning.
+    let misread = sweep(101.7, unit: .dBm)
+    XCTAssertFalse(misread.plausible)
+    var guarded = InputFlags()
+    XCTAssertNil(guarded.sweep(misread, rows: rows, near: 9))
+    XCTAssertEqual(try XCTUnwrap(guarded.implausible), 81.7, accuracy: 0.01)
+    XCTAssertNil(guarded.worst)
+    XCTAssertEqual(guarded.rows, [:])
+    var over = OverLimit()
+    XCTAssertNil(over.step(input: 81.7, compressing: true, setting: padded, at: Date()), "never an attenuation offered")
+    // Nor does the attenuation hold act on it.
+    let hold = AttenuationHold()
+    hold.holdSeconds = { 60 }
+    hold.mayAct = { true }
+    let sent = LockedCommands()
+    hold.send = { sent.add($0) }
+    hold.seen(sweep(101.7, unit: .dBm, setting: InputSetting(attenuation: 0, auto: true, externalGain: -20)))
+    hold.seen(sweep(101.7, unit: nil, setting: InputSetting(attenuation: 0, auto: true, externalGain: -20)))
+    XCTAssertEqual(sent.all, [])
+    hold.seen(sweep(101.7, unit: dBuV, setting: InputSetting(attenuation: 0, auto: true, externalGain: -20)))
+    XCTAssertEqual(sent.all, [["attenuate 1", "attenuate 0"]], "in dBµV, read right: AUTO taken over at 0 dB")
+  }
+}
+
+/// Commands a test's hold sent.
+final class LockedCommands: @unchecked Sendable {
+  private let lock = NSLock()
+  private var sent: [[String]] = []
+  func add(_ commands: [String]) { lock.lock(); sent.append(commands); lock.unlock() }
+  var all: [[String]] { lock.lock(); defer { lock.unlock() }; return sent }
 }

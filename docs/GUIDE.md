@@ -694,6 +694,10 @@ Settings › Recommended Setup › Input pad shows and sets. The attenuation, AU
 tinySA's left panel ("Atten:", "LNA:ON"), only when it changes. While the External gain isn't known it's taken as
 0 dB, and the warnings say so.
 
+In dBmV, dBµV or dBV (LEVEL › UNIT) the levels are taken to dBm first. In V, W or RAW, and while the level unit isn't
+known, the warnings are off. A level at the input over +30 dBm, more than the tinySA survives, can only be a misread,
+so nothing is warned of, said or offered for it.
+
 The figures are the tinySA Ultra's and Ultra+'s specification: a 1 dB compression point of −1 dBm and an absolute
 maximum input of +6 dBm, both at 0 dB attenuation.
 

@@ -108,6 +108,8 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
   at -1 dBm), and a point --origins names `inside` is a spur made after the attenuator, rising with it. --ext-gain is
   its External gain (`ext_gain` answers it). --strong-while FILE adds a signal on air at point 200, at --strong dBm
   (shown at 0 dB attenuation), while FILE is there.
+- --unit dBmV|dBuV|dBV: its level unit (LEVEL › UNIT), as plot.c's `value` gives levels at 50 Ω: `trace` lists its
+  traces in it, and `data` gives every level that many decibels over dBm's (46.99, 106.99, −13.01).
 It closes its own end of the device once it's set up (so no program but the one checked has it open), writes the
 port's path to PORT_FILE, and logs a JSON line for each command it took, each cut and each sweep to LOG.
 
@@ -119,6 +121,7 @@ from __future__ import annotations
 import argparse
 import errno
 import json
+import math
 import os
 import random
 import select
@@ -449,6 +452,8 @@ def main() -> None:
     parser.add_argument('--origins', default='', help='POINT:inside,...: spurs made after the attenuator')
     parser.add_argument('--strong-while', default='', help='a signal on air at point 200 while this file is there')
     parser.add_argument('--strong', type=float, default=2.0, help='--strong-while: its level, dBm shown at 0 dB')
+    parser.add_argument('--unit', default='dBm', choices=('dBm', 'dBmV', 'dBuV', 'dBV'),
+                        help='its level unit (LEVEL › UNIT): `trace` lists it, and `data` gives its levels in it')
     args = parser.parse_args()
 
     recorded = zlib.decompress(open(os.path.join(fixtures, 'stream.bin.deflate'), 'rb').read(), -15)
@@ -596,6 +601,8 @@ def main() -> None:
                             'frequencies', 'marker')}
 
     replies['ext_gain'] = f'usage: ext_gain -100.0..+100.0\n{args.ext_gain:.1f}'
+    if args.unit != 'dBm':  # its traces listed in that unit, the font's µ at character 0x1D
+        replies['trace'] = replies['trace'].replace('dBm', args.unit.replace('µ', '\x1d').replace('dBuV', 'dB\x1dV'))
     inside = {int(x.split(':')[0]) for x in args.origins.split(',') if x.endswith(':inside')}
     attenuator = {'auto': args.attenuation == 'auto', 'db': 30.0 if args.attenuation == 'auto' else float(args.attenuation),
                   'moved': 0.0}
@@ -690,7 +697,17 @@ def main() -> None:
     def level(sweep: int) -> str:
         return f'{-(50 + sweep % 40):.6e}'
 
+    fifty = 10 * math.log10(50)  # plot.c `value`: 50 ohms
+    unit_offset = {'dBm': 0.0, 'dBmV': 30 + fifty, 'dBuV': 90 + fifty, 'dBV': -30 + fifty}.get(args.unit, 0.0)
+
     def data_reply() -> str:
+        """`data`'s levels in its level unit (--unit): dBm's, the unit's decibels over it added."""
+        levels = data_reply_dbm()
+        if not unit_offset:
+            return levels
+        return '\r\n'.join(f'{float(x) + unit_offset:.6e}' for x in levels.split())
+
+    def data_reply_dbm() -> str:
         cut = state['levels_from']  # (points measured of the next sweep, its number) when a sweep was cut
         n = state['sweep']
         if band:  # the band's own levels, as drawn
@@ -1380,7 +1397,7 @@ def main() -> None:
             fresh = state.pop('scandirty', False)
             if args.attenuator:
                 attenuator_after_sweep(seen(band.levels(state['sweep'])) if band else
-                                       seen([float(x) for x in data_reply().split()]))
+                                       [float(x) for x in data_reply_dbm().split()])
             if scene and not whole:
                 drawing = scene.draw(seen(band.levels(state['sweep'])), calc_modes['2'], fresh)
             else:

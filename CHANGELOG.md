@@ -15,10 +15,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   Rows of signals the tinySA made are grey and struck through in the side list, and the CSV file has an Origin
   column. See [The tinySA's own signals](docs/GUIDE.md#the-tinysas-own-signals).
 - The side list warns when a signal overloads the tinySA. A level near the tinySA's compression point shows orange,
-  and one over it red, from the level at its mixer: the level shown plus the External gain less the attenuation, the
-  sweep's signals added together. A signal over the tinySA's input limit (+6 dBm at 0 dB attenuation) brings a message
-  once, with a button that sets 20 dB of attenuation. `status` and `peaks` say it too (`inputWarning`), and the CSV
-  file has an Input warning column. See [The tinySA's input](docs/GUIDE.md#the-tinysas-input).
+  and one over it red, from the level at its mixer: the level shown (in dBm, whatever the tinySA's level unit) plus the
+  External gain less the attenuation, the sweep's signals added together. A signal over the tinySA's input limit
+  (+6 dBm at 0 dB attenuation) brings a message once, with a button that sets 20 dB of attenuation. `status` and
+  `peaks` say it too (`inputWarning`), and the CSV file has an Input warning column. See
+  [The tinySA's input](docs/GUIDE.md#the-tinysas-input).
 - A new look for the window, quieter and the same in light and dark. The toolbar's buttons have no outlines. Each fills
   while the pointer is over it and more while it's pressed, and a button that's on has the Mac's theme color while the
   window is in front, with thin line icons the app draws itself and words a little smaller, so the buttons keep their

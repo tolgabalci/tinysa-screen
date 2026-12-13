@@ -1419,6 +1419,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let watch = inputWatch
     let session = session
     watch.minimumHeight = { Preferences.peakRule().minimumHeight }
+    // Levels go to dBm by the tinySA's level unit; with none known, or V or W, the warnings stay off.
+    let units = unitWatch
+    watch.unit = { units.unit }
     // The External gain as the set-up reads it (`ext_gain`, or the panel's "Gain:" from a feeder's pictures), the
     // watch's own reading of the panel while it isn't known.
     watch.externalGain = setupKeeper
@@ -1473,7 +1476,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       peakList.spurMarks = []
       inputFlags.clearRows()
     }
+    let misread = inputFlags.implausible
     let message = inputFlags.sweep(sweep, rows: peakList.log.entries, near: sweep.near)
+    if let level = inputFlags.implausible, misread == nil {
+      Self.log.notice(
+        "Input warnings skipped: \(InputLimits.text(level), privacy: .public) dBm at the input is more than a tinySA's input survives (\(InputLimits.text(InputLimits.implausible), privacy: .public) dBm), so it's taken for a misread of the levels or their unit")
+    }
     if peakList.inputWarnings != inputFlags.rows { peakList.inputWarnings = inputFlags.rows }
     peakList.inputEstimated = inputFlags.estimated
     peakList.inputGainUnknown = inputFlags.gainUnknown

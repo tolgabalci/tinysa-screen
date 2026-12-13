@@ -38,6 +38,9 @@ public final class InputWatch: @unchecked Sendable {
     public var setting: InputSetting?
     /// How far a peak may move, in columns, and be the same (`PeakLog.nearby`).
     public var near = 3
+    /// The decibels the tinySA's level unit stands over dBm (`LevelUnit.offset`: 0 for dBm, 106.99 for dBµV), as the
+    /// levels here are in its unit; nil while the unit isn't known or isn't decibels (V, W), when nothing is judged.
+    public var unitOffset: Double? = 0
 
     public init(
       time: Date, tops: [Top], floor: Double?, floorClipped: Bool = false, start: Int64, stop: Int64,
@@ -61,25 +64,40 @@ public final class InputWatch: @unchecked Sendable {
     /// The tops at the input: all but the tinySA's own signal at 0 Hz.
     public var inputTops: [Top] { tops.filter { !zeroSpur($0) } }
 
-    /// The tops' levels at the mixer added as powers (`InputLimits.powerSum`), and whether any was drawn at the top
-    /// line: compression goes by the total power reaching the mixer. Nil without tops or a setting.
+    /// A level as shown, in dBm: the unit's offset taken off. Nil when the unit isn't known or isn't decibels.
+    public func dBm(_ shown: Double) -> Double? { unitOffset.map { shown - $0 } }
+
+    /// A top's level at the mixer, in dBm; nil without a setting or a known decibel unit.
+    public func mixer(_ top: Top) -> Double? {
+      guard let setting, let level = dBm(top.level) else { return nil }
+      return setting.mixer(level)
+    }
+
+    /// The tops' levels at the mixer added as powers (`InputLimits.powerSum`), in dBm, and whether any was drawn at the
+    /// top line: compression goes by the total power reaching the mixer. Nil without tops, a setting or a known decibel
+    /// unit.
     public var mixer: (level: Double, clipped: Bool)? {
       let tops = inputTops
-      guard let setting, let sum = InputLimits.powerSum(tops.map { setting.mixer($0.level) }) else { return nil }
+      guard let sum = InputLimits.powerSum(tops.compactMap(mixer)), sum.isFinite, unitOffset != nil else { return nil }
       return (sum, tops.contains(where: \.clipped))
     }
 
-    /// The strongest top's level at the input connector.
+    /// The strongest top's level at the input connector, in dBm; nil as `mixer` is.
     public var strongestInput: Double? {
-      guard let setting, let top = inputTops.map(\.level).max() else { return nil }
-      return setting.input(top)
+      guard let setting, let top = inputTops.map(\.level).max(), let level = dBm(top) else { return nil }
+      return setting.input(level)
     }
+
+    /// Whether the strongest level at the input is one a real signal could be: no more than
+    /// `InputLimits.implausible`. A higher one is a misread (a unit not followed, labels read wrong), and nothing is
+    /// done on it.
+    public var plausible: Bool { strongestInput.map { $0 <= InputLimits.implausible } ?? true }
 
     /// A sweep from levels a point each (`data 2`), its tops standing `minimumHeight` over their valleys and the
     /// floor, as the screen's tops are found: for programs and checks that read levels rather than pictures.
     public static func levels(
       _ levels: [Double], start: Int64, stop: Int64, setting: InputSetting?, minimumHeight: Double = 6,
-      at time: Date = Date()
+      unitOffset: Double? = 0, at time: Date = Date()
     ) -> Sweep {
       let points = max(levels.count - 1, 1)
       let step = Double(stop - start) / Double(points)
@@ -104,7 +122,9 @@ public final class InputWatch: @unchecked Sendable {
           i = j
         }
       }
-      return Sweep(time: time, tops: tops, floor: floor, start: start, stop: stop, perColumn: step, setting: setting)
+      var sweep = Sweep(time: time, tops: tops, floor: floor, start: start, stop: stop, perColumn: step, setting: setting)
+      sweep.unitOffset = unitOffset
+      return sweep
     }
   }
 
@@ -113,6 +133,10 @@ public final class InputWatch: @unchecked Sendable {
   public var externalGain: ExternalGainSource?
   /// Minimum height, as the peaks' rule has it: what counts as a top. Asked at each sweep.
   public var minimumHeight: @Sendable () -> Double = { PeakRule.standard.minimumHeight }
+  /// The tinySA's level unit (LEVEL › UNIT), as the app knows it (`UnitWatch`); nil while it isn't known. Levels are
+  /// taken to dBm by its offset, and in a unit that isn't decibels, or none known, nothing is judged. Asked at each
+  /// sweep.
+  public var unit: @Sendable () -> LevelUnit? = { .dBm }
 
   private let lock = NSLock()
   private var handlers: [UUID: (Sweep) -> Void] = [:]
@@ -185,6 +209,7 @@ public final class InputWatch: @unchecked Sendable {
       setting: setting)
     var seenSweep = sweep
     seenSweep.near = PeakLog.nearby(graph)
+    seenSweep.unitOffset = unit()?.offset
     let handlers = lock.locked { () -> [(Sweep) -> Void] in
       latestSweep = seenSweep
       return Array(self.handlers.values)
@@ -293,6 +318,18 @@ public struct InputFlags: Equatable, Sendable {
   /// (`near`). The over-limit message, once an episode.
   public mutating func sweep(_ sweep: InputWatch.Sweep, rows entries: [PeakLog.Entry], near: Int) -> OverLimit.Message? {
     guard let setting = sweep.setting else { return nil }
+    // Levels in a unit not known, or not decibels: nothing judged, every warning off.
+    guard sweep.unitOffset != nil else {
+      offLevels()
+      return nil
+    }
+    // A level no real signal at the input could have is a misread: nothing judged on it, and no message.
+    guard sweep.plausible else {
+      implausible = sweep.strongestInput
+      offLevels()
+      return nil
+    }
+    implausible = nil
     estimated = setting.lna
     gainUnknown = setting.externalGain == nil
     let mixer = sweep.mixer
@@ -311,7 +348,7 @@ public struct InputFlags: Equatable, Sendable {
     // the input's state.
     rows = rows.compactMapValues { min($0, state) }
     if let total = mixer?.level {
-      for top in sweep.inputTops where pow(10, (setting.mixer(top.level) - total) / 10) >= Self.share {
+      for top in sweep.inputTops where sweep.mixer(top).map({ pow(10, ($0 - total) / 10) >= Self.share }) ?? false {
         for entry in entries where entry.held && abs(entry.column - top.column) <= near {
           rows[entry.id] = max(rows[entry.id] ?? state, state)
         }
@@ -320,6 +357,17 @@ public struct InputFlags: Equatable, Sendable {
     let ids = Set(entries.map(\.id))
     rows = rows.filter { ids.contains($0.key) }
     return message
+  }
+
+  /// The strongest level at the input of the latest sweep when it was one no real signal could have (a misread), in
+  /// dBm; nil otherwise.
+  public private(set) var implausible: Double?
+
+  /// Every warning off: the rows' and the input's (an episode over the limit ends).
+  private mutating func offLevels() {
+    flag.clear()
+    overLimit.clear()
+    rows = [:]
   }
 
   /// The attenuation check measured a signal compressing at `attenuation`.

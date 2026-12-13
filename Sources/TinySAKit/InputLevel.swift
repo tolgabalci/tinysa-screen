@@ -14,6 +14,10 @@ public enum InputLimits {
   public static let absoluteMaximum = 6.0
   /// The short-term peak the input takes at 30 dB attenuation, dBm: the most it takes at any attenuation.
   public static let shortTermMaximum = 20.0
+  /// A level at the input no real signal could have, dBm: the short-term peak the input takes plus the margin. The
+  /// tinySA wouldn't survive it, so a reading over it is a misread (a level unit not followed, labels read wrong), and
+  /// no warning, message or attenuation goes by it.
+  public static let implausible = shortTermMaximum + margin
   /// The most attenuation without the LNA, in whole decibels as `attenuate` sets it.
   public static let mostAttenuation = 31.0
   /// The usual working margin under P1dB: with the third-order intercept about 10 dB over P1dB, the tinySA's own
@@ -287,6 +291,8 @@ public struct OverLimit: Equatable, Sendable {
   /// A sweep's strongest level at the input (nil: none) at `time`, with `setting`, and whether the tinySA compresses
   /// now. The message, once at the start of an episode.
   public mutating func step(input: Double?, compressing: Bool, setting: InputSetting, at time: Date) -> Message? {
+    // A level no real signal could have is a misread: never a message, nor an attenuation offered for it.
+    if let input, input > InputLimits.implausible { return nil }
     let limit = InputLimits.inputLimit(attenuation: setting.lna ? 0 : setting.attenuation)
     let over = (input.map { $0 >= limit } ?? false) || (compressing && setting.attenuation <= 0)
     if !over {
