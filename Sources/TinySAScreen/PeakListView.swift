@@ -46,22 +46,7 @@ final class PeakList: ObservableObject {
   }
 
   /// The rows as the list shows them, in its order.
-  var rows: [PeakLog.Entry] {
-    // A system's labelled channels listed under it, folded or not: every label on the picture has its row (as in 1.7.1),
-    // and its triangle shows or hides the rest.
-    PeakLog.shown(shown.entries(in: order, reversed: reversed), expanded: expandedGroups, kept: { $0.held })
-  }
-
-  /// The hopping systems the list has a row for: their channels' rows are set in under it.
-  var systemGroups: Set<Int> { Set(shown.entries.compactMap { $0.system != nil ? $0.group : nil }) }
-
-  /// The hopping systems whose channels' rows show under their own (`PeakLog.shown`): none until asked.
-  @Published var expandedGroups: Set<Int> = []
-
-  /// A hopping system's channels shown or hidden: its triangle, Show Channels or Hide Channels.
-  func toggle(group: Int) {
-    if expandedGroups.contains(group) { expandedGroups.remove(group) } else { expandedGroups.insert(group) }
-  }
+  var rows: [PeakLog.Entry] { shown.entries(in: order, reversed: reversed) }
 
   /// Frequency's first click: the lowest at the top, as the screen goes left to right.
   static let frequencyLowestFirst = true
@@ -285,17 +270,14 @@ final class PeakList: ObservableObject {
     func key(_ id: Int, _ marker: Bool) -> Int { marker ? -id - 1 : id }
     let ids = log.entries.map { key($0.id, markers) } + other.entries.map { key($0.id, !markers) }
     // New is a signal this list shows for the first time. A row that takes in rows listed before (a wideband signal's
-    // block filling in, `joined`, or a hopping system its channels) or goes on from one (`continues`, past an hour) is
-    // a signal already listed: it keeps their start, so it sorts among the older rows, where a wash or "N New"
-    // pointing at it read as wrong.
+    // block filling in, `joined`) or goes on from one (`continues`, past an hour) is a signal already listed: it keeps
+    // their start, so it sorts among the older rows, where a wash or "N New" pointing at it read as wrong.
     // So is a row that starts as a listed row did, the same second, within its width: a narrow signal's row coming back
     // as a wideband block in a row of its own beside it (909.24 MHz, 496 kHz wide, beside 909.05 MHz from 13:38:58).
     let listed = log.entries.filter { seen.contains(key($0.id, markers)) }
     let fresh = log.entries.filter { entry in
       guard !seen.contains(key(entry.id, markers)) else { return false }
-      // A hopping system's row takes in its channels' rows, announced as they came: it's no new signal either.
-      let channels = entry.system == nil ? [] : log.entries.filter { $0.system == nil && $0.group == entry.group }.map(\.id)
-      let before = entry.joined + channels + (entry.continues.map { [$0] } ?? [])
+      let before = entry.joined + (entry.continues.map { [$0] } ?? [])
       if before.contains(where: { seen.contains(key($0, markers)) || listedOnce.contains(key($0, markers)) }) { return false }
       let second = entry.shownTime.timeIntervalSince1970.rounded(.down)
       let reach = (entry.width ?? 0) / 2
@@ -413,8 +395,7 @@ final class PeakList: ObservableObject {
     let needed = SideListColumns.measure(
       scale: textSize.scale, numbered: numbered, hours24: hours24, unit: shown.unit,
       medium: SideListLook.current.rowsMedium, numbers: entries.map { "\($0.number)" }, lasted: entries.compactMap(PeakLog.lasted),
-      // A hopping system's band takes its row's spare room as what follows a frequency does (`row`): it never widens.
-      frequencies: entries.filter { $0.system == nil }.map(Self.frequencyText), levels: entries.map(levelText))
+      frequencies: entries.map(Self.frequencyText), levels: entries.map(levelText))
     let next = afresh || !columns.sameKind(as: needed) ? needed : columns.widened(to: needed)
     if next != columns { columns = next }
   }
@@ -452,30 +433,12 @@ final class PeakList: ObservableObject {
 
   /// A row's frequency as the list shows it, in its own unit: "915.20 MHz", "5.800 GHz".
   nonisolated static func frequencyText(_ entry: PeakLog.Entry) -> String {
-    if let system = entry.system { return compactBand(system.range) }  // a hopping system's band: "903–927 MHz"
     let (number, unit) = entry.natural
     return "\(number) \(unit)"
   }
 
-  /// A hopping system's band as the list writes it in the frequency column, short enough for its usual width: each end
-  /// to three figures in the band's unit, "902.75–927.25 MHz" as "903–927 MHz". The exact range is in its tooltip.
-  nonisolated static func compactBand(_ range: String) -> String {
-    guard let space = range.lastIndex(of: " ") else { return range }
-    let unit = range[range.index(after: space)...]
-    let ends = range[..<space].split(separator: "–").compactMap { Double($0) }
-    guard ends.count == 2 else { return range }
-    func figures(_ value: Double) -> String {
-      value >= 100 ? String(format: "%.0f", value) : value >= 10 ? String(format: "%.1f", value) : String(format: "%.2f", value)
-    }
-    return "\(figures(ends[0]))–\(figures(ends[1])) \(unit)"
-  }
-
-  /// What follows a row's frequency, lighter, as the list writes it: a wideband signal's width, a hopping system's
-  /// channels alone ("47 ch"; the spacing is in its tooltip).
-  nonisolated static func afterFrequency(_ entry: PeakLog.Entry) -> String? {
-    guard let after = PeakLog.afterFrequency(entry) else { return nil }
-    return entry.system != nil ? String(after.split(separator: ",").first ?? Substring(after)) : after
-  }
+  /// What follows a row's frequency, lighter, as the list writes it: a wideband signal's width ("78 MHz").
+  nonisolated static func afterFrequency(_ entry: PeakLog.Entry) -> String? { PeakLog.afterFrequency(entry) }
 
   /// The columns copied, as Copy Rows names them: the number's only when it's shown, the frequency in plain megahertz,
   /// the level's in its unit, then when the signal was first and last seen, its Duration in seconds and its sweeps.
@@ -971,7 +934,6 @@ struct PeakListView: View {
   private func row(
     _ texts: [String], byHand: Bool = false, lighter: [Int: String] = [:], units: Bool = false,
     helps: [Int: String] = [:], heads: Bool = false, inks: [Int: Color] = [:], struck: Bool = false,
-    disclosure: Bool? = nil, disclose: @escaping () -> Void = {}, indent: Bool = false, keepsAfter: Bool = false
   ) -> some View {
     let columns = list.columns
     let mark = columns.shown[0]  // the cell a custom label fills
@@ -983,7 +945,6 @@ struct PeakListView: View {
     // Whether what follows the frequency fits whole in that room: a cut width or channel count ("1…") reads as a
     // wrong number, so it shows whole or not at all, its tooltip saying it either way.
     var afterFits = false
-    var timeGives: CGFloat = 0
     var lighter = lighter
     let font = SideListColumns.rowFont(s, medium: look.rowsMedium)
     func measured(_ text: String) -> CGFloat {
@@ -992,18 +953,12 @@ struct PeakListView: View {
     if units, let after = lighter[2], !heads {
       let spareTime = max(0, columns.widths[1] - measured(texts[1] + (lighter[1] ?? "")))
       reach = max(0, columns.gap(before: 2) + extra - columns.leastGap) + spareTime
-      afterFits = measured(texts[2] + "  " + after) <= columns.widths[2] + reach - (indent ? 12 * s : 0)
-      // A system's count shows whatever: its band without its unit, and short of room still, the time's lighter
-      // duration gives way for it ("+ 10…"), the clock never.
-      if keepsAfter, !afterFits, let space = texts[2].lastIndex(of: " ") {
-        let short = measured(String(texts[2][..<space]) + "  " + after) + 8 * s  // a clear gap after the time
-        timeGives = min(max(0, short - (columns.widths[2] + reach)), columns.widths[1] / 3)
-      }
+      afterFits = measured(texts[2] + "  " + after) <= columns.widths[2] + reach
     }
     // The time's lighter duration whole, or a shorter whole form ("+ 105 s"), or none, never cut short ("+ 105 s…"):
     // a cut number reads as a wrong one. Its tooltip has it in full.
     if !heads, let duration = lighter[1] {
-      let room = columns.widths[1] - timeGives
+      let room = columns.widths[1]
       if measured(texts[1] + duration) > room {
         let short = duration.replacingOccurrences(of: " secs", with: " s").replacingOccurrences(of: " mins", with: " min")
         lighter[1] = measured(texts[1] + short) <= room ? short : nil
@@ -1011,7 +966,7 @@ struct PeakListView: View {
     }
     return HStack(spacing: 0) {
       ForEach(columns.shown, id: \.self) { i in
-        let width = columns.widths[i] - (i == 1 ? timeGives : 0)
+        let width = columns.widths[i]
         let alignment: Alignment = i == 1 ? .leading : .trailing
         Group {
           if heads, let order = Self.headOrders[i] {
@@ -1042,24 +997,18 @@ struct PeakListView: View {
             .frame(width: width, alignment: alignment)
             .modifier(Tip(helps[i] ?? texts[i] + after + ", ± one sweep"))
           } else if i == 2, units, let space = texts[i].lastIndex(of: " ") {
-            // The unit lighter, and after it what's lighter still to say of the signal: a wideband signal's width, a
-            // hopping system's channels ("78 MHz", "47 ch"). The column isn't widened for it: the frequency always
-            // shows whole, and what follows shows whole where the row has room, else not at all (`afterFits`).
-            // A hopping system's channel count always shows ("28 ch": one transmitter on many channels): short of room,
-            // its band's unit goes first ("903–927  28 ch").
+            // The unit lighter, and after it what's lighter still to say of the signal: a wideband signal's width
+            // ("78 MHz"). The column isn't widened for it: the frequency always shows whole, and what follows shows
+            // whole where the row has room, else not at all (`afterFits`).
             HStack(spacing: 0) {
               Text(texts[i][..<space]).strikethrough(struck).fixedSize()
-              if afterFits || !keepsAfter {
-                Text(texts[i][space...]).strikethrough(struck).opacity(0.6).fixedSize()
-              }
-              if let after = lighter[i], afterFits || keepsAfter {
+              Text(texts[i][space...]).strikethrough(struck).opacity(0.6).fixedSize()
+              if let after = lighter[i], afterFits {
                 Text("  " + after).opacity(0.6).fixedSize()
               }
             }
-            // A hopping system's channel, shown under it: set in from the band's end, under the system's band.
-            .padding(.trailing, indent ? 12 * s : 0)
             .lineLimit(1)
-            .frame(width: width + reach + timeGives, alignment: alignment)
+            .frame(width: width + reach, alignment: alignment)
           } else if let ink = inks[i] {
             Text(texts[i]).lineLimit(1).foregroundStyle(ink).frame(width: width, alignment: alignment)
           } else {
@@ -1071,23 +1020,6 @@ struct PeakListView: View {
       }
     }
     .padding(.horizontal, columns.padding)
-    // A hopping system's triangle at the row's far left, before its number, as Finder's list has them: no column
-    // moves for it.
-    .overlay(alignment: .leading) {
-      if let open = disclosure {
-        Self.disclosureButton(open: open, scale: s, action: disclose).padding(.leading, look.rowInset * s)
-      } else if indent {
-        // A hopping system's channel: a thin guide under its system's triangle, so its rows read as the system's,
-        // whatever the order, with no column moved.
-        Rectangle().fill(.secondary.opacity(0.5)).frame(width: 1 * s).padding(.vertical, 1 * s)
-          .padding(.leading, look.rowInset * s + 4 * s)
-      }
-    }
-  }
-
-  /// A hopping system's row's triangle before its time: its channels' rows shown under it, or not.
-  static func disclosureButton(open: Bool, scale s: CGFloat, action: @escaping () -> Void) -> some View {
-    DisclosureTriangle(open: open, scale: s, action: action)
   }
 
   /// What VoiceOver says of a row, its columns in order: "New" first while it's marked (`NewMark`), its number where the
@@ -1095,16 +1027,8 @@ struct PeakListView: View {
   /// the words of its tooltip.
   static func spoken(_ entry: PeakLog.Entry, list: PeakList, new: Bool) -> String {
     let time = PeakHold.clock(entry.shownTime, hours24: list.hours24) + (PeakLog.lasted(entry).map { " " + $0 } ?? "")
-    // What the lighter words after the frequency say, in words: a hopping system and its channels, a signal's width.
-    var kind: String?
-    if let system = entry.system {
-      // "47 ch, 0.5 MHz" as "47 channels, 0.5 MHz apart", and "17 ch" (its spacing not known yet) as "17 channels".
-      let parts = system.detail.components(separatedBy: ", ")
-      let count = parts.first.map { $0.hasSuffix(" ch") ? String($0.dropLast(3)) + " channels" : $0 } ?? ""
-      kind = "hopping system, " + count + (parts.count > 1 ? ", " + parts[1] + " apart" : "")
-    } else if let width = PeakList.afterFrequency(entry) {
-      kind = width + " wide"
-    }
+    // What the lighter words after the frequency say, in words: a signal's width.
+    let kind = PeakList.afterFrequency(entry).map { $0 + " wide" }
     let parts = [new ? "New" : nil, list.numbered ? "\(entry.number)" : nil, time, PeakList.frequencyText(entry), kind,
       entry.dBm + " " + list.shown.unit, list.inputWarning(entry).map(spokenWarning)]
     return parts.compactMap { $0 }.joined(separator: ", ")
@@ -1116,14 +1040,11 @@ struct PeakListView: View {
     return String(tip[..<(tip.range(of: ". ")?.lowerBound ?? tip.endIndex)])
   }
 
-  /// A row's state for VoiceOver, its value: labelled on the screen, seen now, or ended; a system's channels shown or
-  /// not; and what the attenuation check found, as its tooltip says it ("Made by the tinySA, not on air (attenuation
+  /// A row's state for VoiceOver, its value: labelled on the screen, seen now, or ended; and what the attenuation check
+  /// found, as its tooltip says it ("Made by the tinySA, not on air (attenuation
   /// check at 21:14:05)"), the row struck through when the tinySA made it.
   static func spokenState(_ entry: PeakLog.Entry, list: PeakList) -> String {
     var state = entry.held ? "labelled" : entry.present ? "seen now" : "ended"
-    if entry.system != nil, let group = entry.group {
-      state += list.expandedGroups.contains(group) ? ", channels shown" : ", labelled channels shown, the rest hidden"
-    }
     if let mark = list.spurMark(entry) {
       state += ", " + mark.origin.tip(at: PeakHold.clock(mark.at, hours24: list.hours24))
     }
@@ -1148,10 +1069,6 @@ struct PeakListView: View {
         + "Continues the row that began at \(PeakHold.clock(earlier.shownTime, hours24: list.hours24))."
     }
     if let signal = PeakLog.signalTip(entry) { tip += (tip.hasSuffix(".") ? " " : ". ") + signal }
-    if let system = entry.system {
-      tip += (tip.hasSuffix(".") ? " " : ". ") + "Its band \(system.range), \(system.detail)."
-        + " Click its triangle, or right-click it, for Show Channels."
-    }
     return tip + origin
   }
 
@@ -1171,19 +1088,14 @@ struct PeakListView: View {
     // the labelled rows stand out as the list grows past them.
     let ink = look.rowInk(
       list.highlighted.contains(entry.id), list.flashing.contains(entry.id), (entry.held || entry.present) && !made)
-    // A hopping system's row has no label ever: seen now, it's at full ink.
-    let quiet = entry.present && !entry.held && entry.system == nil && !made && !lit
+    let quiet = entry.present && !entry.held && !made && !lit
     var lighter: [Int: String] = [:]
     if let lasted { lighter[1] = " " + lasted }
     if let after = PeakList.afterFrequency(entry) { lighter[2] = after }
-    let group = entry.system != nil ? entry.group : nil
     return row(
       ["\(entry.number)", time, PeakList.frequencyText(entry), list.levelText(entry)],
       byHand: entry.byHand, lighter: lighter, units: true,
-      helps: helps, inks: warning.map { [3: Self.warningInk($0)] } ?? [:], struck: made,
-      disclosure: group.map { list.expandedGroups.contains($0) }, disclose: { if let group { list.toggle(group: group) } },
-      indent: entry.system == nil && entry.group.map { list.systemGroups.contains($0) } == true,
-      keepsAfter: entry.system != nil)
+      helps: helps, inks: warning.map { [3: Self.warningInk($0)] } ?? [:], struck: made)
       .font(.system(size: 14 * s, weight: look.rowsMedium ? .medium : .regular).monospacedDigit())
       .foregroundStyle(quiet ? ink.opacity(look.unlabelledInk) : ink)
       .padding(.vertical, 3 * s)
@@ -1204,7 +1116,6 @@ struct PeakListView: View {
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(Self.spoken(entry, list: list, new: list.mark(entry.id).bar > 0))
       .accessibilityValue(Self.spokenState(entry, list: list))
-      .modifier(ChannelsAction(group: group, list: list))
       .accessibilityAction(named: "Copy") { copy(from: entry) }
       .accessibilityAction(named: "Copy Frequency") { copyFrequency(from: entry) }
       .accessibilityAction(named: "Copy as CSV") { copyCSV(from: entry) }
@@ -1288,10 +1199,6 @@ struct PeakListView: View {
   /// A row's right-click menu: Copy and Copy Frequency (every highlighted row when it's one of them), and Copy Rows
   /// with the columns' names on a highlighted row.
   @ViewBuilder private func rowMenu(_ entry: PeakLog.Entry) -> some View {
-    if entry.system != nil, let group = entry.group {
-      Button(list.expandedGroups.contains(group) ? "Hide Channels" : "Show Channels") { list.toggle(group: group) }
-      Divider()
-    }
     Button("Copy") { copy(from: entry) }
     Button("Copy Frequency") { copyFrequency(from: entry) }
     if list.highlighted.contains(entry.id) {
@@ -1623,46 +1530,6 @@ struct BottomPin: NSViewRepresentable {
       scroll.reflectScrolledClipView(clip)
       shownSize = clip.bounds.size
       atBottom = true
-    }
-  }
-}
-
-/// A hopping system's row's triangle: a chevron that turns down while the channels' rows show, in the look's picture
-/// (`ListIcon`). Filled while the pointer is over it, more while pressed, as the column heads are. The fill reaches a
-/// little past its box, which stays in the row's margin as before, so no column moves for it.
-struct DisclosureTriangle: View {
-  var open: Bool
-  var scale: CGFloat
-  var action: () -> Void
-  @State private var hovering = false
-
-  var body: some View {
-    Button(action: action) {
-      ListIcon(
-        symbol: "chevron.right", points: 9 * scale, weight: .semibold, line: .chevronRight, lineSize: 12 * scale,
-        stroke: 1.5
-      )
-      .rotationEffect(.degrees(open ? 90 : 0))
-      .frame(width: 9 * scale, height: 12 * scale)
-      .contentShape(Rectangle())
-    }
-    .buttonStyle(TriangleStyle(hovering: hovering, scale: scale))
-    .onHover { hovering = $0 }
-    .opacity(hovering ? 1 : 0.7)
-    .help(open ? "Hides the channels' rows" : "Shows the channels' rows")
-    .accessibilityLabel(open ? "Hide Channels" : "Show Channels")
-  }
-
-  private struct TriangleStyle: ButtonStyle {
-    var hovering: Bool
-    var scale: CGFloat
-
-    func makeBody(configuration: Configuration) -> some View {
-      configuration.label.background(
-        RoundedRectangle(cornerRadius: 3 * scale)
-          .fill(SideListLook.current.headFill(configuration.isPressed, hovering))
-          .padding(.horizontal, -2 * scale)
-          .padding(.vertical, -1 * scale))
     }
   }
 }
@@ -2122,22 +1989,5 @@ struct HeaderLabelButton: View {
     .opacity(enabled ? 1 : 0.45)
     .onHover { hovering = $0 }
     .help(help)
-  }
-}
-
-/// A hopping system's row's Show Channels or Hide Channels for VoiceOver, as its triangle and menu have them; nothing on
-/// other rows.
-private struct ChannelsAction: ViewModifier {
-  let group: Int?
-  @ObservedObject var list: PeakList
-
-  func body(content: Content) -> some View {
-    if let group {
-      content.accessibilityAction(named: list.expandedGroups.contains(group) ? "Hide Channels" : "Show Channels") {
-        list.toggle(group: group)
-      }
-    } else {
-      content
-    }
   }
 }

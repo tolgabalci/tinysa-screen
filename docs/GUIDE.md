@@ -239,18 +239,8 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   measured 6 dB under the block's typical top, at
   least four columns or three RBWs wide and flat on top, and "≥ 40 MHz" where the screen's edge cuts it. A carrier
   standing on the block keeps a row of its own, and two channels side by side with a dip between them are two rows.
-  A hopping transmitter, such as a UHF RFID reader, is one row too: "903–927 MHz  47 ch" (its exact band, "902.75–927.25
-  MHz", and the channels' spacing in its tooltip), timed from
-  when its first channel was seen, its duration how long it has gone on hopping. It's one when, over the last 100
-  sweeps, at least 8 channels at one level sit a regular spacing apart, are seen about one at a time and evenly, and
-  the group is seen far more often than any channel. Its tooltip says how often. Before a spacing shows, 16 channels
-  or more at one level, each seen in under a tenth of the sweeps, are one too, and the spacing joins its tooltip once it
-  shows. A transmitter that hops over fewer channels, such as a reader on Europe's four, shows as its channels' rows.
-  The row always says how many channels it holds, its band shortened first where the list is narrow. The channels that
-  carry a label on the picture are listed under it, so every label has its row. Click a hopping row's triangle, or
-  right-click it for **Show Channels**, for the rest of its channels' rows, and **Hide Channels** to fold them again.
-  The CSV file has every row, with the **Width (MHz)** of a wideband signal and the **Group** a channel belongs to
-  ("Hop 1"). The labels on the screen don't change for either.
+  The CSV file has every row, with the **Width (MHz)** of a wideband signal. The labels on the screen don't change for
+  it.
 - **tinySA Markers**: the analyzer's markers on its highest peaks, with their readouts at the top of its
   screen, just as on the analyzer itself, and Peak hold off. As many as Settings labels, up to the
   analyzer's eight. tinySA Screen puts them on the peaks the green trace holds, by Peak hold's rule (Minimum height

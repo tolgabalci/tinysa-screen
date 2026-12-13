@@ -77,28 +77,15 @@
       return window
     }
 
-    /// What VoiceOver says of a row names a hopping system and its channels, a wide signal's width and its level's
-    /// warning, and its state says whether a system's channels show and what the attenuation check found, each in its
-    /// tooltip's words.
-    func testARowsSpokenWordsNameASystemAndAWidth() {
+    /// What VoiceOver says of a row names a wide signal's width and its level's warning, and its state says what the
+    /// attenuation check found, each in its tooltip's words.
+    func testARowsSpokenWordsNameAWidth() {
       let list = PeakList()
       list.marksShown = false
       for i in 0..<2 { list.update(state(80 + i * 90, Double(i) * 5, level: -40, number: i + 1)) }
       var wide = list.shown.entries[0]
       wide.width = 78_000_000
       XCTAssertTrue(PeakListView.spoken(wide, list: list, new: false).contains("78 MHz wide"))
-      var system = list.shown.entries[1]
-      system.system = PeakLog.Entry.System(range: "902.75–927.25 MHz", detail: "47 ch, 0.5 MHz", tooltip: "")
-      system.group = 3
-      XCTAssertTrue(
-        PeakListView.spoken(system, list: list, new: true).contains("hopping system, 47 channels, 0.5 MHz apart"),
-        PeakListView.spoken(system, list: list, new: true))
-      system.system?.detail = "17 ch"  // its spacing not known yet
-      XCTAssertTrue(PeakListView.spoken(system, list: list, new: false).contains("hopping system, 17 channels, "))
-      XCTAssertFalse(PeakListView.spoken(system, list: list, new: false).contains("apart"))
-      XCTAssertTrue(PeakListView.spokenState(system, list: list).hasSuffix("the rest hidden"))
-      list.toggle(group: 3)
-      XCTAssertTrue(PeakListView.spokenState(system, list: list).hasSuffix("channels shown"))
 
       let plain = list.shown.entries[0]
       XCTAssertFalse(PeakListView.spoken(plain, list: list, new: false).contains("tinySA"))
@@ -118,26 +105,6 @@
       XCTAssertTrue(
         PeakListView.spokenState(plain, list: list).hasPrefix(before + ", Made by the tinySA, not on air (attenuation "),
         PeakListView.spokenState(plain, list: list))
-    }
-
-    /// A hopping system's labelled channels are listed under it folded or not, so every label on the picture has its row;
-    /// its triangle shows or hides the rest.
-    func testASystemsLabelledChannelsAreAlwaysListed() {
-      let list = PeakList()
-      list.marksShown = false
-      for i in 0..<4 { list.update(state(80 + i * 60, Double(i) * 5, level: -40, number: i + 1)) }
-      var log = list.shown
-      log.entries[0].system = PeakLog.Entry.System(range: "902.75–927.25 MHz", detail: "3 ch", tooltip: "")
-      log.entries[0].group = 9
-      for k in 1...3 { log.entries[k].group = 9 }
-      log.entries[1].held = true  // its label on the picture
-      log.entries[2].held = false
-      log.entries[3].held = false
-      let ids = log.entries.map(\.id)
-      list.show(log)
-      XCTAssertEqual(list.rows.map(\.id), [ids[0], ids[1]], "folded: the system and its labelled channel")
-      list.toggle(group: 9)
-      XCTAssertEqual(Set(list.rows.map(\.id)), Set(ids), "open: every channel")
     }
 
     func settle(_ window: NSWindow) {
@@ -517,24 +484,12 @@
           list.updateNewOutOfView()
           XCTAssertEqual(list.mark(1000), .none, "\(name): a row that takes in one listed before isn't new")
           XCTAssertEqual(list.newOutOfView?.count, 2, "\(name): nor counted in N New")
-          // A hopping system's row formed from channels' rows listed as they came: no new signal either.
-          var system = PeakLog.Entry(
-            id: 1001, number: 0, column: 0, time: old.time, frequency: 915_000_000, megahertz: "902.750-927.250",
-            level: -40, dBm: "−40", held: false)
-          system.system = PeakLog.Entry.System(range: "902.75–927.25 MHz", detail: "47 ch, 0.5 MHz", tooltip: "")
-          system.group = 7
-          log = list.shown
-          log.entries[1].group = 7
-          log.entries.append(system)
-          list.show(log)
-          XCTAssertEqual(list.mark(1001), .none, "\(name): a system made of listed channels isn't new")
         }
       }
     }
 
-    /// A wideband signal's row and a hopping system's row pictured at the default text size and at Small, the narrowest
-    /// list, in both looks: the width after the frequency whole where the row has room, an ellipsis only where it
-    /// hasn't, and the list no wider for either.
+    /// Wideband signals' rows pictured at the default text size and at Small, the narrowest list, in both looks: the
+    /// width after the frequency whole where the row has room, else not at all, never cut, and the list no wider.
     func testSignalRowsPictured() throws {
       try XCTSkipUnless(
         ProcessInfo.processInfo.environment["TINYSA_SCREEN_SCENARIOS"] != nil, "scripts/scenarios.sh sidelist-pictures")
@@ -549,7 +504,7 @@
           list.marksShown = false
           list.textSize = size
           // At 5.7 to 5.8 GHz, the second row Wi-Fi channel 155's 80 MHz centre (5.775 GHz).
-          for (i, column) in [60, 367, 200, 420, 260, 330].enumerated() {
+          for (i, column) in [60, 367, 200, 420].enumerated() {
             list.update(
               state(column, Double(i) * 5, level: -40 - Double(i * 3), number: i + 1, from: 5_700_000_000,
                 span: 100_000_000))
@@ -557,38 +512,18 @@
           let plain = list.width
           var log = list.shown
           log.entries[1].width = 78_000_000
-          log.entries[2].system = PeakLog.Entry.System(
-            range: "902.75–927.25 MHz", detail: "47 ch, 0.5 MHz", tooltip: "Hopping over 47 channels 0.5 MHz apart.")
-          log.entries[2].group = 1
-          // Hopping a while ("+ 105 secs"): its channel count shows even where its band's unit has to go.
-          log.entries[2].firstSeen = log.entries[2].time
-          log.entries[2].lastSeen = log.entries[2].time.addingTimeInterval(105)
           // A wide row whose time takes the room ("+ 5 secs"): its width shows whole or not at all, never cut to "1…".
           log.entries[3].width = 1_100_000
           log.entries[3].frequency = 917_020_000
           log.entries[3].megahertz = "917.02"
           log.entries[3].firstSeen = log.entries[3].time
           log.entries[3].lastSeen = log.entries[3].time.addingTimeInterval(5.4)
-          // Its channels, inside its band: the labelled one listed under it folded or not, the other when it's open.
-          for (k, hertz) in [(4, Int64(905_250_000)), (5, Int64(918_750_000))] {
-            log.entries[k].group = 1
-            log.entries[k].frequency = hertz
-            log.entries[k].megahertz = String(format: "%.2f", Double(hertz) / 1e6)
-          }
-          log.entries[4].held = true  // its label on the picture
-          log.entries[5].held = false
           list.show(log)
-          XCTAssertEqual(list.width, plain, "\(size): no wider for a width or a system")
-          XCTAssertEqual(list.rows.count, 5, "folded: its labelled channel under it, the other hidden")
-          let window = window(list, height: 230)
+          XCTAssertEqual(list.width, plain, "\(size): no wider for a width")
+          let window = window(list, height: 200)
           window.appearance = NSAppearance(named: .darkAqua)
           settle(window)
-          let name = "side-list-signals-\(glass ? "glass" : "own")-\(size.rawValue)"
-          try save(try XCTUnwrap(Showcase.picture(of: window)), name)
-          list.toggle(group: 1)
-          XCTAssertEqual(list.rows.map(\.id).count, 6, "open: both its channels under it")
-          settle(window)
-          try save(try XCTUnwrap(Showcase.picture(of: window)), name + "-open")
+          try save(try XCTUnwrap(Showcase.picture(of: window)), "side-list-signals-\(glass ? "glass" : "own")-\(size.rawValue)")
         }
       }
     }
