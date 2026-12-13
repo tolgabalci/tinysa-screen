@@ -120,6 +120,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private let inputReport = InputReport()
   /// The message over the input's limit, while it shows.
   private var overLimitAlert: NSAlert?
+  /// Keeps AUTO attenuation calm: set by hand to what the signals need, raised at once near compression, lowered after
+  /// a quiet spell (Settings › Recommended Setup › Attenuation hold).
+  private let attenuationHold = AttenuationHold()
   /// Peaks › Check for tinySA Spurs, while it runs and after: what it found stays in the side list.
   private var spurCheck = SpurCheck()
   /// Whether it runs, for the frames' handlers, and what puts the attenuation back if the app lets go meanwhile.
@@ -1358,9 +1361,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // The markers the app placed follow the peaks themselves again, and AUTO comes back on.
     let markers = heldMarkers
     let checking = spurGate
+    let attenuation = attenuationHold
     session.beforeLetGo = { send in
-      // The attenuation check's attenuation put back as it was.
+      // The attenuation check's attenuation put back as it was, then AUTO for the attenuation hold's.
       for command in checking.take() { _ = send(command) }
+      attenuation.lettingGo(send)
       markers.lettingGo(send)
       hold.lettingGo(send)
     }
@@ -1414,6 +1419,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     let report = inputReport
     automation?.inputWarnings = { report.now }
+    // The attenuation hold, on the same sweeps, its commands the app's own (the set-up follows them).
+    let hold = attenuationHold
+    let keeper: SetupKeeper = setupKeeper
+    let automation: Automation? = automation
+    let setUpFirst = startGate
+    let checking = spurGate
+    hold.holdSeconds = { Preferences.attenuationHoldSeconds }
+    hold.recording = { session.recorder.recordingCount > 0 }
+    hold.mayAct = {
+      let status = session.status
+      return status.instrument == .tinySA && status.controllable && status.feeder == nil && status.note == nil
+        && !setUpFirst.waiting
+    }
+    hold.taken = { automation?.attenuationTaken == true }
+    hold.waiting = { checking.running }
+    hold.send = { commands in
+      session.send(commands) { result in
+        guard case .success(let replies) = result, replies.count == commands.count,
+          zip(commands, replies).allSatisfy({ AnalyzerConsole.refusal($1, to: $0) == nil })
+        else { return }
+        DispatchQueue.main.async { keeper.followed(commands, ours: true) }
+      }
+    }
+    hold.onChange = { level in Preferences.attenuationHeld = level }
+    if let level = Preferences.attenuationHeld { hold.resume(level) }
+    watch.onSweep { sweep in hold.seen(sweep) }
+    automation?.attenuationHold = { hold.held }
   }
 
   /// A sweep's warnings: the side list's level column, programs' report, and the message over the input's limit once

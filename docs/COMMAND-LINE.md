@@ -408,11 +408,12 @@ reads the screen's labels), `keptSeconds`, `availableSeconds`, `recordings` and 
 in the editor, not saved yet: quitting the app saves them as the editor shows them), and while the app holds the
 reference level up for a strong signal (Settings › Recommended Setup › Ref level hold), `referenceHeld` (its dBm) and
 `referenceAutoAt` (when AUTO goes back on if no strong signal comes and no recording runs, in seconds since 1970),
-and while the window warns of the tinySA's input, `inputWarning`: `near` (near its compression point), `compressing`
-or `overLimit` (over its input limit), as [the guide](GUIDE.md#the-tinysas-input) says. From the open app it also has
-`rbw` (the resolution bandwidth in use, in hertz, AUTO's choice too), `sweepTime` (a sweep's time, in seconds) and
-`externalGain` (the tinySA's External gain in dB, −20 for a 20 dB pad on its input), each where it's known. They're
-what the app last read of the tinySA's set-up, so asking costs no sweep.
+while the attenuation hold keeps an attenuation by hand (Settings › Recommended Setup › Attenuation hold),
+`attenuationHeld` (its dB), and while the window warns of the tinySA's input, `inputWarning`: `near` (near its
+compression point), `compressing` or `overLimit` (over its input limit), as [the guide](GUIDE.md#the-tinysas-input)
+says. From the open app it also has `rbw` (the resolution bandwidth in use, in hertz, AUTO's choice too), `sweepTime`
+(a sweep's time, in seconds) and `externalGain` (the tinySA's External gain in dB, −20 for a 20 dB pad on its input),
+each where it's known. They're what the app last read of the tinySA's set-up, so asking costs no sweep.
 
 `version --json` answers with `version` and `build` (the app's when it's open), `cli` (the command line's own),
 `protocol`, `commands`, `events`, `features` and `python`. When the open app is another copy than the command line

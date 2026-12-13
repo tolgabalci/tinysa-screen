@@ -131,4 +131,64 @@ final class InputStandInTests: XCTestCase {
     XCTAssertEqual(auto.setting()?.auto, true, "AUTO back on")
     XCTAssertEqual(auto.attenuations().suffix(4), ["attenuate \(a + 1)", "attenuate \(a)", "attenuate \(a + 10)", "attenuate auto"])
   }
+
+  /// The attenuation hold on the stand-in: AUTO taken over by hand at what the signals need, raised within a few sweeps
+  /// as a +2 dBm signal comes, lowered after a 3-second quiet spell once it goes, AUTO back on as it lets go. Behind a
+  /// 20 dB pad (External gain −20 dB) the same signal is −18 dBm at the input, and nothing is raised.
+  func testTheHoldRaisesAtOnceAndLowersAfterAQuietSpell() throws {
+    try onlyOnDemand("input")
+    for gain in [0.0, -20] {
+      let strong = FileManager.default.temporaryDirectory.appendingPathComponent("strong-\(UUID().uuidString.prefix(8))")
+      let standIn = try StandIn(
+        ["--attenuation", "auto", "--strong-while", strong.path, "--strong", "2", "--ext-gain", "\(gain)"])
+      defer {
+        standIn.stop()
+        try? FileManager.default.removeItem(at: strong)
+      }
+      XCTAssertTrue(standIn.session.status.controllable)
+      let hold = AttenuationHold()
+      hold.holdSeconds = { 3 }
+      hold.mayAct = { true }
+      let session = standIn.session
+      hold.send = { commands in _ = session.send(commands, timeout: 10) }
+      /// Sweeps for `seconds`, or until `done` says so; whether it did.
+      func sweeps(for seconds: TimeInterval, until done: () -> Bool = { false }) -> Bool {
+        let end = Date() + seconds
+        while Date() < end {
+          if let sweep = standIn.sweep(externalGain: gain) { hold.seen(sweep) }
+          if done() { return true }
+        }
+        return false
+      }
+      Thread.sleep(forTimeInterval: 2)  // AUTO settles
+      XCTAssertTrue(sweeps(for: 10) { standIn.setting()?.auto == false }, "AUTO taken over")
+      XCTAssertEqual(standIn.setting()?.attenuation, 0, "nothing strong: 0 dB, by hand")
+      XCTAssertEqual(hold.held, 0)
+      FileManager.default.createFile(atPath: strong.path, contents: Data())
+      if gain == 0 {
+        // +2 dBm: −2 at the mixer as the tinySA compresses it, so raised to 12 dB, and then, its true level showing, to
+        // 16 (−14 dBm at the mixer).
+        let raisedAt = Date()
+        XCTAssertTrue(sweeps(for: 15) { (standIn.setting()?.attenuation ?? 0) >= 16 }, "raised: \(String(describing: standIn.setting()))")
+        XCTAssertLessThan(Date().timeIntervalSince(raisedAt), 8, "promptly")
+        _ = sweeps(for: 2)
+        XCTAssertEqual(standIn.setting()?.attenuation, 16, "held, not raised further")
+        try FileManager.default.removeItem(at: strong)
+        let quietFrom = Date()
+        XCTAssertTrue(sweeps(for: 20) { standIn.setting()?.attenuation == 0 }, "lowered after the quiet spell")
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(quietFrom), 3, "not before")
+        XCTAssertEqual(
+          standIn.attenuations().filter { $0 != "auto" }.suffix(3), ["attenuate 12", "attenuate 16", "attenuate 0"])
+      } else {
+        _ = sweeps(for: 5)
+        XCTAssertEqual(standIn.setting()?.attenuation, 0, "behind the pad: −18 dBm at the input, nothing raised")
+      }
+      hold.lettingGo { line in
+        if case .success = session.send([line], timeout: 10) { return true }
+        return false
+      }
+      XCTAssertEqual(standIn.setting()?.auto, true, "AUTO back on as it lets go")
+      XCTAssertNil(hold.held)
+    }
+  }
 }

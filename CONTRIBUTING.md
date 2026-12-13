@@ -139,7 +139,7 @@ line and its MCP server. The files, by part (`.swift` left out):
 - **The setup** (TinySAKit): `AnalyzerSetup`, `AnalyzerTraces`, `SetupKeeper`, `FreezeWatch` (Trace 1 frozen),
   `ReferenceHold` (Ref level hold), `LevelUnit` (the tinySA's level unit), `InputLevel` (the input's limits and the
   compression warnings), `InputWatch` (the input read off each sweep), `SpurCheck` (Peaks › Check for tinySA
-  Spurs).
+  Spurs), `AttenuationHold` (Attenuation hold).
 - **Peaks** (TinySAKit): `Graph` (the graph, its trace and its labels, read with Vision), `LabelCache`, `PeakHold`,
   `PeakRule` (which tops get labels), `PeakLabels`, `MarkersWait`, `PeakLog` (the list beside the screen), `PeakTally`
   (a recording's peaks), `LevelHold` and `LevelPeaks` (peaks from levels read with `data 2`), and

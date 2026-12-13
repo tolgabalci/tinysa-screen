@@ -699,6 +699,29 @@ The warnings see only what's in the span. A strong signal outside it, such as a 
 antenna while you look at 902–928 MHz, can overload the tinySA too, especially above 800 MHz on the Ultra (900 MHz on
 the Ultra+), where it measures without its input filter.
 
+### Attenuation hold
+
+On AUTO (LEVEL › ATTENUATE › AUTO) the tinySA moves its attenuation once a second to keep the strongest signal at
+about −35 dBm at its mixer. A burst raises it and the burst's end lowers it again, so the noise floor and the whole
+trace jump with every burst, by about 7 dB with an RFID reader nearby. That's why Recommended Setup sets the
+attenuation by hand. At 0 dB by hand, though, a strong signal can reach the input's limit.
+
+**Attenuation hold**, in Settings › Recommended Setup under Attenuation, keeps the attenuation automatic and calm.
+While the tinySA is on AUTO, tinySA Screen sets the attenuation by hand to what the signals need: enough to keep the
+strongest one 3 dB under near compression at the mixer, from the specification's compression point, and 0 dB when
+nothing is strong. When a signal reaches near compression it raises the attenuation at once, by as much as that signal
+needs, up to 31 dB. It lowers it only once the signals have needed at least 3 dB less for the hold's time and no
+recording is running, and then to what they needed meanwhile. The hold's time is Instant replay memory's length by
+default (5 minutes while that's off), so a replay never shows the floor drop, and 1, 2, 5 or 10 minutes can be chosen
+instead.
+
+AUTO doesn't go back on while tinySA Screen has the tinySA, since AUTO starts again at 30 dB for about a second, which
+lifts the floor 30 dB. While it holds, "Atten:" on the tinySA's screen is green, set by hand. tinySA Screen puts AUTO
+back on before it quits or lends the tinySA to another program, and when you turn the hold off. It leaves an
+attenuation you set by hand alone, until AUTO is on again, and leaves it to a program that sets it. With the LNA on
+there's no attenuation, and the hold does nothing. It works with the tinySA on USB, not with a feeding program's
+pictures. `status` says `attenuationHeld` while it holds.
+
 ### The tinySA's own signals
 
 Some peaks are made inside the tinySA. Above 800 MHz on the Ultra (900 MHz on the Ultra+) it measures without its

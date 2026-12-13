@@ -64,6 +64,21 @@ public final class Automation: @unchecked Sendable {
   /// Sessions that set the analyzer's reference level themselves (`trace reflevel`, `trace scale auto`): the app's
   /// reference level hold leaves it to them until they end.
   private var settingReference = Set<UUID>()
+  /// Sessions that set the analyzer's attenuation themselves (`attenuate`): the app's attenuation hold leaves it to
+  /// them until they end.
+  private var settingAttenuation = Set<UUID>()
+
+  /// Whether a program's session in progress set the attenuation itself.
+  public var attenuationTaken: Bool {
+    let taking = lock.locked { settingAttenuation }
+    return taking.contains { sessions.entry($0) != nil }
+  }
+
+  /// Whether a command sets the attenuation: a level, or AUTO.
+  public static func setsAttenuation(_ line: String) -> Bool {
+    let words = line.split(separator: " ").map { $0.lowercased() }
+    return words.count == 2 && words[0] == "attenuate"
+  }
 
   /// Whether a program's session in progress set the reference level itself.
   public var referenceTaken: Bool {
@@ -77,6 +92,9 @@ public final class Automation: @unchecked Sendable {
   /// The tinySA's RBW (Hz), sweep time (s) and External gain (dB) as the app's set-up knows them, for status: nothing is
   /// asked of the analyzer for it.
   public var readings: (@Sendable () -> (rbw: Double?, sweepTime: Double?, externalGain: Double?))?
+
+  /// The attenuation the app's attenuation hold keeps, for status; nil when it holds none.
+  public var attenuationHold: (@Sendable () -> Double?)?
 
   /// How close the tinySA's input is to its limits as the window judges it (`InputFlags`): the worst now, and the
   /// signals its side list warns of, each a frequency, how far from it a peak is the same signal (hertz) and its
@@ -1206,7 +1224,10 @@ public final class Automation: @unchecked Sendable {
     }
     restartIfPaused(by: id, name: entry?.name)
     _ = sessions.remove(id)
-    lock.locked { _ = settingReference.remove(id) }
+    lock.locked {
+      _ = settingReference.remove(id)
+      _ = settingAttenuation.remove(id)
+    }
     syncHold()
     return (files, sent)
   }
@@ -1494,6 +1515,7 @@ public final class Automation: @unchecked Sendable {
           lock.locked {
             _ = settingUpThemselves.insert(mine)
             if went.contains(where: Self.setsReference) { _ = settingReference.insert(mine) }
+            if went.contains(where: Self.setsAttenuation) { _ = settingAttenuation.insert(mine) }
           }
         }
       }
@@ -3097,6 +3119,7 @@ public final class Automation: @unchecked Sendable {
       reply.externalGain = known.externalGain
     }
     reply.inputWarning = inputWarnings?().worst?.name
+    reply.attenuationHeld = attenuationHold?()
     return reply
   }
 

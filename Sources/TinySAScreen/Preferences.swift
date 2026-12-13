@@ -32,6 +32,10 @@ enum Preferences {
     static let refLevelHold = "refLevelHold"
     /// The reference level the hold kept as the app last ran, until it put AUTO back on: picked up at the next launch.
     static let referenceHeld = "referenceHeld"
+    /// Settings › Recommended Setup › Attenuation hold: seconds, 0 for off, `sameAsReplay` for Instant replay memory's.
+    static let attenuationHold = "attenuationHold"
+    /// The attenuation the hold kept as the app last ran, until it put AUTO back on: picked up at the next launch.
+    static let attenuationHeld = "attenuationHeld"
     /// Each item of the recommended set-up but Trace 1 (always): "setup.trace2", "setup.waterfall"…
     static func setup(_ item: AnalyzerSetup.Item) -> String { "setup.\(item.rawValue)" }
     static let peakTimes24 = "peakTimes24"
@@ -108,6 +112,7 @@ enum Preferences {
     var setUp: [String: Any] = [Key.checkSetupAtLaunch: true]
     for item in AnalyzerSetup.Item.allCases { setUp[Key.setup(item)] = true }
     setUp[Key.refLevelHold] = refLevelHoldSameAsReplay
+    setUp[Key.attenuationHold] = refLevelHoldSameAsReplay
     defaults.register(defaults: setUp)
     defaults.register(defaults: [
       Key.controlEnabled: true,
@@ -211,6 +216,24 @@ enum Preferences {
     let choice = defaults.integer(forKey: Key.refLevelHold)
     if choice == refLevelHoldSameAsReplay { return TimeInterval(keptSeconds > 0 ? keptSeconds : 300) }
     return choice > 0 ? TimeInterval(choice) : nil
+  }
+
+  /// How long the attenuation hold keeps an attenuation after the signals need less: Instant replay memory's length by
+  /// default (5 minutes while that's off), so a replay never shows the floor drop; nil when the hold is off.
+  static var attenuationHoldSeconds: TimeInterval? {
+    let choice = defaults.integer(forKey: Key.attenuationHold)
+    if choice == refLevelHoldSameAsReplay { return TimeInterval(keptSeconds > 0 ? keptSeconds : 300) }
+    return choice > 0 ? TimeInterval(choice) : nil
+  }
+
+  /// The attenuation the hold keeps, saved as it changes, for the next launch after a crash.
+  static var attenuationHeld: Double? {
+    get { defaults.object(forKey: Key.attenuationHeld) as? Double }
+    set {
+      if let newValue { defaults.set(newValue, forKey: Key.attenuationHeld) } else {
+        defaults.removeObject(forKey: Key.attenuationHeld)
+      }
+    }
   }
 
   /// The level the reference level hold keeps, saved as it changes: one left held when the app last quit without

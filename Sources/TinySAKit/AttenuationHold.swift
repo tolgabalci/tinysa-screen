@@ -1,0 +1,268 @@
+import Foundation
+import os
+
+/// Keeps the tinySA's attenuation automatic but calm: Settings › Recommended Setup › Attenuation hold.
+///
+/// On AUTO (LEVEL › ATTENUATE › AUTO) firmware v1.4-333 aims the strongest level at its mixer at −35 dBm, and moves the
+/// attenuation once a second whenever it's more than 5 dB off (sa_core.c, after each sweep). A burst raises it, and its
+/// end lowers it again a second later, so the noise floor and the whole trace jump with every burst. Turned back on,
+/// AUTO starts at 30 dB (set_auto_attenuation) and comes down a second later.
+///
+/// While the tinySA is on AUTO, the hold does AUTO's job by hand: it sets the attenuation the signals need, raises it
+/// at once when a signal's level at the mixer reaches near compression (`InputLimits.nearCompression`), to keep it the
+/// hysteresis under, and lowers it only once the signals have needed less, by the hysteresis or more, for the hold's
+/// time and no recording runs. AUTO itself never goes back on while the app has the tinySA, as its 30 dB start would
+/// lift the floor for a second each time. The attenuation the signals need comes from the specification's compression
+/// point and the level at the input (`InputLimits.attenuation(for:)`), not from a level chosen for one set-up.
+///
+/// It never touches an attenuation someone else set by hand (until AUTO is on again), stands aside while a program set
+/// it, and puts AUTO back on as the app lets go of the tinySA, or when it's turned off in Settings.
+public final class AttenuationHold: @unchecked Sendable {
+  /// A command for the analyzer.
+  public enum Action: Equatable, Sendable {
+    /// Set by hand at `level`; `fromAuto` the level AUTO was at, when it was on (`attenuate` acts only on a value other
+    /// than the one in use, so on AUTO at the same level another goes first).
+    case hold(Double, fromAuto: Double?)
+    /// AUTO back on.
+    case auto
+
+    public var commands: [String] {
+      switch self {
+      case .hold(let level, let from):
+        let a = Int(level.rounded())
+        if let from, Int(from.rounded()) == a {
+          return ["attenuate \(a < Int(InputLimits.mostAttenuation) ? a + 1 : a - 1)", "attenuate \(a)"]
+        }
+        return ["attenuate \(a)"]
+      case .auto: return ["attenuate auto"]
+      }
+    }
+  }
+
+  /// What a sweep led to: a command to send, and what to say in the log.
+  public struct Outcome: Equatable, Sendable {
+    public var action: Action?
+    public var note: String?
+
+    public init(action: Action? = nil, note: String? = nil) {
+      self.action = action
+      self.note = note
+    }
+  }
+
+  /// The decisions, from what the sweeps show and when: no analyzer and no clock of its own, so tests drive it.
+  public struct Rules: Equatable, Sendable {
+    /// The attenuation held (set by hand by the hold); nil when none is.
+    public private(set) var held: Double?
+    /// A level sent and not on the panel yet, and when it went.
+    private var pending: Double?
+    private var pendingAt: Date?
+    /// Since when the signals have needed less than the level held, and the most they needed since.
+    public private(set) var quietSince: Date?
+    private var spellMost = 0.0
+    /// A level someone else set by hand: left alone until AUTO is on again.
+    public private(set) var leftAlone = false
+    /// Waiting for a recording to end before lowering (said once).
+    private var waitingForRecording = false
+
+    /// How long a level sent may take to show on the panel before the hold gives it up.
+    public static let patience: TimeInterval = 10
+    /// Levels closer than this are the same (the panel shows half decibels).
+    public static let tolerance = 0.25
+
+    public init() {}
+
+    /// Holding `level` from before (the app quit without letting go): kept if the panel shows it set by hand.
+    public mutating func resume(_ level: Double) {
+      held = level
+      pending = level
+      pendingAt = nil
+    }
+
+    /// A sweep at `time`: the input as the panel shows it (nil: not known), the strongest level at the tinySA's input
+    /// (nil: no signal), `clipped` when it was drawn at the graph's top line (it may be higher). `seconds`: the hold's
+    /// time (nil or 0: off); `recording`: a recording runs (nothing lowered until it ends); `mayAct`: commands can go to
+    /// the analyzer now; `taken`: a program set the attenuation itself; `waiting`: the attenuation check runs, which
+    /// puts the attenuation back as it found it, so the hold keeps its level and waits.
+    public mutating func step(
+      _ setting: InputSetting?, strongest: Double?, clipped: Bool = false, at time: Date, holdFor seconds: TimeInterval?,
+      recording: Bool, mayAct: Bool, taken: Bool = false, waiting: Bool = false
+    ) -> Outcome {
+      guard let setting, !setting.lna, !waiting else { return Outcome() }
+      // A level on its way: the panel is believed once it shows it, or once it has had time to.
+      if let level = pending {
+        let shows = !setting.auto && abs(setting.attenuation - level) < Self.tolerance
+        if shows {
+          pending = nil
+          pendingAt = nil
+        } else if let at = pendingAt, time.timeIntervalSince(at) < Self.patience {
+          return Outcome()
+        } else if pendingAt == nil {
+          // Resumed: the panel didn't show the level from before.
+          pending = nil
+          held = nil
+        } else {
+          pending = nil
+          pendingAt = nil
+          held = nil
+          leftAlone = !setting.auto
+          return Outcome(note: "\(Self.text(level)) dB didn't show on the tinySA: hold given up")
+        }
+      }
+      let need = strongest.map { InputLimits.settable(for: $0) } ?? 0
+      if let level = held {
+        // Changed another way (the tinySA's menu, a program, a reset): left as it is now.
+        if setting.auto || abs(setting.attenuation - level) >= Self.tolerance {
+          end()
+          leftAlone = !setting.auto
+          return Outcome(
+            note: setting.auto
+              ? "AUTO is back on: \(Self.text(level)) dB no longer held"
+              : "Another attenuation was set by hand: \(Self.text(level)) dB no longer held, \(Self.text(setting.attenuation)) dB left as it is")
+        }
+        if taken {
+          end()
+          leftAlone = true
+          return Outcome(note: "A program set the attenuation itself: \(Self.text(level)) dB left to it")
+        }
+        guard mayAct else { return Outcome() }
+        guard let seconds, seconds > 0 else {
+          end()
+          return set(.auto, at: time, note: "The hold is off in Settings: AUTO back on (\(Self.text(level)) dB was held)")
+        }
+        // Near compression at the level held: raised at once, to keep it the hysteresis under.
+        if let strongest, strongest - setting.attenuation >= InputLimits.nearCompression(lna: false),
+          need > level + Self.tolerance
+        {
+          quietSince = nil
+          return hold(
+            need, fromAuto: nil, at: time,
+            note: "A signal at \(Self.text(strongest)) dBm at the input nears compression: attenuation raised to \(Self.text(need)) dB and held")
+        }
+        // Lowered once the signals have needed less, by the hysteresis or more, for the hold's time.
+        guard need <= level - InputLimits.hysteresis, !clipped else {
+          quietSince = nil
+          waitingForRecording = false
+          return Outcome()
+        }
+        guard let since = quietSince else {
+          quietSince = time
+          spellMost = need
+          return Outcome()
+        }
+        spellMost = max(spellMost, need)
+        guard time.timeIntervalSince(since) >= seconds else { return Outcome() }
+        guard !recording else {
+          defer { waitingForRecording = true }
+          return waitingForRecording
+            ? Outcome() : Outcome(note: "Quiet for \(Self.text(seconds)) s: the attenuation comes down once the recording ends")
+        }
+        let lowered = spellMost
+        quietSince = nil
+        waitingForRecording = false
+        return hold(
+          lowered, fromAuto: nil, at: time,
+          note: "Quiet for \(Self.text(seconds)) s: attenuation lowered to \(Self.text(lowered)) dB (\(Self.text(level)) dB was held)")
+      }
+      // Not holding: AUTO taken over, by hand at the level the signals need. A level someone set by hand is theirs.
+      guard setting.auto else {
+        leftAlone = true
+        return Outcome()
+      }
+      leftAlone = false
+      guard let seconds, seconds > 0, mayAct, !taken else { return Outcome() }
+      return hold(
+        need, fromAuto: setting.attenuation, at: time,
+        note: "AUTO attenuation at \(Self.text(setting.attenuation)) dB: set by hand at \(Self.text(need)) dB and held, as the signals need")
+    }
+
+    private mutating func hold(_ level: Double, fromAuto: Double?, at time: Date, note: String) -> Outcome {
+      held = level
+      return set(.hold(level, fromAuto: fromAuto), at: time, note: note)
+    }
+
+    private mutating func set(_ action: Action, at time: Date, note: String) -> Outcome {
+      if case .hold(let level, _) = action {
+        pending = level
+        pendingAt = time
+      }
+      return Outcome(action: action, note: note)
+    }
+
+    private mutating func end() {
+      held = nil
+      pending = nil
+      pendingAt = nil
+      quietSince = nil
+      waitingForRecording = false
+    }
+
+    /// Let go of without a command (AUTO sent as the app let go, or the analyzer gone).
+    public mutating func forget() { self = Rules() }
+
+    static func text(_ value: Double) -> String { InputLimits.text(value, signed: false) }
+  }
+
+  /// How long the hold waits after the signals need less; nil or 0 for off. Asked at each sweep.
+  public var holdSeconds: @Sendable () -> TimeInterval? = { nil }
+  /// Whether a recording is running: the attenuation isn't lowered until none is.
+  public var recording: @Sendable () -> Bool = { false }
+  /// Whether commands can go to the analyzer now: a tinySA on USB, its picture coming.
+  public var mayAct: @Sendable () -> Bool = { false }
+  /// Whether a program's session set the attenuation itself.
+  public var taken: @Sendable () -> Bool = { false }
+  /// Whether the attenuation check runs: the hold waits meanwhile.
+  public var waiting: @Sendable () -> Bool = { false }
+  /// Sends commands to the analyzer.
+  public var send: (@Sendable (_ commands: [String]) -> Void)?
+  /// The attenuation held now (nil: none), each time it changes.
+  public var onChange: (@Sendable (Double?) -> Void)?
+
+  private let lock = NSLock()
+  private var rules = Rules()
+
+  static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "attenuation hold")
+
+  public init() {}
+
+  /// The attenuation held now; nil when none is.
+  public var held: Double? { lock.locked { rules.held } }
+
+  /// Picks up a hold from before the app last quit: `level` kept if the panel still shows it set by hand.
+  public func resume(_ level: Double) {
+    lock.locked { rules.resume(level) }
+    Self.log.notice("Holding \(Rules.text(level), privacy: .public) dB from before, if the tinySA still shows it")
+  }
+
+  /// A sweep (`InputWatch`): judged, and a command sent when one is due.
+  public func seen(_ sweep: InputWatch.Sweep) {
+    let strongest = sweep.strongestInput
+    let clipped = sweep.inputTops.contains { $0.clipped }
+    let (seconds, recording, mayAct, taken, waiting) =
+      (holdSeconds(), self.recording(), self.mayAct(), self.taken(), self.waiting())
+    let (outcome, held, changed) = lock.locked { () -> (Outcome, Double?, Bool) in
+      let before = rules.held
+      let outcome = rules.step(
+        sweep.setting, strongest: strongest, clipped: clipped, at: sweep.time, holdFor: seconds, recording: recording,
+        mayAct: mayAct, taken: taken, waiting: waiting)
+      return (outcome, rules.held, rules.held != before)
+    }
+    if let note = outcome.note { Self.log.notice("\(note, privacy: .public)") }
+    if changed { onChange?(held) }
+    if let action = outcome.action { send?(action.commands) }
+  }
+
+  /// The app is letting go of the analyzer (quitting, lending it to another program), with `send` to its console:
+  /// AUTO back on when an attenuation is held, so the tinySA is left as it would be without the app. When AUTO doesn't
+  /// go (the analyzer unplugged), the level stays held, to be picked up when it's back.
+  public func lettingGo(_ send: (String) -> Bool) {
+    guard let held = lock.locked({ rules.held }) else { return }
+    guard send(Action.auto.commands[0]) else {
+      Self.log.notice("Letting go of the tinySA: AUTO attenuation couldn't be put back on (\(Rules.text(held), privacy: .public) dB was held)")
+      return
+    }
+    lock.locked { rules.forget() }
+    Self.log.notice("Letting go of the tinySA: AUTO attenuation back on (\(Rules.text(held), privacy: .public) dB was held)")
+    onChange?(nil)
+  }
+}

@@ -4,6 +4,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ## 1.8.0 (unreleased)
 
+- **Settings › Recommended Setup › Attenuation hold** keeps the tinySA's AUTO attenuation calm. While the tinySA is on
+  AUTO, tinySA Screen sets the attenuation to what the signals need, raises it at once when a signal nears the tinySA's
+  compression level, and lowers it only after the signals have needed less for the hold's time, so the noise floor no
+  longer jumps with every burst. AUTO goes back on as the app quits. See
+  [Attenuation hold](docs/GUIDE.md#attenuation-hold).
 - **Peaks › Check for tinySA Spurs** tells signals the tinySA makes itself from signals on air. It raises the
   attenuation 10 dB for a few sweeps and puts it back exactly, AUTO or the level it had. A signal on air keeps its
   level, one made inside the tinySA rises with the attenuation, and one the tinySA makes from a strong signal falls.

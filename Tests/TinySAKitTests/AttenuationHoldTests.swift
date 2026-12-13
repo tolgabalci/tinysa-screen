@@ -1,0 +1,118 @@
+import XCTest
+
+@testable import TinySAKit
+
+/// The attenuation hold's rules: AUTO taken over by hand at the level the signals need, raised at once near
+/// compression, lowered only after a quiet spell, and nothing done to a level someone else set.
+final class AttenuationHoldTests: XCTestCase {
+  private let minute: TimeInterval = 60
+
+  func testItTakesOverAUTORaisesAtOnceAndLowersAfterAQuietSpell() {
+    var rules = AttenuationHold.Rules()
+    var time = Date()
+    func step(_ setting: InputSetting, _ strongest: Double?, recording: Bool = false) -> AttenuationHold.Outcome {
+      time += 1
+      return rules.step(setting, strongest: strongest, at: time, holdFor: minute, recording: recording, mayAct: true)
+    }
+    // AUTO at 0 dB, a signal at −40 dBm at the input: by hand at 0 dB (another value first, as AUTO is at 0).
+    let taken = step(InputSetting(attenuation: 0, auto: true), -40)
+    XCTAssertEqual(taken.action, .hold(0, fromAuto: 0))
+    XCTAssertEqual(taken.action?.commands, ["attenuate 1", "attenuate 0"])
+    XCTAssertEqual(rules.held, 0)
+    var setting = InputSetting(attenuation: 0, auto: false)
+    XCTAssertNil(step(setting, -40).action, "shown: held")
+    // A burst at −8 dBm at the input: −8 at the mixer nears compression (−11), raised at once to keep it at −14.
+    let raised = step(setting, -8)
+    XCTAssertEqual(raised.action, .hold(6, fromAuto: nil))
+    XCTAssertEqual(raised.action?.commands, ["attenuate 6"])
+    setting.attenuation = 6
+    XCTAssertNil(step(setting, -8).action)
+    // The burst comes and goes: held while it comes back within the hold's time.
+    for k in 0..<50 { XCTAssertNil(step(setting, k % 10 == 0 ? -8 : -40).action) }
+    // Quiet for a minute: lowered to what the quiet spell needed.
+    var lowered: AttenuationHold.Action?
+    for _ in 0..<70 where lowered == nil { lowered = step(setting, -40).action }
+    XCTAssertEqual(lowered, .hold(0, fromAuto: nil))
+    setting.attenuation = 0
+    XCTAssertNil(step(setting, nil).action)
+    // A stronger signal: more attenuation, 31 dB at most.
+    XCTAssertEqual(step(setting, 25).action, .hold(31, fromAuto: nil))
+  }
+
+  func testAQuietSpellWaitsForARecordingAndAClippedLevel() {
+    var rules = AttenuationHold.Rules()
+    var time = Date()
+    _ = rules.step(InputSetting(attenuation: 7, auto: true), strongest: 0, at: time, holdFor: 10, recording: false, mayAct: true)
+    XCTAssertEqual(rules.held, 14)
+    let setting = InputSetting(attenuation: 14, auto: false)
+    var actions: [AttenuationHold.Action] = []
+    for _ in 0..<30 {
+      time += 1
+      let outcome = rules.step(setting, strongest: -40, at: time, holdFor: 10, recording: true, mayAct: true)
+      if let action = outcome.action { actions.append(action) }
+    }
+    XCTAssertEqual(actions, [], "not lowered while a recording runs")
+    time += 1
+    XCTAssertEqual(
+      rules.step(setting, strongest: -40, at: time, holdFor: 10, recording: false, mayAct: true).action,
+      .hold(0, fromAuto: nil), "lowered once it ends")
+    // A level drawn at the graph's top may be higher: it never lets the attenuation come down.
+    var clipped = AttenuationHold.Rules()
+    _ = clipped.step(InputSetting(attenuation: 0, auto: true), strongest: -20, at: time, holdFor: 5, recording: false, mayAct: true)
+    let held = InputSetting(attenuation: 0, auto: false)
+    _ = clipped.step(held, strongest: -20, at: time, holdFor: 5, recording: false, mayAct: true)
+    XCTAssertEqual(clipped.held, 0)
+  }
+
+  func testALevelSomeoneElseSetIsLeftAlone() {
+    var rules = AttenuationHold.Rules()
+    let time = Date()
+    // Set by hand at 10 dB by the person: nothing.
+    XCTAssertNil(rules.step(InputSetting(attenuation: 10, auto: false), strongest: 0, at: time, holdFor: 60, recording: false, mayAct: true).action)
+    XCTAssertTrue(rules.leftAlone)
+    // Holding, then changed at the tinySA: no longer held, left as it is.
+    var holding = AttenuationHold.Rules()
+    _ = holding.step(InputSetting(attenuation: 0, auto: true), strongest: nil, at: time, holdFor: 60, recording: false, mayAct: true)
+    _ = holding.step(InputSetting(attenuation: 0, auto: false), strongest: nil, at: time + 1, holdFor: 60, recording: false, mayAct: true)
+    let changed = holding.step(InputSetting(attenuation: 15, auto: false), strongest: nil, at: time + 2, holdFor: 60, recording: false, mayAct: true)
+    XCTAssertNil(changed.action)
+    XCTAssertNil(holding.held)
+    XCTAssertEqual(changed.note, "Another attenuation was set by hand: 0 dB no longer held, 15 dB left as it is")
+    // AUTO on again: taken over again.
+    XCTAssertNotNil(holding.step(InputSetting(attenuation: 30, auto: true), strongest: nil, at: time + 3, holdFor: 60, recording: false, mayAct: true).action)
+    // A program set it: left to it.
+    var program = AttenuationHold.Rules()
+    _ = program.step(InputSetting(attenuation: 0, auto: true), strongest: nil, at: time, holdFor: 60, recording: false, mayAct: true)
+    let left = program.step(InputSetting(attenuation: 0, auto: false), strongest: nil, at: time + 1, holdFor: 60, recording: false, mayAct: true, taken: true)
+    XCTAssertEqual(left.note, "A program set the attenuation itself: 0 dB left to it")
+    // Off in Settings while holding: AUTO back on.
+    var off = AttenuationHold.Rules()
+    _ = off.step(InputSetting(attenuation: 0, auto: true), strongest: nil, at: time, holdFor: 60, recording: false, mayAct: true)
+    XCTAssertEqual(
+      off.step(InputSetting(attenuation: 0, auto: false), strongest: nil, at: time + 1, holdFor: nil, recording: false, mayAct: true).action,
+      .auto)
+    // The LNA on: no attenuator, nothing done.
+    var lna = AttenuationHold.Rules()
+    XCTAssertNil(lna.step(InputSetting(attenuation: 0, auto: true, lna: true), strongest: 0, at: time, holdFor: 60, recording: false, mayAct: true).action)
+  }
+
+  func testALevelThatDoesntShowIsGivenUp() {
+    var rules = AttenuationHold.Rules()
+    let time = Date()
+    _ = rules.step(InputSetting(attenuation: 0, auto: true), strongest: -8, at: time, holdFor: 60, recording: false, mayAct: true)
+    XCTAssertEqual(rules.held, 6)
+    XCTAssertNil(rules.step(InputSetting(attenuation: 0, auto: true), strongest: -8, at: time + 5, holdFor: 60, recording: false, mayAct: true).action)
+    let gaveUp = rules.step(InputSetting(attenuation: 0, auto: true), strongest: -8, at: time + 11, holdFor: 60, recording: false, mayAct: true)
+    XCTAssertEqual(gaveUp.note, "6 dB didn't show on the tinySA: hold given up")
+    XCTAssertNil(rules.held)
+    // Resumed from before: kept when the panel shows it, dropped when it doesn't.
+    var resumed = AttenuationHold.Rules()
+    resumed.resume(12)
+    XCTAssertNil(resumed.step(InputSetting(attenuation: 12, auto: false), strongest: nil, at: time, holdFor: 60, recording: false, mayAct: true).action)
+    XCTAssertEqual(resumed.held, 12)
+    var stale = AttenuationHold.Rules()
+    stale.resume(12)
+    _ = stale.step(InputSetting(attenuation: 3, auto: false), strongest: nil, at: time, holdFor: 60, recording: false, mayAct: true)
+    XCTAssertNil(stale.held)
+  }
+}

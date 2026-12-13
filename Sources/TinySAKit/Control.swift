@@ -461,6 +461,9 @@ public struct ControlReply: Codable, Equatable, Sendable {
   /// How close the tinySA's input is to its limits, as the window judges it from the sweeps: "near" (near
   /// compression), "compressing", or "overLimit" (over the input's limit); nil when none. For `status` and `peaks`.
   public var inputWarning: String?
+  /// The attenuation the app's attenuation hold keeps on the tinySA, in dB (Settings › Recommended Setup › Attenuation
+  /// hold); nil when it holds none.
+  public var attenuationHeld: Double?
   /// The tinySA's level unit for the levels in `peaks` and `levels` ("dBµV"), when it's known and isn't dBm.
   public var unit: String?
   /// Recordings stopped and open in the editor, not saved yet: quitting the app saves them as the editor shows them.

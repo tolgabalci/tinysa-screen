@@ -56,6 +56,8 @@ struct SettingsView: View {
   @AppStorage(Preferences.Key.checkSetupAtLaunch, store: Preferences.defaults) private var checkSetupAtLaunch = true
   @AppStorage(Preferences.Key.refLevelHold, store: Preferences.defaults)
     private var refLevelHold = Preferences.refLevelHoldSameAsReplay
+  @AppStorage(Preferences.Key.attenuationHold, store: Preferences.defaults)
+    private var attenuationHold = Preferences.refLevelHoldSameAsReplay
   /// The theme as stored, read so the page is made again as it changes. What's shown is the theme in force
   /// (`Preferences.theme`), which is also what the settings before it said until one is chosen.
   @AppStorage(Preferences.Key.theme, store: Preferences.defaults) private var themeStored = ""
@@ -445,6 +447,17 @@ struct SettingsView: View {
           help: "After the tinySA's AUTO raises the reference level for a strong signal, tinySA Screen keeps it there "
             + "until nothing strong has come for this long and no recording is running, then turns AUTO back on")
         setupToggle(.attenuation, $setupAttenuation)
+        popup(
+          "Attenuation hold", $attenuationHold,
+          [
+            PopupChoice(
+              Preferences.refLevelHoldSameAsReplay,
+              "Same as instant replay memory (\(Self.spoken(keepRecent ? keepRecentSeconds : 300)))"),
+            .divider, PopupChoice(0, "Off"),
+          ] + Self.refLevelHoldChoices.map { PopupChoice($0, Self.spoken($0)) },
+          help: "While the tinySA's attenuation is on AUTO, tinySA Screen sets it by hand to what the signals need, "
+            + "raises it at once when a signal nears the tinySA's compression level, and lowers it once the signals "
+            + "have needed less for this long and no recording is running")
         inputPad
         toggle(
           "Check setup at launch", $checkSetupAtLaunch,
