@@ -209,6 +209,45 @@ final class PeakLogTests: XCTestCase {
     return log
   }
 
+  /// Kept as the window's list keeps it (only when `update` says something changed), a sweep that opens no row still
+  /// counts: a signal's first sighting, the sweep count and the sweep's length. Before, that sweep was thrown away, so
+  /// a row opened only on two sightings in sweeps that each changed something, timed from the second (1.8.0).
+  func testASweepThatOpensNoRowStillCounts() {
+    var log = PeakLog()
+    for k in 0..<2 {
+      var copy = log
+      if copy.update(with: live(Double(k), rise: 50)) { log = copy }
+    }
+    XCTAssertEqual(log.entries.count, 1, "a row on the second sighting")
+    XCTAssertEqual(log.entries.first?.began, start, "timed from the first")
+    XCTAssertEqual(log.sweeps, 2)
+  }
+
+  /// A label whose own signal went quiet takes no open row another label is nearer, so that label makes no second row
+  /// on its signal's column: two labels 9 columns apart (an RFID reader's channels on 902–928 MHz), the older one's
+  /// signal gone for longer than its row's gap tolerance (1.8.0).
+  func testALabelTakesNoRowAnotherLabelIsNearer() {
+    var log = PeakLog()
+    let labels = [peak(3, at: 230, 913.3, -4, 0), peak(1, at: 239, 913.9, -2, 0.5)]
+    for k in 0..<40 {
+      var swept = state(labels)
+      var rows: [Int?] = (0..<450).map { 200 + ($0 * 7) % 3 }
+      let columns = k < 6 ? [230, 239] : [239]  // the older label's signal goes quiet after six sweeps
+      for column in columns { for dx in -1...1 { rows[column - 30 + dx] = 150 + abs(dx) * 3 } }
+      swept.liveRows = rows
+      swept.liveFloor = 201
+      swept.minimumRows = 14
+      swept.liveTops = columns
+      swept.sweep = start.addingTimeInterval(Double(k))
+      log.update(with: swept)
+      let open = log.entries.filter(\.present)
+      XCTAssertEqual(Set(open.map(\.column)).count, open.count, "sweep \(k): two open rows on one column")
+    }
+    let nearer = log.entries.filter { $0.present && $0.column == 239 }
+    XCTAssertEqual(nearer.count, 1)
+    XCTAssertEqual(nearer.first?.number, 1, "the row at 239 is label 1's")
+  }
+
   /// A change of setting splits no row and clears nothing: the RBW from 300 to 30 kHz (the floor 10 dB down, a
   /// carrier where it was, a wideband block down with the floor) and the attenuation from 0 to 10 dB (the floor
   /// 10 dB up, the signals where they were, as the tinySA makes up for it).

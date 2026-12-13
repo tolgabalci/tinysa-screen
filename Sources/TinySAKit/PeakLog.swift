@@ -324,7 +324,14 @@ public struct PeakLog: Sendable {
       func rank(_ i: Int) -> Int { 2 * abs(rows[i].column - peak.column) + (rows[i].number == peak.number ? 0 : 1) }
       // A label on a wideband signal's block marks the block's row, wherever on the block its top is.
       let block: Int? = plateauRow(at: peak.column).flatMap { labelled.contains($0) ? nil : $0 }
-      let open: Int? = entries.indices.filter { free($0) && rows[$0].present }.min { rank($0) < rank($1) }
+      // Not a row another label is nearer: a label whose own signal went quiet took the open row of the label beside
+      // it, 9 columns off, and that label made a second row on the same column, the same second (an RFID reader's
+      // channels on 902–928 MHz: 1.8.0).
+      func nearerLabel(_ i: Int) -> Bool {
+        peaks.contains { $0.number != peak.number && abs($0.column - rows[i].column) < abs(peak.column - rows[i].column) }
+      }
+      let open: Int? = entries.indices.filter { free($0) && rows[$0].present && !nearerLabel($0) }
+        .min { rank($0) < rank($1) }
       let marked: Int? = entries.indices.last { free($0) && rows[$0].held && rows[$0].number == peak.number }
       // A label with no signal seen near it is for a level the hold still holds: the row that shows it, whenever its
       // signal went (Number of peaks lowered and raised, a pause, a label freed), not a second one. A signal that came
