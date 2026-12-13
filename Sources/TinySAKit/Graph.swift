@@ -385,7 +385,7 @@ public struct GraphScale: Equatable, Sendable {
   /// misread is read by the other: the fit's vote leaves a misreading out. The span read at both sizes must agree, and
   /// read at one only, it must agree with the grid. At 5 GHz on macOS 27 most frames had a size that read too few
   /// labels ("-1ö", "-зö", "2Q") or lost a unit's last letter ("5.850000GH"), and with both sizes required to read
-  /// everything, the labels went unread for minutes (1.8.0).
+  /// everything, and the first size's division to fit the grid, the labels went unread for minutes (1.8.0).
   static func combined(
     levels: [LabelReader.Line], spans: [(start: Int64, stop: Int64)], divisions: [Int64], graph: Graph,
     spacing: Double?
@@ -394,11 +394,11 @@ public struct GraphScale: Equatable, Sendable {
       spans.allSatisfy({ $0 == span })
     else { return nil }
     let scale = GraphScale(level0: level0, perRow: perRow, start: span.start, stop: span.stop)
-    // The divisions read agree, and the span with the grid: a span read once has no other read to check it.
-    guard let division = divisions.first, divisions.allSatisfy({ $0 == division }), let spacing else {
-      return spans.count > 1 && Set(divisions).count <= 1 ? scale : nil
-    }
-    return fitsGrid(scale, division: division, spacing: spacing, width: graph.right - graph.left) ? scale : nil
+    // The span agrees with the grid by a division read at either size: one size loses the division's point now and
+    // then ("10МHz/" for "1.0MHz/" at 868 MHz). With no division or grid to check it by, a span read at both sizes.
+    guard !divisions.isEmpty, let spacing else { return spans.count > 1 ? scale : nil }
+    let width = graph.right - graph.left
+    return divisions.contains { fitsGrid(scale, division: $0, spacing: spacing, width: width) } ? scale : nil
   }
 
   /// Whether a span agrees, within 3 %, with the one the grid gives: its width over the lines' spacing, times the
@@ -528,7 +528,9 @@ public struct GraphScale: Equatable, Sendable {
       let after = i + 1 < upper.count && (upper[i + 1].isNumber || upper[i + 1] == ".")
       if before || after { upper[i] = "0" }
     }
-    let line = String(upper)
+    // An O standing alone before a unit is a zero too ("START O Hz" for a span from 0 Hz).
+    let line = String(upper).replacingOccurrences(
+      of: "(?<![A-Z0-9.])[OQ](?=\\s*[GMK]?\\s*[HA])", with: "0", options: .regularExpression)
     // A unit by its first letters: the reading loses or changes the last ("GH", "GH2", "MA2", "MH27" for "MHz/"). A
     // number whole, not the end of a misread one ("902-000000MH2").
     let pattern = try! NSRegularExpression(pattern: "(?<![0-9.\\-])([0-9]+(?:\\.[0-9]+)?)\\s*(?:([GMK])\\s*[HA]|(HZ))")

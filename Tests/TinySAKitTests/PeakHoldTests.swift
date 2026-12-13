@@ -450,6 +450,7 @@ final class PeakHoldTests: XCTestCase {
       GraphScale.spanValues("START 5.150000GH2 100.0MH27 STOP 5.850000GH"), [5_150_000_000, 100_000_000, 5_850_000_000])
     XCTAssertEqual(GraphScale.spanValues("START 5.150000GHZ 100.QМHz/ STOP 5.850000GHz")[1], 100_000_000)
     XCTAssertEqual(GraphScale.spanValues("100.0MA2F"), [100_000_000])
+    XCTAssertEqual(GraphScale.parseSpan("START O Hz 1QGHz/ STOP 6.000000GHz").map { [$0.0, $0.1] }, [0, 6_000_000_000])
     XCTAssertEqual(GraphScale.spanValues("START 433.050000MHz 200.0kHz/ STOP 434.790000MHz")[1], 200_000)
     for (label, value) in [("-зö", -30.0), ("-Чö", -40), ("-žö", -20), ("2Q", 20), ("-2ö'", -20), ("-1ö", -10)] {
       XCTAssertEqual(GraphScale.levelValue(label), value, label)
@@ -464,6 +465,11 @@ final class PeakHoldTests: XCTestCase {
       GraphScale.combined(levels: levels, spans: [span], divisions: [100_000_000], graph: graph, spacing: 64))
     XCTAssertEqual(scale.level0, 20, accuracy: 0.001)
     XCTAssertEqual(scale.start, 5_150_000_000)
+    // One size lost the division's point ("10МHz/" for "1.0MHz/" at 868 MHz): the other's fits the grid.
+    let narrow = (start: Int64(863_000_000), stop: Int64(870_000_000))
+    XCTAssertNotNil(
+      GraphScale.combined(
+        levels: levels, spans: [narrow, narrow], divisions: [10_000_000, 1_000_000], graph: graph, spacing: 450 / 7))
     // A span read once that the grid doesn't bear out, or with no grid to check it: not read.
     XCTAssertNil(GraphScale.combined(levels: levels, spans: [span], divisions: [100_000_000], graph: graph, spacing: 54))
     XCTAssertNil(GraphScale.combined(levels: levels, spans: [span], divisions: [], graph: graph, spacing: 64))
