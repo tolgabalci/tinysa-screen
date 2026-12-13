@@ -59,6 +59,14 @@ final class InstrumentTests: XCTestCase {
     XCTAssertEqual(Session.shortVersion("1.2.52"), "v1.2.52")
   }
 
+  /// Who has the port isn't waited for past its limit: a session asks before it opens the port, and an lsof that ran
+  /// over 10 s on a busy Mac kept a session from opening its port.
+  func testWhoHasThePortIsntWaitedForPastItsLimit() {
+    let asked = Date()
+    XCTAssertEqual(PortUsers.of("/dev/null", limit: 0.001), [], "none known")
+    XCTAssertLessThan(Date().timeIntervalSince(asked), 0.5)
+  }
+
   /// Who has the tinySA's port, as the window's note names them: tinySA Screen's own command line by the program it
   /// works for (its --name, the console, else the program that ran it), as that program's session is named; the app
   /// itself as it is. A program by its script's name when an interpreter or a shell runs it.

@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import IOKit
 import IOKit.serial
+import os
 
 /// The instruments the app shows: the tinySA, and (experimental) the NanoVNA-H and -H4, whose firmware has the same
 /// console and live screen.
@@ -231,10 +232,19 @@ private func fdSet(_ fd: Int32, _ set: inout fd_set) {
 }
 
 public enum PortUsers {
+  /// How long `lsof` is waited for. It looks through every process's open files: of 232 runs on a busy Mac, 7 took 2 s
+  /// or more and one 5.7 s, and one as a session started took over 10, the port not opened meanwhile (the session asks
+  /// before it opens it).
+  public static let limit: TimeInterval = 5
+
+  private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "live console")
+
   /// The other programs that have a file open, by name (lsof), so the window can say who has the tinySA. tinySA
   /// Screen's own command line, using the analyzer with the window closed for a program (a script's session, say), is
   /// named for that program, as its session is (`commandLine`).
-  public static func of(_ path: String) -> [String] {
+  /// Who has it isn't waited for longer than `limit` seconds: none is known then, and the port is opened (a program
+  /// that holds it exclusively still refuses the open).
+  public static func of(_ path: String, limit: TimeInterval = Self.limit) -> [String] {
     let lsof = Process()
     lsof.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
     lsof.arguments = ["-F", "pc", "--", path]
@@ -242,8 +252,21 @@ public enum PortUsers {
     lsof.standardOutput = output
     lsof.standardError = FileHandle.nullDevice
     do { try lsof.run() } catch { return [] }
-    let data = output.fileHandleForReading.readDataToEndOfFile()
+    let read = LockedValue(Data())
+    let done = DispatchSemaphore(value: 0)
+    DispatchQueue.global(qos: .userInitiated).async {
+      let data = output.fileHandleForReading.readDataToEndOfFile()
+      read.locked { read.value = data }
+      done.signal()
+    }
+    guard done.wait(timeout: .now() + limit) == .success else {
+      lsof.terminate()
+      log.notice(
+        "who has \(path, privacy: .public) not known: lsof took over \(limit, privacy: .public) s, so the port is opened")
+      return []
+    }
     lsof.waitUntilExit()
+    let data = read.locked { read.value }
     var names: [String] = []
     var pid: Int32 = 0
     for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {

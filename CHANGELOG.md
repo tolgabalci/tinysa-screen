@@ -306,6 +306,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   markers or MEASURE it turned on, another mode.
 - `status` and MCP's status say the span the tinySA sweeps after a program's `menu`, `mode`, `text`, `load` or
   `recall`, and whether it's paused after `menu 1` presses PAUSE. They kept what they said before.
+- tinySA Screen opens the tinySA's port even when the Mac is too busy to say at once whether another program has it.
+  It waited for that answer, which took over 10 seconds once.
 - A program's session through the command line opens once the tinySA's console has answered, and the left panel is
   read off the screen after it. The first read of the panel compiles the Mac's text recognition, and an MCP client's
   first call waited minutes for it on a busy Mac.
