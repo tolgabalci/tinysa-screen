@@ -1,4 +1,5 @@
 import AppKit
+import OSLog
 
 /// A group of the toolbar's buttons in macOS 26's look: the system's own segmented control, a segment to a button, which
 /// the toolbar puts on one glass platter, its dividers, its hover and press, its menu chevrons and the pill behind a
@@ -220,11 +221,24 @@ final class GlassSegments: NSSegmentedControl {
     alternateMenu(at: event.locationInWindow) ?? super.menu(for: event)
   }
 
+  private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "clicks")
+
+  /// A right-click (or a Control-click) on Last recording's segment: its menu, as the app's own look shows it, said
+  /// in the log. The segmented control takes the press itself otherwise, and need not ask `menu(for:)`.
+  override func rightMouseDown(with event: NSEvent) {
+    guard let menu = alternateMenu(at: event.locationInWindow) else { return super.rightMouseDown(with: event) }
+    Self.log.notice("Last recording: its menu from a right-click")
+    NSMenu.popUpContextMenu(menu, with: event, for: self)
+  }
+
   /// A press: the control tracks it, shows a segment's menu, and sends `pressed` as it's let go on a segment. The
   /// segments back as the buttons' states say, whatever the press left.
   override func mouseDown(with event: NSEvent) {
     // An Option-click on Last recording: its menu, not its press.
-    if event.modifierFlags.contains(.option), let menu = alternateMenu(at: event.locationInWindow) {
+    if event.modifierFlags.contains(.option) || event.modifierFlags.contains(.control),
+      let menu = alternateMenu(at: event.locationInWindow)
+    {
+      Self.log.notice("Last recording: its menu from an \(event.modifierFlags.contains(.option) ? "Option" : "Control", privacy: .public)-click")
       let at = convert(event.locationInWindow, from: nil)
       menu.popUp(positioning: nil, at: NSPoint(x: at.x, y: isFlipped ? bounds.height + 4 : -4), in: self)
       return
