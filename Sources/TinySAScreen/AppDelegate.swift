@@ -668,6 +668,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
               self?.traces.pictured = AnalyzerTraces.State(
                 (1...AnalyzerTraces.count).map { .init(on: shown.contains($0), mode: $0 == 1 ? .live : .maxDecay) })
             }
+            // New rows' marks only where asked (TINYSA_SCREEN_SHOWCASE_NEW): in a saved picture they'd say "new" to
+            // no one.
+            self?.peakList.marksShown = ProcessInfo.processInfo.environment["TINYSA_SCREEN_SHOWCASE_NEW"] != nil
             // The peaks as paused (TINYSA_SCREEN_SHOWCASE_PAUSED): the side list's header as while paused.
             if Showcase.pausedAsked {
               self?.peakHold.paused = true

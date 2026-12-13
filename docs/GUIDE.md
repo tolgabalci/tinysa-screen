@@ -176,13 +176,19 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   the list has none either, and a custom label's time is filled in the labels' colour. Each frequency is in its own
   unit, as the tinySA writes it: kHz under 1 MHz, MHz under 1 GHz and GHz from there, to the decimals the span resolves,
   GHz to 3 at most. A row's time is when its signal was first seen, and it never changes. When the signal lasted a
-  second or more, how long follows it, a little lighter in whole seconds rounded down ("+ 2 secs", "+ 125 secs", a very
-  long one ending in an ellipsis, its tooltip in full): from the first sweep that saw it near the peak to the last, a
+  second or more, how long follows it, a little lighter, in whole seconds rounded down up to "+ 299 secs" and in whole
+  minutes from five ("+ 5 mins"), its tooltip saying it's good to a sweep either way: from the first sweep that saw it
+  near the peak to the last, a
   gap of up to two sweeps without it counting as seen (a burst between the sweep's passes, or a signal just at the
   Minimum height, flickers). Of a signal's runs, the longest counts. It grows while the signal is seen, paused or not.
   With tinySA Markers the rows are the markers the app placed, numbered as the tinySA numbers them, with when each one's
   signal came in, and no "+ secs", as the list has only the held trace's levels there. A marker moved to another signal
-  starts a new row. The rows on the screen now are bright, and a peak or a marker no longer there stays, grayed. Click a
+  starts a new row. The rows on the screen now are bright, and a peak or a marker no longer there stays, grayed. A row
+  that just came has a bar in your theme colour at its left for 10 seconds, rows that came together sharing one, and
+  the first rows after a quiet moment are washed in the colour as they come, fading in two seconds, so a burst doesn't
+  wash the list. The bar goes by the row's age, not by whether you looked, and stays with its row whatever the order.
+  When such rows are out of view, **2 New** at the list's edge says how many and scrolls to them. With Reduce Motion
+  there's no wash, and the bar comes and goes with short fades. Click a
   column's head to sort by it, as in Finder, and again for the other way round: **Time** (with its clock) the oldest at
   the top, **Frequency** the lowest, the level (**dBm**) the strongest. The sorted column shows an arrow, and the order
   you choose is kept. Time with the oldest at the top follows new rows to the bottom, and dBm with the strongest at the
