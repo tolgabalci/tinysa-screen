@@ -73,8 +73,9 @@ enum ToolbarPlan {
   /// The app's own look: every button an item, a gap before each but the first (none where a section's buttons
   /// touch), and one before the window's edge. macOS 26's look: every platter an item, named by its first button.
   /// The toolbar keeps its own room between them there.
+  /// With the window's title in `showing`, its item first, at the toolbar's leading edge (`WindowTitleView`).
   static func items(glass: Bool, showing: Set<NSToolbarItem.Identifier> = []) -> [NSToolbarItem.Identifier] {
-    var items: [NSToolbarItem.Identifier] = [.flexibleSpace]
+    var items: [NSToolbarItem.Identifier] = (showing.contains(.windowTitle) ? [.windowTitle] : []) + [.flexibleSpace]
     func shown(_ member: Member) -> Bool { !member.optional || showing.contains(member.id) }
     if glass {
       for platter in sections.flatMap(\.platters) {
@@ -98,7 +99,7 @@ enum ToolbarPlan {
   }
 
   /// Every item the toolbar may hold, in either look.
-  static let allowed: [NSToolbarItem.Identifier] = [.flexibleSpace] + members.map(\.id) + gaps
+  static let allowed: [NSToolbarItem.Identifier] = [.windowTitle, .flexibleSpace] + members.map(\.id) + gaps
 
   /// In macOS 26's look, the buttons on the platter that `id` names (its first button's), or nil where `id` isn't a
   /// platter's: a gap, a button further along a platter.

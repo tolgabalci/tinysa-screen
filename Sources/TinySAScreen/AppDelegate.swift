@@ -1315,15 +1315,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     didSet { showTitle() }
   }
 
-  /// The title and subtitle as the title bar has room for them (`ToolbarFit.shortTitle`): in full, or the name over
-  /// the version, which takes the tagline's place (`TitleBar.compact`).
+  /// The title and subtitle as the title bar has room for them (`ToolbarFit.title`), in the toolbar's title item
+  /// (`WindowTitleView`): in full, short (the name over the version, which takes the tagline's place:
+  /// `TitleBar.compact`), or not at all. The window's own title, which it keeps for the Window menu, Mission Control
+  /// and VoiceOver, is hidden.
   private func showTitle() {
-    let words =
-      toolbarFit >= .shortTitle
-      ? TitleBar.compact(title: titleText, subtitle: subtitleText) : (title: titleText, subtitle: subtitleText)
-    if window.title != words.title { window.title = words.title }
-    if window.subtitle != words.subtitle { window.subtitle = words.subtitle }
+    if window.title != titleText { window.title = titleText }
+    if window.subtitle != subtitleText { window.subtitle = subtitleText }
+    if window.titleVisibility != .hidden { window.titleVisibility = .hidden }
+    titleView.words = (titleText, subtitleText)
+    titleView.form = toolbarFit.title == .short ? .short : .full
+    let shown = toolbarFit.title != .none
+    if toolbarShowing.contains(.windowTitle) != shown { showInToolbar(.windowTitle, shown, refit: false) }
   }
+
+  /// The window's title in its toolbar.
+  private lazy var titleView = WindowTitleView()
 
   // MARK: Reference level hold
 
@@ -2446,7 +2453,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   /// The plan's optional buttons that are in the toolbar now (Clear Peaks, the Last recording link).
-  private var toolbarShowing: Set<NSToolbarItem.Identifier> = []
+  private var toolbarShowing: Set<NSToolbarItem.Identifier> = [.windowTitle]
 
   /// One of the toolbar's buttons, as either look needs it: its name, the button itself (or a view of its own in the
   /// button's place: the traces' row, the link), its menu item should the toolbar ever move it to a » menu, and how
@@ -2542,6 +2549,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         rawValue: NSToolbarItem.VisibilityPriority.low.rawValue - 1)
       return item
     }
+    if identifier == .windowTitle {
+      // The window's title (`WindowTitleView`): no button, no glass, no menu form. Should the toolbar leave something
+      // out after all, the title first.
+      item.view = titleView
+      item.isBordered = false
+      item.label = ""
+      item.visibilityPriority = NSToolbarItem.VisibilityPriority(
+        rawValue: NSToolbarItem.VisibilityPriority.low.rawValue - 2)
+      return item
+    }
     guard let entry = toolbarEntry(identifier) else { return nil }
     if ToolbarLook.glass, let platter = ToolbarPlan.platter(named: identifier) {
       // macOS 26's look: a platter of the plan is one item, the system's segmented control with the platter's
@@ -2575,8 +2592,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// One of the plan's optional buttons put in the toolbar or taken out. In the app's own look its item goes in or
   /// out with the room before it. In macOS 26's look a button on a platter is a segment, there while its button isn't
   /// hidden, and a plain one is an item.
-  private func showInToolbar(_ identifier: NSToolbarItem.Identifier, _ shown: Bool) {
-    defer { fitToolbarSoon() }
+  private func showInToolbar(_ identifier: NSToolbarItem.Identifier, _ shown: Bool, refit: Bool = true) {
+    defer { if refit { fitToolbarSoon() } }
     if shown { toolbarShowing.insert(identifier) } else { toolbarShowing.remove(identifier) }
     guard let toolbar = window.toolbar else { return }
     if ToolbarLook.glass, let button = toolbarEntry(identifier)?.button, button.isHidden == shown
@@ -3020,38 +3037,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// macOS 27 in the app's own look (`AppDelegate.toolbarSweep`), every item a view of the app's own: the toolbar lays
   /// out an AppKit-bordered button 2 points narrower than one of these, and Pointer, Pen and Side List were those.
   private var titleBarReserve = startingReserve
-  /// In macOS 26's look more: the toolbar keeps more room around its platters (the same sweep there). `short`: with
-  /// the title short, the same, since the title bar keeps its title the same room however short its words (measured
-  /// on macOS 27: "tinySA Screen" over "v1.8.0" left 67 points empty beside it at every width).
-  private static let startingReserve: (titled: CGFloat, short: CGFloat, untitled: CGFloat) =
-    ToolbarLook.glass ? (257, 257, 97) : (241, 241, 81)
+  /// In macOS 26's look more: the toolbar keeps more room around its platters (the same sweep there). The window's
+  /// own title is hidden: the title is an item of the toolbar (`WindowTitleView`), counted with the items.
+  private static let startingReserve: CGFloat = ToolbarLook.glass ? 97 : 81
 
-  /// The title bar's room that isn't the items' at `fit`, as its title shows there.
-  private func reserve(_ fit: ToolbarFit) -> CGFloat {
-    switch fit.title {
-    case .full: titleBarReserve.titled
-    case .short: titleBarReserve.short
-    case .none: titleBarReserve.untitled
-    }
-  }
-
-  /// The reserve for `fit`'s title set to `value`.
-  private func setReserve(_ fit: ToolbarFit, _ value: CGFloat) {
-    switch fit.title {
-    case .full: titleBarReserve.titled = value
-    case .short: titleBarReserve.short = value
-    case .none: titleBarReserve.untitled = value
-    }
-  }
-
-  /// Where `fit`'s reserve starts, and the most a glitch can raise it to.
-  private static func reserveBounds(_ fit: ToolbarFit) -> (start: CGFloat, most: CGFloat) {
-    switch fit.title {
-    case .full: (startingReserve.titled, 330)
-    case .short: (startingReserve.short, 260)
-    case .none: (startingReserve.untitled, 160)
-    }
-  }
   /// The button with words that `worded` names: the narrower the window, the more of them show their pictures alone.
   private func wordedButton(_ worded: ToolbarFit.Worded) -> ToolbarButton {
     switch worded {
@@ -3123,8 +3112,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     defer { showWords(shown) }
     // In macOS 26's look there are no gaps of the app's: the toolbar leaves its own room between two items.
     let between = ToolbarLook.glass ? Self.glassSpacing : 0
-    return toolbar.items.compactMap { item in
+    // The title as `fit` shows it, whether its item is in the toolbar now or not.
+    let title: [(name: String, width: CGFloat)] =
+      fit.title == .none ? [] : [(NSToolbarItem.Identifier.windowTitle.rawValue, between + titleView.width(fit.title == .short ? .short : .full))]
+    return title + toolbar.items.compactMap { item in
       let id = item.itemIdentifier
+      guard id != .windowTitle else { return nil }
       if ToolbarPlan.isGap(id) { return (id.rawValue, ToolbarPlan.gapWidth(id, narrow: fit >= .narrowGaps)) }
       guard id != .flexibleSpace else { return nil }
       if id == .traces {
@@ -3166,7 +3159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     fitPasses += 1
     fitting += 1
     defer { fitting -= 1 }
-    let narrowest = itemsWidth(ToolbarFit.allCases[ToolbarFit.allCases.count - 1]) + titleBarReserve.untitled
+    let narrowest = itemsWidth(ToolbarFit.allCases[ToolbarFit.allCases.count - 1]) + titleBarReserve
     if abs(narrowest - toolbarNarrowest) >= 1 {
       toolbarNarrowest = narrowest
       updateWindowShape()
@@ -3174,7 +3167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let width = window.frame.width
     var chosen = ToolbarFit.allCases[ToolbarFit.allCases.count - 1]
     for fit in ToolbarFit.allCases {
-      let reserve = self.reserve(fit)
+      let reserve = titleBarReserve
       let margin: CGFloat = fit < toolbarFit ? 12 : 0  // back to more words only with a little room to spare
       if itemsWidth(fit) + reserve + margin <= width {
         chosen = fit
@@ -3208,8 +3201,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       toolbarFit = fit
       showItems(fit)
       showTitle()
-      let title: NSWindow.TitleVisibility = fit >= .noTitle ? .hidden : .visible
-      if window.titleVisibility != title { window.titleVisibility = title }
     }
     // A check of the step taken, once the toolbar has laid it out. One pending for the same step and width stays:
     // fits coming more often than the check's wait cancelled every check, and with them the next step and the
@@ -3241,7 +3232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       widening?.cancel()
       widening = nil
       let room = window.frame.width - itemsWidth(toolbarFit)
-      setReserve(toolbarFit, max(Self.reserveBounds(toolbarFit).start, min(reserve(toolbarFit), room)))
+      titleBarReserve = max(Self.startingReserve, min(titleBarReserve, room))
       // Widened before, no recording running, and everything would fit at the width it had with the room the widening
       // found the toolbar needs: back to it (a GIF's words while it was saved took more room than its picture, a
       // moment). Against the title bar's starting room it narrowed back mid-recording and widened again, over and over.
@@ -3272,7 +3263,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     // At most a little more than the title bar's buttons and title could take: a glitch costs a step, no more.
     let reserve = window.frame.width - itemsWidth(toolbarFit) + 8
-    setReserve(toolbarFit, min(max(self.reserve(toolbarFit), reserve), Self.reserveBounds(toolbarFit).most))
+    titleBarReserve = min(max(titleBarReserve, reserve), 160)
     Self.log.notice(
       "toolbar: an item or gap left out at \(String(describing: self.toolbarFit), privacy: .public), \(Int(self.window.frame.width)) points: reserve \(Int(reserve))")
     apply(next)  // the next step at least, whatever the reckoning says
@@ -3295,8 +3286,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       frame.size.width = min(frame.width, screen.width)
       frame.origin.x = min(frame.minX, screen.maxX - frame.width)
     }
-    titleBarReserve.untitled = min(frame.width - itemsWidth(toolbarFit), 300)
-    widenedReserve = titleBarReserve.untitled
+    titleBarReserve = min(frame.width - itemsWidth(toolbarFit), 300)
+    widenedReserve = titleBarReserve
     let before = widenedFrom ?? window.frame
     Self.log.notice(
       "toolbar: \(out.map(\.label).joined(separator: ", "), privacy: .public) still left out at \(String(describing: self.toolbarFit), privacy: .public), \(Int(self.window.frame.width)) points: the window widened to \(Int(frame.width))")
@@ -3330,7 +3321,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     guard let before = widenedFrom, !gifs.isRecording else { return }
     widenedFrom = nil
     guard window.frame.width > before.width, !window.styleMask.contains(.fullScreen) else { return }
-    titleBarReserve.untitled = Self.startingReserve.untitled
+    titleBarReserve = Self.startingReserve
     let frame = Self.narrowedFrame(now: window.frame, before: before, widenedTo: widenedTo)
     widenedTo = nil
     Self.log.notice("toolbar: the window back to \(Int(before.width)) points after the recording it widened for")
@@ -5684,6 +5675,8 @@ extension NSToolbarItem.Identifier {
   /// Clear Peaks, beside Peaks while the hold is on.
   static let clearPeaks = NSToolbarItem.Identifier("clearPeaks")
   static let sideList = NSToolbarItem.Identifier("sideList")
+  /// The window's title, the first item (`WindowTitleView`).
+  static let windowTitle = NSToolbarItem.Identifier("windowTitle")
 }
 
 /// The analyzer's waterfall asked on or off with its button, until a picture shows it so: each press of its own menu
@@ -6557,7 +6550,10 @@ final class LastRecordingOpener {
       frame.layoutSubtreeIfNeeded()
       let visible = toolbar.visibleItems ?? []
       var lines = ["look \(ToolbarLook.glass ? "glass" : "own") step \(toolbarFit) width \(Int(window.frame.width))"]
-      for item in toolbar.items where item.itemIdentifier != .flexibleSpace && !ToolbarPlan.isGap(item.itemIdentifier) {
+      for item in toolbar.items
+      where item.itemIdentifier != .flexibleSpace && item.itemIdentifier != .windowTitle
+        && !ToolbarPlan.isGap(item.itemIdentifier)
+      {
         let place = item.view.map { $0.convert($0.bounds, to: frame) } ?? .zero
         let top = frame.bounds.height - place.maxY
         lines.append(
@@ -6599,7 +6595,8 @@ final class LastRecordingOpener {
         "window double-click \(TitleBarDoubleClick.isHandledByTitleBar(of: window).map { $0 ? "the title bar's" : "the content's" } ?? "no switch")",
       ]
       let items = (toolbar.visibleItems ?? []).filter {
-        $0.itemIdentifier != .flexibleSpace && !ToolbarPlan.isGap($0.itemIdentifier) && $0.view != nil
+        $0.itemIdentifier != .flexibleSpace && $0.itemIdentifier != .windowTitle && !ToolbarPlan.isGap($0.itemIdentifier)
+          && $0.view != nil
       }
       // A press at a point of the window (its own coordinates, from the bottom left). A drag is the window's from the
       // empty space around the picture (the view's own doing), and from a view that lets the window move
@@ -6638,8 +6635,13 @@ final class LastRecordingOpener {
           "press \(name)|\(Int(point.x.rounded())) \(Int((height - point.y).rounded()))|\(taker)|\(moves ? "moves" : "keeps")")
       }
       func middle(_ view: NSView) -> NSPoint { view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil) }
-      // The title bar: over the window's title, and in the widest room between two of its buttons.
-      press("title", NSPoint(x: 150, y: height - bar / 2))
+      // The title bar: over the window's title (the toolbar's title item, the title bar's to drag and double-click),
+      // and in the widest room between two of its buttons.
+      if titleView.window != nil, !titleView.isHiddenOrHasHiddenAncestor {
+        press("title", titleView.convert(NSPoint(x: titleView.bounds.midX, y: titleView.bounds.midY), to: nil))
+      } else {
+        press("title", NSPoint(x: 150, y: height - bar / 2))
+      }
       let places = items.map { $0.view!.convert($0.view!.bounds, to: nil) }.sorted { $0.minX < $1.minX }
       // The room between each two of the buttons, where there's any: numbered from the left.
       let rooms = zip(places, places.dropFirst()).map { ($1.minX - $0.maxX, ($0.maxX + $1.minX) / 2) }.filter { $0.0 >= 3 }
@@ -6799,19 +6801,13 @@ final class LastRecordingOpener {
         let place = NSRect(x: window.frame.minX, y: window.frame.minY, width: CGFloat(width), height: height)
         window.setFrame(place, display: false)
       }
-      func titleField(in view: NSView) -> NSTextField? {
-        for sub in view.subviews {
-          if let field = sub as? NSTextField, !field.isHidden, field.stringValue == window.title { return field }
-          if let found = titleField(in: sub) { return found }
-        }
-        return nil
-      }
-      /// Where the room for the items begins: right of the window's buttons, or of its title while it shows.
+      /// Where the room for the items begins: right of the window's buttons, or of the title's words while the
+      /// toolbar shows them (`WindowTitleView`).
       func leftEdge() -> CGFloat {
         let buttons = window.standardWindowButton(.zoomButton).map { $0.convert($0.bounds, to: frame).maxX } ?? 0
-        guard window.titleVisibility == .visible, let title = titleField(in: frame) else { return buttons }
-        let place = title.convert(title.bounds, to: frame)
-        return place.minX + min(place.width, title.attributedStringValue.size().width)
+        guard toolbar.visibleItems?.contains(where: { $0.itemIdentifier == .windowTitle }) == true else { return buttons }
+        return titleView.convert(titleView.bounds, to: frame).minX + WindowTitleView.before
+          + titleView.wordsWidth(titleView.form)
       }
       /// The items the toolbar moved out (to its » menu), the gaps it left out, and the room left of the first item.
       func laidOut() -> (out: [String], gapsOut: Int, room: CGFloat) {
@@ -6820,7 +6816,9 @@ final class LastRecordingOpener {
         let items = toolbar.items.filter { $0.itemIdentifier != .flexibleSpace }
         let moved = items.filter { !gaps.contains($0.itemIdentifier) && !visible.contains($0) }.map(\.label)
         let gapsOut = items.filter { gaps.contains($0.itemIdentifier) && !visible.contains($0) }.count
-        let first = visible.filter { $0.itemIdentifier != .flexibleSpace && !gaps.contains($0.itemIdentifier) }
+        let first = visible.filter {
+          $0.itemIdentifier != .flexibleSpace && $0.itemIdentifier != .windowTitle && !gaps.contains($0.itemIdentifier)
+        }
           .compactMap { item in item.view.map { $0.convert($0.bounds, to: frame).minX } }.min()
         return (moved, gapsOut, (first ?? frame.bounds.width) - leftEdge())
       }
@@ -6920,7 +6918,7 @@ final class LastRecordingOpener {
         say("\(pass): the narrowest width at which each step leaves every item and gap in")
         for fit in ToolbarFit.allCases {
           say("    (\(parts(fit)); gaps \(toolbar.items.filter { gaps.contains($0.itemIdentifier) }.count))")
-          let reckoned = itemsWidth(fit) + reserve(fit)
+          let reckoned = itemsWidth(fit) + titleBarReserve
           guard let fits = narrowestFitting(fit) else {
             say("  \(name(fit)): more than \(widest) points")
             continue
@@ -7138,17 +7136,17 @@ final class LastRecordingOpener {
       // The window no narrower than its items fit at their narrowest; and should they need more room than measured
       // here (a title bar wider on another macOS), the window's narrowest grows with them.
       let last = ToolbarFit.allCases[ToolbarFit.allCases.count - 1]
-      let needed = Int((itemsWidth(last) + titleBarReserve.untitled).rounded(.up))
+      let needed = Int((itemsWidth(last) + titleBarReserve).rounded(.up))
       say("The window's narrowest: \(narrowest) points; its items at their narrowest need \(needed)")
       if needed > narrowest {
         fail("the window goes narrower than its items fit: \(narrowest) points, \(needed) needed")
       }
-      let kept = titleBarReserve.untitled
-      titleBarReserve.untitled = 160
+      let kept = titleBarReserve
+      titleBarReserve = 160
       fitToolbar()
       let grown = Int(window.contentMinSize.width.rounded(.up))
       let wanted = Int((itemsWidth(last) + 160).rounded(.up))
-      titleBarReserve.untitled = kept
+      titleBarReserve = kept
       fitToolbar()
       let back = Int(window.contentMinSize.width.rounded(.up))
       say(

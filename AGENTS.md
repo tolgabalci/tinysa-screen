@@ -272,8 +272,10 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   to "tinySA Screen" over its version (`TitleBar.compact`: what other programs do with the tinySA stays the subtitle),
   then narrows Last recording's picture, then shows Decay and Waterfall as icons, then Band, then Replay, then hides
   the title, then shows icons only for the rest, one button at a time (Reset, Clear, Record, Traces, Peaks). A
-  button with its icon alone keeps its hover, press and tooltip. Each title has its own room in the fit
-  (`AppDelegate.reserve`). A new toolbar item needs a shorter form for these steps. Last recording is a picture with no words: three times as wide as tall until the
+  button with its icon alone keeps its hover, press and tooltip. The title is the toolbar's first item, drawn by the
+  app as wide as its words (`WindowTitleView`), since the title bar keeps its own title the same room however short
+  its words: the window's own title stays hidden, and is kept for the Window menu, Mission Control and VoiceOver. The
+  fit counts the title item's width at each step. A new toolbar item needs a shorter form for these steps. Last recording is a picture with no words: three times as wide as tall until the
   step before any button loses its words (`ToolbarFit.linkWide`), and in Liquid Glass smaller again from the step
   where its words GIF used to come (`ToolbarFit.linkShort`), since a segment is wider than those words were. Check a change
   with the width sweep (`TINYSA_SCREEN_SHOWCASE_TOOLBAR`) in both looks: it must say "All passed."
@@ -353,7 +355,8 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   through to the content, which does what the title bar would (`UnderTheBar`, `TitleBarDoubleClick`). In the app's
   own look the press stays with the toolbar's flexible space, so the title bar is told to handle it itself
   (`TitleBarDoubleClick.handledByTitleBar`, AppKit's own switch). Keep both, and never both in one look: the window
-  would zoom and go back.
+  would zoom and go back. The title item (`WindowTitleView`) is the title bar's too: it lets the window move and
+  passes its presses on, with no hover or press of its own.
 - **Nothing hidden covers the picture.** Up to 1.6.3 the hidden peak list took the clicks along the window's right edge.
   The picture's cursor area stops 4 points short of the window's left, right and bottom edges, out of the resize band.
 

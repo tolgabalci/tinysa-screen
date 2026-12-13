@@ -1,3 +1,4 @@
+import AppKit
 import TinySAKit
 import XCTest
 
@@ -47,6 +48,55 @@ final class ToolbarFitTests: XCTestCase {
     XCTAssertEqual(alone(.pictureTraces), alone(.pictureRecord) + [.traces])
     XCTAssertEqual(alone(.picturePeaks), Fit.Worded.allCases, "every one at the narrowest")
     XCTAssertEqual(alone(.snugPictures), Fit.Worded.allCases)
+  }
+
+  /// The window's title is the toolbar's first item, as wide as its words: in full the title over the tagline, short the
+  /// name over the version (or over what other programs do with the tinySA), much narrower, so the short title saves
+  /// room. It's the title bar's to drag and double-click: no press of its own.
+  func testTheTitleItemIsAsWideAsItsWords() {
+    let title = WindowTitleView()
+    title.words = ("tinySA Screen v1.8.0", TitleBar.tagline)
+    XCTAssertEqual(title.shown(.full).title, "tinySA Screen v1.8.0")
+    XCTAssertEqual(title.shown(.full).subtitle, TitleBar.tagline)
+    XCTAssertEqual(title.shown(.short).title, "tinySA Screen")
+    XCTAssertEqual(title.shown(.short).subtitle, "v1.8.0")
+    func width(_ text: String, _ font: NSFont) -> CGFloat {
+      (text as NSString).size(withAttributes: [.font: font]).width
+    }
+    // Each its widest line and the room after it: the tagline in full, the name short.
+    XCTAssertEqual(
+      title.width(.full), width(TitleBar.tagline, WindowTitleView.subtitleFont).rounded(.up) + 2 + WindowTitleView.before + WindowTitleView.after)
+    XCTAssertEqual(
+      title.width(.short), width("tinySA Screen", WindowTitleView.titleFont).rounded(.up) + 2 + WindowTitleView.before + WindowTitleView.after)
+    XCTAssertGreaterThan(title.width(.full) - title.width(.short), 80, "the short title saves room")
+    title.form = .short
+    title.layoutSubtreeIfNeeded()
+    XCTAssertEqual(title.fittingSize.width, title.width(.short))
+    // Programs recording: their names stay under the short title, which is as wide as they are then.
+    title.words = ("tinySA Screen v1.8.0", TitleBar.subtitle(recordingFor: ["sweep-logger.py"]))
+    XCTAssertEqual(title.shown(.short).subtitle, "Recording for sweep-logger.py")
+    XCTAssertEqual(
+      title.width(.short),
+      width("Recording for sweep-logger.py", WindowTitleView.subtitleFont).rounded(.up) + 2 + WindowTitleView.before + WindowTitleView.after)
+    // The title bar's: a drag moves the window, and the words never take a press.
+    XCTAssertTrue(title.mouseDownCanMoveWindow)
+    let host = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 40))
+    host.addSubview(title)
+    title.frame = NSRect(x: 10, y: 5, width: title.width(.short), height: 30)
+    XCTAssertTrue(title.hitTest(NSPoint(x: 20, y: 20)) === title)
+    XCTAssertNil(title.hitTest(NSPoint(x: 300, y: 20)))
+    XCTAssertFalse(title.isAccessibilityElement(), "the window's own title names it")
+  }
+
+  /// The title item is first in the toolbar while it shows, in both looks, before the room that pushes the buttons
+  /// along.
+  func testTheTitleItemComesFirst() {
+    for glass in [false, true] {
+      XCTAssertEqual(
+        Array(ToolbarPlan.items(glass: glass, showing: [.windowTitle]).prefix(2)), [.windowTitle, .flexibleSpace])
+      XCTAssertEqual(ToolbarPlan.items(glass: glass).first, .flexibleSpace, "no title item once the title goes")
+    }
+    XCTAssertTrue(ToolbarPlan.allowed.contains(.windowTitle))
   }
 
   /// Last recording's picture is three to one until the step before any button gives its words up, and in macOS 26's
