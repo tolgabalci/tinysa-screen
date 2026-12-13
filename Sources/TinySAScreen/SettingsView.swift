@@ -391,8 +391,8 @@ struct SettingsView: View {
   private func labelColorRow(_ name: String = "Label color") -> some View {
     popup(
       name, $peakLabelColor, Self.colours(accent: true),
-      help: "Sets the color of label borders and arrows. Theme Color follows Appearance › Theme color.",
-      enabled: peakDisplay != PeakDisplay.box.rawValue)
+      help: "Sets the color of label borders and arrows, Box's arrows and custom labels too. Theme Color follows "
+        + "Appearance › Theme color.")
   }
   /// What the line's and the labels' colour rows show and set, in either section.
   var lineColorChoice: Binding<String> { $peakColor }
