@@ -49,6 +49,25 @@ final class PeakHoldTests: XCTestCase {
     XCTAssertEqual(hold.state?.since, before.since, "not started over")
   }
 
+  /// MULTI BAND on (FREQUENCY › MULTI BAND): its frequency line names no start or stop, so the labels can't be read.
+  /// The peaks stand aside while it's on, what was held going as it begins, and come back once it's off.
+  func testThePeaksStandAsideWhileMultiBandIsOn() throws {
+    let screen = try Fixture.screen("screen-915.png")
+    let scale = GraphScale(level0: -10, perRow: -10.0 / 24, start: 902_000_000, stop: 928_000_000)
+    let hold = PeakHold()
+    let t0 = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    hold.add(screen, at: t0, labels: scale)
+    XCTAssertNotNil(hold.state)
+    hold.multiBand = true
+    hold.add(screen, at: t0.addingTimeInterval(1), labels: scale)
+    XCTAssertNil(hold.state, "what was held goes")
+    hold.add(screen, at: t0.addingTimeInterval(2), labels: scale)
+    XCTAssertNil(hold.state, "nothing taken while it's on")
+    hold.multiBand = false
+    hold.add(screen, at: t0.addingTimeInterval(3), labels: scale)
+    XCTAssertEqual(hold.state?.since, t0.addingTimeInterval(3), "back, from the first picture after")
+  }
+
   /// The live trace (yellow) is found in every column of the graph, and nothing else is taken for it: not the green
   /// max hold above it, nor white text.
   func testReadsTheTrace() throws {

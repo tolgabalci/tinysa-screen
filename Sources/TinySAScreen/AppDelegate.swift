@@ -4228,6 +4228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     followTraceOne()
     followOutputMode()
     followTrigger()
+    followMultiBand()
     // Another span as the set-up follows it (a `sweep` sent, a band chosen, one set at the tinySA and read): every
     // trace started over, so the markers the person moved are the app's again. The markers' own reads can miss a span
     // changed and put back between them (measured on a tinySA Ultra+ ZS406: 929 MHz for 12 s, the pin kept).
@@ -4287,6 +4288,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       "The tinySA waits for its trigger (LEVEL › TRIGGER), so it sweeps only when a signal crosses the trigger level.",
       fix: "Set Trigger to Auto", for: nil
     ) { [weak self] in self?.setUp([.sweeping], by: .note) }
+  }
+
+  /// The note saying the peaks stand aside for MULTI BAND is up.
+  private var multiBandNoteShown = false
+
+  /// MULTI BAND on (FREQUENCY › MULTI BAND, "MULTI" in the panel): its labels name no start or stop, so the peaks stand
+  /// aside (`PeakHold.multiBand`), and the window says why for as long as it's on. The peaks come back once it's off.
+  private func followMultiBand() {
+    let state = setupKeeper.state
+    let on = traces.available && state.panel?.multiBand == true && state.output != true
+    peakHold.multiBand = on
+    guard on != multiBandNoteShown else { return }
+    multiBandNoteShown = on
+    guard on else { return clearAdvice(.multiBand) }
+    advise(
+      .multiBand, "Peak hold is off while MULTI BAND joins several bands (FREQUENCY › MULTI BAND).",
+      fix: "Turn MULTI BAND Off", for: nil
+    ) { [weak self] in self?.setUp([.multiBand], by: .note) }
   }
 
   /// Whether Max Decay is hidden as wanted now, as the window has it: the person's choice with the Max Decay button
@@ -4413,7 +4432,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   /// What the window's note with a button is about, while it's up: taken back only by what put it up.
-  private enum AdviceKind { case traceOne, measurement, output, trigger }
+  private enum AdviceKind { case traceOne, measurement, output, trigger, multiBand }
   private var adviceKind: AdviceKind?
 
   /// A note with a button that puts it right, for 20 s (the signal generator's for as long as it lasts); not over the

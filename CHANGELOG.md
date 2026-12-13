@@ -331,8 +331,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   holds its peaks back then. A screenshot labelled a peak beside four markers.
 - The window says when the tinySA waits on its trigger (LEVEL › TRIGGER on NORMAL or SINGLE), with **Set Trigger to
   Auto**, and `status` says `armed`. The picture stood still with nothing to say why.
-- An RBW change, a MEASURE mode or MULTI BAND no longer clears the held peaks. A picture taken while the tinySA redrew
-  its left panel, its "dBm" half drawn, counted as another level unit.
+- An RBW change or a MEASURE mode no longer clears the held peaks. A picture taken while the tinySA redrew its left
+  panel, its "dBm" half drawn, counted as another level unit.
+- While MULTI BAND is on (FREQUENCY › MULTI BAND), Peak hold stands aside and the window says why, with **Turn MULTI
+  BAND Off**. Its frequency line names no start or stop, so labels showed their times alone.
 - The reference level hold stands aside while MEASURE runs or Trace 1 shows SUBTRACT, as their levels aren't the
   input's, and puts AUTO back if it held a level. It takes a level above what the tinySA's input could show (+20 dBm
   less the External gain) for a misread, and sets none by hand more than two divisions over that. It had held +40 dBm

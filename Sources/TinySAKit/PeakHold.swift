@@ -647,6 +647,18 @@ public final class PeakHold: @unchecked Sendable {
   private var unitPrintSeen: UInt64?
   private var asideSaid: String?
 
+  /// MULTI BAND on (FREQUENCY › MULTI BAND), as the set-up reads the panel: the tinySA joins several bands on one axis,
+  /// and its frequency line names no start or stop ("902.000MHz 2.0MHz/"), so the labels can't be read. The peaks
+  /// stand aside while it's on, starting over as it begins (another axis, as another span), and the labels are read
+  /// again once it's off.
+  public var multiBand: Bool {
+    get { lock.locked { multiBandOn } }
+    set { lock.locked { multiBandOn = newValue } }
+  }
+  private var multiBandOn = false
+  /// Standing aside for MULTI BAND, said once.
+  private var multiBandSaid = false
+
   /// Paused: no new peak is picked up, and that's all. The peaks held go on by their usual rules: their levels and
   /// times follow the sweeps, and each is let go when Peak hold time says, paused or not. Played again, new peaks are
   /// picked up as before: one whose level came in while paused is timed from the sweep that picks it up
@@ -959,6 +971,15 @@ public final class PeakHold: @unchecked Sendable {
           unitPrintSeen = nil
         }
       }
+      if multiBandOn {
+        if !multiBandSaid {
+          multiBandSaid = true
+          startOver()
+          event = "MULTI BAND is on: the peaks stand aside, as its labels can't be read"
+        }
+        return (event, true)
+      }
+      multiBandSaid = false
       guard let unit = unitKnown, !unit.isDecibels else {
         asideSaid = nil
         return (event, false)

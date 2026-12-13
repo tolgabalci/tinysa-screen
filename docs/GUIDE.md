@@ -646,7 +646,8 @@ What tinySA Screen tells from the tinySA:
   leaves it on. The tinySA has no console command for it, so Reset presses FREQUENCY › MULTI BAND and then puts back
   the last span tinySA Screen saw. A band chosen while it's on turns it off first. The button is pressed by its place
   in the menu, which is known for firmware v1.4-109 to v1.4-345. On another version MULTI BAND is left on, and the
-  window says to turn it off on the tinySA (FREQUENCY › MULTI BAND).
+  window says to turn it off on the tinySA (FREQUENCY › MULTI BAND). While it's on, its frequency line names no start
+  or stop and the labels can't be read, so Peak hold stands aside. The window says so, with **Turn MULTI BAND Off**.
 - **Paused**, or a **trigger** armed (NORMAL or SINGLE): the panel says PAUSED or ARMED, and Reset sets the tinySA
   sweeping again without starting its held traces over. While it's paused, the Waterfall button isn't pressed (the
   tinySA's WATERFALL button is SINGLE SWEEP then).
