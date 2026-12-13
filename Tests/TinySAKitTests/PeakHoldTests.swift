@@ -94,7 +94,9 @@ final class PeakHoldTests: XCTestCase {
     let cleanRows = graph.traceRows(on: clean)
     for x in 32..<240 { XCTAssertEqual(rows[x - 30], cleanRows[x - 30], "column \(x)") }
     XCTAssertEqual(rows[spike - 30], 6)
-    XCTAssertEqual(rows[alone - 30], 10)
+    // The live trace's yellow gone from the column, the picture's other traces still below: a run in the top two
+    // divisions over them is text, as where other traces cover the live one under MEASURE's readouts (1.8.0, M-27).
+    XCTAssertNil(rows[alone - 30])
 
     // With the text alone, the hold finds the same peaks as without it.
     var text = screen

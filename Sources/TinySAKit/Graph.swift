@@ -141,6 +141,10 @@ public struct Graph: Equatable, Sendable {
         }
         return highestWhite
       }
+      func isAnyTrace(_ y: Int) -> Bool {
+        let pixel = screen.pixels[y * screen.width + x]
+        return AnalyzerMarkers.isMarkerColour(pixel) || Self.isWhite(pixel)
+      }
       var y = top
       while y <= bottom {
         guard isTrace(y) else {
@@ -149,7 +153,12 @@ public struct Graph: Equatable, Sendable {
         }
         let start = y
         while y <= bottom, isTrace(y) { y += 1 }
-        if y <= textBottom, (y...bottom).contains(where: isTrace) { continue }
+        // Readouts' text in the top two divisions, with a trace below it: the live trace's yellow, or where other
+        // traces are drawn over it there, their colours or white. Only yellow below counted, and on a tinySA Ultra+
+        // ZS406 (v1.4-345) MEASURE's and a marker's readouts were held as signals at the graph's top in columns where
+        // the other traces covered the live one ("906 MHz 10 dBm"), and raised the reference level to +40 dBm (1.8.0,
+        // modes findings M-27, M-28).
+        if y <= textBottom, (y...bottom).contains(where: { isTrace($0) || isAnyTrace($0) }) { continue }
         return (start, y - 1)
       }
       return nil

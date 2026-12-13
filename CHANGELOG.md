@@ -214,6 +214,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   signals and a noise floor higher in that part of the span. The tinySA's own signal at 0 Hz has no row or label.
 - Changing the waterfall's size keeps the held peaks, at their levels on the new scale. They went whenever the new
   layout's labels weren't read yet, and a held level low on the old graph was let go.
+- The tinySA's own readouts in yellow (a marker's, MEASURE's) are no longer read as the live trace where other traces
+  are drawn over it under them. They were held as peaks at the graph's top, and raised the reference level.
 - If macOS refuses to move the window from a drag in the picture's empty space, on the graph or in the side list, the
   app's log says so, in the "window" category. A Mac did that once to every app until it was restarted.
 - The **Band** menu checks the band the tinySA sweeps now, when its start and stop are a band's, however they were
