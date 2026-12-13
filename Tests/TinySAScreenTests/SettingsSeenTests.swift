@@ -41,33 +41,37 @@ final class SettingsSeenTests: XCTestCase {
     XCTAssertTrue(seen.changed(settings), "one of the app's own, with AppKit's beside it")
   }
 
-  /// A hold's level, written as it steps on the frames queue, reaches the settings on the main thread, so nothing
-  /// that follows a settings change runs off it (it deadlocked the window in 1.8.0), and it's no settings change.
-  func testAHoldsLevelIsWrittenOnTheMainThreadAndIsNoSettingsChange() throws {
+  /// A hold's level, written as it steps on the frames queue, is in the settings at once, and a level let go as the app
+  /// quits is gone before the main thread runs again (it's busy stopping the session until the app exits). It's no
+  /// settings change, so nothing that follows one runs for it.
+  func testAHoldsLevelIsWrittenAtOnceAndIsNoSettingsChange() throws {
     let path = NSTemporaryDirectory() + "settings-seen-\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: path))
     defer {
       defaults.removePersistentDomain(forName: path)
       for file in [path, path + ".plist"] { try? FileManager.default.removeItem(atPath: file) }
     }
-    var onMain: Bool?
-    let observer = NotificationCenter.default.addObserver(
-      forName: UserDefaults.didChangeNotification, object: defaults, queue: nil
-    ) { _ in onMain = Thread.isMainThread }
-    defer { NotificationCenter.default.removeObserver(observer) }
     var seen = SettingsSeen()
     XCTAssertTrue(seen.changed(defaults.dictionaryRepresentation()))
-    let written = expectation(description: "written")
+    let done = DispatchSemaphore(value: 0)
     DispatchQueue.global().async {
       AppDelegate.remember(20, Preferences.Key.attenuationHeld, defaults: defaults)
       AppDelegate.remember(-10, Preferences.Key.referenceHeld, defaults: defaults)
-      DispatchQueue.main.async { written.fulfill() }
+      done.signal()
     }
-    wait(for: [written], timeout: 5)
+    done.wait()  // the main thread hasn't run meanwhile
     XCTAssertEqual(defaults.double(forKey: Preferences.Key.attenuationHeld), 20)
     XCTAssertEqual(defaults.double(forKey: Preferences.Key.referenceHeld), -10)
-    XCTAssertEqual(onMain, true, "the write, and so its notification, on the main thread")
     XCTAssertFalse(seen.changed(defaults.dictionaryRepresentation()), "a hold's level isn't a setting")
+    // Let go as the app quits, from the session's thread while the main thread waits on it: gone at once.
+    DispatchQueue.global().async {
+      AppDelegate.remember(nil, Preferences.Key.attenuationHeld, defaults: defaults)
+      AppDelegate.remember(nil, Preferences.Key.referenceHeld, defaults: defaults)
+      done.signal()
+    }
+    done.wait()
+    XCTAssertNil(defaults.object(forKey: Preferences.Key.attenuationHeld))
+    XCTAssertNil(defaults.object(forKey: Preferences.Key.referenceHeld))
   }
 
   /// None of the app's own settings has a name AppKit's keys would hide: the settings it registers, as it

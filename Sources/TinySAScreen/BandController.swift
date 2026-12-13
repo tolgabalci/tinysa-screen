@@ -93,6 +93,11 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
   }
 
   @objc private func savedBandsMayHaveChanged() {
+    // Posted on whichever thread wrote a setting: the menus are filled on the main thread.
+    guard Thread.isMainThread else {
+      DispatchQueue.main.async { [weak self] in self?.savedBandsMayHaveChanged() }
+      return
+    }
     if Preferences.defaults.data(forKey: Preferences.Key.bandList) != savedBands { refresh() }
   }
 

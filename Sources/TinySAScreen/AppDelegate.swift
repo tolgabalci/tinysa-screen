@@ -1418,12 +1418,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
   }
 
-  /// A hold's level kept for the next launch (the reference level's, the attenuation's), written on the main thread:
-  /// the holds step from the frames queue, and nothing there may write a setting (`preferencesChanged`).
+  /// A hold's level kept for the next launch (the reference level's, the attenuation's), written at once on whatever
+  /// thread the hold stepped on. The settings handler hops to the main thread itself (`preferencesChanged`), and these
+  /// keys aren't settings (`SettingsSeen.memory`). Written later on the main thread, the level the hold let go as the
+  /// app quit stayed (the main thread is busy stopping the session until it exits), and the next launch took it up
+  /// again, a level set by hand taken for the hold's.
   nonisolated static func remember(_ level: Double?, _ key: String, defaults: UserDefaults = Preferences.defaults) {
-    DispatchQueue.main.async {
-      if let level { defaults.set(level, forKey: key) } else { defaults.removeObject(forKey: key) }
-    }
+    if let level { defaults.set(level, forKey: key) } else { defaults.removeObject(forKey: key) }
   }
 
   /// Settings › Device: the analyzer as the session has it, from what it said when found. Nothing is asked for this.
