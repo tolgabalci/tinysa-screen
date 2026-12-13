@@ -222,9 +222,14 @@ final class ScreenAndInspectorTests: XCTestCase {
 
   /// A double-click on a title bar does what the Mac's setting says: minimize or nothing by name, else zoom.
   func testTheTitleBarsDoubleClickFollowsTheMacsSetting() throws {
-    let name = "tinysa-screen-test-\(UUID().uuidString)"
+    // A store named by a path in the temporary folder, as `TestSettings` is: nothing left in the user's Preferences
+    // (a suite named by a plain name left an empty file there after each run, the domain removed or not).
+    let name = NSTemporaryDirectory() + "tinysa-screen-test-\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-    defer { defaults.removePersistentDomain(forName: name) }
+    defer {
+      defaults.removePersistentDomain(forName: name)
+      for path in [name, name + ".plist"] { try? FileManager.default.removeItem(atPath: path) }
+    }
     func said(_ action: String?) -> TitleBarDoubleClick {
       if let action { defaults.set(action, forKey: "AppleActionOnDoubleClick") } else { defaults.removeObject(forKey: "AppleActionOnDoubleClick") }
       return TitleBarDoubleClick.setting(defaults)
