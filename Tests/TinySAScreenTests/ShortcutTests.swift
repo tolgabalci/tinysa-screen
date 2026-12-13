@@ -8,6 +8,17 @@ import XCTest
 /// The shortcuts as the menus show them, first in the buttons' tooltips, and each once in the menu bar.
 @MainActor
 final class ShortcutTests: XCTestCase {
+  /// Record's name for VoiceOver follows what it does now: "Stop Recording" while recording (it said "Record" in the
+  /// app's own look), the length so far as its value.
+  func testRecordsNameFollowsTheRecording() {
+    XCTAssertEqual(AppDelegate.recordAccessibility(recording: false, optionDown: false, length: 0).label, "Record")
+    XCTAssertNil(AppDelegate.recordAccessibility(recording: false, optionDown: false, length: 0).value)
+    let stop = AppDelegate.recordAccessibility(recording: true, optionDown: false, length: 12)
+    XCTAssertEqual(stop.label, "Stop Recording")
+    XCTAssertEqual(stop.value, TimeText.spoken(12))
+    XCTAssertEqual(AppDelegate.recordAccessibility(recording: true, optionDown: true, length: 65).label, "Stop and Save")
+  }
+
   func testTheTextIsAsMenusShowIt() {
     XCTAssertEqual(Shortcut.record.text, "⌘R")
     XCTAssertEqual(Shortcut.stopAndSave.text, "⌥⌘R")

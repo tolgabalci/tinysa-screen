@@ -2425,10 +2425,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         "Stops recording and opens the editor to trim the GIF. Option-click to save it to "
           + "\(Preferences.saveFolderName) without trimming. Recording stops automatically "
           + "\(TimeText.spoken(gifs.longest)) after you click Record.")
-      recordButton.setAccessibilityLabel(
-        optionDown
-          ? "Stop and save, \(TimeText.spoken(length))"
-          : "Stop recording, \(TimeText.spoken(length))")
+      showRecordAccessibility(recording: true, optionDown: optionDown, length: length)
     } else {
       if widenedFrom != nil { DispatchQueue.main.async { [weak self] in self?.narrowBackAfterWidening() } }
       recordButton.title = "Record"
@@ -2440,8 +2437,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       recordButton.toolTip = Shortcut.tip(
         .record,
         "Records a GIF of the screen. \(from) and runs until you stop it, up to \(TimeText.spoken(gifs.longest)).")
-      recordButton.setAccessibilityLabel("Record a GIF")
+      showRecordAccessibility(recording: false, optionDown: false, length: 0)
     }
+  }
+
+  /// What VoiceOver says of Record: its name for the action it takes now ("Stop Recording" while recording), the
+  /// recording's length as its value, and its tooltip as its help. In the app's own look the toolbar item's label is
+  /// what's read, so it follows too; it kept "Record" while recording (1.8.0). The label's text doesn't show in the
+  /// title bar, which has pictures and words of its own, so it changes nothing there.
+  private func showRecordAccessibility(recording: Bool, optionDown: Bool, length: TimeInterval) {
+    let said = Self.recordAccessibility(recording: recording, optionDown: optionDown, length: length)
+    recordButton.setAccessibilityLabel(said.label)
+    recordButton.setAccessibilityValue(said.value)
+    recordButton.setAccessibilityHelp(recordButton.toolTip)
+    if !ToolbarLook.glass, let item = window.toolbar?.items.first(where: { $0.itemIdentifier == .record }),
+      item.label != said.label
+    {
+      item.label = said.label
+    }
+  }
+
+  /// Record's name for VoiceOver and its value: "Record", or while recording "Stop Recording" ("Stop and Save" with
+  /// Option down) with the length so far, spoken ("12 seconds").
+  static func recordAccessibility(recording: Bool, optionDown: Bool, length: TimeInterval) -> (
+    label: String, value: String?
+  ) {
+    guard recording else { return ("Record", nil) }
+    return (optionDown ? "Stop and Save" : "Stop Recording", TimeText.spoken(length))
   }
 
   // MARK: Replay
