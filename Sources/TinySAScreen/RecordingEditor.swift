@@ -778,10 +778,14 @@ final class EditorWindow: NSObject, NSWindowDelegate {
   let window: NSWindow
   let model: TrimModel
 
-  init(model: TrimModel, note: String?, done: @escaping (RecordingEditor.Action?) -> Void) {
+  /// `inFront`: drawn as the window in front though it never is, for the showcase's pictures (debug builds): its
+  /// controls in the theme colour, where SwiftUI draws a window that isn't key in grey (macOS 27's look did, for the
+  /// README's editor GIFs).
+  init(model: TrimModel, note: String?, inFront: Bool = false, done: @escaping (RecordingEditor.Action?) -> Void) {
     self.model = model
+    let editor = RecordingEditor(model: model, note: note, done: done).modifier(ThemeTint())
     let host = NSHostingController(
-      rootView: RecordingEditor(model: model, note: note, done: done).modifier(ThemeTint()))
+      rootView: inFront ? AnyView(editor.environment(\.controlActiveState, .key)) : AnyView(editor))
     host.sizingOptions = [.minSize]
     window = ThemedWindow(contentViewController: host)
     window.styleMask = [.titled, .closable, .miniaturizable, .resizable]

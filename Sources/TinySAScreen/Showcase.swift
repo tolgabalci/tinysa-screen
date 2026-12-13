@@ -517,7 +517,7 @@
         parent.setFrameOrigin(NSPoint(x: frame.midX - parent.frame.width / 2, y: frame.midY - parent.frame.height / 2))
       }
       let model = TrimModel(clip: clip, began: start, trim: Trim(clip, began: start, leadIn: 5))
-      let editor = EditorWindow(model: model, note: nil) { _ in exit(0) }
+      let editor = EditorWindow(model: model, note: nil, inFront: true) { _ in exit(0) }
       editor.show(over: parent)
       EditorDemo.drawInFront(editor.window)
       // The editor at given content sizes instead (TINYSA_SCREEN_SHOWCASE_EDITOR_SIZES="1036x1037,860x1100"): pictured
