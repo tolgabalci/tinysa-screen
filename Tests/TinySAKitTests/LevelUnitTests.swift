@@ -123,8 +123,10 @@ final class LevelUnitTests: XCTestCase {
     XCTAssertEqual(freshAsked.value, 0)
   }
 
-  /// Another unit on the screen: the peak hold starts over, never mixing levels of two units, live and in replays.
-  /// In a unit that isn't decibels it stands aside.
+  /// Another unit on the screen: the peak hold starts over, never mixing levels of two units, live and in replays,
+  /// once two pictures in a row show it. One picture alone is the tinySA redrawing its panel, "dBm" half drawn (a
+  /// tinySA on v1.4-345 lost its held peaks on RBW, MEASURE and MULTI BAND changes): the hold keeps its peaks. In a
+  /// unit that isn't decibels it stands aside.
   func testThePeakHoldStartsOverOnAnotherUnitAndStandsAsideInLinearOnes() throws {
     let (dBm, other) = try screens()
     let scale = GraphScale(level0: -10, perRow: -10.0 / 24, start: 902_000_000, stop: 928_000_000)
@@ -137,7 +139,12 @@ final class LevelUnitTests: XCTestCase {
         XCTAssertEqual(hold.state?.unit, name, name)
         XCTAssertEqual(hold.state?.since, t0, name)
         hold.add(other, at: t0.addingTimeInterval(1), labels: scale)
-        XCTAssertEqual(hold.state?.since, t0.addingTimeInterval(1), "\(name): started over")
+        hold.add(dBm, at: t0.addingTimeInterval(2), labels: scale)
+        XCTAssertEqual(hold.state?.since, t0, "\(name): one picture of a half-drawn panel changes nothing")
+        hold.add(other, at: t0.addingTimeInterval(3), labels: scale)
+        XCTAssertEqual(hold.state?.since, t0, "\(name): not yet")
+        hold.add(other, at: t0.addingTimeInterval(4), labels: scale)
+        XCTAssertEqual(hold.state?.since, t0.addingTimeInterval(4), "\(name): started over")
       } else {
         XCTAssertNil(hold.state, "\(name): stands aside")
       }

@@ -503,6 +503,10 @@ public final class PeakHold: @unchecked Sendable {
   /// The print of the unit the hold's levels are in (`LevelUnit.print`), and the unit it last stood aside for (said
   /// once).
   private var unitPrint: UInt64?
+  /// Another print seen once (`unitPrint` not yet changed): a unit is taken as changed only when two pictures in a row
+  /// show its new print, as the tinySA redraws its left panel (RBW, MEASURE, MULTI BAND, a marker) a word at a time and
+  /// a picture can come with "dBm" half drawn.
+  private var unitPrintSeen: UInt64?
   private var asideSaid: String?
 
   /// Paused: no new peak is picked up, and that's all. The peaks held go on by their usual rules: their levels and
@@ -798,10 +802,18 @@ public final class PeakHold: @unchecked Sendable {
       var event: String?
       if let unitSeen {
         if let held = unitPrint, held != unitSeen {
-          startOver()
-          event = "The level unit changed: starting over"
+          if unitPrintSeen == unitSeen {
+            startOver()
+            event = "The level unit changed: starting over"
+            unitPrint = unitSeen
+            unitPrintSeen = nil
+          } else {
+            unitPrintSeen = unitSeen  // once: the next picture says whether it stays
+          }
+        } else {
+          unitPrint = unitSeen
+          unitPrintSeen = nil
         }
-        unitPrint = unitSeen
       }
       guard let unit = unitKnown, !unit.isDecibels else {
         asideSaid = nil
