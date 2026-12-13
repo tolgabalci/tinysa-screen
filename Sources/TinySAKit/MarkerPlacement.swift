@@ -399,6 +399,17 @@ public struct MarkerPlacement: Equatable, Sendable {
     replies.count == commands.count + 1 ? replies.last : nil
   }
 
+  /// Whether `reply` (a `marker` list) shows the markers as the app last set them: every one it has on, at its point (a
+  /// point either way). A list that doesn't, an empty one say, is taken for a reply that didn't come as the list, and
+  /// the list is asked for again.
+  public func shows(_ reply: String) -> Bool {
+    guard let list = Self.listed(reply), let placed else { return false }
+    return placed.indices.allSatisfy { k in
+      guard let spot = placed[k], pinned[k + 1] == nil else { return true }
+      return list[k + 1].map { abs($0.point - spot.point) <= 1 } ?? false
+    }
+  }
+
   /// The commands that hand the markers back to the tinySA as the app lets go of it (quitting, a program taking it):
   /// those it may have on follow the highest peaks of their trace themselves again (tracking on), as before the app
   /// placed them. Nothing when it hasn't placed any.

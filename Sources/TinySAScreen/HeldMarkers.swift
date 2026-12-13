@@ -1043,11 +1043,31 @@ final class HeldMarkers: @unchecked Sendable {
     Self.log.notice("\(plan.spots) markers placed: \(plan.commands.joined(separator: "; "), privacy: .public)")
     if let placed { DispatchQueue.main.async { MainActor.assumeIsolated { placed() } } }
     // The tinySA's list right after: the side list at once, and a press on the graph.
-    if let list = MarkerPlacement.list(in: run.sent.map(\.reply), placing: plan.commands), let listedAfterPlacing {
-      let asked = Date()
-      locked { listedAt = max(listedAt, asked) }
-      DispatchQueue.main.async { MainActor.assumeIsolated { listedAfterPlacing(list, asked) } }
+    listAfterPlacing(MarkerPlacement.list(in: run.sent.map(\.reply), placing: plan.commands))
+  }
+
+  /// The list asked with a placement (`MarkerPlacement.listing`), handed to the side list if it shows the markers as
+  /// placed. One that doesn't (empty, or another reply in its place) would leave the list as it was, or turn every row
+  /// off, until the next list 2 seconds later: the list is asked for again at once, alone, and that one goes.
+  private func listAfterPlacing(_ reply: String?) {
+    guard let listedAfterPlacing else { return }
+    var list = reply
+    if !locked({ list.map(placement.shows) ?? false }) {
+      var again: String?
+      if maySend(), mayAct(), case .success(let run) = session.console(["marker"], timeout: 5, reads: true, borrows: false),
+        run.stopped == nil
+      {
+        again = run.sent.first?.reply
+      }
+      let shows = locked { again.map(placement.shows) ?? false }
+      Self.log.notice(
+        "The list asked with the placement didn't show the markers as placed (\((reply ?? "no reply").debugDescription, privacy: .public)): asked again, \(shows ? "as placed" : "still not as placed", privacy: .public)")
+      list = again
     }
+    guard let list, DragPickup.Listed.from(list) != nil else { return }
+    let asked = Date()
+    locked { listedAt = max(listedAt, asked) }
+    DispatchQueue.main.async { MainActor.assumeIsolated { listedAfterPlacing(list, asked) } }
   }
 
   /// A line now and then: how many of Trace 2's points were written, in how many batches, over how many sweeps.

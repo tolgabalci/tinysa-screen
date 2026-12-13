@@ -32,6 +32,7 @@ AREAS=(
   "settings;TinySAScreenTests.SettingsThemeColorTests;Sources/TinySAScreen/(SettingsView|ThemeColor|Look)\.swift;Tests/TinySAScreenTests/SettingsThemeColorTests\.swift"
   "bands;TinySAKitTests.BandsTests;Tests/TinySAKitTests/BandsTests\.swift"
   "input;TinySAKitTests.InputStandInTests;Sources/TinySAKit/(InputLevel|InputWatch|SpurCheck|AttenuationHold)\.swift;scripts/standin-analyzer\.py;Tests/TinySAKitTests/InputStandInTests\.swift"
+  "markers;TinySAKitTests.MarkerListStandInTests;Sources/TinySAKit/(MarkerPlacement|ListedMarkers)\.swift;Sources/TinySAScreen/HeldMarkers\.swift;Tests/TinySAKitTests/MarkerListStandInTests\.swift"
   "signals;TinySAKitTests.SignalsReplayTests;TinySAKitTests.HoppersTests;Sources/TinySAKit/(Plateaus|Hoppers)\.swift;Tests/TinySAKitTests/(SignalsReplay|SignalsReplayTests|HoppersTests|PlateausTests)\.swift"
   "rig;TinySAKitTests.ScenarioTests;TinySAScreenTests.SideListTests/testTheSideListThroughASession;Tests/TinySAKitTests/Scenario;Tests/TinySAScreenTests/SideListScenarioTests\.swift"
 )

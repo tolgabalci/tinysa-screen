@@ -246,6 +246,23 @@ final class MarkerPlacementTests: XCTestCase {
     XCTAssertNil(MarkerPlacement.list(in: ["", ""], placing: commands), "not every line answered")
   }
 
+  /// The list asked with a placement counts only if it shows every marker the app has on where it put it (a point
+  /// either way): an empty reply, or the list from before the placement, doesn't.
+  func testAListShowsTheMarkersAsPlaced() {
+    var placement = MarkerPlacement()
+    XCTAssertFalse(placement.shows(""), "nothing placed yet")
+    _ = placement.commands(slots: [spot(100), nil, spot(300)] + Array(repeating: nil, count: 5), span: span)
+    func line(_ n: Int, _ point: Int) -> String { "\(n) \(point) \(span.frequency(of: point)) -3.10e+00\r\n" }
+    XCTAssertTrue(placement.shows(line(1, 100) + line(3, 301)))
+    XCTAssertTrue(placement.shows(line(1, 100) + line(2, 50) + line(3, 300)), "another marker on too")
+    XCTAssertFalse(placement.shows(""), "an empty reply")
+    XCTAssertFalse(placement.shows(line(1, 100)), "marker 3 missing")
+    XCTAssertFalse(placement.shows(line(1, 100) + line(3, 200)), "marker 3 where it was before")
+    XCTAssertFalse(placement.shows("marker\r\n" + line(1, 100) + line(3, 300)), "not the list alone")
+    placement.pin(3)
+    XCTAssertTrue(placement.shows(line(1, 100)), "the person's marker is theirs")
+  }
+
   // MARK: Markers the person moved
 
   /// A marker the person moved is theirs: no target, no command, not handed back; the highest goes on the lowest
