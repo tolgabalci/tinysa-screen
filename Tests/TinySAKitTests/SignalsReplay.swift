@@ -100,12 +100,19 @@ struct SignalsReplay {
   }
 
   /// A part played through a hold that keeps `window` seconds, each state given to `each` with its picture's time.
+  /// `SIGNALS_REPEAT` plays it that many times end to end, each time later by its length, for a long session.
   static func states(of part: Part, window: TimeInterval? = 60, _ each: (PeakHold.State, Date) -> Void) {
     let hold = PeakHold(readsLabels: false)
     hold.window = window
-    for frame in part.frames {
-      hold.add(frame.snapshot, at: frame.time, labels: part.scale)
-      if let state = hold.state { each(state, frame.time) }
+    let times = max(1, ProcessInfo.processInfo.environment["SIGNALS_REPEAT"].flatMap(Int.init) ?? 1)
+    guard let first = part.frames.first?.time, let last = part.frames.last?.time else { return }
+    let length = last.timeIntervalSince(first) + 0.2
+    for k in 0..<times {
+      for frame in part.frames {
+        let time = frame.time.addingTimeInterval(Double(k) * length)
+        hold.add(frame.snapshot, at: time, labels: part.scale)
+        if let state = hold.state { each(state, time) }
+      }
     }
   }
 

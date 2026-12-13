@@ -12,6 +12,12 @@ public struct SideListSignals: Sendable {
   private var span: (start: Int64, stop: Int64, graph: Graph)?
   /// When each plateau was first found, by number.
   private var born: [Int: Date] = [:]
+  /// The latest sweeps' own rows, the newest last: blocks are found on the most of them, column by column (`line`),
+  /// never on the held line, so what Peak hold time keeps (a minute, a day) never decides what's a block. A day's
+  /// hold under a hopping reader ran its neighbouring channels together into "blocks" 910 kHz wide.
+  private var recent: [[Int?]] = []
+  /// The sweeps that line takes in: enough for a Wi-Fi channel's bursts, caught a few columns a sweep, to fill it.
+  static let recentSweeps = 30
 
   public init() {}
 
@@ -20,7 +26,7 @@ public struct SideListSignals: Sendable {
 
   /// What one sweep found.
   public struct Sweep: Sendable {
-    /// The plateaus on the held line, their columns from the graph's left.
+    /// The plateaus on the latest sweeps' line (`recent`), their columns from the graph's left.
     public var plateaus: [Plateaus.Plateau] = []
     /// The graph's left edge, for the screen's columns the log keeps.
     public var left = 0
@@ -59,8 +65,15 @@ public struct SideListSignals: Sendable {
     let rbwColumns = rbw.flatMap { columnHertz > 0 ? $0 / columnHertz : nil }
     let live = state.liveRows
     let liveFloor = state.liveFloor ?? floor
+    if !live.isEmpty {
+      if recent.last.map({ $0.count != live.count }) ?? false { recent = [] }
+      recent.append(live)
+      if recent.count > Self.recentSweeps { recent.removeFirst(recent.count - Self.recentSweeps) }
+    }
+    let line = Self.line(recent) ?? state.rows
+    let lineFloor = Self.floor(line) ?? floor
     out.plateaus = plateaus.update(
-      held: state.rows, floor: floor, rule: Plateaus.Rule(minimum: state.minimumRows, rbwColumns: rbwColumns),
+      held: line, floor: lineFloor, rule: Plateaus.Rule(minimum: state.minimumRows, rbwColumns: rbwColumns),
       live: live.isEmpty ? nil : live, liveFloor: liveFloor
     ).filter { p in
       // Not signals: the analyzer's feedthrough at 0 Hz, and its own floor stepping up to the graph's edge (on 0 to
@@ -91,5 +104,22 @@ public struct SideListSignals: Sendable {
     for g in out.groups { out.channelColumns[g.id] = g.members.compactMap { byID[$0] } }
     out.reach = max(Hoppers.Channels.reach, Int((rbwColumns ?? 0).rounded(.up)))
     return out
+  }
+
+  /// The most of `sweeps`' rows, column by column (the highest level, the lowest row). Nil with none.
+  static func line(_ sweeps: [[Int?]]) -> [Int?]? {
+    guard var out = sweeps.first else { return nil }
+    for rows in sweeps.dropFirst() {
+      for c in out.indices where c < rows.count {
+        if let r = rows[c] { out[c] = min(out[c] ?? r, r) }
+      }
+    }
+    return out
+  }
+
+  /// A line's floor: the middle of its rows.
+  static func floor(_ line: [Int?]) -> Int? {
+    let seen = line.compactMap { $0 }.sorted()
+    return seen.isEmpty ? nil : seen[seen.count / 2]
   }
 }

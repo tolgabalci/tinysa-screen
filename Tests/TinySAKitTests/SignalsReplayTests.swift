@@ -225,7 +225,9 @@ final class SignalsReplayTests: XCTestCase {
       for part in try SignalsReplay.parts(of: url) {
         var log = PeakLog()
         log.rbw = part.rbw
-        SignalsReplay.states(of: part) { state, _ in log.update(with: state) }
+        // `SIGNALS_WINDOW`: the hold's seconds, 0 until cleared (60 by default).
+        let seconds = ProcessInfo.processInfo.environment["SIGNALS_WINDOW"].flatMap(Double.init) ?? 60
+        SignalsReplay.states(of: part, window: seconds > 0 ? seconds : nil) { state, _ in log.update(with: state) }
         let rows = log.entries
         SignalsReplay.report(
           String(

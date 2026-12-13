@@ -23,6 +23,25 @@ final class SideListSignalsTests: XCTestCase {
     XCTAssertTrue(sweep.groups.isEmpty)
   }
 
+  /// Blocks come from the latest sweeps' own rows, never the held line: a held line showing nothing (or, held for a
+  /// day, everything) doesn't decide what's a block.
+  func testABlockComesFromTheSweepsNotTheHeldLine() {
+    let graph = Graph(
+      left: 30, right: 480, top: 0, bottom: 240, gridRows: [0, 24, 48, 72, 96, 120, 144, 168, 192, 216, 240])
+    let flat = PlateausTests.line()
+    let live = PlateausTests.line(PlateausTests.block(175, 226, 30), PlateausTests.carrier(300, 40))
+    var state = PeakHold.State(
+      graph: graph, rows: flat, scale: GraphScale(level0: 10, perRow: -0.4, start: 5_150_000_000, stop: 5_850_000_000),
+      peaks: [], since: .distantPast, window: 60)
+    state.liveRows = live
+    state.liveFloor = PlateausTests.floor
+    state.minimumRows = 15
+    var signals = SideListSignals()
+    let sweep = signals.take(state, at: Date(), rbw: 850_000)
+    XCTAssertEqual(sweep.plateaus.count, 1, "the block the sweeps show, the held line flat")
+    XCTAssertEqual(SideListSignals.line([[5, nil, 9], [7, 3, nil]]), [5, 3, 9], "the most of each column")
+  }
+
   /// A hopping system's row: its own, its channels' rows under it (shown only when expanded), all of them in the CSV
   /// with the Group column naming it.
   func testAHoppingSystemsRowAndItsChannels() {
