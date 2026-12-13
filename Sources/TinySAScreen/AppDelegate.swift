@@ -296,6 +296,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     setUpToolbarButton(clearPeaksButton, "Clear Peaks", symbol: "eraser", action: #selector(clearPeakHold(_:)))
     if ToolbarLook.glass { clearPeaksButton.isHidden = true }  // a segment beside Peaks' only while the hold is on
     clearPeaksButton.toolTip = Shortcut.tip(.clearPeaks, Self.clearPeaksTip)
+    // A span set (the Band menu, Custom Span, a program's sweep): the new labels read every sweep until read.
+    session.spanSet = { [weak hold = peakHold] _ in hold?.readLabelsSoon() }
     peakHold.onChange = { [weak self] state, frame in
       // When the hold had it: GIFs draw it from then. A frame's own time when a frame changed it (a feeder's picture
       // is dated when the analyzer drew it, before the app has it), so the GIF has it from that frame, not the next.

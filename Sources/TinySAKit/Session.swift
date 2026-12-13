@@ -2967,8 +2967,13 @@ public final class Session {
     } else {
       changed()
     }
+    if !after.matches(before) { spanSet?(after) }
     return SweepChange(before: before, after: after)
   }
+
+  /// Told when the session set another span (the Band menu, Custom Span, a program's `sweep`), on the session's
+  /// thread: the screen's labels change with it, for the peak hold to read at once (`PeakHold.readLabelsSoon`).
+  public var spanSet: ((SweepRange) -> Void)?
 
   private func readSweep() throws -> SweepRange {
     let reply = try command("sweep")

@@ -182,6 +182,18 @@ public final class PeakHold: @unchecked Sendable {
   /// When labels that couldn't be read (a trace across them, say) are read again from a later frame, and the wait
   /// before the next try, doubling up to 30 s while they still can't.
   private var retry = (at: Date.distantPast, after: 2.0)
+  /// The span is known to have changed (`readLabelsSoon`): the labels read again every sweep until a read succeeds,
+  /// not after waits doubling up to 30 s. With waits, a few misreads after a change of band left them unread for
+  /// minutes (1.8.0).
+  private var eager = false
+
+  /// The span was set (the session set it): the screen's labels, about to change, are read every sweep until read.
+  public func readLabelsSoon() {
+    lock.locked {
+      eager = true
+      retry = (Date.distantPast, 0)
+    }
+  }
   private let readingQueue = DispatchQueue(label: "Reading the screen's labels", qos: .utility)
 
   /// A frame whose labels may be read: its number counts the frames added.
@@ -852,14 +864,15 @@ public final class PeakHold: @unchecked Sendable {
       let changed = print != labels && labels != nil
       if print != labels {
         labels = print
-        retry = (time.addingTimeInterval(2), 2)
+        retry = eager ? (time, 0) : (time.addingTimeInterval(2), 2)
         // Read before, by this process or another (on disk): known at once.
         if scales[print] == nil, readsLabels, LabelCache.enabled, let known = LabelCache.shared.scale(for: print) {
           scales[print] = known
         }
         if scales[print] == nil { unread = frame }
       } else if scales[print] == nil, !reading, unread == nil, time >= retry.at {
-        retry = (time.addingTimeInterval(min(2 * retry.after, 30)), min(2 * retry.after, 30))
+        let after = eager ? 0 : min(2 * retry.after, 30)
+        retry = (time.addingTimeInterval(after), after)
         unread = frame
       }
       let scale = scales[print]
@@ -1379,6 +1392,7 @@ public final class PeakHold: @unchecked Sendable {
     }
     if scales.count > 32 { scales.removeAll() }
     scales[job.print] = scale
+    eager = false
     if LabelCache.enabled { LabelCache.shared.store(scale, for: job.print) }  // for later processes too
     // Labels that changed again meanwhile are read next.
     guard var state = current, state.graph == job.graph, job.print == labels else { return nil }
