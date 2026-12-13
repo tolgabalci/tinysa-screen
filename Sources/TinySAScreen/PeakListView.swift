@@ -1079,7 +1079,10 @@ struct PeakListView: View {
     // What the lighter words after the frequency say, in words: a hopping system and its channels, a signal's width.
     var kind: String?
     if let system = entry.system {
-      kind = "hopping system, " + system.detail.replacingOccurrences(of: " ch,", with: " channels,") + " apart"
+      // "47 ch, 0.5 MHz" as "47 channels, 0.5 MHz apart", and "17 ch" (its spacing not known yet) as "17 channels".
+      let parts = system.detail.components(separatedBy: ", ")
+      let count = parts.first.map { $0.hasSuffix(" ch") ? String($0.dropLast(3)) + " channels" : $0 } ?? ""
+      kind = "hopping system, " + count + (parts.count > 1 ? ", " + parts[1] + " apart" : "")
     } else if let width = PeakList.afterFrequency(entry) {
       kind = width + " wide"
     }
@@ -1136,7 +1139,8 @@ struct PeakListView: View {
     // the labelled rows stand out as the list grows past them.
     let ink = look.rowInk(
       list.highlighted.contains(entry.id), list.flashing.contains(entry.id), (entry.held || entry.present) && !made)
-    let quiet = entry.present && !entry.held && !made && !lit
+    // A hopping system's row has no label ever: seen now, it's at full ink.
+    let quiet = entry.present && !entry.held && entry.system == nil && !made && !lit
     var lighter: [Int: String] = [:]
     if let lasted { lighter[1] = " " + lasted }
     if let after = PeakList.afterFrequency(entry) { lighter[2] = after }

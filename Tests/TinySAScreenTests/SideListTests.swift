@@ -92,6 +92,9 @@
       XCTAssertTrue(
         PeakListView.spoken(system, list: list, new: true).contains("hopping system, 47 channels, 0.5 MHz apart"),
         PeakListView.spoken(system, list: list, new: true))
+      system.system?.detail = "17 ch"  // its spacing not known yet
+      XCTAssertTrue(PeakListView.spoken(system, list: list, new: false).contains("hopping system, 17 channels, "))
+      XCTAssertFalse(PeakListView.spoken(system, list: list, new: false).contains("apart"))
       XCTAssertTrue(PeakListView.spokenState(system, list: list).hasSuffix("channels hidden"))
       list.toggle(group: 3)
       XCTAssertTrue(PeakListView.spokenState(system, list: list).hasSuffix("channels shown"))
