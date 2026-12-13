@@ -5,13 +5,14 @@ import Foundation
 /// `UserDefaults.didChangeNotification` comes for every key, AppKit's own among them. AppKit saves the window's frame
 /// ("NSWindow Frame tinySA Screen") at every step of a drag by the title bar, about ten times a second, and each one
 /// ran the whole of the app's settings handler: the peak hold, the side list and the toolbar fitted again, in the
-/// middle of the window's move. Keys that begin with NS are AppKit's, and none of the app's does.
+/// middle of the window's move. Keys that begin with NS are AppKit's, and none of the app's does. The window's place
+/// on its screen (`WindowPlace.key`), saved as each move ends, is the app's but no setting either.
 struct SettingsSeen {
   private var last: NSDictionary?
 
   /// The settings the app follows, out of all of them.
   static func own(_ all: [String: Any]) -> NSDictionary {
-    all.filter { !$0.key.hasPrefix("NS") } as NSDictionary
+    all.filter { !$0.key.hasPrefix("NS") && $0.key != WindowPlace.key } as NSDictionary
   }
 
   /// Whether `all` differs from the settings as they were the last time, AppKit's own keys aside. The first time,

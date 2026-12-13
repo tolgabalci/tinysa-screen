@@ -35,6 +35,8 @@ final class SettingsSeenTests: XCTestCase {
     settings["NSNavLastRootDirectory"] = "~/Movies"
     settings["NSToolbar Configuration tinySA Screen"] = ["TB Display Mode": 2]
     XCTAssertFalse(seen.changed(settings))
+    settings[WindowPlace.key] = ["frame": "{{-1300, 200}, {1130, 709}}", "display": 2]
+    XCTAssertFalse(seen.changed(settings), "the window's place, saved as a move ends")
     settings["peakHold"] = false
     XCTAssertTrue(seen.changed(settings), "one of the app's own, with AppKit's beside it")
   }

@@ -696,10 +696,13 @@ enum PeakColor: String, CaseIterable, Identifiable {
 /// inside its visible frame. AppKit's own restore is what stays where the screen isn't there.
 @MainActor
 enum WindowPlace {
-  static let key = "windowPlace"
+  /// Not one of the settings the app follows (`SettingsSeen`): it's saved at the end of every move.
+  nonisolated static let key = "windowPlace"
 
   static func save(_ window: NSWindow, defaults: UserDefaults = Preferences.defaults) {
-    guard let screen = window.screen else { return }
+    // Not in full screen, whose frame is the screen's: AppKit's own saved frame leaves it out too, and the window
+    // would open next time as large as the screen without being in full screen.
+    guard let screen = window.screen, !window.styleMask.contains(.fullScreen) else { return }
     defaults.set(
       [
         "frame": NSStringFromRect(window.frame), "screen": NSStringFromRect(screen.frame),
