@@ -1,3 +1,4 @@
+import ImageIO
 import XCTest
 
 @testable import TinySAKit
@@ -35,6 +36,108 @@ final class AnalyzerSetupTests: XCTestCase {
       read.manualAttenuation = nil  // and this one's
       XCTAssertEqual(read, panel, name)
     }
+  }
+
+  /// The resolution bandwidth, the sweep's time and EXTERNAL GAIN as `rbw`, `sweeptime` and `ext_gain` give them
+  /// (their usage, then the value in use: replies recorded from a tinySA Ultra+ on v1.4-333), with the set-up read; a
+  /// reply without them read as far as it goes; a span set leaves the first two unknown, a gain set is known.
+  func testTheResolutionBandwidthSweepTimeAndExternalGainAreRead() throws {
+    func recorded(_ name: String) throws -> String {
+      String(decoding: try Fixture.data("firmware-v1.4-333/\(name).txt"), as: UTF8.self)
+    }
+    XCTAssertEqual(AnalyzerSetup.value(in: try recorded("rbw"), unit: "Hz"), 300_000)
+    XCTAssertEqual(try XCTUnwrap(AnalyzerSetup.value(in: try recorded("sweeptime"), unit: "s")), 0.535, accuracy: 1e-9)
+    XCTAssertEqual(AnalyzerSetup.value(in: try recorded("ext_gain"), unit: ""), -20)
+    XCTAssertEqual(AnalyzerSetup.value(in: "usage: rbw 0.2..850|auto\r\n300000.0Hz\r\n", unit: "Hz"), 300_000)
+    XCTAssertEqual(AnalyzerSetup.value(in: "usage: rbw 0.2..850|auto\n3.0MHz", unit: "Hz"), 3_000_000)
+    XCTAssertEqual(AnalyzerSetup.value(in: "usage: sweeptime 0.003..60\n1.120s", unit: "s"), 1.12)
+    XCTAssertNil(AnalyzerSetup.value(in: "rbw?", unit: "Hz"), "no value: a refusal or another firmware's words")
+    let traces = replies(trace: "1: dBm 0.000000000 10.000000000 \n", modes: ["OFF", "MAXD", "OFF", "OFF"])
+    let extras = [
+      "usage: rbw 0.2..850|auto\n300kHz", "usage: sweeptime 0.003..60\n  535ms", "usage: ext_gain -100.0..+100.0\n-20.0",
+    ]
+    let read = try XCTUnwrap(AnalyzerSetup.state(from: traces + extras))
+    XCTAssertEqual(read.rbw, 300_000)
+    XCTAssertEqual(try XCTUnwrap(read.sweepTime), 0.535, accuracy: 1e-9)
+    XCTAssertEqual(read.externalGain, -20)
+    let older = try XCTUnwrap(AnalyzerSetup.state(from: traces), "without them: read as far as it goes")
+    XCTAssertNil(older.rbw)
+    let moved = AnalyzerSetup.assuming(read, after: ["sweep 2400000000 2500000000"])
+    XCTAssertNil(moved.rbw, "AUTO follows the span: read again")
+    XCTAssertNil(moved.sweepTime)
+    XCTAssertEqual(moved.externalGain, -20, "a span leaves the gain as it was")
+    XCTAssertEqual(AnalyzerSetup.assuming(read, after: ["ext_gain -10"]).externalGain, -10)
+    XCTAssertEqual(SetupKeeper.following("ext_gain -10", ours: false), .known)
+  }
+
+  /// The panel's figures as the reading misreads them, read as what the panel wrote.
+  func testThePanelsFiguresAsMisread() {
+    XCTAssertEqual(AnalyzerSetup.panelHertz("3OOkHz"), 300_000)
+    XCTAssertEqual(AnalyzerSetup.panelHertz("300KH2"), 300_000)
+    XCTAssertEqual(AnalyzerSetup.panelHertz("850kHz"), 850_000)
+    XCTAssertEqual(AnalyzerSetup.panelHertz("3MHz"), 3_000_000)
+    XCTAssertEqual(AnalyzerSetup.panelHertz("200Hz"), 200)
+    XCTAssertEqual(AnalyzerSetup.panelSeconds("530ms"), 0.53)
+    XCTAssertEqual(AnalyzerSetup.panelSeconds("53Orns"), 0.53)
+    XCTAssertEqual(AnalyzerSetup.panelSeconds("1.332s"), 1.332)
+    XCTAssertEqual(AnalyzerSetup.panelDecibels("-20.0d"), -20, "cut where the graph begins")
+    XCTAssertEqual(AnalyzerSetup.panelDecibels("−2O.OdB"), -20)
+    XCTAssertNil(AnalyzerSetup.panelHertz("AUTO"))
+    XCTAssertNil(AnalyzerSetup.filter(800_000), "not one of the Ultra's filters: a misread")
+    XCTAssertEqual(AnalyzerSetup.filter(850_000), 850_000)
+    // Lines as the reading gives them: no Gain line on a panel read whole is 0 dB (drawn only when it isn't 0).
+    let lines: [(top: Int, text: String)] = [(96, "RBUE"), (104, "З00kHz"), (144, "Scan:"), (152, "530ms")]
+    XCTAssertEqual(AnalyzerSetup.readings(from: lines), .init(rbw: 300_000, sweepTime: 0.53, externalGain: 0))
+    let padded = lines + [(168, "Ggin:"), (176, "-20.0dE")]
+    XCTAssertEqual(AnalyzerSetup.readings(from: padded).externalGain, -20)
+    XCTAssertNil(AnalyzerSetup.readings(from: [(96, "RBW:")]).externalGain, "a panel not read whole says nothing of it")
+  }
+
+  /// The panel's RBW, Scan and Gain read from pictures (for a program's or a feeder's pictures, where there's no
+  /// console): ten reads a picture, so on demand.
+  func testThePanelsReadingsFromPictures() throws {
+    try onlyOnDemand("setup")
+    let expected: [(String, AnalyzerSetup.Readings)] = [
+      ("screen-915.png", .init(rbw: 300_000, sweepTime: 0.53, externalGain: -20)),
+      ("screen-paused.png", .init(rbw: 30_000, sweepTime: 1.332, externalGain: -20)),
+    ]
+    for (name, readings) in expected {
+      XCTAssertEqual(AnalyzerSetup.readings(on: try Fixture.screen(name)), readings, name)
+    }
+  }
+
+  /// The panel's readings on every frame of the band captures in the folder TINYSA_SCREEN_BAND_CAPTURES names (GIFs
+  /// of a tinySA Ultra+ ZS406 on v1.4-345 across its bands, a 20 dB pad on its input): Gain −20 dB on each, a
+  /// bandwidth the firmware has and a sweep time on each, and each capture's bandwidth the same in its middle frame and
+  /// its last (its first is still the band before, as they were taken one after another).
+  func testThePanelsReadingsOnTheBandCaptures() throws {
+    try onlyOnDemand("setup")
+    guard let folder = ProcessInfo.processInfo.environment["TINYSA_SCREEN_BAND_CAPTURES"] else {
+      throw XCTSkip("TINYSA_SCREEN_BAND_CAPTURES names the folder of the band captures")
+    }
+    let gifs = try FileManager.default.contentsOfDirectory(atPath: folder).filter { $0.hasSuffix(".gif") }.sorted()
+    XCTAssertFalse(gifs.isEmpty)
+    var faults: [String] = []
+    for name in gifs {
+      let url = URL(fileURLWithPath: folder).appendingPathComponent(name)
+      guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { continue }
+      let count = CGImageSourceGetCount(source)
+      var seen: [AnalyzerSetup.Readings] = []
+      for i in Set([0, count / 2, count - 1]).sorted() {
+        guard let image = CGImageSourceCreateImageAtIndex(source, i, nil), let screen = Snapshot(image) else { continue }
+        let read = AnalyzerSetup.readings(on: screen)
+        seen.append(read ?? .init())
+        if read?.externalGain != -20 { faults.append("\(name) frame \(i): gain \(String(describing: read?.externalGain))") }
+        if let rbw = read?.rbw, !(200...850_000).contains(rbw) && ![1e6, 3e6].contains(rbw) {
+          faults.append("\(name) frame \(i): RBW \(rbw)")
+        }
+        if read?.rbw == nil { faults.append("\(name) frame \(i): no RBW") }
+        if read?.sweepTime == nil { faults.append("\(name) frame \(i): no sweep time") }
+      }
+      print("\(name): \(seen.map { "\($0.rbw.map { "\(Int($0)) Hz" } ?? "?") \($0.sweepTime.map { "\($0) s" } ?? "?") \($0.externalGain.map { "\($0) dB" } ?? "?")" })")
+      if Set(seen.dropFirst().map(\.rbw)).count > 1 { faults.append("\(name): RBW differs \(seen.map(\.rbw))") }
+    }
+    XCTAssertEqual(faults, [])
   }
 
   /// Another program's `attenuate auto` while a session works (it was once left on AUTO):

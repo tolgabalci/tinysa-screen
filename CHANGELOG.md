@@ -92,8 +92,13 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   **Save Rows as CSV**, which saves them as Save does, to the folder GIFs go to, the file named for how many rows
   ("tinySA 2026-12-09 at 18.40.00 (3 rows).csv"). Both take the highlighted rows, or the row clicked.
 - The side list's CSV files, and Copy as CSV, begin with lines on how the peaks were measured, as monitoring logs give
-  them: the span's start and stop in MHz, the revisit time from one sweep to the next, the Minimum height and the floor
-  it's counted from. A blank line, then the table as before.
+  them: the span's start and stop in MHz, the RBW in kHz and the sweep time as the tinySA gives them, the revisit time
+  from one sweep to the next, the Minimum height and the floor it's counted from. A blank line, then the table as
+  before. The RBW and the sweep time are read from the tinySA's console as they change, or from the left panel of a
+  program's pictures.
+- **Settings › Recommended Setup › Input pad** shows the attenuator on the tinySA's input and sets it: choosing 20 dB
+  sets the tinySA's own external gain to −20 dB (LEVEL › EXT GAIN), so the tinySA, its markers, the labels, the side
+  list, programs and the command line all show levels at the antenna. Reset leaves it as it is.
 - While rows are highlighted, the side list's **Save** saves them alone, and says so: "Save 3 Rows". Without a
   highlight it saves the whole list, as before.
 - **Clear Peaks** empties the side list too, so it starts from scratch. It kept every peak since the app started.

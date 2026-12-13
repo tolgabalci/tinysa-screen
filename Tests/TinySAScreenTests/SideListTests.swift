@@ -735,6 +735,14 @@
         separator: "\n", omittingEmptySubsequences: false)
       XCTAssertEqual(header.prefix(2).map { $0.split(separator: ",").first }, ["Start (MHz)", "Stop (MHz)"])
       XCTAssertTrue(header.contains("Minimum height (dB),6"), "\(header)")
+      XCTAssertFalse(header.contains { $0.hasPrefix("RBW") }, "no RBW while it isn't known")
+      list.rbw = 300_000
+      list.sweepTime = 0.535
+      let known = list.csvHeader(rule: PeakRule(minimumHeight: 6, relativeHeight: 33))
+      XCTAssertTrue(known.contains("RBW (kHz),300\n"), known)
+      XCTAssertTrue(known.contains("Sweep time (s),0.535\n"), known)
+      list.rbw = 200
+      XCTAssertTrue(list.csvHeader().contains("RBW (kHz),0.2\n"))
       XCTAssertTrue(header.contains { $0.hasPrefix("Floor (dBm),") }, "\(header)")
       XCTAssertEqual(header.suffix(2), ["", ""], "a blank line before the table")
       XCTAssertTrue(list.csvFile(rows).hasSuffix(list.shown.csv(rows)))

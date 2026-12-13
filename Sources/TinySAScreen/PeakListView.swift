@@ -122,6 +122,10 @@ final class PeakList: ObservableObject {
 
   /// The latest hold the list was given, and when its last sweeps were: a CSV file's header lines go by them.
   private var latest: PeakHold.State?
+  /// The analyzer's resolution bandwidth (hertz) and sweep time (seconds), as the set-up last read them: for a CSV
+  /// file's header lines.
+  var rbw: Double?
+  var sweepTime: TimeInterval?
   private var sweeps: [Date] = []
 
   /// From one sweep to the next, as the list saw its last ones: the middle of their spacings. Nil before two.
@@ -131,15 +135,18 @@ final class PeakList: ObservableObject {
   }
 
   /// A CSV file's lines on how its peaks were measured, ahead of its table and a blank line, as monitoring logs give
-  /// them (ITU-R SM.1880): the span's start and stop in megahertz, the revisit time (one sweep to the next, as the list
-  /// saw them), and for the peaks the Minimum height and the floor it's counted from (the held line's middle level),
-  /// in the list's unit. Each where it's known. Empty with no span known.
+  /// them (ITU-R SM.1880): the span's start and stop in megahertz, the resolution bandwidth in kilohertz and the sweep
+  /// time as the analyzer gives them, the revisit time (one sweep to the next, as the list saw them), and for the peaks
+  /// the Minimum height and the floor it's counted from (the held line's middle level), in the list's unit. Each where
+  /// it's known. Empty with no span known.
   func csvHeader(rule: PeakRule = Preferences.peakRule()) -> String {
     guard let state = latest, let scale = state.scale else { return "" }
     var lines = [
       String(format: "Start (MHz),%.3f", Double(scale.start) / 1e6),
       String(format: "Stop (MHz),%.3f", Double(scale.stop) / 1e6),
     ]
+    if let rbw { lines.append("RBW (kHz),\(String(format: "%g", (rbw / 100).rounded() / 10))") }
+    if let sweepTime { lines.append(String(format: "Sweep time (s),%.3f", sweepTime)) }
     if let revisit = revisitTime { lines.append(String(format: "Revisit time (s),%.2f", revisit)) }
     if source == .peaks {
       lines.append(String(format: "Minimum height (dB),%g", rule.minimumHeight))

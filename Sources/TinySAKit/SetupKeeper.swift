@@ -31,6 +31,8 @@ public final class SetupKeeper: @unchecked Sendable {
   public var onChange: ((AnalyzerSetup.State) -> Void)?
   /// Told when commands changed the set-up in a way not followed from them: it's worth reading again.
   public var onMayHaveChanged: (() -> Void)?
+  /// Told when a span set left the resolution bandwidth and the sweep's time unknown: worth `readReadings`.
+  public var onReadingsLost: (() -> Void)?
   /// Told when a read or a set-up was put off, the analyzer waiting on its screen (`waitingScreen`), on the thread it
   /// was asked on: it's worth reading once the graph is back.
   public var onPutOff: (() -> Void)?
@@ -138,6 +140,49 @@ public final class SetupKeeper: @unchecked Sendable {
     }
   #endif
 
+  /// The readings alone (`rbw`, `sweeptime`, `ext_gain`, the values in use), as the panel shows they changed: each sent
+  /// as a sweep's drawing begins, so none cuts a sweep (a whole set-up read pauses the live screen), or as they come
+  /// while nothing is drawn (paused, a trigger armed), when there's no sweep to cut. Nil when the analyzer didn't answer
+  /// or waits on its screen.
+  @discardableResult
+  public func readReadings(for why: String) -> AnalyzerSetup.Readings? {
+    guard !putOff("readings read", for: why) else { return nil }
+    let lines = ["rbw", "sweeptime", "ext_gain"]
+    let drawing = session.pictureCame.map { Date().timeIntervalSince($0) < 1.5 } ?? false
+    guard case .success(let run) = session.console(lines, timeout: 15, keepGoing: true, reads: drawing),
+      run.sent.count == lines.count
+    else {
+      Self.log.notice("setup: readings (\(why, privacy: .public)): no answer")
+      return nil
+    }
+    let replies = run.sent.map(\.reply)
+    let readings = AnalyzerSetup.Readings(
+      rbw: AnalyzerSetup.value(in: replies[0], unit: "Hz"), sweepTime: AnalyzerSetup.value(in: replies[1], unit: "s"),
+      externalGain: AnalyzerSetup.value(in: replies[2], unit: ""))
+    merge(readings, from: "the console (\(why))")
+    return readings
+  }
+
+  /// The panel's readings from a picture (`AnalyzerSetup.readings`), where the console can't be asked: a feeder's or a
+  /// program's pictures. Each one read takes the place of what was known.
+  public func panelRead(_ readings: AnalyzerSetup.Readings) { merge(readings, from: "the panel") }
+
+  private func merge(_ readings: AnalyzerSetup.Readings, from source: String) {
+    let changed = lock.locked { () -> AnalyzerSetup.State? in
+      var after = current
+      if let rbw = readings.rbw { after.rbw = rbw }
+      if let sweepTime = readings.sweepTime { after.sweepTime = sweepTime }
+      if let gain = readings.externalGain { after.externalGain = gain }
+      guard after != current else { return nil }
+      current = after
+      return current
+    }
+    guard let changed else { return }
+    Self.log.notice(
+      "setup: from \(source, privacy: .public), RBW \(changed.rbw.map { "\($0)" } ?? "?", privacy: .public) Hz, sweep \(changed.sweepTime.map { "\($0)" } ?? "?", privacy: .public) s, external gain \(changed.externalGain.map { "\($0)" } ?? "?", privacy: .public) dB")
+    onChange?(changed)
+  }
+
   /// The analyzer is gone: nothing is known of it.
   public func forget() {
     watchLock.locked { watch.reset() }
@@ -173,6 +218,7 @@ public final class SetupKeeper: @unchecked Sendable {
       // Two plain numbers only: `sweep cw 915000000`, `sweep center …` or `sweep 902M 928M` aren't followed.
       "sweep" where words.count >= 3 && Int64(words[1]) != nil && Int64(words[2]) != nil,
       "measure" where words == ["measure", "off"],
+      "ext_gain" where words.count == 2 && Double(words[1]) != nil,
       "trigger" where words == ["trigger", "auto"],
       // `trace reflevel auto` turns AUTO on, a level turns it off (firmware v1.4-333's user_set_reflevel).
       "trace" where words == ["trace", "dbm"] || (words.count == 3 && words[1] == "reflevel"):
@@ -213,12 +259,15 @@ public final class SetupKeeper: @unchecked Sendable {
     }
     // Trace 1 frozen or unfrozen: judged again from the pictures that follow, not from those before.
     if known.contains(where: { $0.lowercased().hasPrefix("trace 1 freeze") }) { watchLock.locked { watch.reset() } }
+    var readingsLost = false
     let changed = lock.locked { () -> AnalyzerSetup.State? in
       generation += 1
       if known.contains(where: { $0.lowercased().hasPrefix("trace 1 subtract") }) { subtractToggled = Date() }
       if unfollowed { stale = true }
       guard current.traces != nil else { return nil }
       let after = AnalyzerSetup.assuming(current, after: known)
+      // A span set: the resolution bandwidth and the sweep's time it leaves are read again.
+      readingsLost = (current.rbw != nil && after.rbw == nil) || (current.sweepTime != nil && after.sweepTime == nil)
       if let span = after.span, after.zeroSpan == false { lastSpan = span }
       guard after != current else { return nil }
       current = after
@@ -226,6 +275,7 @@ public final class SetupKeeper: @unchecked Sendable {
     }
     if let changed { onChange?(changed) }
     if unfollowed { onMayHaveChanged?() }
+    if readingsLost { onReadingsLost?() }
   }
 
   /// `state` with the session's own span where it's newer (set by the Band menu, Custom Span, a program's `sweep` or a
@@ -323,7 +373,9 @@ public final class SetupKeeper: @unchecked Sendable {
     via: (([String]) -> Result<[String], AnalyzerError>)? = nil, for why: String
   ) -> (state: AnalyzerSetup.State, discarded: Bool)? {
     let began = (time: Date(), generation: lock.locked { generation })
-    let asked = via.map { $0(AnalyzerSetup.read) } ?? send(AnalyzerSetup.read)
+    // A program's read, a sweep a command, leaves out the readings (RBW, sweep time, external gain), which only the
+    // window shows: they'd cost a session three sweeps as it opens.
+    let asked = via.map { $0(AnalyzerSetup.readWithoutReadings) } ?? send(AnalyzerSetup.read)
     guard case .success(let replies) = asked, var state = AnalyzerSetup.state(from: replies) else {
       // No answer (not a keypad's refusal, which its program can close): a program's set-ups don't read again for a
       // minute, each try cutting a sweep of its work.

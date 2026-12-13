@@ -40,6 +40,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var traces: TraceController!
   /// The analyzer's set-up, read and put as recommended (Reset, Trace 1 as it's found, programs' work).
   private var setupKeeper: SetupKeeper!
+  /// The panel's RBW, Scan and Gain lines, watched picture by picture (`PanelWatch`).
+  private let panelWatch = PanelWatch()
   /// The title bar's Reset: the analyzer set up as recommended.
   private let resetButton = ToolbarButton()
   /// Replay (⌫): the seconds kept, played in the picture's place, then on to the live screen.
@@ -211,6 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let viewMenu = NSApp.mainMenu?.items.first { $0.submenu?.title == "View" }?.submenu
     let tracesMenu = viewMenu?.items.first { $0.title == "Traces" }?.submenu
     setupKeeper = SetupKeeper(session: session)
+    AnalyzerInput.shared.set = { [weak self] gain in self?.setExternalGain(gain) }
     // Programs' set-ups hide Max Decay or show it by the settings and the Max Decay button's choice (the window gives
     // its own set-ups its own view), on Trace 3 while the tinySA's markers hold their peaks on Trace 2.
     setupKeeper.hidesDecay = { Preferences.decayHidden }
@@ -229,6 +232,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     setupKeeper.onChange = { [weak self] _ in DispatchQueue.main.async { self?.setupChanged() } }
     // A program's commands changed it in a way not followed: read again soon (at most every 3 s).
     setupKeeper.onMayHaveChanged = { [weak self] in DispatchQueue.main.async { self?.readSetupSoon() } }
+    // A span set: AUTO's RBW and the sweep's time it leaves, read between sweeps once it's drawn.
+    setupKeeper.onReadingsLost = { [weak self] in
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+        guard let self, self.traces.available, self.programLock == nil, let keeper = self.setupKeeper else { return }
+        DispatchQueue.global(qos: .utility).async { keeper.readReadings(for: "a span set") }
+      }
+    }
     // A read or a set-up put off while the analyzer waits on its screen (its Version screen, a keypad): read once the
     // graph is back.
     setupKeeper.onPutOff = { [weak self] in DispatchQueue.main.async { self?.setupReads.readWasPutOff() } }
@@ -542,11 +552,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     _ = session.onFrame { snapshot, time in units.seen(snapshot, at: time) }
     // What covers the analyzer's graph in each picture (its keypad, a menu), for the peak hold not to be drawn over it.
     let keeper: SetupKeeper = setupKeeper  // made above
+    let panelWatch = self.panelWatch
     _ = session.onFrame { [weak self] snapshot, time in
       let cover = ScreenState.of(snapshot)
       let waterfall = Waterfall.on(snapshot)
       // Trace 1 frozen at the analyzer (TRACE › FREEZE), which its console can't tell: seen from the graph itself.
       if cover == .graph { keeper.traceSeen(snapshot, at: time) }
+      // The panel's RBW, Scan or Gain changed (another span on AUTO, the analyzer's menu, a program): read again.
+      if cover == .graph, panelWatch.changed(snapshot) {
+        DispatchQueue.main.async { self?.panelChanged(snapshot) }
+      }
       // Beside the analyzer's menu too, where the graph still shows (and the app's hold is drawn); not under a keypad.
       let markers = !cover.isKeypad && AnalyzerMarkers.shown(on: snapshot, menuOpen: cover == .menu)
       let ultra = snapshot.width == 480 && snapshot.height == 320  // where markers are told for sure
@@ -1217,10 +1232,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     bands.status = status
     let wasAvailable = traces.available
     traces.status = status
+    AnalyzerInput.shared.available = traces.available  // Settings' input pad can be set
     if traces.available, !wasAvailable {
       analyzerFound()
     } else if !traces.available, wasAvailable {
       setupKeeper.forget()
+      AnalyzerInput.shared.externalGain = nil
+      panelWatch.reset()  // the next analyzer's panel read afresh
       setupReads.forget()
     }
     // After the found set-up has begun (or been put off), so the gate doesn't open between the two.
@@ -3767,7 +3785,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// program's session is open, once they've all ended (a read cuts the sweeps a program reads).
   private var setupReadDue = false
   private var setupReadAfterSessions = false
-  private func readSetupSoon() {
+  /// The panel's RBW, Scan or Gain lines changed, or were first seen (`PanelWatch`): read again from the console where
+  /// the app holds the tinySA, exactly and between sweeps, else from the picture (a feeder's, or while a program holds
+  /// it), off the main thread.
+  private func panelChanged(_ screen: Snapshot) {
+    guard let keeper = setupKeeper else { return }
+    if traces.available, programLock == nil {
+      DispatchQueue.global(qos: .utility).async { keeper.readReadings(for: "the panel changed") }
+    } else {
+      DispatchQueue.global(qos: .utility).async {
+        guard let read = AnalyzerSetup.readings(on: screen) else { return }
+        keeper.panelRead(read)
+      }
+    }
+  }
+
+  private func readSetupSoon(for why: String = "a program's commands") {
     guard !setupReadDue else { return }
     setupReadDue = true
     DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
@@ -3777,7 +3810,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         self.setupReadAfterSessions = true
         return
       }
-      self.traces.read(for: "a program's commands")
+      self.traces.read(for: why)
     }
   }
 
@@ -3828,6 +3861,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The analyzer's set-up as read or changed: the trace buttons and menus, and the window's peaks with Trace 1.
   private func setupChanged() {
     bands.spanMayHaveChanged()  // the Band menu's checkmark follows the span
+    let setup = setupKeeper.state
+    peakList.rbw = setup.rbw  // for the list's CSV files
+    peakList.sweepTime = setup.sweepTime
+    AnalyzerInput.shared.externalGain = setup.externalGain  // Settings' input pad
     traces.refresh()
     followTraceOne()
     followOutputMode()
@@ -4063,6 +4100,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// The title bar's Reset, View › Traces › Reset tinySA Setup, each Trace menu's: the analyzer set up as recommended
   /// (Settings › Recommended Setup), only what differs, Trace 1 unfrozen too.
+  /// Settings' input pad chosen: the tinySA's own external gain set (LEVEL › EXT GAIN), −20 dB for a 20 dB pad, so its
+  /// levels and everything read from them are at the antenna.
+  func setExternalGain(_ gain: Double) {
+    if let lock = programLock {
+      view.flash(lock)
+      return
+    }
+    guard traces.available else { return }
+    let command = String(format: "ext_gain %.1f", gain)
+    session.send([command]) { [weak self] result in
+      DispatchQueue.main.async {
+        guard let self else { return }
+        guard case .success = result else {
+          self.view.flash("Couldn't set the tinySA's external gain. Check the USB connection and try again.")
+          return
+        }
+        self.setupKeeper.followed([command], ours: true)
+        Self.log.notice("external gain set to \(gain, privacy: .public) dB from Settings")
+      }
+    }
+  }
+
   @objc func resetSetup(_ sender: Any?) {
     setUp(Preferences.setupItems, by: .reset)
   }

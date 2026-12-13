@@ -751,6 +751,11 @@
       app.setActivationPolicy(.prohibited)  // nothing shown: no window, no icon in the Dock
       Preferences.register()
       try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+      // A tinySA with this external gain, as the set-up would read it (TINYSA_SCREEN_SHOWCASE_EXT_GAIN=-20).
+      if let gain = environment["TINYSA_SCREEN_SHOWCASE_EXT_GAIN"].flatMap(Double.init) {
+        AnalyzerInput.shared.externalGain = gain
+        AnalyzerInput.shared.available = true
+      }
       let settings = SettingsWindow.shared
       let window = settings.make()
       let height = Double(environment["TINYSA_SCREEN_SHOWCASE_HEIGHT"] ?? "") ?? 640

@@ -137,6 +137,14 @@ public enum AnalyzerSetup {
     public var unit: String?
     /// The span swept (`sweep`): start equal to stop in zero span.
     public var span: SweepRange?
+    /// The resolution bandwidth in use, in hertz (`rbw`'s reply: AUTO's value too), nil while it isn't known: after a
+    /// span change until it's read again, as AUTO follows the span.
+    public var rbw: Double?
+    /// How long a sweep takes, in seconds (`sweeptime`'s reply), nil while it isn't known, as `rbw`.
+    public var sweepTime: TimeInterval?
+    /// External gain (LEVEL › EXT GAIN, `ext_gain`), in dB: −20 for a 20 dB pad on the input, the levels then at the
+    /// antenna. Nil while it isn't known.
+    public var externalGain: Double?
     /// Trace 1 frozen (TRACE › FREEZE): the console can't read it, so it's told from the window's pictures
     /// (`FreezeWatch`) or from `trace 1 freeze on|off` sent; nil when neither has told.
     public var traceOneFrozen: Bool?
@@ -168,17 +176,21 @@ public enum AnalyzerSetup {
   }
 
   /// The console commands that read the set-up: the traces (`AnalyzerTraces.read`), `marker` (a line for each marker
-  /// on), `status` (Paused or Resumed), `level` (its usage only on the signal generator) and `sweep` (start, stop,
-  /// points). They change nothing.
-  public static let read = AnalyzerTraces.read + ["marker", "status", "level", "sweep"]
+  /// on), `status` (Paused or Resumed), `level` (its usage only on the signal generator), `sweep` (start, stop,
+  /// points), and `rbw`, `sweeptime` and `ext_gain`, each its usage and then the value in use (firmware v1.4's
+  /// sa_cmd.c). They change nothing.
+  public static let read = AnalyzerTraces.read + ["marker", "status", "level", "sweep", "rbw", "sweeptime", "ext_gain"]
+  /// `read` without `rbw`, `sweeptime` and `ext_gain`.
+  public static let readWithoutReadings = Array(read.dropLast(3))
 
   /// The set-up from the replies to `read`, in its order (the screen's parts not in it); nil when they aren't the
   /// analyzer's.
   public static func state(from replies: [String]) -> State? {
     let traceCount = AnalyzerTraces.read.count
-    guard replies.count == read.count, let traces = AnalyzerTraces.state(from: Array(replies[0..<traceCount])) else {
-      return nil
-    }
+    // `rbw`, `sweeptime` and `ext_gain` last, and optional: a reply without them is read as far as it goes.
+    guard replies.count >= traceCount + 4, replies.count <= read.count,
+      let traces = AnalyzerTraces.state(from: Array(replies[0..<traceCount]))
+    else { return nil }
     var state = State(traces: traces)
     state.markers = markersOn(replies[traceCount])
     let status = replies[traceCount + 1].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -186,7 +198,39 @@ public enum AnalyzerSetup {
     state.output = replies[traceCount + 2].lowercased().contains("usage")
     state.unit = unit(from: replies[0])
     state.span = span(from: replies[traceCount + 3])
+    func reply(_ k: Int) -> String? { traceCount + k < replies.count ? replies[traceCount + k] : nil }
+    state.rbw = reply(4).flatMap { value(in: $0, unit: "Hz") }
+    state.sweepTime = reply(5).flatMap { value(in: $0, unit: "s") }
+    state.externalGain = reply(6).flatMap { value(in: $0, unit: "") }
     return state
+  }
+
+  /// The value a reading command gives after its usage line, in its plain unit: "300kHz" or "300000.0Hz" for 300000
+  /// (`unit` "Hz"), "535ms" or "1.120s" for 0.535 or 1.12 (`unit` "s"), "-20.0" for −20 (no unit). SI prefixes as the
+  /// firmware's printf writes them (p n u m k M G). Nil for a reply without one: a refusal, another firmware's words.
+  static func value(in reply: String, unit: String) -> Double? {
+    let lines = reply.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+    guard let line = lines.last(where: { !$0.isEmpty && !$0.lowercased().hasPrefix("usage") }) else { return nil }
+    return engineering(line, unit: unit)
+  }
+
+  /// A number with an SI prefix and `unit` after it, as the firmware and its screen write them: "300kHz", "-20.0",
+  /// "1.120s". Nil when it isn't one.
+  static func engineering(_ text: String, unit: String) -> Double? {
+    var rest = Substring(text.trimmingCharacters(in: .whitespaces))
+    if !unit.isEmpty {
+      guard rest.lowercased().hasSuffix(unit.lowercased()) else { return nil }
+      rest = rest.dropLast(unit.count)
+    }
+    let prefixes: [Character: Double] = ["p": 1e-12, "n": 1e-9, "u": 1e-6, "µ": 1e-6, "m": 1e-3, "k": 1e3, "K": 1e3,
+      "M": 1e6, "G": 1e9]
+    var scale = 1.0
+    if let last = rest.last, let factor = prefixes[last] {
+      scale = factor
+      rest = rest.dropLast()
+    }
+    guard let number = Double(rest.trimmingCharacters(in: .whitespaces)), number.isFinite else { return nil }
+    return number * scale
   }
 
   /// The span a `sweep` reply gives ("902000000 928000000 450"); nil for another reply.
@@ -242,6 +286,140 @@ public enum AnalyzerSetup {
       }
     }
     return nil
+  }
+
+  /// What the left panel says of the resolution bandwidth ("RBW:", in hertz), the sweep's time ("Scan:", in seconds)
+  /// and EXTERNAL GAIN ("Gain:", in dB), each nil where it can't be read. The console says them exactly (`state(from:)`):
+  /// this is for pictures alone, a program's or a feeder's.
+  public struct Readings: Equatable, Sendable {
+    public var rbw: Double?
+    public var sweepTime: TimeInterval?
+    public var externalGain: Double?
+
+    public init(rbw: Double? = nil, sweepTime: TimeInterval? = nil, externalGain: Double? = nil) {
+      self.rbw = rbw
+      self.sweepTime = sweepTime
+      self.externalGain = externalGain
+    }
+  }
+
+  /// The panel's readings on a tinySA Ultra's screen (480 × 320), read with the Mac's text recognition left of the
+  /// graph, where no trace draws: each label, then its value on the line under it. Read at five sizes, each value the
+  /// one most of them read: the panel's small font misreads a digit at some sizes and not at others ("1.332s" read as
+  /// "1.832=" at two of them). Nil where none can be read (another screen). Not on the main thread.
+  public static func readings(on screen: Snapshot) -> Readings? {
+    guard screen.width == 480, screen.height == 320, let image = screen.image() else { return nil }
+    let reads = [9, 4, 10, 8, 6].map { zoom in
+      readings(from: LabelReader.lines(in: image, region: (0, 0, 30, 282), zoom: zoom).map { ($0.top, $0.text) })
+    }
+    /// The value most reads give, the first of them on a tie.
+    func most(_ values: [Double?]) -> Double? {
+      let read = values.compactMap { $0 }
+      var best: (value: Double, count: Int)?
+      for value in read {
+        let count = read.filter { $0 == value }.count
+        if count > best?.count ?? 0 { best = (value, count) }
+      }
+      return best?.value
+    }
+    let voted = Readings(
+      rbw: most(reads.map(\.rbw)), sweepTime: most(reads.map(\.sweepTime)), externalGain: most(reads.map(\.externalGain)))
+    return voted == Readings() ? nil : voted
+  }
+
+  /// The readings from the panel's lines as read (each line's top and words): a label's value is the next line, within
+  /// 16 rows under it.
+  static func readings(from lines: [(top: Int, text: String)]) -> Readings {
+    let sorted = lines.sorted { $0.top < $1.top }
+    func value(after label: (String) -> Bool) -> String? {
+      guard let i = sorted.firstIndex(where: { label(word($0.text)) }), i + 1 < sorted.count,
+        sorted[i + 1].top - sorted[i].top <= 16
+      else { return nil }
+      return sorted[i + 1].text
+    }
+    // The panel's font as the reading takes it: "RBW:" as REWE or RBUE, "Scan:" as 5can, "Gain:" as Ggin. A bandwidth
+    // that isn't one of the tinySA Ultra's filters is a misread.
+    var read = Readings()
+    read.rbw = value { $0.hasPrefix("R") && $0.count >= 3 }.flatMap(panelHertz).flatMap(filter)
+    read.sweepTime = value { w in ["SC", "5C"].contains { w.hasPrefix($0) } && w.contains("A") }.flatMap(panelSeconds)
+    let gainLabel = { (w: String) in (w.hasPrefix("G") || w.hasPrefix("6")) && w.contains("N") }
+    read.externalGain = value(after: gainLabel).flatMap(panelDecibels)
+    // The panel has its Gain line only while the external gain isn't 0 (v1.4-345's draw_cal_status): a panel read
+    // whole without one has 0.
+    if read.externalGain == nil, read.rbw != nil, read.sweepTime != nil, !sorted.contains(where: { gainLabel(word($0.text)) }) {
+      read.externalGain = 0
+    }
+    return read
+  }
+
+  /// The panel's figures with the font's look-alikes as digits (O and o as 0, I and l as 1, Z as 2, S as 5, B as 8),
+  /// its words in capitals: "3OOkHz" as "300KHZ".
+  private static func panelText(_ text: String) -> String {
+    String(word(text).filter { !$0.isWhitespace })
+  }
+
+  /// The tinySA Ultra's resolution bandwidths (v1.4-345): its panel shows one of these, whatever was asked.
+  static let filters: [Double] = [200, 1_000, 3_000, 10_000, 30_000, 100_000, 300_000, 600_000, 850_000]
+
+  /// `hertz` as one of the filters, or nil when it's none of them (a misread digit).
+  static func filter(_ hertz: Double) -> Double? { filters.first { abs($0 - hertz) <= $0 * 0.01 } }
+
+  /// A bandwidth as the panel writes one, "300kHz", "3MHz", "850kHz", "200Hz", in hertz.
+  static func panelHertz(_ text: String) -> Double? {
+    var t = panelText(text)
+    // Its end: HZ, read as H2, HZ or 112 at worst; the prefix before it K or M (k read in capitals).
+    for end in ["HZ", "H2", "HE"] where t.hasSuffix(end) {
+      t.removeLast(end.count)
+      break
+    }
+    if t.hasSuffix("H") { t.removeLast() }
+    var scale = 1.0
+    if let last = t.last, let factor = ["K": 1e3, "M": 1e6, "G": 1e9][last] {
+      scale = factor
+      t.removeLast()
+    }
+    guard let number = digits(t), number > 0 else { return nil }
+    return number * scale
+  }
+
+  /// A sweep's time as the panel writes one, "530ms", "1.332s", "60.0s", in seconds.
+  static func panelSeconds(_ text: String) -> TimeInterval? {
+    var t = panelText(text)
+    // Its s read as 5, $, = or a colon.
+    guard let last = t.last, "S5$=:".contains(last) else { return nil }
+    t.removeLast()
+    var scale = 1.0
+    if t.hasSuffix("M") || t.hasSuffix("RN") {
+      t.removeLast(t.hasSuffix("M") ? 1 : 2)
+      scale = 1e-3
+    }
+    guard let number = digits(t), number > 0 else { return nil }
+    return number * scale
+  }
+
+  /// EXTERNAL GAIN as the panel writes it, "-20.0dB", in dB: the number before its unit (cut short where the graph
+  /// begins).
+  static func panelDecibels(_ text: String) -> Double? {
+    let t = panelText(text).replacingOccurrences(of: "\u{2212}", with: "-").replacingOccurrences(of: "—", with: "-")
+    var number = ""
+    for c in t {
+      if number.isEmpty, c == "-" || c == "+" {
+        number.append(c)
+      } else if c.isNumber || c == "." || "OIZ".contains(c) {
+        number.append(c)
+      } else if !number.isEmpty {
+        break
+      }
+    }
+    return digits(number)
+  }
+
+  /// A number from the panel's figures, look-alikes as digits; nil when it isn't one.
+  private static func digits(_ text: String) -> Double? {
+    let map: [Character: Character] = ["O": "0", "D": "0", "I": "1", "L": "1", "Z": "2", "S": "5", "B": "8"]
+    let figures = String(text.map { map[$0] ?? $0 })
+    guard !figures.isEmpty, let number = Double(figures), number.isFinite else { return nil }
+    return number
   }
 
   /// Whether "Atten:" and the value under it are drawn green, set by hand, or as AUTO draws them: white at 0 dB, red
@@ -531,6 +709,8 @@ public enum AnalyzerSetup {
         state.unit = "dBm"
       case "trace" where words.count == 3 && words[1] == "reflevel":
         state.panel?.manualReference = words[2] != "auto"
+      case "ext_gain" where words.count == 2:
+        if let gain = Double(words[1]) { state.externalGain = gain }
       case "attenuate" where words.count == 2:
         // As the set-up's pair leaves it: by hand after `attenuate 1`, still after `attenuate 0`.
         state.panel?.manualAttenuation = words[1] != "auto"
@@ -550,6 +730,9 @@ public enum AnalyzerSetup {
       case "sweep" where words.count >= 3:
         if let start = Int64(words[1]), let stop = Int64(words[2]) {
           state.span = SweepRange(start: start, stop: stop, points: words.count > 3 ? Int(words[3]) : state.span?.points)
+          // AUTO's resolution bandwidth and the sweep's time follow the span: unknown until read again.
+          state.rbw = nil
+          state.sweepTime = nil
         }
       default:
         continue
@@ -564,10 +747,55 @@ public enum AnalyzerSetup {
     let words = line.split(separator: " ").map { $0.lowercased() }
     switch words.first {
     // Alone, each prints its usage; `marker N` alone turns marker N on; `sweep A B` sets the span.
-    case "measure", "mode", "trigger", "output", "marker", "attenuate": return words.count > 1
+    case "measure", "mode", "trigger", "output", "marker", "attenuate", "rbw", "sweeptime", "ext_gain":
+      return words.count > 1
     case "sweep": return words.count > 2
     case "pause", "resume", "load", "recall", "restart": return true
     default: return false
+    }
+  }
+}
+
+/// The left panel's lines watched picture by picture, cheaply: a picture's pixels from under its scale ("10/") down to
+/// above the clock, left of the graph where no trace draws, against the last ones taken as the panel's. The lines that
+/// come and go above RBW (PAUSED, a measurement, Norm.) move RBW, Scan and Gain down, so the whole of it counts. Told once they change and stay so for a
+/// second picture (a panel half drawn again isn't a change), and for the first panel seen, so the readings are read then
+/// (from the console, else `AnalyzerSetup.readings`). Safe from any thread.
+public final class PanelWatch: @unchecked Sendable {
+  private let lock = NSLock()
+  private var shown: Int?
+  private var candidate: Int?
+
+  public init() {}
+
+  /// Whether `screen`'s panel lines changed for good with it.
+  public func changed(_ screen: Snapshot) -> Bool {
+    guard screen.width == 480, screen.height == 320 else { return false }
+    var hasher = Hasher()
+    for y in 40..<222 {
+      for x in 0..<30 { hasher.combine(screen.pixels[y * 480 + x]) }
+    }
+    let print = hasher.finalize()
+    return lock.locked {
+      if print == shown {
+        candidate = nil
+        return false
+      }
+      guard print == candidate else {
+        candidate = print
+        return false
+      }
+      shown = print
+      candidate = nil
+      return true
+    }
+  }
+
+  /// Another analyzer, or none: its panel told afresh.
+  public func reset() {
+    lock.locked {
+      shown = nil
+      candidate = nil
     }
   }
 }

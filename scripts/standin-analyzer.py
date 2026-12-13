@@ -888,8 +888,14 @@ def main() -> None:
             reply = '902000000 928000000 450'
         elif word == 'trace' and len(words) == 1:
             reply = replies['trace'].strip()
-        elif word in ('rbw', 'attenuate', 'sweeptime') and len(words) == 1:
+        elif word in ('rbw', 'attenuate', 'sweeptime', 'ext_gain') and len(words) == 1:
             reply = replies[word].strip()
+        elif word == 'ext_gain' and len(words) == 2:
+            # As v1.4's cmd_ext_gain: set, no reply; read back as its usage, then the value to a tenth.
+            try:
+                replies['ext_gain'] = 'usage: ext_gain -100.0..+100.0\n%.1f' % float(words[1])
+            except ValueError:
+                pass
         elif word == 'calc' and len(words) >= 2 and words[1] in ('1', '2', '3', '4'):
             # As v1.4-333: a trace's calculation set (`calc 2 maxh`), or read back (`calc 2`: its usage, then its mode).
             if len(words) == 2:

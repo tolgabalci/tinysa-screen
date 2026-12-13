@@ -69,6 +69,8 @@ struct SettingsView: View {
 
   /// The section shown, chosen in the list at the left.
   @ObservedObject var choice: SettingsChoice
+  /// The tinySA's input pad (its external gain), shown and set in Recommended Setup.
+  @ObservedObject private var input = AnalyzerInput.shared
 
   var body: some View {
     HStack(spacing: 0) {
@@ -441,6 +443,7 @@ struct SettingsView: View {
           help: "After the tinySA's AUTO raises the reference level for a strong signal, tinySA Screen keeps it there "
             + "until nothing strong has come for this long and no recording is running, then turns AUTO back on")
         setupToggle(.attenuation, $setupAttenuation)
+        inputPad
         toggle(
           "Check setup at launch", $checkSetupAtLaunch,
           help: "Lists what differs from the checked items the first time the tinySA is found after launch, and offers "
@@ -459,6 +462,25 @@ struct SettingsView: View {
         .padding(.top, 14)
       }
     }
+  }
+
+  /// The pad on the tinySA's input, as its EXT GAIN: chosen here, it's set on the tinySA itself, so its own levels,
+  /// markers and everything read from them are at the antenna.
+  private var inputPad: some View {
+    let current = input.externalGain.map(AnalyzerInput.padTenths)
+    var values = AnalyzerInput.pads
+    if let current, !values.contains(current) { values = (values + [current]).sorted() }
+    let choices =
+      (current == nil ? [PopupChoice(Int.min, input.available ? "Not read yet" : "No tinySA")] : [])
+      + values.map { PopupChoice($0, AnalyzerInput.padName($0)) }
+    return popup(
+      "Input pad",
+      Binding(get: { current ?? Int.min }, set: { tenths in if tenths != Int.min { input.set(-Double(tenths) / 10) } }),
+      choices,
+      help: "The attenuator on the tinySA's input, if you use one. It sets the tinySA's own EXT GAIN (LEVEL › EXT GAIN) "
+        + "to minus the pad, so the tinySA, its markers, the labels, the side list, programs and the command line all "
+        + "show levels at the antenna. Reset and Recommended Setup leave it as it is.",
+      enabled: input.available && current != nil)
   }
 
   private func setupToggle(_ item: AnalyzerSetup.Item, _ isOn: Binding<Bool>) -> some View {

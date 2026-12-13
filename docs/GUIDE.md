@@ -581,6 +581,12 @@ highest marker needs, but not while a program holds the tinySA or works with it
 set by hand, and Reset doesn't put AUTO back on. A level set by hand that either finds stays while the markers need the
 room, and AUTO goes back on about 3 seconds after they need a division less. **Off** leaves AUTO to the tinySA.
 
+**Input pad** is the attenuator on the tinySA's input, if you use one to protect it from strong signals: None, 3, 6,
+10, 20, 30 or 40 dB. It shows the pad the tinySA has, and choosing one sets the tinySA's own external gain to minus the
+pad (LEVEL › EXT GAIN, −20 dB for a 20 dB pad), so the tinySA's screen and markers, the labels, the side list, its CSV
+files, programs and the command line all show levels at the antenna. An amplifier on the input shows as gain
+("+20 dB gain"). Reset and Recommended Setup leave it as it is, and so does the tinySA's own reset.
+
 The first time the tinySA is found each launch, tinySA Screen compares it with the checked items and, if any differ,
 lists them and asks whether to set them up. **Don't ask again** stops the question (Settings › Recommended Setup ›
 Check setup at launch turns it back on). A tinySA at its defaults shows marker 1. While the question is open Peak hold
