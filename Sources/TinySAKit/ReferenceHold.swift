@@ -321,6 +321,13 @@ public final class ReferenceHold: @unchecked Sendable {
               note: "\(ReferenceHold.text(level)) \(unitName) didn't show on the tinySA: \(ReferenceHold.text(before)) \(unitName) held still")
           }
           endHold(look, span)
+          // Answered, so it ran: its level shows late (a busy Mac's pictures lag behind the tinySA). AUTO goes after
+          // it, so the level isn't left set by hand with nothing holding it (a tinySA Ultra+ ZS406 on v1.4-345 kept
+          // +20 dBm by hand on every span after).
+          if answered != nil, mayAct, !taken {
+            gaveUp = nil
+            return sendAuto(at: time, note: Self.lateNote(level, unitName))
+          }
           return Outcome(note: "\(ReferenceHold.text(level)) \(unitName) didn't show on the tinySA: hold given up")
         }
       }
@@ -330,6 +337,10 @@ public final class ReferenceHold: @unchecked Sendable {
         let until = lost.answered.map { $0.addingTimeInterval(Self.patience) } ?? lost.at.addingTimeInterval(Self.lateLimit)
         if time >= until || span != lost.span {
           gaveUp = nil
+          // Its command answered, so it ran, though no picture showed it yet: AUTO goes after it, as above.
+          if lost.answered != nil, mayAct, !taken, held == nil, pending == nil {
+            return sendAuto(at: time, note: Self.lateNote(lost.level, unitName))
+          }
         } else if !look.auto, abs(look.top - lost.level) < Self.tolerance {
           gaveUp = nil
           held = lost.level
@@ -605,6 +616,19 @@ public final class ReferenceHold: @unchecked Sendable {
       pending = .auto
       pendingAt = time
       return Outcome(action: .auto, note: "\(why): AUTO back on (\(level.map(ReferenceHold.text) ?? "?") \(unitName) was held)")
+    }
+
+    /// AUTO sent after a level the hold set that ran but didn't show in time, nothing held: whatever the screen shows
+    /// next, nothing of the hold's is left set by hand.
+    private static func lateNote(_ level: Double, _ unit: String) -> String {
+      "\(ReferenceHold.text(level)) \(unit) didn't show on the tinySA in time: AUTO back on"
+    }
+
+    private mutating func sendAuto(at time: Date, note: String) -> Outcome {
+      autoTop = nil
+      pending = .auto
+      pendingAt = time
+      return Outcome(action: .auto, note: note)
     }
 
     /// Let go of without a command (the analyzer gone, or AUTO sent as the app let go of it).

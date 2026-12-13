@@ -252,6 +252,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   span's time, can't be read, and a `menu` command that gets no answer points to `tinysa-screen escape`.
 - Labels in GIFs, captures and screenshots write the tinySA's level unit, "100 dBµV", as the window does. They said
   dBm whatever the unit.
+- The reference level hold puts AUTO back when a level it set ran on the tinySA but didn't show on the screen in time,
+  as on a busy Mac. It gave up and left the level set by hand, +20 dBm on every span after.
 - The guide has an [Appearance](docs/GUIDE.md#appearance) section, and How it works describes
   [the app's two looks](docs/HOW-IT-WORKS.md#the-apps-two-looks) and what the peak hold does under the tinySA's menu.
   Building the Liquid Glass copy takes Xcode 26, which CONTRIBUTING.md now says.

@@ -280,10 +280,14 @@ final class ReferenceHoldTests: XCTestCase {
     rules.sent(.hold(20))
     XCTAssertNil(rules.step(look(20, auto: true), at: at(2), holdFor: minutes5, recording: false, mayAct: true).note)
     XCTAssertNil(rules.step(look(20, auto: true), at: at(6.5), holdFor: minutes5, recording: false, mayAct: true).note)
+    // Answered, so it ran: no picture showed it in time (a busy Mac's pictures lag behind), so AUTO goes after it and
+    // nothing is left set by hand. A tinySA Ultra+ ZS406 on v1.4-345 kept +20 dBm by hand on every span after such a
+    // give-up.
     let given = rules.step(look(20, auto: true), at: at(7.5), holdFor: minutes5, recording: false, mayAct: true)
-    XCTAssertNil(given.action)
-    XCTAssertEqual(given.note, "20 dBm didn't show on the tinySA: hold given up")
+    XCTAssertEqual(given.action, .auto)
+    XCTAssertEqual(given.note, "20 dBm didn't show on the tinySA in time: AUTO back on")
     XCTAssertNil(rules.held)
+    XCTAssertNil(rules.own)
   }
 
   /// Rules that raised the level from AUTO's +10 dBm to +20 for eight markers' readouts at `t0`, the command not
@@ -353,18 +357,21 @@ final class ReferenceHoldTests: XCTestCase {
   }
 
   func testALevelGivenUpOnIsWaitedForOnlyWhileItsCommandMayRun() {
-    // Answered, and five seconds from then: the wait is over. Another span ends it at once.
+    // Answered, and five seconds from then: the wait is over, and as its command ran, AUTO goes after it. Another span
+    // ends the wait at once (here never answered, so nothing is sent).
     var rules = raisedForMarkers()
     let eight = markers(8, at: -10)
     _ = rules.step(graph(10, auto: true), at: at(31), holdFor: minutes5, recording: false, mayAct: true, readouts: eight)
     rules.sent(.hold(20))
     _ = rules.step(graph(10, auto: true), at: at(32), holdFor: minutes5, recording: false, mayAct: true, readouts: eight)
     XCTAssertEqual(rules.own, 20)
-    _ = rules.step(graph(10, auto: true), at: at(37.5), holdFor: minutes5, recording: false, mayAct: true, readouts: eight)
+    XCTAssertEqual(
+      rules.step(graph(10, auto: true), at: at(37.5), holdFor: minutes5, recording: false, mayAct: true, readouts: eight)
+        .action, .auto)
     XCTAssertNil(rules.own)
     XCTAssertNil(
       rules.step(graph(20, auto: false), at: at(38), holdFor: minutes5, recording: false, mayAct: true, readouts: eight).note)
-    XCTAssertNil(rules.held, "a level set by hand now is someone else's")
+    XCTAssertNil(rules.held, "AUTO on its way: nothing held")
     rules = raisedForMarkers()
     _ = rules.step(graph(10, auto: true), at: at(31), holdFor: minutes5, recording: false, mayAct: true, readouts: eight)
     _ = rules.step(look(10, auto: true, start: 433_050_000), at: at(32), holdFor: minutes5, recording: false, mayAct: true)
@@ -815,9 +822,10 @@ final class ReferenceHoldTests: XCTestCase {
     }
     XCTAssertEqual(asked.locked { asked.value }, ["marker"])
     XCTAssertEqual(handed.locked { handed.value }, [list.joined(separator: "\r\n") + "\r\n"])
-    // The recorded picture never shows +30 dBm: given up, and not sent again within a minute.
+    // The recorded picture never shows +30 dBm: given up, AUTO sent after it (its command was answered, so it ran),
+    // and +30 not sent again within a minute.
     XCTAssertNil(hold.held)
-    XCTAssertEqual(sent.locked { sent.value }, ["trace reflevel 30"])
+    XCTAssertEqual(sent.locked { sent.value }, ["trace reflevel 30", "trace reflevel auto"])
     // Another level unit: the list's levels were in the one before, so it's asked for again at once (on the bench, a
     // list taken in dBµV raised the level to +130 dBm back in dBm). The first unit known changes nothing.
     hold.unitChanged(to: .dBm)
