@@ -406,6 +406,8 @@ final class PeakHoldTests: XCTestCase {
       ("screen-433.png", 0, -10.0 / 24, 433_050_000, 434_790_000),
       // Wi-Fi and Bluetooth, a burst at the right edge across the −70 label: read without the minus signs above it.
       ("screen-2400.png", 10, -10.0 / 24, 2_400_000_000, 2_483_500_000),
+      // 5 GHz Wi-Fi with the waterfall, +30 dBm, the panel's Gain line: GHz, and the trace across the lower labels.
+      ("screen-5150.png", 30, -10.0 / 24, 5_150_000_000, 5_850_000_000),
     ]
     for (name, level0, perRow, start, stop) in cases {
       let screen = try Fixture.screen(name)
@@ -438,6 +440,37 @@ final class PeakHoldTests: XCTestCase {
         + "division \(division)"
     }
     return zooms.joined(separator: "\n") + "\ngrid spacing \(graph.verticalSpacing(on: screen).map { "\($0)" } ?? "none")"
+  }
+
+  /// What macOS 27 read off a tinySA Ultra+ at 5 GHz, frame after frame, the labels unread for minutes: a unit's
+  /// last letter lost or changed, look-alikes for digits, and at one size too few level labels. Both sizes' level
+  /// labels are fitted together, and a span read at one size only is checked against the grid.
+  func testFiveGHzReadings() throws {
+    XCTAssertEqual(
+      GraphScale.spanValues("START 5.150000GH2 100.0MH27 STOP 5.850000GH"), [5_150_000_000, 100_000_000, 5_850_000_000])
+    XCTAssertEqual(GraphScale.spanValues("START 5.150000GHZ 100.QМHz/ STOP 5.850000GHz")[1], 100_000_000)
+    XCTAssertEqual(GraphScale.spanValues("100.0MA2F"), [100_000_000])
+    XCTAssertEqual(GraphScale.spanValues("START 433.050000MHz 200.0kHz/ STOP 434.790000MHz")[1], 200_000)
+    for (label, value) in [("-зö", -30.0), ("-Чö", -40), ("-žö", -20), ("2Q", 20), ("-2ö'", -20), ("-1ö", -10)] {
+      XCTAssertEqual(GraphScale.levelValue(label), value, label)
+    }
+    let graph = Graph(left: 30, right: 480, top: 0, bottom: 240, gridRows: stride(from: 0, through: 240, by: 24).map { $0 })
+    // As one frame read: three labels at 4×, two others at 8×, the span whole at 4× only.
+    let levels = [("20", 1), ("10", 23), ("-70", 216), ("-1ö", 70), ("-зö", 117)].map {
+      LabelReader.Line(text: $0.0, top: $0.1)
+    }
+    let span = (start: Int64(5_150_000_000), stop: Int64(5_850_000_000))
+    let scale = try XCTUnwrap(
+      GraphScale.combined(levels: levels, spans: [span], divisions: [100_000_000], graph: graph, spacing: 64))
+    XCTAssertEqual(scale.level0, 20, accuracy: 0.001)
+    XCTAssertEqual(scale.start, 5_150_000_000)
+    // A span read once that the grid doesn't bear out, or with no grid to check it: not read.
+    XCTAssertNil(GraphScale.combined(levels: levels, spans: [span], divisions: [100_000_000], graph: graph, spacing: 54))
+    XCTAssertNil(GraphScale.combined(levels: levels, spans: [span], divisions: [], graph: graph, spacing: 64))
+    // The two sizes' spans disagree ("5.1500006GH2" at one): not read.
+    let other = (start: Int64(5_150_000_600), stop: Int64(5_850_000_000))
+    XCTAssertNil(
+      GraphScale.combined(levels: levels, spans: [span, other], divisions: [100_000_000], graph: graph, spacing: 64))
   }
 
   /// A misread label is outvoted by the others; too few labels, no scale.

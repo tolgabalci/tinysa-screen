@@ -368,20 +368,37 @@ public struct GraphScale: Equatable, Sendable {
   public static func read(_ graph: Graph, on screen: Snapshot) -> GraphScale? {
     guard let image = screen.image() else { return nil }
     let regions = graph.labelRegions(screen)
-    var reads: [(scale: GraphScale, division: Int64?)] = []
+    var levels: [LabelReader.Line] = []
+    var spans: [(start: Int64, stop: Int64)] = []
+    var divisions: [Int64] = []
     for zoom in [4, 8] {
-      let levels = LabelReader.lines(in: image, region: regions[0], zoom: zoom)
+      levels += LabelReader.lines(in: image, region: regions[0], zoom: zoom)
       let span = LabelReader.lines(in: image, region: regions[1], zoom: zoom).map(\.text).joined(separator: " ")
-      guard let (level0, perRow) = fitLevels(levels, graph: graph), let (start, stop) = parseSpan(span) else {
-        return nil
-      }
-      reads.append((GraphScale(level0: level0, perRow: perRow, start: start, stop: stop), parseDivision(span)))
+      if let read = parseSpan(span) { spans.append(read) }
+      if let division = parseDivision(span) { divisions.append(division) }
     }
-    guard let scale = reads.first?.scale, reads.allSatisfy({ $0.scale.agrees(with: scale) }) else { return nil }
-    if let division = reads.compactMap(\.division).first, let spacing = graph.verticalSpacing(on: screen) {
-      guard fitsGrid(scale, division: division, spacing: spacing, width: graph.right - graph.left) else { return nil }
+    return combined(
+      levels: levels, spans: spans, divisions: divisions, graph: graph, spacing: graph.verticalSpacing(on: screen))
+  }
+
+  /// The scale from both sizes' reads together. The level labels of both are fitted as one, so a label one size
+  /// misread is read by the other: the fit's vote leaves a misreading out. The span read at both sizes must agree, and
+  /// read at one only, it must agree with the grid. At 5 GHz on macOS 27 most frames had a size that read too few
+  /// labels ("-1ö", "-зö", "2Q") or lost a unit's last letter ("5.850000GH"), and with both sizes required to read
+  /// everything, the labels went unread for minutes (1.8.0).
+  static func combined(
+    levels: [LabelReader.Line], spans: [(start: Int64, stop: Int64)], divisions: [Int64], graph: Graph,
+    spacing: Double?
+  ) -> GraphScale? {
+    guard let (level0, perRow) = fitLevels(levels, graph: graph), let span = spans.first,
+      spans.allSatisfy({ $0 == span })
+    else { return nil }
+    let scale = GraphScale(level0: level0, perRow: perRow, start: span.start, stop: span.stop)
+    // The divisions read agree, and the span with the grid: a span read once has no other read to check it.
+    guard let division = divisions.first, divisions.allSatisfy({ $0 == division }), let spacing else {
+      return spans.count > 1 && Set(divisions).count <= 1 ? scale : nil
     }
-    return scale
+    return fitsGrid(scale, division: division, spacing: spacing, width: graph.right - graph.left) ? scale : nil
   }
 
   /// Whether a span agrees, within 3 %, with the one the grid gives: its width over the lines' spacing, times the
@@ -409,8 +426,9 @@ public struct GraphScale: Equatable, Sendable {
   /// that isn't one stands for the minus: a trace across the thin minus has it read as "H", "F", "P" or ":" ("H20" for
   /// "−20"; the reading on macOS 15 does), and an O among the digits is a zero.
   static func levelValue(_ label: String) -> Double? {
-    let text = String(
-      LabelReader.plain(label).replacingOccurrences(of: " ", with: "").map { $0 == "O" || $0 == "o" ? "0" : $0 })
+    var text = String(
+      LabelReader.plain(label).replacingOccurrences(of: " ", with: "").map { levelLookAlikes[$0] ?? $0 })
+    while let last = text.last, "'`\"".contains(last) { text.removeLast() }  // a grid dot beside the label
     if let value = Double(text), value.isFinite { return value }
     guard let first = text.first, !first.isNumber, first != ".", text.dropFirst().first?.isNumber == true,
       let rest = Double(text.dropFirst()), rest.isFinite, rest >= 0
@@ -425,6 +443,12 @@ public struct GraphScale: Equatable, Sendable {
     let values = levelValue(label).map { [$0] } ?? upright(label)?.compactMap(levelValue) ?? []
     return values.flatMap { $0 > 0 ? [$0, -$0] : [$0] }
   }
+
+  /// What the reading gives for a level label's digits, macOS 27's among them (at 5 GHz: "-зö" for "-30", "-Чö" for
+  /// "-40", "-žö" for "-20", "2Q" for "20"): a label is only a number, so a mark that looks like a digit is it.
+  static let levelLookAlikes: [Character: Character] = [
+    "O": "0", "o": "0", "Q": "0", "з": "3", "З": "3", "Ч": "4", "ч": "4", "ц": "4", "z": "2", "Z": "2",
+  ]
 
   /// Marks that stand for a minus: the reading takes the screen's thin minus for any of them.
   static let minusMarks: Set<Character> = ["-", "=", "÷", "~"]
@@ -499,19 +523,21 @@ public struct GraphScale: Equatable, Sendable {
   /// read: look-alike letters taken for what they look like, an "O" in a number for a zero.
   static func spanValues(_ text: String) -> [Int64] {
     var upper = Array(LabelReader.plain(text).uppercased())
-    for i in upper.indices where upper[i] == "O" {
+    for i in upper.indices where upper[i] == "O" || upper[i] == "Q" {
       let before = i > 0 && (upper[i - 1].isNumber || upper[i - 1] == ".")
       let after = i + 1 < upper.count && (upper[i + 1].isNumber || upper[i + 1] == ".")
       if before || after { upper[i] = "0" }
     }
     let line = String(upper)
-    let pattern = try! NSRegularExpression(pattern: "([0-9]+(?:\\.[0-9]+)?)\\s*(GHZ|MHZ|KHZ|HZ)")
+    // A unit by its first letters: the reading loses or changes the last ("GH", "GH2", "MA2", "MH27" for "MHz/"). A
+    // number whole, not the end of a misread one ("902-000000MH2").
+    let pattern = try! NSRegularExpression(pattern: "(?<![0-9.\\-])([0-9]+(?:\\.[0-9]+)?)\\s*(?:([GMK])\\s*[HA]|(HZ))")
     return pattern.matches(in: line, range: NSRange(line.startIndex..., in: line)).compactMap { match in
-      guard let numberRange = Range(match.range(at: 1), in: line), let unitRange = Range(match.range(at: 2), in: line),
-        let value = Double(line[numberRange])
-      else { return nil }
-      let unit = line[unitRange]
-      let factor: Double = unit == "GHZ" ? 1e9 : unit == "MHZ" ? 1e6 : unit == "KHZ" ? 1e3 : 1
+      guard let numberRange = Range(match.range(at: 1), in: line), let value = Double(line[numberRange]) else {
+        return nil
+      }
+      let unit = Range(match.range(at: 2), in: line).map { line[$0] } ?? "H"
+      let factor: Double = unit == "G" ? 1e9 : unit == "M" ? 1e6 : unit == "K" ? 1e3 : 1
       let hertz = (value * factor).rounded()
       return hertz < 1e11 ? Int64(exactly: hertz) : nil  // a misread number isn't a tinySA's span
     }

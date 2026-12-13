@@ -166,6 +166,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   or a Box. They always drew labels.
 - The window opens on the screen it was on. When that screen's menu bar or Dock had changed the room it leaves for
   windows, it opened on the main screen instead.
+- After a change of band, the screen's labels are read within seconds at 5 GHz too. On macOS 27 they could go
+  unread for minutes, the peaks' labels showing only their times, the side list waiting and the hold keeping the old
+  band's span. The Mac's text recognition misreads a label or a unit now and then, and the app needed every label read
+  right twice. Now it puts the two reads together.
 - If macOS refuses to move the window from a drag in the picture's empty space, on the graph or in the side list, the
   app's log says so, in the "window" category. A Mac did that once to every app until it was restarted.
 - The **Band** menu checks the band the tinySA sweeps now, when its start and stop are a band's, however they were
