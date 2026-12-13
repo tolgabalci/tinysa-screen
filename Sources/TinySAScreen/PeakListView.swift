@@ -236,10 +236,13 @@ final class PeakList: ObservableObject {
   /// `rows` as Save's CSV file has them: the header lines (`csvHeader`), then the table.
   func csvFile(_ rows: [PeakLog.Entry]) -> String { csvHeader() + csv(rows) }
 
-  /// The tinySA's markers as the app has them now (nil: none placed), the span's hertz between points.
-  func updateMarkers(_ readings: [PeakLog.MarkerReading]?, step: Double) {
+  /// The tinySA's markers as the app has them now (nil: none known), the span's hertz between points, in the tinySA's
+  /// level `unit`. A marker more than `near` hertz from its row starts a new row (nil: three points).
+  func updateMarkers(
+    _ readings: [PeakLog.MarkerReading]?, step: Double, near: Int64? = nil, unit: String = LevelUnit.dBm.name
+  ) {
     var log = markerLog
-    if log.update(markers: readings, step: step, near: Int64(max(step, 1) * 3)) {
+    if log.update(markers: readings, step: step, near: near ?? Int64(max(step, 1) * 3), unit: unit) {
       markerLog = log
       noteArrivals(in: log, besides: self.log, markers: true)
     }

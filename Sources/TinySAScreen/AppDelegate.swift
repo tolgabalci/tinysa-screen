@@ -385,13 +385,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       }
     peakList.onSaveRows = { [weak self] rows in self?.savePeakRows(rows) }
     peakList.onPause = { [weak self] in self?.togglePausePeaks(nil) }
-    // The side list's markers, once a second while it shows them: those the app placed, their levels as Trace 2 holds
-    // them.
+    // The side list's markers, once a second while it shows them: those on the tinySA, as its own list gives them.
     Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated {
         guard let self, self.peakList.source == .markers, self.listShown else { return }
-        let readings = self.heldMarkers.readings
-        self.peakList.updateMarkers(readings?.markers, step: readings?.step ?? 1)
+        self.updateMarkerRows()
         if self.markerRowsWanted { self.ringRows() }
       }
     }
@@ -1919,6 +1917,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func markersListed(_ reply: String, asked: Date, span: SweepRange?? = nil) {
     guard let listed = DragPickup.Listed.from(reply) else { return }
     knownMarkers.listed(.init(markers: listed, at: asked, span: span ?? setupKeeper.state.span))
+    listedMarkers.listed(reply, asked: asked)
+  }
+
+  /// The tinySA's markers as its own list last gave them, with their levels, for the side list (`ListedMarkers`).
+  private var listedMarkers = ListedMarkers()
+  /// When the side list last asked for the list itself, while its answer is still to come.
+  private var markersListAsked: Date?
+
+  /// The side list's tinySA Markers rows: the markers on the tinySA, as its own list gives them, whoever turned them on
+  /// (the app placing them, the person, a program, a reset, a measurement), each at the level the tinySA shows for it.
+  /// Its time is the app's for a marker it placed, else when the list first showed it. Where no list is fresh (a
+  /// program at work, the tinySA through a feeder), the markers the app placed, at their levels as it worked them out.
+  /// In a unit other than decibels, only those. A marker the app places starts a new row on another signal; others,
+  /// which may follow the peaks themselves from sweep to sweep, keep one row each.
+  private func updateMarkerRows() {
+    let now = Date()
+    listMarkersIfDue(now)
+    let placed = heldMarkers.readings
+    let span = setupKeeper.state.span
+    let step =
+      placed?.step ?? span.map { Double($0.stop - $0.start) / Double(max(($0.points ?? 450) - 1, 1)) } ?? 1
+    let near = Int64(max(step, 1) * 3)
+    let unit = unitWatch.unit
+    let listed = unit?.isDecibels == false ? nil : listedMarkers.readings(at: now, placed: placed?.markers, near: near)
+    peakList.updateMarkers(
+      listed ?? placed?.markers, step: step, near: heldMarkers.isRunning ? near : .max,
+      unit: unit?.name ?? LevelUnit.dBm.name)
+  }
+
+  /// The tinySA asked for its markers (`marker`: its shell thread, no sweep cut) for the side list, every 2 seconds at
+  /// most while no other list came, one at a time, as the app's own markers are listed: over USB, with no program at
+  /// work and the set-up made as the tinySA was found done first.
+  private func listMarkersIfDue(_ now: Date) {
+    guard listedMarkers.at.map({ now.timeIntervalSince($0) >= ReferenceHold.listEvery }) ?? true,
+      markersListAsked.map({ now.timeIntervalSince($0) >= ListedMarkers.fresh }) ?? true
+    else { return }
+    let markers = heldMarkers
+    guard markers.mayAct(), markers.maySend(), !markers.waits() else { return }
+    markersListAsked = now
+    let session = session
+    DispatchQueue.global(qos: .utility).async { [weak self] in
+      let asked = Date()
+      var reply: String?
+      if case .success(let run) = session.console(["marker"], timeout: 5, reads: true, borrows: false),
+        run.stopped == nil
+      {
+        reply = run.sent.first?.reply
+      }
+      if let reply { markers.listed(reply, asked: asked) }  // the app's markers read it too, for one moved at the tinySA
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.markersListAsked = nil
+        if let reply { self.markersListed(reply, asked: asked) }
+      }
+    }
   }
 
   /// Where a press on the picture goes (`ScreenView.routePress`). On the tinySA's graph, read from the latest picture

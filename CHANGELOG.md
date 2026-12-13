@@ -85,6 +85,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - After tinySA Markers, the held line no longer starts as a flat line at the graph's old bottom. The reference level
   was still raised for the markers' readouts as the hold began, the floor was drawn along the bottom line, and that
   level was kept as the reference level came back down.
+- With tinySA Markers, the side list lists every marker on the tinySA, whoever turned it on: the markers the app
+  places, markers turned on at the tinySA or by a program, marker 1 after a reset, and a measurement's. It said "No
+  markers" while the tinySA showed some. Each row has the level the tinySA shows for its marker, from the tinySA's own
+  list of its markers. The app's markers had levels it worked out itself, and after MEASURE they said 9.4 dBm on
+  markers the tinySA showed at −84 to −90 dBm.
 - The pointer shows what a click on the picture will do: a crosshair where it adds a custom label or takes one away,
   the hand elsewhere. Holding ⌘ shows where a ⌘-click labels, and with Custom labels need ⌘-click on, only ⌘ shows the
   crosshair. It goes by the click's own decision, so the two always agree, with Labels or Box on the tinySA's graph.
