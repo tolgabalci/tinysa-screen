@@ -95,6 +95,10 @@ Control-C, through `debug-host`. Each GIF's unread sweeps are also matched one b
 session's own notice in the Mac's log. `--only-review-cases` runs them alone, `--review-case N` one of them,
 `--no-review-cases` leaves them out.
 
+On a tinySA, a debug build with `TINYSA_SCREEN_HOLD_TEST_OFFSET=<dB>` in its environment adds that many decibels to
+the attenuation hold's view of the input level, and to nothing else, so a bench's ordinary bursts count as near
+overload and the real attenuator steps. The log ("attenuation hold") says when it's in force. Release builds ignore it.
+
 `scripts/mcp-check.py` checks the MCP server the same way, through a debug build's own session behind the control
 socket (`debug-host`). `scripts/standin-feeder.py` stands in for a program that feeds the window its pictures. A few
 tests run only when asked:

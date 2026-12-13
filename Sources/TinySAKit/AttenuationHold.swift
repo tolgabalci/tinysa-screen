@@ -223,6 +223,29 @@ public final class AttenuationHold: @unchecked Sendable {
 
   static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "attenuation hold")
 
+  // MARK: A bench test's offset (debug builds only)
+
+  /// Whether this is a debug build: only then is `testOffset` taken from the environment.
+  #if DEBUG
+    static let debugBuild = true
+  #else
+    static let debugBuild = false
+  #endif
+
+  /// The decibels a bench test adds to the hold's view of the input level, so ordinary bursts count as near overload
+  /// and the real attenuator steps: TINYSA_SCREEN_HOLD_TEST_OFFSET in a debug build's environment. 0 in a release
+  /// build, whatever the environment says, and for anything that isn't a number.
+  public static func testOffset(environment: [String: String], debug: Bool) -> Double {
+    guard debug, let text = environment["TINYSA_SCREEN_HOLD_TEST_OFFSET"], let offset = Double(text), offset.isFinite
+    else { return 0 }
+    return offset
+  }
+
+  /// This process's offset, read once.
+  static let testOffset = testOffset(environment: ProcessInfo.processInfo.environment, debug: debugBuild)
+  /// Said once in the log while it's in force.
+  private var offsetSaid = false
+
   public init() {}
 
   /// The attenuation held now; nil when none is.
@@ -238,7 +261,15 @@ public final class AttenuationHold: @unchecked Sendable {
   public func seen(_ sweep: InputWatch.Sweep) {
     // Levels in a unit not known or not decibels, or one no real signal could have (a misread): nothing done on them.
     guard sweep.unitOffset != nil, sweep.plausible else { return }
-    let strongest = sweep.strongestInput
+    // A bench test's offset (debug builds only), on the hold's view alone: the warnings and the message go by the
+    // levels as they are.
+    let offset = Self.testOffset
+    if offset != 0, !lock.locked({ offsetSaid }) {
+      lock.locked { offsetSaid = true }
+      Self.log.notice(
+        "TINYSA_SCREEN_HOLD_TEST_OFFSET is in force: the attenuation hold takes every input level as \(InputLimits.text(offset), privacy: .public) dB higher")
+    }
+    let strongest = sweep.strongestInput.map { $0 + offset }
     let clipped = sweep.inputTops.contains { $0.clipped }
     let (seconds, recording, mayAct, taken, waiting) =
       (holdSeconds(), self.recording(), self.mayAct(), self.taken(), self.waiting())
