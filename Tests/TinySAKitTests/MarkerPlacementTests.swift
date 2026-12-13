@@ -201,6 +201,34 @@ final class MarkerPlacementTests: XCTestCase {
     XCTAssertNil(again.placed)
   }
 
+  /// MEASURE owns the markers while it runs (OCCUPIED WIDTH, SNR and the others place them): no marker command goes,
+  /// neither a placement, a move, a marker turned off nor one handed back, and nothing is taken as set. Off again, the
+  /// placement resumes and sets every marker, as the firmware reset them.
+  func testNoMarkerCommandWhileAMeasurementRuns() {
+    var placement = MarkerPlacement()
+    let two = [spot(100), spot(200)] + Array(repeating: nil, count: 6)
+    XCTAssertFalse(placement.commands(slots: two, span: span).isEmpty)
+    placement.confirmed()
+    XCTAssertTrue(placement.measuring("OCCUPIED WIDTH"))
+    XCTAssertFalse(placement.measuring("OCCUPIED WIDTH"), "told again: no change")
+    XCTAssertTrue(placement.standsAside)
+    XCTAssertEqual(placement.letGo, [], "its markers aren't handed back")
+    XCTAssertEqual(placement.commands(slots: two, span: span), [], "nor placed")
+    XCTAssertEqual(placement.commands(slots: [spot(300)] + Array(repeating: nil, count: 7), span: span), [], "nor moved")
+    XCTAssertEqual(placement.commands(slots: Array(repeating: nil, count: 8), span: span), [], "nor turned off")
+    XCTAssertNil(placement.placed)
+    XCTAssertTrue(placement.measuring(nil))
+    XCTAssertFalse(placement.standsAside)
+    let back = placement.commands(slots: two, span: span)
+    XCTAssertEqual(
+      back,
+      [
+        "marker 1 trace 2", "marker 1 delta off", "marker 1 \(spot(100).frequency)",
+        "marker 2 trace 2", "marker 2 delta off", "marker 2 \(spot(200).frequency)",
+      ] + (3...8).flatMap { ["marker \($0) tracking off", "marker \($0) off"] },
+      "every marker set afresh")
+  }
+
   // MARK: Markers the person moved
 
   /// A marker the person moved is theirs: no target, no command, not handed back; the highest goes on the lowest

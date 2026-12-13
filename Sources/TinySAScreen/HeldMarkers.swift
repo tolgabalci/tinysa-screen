@@ -158,6 +158,20 @@ final class HeldMarkers: @unchecked Sendable {
     }
   }
 
+  /// MEASURE on the tinySA, by its name, or off (nil), as the set-up or the screen's panel last told it: while a
+  /// measurement runs its markers are its own, and the app places, moves and turns off none (`MarkerPlacement.measuring`).
+  /// Back off, every marker is placed afresh. The side list goes on listing them at the tinySA's levels.
+  func measurementIs(_ name: String?) {
+    let changed = locked { () -> Bool in
+      guard placement.measuring(name) else { return false }
+      placedFor = nil
+      return true
+    }
+    guard changed else { return }
+    Self.log.notice(
+      "\(name.map { "MEASURE \($0) is running: its markers are its own, none placed" } ?? "MEASURE is off: the markers are placed again", privacy: .public)")
+  }
+
   /// Whether it runs: the markers chosen, holding their peaks on Trace 2, over USB.
   var isRunning: Bool { locked { running } }
 
@@ -239,8 +253,10 @@ final class HeldMarkers: @unchecked Sendable {
       // The markers to hand back belong to the tinySA they're on, and so do those the person moved: another one
       // connected now starts with none.
       let same = markersOn != nil && markersOn == analyzer
+      let measurement = placement.measurement  // MEASURE as last told, whether it ran then or not
       placement = MarkerPlacement(
         handingBack: same ? placement.mayBeOn : [], pinned: same ? placement.pinned : [:])
+      placement.measuring(measurement)
       if !same { markersOn = nil }
       graphShown = false
       placedFor = nil
@@ -937,7 +953,7 @@ final class HeldMarkers: @unchecked Sendable {
       }
       return
     }
-    guard Date().timeIntervalSince(locked { placedAt }) >= 1 else { return }
+    guard Date().timeIntervalSince(locked { placedAt }) >= 1, !locked({ placement.standsAside }) else { return }
     let plan = locked { () -> (commands: [String], spots: Int, turnedOn: Set<Int>)? in
       guard running, !unitStale, let span, let settings, model.started, model.held.count == span.points else {
         return nil

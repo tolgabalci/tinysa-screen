@@ -4102,6 +4102,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// it), off the main thread.
   private func panelChanged(_ screen: Snapshot) {
     guard let keeper = setupKeeper else { return }
+    // MEASURE turned on or off at the tinySA itself adds or takes away its line in the panel, with no command the set-up
+    // follows: read from the picture while the app places the markers, which stand aside while it runs.
+    if heldMarkers.isRunning {
+      let markers = heldMarkers
+      DispatchQueue.global(qos: .utility).async {
+        guard let panel = AnalyzerSetup.panel(on: screen) else { return }
+        markers.measurementIs(panel.measurement)
+      }
+    }
     if traces.available, programLock == nil {
       DispatchQueue.global(qos: .utility).async { keeper.readReadings(for: "the panel changed") }
     } else {
@@ -4170,6 +4179,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     DispatchQueue.main.async { [weak self] in self?.analyzerFound() }
   }
 
+  /// The measurement the set-up's state last said (MEASURE), as told to the app's markers.
+  private var measurementFromSetup: String?
+
   /// The analyzer's set-up as read or changed: the trace buttons and menus, and the window's peaks with Trace 1.
   private func setupChanged() {
     bands.spanMayHaveChanged()  // the Band menu's checkmark follows the span
@@ -4190,6 +4202,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // Another span as the set-up follows it (a `sweep` sent, a band chosen, one set at the tinySA and read): every
     // trace started over, so the markers the person moved are the app's again. The markers' own reads can miss a span
     // changed and put back between them (measured on a tinySA Ultra+ ZS406: 929 MHz for 12 s, the pin kept).
+    // MEASURE as the set-up read it from the panel (or followed `measure off`): the app's markers stand aside while it
+    // runs. Told as it changes, as the panel's state stays with other changes (an RBW read) after the screen's own panel
+    // has said otherwise. A panel that couldn't be read says nothing.
+    if let panel = setup.panel, panel.measurement != measurementFromSetup {
+      measurementFromSetup = panel.measurement
+      heldMarkers.measurementIs(panel.measurement)
+    }
     let span = setupKeeper.state.span
     if Self.anotherSpan(spanForPins, span) { heldMarkers.release(why: "another span") }
     if span != nil { spanForPins = span }

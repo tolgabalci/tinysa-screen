@@ -89,6 +89,9 @@ public struct MarkerPlacement: Equatable, Sendable {
   public private(set) var pinned: [Int: Int?] = [:]
   /// The span the app last placed the markers in.
   private var placedSpan: Span?
+  /// The measurement running on the tinySA (MEASURE, by its name), nil while none is: the markers are its own then
+  /// (`measuring`).
+  public private(set) var measurement: String?
 
   /// `pinned`: the markers the person moved, carried over from the placing before on the same tinySA (it stopped a
   /// moment: the tinySA gone, a feeder's pictures).
@@ -97,6 +100,23 @@ public struct MarkerPlacement: Equatable, Sendable {
     self.mayBeOn = mayBeOn.subtracting(pinned.keys)
     self.pinned = pinned
   }
+
+  /// MEASURE on the tinySA (`name`, nil once it's off). A measurement places its own markers (OCCUPIED WIDTH, SNR,
+  /// phase noise and the others), and the app setting, moving or turning off any of them would change the readout under
+  /// it: while one runs, `commands` and `letGo` give nothing, the app's placing stands aside. The firmware resets every
+  /// marker as a measurement starts and as it ends (`set_measurement`, then `markers_reset`, which leaves marker 1 on and
+  /// tracking), so nothing the app set is on with its tracking off any more, and the next placement after it sets every
+  /// marker. Whether it changed.
+  @discardableResult
+  public mutating func measuring(_ name: String?) -> Bool {
+    guard name != measurement else { return false }
+    measurement = name
+    forget()
+    return true
+  }
+
+  /// Whether the app's placing stands aside for a measurement (`measuring`).
+  public var standsAside: Bool { measurement != nil }
 
   /// The markers the app has on, by number.
   public var on: [Int] { (placed ?? []).indices.filter { placed?[$0] != nil }.map { $0 + 1 } }
@@ -318,6 +338,7 @@ public struct MarkerPlacement: Equatable, Sendable {
   /// moves less than a quarter of a point's spacing stays. What the app has set from then on, and the markers that may
   /// be on with their tracking off, those about to come on among them, until `confirmed`.
   public mutating func commands(slots: [Spot?], span: Span) -> [String] {
+    guard measurement == nil else { return [] }  // a measurement's markers: nothing set, nothing taken as set
     let spacing = max(1, (span.frequency(of: 1) - span.frequency(of: 0)) / 4)
     var commands: [String] = []
     var now = [Spot?](repeating: nil, count: AnalyzerMarkers.count)
@@ -352,9 +373,10 @@ public struct MarkerPlacement: Equatable, Sendable {
   /// The commands that hand the markers back to the tinySA as the app lets go of it (quitting, a program taking it):
   /// those it may have on follow the highest peaks of their trace themselves again (tracking on), as before the app
   /// placed them. Nothing when it hasn't placed any.
-  /// The markers pinned stay where the person put them.
+  /// The markers pinned stay where the person put them, and a measurement's markers are its own (`measuring`).
   public var letGo: [String] {
-    mayBeOn.union(on).subtracting(pinned.keys).sorted().map { "marker \($0) tracking on" }
+    guard measurement == nil else { return [] }
+    return mayBeOn.union(on).subtracting(pinned.keys).sorted().map { "marker \($0) tracking on" }
   }
 }
 

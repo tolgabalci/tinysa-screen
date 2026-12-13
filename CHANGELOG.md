@@ -96,6 +96,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   is no longer taken for a signal where the noise under it was drawn white. The app put its markers on that noise.
 - With tinySA Markers, a program's screenshot draws no peaks over the tinySA's markers, as the window draws none. It
   labelled a peak beside them.
+- With tinySA Markers, the app leaves the markers alone while a measurement runs (MEASURE: OCCUPIED WIDTH, SNR, phase
+  noise and the others place their own). It places, moves and turns off none of them, so the measurement's readout
+  stays as the tinySA gives it, and the side list goes on listing them. Once MEASURE is off, the app places its
+  markers again.
 - The pointer shows what a click on the picture will do: a crosshair where it adds a custom label or takes one away,
   the hand elsewhere. Holding ⌘ shows where a ⌘-click labels, and with Custom labels need ⌘-click on, only ⌘ shows the
   crosshair. It goes by the click's own decision, so the two always agree, with Labels or Box on the tinySA's graph.
