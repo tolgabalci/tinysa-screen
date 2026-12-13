@@ -717,7 +717,8 @@ maximum input of +6 dBm, both at 0 dB attenuation.
 - **Over the input limit**: a signal at the input over +6 dBm at 0 dB attenuation, more with attenuation (each dB of it
   adds a dB, up to +20 dBm), or compression at 0 dB, since a compressed level reads low. The window says so once, with
   a **Set 20 dB Attenuation** button (more for a stronger signal, up to 31 dB). It says it again only after 10 seconds
-  under the limit.
+  under the limit. While Attenuation hold holds, the message has no button, since the hold has raised the attenuation
+  already, by more.
 
 Hovering over a warned level says what it means. The peak labels on the screen don't change. With the LNA on the
 specification gives no limit, so near compression starts 10 dB over the firmware's own target for the LNA (−35 dBm at
@@ -755,7 +756,9 @@ instead.
 AUTO doesn't go back on while tinySA Screen has the tinySA, since AUTO starts again at 30 dB for about a second, which
 lifts the floor 30 dB. While it holds, "Atten:" on the tinySA's screen is green, set by hand. tinySA Screen puts AUTO
 back on before it quits or lends the tinySA to another program, and when you turn the hold off. It leaves an
-attenuation you set by hand alone, until AUTO is on again, and leaves it to a program that sets it. With the LNA on
+attenuation you set by hand alone, until AUTO is on again, and leaves it to a program that sets it. One reading of
+another attenuation isn't enough to let go: tinySA Screen asks the analyzer for its attenuation, and lets go only when
+two readings agree. If a level it set never shows, it puts AUTO back on. With the LNA on
 there's no attenuation, and the hold does nothing. It works with the tinySA on USB, not with a feeding program's
 pictures. `status` says `attenuationHeld` while it holds. Its attenuation by hand counts as AUTO for Recommended
 Setup, so the check at launch doesn't list it and Reset leaves it. With the hold off, AUTO is the tinySA's own again,

@@ -70,16 +70,22 @@ final class AttenuationHoldTests: XCTestCase {
     // Set by hand at 10 dB by the person: nothing.
     XCTAssertNil(rules.step(InputSetting(attenuation: 10, auto: false), strongest: 0, at: time, holdFor: 60, recording: false, mayAct: true).action)
     XCTAssertTrue(rules.leftAlone)
-    // Holding, then changed at the tinySA: no longer held, left as it is.
+    // Holding, then changed at the analyzer: once a second read agrees, no longer held, left as it is.
     var holding = AttenuationHold.Rules()
-    _ = holding.step(InputSetting(attenuation: 0, auto: true), strongest: nil, at: time, holdFor: 60, recording: false, mayAct: true)
-    _ = holding.step(InputSetting(attenuation: 0, auto: false), strongest: nil, at: time + 1, holdFor: 60, recording: false, mayAct: true)
-    let changed = holding.step(InputSetting(attenuation: 15, auto: false), strongest: nil, at: time + 2, holdFor: 60, recording: false, mayAct: true)
+    _ = holding.step(InputSetting(attenuation: 0, auto: true), strongest: nil, at: time, holdFor: 60, recording: false, mayAct: true, reads: 1)
+    _ = holding.step(InputSetting(attenuation: 0, auto: false), strongest: nil, at: time + 1, holdFor: 60, recording: false, mayAct: true, reads: 2)
+    let first = holding.step(InputSetting(attenuation: 15, auto: false), strongest: nil, at: time + 2, holdFor: 60, recording: false, mayAct: true, reads: 3)
+    XCTAssertEqual(first, AttenuationHold.Outcome(askBack: true), "one read: the analyzer asked")
+    XCTAssertEqual(holding.held, 0, "still the hold's")
+    XCTAssertNil(
+      holding.step(InputSetting(attenuation: 15, auto: false), strongest: nil, at: time + 2.5, holdFor: 60, recording: false, mayAct: true, reads: 3).note,
+      "the same read, another sweep: not a second read")
+    let changed = holding.step(InputSetting(attenuation: 15, auto: false), strongest: nil, at: time + 3, holdFor: 60, recording: false, mayAct: true, reads: 4)
     XCTAssertNil(changed.action)
     XCTAssertNil(holding.held)
     XCTAssertEqual(changed.note, "Another attenuation was set by hand: 0 dB no longer held, 15 dB left as it is")
     // AUTO on again: taken over again.
-    XCTAssertNotNil(holding.step(InputSetting(attenuation: 30, auto: true), strongest: nil, at: time + 3, holdFor: 60, recording: false, mayAct: true).action)
+    XCTAssertNotNil(holding.step(InputSetting(attenuation: 30, auto: true), strongest: nil, at: time + 4, holdFor: 60, recording: false, mayAct: true).action)
     // A program set it: left to it.
     var program = AttenuationHold.Rules()
     _ = program.step(InputSetting(attenuation: 0, auto: true), strongest: nil, at: time, holdFor: 60, recording: false, mayAct: true)
@@ -109,8 +115,14 @@ final class AttenuationHoldTests: XCTestCase {
         recording: false, mayAct: true)
       if k < 10 { XCTAssertNil(gaveUp.note, "sweep \(k)") }
     }
-    XCTAssertEqual(gaveUp.note, "6 dB didn't show on the tinySA: hold given up")
+    XCTAssertEqual(gaveUp.note, "6 dB didn't show on the tinySA: hold given up, AUTO back on")
+    XCTAssertEqual(gaveUp.action, .auto, "its own level may be there all the same: AUTO back on")
     XCTAssertNil(rules.held)
+    // AUTO isn't taken over again at once.
+    XCTAssertNil(
+      rules.step(InputSetting(attenuation: 0, auto: true), strongest: -8, at: time + 12, holdFor: 60, recording: false, mayAct: true).action)
+    XCTAssertNotNil(
+      rules.step(InputSetting(attenuation: 0, auto: true), strongest: -8, at: time + 23, holdFor: 60, recording: false, mayAct: true).action)
     // Resumed from before: kept when the panel shows it, dropped when it doesn't.
     var resumed = AttenuationHold.Rules()
     resumed.resume(12)
@@ -162,5 +174,34 @@ final class AttenuationHoldTests: XCTestCase {
     XCTAssertEqual(
       rules.step(setting, strongest: 0, at: time + 20, holdFor: 60, recording: false, mayAct: true).action,
       .hold(14, fromAuto: nil))
+  }
+
+  /// One read that differs from the level held (a stale frame, a misread of the panel) ends nothing: the analyzer is
+  /// asked, and when its read back says the held level, the hold goes on. Two reads that agree another level was set
+  /// end it. A read of AUTO the same.
+  func testOneDifferingReadEndsNothing() {
+    var rules = AttenuationHold.Rules()
+    let time = Date()
+    _ = rules.step(InputSetting(attenuation: 7, auto: true), strongest: -10, at: time, holdFor: 60, recording: false, mayAct: true, reads: 1)
+    XCTAssertEqual(rules.held, 4)
+    let held = InputSetting(attenuation: 4, auto: false)
+    _ = rules.step(held, strongest: -10, at: time + 1, holdFor: 60, recording: false, mayAct: true, reads: 2)
+    // The panel misread as 0 dB: asked, still held.
+    XCTAssertTrue(
+      rules.step(InputSetting(attenuation: 0, auto: false), strongest: -10, at: time + 2, holdFor: 60, recording: false, mayAct: true, reads: 3).askBack)
+    XCTAssertEqual(rules.held, 4)
+    // The analyzer reads back 4 dB: held, and a stronger burst steps it as before.
+    XCTAssertNil(rules.step(held, strongest: -10, at: time + 3, holdFor: 60, recording: false, mayAct: true, reads: 4).note)
+    XCTAssertEqual(
+      rules.step(held, strongest: 0, at: time + 4, holdFor: 60, recording: false, mayAct: true, reads: 4).action,
+      .hold(14, fromAuto: nil))
+    // AUTO read twice: no longer held, and nothing sent.
+    var auto = AttenuationHold.Rules()
+    _ = auto.step(InputSetting(attenuation: 0, auto: true), strongest: nil, at: time, holdFor: 60, recording: false, mayAct: true, reads: 1)
+    _ = auto.step(InputSetting(attenuation: 0, auto: false), strongest: nil, at: time + 1, holdFor: 60, recording: false, mayAct: true, reads: 2)
+    XCTAssertTrue(auto.step(InputSetting(attenuation: 0, auto: true), strongest: nil, at: time + 2, holdFor: 60, recording: false, mayAct: true, reads: 3).askBack)
+    let back = auto.step(InputSetting(attenuation: 0, auto: true), strongest: nil, at: time + 3, holdFor: 60, recording: false, mayAct: true, reads: 4)
+    XCTAssertEqual(back.note, "AUTO is back on: 0 dB no longer held")
+    XCTAssertNil(back.action)
   }
 }

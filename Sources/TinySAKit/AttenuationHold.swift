@@ -43,10 +43,13 @@ public final class AttenuationHold: @unchecked Sendable {
   public struct Outcome: Equatable, Sendable {
     public var action: Action?
     public var note: String?
+    /// A setting that differs from the level held was read once: the tinySA is asked for its attenuation to settle it.
+    public var askBack = false
 
-    public init(action: Action? = nil, note: String? = nil) {
+    public init(action: Action? = nil, note: String? = nil, askBack: Bool = false) {
       self.action = action
       self.note = note
+      self.askBack = askBack
     }
   }
 
@@ -65,6 +68,17 @@ public final class AttenuationHold: @unchecked Sendable {
     public private(set) var leftAlone = false
     /// Waiting for a recording to end before lowering (said once).
     private var waitingForRecording = false
+    /// A setting read that differs from the level held, and how many reads there had been then: the level stays the
+    /// hold's until a later read agrees (a stale frame or a misread of the panel ends nothing).
+    private var doubt: Doubt?
+
+    private struct Doubt: Equatable, Sendable {
+      var attenuation: Double
+      var auto: Bool
+      var reads: Int
+    }
+    /// After giving up on a level it set (and putting AUTO back): not taking AUTO over again before then.
+    private var retakeAfter: Date?
 
     /// How long a level sent may take to show before the hold gives it up: this long, and this many sweeps. The panel is
     /// read with the Mac's text recognition, a read at a time, and the tinySA's own read back of it (`attenuate`) waits
@@ -88,10 +102,11 @@ public final class AttenuationHold: @unchecked Sendable {
     /// (nil: no signal), `clipped` when it was drawn at the graph's top line (it may be higher). `seconds`: the hold's
     /// time (nil or 0: off); `recording`: a recording runs (nothing lowered until it ends); `mayAct`: commands can go to
     /// the analyzer now; `taken`: a program set the attenuation itself; `waiting`: the attenuation check runs, which
-    /// puts the attenuation back as it found it, so the hold keeps its level and waits.
+    /// puts the attenuation back as it found it, so the hold keeps its level and waits; `reads`: how many times the
+    /// setting has been read (`InputWatch.Sweep.settingReads`).
     public mutating func step(
       _ setting: InputSetting?, strongest: Double?, clipped: Bool = false, at time: Date, holdFor seconds: TimeInterval?,
-      recording: Bool, mayAct: Bool, taken: Bool = false, waiting: Bool = false
+      recording: Bool, mayAct: Bool, taken: Bool = false, waiting: Bool = false, reads: Int = 0
     ) -> Outcome {
       guard let setting, !setting.lna, !waiting else { return Outcome() }
       // A level on its way: the panel is believed once it shows it, or once it has had time to.
@@ -108,17 +123,26 @@ public final class AttenuationHold: @unchecked Sendable {
           pending = nil
           held = nil
         } else {
-          pending = nil
-          pendingAt = nil
-          held = nil
-          leftAlone = !setting.auto
-          return Outcome(note: "\(Self.text(level)) dB didn't show on the tinySA: hold given up")
+          // Given up: the level it sent may be on the tinySA all the same, set by hand with nothing holding it, so AUTO
+          // goes back on, and AUTO isn't taken over again for a while.
+          end()
+          leftAlone = false
+          retakeAfter = time.addingTimeInterval(Self.patience)
+          return set(.auto, at: time, note: "\(Self.text(level)) dB didn't show on the tinySA: hold given up, AUTO back on")
         }
       }
       let need = strongest.map { InputLimits.settable(for: $0) } ?? 0
       if let level = held {
-        // Changed another way (the tinySA's menu, a program, a reset): left as it is now.
+        // Changed another way (the tinySA's menu, a program, a reset): left as it is now, once two reads agree. One read
+        // alone may be a stale frame or a misread: the level stays the hold's, and the tinySA is asked.
         if setting.auto || abs(setting.attenuation - level) >= Self.tolerance {
+          let seen = Doubt(attenuation: setting.attenuation, auto: setting.auto, reads: reads)
+          if let first = doubt, first.auto == seen.auto, abs(first.attenuation - seen.attenuation) < Self.tolerance {
+            guard reads > first.reads else { return Outcome() }
+          } else {
+            doubt = seen
+            return Outcome(askBack: true)
+          }
           end()
           leftAlone = !setting.auto
           return Outcome(
@@ -126,6 +150,7 @@ public final class AttenuationHold: @unchecked Sendable {
               ? "AUTO is back on: \(Self.text(level)) dB no longer held"
               : "Another attenuation was set by hand: \(Self.text(level)) dB no longer held, \(Self.text(setting.attenuation)) dB left as it is")
         }
+        doubt = nil
         if taken {
           end()
           leftAlone = true
@@ -176,7 +201,8 @@ public final class AttenuationHold: @unchecked Sendable {
         return Outcome()
       }
       leftAlone = false
-      guard let seconds, seconds > 0, mayAct, !taken else { return Outcome() }
+      guard let seconds, seconds > 0, mayAct, !taken, retakeAfter.map({ time >= $0 }) ?? true else { return Outcome() }
+      retakeAfter = nil
       return hold(
         need, fromAuto: setting.attenuation, at: time,
         note: "AUTO attenuation at \(Self.text(setting.attenuation)) dB: set by hand at \(Self.text(need)) dB and held, as the signals need")
@@ -198,6 +224,7 @@ public final class AttenuationHold: @unchecked Sendable {
 
     private mutating func end() {
       held = nil
+      doubt = nil
       pending = nil
       pendingAt = nil
       quietSince = nil
@@ -220,6 +247,9 @@ public final class AttenuationHold: @unchecked Sendable {
   public var taken: @Sendable () -> Bool = { false }
   /// Whether the attenuation check runs: the hold waits meanwhile.
   public var waiting: @Sendable () -> Bool = { false }
+  /// Asks the tinySA for its attenuation (`attenuate`, between drawings), its reply going to the setting
+  /// (`InputWatch.confirmed`): to settle a read that differs from the level held.
+  public var askBack: (@Sendable () -> Void)?
   /// Sends commands to the analyzer.
   public var send: (@Sendable (_ commands: [String]) -> Void)?
   /// The attenuation held now (nil: none), each time it changes.
@@ -288,9 +318,10 @@ public final class AttenuationHold: @unchecked Sendable {
       let before = rules.held
       let outcome = rules.step(
         sweep.setting, strongest: strongest, clipped: clipped, at: sweep.time, holdFor: seconds, recording: recording,
-        mayAct: mayAct, taken: taken, waiting: waiting)
+        mayAct: mayAct, taken: taken, waiting: waiting, reads: sweep.settingReads)
       return (outcome, rules.held, rules.held != before)
     }
+    if outcome.askBack { askBack?() }
     if let note = outcome.note { Self.log.notice("\(note, privacy: .public)") }
     if changed { onChange?(held) }
     if let action = outcome.action { send?(action.commands) }

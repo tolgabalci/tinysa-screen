@@ -41,6 +41,9 @@ public final class InputWatch: @unchecked Sendable {
     /// The decibels the tinySA's level unit stands over dBm (`LevelUnit.offset`: 0 for dBm, 106.99 for dBµV), as the
     /// levels here are in its unit; nil while the unit isn't known or isn't decibels (V, W), when nothing is judged.
     public var unitOffset: Double? = 0
+    /// How many times the setting has been read, off the panel or back from the tinySA, when this sweep came: two reads
+    /// that agree, not one, tell the attenuation hold someone else set the attenuation.
+    public var settingReads = 0
 
     public init(
       time: Date, tops: [Top], floor: Double?, floorClipped: Bool = false, start: Int64, stop: Int64,
@@ -147,6 +150,8 @@ public final class InputWatch: @unchecked Sendable {
   private var retryAfter: Date?
   static let retry: TimeInterval = 1
   private var panelReads = 0
+  /// Every setting read: each panel read that read, and each read back (`confirmed`).
+  private var settingReads = 0
   /// How many times the panel has been read: a trace that moves under a still panel doesn't read it again.
   public var panelReadCount: Int { lock.locked { panelReads } }
   /// Whether a read of the panel is under way.
@@ -179,22 +184,25 @@ public final class InputWatch: @unchecked Sendable {
     return read.map(withGain)
   }
 
-  /// The tinySA's own word on its attenuation (`attenuate`'s reply, read between drawings after the app set it): the
-  /// setting until the panel's next read says otherwise, which is read again now. Its AUTO and LNA stay as last known.
-  public func confirmed(attenuation: Double, auto: Bool = false) {
-    let said = lock.locked { () -> Bool in
-      var setting = latestSetting ?? InputSetting(attenuation: attenuation, auto: auto, externalGain: nil)
+  /// The tinySA's own word on its attenuation (`attenuate`'s reply, read between drawings after the app set it or to
+  /// settle a doubt): the setting until the panel's next read says otherwise, which is read again now. `auto`: AUTO on
+  /// (after `attenuate auto`) or off (after a level), nil to keep what was known: the reply has the value alone. Its LNA
+  /// stays as last known.
+  public func confirmed(attenuation: Double, auto: Bool?) {
+    let said = lock.locked { () -> InputSetting? in
+      var setting = latestSetting ?? InputSetting(attenuation: attenuation, auto: auto ?? false, externalGain: nil)
       let before = setting
       setting.attenuation = attenuation
-      setting.auto = auto
+      if let auto { setting.auto = auto }
       latestSetting = setting
+      settingReads += 1
       panel = nil
       retryAfter = nil
-      return setting != before
+      return setting != before ? setting : nil
     }
-    if said {
+    if let said {
       Self.log.info(
-        "The tinySA's input: \(InputLimits.text(attenuation, signed: false), privacy: .public) dB attenuation \(auto ? "on AUTO" : "set by hand", privacy: .public), as the tinySA read it back")
+        "The tinySA's input: \(InputLimits.text(attenuation, signed: false), privacy: .public) dB attenuation \(said.auto ? "on AUTO" : "set by hand", privacy: .public), as the tinySA read it back")
     }
   }
 
@@ -234,6 +242,7 @@ public final class InputWatch: @unchecked Sendable {
     var seenSweep = sweep
     seenSweep.near = PeakLog.nearby(graph)
     seenSweep.unitOffset = unit()?.offset
+    seenSweep.settingReads = lock.locked { settingReads }
     let handlers = lock.locked { () -> [(Sweep) -> Void] in
       latestSweep = seenSweep
       return Array(self.handlers.values)
@@ -261,6 +270,7 @@ public final class InputWatch: @unchecked Sendable {
         // kept as read, its print would wait for the panel to change (its clock, a minute on), however long that is.
         self.panel = read == nil ? nil : (print, read)
         self.retryAfter = read == nil ? Date().addingTimeInterval(Self.retry) : nil
+        if read != nil { self.settingReads += 1 }
         guard let read, read != self.latestSetting else { return false }
         self.latestSetting = read
         return true

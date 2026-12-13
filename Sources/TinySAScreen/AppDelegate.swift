@@ -1504,12 +1504,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         DispatchQueue.main.async { keeper.followed(commands, ours: true) }
         // The tinySA's own word on the level, read back between drawings (no sweep cut): the hold goes by it when the
         // panel's picture is slow to say it, or misread.
+        let auto = commands.last == AttenuationHold.Action.auto.commands[0]
         session.between(["attenuate"]) { result in
           guard case .success(let replies) = result, let level = replies.first.flatMap(AttenuationHold.readBack) else {
             return
           }
-          watch.confirmed(attenuation: level)
+          watch.confirmed(attenuation: level, auto: auto)
         }
+      }
+    }
+    // A read that differs from the level held, settled by the tinySA's own word: its value, AUTO as last read.
+    hold.askBack = {
+      session.between(["attenuate"]) { result in
+        guard case .success(let replies) = result, let level = replies.first.flatMap(AttenuationHold.readBack) else {
+          return
+        }
+        watch.confirmed(attenuation: level, auto: nil)
       }
     }
     // Its attenuation by hand counts as AUTO for Attenuation: Auto: the check at launch doesn't list it, and Reset
@@ -1566,7 +1576,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// shows.
   private func showOverLimit(_ message: OverLimit.Message) {
     Self.log.notice("\(message.title, privacy: .public)")
-    let settable = status.settable && programLock == nil && status.feeder == nil && !message.lna
+    let settable = Self.offersAttenuation(
+      settable: status.settable && programLock == nil && status.feeder == nil, lna: message.lna,
+      holding: attenuationHold.held != nil)
     guard window.attachedSheet == nil, overLimitAlert == nil else {
       view.flash("\(message.title). \(message.advice)", for: 6)
       return
@@ -1586,6 +1598,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       guard settable, response == .alertFirstButtonReturn else { return }
       self.setAttenuation(message.sets)
     }
+  }
+
+  /// Whether the message over the input's limit offers its attenuation button: where the app may set the analyzer,
+  /// with the LNA off (no attenuator then), and not while the attenuation hold holds. The hold has raised the
+  /// attenuation already, to keep the signal 3 dB under near compression, more than the button's: a button that set less
+  /// would fight it, the hold would take its level for one set by hand and leave it, and the analyzer would stay set by
+  /// hand after the app quits.
+  nonisolated static func offersAttenuation(settable: Bool, lna: Bool, holding: Bool) -> Bool {
+    settable && !lna && !holding
   }
 
   /// Sets the tinySA's attenuation by hand to `decibels` (LEVEL › ATTENUATE), as the app's own command: the set-up

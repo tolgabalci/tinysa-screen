@@ -358,12 +358,23 @@ final class InputLevelTests: XCTestCase {
     XCTAssertEqual(watch.panelReadCount, 2, "again a second later")
     XCTAssertNil(watch.setting)
     // The tinySA read back 4 dB: the setting, until the panel says otherwise.
-    watch.confirmed(attenuation: 4)
+    watch.confirmed(attenuation: 4, auto: false)
     XCTAssertEqual(watch.setting?.attenuation, 4)
     XCTAssertEqual(watch.setting?.auto, false)
     watch.seen(four, at: Date())
     settle(3)
     XCTAssertEqual(watch.setting, InputSetting(attenuation: 4, auto: false, externalGain: nil), "the panel agrees")
+    // Read back after `attenuate auto`: AUTO's level, on AUTO, not set by hand. Read back to settle a doubt: the value,
+    // AUTO as last known. Each is a read of its own.
+    let reads = watch.sweep?.settingReads ?? 0
+    watch.confirmed(attenuation: 30, auto: true)
+    XCTAssertEqual(watch.setting?.auto, true)
+    XCTAssertEqual(watch.setting?.attenuation, 30)
+    watch.confirmed(attenuation: 12, auto: nil)
+    XCTAssertEqual(watch.setting?.auto, true, "AUTO as last known")
+    XCTAssertEqual(watch.setting?.attenuation, 12)
+    watch.seen(four, at: Date())
+    XCTAssertGreaterThan(watch.sweep?.settingReads ?? 0, reads, "the read backs count as reads")
   }
 }
 
