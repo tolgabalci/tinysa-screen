@@ -4406,9 +4406,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var spanOnScreenSeen: SweepRange?
 
   private func peaksChanged(_ state: PeakHold.State?, at moment: Date? = nil) {
-    // For GIFs to draw it as the window does: not while the analyzer's markers show or are going, the hold holding on,
-    // nor once the hold is off (the picture that turned the analyzer's markers on, its state on its way already).
-    if let moment { session.recorder.notePeaks(state, at: moment, hidden: markersInTheWay || !Preferences.peakHold) }
     // The span the screen's labels show, read anew: the Band menu's checkmark follows it.
     let onScreen = state?.scale.map { SweepRange(start: $0.start, stop: $0.stop) }
     if onScreen != spanOnScreenSeen {
@@ -4416,14 +4413,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       bands.spanMayHaveChanged()
     }
     let shown = Preferences.peakHold && status.instrument != .nanoVNA && !markersInTheWay ? state : nil
-    livePeaks = shown
-    if replay == nil { view.showPeaks(shown) }
     // The list keeps its rows while the peaks are only held back (the hold holding on): not greyed as gone, nor added
     // again after.
+    var timed = shown
     if state == nil || !markersInTheWay {
       peakList.update(shown)
-      ringRows()  // the rows' peaks as the list has them now
+      timed = peakList.log.timed(shown)  // each label at its row's time, when its signal began
     }
+    // For GIFs to draw it as the window does: not while the analyzer's markers show or are going, the hold holding on,
+    // nor once the hold is off (the picture that turned the analyzer's markers on, its state on its way already).
+    if let moment {
+      let hidden = markersInTheWay || !Preferences.peakHold
+      session.recorder.notePeaks(shown == nil ? state : timed, at: moment, hidden: hidden)
+    }
+    livePeaks = timed
+    if replay == nil { view.showPeaks(timed) }
+    if state == nil || !markersInTheWay { ringRows() }  // the rows' peaks as the list has them now
   }
 
   /// The list's row the pointer is over, by its id.

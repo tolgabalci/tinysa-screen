@@ -141,6 +141,27 @@ public struct PeakLog: Sendable {
     return reversed ? sorted.reversed() : sorted
   }
 
+  /// `state` with each label timed as its row: when its signal began (`Entry.shownTime`), so a label and its row give
+  /// the same time. The hold times a label from when its held level came in, and a row from when its signal was first
+  /// seen: at 5 GHz a label said 2:13:47 over a row that said 2:10:06 (1.8.0).
+  public func timed(_ state: PeakHold.State?) -> PeakHold.State? {
+    guard var state else { return nil }
+    for k in state.peaks.indices {
+      if let row = entries.last(where: { $0.held && $0.number == state.peaks[k].number }) {
+        state.peaks[k].time = row.shownTime
+      }
+    }
+    return state
+  }
+
+  /// Whether a row's signal was still being seen at `time`: from when it began to its last sighting. A peak labelled
+  /// again then, showing what the row shows, is that row's signal (the side list's one row a signal, by what the rows
+  /// show: two rows of one frequency and level whose times overlap were one signal, 1.8.0).
+  static func lasting(_ entry: Entry, at time: Date) -> Bool {
+    let end = max(entry.lastSeen ?? entry.shownTime, entry.shownTime.addingTimeInterval(entry.duration ?? 0))
+    return time >= entry.shownTime && time <= end
+  }
+
   public func entries(in order: Order) -> [Entry] {
     switch order {
     // By the time each row shows (`shownTime`), rows of one time in the order they came: by when they joined, a row
@@ -181,8 +202,9 @@ public struct PeakLog: Sendable {
         // label freed): the same signal, back on its own row and not on a second one. A signal that went and came
         // again has a level that came in since, and gets a new row.
         ?? entries.indices.last {
-          !entries[$0].held && !seen.contains($0) && entries[$0].time == time
-            && abs(entries[$0].column - peak.column) <= near
+          !entries[$0].held && !seen.contains($0) && abs(entries[$0].column - peak.column) <= near
+            && (entries[$0].time == time
+              || (entries[$0].megahertz == megahertz && entries[$0].dBm == dBm && Self.lasting(entries[$0], at: time)))
         }
       if let i = same {
         entries[i].number = peak.number

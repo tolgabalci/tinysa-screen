@@ -65,6 +65,22 @@ final class ScenarioTests: XCTestCase {
     XCTAssertEqual(rig.log.entries.filter(\.held).count, 3, "all three held again")
   }
 
+  /// A held peak whose top rises in a later sweep keeps one row, and its label shows the row's time, when its signal
+  /// began (`PeakLog.timed`), as the window draws it. At 5 GHz a label said 2:13:47 over a row that said 2:10:06
+  /// (1.8.0). Rows 96 and 95 both read −30 dBm, row 93 −29.
+  func testATopThatRisesKeepsItsTime() throws {
+    let rig = ScenarioRig(count: 5, window: 300)
+    rig.run(settle([210: 96]))
+    let began = try XCTUnwrap(rig.held?.peaks.first?.time)
+    rig.run([.wait(20)] + settle([210: 95]) + [.wait(20)] + settle([210: 93]))
+    let peak = try XCTUnwrap(rig.log.timed(rig.held)?.peaks.first)
+    XCTAssertEqual(peak.row, 93)
+    XCTAssertEqual(peak.time, began, "the label: when its signal began")
+    XCTAssertEqual(rig.log.entries.count, 1, "one row")
+    XCTAssertEqual(rig.log.entries.first?.shownTime, began)
+    XCTAssertEqual(rig.log.entries.first?.dBm, "−29")
+  }
+
   /// A shorter hold time lets go at once of what's older than it, and only that.
   func testAShorterHoldTimeLetsGoOfOldPeaksOnly() throws {
     let rig = ScenarioRig(count: 5, window: 300)

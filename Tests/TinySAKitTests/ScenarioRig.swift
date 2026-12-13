@@ -304,14 +304,31 @@ final class ScenarioRig {
       }
       shownTimes[entry.id] = first
     }
-    // No two rows for one signal: the same time, frequency and level shown twice.
-    var shown: [String: Int] = [:]
-    for entry in log.entries {
-      let key = "\(PeakHold.clock(entry.shownTime, hours24: true)) \(entry.megahertz) \(entry.dBm)"
-      if let other = shown[key] {
-        broke("rows \(other) and \(entry.id) are the same signal: \(key) (held \(log.entries.first { $0.id == other }?.held ?? false), \(entry.held); numbers \(log.entries.first { $0.id == other }?.number ?? 0), \(entry.number))")
+    // A label and its row give the same time, when the signal began.
+    if let state = log.timed(state), mode == .labels || mode == .box {
+      for peak in state.peaks where !peak.byHand {
+        guard let time = peak.time, let row = log.entries.first(where: { $0.held && $0.number == peak.number }) else {
+          continue
+        }
+        let (label, listed) = (PeakHold.clock(time, hours24: true), PeakHold.clock(row.shownTime, hours24: true))
+        if label != listed { broke("peak \(peak.number)'s label says \(label) and its row \(listed)") }
       }
-      shown[key] = entry.id
+    }
+    // No two rows for one signal: the same frequency and level shown by rows whose times overlap, from when each
+    // began to its last sighting (now, while it's held). A signal that went and came back is a row of its own.
+    var shown: [String: [PeakLog.Entry]] = [:]
+    for entry in log.entries {
+      let key = "\(entry.megahertz) \(entry.dBm)"
+      let span = Self.lasting(entry, now: now)
+      for other in shown[key] ?? [] {
+        let was = Self.lasting(other, now: now)
+        guard span.lowerBound <= was.upperBound, was.lowerBound <= span.upperBound else { continue }
+        broke(
+          "rows \(other.id) and \(entry.id) are the same signal: \(key) at "
+            + "\(PeakHold.clock(other.shownTime, hours24: true)) and \(PeakHold.clock(entry.shownTime, hours24: true)) "
+            + "(held \(other.held), \(entry.held); numbers \(other.number), \(entry.number))")
+      }
+      shown[key, default: []].append(entry)
     }
     // Told nothing is held only by Clear, a mode that turns the hold off, or another span.
     if toldNothing > 0 {
@@ -437,5 +454,14 @@ struct SplitMix64: RandomNumberGenerator {
     z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
     z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
     return z ^ (z >> 31)
+  }
+}
+
+extension ScenarioRig {
+  /// A row's stretch of time: from when its signal began to its last sighting, or now while it's held.
+  static func lasting(_ entry: PeakLog.Entry, now: Date) -> ClosedRange<Date> {
+    let start = entry.shownTime
+    let seen = max(entry.lastSeen ?? start, start.addingTimeInterval(entry.duration ?? 0))
+    return start...max(start, entry.held ? now : seen)
   }
 }
