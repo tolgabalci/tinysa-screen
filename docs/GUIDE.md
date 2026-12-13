@@ -769,7 +769,7 @@ input filter, and the tinySA's documentation says mirrors and spurs appear there
 measurements of a steady signal, so short bursts and wide signals, such as an RFID reader's hops or Wi-Fi, defeat it.
 tinySA Screen labels and lists those peaks like any other until you check.
 
-**Peaks › Check for tinySA Spurs** runs the classic bench test. The tinySA takes its attenuation off the levels it
+**Peaks › Check for tinySA Spurs** runs the classic test for spurs. The tinySA takes its attenuation off the levels it
 shows, so when the attenuation goes up 10 dB a signal on air keeps its level. A signal made inside the tinySA, after
 its attenuator, rises 10 dB with the noise floor. A harmonic or mixing product the tinySA makes from a strong signal
 falls, by 10 or 20 dB. A signal on air that was compressing the tinySA rises, but by less than 10 dB. The check:

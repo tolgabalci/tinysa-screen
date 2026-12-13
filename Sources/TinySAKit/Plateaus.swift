@@ -36,7 +36,7 @@ public enum Plateaus {
     /// The most of it one of its latest 30 sweeps lit (first lit column to last, over its width), and the share of
     /// those sweeps that lit any of it. A carrier a few RBWs wide or more fills it sweep after sweep (LTE, 93 % to all
     /// of them), a bursty one like Wi-Fi lights it often (32 % to 80 %), and a strong narrow signal, a hop caught in a
-    /// sweep or two, fills its shape and goes (5 % and 7 % on the bench).
+    /// sweep or two, fills its shape and goes (5 % and 7 % on a tinySA Ultra+ ZS406).
     public var filled = 0.0
     public var litShare = 0.0
     /// Sweeps it has kept its number (`Tracker`): its row opens once it has been there `Tracker.settled` sweeps, the

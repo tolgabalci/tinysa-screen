@@ -95,10 +95,10 @@ public struct SideListSignals: Sendable {
         && !(p.cut && p.width > GraphScale.columns(state.graph) / 4)
     }
     // A block is lit sweep after sweep. One strong hop, caught in a sweep or two, left its shape on the line for 30
-    // sweeps, "908.34 MHz 950 kHz" on the bench (3 RBWs), lit in 7 % of them: a block narrower than a single signal's
-    // shape can be is judged after 10 sweeps. A wider one (an LTE carrier, a Wi-Fi channel's pieces) is a block once
-    // settled, as its pieces' numbers change too often to count 10. Before it's judged, it's forming: the rows of
-    // the signals inside it go on as they are, and join its row once it's a block.
+    // sweeps, "908.34 MHz 950 kHz" on a tinySA Ultra+ ZS406 (3 RBWs), lit in 7 % of them: a block narrower than a
+    // single signal's shape can be is judged after 10 sweeps. A wider one (an LTE carrier, a Wi-Fi channel's pieces) is
+    // a block once settled, as its pieces' numbers change too often to count 10. Before it's judged, it's forming: the
+    // rows of the signals inside it go on as they are, and join its row once it's a block.
     func judged(_ p: Plateaus.Plateau) -> Bool {
       p.age >= Self.judged || (rbwColumns.map { p.width >= Self.wideAtOnce * $0 } ?? false)
     }

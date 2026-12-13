@@ -122,9 +122,9 @@ final class AttenuationHoldTests: XCTestCase {
     XCTAssertNil(stale.held)
   }
 
-  /// The bench test's offset (TINYSA_SCREEN_HOLD_TEST_OFFSET): taken in a debug build, ignored in a release build, and
+  /// The test offset (TINYSA_SCREEN_HOLD_TEST_OFFSET): taken in a debug build, ignored in a release build, and
   /// 0 for anything that isn't a number.
-  func testTheBenchTestOffsetIsForDebugBuildsOnly() {
+  func testTheTestOffsetIsForDebugBuildsOnly() {
     let set = ["TINYSA_SCREEN_HOLD_TEST_OFFSET": "15"]
     XCTAssertEqual(AttenuationHold.testOffset(environment: set, debug: true), 15)
     XCTAssertEqual(AttenuationHold.testOffset(environment: set, debug: false), 0, "a release build ignores it")

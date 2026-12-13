@@ -223,7 +223,7 @@ public enum Hoppers {
   static let scattered = 0.1
   /// How seldom a system may be seen and be one: a swept analyzer catches a hop only when its sweep crosses the hop's
   /// channel while it dwells there, so a reader is seen in a share of the sweeps that depends on the sweep's time and
-  /// the reader's dwell: three in four for an RFD40 on the bench at one setting, one in four at another. A system
+  /// the reader's dwell: three in four for an RFD40 reader at one setting, one in four at another. A system
   /// without a raster is one when its lower bound is past this and it's seen five times as often as its channels, its
   /// 16 channels keeping fixed signals out, and one found is one while it's seen this often.
   static let seldomSeen = 0.1
@@ -473,11 +473,11 @@ public enum Hoppers {
     return s.count % 2 == 1 ? s[s.count / 2] : (s[s.count / 2 - 1] + s[s.count / 2]) / 2
   }
 
-  /// The members at one level, as their levels run across the band: a member joins the group whose channels nearest
-  /// it in frequency (`local`) stand within `within` of it, the nearest group if several, strongest members first. An
-  /// RFD40's channels on the bench ran over more than Minimum height across 902-928 MHz, as its antenna's response
-  /// does, and grouped at one level for the whole band, they split into three groups too small to be a system. Readers
-  /// at different distances still part by level.
+  /// The members at one level, as their levels run across the band: a member joins the group whose channels nearest it
+  /// in frequency (`local`) stand within `within` of it, the nearest group if several, strongest members first. An
+  /// RFD40's channels on a tinySA Ultra+ ZS406 ran over more than Minimum height across 902-928 MHz, as its antenna's
+  /// response does, and grouped at one level for the whole band, they split into three groups too small to be a system.
+  /// Readers at different distances still part by level.
   static func levelClusters(_ members: [Member], within: Double) -> [[Member]] {
     var clusters: [[Member]] = []
     for m in members.sorted(by: { $0.level > $1.level }) {
@@ -667,7 +667,7 @@ extension Hoppers {
   ///
   /// A channel is what its strongest sightings say, and where most of them agree. A reader's hop at −8 dBm stood with
   /// tops 30 to 40 dB under it about 0.46 and 0.81 MHz below it, on or beside its neighbours' channels (an RFD40 on the
-  /// bench, RBW 300 kHz): the middle of every sighting put a channel's level anywhere between, and those tops counted
+  /// ZS406, RBW 300 kHz): the middle of every sighting put a channel's level anywhere between, and those tops counted
   /// as its neighbours' hops.
   public struct Channels: Sendable {
     public struct Channel: Equatable, Sendable {

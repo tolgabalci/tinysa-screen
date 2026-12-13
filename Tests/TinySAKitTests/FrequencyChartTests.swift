@@ -101,7 +101,7 @@ final class FrequencyChartTests: XCTestCase {
   /// A new user's list: bands saved before at the top, then the built-in groups, a line between each; it keeps through
   /// JSON; a band added goes at the top.
   func testTheBandList() throws {
-    let saved = BandPreset(name: "Bench", start: 900_000_000, stop: 930_000_000)
+    let saved = BandPreset(name: "Mine", start: 900_000_000, stop: 930_000_000)
     var list = BandList.starting(saved: [saved])
     XCTAssertEqual(list.groups.first, [saved])
     XCTAssertEqual(list.groups.count, BandPreset.builtIn.count + 1)

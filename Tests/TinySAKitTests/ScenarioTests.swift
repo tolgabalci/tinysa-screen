@@ -85,7 +85,7 @@ final class ScenarioTests: XCTestCase {
 
   /// A side list row follows its signal for as long as it lasts, whatever Peak hold time is: held 30 s, a signal on
   /// for 10 minutes, its level wobbling a row or two and missing from a sweep now and then, is one row of 10 minutes.
-  /// Gone for longer than its gap tolerance and back, it's a second row (the owner's rule, 1.8.0).
+  /// Gone for longer than its gap tolerance and back, it's a second row (1.8.0).
   func testARowFollowsItsSignalPastPeakHoldTime() throws {
     // At column 250 the picture's own trace has no bump standing 3 dB over its floor and its noise.
     let rig = ScenarioRig(count: 5, window: 30)

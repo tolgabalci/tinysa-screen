@@ -234,7 +234,7 @@ public final class AttenuationHold: @unchecked Sendable {
   /// hold set, read between drawings, when the panel's picture is slow to say it. Nil for another reply.
   public static func readBack(_ reply: String) -> Double? { AnalyzerSetup.value(in: reply, unit: "") }
 
-  // MARK: A bench test's offset (debug builds only)
+  // MARK: A test's offset (debug builds only)
 
   /// Whether this is a debug build: only then is `testOffset` taken from the environment.
   #if DEBUG
@@ -243,7 +243,7 @@ public final class AttenuationHold: @unchecked Sendable {
     static let debugBuild = false
   #endif
 
-  /// The decibels a bench test adds to the hold's view of the input level, so ordinary bursts count as near overload
+  /// The decibels a test adds to the hold's view of the input level, so ordinary bursts count as near overload
   /// and the real attenuator steps: TINYSA_SCREEN_HOLD_TEST_OFFSET in a debug build's environment. 0 in a release
   /// build, whatever the environment says, and for anything that isn't a number.
   public static func testOffset(environment: [String: String], debug: Bool) -> Double {
@@ -272,7 +272,7 @@ public final class AttenuationHold: @unchecked Sendable {
   public func seen(_ sweep: InputWatch.Sweep) {
     // Levels in a unit not known or not decibels, or one no real signal could have (a misread): nothing done on them.
     guard sweep.unitOffset != nil, sweep.plausible else { return }
-    // A bench test's offset (debug builds only), on the hold's view alone: the warnings and the message go by the
+    // A test's offset (debug builds only), on the hold's view alone: the warnings and the message go by the
     // levels as they are.
     let offset = Self.testOffset
     if offset != 0, !lock.locked({ offsetSaid }) {

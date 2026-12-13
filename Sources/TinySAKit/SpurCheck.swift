@@ -1,6 +1,6 @@
 import Foundation
 
-/// Peaks › Check for tinySA Spurs: the bench test for signals the analyzer makes itself, run on the tinySA's sweeps.
+/// Peaks › Check for tinySA Spurs: the usual test for signals the analyzer makes itself, run on the tinySA's sweeps.
 ///
 /// The tinySA takes its input attenuator off the levels it shows. So when the attenuation goes up by ΔA, a signal on
 /// air keeps its level, while one made inside the tinySA, after the attenuator, isn't attenuated but still gets the
