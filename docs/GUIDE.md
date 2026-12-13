@@ -175,7 +175,7 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   time, frequency and level. With Box each row has its peak's number, as in the box. With Labels, which have no numbers,
   the list has none either, and a custom label's time is filled in the labels' colour. Each frequency is in its own
   unit, as the tinySA writes it: kHz under 1 MHz, MHz under 1 GHz and GHz from there, to the decimals the span resolves,
-  GHz to 3 at most. A row's time is when its signal was first seen in the live sweeps, and when the signal lasted a
+  GHz to 3 at most. A row's time is when its signal was first seen, and it never changes. When the signal lasted a
   second or more, how long follows it, a little lighter in whole seconds rounded down ("+ 2 secs", "+ 125 secs", a very
   long one ending in an ellipsis, its tooltip in full): from the first sweep that saw it near the peak to the last, a
   gap of up to two sweeps without it counting as seen (a burst between the sweep's passes, or a signal just at the

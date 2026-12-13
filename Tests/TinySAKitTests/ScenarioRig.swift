@@ -288,14 +288,13 @@ final class ScenarioRig {
     // Rows never vanish, except by Clear.
     let gone = Set(beforeLog.entries.map(\.id)).subtracting(log.entries.map(\.id))
     if !gone.isEmpty, !isClear(step) { broke("the side list lost rows \(gone.sorted()) on \(step)") }
-    // Shown times never change once settled.
+    // Shown times never change, from the row's first showing.
     for entry in log.entries {
-      if let first = entry.began {
-        if let known = shownTimes[entry.id], known != first {
-          broke("row \(entry.id)'s time moved from \(known.timeIntervalSince(now)) to \(first.timeIntervalSince(now)) s")
-        }
-        shownTimes[entry.id] = first
+      let first = entry.shownTime
+      if let known = shownTimes[entry.id], known != first {
+        broke("row \(entry.id)'s time moved from \(known.timeIntervalSince(now)) to \(first.timeIntervalSince(now)) s")
       }
+      shownTimes[entry.id] = first
     }
     // Told nothing is held only by Clear, a mode that turns the hold off, or another span.
     if toldNothing > 0 {

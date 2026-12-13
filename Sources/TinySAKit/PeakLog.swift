@@ -33,8 +33,9 @@ public struct PeakLog: Sendable {
     public var sweeps = 0
     /// The run of sweeps seeing it now, or last.
     var run: Run?
-    /// When its signal was first seen in the live sweeps, the first run's start: it never moves, though a later run
-    /// that lasts longer gives the Duration (`firstSeen`).
+    /// When its signal was first seen: its level's time as the row came, when the hold saw it (nil for the tinySA's
+    /// markers' rows, which go by `time`). It never moves, though a later run of live sweeps that lasts longer gives
+    /// the Duration (`firstSeen`).
     public var began: Date?
 
     /// The time the list shows: when its signal was first seen, or when its level came in where that wasn't measured
@@ -186,6 +187,10 @@ public struct PeakLog: Sendable {
             id: nextID, number: peak.number, column: peak.column, time: time, frequency: frequency,
             megahertz: megahertz, level: level, dBm: dBm, held: true, byHand: peak.byHand))
         entries[entries.count - 1].came = time
+        // Timed from when its level came in, when the hold saw the signal, from the start: a row made for a peak
+        // held a while (a label freed by another's going), between sweeps or with its top under the tinySA's menu
+        // would otherwise show that time, then the next live sweep's.
+        entries[entries.count - 1].began = time
         nextID += 1
         seen.insert(entries.count - 1)
       }

@@ -78,6 +78,18 @@ final class ScenarioTests: XCTestCase {
     XCTAssertEqual(rig.held?.peaks.first { abs($0.column - 330) <= 2 }?.row, 110, "and let go 30 s after it")
   }
 
+  /// A label freed by another's going takes a peak held all along: its new row has that peak's time, and keeps it as
+  /// the next sweeps see the signal (build 616: the row showed when the level came in, then moved to the sweep after,
+  /// 46 s later here).
+  func testARowForAPeakHeldAllAlongKeepsItsTime() throws {
+    let rig = ScenarioRig(count: 2, window: 60)
+    rig.run(settle([90: 60, 210: 70, 330: 110]) + [.window(nil)] + settle([330: 110]) + [.wait(40), .window(30)])
+    let row = try XCTUnwrap(rig.log.entries.first { $0.held && abs($0.column - 330) <= 2 }, "labelled once the two went")
+    let shown = row.shownTime
+    rig.run(settle([330: 110], 2))
+    XCTAssertEqual(rig.log.entries.first { $0.id == row.id }?.shownTime, shown, "its time never moves")
+  }
+
   // MARK: The analyzer's menu, keypads and screens
 
   /// With the tinySA's menu open the hold carries on: labels keep their text and the side list takes new peaks
