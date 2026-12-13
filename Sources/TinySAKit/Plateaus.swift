@@ -33,8 +33,8 @@ public enum Plateaus {
     /// Its live sweeps never lit more than a fifth of it over 30 sweeps: a hopper's channels or a sweep's slices built
     /// it up, not one wide signal.
     public var builtUp = false
-    /// Sweeps it has kept its number (`Tracker`): a block still filling in comes in pieces that join, so a row waits
-    /// until it has kept its number `Tracker.settled` sweeps.
+    /// Sweeps it has kept its number (`Tracker`): its row opens once it has been there `Tracker.settled` sweeps, the
+    /// evidence any signal's row opens on.
     public var age = 0
 
     public init(number: Int = 0, left: Double, right: Double, top: Double, highest: Int) {
@@ -429,8 +429,9 @@ extension Plateaus {
     private var born: [Int: Int] = [:]
     private var sweeps = 0
     static let sweepsToJudge = 30
-    /// Sweeps a plateau keeps its number before its row opens.
-    public static let settled = 10
+    /// Sweeps a plateau keeps its number before its row opens: two, as any signal's row opens on a second sighting. A
+    /// block still filling in comes in pieces, whose rows join its row as they join (`PeakLog.join`).
+    public static let settled = 2
 
     public init() {}
 

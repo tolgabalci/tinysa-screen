@@ -371,6 +371,21 @@ public enum Hoppers {
       return abs(Double(hertz) - origin - k * spacing) <= columnHertz * 1.0 + 1
     }
 
+    /// The chance that `k` or more of `n` scattered tops land within a column of a raster's channels, each with
+    /// chance `p` (the binomial tail).
+    static func chance(_ k: Int, of n: Int, p: Double) -> Double {
+      guard k > 0 else { return 1 }
+      guard p < 1 else { return 1 }
+      var total = 0.0
+      for i in k...max(k, n) {
+        // log of C(n, i) p^i (1 − p)^(n − i)
+        let logTerm = lgamma(Double(n + 1)) - lgamma(Double(i + 1)) - lgamma(Double(n - i + 1))
+          + Double(i) * log(p) + Double(n - i) * log(1 - p)
+        total += exp(logTerm)
+      }
+      return min(1, total)
+    }
+
     /// The raster most of `members` sit on: the widest spacing (two columns at least, as a raster of one column fits
     /// anything) that puts 70 % of them within a column of a channel, with the origin where they sit within it (their
     /// circular mean), the spacing then refined by least squares. A narrower spacing always fits as many (half of it
@@ -382,6 +397,10 @@ public enum Hoppers {
       let needed = Int((0.7 * Double(columns.count)).rounded(.up))
       // Wide enough for 8 channels across the members, down to 2 columns, a twentieth of a column at a time.
       var spacing = (highest - lowest) / 7
+      // So many spacings tried, one fits most of a few scattered tops by chance (11 tops of a 2.4 GHz band's
+      // bursts, 1.3 MHz apart): a raster counts only where that many on it would happen by chance under 1 % of the
+      // time over all the spacings tried.
+      let tries = max(1.0, (spacing - 2) / 0.05)
       while spacing >= 2 {
         var sx = 0.0
         var sy = 0.0
@@ -393,7 +412,9 @@ public enum Hoppers {
         var phase = atan2(sy, sx) / (2 * .pi) * spacing
         if phase < 0 { phase += spacing }
         let on = columns.filter { abs(remainder($0 - phase, spacing)) <= 1 }
-        if on.count >= needed, let first = on.first {
+        if on.count >= needed, Self.chance(on.count, of: columns.count, p: min(1, 2 / spacing)) * tries < 0.01,
+          let first = on.first
+        {
           var num = 0.0
           var den = 0.0
           for c in on {
