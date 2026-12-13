@@ -18,7 +18,12 @@ final class PeakList: ObservableObject {
     didSet { if source == .markers { fitColumns() } }
   }
   @Published var source = Source.peaks {
-    didSet { if source != oldValue { fitColumns(afresh: true) } }
+    didSet {
+      guard source != oldValue else { return }
+      // The highlight was of the other list's rows: Save said "Save 2 Rows" over "No markers".
+      highlighted = []
+      fitColumns(afresh: true)
+    }
   }
   /// Its first column numbers the rows, as the box's and the markers' numbers: with Labels, which have none, it's left
   /// out, and a custom label's time is filled in the labels' colour instead.

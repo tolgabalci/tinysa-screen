@@ -774,7 +774,7 @@
       }
     }
 
-    /// The highlight goes after a copy and when the list is cleared, and while there is one, new rows don't move the
+    /// The highlight goes after a copy, when the list is cleared and when the other list shows, and while there is one, new rows don't move the
     /// list; it follows them again after.
     func testTheHighlightGoes() {
       let list = list(4, order: .time)
@@ -789,6 +789,9 @@
       list.highlighted = [rows[0].id]
       list.clear()
       XCTAssertTrue(list.highlighted.isEmpty, "cleared: gone")
+      list.highlighted = [rows[1].id]
+      list.source = .markers
+      XCTAssertTrue(list.highlighted.isEmpty, "the markers' list shown: gone (Save said Save 1 Row over No markers)")
     }
 
     /// A run of rows highlighted, light and dark, at Medium.
