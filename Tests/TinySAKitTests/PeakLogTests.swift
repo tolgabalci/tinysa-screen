@@ -181,10 +181,11 @@ final class PeakLogTests: XCTestCase {
 
   /// A sweep at `seconds` with no labels: a floor at row `floor` (with a little noise), and a signal at column 250
   /// standing `rise` rows over it, or none.
-  func live(_ seconds: TimeInterval, rise: Int?, floor: Int = 200) -> PeakHold.State {
+  func live(_ seconds: TimeInterval, rise: Int?, floor: Int = 200, at row: Int? = nil) -> PeakHold.State {
     var swept = state([])
     var rows: [Int?] = (0..<450).map { floor + ($0 * 7) % 3 }
-    if let rise { for dx in -1...1 { rows[220 + dx] = floor - rise + abs(dx) * 3 } }
+    // At `rise` over the floor, or at `row` itself whatever the floor (a carrier as the RBW changes).
+    if let rise { for dx in -1...1 { rows[220 + dx] = (row ?? floor - rise) + abs(dx) * 3 } }
     swept.liveRows = rows
     swept.liveFloor = floor + 1
     swept.minimumRows = 14  // 6 dB at 10 dB a division of 24 rows
@@ -193,10 +194,25 @@ final class PeakLogTests: XCTestCase {
     return swept
   }
 
-  func rows(_ rises: [Int?], floors: [Int]? = nil) -> PeakLog {
+  func rows(_ rises: [Int?], floors: [Int]? = nil, at row: Int? = nil) -> PeakLog {
     var log = PeakLog()
-    for (k, rise) in rises.enumerated() { log.update(with: live(Double(k), rise: rise, floor: floors?[k] ?? 200)) }
+    for (k, rise) in rises.enumerated() {
+      log.update(with: live(Double(k), rise: rise, floor: floors?[k] ?? 200, at: row))
+    }
     return log
+  }
+
+  /// A change of setting splits no row and clears nothing: the RBW from 300 to 30 kHz (the floor 10 dB down, a
+  /// carrier where it was, a wideband block down with the floor) and the attenuation from 0 to 10 dB (the floor
+  /// 10 dB up, the signals where they were, as the tinySA makes up for it).
+  func testAChangeOfSettingSplitsNoRow() {
+    let steady = Array(repeating: 40, count: 40) as [Int?]
+    let rbw = Array(repeating: 200, count: 20) + Array(repeating: 224, count: 20)  // the floor 10 dB down
+    let attenuation = Array(repeating: 200, count: 20) + Array(repeating: 176, count: 20)  // 10 dB up
+    XCTAssertEqual(rows(steady, floors: rbw, at: 160).entries.count, 1, "a carrier, the RBW narrowed")
+    XCTAssertEqual(rows(steady, floors: rbw).entries.count, 1, "a wideband block, down with the floor")
+    XCTAssertEqual(rows(steady, floors: attenuation, at: 160).entries.count, 1, "the attenuation up")
+    XCTAssertTrue(rows(steady, floors: rbw, at: 160).entries.allSatisfy(\.present), "nothing closed")
   }
 
   /// A signal seen in two sweeps opens a row with no label, timed from the first; one sweep's top opens none.

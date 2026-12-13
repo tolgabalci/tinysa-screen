@@ -538,10 +538,14 @@ public struct PeakLog: Sendable {
       e.floorReference = floor
       return
     }
+    // The floor moved (the tinySA's RBW or attenuation changed): the signal either moved with it (a wideband block,
+    // its level per RBW) or stayed (a carrier, or any signal under attenuation, which the tinySA makes up for).
+    // Whichever fits the level seen is the reference, and nothing counts as moved: a change of setting splits no row.
     let shift = floor - floorReference
     if abs(shift) >= minimum / 2 {
-      e.reference = reference + shift
+      e.reference = abs(level - (reference + shift)) < abs(level - reference) ? reference + shift : reference
       e.floorReference = floor
+      e.recent = [level]
       (e.rising, e.falling, e.movedSince) = (0, 0, nil)
       return
     }
