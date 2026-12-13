@@ -117,6 +117,10 @@ final class BandsTests: XCTestCase {
         }
       }
     }
+    // Nothing at the tinySA's own signal at 0 Hz, on a span from 0 Hz.
+    for row in log.entries where row.frequency <= 3 * (read.scale.stop - read.scale.start) / 450 {
+      XCTFail("\(name): a row at \(row.natural.number) \(row.natural.unit), the tinySA's own signal at 0 Hz")
+    }
     for (i, a) in log.entries.enumerated() {
       XCTAssertFalse(a.megahertz.isEmpty || a.dBm.isEmpty, "\(name): row \(a.id) shows a frequency and a level")
       for b in log.entries[(i + 1)...] where a.megahertz == b.megahertz && a.dBm == b.dBm {

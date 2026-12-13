@@ -38,12 +38,35 @@ public struct PeakLog: Sendable {
     /// markers' rows, which go by `time`). It never moves, though a later run of live sweeps that lasts longer gives
     /// the Duration (`firstSeen`).
     public var began: Date?
+    /// Its signal seen now: in the latest sweep, or missing from fewer sweeps than its gap tolerance (`tolerance`).
+    /// A row whose signal went is closed for good: a signal seen again there gets a new row. `held` says whether a
+    /// label is on it, which lasts as long as Peak hold time keeps the peak.
+    public var present = false
+    /// Sweeps it was seen in, and sweeps taken in since it began: its occupancy, the share of sweeps that caught it.
+    public var sweepsSeen = 0
+    public var sweepsSinceBegan = 0
+    public var occupancy: Double? { sweepsSinceBegan > 0 ? Double(sweepsSeen) / Double(sweepsSinceBegan) : nil }
+    /// The row it continues, by id: a signal on for an hour closes its row at "+ 60 mins" and goes on in a new one.
+    public var continues: Int?
+    /// Sweeps in a row it has been missing from.
+    var missed = 0
+    /// The level the row stands for in the live sweeps, and the floor's level around it then; its latest live levels;
+    /// and how many sweeps in a row its level has stood Minimum height above or below it (`followLevel`).
+    var reference: Double?
+    var floorReference: Double?
+    var recent: [Double] = []
+    var rising = 0
+    var falling = 0
+    var movedSince: Date?
+    /// Where its row opened: its column follows its signal's top only this close to it, so two rows never creep onto
+    /// one signal.
+    var anchor: Int?
 
     /// The time the list shows: when its signal was first seen, or when its level came in where that wasn't measured
     /// (the tinySA's markers). It never moves.
     public var shownTime: Date { began ?? firstSeen ?? time }
 
-    /// How long its signal was seen: from the first sweep of its longest run to the last. Nil when not measured.
+    /// How long its signal was seen: from the first sweep that saw it to the latest. Nil when not measured.
     public var duration: TimeInterval? {
       guard let firstSeen, let lastSeen else { return nil }
       return lastSeen.timeIntervalSince(firstSeen)
@@ -154,12 +177,14 @@ public struct PeakLog: Sendable {
     return state
   }
 
-  /// Whether a row's signal was still being seen at `time`: from when it began to its last sighting. A peak labelled
-  /// again then, showing what the row shows, is that row's signal (the side list's one row a signal, by what the rows
-  /// show: two rows of one frequency and level whose times overlap were one signal, 1.8.0).
+  /// Whether a row's signal was still being seen at `time`: it's seen now, or `time` is no later than its last
+  /// sighting. A peak labelled again then, showing what the row shows, is that row's signal (the side list's one row
+  /// a signal, by what the rows show: two rows of one frequency and level whose times overlap were one signal, 1.8.0).
   static func lasting(_ entry: Entry, at time: Date) -> Bool {
+    if entry.present { return true }
     let end = max(entry.lastSeen ?? entry.shownTime, entry.shownTime.addingTimeInterval(entry.duration ?? 0))
-    return time >= entry.shownTime && time <= end
+    // Before it began too: a label's level can come in a sweep before its signal's row opened.
+    return time <= end
   }
 
   public func entries(in order: Order) -> [Entry] {
@@ -174,38 +199,70 @@ public struct PeakLog: Sendable {
 
   /// The hold as it is now (nil when it's off or starting over) into the list; whether the list changed. While its
   /// labels are being read, the list waits for them.
+  ///
+  /// Rows follow what the live sweeps see, not the labels: a row opens when a signal stands Minimum height over the
+  /// sweep's floor in two of three sweeps (timed from the first), follows it while it's seen, a dropout of up to its
+  /// gap tolerance bridged (`tolerance`), and closes when it's gone. Peak hold time and Number of peaks decide the
+  /// labels on the screen, not the rows: a label marks the row of its signal (`held`), and makes one where the list
+  /// has none for it. A signal on for an hour closes its row at 60 minutes and goes on in a new one (`continues`).
+  /// Rows followed labels before, so a signal that lost its label (a stronger one came, more than Number of peaks,
+  /// its level fell under the held one) lost its row, and got another when its label came back (1.8.0).
   @discardableResult
   public mutating func update(with state: PeakHold.State?) -> Bool {
-    let (before, beforeTitle) = (entries, title)
+    let (before, beforeTitle, beforeUnit) = (entries, title, unit)
     guard let state else {
-      for i in entries.indices { entries[i].held = false }
-      return entries != before || title != beforeTitle
+      for i in entries.indices {
+        entries[i].held = false
+        entries[i].present = false
+      }
+      candidates.removeAll()
+      return entries != before || title != beforeTitle || unit != beforeUnit
     }
     title = state.title
-    unit = state.unit ?? LevelUnit.dBm.name
+    adopt(state.unit ?? LevelUnit.dBm.name)
     // Labels being read (other levels, another span): the rows wait for them, held as they were.
-    guard let scale = state.scale else { return title != beforeTitle }
+    guard let scale = state.scale else { return title != beforeTitle || unit != beforeUnit }
     let perColumn = Double(scale.stop - scale.start) / GraphScale.columns(state.graph)  // as the firmware spreads it
     near = Self.nearby(state.graph)
-    var seen = Set<Int>()
-    let inOrder = state.peaks.sorted { ($0.time ?? .distantPast, $0.number) < ($1.time ?? .distantPast, $1.number) }
+    func reading(_ column: Int, _ row: Int) -> (frequency: Int64, megahertz: String, level: Double, dBm: String) {
+      let frequency = scale.frequency(column: column, of: state.graph)
+      let level = scale.level(atRow: Double(row))
+      return (
+        frequency, PeakHold.frequency(frequency, resolution: perColumn).replacingOccurrences(of: " MHz", with: ""),
+        level, PeakHold.levelNumber(level, resolution: abs(scale.perRow))
+      )
+    }
+    labelRows(state.peaks, perColumn: perColumn, scale: scale)
+    entries.removeAll(where: \.dismissed)
+    // Then the sweep, after the labels, so a label's new row is seen in the sweep that brought it; then the labels
+    // again, onto the rows the sweep opened for their signals.
+    if let sweep = state.sweep, sweep != lastSweep {
+      take(state, at: sweep, minimum: Double(state.minimumRows) * abs(scale.perRow), reading: reading)
+      labelRows(state.peaks, perColumn: perColumn, scale: scale)
+    }
+    return entries != before || title != beforeTitle || unit != beforeUnit
+  }
+
+  /// The labels: each marks its signal's row, the open one nearest it (the one it marked before first), or one it
+  /// marked before its signal went, or one it had before its label went, else a row of its own.
+  private mutating func labelRows(_ peaks: [PeakHold.Peak], perColumn: Double, scale: GraphScale) {
+    var labelled = Set<Int>()
+    let inOrder = peaks.sorted { ($0.time ?? .distantPast, $0.number) < ($1.time ?? .distantPast, $1.number) }
     for peak in inOrder {
       guard let frequency = peak.frequency, let level = peak.level, let time = peak.time else { continue }
       let megahertz = PeakHold.frequency(frequency, resolution: perColumn).replacingOccurrences(of: " MHz", with: "")
       let dBm = PeakHold.levelNumber(level, resolution: abs(scale.perRow))
-      let same =
-        entries.indices.last {
-          entries[$0].held && !seen.contains($0) && entries[$0].number == peak.number
-            && abs(entries[$0].column - peak.column) <= near
-        }
-        // Labelled again with the level it had as its label went (Number of peaks lowered and raised, a pause, a
-        // label freed): the same signal, back on its own row and not on a second one. A signal that went and came
-        // again has a level that came in since, and gets a new row.
-        ?? entries.indices.last {
-          !entries[$0].held && !seen.contains($0) && abs(entries[$0].column - peak.column) <= near
-            && (entries[$0].time == time
-              || (entries[$0].megahertz == megahertz && entries[$0].dBm == dBm && Self.lasting(entries[$0], at: time)))
-        }
+      let (rows, reach) = (entries, near)
+      func free(_ i: Int) -> Bool { !labelled.contains(i) && abs(rows[i].column - peak.column) <= reach }
+      // The open row nearest it, of two as near the one it marked before.
+      func rank(_ i: Int) -> Int { 2 * abs(rows[i].column - peak.column) + (rows[i].number == peak.number ? 0 : 1) }
+      let open: Int? = entries.indices.filter { free($0) && rows[$0].present }.min { rank($0) < rank($1) }
+      let marked: Int? = entries.indices.last { free($0) && rows[$0].held && rows[$0].number == peak.number }
+      // A label with no signal seen near it is for a level the hold still holds: the row that shows it, whenever its
+      // signal went (Number of peaks lowered and raised, a pause, a label freed), not a second one. A signal that came
+      // back has a row open for it, which comes first.
+      func again(_ i: Int) -> Bool { rows[i].time == time || (rows[i].megahertz == megahertz && rows[i].dBm == dBm) }
+      let same = open ?? marked ?? entries.indices.last { free($0) && again($0) }
       if let i = same {
         entries[i].number = peak.number
         entries[i].held = true
@@ -217,7 +274,7 @@ public struct PeakLog: Sendable {
         entries[i].dBm = dBm
         entries[i].byHand = peak.byHand
         entries[i].dismissed = false
-        seen.insert(i)
+        labelled.insert(i)
       } else {
         entries.append(
           Entry(
@@ -228,70 +285,337 @@ public struct PeakLog: Sendable {
         // held a while (a label freed by another's going), between sweeps or with its top under the tinySA's menu
         // would otherwise show that time, then the next live sweep's.
         entries[entries.count - 1].began = time
+        entries[entries.count - 1].present = true  // until the sweeps say it's gone
         nextID += 1
-        seen.insert(entries.count - 1)
+        labelled.insert(entries.count - 1)
       }
     }
-    for i in entries.indices where entries[i].held && !seen.contains(i) { entries[i].held = false }
-    entries.removeAll(where: \.dismissed)
-    if let sweep = state.sweep, sweep != lastSweep {
-      if let floor = state.liveFloor, !state.liveRows.isEmpty, state.minimumRows > 0 {
-        see(rows: state.liveRows, left: state.graph.left, floor: floor, minimum: state.minimumRows, at: sweep)
-      } else {
-        see(state.liveTops, at: sweep)
-      }
+    for i in entries.indices where entries[i].held && !labelled.contains(i) {
+      entries[i].held = false
+      // A row its label made that no sweep has judged yet goes with its label: nothing says its signal is there.
+      if entries[i].sweepsSinceBegan == 0 { entries[i].present = false }
     }
-    return entries != before || title != beforeTitle
   }
 
-  /// A sweep's live tops (`PeakHold.State.liveTops`): each held row seen in it when one is as near its column as the
-  /// rows follow a peak (`near`). A row's run of sweeps goes on over up to `bridged` sweeps without it, and its Duration
-  /// is its longest run's.
-  mutating func see(_ tops: [Int], at sweep: Date, near: Int? = nil) {
-    let near = near ?? self.near
+  /// A signal seen in one sweep that hasn't opened a row yet: it opens one when seen again within two sweeps, timed
+  /// from here. A single sweep's noise top opens none.
+  struct Candidate: Equatable, Sendable {
+    var column: Int
+    var row: Int?
+    var first: Date
+    var sweep: Int
+  }
+  private var candidates: [Candidate] = []
+  /// Sweeps taken in, and a recent sweep's length (the median of the latest few), for gap tolerances in sweeps.
+  public private(set) var sweeps = 0
+  private var sweepLengths: [TimeInterval] = []
+  public var sweepTime: TimeInterval? {
+    guard !sweepLengths.isEmpty else { return nil }
+    return sweepLengths.sorted()[sweepLengths.count / 2]
+  }
+
+  /// A sweep taken in: each open row seen in it or not, signals seen anew opening rows, rows whose signal went closed.
+  private mutating func take(
+    _ state: PeakHold.State, at sweep: Date, minimum decibels: Double,
+    reading: (Int, Int) -> (frequency: Int64, megahertz: String, level: Double, dBm: String)
+  ) {
+    if let lastSweep {
+      let length = sweep.timeIntervalSince(lastSweep)
+      if length > 0, length < 60 {
+        sweepLengths.append(length)
+        if sweepLengths.count > 9 { sweepLengths.removeFirst() }
+      }
+    }
     lastSweep = sweep
-    for i in entries.indices where entries[i].held {
-      let present = tops.contains { abs($0 - entries[i].column) <= near }
-      guard present else {
-        entries[i].run?.missed += 1
-        continue
+    sweeps += 1
+    let left = state.graph.left
+    let rows = state.liveRows
+    let floor = state.liveFloor
+    let minimum = state.minimumRows
+    // What the sweep sees: its tops standing Minimum height over their valleys and its floor (`liveTops`).
+    var found = state.liveTops.map { column -> (column: Int, row: Int?) in
+      let i = column - left
+      guard i >= 0 else { return (column, nil) }
+      // Its level in the sweep, or, where a state has no sweep's levels (made by hand), the held one.
+      return (column, i < rows.count ? rows[i] : i < state.rows.count ? state.rows[i] : nil)
+    }
+    // Each judged against the floor around it, not the whole sweep's: the tinySA's floor steps up in parts of a span
+    // (at 5 GHz, the top of the span 3 to 4 dB over the rest), and against the whole sweep's middle that part's noise
+    // stood half of Minimum height up in 9 sweeps of 10, a row's signal "seen" there for minutes (1.8.0).
+    if let scale = state.scale {
+      found.removeAll { PeakHold.atZeroSpur($0.column, scale: scale, graph: state.graph) }
+    }
+    if minimum > 0, !rows.isEmpty {
+      found.removeAll { detection in
+        guard let row = detection.row, let local = Self.floor(at: detection.column - left, rows: rows) else {
+          return false
+        }
+        return local - row < minimum
       }
-      if entries[i].began == nil { entries[i].began = sweep }
-      var run = entries[i].run ?? Run(first: sweep, last: sweep, sweeps: 0)
-      if run.missed > Self.bridged { run = Run(first: sweep, last: sweep, sweeps: 0) }
-      run.last = sweep
-      run.sweeps += 1
-      run.missed = 0
-      entries[i].run = run
-      let longest = entries[i].duration ?? -1
-      let length = run.last.timeIntervalSince(run.first)
-      if run.first == entries[i].firstSeen || length > longest || (length == longest && run.sweeps > entries[i].sweeps) {
-        entries[i].firstSeen = run.first
-        entries[i].lastSeen = run.last
-        entries[i].sweeps = run.sweeps
+    }
+    // Each open row: seen when a top is at its own frequency, or once seen, its level still stands half of Minimum
+    // height over the floor there (`seen`).
+    for i in entries.indices where entries[i].present {
+      let column = entries[i].column
+      // Under the tinySA's menu (no level there in the sweep), nothing is known of its signal: neither seen nor missed.
+      let k = column - left
+      if !rows.isEmpty, k >= 0, k < rows.count, rows[k] == nil { continue }
+      let top = found.indices.filter { abs(found[$0].column - column) <= Self.reach }
+        .min { abs(found[$0].column - column) < abs(found[$1].column - column) }
+      let detected = top != nil
+      var seen = detected
+      if !seen, minimum > 0, entries[i].missed == 0, let local = Self.floor(at: column - left, rows: rows) ?? floor {
+        seen =
+          Self.seen(at: column - left, rows: rows, floor: local, need: max(1, minimum / 2), reach: Self.reach)
+          && Self.overNoise(at: column - left, rows: rows)
       }
+      if let top {
+        if let row = found[top].row, !entries[i].held {
+          let now = reading(found[top].column, row)
+          // Up to Minimum height over the level its row stands for: more than that is another row (`followLevel`).
+          if now.level > entries[i].level, now.level < (entries[i].reference ?? .infinity) + decibels {
+            (entries[i].level, entries[i].dBm) = (now.level, now.dBm)
+            if abs(found[top].column - (entries[i].anchor ?? column)) <= Self.reach {
+              (entries[i].frequency, entries[i].megahertz) = (now.frequency, now.megahertz)
+              entries[i].column = found[top].column
+            }
+          }
+        }
+        found.remove(at: top)
+      }
+      mark(i, seen: seen, at: sweep)
+      // Its level in the sweep, against the level the row stands for: a lasting move of Minimum height is another
+      // row. Not where the level is drawn at the graph's top, which isn't the level.
+      let low = max(0, k - Self.reach)
+      let high = min(rows.count, k + Self.reach + 1)
+      // Only from sweeps that found it as a top: held on by its tail end alone, its level is the noise's.
+      if detected, decibels > 0, low < high, let top = rows[low..<high].compactMap({ $0 }).min(), top > state.graph.top,
+        let local = Self.floor(at: k, rows: rows)
+      {
+        followLevel(i, level: reading(column, top).level, floor: reading(column, local).level, minimum: decibels, at: sweep)
+      }
+    }
+    // Rows whose level moved for good: closed where the new level began, and a row for it from then. Not yet: a
+    // row's shown level (a label's held one) and its live level differ, and a split row could show the same level as
+    // the one before it (the scenario rig), so this waits for the level a row shows to be the one it's judged by.
+    for i in entries.indices where entries[i].present && Self.levelRows {
+      // A fall splits a row with no label only: a label's level is the hold's highest, which stays for Peak hold
+      // time, and a row split under it would show the level of the one before.
+      let moved = max(entries[i].rising, entries[i].held ? 0 : entries[i].falling)
+      guard let since = entries[i].movedSince, moved > tolerance(entries[i]),
+        let level = entries[i].recent.max(), state.minimumRows > 0
+      else { continue }
+      entries[i].present = false  // its Duration as it was: it never goes back
+      let perRow = decibels / Double(state.minimumRows)
+      // The row closing keeps the level of its own stretch: a label's held level had risen with the new one.
+      if entries[i].rising > 0, let reference = entries[i].reference {
+        entries[i].level = reference
+        entries[i].dBm = PeakHold.levelNumber(reference, resolution: perRow)
+      }
+      let old = entries[i]
+      var next = Entry(
+        id: nextID, number: old.number, column: old.column, time: since, frequency: old.frequency,
+        megahertz: old.megahertz, level: level, dBm: PeakHold.levelNumber(level, resolution: perRow), held: false)
+      next.came = since
+      next.began = since
+      next.firstSeen = since
+      next.lastSeen = sweep
+      next.present = true
+      next.reference = level
+      next.floorReference = entries[i].floorReference
+      next.sweepsSeen = entries[i].rising + entries[i].falling
+      next.sweepsSinceBegan = next.sweepsSeen
+      nextID += 1
+      entries.append(next)
+    }
+    // Signals not on an open row: a second sighting within two sweeps opens a row, timed from the first. Paused, the
+    // list takes in no new signal, as the hold picks up no new peak.
+    candidates.removeAll { sweeps - $0.sweep > 2 || state.paused }
+    let openColumns = entries.filter(\.present).map(\.column)
+    for detection in found where !state.paused {
+      // A top beside an open row's is that row's signal (a second tip, its shoulder), not another.
+      guard let row = detection.row, !openColumns.contains(where: { abs($0 - detection.column) <= Self.reach }) else { continue }
+      if let c = candidates.firstIndex(where: { abs($0.column - detection.column) <= Self.reach }) {
+        let first = candidates[c]
+        candidates.remove(at: c)
+        open(at: detection.column, row: min(row, first.row ?? row), since: first.first, now: sweep, reading: reading)
+      } else {
+        candidates.append(Candidate(column: detection.column, row: row, first: sweep, sweep: sweeps))
+      }
+    }
+    // A signal on for an hour goes on in a new row.
+    for i in entries.indices where entries[i].present {
+      guard let began = entries[i].firstSeen, sweep.timeIntervalSince(began) >= Self.longest else { continue }
+      var next = entries[i]
+      entries[i].lastSeen = began.addingTimeInterval(Self.longest)
+      entries[i].present = false
+      next = Entry(
+        id: nextID, number: next.number, column: next.column, time: sweep, frequency: next.frequency,
+        megahertz: next.megahertz, level: next.level, dBm: next.dBm, held: next.held, byHand: next.byHand)
+      next.came = sweep
+      next.began = began.addingTimeInterval(Self.longest)
+      next.firstSeen = next.began
+      next.lastSeen = sweep
+      next.present = true
+      next.continues = entries[i].id
+      entries[i].held = false
+      nextID += 1
+      entries.append(next)
     }
   }
 
-  /// A sweep's own levels (`PeakHold.State.liveRows`): each held row seen in it when the level at its own frequency,
-  /// within `reach` columns, stands Minimum height (`minimum` rows) over the sweep's floor, and once seen, half of it
-  /// (a top at Minimum height flickers around it). Any top within 2 % of the graph's width counted before: a Wi-Fi
-  /// channel's row at 5 GHz was seen through other signals and the noise beside it, and lasted "+ 143 secs" where its
-  /// own bursts lasted 3.5 s at most; an RFID channel's row was seen through its neighbour's hops (1.8.0).
-  mutating func see(rows: [Int?], left: Int, floor: Int, minimum: Int, at sweep: Date) {
-    let tops = entries.indices.filter { entries[$0].held }.compactMap { i -> Int? in
-      let column = entries[i].column - left
-      let seenLast = entries[i].run.map { $0.missed == 0 && $0.last == lastSweep } ?? false
-      let need = seenLast ? max(1, minimum / 2) : minimum
-      let near = rows[max(0, column - Self.reach)..<max(0, min(rows.count, column + Self.reach + 1))].compactMap { $0 }
-      guard let top = near.min(), floor - top >= need else { return nil }
-      return entries[i].column
+  /// A row's live level in a sweep that saw it, and the floor's around it: the level its row stands for set from its
+  /// first sweeps (their highest), then each sweep counted that stands Minimum height above it, or whose highest over
+  /// the row's gap tolerance stands that far below (a bursty signal's live levels dip under its top in many sweeps).
+  /// A move the floor made too (the tinySA's attenuation or reference changing, its RBW) moves the reference with it.
+  /// Every sweep that doesn't move resets the count, so a brief swing never makes a row.
+  private mutating func followLevel(_ i: Int, level: Double, floor: Double, minimum: Double, at sweep: Date) {
+    var e = entries[i]
+    defer { entries[i] = e }
+    e.recent.append(level)
+    if e.recent.count > tolerance(e) + 1 { e.recent.removeFirst(e.recent.count - tolerance(e) - 1) }
+    guard let reference = e.reference, let floorReference = e.floorReference else {
+      if e.recent.count >= 2 {
+        e.reference = e.recent.max()
+        e.floorReference = floor
+      }
+      return
     }
-    see(tops, at: sweep, near: 0)
+    let shift = floor - floorReference
+    if abs(shift) >= minimum / 2 {
+      e.reference = reference + shift
+      e.floorReference = floor
+      (e.rising, e.falling, e.movedSince) = (0, 0, nil)
+      return
+    }
+    let high = e.recent.max() ?? level
+    e.rising = level - reference >= minimum ? e.rising + 1 : 0
+    e.falling = reference - high >= minimum ? e.falling + 1 : 0
+    if e.rising == 0, e.falling == 0 {
+      e.movedSince = nil
+      // A level higher than it by less than Minimum height is still its level: the row stands for its highest. Not
+      // while it's moving, or it would climb along with the move and meet it.
+      if level > reference { e.reference = level }
+    } else if e.movedSince == nil {
+      e.movedSince = sweep
+    }
   }
 
-  /// How many columns either side of a row's own the sweep's level is looked for: the top of a signal moves a column
-  /// or two from sweep to sweep, and an RBW of a few columns spreads it.
+  /// Another level unit for the list: from one decibel unit to another, every row's level given in the new one (dBm
+  /// −57 is dBµV 50), to the same tenth or whole decibel it had, and the levels its rows follow with it. A tinySA
+  /// Ultra+ ZS406 (v1.4-345) put the rows from before `trace dBuV` under a dBµV head with their dBm numbers. A unit
+  /// that isn't decibels (V, W, RAW) brings no rows (the hold stands aside in it), so the list keeps its own.
+  mutating func adopt(_ name: String) {
+    guard name != unit else { return }
+    guard let to = LevelUnit(name).offset else { return }
+    if let from = LevelUnit(unit).offset {
+      let by = to - from
+      for i in entries.indices {
+        let tenths = entries[i].dBm.contains(".")
+        entries[i].level += by
+        entries[i].dBm = PeakHold.levelNumber(entries[i].level, resolution: tenths ? 0.1 : 1)
+        entries[i].reference = entries[i].reference.map { $0 + by }
+        entries[i].floorReference = entries[i].floorReference.map { $0 + by }
+        entries[i].recent = entries[i].recent.map { $0 + by }
+      }
+    }
+    unit = name
+  }
+
+  /// Whether a lasting level change opens a row (`followLevel`): off until it's robust.
+  static let levelRows = false
+
+  /// A row opened for a signal seen at `column` since `since`.
+  private mutating func open(
+    at column: Int, row: Int, since: Date, now: Date,
+    reading: (Int, Int) -> (frequency: Int64, megahertz: String, level: Double, dBm: String)
+  ) {
+    let r = reading(column, row)
+    var entry = Entry(
+      id: nextID, number: 0, column: column, time: since, frequency: r.frequency, megahertz: r.megahertz,
+      level: r.level, dBm: r.dBm, held: false)
+    entry.came = since
+    entry.began = since
+    entry.firstSeen = since
+    entry.lastSeen = now
+    entry.present = true
+    entry.anchor = column
+    entry.sweepsSeen = 2
+    entry.sweepsSinceBegan = 2
+    entry.sweeps = 2
+    nextID += 1
+    entries.append(entry)
+  }
+
+  /// A row seen in a sweep or not: its counts, its latest sighting, and closed once missing from more sweeps than its
+  /// gap tolerance. One place, for what keeps a row's sweeps (`sweepsSeen`).
+  private mutating func mark(_ i: Int, seen: Bool, at sweep: Date) {
+    entries[i].sweepsSinceBegan += 1
+    guard seen else {
+      entries[i].missed += 1
+      if entries[i].missed > tolerance(entries[i]) { entries[i].present = false }
+      return
+    }
+    entries[i].missed = 0
+    entries[i].sweepsSeen += 1
+    entries[i].sweeps += 1
+    if entries[i].firstSeen == nil { entries[i].firstSeen = sweep }
+    if entries[i].began == nil { entries[i].began = sweep }
+    entries[i].lastSeen = sweep
+  }
+
+  /// How many sweeps in a row a row's signal may be missing from and still be the same signal: the larger of a curve
+  /// that grows with how long it's been seen (2 sweeps at first, 4 after a minute, 6 after ten, about 7 after an
+  /// hour) and the sweeps that keep a false break under 1 % at its own catch rate, at most three times the curve. Never
+  /// shorter than a second, the duration's own unit: no dropout too short to see in the list changes what it shows.
+  public func tolerance(_ entry: Entry) -> Int {
+    let seen = entry.duration ?? 0
+    let curve = Int((2 + 2 * log10(1 + seen / 6.67)).rounded(.down))
+    var sweeps = curve
+    if let p = entry.occupancy, p > 0, p < 1, entry.sweepsSinceBegan >= 5 {
+      sweeps = max(sweeps, min(3 * curve, Int((log(0.01) / log(1 - p)).rounded(.up))))
+    }
+    if let length = sweepTime, length > 0 { sweeps = max(sweeps, Int((1 / length).rounded(.up))) }
+    return sweeps
+  }
+
+  /// A row's longest: a signal on longer goes on in a new row, so the list's Time order keeps it near the top.
+  public static let longest: TimeInterval = 3600
+
+  /// Whether the sweep's level at a column, `reach` columns either side, stands `need` rows over its floor.
+  public static func seen(at column: Int, rows: [Int?], floor: Int, need: Int, reach: Int) -> Bool {
+    let low = max(0, column - reach)
+    let high = min(rows.count, column + reach + 1)
+    guard low < high, let top = rows[low..<high].compactMap({ $0 }).min() else { return false }
+    return floor - top >= need
+  }
+
+  /// The sweep's floor around a column: the middle of its levels a twentieth of the graph either side, 10 columns at
+  /// least, so a signal a few columns wide doesn't raise it. Nil without levels there.
+  public static func floor(at column: Int, rows: [Int?]) -> Int? {
+    let half = max(10, rows.count / 20)
+    let low = max(0, column - half)
+    let high = min(rows.count, column + half + 1)
+    guard low < high else { return nil }
+    let near = rows[low..<high].compactMap { $0 }.sorted()
+    return near.isEmpty ? nil : near[near.count / 2]
+  }
+
+  /// Whether the sweep's level at a column (`reach` either side) stands over the noise around it: higher than nine in
+  /// ten of the levels a twentieth of the graph either side. Half of Minimum height over the floor alone held a
+  /// signal that had gone: the noise of a real 915 MHz sweep stood 3 dB over its floor there (1.8.0).
+  static func overNoise(at column: Int, rows: [Int?]) -> Bool {
+    let half = max(10, rows.count / 20)
+    let around = (max(0, column - half)..<min(rows.count, column + half + 1))
+      .filter { abs($0 - column) > reach }.compactMap { rows[$0] }.sorted()
+    let low = max(0, column - reach)
+    let high = min(rows.count, column + reach + 1)
+    guard around.count >= 10, low < high, let top = rows[low..<high].compactMap({ $0 }).min() else { return true }
+    return top < around[around.count / 10]
+  }
+
+  /// How many columns either side of a row's own its signal is looked for: the top of a signal moves a column or two
+  /// from sweep to sweep, and an RBW of a few columns spreads it.
   static let reach = 2
 
   /// A marker of the tinySA's on a peak, as the app placed it: its number, where, its level on the held trace, and when
@@ -318,7 +642,7 @@ public struct PeakLog: Sendable {
   public mutating func update(markers: [MarkerReading]?, step: Double, near: Int64, unit: String = LevelUnit.dBm.name)
     -> Bool
   {
-    let (before, beforeTitle) = (entries, title)
+    let (before, beforeTitle, beforeUnit) = (entries, title, unit)
     title = "tinySA Markers"
     self.unit = unit
     var seen = Set<Int>()
@@ -347,7 +671,7 @@ public struct PeakLog: Sendable {
       }
     }
     for i in entries.indices where entries[i].held && !seen.contains(i) { entries[i].held = false }
-    return entries != before || title != beforeTitle
+    return entries != before || title != beforeTitle || unit != beforeUnit
   }
 
   /// The list as a CSV file for a spreadsheet: a row a peak, in `order` as the list shows it, its number, the date and

@@ -35,7 +35,7 @@ final class ScenarioTests: XCTestCase {
       XCTAssertEqual(kept?.time, peak.time, "peak at \(peak.column) kept with its time")
     }
     XCTAssertEqual(after.peaks.count, 3, "the third added at once")
-    XCTAssertEqual(rig.log.entries.count, 3)
+    XCTAssertEqual(rig.signalRows.count, 3)
   }
 
   /// Fewer peaks take away only those beyond the count.
@@ -45,7 +45,7 @@ final class ScenarioTests: XCTestCase {
     let after = try XCTUnwrap(rig.held)
     XCTAssertEqual(Set(after.peaks.map(\.column)).count, 2)
     XCTAssertFalse(after.peaks.contains { abs($0.column - 330) <= 2 }, "the weakest went")
-    XCTAssertEqual(rig.log.entries.count, 3, "its row stays, no longer held")
+    XCTAssertEqual(rig.signalRows.count, 3, "its row stays, no longer held")
   }
 
   /// Another Peak hold time keeps what's held (1.8.0, eadc97b).
@@ -53,7 +53,7 @@ final class ScenarioTests: XCTestCase {
     let rig = ScenarioRig(count: 5, window: 60)
     rig.run(settle(three) + [.window(300), .sweep(three), .window(nil), .sweep(three), .window(30)])
     XCTAssertEqual(rig.held?.peaks.count, 3)
-    XCTAssertEqual(rig.log.entries.count, 3, "the same three rows all through")
+    XCTAssertEqual(rig.signalRows.count, 3, "the same three rows all through")
   }
 
   /// Fewer peaks and then more again: each peak back on its own row, no second row for it (build 638: two rows with
@@ -61,7 +61,8 @@ final class ScenarioTests: XCTestCase {
   func testFewerPeaksThenMoreKeepsOneRowEach() throws {
     let rig = ScenarioRig(count: 5, window: 60)
     rig.run(settle(three) + [.count(1), .sweep(three), .count(5), .sweep(three)])
-    XCTAssertEqual(rig.log.entries.count, 3, "one row a peak")
+    let rows = rig.log.entries.filter { row in three.keys.contains { abs($0 - row.column) <= 4 } }
+    XCTAssertEqual(rows.count, 3, "one row a peak")
     XCTAssertEqual(rig.log.entries.filter(\.held).count, 3, "all three held again")
   }
 
@@ -76,9 +77,27 @@ final class ScenarioTests: XCTestCase {
     let peak = try XCTUnwrap(rig.log.timed(rig.held)?.peaks.first)
     XCTAssertEqual(peak.row, 93)
     XCTAssertEqual(peak.time, began, "the label: when its signal began")
-    XCTAssertEqual(rig.log.entries.count, 1, "one row")
-    XCTAssertEqual(rig.log.entries.first?.shownTime, began)
-    XCTAssertEqual(rig.log.entries.first?.dBm, "−29")
+    let rows = rig.log.entries.filter { abs($0.column - 210) <= 4 }  // the picture's own signal at 460 has its own
+    XCTAssertEqual(rows.count, 1, "one row")
+    XCTAssertEqual(rows.first?.shownTime, began)
+    XCTAssertEqual(rows.first?.dBm, "−29")
+  }
+
+  /// A side list row follows its signal for as long as it lasts, whatever Peak hold time is: held 30 s, a signal on
+  /// for 10 minutes, its level wobbling a row or two and missing from a sweep now and then, is one row of 10 minutes.
+  /// Gone for longer than its gap tolerance and back, it's a second row (the owner's rule, 1.8.0).
+  func testARowFollowsItsSignalPastPeakHoldTime() throws {
+    // At column 250 the picture's own trace has no bump standing 3 dB over its floor and its noise.
+    let rig = ScenarioRig(count: 5, window: 30)
+    var steps: [Step] = []
+    for k in 0..<600 { steps.append(.sweep(k % 37 == 36 ? [:] : [250: 95 + k % 3])) }
+    rig.run(steps)
+    let rows = rig.log.entries.filter { abs($0.column - 250) <= 4 }
+    XCTAssertEqual(rows.count, 1, "one row: \(rows.map { ($0.shownTime, $0.duration ?? -1) })")
+    XCTAssertGreaterThan(rows.first?.duration ?? 0, 590)
+    rig.run(Array(repeating: .sweep([:]), count: 30) + Array(repeating: .sweep([250: 95]), count: 5))
+    let again = rig.log.entries.filter { abs($0.column - 250) <= 4 }
+    XCTAssertEqual(again.count, 2, "gone and back: a second row \(again.map { ($0.present, $0.sweepsSeen, $0.sweepsSinceBegan) })")
   }
 
   /// A shorter hold time lets go at once of what's older than it, and only that.
@@ -124,10 +143,10 @@ final class ScenarioTests: XCTestCase {
     rig.run(settle(three) + [.cover(.menu)] + settle(three.merging([170: 90]) { a, _ in a }))
     XCTAssertNotNil(rig.held?.scale, "the span known under the menu")
     XCTAssertEqual(rig.held?.peaks.compactMap(\.frequency).count, 4, "every label with its megahertz")
-    XCTAssertEqual(rig.log.entries.count, 4, "the side list took the new peak while the menu is open")
+    XCTAssertEqual(rig.signalRows.count, 4, "the side list took the new peak while the menu is open")
     rig.run([.cover(.none)])
     XCTAssertEqual(rig.held?.peaks.count, 4)
-    XCTAssertEqual(rig.log.entries.count, 4)
+    XCTAssertEqual(rig.signalRows.count, 4)
   }
 
   /// A peak under the menu's columns stays held as the menu opens over it, and isn't drawn over the menu.
@@ -156,7 +175,7 @@ final class ScenarioTests: XCTestCase {
     let rig = ScenarioRig(count: 5)
     rig.run(settle(three) + [.cover(.keypad), .wait(5), .cover(.none)] + settle(three))
     XCTAssertEqual(rig.held?.peaks.count, 3)
-    XCTAssertEqual(rig.log.entries.count, 3)
+    XCTAssertEqual(rig.signalRows.count, 3)
   }
 
   /// Another span starts over, and the span coming back starts over again with the side list keeping its rows.
@@ -192,14 +211,14 @@ final class ScenarioTests: XCTestCase {
   func testClearMidSession() throws {
     let rig = ScenarioRig(count: 5)
     rig.run(settle(three) + [.clear] + settle(three))
-    XCTAssertEqual(rig.log.entries.count, 3)
+    XCTAssertEqual(rig.signalRows.count, 3)
   }
 
   /// Labels and Box share one hold; None and tinySA Markers turn it off, and back on it starts over.
   func testModeSwitches() throws {
     let rig = ScenarioRig(count: 5)
     rig.run(settle(three) + [.mode(.box), .sweep(three)])
-    XCTAssertEqual(rig.log.entries.count, 3, "Box keeps what Labels held")
+    XCTAssertEqual(rig.signalRows.count, 3, "Box keeps what Labels held")
     rig.run([.mode(.none), .wait(3), .mode(.labels)] + settle(three))
     rig.run([.mode(.markers), .wait(3), .mode(.box)] + settle(three))
     XCTAssertEqual(rig.held?.peaks.count, 3)

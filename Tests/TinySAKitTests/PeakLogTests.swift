@@ -76,11 +76,14 @@ final class PeakLogTests: XCTestCase {
   func testByTimeTheRowsGoByTheTimeTheyShow() {
     var log = PeakLog()
     // Peak 1's signal began at 10 s, peak 2's at 12 s; peak 2's longest run of sweeps starts first, at 20 s.
-    log.update(with: state([peak(1, at: 100, 905, -60, 10), peak(2, at: 300, 920, -40, 12)]))
-    log.see([300], at: start.addingTimeInterval(20))
-    log.see([300], at: start.addingTimeInterval(21))
-    log.see([100, 300], at: start.addingTimeInterval(30))
-    log.see([100, 300], at: start.addingTimeInterval(31))
+    let peaks = [peak(1, at: 100, 905, -60, 10), peak(2, at: 300, 920, -40, 12)]
+    log.update(with: state(peaks))
+    for (seconds, tops) in [(20.0, [300]), (21, [300]), (30, [100, 300]), (31, [100, 300])] {
+      var swept = state(peaks)
+      swept.sweep = start.addingTimeInterval(seconds)
+      swept.liveTops = tops
+      log.update(with: swept)
+    }
     let rows = log.entries(in: .time)
     XCTAssertEqual(rows.map(\.number), [1, 2], "by the times shown: \(rows.map(\.shownTime))")
     XCTAssertEqual(rows.map(\.shownTime), rows.map(\.shownTime).sorted())
@@ -107,11 +110,17 @@ final class PeakLogTests: XCTestCase {
   }
 
   /// By frequency the lowest first, a peak gone and one labelled by hand among them; of two at the same frequency (a
-  /// peak that came again after it went), the older row first. A row whose peak came in higher stays put.
+  /// signal that came again after it went), the older row first. A row whose peak came in higher stays put.
   func testTheListByFrequency() {
     var log = PeakLog()
     log.update(with: state([peak(1, at: 300, 920, -40, 0), peak(2, at: 100, 905, -60, 1)]))
-    log.update(with: state([peak(2, at: 100, 905, -60, 1)]))  // 1 gone
+    // Peak 1's signal goes: sweeps without it, more than its gap tolerance; peak 2's goes on.
+    for k in 1...8 {
+      var swept = state([peak(2, at: 100, 905, -60, 1)])
+      swept.sweep = start.addingTimeInterval(Double(k))
+      swept.liveTops = [100]
+      log.update(with: swept)
+    }
     var hand = peak(3, at: 200, 912, -55, 2)
     hand.byHand = true
     log.update(with: state([peak(2, at: 100, 905, -60, 1), hand, peak(4, at: 300, 920, -38, 3)]))  // 920 again
@@ -167,6 +176,67 @@ final class PeakLogTests: XCTestCase {
     XCTAssertTrue(log.entries.allSatisfy { !$0.held })
   }
 
+  // MARK: Rows from the live sweeps
+
+  /// A sweep at `seconds` with no labels: a floor at row `floor` (with a little noise), and a signal at column 250
+  /// standing `rise` rows over it, or none.
+  func live(_ seconds: TimeInterval, rise: Int?, floor: Int = 200) -> PeakHold.State {
+    var swept = state([])
+    var rows: [Int?] = (0..<450).map { floor + ($0 * 7) % 3 }
+    if let rise { for dx in -1...1 { rows[220 + dx] = floor - rise + abs(dx) * 3 } }
+    swept.liveRows = rows
+    swept.liveFloor = floor + 1
+    swept.minimumRows = 14  // 6 dB at 10 dB a division of 24 rows
+    swept.liveTops = rise.map { $0 >= 14 ? [250] : [] } ?? []
+    swept.sweep = start.addingTimeInterval(seconds)
+    return swept
+  }
+
+  func rows(_ rises: [Int?], floors: [Int]? = nil) -> PeakLog {
+    var log = PeakLog()
+    for (k, rise) in rises.enumerated() { log.update(with: live(Double(k), rise: rise, floor: floors?[k] ?? 200)) }
+    return log
+  }
+
+  /// A signal seen in two sweeps opens a row with no label, timed from the first; one sweep's top opens none.
+  func testARowOpensAtSecondSightingWithoutALabel() {
+    XCTAssertEqual(rows([nil, 30, nil, nil, nil]).entries.count, 0, "one sweep: none")
+    let log = rows([nil, 30, 30, 30])
+    XCTAssertEqual(log.entries.count, 1)
+    XCTAssertEqual(log.entries[0].shownTime, start.addingTimeInterval(1))
+    XCTAssertTrue(log.entries[0].present)
+    XCTAssertFalse(log.entries[0].held)
+    XCTAssertEqual(log.entries[0].occupancy ?? 0, 1, accuracy: 1e-9)
+  }
+
+  /// A level that steps Minimum height up and stays is another row, from when it stepped; a wobble under Minimum
+  /// height, or a one-sweep spike, isn't; a move the floor makes too (the tinySA's attenuation jumping 7 dB) isn't.
+  func testALastingLevelChangeIsANewRow() throws {
+    try XCTSkipUnless(PeakLog.levelRows, "level-change rows are off until they're robust")
+    let steady = Array(repeating: 30, count: 20) as [Int?]
+    let stepped = rows(steady + Array(repeating: 54, count: 20))  // 10 dB up, at 20 s
+    XCTAssertEqual(stepped.entries.count, 2, "10 dB up and staying: two rows")
+    XCTAssertEqual(stepped.entries[1].shownTime, start.addingTimeInterval(20), "from when it stepped")
+    XCTAssertFalse(stepped.entries[0].present)
+    XCTAssertEqual(rows((0..<40).map { 30 + ($0 % 3) * 3 }).entries.count, 1, "3 dB wobbles: one row")
+    var spike = steady + steady
+    spike[25] = 54
+    XCTAssertEqual(rows(spike).entries.count, 1, "a one-sweep 10 dB spike: one row")
+    let floors = Array(repeating: 200, count: 20) + Array(repeating: 183, count: 20)  // all of it 7 dB up
+    XCTAssertEqual(rows(steady + steady, floors: floors).entries.count, 1, "the whole trace moved: one row")
+  }
+
+  /// From one decibel unit to another, the rows listed are given in the new one, and the list says it changed.
+  func testRowsFollowTheUnit() {
+    var log = PeakLog()
+    log.update(with: state([peak(1, at: 100, 905, -57, 0)]))
+    var micro = state([])
+    micro.unit = "dBµV"
+    XCTAssertTrue(log.update(with: micro))
+    XCTAssertEqual(log.unit, "dBµV")
+    XCTAssertEqual(log.entries.first?.dBm, "50", "−57 dBm is 50 dBµV")
+  }
+
   // MARK: Duration
 
   /// The hold after a sweep at `seconds` whose live tops are `tops`, with peak 1 held at column 100.
@@ -210,18 +280,18 @@ final class PeakLogTests: XCTestCase {
     XCTAssertEqual(bridged.entries[0].duration ?? -1, 3.75, accuracy: 1e-9, "two sweeps missed: one run")
     XCTAssertEqual(bridged.entries[0].sweeps, 4)
 
+    // Missing from more sweeps than its tolerance: its row closes, and the signal seen again (twice) is a new row,
+    // the label on it, timed from its first sighting.
     var broken = PeakLog()
-    for (k, seen) in [true, true, true, false, false, false, true, true].enumerated() {
+    for (k, seen) in ([true, true, true] + Array(repeating: false, count: 8) + [true, true]).enumerated() {
       broken.update(with: sweep(0.75 * Double(k), tops: seen ? [100] : []))
     }
-    XCTAssertEqual(broken.entries[0].duration ?? -1, 1.5, accuracy: 1e-9, "three missed: two runs, the longer one")
-    XCTAssertEqual(broken.entries[0].firstSeen, start)
-    XCTAssertEqual(broken.entries[0].sweeps, 3)
-    var longer = broken
-    for k in 8..<12 { longer.update(with: sweep(0.75 * Double(k), tops: [100])) }
-    XCTAssertEqual(longer.entries[0].duration ?? -1, 3.75, accuracy: 1e-9, "the later run, now longer, counts")
-    XCTAssertEqual(longer.entries[0].firstSeen, start.addingTimeInterval(4.5))
-    XCTAssertEqual(longer.entries[0].shownTime, start, "the row's time stays when the signal was first seen")
+    XCTAssertEqual(broken.entries.count, 2)
+    XCTAssertEqual(broken.entries[0].duration ?? -1, 1.5, accuracy: 1e-9, "its sweeps before it went")
+    XCTAssertFalse(broken.entries[0].present)
+    XCTAssertFalse(broken.entries[0].held, "the label is on the signal's new row")
+    XCTAssertEqual(broken.entries[1].shownTime, start.addingTimeInterval(0.75 * 11))
+    XCTAssertTrue(broken.entries[1].present && broken.entries[1].held)
 
     // Far from the peak's column (past 2 % of the graph's width): not it.
     var far = PeakLog()

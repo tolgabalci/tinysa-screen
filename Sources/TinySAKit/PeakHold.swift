@@ -1561,6 +1561,14 @@ public final class PeakHold: @unchecked Sendable {
     return state.threshold.map { top.row <= $0 } ?? true
   }
 
+  /// Whether a column is at the tinySA's own signal at 0 Hz, its local oscillator showing through on a span from 0 Hz:
+  /// within three columns of 0 Hz, about an RBW at a span's usual resolution. Every analyzer shows it, and it isn't a
+  /// signal: it stood as "0 kHz, +30 dBm", clipped at the graph's top, on a span from 0 Hz (1.8.0).
+  public static func atZeroSpur(_ column: Int, scale: GraphScale, graph: Graph) -> Bool {
+    let perColumn = Double(scale.stop - scale.start) / GraphScale.columns(graph)
+    return Double(scale.frequency(column: column, of: graph)) <= 3 * perColumn
+  }
+
   public static func peaks(in state: State, count: Int, rule: PeakRule = .standard) -> [Peak] {
     let rows = state.rows
     guard count > 0, !rows.isEmpty else { return [] }
@@ -1605,6 +1613,7 @@ public final class PeakHold: @unchecked Sendable {
         ? max(leftValley, rightValley) : leftOpen ? rightValley : rightOpen ? leftValley : min(leftValley, rightValley)
       guard base - row >= minimum, noise - row >= minimum else { continue }
       let column = state.graph.left + i
+      if let scale = state.scale, Self.atZeroSpur(column, scale: scale, graph: state.graph) { continue }
       var peak = Peak(column: column, row: row, time: i < state.times.count ? state.times[i] : nil)
       if let scale = state.scale {
         peak.frequency = scale.frequency(column: column, of: state.graph)

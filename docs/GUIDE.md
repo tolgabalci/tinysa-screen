@@ -171,16 +171,21 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   1  11:09:21 PM  911.27 MHz  −55 dBm
   ```
 - **Side List**, on or off whatever Peaks shows, None included (off unless you turn it on), also with the side list's
-  button at the title bar's right: a list beside the screen of every peak since the app started, a row each with its
-  time, frequency and level. With Box each row has its peak's number, as in the box. With Labels, which have no numbers,
+  button at the title bar's right: a list beside the screen of every signal since the app started, a row each with its
+  time, frequency and level. A row opens as soon as a signal stands Minimum height over the floor around it in two
+  sweeps out of three, labelled or not, and follows it for as long as it's seen, whatever Peak hold time or Number of
+  peaks. A label marks its signal's row while the label shows. With Box each row has its peak's number, as in the box. With Labels, which have no numbers,
   the list has none either, and a custom label's time is filled in the labels' colour. Each frequency is in its own
   unit, as the tinySA writes it: kHz under 1 MHz, MHz under 1 GHz and GHz from there, to the decimals the span resolves,
   GHz to 3 at most. A row's time is when its signal was first seen, and it never changes. When the signal lasted a
   second or more, how long follows it, a little lighter, in whole seconds rounded down up to "+ 299 secs" and in whole
   minutes from five ("+ 5 mins"), its tooltip saying it's good to a sweep either way: from the first sweep that saw it
-  near the peak to the last, a
-  gap of up to two sweeps without it counting as seen (a burst between the sweep's passes, or a signal just at the
-  Minimum height, flickers). Of a signal's runs, the longest counts. It grows while the signal is seen, paused or not.
+  at its own frequency to the latest. A signal missing from a few sweeps is still the same signal: two sweeps at first,
+  more the longer it has been seen, and more for one the sweeps catch only now and then, never less than a second.
+  Missing for longer, its row closes, and when the signal comes back it opens a new row. A signal on for an hour closes
+  its row at "+ 60 mins" and goes on in a new one, so a long one doesn't stay buried at the top of the list. It grows
+  while the signal is seen, paused or not, and while paused no new rows open. The tinySA's own signal at 0 Hz, on a span
+  from 0 Hz, has no row and no label.
   With tinySA Markers the rows are the markers the app placed, numbered as the tinySA numbers them, with when each one's
   signal came in, and no "+ secs", as the list has only the held trace's levels there. A marker moved to another signal
   starts a new row. The rows on the screen now are bright, and a peak or a marker no longer there stays, grayed. A row

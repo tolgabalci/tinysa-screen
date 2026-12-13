@@ -105,6 +105,7 @@ final class ScenarioRig {
   private var recording: (id: UUID, began: Date, settled: Bool)?
   /// Every entry's shown time once it's settled (first seen), by id.
   private var shownTimes: [Int: Date] = [:]
+  private var durations: [Int: TimeInterval] = [:]
   /// Times told nothing is held while the hold was on and nothing cleared it.
   private var toldNothing = 0
   /// Whether the step under way may tell the hold has nothing (a reset).
@@ -303,6 +304,13 @@ final class ScenarioRig {
         broke("row \(entry.id)'s time moved from \(known.timeIntervalSince(now)) to \(first.timeIntervalSince(now)) s")
       }
       shownTimes[entry.id] = first
+      // A row's duration never goes backwards: it holds steady, and grows while its signal is seen.
+      if let duration = entry.duration {
+        if let known = durations[entry.id], duration < known - 1e-9 {
+          broke("row \(entry.id)'s duration went back from \(known) to \(duration) s")
+        }
+        durations[entry.id] = duration
+      }
     }
     // A label and its row give the same time, when the signal began.
     if let state = log.timed(state), mode == .labels || mode == .box {
@@ -458,10 +466,14 @@ struct SplitMix64: RandomNumberGenerator {
 }
 
 extension ScenarioRig {
-  /// A row's stretch of time: from when its signal began to its last sighting, or now while it's held.
+  /// The side list's rows for the rig's signals: the 915 MHz picture's own signal at column 460 has a row of its own.
+  var signalRows: [PeakLog.Entry] { log.entries.filter { abs($0.column - 460) > 3 } }
+
+  /// A row's stretch of time: from when its signal began to its last sighting, or now while it's seen.
   static func lasting(_ entry: PeakLog.Entry, now: Date) -> ClosedRange<Date> {
     let start = entry.shownTime
     let seen = max(entry.lastSeen ?? start, start.addingTimeInterval(entry.duration ?? 0))
-    return start...max(start, entry.held ? now : seen)
+    return start...max(start, entry.present ? now : seen)
   }
 }
+

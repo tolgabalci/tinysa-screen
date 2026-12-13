@@ -187,6 +187,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   0 Hz too. On macOS 27 they could go unread for minutes, the peaks' labels showing only their times, the side list
   waiting and the hold keeping the old band's span. The Mac's text recognition misreads a label, a unit or the grid's
   spacing now and then, and the app needed every label read right twice. Now it puts the two reads together.
+- The side list follows signals, not labels. A row opens as soon as a signal is seen in two sweeps, labelled or not,
+  and the list is no longer limited to Number of peaks. A row follows its signal for as long as it's seen, whatever
+  Peak hold time, through dropouts of a few sweeps, more for a signal on longer or caught less often, and closes when it
+  goes. A signal on for an hour goes on in a new row. A row's Duration is when it was seen at its own frequency, over
+  the floor around it: at 5 GHz a Wi-Fi channel showed "+ 143 secs" for bursts of a few seconds, carried by nearby
+  signals and a noise floor higher in that part of the span. The tinySA's own signal at 0 Hz has no row or label.
 - If macOS refuses to move the window from a drag in the picture's empty space, on the graph or in the side list, the
   app's log says so, in the "window" category. A Mac did that once to every app until it was restarted.
 - The **Band** menu checks the band the tinySA sweeps now, when its start and stop are a band's, however they were
