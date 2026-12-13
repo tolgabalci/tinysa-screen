@@ -852,7 +852,12 @@
       XCTAssertTrue(list.csvHeader().contains("RBW (kHz),0.2\n"))
       XCTAssertTrue(header.contains { $0.hasPrefix("Floor (dBm),") }, "\(header)")
       XCTAssertEqual(header.suffix(2), ["", ""], "a blank line before the table")
-      XCTAssertTrue(list.csvFile(rows).hasSuffix(list.shown.csv(rows)))
+      XCTAssertTrue(list.csvFile(rows).hasSuffix(list.csv(rows)))
+      // The table has the side list's own columns after the rest: the input's warning, and the attenuation check's
+      // Origin.
+      XCTAssertEqual(
+        list.csv(rows).split(separator: "\n").first,
+        "Peak,Time,Frequency (MHz),Level (dBm),First seen,Last seen,Duration (s),Sweeps,Input warning,Origin")
       XCTAssertEqual(PeakList.rowsLabel(1), "1 row")
       XCTAssertEqual(PeakList.rowsLabel(3), "3 rows")
       let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
