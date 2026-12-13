@@ -128,6 +128,8 @@ public struct PeakMoment: Sendable {
   public let byHand: [PeakHold.Peak]
   /// The window's peaks paused then (`PeakHold.paused`): a GIF's own hold picks up no new peak there either.
   public let paused: Bool
+  /// The tinySA's level unit then (`PeakHold.State.unit`): a GIF's own hold writes its levels in it too.
+  public let unit: String?
   private let storage: Storage
 
   private enum Storage: Sendable {
@@ -144,6 +146,7 @@ public struct PeakMoment: Sendable {
     scale = state?.scale
     byHand = state?.peaks.filter(\.byHand) ?? []
     paused = state?.paused ?? false
+    unit = state?.unit
     storage = state.map { .memory($0) } ?? .off
   }
 
@@ -155,6 +158,7 @@ public struct PeakMoment: Sendable {
     scale = moment.scale
     byHand = moment.byHand
     paused = moment.paused
+    unit = moment.unit
     self.storage = storage
   }
 
@@ -387,6 +391,7 @@ public struct Clip: Sendable {
       off = nil
       let noted = held(at: until)
       hold.pause(noted?.paused ?? false, at: until)  // paused where the window's peaks were
+      hold.unit = noted?.unit.map(LevelUnit.init)  // its levels in the unit the window's were
       hold.add(screen, at: until, labels: noted?.scale)
       let state = hold.state
       let hidden = noted?.hidden ?? false
@@ -421,6 +426,8 @@ public struct Clip: Sendable {
       // Paused where the window's peaks were when this frame came (a pause pressed after it counts from the next):
       // no new peak picked up there, as the window showed.
       hold.pause(held(at: time)?.paused ?? false, at: time)
+      // Its levels in the unit the window's were in then ("−58 dBµV"), not dBm.
+      hold.unit = (after > peaks.startIndex ? peaks[after - 1].unit : held(at: time)?.unit).map(LevelUnit.init)
       hold.add(screen, at: time, labels: after > peaks.startIndex ? peaks[after - 1].scale : nil)
       let state = hold.state
       // Held back from the window then (as noted just after this frame, as its labels are): the GIF's hold holds on

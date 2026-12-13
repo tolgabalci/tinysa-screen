@@ -160,6 +160,9 @@ final class LevelUnitTests: XCTestCase {
       since: Date(timeIntervalSinceReferenceDate: 800_000_000), window: 30, unit: "dBµV")
     XCTAssertTrue(state.readouts().last?.hasSuffix("62 dBµV") == true, state.readouts().joined(separator: " / "))
     XCTAssertEqual(PeakHold.State(packed: state.packed), state, "a recording's state keeps it")
+    let moment = PeakMoment(time: state.since, state: state)
+    XCTAssertEqual(moment.unit, "dBµV", "a GIF's own hold writes the window's unit, not dBm")
+    XCTAssertEqual(moment.at(state.since.addingTimeInterval(1)).unit, "dBµV")
     var list = PeakLog()
     var timed = state
     timed.peaks[0].time = Date(timeIntervalSinceReferenceDate: 800_000_000)

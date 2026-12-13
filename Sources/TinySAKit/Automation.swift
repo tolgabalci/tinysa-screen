@@ -2639,6 +2639,7 @@ public final class Automation: @unchecked Sendable {
     }
     guard let scale else { return held }
     let labelled = PeakHold(readsLabels: false)
+    labelled.unit = held.unit.map(LevelUnit.init)  // its levels in the tinySA's unit, as held
     labelled.window = held.window
     labelled.peakCount = shot.count
     labelled.rule = shot.rule

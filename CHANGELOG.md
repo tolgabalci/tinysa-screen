@@ -250,6 +250,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - The command line says why a recording or `peaks` has no peaks when the tinySA's levels are in Vrms, Vpp, W or RAW,
   instead of blaming a menu. A note about labels still being read says that labels changing every sweep, such as zero
   span's time, can't be read, and a `menu` command that gets no answer points to `tinysa-screen escape`.
+- Labels in GIFs, captures and screenshots write the tinySA's level unit, "100 dBµV", as the window does. They said
+  dBm whatever the unit.
 - The guide has an [Appearance](docs/GUIDE.md#appearance) section, and How it works describes
   [the app's two looks](docs/HOW-IT-WORKS.md#the-apps-two-looks) and what the peak hold does under the tinySA's menu.
   Building the Liquid Glass copy takes Xcode 26, which CONTRIBUTING.md now says.
