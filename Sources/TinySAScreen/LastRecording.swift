@@ -115,10 +115,12 @@ enum RecordingThumbnail {
       if ToolbarLook.glass { return small ? glassSmall : wide ? glassWide : glass }
       return wide ? ownWide : own
     }
-    /// Three to one, as tall as the look's buttons allow: 24 points in the app's own 28-point buttons, 28 in the
-    /// system's 36-point segments.
+    /// Three to one, as tall as the look's buttons allow: 22 points in the app's own toolbar, whose items are 22
+    /// points tall, its glow's room at its sides; 28 in the system's 36-point segments. The app's own was 24 points
+    /// with 2 above and below for the glow, centred in a 22-point item, so its top and bottom 3 points were cut off,
+    /// its edge with them (1.8.0).
     static let ownWide = Metrics(
-      picture: NSSize(width: 72, height: 24), margin: NSSize(width: 5, height: 2), corner: 5, halo: 3, top: 4)
+      picture: NSSize(width: 66, height: 22), margin: NSSize(width: 5, height: 0), corner: 5, halo: 3, top: 4)
     static let glassWide = Metrics(
       picture: NSSize(width: 84, height: 28), margin: NSSize(width: 5, height: 4), corner: 7, halo: 4.5, top: 4)
     static let own = Metrics(picture: NSSize(width: 27, height: 18), margin: NSSize(width: 5, height: 2), corner: 4, halo: 3)

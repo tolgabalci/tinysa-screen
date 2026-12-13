@@ -113,8 +113,8 @@ final class LastRecordingTests: XCTestCase {
   /// Three to one while the title bar has the room, and the size it had before where it's short of it.
   func testTheThumbnailsSizeInEachLook() throws {
     typealias Metrics = RecordingThumbnail.Metrics
-    XCTAssertEqual(Metrics.ownWide.picture, NSSize(width: 72, height: 24), "three to one")
-    XCTAssertEqual(Metrics.ownWide.canvas, NSSize(width: 82, height: 28), "as tall as the own look's buttons")
+    XCTAssertEqual(Metrics.ownWide.picture, NSSize(width: 66, height: 22), "three to one")
+    XCTAssertEqual(Metrics.ownWide.canvas, NSSize(width: 76, height: 22), "as tall as the own look's 22-point items")
     XCTAssertEqual(Metrics.glassWide.picture, NSSize(width: 84, height: 28), "three to one")
     XCTAssertEqual(Metrics.glassWide.canvas, NSSize(width: 94, height: 36), "as tall as the system's segments")
     XCTAssertEqual(Metrics.own.picture, NSSize(width: 27, height: 18))
