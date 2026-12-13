@@ -490,6 +490,7 @@ struct SpanPicker: View {
           ForEach(SpanModel.Region.allCases) { region in Text(region.name).tag(region) }
         }
         .pickerStyle(.segmented)
+        .modifier(ThemeTint())  // the region chosen in the theme colour
         .labelsHidden()
         .frame(width: 210)
         .help("Shows the bands for the Americas, Europe or both, where the two differ")
@@ -713,6 +714,8 @@ struct SpanPicker: View {
               : "Closes the picker without using the span"))
       Button(model.purpose == .sweep ? "Set Span on tinySA" : "Use Span") { setSpan() }
         .keyboardShortcut(.defaultAction)
+        .modifier(ThemeTint())  // the default button in the theme colour, and no other: a tint on the window put
+        // every bordered button's words in it, Cancel among them
         .modifier(DemoDefaultButton())
         .disabled(model.cantSet != nil)
         .help(
@@ -754,6 +757,7 @@ struct SpanPicker: View {
           .keyboardShortcut(.cancelAction)
         Button("Save") { saveNamed() }
           .keyboardShortcut(.defaultAction)
+          .modifier(ThemeTint())
       }
     }
     .padding(20)
@@ -1321,13 +1325,13 @@ final class SpanPickerWindow: NSObject, NSWindowDelegate {
     let box = Box()
     #if DEBUG
       // The demo's pictures as in front (its window can't be, behind a locked screen or another app).
-      let picker = SpanPicker(model: model) { action in box.finish?(action) }.modifier(ThemeTint())
+      let picker = SpanPicker(model: model) { action in box.finish?(action) }
       let host: NSViewController =
         Self.demoInFront
         ? NSHostingController(rootView: AnyView(picker.environment(\.controlActiveState, .key)))
         : NSHostingController(rootView: AnyView(picker))
     #else
-      let host = NSHostingController(rootView: SpanPicker(model: model) { action in box.finish?(action) }.modifier(ThemeTint()))
+      let host = NSHostingController(rootView: SpanPicker(model: model) { action in box.finish?(action) })
     #endif
     let pickerWindow = PickerWindow(contentViewController: host)
     pickerWindow.chartKey = { [weak model] event in model?.chartKey(event) ?? false }

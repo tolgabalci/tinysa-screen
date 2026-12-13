@@ -240,9 +240,11 @@ enum Swatch {
   }
 }
 
-/// A window's controls in the theme colour chosen for the app: its default button, a selection, a slider. With macOS
-/// Theme Color nothing is set, and they're the Mac's own. Follows the choice as it changes. Custom Span's Set Span on
-/// tinySA was in the Mac's colour while the GIF editor's Save was in the theme colour (1.8.0). Alerts stay the Mac's.
+/// Controls in the theme colour chosen for the app: a default button, a choice (a segmented picker), or the GIF
+/// editor's whole window as before. With macOS Theme Color nothing is set, and they're the Mac's own. Follows the
+/// choice as it changes. Put on a control, not a window with bordered buttons, whose words would take it too. Custom
+/// Span's Set Span on tinySA was in the Mac's colour while the GIF editor's Save was in the theme colour (1.8.0).
+/// Alerts stay the Mac's.
 struct ThemeTint: ViewModifier {
   @AppStorage(Preferences.Key.themeColor, store: Preferences.defaults)
     private var themeColor = ThemeColor.macOS.rawValue
