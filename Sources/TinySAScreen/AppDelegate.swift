@@ -2335,7 +2335,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     case .none:
       showLastGIFItem(false)
     case .busy(let what):
-      lastGIFButton.shows = .busy(lastGIFShort ? "GIF…" : what)
+      lastGIFButton.shows = .busy(what)  // the words, or where they don't fit the spinner
       lastGIFButton.toolTip = "Saving the recording. Its picture shows here when it's ready."
       lastGIFButton.setAccessibilityLabel(what)
       showLastGIFItem(true)
@@ -2423,7 +2423,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     case pictureClear
     case pictureBand
     case pictureReplay
-    /// The Last recording link says GIF (GIF… while one is being made), before Record gives up its words.
+    /// Last recording's picture smaller in macOS 26's look, where the link said GIF before Record gave up its words.
     case shortLink
     case pictureRecord
     case pictureTraces
@@ -2512,9 +2512,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func showWords(_ fit: ToolbarFit) {
     if lastGIFShort != fit.linkShort {
       lastGIFShort = fit.linkShort
-      // The words of a GIF in the making shorten. The recording's picture has no words to give up: in macOS 26's
-      // look it's smaller from here on, its segment no wider than the words GIF were.
-      if case .busy(let what) = lastGIFState.shown { lastGIFButton.shows = .busy(lastGIFShort ? "GIF…" : what) }
+      // The recording's picture has no words to give up: in macOS 26's look it's smaller from here on, its segment
+      // no wider than the words GIF were. A GIF in the making's words go with its size (`LastRecordingButton`).
       lastGIFButton.small = ToolbarLook.glass && lastGIFShort
     }
     if lastGIFButton.wide != fit.linkWide { lastGIFButton.wide = fit.linkWide }
@@ -6224,6 +6223,8 @@ final class LastRecordingOpener {
       for pass in ["no-link", "link"] {
         if pass == "link" {
           showLastGIF(out.appendingPathComponent("tinySA 2026-12-01 at 09.41.07.gif"))
+          // Last recording as while a GIF is saved (TINYSA_SCREEN_SHOWCASE_SAVING): its words in the picture's place.
+          if environment["TINYSA_SCREEN_SHOWCASE_SAVING"] != nil { makingChanged("Saving…") }
           size(widest)
           fitToolbar()
           narrowest = Int(

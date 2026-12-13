@@ -382,6 +382,45 @@ final class LastRecordingTests: XCTestCase {
     }
   }
 
+  /// While a GIF is saved its words take the old picture's place, as large as it at every size, in both looks, and
+  /// where they don't fit the Mac's spinner turns there: in macOS 26's look a segment showed the old picture beside
+  /// the words, and words of their own width changed the toolbar's fit. The picture is back once the GIF is written.
+  func testSavingTakesThePicturesPlace() throws {
+    for glass in [false, true] {
+      let name = glass ? "glass" : "own"
+      let button = try button(glass: glass)
+      let segments = GlassSegments([button])
+      for (wide, small) in [(true, false), (false, false), (false, true)] {
+        button.wide = wide
+        button.small = small
+        button.shows = .picture
+        segments.sync()
+        let picture = try XCTUnwrap(button.image)
+        let size = button.intrinsicContentSize
+        button.shows = .busy("Saving…")
+        segments.sync()
+        let shown = try XCTUnwrap(button.image)
+        let place = "\(name) wide \(wide) small \(small)"
+        XCTAssertFalse(shown === picture, "\(place): the old picture gone")
+        XCTAssertEqual(shown.size, picture.size, "\(place): as large as the picture")
+        XCTAssertEqual(shown.alignmentRect, picture.alignmentRect, place)
+        XCTAssertEqual(button.intrinsicContentSize, size, "\(place): the toolbar fits as with the picture")
+        XCTAssertEqual(segments.label(forSegment: 0), "", "\(place): no words beside it")
+        XCTAssertEqual(shown.accessibilityDescription, "Saving…", place)
+        let words = LastRecordingButton.words("Saving…", button.metrics)
+        XCTAssertEqual(words != nil, wide, "\(place): the words where they fit, else the spinner")
+        if words == nil {
+          button.spin()
+          XCTAssertFalse(button.image === shown, "\(place): the spinner turns")
+          XCTAssertEqual(button.image?.size, picture.size, place)
+        }
+      }
+      let busy = button.image
+      button.shows = .picture
+      XCTAssertFalse(button.image === busy, "\(name): the picture back once the GIF is written")
+    }
+  }
+
   // MARK: Its tooltip and its menu
 
   /// The tooltip while the recording is being opened. The button itself has none any more: the pointer brings up

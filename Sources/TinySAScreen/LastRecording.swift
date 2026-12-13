@@ -227,8 +227,9 @@ enum ThumbnailGlow {
 /// The toolbar's Last recording: a small picture of the recording itself, a button in Replay and Record's group in
 /// both looks (a segment of their platter in macOS 26's). A click opens the recording. An Option-click or a
 /// right-click shows its menu (`alternateMenu`). As a recording is made its border glows for 5 seconds
-/// (`ThumbnailGlow`), and a press ends the glow. While a GIF is being made it's the words that say so, dimmed, and
-/// while the recording is being opened its picture is dimmed. Either way it takes no press then.
+/// (`ThumbnailGlow`), and a press ends the glow. While a GIF is being made it's the words that say so, dimmed, in the
+/// old picture's place (the Mac's spinner where they don't fit), and while the recording is being opened its picture
+/// is dimmed. Either way it takes no press then.
 final class LastRecordingButton: ToolbarButton {
   /// What it shows.
   enum Shows: Equatable {
@@ -292,7 +293,7 @@ final class LastRecordingButton: ToolbarButton {
   private func resized() {
     if measuring {
       drawDue = true
-      if case .busy = shows {} else { image = Self.blank(metrics) }
+      image = Self.blank(metrics)
     } else {
       redraw()
     }
@@ -308,6 +309,76 @@ final class LastRecordingButton: ToolbarButton {
     image.alignmentRect = metrics.place
     blanks[key] = image
     return image
+  }
+
+  private static var wordsMade: [String: NSImage] = [:]
+  /// The words of a GIF in the making as large as the picture at `metrics` and laid out as it is, so the toolbar fits
+  /// as it does with the picture. Nil where they don't fit, and the spinner shows instead (`spinner`). Drawn as it's
+  /// shown, in the appearance it's shown in.
+  static func words(_ words: String, _ metrics: RecordingThumbnail.Metrics) -> NSImage? {
+    let font = ToolbarLook.font
+    guard (words as NSString).size(withAttributes: [.font: font]).width <= metrics.canvas.width else { return nil }
+    let fits = words
+    let key = "\(fits) \(metrics.canvas) \(metrics.place)"
+    if let made = wordsMade[key] { return made }
+    let image = NSImage(size: metrics.canvas, flipped: false) { rect in
+      let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.secondaryLabelColor]
+      let size = (fits as NSString).size(withAttributes: attributes)
+      (fits as NSString).draw(
+        at: NSPoint(x: ((rect.width - size.width) / 2).rounded(), y: ((rect.height - size.height) / 2).rounded()),
+        withAttributes: attributes)
+      return true
+    }
+    image.alignmentRect = metrics.place
+    wordsMade[key] = image
+    return image
+  }
+
+  /// The steps of the spinner's turn, and how many it takes a second: a turn a second.
+  static let spinnerSteps = 12
+  private static var spinnersMade: [String: NSImage] = [:]
+  /// The Mac's sign of work under way, where a GIF in the making's words don't fit, in the picture's place and as large
+  /// as it: twelve spokes, the one at `step` the strongest and those behind it fading.
+  static func spinner(_ step: Int, _ metrics: RecordingThumbnail.Metrics) -> NSImage {
+    let step = (step % spinnerSteps + spinnerSteps) % spinnerSteps
+    let key = "\(step) \(metrics.canvas) \(metrics.place)"
+    if let made = spinnersMade[key] { return made }
+    let image = NSImage(size: metrics.canvas, flipped: false) { _ in
+      let place = metrics.place
+      let radius = min(place.width, place.height) * 0.42
+      let center = NSPoint(x: place.midX, y: place.midY)
+      for k in 0..<spinnerSteps {
+        // Clockwise from the top.
+        let angle = CGFloat.pi / 2 - 2 * CGFloat.pi * CGFloat(k) / CGFloat(spinnerSteps)
+        let behind = CGFloat((step - k + spinnerSteps) % spinnerSteps)
+        let spoke = NSBezierPath()
+        spoke.lineWidth = max(1, radius * 0.24)
+        spoke.lineCapStyle = .round
+        spoke.move(to: NSPoint(x: center.x + cos(angle) * radius * 0.45, y: center.y + sin(angle) * radius * 0.45))
+        spoke.line(to: NSPoint(x: center.x + cos(angle) * radius, y: center.y + sin(angle) * radius))
+        NSColor.labelColor.withAlphaComponent(0.75 * (1 - 0.8 * behind / CGFloat(spinnerSteps))).setStroke()
+        spoke.stroke()
+      }
+      return true
+    }
+    image.alignmentRect = metrics.place
+    spinnersMade[key] = image
+    return image
+  }
+
+  /// The spinner's turn while it shows, and its step.
+  private var spinning: Timer?
+  private(set) var spinnerStep = 0
+
+  /// The spinner a step on: its timer's tick.
+  func spin() {
+    spinnerStep = (spinnerStep + 1) % Self.spinnerSteps
+    if measuring { drawDue = true } else { redraw() }
+  }
+
+  private func stopSpinning() {
+    spinning?.invalidate()
+    spinning = nil
   }
 
   /// The recording's frame, once read (`RecordingPicture`).
@@ -335,10 +406,34 @@ final class LastRecordingButton: ToolbarButton {
   private func redraw() {
     switch shows {
     case .busy(let words):
+      // The words in the old picture's place and as large as it, not beside it: in macOS 26's look a segment showed
+      // both, the old recording's picture reading as the one being saved, and words of their own width changed the
+      // toolbar's fit as saving began and ended (1.8.0).
+      // Where the words don't fit, the Mac's spinner turns there instead.
       isEnabled = false
       if title != words { title = words }
-      if imagePosition != .noImage { imagePosition = .noImage }
+      let image: NSImage
+      if let worded = Self.words(words, metrics) {
+        stopSpinning()
+        image = worded
+      } else {
+        image = Self.spinner(spinnerStep, metrics)
+        if spinning == nil {
+          let timer = Timer(timeInterval: 1.0 / Double(Self.spinnerSteps), repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+              guard let self else { return timer.invalidate() }
+              self.spin()
+            }
+          }
+          RunLoop.main.add(timer, forMode: .common)
+          spinning = timer
+        }
+      }
+      image.accessibilityDescription = words
+      self.image = image
+      if imagePosition != .imageOnly { imagePosition = .imageOnly }
     case .picture, .opening:
+      stopSpinning()
       isEnabled = shows == .picture
       if title != "Last recording" { title = "Last recording" }
       let image = RecordingThumbnail.image(

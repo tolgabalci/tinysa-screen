@@ -120,7 +120,9 @@ final class LastRecordingOpenerTests: XCTestCase {
       button.shows = .busy("Saving…")
       XCTAssertFalse(button.isEnabled)
       XCTAssertEqual(button.title, "Saving…", "glass \(glass): a GIF in the making is words")
-      XCTAssertEqual(button.imagePosition, .noImage)
+      // Drawn in the picture's place and as large as it (or the spinner where they don't fit), not beside it.
+      XCTAssertEqual(button.imagePosition, .imageOnly)
+      XCTAssertEqual(button.image?.accessibilityDescription, "Saving…")
       button.shows = .picture
       XCTAssertEqual(button.title, "Last recording")
     }
