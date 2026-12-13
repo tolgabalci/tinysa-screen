@@ -66,6 +66,13 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
   value (logged, `keypad set`) and closes the keypad; with none open it sets the last keypad's value all the same
   (`text with no keypad`), and the next keypad opened closes at once, unset (`keypad closed at once`), as the
   firmware's keypad loop finds remote_text still set. Anything but one argument does nothing.
+- `marker` keeps eight markers as main.c cmd_marker does: `marker N on|off`, `marker off` (all of them), `marker N
+  <Hz>|<point>` (on, tracking off, by frequency from point 1 to 447 as set_marker_frequency searches), `marker N peak`,
+  `trace`, `delta`, `tracking`, `noise`, `trace_aver`, and its usage for anything else. `marker` lists those on, a line
+  each (number, point, Hz, level as %.2e), the level its trace's at that point: Trace 2's while it holds, else the
+  levels `data 2` gives. A tracking marker is on its trace's highest maxima, as sa_core.c gives them at a sweep's end
+  (setting.noise 5 dB, highest first). At the start the markers are what marker.txt lists (none on), marker 1
+  tracking, as markers_reset leaves them. Nothing about them is drawn on its screen.
 - SIGHUP opens its Version screen (CONFIG › VERSION, ui.c show_version), and again closes it, as a touch on the
   analyzer itself does: the screen cleared, lines of words drawn, then the time drawn again every 0.32 s, its sweep
   stopped until a touch (`touch X Y` closes it too: touch_check reads the remote touch every 40 ms, so a release
@@ -632,6 +639,167 @@ def main() -> None:
             levels[int(own_peak[1])] = f'{own_peak[2]:.6e}'  # that sweep's alone
         return '\r\n'.join(levels)
 
+    # The markers (sa_core.c markers_reset, then what marker.txt lists as on), each trace numbered from 1.
+    frequencies = [int(x) for x in replies['frequencies'].split()]
+    markers = [{'on': False, 'index': 0, 'frequency': frequencies[0], 'trace': 1, 'tracking': k == 0,
+                'delta': k != 0, 'ref': 0, 'noise': False, 'aver': False} for k in range(8)]
+    for listed in replies['marker'].splitlines():
+        n, index, hz = (int(x) for x in listed.split()[:3])
+        markers[n - 1].update(on=True, index=index, frequency=hz)
+    MARKER_USAGE = 'marker [n] [on|off|peak|delta|noise|tracking|trace|trace_aver|{freq}|{index}] [{n}|off|on]'
+
+    def trace_levels(trace: int) -> list[float]:
+        """A trace's levels as `data` gives them: Trace 2's while it holds, else the live levels (`data 2`)."""
+        if trace == 2 and scene and scene.held:
+            return list(scene.held)
+        return [float(x) for x in data_reply().split()]
+
+    def maxima(levels: list[float]) -> list[int]:
+        """sa_core.c add_to_peak_finding with setting.noise 5: a trace's maxima, highest first, eight at most, and at
+        least one (its highest point, the last of equals)."""
+        found: list[int] = []
+        down, at, top = True, 0, levels[0]
+        highest, highest_level = 0, levels[0]
+        for i, x in enumerate(levels):
+            if not found and highest_level <= x:
+                highest, highest_level = i, x
+            if down:
+                if top > x:
+                    at, top = i, x
+                elif top + 5 < x:
+                    at, top, down = i, x, False
+            elif top < x:
+                at, top = i, x
+            elif x < top - 5:
+                j = 0
+                while j < len(found) and levels[found[j]] >= top:
+                    j += 1
+                if j < 8:
+                    found.insert(j, at)
+                    del found[8:]
+                at, top, down = i, x, True
+        return found or [highest]
+
+    def interpolated(i: int, levels: list[float]) -> int:
+        """sa_core.c interpolate_maximum: the top of the parabola through point i and its neighbours."""
+        f = frequencies[i]
+        if 0 < i < POINTS - 1:
+            y1, y2, y3 = levels[i - 1], levels[i], levels[i + 1]
+            f = int(f + abs(f - frequencies[i + 1]) * 0.5 * (y1 - y3) / ((y1 - 2 * y2 + y3) + 1e-12))
+        return f
+
+    def track() -> None:
+        """A sweep's end in sa_core.c: each trace's maxima, highest first, go to its tracking markers in order, and
+        those left over to point 0. Done before each `marker`, as the levels are those of the last sweep."""
+        for trace in sorted({m['trace'] for m in markers if m['on'] and m['tracking']}):
+            levels = trace_levels(trace)
+            tops = maxima(levels)
+            following = [m for m in markers if m['on'] and m['tracking'] and m['trace'] == trace]
+            for k, m in enumerate(following):
+                m['index'] = tops[k] if k < len(tops) else 0
+                m['frequency'] = interpolated(tops[k], levels) if k < len(tops) else frequencies[0]
+
+    def set_marker_index(m: dict, i: int) -> None:
+        if 0 <= i < POINTS:
+            m['index'], m['frequency'] = i, frequencies[i]
+
+    def set_marker_frequency(m: dict, hz: int) -> None:
+        """main.c set_marker_frequency: the point whose half-spacing either side holds hz, from 1 to POINTS - 3; the
+        marker keeps hz as its frequency. Nowhere else: it stays."""
+        m['tracking'] = False
+        s = (frequencies[1] - frequencies[0]) // 2
+        for i in range(1, POINTS - 2):
+            if frequencies[i] - s <= hz < frequencies[i + 1] - s:
+                m['index'], m['frequency'] = i, hz
+                return
+
+    def atoi(text: str) -> int:
+        digits = text.lstrip('+-')
+        n = len(digits) - len(digits.lstrip('0123456789'))
+        value = int(digits[:n]) if n else 0
+        return -value if text.startswith('-') else value
+
+    def atoui(text: str) -> int:
+        """main.c my_atoui, in decimal: digits, a point and a k, M or G after them (`915M`, `915.25M`)."""
+        whole, _, rest = text.lstrip('+').partition('.')
+        n = len(whole) - len(whole.lstrip('0123456789'))
+        if n < len(whole):
+            digits, fraction, unit = whole[:n], '', whole[n:n + 1]
+        else:
+            k = len(rest) - len(rest.lstrip('0123456789'))
+            digits, fraction, unit = whole, rest[:k], rest[k:k + 1]
+        scale = {'k': 3, 'M': 6, 'G': 9}.get(unit, 0)
+        return int(float(f'{digits or 0}.{fraction or 0}e{scale}'))
+
+    def marker_command(args: list[str]) -> str:
+        """main.c cmd_marker on what follows `marker`: what it prints, if anything."""
+        track()
+
+        def line(k: int) -> str:
+            m = markers[k]
+            return f"{k + 1} {m['index']} {m['frequency']} {trace_levels(m['trace'])[m['index']]:.2e}"
+
+        if not args:
+            return '\r\n'.join(line(k) for k in range(8) if markers[k]['on'])
+        if args[0].startswith('?'):
+            return MARKER_USAGE
+        if args[0] == 'off':
+            for m in markers:
+                m['on'] = False
+            return ''
+        k = atoi(args[0]) - 1
+        if not 0 <= k < 8:
+            return MARKER_USAGE
+        m = markers[k]
+        if len(args) == 1:
+            m['on'] = True
+            return line(k)
+        what = args[1]
+        if what in ('on', 'off'):
+            m['on'] = what == 'on'
+            return ''
+        if what == 'peak':
+            # marker_search_max: the first point whose level, cut to a whole number, tops those before it.
+            levels = trace_levels(m['trace'])
+            best, value = 0, levels[0]
+            for i, x in enumerate(levels):
+                if int(x) > value:
+                    best, value = i, int(x)
+            m['on'] = True
+            set_marker_index(m, best)
+            return line(k)
+        if what not in ('delta', 'noise', 'tracking', 'trace', 'trace_aver'):
+            m['on'] = True
+            if not what[0].isdigit():
+                return MARKER_USAGE
+            value = atoui(what)
+            m['tracking'] = False
+            if value > POINTS:
+                set_marker_frequency(m, value)
+            else:
+                set_marker_index(m, value)
+            return ''
+        if what == 'delta':
+            if len(args) != 3:
+                return MARKER_USAGE
+            if '1' <= args[2][0] <= '9':
+                if atoui(args[2]) - 1 >= 8:
+                    return MARKER_USAGE
+                m['delta'], m['ref'] = True, atoui(args[2]) - 1
+            elif args[2] == 'off':
+                m['delta'] = False
+            return ''
+        if what == 'trace':
+            if len(args) != 3 or not '1' <= args[2][0] <= '9' or atoui(args[2]) > 4:
+                return MARKER_USAGE
+            m['trace'] = atoui(args[2])
+            return ''
+        if len(args) == 3:  # noise, tracking, trace_aver
+            if args[2] not in ('off', 'on'):
+                return MARKER_USAGE
+            m[{'trace_aver': 'aver'}.get(what, what)] = args[2] == 'on'
+        return ''
+
     def measuring() -> float:
         if change and state['sweep'] + 1 >= change[0]:
             if not state.get('changed'):
@@ -896,6 +1064,11 @@ def main() -> None:
                 write(b'ch> ')
             elif word == 'status':
                 write(('Paused' if state['paused'] else 'Resumed').encode() + b'\r\nch> ')
+            elif word == 'marker':
+                rest = text.split()[1:]
+                reply = marker_command(rest)
+                # The list ends its lines as the other read replies do (an empty one, too, as before).
+                write((reply + '\r\n' if reply or not rest else '').encode() + b'ch> ')
             elif word == 'text':
                 values = text.split()[1:]
                 if len(values) == 1 and state.get('keypad'):
