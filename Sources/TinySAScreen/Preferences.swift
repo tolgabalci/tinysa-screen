@@ -89,11 +89,14 @@ enum Preferences {
     return .standard
   }()
 
-  /// How programs' GIFs and screenshots hold the peaks: the window's period and count, as labels in its colours.
+  /// How programs' GIFs and screenshots hold the peaks: the window's period and count, shown as the window shows
+  /// them (Labels or a Box), in its colours. `tinysa-screen screenshot` drew labels while the window showed a Box,
+  /// though File › Save Screenshot and the command's help went by the window (1.8.0).
   static var programPeaks: Automation.PeakSettings {
     Automation.PeakSettings(
       window: peakWindow, count: peakCount,
-      look: PeakLook(color: peakColor.gifColor, readouts: .labels, labelColor: peakLabelColor.gifColor),
+      look: PeakLook(
+        color: peakColor.gifColor, readouts: peakDisplay == .box ? .box : .labels, labelColor: peakLabelColor.gifColor),
       rule: peakRule())
   }
 
