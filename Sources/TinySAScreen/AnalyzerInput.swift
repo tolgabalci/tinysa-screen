@@ -9,6 +9,40 @@ final class AnalyzerInput: ObservableObject {
 
   @Published var externalGain: Double?
   @Published var available = false
+  /// The analyzer as Settings › Device describes it, from what the app already knows (nothing asked for this): its
+  /// model and firmware as it said when found, how it's connected, and its RBW, sweep time and attenuation as last read.
+  @Published var model: String?
+  @Published var firmware: String?
+  @Published var connection = AnalyzerInput.notConnected
+  @Published var rbw: Double?
+  @Published var sweepTime: Double?
+  @Published var attenuation: InputSetting?
+
+  static let notConnected = "Not connected"
+
+  /// How the analyzer is connected, as Settings › Device writes it: "USB, /dev/cu.usbmodem4001", "Pictures from
+  /// rfid-monitor", or "Not connected".
+  static func connectionText(port: String?, feeder: String?) -> String {
+    if let port { return "USB, \(port)" }
+    if let feeder { return "Pictures from \(feeder)" }
+    return notConnected
+  }
+
+  /// A resolution bandwidth in hertz as Settings writes it: "300 kHz", "850 kHz", "200 Hz".
+  static func rbwText(_ hertz: Double) -> String { Frequency.format(Int64(hertz.rounded())) }
+
+  /// A sweep's time as Settings writes it, to the millisecond: "0.536 s", "12.3 s".
+  static func sweepText(_ seconds: Double) -> String {
+    String(format: "%g s", (seconds * 1000).rounded() / 1000)
+  }
+
+  /// The attenuation as Settings writes it: "Auto, 10 dB", "Auto, 0 dB", "20 dB" set by hand, "Off, LNA on".
+  static func attenuationText(_ setting: InputSetting) -> String {
+    if setting.lna { return "Off, LNA on" }
+    let decibels = setting.attenuation.rounded() == setting.attenuation
+      ? "\(Int(setting.attenuation)) dB" : String(format: "%.1f dB", setting.attenuation)
+    return setting.auto ? "Auto, \(decibels)" : decibels
+  }
   /// Sets the tinySA's external gain, in dB: −20 for a 20 dB pad.
   var set: (Double) -> Void = { _ in }
 

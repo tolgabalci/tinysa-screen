@@ -1257,6 +1257,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let wasAvailable = traces.available
     traces.status = status
     AnalyzerInput.shared.available = traces.available  // Settings' input pad can be set
+    deviceChanged(status)
     if traces.available, !wasAvailable {
       analyzerFound()
     } else if !traces.available, wasAvailable {
@@ -1417,6 +1418,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
   }
 
+  /// Settings › Device: the analyzer as the session has it, from what it said when found. Nothing is asked for this.
+  private func deviceChanged(_ status: Status) {
+    let device = AnalyzerInput.shared
+    let analyzer = status.feeder == nil && status.note == nil ? session.analyzer : nil
+    let connection = AnalyzerInput.connectionText(port: analyzer?.port, feeder: status.note == nil ? status.feeder : nil)
+    if device.connection != connection { device.connection = connection }
+    if device.model != analyzer?.model { device.model = analyzer?.model }
+    if device.firmware != analyzer?.firmware { device.firmware = analyzer?.firmware }
+    if connection == AnalyzerInput.notConnected {
+      device.rbw = nil
+      device.sweepTime = nil
+      device.attenuation = nil
+    }
+  }
+
   // MARK: The tinySA's input
 
   /// The input read off every frame of a tinySA (not a NanoVNA's), each sweep's warnings worked out on the main thread.
@@ -1471,6 +1487,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// A sweep's warnings: the side list's level column, programs' report, and the message over the input's limit once
   /// an episode.
   private func inputSwept(_ sweep: InputWatch.Sweep) {
+    // Settings › Device's attenuation, as the panel last said it.
+    let attenuation = inputWatch.setting
+    if AnalyzerInput.shared.attenuation != attenuation { AnalyzerInput.shared.attenuation = attenuation }
     if spurCheck.running {
       spurStep(sweep)
       return
@@ -4229,6 +4248,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if let points = setup.span?.points { peakHold.points = points }
     peakList.sweepTime = setup.sweepTime
     AnalyzerInput.shared.externalGain = setup.externalGain  // Settings' input pad
+    if AnalyzerInput.shared.rbw != setup.rbw { AnalyzerInput.shared.rbw = setup.rbw }  // Settings › Device
+    if AnalyzerInput.shared.sweepTime != setup.sweepTime { AnalyzerInput.shared.sweepTime = setup.sweepTime }
     traces.refresh()
     followTraceOne()
     followOutputMode()

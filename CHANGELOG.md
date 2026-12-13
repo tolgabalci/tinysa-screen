@@ -146,9 +146,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   from one sweep to the next, the Minimum height and the floor it's counted from. A blank line, then the table as
   before. The RBW and the sweep time are read from the tinySA's console as they change, or from the left panel of a
   program's pictures.
-- **Settings › Recommended Setup › Input pad** shows the attenuator on the tinySA's input and sets it: choosing 20 dB
-  sets the tinySA's own external gain to −20 dB (LEVEL › EXT GAIN), so the tinySA, its markers, the labels, the side
-  list, programs and the command line all show levels at the antenna. Reset leaves it as it is.
+- **Settings › Device** describes the tinySA connected: its model, firmware and connection, and the RBW, sweep time and
+  attenuation it uses now, as the app last read them. Its **Input pad** shows the attenuator on the tinySA's input and
+  sets it: choosing 20 dB sets the tinySA's own external gain to −20 dB (LEVEL › EXT GAIN), so the tinySA, its markers,
+  the labels, the side list, programs and the command line all show levels at the antenna. Reset leaves it as it is.
 - In zero span, whose axis is time, the app no longer tries to read the screen's labels: its TIME label changes with
   every sweep, and every change was read again, for as long as the tinySA stayed there. After any other span is set
   the labels are read every sweep until they're read, and labels that can't be read are tried again within 5 seconds

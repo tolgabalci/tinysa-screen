@@ -751,10 +751,18 @@
       app.setActivationPolicy(.prohibited)  // nothing shown: no window, no icon in the Dock
       Preferences.register()
       try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-      // A tinySA with this external gain, as the set-up would read it (TINYSA_SCREEN_SHOWCASE_EXT_GAIN=-20).
+      // A tinySA with this external gain, as the set-up would read it (TINYSA_SCREEN_SHOWCASE_EXT_GAIN=-20), connected
+      // over USB as a tinySA Ultra+ on v1.4-345 with AUTO's RBW and attenuation, for Settings › Device.
       if let gain = environment["TINYSA_SCREEN_SHOWCASE_EXT_GAIN"].flatMap(Double.init) {
-        AnalyzerInput.shared.externalGain = gain
-        AnalyzerInput.shared.available = true
+        let device = AnalyzerInput.shared
+        device.externalGain = gain
+        device.available = true
+        device.model = "tinySA ULTRA+ ZS406"
+        device.firmware = "v1.4-345"
+        device.connection = AnalyzerInput.connectionText(port: "/dev/cu.usbmodem4001", feeder: nil)
+        device.rbw = 300_000
+        device.sweepTime = 0.536
+        device.attenuation = InputSetting(attenuation: 0, auto: true, externalGain: gain)
       }
       let settings = SettingsWindow.shared
       let window = settings.make()

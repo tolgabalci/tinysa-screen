@@ -225,7 +225,7 @@ final class ThemeColorTests: XCTestCase {
     XCTAssertEqual(SettingsSection.allCases.first, .appearance)
     XCTAssertEqual(SettingsChoice().section, .appearance)
     XCTAssertEqual(
-      SettingsSection.allCases, [.appearance, .recording, .gifs, .peaks, .setup, .bands, .clicks])
+      SettingsSection.allCases, [.appearance, .recording, .gifs, .peaks, .setup, .device, .bands, .clicks])
   }
 
   /// The three Peaks settings in Appearance are the Peaks section's own: a row in either sets the one value. In

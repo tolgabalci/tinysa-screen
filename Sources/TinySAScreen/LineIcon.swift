@@ -7,7 +7,7 @@ import SwiftUI
 enum LineIcon: String, CaseIterable {
   case pointer, pen, reset, decay, waterfall, traces, peaks, eraser, band, replay, record, stop, sidebar
   case chevronDown, chevronUp, chevronRight, check, pause, play, save, clock, warning
-  case film, sliders, cursor, minus, plus
+  case film, sliders, cursor, minus, plus, analyzer
 
   /// The line icon that stands for what was an SF Symbol's name, where there is one.
   static func named(_ symbol: String) -> LineIcon? {
@@ -189,6 +189,10 @@ enum LineIcon: String, CaseIterable {
         line([(knob + 1.9, y), (16.75, y)])
         circle((knob, y), 1.9)
       }
+    case .analyzer:
+      // The tinySA: its case, and a trace with a peak on its screen.
+      box(CGRect(x: 2.75, y: 4.25, width: 14.5, height: 11.5), corner: 2.25, filled: false)
+      line([(5.25, 12.75), (8, 12.75), (10, 7.25), (12, 12.75), (14.75, 12.75)])
     case .minus:
       line([(5.25, 10), (14.75, 10)])
     case .plus:

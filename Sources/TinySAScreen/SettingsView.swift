@@ -155,6 +155,7 @@ struct SettingsView: View {
     case .gifs: gifs
     case .peaks: peaksPage
     case .setup: recommendedSetup
+    case .device: device
     case .bands: bands
     case .clicks: clicks
     case .appearance: appearance
@@ -458,7 +459,6 @@ struct SettingsView: View {
           help: "While the tinySA's attenuation is on AUTO, tinySA Screen sets it by hand to what the signals need, "
             + "raises it at once when a signal nears the tinySA's compression level, and lowers it once the signals "
             + "have needed less for this long and no recording is running")
-        inputPad
         toggle(
           "Check setup at launch", $checkSetupAtLaunch,
           help: "Lists what differs from the checked items the first time the tinySA is found after launch, and offers "
@@ -476,6 +476,45 @@ struct SettingsView: View {
         }
         .padding(.top, 14)
       }
+    }
+  }
+
+  /// The analyzer connected, as the app knows it (nothing asked for this page), and the hardware on its input. Nothing
+  /// here is recommended: Reset, the check at launch and programs' set-ups leave the pad alone, and the analyzer's other
+  /// settings are Recommended Setup's and its own.
+  private var device: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      if let model = input.model {
+        info("Model", model, help: "As the tinySA says it (CONFIG › VERSION)")
+      }
+      if let firmware = input.firmware {
+        info("Firmware", firmware, help: "The tinySA's firmware version (CONFIG › VERSION)")
+      }
+      info("Connection", input.connection)
+      if input.connection != AnalyzerInput.notConnected {
+        info(
+          "RBW", input.rbw.map(AnalyzerInput.rbwText) ?? "Not read yet",
+          help: "The resolution bandwidth in use, AUTO's choice too (RBW in the tinySA's left panel)")
+        info(
+          "Sweep time", input.sweepTime.map(AnalyzerInput.sweepText) ?? "Not read yet",
+          help: "How long a sweep takes (Scan in the tinySA's left panel)")
+        info(
+          "Attenuation", input.attenuation.map(AnalyzerInput.attenuationText) ?? "Not read yet",
+          help: "As the tinySA's left panel shows it (LEVEL › ATTENUATE). Recommended Setup sets it.")
+      }
+      inputPad
+    }
+  }
+
+  /// A row that says something of the analyzer, not a setting: its value in the secondary ink, selectable.
+  private func info(_ label: String, _ value: String, help: String? = nil) -> some View {
+    SettingRow(label, help: help) {
+      Text(value)
+        .foregroundStyle(Color(nsColor: Look.secondary))
+        .monospacedDigit()
+        .textSelection(.enabled)
+        .accessibilityLabel(label)
+        .accessibilityValue(value)
     }
   }
 
@@ -582,7 +621,7 @@ struct SettingsView: View {
 
 /// Settings' sections, each a page: the list at the window's left names them.
 enum SettingsSection: String, CaseIterable, Identifiable {
-  case appearance, recording, gifs, peaks, setup, bands, clicks
+  case appearance, recording, gifs, peaks, setup, device, bands, clicks
 
   var id: String { rawValue }
 
@@ -592,6 +631,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case .gifs: "GIFs"
     case .peaks: "Peaks"
     case .setup: "Recommended Setup"
+    case .device: "Device"
     case .bands: "Bands"
     case .clicks: "Clicks"
     case .appearance: "Appearance"
@@ -604,6 +644,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case .gifs: .film
     case .peaks: .peaks
     case .setup: .sliders
+    case .device: .analyzer
     case .bands: .band
     case .clicks: .cursor
     case .appearance: .sidebar

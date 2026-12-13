@@ -613,12 +613,6 @@ highest marker needs, but not while a program holds the tinySA or works with it
 set by hand, and Reset doesn't put AUTO back on. A level set by hand that either finds stays while the markers need the
 room, and AUTO goes back on about 3 seconds after they need a division less. **Off** leaves AUTO to the tinySA.
 
-**Input pad** is the attenuator on the tinySA's input, if you use one to protect it from strong signals: None, 3, 6,
-10, 20, 30 or 40 dB. It shows the pad the tinySA has, and choosing one sets the tinySA's own external gain to minus the
-pad (LEVEL › EXT GAIN, −20 dB for a 20 dB pad), so the tinySA's screen and markers, the labels, the side list, its CSV
-files, programs and the command line all show levels at the antenna. An amplifier on the input shows as gain
-("+20 dB gain"). Reset and Recommended Setup leave it as it is, and so does the tinySA's own reset.
-
 The first time the tinySA is found each launch, tinySA Screen compares it with the checked items and, if any differ,
 lists them and asks whether to set them up. **Don't ask again** stops the question (Settings › Recommended Setup ›
 Check setup at launch turns it back on). A tinySA at its defaults shows marker 1. While the question is open Peak hold
@@ -683,6 +677,15 @@ read as the session opens, before the session says hello, so never in the middle
 
 ## The tinySA's input
 
+Settings › **Device** describes the tinySA connected: its model and firmware, how it's connected (USB and its port, a
+program that sends its pictures, or Not connected), and the RBW, sweep time and attenuation it uses now, as tinySA
+Screen last read them. It asks the tinySA for nothing to show them, and it changes none of its settings except Input
+pad. Its **Input pad** is the attenuator on the tinySA's input, if you use one to protect it from strong signals: None,
+3, 6, 10, 20, 30 or 40 dB. It shows the pad the tinySA has, and choosing one sets the tinySA's own external gain to
+minus the pad (LEVEL › EXT GAIN, −20 dB for a 20 dB pad), so the tinySA's screen and markers, the labels, the side list,
+its CSV files, programs and the command line all show levels at the antenna. An amplifier on the input shows as gain
+("+20 dB gain"). Reset and Recommended Setup leave it as it is, and so does the tinySA's own reset.
+
 A signal strong enough to overload the tinySA makes it read levels too low and draw signals that aren't on air: its
 own harmonics and mixing products, labelled like any other peak. tinySA Screen watches how close each sweep comes.
 
@@ -691,7 +694,7 @@ shown, plus the External gain (LEVEL › EXTERNAL GAIN, a negative gain for a pa
 Behind a 20 dB pad with External gain set to −20 dB, a reading of −1 dBm is −21 dBm at the input. Compression goes by
 the power of every signal in a sweep together, so two signals at −14 dBm count as −11 dBm. A hopping reader counts one
 channel at a time, as each sweep catches it. The External gain is the one tinySA Screen reads from the tinySA, which
-Settings › Recommended Setup › Input pad shows and sets. The attenuation, AUTO or manual, and the LNA are read from the
+Settings › Device › Input pad shows and sets. The attenuation, AUTO or manual, and the LNA are read from the
 tinySA's left panel ("Atten:", "LNA:ON"), only when it changes. While the External gain isn't known it's taken as
 0 dB, and the warnings say so.
 
