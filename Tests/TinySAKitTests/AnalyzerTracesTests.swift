@@ -99,7 +99,7 @@ final class AnalyzerTracesTests: XCTestCase {
     XCTAssertFalse(AnalyzerTraces.setUp(from: nil, keeping: 3).contains { $0.contains(" 3 ") })
   }
 
-  /// The owner's rule (2026-12-07): Trace 2 is hidden only while peaks are kept (Peak hold, or the tinySA's own
+  /// The rule (1.7.0): Trace 2 is hidden only while peaks are kept (Peak hold, or the tinySA's own
   /// markers) and Peak hold time is under a minute. A minute or more, until cleared (0), or no peaks kept: shown.
   func testTraceTwoIsHiddenOnlyWhilePeaksAreKeptForUnderAMinute() {
     for seconds in [10, 30, 59] {
@@ -164,7 +164,7 @@ final class AnalyzerTracesTests: XCTestCase {
     XCTAssertNil(AnalyzerTraces.startOver(hidden))
   }
 
-  /// With Peaks › tinySA Markers the traces swap (the owner's decision, 2026-12-07): the markers hold their peaks on
+  /// With Peaks › tinySA Markers the traces swap: the markers hold their peaks on
   /// Trace 2, green, and Max Decay moves to Trace 3, hidden by the same rule; Trace 4 is never touched. Their commands
   /// leave the traces as recommended for that layout, also from a hold on Trace 3 from before 1.7.0, with nothing left
   /// on Trace 3 in Max Hold.

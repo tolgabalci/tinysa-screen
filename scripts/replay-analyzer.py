@@ -1,8 +1,8 @@
 """A recorded tinySA on a pseudo-terminal: plays back what a real analyzer sent, as a debug build's byte log kept it
 (TINYSA_SCREEN_BYTE_LOG: a JSON line each, {"t": seconds, "in" or "out": the bytes in hex}), for the app's own session
 to take in place of USB (TINYSA_SCREEN_STANDIN_PORT), as scripts/standin-analyzer.py stands in for one. Where the stand-in
-behaves as the firmware's source says, this one is the firmware as it was on the bench: its AUTO reference level,
-its menus, its keypads, its restarts, with their timing.
+behaves as the firmware's source says, this one is the firmware as a tinySA Ultra+ ZS406 on v1.4-345 ran it: its AUTO
+reference level, its menus, its keypads, its restarts, with their timing.
 
     python3 -I scripts/replay-analyzer.py LOG.jsonl[.deflate] PORT_FILE [--speed 1] [--wait 10] [--events FILE]
     python3 -I scripts/replay-analyzer.py --selftest

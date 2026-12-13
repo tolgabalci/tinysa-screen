@@ -1470,13 +1470,13 @@ public final class PeakHold: @unchecked Sendable {
   }
 
   /// Settings › Peaks › Line at peak minimum: the held line drawn flat at the threshold where nothing reaches a peak's
-  /// height, and custom labels only on a top over it. Off (the default, the owner's choice), the line follows the held
+  /// height, and custom labels only on a top over it. Off (the default), the line follows the held
   /// levels as an analyzer's max hold does, and a custom label goes on any top that stands as a peak, as up to 1.7.
   /// Read as each line is drawn, so the window, GIFs and programs' pictures follow it at once.
   nonisolated(unsafe) public static var flatLine = false
 
   /// How strong the line's flat part is drawn, with the setting on: what isn't a peak, faint, and what rises out of it
-  /// at full strength (the owner: "what punches through becomes brighter"). The line's colour at 45%, which still
+  /// at full strength, so what punches through stands out. The line's colour at 45%, which still
   /// reads on the analyzer's black and over its yellow and green traces.
   public static let flatOpacity = 0.45
 
@@ -1498,7 +1498,7 @@ public final class PeakHold: @unchecked Sendable {
     // Flat at the threshold, what rises above it as it is. Nothing cuts into it: a labelled peak that barely reaches
     // it shows at full strength over the faint flat part (`risen`), and one under it has let go of its label
     // (`handTops`). Drawn from valley to valley around such a peak, the line dived into the noise, a V 18 rows deep
-    // on a tinySA Ultra+ (1.8.0, the owner's custom labels at -66 dBm).
+    // on a tinySA Ultra+ (1.8.0, custom labels at -66 dBm).
     return state.rows.map { row in row.map { min($0, threshold) } }
   }
 

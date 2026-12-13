@@ -54,8 +54,8 @@ stay the place for what's public.
   pictures.
 - Before a release, walk the whole change as a review: read each change against the design rules below, and try what
   it changed, beyond what its tests say.
-- A check on a real screen, with a window shown and real clicks and keys, is rare. One designated session does it,
-  and only with the agreement of the person at the Mac. Everything else is checked without a window.
+- A check on a real screen, with a window shown and real clicks and keys, is rare, and only with the agreement of the
+  person at the Mac. Everything else is checked without a window.
 
 ## Never take a real analyzer, never show a window
 
@@ -298,7 +298,7 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   fields bring their own and crash on another. A text field in an alert is a `ThemedTextField`. The keyboard's
   focus ring, menus' highlights and an alert's default button have no colour a program can set, and stay the Mac's.
 - **The held line.** It follows the held levels, as an analyzer's max hold does, unless Settings › Peaks › Line at peak
-  minimum is on (`PeakHold.flatLine`, off by default: the owner's choice, 1.8.0). With it on, it's drawn no lower than
+  minimum is on (`PeakHold.flatLine`, off by default, as up to 1.7). With it on, it's drawn no lower than
   the level a top must reach to be a peak, the rule's Minimum height over the held line's floor
   (`PeakHold.State.threshold`, `lineRows`), so it's flat where nothing stands and signals rise out of it. Its flat part
   is drawn faint (`PeakHold.flatOpacity`) and what rises above it at full strength (`risen`). That's the line's look

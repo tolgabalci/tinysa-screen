@@ -62,7 +62,7 @@ final class RollingHoldTests: XCTestCase {
     XCTAssertEqual(hold.heldFor(0, at: at(36.2)) ?? 0, 0.2, accuracy: 0.001, "noise, seen every sweep")
   }
 
-  /// The owner's case: a burst landing a second or two before another's expiry stays its whole hold time.
+  /// A burst landing a second or two before another's expiry stays its whole hold time.
   func testABurstJustBeforeAnothersExpiryStaysItsWholeHold() {
     var hold = held(until: 32, bursts: [1: [2: -30], 29: [7: -10]])
     XCTAssertEqual(hold.due(at: at(32.5)).map(\.point), [2])

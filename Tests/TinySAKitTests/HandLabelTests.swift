@@ -49,7 +49,7 @@ final class HandLabelTests: XCTestCase {
   }
 
   /// A big peak (−11 dBm at column 266) labelled by the rule, and a small bump on its skirt 18 columns to the left
-  /// (−58 dBm at column 248), 12 rows (about 4 dB) over its valley toward the big peak: the owner's 914.4 MHz bump
+  /// (−58 dBm at column 248), 12 rows (about 4 dB) over its valley toward the big peak: a 914.4 MHz bump
   /// beside a 916 MHz peak, 902 to 928 MHz.
   private func bumpOnASkirt() -> [Int?] {
     var rows = [Int?](repeating: 246, count: 450)
@@ -376,7 +376,7 @@ final class HandLabelTests: XCTestCase {
     XCTAssertTrue(left.peaks.allSatisfy { !$0.byHand })
   }
 
-  /// The owner's wall (902–928 MHz, hold 5 minutes): the held line strong peaks near +4 dBm (row 17) across almost the
+  /// A wall of peaks (902–928 MHz, hold 5 minutes): the held line strong peaks near +4 dBm (row 17) across almost the
   /// whole span, 24 columns apart, with dips of only 5 to 15 dB between neighbours, the floor at −80 dBm (row 261) at
   /// its ends. The live sweep's floor is still −80. A plain click inside any of those peaks labels it: each stands far
   /// over the floor and is a top, not a ripple. On build 516 they all went to the tinySA, as the valleys either side,
@@ -430,7 +430,7 @@ final class HandLabelTests: XCTestCase {
   }
 
   /// What the pointer shows (`wouldLabel`) agrees with what a click does (`label(at:_:plain:)`) everywhere on the graph,
-  /// plain and with ⌘: on the owner's wall of peaks, on a line with a floor ripple and a weak peak, and with a label by
+  /// plain and with ⌘: on a wall of peaks, on a line with a floor ripple and a weak peak, and with a label by
   /// hand there to take away. ⌘ labels a ripple a plain click leaves to the tinySA.
   func testThePointerAgreesWithTheClick() throws {
     var wallState = state(rows: wall().rows)

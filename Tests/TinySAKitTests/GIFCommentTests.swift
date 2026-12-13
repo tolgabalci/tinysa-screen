@@ -14,7 +14,7 @@ final class GIFCommentTests: XCTestCase {
     XCTAssertNil(GIFComment.text(in: Data([1, 2, 3])), "not a GIF")
     XCTAssertNil(GIFComment.text(in: Data(bytes.prefix(40))), "cut short")
     // A comment longer than one block of 255 bytes comes back whole.
-    let long = String(repeating: "recorded on the bench · ", count: 30) + comment
+    let long = String(repeating: "a tinySA Ultra+ ZS406 on v1.4-345 · ", count: 30) + comment
     XCTAssertEqual(GIFComment.text(in: Data(GIF.header(palette: [0], width: 4, height: 4, loops: true, comment: long))), long)
     let recorded = GIFComment.recorded(in: long)
     XCTAssertEqual(recorded?.end.timeIntervalSince(recorded?.start ?? .distantPast), 24)

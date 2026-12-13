@@ -140,7 +140,7 @@ final class RecordingPreviewTests: XCTestCase {
   /// A path too long for the frame's width: with ~ for the home folder, and its middle left out if still too long.
   func testALongPathInTheLink() throws {
     let deep = FileManager.default.homeDirectoryForCurrentUser
-      .appendingPathComponent("Documents/Bench notes/RFID readers/2026/December/tinySA Screen recordings/inventory runs")
+      .appendingPathComponent("Documents/Measurements/915 MHz band/2026/December/tinySA Screen recordings/long runs")
       .appendingPathComponent("tinySA 2026-12-12 at 10.42.31.gif")
     let controller = RecordingPreviewController(
       RecordingPreview.Content(url: deep, frame: try frame(), recorded: nil, viewer: nil), screen: nil, backing: 2,

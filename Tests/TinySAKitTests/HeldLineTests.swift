@@ -13,7 +13,7 @@ final class HeldLineTests: XCTestCase {
   override func tearDown() { PeakHold.flatLine = false }
 
   /// Off, the default: the held line is the held levels, as an analyzer's max hold is, and a custom label goes on
-  /// any top that stands as a peak, as up to 1.7 (the owner's choice, 1.8.0).
+  /// any top that stands as a peak, as up to 1.7.
   func testOffTheLineIsTheHeldLevels() {
     PeakHold.flatLine = false
     let held = state(rows(peaks: [(100, 60), (400, 190)]))
@@ -94,7 +94,7 @@ final class HeldLineTests: XCTestCase {
 
   /// A custom label whose peak falls under the line (its floor has risen since) lets go: no label points at what the
   /// line covers, and nothing cuts into the line (1.8.0: drawn from valley to valley around it, the line dived into
-  /// the noise, the owner's labels at -66 dBm).
+  /// the noise, custom labels at -66 dBm).
   func testALabelUnderTheLineLetsGoAndTheLineStaysFlat() {
     // A peak 11 rows over the floor at column 400, labelled by hand while the floor was lower.
     var held = state(rows(peaks: [(100, 60), (400, 190)]))
@@ -207,7 +207,7 @@ final class HeldLineTests: XCTestCase {
     return screen
   }
 
-  /// The flat line the owner saw after tinySA Markers: the reference level was still raised for the markers'
+  /// A flat line seen after tinySA Markers: the reference level was still raised for the markers'
   /// readouts (+30 dBm at the top, the graph's bottom at −70 dBm), so the floor, under the graph, was drawn along
   /// its bottom line and held there. As the reference level came back down, those levels were kept as −70 dBm, a
   /// flat line over the real floor. A level that was on the bottom line isn't known, and is let go as the levels

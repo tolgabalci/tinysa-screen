@@ -177,9 +177,9 @@ final class PeakLogTests: XCTestCase {
     return swept
   }
 
-  /// Sweeps 0.75 s apart, as on a bench: a peak seen in sweeps 1 to 5 lasts 4 sweep times (3.0 s); seen in one sweep,
-  /// 0; a gap of two sweeps without it is bridged, a gap of three ends the run and the longest run counts. The list's
-  /// time is when the signal was first seen.
+  /// Sweeps 0.75 s apart, as on a tinySA Ultra+ ZS406 at 902–928 MHz: a peak seen in sweeps 1 to 5 lasts 4 sweep
+  /// times (3.0 s); seen in one sweep, 0; a gap of two sweeps without it is bridged, a gap of three ends the run and
+  /// the longest run counts. The list's time is when the signal was first seen.
   func testDurationFromTheLiveSweeps() {
     var log = PeakLog()
     for k in 0..<5 { log.update(with: sweep(0.75 * Double(k), tops: [101])) }

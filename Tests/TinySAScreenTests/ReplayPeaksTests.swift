@@ -61,9 +61,9 @@ final class ReplayPeaksTests: XCTestCase {
     }
   }
 
-  /// The owner's case: a window docked full height against the screen's right edge (macOS tiling, Bento), its left edge
-  /// dragged 100 points left: 100 points wider, the same height, top and right edge. AppKit keeps the edge not dragged
-  /// where it is, and the window takes the size dragged to.
+  /// A window docked full height against the screen's right edge (by macOS's tiling or a window manager), its left
+  /// edge dragged 100 points left: 100 points wider, the same height, top and right edge. AppKit keeps the edge not
+  /// dragged where it is, and the window takes the size dragged to.
   func testADockedWindowsLeftEdgeDraggedOnlyWidensIt() {
     let visible = NSRect(x: 0, y: 0, width: 3440, height: 1410)
     let docked = NSRect(x: 3440 - 1100, y: 0, width: 1100, height: 1410)
@@ -76,7 +76,7 @@ final class ReplayPeaksTests: XCTestCase {
   }
 
   /// The side list shown, hidden or widened by its text size keeps the window's frame, as Finder's sidebar does: a
-  /// window docked at the screen's right edge (x −900, 900 wide, the owner's Dell to the left of the Mac's screen) stays
+  /// window docked at the screen's right edge (x −900, 900 wide, an external display to the left of the Mac's) stays
   /// exactly there through all three. Only a window too narrow for the list and the picture's smallest grows, its edge
   /// nearer a screen edge kept: the right edge docked right, the left edge elsewhere.
   func testTheSideListKeepsTheWindowsFrame() {

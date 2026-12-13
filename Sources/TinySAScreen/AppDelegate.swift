@@ -2734,7 +2734,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// The recording that made the buttons need more room stopped: the window back to the width it had, its left edge
   /// where it is, the title bar's room as it started, the toolbar fitted again. The width only came for the
-  /// recording, and a window widened for good broke a tiled or docked layout (the reviewer, 1.8.0).
+  /// recording, and a window widened for good broke a tiled or docked layout (1.8.0).
   private func narrowBackAfterWidening(force: Bool = false) {
     guard let width = widenedFrom, force || !gifs.isRecording else { return }
     widenedFrom = nil
