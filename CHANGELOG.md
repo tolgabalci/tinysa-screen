@@ -92,6 +92,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   markers the tinySA showed at −84 to −90 dBm.
 - With tinySA Markers, a marker's yellow readout at the top of the graph (a measurement's, or marker 1 after a reset)
   is no longer taken for a signal where the noise under it was drawn white. The app put its markers on that noise.
+- With tinySA Markers, a program's screenshot draws no peaks over the tinySA's markers, as the window draws none. It
+  labelled a peak beside them.
 - The pointer shows what a click on the picture will do: a crosshair where it adds a custom label or takes one away,
   the hand elsewhere. Holding ⌘ shows where a ⌘-click labels, and with Custom labels need ⌘-click on, only ⌘ shows the
   crosshair. It goes by the click's own decision, so the two always agree, with Labels or Box on the tinySA's graph.

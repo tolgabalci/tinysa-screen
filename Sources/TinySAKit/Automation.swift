@@ -2635,7 +2635,11 @@ public final class Automation: @unchecked Sendable {
     var shot = Shot(
       request: request, output: output, snapshot: snapshot, time: time, source: session.status.source,
       span: session.spanRead?.span)
-    guard request.peaks ?? true, session.status.instrument != .nanoVNA else { return .success(shot) }
+    // With Peaks › tinySA Markers the tinySA's markers are the peaks, as the window shows them: none drawn over them,
+    // and no hold of the screen's own made for it (a screenshot labelled a peak beside the markers).
+    guard request.peaks ?? true, session.status.instrument != .nanoVNA, !ownMarkersChosen() else {
+      return .success(shot)
+    }
     learnScale()
     let settings = peakSettings(for: request)
     shot.look = settings.look

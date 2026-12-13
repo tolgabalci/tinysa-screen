@@ -722,6 +722,26 @@ final class IntegrationTests: XCTestCase {
     XCTAssertGreaterThan(cyan.count, 50, "the hold's line drawn")
   }
 
+  /// With Peaks › tinySA Markers, a program's screenshot draws no peaks over the tinySA's markers, and makes no hold of
+  /// the screen's own for them (it labelled a peak beside the markers).
+  func testAScreenshotDrawsNoPeaksWithTinySAMarkersChosen() throws {
+    let session = try feeding("screen-915-burst.png")
+    defer { session.stop() }
+    let automation = Automation(session: session, isApp: false, version: "test")
+    automation.ownMarkersChosen = { true }
+    let request = ControlRequest(command: "screenshot", output: home.appendingPathComponent("markers.png").path)
+    guard case .success(let shot) = automation.screenshotPicture(request, cancelled: { false }) else {
+      return XCTFail("no picture")
+    }
+    XCTAssertNil(shot.held)
+    XCTAssertNil(shot.hold)
+    automation.ownMarkersChosen = { false }
+    guard case .success(let peaks) = automation.screenshotPicture(request, cancelled: { false }) else {
+      return XCTFail("no picture")
+    }
+    XCTAssertNotNil(peaks.held, "the screen's own peaks otherwise")
+  }
+
   /// A session's screenshot begun in order (`start`): its picture taken then, and with its labels still unread, the
   /// wait for them and its file left to run beside the console work, its reply then having the span its labels say.
   /// Without peaks there's nothing to wait for: done in order. Other requests are carried whole.
