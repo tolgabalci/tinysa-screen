@@ -102,6 +102,21 @@ public struct Graph: Equatable, Sendable {
   /// (`RollingHold.live`).
   public func traceRuns(on screen: Snapshot, whiteHidesLive: Bool = false) -> [(top: Int, bottom: Int)?] {
     let textBottom = min(gridRows.count > 2 ? gridRows[2] : top, bottom)
+    var runs = columnRuns(on: screen, whiteHidesLive: whiteHidesLive, textBottom: textBottom)
+    // The trace is a line from point to point, so a column's run reaches its neighbours' runs. One in the readouts'
+    // rows that stands more than a division clear of both neighbours' is the readouts' text over a column the trace
+    // wasn't drawn in (MEASURE's yellow readouts on a tinySA Ultra+ ZS406, v1.4-345, held as "902.46 MHz 2 dBm" for
+    // one frame of a sweep: 1.8.0, modes findings M-27).
+    let division = gridRows.count > 1 ? gridRows[1] - gridRows[0] : 24
+    let read = runs
+    for c in read.indices.dropFirst().dropLast() {
+      guard let run = read[c], run.bottom <= textBottom, let before = read[c - 1], let after = read[c + 1] else { continue }
+      if before.top - run.bottom > division, after.top - run.bottom > division { runs[c] = nil }
+    }
+    return runs
+  }
+
+  private func columnRuns(on screen: Snapshot, whiteHidesLive: Bool, textBottom: Int) -> [(top: Int, bottom: Int)?] {
     var plates = [Bool](repeating: false, count: screen.pixels.count)
     let symbol = MarkerSymbol.on(screen)
     let corners =

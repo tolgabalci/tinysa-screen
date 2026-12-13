@@ -122,6 +122,12 @@ final class PeakHoldTests: XCTestCase {
     // The live trace's yellow gone from the column, the picture's other traces still below: a run in the top two
     // divisions over them is text, as where other traces cover the live one under MEASURE's readouts (1.8.0, M-27).
     XCTAssertNil(rows[alone - 30])
+    // A column with nothing of any trace's under the text, its neighbours' trace far below: the text isn't the trace,
+    // which the firmware draws as a joined line (1.8.0, M-27: one frame of MEASURE held "902.46 MHz 2 dBm").
+    var gap = screen
+    let bare = 200
+    for y in 13...310 { gap.pixels[y * 480 + bare] = black }
+    XCTAssertNil(graph.traceRows(on: gap)[bare - 30])
 
     // With the text alone, the hold finds the same peaks as without it.
     var text = screen
