@@ -48,4 +48,27 @@ final class HeldMarkersPictureTests: XCTestCase {
       if let w = white[k], let y = yellow[k] { XCTAssertLessThanOrEqual(w, y, "column \(k): never lower than yellow") }
     }
   }
+
+  /// A marker on Trace 1 (MEASURE's, or marker 1 after a reset) writes its readout in yellow at the graph's top, and
+  /// below it the live trace may be all white, under holds that meet it everywhere in the noise: the text isn't the
+  /// live trace there, which is the white below.
+  func testYellowReadoutsOverWhiteNoiseArentTheLiveTrace() throws {
+    var screen = try Fixture.screen("screen-915-markers-white.png")
+    let graph = try XCTUnwrap(Graph.find(on: screen))
+    let textBottom = graph.gridRows[2]
+    let black = Snapshot.pixel(r: 0, g: 0, b: 0)
+    let yellow = Snapshot.pixel(r: 255, g: 255, b: 0)
+    let white = Snapshot.pixel(r: 255, g: 255, b: 255)
+    let noise = graph.bottom - 20
+    let columns = (graph.left + 10)..<(graph.left + 40)
+    for x in columns {
+      for y in graph.top...graph.bottom { screen.pixels[y * screen.width + x] = black }
+      // Two strokes of a glyph, then the noise all white.
+      for y in [graph.top + 4, graph.top + 5, graph.top + 11] { screen.pixels[y * screen.width + x] = yellow }
+      for y in noise...(noise + 2) { screen.pixels[y * screen.width + x] = white }
+    }
+    XCTAssertLessThan(graph.top + 11, textBottom)
+    let rows = graph.traceRows(on: screen, whiteHidesLive: true)
+    for x in columns { XCTAssertEqual(rows[x - graph.left], noise, "column \(x): the white noise, not the text") }
+  }
 }

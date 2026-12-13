@@ -88,8 +88,10 @@ public struct Graph: Equatable, Sendable {
   /// reaches those holds (a peak as it comes in) it's white, not yellow. A column's live trace is then its highest run of
   /// yellow and white with yellow in it (white on top of it is the live trace up there with the holds); with no yellow
   /// at all, its highest white (the live trace hidden under the holds, or under them all the same). Where the holds
-  /// alone meet above the live trace, the run with the yellow below wins. Markers' plates of any trace's colour are
-  /// passed over.
+  /// alone meet above the live trace, the run with the yellow below wins. Yellow in the top two divisions with only
+  /// white below it is readouts' text too: on a tinySA Ultra+ ZS406 on v1.4-345 with tinySA Markers, MEASURE's markers
+  /// on Trace 1 wrote yellow readouts over noise the holds all met, and the markers went onto that noise at the
+  /// readouts' level, the graph's top. Markers' plates of any trace's colour are passed over.
   public func traceRows(on screen: Snapshot, whiteHidesLive: Bool = false) -> [Int?] {
     traceRuns(on: screen, whiteHidesLive: whiteHidesLive).map { $0?.top }
   }
@@ -136,7 +138,8 @@ public struct Graph: Equatable, Sendable {
             if highestWhite == nil { highestWhite = (start, y - 1) }
             continue
           }
-          if y <= textBottom, (y...bottom).contains(where: isTrace) { continue }
+          // Readouts' text with the live trace under the holds below it, all white there: text all the same.
+          if y <= textBottom, (y...bottom).contains(where: { isTrace($0) || isWhite($0) }) { continue }
           return (start, y - 1)
         }
         return highestWhite
