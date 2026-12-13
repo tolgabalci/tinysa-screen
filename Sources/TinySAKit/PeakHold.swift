@@ -172,6 +172,8 @@ public final class PeakHold: @unchecked Sendable {
   private var labels: Int?
   private var scales: [Int: GraphScale] = [:]
   private var rowsScale: GraphScale?
+  /// The graph the held rows are on, as `rowsScale` was read on it: the waterfall's size changes the graph's rows.
+  private var rowsGraph: Graph?
   private var reading = false
   private var unread: Frame?
   /// The latest frame, and the number of the latest one a read has had: `labelsRead(by:)` reads the latest once more
@@ -569,6 +571,7 @@ public final class PeakHold: @unchecked Sendable {
     current = nil
     labels = nil
     rowsScale = nil
+    rowsGraph = nil
     latest = nil
   }
 
@@ -579,6 +582,7 @@ public final class PeakHold: @unchecked Sendable {
   private func settle(_ scale: GraphScale, at time: Date, graph: Graph) {
     defer {
       rowsScale = scale
+      rowsGraph = graph
       apart.removeAll()
       apartSince = nil
       apartUnderMenu = true
@@ -602,7 +606,8 @@ public final class PeakHold: @unchecked Sendable {
     note(
       "Other levels, \(Self.levels(scale)) (were \(Self.levels(rowsScale))): what's held moved to them, "
         + "\(Self.span(scale)) as before")
-    buckets = buckets.map { Self.move($0, from: rowsScale, to: scale, on: graph) } + apart
+    let from = rowsGraph ?? graph
+    buckets = buckets.map { Self.move($0, from: rowsScale, to: scale, on: graph, from: from) } + apart
     hand = hand.map { top in
       // Measured again at its next look, in the new scale's rows.
       Top(column: top.column, row: Self.moved(top.row, from: rowsScale, to: scale, on: graph), placed: top.placed)
@@ -615,11 +620,14 @@ public final class PeakHold: @unchecked Sendable {
   /// draws a level under the graph there, so what the level was isn't known, and held at the bottom's level it
   /// stood as a flat line over the floor once the graph reached down to the floor again (the reference level
   /// back down after tinySA Markers had raised it for their readouts).
-  private static func move(_ bucket: Bucket, from old: GraphScale, to new: GraphScale, on graph: Graph) -> Bucket {
+  private static func move(
+    _ bucket: Bucket, from old: GraphScale, to new: GraphScale, on graph: Graph, from before: Graph
+  ) -> Bucket {
     var bucket = bucket
     for i in bucket.rows.indices {
       guard let row = bucket.rows[i] else { continue }
-      if row >= graph.bottom {
+      // On the bottom line of the graph it was held on (the waterfall's size may have moved the bottom since).
+      if row >= before.bottom {
         bucket.rows[i] = nil
         bucket.times[i] = nil
       } else {
@@ -859,10 +867,14 @@ public final class PeakHold: @unchecked Sendable {
       // held, moved to the levels there, when both layouts' labels have been read; else it starts over.
       if let current, current.graph != graph {
         let sameColumns = current.graph.left == graph.left && current.graph.right == graph.right
-        if sameColumns, rowsScale != nil, scales[print] != nil {
+        // The waterfall's size changed: the new layout's labels, once read (now, or as they're read), move what's
+        // held to its levels, and what comes meanwhile is kept apart, as for any change of labels. It started over
+        // when the new layout's labels weren't read yet, and every peak went (1.8.0, on a tinySA Ultra+).
+        if sameColumns, rowsScale != nil {
           note(
             "The graph's rows changed (\(Self.rows(current.graph)), now \(Self.rows(graph)): the waterfall's size): "
-              + "what's held moves with the levels")
+              + "what's held moves with the levels"
+              + (scales[print] == nil ? " once they're read" : ""))
         } else {
           note(
             "The graph changed (columns \(current.graph.left)–\(current.graph.right), \(Self.rows(current.graph)); "

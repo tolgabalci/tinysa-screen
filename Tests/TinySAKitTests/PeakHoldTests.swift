@@ -414,6 +414,33 @@ final class PeakHoldTests: XCTestCase {
     XCTAssertEqual(rows[160 - 25], 100)
   }
 
+  /// The waterfall's size changed (the graph's rows elsewhere, the same columns) before the new layout's labels are
+  /// read: nothing starts over, and once they're read what's held is at its levels there (1.8.0: every peak went).
+  func testAWaterfallSizeChangeKeepsWhatsHeld() throws {
+    let small = try Fixture.screen("screen-915.png")
+    let big = try Fixture.screen("screen-915-big.png")
+    let (graphSmall, graphBig) = (try XCTUnwrap(Graph.find(on: small)), try XCTUnwrap(Graph.find(on: big)))
+    XCTAssertEqual([graphSmall.left, graphSmall.right], [graphBig.left, graphBig.right])
+    XCTAssertNotEqual(graphSmall.gridRows, graphBig.gridRows)
+    let hold = PeakHold(readsLabels: false)
+    let t0 = Date(timeIntervalSinceReferenceDate: 50_000)
+    hold.add(small, at: t0, labels: GraphScale(level0: 10, perRow: -10.0 / 24, start: 902_000_000, stop: 928_000_000))
+    let held = try XCTUnwrap(hold.state?.peaks)
+    XCTAssertFalse(held.isEmpty)
+    hold.add(big, at: t0.addingTimeInterval(1))  // its labels not known yet
+    hold.add(
+      big, at: t0.addingTimeInterval(2),
+      labels: GraphScale(level0: 10, perRow: -10.0 / 18, start: 902_000_000, stop: 928_000_000))
+    // What was held is still held, at its level on the new layout's scale (the big picture's own trace differs, so
+    // it's the held line that's checked, not its peaks).
+    let state = try XCTUnwrap(hold.state)
+    let scale = try XCTUnwrap(state.scale)
+    for peak in held {
+      let row = try XCTUnwrap(state.rows[peak.column - graphBig.left], "column \(peak.column) held")
+      XCTAssertGreaterThanOrEqual(scale.level(atRow: Double(row)), (peak.level ?? 0) - 1, "column \(peak.column)")
+    }
+  }
+
   /// The levels and the span are read from the screen's own labels.
   func testReadsTheScale() throws {
     let cases: [(String, Double, Double, Int64, Int64)] = [

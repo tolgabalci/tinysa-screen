@@ -194,6 +194,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   new row from when it moved. A row's Duration is when it was seen at its own frequency, over
   the floor around it: at 5 GHz a Wi-Fi channel showed "+ 143 secs" for bursts of a few seconds, carried by nearby
   signals and a noise floor higher in that part of the span. The tinySA's own signal at 0 Hz has no row or label.
+- Changing the waterfall's size keeps the held peaks, at their levels on the new scale. They went whenever the new
+  layout's labels weren't read yet, and a held level low on the old graph was let go.
 - If macOS refuses to move the window from a drag in the picture's empty space, on the graph or in the side list, the
   app's log says so, in the "window" category. A Mac did that once to every app until it was restarted.
 - The **Band** menu checks the band the tinySA sweeps now, when its start and stop are a band's, however they were
