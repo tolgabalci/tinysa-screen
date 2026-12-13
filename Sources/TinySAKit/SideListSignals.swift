@@ -72,14 +72,15 @@ public struct SideListSignals: Sendable {
     }
     let line = Self.line(recent) ?? state.rows
     let lineFloor = Self.floor(line) ?? floor
+    let skirt = PeakHold.zeroSkirt(line, floor: lineFloor, scale: scale, graph: state.graph)
     out.plateaus = plateaus.update(
       held: line, floor: lineFloor, rule: Plateaus.Rule(minimum: state.minimumRows, rbwColumns: rbwColumns),
       live: live.isEmpty ? nil : live, liveFloor: liveFloor
     ).filter { p in
-      // Not signals: the analyzer's feedthrough at 0 Hz, and its own floor stepping up to the graph's edge (on 0 to
-      // 6 GHz, its top 600 MHz stood Minimum height over the rest), a block cut by the edge and wider than a quarter
-      // of it.
-      Double(scale.start) + p.left * columnHertz > 3 * columnHertz
+      // Not signals: the analyzer's feedthrough at 0 Hz and its skirt (`PeakHold.zeroSkirt`), and its own floor
+      // stepping up to the graph's edge (on 0 to 6 GHz, its top 600 MHz stood Minimum height over the rest), a block
+      // cut by the edge and wider than a quarter of it.
+      Double(scale.start) + p.left * columnHertz > 3 * columnHertz && p.left > Double(skirt)
         && !(p.cut && p.width > GraphScale.columns(state.graph) / 4)
     }
     born = born.filter { b in out.plateaus.contains { $0.number == b.key } }

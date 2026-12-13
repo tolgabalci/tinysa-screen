@@ -1757,11 +1757,29 @@ public final class PeakHold: @unchecked Sendable {
   }
 
   /// Whether a column is at the tinySA's own signal at 0 Hz, its local oscillator showing through on a span from 0 Hz:
-  /// within three columns of 0 Hz, about an RBW at a span's usual resolution. Every analyzer shows it, and it isn't a
-  /// signal: it stood as "0 kHz, +30 dBm", clipped at the graph's top, on a span from 0 Hz (1.8.0).
-  public static func atZeroSpur(_ column: Int, scale: GraphScale, graph: Graph) -> Bool {
+  /// within three columns of 0 Hz, about an RBW at a span's usual resolution, or on its skirt (`zeroSkirt`). Every
+  /// analyzer shows it, and it isn't a signal: it stood as "0 kHz, +30 dBm", clipped at the graph's top, on a span from
+  /// 0 Hz (1.8.0).
+  public static func atZeroSpur(_ column: Int, scale: GraphScale, graph: Graph, skirt: Int = -1) -> Bool {
     let perColumn = Double(scale.stop - scale.start) / GraphScale.columns(graph)
-    return Double(scale.frequency(column: column, of: graph)) <= 3 * perColumn
+    return Double(scale.frequency(column: column, of: graph)) <= 3 * perColumn || column - graph.left <= skirt
+  }
+
+  /// The last column (from the graph's left) of the 0 Hz signal's skirt, on a span from 0 Hz: the stretch from 0 Hz
+  /// where the trace stays above its floor, up to where it first comes down to it. The skirt widens with the RBW and
+  /// narrows with the span, so no count of columns fits: a shoulder on it stood as a peak, "338 kHz −34 dBm", in
+  /// CHANNEL POWER on 0–15 MHz (tinySA Ultra+ ZS406, v1.4-345: 1.8.0, modes frame E8). A signal that near 0 Hz can't be
+  /// told from it on a tinySA anyway. −1 for a span that doesn't start within three columns of 0 Hz.
+  public static func zeroSkirt(_ rows: [Int?], floor: Int, scale: GraphScale, graph: Graph) -> Int {
+    let perColumn = Double(scale.stop - scale.start) / GraphScale.columns(graph)
+    guard Double(scale.start) <= 3 * perColumn else { return -1 }
+    var last = -1
+    for i in rows.indices {
+      guard let row = rows[i] else { continue }
+      if row >= floor { break }
+      last = i
+    }
+    return last
   }
 
   public static func peaks(in state: State, count: Int, rule: PeakRule = .standard) -> [Peak] {
@@ -1769,6 +1787,7 @@ public final class PeakHold: @unchecked Sendable {
     guard count > 0, !rows.isEmpty else { return [] }
     let minimum = minimumRows(rule, in: state)
     guard let noise = floorRow(in: state) else { return [] }
+    let skirt = state.scale.map { zeroSkirt(rows, floor: noise, scale: $0, graph: state.graph) } ?? -1
     var found: [Peak] = []
     for i in rows.indices {
       guard let row = rows[i] else { continue }
@@ -1808,7 +1827,7 @@ public final class PeakHold: @unchecked Sendable {
         ? max(leftValley, rightValley) : leftOpen ? rightValley : rightOpen ? leftValley : min(leftValley, rightValley)
       guard base - row >= minimum, noise - row >= minimum else { continue }
       let column = state.graph.left + i
-      if let scale = state.scale, Self.atZeroSpur(column, scale: scale, graph: state.graph) { continue }
+      if let scale = state.scale, Self.atZeroSpur(column, scale: scale, graph: state.graph, skirt: skirt) { continue }
       var peak = Peak(column: column, row: row, time: i < state.times.count ? state.times[i] : nil)
       if let scale = state.scale {
         peak.frequency = scale.frequency(column: column, of: state.graph)

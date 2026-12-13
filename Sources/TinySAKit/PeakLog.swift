@@ -419,7 +419,9 @@ public struct PeakLog: Sendable {
     // (at 5 GHz, the top of the span 3 to 4 dB over the rest), and against the whole sweep's middle that part's noise
     // stood half of Minimum height up in 9 sweeps of 10, a row's signal "seen" there for minutes (1.8.0).
     if let scale = state.scale {
-      found.removeAll { PeakHold.atZeroSpur($0.column, scale: scale, graph: state.graph) }
+      let sorted = rows.compactMap { $0 }.sorted()
+      let skirt = sorted.isEmpty ? -1 : PeakHold.zeroSkirt(rows, floor: sorted[sorted.count / 2], scale: scale, graph: state.graph)
+      found.removeAll { PeakHold.atZeroSpur($0.column, scale: scale, graph: state.graph, skirt: skirt) }
     }
     if minimum > 0, !rows.isEmpty {
       found.removeAll { detection in

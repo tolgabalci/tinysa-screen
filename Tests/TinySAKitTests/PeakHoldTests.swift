@@ -27,6 +27,24 @@ final class PeakHoldTests: XCTestCase {
     XCTAssertNotNil(hold.state)
   }
 
+  /// On a span from 0 Hz, the tinySA's own signal there and its skirt, down to where the trace first meets its floor,
+  /// are no peak and no row: CHANNEL POWER on 0–15 MHz had one on a shoulder of the skirt, "338 kHz −34 dBm"
+  /// (tinySA Ultra+ ZS406, v1.4-345: 1.8.0, modes frame E8).
+  func testTheZeroHertzSkirtIsNoPeak() throws {
+    let screen = try Fixture.screen("screen-channel-power-0hz.png")
+    let scale = GraphScale(level0: 0, perRow: -10.0 / 31, start: 0, stop: 15_000_000)
+    let hold = PeakHold()
+    var log = PeakLog()
+    for k in 0..<3 {
+      hold.add(screen, at: Date(timeIntervalSinceReferenceDate: Double(k)), labels: scale)
+      log.update(with: hold.state)
+    }
+    let state = try XCTUnwrap(hold.state)
+    XCTAssertFalse(state.peaks.isEmpty, "the span's own peaks")
+    for peak in state.peaks { XCTAssertGreaterThan(peak.frequency ?? 0, 1_000_000, "peak \(peak.number)") }
+    for row in log.entries { XCTAssertGreaterThan(row.frequency, 1_000_000, "row \(row.megahertz)") }
+  }
+
   /// The grid is found from the pixels, whatever the waterfall's size.
   func testFindsTheGraph() throws {
     let small = try XCTUnwrap(Graph.find(on: Fixture.screen("screen-915.png")))
