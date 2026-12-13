@@ -90,6 +90,12 @@ enum RecordingThumbnail {
     var corner: CGFloat
     /// How far the glow's halo spreads at its fullest.
     var halo: CGFloat
+    /// The black left above the analyzer's screen inside the picture: the screen's own black carried on, so a label at
+    /// its very top stands clear of the picture's edge instead of running into it. Not on the screen or in a GIF.
+    var top: CGFloat = 2
+
+    /// The part of the picture the screen fills, under `top`.
+    var screen: NSSize { NSSize(width: picture.width, height: picture.height - top) }
 
     var canvas: NSSize { NSSize(width: picture.width + 2 * margin.width, height: picture.height + 2 * margin.height) }
 
@@ -105,13 +111,16 @@ enum RecordingThumbnail {
     }
     /// Three to one, as tall as the look's buttons allow: 24 points in the app's own 28-point buttons, 28 in the
     /// system's 36-point segments.
-    static let ownWide = Metrics(picture: NSSize(width: 72, height: 24), margin: NSSize(width: 5, height: 2), corner: 5, halo: 3)
-    static let glassWide = Metrics(picture: NSSize(width: 84, height: 28), margin: NSSize(width: 5, height: 4), corner: 7, halo: 4.5)
+    static let ownWide = Metrics(
+      picture: NSSize(width: 72, height: 24), margin: NSSize(width: 5, height: 2), corner: 5, halo: 3, top: 3)
+    static let glassWide = Metrics(
+      picture: NSSize(width: 84, height: 28), margin: NSSize(width: 5, height: 4), corner: 7, halo: 4.5, top: 3)
     static let own = Metrics(picture: NSSize(width: 27, height: 18), margin: NSSize(width: 5, height: 2), corner: 4, halo: 3)
     static let glass = Metrics(picture: NSSize(width: 27, height: 18), margin: NSSize(width: 5, height: 4), corner: 5, halo: 4.5)
     /// The system's segments are wider than the app's own buttons, and a segment as wide as the full picture's came
     /// at a wider window than the words GIF did before it. So from that step on the picture is 18 by 12.
-    static let glassSmall = Metrics(picture: NSSize(width: 18, height: 12), margin: NSSize(width: 5, height: 4), corner: 3.5, halo: 4)
+    static let glassSmall = Metrics(
+      picture: NSSize(width: 18, height: 12), margin: NSSize(width: 5, height: 4), corner: 3.5, halo: 4, top: 1)
   }
 
   /// A frame's part for the picture (`ThumbnailPicture.crop`) made `size` points, for screens of one and of two
@@ -144,7 +153,7 @@ enum RecordingThumbnail {
     dimmed: Bool = false, metrics givenMetrics: Metrics? = nil
   ) -> NSImage {
     let metrics = givenMetrics ?? .current()
-    let small = given ?? frame.flatMap { reduced($0, to: metrics.picture) }
+    let small = given ?? frame.flatMap { reduced($0, to: metrics.screen) }
     let image = NSImage(size: metrics.canvas, flipped: false) { canvas in
       let place = canvas.insetBy(dx: metrics.margin.width, dy: metrics.margin.height)
       let shape = NSBezierPath(roundedRect: place.insetBy(dx: 0.5, dy: 0.5), xRadius: metrics.corner, yRadius: metrics.corner)
@@ -170,9 +179,10 @@ enum RecordingThumbnail {
       NSColor.black.setFill()
       place.fill()
       if let small {
-        // Made for this size: its pixels are the screen's.
+        // Made for this size: its pixels are the screen's. Black above it (`Metrics.top`).
         NSGraphicsContext.current?.imageInterpolation = .none
-        small.draw(in: place, from: .zero, operation: .sourceOver, fraction: dimmed ? 0.4 : 1)
+        let screen = NSRect(origin: place.origin, size: metrics.screen)
+        small.draw(in: screen, from: .zero, operation: .sourceOver, fraction: dimmed ? 0.4 : 1)
       } else if let frame {
         NSGraphicsContext.current?.imageInterpolation = .high
         let (w, h) = (CGFloat(frame.width), CGFloat(frame.height))
@@ -394,7 +404,7 @@ final class LastRecordingButton: ToolbarButton {
   private var reducedKept: (frame: CGImage, size: NSSize, image: NSImage?)?
   private func reducedPicture() -> NSImage? {
     guard let picture else { return nil }
-    let size = metrics.picture
+    let size = metrics.screen
     if let kept = reducedKept, kept.frame === picture, kept.size == size { return kept.image }
     let image = RecordingThumbnail.reduced(picture, to: size)
     picturesMade += 1
