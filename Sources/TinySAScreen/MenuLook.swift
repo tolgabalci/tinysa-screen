@@ -87,11 +87,20 @@ enum MenuLook {
     let legible = Look.legible(colour, on: NSColor(white: 0.17, alpha: 1))
     var ink = colour
     NSAppearance(named: .darkAqua)?.performAsCurrentDrawingAppearance { ink = legible.usingColorSpace(.sRGB) ?? colour }
-    let configuration = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
-      .applying(NSImage.SymbolConfiguration(paletteColors: [ink]))
-    guard let image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: "On")?
-      .withSymbolConfiguration(configuration)
+    // Drawn into a picture of its own, not a template: a symbol with palette colours is still a template, and the
+    // system's menus drew it white (1.8.0, macOS 27).
+    guard
+      let symbol = NSImage(systemSymbolName: "checkmark", accessibilityDescription: "On")?
+        .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold))
     else { return systemCheck }
+    let image = NSImage(size: symbol.size, flipped: false) { rect in
+      symbol.draw(in: rect)
+      ink.set()
+      rect.fill(using: .sourceIn)
+      return true
+    }
+    image.isTemplate = false
+    image.accessibilityDescription = "On"
     checks[choice] = image
     return image
   }

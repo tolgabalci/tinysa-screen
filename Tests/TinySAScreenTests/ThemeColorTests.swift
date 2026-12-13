@@ -269,6 +269,7 @@ final class ThemeColorTests: XCTestCase {
     XCTAssertNil(item.view, "the system's row")
     XCTAssertNotNil(item.onStateImage)
     XCTAssertFalse(item.onStateImage === system, "the check in green")
+    XCTAssertEqual(item.onStateImage?.isTemplate, false, "not a template, which the system's menus draw white")
     Preferences.defaults.set(ThemeColor.macOS.rawValue, forKey: Preferences.Key.themeColor)
     MenuLook.dress(menu)
     XCTAssertTrue(item.onStateImage === system, "the system's own with the Mac's colour")
