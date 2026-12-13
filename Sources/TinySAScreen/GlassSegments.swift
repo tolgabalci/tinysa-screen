@@ -145,6 +145,24 @@ final class GlassSegments: NSSegmentedControl {
     return elements.compactMap { ($0 as? NSAccessibilityProtocol)?.accessibilityFrame() }
   }
 
+  /// The width the system draws the control at with its segments as they are now: its own size with nothing
+  /// selected or tinted, put back at once. With Stop's segment on in red, the control's size on the screen counted it
+  /// about 59 points wider than the system drew it (Accessibility: Record 85 points, "Stop 0:30" 101), so the toolbar
+  /// took a narrower step, or widened the window, for room it didn't need (1.8.0). A copy out of the toolbar measures
+  /// another style altogether, so it's the control itself.
+  func drawnWidth() -> CGFloat {
+    let selected = (0..<segmentCount).filter { isSelected(forSegment: $0) }
+    let bezel = selectedSegmentBezelColor
+    guard !selected.isEmpty || bezel != nil else { return fittingSize.width }
+    for i in selected { setSelected(false, forSegment: i) }
+    selectedSegmentBezelColor = nil
+    defer {
+      for i in selected { setSelected(true, forSegment: i) }
+      selectedSegmentBezelColor = bezel
+    }
+    return fittingSize.width
+  }
+
   /// The button whose segment is at a point of the window (`segmentFrames`), or the only button.
   func button(at locationInWindow: NSPoint) -> ToolbarButton? {
     guard let window else { return nil }

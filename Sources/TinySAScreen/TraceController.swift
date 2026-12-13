@@ -180,7 +180,7 @@ final class TraceController: NSObject, NSMenuDelegate {
         if wantedShort != short { name(short: short) }
         if wanted != together { show(together: together) }
       }
-      return segments.fittingSize.width
+      return segments.drawnWidth()
     }
     if wanted { return togetherItem.fittingSize.width }
     if wantedShort != short { name(short: wantedShort) }

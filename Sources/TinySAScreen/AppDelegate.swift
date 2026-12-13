@@ -2540,7 +2540,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       if id == .traces {
         return (id.rawValue, between + traces.rowWidth(together: fit >= .tracesTogether, short: fit >= .shortTraces))
       }
-      let width = item.view?.fittingSize.width ?? 0
+      // A platter as the system draws it (`GlassSegments.drawnWidth`), anything else at its fitting size.
+      let width = (item.view as? GlassSegments)?.drawnWidth() ?? item.view?.fittingSize.width ?? 0
       // The link, with no glass, gets a place of its own kind from the toolbar: no room beside it, 38 points at least
       // (measured on macOS 27).
       if ToolbarLook.glass, id == .lastGIF { return (id.rawValue, max(width - 3, 38)) }
@@ -2641,15 +2642,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     guard let visible = toolbar.visibleItems else { return }
     let movedOut = toolbar.items.contains { $0.itemIdentifier != .flexibleSpace && !visible.contains($0) }
     guard movedOut else {
+      widening?.cancel()
+      widening = nil
       let room = window.frame.width - itemsWidth(toolbarFit)
       if toolbarFit >= .noTitle {
         titleBarReserve.untitled = max(Self.startingReserve.untitled, min(titleBarReserve.untitled, room))
       } else {
         titleBarReserve.titled = max(Self.startingReserve.titled, min(titleBarReserve.titled, room))
       }
+      // Widened before, and everything would fit at the width it had: back to it (a GIF's words while it was saved
+      // took more room than its picture, a moment).
+      if let width = widenedFrom,
+        itemsWidth(ToolbarFit.allCases[ToolbarFit.allCases.count - 1]) + Self.startingReserve.untitled + 12 <= width
+      {
+        DispatchQueue.main.async { [weak self] in self?.narrowBackAfterWidening(force: true) }
+      }
       return
     }
-    guard let next = ToolbarFit(rawValue: toolbarFit.rawValue + 1) else { return widenForLeftOut(visible) }
+    guard let next = ToolbarFit(rawValue: toolbarFit.rawValue + 1) else {
+      // Left out at the last step: widened only if still so a moment later. Right after a save, Last recording's
+      // words while the GIF was written measured 157 points and its picture, a moment after, 121, and the window went
+      // from 700 to 913 points for that moment.
+      guard widening == nil else { return }
+      let wait = DispatchWorkItem { [weak self] in
+        guard let self else { return }
+        self.widening = nil
+        guard let toolbar = self.window.toolbar, let visible = toolbar.visibleItems else { return }
+        let out = toolbar.items.contains { $0.itemIdentifier != .flexibleSpace && !visible.contains($0) }
+        if out { self.widenForLeftOut(visible) }
+      }
+      widening = wait
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: wait)
+      return
+    }
     // At most a little more than the title bar's buttons and title could take: a glitch costs a step, no more.
     let reserve = window.frame.width - itemsWidth(toolbarFit) + 8
     if toolbarFit >= .noTitle {
@@ -2670,7 +2695,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     guard let toolbar = window.toolbar, !window.styleMask.contains(.fullScreen) else { return }
     let between = ToolbarLook.glass ? Self.glassSpacing : 0
     let out = toolbar.items.filter { $0.itemIdentifier != .flexibleSpace && !visible.contains($0) }
-    let more = out.reduce(CGFloat(0)) { $0 + ($1.view?.fittingSize.width ?? 0) + between } + 8
+    let more =
+      out.reduce(CGFloat(0)) { $0 + ((($1.view as? GlassSegments)?.drawnWidth() ?? $1.view?.fittingSize.width) ?? 0) + between }
+      + 8
     var frame = window.frame
     frame.size.width = (frame.width + more).rounded(.up)
     if let screen = window.screen?.visibleFrame {
@@ -2688,12 +2715,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The window's width before `widenForLeftOut` widened it, to put back: nil when it wasn't, or once the person
   /// resized it.
   private var widenedFrom: CGFloat?
+  /// A widening waiting to see the items still left out.
+  private var widening: DispatchWorkItem?
 
   /// The recording that made the buttons need more room stopped: the window back to the width it had, its left edge
   /// where it is, the title bar's room as it started, the toolbar fitted again. The width only came for the
   /// recording, and a window widened for good broke a tiled or docked layout (the reviewer, 1.8.0).
-  private func narrowBackAfterWidening() {
-    guard let width = widenedFrom, !gifs.isRecording else { return }
+  private func narrowBackAfterWidening(force: Bool = false) {
+    guard let width = widenedFrom, force || !gifs.isRecording else { return }
     widenedFrom = nil
     guard window.frame.width > width, !window.styleMask.contains(.fullScreen) else { return }
     titleBarReserve.untitled = Self.startingReserve.untitled
