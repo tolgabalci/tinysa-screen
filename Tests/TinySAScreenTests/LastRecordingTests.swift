@@ -287,6 +287,27 @@ final class LastRecordingTests: XCTestCase {
     try XCTUnwrap(button.image?.tiffRepresentation)
   }
 
+  /// While the toolbar measures, the button takes each size asked without making its picture again, and is drawn
+  /// once as measuring ends (1.8.0: the picture made at every step's size hung the app recording in Liquid Glass).
+  func testMeasuringMakesNoPicture() throws {
+    let button = try button(glass: true)
+    let made = button.picturesMade
+    let wideSize = button.intrinsicContentSize
+    button.measuring = true
+    for _ in 0..<20 {
+      button.small.toggle()
+      button.wide.toggle()
+      XCTAssertNotEqual(button.intrinsicContentSize, wideSize, "its size follows")
+      button.small.toggle()
+      button.wide.toggle()
+    }
+    button.small = true
+    XCTAssertEqual(button.picturesMade, made, "no picture made while measuring")
+    button.measuring = false
+    XCTAssertLessThanOrEqual(button.picturesMade, made + 1, "one, as measuring ends")
+    XCTAssertEqual(button.image?.size, button.metrics.canvas, "drawn at the size it ended at")
+  }
+
   /// In both looks the border glows as time goes, the button looks different while it does, and after 5 seconds it
   /// is as it was, with nothing left running. Its size never changes. Asked for again, the glow starts over.
   func testTheButtonGlowsAndEndsAsItWas() throws {

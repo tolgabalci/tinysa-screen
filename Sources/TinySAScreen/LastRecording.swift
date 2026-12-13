@@ -262,8 +262,7 @@ final class LastRecordingButton: ToolbarButton {
   var small = false {
     didSet {
       guard small != oldValue else { return }
-      redraw()
-      invalidateIntrinsicContentSize()
+      resized()
     }
   }
 
@@ -271,9 +270,44 @@ final class LastRecordingButton: ToolbarButton {
   var wide = true {
     didSet {
       guard wide != oldValue else { return }
-      redraw()
-      invalidateIntrinsicContentSize()
+      resized()
     }
+  }
+
+  /// While the toolbar measures its steps: the button takes each size asked, a blank of that size standing in for its
+  /// picture, and is drawn once, as measuring ends. Measuring switches it between sizes for every step, and the
+  /// picture made again at each size kept the main thread over a second a fit (1.8.0: the app hung recording in a
+  /// narrow window in Liquid Glass).
+  var measuring = false {
+    didSet {
+      guard !measuring, oldValue, drawDue else { return }
+      drawDue = false
+      redraw()
+    }
+  }
+  private var drawDue = false
+  /// How many times its picture was made small: for tests.
+  private(set) var picturesMade = 0
+
+  private func resized() {
+    if measuring {
+      drawDue = true
+      if case .busy = shows {} else { image = Self.blank(metrics) }
+    } else {
+      redraw()
+    }
+    invalidateIntrinsicContentSize()
+  }
+
+  private static var blanks: [String: NSImage] = [:]
+  /// A blank as large as the picture at `metrics`, laid out as the picture is: by its alignment rectangle.
+  private static func blank(_ metrics: RecordingThumbnail.Metrics) -> NSImage {
+    let key = "\(metrics.canvas) \(metrics.place)"
+    if let made = blanks[key] { return made }
+    let image = NSImage(size: metrics.canvas)
+    image.alignmentRect = metrics.place
+    blanks[key] = image
+    return image
   }
 
   /// The recording's frame, once read (`RecordingPicture`).
@@ -292,6 +326,7 @@ final class LastRecordingButton: ToolbarButton {
     let size = metrics.picture
     if let kept = reducedKept, kept.frame === picture, kept.size == size { return kept.image }
     let image = RecordingThumbnail.reduced(picture, to: size)
+    picturesMade += 1
     reducedKept = (picture, size, image)
     return image
   }

@@ -200,6 +200,17 @@
             isIn: parts[3] == "in")
         }
         XCTAssertEqual(items.map(\.id), wanted, "\(name): the plan's items, in order")
+        // Recording, Stop's time going on, fitted after each tick: Last recording's picture made once a fit at most,
+        // and no more fits asked by the buttons' widths than Record turning into Stop can (1.8.0: the picture
+        // made at every step measured, and fits asking for fits, hung the app recording in a narrow window).
+        let settle = try XCTUnwrap(lines.first { $0.hasPrefix("settle ") }, "\(name): no settle line")
+          .split(separator: " ").compactMap { Int($0) }
+        XCTAssertEqual(settle.count, 3, name)
+        if settle.count == 3 {
+          XCTAssertEqual(settle[0], 6, "\(name): the fits")
+          XCTAssertLessThanOrEqual(settle[1], settle[0], "\(name): Last recording's pictures made meanwhile")
+          XCTAssertLessThanOrEqual(settle[2], 2, "\(name): fits asked by the buttons meanwhile (Stop's picture and words)")
+        }
         let picture = try XCTUnwrap(
           Picture(run.out.appendingPathComponent("window/0000.png"), points: frameWidth), "\(name): no picture")
         XCTAssertEqual(picture.width, frameWidth * picture.scale, name)

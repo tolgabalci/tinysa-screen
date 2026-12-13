@@ -409,7 +409,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     restoreLastRecording()
     ToolbarButton.widthChanged = { [weak self] in
       guard let self, self.fitting == 0, self.window.toolbar != nil else { return }
-      self.fitToolbarSoon()
+      self.fitAsks += 1
+      guard !self.fitQueued else { return }
+      self.fitQueued = true
+      DispatchQueue.main.async { [weak self] in
+        self?.fitQueued = false
+        self?.fitToolbar()
+      }
     }
     fitToolbarSoon()
     updateWindowLevel()
@@ -612,7 +618,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
           },
           say: { [weak self] note in self?.view.say(note) },
-          toolbar: { [weak self] in (self?.toolbarReport() ?? "") + (self?.pressReport() ?? "")
+          toolbar: { [weak self] in (self?.toolbarReport() ?? "") + (self?.settleReport() ?? "") + (self?.pressReport() ?? "")
               + (Showcase.onScreen == nil ? self?.barReport() ?? "" : "")
           },
           status: { [weak self] status in
@@ -2522,7 +2528,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   /// Above 0 while the toolbar is measured or fitted: the buttons' words change for it, and that asks for no fit.
-  private var fitting = 0
+  /// Last recording takes its sizes meanwhile without making its picture again (`LastRecordingButton.measuring`).
+  private var fitting = 0 {
+    didSet { lastGIFButton.measuring = fitting > 0 }
+  }
+  /// A fit asked by a button's width change is queued: more such changes meanwhile ask for no other.
+  private var fitQueued = false
+  /// How many times the toolbar was fitted, and asked to be by a button's width: for the showcase's check.
+  private var fitPasses = 0
+  private var fitAsks = 0
 
   /// The window's width and the items' widths at the step it was last fitted to, to say what made the step change
   /// where the width didn't.
@@ -2532,6 +2546,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// follows what its items need at their narrowest.
   private func fitToolbar() {
     guard window.toolbar != nil else { return }
+    fitPasses += 1
     fitting += 1
     defer { fitting -= 1 }
     let narrowest = itemsWidth(ToolbarFit.allCases[ToolbarFit.allCases.count - 1]) + titleBarReserve.untitled
@@ -2578,13 +2593,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       let title: NSWindow.TitleVisibility = fit >= .noTitle ? .hidden : .visible
       if window.titleVisibility != title { window.titleVisibility = title }
     }
-    fitCheck?.cancel()
+    // A check of the step taken, once the toolbar has laid it out. One pending for the same step and width stays:
+    // fits coming more often than the check's wait cancelled every check, and with them the next step and the
+    // widening (1.8.0, recording in a narrow window).
     let width = window.frame.width
-    let check = DispatchWorkItem { [weak self] in self?.checkToolbarFit(at: width) }
-    fitCheck = check
+    if let pending = fitCheck, pending.fit == toolbarFit, pending.width == width { return }
+    fitCheck?.work.cancel()
+    let check = DispatchWorkItem { [weak self] in
+      self?.fitCheck = nil
+      self?.checkToolbarFit(at: width)
+    }
+    fitCheck = (check, toolbarFit, width)
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: check)
   }
-  private var fitCheck: DispatchWorkItem?
+  private var fitCheck: (work: DispatchWorkItem, fit: ToolbarFit, width: CGFloat)?
 
   /// After the toolbar laid its items out: one moved to its » menu after all, or a gap left out, means its room was
   /// less than reckoned: the reserve grows to say so, and the next step is taken. All in at a width where they barely
@@ -5630,6 +5652,26 @@ final class LastRecordingOpener {
     /// What the title bar holds now, for a check of the showcase's pictures (`BothLooksTests`): the look and the step
     /// the buttons are at, then a line for each item that isn't a gap, with its name, its place in the window's
     /// frame in points from the top left, and whether the toolbar has it in (not moved to a » menu).
+    /// How the toolbar fits while recording, for a check of both looks (`BothLooksTests`): Record as while recording,
+    /// its time going on, the toolbar fitted after each tick. A line "settle": the fits, the times Last recording's
+    /// picture was made meanwhile, and the fits a button's width asked for. The picture made at every step measured,
+    /// and fits asked by the measuring, hung the app (1.8.0).
+    func settleReport() -> String {
+      let (passes, pictures, asks) = (fitPasses, lastGIFButton.picturesMade, fitAsks)
+      fitQueued = true  // as one queued: the asks are counted, none run in the middle of this
+      recordButton.image = ToolbarLook.symbol("stop.fill")
+      recordButton.contentTintColor = Look.danger
+      if ToolbarLook.glass { recordButton.state = .on }
+      for tick in 0..<6 {
+        recordButton.title = "Stop 0:\(19 + tick)"
+        fitToolbar()
+      }
+      fitQueued = false
+      let line = "settle \(fitPasses - passes) \(lastGIFButton.picturesMade - pictures) \(fitAsks - asks)\n"
+      updateGIFControls()
+      return line
+    }
+
     func toolbarReport() -> String {
       guard let toolbar = window.toolbar, let frame = window.contentView?.superview else { return "" }
       frame.layoutSubtreeIfNeeded()
