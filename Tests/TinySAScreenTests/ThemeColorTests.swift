@@ -256,6 +256,24 @@ final class ThemeColorTests: XCTestCase {
     #endif
   }
 
+  /// In macOS 26's look the window's menus are the system's, their checkmarks in a theme colour chosen for the app
+  /// alone (1.8.0: they were white), and the system's own with macOS Theme Color.
+  func testGlassMenusCheckInTheThemeColor() {
+    ToolbarLook.glass = true
+    let menu = NSMenu()
+    let item = menu.addItem(withTitle: "Labels", action: nil, keyEquivalent: "")
+    item.state = .on
+    let system = NSMenuItem().onStateImage
+    Preferences.defaults.set(ThemeColor.green.rawValue, forKey: Preferences.Key.themeColor)
+    MenuLook.adopt(menu)
+    XCTAssertNil(item.view, "the system's row")
+    XCTAssertNotNil(item.onStateImage)
+    XCTAssertFalse(item.onStateImage === system, "the check in green")
+    Preferences.defaults.set(ThemeColor.macOS.rawValue, forKey: Preferences.Key.themeColor)
+    MenuLook.dress(menu)
+    XCTAssertTrue(item.onStateImage === system, "the system's own with the Mac's colour")
+  }
+
   /// The Theme row shows the theme in force and stores the one chosen.
   func testTheThemeRowStoresTheChoice() {
     Preferences.defaults.removeObject(forKey: Preferences.Key.theme)

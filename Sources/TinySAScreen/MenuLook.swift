@@ -19,9 +19,9 @@ enum MenuLook {
   private static let keeperKey = UnsafeRawPointer(UnsafeMutablePointer<UInt8>.allocate(capacity: 1))
 
   /// `menu` takes the look, its submenus too, now and each time it opens (its delegate still fills it first).
-  /// In macOS 26's look nothing: the menus stay the system's.
+  /// In macOS 26's look the menus stay the system's, their checkmarks in the theme colour chosen for the app alone
+  /// (`glassChecks`).
   static func adopt(_ menu: NSMenu) {
-    guard !ToolbarLook.glass else { return }
     let keeper: MenuKeeper
     if let kept = objc_getAssociatedObject(menu, keeperKey) as? MenuKeeper {
       keeper = kept
@@ -41,8 +41,9 @@ enum MenuLook {
     menu.flatMap { objc_getAssociatedObject($0, keeperKey) as? MenuKeeper }
   }
 
-  /// Every item a row of the app's, all as wide as the widest needs.
+  /// Every item a row of the app's, all as wide as the widest needs. In macOS 26's look, the system's rows.
   static func dress(_ menu: NSMenu) {
+    if ToolbarLook.glass { return glassChecks(menu) }
     var rows: [MenuRow] = []
     for item in menu.items where !item.isSeparatorItem {
       if let submenu = item.submenu { adopt(submenu) }
@@ -60,6 +61,39 @@ enum MenuLook {
     for row in rows where row.frame.width != width || row.frame.height != rowHeight {
       row.setFrameSize(NSSize(width: width, height: rowHeight))
     }
+  }
+
+  /// In macOS 26's look, the system's menus with their checkmarks in a theme colour chosen for tinySA Screen alone
+  /// (Settings › Appearance › Theme color), as every other option that's on is: the system drew them white. With
+  /// macOS Theme Color they stay the system's, which shows on the system's highlight, itself in the Mac's colour.
+  static func glassChecks(_ menu: NSMenu) {
+    let check = glassCheck(ThemeColor.chosen)
+    for item in menu.items where !item.isSeparatorItem {
+      if let submenu = item.submenu { adopt(submenu) }
+      if item.onStateImage !== check { item.onStateImage = check }
+    }
+  }
+
+  /// The system's own checkmark, as a menu item has it before it's given another.
+  private static let systemCheck = NSMenuItem().onStateImage
+
+  private static var checks: [ThemeColor: NSImage] = [:]
+
+  /// The checkmark for `choice`: the system's for the Mac's own colour, else the system's symbol in the colour,
+  /// taken towards white until it stands 3 to 1 against a menu in the dark.
+  static func glassCheck(_ choice: ThemeColor) -> NSImage? {
+    guard let colour = choice.fixed else { return systemCheck }
+    if let made = checks[choice] { return made }
+    let legible = Look.legible(colour, on: NSColor(white: 0.17, alpha: 1))
+    var ink = colour
+    NSAppearance(named: .darkAqua)?.performAsCurrentDrawingAppearance { ink = legible.usingColorSpace(.sRGB) ?? colour }
+    let configuration = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+      .applying(NSImage.SymbolConfiguration(paletteColors: [ink]))
+    guard let image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: "On")?
+      .withSymbolConfiguration(configuration)
+    else { return systemCheck }
+    checks[choice] = image
+    return image
   }
 
   /// A menu item's shortcut as menus show it (⌥⌘R), or nil when it has none.
