@@ -987,11 +987,12 @@ struct PeakListView: View {
     // wrong number, so it shows whole or not at all, its tooltip saying it either way.
     var afterFits = false
     var timeGives: CGFloat = 0
+    var lighter = lighter
+    let font = SideListColumns.rowFont(s, medium: look.rowsMedium)
+    func measured(_ text: String) -> CGFloat {
+      NSAttributedString(string: text, attributes: [.font: font]).size().width.rounded(.up)
+    }
     if units, let after = lighter[2], !heads {
-      let font = SideListColumns.rowFont(s, medium: look.rowsMedium)
-      func measured(_ text: String) -> CGFloat {
-        NSAttributedString(string: text, attributes: [.font: font]).size().width.rounded(.up)
-      }
       let spareTime = max(0, columns.widths[1] - measured(texts[1] + (lighter[1] ?? "")))
       reach = max(0, columns.gap(before: 2) + extra - columns.leastGap) + spareTime
       afterFits = measured(texts[2] + "  " + after) <= columns.widths[2] + reach - (indent ? 12 * s : 0)
@@ -1000,6 +1001,15 @@ struct PeakListView: View {
       if keepsAfter, !afterFits, let space = texts[2].lastIndex(of: " ") {
         let short = measured(String(texts[2][..<space]) + "  " + after) + 8 * s  // a clear gap after the time
         timeGives = min(max(0, short - (columns.widths[2] + reach)), columns.widths[1] / 3)
+      }
+    }
+    // The time's lighter duration whole, or a shorter whole form ("+ 105 s"), or none, never cut short ("+ 105 s…"):
+    // a cut number reads as a wrong one. Its tooltip has it in full.
+    if !heads, let duration = lighter[1] {
+      let room = columns.widths[1] - timeGives
+      if measured(texts[1] + duration) > room {
+        let short = duration.replacingOccurrences(of: " secs", with: " s").replacingOccurrences(of: " mins", with: " min")
+        lighter[1] = measured(texts[1] + short) <= room ? short : nil
       }
     }
     return HStack(spacing: 0) {
@@ -1026,11 +1036,11 @@ struct PeakListView: View {
             .lineLimit(1)
             .frame(width: width, alignment: alignment)
           } else if let after = lighter[i], i != 2 || !units {
-            // Sized for "+ 299 secs", the longest (`SideListColumns`): past the column's edge only if something longer
-            // ever came, in an ellipsis. Its tooltip has it in full, and how close a duration is: a sweep either way.
+            // Sized for "+ 299 secs", the longest (`SideListColumns`), whole or in its short form as above. Its tooltip
+            // has it in full, and how close a duration is: a sweep either way.
             HStack(spacing: 0) {
               Text(texts[i]).fixedSize()
-              Text(after).opacity(0.6).lineLimit(1).truncationMode(.tail)
+              Text(after).opacity(0.6).fixedSize()
             }
             .frame(width: width, alignment: alignment)
             .modifier(Tip(helps[i] ?? texts[i] + after + ", ± one sweep"))
@@ -1069,6 +1079,11 @@ struct PeakListView: View {
     .overlay(alignment: .leading) {
       if let open = disclosure {
         Self.disclosureButton(open: open, scale: s, action: disclose).padding(.leading, look.rowInset * s)
+      } else if indent {
+        // A hopping system's channel: a thin guide under its system's triangle, so its rows read as the system's,
+        // whatever the order, with no column moved.
+        Rectangle().fill(.secondary.opacity(0.5)).frame(width: 1 * s).padding(.vertical, 1 * s)
+          .padding(.leading, look.rowInset * s + 4 * s)
       }
     }
   }
