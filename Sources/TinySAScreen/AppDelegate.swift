@@ -4167,7 +4167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       .trigger,
       "The tinySA waits for its trigger (LEVEL › TRIGGER), so it sweeps only when a signal crosses the trigger level.",
       fix: "Set Trigger to Auto", for: nil
-    ) { [weak self] in self?.setUp([.sweeping], by: .reset) }
+    ) { [weak self] in self?.setUp([.sweeping], by: .note) }
   }
 
   /// Whether Max Decay is hidden as wanted now, as the window has it: the person's choice with the Max Decay button
@@ -4350,9 +4350,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     return true
   }
 
-  /// Who set the analyzer up: Reset, the check at launch, a program's work.
+  /// Who set the analyzer up: Reset, the check at launch, a program's work, a note's button that puts one thing right
+  /// (Set Trigger to Auto), which keeps the held peaks.
   private enum SetUpBy {
-    case reset, launch, program
+    case reset, launch, program, note
 
     /// What asked for it, in the log.
     var why: String {
@@ -4360,6 +4361,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       case .reset: return "Reset"
       case .launch: return "Set Up, the check at launch"
       case .program: return "a program"
+      case .note: return "a note's button"
       }
     }
   }
@@ -4454,6 +4456,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     case .program:
       guard !fixed.isEmpty else { return }
       view.flash("Set up for a program. \(fixed).", for: 6)
+    case .note:
+      // One thing put right, the held peaks kept: they came under settings it didn't change.
+      if !left.isEmpty { view.flash("Couldn't set up the tinySA. \(left).", for: 6) }
     case .reset, .launch:
       // The hold starts over, the tinySA's markers' held trace too: what was held came under the settings just
       // changed (zero span, another reference level), and Reset is a fresh start.

@@ -267,8 +267,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - `status` and MCP's status say the span the tinySA sweeps after a program's `menu`, `mode`, `text`, `load` or
   `recall`, and whether it's paused after `menu 1` presses PAUSE. They kept what they said before.
 - A screen a program opens on the tinySA, such as the signal generator's form or the SD card's file browser, shows in
-  the window a second later. The window kept the graph and its labels until something asked for a picture, 35 seconds
-  for the generator's form on a tinySA Ultra+ ZS406 (v1.4-345), and the peak hold took the form's buttons for a graph.
+  the window within a few seconds. The window kept the graph and its labels until something asked for a picture, 35
+  seconds for the generator's form on a tinySA Ultra+ ZS406 (v1.4-345), and the peak hold took the form's buttons for
+  a graph.
 - The command line says why a recording or `peaks` has no peaks when the tinySA's levels are in Vrms, Vpp, W or RAW,
   instead of blaming a menu. A note about labels still being read says that labels changing every sweep, such as zero
   span's time, can't be read, and a `menu` command that gets no answer points to `tinysa-screen escape`.
