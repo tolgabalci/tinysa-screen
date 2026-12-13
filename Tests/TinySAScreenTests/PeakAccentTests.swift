@@ -146,7 +146,7 @@ final class PeakAccentTests: XCTestCase {
       PeakLog.MarkerReading(number: 2, frequency: 905_000_000, level: -41, time: start),
       PeakLog.MarkerReading(number: 3, frequency: 921_500_000, level: -52, time: start),
     ]
-    log.update(markers: readings, step: 57_906, near: 170_000)
+    log.update(markers: readings, step: 57_906)
     let ids = log.entries.map(\.id)
     let placed = [DragPickup.Listed(number: 1, index: 224), DragPickup.Listed(number: 2, index: 52)]
     let span = SweepRange(start: 902_000_000, stop: 928_000_000, points: 450)
@@ -165,7 +165,7 @@ final class PeakAccentTests: XCTestCase {
       AppDelegate.markerPoints(highlighted: [ids[2]], hovered: nil, entries: log.entries, placed: placed, span: nil), [],
       "nor known by a span: no ring")
     // A marker that's off now: its row stays, greyed, with no ring.
-    log.update(markers: [readings[1]], step: 57_906, near: 170_000)
+    log.update(markers: [readings[1]], step: 57_906)
     XCTAssertEqual(points([ids[0], ids[1]], nil), [placed[1]])
   }
 

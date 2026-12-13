@@ -38,6 +38,16 @@ final class ListedMarkersTests: XCTestCase {
     XCTAssertEqual(rows.map(\.time), [came, t0.addingTimeInterval(5), t0.addingTimeInterval(5)])
   }
 
+  /// A marker whose frequency is outside the span isn't listed: one showed at 887.42 MHz over 902–928 MHz.
+  func testAMarkerOutsideTheSpanIsntListed() throws {
+    var listed = ListedMarkers()
+    listed.listed("1 233 915000000 -5.00e+01\n4 0 887420000 -7.01e+01\n2 449 928000000 -8.00e+01\n", asked: t0)
+    let span = (start: Int64(902_000_000), stop: Int64(928_000_000))
+    let rows = try XCTUnwrap(listed.readings(at: t0, placed: nil, near: 0, within: span, step: 57_906))
+    XCTAssertEqual(rows.map(\.number), [1, 2])
+    XCTAssertEqual(try XCTUnwrap(listed.readings(at: t0, placed: nil, near: 0)).count, 3, "no span known: all")
+  }
+
   /// A marker keeps the time it came on while it stays on, wherever it tracks to; turned off and on again, it's new.
   /// An older list answered last isn't kept, and a refusal isn't a list.
   func testEachMarkerKeepsTheTimeItCameOn() throws {

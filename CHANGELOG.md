@@ -89,7 +89,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   places, markers turned on at the tinySA or by a program, marker 1 after a reset, and a measurement's. It said "No
   markers" while the tinySA showed some. Each row has the level the tinySA shows for its marker, from the tinySA's own
   list of its markers. The app's markers had levels it worked out itself, and after MEASURE they said 9.4 dBm on
-  markers the tinySA showed at −84 to −90 dBm.
+  markers the tinySA showed at −84 to −90 dBm. A marker has one row, which follows it as it moves, and a marker
+  turned off keeps its row where it was last, grayed, until it's on again. A marker moved to another signal left a
+  gray copy where it had been.
 - With tinySA Markers, a marker's yellow readout at the top of the graph (a measurement's, or marker 1 after a reset)
   is no longer taken for a signal where the noise under it was drawn white. The app put its markers on that noise.
 - With tinySA Markers, a program's screenshot draws no peaks over the tinySA's markers, as the window draws none. It
@@ -98,8 +100,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   the hand elsewhere. Holding ⌘ shows where a ⌘-click labels, and with Custom labels need ⌘-click on, only ⌘ shows the
   crosshair. It goes by the click's own decision, so the two always agree, with Labels or Box on the tinySA's graph.
 - Peaks › List is now **Side List** (⌘B), turned on or off with Labels, Box or tinySA Markers. With Labels the list has
-  no numbers, as the labels have none, and a custom label's time is filled in. With tinySA Markers it lists the markers
-  the app placed, by the tinySA's own numbers, with their frequency, level and when each one's signal came in. It's off
+  no numbers, as the labels have none, and a custom label's time is filled in. With tinySA Markers it lists the tinySA's
+  markers, by the tinySA's own numbers, with their frequency, level and when each one's signal came in. It's off
   unless you turn it on. Peaks › List from before is Labels with the Side List on, the same look.
 - The side list has a button of its own at the title bar's right (⌘B), lit while the list shows. The list shows whatever
   Peaks is set to, None included, and stays until you close it. With None it keeps what it has. It's a symbol alone, as

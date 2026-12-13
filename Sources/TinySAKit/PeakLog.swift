@@ -695,14 +695,14 @@ public struct PeakLog: Sendable {
     }
   }
 
-  /// The tinySA's markers as the app has them now into the list, a row a marker on a signal, numbered as the tinySA
-  /// numbers them; a marker moved to another signal (more than `near` hertz away) starts a new row, its old one kept,
-  /// no longer held. `step`: the span's hertz between points, for the megahertz's decimals. Nil: none placed (the
-  /// markers off, or not known), every row kept, no longer held. Whether the list changed.
+  /// The tinySA's markers as they are now into the list, a row a marker, numbered as the tinySA numbers them: where the
+  /// marker is and its level, brought up to date as it moves (a marker following the peaks moves every sweep, and a row
+  /// for each place filled the list with copies). A marker turned off keeps its row, no longer held, where it was last;
+  /// turned on again, the same row is held again. `step`: the span's hertz between points, for the megahertz's
+  /// decimals. Nil: none known (the markers off, or not known), every row kept, no longer held. Whether the list
+  /// changed.
   @discardableResult
-  public mutating func update(markers: [MarkerReading]?, step: Double, near: Int64, unit: String = LevelUnit.dBm.name)
-    -> Bool
-  {
+  public mutating func update(markers: [MarkerReading]?, step: Double, unit: String = LevelUnit.dBm.name) -> Bool {
     let (before, beforeTitle, beforeUnit) = (entries, title, unit)
     title = "tinySA Markers"
     self.unit = unit
@@ -710,16 +710,15 @@ public struct PeakLog: Sendable {
     for marker in markers ?? [] {
       let megahertz = PeakHold.frequency(marker.frequency, resolution: step).replacingOccurrences(of: " MHz", with: "")
       let dBm = PeakHold.levelNumber(marker.level, resolution: 0.1)
-      let same = entries.indices.last {
-        entries[$0].held && !seen.contains($0) && entries[$0].number == marker.number
-          && abs(entries[$0].frequency - marker.frequency) <= near
-      }
+      let same = entries.indices.last { !seen.contains($0) && entries[$0].number == marker.number }
       if let i = same {
+        if !entries[i].held { entries[i].came = marker.time }
         entries[i].time = marker.time
         entries[i].frequency = marker.frequency
         entries[i].megahertz = megahertz
         entries[i].level = marker.level
         entries[i].dBm = dBm
+        entries[i].held = true
         seen.insert(i)
       } else {
         entries.append(

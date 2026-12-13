@@ -189,9 +189,11 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   reference level changes, nor a level drawn at the graph's top. It grows
   while the signal is seen, paused or not, and while paused no new rows open. The tinySA's own signal at 0 Hz, on a span
   from 0 Hz, has no row and no label.
-  With tinySA Markers the rows are the markers the app placed, numbered as the tinySA numbers them, with when each one's
-  signal came in, and no "+ secs", as the list has only the held trace's levels there. A marker moved to another signal
-  starts a new row. The rows on the screen now are bright, and a peak or a marker no longer there stays, grayed. A row
+  With tinySA Markers the rows are the markers on the tinySA, whoever turned them on, a row each, numbered as the
+  tinySA numbers them, with the level the tinySA shows for each and no "+ secs". A marker's time is when its signal
+  came in for a marker the app placed, else when the marker came on. A row follows its marker as it moves, and a
+  marker turned off keeps its row where it was last, grayed, until it's on again. The rows on the screen now are
+  bright, and a peak no longer there stays, grayed. A row
   that just came has a bar in your theme colour at its left for 10 seconds, rows that came together sharing one, and
   the first rows after a quiet moment are washed in the colour as they come, fading in two seconds, so a burst doesn't
   wash the list. The bar goes by the row's age, not by whether you looked, and stays with its row whatever the order.

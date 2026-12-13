@@ -64,10 +64,19 @@ public struct ListedMarkers: Equatable, Sendable {
 
   /// The markers as the side list has them at `now`, numbered as the tinySA numbers them, each at its listed frequency
   /// and level. Its time is the app's own for a marker it placed (`placed`, its frequency within `near` hertz of the
-  /// list's), else when the lists first showed it on. Nil while no list is fresher than `fresh`.
-  public func readings(at now: Date, placed: [PeakLog.MarkerReading]?, near: Int64) -> [PeakLog.MarkerReading]? {
+  /// list's), else when the lists first showed it on. A marker whose frequency is outside the span (`within`, its start
+  /// and stop, a `step` either side) isn't the span's: on a tinySA Ultra+ ZS406 on v1.4-345 one was listed at 887.42 MHz
+  /// over 902–928 MHz. Nil while no list is fresher than `fresh`.
+  public func readings(
+    at now: Date, placed: [PeakLog.MarkerReading]?, near: Int64, within span: (start: Int64, stop: Int64)? = nil,
+    step: Double = 0
+  ) -> [PeakLog.MarkerReading]? {
     guard let at, now.timeIntervalSince(at) < Self.fresh else { return nil }
-    return markers.map { marker in
+    let slack = Int64(step.rounded(.up))
+    let shown = markers.filter { marker in
+      span.map { marker.frequency >= $0.start - slack && marker.frequency <= $0.stop + slack } ?? true
+    }
+    return shown.map { marker in
       let own = placed?.first { $0.number == marker.number && abs($0.frequency - marker.frequency) <= near }
       return PeakLog.MarkerReading(
         number: marker.number, frequency: marker.frequency, level: marker.level,

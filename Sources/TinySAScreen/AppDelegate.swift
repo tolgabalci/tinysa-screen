@@ -1929,8 +1929,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// (the app placing them, the person, a program, a reset, a measurement), each at the level the tinySA shows for it.
   /// Its time is the app's for a marker it placed, else when the list first showed it. Where no list is fresh (a
   /// program at work, the tinySA through a feeder), the markers the app placed, at their levels as it worked them out.
-  /// In a unit other than decibels, only those. A marker the app places starts a new row on another signal; others,
-  /// which may follow the peaks themselves from sweep to sweep, keep one row each.
+  /// In a unit other than decibels, only those. A marker whose frequency is outside the span isn't listed.
   private func updateMarkerRows() {
     let now = Date()
     listMarkersIfDue(now)
@@ -1940,10 +1939,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       placed?.step ?? span.map { Double($0.stop - $0.start) / Double(max(($0.points ?? 450) - 1, 1)) } ?? 1
     let near = Int64(max(step, 1) * 3)
     let unit = unitWatch.unit
-    let listed = unit?.isDecibels == false ? nil : listedMarkers.readings(at: now, placed: placed?.markers, near: near)
-    peakList.updateMarkers(
-      listed ?? placed?.markers, step: step, near: heldMarkers.isRunning ? near : .max,
-      unit: unit?.name ?? LevelUnit.dBm.name)
+    let listed =
+      unit?.isDecibels == false
+      ? nil
+      : listedMarkers.readings(
+        at: now, placed: placed?.markers, near: near, within: span.map { ($0.start, $0.stop) }, step: step)
+    peakList.updateMarkers(listed ?? placed?.markers, step: step, unit: unit?.name ?? LevelUnit.dBm.name)
   }
 
   /// The tinySA asked for its markers (`marker`: its shell thread, no sweep cut) for the side list, every 2 seconds at
