@@ -58,6 +58,9 @@ public struct PeakLog: Sendable {
     var rising = 0
     var falling = 0
     var movedSince: Date?
+    /// The hold's run it came in: rows from before the hold started over (cleared, another span) never take a label
+    /// again.
+    var era = 0
     /// Where its row opened: its column follows its signal's top only this close to it, so two rows never creep onto
     /// one signal.
     var anchor: Int?
@@ -130,6 +133,8 @@ public struct PeakLog: Sendable {
   private var nextID = 0
   /// How far a peak may have moved and be the same, on the latest graph (`nearby`).
   private var near = 3
+  /// The hold's runs so far: one more each time it starts over (`Entry.era`).
+  private var era = 0
   /// The latest sweep counted for Duration.
   private var lastSweep: Date?
 
@@ -209,12 +214,14 @@ public struct PeakLog: Sendable {
   /// its level fell under the held one) lost its row, and got another when its label came back (1.8.0).
   @discardableResult
   public mutating func update(with state: PeakHold.State?) -> Bool {
-    let (before, beforeTitle, beforeUnit) = (entries, title, unit)
+    let (before, beforeTitle, beforeUnit, firstNew) = (entries, title, unit, nextID)
+    defer { for i in entries.indices where entries[i].id >= firstNew { entries[i].era = era } }
     guard let state else {
       for i in entries.indices {
         entries[i].held = false
         entries[i].present = false
       }
+      era += 1
       candidates.removeAll()
       return entries != before || title != beforeTitle || unit != beforeUnit
     }
@@ -264,7 +271,9 @@ public struct PeakLog: Sendable {
       // A label with no signal seen near it is for a level the hold still holds: the row that shows it, whenever its
       // signal went (Number of peaks lowered and raised, a pause, a label freed), not a second one. A signal that came
       // back has a row open for it, which comes first.
-      func again(_ i: Int) -> Bool { rows[i].time == time || (rows[i].megahertz == megahertz && rows[i].dBm == dBm) }
+      func again(_ i: Int) -> Bool {
+        rows[i].era == era && (rows[i].time == time || (rows[i].megahertz == megahertz && rows[i].dBm == dBm))
+      }
       // A label still showing a level its signal has fallen from (the hold keeps the highest) is the row that shows
       // that level, not the open row of the new level.
       let held: Int? = entries.indices.last { free($0) && !rows[$0].present && again($0) }

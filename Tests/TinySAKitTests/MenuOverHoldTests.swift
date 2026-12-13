@@ -98,7 +98,8 @@ final class MenuOverHoldTests: XCTestCase {
     XCTAssertNotNil(new.level)
     XCTAssertEqual(new.label(hours24: true, unit: nil).count, 3, "time, megahertz and level")
     XCTAssertEqual(log.entries.count, rows + 1, "the side list takes it while the menu is open")
-    XCTAssertTrue(log.entries.allSatisfy(\.held))
+    // The two bursts' rows labelled (the picture's own signal at 460 has a row with no label).
+    XCTAssertTrue(log.entries.filter { abs($0.column - 150) <= 2 || abs($0.column - 300) <= 2 }.allSatisfy(\.held))
     XCTAssertEqual(nothing, 0, "never told that nothing is held")
     XCTAssertEqual(under.graph, before.graph, "the graph the one held: no label moves")
     // Nothing is read from under the menu, and what was held there stays as it was.
