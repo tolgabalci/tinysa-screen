@@ -18,6 +18,12 @@ public struct SideListSignals: Sendable {
   private var recent: [[Int?]] = []
   /// The sweeps that line takes in: enough for a Wi-Fi channel's bursts, caught a few columns a sweep, to fill it.
   static let recentSweeps = 30
+  /// A block's sweeps before it's judged one, and the share of them that must light it (`Plateaus.Plateau.litShare`).
+  /// Until then the signals inside it are rows of their own, and they join its row once it is, its time the first's.
+  static let judged = 10
+  static let litEnough = 0.25
+  /// The width, in RBWs, past which a block is no single signal's shape and is judged as soon as it's settled.
+  static let wideAtOnce = 5.0
 
   public init() {}
 
@@ -36,6 +42,8 @@ public struct SideListSignals: Sendable {
     public var channelColumns: [Int: [Int]] = [:]
     /// How near a row must be to a channel's column to be that channel's.
     public var reach = Hoppers.Channels.reach
+    /// Blocks still being judged (`SideListSignals.judged`): the rows inside them are theirs once they're blocks.
+    public var forming: [Plateaus.Plateau] = []
     /// When each plateau was first found, by number: a wideband signal's row is timed from then.
     public var born: [Int: Date] = [:]
 
@@ -73,18 +81,29 @@ public struct SideListSignals: Sendable {
     let line = Self.line(recent) ?? state.rows
     let lineFloor = Self.floor(line) ?? floor
     let skirt = PeakHold.zeroSkirt(line, floor: lineFloor, scale: scale, graph: state.graph)
-    out.plateaus = plateaus.update(
+    let all = plateaus.update(
       held: line, floor: lineFloor, rule: Plateaus.Rule(minimum: state.minimumRows, rbwColumns: rbwColumns),
-      live: live.isEmpty ? nil : live, liveFloor: liveFloor
-    ).filter { p in
+      live: live.isEmpty ? nil : live, liveFloor: liveFloor)
+    // When each was first found, judged or not: its row is timed from then, and the rows seen inside it since are its.
+    born = born.filter { b in all.contains { $0.number == b.key } }
+    for p in all where born[p.number] == nil { born[p.number] = time }
+    let signals = all.filter { p in
       // Not signals: the analyzer's feedthrough at 0 Hz and its skirt (`PeakHold.zeroSkirt`), and its own floor
       // stepping up to the graph's edge (on 0 to 6 GHz, its top 600 MHz stood Minimum height over the rest), a block
       // cut by the edge and wider than a quarter of it.
       Double(scale.start) + p.left * columnHertz > 3 * columnHertz && p.left > Double(skirt)
         && !(p.cut && p.width > GraphScale.columns(state.graph) / 4)
     }
-    born = born.filter { b in out.plateaus.contains { $0.number == b.key } }
-    for p in out.plateaus where born[p.number] == nil { born[p.number] = time }
+    // A block is lit sweep after sweep. One strong hop, caught in a sweep or two, left its shape on the line for 30
+    // sweeps, "908.34 MHz 950 kHz" on the bench (3 RBWs), lit in 7 % of them: a block narrower than a single signal's
+    // shape can be is judged after 10 sweeps. A wider one (an LTE carrier, a Wi-Fi channel's pieces) is a block once
+    // settled, as its pieces' numbers change too often to count 10. Before it's judged, it's forming: the rows of
+    // the signals inside it go on as they are, and join its row once it's a block.
+    func judged(_ p: Plateaus.Plateau) -> Bool {
+      p.age >= Self.judged || (rbwColumns.map { p.width >= Self.wideAtOnce * $0 } ?? false)
+    }
+    out.plateaus = signals.filter { judged($0) && $0.litShare >= Self.litEnough }
+    out.forming = signals.filter { !judged($0) }
     out.born = born
     if !live.isEmpty {
       // The sweep's own tops: the held line's would make what Peak hold time keeps decide the channels.

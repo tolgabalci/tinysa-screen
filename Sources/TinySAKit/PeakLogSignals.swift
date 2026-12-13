@@ -95,23 +95,35 @@ extension PeakLog {
       let shared = min(a.upperBound, b.upperBound) - max(a.lowerBound, b.lowerBound)
       return Double(shared) >= 0.5 * Double(min(a.upperBound - a.lowerBound, b.upperBound - b.lowerBound))
     }
+    // Blocks being judged claim the open rows inside them.
+    for block in found.forming {
+      for k in entries.indices where entries[k].present && entries[k].system == nil && entries[k].span == nil {
+        let c = entries[k].column - left
+        if block.covers(c), !block.spikes.contains(where: { abs($0 - c) <= Hoppers.Channels.reach }) {
+          entries[k].forming = block.number
+        }
+      }
+    }
     var handled = Set<Int>()
     let wasOpen = Set(entries.filter { $0.present && $0.span != nil }.map(\.id))
     for plateau in found.plateaus where plateau.settled {
       let span = hertz(plateau.left)...max(hertz(plateau.left), hertz(plateau.right))
       let seen = plateau.seen(live: state.liveRows, liveFloor: floor, minimum: state.minimumRows, reach: found.reach)
       // Its rows: one following it, a detection's inside it, and a block row over half the same span, its own
-      // before the tracker gave it another number.
+      // before the tracker gave it another number, and the rows open inside it while it was judged, open or not.
       let mine = entries.indices.filter { k in
-        entries[k].present && entries[k].system == nil
-          && (entries[k].plateau == plateau.number || found.plateau(at: entries[k].column)?.number == plateau.number
-            || entries[k].span.map { overlapping($0, span) } == true)
+        entries[k].system == nil
+          && ((entries[k].present
+            && (entries[k].plateau == plateau.number || found.plateau(at: entries[k].column)?.number == plateau.number
+              || entries[k].span.map { overlapping($0, span) } == true))
+            || entries[k].forming == plateau.number)
       }
       // The earliest by the time the list shows, which so never moves.
       func since(_ k: Int) -> Date { entries[k].shownTime }
       let i: Int
       if let earliest = mine.min(by: { (since($0), entries[$0].id) < (since($1), entries[$1].id) }) {
         i = join(mine.filter { $0 != earliest }.map { entries[$0].id }, into: entries[earliest].id)
+        if !entries[i].present { (entries[i].present, entries[i].missed, entries[i].closedSweep) = (true, 0, nil) }
       } else if let back = entries.indices.filter({ k in
         !entries[k].present && entries[k].system == nil && entries[k].span.map { overlapping($0, span) } == true
           && entries[k].closedSweep.map { sweeps - $0 <= Self.blockBack } == true

@@ -81,6 +81,8 @@ public struct PeakLog: Sendable {
     /// That block's span in hertz, widened as it fills in while its row is open: what any sweep must light for its
     /// row to be seen, whether or not its block is found that sweep, and where a block found again takes its row back.
     var span: ClosedRange<Int64>?
+    /// The block, still being judged, it was inside of while open: its row joins the block's once it's one.
+    var forming: Int?
     /// The log's sweep its row closed at, for a block's that may take it back.
     var closedSweep: Int?
     /// The rows that joined this one, by id: a wideband signal's pieces, as its block filled in (`join`).

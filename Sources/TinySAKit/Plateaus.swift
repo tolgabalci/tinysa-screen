@@ -33,6 +33,12 @@ public enum Plateaus {
     /// Its live sweeps never lit more than a fifth of it over 30 sweeps: a hopper's channels or a sweep's slices built
     /// it up, not one wide signal.
     public var builtUp = false
+    /// The most of it one of its latest 30 sweeps lit (first lit column to last, over its width), and the share of
+    /// those sweeps that lit any of it. A carrier a few RBWs wide or more fills it sweep after sweep (LTE, 93 % to all
+    /// of them), a bursty one like Wi-Fi lights it often (32 % to 80 %), and a strong narrow signal, a hop caught in a
+    /// sweep or two, fills its shape and goes (5 % and 7 % on the bench).
+    public var filled = 0.0
+    public var litShare = 0.0
     /// Sweeps it has kept its number (`Tracker`): its row opens once it has been there `Tracker.settled` sweeps, the
     /// evidence any signal's row opens on.
     public var age = 0
@@ -425,6 +431,8 @@ extension Plateaus {
     private var next = 1
     /// Each plateau's latest live-to-held width ratios, of sweeps that lit any of it, the newest last.
     private var ratios: [Int: [Double]] = [:]
+    /// Whether each of its latest sweeps lit any of it, the newest last.
+    private var lit: [Int: [Bool]] = [:]
     /// The sweep each number was given in, and the sweeps taken in.
     private var born: [Int: Int] = [:]
     private var sweeps = 0
@@ -459,6 +467,7 @@ extension Plateaus {
         taken.insert(found[i].number)
       }
       ratios = ratios.filter { taken.contains($0.key) }
+      lit = lit.filter { taken.contains($0.key) }
       born = born.filter { taken.contains($0.key) }
       for i in found.indices {
         if born[found[i].number] == nil { born[found[i].number] = sweeps }
@@ -467,12 +476,22 @@ extension Plateaus {
       sweeps += 1
       for i in found.indices {
         let number = found[i].number
-        if let live, let liveFloor, let ratio = Self.litShare(of: found[i], live: live, floor: liveFloor, rule: rule) {
+        let ratio = live.flatMap { live in
+          liveFloor.flatMap { Self.litShare(of: found[i], live: live, floor: $0, rule: rule) }
+        }
+        if let ratio {
           ratios[number, default: []].append(ratio)
           if ratios[number]!.count > Self.sweepsToJudge { ratios[number]!.removeFirst() }
         }
+        if live != nil {
+          lit[number, default: []].append(ratio != nil)
+          if lit[number]!.count > Self.sweepsToJudge { lit[number]!.removeFirst() }
+        }
         let seen = ratios[number] ?? []
         found[i].builtUp = seen.count >= Self.sweepsToJudge && (seen.max() ?? 1) < 0.2
+        let recent = lit[number] ?? []
+        found[i].filled = recent.isEmpty ? 0 : (ratios[number]?.suffix(recent.filter { $0 }.count).max() ?? 0)
+        found[i].litShare = recent.isEmpty ? 1 : Double(recent.filter { $0 }.count) / Double(recent.count)
       }
       plateaus = found
       return found

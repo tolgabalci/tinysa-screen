@@ -15,7 +15,11 @@ final class SideListSignalsTests: XCTestCase {
     state.liveFloor = PlateausTests.floor
     state.minimumRows = 15
     var signals = SideListSignals()
-    let sweep = signals.take(state, at: Date(), rbw: 850_000)
+    // Judged once it has been lit in enough of its first sweeps (`SideListSignals.judged`).
+    var sweep = SideListSignals.Sweep()
+    for n in 0..<SideListSignals.judged {
+      sweep = signals.take(state, at: Date(timeIntervalSinceReferenceDate: Double(n)), rbw: 850_000)
+    }
     XCTAssertEqual(sweep.plateaus.count, 1)
     XCTAssertNotNil(sweep.plateau(at: 30 + 200), "a detection inside the block is the block's")
     XCTAssertNil(sweep.plateau(at: 30 + 300), "the carrier beside it isn't")
@@ -37,9 +41,34 @@ final class SideListSignalsTests: XCTestCase {
     state.liveFloor = PlateausTests.floor
     state.minimumRows = 15
     var signals = SideListSignals()
-    let sweep = signals.take(state, at: Date(), rbw: 850_000)
+    var sweep = SideListSignals.Sweep()
+    for n in 0..<SideListSignals.judged {
+      sweep = signals.take(state, at: Date(timeIntervalSinceReferenceDate: Double(n)), rbw: 850_000)
+    }
     XCTAssertEqual(sweep.plateaus.count, 1, "the block the sweeps show, the held line flat")
     XCTAssertEqual(SideListSignals.line([[5, nil, 9], [7, 3, nil]]), [5, 3, 9], "the most of each column")
+  }
+
+  /// A strong hop's shape, lit in two sweeps and left on the latest sweeps' line, is no block; a carrier five RBWs wide or
+  /// more, lit every sweep, is one as soon as it's settled.
+  func testAHopsShapeIsNoBlockAndAWideCarrierIsOne() {
+    let graph = Graph(
+      left: 30, right: 480, top: 0, bottom: 240, gridRows: [0, 24, 48, 72, 96, 120, 144, 168, 192, 216, 240])
+    let scale = GraphScale(level0: 10, perRow: -0.4, start: 902_000_000, stop: 928_000_000)
+    var signals = SideListSignals()
+    var found: [[Int]] = []
+    for n in 0..<14 {
+      // A hop 950 kHz wide (16 columns, 3 RBWs at 300 kHz) in sweeps 0 and 1, and a carrier 2.3 MHz wide all along.
+      let live = n < 2
+        ? PlateausTests.line(PlateausTests.block(100, 116, 30), PlateausTests.block(300, 340, 40))
+        : PlateausTests.line(PlateausTests.block(300, 340, 40))
+      var state = PeakHold.State(graph: graph, rows: live, scale: scale, peaks: [], since: .distantPast, window: 60)
+      (state.liveRows, state.liveFloor, state.minimumRows) = (live, PlateausTests.floor, 15)
+      let sweep = signals.take(state, at: Date(timeIntervalSinceReferenceDate: Double(n)), rbw: 300_000)
+      found.append(sweep.plateaus.map { Int($0.centre) })
+    }
+    XCTAssertTrue(found.allSatisfy { !$0.contains { $0 < 200 } }, "the hop's shape never: \(found)")
+    XCTAssertTrue(found[2...].allSatisfy { $0.contains { $0 > 200 } }, "the carrier from its settling: \(found)")
   }
 
   /// A block's row stays open while its sweeps light anything in its span, though its block isn't found, and a block
@@ -179,7 +208,7 @@ final class SideListSignalsTests: XCTestCase {
     let bursts = PlateausTests.line(PlateausTests.carrier(190, 30), PlateausTests.carrier(215, 30))
     let block = PlateausTests.line(PlateausTests.block(175, 226, 30, ripple: 2))
     var log = PeakLog()
-    for n in 0..<10 {
+    for n in 0..<(4 + SideListSignals.judged + 2) {
       let held = n < 4 ? bursts : block
       var state = PeakHold.State(graph: graph, rows: held, scale: scale, peaks: [], since: start, window: 60)
       state.liveRows = held
