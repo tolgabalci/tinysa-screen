@@ -130,6 +130,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - **Settings › Recommended Setup › Input pad** shows the attenuator on the tinySA's input and sets it: choosing 20 dB
   sets the tinySA's own external gain to −20 dB (LEVEL › EXT GAIN), so the tinySA, its markers, the labels, the side
   list, programs and the command line all show levels at the antenna. Reset leaves it as it is.
+- Peak labels keep off the tinySA's own words on its graph, such as a measurement's readouts across the top (CHANNEL
+  POWER's "22.5dBm/5.0MHz") and the levels down the right edge, and a few pixels off the left panel, where a label at
+  the graph's edge sat right against the panel's Gain line.
 - `status` and MCP's `status` say the tinySA's RBW, sweep time and External gain while the window is open (`rbw`,
   `sweepTime`, `externalGain`), as the app last read them, so asking costs no sweep.
 - While rows are highlighted, the side list's **Save** saves them alone, and says so: "Save 3 Rows". Without a

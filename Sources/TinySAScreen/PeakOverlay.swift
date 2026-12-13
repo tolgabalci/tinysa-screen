@@ -259,10 +259,16 @@ final class PeakOverlay {
     _ sizes: [CGSize], for state: PeakHold.State, scale: CGFloat, gap: Int, memory: LabelMemory
   ) -> (tops: [CGPoint], places: [PeakLabels.Place]) {
     let tops = state.peaks.map { CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale) }
+    // Inside the graph, a few pixels clear of the left panel's words, whose lines run up to the graph.
+    let inset = CGFloat(PeakLabels.panelClearance)
     let graph = CGRect(
-      x: CGFloat(state.graph.left) * scale, y: CGFloat(state.graph.top) * scale,
-      width: CGFloat(state.graph.right - state.graph.left) * scale,
+      x: (CGFloat(state.graph.left) + inset) * scale, y: CGFloat(state.graph.top) * scale,
+      width: (CGFloat(state.graph.right - state.graph.left) - inset) * scale,
       height: CGFloat(state.graph.bottom - state.graph.top) * scale)
+    let words = state.words.map {
+      CGRect(x: CGFloat($0.x) * scale, y: CGFloat($0.y) * scale, width: CGFloat($0.width) * scale,
+        height: CGFloat($0.height) * scale)
+    }
     // The oldest peak's first: a newer one gives way, moved clear with an arrow to its peak.
     let order = state.peaks.indices.sorted {
       (state.peaks[$0].time ?? .distantPast, state.peaks[$0].number)
@@ -277,7 +283,7 @@ final class PeakOverlay {
     }
     let places = PeakLabels.place(
       sizes, at: tops, order: order, within: graph, gap: CGFloat(gap) * scale, trace: trace,
-      previous: memory.previous(for: state), others: others)
+      previous: memory.previous(for: state), others: others, words: words)
     memory.remember(places, for: state)
     return (tops, places)
   }

@@ -45,6 +45,9 @@ public final class PeakHold: @unchecked Sendable {
     public var quietSpot = (x: 0, y: 0)
     /// The tinySA's level unit when known (`PeakHold.unit`): the levels' text says it ("−58 dBµV"); dBm when not known.
     public var unit: String?
+    /// The tinySA's own words on the graph, in the screen's pixels (`PeakHold.words`): a measurement's readouts at its
+    /// top, the levels down its right edge. Labels keep off them.
+    public var words: [Words] = []
 
     public init(
       graph: Graph, rows: [Int?], times: [Date?]? = nil, scale: GraphScale?, peaks: [Peak], since: Date,
@@ -102,7 +105,69 @@ public final class PeakHold: @unchecked Sendable {
     public static func == (a: State, b: State) -> Bool {
       a.graph == b.graph && a.rows == b.rows && a.times == b.times && a.scale == b.scale && a.peaks == b.peaks
         && a.since == b.since && a.window == b.window && a.quietSpot == b.quietSpot && a.unit == b.unit
-        && a.paused == b.paused && a.threshold == b.threshold
+        && a.paused == b.paused && a.threshold == b.threshold && a.words == b.words
+    }
+  }
+
+  /// A box of the tinySA's own words on its screen, in its pixels.
+  public struct Words: Equatable, Sendable {
+    public var x: Int
+    public var y: Int
+    public var width: Int
+    public var height: Int
+
+    public init(x: Int, y: Int, width: Int, height: Int) {
+      (self.x, self.y, self.width, self.height) = (x, y, width, height)
+    }
+  }
+
+  /// The tinySA's own words on the graph: its white and light grey text (a measurement's readouts, the levels at its
+  /// right edge), found as the boxes its bright pixels make, letters a few pixels apart joined into words. The grid's
+  /// dots are a darker grey, and the traces have a colour. Two traces drawn on one another can make white (green and
+  /// magenta), but as a thin line, not a box of letters, so only boxes of letters' size and density count.
+  public static func words(on screen: Snapshot, graph: Graph) -> [Words] {
+    let (left, right) = (max(graph.left, 0), min(graph.right, screen.width))
+    let (top, bottom) = (max(graph.top, 0), min(graph.bottom, screen.height))
+    guard right > left, bottom > top else { return [] }
+    let width = right - left
+    var bright = [Bool](repeating: false, count: width * (bottom - top))
+    for y in top..<bottom {
+      for x in left..<right {
+        let (r, g, b) = Snapshot.rgb(screen.pixels[y * screen.width + x])
+        if r > 190, g > 190, b > 190 { bright[(y - top) * width + x - left] = true }
+      }
+    }
+    // Boxes of bright pixels, those within 3 columns and 2 rows of one another joined.
+    var boxes: [(minX: Int, minY: Int, maxX: Int, maxY: Int, count: Int)] = []
+    var seen = [Bool](repeating: false, count: bright.count)
+    for start in bright.indices where bright[start] && !seen[start] {
+      var box = (minX: Int.max, minY: Int.max, maxX: Int.min, maxY: Int.min, count: 0)
+      var stack = [start]
+      seen[start] = true
+      while let i = stack.popLast() {
+        let (x, y) = (i % width, i / width)
+        box = (min(box.minX, x), min(box.minY, y), max(box.maxX, x), max(box.maxY, y), box.count + 1)
+        for dy in -2...2 {
+          for dx in -3...3 {
+            let (nx, ny) = (x + dx, y + dy)
+            guard nx >= 0, nx < width, ny >= 0, ny < bottom - top else { continue }
+            let j = ny * width + nx
+            if bright[j], !seen[j] {
+              seen[j] = true
+              stack.append(j)
+            }
+          }
+        }
+      }
+      boxes.append(box)
+    }
+    return boxes.compactMap { box in
+      let height = box.maxY - box.minY + 1
+      let wide = box.maxX - box.minX + 1
+      // Letters: a dozen bright pixels or more, a line's height, no wider than the tinySA's longest readout, and dense
+      // as letters are (a thin line of two traces drawn on one another isn't).
+      guard box.count >= 12, (4...24).contains(height), wide <= 200, box.count * 12 >= wide * height else { return nil }
+      return Words(x: box.minX + left, y: box.minY + top, width: wide, height: height)
     }
   }
 
@@ -953,6 +1018,7 @@ public final class PeakHold: @unchecked Sendable {
           screen, graph: graph, size: Self.readoutSize(peaks: count),
           staying: current?.graph == graph ? current?.quietSpot : nil),
         unit: unitKnown?.name)
+      state.words = Self.words(on: screen, graph: graph)
       state.paused = pausedAt != nil
       state.lastReached = lastReached(held.last)
       state.threshold = Self.thresholdRow(in: state, rule: labelRule)

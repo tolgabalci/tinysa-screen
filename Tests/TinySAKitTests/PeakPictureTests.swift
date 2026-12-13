@@ -837,4 +837,25 @@ final class PeakPictureTests: XCTestCase {
     XCTAssertEqual(clip.peaks(at: clip.start), state)
     XCTAssertNil(clip.peaks(at: start.addingTimeInterval(7.5)), "turned off")
   }
+
+  /// The tinySA's own words on its graph, found from its pixels: CHANNEL POWER's readouts across the top and the levels
+  /// down the right edge, and nothing else on an ordinary screen. A label never goes over them: one whose peak is right
+  /// under a readout goes beside or below it instead.
+  func testLabelsKeepOffTheTinySAsOwnWords() throws {
+    let measuring = try Fixture.screen("screen-measure-cp.png")
+    let graph = try XCTUnwrap(Graph.find(on: measuring))
+    let words = PeakHold.words(on: measuring, graph: graph)
+    XCTAssertTrue(words.contains { $0.x == 40 && $0.y == 2 && $0.width >= 90 }, "the readout at the top left: \(words)")
+    XCTAssertTrue(words.contains { $0.x >= 455 && $0.y > 20 }, "the levels at the right edge")
+    let plain = try Fixture.screen("screen-915.png")
+    let found = PeakHold.words(on: plain, graph: try XCTUnwrap(Graph.find(on: plain)))
+    XCTAssertTrue(found.allSatisfy { $0.x >= 455 }, "only the levels on an ordinary screen: \(found)")
+    // A peak right under the readout: its label clear of it, and of the left panel.
+    let readout = CGRect(x: 40, y: 2, width: 100, height: 9)
+    let bounds = CGRect(x: 30 + CGFloat(PeakLabels.panelClearance), y: 0, width: 450 - CGFloat(PeakLabels.panelClearance), height: 230)
+    let places = PeakLabels.place(
+      [CGSize(width: 60, height: 30)], at: [CGPoint(x: 90, y: 40)], within: bounds, gap: 3, words: [readout])
+    XCTAssertFalse(try XCTUnwrap(places.first).rect.intersects(readout), "\(places)")
+    XCTAssertGreaterThanOrEqual(try XCTUnwrap(places.first).rect.minX, bounds.minX)
+  }
 }

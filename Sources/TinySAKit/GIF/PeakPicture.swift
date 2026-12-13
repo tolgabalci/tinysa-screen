@@ -401,9 +401,15 @@ struct PeakPicture {
       let top = center(peak.column, peak.row)
       return CGPoint(x: top.x, y: top.y)
     }
+    // Inside the graph, a few pixels clear of the left panel's words, whose lines run up to the graph.
+    let inset = PeakLabels.panelClearance
     let graph = CGRect(
-      x: state.graph.left * scale, y: state.graph.top * scale, width: (state.graph.right - state.graph.left) * scale,
+      x: (state.graph.left + inset) * scale, y: state.graph.top * scale,
+      width: (state.graph.right - state.graph.left - inset) * scale,
       height: (state.graph.bottom - state.graph.top) * scale)
+    let words = state.words.map {
+      CGRect(x: $0.x * scale, y: $0.y * scale, width: $0.width * scale, height: $0.height * scale)
+    }
     let order = state.peaks.indices.sorted {
       (state.peaks[$0].time ?? .distantPast, state.peaks[$0].number)
         < (state.peaks[$1].time ?? .distantPast, state.peaks[$1].number)
@@ -420,7 +426,7 @@ struct PeakPicture {
     }
     let places = PeakLabels.place(
       sizes, at: tops, order: order, within: graph, gap: CGFloat(gap * scale), trace: trace,
-      previous: memory?.previous(for: state) ?? [], others: others)
+      previous: memory?.previous(for: state) ?? [], others: others, words: words)
     memory?.remember(places, for: state)
     return (tops, places)
   }

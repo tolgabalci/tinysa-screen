@@ -21,6 +21,9 @@ final class BandsTests: XCTestCase {
   /// the slowest span's (0–6 GHz, a few seconds a sweep).
   static let readWithin: TimeInterval = 8
 
+  /// What the labels' layout got wrong, frame by frame, across every recording.
+  private var labelFaults: [String] = []
+
   func testEverySpanReadsAndLists() throws {
     try onlyOnDemand("bands")
     guard let path = ProcessInfo.processInfo.environment["TINYSA_SCREEN_BANDS"] else {
@@ -43,6 +46,7 @@ final class BandsTests: XCTestCase {
       report.append(try check(capture, frames: Self.frames(of: url)))
     }
     print(report.joined(separator: "\n"))
+    XCTAssertEqual(labelFaults, [], "label placement")
   }
 
   /// One span's recording: its labels read, its rows, its band. A line for the report.
@@ -104,9 +108,28 @@ final class BandsTests: XCTestCase {
     // The rows: the frames from the change through a hold told the labels, into a side list.
     let hold = PeakHold(readsLabels: false)
     var log = PeakLog()
+    // The labels as a GIF lays them out, frame after frame: none over another, over the tinySA's own words or against
+    // its left panel.
+    let picture = PeakPicture(width: 480, height: 320, scale: 1, look: PeakLook(readouts: .labels))
+    let memory = LabelMemory()
     for frame in frames where frame.time >= read.at {
       hold.add(frame.screen, at: frame.time, labels: read.scale)
       _ = log.update(with: hold.state)
+      if let state = hold.state, !state.peaks.isEmpty {
+        let rects = picture.labelLayout(state, memory: memory).places.filter { !$0.unclear }.map(\.rect)
+        let words = state.words.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
+        for (k, rect) in rects.enumerated() {
+          if rect.minX < CGFloat(state.graph.left + PeakLabels.panelClearance) - 1e-6 {
+            labelFaults.append("\(name): a label against the left panel at x \(rect.minX)")
+          }
+          if let over = words.first(where: { $0.intersects(rect) }) {
+            labelFaults.append("\(name): a label over the tinySA's words at \(over)")
+          }
+          for other in rects[(k + 1)...] where other.intersects(rect.insetBy(dx: 0.5, dy: 0.5)) {
+            labelFaults.append("\(name): two labels over one another")
+          }
+        }
+      }
       if let timed = log.timed(hold.state) {
         for peak in timed.peaks where !peak.byHand {
           guard let row = log.entries.first(where: { $0.held && $0.number == peak.number }) else {

@@ -63,14 +63,19 @@ public enum PeakLabels {
     static let unplaced: CGFloat = 10_000
   }
 
+  /// How many of the screen's pixels a label keeps clear of the left panel: its lines run up to the graph's edge
+  /// ("Gain: -20.0dB"), and a label's border right against them read as over them.
+  public static let panelClearance = 3
+
   /// Places for labels of `sizes` for peaks whose tops are at `tops`, inside `bounds`, top-down, taken in `order`
   /// (the oldest peak's first, so a newer one gives way). `gap`: the room between a label and its peak right by it; an
   /// arrow is 5 gaps long at least, so its line shows as well as its head. `trace`: the held line's points (nil where
   /// it breaks), which labels keep off where they can. `previous`: each label's place last time, if it had one.
   /// `others`: the line's other tops, without labels, which a label beside its peak mustn't seem to belong to.
+  /// `words`: the tinySA's own words on the graph (`PeakHold.State.words`), which no label covers.
   public static func place(
     _ sizes: [CGSize], at tops: [CGPoint], order: [Int]? = nil, within bounds: CGRect, gap: CGFloat,
-    trace: [CGPoint?] = [], previous: [CGRect?] = [], others: [CGPoint] = []
+    trace: [CGPoint?] = [], previous: [CGRect?] = [], others: [CGPoint] = [], words: [CGRect] = []
   ) -> [Place] {
     let count = min(sizes.count, tops.count)
     var labels: [Int] = []
@@ -79,7 +84,7 @@ public enum PeakLabels {
       listed[i] = true
       labels.append(i)
     }
-    let line = Line(trace, within: bounds)
+    let line = Line(trace, within: bounds, words: words)
     var spots = [[Spot]](repeating: [], count: count)
     var kept = [Spot?](repeating: nil, count: count)
     for i in labels {
@@ -471,6 +476,8 @@ public enum PeakLabels {
     guard rect.minX >= bounds.minX - 1e-6, rect.maxX <= bounds.maxX + 1e-6, rect.minY >= bounds.minY - 1e-6,
       rect.maxY <= bounds.maxY + 1e-6
     else { return nil }
+    // Never over the tinySA's own words: a pixel clear of them.
+    for words in line.words where rect.insetBy(dx: -1, dy: -1).intersects(words) { return nil }
     let clearance = max(3, gap * 0.75)
     let cleared = rect.insetBy(dx: -clearance, dy: -clearance)
     for other in tops where cleared.contains(other) { return nil }
@@ -641,8 +648,12 @@ public enum PeakLabels {
     let left: Int
     private var low: [CGFloat]
     private var high: [CGFloat]
+    /// The tinySA's own words on the graph (a measurement's readouts, the levels at its right edge), which no label
+    /// covers.
+    var words: [CGRect] = []
 
-    init(_ points: [CGPoint?], within bounds: CGRect) {
+    init(_ points: [CGPoint?], within bounds: CGRect, words: [CGRect] = []) {
+      self.words = words
       left = Int(bounds.minX.rounded(.down))
       let count = max(0, Int(bounds.maxX.rounded(.up)) - left + 1)
       low = Array(repeating: .infinity, count: count)
