@@ -527,33 +527,35 @@ extension Hoppers {
     public mutating func clear() { self = Channels() }
 
     /// After the sweep numbered `sweep`: `tops`, the held line's tops (columns from the graph's left) standing
-    /// Minimum height over the floor and their valleys; `held` and `live`, the held line's rows and the sweep's own;
-    /// `minimum`, Minimum height in rows; `rbwColumns`, the RBW in columns where known. Tops inside a plateau, unless they stand on it as spikes, aren't channels.
-    /// A channel is seen when the sweep's level within `reach` columns of it stands Minimum height over the sweep's
-    /// floor, or half of it when it was seen in the sweep before. One not seen for 256 sweeps goes.
+    /// Minimum height over the floor and their valleys; `liveTops`, the sweep's own tops, the same way; `held`, the
+    /// held line's rows; `rbwColumns`, the RBW in columns where known. Tops inside a plateau, unless they stand on it
+    /// as spikes, aren't channels. Of held tops closer than an RBW, the strongest is the channel: a reader's sidebands
+    /// beside its channel, found first, put a channel half a spacing off its raster. A channel is seen when one of the
+    /// sweep's own tops is within `reach` of it: a strong hop's skirts stood Minimum height over the floor channels
+    /// away, and one hop was taken for several channels seen together. One not seen for 256 sweeps goes.
     public mutating func update(
-      tops: [Int], held: [Int?], live: [Int?], liveFloor: Int, minimum: Int, plateaus: [Plateaus.Plateau] = [],
-      rbwColumns: Double? = nil, sweep: Int, time: Date
+      tops: [Int], liveTops: [Int], held: [Int?], plateaus: [Plateaus.Plateau] = [], rbwColumns: Double? = nil,
+      sweep: Int, time: Date
     ) {
-      // Tops closer than an RBW are one signal's (a reader's sidebands beside its channel).
       let apart = max(Self.reach, Int((rbwColumns ?? 0).rounded(.up)))
-      for top in tops where !channels.contains(where: { abs($0.column - top) <= apart }) {
+      func row(_ c: Int) -> Int { held.indices.contains(c) ? held[c] ?? Int.max : Int.max }
+      for top in tops.sorted(by: { row($0) < row($1) }) {
         if plateaus.contains(where: { $0.covers(top) && !$0.spikes.contains(where: { abs($0 - top) <= Self.reach }) }) {
           continue
         }
-        var channel = Channel(id: next, column: top, row: held.indices.contains(top) ? held[top] ?? 0 : 0)
+        if let i = channels.firstIndex(where: { abs($0.column - top) <= apart }) {
+          // A stronger top beside a channel: the channel is there.
+          if row(top) < row(channels[i].column) - 1 { channels[i].column = top }
+          continue
+        }
+        var channel = Channel(id: next, column: top, row: row(top))
         channel.created = sweep
         channels.append(channel)
         next += 1
       }
       for i in channels.indices {
         let c = channels[i].column
-        let lo = max(0, c - Self.reach)
-        let hi = min(live.count - 1, c + Self.reach)
-        let wasSeen = channels[i].bits.latest == sweep - 1 && channels[i].bits.seen(at: sweep - 1)
-        let need = wasSeen ? max(1, minimum / 2) : minimum
-        let top = lo <= hi ? live[lo...hi].compactMap { $0 }.min() : nil
-        let seen = top.map { liveFloor - $0 >= need } ?? false
+        let seen = liveTops.contains { abs($0 - c) <= Self.reach }
         channels[i].bits.record(seen, at: sweep)
         if seen, channels[i].firstSeen == nil { channels[i].firstSeen = time }
         let heldLo = max(0, c - 1)

@@ -291,6 +291,22 @@ final class HoppersTests: XCTestCase {
     XCTAssertEqual(Hoppers.spacingText(25_000), "25 kHz")
   }
 
+  /// A reader's channel and its sideband an RBW apart are one channel, at the stronger top, whichever came first; and
+  /// a channel is seen by a top of the sweep's own at it, not by a strong hop's skirt beside it.
+  func testChannelsTakeTheStrongerTopAndTheSweepsTops() {
+    var held = [Int?](repeating: 200, count: 450)
+    held[104] = 120  // a sideband
+    held[100] = 60  // the channel
+    held[109] = 70  // the next channel
+    var channels = Hoppers.Channels()
+    let t = Date(timeIntervalSinceReferenceDate: 0)
+    channels.update(tops: [104], liveTops: [], held: held, rbwColumns: 5.2, sweep: 0, time: t)
+    channels.update(tops: [104, 100, 109], liveTops: [100], held: held, rbwColumns: 5.2, sweep: 1, time: t)
+    XCTAssertEqual(channels.channels.map(\.column).sorted(), [100, 109])
+    let seen = channels.channels.filter { $0.bits.seen(at: 1) }.map(\.column)
+    XCTAssertEqual(seen, [100], "the hop at 100, its skirt over 109 no sighting")
+  }
+
   func testSweepBits() {
     var bits = SweepBits()
     bits.record(false, at: 0)

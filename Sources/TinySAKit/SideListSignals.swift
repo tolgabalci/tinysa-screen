@@ -79,8 +79,8 @@ public struct SideListSignals: Sendable {
         rule: PeakRule(minimumHeight: Double(state.minimumRows) * abs(scale.perRow), relativeHeight: 0)
       ).map { $0 - state.graph.left }
       channels.update(
-        tops: tops, held: state.rows, live: live, liveFloor: liveFloor, minimum: state.minimumRows,
-        plateaus: out.plateaus, rbwColumns: rbwColumns, sweep: sweeps, time: time)
+        tops: tops, liveTops: state.liveTops.map { $0 - state.graph.left }, held: state.rows, plateaus: out.plateaus,
+        rbwColumns: rbwColumns, sweep: sweeps, time: time)
       let members = channels.members(
         frequency: { scale.frequency(column: $0 + state.graph.left, of: state.graph) },
         level: { scale.level(atRow: Double($0)) })
