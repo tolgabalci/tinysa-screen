@@ -197,12 +197,15 @@ public enum Hoppers {
         }
       } ?? 6
       func f(_ hertz: Int64) -> String { String(format: "%.\(decimals)f", Double(hertz) / unit.divisor) }
-      return ("\(f(low))–\(f(high)) \(unit.name)", "\(channels) ch, \(Hoppers.spacingText(spacing))")
+      // Before its raster is found (`provisional`), its channels alone.
+      let detail = spacing > 0 ? "\(channels) ch, \(Hoppers.spacingText(spacing))" : "\(channels) ch"
+      return ("\(f(low))–\(f(high)) \(unit.name)", detail)
     }
 
     /// Its tooltip: "Hopping over 47 channels 0.5 MHz apart. Seen in 92 % of sweeps, each channel in about 2 %."
     public var tooltip: String {
-      var s = "Hopping over \(channels) channels \(Hoppers.spacingText(spacing)) apart. "
+      var s = "Hopping over \(channels) channels"
+      s += spacing > 0 ? " \(Hoppers.spacingText(spacing)) apart. " : ". "
       s += "Seen in \(Int((seenShare * 100).rounded())) % of sweeps, each channel in about "
       s += "\(max(1, Int((channelShare * 100).rounded()))) %."
       if probablyMore { s += " Probably more than one transmitter." }
@@ -212,6 +215,12 @@ public enum Hoppers {
 
   /// The sweeps a group's channels must have been looked at over before it's a hopping system.
   static let evidence = 30
+  /// A system before its raster is found: this many channels at one level, each seen in under `scattered` of the
+  /// sweeps. A hopper lights one or two a sweep and others the next, few again soon; fixed signals, however many
+  /// at a level, light their own few again and again. Ten sensors are ten channels at most, and a reader with
+  /// fewer channels than this is found once its raster is.
+  static let provisional = 16
+  static let scattered = 0.1
 
   /// A channel spacing as a raster is written, in megahertz from 100 kHz, to two figures: "0.5 MHz", "1 MHz",
   /// "0.25 MHz", "25 kHz".
@@ -269,12 +278,28 @@ public enum Hoppers {
           $0.narrow && (Hoppers.share($0, in: window) ?? 0) <= 0.8
         }
         let median = Hoppers.median(kept.map(\.level)) ?? groups[g].level
-        let raster = Raster(
-          origin: groups[g].origin, spacing: Double(groups[g].spacing), columnHertz: rule.columnHertz)
-        // New channels on its raster at its level join it.
+        var raster: Raster? =
+          groups[g].spacing > 0
+          ? Raster(origin: groups[g].origin, spacing: Double(groups[g].spacing), columnHertz: rule.columnHertz) : nil
+        // A provisional one's raster, once its channels and the band's at its level show one.
+        if raster == nil {
+          let around = members.filter { m in
+            kept.contains { $0.id == m.id }
+              || (m.narrow && abs(m.level - median) <= rule.minimum && (Hoppers.share(m, in: window) ?? 1) < 0.5
+                && m.bits.count(in: window) > 0 && m.frequency >= groups[g].low && m.frequency <= groups[g].high)
+          }
+          if around.count >= 8, let fitted = Raster.fit(around, columnHertz: rule.columnHertz),
+            Double(around.filter { fitted.fits($0.frequency) }.count) >= Raster.share * Double(around.count)
+          {
+            raster = fitted
+            Hoppers.trace?("sweep \(sweep): group \(groups[g].id) finds its raster")
+          }
+        }
+        // New channels on its raster at its level join it, or, before it has one, within its band.
         for m in members
         where !kept.contains(where: { $0.id == m.id }) && m.narrow && !taken.contains(m.id)
-          && abs(m.level - median) <= rule.minimum && raster.fits(m.frequency)
+          && abs(m.level - median) <= rule.minimum
+          && (raster?.fits(m.frequency) ?? (m.frequency >= groups[g].low && m.frequency <= groups[g].high))
           && (Hoppers.share(m, in: window) ?? 1) < 0.5 && m.bits.count(in: window) > 0
           && !groups.contains(where: { $0.active && $0.id != groups[g].id && $0.members.contains(m.id) })
         {
@@ -282,7 +307,7 @@ public enum Hoppers {
         }
         let stats = Stats(kept, window: window)
         // Whether it's on: any hop at its level within its band, on its raster or a stray beside it.
-        let spacing = groups[g].spacing
+        let spacing = raster.map { Int64($0.spacing.rounded()) } ?? 0
         let band = members.filter { m in
           kept.contains { $0.id == m.id }
             || (m.narrow && abs(m.level - median) <= rule.minimum && (Hoppers.share(m, in: window) ?? 1) < 0.5
@@ -317,13 +342,17 @@ public enum Hoppers {
         m.narrow && !taken.contains(m.id) && m.bits.count(in: window) > 0 && (Hoppers.share(m, in: window) ?? 1) < 0.5
       }
       for cluster in Hoppers.levelClusters(candidates, within: rule.minimum) where cluster.count >= 8 {
-        guard let raster = Raster.fit(cluster, columnHertz: rule.columnHertz) else { continue }
-        let on = cluster.filter { raster.fits($0.frequency) }
-        guard on.count >= 8, Double(on.count) >= Raster.share * Double(cluster.count) else { continue }
+        let fitted = Raster.fit(cluster, columnHertz: rule.columnHertz)
+        let fits = fitted.map { r in cluster.filter { r.fits($0.frequency) } } ?? []
+        let raster = fits.count >= 8 && Double(fits.count) >= Raster.share * Double(cluster.count) ? fitted : nil
+        // Without a raster yet, a provisional system: many channels at one level, each rarely seen (`provisional`).
+        let scattered = cluster.filter { (Hoppers.share($0, in: window) ?? 1) < Hoppers.scattered }
+        guard raster != nil || scattered.count >= Hoppers.provisional else { continue }
+        let on = raster == nil ? scattered : fits
         let stats = Stats(on, window: window)
         // Whether it's on: any hop at its level within its band, on its raster or a stray beside it. An RFD40's
         // hops at an RBW of 300 kHz fell beside its raster's channels in a sweep of three.
-        let spacing = Int64(raster.spacing.rounded())
+        let spacing = raster.map { Int64($0.spacing.rounded()) } ?? 0
         let (low, high) = (on.map(\.frequency).min() ?? 0, on.map(\.frequency).max() ?? 0)
         let band = cluster.filter { $0.frequency >= low - spacing && $0.frequency <= high + spacing }
         let seen = Stats(band, window: window)
@@ -347,7 +376,8 @@ public enum Hoppers {
         // 70 % that comes every few hundred sweeps, ended it and made a row a time.
         if let old = groups.lastIndex(where: { o in
           !o.active && o.ended.map { sweep - $0 <= Hoppers.evidence } == true
-            && abs(Double(o.spacing - group.spacing)) <= 0.05 * Double(group.spacing)
+            && (o.spacing == 0 || group.spacing == 0
+              || abs(Double(o.spacing - group.spacing)) <= 0.05 * Double(group.spacing))
             && Double(min(o.high, group.high) - max(o.low, group.low))
               >= 0.5 * Double(min(o.high - o.low, group.high - group.low))
         }) {

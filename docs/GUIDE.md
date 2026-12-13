@@ -243,7 +243,10 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   MHz", and the channels' spacing in its tooltip), timed from
   when its first channel was seen, its duration how long it has gone on hopping. It's one when, over the last 100
   sweeps, at least 8 channels at one level sit a regular spacing apart, are seen about one at a time and evenly, and
-  the group is seen far more often than any channel. Its tooltip says how often. Click its triangle, or right-click it for **Show Channels**,
+  the group is seen far more often than any channel. Its tooltip says how often. Before a spacing shows, 16 channels
+  or more at one level, each seen in under a tenth of the sweeps, are one too, and the spacing joins its tooltip once it
+  shows. A transmitter that hops over fewer channels, such as a reader on Europe's four, shows as its channels' rows.
+  Click a hopping row's triangle, or right-click it for **Show Channels**,
   its channels' rows under it, and **Hide Channels**. The CSV file has every row, with the **Width (MHz)** of a
   wideband signal and the **Group** a channel belongs to ("Hop 1"). The labels on the screen don't change for either.
 - **tinySA Markers**: the analyzer's markers on its highest peaks, with their readouts at the top of its

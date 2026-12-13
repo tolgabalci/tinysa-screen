@@ -286,6 +286,10 @@ final class HoppersTests: XCTestCase {
     XCTAssertTrue(
       g.tooltip.hasPrefix("Hopping over 50 channels 0.5 MHz apart. Seen in 100 % of sweeps, each channel in about "),
       g.tooltip)
+    var provisional = g
+    provisional.spacing = 0
+    XCTAssertEqual(provisional.text.detail, "50 ch", "before its raster: its channels alone")
+    XCTAssertTrue(provisional.tooltip.hasPrefix("Hopping over 50 channels. Seen in"), provisional.tooltip)
     XCTAssertEqual(Hoppers.spacingText(1_000_000), "1 MHz")
     XCTAssertEqual(Hoppers.spacingText(250_000), "0.25 MHz")
     XCTAssertEqual(Hoppers.spacingText(25_000), "25 kHz")
