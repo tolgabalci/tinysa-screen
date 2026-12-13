@@ -54,9 +54,13 @@ final class BetweenTests: XCTestCase {
     Thread.sleep(forTimeInterval: 3)  // a few sweeps held
     let from = (try? String(contentsOfFile: log, encoding: .utf8))?.split(separator: "\n").count ?? 0
 
-    let read = session.between(["sweep", "calc 2", "data 1"], timeout: 10)
+    // The markers' read as HeldMarkers sends it: a shell line (`status`) after the sweep thread's comes back after
+    // them, in order (build 638: the stand-in answered it first, and no read of tinySA Markers came back whole).
+    let read = session.between(["sweep", "calc 2", "data 1", "trace", "status"], timeout: 10)
     let replies = try read.get()
-    XCTAssertEqual(replies.count, 3)
+    XCTAssertEqual(replies.count, 5)
+    XCTAssertTrue(replies[3].hasPrefix("1: dBm"), "trace: \(replies[3])")
+    XCTAssertEqual(replies[4], "Resumed")
     XCTAssertEqual(MarkerPlacement.Span(reply: replies[0]), .init(start: 902_000_000, stop: 928_000_000, points: 450))
     XCTAssertEqual(replies[1].split(whereSeparator: \.isNewline).last.map(String.init), "MAXH")
     XCTAssertEqual(LevelHold.levels(replies[2])?.count, 450)

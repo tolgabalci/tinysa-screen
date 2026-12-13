@@ -6,7 +6,8 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
   default, and live-check.py's 600 KB is about what a tinySA Ultra sends while it draws). As over USB, a reader that
   falls behind holds the drawing up: it's over once its last byte is taken.
 - The shell echoes each character at once, and answers its own commands (status, marker, frequencies, version, info,
-  waitscan…) at once. While a drawing fills its USB output, the echo is dropped (--echo dropped, the default: what
+  waitscan…) at once, but reads nothing more while a command for the sweep thread waits to run (the shell thread waits
+  for it in main.c), so replies come in the order the lines were sent. While a drawing fills its USB output, the echo is dropped (--echo dropped, the default: what
   firmware v1.4-333 does on a tinySA Ultra, none of the echo's characters anywhere), lands whole in the middle of a
   region (--echo whole), or a character at a time among the drawing (--echo pieces).
 - Commands for the sweep thread (data, vbat, a setting read back, capture, pause, menu…) run only when a sweep returns:
@@ -1158,7 +1159,10 @@ def main() -> None:
 
     def typed(data: bytes) -> None:
         for at, byte in enumerate(data):
-            if state.get('blocked') or state['waitscan'] > 0:
+            # The shell waits while the sweep thread hasn't run a command it was given (main.c: the shell thread sits
+            # in osalThreadEnqueueTimeoutS until shell_run_pending dequeues it), so what follows is read only then, in
+            # order: a `status` after a `data` sent during a drawing is answered after the data, never before.
+            if state.get('blocked') or state['waitscan'] > 0 or state['pending']:
                 typed_ahead.extend(data[at:])
                 return
             if byte == 0x0D:
@@ -1347,11 +1351,15 @@ def main() -> None:
                 if state['mode'] == 'drawing':
                     note(event='drawn', n=state['sweep'], drawn_to=round(now, 4))
                 sent = len(out)
-                for text in state['pending']:
-                    fated = fate(text)
-                    note(command=text, thread='sweep', mode=fated or 'after-drawing', sweep=state['sweep'])
-                    run_sweep_thread(text, fated)
-                state['pending'] = []
+                while state['pending']:
+                    for text in state['pending']:
+                        fated = fate(text)
+                        note(command=text, thread='sweep', mode=fated or 'after-drawing', sweep=state['sweep'])
+                        run_sweep_thread(text, fated)
+                    state['pending'] = []
+                    # The shell reads on once each has run: the next sweep-thread line runs after it in turn (no
+                    # sweep between), a shell one is answered then.
+                    shell_free()
                 if state['paused'] and state['waitscan'] == 0:
                     if state['completed'] and state['stream']:
                         state['mode'], state['draw'] = 'redrawing', drawings[state['sweep'] % len(drawings)]  # no end
