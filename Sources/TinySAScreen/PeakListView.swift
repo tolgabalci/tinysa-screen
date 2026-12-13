@@ -584,7 +584,13 @@ struct PeakListView: View {
           .background(
             BottomPin(
               textSize: list.textSize, list: list, follows: list.follows,
-              keepsFromBottom: list.order == .time && list.reversed))
+              keepsFromBottom: list.order == .time && list.reversed,
+              tips: RowTips(
+                count: list.shown.entries.isEmpty ? 0 : list.rows.count, top: Self.rowsPadding * s, height: rowHeight,
+                text: { [list] i in
+                  let rows = list.rows
+                  return rows.indices.contains(i) ? Self.rowTip(rows[i], list: list) : nil
+                })))
       }
       // Below the last row, where the rows don't fill the list: a drag moves the window, and a click takes the
       // highlight away as a click on a row does. Rows that fill the list leave no such space.
@@ -710,7 +716,7 @@ struct PeakListView: View {
   }
 
   /// A row's tooltip: the marker or the peak, on the screen or not.
-  private func rowTip(_ entry: PeakLog.Entry) -> String {
+  static func rowTip(_ entry: PeakLog.Entry, list: PeakList) -> String {
     if list.source == .markers {
       return entry.held ? "Marker \(entry.number), on the tinySA's screen" : "Marker \(entry.number), moved or off"
     }
@@ -741,7 +747,6 @@ struct PeakListView: View {
           list.onHover(nil)
         }
       }
-      .help(rowTip(entry))
       .accessibilityElement(children: .combine)
       .accessibilityAction(named: "Copy") { copy(from: entry) }
       .accessibilityAction(named: "Copy Frequency") { copyFrequency(from: entry) }
@@ -885,6 +890,14 @@ struct ListSpace: NSViewRepresentable {
   }
 }
 
+/// The side list's rows' tooltips: how many rows, where the first begins and how tall each is, and a row's words.
+struct RowTips {
+  var count = 0
+  var top: CGFloat = 0
+  var height: CGFloat = 0
+  var text: (Int) -> String? = { _ in nil }
+}
+
 /// Keeps the side list at its bottom through a resize: SwiftUI's scroll view keeps its top where it was as it shrinks
 /// or grows, so a list at its bottom (within a row of it) lost its last rows. It watches the AppKit scroll view under
 /// the rows: scrolled by the person, it notes whether they're at the bottom; resized (the window, the panel, the text
@@ -898,6 +911,8 @@ struct BottomPin: NSViewRepresentable {
   /// By time, newest first: rows coming at the top leave the rows shown where they are, unless the list is at its top,
   /// where they show.
   var keepsFromBottom = false
+  /// The rows' tooltips, a rectangle a row (`RowTips`).
+  var tips = RowTips()
 
   func makeNSView(context: Context) -> PinView { PinView() }
 
@@ -905,6 +920,7 @@ struct BottomPin: NSViewRepresentable {
     view.list = list
     view.follows = follows
     view.keepsFromBottom = keepsFromBottom
+    view.tips = tips
     view.attach()
     if view.textSize != textSize {
       if view.textSize != nil { view.resized() }
@@ -912,8 +928,39 @@ struct BottomPin: NSViewRepresentable {
     }
   }
 
-  final class PinView: NSView {
+  final class PinView: NSView, NSViewToolTipOwner {
     var textSize: SideListTextSize?
+    /// The rows' tooltips: registered again only when the rows' number, height or place changes, so one showing
+    /// isn't taken from under the pointer as the list updates each sweep. SwiftUI's own, a row each, stayed up after
+    /// the pointer had gone to another row or below the rows (1.8.0).
+    var tips = RowTips() {
+      didSet { if tips.count != oldValue.count || tips.top != oldValue.top || tips.height != oldValue.height { placeTips() } }
+    }
+    private var tipsWidth: CGFloat = 0
+
+    override var isFlipped: Bool { true }  // the rows from the top, as SwiftUI lays them out
+
+    override func setFrameSize(_ newSize: NSSize) {
+      super.setFrameSize(newSize)
+      if newSize.width != tipsWidth { placeTips() }
+    }
+
+    /// A rectangle a row, from the top, as wide as the rows.
+    private func placeTips() {
+      removeAllToolTips()
+      tipsWidth = bounds.width
+      guard tips.height > 0, bounds.width > 0 else { return }
+      for i in 0..<tips.count {
+        let rect = NSRect(x: 0, y: tips.top + CGFloat(i) * tips.height, width: bounds.width, height: tips.height)
+        addToolTip(rect, owner: self, userData: UnsafeMutableRawPointer(bitPattern: i + 1))
+      }
+    }
+
+    /// The row's tooltip as it is when it shows: held or gone, its number now.
+    func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
+      let i = Int(bitPattern: data) - 1
+      return tips.text(i) ?? ""
+    }
     weak var list: PeakList?
     var follows = true
     var keepsFromBottom = false
