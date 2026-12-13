@@ -10,8 +10,8 @@
 #   scripts/scenarios.sh --long …       longer random runs: 20 seeds of 200 steps, the menu pictured
 #   scripts/scenarios.sh --list         the areas and the files that select them
 #
-# TINYSA_SCREEN_BANDS=<folder> holds a real tinySA's recordings of span after span for the bands area (BandsTests
-# says what's in it); without it the area is skipped. TINYSA_SCREEN_SIGNALS=<folder> replays the GIFs in it for the
+# TINYSA_SCREEN_BANDS=<folder>[:<folder>…] holds a real tinySA's recordings of span after span for the bands area
+# (BandsTests says what's in it); without it the area is skipped. TINYSA_SCREEN_SIGNALS=<folder> replays the GIFs in it for the
 # wideband and hopping rows (signals), a report in the file SIGNALS_OUT names. TINYSA_SCREEN_CORPUS=<folder> adds the
 # corpus entries kept on this Mac. Like swift test, it never opens a USB port
 # and never puts a window on the screen.
@@ -20,7 +20,7 @@ cd "$(dirname "$0")/.." || exit 2
 
 # area;tests (swift test --filter patterns);files that select it (extended regular expressions on paths)
 AREAS=(
-  "peaks;TinySAKitTests.ScenarioTests;Sources/TinySAKit/(PeakHold|PeakLog|PeakRule|PeakLabels|PeakMoments|PeakTally|LevelPeaks|LevelHold|RollingHold|Graph|ReferenceHold|LevelUnit)\.swift"
+  "peaks;TinySAKitTests.ScenarioTests;TinySAKitTests.PeakHoldTests/testLabelsAfterASpanSetAndInZeroSpan;Sources/TinySAKit/(PeakHold|PeakLog|PeakRule|PeakLabels|PeakMoments|PeakTally|LevelPeaks|LevelHold|RollingHold|Graph|ReferenceHold|LevelUnit)\.swift"
   "menu;TinySAKitTests.ScenarioTests/testTheMenu;TinySAKitTests.ScenarioTests/testAPeakUnderTheMenu;TinySAKitTests.ScenarioTests/testAKeypad;TinySAKitTests.CorpusTests;Sources/TinySAKit/(ScreenState|Graph|NumberKeypad|KeypadInput|PeakHold)\.swift"
   "sidelist;TinySAScreenTests.SideListTests/testTheSideListThroughASession;TinySAKitTests.ScenarioTests/testRandomSequences;Sources/TinySAScreen/(PeakListView|SideListLook)\.swift;Sources/TinySAKit/PeakLog\.swift"
   "recording;TinySAKitTests.ScenarioTests/testARecordingMatchesTheWindow;TinySAKitTests.ScenarioTests/testRandomSequences;TinySAKitTests.PeakMomentsTests/testAReplayItsPeaksAndItsGIFAreTheSameFromTheFile;TinySAKitTests.PeakMomentsTests/testAProgramsLongRecordingIsKeptOutOfMemory;TinySAKitTests.PeakMomentsTests/testAGIFLetsGoOfALevelWhenTheWindowDidFromTheFile;TinySAKitTests.PeakMomentsTests/testAGIFFromAWindowHeldUntilCleared;Sources/TinySAKit/(FrameRecorder|PeakMoments)\.swift;Sources/TinySAKit/GIF/"

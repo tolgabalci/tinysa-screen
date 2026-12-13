@@ -131,6 +131,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - **Settings › Recommended Setup › Input pad** shows the attenuator on the tinySA's input and sets it: choosing 20 dB
   sets the tinySA's own external gain to −20 dB (LEVEL › EXT GAIN), so the tinySA, its markers, the labels, the side
   list, programs and the command line all show levels at the antenna. Reset leaves it as it is.
+- In zero span, whose axis is time, the app no longer tries to read the screen's labels: its TIME label changes with
+  every sweep, and every change was read again, for as long as the tinySA stayed there. After any other span is set
+  the labels are read every sweep until they're read, and labels that can't be read are tried again within 5 seconds
+  instead of waits that grew to 30.
 - Peak labels keep off the tinySA's own words on its graph, such as a measurement's readouts across the top (CHANNEL
   POWER's "22.5dBm/5.0MHz") and the levels down the right edge, and a few pixels off the left panel, where a label at
   the graph's edge sat right against the panel's Gain line.

@@ -1408,6 +1408,46 @@ final class PeakHoldTests: XCTestCase {
     let misread = GraphScale(level0: 10, perRow: -10.0 / 24, start: 908_000_000, stop: 928_000_000)
     XCTAssertFalse(GraphScale.fitsGrid(misread, division: 2_000_000, spacing: 34.6, width: 450))
   }
+
+  /// After a span is set the labels are read every sweep until a read succeeds (60 sweeps at most), then again after
+  /// 5 s at most, never 30 (labels that showed only their times for minutes at 5 GHz were waiting those out). Zero span's
+  /// time axis isn't read at all: its TIME label changes every sweep, and every change was read again.
+  func testLabelsAfterASpanSetAndInZeroSpan() throws {
+    try onlyOnDemand("peaks")  // a few hundred sweeps of a hold: seconds
+    let base = try Fixture.screen("screen-915.png")
+    var other = base
+    for x in 420..<440 { other.pixels[(base.height - 4) * base.width + x] = 0xFFFF_FFFF }  // the TIME's digits
+    let start = Date(timeIntervalSinceReferenceDate: 1000)
+    /// Reads made by each sweep, sweeps 0.5 s apart, the labels readable from sweep `readable` on.
+    func reads(sweeps: Int, timeAxis: Bool = false, readable: Int = .max) -> [Int] {
+      let hold = PeakHold()
+      let made = LockedValue(0)
+      let sweep = LockedValue(0)
+      let scale = GraphScale(level0: 10, perRow: -10.0 / 24, start: 902_000_000, stop: 928_000_000)
+      hold.readScale = { _, _ in
+        made.value += 1
+        return sweep.value >= readable ? scale : nil
+      }
+      hold.readLabelsSoon(timeAxis: timeAxis)
+      var by: [Int] = []
+      for k in 0..<sweeps {
+        sweep.value = k
+        hold.add(k % 2 == 0 ? base : other, at: start.addingTimeInterval(Double(k) / 2))
+        hold.drainReads()
+        by.append(made.value)
+      }
+      return by
+    }
+    XCTAssertEqual(reads(sweeps: 40, timeAxis: true).last, 0, "zero span: never read")
+    let unreadable = reads(sweeps: 160)
+    XCTAssertGreaterThanOrEqual(unreadable[59], 55, "every sweep for 60 sweeps")
+    let after = unreadable[159] - unreadable[99]  // 30 s past the 60 sweeps
+    XCTAssertGreaterThanOrEqual(after, 6, "then every 5 s at most: \(after) reads in 30 s")
+    XCTAssertLessThanOrEqual(after, 30, "not every sweep: \(after)")
+    let late = reads(sweeps: 50, readable: 40)
+    XCTAssertEqual(late[40] - late[39], 1, "readable at sweep 40: read at once, still every sweep")
+    XCTAssertLessThanOrEqual(late[49] - late[40], 1, "and not again once read: the other screen's labels once")
+  }
 }
 
 /// The analyzer's waterfall, as a picture of its graph tells it.

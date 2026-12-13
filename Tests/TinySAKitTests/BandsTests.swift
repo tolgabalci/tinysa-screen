@@ -4,9 +4,10 @@ import XCTest
 @testable import TinySAKit
 
 /// What a real tinySA showed across its range, span after span, replayed offscreen (`scripts/scenarios.sh bands`).
-/// The recordings stay out of the repository, in the folder `TINYSA_SCREEN_BANDS` names: for each span a GIF of the
-/// screen at scale 1 with nothing under it (`tinysa-screen capture --no-peaks --scale 1 --fps full --no-strip`),
-/// from a few seconds before the span was set, and a line of `index.txt`: `name|start|stop|…` (`902M`, `100k`,
+/// The recordings stay out of the repository, in the folders `TINYSA_SCREEN_BANDS` names (a colon between them): for
+/// each span a GIF of the screen at scale 1 (`tinysa-screen capture --no-peaks --scale 1 --fps full --no-strip`, or
+/// with the strip, which is cut off), from a few seconds before the span was set, and a line of the folder's
+/// `index.txt`: `name|start|stop|…` (`902M`, `100k`,
 /// `0`). For every span the labels are read within seconds of the change, as the span and levels they show; the side
 /// list's rows show a frequency and a level, one row a signal; and the Band menu checks the band the span is, or none.
 /// 1.8.0: six spans of 29 went unread in the app for the 28 s after the change (868 MHz, 2.4 GHz, ADS-B, 5.15–5.35 GHz,
@@ -26,24 +27,28 @@ final class BandsTests: XCTestCase {
 
   func testEverySpanReadsAndLists() throws {
     try onlyOnDemand("bands")
-    guard let path = ProcessInfo.processInfo.environment["TINYSA_SCREEN_BANDS"] else {
+    guard let paths = ProcessInfo.processInfo.environment["TINYSA_SCREEN_BANDS"] else {
       throw XCTSkip("TINYSA_SCREEN_BANDS names the folder of the bands' recordings")
     }
-    let folder = URL(fileURLWithPath: path)
-    let index = try String(contentsOf: folder.appendingPathComponent("index.txt"), encoding: .utf8)
-    var captures: [Capture] = []
-    for line in index.split(whereSeparator: \.isNewline) {
-      let parts = line.split(separator: "|").map(String.init)
-      guard parts.count >= 3, let start = Frequency.parseTyped(parts[1]), let stop = Frequency.parseTyped(parts[2])
-      else { continue }
-      captures.append(Capture(name: parts[0], span: SweepRange(start: start, stop: stop)))
-    }
-    XCTAssertFalse(captures.isEmpty, "no spans in index.txt")
+    // Several folders, a colon between them: the bands, and the tinySA's other layouts (CENTER and SPAN, kHz spans,
+    // 2 dB a division, the waterfall's sizes), each with its own index.txt.
     var report: [String] = []
-    for capture in captures {
-      let url = folder.appendingPathComponent("\(capture.name).gif")
-      guard FileManager.default.fileExists(atPath: url.path) else { continue }
-      report.append(try check(capture, frames: Self.frames(of: url)))
+    for path in paths.split(separator: ":").map(String.init) {
+      let folder = URL(fileURLWithPath: path)
+      let index = try String(contentsOf: folder.appendingPathComponent("index.txt"), encoding: .utf8)
+      var captures: [Capture] = []
+      for line in index.split(whereSeparator: \.isNewline) {
+        let parts = line.split(separator: "|").map(String.init)
+        guard parts.count >= 3, let start = Frequency.parseTyped(parts[1]), let stop = Frequency.parseTyped(parts[2])
+        else { continue }
+        captures.append(Capture(name: parts[0], span: SweepRange(start: start, stop: stop)))
+      }
+      XCTAssertFalse(captures.isEmpty, "no spans in \(path)/index.txt")
+      for capture in captures {
+        let url = folder.appendingPathComponent("\(capture.name).gif")
+        guard FileManager.default.fileExists(atPath: url.path) else { continue }
+        report.append(try check(capture, frames: Self.frames(of: url)))
+      }
     }
     print(report.joined(separator: "\n"))
     XCTAssertEqual(labelFaults, [], "label placement")
@@ -61,7 +66,7 @@ final class BandsTests: XCTestCase {
     // span's (the frames before show the span before).
     // The change: the first frame whose labels differ from the first frame's (all of it, where it began before).
     var changed: Date?
-    var read: (scale: GraphScale, at: Date)?
+    var read: (scale: GraphScale, at: Date, graph: Graph)?
     var unread = 0
     var first: Int?
     var levels: [Int: GraphScale] = [:]
@@ -75,7 +80,7 @@ final class BandsTests: XCTestCase {
         continue
       }
       if isExpected(scale) {
-        if read == nil { read = (scale, frame.time) }
+        if read == nil { read = (scale, frame.time, graph) }
         // Its levels: the same at every read of the same labels (AUTO moves the reference level, and the labels
         // with it).
         if let known = levels[print] {
@@ -94,7 +99,9 @@ final class BandsTests: XCTestCase {
     }
     let took = max(0, read.at.timeIntervalSince(changed ?? frames.first?.time ?? read.at))
     XCTAssertLessThanOrEqual(took, Self.readWithin, "\(name): read \(took) s after the span showed")
-    let perDivision = read.scale.perRow * 24
+    // A division is the grid's spacing: 24 rows with the small waterfall, more with none, fewer with a bigger one.
+    let rows = read.graph.gridRows
+    let perDivision = read.scale.perRow * Double(rows.count > 1 ? rows[1] - rows[0] : 24)
     XCTAssertEqual(perDivision, perDivision.rounded(), accuracy: 0.01, "\(name): whole decibels a division")
     // The Band menu: the band the span is, or none.
     let bands = BandPreset.builtIn.flatMap { $0 }

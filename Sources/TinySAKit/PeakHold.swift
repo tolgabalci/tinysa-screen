@@ -251,16 +251,53 @@ public final class PeakHold: @unchecked Sendable {
   private var retry = (at: Date.distantPast, after: 2.0)
   /// The span is known to have changed (`readLabelsSoon`): the labels read again every sweep until a read succeeds,
   /// not after waits doubling up to 30 s. With waits, a few misreads after a change of band left them unread for
-  /// minutes (1.8.0).
+  /// minutes (1.8.0). For `eagerSweeps` sweeps at most, so labels that never read (a layout the reading doesn't know)
+  /// aren't read at every sweep for good: then after waits of `longestWait` at most.
   private var eager = false
+  private var eagerSweeps = 0
+  static let eagerSweepsMost = 60
+  /// The longest wait before labels that couldn't be read are read again from a later frame. It was 30 s, and labels
+  /// that showed only their times for over two minutes at 5 GHz were waiting out those waits (1.8.0).
+  static let longestWait: TimeInterval = 5
+  /// The graph's axis is time (zero span, `sweep cw`: start and stop the same), with no frequencies to read: its
+  /// labels aren't read at all. Its TIME label changes with every sweep ("55.7ms", "55.9ms"), so the labels "changed"
+  /// at every sweep and were read again each time, never once read (1.8.0).
+  private var timeAxis = false
+  /// How the labels are read: the Mac's text recognition, or a test's own.
+  var readScale: (Graph, Snapshot) -> GraphScale? = { GraphScale.read($0, on: $1) }
 
-  /// The span was set (the session set it): the screen's labels, about to change, are read every sweep until read.
-  public func readLabelsSoon() {
+  /// The span was set (the session set it): the screen's labels, about to change, are read every sweep until read, or
+  /// with zero span's time axis (`timeAxis`) not read at all.
+  public func readLabelsSoon(timeAxis: Bool = false) {
     lock.locked {
-      eager = true
+      self.timeAxis = timeAxis
+      eager = !timeAxis
+      eagerSweeps = 0
       retry = (Date.distantPast, 0)
+      if timeAxis { unread = nil }
     }
   }
+
+  /// Whether the graph's axis is time (zero span), as the set-up says it, the span set another way (the tinySA's own
+  /// menu, a program's `sweep cw`): its labels aren't read while it is.
+  public var showsTimeAxis: Bool {
+    get { lock.locked { timeAxis } }
+    set {
+      lock.locked {
+        guard timeAxis != newValue else { return }
+        timeAxis = newValue
+        if newValue {
+          unread = nil
+        } else {
+          retry = (Date.distantPast, 0)
+        }
+      }
+    }
+  }
+
+  /// Waits for the labels' reads under way (the tests).
+  func drainReads() { readingQueue.sync {} }
+
   private let readingQueue = DispatchQueue(label: "Reading the screen's labels", qos: .utility)
 
   /// A frame whose labels may be read: its number counts the frames added.
@@ -953,16 +990,27 @@ public final class PeakHold: @unchecked Sendable {
       // The labels: read before for this fingerprint, or to be read now (nil meanwhile, so no readouts from labels
       // that have changed, and what comes meanwhile is kept apart from what was held).
       let changed = print != labels && labels != nil
+      if eager {
+        eagerSweeps += 1
+        if eagerSweeps > Self.eagerSweepsMost { eager = false }
+      }
       if print != labels {
         labels = print
-        retry = eager ? (time, 0) : (time.addingTimeInterval(2), 2)
         // Read before, by this process or another (on disk): known at once.
         if scales[print] == nil, readsLabels, LabelCache.enabled, let known = LabelCache.shared.scale(for: print) {
           scales[print] = known
         }
-        if scales[print] == nil { unread = frame }
-      } else if scales[print] == nil, !reading, unread == nil, time >= retry.at {
-        let after = eager ? 0 : min(2 * retry.after, 30)
+        // Read now: after a span set, or with no read that failed still waiting out its wait (labels that never read
+        // and change at every sweep are read once in `longestWait`, not at every sweep).
+        if eager {
+          retry = (time, 0)
+          if scales[print] == nil, !timeAxis { unread = frame }
+        } else if time >= retry.at {
+          retry = (time.addingTimeInterval(max(retry.after, 2)), max(retry.after, 2))
+          if scales[print] == nil, !timeAxis { unread = frame }
+        }
+      } else if scales[print] == nil, !timeAxis, !reading, unread == nil, time >= retry.at {
+        let after = eager ? 0 : min(max(2 * retry.after, 2), Self.longestWait)
         retry = (time.addingTimeInterval(after), after)
         unread = frame
       }
@@ -1433,8 +1481,9 @@ public final class PeakHold: @unchecked Sendable {
   private func readLabelsIfNeeded() {
     guard readsLabels else { return }
     guard let job = lock.locked({ takeJob(orLatest: false) }) else { return }
+    let read = readScale
     readingQueue.async { [weak self] in
-      let scale = GraphScale.read(job.graph, on: job.screen)
+      let scale = read(job.graph, job.screen)
       guard let self else { return }
       if let changed = self.lock.locked({ self.finishRead(job, scale) }) { self.onChange?(changed, nil) }
       self.readLabelsIfNeeded()
@@ -1454,7 +1503,7 @@ public final class PeakHold: @unchecked Sendable {
         return (current, job, reading)
       }
       if let job {
-        let scale = GraphScale.read(job.graph, on: job.screen)
+        let scale = readScale(job.graph, job.screen)
         if let changed = lock.locked({ finishRead(job, scale) }) { onChange?(changed, nil) }
         continue
       }
@@ -1467,7 +1516,9 @@ public final class PeakHold: @unchecked Sendable {
   /// The frame whose labels to read next, taken (one read at a time): the one waiting for it, or with `orLatest` the
   /// latest frame when no read has had it. Under the lock.
   private func takeJob(orLatest: Bool) -> Frame? {
-    guard !reading, let job = unread ?? (orLatest && (latest?.number ?? 0) > tried ? latest : nil) else { return nil }
+    guard !reading, !timeAxis, let job = unread ?? (orLatest && (latest?.number ?? 0) > tried ? latest : nil) else {
+      return nil
+    }
     reading = true
     unread = nil
     tried = max(tried, job.number)
@@ -1485,6 +1536,7 @@ public final class PeakHold: @unchecked Sendable {
     if scales.count > 32 { scales.removeAll() }
     scales[job.print] = scale
     eager = false
+    retry = (Date.distantPast, 2)  // labels read: the next change is read at once
     if LabelCache.enabled { LabelCache.shared.store(scale, for: job.print) }  // for later processes too
     // Labels that changed again meanwhile are read next.
     guard var state = current, state.graph == job.graph, job.print == labels else { return nil }

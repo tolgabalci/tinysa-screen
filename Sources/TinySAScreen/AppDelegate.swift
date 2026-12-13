@@ -316,7 +316,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if ToolbarLook.glass { clearPeaksButton.isHidden = true }  // a segment beside Peaks' only while the hold is on
     clearPeaksButton.toolTip = Shortcut.tip(.clearPeaks, Self.clearPeaksTip)
     // A span set (the Band menu, Custom Span, a program's sweep): the new labels read every sweep until read.
-    session.spanSet = { [weak hold = peakHold] _ in hold?.readLabelsSoon() }
+    // Zero span (start and stop the same) has a time axis, no frequencies to read.
+    session.spanSet = { [weak hold = peakHold] span in hold?.readLabelsSoon(timeAxis: span.start == span.stop) }
     peakHold.onChange = { [weak self] state, frame in
       // When the hold had it: GIFs draw it from then. A frame's own time when a frame changed it (a feeder's picture
       // is dated when the analyzer drew it, before the app has it), so the GIF has it from that frame, not the next.
@@ -4119,6 +4120,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func setupChanged() {
     bands.spanMayHaveChanged()  // the Band menu's checkmark follows the span
     let setup = setupKeeper.state
+    // Zero span as the set-up knows it, however it was set: its time axis has no labels to read.
+    if let zero = setup.zeroSpan { peakHold.showsTimeAxis = zero }
     peakList.rbw = setup.rbw  // for the list's CSV files
     peakList.sweepTime = setup.sweepTime
     AnalyzerInput.shared.externalGain = setup.externalGain  // Settings' input pad
