@@ -1484,6 +1484,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
           zip(commands, replies).allSatisfy({ AnalyzerConsole.refusal($1, to: $0) == nil })
         else { return }
         DispatchQueue.main.async { keeper.followed(commands, ours: true) }
+        // The tinySA's own word on the level, read back between drawings (no sweep cut): the hold goes by it when the
+        // panel's picture is slow to say it, or misread.
+        session.between(["attenuate"]) { result in
+          guard case .success(let replies) = result, let level = replies.first.flatMap(AttenuationHold.readBack) else {
+            return
+          }
+          watch.confirmed(attenuation: level)
+        }
       }
     }
     // Its attenuation by hand counts as AUTO for Attenuation: Auto: the check at launch doesn't list it, and Reset

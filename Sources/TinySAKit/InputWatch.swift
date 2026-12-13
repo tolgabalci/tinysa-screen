@@ -143,9 +143,14 @@ public final class InputWatch: @unchecked Sendable {
   /// The panel as last read, and the print of its pixels then; whether a read is under way.
   private var panel: (print: UInt64, setting: InputSetting?)?
   private var readingPanel = false
+  /// After a panel that couldn't be read: not read again before then.
+  private var retryAfter: Date?
+  static let retry: TimeInterval = 1
   private var panelReads = 0
   /// How many times the panel has been read: a trace that moves under a still panel doesn't read it again.
   public var panelReadCount: Int { lock.locked { panelReads } }
+  /// Whether a read of the panel is under way.
+  public var reading: Bool { lock.locked { readingPanel } }
   private var latestSetting: InputSetting?
   private var latestSweep: Sweep?
   /// The labels read for each fingerprint (`Graph.labelPrint`), and whether a read is under way.
@@ -172,6 +177,25 @@ public final class InputWatch: @unchecked Sendable {
   public var setting: InputSetting? {
     let read = lock.locked { latestSetting }
     return read.map(withGain)
+  }
+
+  /// The tinySA's own word on its attenuation (`attenuate`'s reply, read between drawings after the app set it): the
+  /// setting until the panel's next read says otherwise, which is read again now. Its AUTO and LNA stay as last known.
+  public func confirmed(attenuation: Double, auto: Bool = false) {
+    let said = lock.locked { () -> Bool in
+      var setting = latestSetting ?? InputSetting(attenuation: attenuation, auto: auto, externalGain: nil)
+      let before = setting
+      setting.attenuation = attenuation
+      setting.auto = auto
+      latestSetting = setting
+      panel = nil
+      retryAfter = nil
+      return setting != before
+    }
+    if said {
+      Self.log.info(
+        "The tinySA's input: \(InputLimits.text(attenuation, signed: false), privacy: .public) dB attenuation \(auto ? "on AUTO" : "set by hand", privacy: .public), as the tinySA read it back")
+    }
   }
 
   /// The latest sweep seen.
@@ -222,7 +246,7 @@ public final class InputWatch: @unchecked Sendable {
   private func readPanelIfChanged(_ screen: Snapshot) {
     let print = InputSetting.panelPrint(screen)
     let start = lock.locked { () -> Bool in
-      guard panel?.print != print, !readingPanel else { return false }
+      guard panel?.print != print, !readingPanel, retryAfter.map({ Date() >= $0 }) ?? true else { return false }
       readingPanel = true
       panelReads += 1
       return true
@@ -233,8 +257,10 @@ public final class InputWatch: @unchecked Sendable {
       guard let self else { return }
       let changed = self.lock.locked { () -> Bool in
         self.readingPanel = false
-        self.panel = (print, read)
-        // A panel that couldn't be read (a misread) leaves the last setting known.
+        // A panel that couldn't be read (a misread) leaves the last setting known, and is read again a second later:
+        // kept as read, its print would wait for the panel to change (its clock, a minute on), however long that is.
+        self.panel = read == nil ? nil : (print, read)
+        self.retryAfter = read == nil ? Date().addingTimeInterval(Self.retry) : nil
         guard let read, read != self.latestSetting else { return false }
         self.latestSetting = read
         return true

@@ -321,6 +321,50 @@ final class InputLevelTests: XCTestCase {
     hold.seen(sweep(101.7, unit: dBuV, setting: InputSetting(attenuation: 0, auto: true, externalGain: -20)))
     XCTAssertEqual(sent.all, [["attenuate 1", "attenuate 0"]], "in dBµV, read right: AUTO taken over at 0 dB")
   }
+
+  /// "4dB" in the panel's small font is read as "ЧdB", at both sizes (made from the tinySA Ultra+'s own 4 in the panel's
+  /// version line, drawn where "0dB" was): read as 4 dB. A panel that can't be read at all is read again a second later,
+  /// not left until the panel changes. And the tinySA's own read back of its attenuation stands until the panel says
+  /// otherwise.
+  func testA4dBPanelIsReadAndAFailedReadIsTriedAgain() throws {
+    let base = try Fixture.screen("screen-915-burst.png")
+    let green = base.pixels[71 * base.width + 12]  // the "0"'s left stroke
+    let black = base.pixels[67 * base.width + 5]
+    var four = base
+    for dy in 0..<7 {
+      for dx in 0..<4 {
+        let (r, g, b) = Snapshot.rgb(base.pixels[(216 + dy) * base.width + 8 + dx])  // the 4 of "1.4252"
+        four.pixels[(68 + dy) * four.width + 12 + dx] = Int(r) + Int(g) + Int(b) > 200 ? green : black
+      }
+    }
+    XCTAssertEqual(InputSetting.read(on: four), InputSetting(attenuation: 4, auto: false, externalGain: nil))
+    XCTAssertEqual(AnalyzerSetup.word("ЧdB"), "4DB")
+    // The value blanked: no read.
+    var blank = base
+    for dy in 0..<7 { for dx in 0..<16 { blank.pixels[(68 + dy) * blank.width + 12 + dx] = black } }
+    XCTAssertNil(InputSetting.read(on: blank))
+    let watch = InputWatch()
+    func settle(_ reads: Int) {
+      let until = Date() + 60
+      while watch.panelReadCount < reads || watch.reading, Date() < until { Thread.sleep(forTimeInterval: 0.05) }
+    }
+    watch.seen(blank, at: Date())
+    settle(1)
+    watch.seen(blank, at: Date())
+    XCTAssertEqual(watch.panelReadCount, 1, "not again at once")
+    Thread.sleep(forTimeInterval: InputWatch.retry + 0.1)
+    watch.seen(blank, at: Date())
+    settle(2)
+    XCTAssertEqual(watch.panelReadCount, 2, "again a second later")
+    XCTAssertNil(watch.setting)
+    // The tinySA read back 4 dB: the setting, until the panel says otherwise.
+    watch.confirmed(attenuation: 4)
+    XCTAssertEqual(watch.setting?.attenuation, 4)
+    XCTAssertEqual(watch.setting?.auto, false)
+    watch.seen(four, at: Date())
+    settle(3)
+    XCTAssertEqual(watch.setting, InputSetting(attenuation: 4, auto: false, externalGain: nil), "the panel agrees")
+  }
 }
 
 /// Commands a test's hold sent.

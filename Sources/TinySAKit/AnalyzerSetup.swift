@@ -510,7 +510,9 @@ public enum AnalyzerSetup {
 
   /// A line as the panel's font has it: capitals, look-alikes as what they look like (a Cyrillic "З" for a 3).
   static func word(_ text: String) -> String {
-    let plain = LabelReader.plain(text).uppercased().map { $0 == "З" ? "3" : $0 }
+    // The panel's small font read as letters that look like its digits: a Cyrillic "З" for a 3, "Ч" for a 4 ("4dB" read
+    // as "ЧdB" at both sizes, as a tinySA Ultra+ draws it).
+    let plain = LabelReader.plain(text).uppercased().map { $0 == "З" ? "3" : $0 == "Ч" ? "4" : $0 }
     return String(plain).trimmingCharacters(in: .whitespaces)
   }
 

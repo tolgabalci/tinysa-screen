@@ -54,9 +54,10 @@ public final class AttenuationHold: @unchecked Sendable {
   public struct Rules: Equatable, Sendable {
     /// The attenuation held (set by hand by the hold); nil when none is.
     public private(set) var held: Double?
-    /// A level sent and not on the panel yet, and when it went.
+    /// A level sent and not on the panel yet, when it went, and the sweeps since.
     private var pending: Double?
     private var pendingAt: Date?
+    private var pendingSweeps = 0
     /// Since when the signals have needed less than the level held, and the most they needed since.
     public private(set) var quietSince: Date?
     private var spellMost = 0.0
@@ -65,8 +66,12 @@ public final class AttenuationHold: @unchecked Sendable {
     /// Waiting for a recording to end before lowering (said once).
     private var waitingForRecording = false
 
-    /// How long a level sent may take to show on the panel before the hold gives it up.
+    /// How long a level sent may take to show before the hold gives it up: this long, and this many sweeps. The panel is
+    /// read with the Mac's text recognition, a read at a time, and the tinySA's own read back of it (`attenuate`) waits
+    /// for a drawing, each of which takes seconds on a loaded Mac. Measured on a tinySA Ultra+ ZS406: 4 dB showed on the
+    /// tinySA 4 s after it was sent, and the hold, counting 10 s alone, gave it up 10.5 s after.
     public static let patience: TimeInterval = 10
+    public static let patienceSweeps = 10
     /// Levels closer than this are the same (the panel shows half decibels).
     public static let tolerance = 0.25
 
@@ -92,10 +97,11 @@ public final class AttenuationHold: @unchecked Sendable {
       // A level on its way: the panel is believed once it shows it, or once it has had time to.
       if let level = pending {
         let shows = !setting.auto && abs(setting.attenuation - level) < Self.tolerance
+        if pendingAt != nil { pendingSweeps += 1 }
         if shows {
           pending = nil
           pendingAt = nil
-        } else if let at = pendingAt, time.timeIntervalSince(at) < Self.patience {
+        } else if let at = pendingAt, time.timeIntervalSince(at) < Self.patience || pendingSweeps < Self.patienceSweeps {
           return Outcome()
         } else if pendingAt == nil {
           // Resumed: the panel didn't show the level from before.
@@ -185,6 +191,7 @@ public final class AttenuationHold: @unchecked Sendable {
       if case .hold(let level, _) = action {
         pending = level
         pendingAt = time
+        pendingSweeps = 0
       }
       return Outcome(action: action, note: note)
     }
@@ -222,6 +229,10 @@ public final class AttenuationHold: @unchecked Sendable {
   private var rules = Rules()
 
   static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "attenuation hold")
+
+  /// The attenuation in use from `attenuate`'s reply (its usage, then the value): the tinySA's own word on a level the
+  /// hold set, read between drawings, when the panel's picture is slow to say it. Nil for another reply.
+  public static func readBack(_ reply: String) -> Double? { AnalyzerSetup.value(in: reply, unit: "") }
 
   // MARK: A bench test's offset (debug builds only)
 

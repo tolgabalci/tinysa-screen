@@ -175,6 +175,9 @@ final class InputStandInTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(raisedAt), 8, "promptly")
         _ = sweeps(for: 2)
         XCTAssertEqual(standIn.setting()?.attenuation, 16, "held, not raised further")
+        // The tinySA's own read back of it, between drawings, as the app asks it after each step.
+        guard case .success(let back) = session.between(["attenuate"], timeout: 10) else { return XCTFail("attenuate") }
+        XCTAssertEqual(back.first.flatMap(AttenuationHold.readBack), 16, "\(back)")
         try FileManager.default.removeItem(at: strong)
         let quietFrom = Date()
         XCTAssertTrue(sweeps(for: 20) { standIn.setting()?.attenuation == 0 }, "lowered after the quiet spell")

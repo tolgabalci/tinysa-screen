@@ -101,8 +101,14 @@ final class AttenuationHoldTests: XCTestCase {
     let time = Date()
     _ = rules.step(InputSetting(attenuation: 0, auto: true), strongest: -8, at: time, holdFor: 60, recording: false, mayAct: true)
     XCTAssertEqual(rules.held, 6)
-    XCTAssertNil(rules.step(InputSetting(attenuation: 0, auto: true), strongest: -8, at: time + 5, holdFor: 60, recording: false, mayAct: true).action)
-    let gaveUp = rules.step(InputSetting(attenuation: 0, auto: true), strongest: -8, at: time + 11, holdFor: 60, recording: false, mayAct: true)
+    // Given up once it has had both 10 s and 10 sweeps to show.
+    var gaveUp = AttenuationHold.Outcome()
+    for k in 1...10 {
+      gaveUp = rules.step(
+        InputSetting(attenuation: 0, auto: true), strongest: -8, at: time + 1.1 * Double(k), holdFor: 60,
+        recording: false, mayAct: true)
+      if k < 10 { XCTAssertNil(gaveUp.note, "sweep \(k)") }
+    }
     XCTAssertEqual(gaveUp.note, "6 dB didn't show on the tinySA: hold given up")
     XCTAssertNil(rules.held)
     // Resumed from before: kept when the panel shows it, dropped when it doesn't.
@@ -127,5 +133,34 @@ final class AttenuationHoldTests: XCTestCase {
     XCTAssertEqual(AttenuationHold.testOffset(environment: ["TINYSA_SCREEN_HOLD_TEST_OFFSET": "inf"], debug: true), 0)
     // This test process sets none.
     XCTAssertEqual(AttenuationHold.testOffset, 0)
+  }
+
+  /// A level that shows a few sweeps late, as on a tinySA Ultra+ ZS406 on a loaded Mac (4 dB shown on the tinySA 4 s
+  /// after it was sent, its panel's read and read back later still): held, not given up, while it has had fewer than
+  /// 10 sweeps, however long they take. Once held, it steps on as before.
+  func testALevelThatShowsAFewSweepsLateIsHeld() {
+    var rules = AttenuationHold.Rules()
+    let time = Date()
+    _ = rules.step(InputSetting(attenuation: 16, auto: true), strongest: -30, at: time, holdFor: 60, recording: false, mayAct: true)
+    XCTAssertEqual(rules.held, 0)
+    var setting = InputSetting(attenuation: 0, auto: false)
+    _ = rules.step(setting, strongest: -30, at: time + 1, holdFor: 60, recording: false, mayAct: true)
+    // A burst: raised to 4 dB.
+    let raised = rules.step(setting, strongest: -10, at: time + 2, holdFor: 60, recording: false, mayAct: true)
+    XCTAssertEqual(raised.action, .hold(4, fromAuto: nil))
+    // Sweeps 2 s apart: past 10 s by the sixth, still waiting.
+    for k in 1...7 {
+      let outcome = rules.step(setting, strongest: -10, at: time + 2 + 2 * Double(k), holdFor: 60, recording: false, mayAct: true)
+      XCTAssertNil(outcome.note, "sweep \(k), \(2 * k) s on")
+      XCTAssertNil(outcome.action)
+    }
+    // It shows at the eighth, 16 s on: held.
+    setting.attenuation = 4
+    XCTAssertNil(rules.step(setting, strongest: -10, at: time + 18, holdFor: 60, recording: false, mayAct: true).note)
+    XCTAssertEqual(rules.held, 4)
+    // And a stronger burst steps it again.
+    XCTAssertEqual(
+      rules.step(setting, strongest: 0, at: time + 20, holdFor: 60, recording: false, mayAct: true).action,
+      .hold(14, fromAuto: nil))
   }
 }
