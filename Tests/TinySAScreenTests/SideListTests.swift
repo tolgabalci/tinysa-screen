@@ -455,6 +455,17 @@
           list.updateNewOutOfView()
           XCTAssertEqual(list.mark(1000), .none, "\(name): a row that takes in one listed before isn't new")
           XCTAssertEqual(list.newOutOfView?.count, 2, "\(name): nor counted in N New")
+          // A hopping system's row formed from channels' rows listed as they came: no new signal either.
+          var system = PeakLog.Entry(
+            id: 1001, number: 0, column: 0, time: old.time, frequency: 915_000_000, megahertz: "902.750-927.250",
+            level: -40, dBm: "−40", held: false)
+          system.system = PeakLog.Entry.System(range: "902.75–927.25 MHz", detail: "47 ch, 0.5 MHz", tooltip: "")
+          system.group = 7
+          log = list.shown
+          log.entries[1].group = 7
+          log.entries.append(system)
+          list.show(log)
+          XCTAssertEqual(list.mark(1001), .none, "\(name): a system made of listed channels isn't new")
         }
       }
     }

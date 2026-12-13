@@ -282,14 +282,17 @@ final class PeakList: ObservableObject {
     func key(_ id: Int, _ marker: Bool) -> Int { marker ? -id - 1 : id }
     let ids = log.entries.map { key($0.id, markers) } + other.entries.map { key($0.id, !markers) }
     // New is a signal this list shows for the first time. A row that takes in rows listed before (a wideband signal's
-    // block filling in, `joined`) or goes on from one (`continues`, past an hour) is a signal already listed: it keeps
-    // their start, so it sorts among the older rows, where a wash or "N New" pointing at it read as wrong.
+    // block filling in, `joined`, or a hopping system its channels) or goes on from one (`continues`, past an hour) is
+    // a signal already listed: it keeps their start, so it sorts among the older rows, where a wash or "N New"
+    // pointing at it read as wrong.
     // So is a row that starts as a listed row did, the same second, within its width: a narrow signal's row coming back
     // as a wideband block in a row of its own beside it (909.24 MHz, 496 kHz wide, beside 909.05 MHz from 13:38:58).
     let listed = log.entries.filter { seen.contains(key($0.id, markers)) }
     let fresh = log.entries.filter { entry in
       guard !seen.contains(key(entry.id, markers)) else { return false }
-      let before = entry.joined + (entry.continues.map { [$0] } ?? [])
+      // A hopping system's row takes in its channels' rows, announced as they came: it's no new signal either.
+      let channels = entry.system == nil ? [] : log.entries.filter { $0.system == nil && $0.group == entry.group }.map(\.id)
+      let before = entry.joined + channels + (entry.continues.map { [$0] } ?? [])
       if before.contains(where: { seen.contains(key($0, markers)) || listedOnce.contains(key($0, markers)) }) { return false }
       let second = entry.shownTime.timeIntervalSince1970.rounded(.down)
       let reach = (entry.width ?? 0) / 2
