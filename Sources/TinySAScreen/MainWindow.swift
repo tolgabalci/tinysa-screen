@@ -89,6 +89,12 @@ final class MainWindow: ThemedWindow {
   }
 
   override func sendEvent(_ event: NSEvent) {
+    // A right-click or Control-click on a platter of macOS 26's look: the platter's, for Last recording's menu. What
+    // the window finds there isn't the platter's control, so the press was taken for the toolbar's own menu below and
+    // dropped (1.8.0: no menu, nothing logged).
+    if Self.isContextClick(event), let platter = platter(at: event.locationInWindow), platter.contextClick(event) {
+      return
+    }
     // The toolbar's own menu (Icon and Text, Icon Only, Text Only) never opens: its choices don't suit a toolbar that
     // fits its buttons to the window itself.
     if opensToolbarsMenu(event) { return }
@@ -101,10 +107,22 @@ final class MainWindow: ThemedWindow {
   /// recording's). From macOS 15 the toolbar is also told not to offer the menu (`allowsDisplayModeCustomization`);
   /// macOS 13 and 14 have no such switch, and there this is what keeps it shut.
   func opensToolbarsMenu(_ event: NSEvent) -> Bool {
-    let contextClick =
-      event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
-    guard contextClick, isInTitleBar(event) else { return false }
+    guard Self.isContextClick(event), isInTitleBar(event) else { return false }
     return !Self.isOnAControl(contentView?.superview?.hitTest(event.locationInWindow))
+  }
+
+  /// A right-click, or a click with Control.
+  static func isContextClick(_ event: NSEvent) -> Bool {
+    event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+  }
+
+  /// The toolbar's platter (macOS 26's look) at a point of the window, if any.
+  func platter(at point: NSPoint) -> GlassSegments? {
+    for item in toolbar?.items ?? [] {
+      guard let platter = item.view as? GlassSegments, platter.window === self else { continue }
+      if platter.convert(platter.bounds, to: nil).contains(point) { return platter }
+    }
+    return nil
   }
 
   /// Whether a view is a control or inside one.

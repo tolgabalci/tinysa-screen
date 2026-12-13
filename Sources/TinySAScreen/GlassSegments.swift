@@ -226,9 +226,16 @@ final class GlassSegments: NSSegmentedControl {
   /// A right-click (or a Control-click) on Last recording's segment: its menu, as the app's own look shows it, said
   /// in the log. The segmented control takes the press itself otherwise, and need not ask `menu(for:)`.
   override func rightMouseDown(with event: NSEvent) {
-    guard let menu = alternateMenu(at: event.locationInWindow) else { return super.rightMouseDown(with: event) }
-    Self.log.notice("Last recording: its menu from a right-click")
+    if !contextClick(event) { super.rightMouseDown(with: event) }
+  }
+
+  /// A right-click or Control-click at a segment, as the window hands it on (`MainWindow`): Last recording's menu, and
+  /// whether there was one.
+  func contextClick(_ event: NSEvent) -> Bool {
+    guard let menu = alternateMenu(at: event.locationInWindow) else { return false }
+    Self.log.notice("Last recording: its menu from a \(event.type == .rightMouseDown ? "right-click" : "Control-click", privacy: .public)")
     NSMenu.popUpContextMenu(menu, with: event, for: self)
+    return true
   }
 
   /// A press: the control tracks it, shows a segment's menu, and sends `pressed` as it's let go on a segment. The
