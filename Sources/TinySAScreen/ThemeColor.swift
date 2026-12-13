@@ -153,18 +153,7 @@ enum ThemeColor: String, CaseIterable, Identifiable {
   static var textSelection: NSColor { chosen.fixedTextSelection ?? .selectedTextBackgroundColor }
 
   /// A dot of the colour, for the menu: the Mac's own as it is now.
-  var swatch: NSImage {
-    let color = fixed ?? .controlAccentColor
-    let image = NSImage(size: NSSize(width: 12, height: 12), flipped: false) { rect in
-      color.setFill()
-      NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).fill()
-      NSColor.black.withAlphaComponent(0.35).setStroke()
-      NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).stroke()
-      return true
-    }
-    image.isTemplate = false
-    return image
-  }
+  var swatch: NSImage { Swatch.dot(fixed ?? .controlAccentColor) }
 
   /// Told when the choice changes, so what's drawn in the colour is drawn again (`changed`).
   static let didChange = Notification.Name("ThemeColorDidChange")
@@ -217,5 +206,35 @@ final class ThemedTextField: NSTextField {
     let became = super.becomeFirstResponder()
     ThemeColor.themeSelection(of: currentEditor())
     return became
+  }
+}
+
+/// A colour's dot for a menu or a popup, one picture a colour, kept: a popup shows its chosen choice's picture, and
+/// SwiftUI tells one from another by the picture. A dot made afresh each time could take the place of the one before
+/// it in memory and pass for it, so Label color's Theme Color dot showed the colour before (1.8.0).
+enum Swatch {
+  nonisolated(unsafe) private static var dots: [String: NSImage] = [:]
+  private static let lock = NSLock()
+
+  static func dot(_ colour: NSColor) -> NSImage {
+    lock.lock()
+    defer { lock.unlock() }
+    var key = "\(colour)"
+    NSAppearance.currentDrawing().performAsCurrentDrawingAppearance {
+      if let c = colour.usingColorSpace(.sRGB) {
+        key = String(format: "%.3f %.3f %.3f %.3f", c.redComponent, c.greenComponent, c.blueComponent, c.alphaComponent)
+      }
+    }
+    if let made = dots[key] { return made }
+    let image = NSImage(size: NSSize(width: 12, height: 12), flipped: false) { rect in
+      colour.setFill()
+      NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).fill()
+      NSColor.black.withAlphaComponent(0.35).setStroke()
+      NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).stroke()
+      return true
+    }
+    image.isTemplate = false
+    dots[key] = image
+    return image
   }
 }

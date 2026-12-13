@@ -289,6 +289,17 @@ final class ThemeColorTests: XCTestCase {
     XCTAssertFalse(ThemeColor.isYellow(ThemeColor.green.fixed!))
   }
 
+  /// One dot a colour, kept: the popup tells its pictures apart by which one it is, and a dot made afresh could take
+  /// the place of the one before in memory and pass for it (1.8.0: Label color's Theme Color dot lagged a change).
+  func testOneSwatchAColour() {
+    XCTAssertTrue(ThemeColor.green.swatch === ThemeColor.green.swatch)
+    XCTAssertFalse(ThemeColor.green.swatch === ThemeColor.yellow.swatch)
+    Preferences.defaults.set(ThemeColor.yellow.rawValue, forKey: Preferences.Key.themeColor)
+    XCTAssertTrue(PeakColor.accent.swatch === ThemeColor.yellow.swatch, "Theme Color's dot is the theme colour's")
+    Preferences.defaults.set(ThemeColor.green.rawValue, forKey: Preferences.Key.themeColor)
+    XCTAssertTrue(PeakColor.accent.swatch === ThemeColor.green.swatch)
+  }
+
   /// The Theme row shows the theme in force and stores the one chosen.
   func testTheThemeRowStoresTheChoice() {
     Preferences.defaults.removeObject(forKey: Preferences.Key.theme)

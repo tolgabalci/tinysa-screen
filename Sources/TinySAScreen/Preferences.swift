@@ -653,18 +653,7 @@ enum PeakColor: String, CaseIterable, Identifiable {
   static func words(on color: NSColor) -> NSColor { look(color).takesDarkWords ? .black : .white }
 
   /// A dot of the colour, for menus.
-  var swatch: NSImage {
-    let color = color
-    let image = NSImage(size: NSSize(width: 12, height: 12), flipped: false) { rect in
-      color.setFill()
-      NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).fill()
-      NSColor.black.withAlphaComponent(0.35).setStroke()
-      NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).stroke()
-      return true
-    }
-    image.isTemplate = false
-    return image
-  }
+  var swatch: NSImage { Swatch.dot(color) }
 }
 
 #if DEBUG
