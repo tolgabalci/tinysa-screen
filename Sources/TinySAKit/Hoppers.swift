@@ -221,6 +221,12 @@ public enum Hoppers {
   /// fewer channels than this is found once its raster is.
   static let provisional = 16
   static let scattered = 0.1
+  /// How seldom a system may be seen and be one: a swept analyzer catches a hop only when its sweep crosses the hop's
+  /// channel while it dwells there, so a reader is seen in a share of the sweeps that depends on the sweep's time and
+  /// the reader's dwell: three in four for an RFD40 on the bench at one setting, one in four at another. A system
+  /// without a raster is one when its lower bound is past this and it's seen five times as often as its channels, its
+  /// 16 channels keeping fixed signals out, and one found is one while it's seen this often.
+  static let seldomSeen = 0.1
 
   /// A channel spacing as a raster is written, in megahertz from 100 kHz, to two figures: "0.5 MHz", "1 MHz",
   /// "0.25 MHz", "25 kHz".
@@ -278,6 +284,10 @@ public enum Hoppers {
           $0.narrow && (Hoppers.share($0, in: window) ?? 0) <= 0.8
         }
         let median = Hoppers.median(kept.map(\.level)) ?? groups[g].level
+        // At its level where `m` is: within Minimum height of its channels nearest it.
+        func atItsLevel(_ m: Member) -> Bool {
+          abs(m.level - (Hoppers.local(m, among: kept) ?? median)) <= rule.minimum
+        }
         var raster: Raster? =
           groups[g].spacing > 0
           ? Raster(origin: groups[g].origin, spacing: Double(groups[g].spacing), columnHertz: rule.columnHertz) : nil
@@ -285,7 +295,7 @@ public enum Hoppers {
         if raster == nil {
           let around = members.filter { m in
             kept.contains { $0.id == m.id }
-              || (m.narrow && abs(m.level - median) <= rule.minimum && (Hoppers.share(m, in: window) ?? 1) < 0.5
+              || (m.narrow && atItsLevel(m) && (Hoppers.share(m, in: window) ?? 1) < 0.5
                 && m.bits.count(in: window) > 0 && m.frequency >= groups[g].low && m.frequency <= groups[g].high)
           }
           if around.count >= 8, let fitted = Raster.fit(around, columnHertz: rule.columnHertz),
@@ -298,7 +308,7 @@ public enum Hoppers {
         // New channels on its raster at its level join it, or, before it has one, within its band.
         for m in members
         where !kept.contains(where: { $0.id == m.id }) && m.narrow && !taken.contains(m.id)
-          && abs(m.level - median) <= rule.minimum
+          && atItsLevel(m)
           && (raster?.fits(m.frequency) ?? (m.frequency >= groups[g].low && m.frequency <= groups[g].high))
           && (Hoppers.share(m, in: window) ?? 1) < 0.5 && m.bits.count(in: window) > 0
           && !groups.contains(where: { $0.active && $0.id != groups[g].id && $0.members.contains(m.id) })
@@ -310,15 +320,18 @@ public enum Hoppers {
         let spacing = raster.map { Int64($0.spacing.rounded()) } ?? 0
         let band = members.filter { m in
           kept.contains { $0.id == m.id }
-            || (m.narrow && abs(m.level - median) <= rule.minimum && (Hoppers.share(m, in: window) ?? 1) < 0.5
+            || (m.narrow && atItsLevel(m) && (Hoppers.share(m, in: window) ?? 1) < 0.5
               && m.frequency >= groups[g].low - spacing && m.frequency <= groups[g].high + spacing)
         }
         let seen = Stats(band, window: window)
         let seenNow = kept.filter { $0.bits.count(in: window) > 0 }.count
+        // It goes once none of its band's hops has been seen for its catch rate's tolerance or the sweeps of evidence,
+        // whichever is longer: a reader seen in a sweep of four went unseen for 16 sweeps, past its tolerance of 15,
+        // and hopped on unseen as a row, its system ended. One that stops ends that long after.
         let tolerance = Hoppers.tolerance(seen.union)
         let lastSeen = seen.lastSeen ?? Int.min
-        if kept.count >= 8, stats.together <= 2.5, seen.union >= 0.5, seen.union >= 3 * stats.channel,
-          seenNow * 2 >= kept.count, sweep - lastSeen <= tolerance
+        if kept.count >= 8, stats.together <= 2.5, seen.union >= Hoppers.seldomSeen, seen.union >= 3 * stats.channel,
+          seenNow * 2 >= kept.count, sweep - lastSeen <= max(tolerance, Hoppers.evidence)
         {
           let began = groups[g].began
           groups[g] = describe(
@@ -358,7 +371,8 @@ public enum Hoppers {
         let seen = Stats(band, window: window)
         // 30 sweeps at least: over fewer, a few unrelated signals' sightings line up by chance too often.
         guard stats.sweeps >= Hoppers.evidence, stats.together <= 2.5,
-          seen.unionLowerBound >= 0.5, seen.union >= 3 * stats.channel,
+          seen.unionLowerBound >= (raster == nil ? Hoppers.seldomSeen : 0.5),
+          seen.union >= (raster == nil ? 5 : 3) * stats.channel,
           stats.evenness >= 0.8,
           let run = seen.run(tolerance: Hoppers.tolerance(seen.union)), run.count >= 10,
           sweep - run.upperBound <= Hoppers.tolerance(seen.union)
@@ -444,18 +458,31 @@ public enum Hoppers {
     return s.count % 2 == 1 ? s[s.count / 2] : (s[s.count / 2 - 1] + s[s.count / 2]) / 2
   }
 
-  /// Rows whose levels lie within `within` dB of their group's middle level, the strongest first: one reader at one
-  /// distance has flat levels, and readers at different distances part by level.
+  /// The members at one level, as their levels run across the band: a member joins the group whose channels nearest
+  /// it in frequency (`local`) stand within `within` of it, the nearest group if several, strongest members first. An
+  /// RFD40's channels on the bench ran over more than Minimum height across 902-928 MHz, as its antenna's response
+  /// does, and grouped at one level for the whole band, they split into three groups too small to be a system. Readers
+  /// at different distances still part by level.
   static func levelClusters(_ members: [Member], within: Double) -> [[Member]] {
     var clusters: [[Member]] = []
     for m in members.sorted(by: { $0.level > $1.level }) {
-      if let last = clusters.last, let median = median(last.map(\.level)), abs(m.level - median) <= within {
-        clusters[clusters.count - 1].append(m)
-      } else {
-        clusters.append([m])
+      var best: (index: Int, distance: Int64)?
+      for (k, cluster) in clusters.enumerated() {
+        guard let level = local(m, among: cluster), abs(m.level - level) <= within,
+          let nearest = cluster.map({ abs($0.frequency - m.frequency) }).min()
+        else { continue }
+        if best.map({ nearest < $0.distance }) ?? true { best = (k, nearest) }
       }
+      if let best { clusters[best.index].append(m) } else { clusters.append([m]) }
     }
     return clusters
+  }
+
+  /// The level of `group` near `m` in frequency: the middle of its four channels nearest it.
+  static func local(_ m: Member, among group: [Member]) -> Double? {
+    median(
+      group.filter { $0.id != m.id }.sorted { abs($0.frequency - m.frequency) < abs($1.frequency - m.frequency) }
+        .prefix(4).map(\.level))
   }
 
   /// Channels at a regular spacing: `origin` plus a whole number of `spacing`s, each within a column.

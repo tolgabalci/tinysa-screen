@@ -170,7 +170,22 @@ final class SignalsReplayTests: XCTestCase {
                 : (run?.count ?? 0) < 10 ? "run under 10"
                 : last - (run?.upperBound ?? Int.min) > tolerance ? "run ended" : "passes"
             } else {
-              why = "no raster"
+              // No raster: the provisional system's tests (`Hoppers.provisional`).
+              let scattered = cluster.filter { (Hoppers.share($0, in: window) ?? 1) < Hoppers.scattered }
+              let stats = Hoppers.Stats(scattered, window: window)
+              let run = stats.run(tolerance: Hoppers.tolerance(stats.union))
+              why =
+                scattered.count < Hoppers.provisional ? "no raster, \(scattered.count) scattered"
+                : stats.sweeps < Hoppers.evidence ? "no raster, under 30 sweeps"
+                : stats.together > 2.5 ? "no raster, together over 2.5"
+                : stats.unionLowerBound < 0.5 ? "no raster, union's lower bound under 0.5"
+                : stats.union < 3 * stats.channel ? "no raster, union under 3 channels"
+                : stats.evenness < 0.8 ? "no raster, evenness under 0.8"
+                : (run?.count ?? 0) < 10 ? "no raster, run under 10" : "no raster, provisional passes"
+              detail = String(
+                format: " %d scattered: sweeps %d, together %.2f, union %.2f (lower %.2f), channel %.3f, evenness %.2f",
+                scattered.count, stats.sweeps, stats.together, stats.union, stats.unionLowerBound, stats.channel,
+                stats.evenness)
             }
           }
           if !signals.hoppers.active.isEmpty {
@@ -244,6 +259,31 @@ final class SignalsReplayTests: XCTestCase {
             url.lastPathComponent, Double(part.scale.start) / 1e6, Double(part.scale.stop) / 1e6, part.frames.count,
             part.rbw.map { Plateaus.widthText($0) } ?? "unread", rows.count, rows.filter(\.present).count,
             rows.filter { $0.width != nil }.count, rows.filter { $0.system != nil }.count))
+        // A block's row opened beside a row of the same signal, at the same second: the same signal twice.
+        let twice = rows.filter { block in
+          guard let width = block.width else { return false }
+          return rows.contains { other in
+            other.id != block.id && other.system == nil
+              && Int(other.shownTime.timeIntervalSinceReferenceDate) == Int(block.shownTime.timeIntervalSinceReferenceDate)
+              && abs(other.frequency - block.frequency) <= width / 2
+          }
+        }
+        if !twice.isEmpty { SignalsReplay.report("  \(twice.count) block rows beside a row of theirs at the same second") }
+        let clock = DateFormatter()
+        clock.dateFormat = "HH:mm:ss"
+        clock.timeZone = TimeZone(identifier: "UTC")
+        for block in twice {
+          for other in rows where other.id != block.id && other.system == nil
+            && Int(other.shownTime.timeIntervalSinceReferenceDate) == Int(block.shownTime.timeIntervalSinceReferenceDate)
+            && abs(other.frequency - block.frequency) <= (block.width ?? 0) / 2
+          {
+            SignalsReplay.report(
+              "    block row \(block.id) \(block.megahertz) MHz \(Plateaus.widthText(Double(block.width ?? 0))) "
+                + "\(block.present ? "open" : "closed"), beside row \(other.id) \(other.megahertz) MHz "
+                + "\(other.width.map { Plateaus.widthText(Double($0)) } ?? "narrow") \(other.present ? "open" : "closed"), "
+                + "both from \(clock.string(from: block.shownTime)) into the recording")
+          }
+        }
         for row in rows where row.width != nil || row.system != nil {
           SignalsReplay.report(
             "  \(PeakList_frequency(row)) \(PeakLog.afterFrequency(row) ?? "") \(row.dBm) \(row.present ? "open" : "closed")"

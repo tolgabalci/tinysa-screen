@@ -225,7 +225,8 @@ final class HoppersTests: XCTestCase {
       if endedBy == nil, n * 54 > 8000, t.active.isEmpty { endedBy = n }
     }
     XCTAssertNotNil(endedBy, "the run ended while it was off")
-    XCTAssertLessThan(Double(endedBy ?? .max) * 0.54, 90)
+    // Off at 80 s, it ends once none of its hops has been seen for the sweeps of evidence: 30 of 0.54 s.
+    XCTAssertLessThan(Double(endedBy ?? .max) * 0.54, 80 + Double(Hoppers.evidence) * 0.54 + 1)
     XCTAssertEqual(tracker.groups.count, 2, "a new row after 30 s")
     XCTAssertEqual(tracker.active.count, 1)
 
