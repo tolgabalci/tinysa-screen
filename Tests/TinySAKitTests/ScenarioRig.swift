@@ -239,6 +239,14 @@ final class ScenarioRig {
   /// The rules, after a step.
   private func check(after step: Step, before: PeakHold.State?, beforeLog: PeakLog, inWait: Bool) {
     let state = held
+    // The held line as drawn never dives under itself: a ripple under the flat line at most, or under a labelled
+    // peak that's under it (1.8.0: down to the valleys of a peak just off the floor, 18 rows under the line).
+    if let state, let threshold = state.threshold {
+      let lowest = ([threshold] + state.peaks.map(\.row)).max()! + PeakHold.rows(1, in: state)
+      if let deepest = PeakHold.lineRows(of: state).compactMap({ $0 }).max(), deepest > lowest {
+        broke("the held line dives to row \(deepest), under the line's \(threshold) and its peaks")
+      }
+    }
     // The side list follows the hold: what's held with its frequency, level and time has a held row.
     if let state, state.scale != nil {
       for peak in state.peaks where peak.frequency != nil && peak.level != nil && peak.time != nil {

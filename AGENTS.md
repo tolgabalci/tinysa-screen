@@ -301,7 +301,8 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   over the held line's floor (`PeakHold.State.threshold`, `lineRows`), so it's flat where nothing stands and signals
   rise out of it. That's the line's look alone, in the window, GIFs and screenshots: the peaks, the side list, `peaks`
   and MCP go by the held rows. A custom label goes only on a top at or above it (`handPick`'s `underLine`), and a
-  labelled peak under it has the held line itself around it, so no label points at something the line covers.
+  labelled peak under it has the held line itself around it, no deeper than a ripple under the line or the peak's top,
+  so no label points at something the line covers and the line never dives into the noise.
 - **Under the tinySA's menu the hold carries on.** The menu covers the levels at the graph's right edge, which the
   labels' fingerprint goes by, so the hold tells whether the labels changed by what the menu leaves in sight
   (`Graph.sidePrint`). The hold is drawn up to the menu's edge (`PeakHold.menuEdge`, 80 pixels from the right on

@@ -1470,11 +1470,15 @@ public final class PeakHold: @unchecked Sendable {
     guard let threshold = state.threshold else { return state.rows }
     var shown = state.rows.map { row in row.map { min($0, threshold) } }
     // A labelled peak under the threshold, or so little over it that the flat line would swallow it (a top that
-    // just reaches a peak's height): the held line itself around it, from valley to valley.
+    // just reaches a peak's height): the held line itself around it, from valley to valley, but no deeper than a
+    // ripple under the lower of the line and the peak's top. Down to the valleys a peak just off the floor took the
+    // line into a deep V under itself, 18 rows on a tinySA Ultra+ (1.8.0, the owner's custom labels at -66 dBm).
+    let ripple = rows(1, in: state)
     for peak in state.peaks where peak.row > threshold - barelyOver {
+      let deepest = max(peak.row, threshold) + ripple
       for column in stretch(of: Top(column: peak.column, row: peak.row), in: state) {
         let i = column - state.graph.left
-        if i >= 0, i < shown.count { shown[i] = state.rows[i] }
+        if i >= 0, i < shown.count { shown[i] = state.rows[i].map { min($0, deepest) } }
       }
     }
     return shown

@@ -79,7 +79,8 @@ final class HeldLineTests: XCTestCase {
   }
 
   /// A labelled peak under the threshold (one labelled by hand whose floor has risen since) isn't covered: around
-  /// it the line is the held one, from valley to valley, and flat again beyond.
+  /// it the line is the held one, from valley to valley, no deeper than a ripple under the peak's top, and flat
+  /// again beyond.
   func testTheLineDipsToALabelledPeakUnderIt() {
     // A peak 11 rows over the floor at column 400, labelled by hand while the floor was lower.
     var held = state(rows(peaks: [(100, 60), (400, 190)]))
@@ -90,7 +91,10 @@ final class HeldLineTests: XCTestCase {
     let line = held.lineRows
     XCTAssertEqual(line[400 - 30], 190, "the line comes down to the labelled peak")
     let stretch = PeakHold.stretch(of: .init(column: 400, row: 190), in: held)
-    for column in stretch { XCTAssertEqual(line[column - 30], held.rows[column - 30], "column \(column): the held line itself") }
+    let ripple = PeakHold.rows(1, in: held)
+    for column in stretch {
+      XCTAssertEqual(line[column - 30], held.rows[column - 30].map { min($0, 190 + ripple) }, "column \(column): the held line itself")
+    }
     XCTAssertEqual(line[stretch.lowerBound - 1 - 30], 186, "flat again left of its valley")
     XCTAssertEqual(line[stretch.upperBound + 1 - 30], 186, "and right of it")
     XCTAssertLessThan(stretch.count, 30, "only around the peak")
@@ -105,10 +109,13 @@ final class HeldLineTests: XCTestCase {
     XCTAssertEqual(held.threshold, 186)
     XCTAssertEqual(Set(held.peaks.map(\.column)), [100, 250, 400], "all three are peaks by the rule")
     let line = held.lineRows
+    let ripple = PeakHold.rows(1, in: held)
     for column in [250, 400] {
       let stretch = PeakHold.stretch(of: .init(column: column, row: held.rows[column - 30]!), in: held)
       XCTAssertGreaterThan(stretch.count, 2)
-      for c in stretch { XCTAssertEqual(line[c - 30], held.rows[c - 30], "column \(c): the held line, down to its valleys") }
+      for c in stretch {
+        XCTAssertEqual(line[c - 30], held.rows[c - 30].map { min($0, 186 + ripple) }, "column \(c): the held line, a ripple under the line at most")
+      }
       XCTAssertGreaterThan(line[stretch.lowerBound - 30]!, 186, "its valley is under the line, so the top stands out")
     }
     let strong = PeakHold.stretch(of: .init(column: 100, row: 150), in: held)
@@ -116,6 +123,23 @@ final class HeldLineTests: XCTestCase {
     // Unlabelled (Number of peaks 1), the two small ones are on the flat line.
     let one = state(rows(peaks: [(100, 150), (250, 186), (400, 185)]), count: 1)
     XCTAssertEqual(one.lineRows[248 - 30], 186)
+  }
+
+  /// A labelled peak just off the floor, its valleys in the noise: the line shows it, and goes no deeper than a ripple
+  /// under itself (1.8.0: down to the valleys, a V 18 rows deep under the line, the owner's labels at -66 dBm).
+  func testTheLineNeverDivesIntoTheNoiseAroundALabelledPeak() {
+    // A small top 2 rows over the line, its valleys 12 rows under it.
+    var deep = rows(peaks: [(100, 60)])
+    for c in 380...420 { deep[c - 30] = 198 }
+    deep[400 - 30] = 184
+    for (k, c) in [399, 401].enumerated() { deep[c - 30] = 190 + k }
+    var held = state(deep)
+    XCTAssertEqual(held.threshold, 186)
+    held.peaks = PeakHold.adding([.init(column: 400, row: 184)], to: held.peaks, in: held)
+    let line = held.lineRows
+    let ripple = PeakHold.rows(1, in: held)
+    XCTAssertEqual(line[400 - 30], 184, "the peak shows")
+    XCTAssertEqual(line.compactMap { $0 }.max(), 186 + ripple, "a ripple under the line at most, not the valleys")
   }
 
   /// A custom label goes only on a true peak, a top at or above the line. A ⌘-click on a top under it labels
