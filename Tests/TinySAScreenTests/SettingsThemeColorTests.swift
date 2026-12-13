@@ -6,7 +6,8 @@ import XCTest
 
 /// Settings drawn again in the theme colour as it changes, in a window never shown (on demand: it waits on the run
 /// loop). 1.8.0: the chosen section's row, the switches that are on and the Theme Color swatch kept the colour before
-/// until the page was drawn again, as SwiftUI draws a style or a switch again only when what it's given changes.
+/// until the page was drawn again, as SwiftUI draws a style or a switch again only when what it's given changes. The
+/// chosen row is in the theme colour only while the list has the keyboard.
 @MainActor
 final class SettingsThemeColorTests: XCTestCase {
   func testSettingsFollowTheThemeColorAtOnce() throws {
@@ -36,6 +37,11 @@ final class SettingsThemeColorTests: XCTestCase {
     }
     let green = (98, 186, 70)
     let orange = (247, 130, 27)
+    // Without the keyboard (a window never shown is never in front), the chosen row is grey, as a Mac list's is.
+    XCTAssertFalse(choice.listHasKeyboard)
+    XCTAssertLessThan(try count(near: green).list, 50, "the chosen row grey while the list hasn't the keyboard")
+    choice.listHasKeyboard = true  // as the window in front with the list first gives it
+    RunLoop.current.run(until: Date().addingTimeInterval(0.3))
     let before = try count(near: green)
     XCTAssertGreaterThan(before.list, 500, "the chosen row in green")
     XCTAssertGreaterThan(before.page, 50, "the switches and the swatch in green")

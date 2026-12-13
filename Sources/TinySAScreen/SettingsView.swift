@@ -127,7 +127,7 @@ struct SettingsView: View {
   private var sections: some View {
     VStack(alignment: .leading, spacing: 2) {
       ForEach(SettingsSection.allCases) { section in
-        SectionRow(section: section, chosen: choice.section == section) {
+        SectionRow(section: section, chosen: choice.section == section, keyboard: choice.listHasKeyboard) {
           choice.section = section
           choice.focusList()
         }
@@ -570,6 +570,9 @@ final class SettingsChoice: ObservableObject {
   @Published var section = SettingsSection.allCases[0]
   /// The view that takes the list's keys, once the window has made it.
   weak var keys: SectionKeysView?
+  /// Whether the list has the keyboard (its view the first responder of the window in front): the chosen row is
+  /// filled in the theme colour then, and in the grey of a row out of reach otherwise, as the Mac's lists do.
+  @Published var listHasKeyboard = false
 
   /// Gives the list of sections the keyboard, as the window opens and as a row is clicked.
   @discardableResult func focusList() -> Bool {
@@ -621,6 +624,38 @@ final class SectionKeysView: NSView {
   override var acceptsFirstResponder: Bool { true }
   override var canBecomeKeyView: Bool { true }
 
+  override func becomeFirstResponder() -> Bool {
+    defer { DispatchQueue.main.async { [weak self] in self?.sayKeyboard() } }
+    return super.becomeFirstResponder()
+  }
+
+  override func resignFirstResponder() -> Bool {
+    defer { DispatchQueue.main.async { [weak self] in self?.sayKeyboard() } }
+    return super.resignFirstResponder()
+  }
+
+  private var watching: [NSObjectProtocol] = []
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    watching.forEach(NotificationCenter.default.removeObserver)
+    watching = []
+    guard let window else { return }
+    for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+      watching.append(
+        NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+          MainActor.assumeIsolated { self?.sayKeyboard() }
+        })
+    }
+    sayKeyboard()
+  }
+
+  /// Tells the choice whether the list has the keyboard now.
+  func sayKeyboard() {
+    let has = window.map { $0.isKeyWindow && $0.firstResponder === self } ?? false
+    if choice?.listHasKeyboard != has { choice?.listHasKeyboard = has }
+  }
+
   /// An arrow moves the section shown. Every other key goes on, so Tab leaves for the page's controls.
   override func keyDown(with event: NSEvent) {
     guard let choice, let move = SectionMove(key: event.specialKey, modifiers: event.modifierFlags) else {
@@ -660,6 +695,8 @@ private struct SectionKeys: NSViewRepresentable {
 private struct SectionRow: View {
   var section: SettingsSection
   var chosen: Bool
+  /// The list has the keyboard: the chosen row in the theme colour, else in the grey of a row out of reach.
+  var keyboard: Bool
   var choose: () -> Void
   @State private var hovering = false
   /// The chosen row is filled in the theme colour: given to its style, which is drawn again only when what it's
@@ -677,7 +714,7 @@ private struct SectionRow: View {
       .padding(.horizontal, 8)
       .frame(height: 30)
     }
-    .buttonStyle(Fill(chosen: chosen, hovering: hovering, themeColor: themeColor))
+    .buttonStyle(Fill(chosen: chosen, keyboard: keyboard, hovering: hovering, themeColor: themeColor))
     // Not a stop of its own with the Mac's keyboard navigation on: the list is one stop, its arrows choose.
     .focusable(false)
     .onHover { hovering = $0 }
@@ -686,17 +723,21 @@ private struct SectionRow: View {
 
   private struct Fill: ButtonStyle {
     var chosen: Bool
+    var keyboard: Bool
     var hovering: Bool
     /// The theme colour's choice: only so a change of it draws the row again.
     var themeColor: String
 
     func makeBody(configuration: Configuration) -> some View {
+      let lit = chosen && keyboard
       let colour =
-        chosen
+        lit
         ? Look.accentFill(hovering: hovering, pressed: configuration.isPressed)
-        : configuration.isPressed ? Look.pressed : hovering ? Look.hover : .clear
+        : chosen
+          ? (configuration.isPressed ? Look.pressed : hovering ? Look.onHover : Look.on)
+          : configuration.isPressed ? Look.pressed : hovering ? Look.hover : .clear
       return configuration.label
-        .foregroundStyle(chosen ? Color(nsColor: Look.onAccent) : Color(nsColor: Look.text))
+        .foregroundStyle(lit ? Color(nsColor: Look.onAccent) : Color(nsColor: Look.text))
         .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: colour)))
         .contentShape(RoundedRectangle(cornerRadius: 8))
     }
