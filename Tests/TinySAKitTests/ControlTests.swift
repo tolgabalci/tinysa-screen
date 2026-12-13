@@ -791,6 +791,22 @@ final class ControlTests: XCTestCase {
     let documented = Set(firstColumnNames(try docsSection("Events")))
     XCTAssertEqual(documented, ControlReply.events)
   }
+
+  /// status from the open app says the tinySA's RBW, sweep time and External gain as its set-up knows them, asking
+  /// nothing of the analyzer; nothing while they aren't known, and nothing from the command line alone.
+  func testStatusSaysTheReadingsTheAppKnows() {
+    let app = Automation(session: Session(), isApp: true, version: "test")
+    app.readings = { (300_000, 0.535, -20) }
+    let reply = app.handle(ControlRequest(command: "status"))
+    XCTAssertEqual(reply.rbw, 300_000)
+    XCTAssertEqual(reply.sweepTime, 0.535)
+    XCTAssertEqual(reply.externalGain, -20)
+    app.readings = { (nil, nil, nil) }
+    XCTAssertNil(app.handle(ControlRequest(command: "status")).rbw)
+    let alone = Automation(session: Session(), isApp: false, version: "test")
+    alone.readings = { (300_000, 0.535, -20) }
+    XCTAssertNil(alone.handle(ControlRequest(command: "status")).rbw, "the window closed: not known")
+  }
 }
 
 private final class Seen: @unchecked Sendable {

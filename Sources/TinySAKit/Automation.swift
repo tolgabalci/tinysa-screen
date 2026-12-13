@@ -74,6 +74,9 @@ public final class Automation: @unchecked Sendable {
   /// The level the app's reference level hold keeps, and when AUTO goes back on if nothing strong comes meanwhile, for
   /// status; nil when none is held.
   public var referenceHold: (@Sendable () -> (level: Double, autoAt: Date?)?)?
+  /// The tinySA's RBW (Hz), sweep time (s) and External gain (dB) as the app's set-up knows them, for status: nothing is
+  /// asked of the analyzer for it.
+  public var readings: (@Sendable () -> (rbw: Double?, sweepTime: Double?, externalGain: Double?))?
 
   /// Whether a command sets the reference level: a level (AUTO off), AUTO, or the scale's AUTO (AUTO on).
   public static func setsReference(_ line: String) -> Bool {
@@ -3023,6 +3026,11 @@ public final class Automation: @unchecked Sendable {
     if let hold = referenceHold?() {
       reply.referenceHeld = hold.level
       reply.referenceAutoAt = hold.autoAt.map(Self.seconds)
+    }
+    if let known = readings?() {
+      reply.rbw = known.rbw
+      reply.sweepTime = known.sweepTime
+      reply.externalGain = known.externalGain
     }
     return reply
   }

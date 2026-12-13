@@ -65,7 +65,7 @@ The person chooses when adding the server, with options after `mcp`:
 
 | Tool | What it does | What it gives back |
 | --- | --- | --- |
-| `status` | what tinySA Screen sees: its window open or not, its version and build, the analyzer, the span as last known, who holds the analyzer, programs waiting, the person keeping it or recording | the status, and a line of text |
+| `status` | what tinySA Screen sees: its window open or not, its version and build, the analyzer, the span as last known, who holds the analyzer, programs waiting, the person keeping it or recording, and with the window open the tinySA's RBW, sweep time and External gain | the status, and a line of text |
 | `screenshot` `{peaks?, scale?, reset?, min_height_db?, relative_height_percent?}` | the screen now as a PNG, tinySA Screen's held peaks labeled on it unless `peaks` is false (a running recording's, else the window's, else the screen's own peaks now, so they can be older than the call); twice the screen's size unless `scale` is 1 | the image, its `file`, `t0`, `source`, `span` |
 | `get_span` | the span the analyzer sweeps | `start` and `stop` in hertz, `points`, `source` |
 | `set_span` `{start, stop}` | sets the span | `sweep` (after) and `previousSweep` |

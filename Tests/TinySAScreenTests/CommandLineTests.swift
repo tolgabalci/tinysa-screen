@@ -15,6 +15,20 @@ final class CommandLineTests: XCTestCase {
   }
 
   /// The command is the first word that isn't an option or an option's value, whichever option it follows.
+  /// status's words for the tinySA's measuring: each part where it's known.
+  func testStatusWordsForTheReadings() {
+    var reply = ControlReply(ok: true)
+    XCTAssertNil(CommandLineTool.readingsText(reply))
+    reply.rbw = 300_000
+    reply.sweepTime = 0.535
+    reply.externalGain = -20
+    XCTAssertEqual(
+      CommandLineTool.readingsText(reply), "RBW \(Frequency.format(300_000)), sweep time 0.535 s, External gain \u{2212}20.0 dB.")
+    reply.externalGain = 0
+    reply.sweepTime = nil
+    XCTAssertEqual(CommandLineTool.readingsText(reply), "RBW \(Frequency.format(300_000)), External gain 0 dB.")
+  }
+
   func testTheCommandIsTheFirstWordThatIsntAnOptionsValue() {
     XCTAssertEqual(CommandLineTool.commandIndex(["--timeout", "30", "wait", "--picture"]), 2)
     XCTAssertEqual(CommandLineTool.commandIndex(["--above", "-70", "peaks", "-s", "10"]), 2)

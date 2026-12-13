@@ -452,6 +452,12 @@ public struct ControlReply: Codable, Equatable, Sendable {
   /// none is held.
   public var referenceHeld: Double?
   public var referenceAutoAt: Double?
+  /// What the open app knows of the tinySA's measuring, from its set-up (never asked anew for this): the resolution
+  /// bandwidth in use in hertz (AUTO's choice too), a sweep's time in seconds and the External gain in dB (−20 for a
+  /// 20 dB pad on the input); each nil while it isn't known.
+  public var rbw: Double?
+  public var sweepTime: Double?
+  public var externalGain: Double?
   /// The tinySA's level unit for the levels in `peaks` and `levels` ("dBµV"), when it's known and isn't dBm.
   public var unit: String?
   /// Recordings stopped and open in the editor, not saved yet: quitting the app saves them as the editor shows them.

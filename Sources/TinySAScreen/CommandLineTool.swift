@@ -1557,6 +1557,19 @@ enum CommandLineTool {
     }
   }
 
+  /// The tinySA's measuring as status says it: "RBW 300 kHz, sweep time 0.535 s, External gain −20.0 dB.", each part
+  /// where it's known; nil with none.
+  static func readingsText(_ reply: ControlReply) -> String? {
+    var parts: [String] = []
+    if let rbw = reply.rbw { parts.append("RBW \(Frequency.format(Int64(rbw.rounded())))") }
+    if let time = reply.sweepTime { parts.append("sweep time \(String(format: "%g", (time * 1000).rounded() / 1000)) s") }
+    if let gain = reply.externalGain {
+      let text = gain == 0 ? "0" : (gain > 0 ? "+" : "\u{2212}") + String(format: "%.1f", abs(gain))
+      parts.append("External gain \(text) dB")
+    }
+    return parts.isEmpty ? nil : parts.joined(separator: ", ") + "."
+  }
+
   static func statusText(_ reply: ControlReply) -> String {
     var lines: [String] = []
     if reply.app == true {
@@ -1582,6 +1595,7 @@ enum CommandLineTool {
           "Ref level held at \(ReferenceHold.text(held)) dBm, raised for a strong signal."
             + (back.map { "\($0), later if another strong signal comes or a recording is running." } ?? ""))
       }
+      if let line = readingsText(reply) { lines.append(line) }
       if let editing = reply.editing, editing > 0 {
         lines.append(
           editing == 1

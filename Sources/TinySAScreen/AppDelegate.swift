@@ -1394,6 +1394,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let windowHold = peakHold
     automation.windowPeaks = { Preferences.peakHold ? windowHold.state : nil }
     automation.windowPeaksPaused = { Preferences.peakHold && windowHold.paused }
+    // The tinySA's RBW, sweep time and External gain for status, as the set-up knows them: nothing asked for it.
+    if let keeper = setupKeeper {
+      automation.readings = {
+        let state = keeper.state
+        return (state.rbw, state.sweepTime, state.externalGain)
+      }
+    }
     automation.onRecordingsChange = { [weak self] names in
       DispatchQueue.main.async {
         self?.otherRecordings = names
