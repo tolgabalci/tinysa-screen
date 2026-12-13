@@ -1504,8 +1504,10 @@ public final class Automation: @unchecked Sendable {
       // Another screen put up: its picture taken a moment later, so the window shows it and doesn't keep the graph.
       if went.contains(where: Self.changesScreen), session.status.feeder == nil {
         let session = self.session
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1) {
-          _ = session.screenNow(timeout: 10, atOnce: true)
+        // At once and the paused way: the screen is drawn as the command's reply comes, and no sweep drawing follows to
+        // wait for (a wait of a second, then a moment and a half for a drawing, made the form take 4.6 s to show).
+        DispatchQueue.global(qos: .userInitiated).async {
+          _ = session.screenNow(timeout: 10, atOnce: true, noDrawing: true)
         }
       }
       if went.contains(where: AnalyzerSetup.mayChange) {
