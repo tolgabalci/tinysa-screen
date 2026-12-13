@@ -139,7 +139,7 @@ final class BandsTests: XCTestCase {
       }
       if let timed = log.timed(hold.state) {
         for peak in timed.peaks where !peak.byHand {
-          guard let row = log.entries.first(where: { $0.held && $0.number == peak.number }) else {
+          guard let row = log.row(forLabel: peak.number) else {
             XCTFail("\(name): peak \(peak.number) has no row")
             continue
           }
@@ -155,7 +155,14 @@ final class BandsTests: XCTestCase {
       XCTAssertFalse(a.megahertz.isEmpty || a.dBm.isEmpty, "\(name): row \(a.id) shows a frequency and a level")
       for b in log.entries[(i + 1)...] where a.megahertz == b.megahertz && a.dBm == b.dBm {
         let (x, y) = (ScenarioRig.lasting(a, now: frames.last?.time ?? .now), ScenarioRig.lasting(b, now: frames.last?.time ?? .now))
-        XCTAssertFalse(x.overlaps(y), "\(name): rows \(a.id) and \(b.id) are one signal, \(a.megahertz) \(a.dBm)")
+        func told(_ e: PeakLog.Entry) -> String {
+          let t0 = frames.first?.time ?? .now
+          func at(_ d: Date?) -> String { d.map { String(format: "%.1f", $0.timeIntervalSince(t0)) } ?? "-" }
+          return "id \(e.id) column \(e.column) \(at(e.shownTime))–\(at(e.lastSeen)) s, "
+            + "\(e.present ? "seen" : "gone")\(e.held ? ", labelled" : "")"
+        }
+        XCTAssertFalse(
+          x.overlaps(y), "\(name): rows \(a.id) and \(b.id) are one signal, \(a.megahertz) \(a.dBm) (\(told(a)); \(told(b)))")
       }
     }
     let shown = log.entries.sorted { ($0.duration ?? 0) > ($1.duration ?? 0) }.prefix(3)

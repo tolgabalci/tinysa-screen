@@ -251,7 +251,7 @@ final class ScenarioRig {
     // The side list follows the hold: what's held with its frequency, level and time has a held row.
     if let state, state.scale != nil {
       for peak in state.peaks where peak.frequency != nil && peak.level != nil && peak.time != nil {
-        let row = log.entries.contains { $0.held && $0.number == peak.number && abs($0.column - peak.column) <= 4 }
+        let row = log.row(forLabel: peak.number).map { abs($0.column - peak.column) <= 4 } ?? false
         if !row { broke("peak \(peak.number) at column \(peak.column) is held but the side list has no held row for it") }
       }
     }
@@ -315,7 +315,7 @@ final class ScenarioRig {
     // A label and its row give the same time, when the signal began.
     if let state = log.timed(state), mode == .labels || mode == .box {
       for peak in state.peaks where !peak.byHand {
-        guard let time = peak.time, let row = log.entries.first(where: { $0.held && $0.number == peak.number }) else {
+        guard let time = peak.time, let row = log.row(forLabel: peak.number) else {
           continue
         }
         let (label, listed) = (PeakHold.clock(time, hours24: true), PeakHold.clock(row.shownTime, hours24: true))

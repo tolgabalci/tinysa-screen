@@ -61,6 +61,8 @@ public struct PeakLog: Sendable {
     /// When the hold it came in began (`PeakHold.State.since`): rows from before the hold started over (cleared,
     /// another span) never take a label again.
     var holdSince: Date?
+    /// Other labels on its signal now, by number: two tips a column or two apart labelled apart share one row.
+    public var sharedBy: [Int] = []
     /// Where its row opened: its column follows its signal's top only this close to it, so two rows never creep onto
     /// one signal.
     var anchor: Int?
@@ -201,11 +203,25 @@ public struct PeakLog: Sendable {
   public func timed(_ state: PeakHold.State?) -> PeakHold.State? {
     guard var state else { return nil }
     for k in state.peaks.indices {
-      if let row = entries.last(where: { $0.held && $0.number == state.peaks[k].number }) {
-        state.peaks[k].time = row.shownTime
-      }
+      if let row = row(forLabel: state.peaks[k].number) { state.peaks[k].time = row.shownTime }
     }
     return state
+  }
+
+  /// The row a label is on now: its own, or the row of the signal it shares with another label (`sharedBy`).
+  public func row(forLabel number: Int) -> Entry? {
+    entries.last { $0.held && ($0.number == number || $0.sharedBy.contains(number)) }
+  }
+
+  /// Whether two rows' times overlap: from when each began to its latest sighting, or now while it's seen. A row that
+  /// moved onto the column of one that overlaps it would show the same signal twice (the bands' 2400–2500 MHz: a
+  /// short row at 2412.2 MHz, then the next one's column moved onto it).
+  func overlaps(_ a: Int, _ b: Int) -> Bool {
+    func span(_ e: Entry) -> (Date, Date) {
+      (e.shownTime, e.present ? .distantFuture : max(e.lastSeen ?? e.shownTime, e.shownTime))
+    }
+    let (x, y) = (span(entries[a]), span(entries[b]))
+    return x.0 <= y.1 && y.0 <= x.1
   }
 
   /// Whether a row's signal was still being seen at `time`: it's seen now, or `time` is no later than its last
@@ -284,6 +300,7 @@ public struct PeakLog: Sendable {
     _ peaks: [PeakHold.Peak], perColumn: Double, scale: GraphScale, minimum decibels: Double, since: Date
   ) {
     var labelled = Set<Int>()
+    for i in entries.indices where !entries[i].sharedBy.isEmpty { entries[i].sharedBy = [] }
     let inOrder = peaks.sorted { ($0.time ?? .distantPast, $0.number) < ($1.time ?? .distantPast, $1.number) }
     for peak in inOrder {
       guard let frequency = peak.frequency, let level = peak.level, let time = peak.time else { continue }
@@ -308,12 +325,22 @@ public struct PeakLog: Sendable {
       let held: Int? = entries.indices.last { free($0) && !rows[$0].present && again($0) }
       let fallen = open.map { decibels > 0 && level - (rows[$0].reference ?? rows[$0].level) >= decibels } ?? false
       let same = block ?? (fallen ? held : nil) ?? open ?? marked ?? entries.indices.last { free($0) && again($0) }
+      // A second label on one signal (two tips a column or two apart, labelled apart as their levels differ): the
+      // signal's row is the first one's, and it makes none of its own (the bands' 872.7 MHz had two rows).
+      if same == nil, let first = entries.indices.first(where: {
+        labelled.contains($0) && rows[$0].present && abs(rows[$0].column - peak.column) <= Self.reach
+      }) {
+        entries[first].sharedBy.append(peak.number)
+        continue
+      }
       if let i = same {
         entries[i].number = peak.number
         entries[i].held = true
         entries[i].time = time
-        // A wideband signal's row keeps its block's centre, width and typical top.
-        if entries[i].width == nil {
+        // A wideband signal's row keeps its block's centre, width and typical top. Nor does a row move onto another
+        // open row's column: two rows never show one signal (the bands' 2.4 GHz Wi-Fi had three at 2412.2 MHz).
+        let elsewhere = entries.indices.contains { $0 != i && entries[$0].column == peak.column && overlaps($0, i) }
+        if entries[i].width == nil, !elsewhere {
           entries[i].column = peak.column
           entries[i].frequency = frequency
           entries[i].megahertz = megahertz
@@ -430,7 +457,9 @@ public struct PeakLog: Sendable {
           // Up to Minimum height over the level its row stands for: more than that is another row (`followLevel`).
           if now.level > entries[i].level, now.level < (entries[i].reference ?? .infinity) + decibels {
             (entries[i].level, entries[i].dBm) = (now.level, now.dBm)
-            if abs(found[top].column - (entries[i].anchor ?? column)) <= reach {
+            let target = found[top].column
+            let taken = entries.indices.contains { $0 != i && entries[$0].column == target && overlaps($0, i) }
+            if abs(target - (entries[i].anchor ?? column)) <= reach, !taken {
               (entries[i].frequency, entries[i].megahertz) = (now.frequency, now.megahertz)
               entries[i].column = found[top].column
             }
@@ -484,7 +513,7 @@ public struct PeakLog: Sendable {
     // Signals not on an open row: a second sighting within two sweeps opens a row, timed from the first. Paused, the
     // list takes in no new signal, as the hold picks up no new peak.
     candidates.removeAll { sweeps - $0.sweep > 2 || state.paused }
-    let openColumns = entries.filter(\.present).map(\.column)
+    var openColumns = entries.filter(\.present).map(\.column)
     for detection in found where !state.paused {
       // A top beside an open row's is that row's signal (a second tip, its shoulder), not another.
       guard let row = detection.row, !openColumns.contains(where: { abs($0 - detection.column) <= reach }) else { continue }
@@ -492,6 +521,7 @@ public struct PeakLog: Sendable {
         let first = candidates[c]
         candidates.remove(at: c)
         open(at: detection.column, row: min(row, first.row ?? row), since: first.first, now: sweep, reading: reading)
+        openColumns.append(detection.column)  // two tops beside each other in one sweep: one row (the bands' jump-2400)
       } else {
         candidates.append(Candidate(column: detection.column, row: row, first: sweep, sweep: sweeps))
       }
