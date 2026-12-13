@@ -194,7 +194,7 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   came in for a marker the app placed, else when the marker came on. A row follows its marker as it moves, and a
   marker turned off keeps its row where it was last, grayed, until it's on again. The rows on the screen now are
   bright, and a peak no longer there stays, grayed. A row
-  that just came has a bar in your theme colour at its left for 10 seconds, rows that came together sharing one, and
+  that just came has a bar in your theme colour at its right for 10 seconds, rows that came together sharing one, and
   the first rows after a quiet moment are washed in the colour as they come, fading in two seconds, so a burst doesn't
   wash the list. The bar goes by the row's age, not by whether you looked, and stays with its row whatever the order.
   When such rows are out of view, **2 New** at the list's edge says how many and scrolls to them. With Reduce Motion

@@ -126,7 +126,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - The side list's right-click menu has **Copy as CSV**, the rows as Save's CSV file has them, with its header, and
   **Save Rows as CSV**, which saves them as Save does, to the folder GIFs go to, the file named for how many rows
   ("tinySA 2026-12-09 at 18.40.00 (3 rows).csv"). Both take the highlighted rows, or the row clicked.
-- A side list row that just came has a bar in your theme colour at its left for 10 seconds, rows that came together
+- A side list row that just came has a bar in your theme colour at its right for 10 seconds, rows that came together
   sharing one, and the first rows after a quiet moment are washed in the colour as they come, fading in two seconds.
   So a glance tells which rows just appeared, without reading times, and a burst of rows doesn't wash the list. The
   bar stays with its row in any order and goes by its age. When such rows are out of view, **2 New** at the list's

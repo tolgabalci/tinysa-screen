@@ -1172,11 +1172,12 @@ struct PeakListView: View {
       }
     }
     .padding(.horizontal, look.rowInset * s)
-    .overlay(alignment: .leading) { if mark.bar > 0 { newBar(entry, mark: mark, highlighted: highlighted || flashing) } }
+    .overlay(alignment: .trailing) { if mark.bar > 0 { newBar(entry, mark: mark, highlighted: highlighted || flashing) } }
   }
 
-  /// A new row's bar at its leading edge (`NewMark`): in the app's own look in the inset left of the row's fill, in
-  /// macOS 26's at the row's edge, so the list is no wider. Rows of one update one after another share one bar, round
+  /// A new row's bar at its trailing edge, away from the picture (`NewMark`): in the inset right of the row's fill, a
+  /// couple of points off the list's edge at least, so it never sits against the window's border or a scroller and the
+  /// list is no wider. Rows of one update one after another share one bar, round
   /// at its ends only. In the highlight's words' colour on a highlighted row, so it still shows. Wider and opaque with
   /// Increase Contrast.
   private func newBar(_ entry: PeakLog.Entry, mark: NewMark.Shown, highlighted: Bool) -> some View {
@@ -1197,7 +1198,7 @@ struct PeakListView: View {
       .padding(.top, above ? 0 : end)
       .padding(.bottom, below ? 0 : end)
       .opacity(mark.bar)
-      .padding(.leading, max(0, (look.rowInset * s - width) / 2))
+      .padding(.trailing, max(2 * s, (look.rowInset * s - width) / 2))
   }
 
   /// A row's right-click menu: Copy and Copy Frequency (every highlighted row when it's one of them), and Copy Rows
