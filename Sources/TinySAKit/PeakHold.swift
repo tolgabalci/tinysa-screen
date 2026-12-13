@@ -82,6 +82,10 @@ public final class PeakHold: @unchecked Sendable {
     /// That sweep's floor: the middle of its own rows (most of a sweep is the floor, however many peaks the hold
     /// holds), for a plain click's Minimum height (`plainPick`). Left out of `==` too.
     public var liveFloor: Int?
+    /// That sweep's own rows, from the graph's left, and the rows the rule's Minimum height spans: where the side list
+    /// tells whether a row's signal was there in the sweep (`PeakLog.see`). Left out of `==` too.
+    public var liveRows: [Int?] = []
+    public var minimumRows = 0
 
     /// The row of the level a top must reach to be a peak: the rule's Minimum height over the held line's floor
     /// (`PeakHold.thresholdRow`). The held line is drawn no lower than it (`lineRows`), and a custom label goes
@@ -917,6 +921,8 @@ public final class PeakHold: @unchecked Sendable {
       state.peaks = number(byHand(rule, in: state), rule: rule, width: graph.right - graph.left, at: time)
       state.sweep = time
       state.liveTops = Self.liveTops(rows, graph: graph, scale: scale, rule: labelRule)
+      state.liveRows = rows
+      state.minimumRows = Self.minimumRows(labelRule, in: state)
       let live = rows.compactMap { $0 }.sorted()
       state.liveFloor = live.isEmpty ? nil : live[live.count / 2]
       current = state

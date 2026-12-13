@@ -234,14 +234,21 @@ public struct PeakLog: Sendable {
     }
     for i in entries.indices where entries[i].held && !seen.contains(i) { entries[i].held = false }
     entries.removeAll(where: \.dismissed)
-    if let sweep = state.sweep, sweep != lastSweep { see(state.liveTops, at: sweep) }
+    if let sweep = state.sweep, sweep != lastSweep {
+      if let floor = state.liveFloor, !state.liveRows.isEmpty, state.minimumRows > 0 {
+        see(rows: state.liveRows, left: state.graph.left, floor: floor, minimum: state.minimumRows, at: sweep)
+      } else {
+        see(state.liveTops, at: sweep)
+      }
+    }
     return entries != before || title != beforeTitle
   }
 
   /// A sweep's live tops (`PeakHold.State.liveTops`): each held row seen in it when one is as near its column as the
   /// rows follow a peak (`near`). A row's run of sweeps goes on over up to `bridged` sweeps without it, and its Duration
   /// is its longest run's.
-  mutating func see(_ tops: [Int], at sweep: Date) {
+  mutating func see(_ tops: [Int], at sweep: Date, near: Int? = nil) {
+    let near = near ?? self.near
     lastSweep = sweep
     for i in entries.indices where entries[i].held {
       let present = tops.contains { abs($0 - entries[i].column) <= near }
@@ -265,6 +272,27 @@ public struct PeakLog: Sendable {
       }
     }
   }
+
+  /// A sweep's own levels (`PeakHold.State.liveRows`): each held row seen in it when the level at its own frequency,
+  /// within `reach` columns, stands Minimum height (`minimum` rows) over the sweep's floor, and once seen, half of it
+  /// (a top at Minimum height flickers around it). Any top within 2 % of the graph's width counted before: a Wi-Fi
+  /// channel's row at 5 GHz was seen through other signals and the noise beside it, and lasted "+ 143 secs" where its
+  /// own bursts lasted 3.5 s at most; an RFID channel's row was seen through its neighbour's hops (1.8.0).
+  mutating func see(rows: [Int?], left: Int, floor: Int, minimum: Int, at sweep: Date) {
+    let tops = entries.indices.filter { entries[$0].held }.compactMap { i -> Int? in
+      let column = entries[i].column - left
+      let seenLast = entries[i].run.map { $0.missed == 0 && $0.last == lastSweep } ?? false
+      let need = seenLast ? max(1, minimum / 2) : minimum
+      let near = rows[max(0, column - Self.reach)..<max(0, min(rows.count, column + Self.reach + 1))].compactMap { $0 }
+      guard let top = near.min(), floor - top >= need else { return nil }
+      return entries[i].column
+    }
+    see(tops, at: sweep, near: 0)
+  }
+
+  /// How many columns either side of a row's own the sweep's level is looked for: the top of a signal moves a column
+  /// or two from sweep to sweep, and an RBW of a few columns spreads it.
+  static let reach = 2
 
   /// A marker of the tinySA's on a peak, as the app placed it: its number, where, its level on the held trace, and when
   /// its level came in.
