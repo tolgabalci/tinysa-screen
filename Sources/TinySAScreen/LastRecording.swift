@@ -407,7 +407,9 @@ final class LastRecordingButton: ToolbarButton {
     if measuring { drawDue = true } else { redraw() }
   }
 
-  private func stopSpinning() {
+  /// The spinner stopped: as words take its place, and as the button hides (a save that failed or was cancelled, with
+  /// no recording before it to show).
+  func stopSpinning() {
     spinning?.invalidate()
     spinning = nil
   }

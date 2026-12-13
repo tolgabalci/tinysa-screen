@@ -72,7 +72,7 @@ struct SettingsView: View {
 
   /// The section shown, chosen in the list at the left.
   @ObservedObject var choice: SettingsChoice
-  /// The tinySA's input pad (its external gain), shown and set in Recommended Setup.
+  /// The analyzer as Settings › Device describes it, and its input pad (its external gain), shown and set there.
   @ObservedObject private var input = AnalyzerInput.shared
 
   var body: some View {
@@ -456,9 +456,9 @@ struct SettingsView: View {
               "Same as instant replay memory (\(Self.spoken(keepRecent ? keepRecentSeconds : 300)))"),
             .divider, PopupChoice(0, "Off"),
           ] + Self.refLevelHoldChoices.map { PopupChoice($0, Self.spoken($0)) },
-          help: "While the tinySA's attenuation is on AUTO, tinySA Screen sets it by hand to what the signals need, "
-            + "raises it at once when a signal nears the tinySA's compression level, and lowers it once the signals "
-            + "have needed less for this long and no recording is running")
+          help: "While the tinySA's attenuation is on AUTO (LEVEL › ATTENUATE), tinySA Screen sets it by hand to what the "
+            + "signals need, raises it at once when a signal nears the tinySA's compression level, and lowers it once "
+            + "the signals have needed less for this long and no recording is running.")
         toggle(
           "Check setup at launch", $checkSetupAtLaunch,
           help: "Lists what differs from the checked items the first time the tinySA is found after launch, and offers "

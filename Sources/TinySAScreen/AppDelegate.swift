@@ -730,9 +730,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return
       }
     #endif
-    startControl()
+    startControl(listening: false)
     startReferenceHold()
     startInputWatch()
+    startListening()
     session.delegate = self
     session.start()
     #if DEBUG
@@ -1733,8 +1734,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return reply
       }
     }
+    if listening { startListening() }
+  }
+
+  /// The control socket opened, programs' way to the app: once everything `automation` asks the window for is set
+  /// (`startReferenceHold`, `startInputWatch`), so no program's request reads one of those as the main thread writes it.
+  private func startListening() {
     let automation = automation!
-    guard listening else { return }  // a check of the window: no socket
     let server = ControlServer { request, connection in automation.handle(request, on: connection) }
     do {
       try server.start()
@@ -2727,6 +2733,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     recordingPreview.close()  // what it showed may have changed
     switch lastGIFState.shown {
     case .none:
+      lastGIFButton.stopSpinning()  // its timer kept turning a spinner nobody could see
       showLastGIFItem(false)
     case .busy(let what):
       lastGIFButton.shows = .busy(what)  // the words, or where they don't fit the spinner
@@ -3314,8 +3321,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// Check for tinySA Spurs' tooltip.
   static let spursTip =
-    "Raises the tinySA's attenuation by 10 dB for a few sweeps, then puts it back. Signals the tinySA makes itself "
-    + "change level, and their rows are struck through in the side list"
+    "Raises the tinySA's attenuation (LEVEL › ATTENUATE) by 10 dB for a few sweeps, then puts it back. Signals the "
+    + "tinySA makes itself change level, and their rows are struck through in the side list."
 
   /// The Peaks button's menu: `peaksItems`, then Clear Peaks.
   static func peaksMenu() -> NSMenu {
@@ -4574,10 +4581,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
   }
 
-  /// The title bar's Reset, View › Traces › Reset tinySA Setup, each Trace menu's: the analyzer set up as recommended
-  /// (Settings › Recommended Setup), only what differs, Trace 1 unfrozen too.
-  /// Settings' input pad chosen: the tinySA's own external gain set (LEVEL › EXT GAIN), −20 dB for a 20 dB pad, so its
-  /// levels and everything read from them are at the antenna.
+  /// Settings › Device's input pad chosen: the tinySA's own external gain set (LEVEL › EXT GAIN), −20 dB for a 20 dB
+  /// pad, so its levels and everything read from them are at the antenna.
   func setExternalGain(_ gain: Double) {
     if let lock = programLock {
       view.flash(lock)
@@ -4588,8 +4593,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     session.send([command]) { [weak self] result in
       DispatchQueue.main.async {
         guard let self else { return }
-        guard case .success = result else {
+        guard case .success(let replies) = result else {
           self.view.flash("Couldn't set the tinySA's external gain. Check the USB connection and try again.")
+          return
+        }
+        // Refused (a keypad open on the tinySA): nothing set, and the reason said.
+        if let refusal = replies.first.flatMap({ AnalyzerConsole.refusal($0, to: command) }) {
+          self.view.flash("Couldn't set the tinySA's external gain. " + refusal.reason)
           return
         }
         self.setupKeeper.followed([command], ours: true)
@@ -4598,6 +4608,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
   }
 
+  /// The title bar's Reset, View › Traces › Reset tinySA Setup, each Trace menu's: the analyzer set up as recommended
+  /// (Settings › Recommended Setup), only what differs, Trace 1 unfrozen too.
   @objc func resetSetup(_ sender: Any?) {
     setUp(Preferences.setupItems, by: .reset)
   }
