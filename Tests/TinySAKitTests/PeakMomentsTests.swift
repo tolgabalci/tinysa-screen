@@ -114,12 +114,50 @@ final class PeakMomentsTests: XCTestCase {
     XCTAssertEqual(Set(replayed.peaks(at: at(8.5))?.peaks.map(\.column) ?? []), [100, 300])
   }
 
+  /// A GIF lets go of a held level when the window did, in short: on for 3 sweeps, Record as it stopped, a Peak
+  /// hold time of 3 s. The window holds it until 3 s after its last sweep, the GIF did until 3 s after its first
+  /// (`testAGIFLetsGoOfALevelWhenTheWindowDidFromTheFile` has the long case, the states in a file too).
+  func testAGIFLetsGoOfALevelWhenTheWindowDid() throws {
+    func picture(_ on: Bool, _ n: Int) -> Snapshot {
+      var screen = self.screen(4)
+      let yellow = Snapshot.pixel(r: 255, g: 255, b: 0)
+      screen.pixels[310 * 480 + 5 + n % 400] = yellow  // a pixel under the graph: a frame for every sweep
+      if on { for y in 100...204 { screen.pixels[y * 480 + 300] = yellow } }
+      return screen
+    }
+    let recorder = FrameRecorder()
+    let hold = PeakHold(readsLabels: false)
+    hold.window = 3
+    var now = at(0)
+    hold.onChange = { state, time in recorder.notePeaks(state, at: time ?? now) }
+    var id: UUID?
+    var held: [Int: Bool] = [:]
+    for n in 0..<7 {
+      if n == 3 { id = recorder.begin(at: at(3), longest: 60) }
+      let screen = picture(n < 3, n)
+      now = at(Double(n))
+      recorder.add(screen, at: now)
+      hold.add(screen, at: now, labels: Self.span)
+      held[n] = hold.state?.peaks.contains { $0.column == 300 } ?? false
+    }
+    XCTAssertEqual(held[4], true, "until 3 s after its last sweep, at 2 s")
+    XCTAssertEqual(held[5], false)
+    let clip = try XCTUnwrap(recorder.end(try XCTUnwrap(id), at: at(7)))
+    let gif = clip.peaksReplayed(window: 3, fresh: false, count: 5)
+    for n in 3..<7 {
+      let there = gif.peaks(at: at(Double(n) + 0.5))?.peaks.contains { $0.column == 300 } ?? false
+      XCTAssertEqual(there, held[n], "\(n) s")
+    }
+  }
+
   /// A GIF lets go of a held level when the window did. A signal on for 20 s that stopped before the recording
   /// began: with a Peak hold time of 30 s the window holds its peak until 30 s after its last sweep. A GIF's hold
   /// begins from the window's state, which said only when each level first came in, so the GIF let it go 30 s after
   /// its first sweep, 19 s early here. The state now says when each level was last reached too, and the note of an
-  /// unchanged state keeps the latest (this picture's state never changes while the signal is on).
-  func testAGIFLetsGoOfALevelWhenTheWindowDid() throws {
+  /// unchanged state keeps the latest (this picture's state never changes while the signal is on). On demand: 112
+  /// sweeps, the states in memory and in a file.
+  func testAGIFLetsGoOfALevelWhenTheWindowDidFromTheFile() throws {
+    try onlyOnDemand("recording")
     func picture(_ on: Bool, _ n: Int) -> Snapshot {
       var screen = self.screen(4)
       let yellow = Snapshot.pixel(r: 255, g: 255, b: 0)
