@@ -4131,23 +4131,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// the app holds the tinySA, exactly and between sweeps, else from the picture (a feeder's, or while a program holds
   /// it), off the main thread.
   private func panelChanged(_ screen: Snapshot) {
-    guard let keeper = setupKeeper else { return }
-    // MEASURE turned on or off at the tinySA itself adds or takes away its line in the panel, with no command the set-up
-    // follows: read from the picture while the app places the markers, which stand aside while it runs.
-    if heldMarkers.isRunning {
-      let markers = heldMarkers
-      DispatchQueue.global(qos: .utility).async {
-        guard let panel = AnalyzerSetup.panel(on: screen) else { return }
-        markers.measurementIs(panel.measurement)
-      }
-    }
-    if traces.available, programLock == nil {
-      DispatchQueue.global(qos: .utility).async { keeper.readReadings(for: "the panel changed") }
-    } else {
-      DispatchQueue.global(qos: .utility).async {
-        guard let read = AnalyzerSetup.readings(on: screen) else { return }
-        keeper.panelRead(read)
-      }
+    guard setupKeeper != nil else { return }
+    // One read at a time: a change while one runs is read once when it ends, from the latest picture.
+    panelReads.run((screen, heldMarkers.isRunning, traces.available && programLock == nil))
+  }
+
+  /// The panel's reads, one at a time (`OneAtATime`): MEASURE's line while the app places the markers (MEASURE turned
+  /// on or off at the tinySA itself adds or takes away its line, with no command the set-up follows, and the markers
+  /// stand aside while it runs), and the RBW, sweep time and External gain, from the console where the app has it,
+  /// else from the picture (a feeder's or a program's), with the Mac's text recognition.
+  private lazy var panelReads = OneAtATime<(screen: Snapshot, measuring: Bool, console: Bool)>("tinySA Screen panel") {
+    [keeper = setupKeeper!, markers = heldMarkers] asked in
+    if asked.measuring, let panel = AnalyzerSetup.panel(on: asked.screen) { markers.measurementIs(panel.measurement) }
+    if asked.console {
+      keeper.readReadings(for: "the panel changed")
+    } else if let read = AnalyzerSetup.readings(on: asked.screen) {
+      keeper.panelRead(read)
     }
   }
 
