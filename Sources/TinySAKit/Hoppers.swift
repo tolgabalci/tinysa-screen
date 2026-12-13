@@ -385,6 +385,21 @@ public enum Hoppers {
           "sweep \(sweep): group \(group.id) forms: \(on.count) of \(cluster.count), together \(stats.together), union "
             + "\(seen.union) (lower \(seen.unionLowerBound)) over \(stats.sweeps), channel \(stats.channel), evenness "
             + "\(stats.evenness), run \(run.count)")
+        // One over an active one's band at its level is that one's: its channels join it, its range the two's. The
+        // channels of one reader just past a provisional system's range, which only takes channels inside it, made a
+        // second system beside the first.
+        if let a = groups.firstIndex(where: { o in
+          o.active && abs(o.level - group.level) <= rule.minimum
+            && Double(min(o.high, group.high) - max(o.low, group.low))
+              >= 0.5 * Double(min(o.high - o.low, group.high - group.low))
+        }) {
+          groups[a].members += group.members.filter { !groups[a].members.contains($0) }
+          (groups[a].low, groups[a].high) = (min(groups[a].low, group.low), max(groups[a].high, group.high))
+          groups[a].began = min(groups[a].began, group.began)
+          Hoppers.trace?("sweep \(sweep): its channels join group \(groups[a].id)")
+          taken.formUnion(on.map(\.id))
+          continue
+        }
         // One that ended within the sweeps of evidence, over most of the same band at the same spacing, is the same
         // system back: its row again, from when it began. A reader's few sweeps unseen, a chance at a catch rate of
         // 70 % that comes every few hundred sweeps, ended it and made a row a time.

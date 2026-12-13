@@ -550,8 +550,8 @@ public struct PeakLog: Sendable {
     }
     // The wideband signals' rows, and the hopping systems' with their channels under them.
     takeSignals(signalSweep, state: state, at: sweep)
-    // A signal on for an hour goes on in a new row.
-    for i in entries.indices where entries[i].present {
+    // A signal on for an hour goes on in a new row. Not a hopping system's: its row is its run.
+    for i in entries.indices where entries[i].present && entries[i].system == nil {
       guard let began = entries[i].firstSeen, sweep.timeIntervalSince(began) >= Self.longest else { continue }
       var next = entries[i]
       entries[i].lastSeen = began.addingTimeInterval(Self.longest)

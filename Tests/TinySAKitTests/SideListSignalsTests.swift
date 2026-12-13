@@ -225,6 +225,7 @@ final class SideListSignalsTests: XCTestCase {
     XCTAssertEqual(log.entries.count, 4)
     guard let system = log.entries.first(where: { $0.system != nil }) else { return XCTFail("no system row") }
     XCTAssertEqual(system.system?.range, "902.75–927.25 MHz")
+    XCTAssertTrue(system.present, "open while the reader hops")
     XCTAssertEqual(system.shownTime, start, "from its channels' rows, the earliest")
     XCTAssertEqual(PeakLog.afterFrequency(system), "47 ch, 0.5 MHz")
     XCTAssertEqual(PeakLog.lasted(system), "+ 58 mins")
@@ -236,6 +237,10 @@ final class SideListSignalsTests: XCTestCase {
     XCTAssertEqual(csv.count, 5)
     XCTAssertEqual(csv.filter { $0.hasSuffix(",Hop 1") }.count, 3, csv.joined(separator: "\n"))
     XCTAssertTrue(csv.contains { $0.hasPrefix(",") && $0.contains(",902.750-927.250,") }, csv.joined(separator: "\n"))
+    var ended = SideListSignals.Sweep()
+    ended.left = graph.left
+    log.takeSignals(ended, state: state, at: start.addingTimeInterval(60))
+    XCTAssertEqual(log.entries.first(where: { $0.system != nil })?.present, false, "closed once it ends")
   }
 
   /// A Wi-Fi channel held, its live tops anywhere in its block from sweep to sweep: one row, at its centre with its

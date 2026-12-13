@@ -277,6 +277,12 @@ extension PeakLog {
       entries[i].dBm = PeakHold.levelNumber(level, resolution: abs(scale.perRow))
       entries[i].firstSeen = group.runFirst
       entries[i].lastSeen = group.runLast
+      // Open while it's active, as any signal's row while it's seen: an active reader's row looks live.
+      entries[i].present = true
+    }
+    // A system no longer active: its row closed, there for its time.
+    for i in entries.indices where entries[i].present && entries[i].system != nil {
+      if !found.groups.contains(where: { $0.id == entries[i].group }) { entries[i].present = false }
     }
     // Its channels' rows: under it.
     for i in entries.indices where entries[i].system == nil && entries[i].width == nil {
