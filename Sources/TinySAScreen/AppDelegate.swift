@@ -4918,8 +4918,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     guard !markers else { return [] }
     var wanted = Set(highlighted)
     if let hovered { wanted.insert(hovered) }
+    // A row can carry more than one label (a signal's two tips, `sharedBy`): each is ringed. Those numbers are held now,
+    // so each is that label alone, wherever on the signal it stands.
     return entries.filter { wanted.contains($0.id) && ($0.held || replaying) }
-      .map { PeakOverlay.Ring(number: $0.number, column: $0.column) }
+      .flatMap { entry in
+        [PeakOverlay.Ring(number: entry.number, column: entry.column)]
+          + (entry.held ? entry.sharedBy.map { PeakOverlay.Ring(number: $0, column: nil) } : [])
+      }
   }
 
   /// The analyzer's markers on the latest picture, or asked off and not known off yet (a feeder that follows the

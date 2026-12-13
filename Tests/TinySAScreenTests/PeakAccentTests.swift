@@ -120,6 +120,12 @@ final class PeakAccentTests: XCTestCase {
     // Each ring by its row's number and where the list has the peak.
     let ring = AppDelegate.rings(highlighted: [ids[2]], hovered: nil, entries: entries, markers: false, replaying: false)
     XCTAssertEqual(ring, [PeakOverlay.Ring(number: entries[2].number, column: entries[2].column)])
+    // A row two labels share (a signal's two tips): both its numbers ringed, while it's held.
+    var shared = entries
+    shared[2].sharedBy = [9]
+    XCTAssertEqual(rings([ids[2]], nil, entries: shared), [entries[2].number, 9])
+    shared[2].held = false
+    XCTAssertEqual(rings([ids[2]], nil, entries: shared, replaying: true), [entries[2].number])
   }
 
   /// With the peaks in a box (Show peaks as Box) the side list's rows ring their peaks as with labels.
