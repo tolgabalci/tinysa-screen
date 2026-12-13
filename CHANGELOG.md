@@ -216,6 +216,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   layout's labels weren't read yet, and a held level low on the old graph was let go.
 - The tinySA's own readouts in yellow (a marker's, MEASURE's) are no longer read as the live trace where other traces
   are drawn over it under them. They were held as peaks at the graph's top, and raised the reference level.
+- A span set from the app or by a program starts the peak hold over at once. A span whose labels couldn't be read
+  left its held line over the next span's, labelled with the new span's frequencies.
 - If macOS refuses to move the window from a drag in the picture's empty space, on the graph or in the side list, the
   app's log says so, in the "window" category. A Mac did that once to every app until it was restarted.
 - The **Band** menu checks the band the tinySA sweeps now, when its start and stop are a band's, however they were

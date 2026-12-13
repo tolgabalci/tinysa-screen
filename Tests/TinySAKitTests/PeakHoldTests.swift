@@ -443,6 +443,19 @@ final class PeakHoldTests: XCTestCase {
     }
   }
 
+  /// A span the session set starts the hold over at once, its labels read or not (modes finding M-02: 0–30 MHz's
+  /// held line, its labels never read, stayed over 902–928 MHz).
+  func testASpanSetStartsOverAtOnce() throws {
+    let hold = PeakHold(readsLabels: false)
+    var told: [Bool] = []
+    hold.onChange = { state, _ in told.append(state == nil) }
+    hold.add(try Fixture.screen("screen-915.png"), at: Date(timeIntervalSinceReferenceDate: 1))
+    XCTAssertNotNil(hold.state)
+    hold.readLabelsSoon()
+    XCTAssertNil(hold.state, "started over")
+    XCTAssertEqual(told.last, true, "told so")
+  }
+
   /// Another number of sweep points starts the hold over, and at 25 points the frequencies have the points'
   /// resolution, not a column's (modes finding M-14: 1.08 MHz between points, given to the kilohertz).
   func testSweepPointsSetTheResolutionAndStartOver() throws {

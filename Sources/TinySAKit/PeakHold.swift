@@ -253,7 +253,7 @@ public final class PeakHold: @unchecked Sendable {
   private var frames = 0
   private var tried = 0
   /// When labels that couldn't be read (a trace across them, say) are read again from a later frame, and the wait
-  /// before the next try, doubling up to 30 s while they still can't.
+  /// before the next try, doubling up to `longestWait` while they still can't.
   private var retry = (at: Date.distantPast, after: 2.0)
   /// The tinySA's RBW in hertz, where known (the set-up's reading): how wide a signal spreads, for the side list's
   /// look at a row's own frequency (`State.reach`). Nil while not known, as after a span set until it's read.
@@ -279,7 +279,7 @@ public final class PeakHold: @unchecked Sendable {
   private var pointsKnown: Int?
 
   /// The span is known to have changed (`readLabelsSoon`): the labels read again every sweep until a read succeeds,
-  /// not after waits doubling up to 30 s. With waits, a few misreads after a change of band left them unread for
+  /// not after doubling waits. With waits of up to 30 s, a few misreads after a change of band left them unread for
   /// minutes (1.8.0). For `eagerSweeps` sweeps at most, so labels that never read (a layout the reading doesn't know)
   /// aren't read at every sweep for good: then after waits of `longestWait` at most.
   private var eager = false
@@ -295,16 +295,21 @@ public final class PeakHold: @unchecked Sendable {
   /// How the labels are read: the Mac's text recognition, or a test's own.
   var readScale: (Graph, Snapshot) -> GraphScale? = { GraphScale.read($0, on: $1) }
 
-  /// The span was set (the session set it): the screen's labels, about to change, are read every sweep until read, or
-  /// with zero span's time axis (`timeAxis`) not read at all.
+  /// The span was set (the session set it): the hold starts over at once, and the screen's labels, about to change,
+  /// are read every sweep until read, or with zero span's time axis (`timeAxis`) not read at all. It started over only
+  /// when the new labels were read, and a span whose labels weren't read (0–30 MHz) left its held line over the next
+  /// span's, labelled "902 MHz 10 dBm" (1.8.0, modes finding M-02).
   public func readLabelsSoon(timeAxis: Bool = false) {
     lock.locked {
+      startOver()
       self.timeAxis = timeAxis
       eager = !timeAxis
       eagerSweeps = 0
       retry = (Date.distantPast, 0)
       if timeAxis { unread = nil }
     }
+    note("A span set: starting over")
+    onChange?(nil, nil)
   }
 
   /// Whether the graph's axis is time (zero span), as the set-up says it, the span set another way (the tinySA's own
