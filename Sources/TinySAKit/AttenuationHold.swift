@@ -79,6 +79,10 @@ public final class AttenuationHold: @unchecked Sendable {
     }
     /// After giving up on a level it set (and putting AUTO back): not taking AUTO over again before then.
     private var retakeAfter: Date?
+    /// The setting as the hold last saw it, and as it was when the level on its way was sent: a reading of that is the
+    /// analyzer before the command, not someone else's level.
+    private var lastSeen: Doubt?
+    private var pendingBefore: Doubt?
 
     /// How long a level sent may take to show before the hold gives it up: this long, and this many sweeps. The panel is
     /// read with the Mac's text recognition, a read at a time, and the tinySA's own read back of it (`attenuate`) waits
@@ -109,15 +113,39 @@ public final class AttenuationHold: @unchecked Sendable {
       recording: Bool, mayAct: Bool, taken: Bool = false, waiting: Bool = false, reads: Int = 0
     ) -> Outcome {
       guard let setting, !setting.lna, !waiting else { return Outcome() }
+      lastSeen = Doubt(attenuation: setting.attenuation, auto: setting.auto, reads: reads)
       // A level on its way: the panel is believed once it shows it, or once it has had time to.
       if let level = pending {
         let shows = !setting.auto && abs(setting.attenuation - level) < Self.tolerance
         if pendingAt != nil { pendingSweeps += 1 }
+        // A level set by hand that is neither the one on its way nor the one before it was sent: someone else's (the
+        // person set it at the analyzer meanwhile). Once a second, later reading agrees (the read back asked for is the
+        // analyzer's own word), it's theirs, left as it is, and nothing is sent over it, AUTO least of all.
+        let before = pendingBefore.map { !$0.auto && abs($0.attenuation - setting.attenuation) < Self.tolerance } ?? false
+        var ask = false
+        if !shows, !setting.auto, !before, pendingAt != nil {
+          let seen = Doubt(attenuation: setting.attenuation, auto: false, reads: reads)
+          if let first = doubt, !first.auto, abs(first.attenuation - seen.attenuation) < Self.tolerance {
+            if reads > first.reads {
+              end()
+              leftAlone = true
+              return Outcome(
+                note: "\(Self.text(setting.attenuation)) dB was set by hand while \(Self.text(level)) dB was on its way: left as it is, no longer held")
+            }
+          } else {
+            doubt = seen
+            ask = true
+          }
+        } else if !shows {
+          // Anything else (unreadable, AUTO, the level from before): what's on the analyzer is the hold's or AUTO's.
+          doubt = nil
+        }
+        // Readings that never settle on someone else's level: if the level never shows, AUTO back on is safe.
         if shows {
           pending = nil
           pendingAt = nil
         } else if let at = pendingAt, time.timeIntervalSince(at) < Self.patience || pendingSweeps < Self.patienceSweeps {
-          return Outcome()
+          return Outcome(askBack: ask)
         } else if pendingAt == nil {
           // Resumed: the panel didn't show the level from before.
           pending = nil
@@ -218,6 +246,8 @@ public final class AttenuationHold: @unchecked Sendable {
         pending = level
         pendingAt = time
         pendingSweeps = 0
+        pendingBefore = lastSeen
+        doubt = nil
       }
       return Outcome(action: action, note: note)
     }

@@ -204,4 +204,81 @@ final class AttenuationHoldTests: XCTestCase {
     XCTAssertEqual(back.note, "AUTO is back on: 0 dB no longer held")
     XCTAssertNil(back.action)
   }
+
+  /// The hold sends 14 dB, and before it shows the person sets 20 dB by hand at the analyzer. Readings of 20 dB make the
+  /// hold stand aside, and nothing is sent over the person's level, AUTO least of all.
+  func testALevelSetByHandWhileOneIsOnItsWayIsLeftAlone() {
+    var rules = AttenuationHold.Rules()
+    let time = Date()
+    let first = rules.step(InputSetting(attenuation: 0, auto: true), strongest: 0, at: time, holdFor: 60, recording: false, mayAct: true, reads: 1)
+    XCTAssertEqual(first.action, .hold(14, fromAuto: 0))
+    var actions: [AttenuationHold.Action] = []
+    var notes: [String] = []
+    var asked = 0
+    for k in 1...30 {
+      let o = rules.step(
+        InputSetting(attenuation: 20, auto: false), strongest: 0, at: time + Double(k), holdFor: 60, recording: false,
+        mayAct: true, reads: 1 + k)
+      if let a = o.action { actions.append(a) }
+      if let n = o.note { notes.append(n) }
+      if o.askBack { asked += 1 }
+    }
+    XCTAssertEqual(actions, [], "nothing sent over the person's 20 dB: \(notes)")
+    XCTAssertNil(rules.held)
+    XCTAssertTrue(rules.leftAlone)
+    XCTAssertEqual(asked, 1, "the analyzer asked once")
+    XCTAssertEqual(notes, ["20 dB was set by hand while 14 dB was on its way: left as it is, no longer held"])
+    // Readings of one level alone (the same read, no later one) aren't enough.
+    var once = AttenuationHold.Rules()
+    _ = once.step(InputSetting(attenuation: 0, auto: true), strongest: 0, at: time, holdFor: 60, recording: false, mayAct: true, reads: 1)
+    for k in 1...5 {
+      XCTAssertNil(
+        once.step(InputSetting(attenuation: 20, auto: false), strongest: 0, at: time + Double(k), holdFor: 60, recording: false, mayAct: true, reads: 2).note)
+    }
+    XCTAssertEqual(once.held, 14, "still waiting for its level")
+  }
+
+  /// Readings that never settle on someone else's level (AUTO as before the send, the hold's level from before, nothing
+  /// readable that differs) still give up with AUTO back on once the level has had its time: what's on the analyzer is
+  /// the hold's or AUTO's.
+  func testReadingsOfTheOldLevelOrAUTOStillGiveUpWithAUTO() {
+    let time = Date()
+    // AUTO as before the hold took it over.
+    var fromAuto = AttenuationHold.Rules()
+    _ = fromAuto.step(InputSetting(attenuation: 0, auto: true), strongest: 0, at: time, holdFor: 60, recording: false, mayAct: true, reads: 1)
+    var last = AttenuationHold.Outcome()
+    for k in 1...12 where last.action == nil {
+      last = fromAuto.step(
+        InputSetting(attenuation: 0, auto: true), strongest: 0, at: time + 1.1 * Double(k), holdFor: 60, recording: false,
+        mayAct: true, reads: 1 + k)
+    }
+    XCTAssertEqual(last.action, .auto)
+    XCTAssertEqual(last.note, "14 dB didn't show on the tinySA: hold given up, AUTO back on")
+    XCTAssertFalse(fromAuto.leftAlone)
+    // The hold's own level from before a raise.
+    var raising = AttenuationHold.Rules()
+    _ = raising.step(InputSetting(attenuation: 0, auto: true), strongest: -30, at: time, holdFor: 60, recording: false, mayAct: true, reads: 1)
+    _ = raising.step(InputSetting(attenuation: 0, auto: false), strongest: -30, at: time + 1, holdFor: 60, recording: false, mayAct: true, reads: 2)
+    XCTAssertEqual(
+      raising.step(InputSetting(attenuation: 0, auto: false), strongest: 0, at: time + 2, holdFor: 60, recording: false, mayAct: true, reads: 3).action,
+      .hold(14, fromAuto: nil))
+    var gaveUp: AttenuationHold.Action?
+    for k in 1...12 where gaveUp == nil {
+      gaveUp = raising.step(
+        InputSetting(attenuation: 0, auto: false), strongest: 0, at: time + 2 + 1.1 * Double(k), holdFor: 60,
+        recording: false, mayAct: true, reads: 3 + k).action
+    }
+    XCTAssertEqual(gaveUp, .auto, "0 dB was the hold's own: AUTO back on is safe")
+    // Readings that don't settle (20, then 25, then 20 again...): not someone else's, so AUTO in the end.
+    var restless = AttenuationHold.Rules()
+    _ = restless.step(InputSetting(attenuation: 0, auto: true), strongest: 0, at: time, holdFor: 60, recording: false, mayAct: true, reads: 1)
+    var actions: [AttenuationHold.Action] = []
+    for k in 1...12 {
+      let level = k % 2 == 0 ? 20.0 : 25.0
+      if let a = restless.step(
+        InputSetting(attenuation: level, auto: false), strongest: 0, at: time + 1.1 * Double(k), holdFor: 60,
+        recording: false, mayAct: true, reads: 1 + k).action { actions.append(a) }
+    }
+    XCTAssertEqual(actions, [.auto])
+  }
 }

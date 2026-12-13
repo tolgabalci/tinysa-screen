@@ -755,15 +755,16 @@ instead.
 
 AUTO doesn't go back on while tinySA Screen has the tinySA, since AUTO starts again at 30 dB for about a second, which
 lifts the floor 30 dB. While it holds, "Atten:" on the tinySA's screen is green, set by hand. tinySA Screen puts AUTO
-back on before it quits or lends the tinySA to another program, and when you turn the hold off. It leaves an
-attenuation you set by hand alone, until AUTO is on again, and leaves it to a program that sets it. One reading of
-another attenuation isn't enough to let go: tinySA Screen asks the analyzer for its attenuation, and lets go only when
-two readings agree. If a level it set never shows, it puts AUTO back on. With the LNA on
-there's no attenuation, and the hold does nothing. It works with the tinySA on USB, not with a feeding program's
-pictures. `status` says `attenuationHeld` while it holds. Its attenuation by hand counts as AUTO for Recommended
-Setup, so the check at launch doesn't list it and Reset leaves it. With the hold off, AUTO is the tinySA's own again,
-jumps and all. Behind a pad on the input, with External gain set for it, 0 dB by hand is safe too. To keep it, uncheck
-Attenuation: Auto.
+back on before it quits or lends the tinySA to another program, and when you turn the hold off. It leaves an attenuation
+you set by hand alone, until AUTO is on again, and leaves it to a program that sets it. One reading of another
+attenuation isn't enough to let go: tinySA Screen asks the analyzer for its attenuation, and lets go only when two
+readings agree. An attenuation you set by hand while a level of its own is on its way is yours the same way, and left as
+it is. If a level it set never shows, it keeps the level the analyzer shows set by hand, or puts AUTO back on when none
+is. With the LNA on there's no attenuation, and the hold does nothing. It works with the tinySA on USB, not with a
+feeding program's pictures. `status` says `attenuationHeld` while it holds. Its attenuation by hand counts as AUTO for
+Recommended Setup, so the check at launch doesn't list it and Reset leaves it. With the hold off, AUTO is the tinySA's
+own again, jumps and all. Behind a pad on the input, with External gain set for it, 0 dB by hand is safe too. To keep
+it, uncheck Attenuation: Auto.
 
 ### The tinySA's own signals
 
