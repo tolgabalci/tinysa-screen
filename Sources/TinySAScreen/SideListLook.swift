@@ -75,7 +75,9 @@ struct SideListLook {
     text: Color(nsColor: Look.text), secondary: Color(nsColor: Look.secondary), titleWeight: .semibold,
     headWeight: .medium, headInk: Color(nsColor: Look.secondary),
     rowInk: { highlighted, flashing, held in
-      Color(nsColor: highlighted && !flashing ? Look.onAccent : held || highlighted || flashing ? Look.text : Look.secondary)
+      highlighted && !flashing
+        ? (held ? Color(nsColor: Look.onAccent) : Color(nsColor: Look.onAccent).opacity(goneOnAccent))
+        : Color(nsColor: held ? Look.text : Look.secondary)
     },
     pausedWeight: .medium, pausedInk: Color(nsColor: Look.warning),
     pausedFill: Color(nsColor: Look.warning).opacity(0.16), pausedPadding: (6, 2), pausedCorner: 5,
@@ -97,7 +99,7 @@ struct SideListLook {
     var look = own
     look.rowInk = { highlighted, flashing, held in
       highlighted && !flashing
-        ? Color(nsColor: Look.onAccent) : held || highlighted || flashing ? .white : Color.white.opacity(goneRowInk)
+        ? (held ? Color(nsColor: Look.onAccent) : Color(nsColor: Look.onAccent).opacity(goneOnAccent)) : held ? .white : Color.white.opacity(goneRowInk)
     }
     look.rowsMedium = true
     look.headInk = Color.white.opacity(0.85)
@@ -107,13 +109,18 @@ struct SideListLook {
   /// How much of white the words of a row whose peak is gone are in `ownLighter`: plainly dimmer than a held row's,
   /// and still 3 to 1 against the sheet's 55% wash over the lightest material (3.0 over white itself).
   nonisolated static let goneRowInk = 0.65
+  /// How much of its ink a highlighted row whose peak is gone keeps: dimmer than a held one's on the highlight too,
+  /// so a gone row looks gone whether it's highlighted or not (1.8.0: highlighted, it looked held).
+  nonisolated static let goneOnAccent = 0.6
 
   /// macOS 26's look: the system's colours, weights and symbols. The controls are capsules, as its buttons and
   /// pop-ups are, with a fill at rest too and no glass: the list is on the window's glass, and glass belongs to what
   /// floats over content. A highlighted row has the system's selection colour from edge to edge.
   static let glass = SideListLook(
     text: .primary, secondary: .secondary, titleWeight: .bold, headWeight: .semibold, headInk: .secondary,
-    rowInk: { highlighted, flashing, held in highlighted || flashing ? .white : held ? .primary : .secondary },
+    rowInk: { highlighted, flashing, held in
+      highlighted || flashing ? (held ? .white : Color.white.opacity(goneOnAccent)) : held ? .primary : .secondary
+    },
     pausedWeight: .semibold, pausedInk: .black, pausedFill: .orange, pausedPadding: (5, 1),
     pausedCorner: 9, controlSpacing: 6, beforeSave: 6, controlsHang: false,
     controlHeight: 22, controlPadding: 9, controlCorner: { 22 * $0 / 2 },

@@ -112,6 +112,7 @@
         XCTAssertNotEqual(look.rowInk(false, false, false), look.rowInk(false, false, true), "step \(step): gone and held differ")
         XCTAssertEqual(look.rowInk(false, false, true), light ? .white : Color(nsColor: Look.text), "step \(step): a held row")
         XCTAssertEqual(look.rowInk(true, false, true), Color(nsColor: Look.onAccent), "step \(step): highlighted, as ever")
+        XCTAssertNotEqual(look.rowInk(true, false, false), look.rowInk(true, false, true), "step \(step): highlighted, gone looks gone")
         XCTAssertEqual(look.headInk, light ? Color.white.opacity(0.85) : Color(nsColor: Look.secondary), "step \(step)")
         XCTAssertEqual(look.text, SideListLook.own.text, "step \(step): the title and the controls as they were")
         XCTAssertEqual(list.columns.medium, light, "step \(step): the columns measured for the rows' weight")
@@ -166,8 +167,10 @@
       XCTAssertEqual(look.rowInk(false, false, true), .white, "held")
       XCTAssertEqual(look.rowInk(false, false, false), Color.white.opacity(SideListLook.goneRowInk), "gone")
       XCTAssertNotEqual(look.rowInk(false, false, false), look.rowInk(false, false, true))
-      XCTAssertEqual(look.rowInk(false, true, false), .white, "lit after a copy, as a held row")
-      XCTAssertEqual(look.rowInk(true, false, false), Color(nsColor: Look.onAccent), "highlighted, as ever")
+      XCTAssertEqual(look.rowInk(false, true, false), Color.white.opacity(SideListLook.goneRowInk), "lit after a copy, still gone")
+      XCTAssertEqual(
+        look.rowInk(true, false, false), Color(nsColor: Look.onAccent).opacity(SideListLook.goneOnAccent),
+        "highlighted, gone looks gone")
       XCTAssertTrue(look.rowsMedium, "both at medium weight")
       XCTAssertEqual(SideListLook.goneRowInk, 0.65)
       // The sheet as pictured, and over a material of pure white.
