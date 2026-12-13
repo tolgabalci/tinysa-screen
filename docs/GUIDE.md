@@ -695,6 +695,40 @@ The warnings see only what's in the span. A strong signal outside it, such as a 
 antenna while you look at 902–928 MHz, can overload the tinySA too, especially above 800 MHz on the Ultra (900 MHz on
 the Ultra+), where it measures without its input filter.
 
+### The tinySA's own signals
+
+Some peaks are made inside the tinySA. Above 800 MHz on the Ultra (900 MHz on the Ultra+) it measures without its
+input filter, and the tinySA's documentation says mirrors and spurs appear there. Its spur removal needs several
+measurements of a steady signal, so short bursts and wide signals, such as an RFID reader's hops or Wi-Fi, defeat it.
+tinySA Screen labels and lists those peaks like any other until you check.
+
+**Peaks › Check for tinySA Spurs** runs the classic bench test. The tinySA takes its attenuation off the levels it
+shows, so when the attenuation goes up 10 dB a signal on air keeps its level. A signal made inside the tinySA, after
+its attenuator, rises 10 dB with the noise floor. A harmonic or mixing product the tinySA makes from a strong signal
+falls, by 10 or 20 dB. A signal on air that was compressing the tinySA rises, but by less than 10 dB. The check:
+
+1. notes the attenuation and whether it's on AUTO, and on AUTO sets it by hand at the same level, so AUTO doesn't
+   move it meanwhile;
+2. measures a few sweeps, 3 at least and up to 20, enough to catch each signal at the rate it shows;
+3. raises the attenuation 10 dB (less above 21 dB, so it stays within 31 dB) and measures as many sweeps again;
+4. puts the attenuation back exactly, AUTO again or the level it had, and waits a sweep.
+
+It takes a few seconds, and Peak hold and the side list take no sweeps meanwhile, so the raised floor isn't held.
+Each step waits for the tinySA's panel to show the attenuation it set. Afterwards the side list's rows of signals the
+tinySA made are grey with their frequency struck through, and their tooltip says when the check ran. Nothing is
+hidden, since a real signal can sit on a spur's frequency, and the peak labels on the screen stay as they are. The
+findings apply to rows at the same frequency and within Minimum height of the same level, until Clear Peaks or
+another span. A signal that rose by less than the step was compressing, and the side list shows it red. The CSV file's
+Origin column says what the check found of each row: real, real compressed, tinySA spur, tinySA-made, unclear or not
+checked. Levels that changed by more than 3 dB within a step are unclear, and a signal caught too seldom to compare is
+not checked.
+
+If the noise floor doesn't rise with the attenuation, the attenuator didn't act on that span, and the check says so
+and marks nothing. It doesn't run while a program uses the tinySA, with the LNA on (there's no attenuation then),
+above 26 dB of attenuation, with a fractional attenuation set by hand that it couldn't set back, or in a level unit
+that isn't decibels. If no sweep comes for 20 seconds it stops and puts the attenuation back, as it does if the app
+quits or lets go of the tinySA meanwhile.
+
 ## Bands
 
 The **Band** menu, in the title bar and the menu bar, sets the analyzer to sweep a band in one click: FM radio,

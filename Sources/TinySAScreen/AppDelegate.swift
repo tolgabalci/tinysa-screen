@@ -120,6 +120,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private let inputReport = InputReport()
   /// The message over the input's limit, while it shows.
   private var overLimitAlert: NSAlert?
+  /// Peaks › Check for tinySA Spurs, while it runs and after: what it found stays in the side list.
+  private var spurCheck = SpurCheck()
+  /// Whether it runs, for the frames' handlers, and what puts the attenuation back if the app lets go meanwhile.
+  private let spurGate = SpurCheck.Gate()
+  /// The span its findings are for, and when it last had a sweep.
+  private var spurSpan: ClosedRange<Int64>?
+  private var spurSwept = Date.distantPast
   /// The tinySA's level unit as the pictures and its own list show it (`UnitWatch`): the reference level hold acts only
   /// in a decibel unit, and the peaks start over in another unit and say it.
   private let unitWatch = UnitWatch()
@@ -1350,7 +1357,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     // The markers the app placed follow the peaks themselves again, and AUTO comes back on.
     let markers = heldMarkers
+    let checking = spurGate
     session.beforeLetGo = { send in
+      // The attenuation check's attenuation put back as it was.
+      for command in checking.take() { _ = send(command) }
       markers.lettingGo(send)
       hold.lettingGo(send)
     }
@@ -1409,6 +1419,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// A sweep's warnings: the side list's level column, programs' report, and the message over the input's limit once
   /// an episode.
   private func inputSwept(_ sweep: InputWatch.Sweep) {
+    if spurCheck.running {
+      spurStep(sweep)
+      return
+    }
+    // The check's findings are for the span it ran on.
+    if let span = spurSpan, span != sweep.start...sweep.stop {
+      spurSpan = nil
+      peakList.spurMarks = []
+      inputFlags.clearRows()
+    }
     let message = inputFlags.sweep(sweep, rows: peakList.log.entries, near: sweep.near)
     if peakList.inputWarnings != inputFlags.rows { peakList.inputWarnings = inputFlags.rows }
     peakList.inputEstimated = inputFlags.estimated
@@ -1464,6 +1484,74 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         } else {
           self.view.flash("The tinySA didn't take the attenuation. Set it on the tinySA with LEVEL › ATTENUATE.")
         }
+      }
+    }
+  }
+
+  // MARK: The attenuation check
+
+  /// Peaks › Check for tinySA Spurs: the attenuation raised 10 dB and put back exactly, the side list's rows marked by
+  /// what their signals did (`SpurCheck`).
+  @objc func checkForSpurs(_ sender: Any?) {
+    if let lock = programLock { return view.flash(lock) }
+    let busy = !(automation?.sessions.all.isEmpty ?? true)
+    let started = spurCheck.start(
+      setting: inputWatch.setting, programAtWork: busy, unit: unitWatch.unit,
+      minimumHeight: Preferences.peakRule().minimumHeight, at: Date())
+    switch started {
+    case .failure(let refusal):
+      view.flash(refusal.message, for: 6)
+    case .success(let commands):
+      if let original = spurCheck.original { spurGate.set(SpurCheck.restoring(original)) }
+      spurSwept = Date()
+      Self.log.notice("Checking for tinySA spurs: \(commands.joined(separator: ", "), privacy: .public)")
+      view.flash("Checking for tinySA spurs…", for: 4)
+      sendForCheck(commands)
+      watchSpurCheck()
+    }
+  }
+
+  /// A sweep for the check: its commands sent, and its report into the side list once it's over.
+  private func spurStep(_ sweep: InputWatch.Sweep) {
+    spurSwept = Date()
+    let step = spurCheck.step(sweep)
+    sendForCheck(step.commands)
+    guard let report = step.report else { return }
+    spurGate.set(nil)
+    Self.log.notice("tinySA spurs: \(report.summary, privacy: .public)")
+    view.flash(report.summary, for: 6)
+    guard report.failure == nil else { return }
+    spurSpan = sweep.start...sweep.stop
+    peakList.minimumHeight = Preferences.peakRule().minimumHeight
+    peakList.spurMarks = report.marks
+    for mark in report.marks where mark.origin == .compressed {
+      inputFlags.compressed(at: mark.frequency, near: mark.near, attenuation: mark.attenuation)
+    }
+  }
+
+  /// The check given up when no sweep comes for a while (a keypad or a screen open on the tinySA): the attenuation
+  /// put back.
+  private func watchSpurCheck() {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+      guard let self, self.spurCheck.running else { return }
+      guard Date().timeIntervalSince(self.spurSwept) > 2 * SpurCheck.patience else { return self.watchSpurCheck() }
+      self.sendForCheck(self.spurCheck.cancel())
+      self.spurGate.set(nil)
+      self.view.flash("The attenuation check stopped, as no sweep came. The attenuation is put back as it was.", for: 6)
+    }
+  }
+
+  /// The check's commands, as the app's own: the set-up follows them.
+  private func sendForCheck(_ commands: [String]) {
+    guard !commands.isEmpty else { return }
+    let keeper: SetupKeeper = setupKeeper
+    session.send(commands) { result in
+      DispatchQueue.main.async {
+        guard case .success = result else {
+          Self.log.notice("The attenuation check's \(commands.joined(separator: ", "), privacy: .public) wasn't confirmed")
+          return
+        }
+        keeper.followed(commands, ours: true)
       }
     }
   }
@@ -3016,12 +3104,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     side.toolTip = Self.sideListTip
     let pause = item("Pause Peaks", #selector(togglePausePeaks(_:)), .pausePeaks)
     pause.toolTip = Self.pauseTip
+    let spurs = NSMenuItem(title: "Check for tinySA Spurs", action: #selector(checkForSpurs(_:)), keyEquivalent: "")
+    spurs.toolTip = Self.spursTip
     return [item("None", #selector(choosePeaks(_:)), .noPeaks, tag: -1), .separator()]
       + PeakDisplay.allCases.enumerated().map { i, display in
         item(display.menuTitle, #selector(choosePeaks(_:)), display.shortcut, tag: i)
       }
-      + [custom, .separator(), own, .separator(), side, pause]
+      + [custom, .separator(), own, .separator(), side, pause, .separator(), spurs]
   }
+
+  /// Check for tinySA Spurs' tooltip.
+  static let spursTip =
+    "Raises the tinySA's attenuation by 10 dB for a few sweeps, then puts it back. Signals the tinySA makes itself "
+    + "change level, and their rows are struck through in the side list"
 
   /// The Peaks button's menu: `peaksItems`, then Clear Peaks.
   static func peaksMenu() -> NSMenu {
@@ -3676,6 +3771,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     peakList.clear()
     inputFlags.clearRows()
     peakList.inputWarnings = [:]
+    peakList.spurMarks = []
+    spurSpan = nil
     // With the analyzer's markers holding their peaks on its trace 2, that trace starts over, and markers the person
     // moved are the app's to place again.
     if Preferences.analyzerMarkers, Preferences.markersHoldTrace {
@@ -3876,7 +3973,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       peakHold.reset()  // nothing from before it went off (a frame it took just as it did)
       let hold = peakHold
       let session = session
+      let checking = spurGate
       peakFrames = session.onFrame { snapshot, time in
+        // Not while the attenuation check runs: the raised floor and the spurs it lifts aren't held.
+        guard !checking.running else { return }
         if session.status.instrument != .nanoVNA { hold.add(snapshot, at: time) }  // a VNA's trace isn't a spectrum
       }
     } else if !on, let token = peakFrames {
@@ -5018,6 +5118,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return Preferences.peakHold && !Preferences.analyzerMarkers
     case #selector(showCustomLabels(_:)):
       return !keyIsForTyping
+    case #selector(checkForSpurs(_:)):
+      return status.instrument == .tinySA && status.settable && status.feeder == nil && !spurCheck.running
     case #selector(largerListText(_:)):
       return window.isKeyWindow && window.attachedSheet == nil && Preferences.sideListTextSize.larger != nil
     case #selector(smallerListText(_:)):

@@ -132,12 +132,32 @@ final class PeakList: ObservableObject {
   /// The warning sign, as text (not the emoji), with its space.
   nonisolated static let warningSign = "\u{26A0}\u{FE0E} "
 
-  /// The rows as CSV, as the list shows them, with the Input warning column (the peaks' list): the table of a CSV
-  /// file (`csvFile`).
+  // MARK: The attenuation check
+
+  /// What the attenuation check found (Peaks › Check for tinySA Spurs), for the peaks' rows of those signals: a row
+  /// made by the tinySA greyed, its frequency struck through. Nothing is hidden.
+  @Published var spurMarks: [SpurCheck.Mark] = []
+  /// Minimum height: a row is a mark's signal within it of the mark's level.
+  var minimumHeight = PeakRule.standard.minimumHeight
+
+  /// What the check found of a row's signal, on the peaks' list only.
+  func spurMark(_ entry: PeakLog.Entry) -> SpurCheck.Mark? {
+    guard source == .peaks else { return nil }
+    return spurMarks.last { $0.matches(frequency: entry.frequency, level: entry.level, minimumHeight: minimumHeight) }
+  }
+
+  /// The rows as CSV, as the list shows them, with the Input warning and Origin columns (the peaks' list): the table
+  /// of a CSV file (`csvFile`).
   func csv(_ rows: [PeakLog.Entry]) -> String {
     guard source == .peaks else { return shown.csv(rows) }
     let warnings = inputWarnings
-    return shown.csv(rows, extra: [("Input warning", { warnings[$0.id]?.name ?? "" })])
+    let origins = Dictionary(rows.compactMap { row in spurMark(row).map { (row.id, $0.origin.csv) } }) { a, _ in a }
+    return shown.csv(
+      rows,
+      extra: [
+        ("Input warning", { warnings[$0.id]?.name ?? "" }),
+        ("Origin", { origins[$0.id] ?? (self.spurMarks.isEmpty ? "" : SpurCheck.Origin.notChecked.csv) }),
+      ])
   }
 
   func update(_ state: PeakHold.State?) {
@@ -880,7 +900,7 @@ struct PeakListView: View {
   /// signal lasted, after its time).
   private func row(
     _ texts: [String], byHand: Bool = false, lighter: [Int: String] = [:], units: Bool = false,
-    helps: [Int: String] = [:], heads: Bool = false, inks: [Int: Color] = [:]
+    helps: [Int: String] = [:], heads: Bool = false, inks: [Int: Color] = [:], struck: Bool = false
   ) -> some View {
     let columns = list.columns
     let mark = columns.shown[0]  // the cell a custom label fills
@@ -920,8 +940,8 @@ struct PeakListView: View {
             .modifier(Tip(texts[i] + after + ", ± one sweep"))
           } else if i == 2, units, let space = texts[i].lastIndex(of: " ") {
             HStack(spacing: 0) {
-              Text(texts[i][..<space])
-              Text(texts[i][space...]).opacity(0.6)
+              Text(texts[i][..<space]).strikethrough(struck)
+              Text(texts[i][space...]).strikethrough(struck).opacity(0.6)
             }
             .lineLimit(1)
             .frame(width: width, alignment: alignment)
@@ -953,20 +973,23 @@ struct PeakListView: View {
       return entry.held ? "Marker \(entry.number), on the tinySA's screen" : "Marker \(entry.number), moved or off"
     }
     let name = list.numbered ? "Peak \(entry.number)" : "This peak"
+    let origin = list.spurMark(entry).map { ". " + $0.origin.tip(at: PeakHold.clock($0.at, hours24: list.hours24)) } ?? ""
     return (entry.held ? "\(name), circled on the screen" : "\(name), no longer held") + (entry.byHand ? ". Custom label." : "")
+      + origin
   }
 
   private func peakRow(_ entry: PeakLog.Entry) -> some View {
     let time = PeakHold.clock(entry.shownTime, hours24: list.hours24)
     let warning = list.inputWarning(entry)
+    let made = list.spurMark(entry)?.origin.byTheTinySA == true
     return row(
       ["\(entry.number)", time, PeakList.frequencyText(entry), list.levelText(entry)],
       byHand: entry.byHand, lighter: PeakLog.lasted(entry).map { [1: " " + $0] } ?? [:], units: true,
       helps: warning.map { [3: $0.tip(estimated: list.inputEstimated, gainUnknown: list.inputGainUnknown)] } ?? [:],
-      inks: warning.map { [3: Self.warningInk($0)] } ?? [:])
+      inks: warning.map { [3: Self.warningInk($0)] } ?? [:], struck: made)
       .font(.system(size: 14 * s, weight: look.rowsMedium ? .medium : .regular).monospacedDigit())
       .foregroundStyle(
-        look.rowInk(list.highlighted.contains(entry.id), list.flashing.contains(entry.id), entry.held))
+        look.rowInk(list.highlighted.contains(entry.id), list.flashing.contains(entry.id), entry.held && !made))
       .padding(.vertical, 3 * s)
       .frame(maxWidth: .infinity, minHeight: rowHeight, maxHeight: rowHeight, alignment: .leading)
       .background(rowBackground(entry))

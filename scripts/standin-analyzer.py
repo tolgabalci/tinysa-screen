@@ -96,6 +96,18 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
   sweep's log line saying whether it had them (`bursts`), so a check makes the band quiet and busy as it goes.
   `data 1` gives Trace 2's levels while it holds, and `trace 2 value I LEVEL` sets one (main.c cmd_trace: the hold
   carries on from it).
+- --attenuator FILE: its input attenuator, as sa_cmd.c cmd_attenuate and sa_core.c's AUTO have it, its state (AUTO or
+  by hand, and the dB) written to FILE as JSON at each change, for a check to read in place of the screen's panel.
+  `attenuate N` sets N dB by hand when it isn't the value in use (so on AUTO at N it does nothing), `attenuate auto`
+  turns AUTO on at 30 dB (set_auto_attenuation), and `attenuate` alone answers its usage and the value. On AUTO, after
+  a sweep, at most once a second, it moves the attenuation to bring the strongest level at the mixer to -35 dBm when
+  that's more than 5 dB off (0 to 30 dB). --attenuation auto|N is where it starts (0 by hand by default). The levels
+  `data 2` gives and its screen draws follow it (with --trace, the two peaks above on its band too), as the tinySA takes its attenuation off what it shows: the noise floor
+  rises with the attenuation (the tinySA's own noise is after the attenuator), a signal on air keeps its level until
+  its level at the mixer (shown, plus --ext-gain, less the attenuation) passes -2 dBm, where it stops (1 dB compressed
+  at -1 dBm), and a point --origins names `inside` is a spur made after the attenuator, rising with it. --ext-gain is
+  its External gain (`ext_gain` answers it). --strong-while FILE adds a signal on air at point 200, at --strong dBm
+  (shown at 0 dB attenuation), while FILE is there.
 It closes its own end of the device once it's set up (so no program but the one checked has it open), writes the
 port's path to PORT_FILE, and logs a JSON line for each command it took, each cut and each sweep to LOG.
 
@@ -431,6 +443,12 @@ def main() -> None:
     parser.add_argument('--seed', type=int, default=1, help='--trace: which sweeps are made up')
     parser.add_argument('--bursts-while', default='',
                         help='--trace busy: bursts only while this file is there (all the time without it)')
+    parser.add_argument('--attenuator', default='', help='its input attenuator, its state written to this file')
+    parser.add_argument('--attenuation', default='0', help='--attenuator: auto, or the dB set by hand at its start')
+    parser.add_argument('--ext-gain', type=float, default=0.0, help='its External gain, dB')
+    parser.add_argument('--origins', default='', help='POINT:inside,...: spurs made after the attenuator')
+    parser.add_argument('--strong-while', default='', help='a signal on air at point 200 while this file is there')
+    parser.add_argument('--strong', type=float, default=2.0, help='--strong-while: its level, dBm shown at 0 dB')
     args = parser.parse_args()
 
     recorded = zlib.decompress(open(os.path.join(fixtures, 'stream.bin.deflate'), 'rb').read(), -15)
@@ -577,6 +595,55 @@ def main() -> None:
                for name in ('version', 'info', 'trace', 'sweeptime', 'rbw', 'attenuate', 'ext_gain', 'vbat',
                             'frequencies', 'marker')}
 
+    replies['ext_gain'] = f'usage: ext_gain -100.0..+100.0\n{args.ext_gain:.1f}'
+    inside = {int(x.split(':')[0]) for x in args.origins.split(',') if x.endswith(':inside')}
+    attenuator = {'auto': args.attenuation == 'auto', 'db': 30.0 if args.attenuation == 'auto' else float(args.attenuation),
+                  'moved': 0.0}
+
+    def attenuator_noted(why: str) -> None:
+        if not args.attenuator:
+            return
+        with open(args.attenuator + '.tmp', 'w') as f:
+            json.dump({'auto': attenuator['auto'], 'attenuation': attenuator['db']}, f)
+        os.replace(args.attenuator + '.tmp', args.attenuator)
+        note(event='attenuation', auto=attenuator['auto'], db=attenuator['db'], by=why, sweep=state['sweep'])
+
+    def seen(levels: list[float]) -> list[float]:
+        """Levels as shown with the attenuator (--attenuator): from what they'd be at 0 dB attenuation."""
+        if not args.attenuator:
+            return levels
+        a = attenuator['db']
+        floor = sorted(levels)[len(levels) // 2]
+        if band:  # the made-up band with the two peaks every sweep has, at their exact levels
+            levels = list(levels)
+            for point, peak in PEAKS.items():
+                levels[point] = max(levels[point], peak)
+        out = []
+        for i, level in enumerate(levels):
+            if args.strong_while and os.path.exists(args.strong_while) and abs(i - 200) <= 2:
+                level = max(level, args.strong - 3 * abs(i - 200))
+            if i in inside:
+                out.append(level + a)  # made after the attenuator: not attenuated, still corrected
+            elif level < floor + 10:
+                out.append(level + a)  # the tinySA's own noise
+            else:
+                mixer = level + args.ext_gain - a
+                out.append(max(min(mixer, -2.0) - args.ext_gain + a, floor + a))
+        return out
+
+    def attenuator_after_sweep(levels: list[float]) -> None:
+        """AUTO after a sweep (sa_core.c): the strongest level at the mixer brought to -35 dBm, at most once a second, only
+        when more than 5 dB off."""
+        if not args.attenuator or not attenuator['auto'] or time.time() - attenuator['moved'] < 1.0:
+            return
+        actual = max(levels) - attenuator['db'] + args.ext_gain
+        delta = actual - (-35)
+        if abs(delta) > 5:
+            db = min(max(attenuator['db'] + round(delta), 0.0), 30.0)
+            if db != attenuator['db']:
+                attenuator['db'], attenuator['moved'] = db, time.time()
+                attenuator_noted('auto')
+
     # Each trace's calculation, as recommended: Trace 1 live (off), Trace 2 Max Decay, 3 and 4 off.
     calc_modes = {'1': 'off', '2': 'maxd', '3': 'off', '4': 'off'}
 
@@ -597,6 +664,7 @@ def main() -> None:
              'until': now + args.measure, 'measure_from': now, 'draw': b'', 'drawn_from': None, 'pending': [],
              'waitscan': 0, 'levels_from': None,
              'away_since': None, 'hide_left': 0, 'hidden_until': 0.0}  # the reader away; --hide-backlog
+    attenuator_noted('start')
     out = bytearray()
     line = bytearray()
     later: list = []  # (when, bytes): output due a moment from now
@@ -626,9 +694,9 @@ def main() -> None:
         cut = state['levels_from']  # (points measured of the next sweep, its number) when a sweep was cut
         n = state['sweep']
         if band:  # the band's own levels, as drawn
-            levels = [f'{x:.6e}' for x in band.levels(n)]
+            levels = [f'{x:.6e}' for x in seen(band.levels(n))]
             if cut:
-                levels[:cut[0]] = [f'{x:.6e}' for x in band.levels(cut[1])[:cut[0]]]
+                levels[:cut[0]] = [f'{x:.6e}' for x in seen(band.levels(cut[1]))[:cut[0]]]
             return '\r\n'.join(levels)
         levels = [level(n)] * POINTS
         if cut:
@@ -638,6 +706,8 @@ def main() -> None:
             levels[point] = f'{peak:.6e}'
         if own_peak and n == int(own_peak[0]) and not cut:
             levels[int(own_peak[1])] = f'{own_peak[2]:.6e}'  # that sweep's alone
+        if args.attenuator:
+            levels = [f'{x:.6e}' for x in seen([float(x) for x in levels])]
         return '\r\n'.join(levels)
 
     # The markers (sa_core.c markers_reset, then what marker.txt lists as on), each trace numbered from 1.
@@ -888,6 +958,21 @@ def main() -> None:
             reply = '902000000 928000000 450'
         elif word == 'trace' and len(words) == 1:
             reply = replies['trace'].strip()
+        elif word == 'attenuate' and args.attenuator:
+            if len(words) != 1 and words[1] == 'auto':
+                if not attenuator['auto']:
+                    attenuator['auto'], attenuator['db'], attenuator['moved'] = True, 30.0, time.time()
+                    attenuator_noted(text)
+            elif len(words) == 2:
+                try:
+                    a = float(int(words[1]))
+                except ValueError:
+                    a = 0.0
+                if attenuator['db'] != a:  # cmd_attenuate: only a value other than the one in use
+                    attenuator['auto'], attenuator['db'] = False, min(max(a, 0.0), 31.5)
+                    attenuator_noted(text)
+            else:
+                reply = f'usage: attenuate 0..31|auto\r\n{attenuator["db"]:5.2f}'
         elif word in ('rbw', 'attenuate', 'sweeptime', 'ext_gain') and len(words) == 1:
             reply = replies[word].strip()
         elif word == 'ext_gain' and len(words) == 2:
@@ -1293,8 +1378,11 @@ def main() -> None:
             state['drawn_from'] = now
             whole = state.pop('whole_next', False)
             fresh = state.pop('scandirty', False)
+            if args.attenuator:
+                attenuator_after_sweep(seen(band.levels(state['sweep'])) if band else
+                                       seen([float(x) for x in data_reply().split()]))
             if scene and not whole:
-                drawing = scene.draw(band.levels(state['sweep']), calc_modes['2'], fresh)
+                drawing = scene.draw(seen(band.levels(state['sweep'])), calc_modes['2'], fresh)
             else:
                 drawing = (whole_graph if whole else drawings[state['sweep'] % len(drawings)]) \
                     + fill(300, 120, state['sweep'] * 2654435761)

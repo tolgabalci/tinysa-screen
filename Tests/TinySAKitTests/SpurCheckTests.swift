@@ -1,0 +1,191 @@
+import XCTest
+
+@testable import TinySAKit
+
+/// Peaks › Check for tinySA Spurs: each outcome of the attenuation step, and a whole check's commands and waits, its
+/// attenuation put back exactly.
+final class SpurCheckTests: XCTestCase {
+  /// The floor at −80 dBm before the step, −70 after it.
+  private func origin(_ before: [Double], _ after: [Double], step: Double = 10, clipped: Bool = false, caught: Bool = true)
+    -> SpurCheck.Origin
+  {
+    SpurCheck.origin(
+      before: before, after: after, floorBefore: -80, floorAfter: -80 + step, step: step, minimumHeight: 6,
+      clipped: clipped, caughtEnough: caught)
+  }
+
+  func testEachOutcome() {
+    XCTAssertEqual(origin([-30, -30.5], [-30.2, -29.8]), .real, "it kept its level")
+    XCTAssertEqual(origin([-40, -40], [-30.5]), .spur, "it rose with the attenuation")
+    XCTAssertEqual(origin([-30], [-40.5]), .made, "a second-order product fell by the step")
+    XCTAssertEqual(origin([-30], [-49]), .made, "a third-order product fell by twice the step")
+    XCTAssertEqual(origin([-5], [-1]), .compressed, "rose 4 dB of 10: compressing at the attenuation it had")
+    XCTAssertEqual(origin([-30, -20], [-25]), .unclear, "its level changed by 10 dB before the step")
+    XCTAssertEqual(origin([-30], [-30, -38]), .unclear, "and after it")
+    XCTAssertEqual(origin([-30], [-25]), .compressed, "rose 5 dB of 10")
+    XCTAssertEqual(origin([-30], [-35]), .unclear, "fell 5 dB: nowhere near an outcome")
+    XCTAssertEqual(origin([-30], [-16]), .unclear, "rose 14 dB, more than the step")
+    XCTAssertEqual(origin([-30], [-30], clipped: true), .unclear, "drawn at the graph's top: its level not known")
+    XCTAssertEqual(origin([-30], [-30], caught: false), .notChecked, "caught too seldom")
+    XCTAssertEqual(origin([], []), .notChecked)
+    // Weak: within the step and Minimum height of the floor. A real one 8 dB over the floor reads the floor's power
+    // added after the step (about −67.9 dBm); a spur rises 10 dB.
+    XCTAssertEqual(origin([-72], [-67.9]), .real)
+    XCTAssertEqual(origin([-72], [-62]), .spur)
+    XCTAssertEqual(origin([-72], [-65.5]), .unclear, "about as near both")
+    // Gone after the step, never seen again: a product of the tinySA fell under the raised floor. A signal on air
+    // strong enough to stand over the raised floor can't vanish.
+    XCTAssertEqual(origin([-58], []), .made)
+    XCTAssertEqual(origin([-30], []), .unclear)
+    // The step smaller near the attenuation's most: 6 dB.
+    XCTAssertEqual(origin([-30], [-24], step: 6), .spur)
+    XCTAssertEqual(origin([-30], [-30.4], step: 6), .real)
+  }
+
+  func testTheSweepsEachSignalNeedsAtItsCatchRate() {
+    XCTAssertEqual(SpurCheck.sweeps(caught: 3, of: 3), 3, "caught every time: the fewest")
+    XCTAssertEqual(SpurCheck.sweeps(caught: 1, of: 2), 5, "half the time: 95 % in 5")
+    XCTAssertEqual(SpurCheck.sweeps(caught: 1, of: 5), 14)
+    XCTAssertEqual(SpurCheck.sweeps(caught: 1, of: 10), 29, "more than 20: not checked")
+    XCTAssertEqual(SpurCheck.sweeps(caught: 0, of: 10), Int.max)
+  }
+
+  func testItsRefusals() {
+    var check = SpurCheck()
+    let manual = InputSetting(attenuation: 0, auto: false)
+    func refusal(_ result: Result<[String], SpurCheck.Refusal>) -> SpurCheck.Refusal? {
+      if case .failure(let why) = result { return why }
+      return nil
+    }
+    XCTAssertEqual(refusal(check.start(setting: manual, programAtWork: true, unit: .dBm, minimumHeight: 6, at: Date())), .programAtWork)
+    XCTAssertEqual(
+      refusal(check.start(setting: InputSetting(attenuation: 0, auto: false, lna: true), programAtWork: false, unit: .dBm, minimumHeight: 6, at: Date())),
+      .lna)
+    XCTAssertEqual(
+      refusal(check.start(setting: InputSetting(attenuation: 31, auto: false), programAtWork: false, unit: .dBm, minimumHeight: 6, at: Date())),
+      .attenuationTooHigh(31))
+    XCTAssertEqual(
+      refusal(check.start(setting: InputSetting(attenuation: 6.5, auto: false), programAtWork: false, unit: .dBm, minimumHeight: 6, at: Date())),
+      .fractional(6.5))
+    XCTAssertEqual(refusal(check.start(setting: nil, programAtWork: false, unit: .dBm, minimumHeight: 6, at: Date())), .notKnown)
+    XCTAssertEqual(
+      refusal(check.start(setting: manual, programAtWork: false, unit: LevelUnit(listed: "V"), minimumHeight: 6, at: Date())),
+      .notDecibels("V"))
+    XCTAssertEqual(
+      SpurCheck.Refusal.attenuationTooHigh(31).message,
+      "The attenuation is 31 dB, too close to its 31 dB most to raise it for the check. Lower it to 26 dB or less "
+        + "(LEVEL › ATTENUATE).")
+    XCTAssertFalse(check.running)
+  }
+
+  /// A whole check from AUTO at 6 dB: set by hand at 6 first, measured, raised to 16, measured, AUTO back on, each
+  /// step waiting for the panel to show it and one more sweep. A signal on air, a spur and a compressed one.
+  func testAWholeCheckPutsAUTOBack() throws {
+    var check = SpurCheck()
+    var setting = InputSetting(attenuation: 6, auto: true, externalGain: 0)
+    var time = Date()
+    let started = check.start(setting: setting, programAtWork: false, unit: .dBm, minimumHeight: 6, at: time)
+    XCTAssertEqual(try started.get(), ["attenuate 7", "attenuate 6"], "AUTO at 6: another value first, then 6")
+    XCTAssertTrue(check.running)
+    var sent: [String] = []
+    var report: SpurCheck.Report?
+    var pending: InputSetting? = InputSetting(attenuation: 6, auto: false)
+    func sweep() {
+      time += 0.6
+      // Displayed at the attenuation shown: 902.5 MHz on air, 910 MHz a spur rising with it, 920 MHz compressing.
+      let a = setting.attenuation
+      let tops = [
+        InputWatch.Top(column: 50, frequency: 902_500_000, level: -30),
+        InputWatch.Top(column: 200, frequency: 910_000_000, level: -50 + (a - 6)),
+        InputWatch.Top(column: 350, frequency: 920_000_000, level: -6 + min(a - 6, 4)),
+      ]
+      let s = InputWatch.Sweep(
+        time: time, tops: tops, floor: -80 + (a - 6), start: 902_000_000, stop: 928_000_000, perColumn: 57_778,
+        setting: setting)
+      let step = check.step(s)
+      sent += step.commands
+      if let r = step.report { report = r }
+      // The tinySA takes each command, and the panel shows it from the next sweep.
+      for command in step.commands {
+        let words = command.split(separator: " ")
+        if words[1] == "auto" { pending = InputSetting(attenuation: 0, auto: true) } else {
+          pending = InputSetting(attenuation: Double(words[1])!, auto: false)
+        }
+      }
+    }
+    for _ in 0..<60 where report == nil {
+      sweep()
+      if let p = pending {
+        setting = p
+        pending = nil
+      }
+    }
+    let found = try XCTUnwrap(report)
+    XCTAssertEqual(sent, ["attenuate 16", "attenuate auto"])
+    XCTAssertNil(found.failure)
+    XCTAssertFalse(found.notRestored)
+    XCTAssertEqual(found.lines.map(\.origin), [.real, .spur, .compressed])
+    XCTAssertEqual(found.marks.map(\.frequency), [902_500_000, 910_000_000, 920_000_000])
+    XCTAssertEqual(found.marks.first?.attenuation, 6)
+    XCTAssertEqual(check.sweepsBefore, 3)
+    XCTAssertEqual(check.sweepsAfter, 3)
+    XCTAssertFalse(check.running)
+    XCTAssertEqual(found.summary, "1 of 3 signals are made by the tinySA, 1 on air, 1 compressing it. Their rows are struck through in the side list.")
+    // A mark is its signal's row within Minimum height of its level.
+    let spur = found.marks[1]
+    XCTAssertTrue(spur.matches(frequency: 910_050_000, level: -48, minimumHeight: 6))
+    XCTAssertFalse(spur.matches(frequency: 910_500_000, level: -50, minimumHeight: 6), "the next channel over")
+    XCTAssertFalse(spur.matches(frequency: 910_000_000, level: -30, minimumHeight: 6), "a strong signal on its frequency")
+  }
+
+  /// From 0 dB by hand: raised to 10, back to 0 straight (by hand at 10, `attenuate 0` acts). A floor that doesn't
+  /// rise says the attenuator didn't act, and nothing is marked.
+  func testAFloorThatDoesntRiseMarksNothing() throws {
+    var check = SpurCheck()
+    var setting = InputSetting(attenuation: 0, auto: false)
+    var time = Date()
+    XCTAssertEqual(try check.start(setting: setting, programAtWork: false, unit: .dBm, minimumHeight: 6, at: time).get(), [])
+    var sent: [String] = []
+    var report: SpurCheck.Report?
+    for _ in 0..<40 where report == nil {
+      time += 0.6
+      let s = InputWatch.Sweep(
+        time: time, tops: [InputWatch.Top(column: 100, frequency: 915_000_000, level: -40)], floor: -80,
+        start: 902_000_000, stop: 928_000_000, perColumn: 57_778, setting: setting)
+      let step = check.step(s)
+      sent += step.commands
+      report = step.report
+      if let last = step.commands.last {
+        setting = InputSetting(attenuation: Double(last.split(separator: " ")[1])!, auto: false)
+      }
+    }
+    XCTAssertEqual(sent, ["attenuate 10", "attenuate 0"])
+    let found = try XCTUnwrap(report)
+    XCTAssertTrue(found.marks.isEmpty)
+    XCTAssertTrue(try XCTUnwrap(found.failure).hasPrefix("The noise floor didn't rise with the attenuation"))
+  }
+
+  /// A raise the panel never shows: given up after its patience, the attenuation put back all the same.
+  func testARaiseThatNeverShowsPutsItBack() throws {
+    var check = SpurCheck()
+    let setting = InputSetting(attenuation: 0, auto: false)
+    var time = Date()
+    _ = check.start(setting: setting, programAtWork: false, unit: .dBm, minimumHeight: 6, at: time)
+    var sent: [String] = []
+    var report: SpurCheck.Report?
+    for _ in 0..<60 where report == nil {
+      time += 0.6
+      let step = check.step(
+        InputWatch.Sweep(time: time, tops: [], floor: -80, start: 0, stop: 1, perColumn: 1, setting: setting))
+      sent += step.commands
+      report = step.report
+    }
+    XCTAssertEqual(sent, ["attenuate 10", "attenuate 0"])
+    XCTAssertEqual(try XCTUnwrap(report).failure, "The tinySA didn't show the attenuation the check set, so it compared nothing.")
+    // Cancelled while it runs: the commands that put it back.
+    var cancelled = SpurCheck()
+    _ = cancelled.start(setting: InputSetting(attenuation: 3, auto: true), programAtWork: false, unit: .dBm, minimumHeight: 6, at: time)
+    XCTAssertEqual(cancelled.cancel(), ["attenuate auto"])
+    XCTAssertFalse(cancelled.running)
+  }
+}

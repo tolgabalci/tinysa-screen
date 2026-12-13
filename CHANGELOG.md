@@ -4,6 +4,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ## 1.8.0 (unreleased)
 
+- **Peaks › Check for tinySA Spurs** tells signals the tinySA makes itself from signals on air. It raises the
+  attenuation 10 dB for a few sweeps and puts it back exactly, AUTO or the level it had. A signal on air keeps its
+  level, one made inside the tinySA rises with the attenuation, and one the tinySA makes from a strong signal falls.
+  Rows of signals the tinySA made are grey and struck through in the side list, and the CSV file has an Origin
+  column. See [The tinySA's own signals](docs/GUIDE.md#the-tinysas-own-signals).
 - The side list warns when a signal overloads the tinySA. A level near the tinySA's compression point shows orange,
   and one over it red, from the level at its mixer: the level shown plus the External gain less the attenuation, the
   sweep's signals added together. A signal over the tinySA's input limit (+6 dBm at 0 dB attenuation) brings a message
