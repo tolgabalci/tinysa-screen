@@ -232,20 +232,23 @@ public struct PeakLog: Sendable {
         level, PeakHold.levelNumber(level, resolution: abs(scale.perRow))
       )
     }
-    labelRows(state.peaks, perColumn: perColumn, scale: scale)
+    let decibels = Double(state.minimumRows) * abs(scale.perRow)
+    labelRows(state.peaks, perColumn: perColumn, scale: scale, minimum: decibels)
     entries.removeAll(where: \.dismissed)
     // Then the sweep, after the labels, so a label's new row is seen in the sweep that brought it; then the labels
     // again, onto the rows the sweep opened for their signals.
     if let sweep = state.sweep, sweep != lastSweep {
       take(state, at: sweep, minimum: Double(state.minimumRows) * abs(scale.perRow), reading: reading)
-      labelRows(state.peaks, perColumn: perColumn, scale: scale)
+      labelRows(state.peaks, perColumn: perColumn, scale: scale, minimum: decibels)
     }
     return entries != before || title != beforeTitle || unit != beforeUnit
   }
 
   /// The labels: each marks its signal's row, the open one nearest it (the one it marked before first), or one it
   /// marked before its signal went, or one it had before its label went, else a row of its own.
-  private mutating func labelRows(_ peaks: [PeakHold.Peak], perColumn: Double, scale: GraphScale) {
+  private mutating func labelRows(
+    _ peaks: [PeakHold.Peak], perColumn: Double, scale: GraphScale, minimum decibels: Double
+  ) {
     var labelled = Set<Int>()
     let inOrder = peaks.sorted { ($0.time ?? .distantPast, $0.number) < ($1.time ?? .distantPast, $1.number) }
     for peak in inOrder {
@@ -262,7 +265,11 @@ public struct PeakLog: Sendable {
       // signal went (Number of peaks lowered and raised, a pause, a label freed), not a second one. A signal that came
       // back has a row open for it, which comes first.
       func again(_ i: Int) -> Bool { rows[i].time == time || (rows[i].megahertz == megahertz && rows[i].dBm == dBm) }
-      let same = open ?? marked ?? entries.indices.last { free($0) && again($0) }
+      // A label still showing a level its signal has fallen from (the hold keeps the highest) is the row that shows
+      // that level, not the open row of the new level.
+      let held: Int? = entries.indices.last { free($0) && !rows[$0].present && again($0) }
+      let fallen = open.map { decibels > 0 && level - (rows[$0].reference ?? rows[$0].level) >= decibels } ?? false
+      let same = (fallen ? held : nil) ?? open ?? marked ?? entries.indices.last { free($0) && again($0) }
       if let i = same {
         entries[i].number = peak.number
         entries[i].held = true
@@ -395,23 +402,21 @@ public struct PeakLog: Sendable {
         followLevel(i, level: reading(column, top).level, floor: reading(column, local).level, minimum: decibels, at: sweep)
       }
     }
-    // Rows whose level moved for good: closed where the new level began, and a row for it from then. Not yet: a
-    // row's shown level (a label's held one) and its live level differ, and a split row could show the same level as
-    // the one before it (the scenario rig), so this waits for the level a row shows to be the one it's judged by.
+    // Rows whose level moved for good: closed where the new level began, and a row for it from then.
     for i in entries.indices where entries[i].present && Self.levelRows {
-      // A fall splits a row with no label only: a label's level is the hold's highest, which stays for Peak hold
-      // time, and a row split under it would show the level of the one before.
-      let moved = max(entries[i].rising, entries[i].held ? 0 : entries[i].falling)
+      // A fall splits a labelled row once its label's level has fallen too: a label shows the hold's highest, which
+      // stays for Peak hold time, and a row split under it would show the level of the one before.
+      guard let reference = entries[i].reference else { continue }
+      let labelFell = !entries[i].held || entries[i].level <= reference - decibels
+      let moved = max(entries[i].rising, labelFell ? entries[i].falling : 0)
       guard let since = entries[i].movedSince, moved > tolerance(entries[i]),
         let level = entries[i].recent.max(), state.minimumRows > 0
       else { continue }
       entries[i].present = false  // its Duration as it was: it never goes back
       let perRow = decibels / Double(state.minimumRows)
-      // The row closing keeps the level of its own stretch: a label's held level had risen with the new one.
-      if entries[i].rising > 0, let reference = entries[i].reference {
-        entries[i].level = reference
-        entries[i].dBm = PeakHold.levelNumber(reference, resolution: perRow)
-      }
+      // The row closing shows the level of its own stretch, the new one its new level: Minimum height apart.
+      entries[i].level = reference
+      entries[i].dBm = PeakHold.levelNumber(reference, resolution: perRow)
       let old = entries[i]
       var next = Entry(
         id: nextID, number: old.number, column: old.column, time: since, frequency: old.frequency,
@@ -474,11 +479,10 @@ public struct PeakLog: Sendable {
     defer { entries[i] = e }
     e.recent.append(level)
     if e.recent.count > tolerance(e) + 1 { e.recent.removeFirst(e.recent.count - tolerance(e) - 1) }
+    // The level the row shows, as it began to be followed: what a move is judged against.
     guard let reference = e.reference, let floorReference = e.floorReference else {
-      if e.recent.count >= 2 {
-        e.reference = e.recent.max()
-        e.floorReference = floor
-      }
+      e.reference = max(e.level, level)
+      e.floorReference = floor
       return
     }
     let shift = floor - floorReference
@@ -522,8 +526,8 @@ public struct PeakLog: Sendable {
     unit = name
   }
 
-  /// Whether a lasting level change opens a row (`followLevel`): off until it's robust.
-  static let levelRows = false
+  /// Whether a lasting level change opens a row (`followLevel`).
+  static let levelRows = true
 
   /// A row opened for a signal seen at `column` since `since`.
   private mutating func open(

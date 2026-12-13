@@ -211,8 +211,7 @@ final class PeakLogTests: XCTestCase {
 
   /// A level that steps Minimum height up and stays is another row, from when it stepped; a wobble under Minimum
   /// height, or a one-sweep spike, isn't; a move the floor makes too (the tinySA's attenuation jumping 7 dB) isn't.
-  func testALastingLevelChangeIsANewRow() throws {
-    try XCTSkipUnless(PeakLog.levelRows, "level-change rows are off until they're robust")
+  func testALastingLevelChangeIsANewRow() {
     let steady = Array(repeating: 30, count: 20) as [Int?]
     let stepped = rows(steady + Array(repeating: 54, count: 20))  // 10 dB up, at 20 s
     XCTAssertEqual(stepped.entries.count, 2, "10 dB up and staying: two rows")
@@ -224,6 +223,13 @@ final class PeakLogTests: XCTestCase {
     XCTAssertEqual(rows(spike).entries.count, 1, "a one-sweep 10 dB spike: one row")
     let floors = Array(repeating: 200, count: 20) + Array(repeating: 183, count: 20)  // all of it 7 dB up
     XCTAssertEqual(rows(steady + steady, floors: floors).entries.count, 1, "the whole trace moved: one row")
+    // The RBW halved on a Wi-Fi channel: its level and the floor 3 dB down together.
+    let halved = Array(repeating: 200, count: 20) + Array(repeating: 207, count: 20)
+    XCTAssertEqual(rows(steady + steady, floors: halved).entries.count, 1, "an RBW halving: one row")
+    // 10 dB down and staying, no label: 50 rows over the floor, then 26.
+    let fell = rows(Array(repeating: 50, count: 20) + Array(repeating: 26, count: 25))
+    XCTAssertEqual(fell.entries.count, 2, "10 dB down and staying: two rows")
+    XCTAssertNotEqual(fell.entries.first?.dBm, fell.entries.last?.dBm, "each its own level")
   }
 
   /// From one decibel unit to another, the rows listed are given in the new one, and the list says it changed.

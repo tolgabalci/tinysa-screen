@@ -183,7 +183,10 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   at its own frequency to the latest. A signal missing from a few sweeps is still the same signal: two sweeps at first,
   more the longer it has been seen, and more for one the sweeps catch only now and then, never less than a second.
   Missing for longer, its row closes, and when the signal comes back it opens a new row. A signal on for an hour closes
-  its row at "+ 60 mins" and goes on in a new one, so a long one doesn't stay buried at the top of the list. It grows
+  its row at "+ 60 mins" and goes on in a new one, so a long one doesn't stay buried at the top of the list. A signal
+  whose level moves Minimum height (Settings › Peaks) up or down and stays there gets a new row from when it moved, as
+  the row shows a level. A brief swing doesn't, nor a move of the whole trace, as when the tinySA's attenuation, RBW or
+  reference level changes, nor a level drawn at the graph's top. It grows
   while the signal is seen, paused or not, and while paused no new rows open. The tinySA's own signal at 0 Hz, on a span
   from 0 Hz, has no row and no label.
   With tinySA Markers the rows are the markers the app placed, numbered as the tinySA numbers them, with when each one's
