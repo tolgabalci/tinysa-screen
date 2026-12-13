@@ -423,7 +423,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     restoreLastRecording()
     ToolbarButton.widthChanged = { [weak self] in
-      guard let self, self.fitting == 0, self.window.toolbar != nil else { return }
+      guard let self, self.fitting == 0, self.window.toolbar != nil, Date() >= self.refitsHeldUntil else { return }
       self.fitAsks += 1
       guard !self.fitQueued else { return }
       self.fitQueued = true
@@ -2084,7 +2084,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// and into Stop & Save while ⌥ is down.
   private func updateGIFControls() {
     let wide = recordButton.title.count
-    defer { if recordButton.title.count != wide { fitToolbarSoon() } }  // Stop & Save 1:05 takes more room
+    // Record turned into Stop, or back: the toolbar fitted once Stop's segment has settled. Its first measure in
+    // Liquid Glass was 45 points over what's drawn for 1.4 s, and the toolbar took a narrower step for that time and
+    // came back (1.8.0). Stop & Save 1:05, later, takes more room: fitted at once.
+    let started = gifs.isRecording != recordingShown
+    recordingShown = gifs.isRecording
+    if started {
+      refitsHeldUntil = Date().addingTimeInterval(Self.stopSettles)
+      DispatchQueue.main.asyncAfter(deadline: .now() + Self.stopSettles) { [weak self] in self?.fitToolbar() }
+    }
+    defer { if !started, recordButton.title.count != wide, Date() >= refitsHeldUntil { fitToolbarSoon() } }
     // In macOS 26's look Stop is on, in its red: the toolbar's one colour.
     if ToolbarLook.glass { recordButton.state = gifs.isRecording ? .on : .off }
     if gifs.isRecording {
@@ -2556,6 +2565,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
   /// A fit asked by a button's width change is queued: more such changes meanwhile ask for no other.
   private var fitQueued = false
+  /// Whether Record shows a recording (Stop), and until when fits a button's width asks for wait, while Stop's
+  /// segment settles (`updateGIFControls`).
+  private var recordingShown = false
+  private var refitsHeldUntil = Date.distantPast
+  static let stopSettles: TimeInterval = 1.6
   /// How many times the toolbar was fitted, and asked to be by a button's width: for the showcase's check.
   private var fitPasses = 0
   private var fitAsks = 0
