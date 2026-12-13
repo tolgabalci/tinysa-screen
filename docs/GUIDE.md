@@ -616,6 +616,9 @@ What tinySA Screen tells from the tinySA:
   peaks over it, says so, and offers **Switch to Spectrum Analyzer**, which then sets up the rest as Reset does. Going
   back sets the analyzer to its own defaults first (a span of 0 to 800 or 900 MHz among them), as the tinySA itself
   does.
+- **A trigger** on NORMAL or SINGLE (LEVEL › TRIGGER, "ARMED" in the panel) makes the tinySA sweep only when a signal
+  crosses the trigger level, so the picture can stand still for long. The window says so, with **Set Trigger to
+  Auto**, and `status` says `armed`.
 - **MULTI BAND** shows as a green "MULTI" in the panel. While it's on, the tinySA sweeps a list of bands and ignores
   any span set, the Band menu's too. MEASURE › HARMONIC turns it on with a band at each harmonic, and MEASURE › OFF
   leaves it on. The tinySA has no console command for it, so Reset presses FREQUENCY › MULTI BAND and then puts back

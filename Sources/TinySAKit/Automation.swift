@@ -3037,7 +3037,8 @@ public final class Automation: @unchecked Sendable {
     // Who has it, and what's known of it: never asked of the analyzer for this.
     if let analyzer = session.analyzer {
       reply.analyzer = AnalyzerStatus(
-        model: analyzer.model, firmware: analyzer.firmware, port: analyzer.port, paused: session.paused)
+        model: analyzer.model, firmware: analyzer.firmware, port: analyzer.port, paused: session.paused,
+        armed: setup.state.panel?.armed)
     }
     if let read = session.spanRead {
       reply.span = SpanStatus(

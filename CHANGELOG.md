@@ -263,6 +263,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   points, and Reset puts 450 back on the same span. With fewer, a peak's frequency is known only to the nearest point.
 - Screenshots draw no peaks while the tinySA's own markers show, unless they're the Peaks menu's choice, as the window
   holds its peaks back then. A screenshot labelled a peak beside four markers.
+- The window says when the tinySA waits on its trigger (LEVEL › TRIGGER on NORMAL or SINGLE), with **Set Trigger to
+  Auto**, and `status` says `armed`. The picture stood still with nothing to say why.
 - The guide has an [Appearance](docs/GUIDE.md#appearance) section, and How it works describes
   [the app's two looks](docs/HOW-IT-WORKS.md#the-apps-two-looks) and what the peak hold does under the tinySA's menu.
   Building the Liquid Glass copy takes Xcode 26, which CONTRIBUTING.md now says.

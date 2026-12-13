@@ -3887,6 +3887,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     traces.refresh()
     followTraceOne()
     followOutputMode()
+    followTrigger()
     // Another span as the set-up follows it (a `sweep` sent, a band chosen, one set at the tinySA and read): every
     // trace started over, so the markers the person moved are the app's again. The markers' own reads can miss a span
     // changed and put back between them (measured on a tinySA Ultra+ ZS406: 929 MHz for 12 s, the pin kept).
@@ -3921,6 +3922,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       "The tinySA is in signal generator mode (MODE › Signal Generator). Peaks and the side list work in spectrum "
         + "analyzer mode.", fix: "Switch to Spectrum Analyzer", for: nil
     ) { [weak self] in self?.setUp(Preferences.setupItems.union([.analyzer]), by: .reset) }
+  }
+
+  /// The note saying the analyzer waits on its trigger is up.
+  private var triggerNoteShown = false
+
+  /// The analyzer's trigger on NORMAL or SINGLE ("ARMED" in its panel): it sweeps only when a signal crosses the trigger
+  /// level, so the picture can stand still for long, and the window says why for as long as it is.
+  private func followTrigger() {
+    let state = setupKeeper.state
+    let armed = traces.available && state.panel?.armed == true && state.output != true
+    guard armed != triggerNoteShown else { return }
+    triggerNoteShown = armed
+    guard armed else { return clearAdvice(.trigger) }
+    advise(
+      .trigger,
+      "The tinySA waits for its trigger (LEVEL › TRIGGER), so it sweeps only when a signal crosses the trigger level.",
+      fix: "Set Trigger to Auto", for: nil
+    ) { [weak self] in self?.setUp([.sweeping], by: .reset) }
   }
 
   /// Whether Max Decay is hidden as wanted now, as the window has it: the person's choice with the Max Decay button
@@ -4047,7 +4066,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   /// What the window's note with a button is about, while it's up: taken back only by what put it up.
-  private enum AdviceKind { case traceOne, measurement, output }
+  private enum AdviceKind { case traceOne, measurement, output, trigger }
   private var adviceKind: AdviceKind?
 
   /// A note with a button that puts it right, for 20 s (the signal generator's for as long as it lasts); not over the

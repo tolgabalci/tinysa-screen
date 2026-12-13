@@ -687,6 +687,9 @@ public struct AnalyzerStatus: Codable, Equatable, Sendable {
   public var port: String
   /// A program left it paused (`pause`, or `status` said so): it sweeps only when asked.
   public var paused: Bool
+  /// Its trigger on NORMAL or SINGLE (LEVEL › TRIGGER, "ARMED" in its panel), as its screen was last read: it sweeps
+  /// only when a signal crosses the trigger level. Nil while not known.
+  public var armed: Bool? = nil
 }
 
 /// The span as last known (status): where it came from ("sweep": the analyzer said so; "labels": read off its
