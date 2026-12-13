@@ -585,7 +585,7 @@ program. Settings › **Recommended Setup** chooses what it sets:
 | Multi Band | Off: one span, the last one tinySA Screen saw. MEASURE › HARMONIC turns MULTI BAND on and MEASURE › OFF leaves it on | FREQUENCY › MULTI BAND |
 | Sweep Points | 450, the most. With fewer, a peak's frequency is known only to the nearest point | DISPLAY › SWEEP POINTS |
 | Ref Level | Auto (set by hand, it can leave the trace above or below the graph) | LEVEL › REF LEVEL › AUTO |
-| Attenuation | Manual, 0 dB if it was on AUTO. On AUTO a strong signal lifts the noise and the whole trace until it goes | LEVEL › ATTENUATE › MANUAL |
+| Attenuation | Auto where it's 0 dB by hand, kept calm by Attenuation hold. Set by hand above 0 dB, it's left as it is | LEVEL › ATTENUATE › AUTO |
 
 Reset also unlocks the tinySA's display (DISPLAY › LOCK DISPLAY › UNLOCK DISPLAY), on firmware v1.4-333 to v1.4-345.
 A locked display ignores every touch, clicks in the window among them, and nothing shows that it's locked.
@@ -734,8 +734,11 @@ the Ultra+), where it measures without its input filter.
 
 On AUTO (LEVEL › ATTENUATE › AUTO) the tinySA moves its attenuation once a second to keep the strongest signal at
 about −35 dBm at its mixer. A burst raises it and the burst's end lowers it again, so the noise floor and the whole
-trace jump with every burst, by about 7 dB with an RFID reader nearby. That's why Recommended Setup sets the
-attenuation by hand. At 0 dB by hand, though, a strong signal can reach the input's limit.
+trace jump with every burst, by about 7 dB with an RFID reader nearby. Set by hand at 0 dB the trace stays put, but a
+strong signal can then reach the input's limit. So Recommended Setup's Attenuation: Auto puts 0 dB set by hand, as
+earlier versions of tinySA Screen set it, on AUTO, and the hold keeps it calm. An attenuation set by hand above 0 dB
+is your protection, and Reset, the check at launch, programs' set-ups and the hold all leave it as it is. So does an
+attenuation tinySA Screen couldn't read.
 
 **Attenuation hold**, in Settings › Recommended Setup under Attenuation, keeps the attenuation automatic and calm.
 While the tinySA is on AUTO, tinySA Screen sets the attenuation by hand to what the signals need: enough to keep the
@@ -751,7 +754,10 @@ lifts the floor 30 dB. While it holds, "Atten:" on the tinySA's screen is green,
 back on before it quits or lends the tinySA to another program, and when you turn the hold off. It leaves an
 attenuation you set by hand alone, until AUTO is on again, and leaves it to a program that sets it. With the LNA on
 there's no attenuation, and the hold does nothing. It works with the tinySA on USB, not with a feeding program's
-pictures. `status` says `attenuationHeld` while it holds.
+pictures. `status` says `attenuationHeld` while it holds. Its attenuation by hand counts as AUTO for Recommended
+Setup, so the check at launch doesn't list it and Reset leaves it. With the hold off, AUTO is the tinySA's own again,
+jumps and all. Behind a pad on the input, with External gain set for it, 0 dB by hand is safe too. To keep it, uncheck
+Attenuation: Auto.
 
 ### The tinySA's own signals
 

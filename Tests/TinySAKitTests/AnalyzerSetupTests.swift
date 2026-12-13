@@ -140,23 +140,72 @@ final class AnalyzerSetupTests: XCTestCase {
     XCTAssertEqual(faults, [])
   }
 
-  /// Another program's `attenuate auto` while a session works (it was once left on AUTO):
-  /// a session's set-up doesn't read the analyzer, so AUTO is followed from the command and put right from what's known.
-  func testAProgramsAttenuateAutoIsPutRightFromWhatsKnown() {
+  /// Attenuation: Auto in its four cases. AUTO: nothing to do. 0 dB by hand, as earlier versions set it: put on AUTO
+  /// (more protection, never less). More set by hand, or a level not read: the person's own protection, never touched
+  /// and not listed. The attenuation hold's own level: AUTO. And another program's `attenuate auto` while a session
+  /// works is followed from the command, as a session's set-up doesn't read the analyzer.
+  func testAttenuationAutoLeavesALevelSetByHandAbove0dB() {
+    func state(manual: Bool, attenuation: Double?, held: Bool = false) -> AnalyzerSetup.State {
+      var state = AnalyzerSetup.State(traces: AnalyzerTraces.State(AnalyzerTraces.suggested), markers: [], paused: false)
+      state.panel = AnalyzerSetup.Panel(manualAttenuation: manual)
+      state.attenuation = attenuation
+      state.attenuationHeld = held
+      return state
+    }
+    func differences(_ state: AnalyzerSetup.State) -> [String] {
+      AnalyzerSetup.differences(state, items: [.attenuation]).map(\.now)
+    }
+    // 1. AUTO, at any level AUTO chose.
+    XCTAssertEqual(differences(state(manual: false, attenuation: 0)), [])
+    XCTAssertEqual(differences(state(manual: false, attenuation: 7)), [])
+    // 2. 0 dB by hand: AUTO.
+    let zero = state(manual: true, attenuation: 0)
+    XCTAssertEqual(differences(zero), ["The attenuation is set by hand to 0 dB (LEVEL › ATTENUATE isn't AUTO)"])
+    let commands = AnalyzerSetup.commands(for: AnalyzerSetup.differences(zero, items: [.attenuation]), state: zero)
+    XCTAssertEqual(commands, ["attenuate auto"])
+    XCTAssertEqual(differences(AnalyzerSetup.assuming(zero, after: commands)), [], "on AUTO after it")
+    XCTAssertEqual(AnalyzerSetup.differences(zero, items: []), [], "unchecked: left set by hand")
+    // 3. More set by hand, to protect the tinySA, or a level that couldn't be read: left as it is.
+    XCTAssertEqual(differences(state(manual: true, attenuation: 20)), [], "20 dB by hand: the person's protection")
+    XCTAssertEqual(differences(state(manual: true, attenuation: 0.5)), [], "half a dB by hand is more than 0 dB")
+    XCTAssertEqual(differences(state(manual: true, attenuation: nil)), [], "not read: never taken for 0 dB")
+    XCTAssertEqual(differences(state(manual: true, attenuation: 20)), [])
+    // 4. The attenuation hold's own level by hand, 0 dB included: AUTO.
+    XCTAssertEqual(differences(state(manual: true, attenuation: 0, held: true)), [])
+    XCTAssertEqual(differences(state(manual: true, attenuation: 12, held: true)), [])
+
+    // Followed from commands, in a session: another program's `attenuate auto`, a level set by hand.
     let keeper = SetupKeeper(session: Session())
-    var known = AnalyzerSetup.State(traces: AnalyzerTraces.State(AnalyzerTraces.suggested), markers: [], paused: false)
-    known.panel = AnalyzerSetup.Panel(manualAttenuation: true)
-    keeper.know(known, stale: false)
+    keeper.know(state(manual: true, attenuation: 0), stale: false)
     keeper.followed(["attenuate auto"])
     XCTAssertEqual(keeper.state.panel?.manualAttenuation, false)
+    XCTAssertNil(keeper.state.attenuation, "AUTO's level is its own")
     XCTAssertFalse(keeper.isStale, "followed, not left to a read")
-    let differences = AnalyzerSetup.differences(keeper.state, items: [.attenuation])
-    XCTAssertEqual(AnalyzerSetup.commands(for: differences, state: keeper.state), ["attenuate 1", "attenuate 0"])
+    XCTAssertEqual(AnalyzerSetup.differences(keeper.state, items: [.attenuation]), [])
     keeper.followed(["attenuate 1", "attenuate 0"], ours: true)
-    XCTAssertEqual(keeper.state.panel?.manualAttenuation, true)
+    XCTAssertEqual(keeper.state.attenuation, 0)
+    keeper.attenuationHeld(true)
+    XCTAssertEqual(AnalyzerSetup.differences(keeper.state, items: [.attenuation]), [], "the hold's")
+    keeper.attenuationHeld(false)
+    XCTAssertEqual(AnalyzerSetup.differences(keeper.state, items: [.attenuation]).count, 1)
+    keeper.followed(["attenuate 20"], ours: true)
+    XCTAssertEqual(keeper.state.attenuation, 20)
+    XCTAssertEqual(AnalyzerSetup.differences(keeper.state, items: [.attenuation]), [], "20 dB by hand: left")
     // A program's `attenuate 0` can leave AUTO on: read again before it's relied on.
     keeper.followed(["attenuate 0"])
     XCTAssertTrue(keeper.isStale)
+
+    // The attenuation in use, read with the set-up: `attenuate`'s usage, then the value (v1.4-333).
+    let traces = replies(trace: "1: dBm 0.000000000 10.000000000 \n", modes: ["OFF", "MAXD", "OFF", "OFF"])
+    let extras = [
+      "usage: rbw 0.2..850|auto\n300kHz", "usage: sweeptime 0.003..60\n  535ms",
+      "usage: ext_gain -100.0..+100.0\n-20.0", "usage: attenuate 0..31|auto\n   0",
+    ]
+    XCTAssertEqual(AnalyzerSetup.state(from: traces + extras)?.attenuation, 0)
+    var twenty = extras
+    twenty[3] = "usage: attenuate 0..31|auto\n20.00"
+    XCTAssertEqual(AnalyzerSetup.state(from: traces + twenty)?.attenuation, 20)
+    XCTAssertNil(AnalyzerSetup.state(from: traces + Array(extras.prefix(3)))?.attenuation, "not asked: not known")
   }
 
   func testMultiBandIsTurnedOffAndTheSpanPutBack() throws {
@@ -287,16 +336,6 @@ final class AnalyzerSetupTests: XCTestCase {
       XCTAssertEqual(AnalyzerSetup.panel(on: try Fixture.screen(name))?.manualAttenuation, manual, name)
     }
 
-    var state = AnalyzerSetup.State(traces: AnalyzerTraces.State(AnalyzerTraces.suggested), markers: [], paused: false)
-    state.panel = AnalyzerSetup.Panel(manualAttenuation: false)
-    let differences = AnalyzerSetup.differences(state, items: [.attenuation])
-    XCTAssertEqual(differences.map(\.now), ["The attenuation is on AUTO (LEVEL › ATTENUATE)"])
-    let commands = AnalyzerSetup.commands(for: differences, state: state)
-    XCTAssertEqual(commands, ["attenuate 1", "attenuate 0"], "on AUTO at 0 dB, attenuate 0 alone does nothing")
-    XCTAssertEqual(AnalyzerSetup.differences(AnalyzerSetup.assuming(state, after: commands), items: [.attenuation]), [])
-    XCTAssertEqual(AnalyzerSetup.differences(state, items: []), [], "unchecked: left on AUTO")
-    state.panel?.manualAttenuation = true
-    XCTAssertEqual(AnalyzerSetup.differences(state, items: [.attenuation]), [], "a level set by hand is left as it is")
   }
 
   func testTrace1SubtractAndAReferenceLevelSetByHandOnTheRecordedScreens() throws {
@@ -613,7 +652,7 @@ final class AnalyzerSetupTests: XCTestCase {
     let all = Set(AnalyzerSetup.Item.allCases)
     func state(_ traces: [AnalyzerTraces.Trace]) -> AnalyzerSetup.State {
       var state = AnalyzerSetup.State(traces: AnalyzerTraces.State(traces), markers: [], paused: false)
-      state.panel = AnalyzerSetup.Panel(manualReference: false, manualAttenuation: true)
+      state.panel = AnalyzerSetup.Panel(manualReference: false, manualAttenuation: false)
       state.waterfall = .small
       state.output = false
       state.unit = "dBm"
@@ -656,7 +695,7 @@ final class AnalyzerSetupTests: XCTestCase {
     traces[2] = AnalyzerTraces.Trace(on: true, mode: .maxHold)
     traces[3] = AnalyzerTraces.Trace(on: true, mode: .maxDecay)
     var state = AnalyzerSetup.State(traces: traces, markers: [1, 2, 3], paused: false)
-    state.panel = AnalyzerSetup.Panel(manualReference: false, manualAttenuation: true)
+    state.panel = AnalyzerSetup.Panel(manualReference: false, manualAttenuation: false)
     state.waterfall = .small
     state.output = false
     let held = AnalyzerMarkers.holdTrace

@@ -142,8 +142,10 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
     func know(_ state: AnalyzerSetup.State, stale: Bool) {
       lock.locked {
         let held = current.referenceHeld
+        let attenuation = current.attenuationHeld
         current = state
         current.referenceHeld = state.referenceHeld || held  // the app's own hold, as a read keeps it
+        current.attenuationHeld = state.attenuationHeld || attenuation
         self.stale = stale
       }
     }
@@ -201,6 +203,7 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
       // The app's own hold stays marked: a level it held as the analyzer went is picked up again with it.
       var fresh = AnalyzerSetup.State()
       fresh.referenceHeld = current.referenceHeld
+      fresh.attenuationHeld = current.attenuationHeld
       defer { current = fresh }
       return (current != fresh, fresh)
     }
@@ -245,6 +248,17 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
     let changed = lock.locked { () -> AnalyzerSetup.State? in
       guard current.referenceHeld != held else { return nil }
       current.referenceHeld = held
+      return current
+    }
+    if let changed { onChange?(changed) }
+  }
+
+  /// The app's attenuation hold (`AttenuationHold`) began or ended: an attenuation it set by hand that counts as AUTO
+  /// for Attenuation: Auto.
+  public func attenuationHeld(_ held: Bool) {
+    let changed = lock.locked { () -> AnalyzerSetup.State? in
+      guard current.attenuationHeld != held else { return nil }
+      current.attenuationHeld = held
       return current
     }
     if let changed { onChange?(changed) }
@@ -430,6 +444,7 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
       // The console can't tell a frozen Trace 1: as the pictures (or the commands sent) told it.
       if state.traceOneFrozen == nil { state.traceOneFrozen = current.traceOneFrozen }
       state.referenceHeld = current.referenceHeld  // the app's own hold, not the analyzer's to tell
+      state.attenuationHeld = current.attenuationHeld
       state.referenceManaged = managesReference()
       // With the panel to come, the span waits for it: MULTI BAND's span isn't one to put back.
       if panelFrom == nil, let span = AnalyzerSetup.spanSeen(state) { lastSpan = span }

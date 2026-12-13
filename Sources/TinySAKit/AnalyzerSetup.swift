@@ -5,8 +5,9 @@ import Foundation
 /// Decay (hidden while peaks are kept for under a minute, and on Trace 3 while tinySA Markers hold their peaks on Trace
 /// 2), Traces 3 and 4 off, the small waterfall, no MEASURE, no markers (but the analyzer's own markers as the Peaks
 /// menu's choice), sweeping (not paused, TRIGGER on AUTO), the spectrum analyzer (not the signal generator), levels in
-/// dBm, the attenuation set by hand. Read from the analyzer's console and its screen's left panel; put right with
-/// console commands, the waterfall with presses of DISPLAY › WATERFALL.
+/// dBm, the attenuation on AUTO where it was 0 dB by hand (kept calm by the app's attenuation hold; more attenuation set
+/// by hand is the person's protection, and left). Read from the analyzer's console and its screen's left panel; put
+/// right with console commands, the waterfall with presses of DISPLAY › WATERFALL.
 public enum AnalyzerSetup {
   /// What the recommended set-up covers.
   public enum Item: String, CaseIterable, Codable, Sendable {
@@ -30,7 +31,7 @@ public enum AnalyzerSetup {
       case .dBm: return "Levels: dBm"
       case .span: return "Zero Span: Off"
       case .reference: return "Ref Level: Auto"
-      case .attenuation: return "Attenuation: Manual"
+      case .attenuation: return "Attenuation: Auto"
       case .multiBand: return "Multi Band: Off"
       case .points: return "Sweep Points: \(AnalyzerSetup.fullPoints)"
       }
@@ -69,8 +70,9 @@ public enum AnalyzerSetup {
         return "Sets the reference level to Auto, the tinySA's default (LEVEL › REF LEVEL › AUTO). A manual level can "
           + "push the trace off the graph."
       case .attenuation:
-        return "Sets the attenuation by hand, to 0 dB when it's on AUTO (LEVEL › ATTENUATE › MANUAL). On AUTO the "
-          + "tinySA adds attenuation for a strong signal, so its noise and the whole trace jump up and back down."
+        return "Sets the attenuation to AUTO (LEVEL › ATTENUATE › AUTO) where it's 0 dB by hand, so a strong signal gets "
+          + "the attenuation it needs. Attenuation hold keeps it from jumping with every burst. Attenuation set by hand "
+          + "above 0 dB is left as it is."
       case .multiBand:
         return "Sweeps one span, not a list of bands (FREQUENCY › MULTI BAND). MEASURE › HARMONIC turns MULTI BAND on "
           + "and MEASURE › OFF leaves it on, so the tinySA kept sweeping the harmonics and a band chosen had no effect."
@@ -150,6 +152,10 @@ public enum AnalyzerSetup {
     /// External gain (LEVEL › EXT GAIN, `ext_gain`), in dB: −20 for a 20 dB pad on the input, the levels then at the
     /// antenna. Nil while it isn't known.
     public var externalGain: Double?
+    /// The attenuation in use, in dB (`attenuate`'s reply: its usage, then the value; AUTO's too), nil while it isn't
+    /// known. With the panel's colour (`Panel.manualAttenuation`), it tells 0 dB by hand, which Attenuation: Auto puts
+    /// on AUTO, from more set by hand, which is left.
+    public var attenuation: Double?
     /// Trace 1 frozen (TRACE › FREEZE): the console can't read it, so it's told from the window's pictures
     /// (`FreezeWatch`) or from `trace 1 freeze on|off` sent; nil when neither has told.
     public var traceOneFrozen: Bool?
@@ -159,6 +165,9 @@ public enum AnalyzerSetup {
     /// The app manages the reference level (Peaks › tinySA Markers with the Ref level hold on, which raises it for the
     /// markers' readouts and puts AUTO back on): one set by hand is the app's to keep or end, not a difference.
     public var referenceManaged = false
+    /// The attenuation set by hand by the app's attenuation hold (`AttenuationHold`), which does AUTO's job: AUTO all the
+    /// same for Attenuation: Auto, so a set-up doesn't undo it.
+    public var attenuationHeld = false
 
     public init(
       traces: AnalyzerTraces.State? = nil, markers: [Int]? = nil, paused: Bool? = nil, panel: Panel? = nil,
@@ -182,17 +191,18 @@ public enum AnalyzerSetup {
 
   /// The console commands that read the set-up: the traces (`AnalyzerTraces.read`), `marker` (a line for each marker
   /// on), `status` (Paused or Resumed), `level` (its usage only on the signal generator), `sweep` (start, stop,
-  /// points), and `rbw`, `sweeptime` and `ext_gain`, each its usage and then the value in use (firmware v1.4's
-  /// sa_cmd.c). They change nothing.
-  public static let read = AnalyzerTraces.read + ["marker", "status", "level", "sweep", "rbw", "sweeptime", "ext_gain"]
-  /// `read` without `rbw`, `sweeptime` and `ext_gain`.
-  public static let readWithoutReadings = Array(read.dropLast(3))
+  /// points), and `rbw`, `sweeptime`, `ext_gain` and `attenuate`, each its usage and then the value in use (firmware
+  /// v1.4's sa_cmd.c). They change nothing.
+  public static let read =
+    AnalyzerTraces.read + ["marker", "status", "level", "sweep", "rbw", "sweeptime", "ext_gain", "attenuate"]
+  /// `read` without `rbw`, `sweeptime`, `ext_gain` and `attenuate`.
+  public static let readWithoutReadings = Array(read.dropLast(4))
 
   /// The set-up from the replies to `read`, in its order (the screen's parts not in it); nil when they aren't the
   /// analyzer's.
   public static func state(from replies: [String]) -> State? {
     let traceCount = AnalyzerTraces.read.count
-    // `rbw`, `sweeptime` and `ext_gain` last, and optional: a reply without them is read as far as it goes.
+    // `rbw`, `sweeptime`, `ext_gain` and `attenuate` last, and optional: a reply without them is read as far as it goes.
     guard replies.count >= traceCount + 4, replies.count <= read.count,
       let traces = AnalyzerTraces.state(from: Array(replies[0..<traceCount]))
     else { return nil }
@@ -207,6 +217,7 @@ public enum AnalyzerSetup {
     state.rbw = reply(4).flatMap { value(in: $0, unit: "Hz") }
     state.sweepTime = reply(5).flatMap { value(in: $0, unit: "s") }
     state.externalGain = reply(6).flatMap { value(in: $0, unit: "") }
+    state.attenuation = reply(7).flatMap { value(in: $0, unit: "") }
     return state
   }
 
@@ -595,8 +606,11 @@ public enum AnalyzerSetup {
           found.append(Difference(item: item, now: "The reference level is set manually (REF LEVEL isn't AUTO)"))
         }
       case .attenuation:
-        if state.panel?.manualAttenuation == false {
-          found.append(Difference(item: item, now: "The attenuation is on AUTO (LEVEL › ATTENUATE)"))
+        // Only 0 dB by hand, as earlier versions of the app set it: more attenuation set by hand is the person's own
+        // protection, and one not read can't be told from it, so both are left. The attenuation hold's level is AUTO.
+        if state.panel?.manualAttenuation == true, !state.attenuationHeld, let a = state.attenuation, a < 0.25 {
+          found.append(
+            Difference(item: item, now: "The attenuation is set by hand to 0 dB (LEVEL › ATTENUATE isn't AUTO)"))
         }
       case .multiBand:
         if state.panel?.multiBand == true {
@@ -617,8 +631,8 @@ public enum AnalyzerSetup {
   /// `markers_reset` and `set_measurement`): both put back as they were wanted.
   /// SUBTRACT is undone by `trace 1 subtract 2`, a toggle (any second trace's): sent only with `toggles` (a panel
   /// just read), since on a SUBTRACT already off it would turn it on.
-  /// AUTO attenuation is turned off with `attenuate 1`, then `attenuate 0`: v1.4-333's `attenuate` acts only on a value
-  /// other than the one in use, so on AUTO at 0 dB `attenuate 0` alone leaves AUTO on.
+  /// AUTO attenuation is turned on with `attenuate auto` where it was 0 dB by hand (the app's attenuation hold then
+  /// takes it over).
   /// MULTI BAND's button is pressed only on a `firmware` where its place in the menu is known (`pressesMultiBand`):
   /// on another, or with none given, MULTI BAND is left as it is. `hidingDecay` and `kept`: Max Decay's trace put
   /// hidden or shown, on the trace `differences` found it with the same.
@@ -652,7 +666,7 @@ public enum AnalyzerSetup {
     if items.contains(.sweeping) { commands.append("trigger auto") }  // un-pauses too, its holds kept
     if items.contains(.dBm) { commands.append("trace dBm") }
     if items.contains(.reference) { commands.append("trace reflevel auto") }
-    if items.contains(.attenuation) { commands += ["attenuate 1", "attenuate 0"] }
+    if items.contains(.attenuation) { commands.append("attenuate auto") }
     if items.contains(.trace1), state.panel?.subtract == true, toggles { commands.append("trace 1 subtract 2") }
     let traces = Set((1...AnalyzerTraces.count).filter { items.contains(Item.allCases[$0 - 1]) })
     commands += AnalyzerTraces.setUp(from: state.traces, only: traces, hidingDecay: hidden, keeping: kept)
@@ -757,8 +771,9 @@ public enum AnalyzerSetup {
       case "ext_gain" where words.count == 2:
         if let gain = Double(words[1]) { state.externalGain = gain }
       case "attenuate" where words.count == 2:
-        // As the set-up's pair leaves it: by hand after `attenuate 1`, still after `attenuate 0`.
+        // AUTO, its level its own; or by hand at the level set.
         state.panel?.manualAttenuation = words[1] != "auto"
+        state.attenuation = words[1] == "auto" ? nil : Double(words[1])
       case "measure" where words == ["measure", "off"]:
         state.panel?.measurement = nil
         state.markers = [1]  // MEASURE off sets marker 1 on (v1.4-333's markers_reset)

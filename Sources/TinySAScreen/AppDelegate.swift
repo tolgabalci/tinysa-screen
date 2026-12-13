@@ -1478,8 +1478,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         DispatchQueue.main.async { keeper.followed(commands, ours: true) }
       }
     }
-    hold.onChange = { level in Preferences.attenuationHeld = level }
-    if let level = Preferences.attenuationHeld { hold.resume(level) }
+    // Its attenuation by hand counts as AUTO for Attenuation: Auto: the check at launch doesn't list it, and Reset
+    // leaves it.
+    hold.onChange = { level in
+      Preferences.attenuationHeld = level
+      keeper.attenuationHeld(level != nil)
+    }
+    if let level = Preferences.attenuationHeld {
+      hold.resume(level)
+      keeper.attenuationHeld(true)
+    }
     watch.onSweep { sweep in hold.seen(sweep) }
     automation?.attenuationHold = { hold.held }
   }

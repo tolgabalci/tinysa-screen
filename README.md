@@ -391,7 +391,7 @@ screen as it draws it. [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) covers the f
 | The tinySA's screen froze after tinySA Screen crashed | Open tinySA Screen again, or switch the tinySA off and on. |
 | The peaks went off, and Trace 1 shows a warning | Trace 1 isn't live. Click **Make Trace 1 Live**, or choose Peaks again. |
 | The picture stands still | The tinySA is paused, waiting for a trigger, or in signal generator mode. **Reset** in the title bar sets it sweeping again. |
-| The whole graph jumps up and down with strong signals | The tinySA's AUTO reference level and AUTO attenuation move it. Settings › Recommended Setup has **Ref level hold**, on by default, which keeps the level where AUTO raised it, and **Attenuation: Manual**, which **Reset** sets. |
+| The whole graph jumps up and down with strong signals | The tinySA's AUTO reference level and AUTO attenuation move it. Settings › Recommended Setup has **Ref level hold**, on by default, which keeps the level where AUTO raised it, and **Attenuation hold**, which keeps AUTO attenuation from jumping with each burst. |
 | The peaks all went at once | The hold starts over when the span or the level unit changes, on Clear Peaks or Reset, and when Peak hold is turned off and on. Another Peak hold time or Number of peaks keeps what's held. The app's log says why: `/usr/bin/log show --predicate 'subsystem == "io.github.tolgabalci.tinysa-screen"' --last 1h`. Type the full path, because zsh has a `log` command of its own. |
 
 ### Updating the firmware
