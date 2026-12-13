@@ -776,7 +776,8 @@ findings apply to rows at the same frequency and within Minimum height of the sa
 another span. A signal that rose by less than the step was compressing, and the side list shows it red. The CSV file's
 Origin column says what the check found of each row: real, real compressed, tinySA spur, tinySA-made, unclear or not
 checked. Levels that changed by more than 3 dB within a step are unclear, and a signal caught too seldom to compare is
-not checked.
+not checked. A hopping reader is seldom on the same channel in both halves of the check, so its channels usually can't
+be compared, and the window's note says how many came and went that way, beside what it found of the rest.
 
 If the noise floor doesn't rise with the attenuation, the attenuator didn't act on that span, and the check says so
 and marks nothing. It doesn't run while a program uses the tinySA, with the LNA on (there's no attenuation then),

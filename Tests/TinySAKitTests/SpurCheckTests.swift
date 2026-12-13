@@ -36,6 +36,10 @@ final class SpurCheckTests: XCTestCase {
     // Gone after the step, never seen again: a product of the tinySA fell under the raised floor. A signal on air
     // strong enough to stand over the raised floor can't vanish.
     XCTAssertEqual(origin([-58], []), .made)
+    XCTAssertEqual(
+      SpurCheck.origin(
+        before: [-58], after: [], floorBefore: -80, floorAfter: -70, step: 10, minimumHeight: 6, steadyBefore: false),
+      .notChecked, "caught only now and then before, a hopper's channel: not come back, not compared")
     XCTAssertEqual(origin([-30], []), .unclear)
     // The step smaller near the attenuation's most: 6 dB.
     XCTAssertEqual(origin([-30], [-24], step: 6), .spur)
@@ -131,7 +135,10 @@ final class SpurCheckTests: XCTestCase {
     XCTAssertEqual(check.sweepsBefore, 3)
     XCTAssertEqual(check.sweepsAfter, 3)
     XCTAssertFalse(check.running)
-    XCTAssertEqual(found.summary, "2 of 4 signals are made by the tinySA, 1 on air, 1 compressing it. Their rows are struck through in the side list.")
+    XCTAssertEqual(
+      found.summary,
+      "2 of 4 signals compared are made by the tinySA, and their rows are struck through in the side list. 2 signals "
+        + "are on air. 1 signal compresses the tinySA. Add attenuation (LEVEL › ATTENUATE).")
     // A mark is its signal's row within Minimum height of its level.
     let spur = found.marks[2]
     XCTAssertTrue(spur.matches(frequency: 910_050_000, level: -48, minimumHeight: 6))
@@ -188,5 +195,42 @@ final class SpurCheckTests: XCTestCase {
     _ = cancelled.start(setting: InputSetting(attenuation: 3, auto: true), programAtWork: false, unit: .dBm, minimumHeight: 6, at: time)
     XCTAssertEqual(cancelled.cancel(), ["attenuate auto"])
     XCTAssertFalse(cancelled.running)
+  }
+
+  /// The note says what the check could compare, and counts what it couldn't: a hopping reader's channels come and go
+  /// between the two halves (on a tinySA Ultra+ with an RFID reader, "0 on air" read as if the reader wasn't there).
+  func testTheNoteCountsWhatItCouldntCompare() {
+    func report(_ origins: [SpurCheck.Origin], notRestored: Bool = false) -> String {
+      SpurCheck.Report(
+        lines: origins.enumerated().map {
+          var line = SpurCheck.Line(column: $0.offset, frequency: Int64($0.offset))
+          line.origin = $0.element
+          return line
+        }, marks: [], failure: nil, notRestored: notRestored, step: 10
+      ).summary
+    }
+    XCTAssertEqual(report([]), "The attenuation check found no signals to compare.")
+    XCTAssertEqual(
+      report(Array(repeating: .notChecked, count: 6)),
+      "No signal stayed long enough to compare. 6 signals came and went too fast to compare.")
+    XCTAssertEqual(
+      report([.notChecked, .unclear]),
+      "No signal stayed long enough to compare. 1 signal came and went too fast to compare. 1 signal changed level "
+        + "too much to tell.")
+    XCTAssertEqual(
+      report([.real, .notChecked, .notChecked]),
+      "No signal is made by the tinySA. 1 signal is on air. 2 signals came and went too fast to compare.")
+    XCTAssertEqual(
+      report([.spur, .real, .real]),
+      "1 of 3 signals compared is made by the tinySA, and its row is struck through in the side list. 2 signals are "
+        + "on air.")
+    XCTAssertEqual(
+      report([.made], notRestored: true),
+      "The 1 signal compared is made by the tinySA, and its row is struck through in the side list. Check the "
+        + "attenuation on the tinySA (LEVEL › ATTENUATE).")
+    XCTAssertEqual(
+      report([.spur, .made, .notChecked]),
+      "All 2 signals compared are made by the tinySA, and their rows are struck through in the side list. 1 signal "
+        + "came and went too fast to compare.")
   }
 }

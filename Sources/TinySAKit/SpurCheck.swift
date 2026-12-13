@@ -128,21 +128,44 @@ public struct SpurCheck: Equatable, Sendable {
     public var notRestored = false
     public var step: Double
 
-    /// The window's note: how many signals were checked, and what came out.
+    /// The window's note: what the check found, by what it could compare. A hopping signal isn't on the same channel
+    /// in both halves of the check, so it can't be compared, and the note says how many came and went, rather than
+    /// leaving them out (a reader's rows read as if it wasn't there). What to do, where there's anything to do.
     public var summary: String {
       if let failure { return failure }
+      if lines.isEmpty { return "The attenuation check found no signals to compare." }
       let made = lines.filter { $0.origin.byTheTinySA }.count
       let compressed = lines.filter { $0.origin == .compressed }.count
-      let real = lines.filter { $0.origin == .real }.count
-      var parts: [String] = []
-      if lines.isEmpty { return "The attenuation check found no signals to compare." }
-      parts.append(made == 0 ? "No signal is made by the tinySA" : "\(made) of \(lines.count) signals are made by the tinySA")
-      parts.append("\(real) on air")
-      if compressed > 0 { parts.append("\(compressed) compressing it") }
-      var text = parts.joined(separator: ", ") + "."
-      if made > 0 { text += " Their rows are struck through in the side list." }
-      if notRestored { text += " Check the attenuation on the tinySA (LEVEL › ATTENUATE)." }
-      return text
+      let onAir = lines.filter { $0.origin == .real }.count + compressed
+      let fleeting = lines.filter { $0.origin == .notChecked }.count
+      let changing = lines.filter { $0.origin == .unclear }.count
+      func signals(_ n: Int) -> String { n == 1 ? "1 signal" : "\(n) signals" }
+      var sentences: [String] = []
+      if made + onAir == 0 {
+        sentences.append("No signal stayed long enough to compare.")
+      } else if made == 0 {
+        sentences.append("No signal is made by the tinySA.")
+      } else {
+        let which =
+          onAir > 0
+          ? "\(made) of \(made + onAir) signals compared \(made == 1 ? "is" : "are")"
+          : made == 1 ? "The 1 signal compared is" : "All \(made) signals compared are"
+        sentences.append(
+          "\(which) made by the tinySA, and \(made == 1 ? "its row is" : "their rows are") struck through in the side "
+            + "list.")
+      }
+      if onAir > 0 {
+        sentences.append("\(signals(onAir)) \(onAir == 1 ? "is" : "are") on air.")
+      }
+      if fleeting > 0 { sentences.append("\(signals(fleeting)) came and went too fast to compare.") }
+      if changing > 0 { sentences.append("\(signals(changing)) changed level too much to tell.") }
+      if compressed > 0 {
+        sentences.append(
+          "\(signals(compressed)) \(compressed == 1 ? "compresses" : "compress") the tinySA. Add attenuation "
+            + "(LEVEL › ATTENUATE).")
+      }
+      if notRestored { sentences.append("Check the attenuation on the tinySA (LEVEL › ATTENUATE).") }
+      return sentences.joined(separator: " ")
     }
   }
 
@@ -397,21 +420,24 @@ public struct SpurCheck: Equatable, Sendable {
       let caughtEnough = Self.sweeps(caught: line.before.count, of: sweepsBefore) <= Self.most
       lines[i].origin = Self.origin(
         before: line.before, after: line.after, floorBefore: f1, floorAfter: f2, step: step,
-        minimumHeight: minimumHeight, clipped: line.clipped, caughtEnough: caughtEnough)
+        minimumHeight: minimumHeight, clipped: line.clipped, caughtEnough: caughtEnough,
+        steadyBefore: line.before.count >= sweepsBefore)
     }
   }
 
   /// Where a signal comes from, from its levels before and after the step, the floors, the step and Minimum height.
   public static func origin(
     before: [Double], after: [Double], floorBefore f1: Double, floorAfter f2: Double, step: Double,
-    minimumHeight: Double, clipped: Bool = false, caughtEnough: Bool = true
+    minimumHeight: Double, clipped: Bool = false, caughtEnough: Bool = true, steadyBefore: Bool = true
   ) -> Origin {
     guard caughtEnough, let l1 = before.max() else { return .notChecked }
     if clipped { return .unclear }
     if before.max()! - before.min()! > steady { return .unclear }
     guard let l2 = after.max() else {
-      // Caught reliably before and never after: it fell under the floor, as the tinySA's own product of a strong
-      // signal does. A signal on air would still stand over the floor.
+      // Caught in every sweep before and never after: it fell under the floor, as the tinySA's own product of a strong
+      // signal does. A signal on air would still stand over the floor. One caught only now and then before (a hopping
+      // reader's channel) may simply not have come back: it can't be compared.
+      guard steadyBefore else { return .notChecked }
       return l1 - step < f2 + minimumHeight ? .made : .unclear
     }
     if after.max()! - after.min()! > steady { return .unclear }
