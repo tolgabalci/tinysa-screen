@@ -119,12 +119,27 @@ extension PeakLog {
       let seen = plateau.seen(live: state.liveRows, liveFloor: floor, minimum: state.minimumRows, reach: found.reach)
       // Its rows: one following it, a detection's inside it, and a block row over half the same span, its own
       // before the tracker gave it another number, and the rows open inside it while it was judged, open or not.
-      let mine = entries.indices.filter { k in
+      var mine = entries.indices.filter { k in
         entries[k].system == nil
           && ((entries[k].present
             && (entries[k].plateau == plateau.number || found.plateau(at: entries[k].column)?.number == plateau.number
               || entries[k].span.map { overlapping($0, span) } == true))
             || entries[k].forming == plateau.number)
+      }
+      // And its pieces' rows that closed as it formed: a row inside it, a signal's or a block's over its span, last
+      // seen no more than the sweeps a block is judged over (`SideListSignals.judged`) before it, or its row, began.
+      // Older ones, and signals that come back after their own tolerance, keep their rows. Without them, a piece's
+      // row stood beside its block's at the same second, the more so as the tracker gave the block new numbers.
+      let began = ([found.born[plateau.number]].compactMap { $0 } + mine.map { entries[$0].shownTime }).min()
+      if let began {
+        let formedSince = began.addingTimeInterval(-Double(SideListSignals.judged) * (sweepTime ?? 0))
+        mine += entries.indices.filter { k in
+          guard !mine.contains(k), !entries[k].present, entries[k].system == nil, let last = entries[k].lastSeen,
+            last >= formedSince
+          else { return false }
+          return entries[k].span.map { overlapping($0, span) }
+            ?? (found.plateau(at: entries[k].column)?.number == plateau.number)
+        }
       }
       // The earliest by the time the list shows, which so never moves.
       func since(_ k: Int) -> Date { entries[k].shownTime }

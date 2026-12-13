@@ -162,6 +162,39 @@ final class SideListSignalsTests: XCTestCase {
     XCTAssertEqual(Double(first?.width ?? 0), 52 * 100e6 / 450, accuracy: 1, "the two pieces' span")
   }
 
+  /// A piece's row that closed as its block formed joins the block's row, its start kept; an older row there doesn't.
+  func testAPiecesRowThatClosedAsItsBlockFormedJoinsIt() {
+    let graph = Graph(
+      left: 30, right: 480, top: 0, bottom: 240, gridRows: [0, 24, 48, 72, 96, 120, 144, 168, 192, 216, 240])
+    let scale = GraphScale(level0: 10, perRow: -0.4, start: 2_400_000_000, stop: 2_500_000_000)
+    let start = Date(timeIntervalSinceReferenceDate: 1000)
+    func narrow(_ id: Int, at column: Int, lastSeen: Date) -> PeakLog.Entry {
+      var row = PeakLog.Entry(
+        id: id, number: 0, column: 30 + column, time: lastSeen, frequency: 0, megahertz: "", level: -60, dBm: "-60",
+        held: false)
+      (row.came, row.began, row.firstSeen, row.lastSeen) = (lastSeen, lastSeen, lastSeen, lastSeen)
+      return row
+    }
+    var log = PeakLog()
+    log.entries = [narrow(3, at: 60, lastSeen: start), narrow(1, at: 62, lastSeen: start.addingTimeInterval(-300))]
+    var rows = [Int?](repeating: 200, count: 450)
+    for c in 55...65 { rows[c] = 150 }
+    var state = PeakHold.State(graph: graph, rows: rows, scale: scale, peaks: [], since: start, window: 60)
+    (state.liveRows, state.liveFloor, state.minimumRows) = (rows, 200, 15)
+    var found = SideListSignals.Sweep()
+    found.left = graph.left
+    var block = Plateaus.Plateau(number: 4, left: 40, right: 80, top: 150, highest: 150)
+    block.age = 3
+    block.litShare = 1
+    found.plateaus = [block]
+    found.born = [4: start]
+    log.takeSignals(found, state: state, at: start.addingTimeInterval(2))
+    XCTAssertEqual(log.entries.map(\.id).sorted(), [1, 3], "the older row kept, the piece's the block's")
+    let blockRow = log.entries.first { $0.id == 3 }
+    XCTAssertNotNil(blockRow?.width)
+    XCTAssertEqual(blockRow?.shownTime, start)
+  }
+
   /// A hopping system's row: its own, its channels' rows under it (shown only when expanded), all of them in the CSV
   /// with the Group column naming it.
   func testAHoppingSystemsRowAndItsChannels() {
