@@ -257,6 +257,29 @@ final class HoppersTests: XCTestCase {
     XCTAssertLessThan(falseGroups, 10)
   }
 
+  /// One reader whose channels are caught at two levels 11 dB apart, every other channel low: two level groups over
+  /// one band, one system.
+  func testOneReaderCaughtAtTwoLevelsIsOneSystem() {
+    let columnHertz = 26e6 / 450
+    var random = Seeded(22)
+    var order = Array(0..<50)
+    var bits = Array(repeating: SweepBits(), count: 50)
+    var tracker = Hoppers.Tracker()
+    let rule = Hoppers.Rule(columnHertz: columnHertz)
+    for n in 0..<70 {
+      if n % 50 == 0 { order.shuffle(using: &random) }
+      for k in 0..<50 { bits[k].record(order[n % 50] == k, at: n) }
+      let members = (0..<50).map { k -> Hoppers.Member in
+        let column = ((902.75e6 + Double(k) * 0.5e6 - 902e6) / columnHertz).rounded()
+        return Hoppers.Member(
+          id: k, column: column, frequency: Int64(902e6 + column * columnHertz), level: k % 2 == 0 ? -5 : -16,
+          bits: bits[k], firstSeen: bits[k].first.map { Date(timeIntervalSinceReferenceDate: Double($0)) })
+      }
+      tracker.update(members: members, sweep: n, time: Date(timeIntervalSinceReferenceDate: Double(n)), rule: rule)
+    }
+    XCTAssertEqual(tracker.active.count, 1, "\(tracker.active.map(\.text))")
+  }
+
   /// Fifty channels 0.5 MHz apart on 902–928 MHz, one seen a sweep in a shuffled order: one system, written as the
   /// list writes it. Sightings alone, no sweep model: milliseconds.
   func testARoundOfChannelsIsOneSystem() {

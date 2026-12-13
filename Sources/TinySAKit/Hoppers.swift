@@ -223,10 +223,13 @@ public enum Hoppers {
   static let scattered = 0.1
   /// How seldom a system may be seen and be one: a swept analyzer catches a hop only when its sweep crosses the hop's
   /// channel while it dwells there, so a reader is seen in a share of the sweeps that depends on the sweep's time and
-  /// the reader's dwell: three in four for an RFD40 reader at one setting, one in four at another. A system
+  /// the reader's dwell: three in four for a UHF RFID reader in one recording, one in four in another. A system
   /// without a raster is one when its lower bound is past this and it's seen five times as often as its channels, its
   /// 16 channels keeping fixed signals out, and one found is one while it's seen this often.
   static let seldomSeen = 0.1
+  /// How far one reader's channels' levels spread, caught at the middle of a hop or its edge: -1 to -15 dBm in a
+  /// recording of a UHF RFID reader. A group over a system's band within this of its level is that system's.
+  static let readerSpread = 15.0
 
   /// A channel spacing as a raster is written, in megahertz from 100 kHz, to two figures: "0.5 MHz", "1 MHz",
   /// "0.25 MHz", "25 kHz".
@@ -357,26 +360,36 @@ public enum Hoppers {
       for cluster in Hoppers.levelClusters(candidates, within: rule.minimum) where cluster.count >= 8 {
         let fitted = Raster.fit(cluster, columnHertz: rule.columnHertz)
         let fits = fitted.map { r in cluster.filter { r.fits($0.frequency) } } ?? []
-        let raster = fits.count >= 8 && Double(fits.count) >= Raster.share * Double(cluster.count) ? fitted : nil
         // Without a raster yet, a provisional system: many channels at one level, each rarely seen (`provisional`).
         let scattered = cluster.filter { (Hoppers.share($0, in: window) ?? 1) < Hoppers.scattered }
-        guard raster != nil || scattered.count >= Hoppers.provisional else { continue }
-        let on = raster == nil ? scattered : fits
-        let stats = Stats(on, window: window)
-        // Whether it's on: any hop at its level within its band, on its raster or a stray beside it. An RFD40's
-        // hops at an RBW of 300 kHz fell beside its raster's channels in a sweep of three.
-        let spacing = raster.map { Int64($0.spacing.rounded()) } ?? 0
-        let (low, high) = (on.map(\.frequency).min() ?? 0, on.map(\.frequency).max() ?? 0)
-        let band = cluster.filter { $0.frequency >= low - spacing && $0.frequency <= high + spacing }
-        let seen = Stats(band, window: window)
-        // 30 sweeps at least: over fewer, a few unrelated signals' sightings line up by chance too often.
-        guard stats.sweeps >= Hoppers.evidence, stats.together <= 2.5,
-          seen.unionLowerBound >= (raster == nil ? Hoppers.seldomSeen : 0.5),
-          seen.union >= (raster == nil ? 5 : 3) * stats.channel,
-          stats.evenness >= 0.8,
-          let run = seen.run(tolerance: Hoppers.tolerance(seen.union)), run.count >= 10,
-          sweep - run.upperBound <= Hoppers.tolerance(seen.union)
-        else { continue }
+        // The tests, on its raster or, without one, as a provisional system.
+        typealias Passed = (on: [Member], stats: Stats, band: [Member], seen: Stats, run: ClosedRange<Int>)
+        func passes(_ raster: Raster?) -> Passed? {
+          let on = raster == nil ? scattered : fits
+          guard raster != nil || scattered.count >= Hoppers.provisional else { return nil }
+          let stats = Stats(on, window: window)
+          // Whether it's on: any hop at its level within its band, on its raster or a stray beside it. An RFD40's
+          // hops at an RBW of 300 kHz fell beside its raster's channels in a sweep of three.
+          let spacing = raster.map { Int64($0.spacing.rounded()) } ?? 0
+          let (low, high) = (on.map(\.frequency).min() ?? 0, on.map(\.frequency).max() ?? 0)
+          let band = cluster.filter { $0.frequency >= low - spacing && $0.frequency <= high + spacing }
+          let seen = Stats(band, window: window)
+          // 30 sweeps at least: over fewer, a few unrelated signals' sightings line up by chance too often.
+          guard stats.sweeps >= Hoppers.evidence, stats.together <= 2.5,
+            seen.unionLowerBound >= (raster == nil ? Hoppers.seldomSeen : 0.5),
+            seen.union >= (raster == nil ? 5 : 3) * stats.channel,
+            stats.evenness >= 0.8,
+            let run = seen.run(tolerance: Hoppers.tolerance(seen.union)), run.count >= 10,
+            sweep - run.upperBound <= Hoppers.tolerance(seen.union)
+          else { return nil }
+          return (on, stats, band, seen, run)
+        }
+        let onRaster = fits.count >= 8 && Double(fits.count) >= Raster.share * Double(cluster.count) ? fitted : nil
+        // A raster that fits but whose system is seen too seldom for its test may still be a provisional one: a
+        // reader seen in a sweep of four, its channels in two level groups, had a raster in each.
+        let tried = onRaster.flatMap { r in passes(r).map { (r as Raster?, $0) } } ?? passes(nil).map { (nil, $0) }
+        guard let (raster, found) = tried else { continue }
+        let (on, stats, band, seen, run) = found
         var group = describe(
           next, on, band: band, stats: stats, rule: rule, runFirst: times[run.lowerBound] ?? time, raster: raster)
         group.seenShare = seen.union
@@ -385,11 +398,41 @@ public enum Hoppers {
           "sweep \(sweep): group \(group.id) forms: \(on.count) of \(cluster.count), together \(stats.together), union "
             + "\(seen.union) (lower \(seen.unionLowerBound)) over \(stats.sweeps), channel \(stats.channel), evenness "
             + "\(stats.evenness), run \(run.count)")
-        // One over an active one's band at its level is that one's: its channels join it, its range the two's. The
-        // channels of one reader just past a provisional system's range, which only takes channels inside it, made a
-        // second system beside the first.
+        // On a spacing consistent with another's, or one not known yet.
+        func consistent(_ a: Int64, _ b: Int64) -> Bool {
+          guard a > 0, b > 0 else { return true }
+          let ratio = Double(max(a, b)) / Double(min(a, b))
+          return abs(ratio - ratio.rounded()) <= 0.05 * ratio.rounded()
+        }
+        // A shadow: one over half an active one's band or more, on a consistent spacing, further from its level than
+        // a reader's spread. A reader's hops stood with tops 30 to 50 dB under them beside them, which made a system
+        // of their own at -59 dBm before the reader's, at -8 dBm, formed: two rows for one reader. The stronger one is
+        // its row: a stronger one forming takes over the shadow's row and its first start, and a weaker one forming is
+        // a shadow and no system. Two readers on one band that far apart in level are one row too.
         if let a = groups.firstIndex(where: { o in
-          o.active && abs(o.level - group.level) <= rule.minimum
+          o.active && abs(o.level - group.level) > Hoppers.readerSpread && consistent(o.spacing, group.spacing)
+            && Double(min(o.high, group.high) - max(o.low, group.low))
+              >= 0.5 * Double(min(o.high - o.low, group.high - group.low))
+        }) {
+          if group.level > groups[a].level {
+            Hoppers.trace?("sweep \(sweep): group \(groups[a].id) was a shadow; the stronger one takes its row")
+            group.id = groups[a].id
+            group.began = min(group.began, groups[a].began)
+            group.runFirst = groups[a].runFirst
+            groups[a] = group
+          } else {
+            Hoppers.trace?("sweep \(sweep): a shadow of group \(groups[a].id), no system")
+          }
+          taken.formUnion(on.map(\.id))
+          continue
+        }
+        // One over half an active one's band or more, within a reader's spread of its level, on a spacing consistent
+        // with its (or one not known yet), is that one's: its channels join it, its range the two's. The channels of
+        // one reader just past a provisional system's range, which only takes channels inside it, made a second system
+        // beside the first, and so did one reader's channels caught low: its levels ran from -1 to -15 dBm, and the low
+        // ones, a level group of their own, stood more than Minimum height under the rest.
+        if let a = groups.firstIndex(where: { o in
+          o.active && abs(o.level - group.level) <= Hoppers.readerSpread && consistent(o.spacing, group.spacing)
             && Double(min(o.high, group.high) - max(o.low, group.low))
               >= 0.5 * Double(min(o.high - o.low, group.high - group.low))
         }) {
@@ -473,11 +516,11 @@ public enum Hoppers {
     return s.count % 2 == 1 ? s[s.count / 2] : (s[s.count / 2 - 1] + s[s.count / 2]) / 2
   }
 
-  /// The members at one level, as their levels run across the band: a member joins the group whose channels nearest it
-  /// in frequency (`local`) stand within `within` of it, the nearest group if several, strongest members first. An
-  /// RFD40's channels on a tinySA Ultra+ ZS406 ran over more than Minimum height across 902-928 MHz, as its antenna's
-  /// response does, and grouped at one level for the whole band, they split into three groups too small to be a system.
-  /// Readers at different distances still part by level.
+  /// The members at one level, as their levels run across the band: a member joins the group whose channels nearest
+  /// it in frequency (`local`) stand within `within` of it, the nearest group if several, strongest members first. A
+  /// UHF RFID reader's channels ran over more than Minimum height across 902-928 MHz, as its antenna's response
+  /// does, and grouped at one level for the whole band, they split into three groups too small to be a system. Readers
+  /// at different distances still part by level.
   static func levelClusters(_ members: [Member], within: Double) -> [[Member]] {
     var clusters: [[Member]] = []
     for m in members.sorted(by: { $0.level > $1.level }) {
@@ -666,9 +709,9 @@ extension Hoppers {
   /// one sweep of fifty, rarely would.
   ///
   /// A channel is what its strongest sightings say, and where most of them agree. A reader's hop at −8 dBm stood with
-  /// tops 30 to 40 dB under it about 0.46 and 0.81 MHz below it, on or beside its neighbours' channels (an RFD40 on the
-  /// ZS406, RBW 300 kHz): the middle of every sighting put a channel's level anywhere between, and those tops counted
-  /// as its neighbours' hops.
+  /// tops 30 to 40 dB under it about 0.46 and 0.81 MHz below it, on or beside its neighbours' channels (a UHF RFID
+  /// reader beside a tinySA Ultra+ ZS406 on v1.4-345, RBW 300 kHz): the middle of every sighting put a channel's level
+  /// anywhere between, and those tops counted as its neighbours' hops.
   public struct Channels: Sendable {
     public struct Channel: Equatable, Sendable {
       public var id: Int
