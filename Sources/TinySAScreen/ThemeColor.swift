@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// Settings › Appearance › Theme: the one choice of the app's look and of light or dark. Liquid Glass is macOS 26's
 /// look (`LookChoice`), always dark, offered only where the app can change to it, and the choice the app starts
@@ -236,5 +237,17 @@ enum Swatch {
     image.isTemplate = false
     dots[key] = image
     return image
+  }
+}
+
+/// A window's controls in the theme colour chosen for the app: its default button, a selection, a slider. With macOS
+/// Theme Color nothing is set, and they're the Mac's own. Follows the choice as it changes. Custom Span's Set Span on
+/// tinySA was in the Mac's colour while the GIF editor's Save was in the theme colour (1.8.0). Alerts stay the Mac's.
+struct ThemeTint: ViewModifier {
+  @AppStorage(Preferences.Key.themeColor, store: Preferences.defaults)
+    private var themeColor = ThemeColor.macOS.rawValue
+
+  func body(content: Content) -> some View {
+    content.tint((ThemeColor(rawValue: themeColor) ?? .macOS).fixed.map { Color(nsColor: $0) })
   }
 }

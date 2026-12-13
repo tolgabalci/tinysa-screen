@@ -1321,13 +1321,13 @@ final class SpanPickerWindow: NSObject, NSWindowDelegate {
     let box = Box()
     #if DEBUG
       // The demo's pictures as in front (its window can't be, behind a locked screen or another app).
-      let picker = SpanPicker(model: model) { action in box.finish?(action) }
+      let picker = SpanPicker(model: model) { action in box.finish?(action) }.modifier(ThemeTint())
       let host: NSViewController =
         Self.demoInFront
         ? NSHostingController(rootView: AnyView(picker.environment(\.controlActiveState, .key)))
         : NSHostingController(rootView: AnyView(picker))
     #else
-      let host = NSHostingController(rootView: SpanPicker(model: model) { action in box.finish?(action) })
+      let host = NSHostingController(rootView: SpanPicker(model: model) { action in box.finish?(action) }.modifier(ThemeTint()))
     #endif
     let pickerWindow = PickerWindow(contentViewController: host)
     pickerWindow.chartKey = { [weak model] event in model?.chartKey(event) ?? false }
