@@ -20,8 +20,8 @@ final class AnalyzerInput: ObservableObject {
 
   static let notConnected = "Not connected"
 
-  /// How the analyzer is connected, as Settings › Device writes it: "USB, /dev/cu.usbmodem4001", "Pictures from
-  /// rfid-monitor", or "Not connected".
+  /// How the analyzer is connected, as Settings › Device writes it: "USB, /dev/cu.usbmodem4001", "Pictures from"
+  /// and the name of the program that sends them, or "Not connected".
   static func connectionText(port: String?, feeder: String?) -> String {
     if let port { return "USB, \(port)" }
     if let feeder { return "Pictures from \(feeder)" }

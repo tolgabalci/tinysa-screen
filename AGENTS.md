@@ -357,7 +357,8 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
 ## Diagnosing
 
 - The app logs to the subsystem `io.github.tolgabalci.tinysa-screen`, in the categories "live console", "clicks",
-  "peak hold", "reference hold", "markers", "setup", "window", "replay", "typing" and "mcp". In zsh, `log` is a builtin, so use
+  "peak hold", "reference hold", "attenuation hold", "input", "markers", "setup", "window", "replay", "typing" and
+  "mcp". In zsh, `log` is a builtin, so use
   `/usr/bin/log`:
 
   ```bash
