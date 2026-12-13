@@ -244,6 +244,17 @@ final class SignalsReplayTests: XCTestCase {
         let seconds = ProcessInfo.processInfo.environment["SIGNALS_WINDOW"].flatMap(Double.init) ?? 60
         // `SIGNALS_AS_THE_LIST`: the log kept as the side list keeps it, only when an update says it changed.
         let asTheList = ProcessInfo.processInfo.environment["SIGNALS_AS_THE_LIST"] != nil
+        // `SIGNALS_JOINS`: each join of a wideband signal's pieces, with the gap between them.
+        if ProcessInfo.processInfo.environment["SIGNALS_JOINS"] != nil {
+          PeakLog.joining = { gap, x, y in
+            SignalsReplay.report(
+              String(
+                format: "  joined %.3f-%.3f and %.3f-%.3f MHz, gap %.0f kHz, RBW %@", Double(x.lowerBound) / 1e6,
+                Double(x.upperBound) / 1e6, Double(y.lowerBound) / 1e6, Double(y.upperBound) / 1e6, Double(gap) / 1e3,
+                part.rbw.map { Plateaus.widthText($0) } ?? "unread"))
+          }
+        }
+        defer { PeakLog.joining = nil }
         SignalsReplay.states(of: part, window: seconds > 0 ? seconds : nil) { state, _ in
           if asTheList {
             var copy = log

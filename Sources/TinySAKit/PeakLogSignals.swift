@@ -85,6 +85,10 @@ extension PeakLog {
   static let widestChannel: Int64 = 22_000_000
   /// The most of its sweeps a bursty wideband signal's block is lit in: a carrier on all the time is lit in more.
   static let bursty = 0.9
+  /// The widest dip, in RBWs, one channel's pieces join across, or half the narrower piece if that's wider.
+  static let dipRBWs = 4.0
+  /// Tests' view of the pieces joined: the gap between two pieces' spans, and the spans.
+  nonisolated(unsafe) static var joining: ((Int64, ClosedRange<Int64>, ClosedRange<Int64>) -> Void)?
 
   mutating func takeSignals(_ found: SideListSignals.Sweep, state: PeakHold.State, at sweep: Date) {
     guard let scale = state.scale else { return }
@@ -182,7 +186,8 @@ extension PeakLog {
       if seen { seenRows.insert(entries[i].id) }
     }
     // One bursty channel's wide pieces, each three RBWs wide at least, open together, no wider together than a 2.4
-    // GHz Wi-Fi channel, and each lit in under 90 % of its sweeps: one row. A Wi-Fi channel's 20 MHz, its bursts
+    // GHz Wi-Fi channel, a dip of four RBWs or half the narrower piece at most between them, and each lit in under 90 %
+    // of its sweeps: one row. A Wi-Fi channel's 20 MHz, its bursts
     // caught a few columns a sweep, came in pieces split at dips that weren't there. LTE carriers side by side, lit in
     // 93 % of their sweeps or more, keep their rows: their dips are theirs. So do two carriers a few RBWs wide side
     // by side, and Wi-Fi channels 1 and 6.
@@ -200,6 +205,12 @@ extension PeakLog {
           guard let x = entries[a].span, let y = entries[b].span else { continue }
           let union = min(x.lowerBound, y.lowerBound)...max(x.upperBound, y.upperBound)
           guard union.upperBound - union.lowerBound <= Self.widestChannel else { continue }
+          // Only across a dip: one channel's pieces stood up to 2.06 MHz apart (RBW 600 kHz, pieces 8.6 and 4.6 MHz
+          // wide), two bursty signals 2.2 MHz wide 13 MHz apart are two.
+          let gap = max(0, max(x.lowerBound, y.lowerBound) - min(x.upperBound, y.upperBound))
+          let narrower = min(x.upperBound - x.lowerBound, y.upperBound - y.lowerBound)
+          guard Double(gap) <= max(Self.dipRBWs * (rbw ?? 0), Double(narrower) / 2) else { continue }
+          PeakLog.joining?(gap, x, y)
           let first = (entries[a].shownTime, entries[a].id) <= (entries[b].shownTime, entries[b].id)
           let (keep, gone) = first ? (a, b) : (b, a)
           let (keepID, goneID) = (entries[keep].id, entries[gone].id)

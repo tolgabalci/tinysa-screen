@@ -195,6 +195,34 @@ final class SideListSignalsTests: XCTestCase {
     XCTAssertEqual(blockRow?.shownTime, start)
   }
 
+  /// Two bursty signals 2.2 MHz wide, 13 MHz apart with only noise between (two Zigbee networks, say): two rows, not
+  /// one 18 MHz row. A channel's pieces join only across a dip a few RBWs wide.
+  func testTwoBurstySignalsApartAreTwoRows() {
+    let graph = Graph(
+      left: 30, right: 480, top: 0, bottom: 240, gridRows: [0, 24, 48, 72, 96, 120, 144, 168, 192, 216, 240])
+    let scale = GraphScale(level0: 10, perRow: -0.4, start: 2_400_000_000, stop: 2_500_000_000)
+    let start = Date(timeIntervalSinceReferenceDate: 1000)
+    var log = PeakLog()
+    log.rbw = 600_000
+    for n in 0..<4 {
+      var rows = [Int?](repeating: 200, count: 450)
+      for c in [44, 114] { rows[c...(c + 2)] = [150, 150, 150] }
+      var state = PeakHold.State(graph: graph, rows: rows, scale: scale, peaks: [], since: start, window: 60)
+      (state.liveRows, state.liveFloor, state.minimumRows) = (rows, 200, 15)
+      var found = SideListSignals.Sweep()
+      found.left = graph.left
+      found.plateaus = [(1, 40.0, 50.0), (2, 110.0, 120.0)].map { number, left, right in
+        var block = Plateaus.Plateau(number: number, left: left, right: right, top: 150, highest: 150)
+        block.age = 5
+        block.litShare = 0.4
+        return block
+      }
+      log.takeSignals(found, state: state, at: start.addingTimeInterval(Double(n)))
+    }
+    let rows = log.entries.filter { $0.width != nil && $0.present }
+    XCTAssertEqual(rows.count, 2, rows.map { "\($0.megahertz) \($0.width ?? 0)" }.joined(separator: ", "))
+  }
+
   /// A hopping system's row: its own, its channels' rows under it (shown only when expanded), all of them in the CSV
   /// with the Group column naming it.
   func testAHoppingSystemsRowAndItsChannels() {
