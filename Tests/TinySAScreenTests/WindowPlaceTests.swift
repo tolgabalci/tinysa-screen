@@ -23,4 +23,27 @@ final class WindowPlaceTests: XCTestCase {
     let inside = WindowPlace.place(frame, savedOn: external, on: external, visible: small)
     XCTAssertTrue(small.contains(inside), "\(inside) inside \(small)")
   }
+
+  /// A window widened for a recording goes back to its frame from before, left edge and all, unless it was moved since:
+  /// a window docked at the screen's right edge, moved left to widen, comes back to the edge.
+  func testAWidenedWindowGoesBackWhereItWas() {
+    let before = NSRect(x: 740, y: 40, width: 700, height: 600)
+    let widened = NSRect(x: 690, y: 40, width: 750, height: 600)  // moved left by the widening, at the edge
+    XCTAssertEqual(AppDelegate.narrowedFrame(now: widened, before: before, widenedTo: widened), before)
+    var moved = widened
+    moved.origin = NSPoint(x: 300, y: 120)  // the person moved it while it was wide
+    XCTAssertEqual(
+      AppDelegate.narrowedFrame(now: moved, before: before, widenedTo: widened),
+      NSRect(x: 300, y: 120, width: 700, height: 600), "where the person put it, at its width from before")
+  }
+
+  /// It goes back only once the recording stops, and only when the room the widening found is there: against the
+  /// title bar's starting room it narrowed back mid-recording and widened again, over and over.
+  func testAWidenedWindowNarrowsBackOnlyAfterTheRecording() {
+    let before = NSRect(x: 0, y: 0, width: 700, height: 600)
+    XCTAssertFalse(AppDelegate.narrowsBack(recording: true, itemsWidth: 600, reserve: 50, before: before))
+    XCTAssertTrue(AppDelegate.narrowsBack(recording: false, itemsWidth: 600, reserve: 50, before: before))
+    XCTAssertFalse(
+      AppDelegate.narrowsBack(recording: false, itemsWidth: 660, reserve: 59, before: before), "Stop's room not there")
+  }
 }

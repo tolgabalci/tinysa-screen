@@ -455,6 +455,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // as the person's, as a drag does: nothing is put back after it.
         if self.window.frame.width != self.toolbarSetWidth { self.widenedFrom = nil }
         self.fitToolbarSoon()
+        // Its place saved once the size settles, whoever resized it: a size alone wasn't, and a force quit or a crash
+        // restored the size from before (673 points for a window 700 wide).
+        self.placeSave?.cancel()
+        let save = DispatchWorkItem { [weak self] in
+          guard let window = self?.window, window.isVisible, !Self.neverShown else { return }
+          WindowPlace.save(window)
+        }
+        self.placeSave = save
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: save)
       }
     }
     restoreLastRecording()
@@ -3161,8 +3170,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       // Widened before, no recording running, and everything would fit at the width it had with the room the widening
       // found the toolbar needs: back to it (a GIF's words while it was saved took more room than its picture, a
       // moment). Against the title bar's starting room it narrowed back mid-recording and widened again, over and over.
-      if let before = widenedFrom, !gifs.isRecording,
-        itemsWidth(ToolbarFit.allCases[ToolbarFit.allCases.count - 1]) + widenedReserve <= before.width
+      if let before = widenedFrom,
+        Self.narrowsBack(
+          recording: gifs.isRecording, itemsWidth: itemsWidth(ToolbarFit.allCases[ToolbarFit.allCases.count - 1]),
+          reserve: widenedReserve, before: before)
       {
         DispatchQueue.main.async { [weak self] in self?.narrowBackAfterWidening() }
       }
@@ -3231,6 +3242,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var widenedFrom: NSRect?
   /// The frame the widening gave the window: moved since, it's where the person put it, and its left edge stays.
   private var widenedTo: NSRect?
+  /// A save of the window's place waiting for its size to settle.
+  private var placeSave: DispatchWorkItem?
   /// The room the title bar needed beside the items when the widening measured it (about 50 points, 59 with Stop).
   private var widenedReserve: CGFloat = 0
   /// The width the toolbar last gave the window itself (`widenForLeftOut`, `narrowBackAfterWidening`): a resize to
@@ -3247,16 +3260,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     widenedFrom = nil
     guard window.frame.width > before.width, !window.styleMask.contains(.fullScreen) else { return }
     titleBarReserve.untitled = Self.startingReserve.untitled
-    var frame = window.frame
-    frame.size.width = before.width
-    // Where it was, unless the person moved it since: a window docked at the screen's right edge goes back to it.
-    if let widened = widenedTo, widened.origin == window.frame.origin { frame.origin.x = before.minX }
+    let frame = Self.narrowedFrame(now: window.frame, before: before, widenedTo: widenedTo)
     widenedTo = nil
     Self.log.notice("toolbar: the window back to \(Int(before.width)) points after the recording it widened for")
     toolbarSetWidth = frame.width
     window.setFrame(frame, display: true, animate: false)
     if window.isVisible, !Self.neverShown { WindowPlace.save(window) }  // the frame kept is this one, not the wide one
     fitToolbarSoon()
+  }
+
+  /// Whether a window widened for a recording goes back: not while a recording runs (it would widen again at once),
+  /// and only when the narrowest step's items and the room the widening found fit the width it had.
+  nonisolated static func narrowsBack(recording: Bool, itemsWidth: CGFloat, reserve: CGFloat, before: NSRect) -> Bool {
+    !recording && itemsWidth + reserve <= before.width
+  }
+
+  /// The frame a widened window goes back to: its width from before, and its left edge from before too unless the
+  /// person moved it since the widening (`widenedTo`), so a window docked at the screen's right edge goes back to it.
+  nonisolated static func narrowedFrame(now: NSRect, before: NSRect, widenedTo: NSRect?) -> NSRect {
+    var frame = now
+    frame.size.width = before.width
+    if let widened = widenedTo, widened.origin == now.origin { frame.origin.x = before.minX }
+    return frame
   }
 
   /// The toolbar fitted again once it has laid out what changed.
