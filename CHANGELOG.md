@@ -127,11 +127,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   **Save Rows as CSV**, which saves them as Save does, to the folder GIFs go to, the file named for how many rows
   ("tinySA 2026-12-09 at 18.40.00 (3 rows).csv"). Both take the highlighted rows, or the row clicked.
 - A side list row that just came has a bar in your theme colour at its right for 10 seconds, rows that came together
-  sharing one, and the first rows after a quiet moment are washed in the colour as they come, fading in two seconds.
-  So a glance tells which rows just appeared, without reading times, and a burst of rows doesn't wash the list. The
-  bar stays with its row in any order and goes by its age. When such rows are out of view, **2 New** at the list's
-  edge says how many and scrolls to them. VoiceOver says "New" first on those rows. With Reduce Motion there's no
-  wash, and with Increase Contrast the bar is wider.
+  sharing one, and the first rows after a quiet moment are washed in the colour as they come, fading in two seconds. So
+  a glance tells which rows just appeared, without reading times, and a burst of rows doesn't wash the list. The bar
+  stays with its row in any order and goes by its age. When such rows are out of view, **2 New** at the list's edge says
+  how many, with an arrow up or down to where they are, and scrolls to them. A row is new only for a signal the list
+  hasn't shown: one coming back, as a wideband block over a row already listed, isn't marked or counted. VoiceOver says
+  "New" first on those rows. With Reduce Motion there's no wash, and with Increase Contrast the bar is wider.
 - A wideband signal, such as a Wi-Fi or LTE channel, is one row in the side list at its centre, with its width after
   the frequency in a lighter ink: "5.775 GHz  78 MHz", measured 6 dB under the block's typical top, "≥ 40 MHz" where
   the screen's edge cuts it. A carrier standing on the block keeps a row of its own. Two channels side by side with a

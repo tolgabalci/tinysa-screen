@@ -119,6 +119,7 @@ final class PeakList: ObservableObject {
     /// The list's rows as `log` has them, for pictures and tests of rows the sweeps would take long to make.
     func show(_ log: PeakLog) {
       self.log = log
+      noteArrivals(in: log, besides: markerLog, markers: false)
       fitColumns(afresh: true)
     }
   #endif
@@ -273,10 +274,31 @@ final class PeakList: ObservableObject {
 
   /// The rows new to the list with this update: their arrival noted, one batch. A row already there, changed or come
   /// back to its peak, isn't new.
+  /// Rows listed before and gone since, joined into another or closed: a row that takes them in later is no new
+  /// signal. Kept to the latest few thousand.
+  private var listedOnce = Set<Int>()
+
   private func noteArrivals(in log: PeakLog, besides other: PeakLog, markers: Bool) {
     func key(_ id: Int, _ marker: Bool) -> Int { marker ? -id - 1 : id }
     let ids = log.entries.map { key($0.id, markers) } + other.entries.map { key($0.id, !markers) }
-    let fresh = log.entries.map { key($0.id, markers) }.filter { !seen.contains($0) }
+    // New is a signal this list shows for the first time. A row that takes in rows listed before (a wideband signal's
+    // block filling in, `joined`) or goes on from one (`continues`, past an hour) is a signal already listed: it keeps
+    // their start, so it sorts among the older rows, where a wash or "N New" pointing at it read as wrong.
+    // So is a row that starts as a listed row did, the same second, within its width: a narrow signal's row coming back
+    // as a wideband block in a row of its own beside it (909.24 MHz, 496 kHz wide, beside 909.05 MHz from 13:38:58).
+    let listed = log.entries.filter { seen.contains(key($0.id, markers)) }
+    let fresh = log.entries.filter { entry in
+      guard !seen.contains(key(entry.id, markers)) else { return false }
+      let before = entry.joined + (entry.continues.map { [$0] } ?? [])
+      if before.contains(where: { seen.contains(key($0, markers)) || listedOnce.contains(key($0, markers)) }) { return false }
+      let second = entry.shownTime.timeIntervalSince1970.rounded(.down)
+      let reach = (entry.width ?? 0) / 2
+      return !listed.contains {
+        $0.shownTime.timeIntervalSince1970.rounded(.down) == second && abs($0.frequency - entry.frequency) <= reach
+      }
+    }.map { key($0.id, markers) }
+    listedOnce.formUnion(seen)
+    if listedOnce.count > 4096 { listedOnce = Set(listedOnce.sorted().suffix(2048)) }
     seen = Set(ids)  // ids aren't used again: a row gone is let go
     guard !fresh.isEmpty else { return }
     let time = now()

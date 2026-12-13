@@ -425,7 +425,36 @@
           list.updateNewOutOfView()
           settle(window)
           XCTAssertEqual(list.newOutOfView?.count, 2, "\(name): the two new rows below the short list")
+          XCTAssertEqual(list.newOutOfView?.above, false, "\(name): below, so ↓")
           try save(try XCTUnwrap(Showcase.picture(of: window)), "side-list-new-button-\(name)")
+          // Newest first, scrolled to the end: the new rows above what shows, so ↑.
+          list.sort(by: .time)
+          list.reversed = true
+          settle(window)
+          if let scroll = list.scrollView, let document = scroll.documentView {
+            document.scroll(NSPoint(x: 0, y: max(0, document.bounds.height - scroll.contentView.bounds.height)))
+          }
+          settle(window)
+          list.updateNewOutOfView()
+          settle(window)
+          XCTAssertEqual(list.newOutOfView?.count, 2, "\(name): the two new rows above")
+          XCTAssertEqual(list.newOutOfView?.above, true, "\(name): above, so ↑")
+          try save(try XCTUnwrap(Showcase.picture(of: window)), "side-list-new-button-up-\(name)")
+          // A signal already listed coming back in a row of its own, as a wideband signal's block takes in a row that
+          // was listed (`joined`): it keeps that row's start, so it sorts among the old rows, and it's no new signal.
+          var log = list.shown
+          let old = log.entries[0]
+          var back = PeakLog.Entry(
+            id: 1000, number: old.number, column: old.column, time: old.time, frequency: old.frequency,
+            megahertz: old.megahertz, level: old.level, dBm: old.dBm, held: true)
+          back.began = old.shownTime
+          back.joined = [old.id]
+          log.entries[0] = back
+          list.show(log)
+          settle(window)
+          list.updateNewOutOfView()
+          XCTAssertEqual(list.mark(1000), .none, "\(name): a row that takes in one listed before isn't new")
+          XCTAssertEqual(list.newOutOfView?.count, 2, "\(name): nor counted in N New")
         }
       }
     }
