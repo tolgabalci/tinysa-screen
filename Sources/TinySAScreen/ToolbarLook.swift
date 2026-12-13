@@ -110,6 +110,13 @@ func tinted(_ image: NSImage, _ color: NSColor) -> NSImage {
 /// A toolbar button's cell: its icon and its words laid out and drawn here, in the toolbar's ink. Nothing of AppKit's
 /// own button is drawn, so the look doesn't change with the macOS it runs on.
 final class InkedButtonCell: NSButtonCell {
+  /// A click turns a toggle on or off, and leaves a button that acts as it was: AppKit turned any of them on, and a
+  /// button drawn on shows it (1.8.0: Record stayed filled after a recording was stopped from the File menu).
+  override func setNextState() {
+    guard (controlView as? ToolbarButton)?.isToggle ?? true else { return }
+    super.setNextState()
+  }
+
   override func drawInterior(withFrame frame: NSRect, in controlView: NSView) {
     guard let button = controlView as? ToolbarButton else { return super.drawInterior(withFrame: frame, in: controlView) }
     MainActor.assumeIsolated {

@@ -116,6 +116,21 @@ final class GlassSegmentsTests: XCTestCase {
   }
 
   /// A click on a button that acts sends its action and leaves nothing selected: the press shows, no state stays.
+  /// A click on a button that acts leaves it off, in either look; a toggle turns on and off (1.8.0: AppKit turned
+  /// Record on with a click, and a recording stopped from the File menu left it drawn on).
+  func testAClickLeavesAnActionOff() {
+    _ = NSApplication.shared
+    let target = Target()
+    let (record, waterfall) = (button("Record", target), button("Waterfall", target, toggle: true))
+    record.performClick(nil)
+    XCTAssertEqual(record.state, .off)
+    XCTAssertEqual(target.senders.count, 1, "and it acted")
+    waterfall.performClick(nil)
+    XCTAssertEqual(waterfall.state, .on)
+    waterfall.performClick(nil)
+    XCTAssertEqual(waterfall.state, .off)
+  }
+
   func testAClickOnAnActionLeavesNothingSelected() {
     _ = NSApplication.shared
     let target = Target()
