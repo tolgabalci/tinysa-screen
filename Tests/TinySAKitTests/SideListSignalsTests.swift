@@ -273,6 +273,45 @@ final class SideListSignalsTests: XCTestCase {
     XCTAssertEqual(open.map(\.column), [graph.left + 300], "the carrier's row, and no piece of the block's")
   }
 
+  /// A reader hopping past an hour: its row closes at 60 minutes and a new one continues it at once, the same system,
+  /// updated from then on; nothing forms again.
+  func testASystemsRowGoesOnInANewRowAfterAnHour() {
+    let graph = Graph(
+      left: 30, right: 480, top: 0, bottom: 240, gridRows: [0, 24, 48, 72, 96, 120, 144, 168, 192, 216, 240])
+    let start = Date(timeIntervalSinceReferenceDate: 1000)
+    let scale = GraphScale(level0: 10, perRow: -10.0 / 24, start: 902_000_000, stop: 928_000_000)
+    let state = PeakHold.State(
+      graph: graph, rows: Array(repeating: 200, count: 450), scale: scale, peaks: [], since: start, window: 60)
+    var log = PeakLog()
+    func sweep(_ seconds: TimeInterval) {
+      var group = Hoppers.Group(
+        id: 1, members: [1, 2], low: 902_750_000, high: 927_250_000, spacing: 500_000, channels: 50, level: -30,
+        seenShare: 0.9, channelShare: 0.02, together: 1.1, columnHertz: 26e6 / 450, began: start, runFirst: start,
+        runLast: start.addingTimeInterval(seconds))
+      group.active = true
+      var found = SideListSignals.Sweep()
+      found.left = graph.left
+      found.groups = [group]
+      log.takeSignals(found, state: state, at: start.addingTimeInterval(seconds))
+      log.continueLongRows(at: start.addingTimeInterval(seconds))
+    }
+    sweep(0)
+    sweep(1800)
+    sweep(3601)
+    sweep(3700)
+    sweep(4000)
+    let rows = log.entries.filter { $0.system != nil }
+    XCTAssertEqual(rows.count, 2, "\(rows.map { ($0.id, $0.present, $0.continues) })")
+    guard rows.count == 2 else { return }
+    XCTAssertFalse(rows[0].present)
+    XCTAssertEqual(rows[0].lastSeen, start.addingTimeInterval(3600), "closed at 60 minutes")
+    XCTAssertTrue(rows[1].present)
+    XCTAssertEqual(rows[1].continues, rows[0].id)
+    XCTAssertEqual(rows[1].shownTime, start.addingTimeInterval(3600), "from where the first ended: no gap")
+    XCTAssertEqual(rows[1].lastSeen, start.addingTimeInterval(4000), "the one the system updates")
+    XCTAssertEqual(rows[1].group, 1)
+  }
+
   /// Bursts of a Wi-Fi channel caught before its block fills in open rows on the usual evidence; when the block is
   /// found, they're one row, the block's, timed from the first sighting and never later.
   func testABlocksEarlierRowsJoinIt() {

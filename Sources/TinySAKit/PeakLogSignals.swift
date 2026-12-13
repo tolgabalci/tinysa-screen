@@ -254,8 +254,9 @@ extension PeakLog {
     for group in found.groups {
       let level = group.level
       let (range, detail) = group.text
+      // Its latest row: after an hour, the one continuing it.
       let i =
-        entries.firstIndex { $0.system != nil && $0.group == group.id }
+        entries.lastIndex { $0.system != nil && $0.group == group.id }
         ?? {
           var entry = Entry(
             id: nextID, number: 0, column: Self.offGraph, time: group.began, frequency: group.low,
@@ -267,15 +268,18 @@ extension PeakLog {
           return entries.count - 1
         }()
       entries[i].system = Entry.System(range: range, detail: detail, tooltip: group.tooltip)
-      entries[i].time = group.began
-      entries[i].began = group.began
+      // Timed from when it began, unless it continues an earlier hour's row: then from that hour's end.
+      if entries[i].continues == nil {
+        entries[i].time = group.began
+        entries[i].began = group.began
+        entries[i].firstSeen = group.runFirst
+      }
       entries[i].frequency = group.low
       // The CSV's frequency: the range in megahertz, a plain hyphen between.
       entries[i].megahertz =
         String(format: "%.3f", Double(group.low) / 1e6) + "-" + String(format: "%.3f", Double(group.high) / 1e6)
       entries[i].level = level
       entries[i].dBm = PeakHold.levelNumber(level, resolution: abs(scale.perRow))
-      entries[i].firstSeen = group.runFirst
       entries[i].lastSeen = group.runLast
       // Open while it's active, as any signal's row while it's seen: an active reader's row looks live.
       entries[i].present = true
@@ -288,8 +292,9 @@ extension PeakLog {
     for i in entries.indices where entries[i].system == nil && entries[i].width == nil {
       if let group = found.group(at: entries[i].column) { entries[i].group = group.id }
     }
-    // A system began when the first of its channels was first seen, its channels' rows among them.
-    for i in entries.indices where entries[i].system != nil {
+    // A system began when the first of its channels was first seen, its channels' rows among them: its first hour's
+    // row.
+    for i in entries.indices where entries[i].system != nil && entries[i].continues == nil {
       let id = entries[i].group
       let earliest = entries.filter { $0.system == nil && $0.group == id }.map(\.shownTime).min()
       if let earliest, earliest < entries[i].time {
