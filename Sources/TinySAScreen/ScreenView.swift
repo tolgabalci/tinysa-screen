@@ -457,11 +457,15 @@ final class ScreenView: NSView {
   private var shown: CGImage?
 
   private func clearingBlack(_ image: CGImage) -> CGImage? {
-    blackFloor == 0 ? Self.clearingBlack(image) : Frost.withoutBlack(image, floor: blackFloor)
+    Self.cleared(image, floor: blackFloor)
+      ?? (blackFloor == 0 ? Self.clearingBlackByDrawing(image) : Frost.withoutBlack(image, floor: blackFloor))
   }
 
   /// `image` with its pure black pixels clear and every other pixel as it is.
-  static func clearingBlack(_ image: CGImage) -> CGImage? {
+  static func clearingBlack(_ image: CGImage) -> CGImage? { cleared(image, floor: 0) ?? clearingBlackByDrawing(image) }
+
+  /// The same, drawn first: for a picture of any layout.
+  static func clearingBlackByDrawing(_ image: CGImage) -> CGImage? {
     let (width, height) = (image.width, image.height)
     guard width > 0, height > 0,
       let context = CGContext(
@@ -477,6 +481,54 @@ final class ScreenView: NSView {
     let black = UInt32(littleEndian: 0xFF00_0000)
     for i in 0..<(width * height) where pixels[i] == black { pixels[i] = 0 }
     return context.makeImage()
+  }
+
+  /// `image` cleared from its own bytes, where it's the analyzer's picture as the app makes it (four bytes a pixel, red,
+  /// green, blue and one unused, `Snapshot.image`): every pixel under `floor` in red, green and blue clear (pure black
+  /// alone at 0), every other one as it is and opaque. Nil for a picture of another layout. Drawing the picture into
+  /// a context first and clearing it there took 0.13 ms a frame in a release build and 20 ms in a debug one, the main
+  /// thread's busiest work in macOS 26's look (1.8.0). This takes 0.02 ms and 0.9 ms.
+  static func cleared(_ image: CGImage, floor: UInt8) -> CGImage? {
+    guard image.bitsPerPixel == 32, image.bitsPerComponent == 8, image.alphaInfo == .noneSkipLast,
+      image.byteOrderInfo == .order32Big || image.byteOrderInfo == .orderDefault, image.bytesPerRow % 4 == 0,
+      let space = image.colorSpace, space.model == .rgb, let data = image.dataProvider?.data,
+      let bytes = CFDataGetBytePtr(data)
+    else { return nil }
+    let count = image.bytesPerRow / 4 * image.height
+    guard count > 0, CFDataGetLength(data) >= count * 4 else { return nil }
+    let from = UnsafeRawPointer(bytes).assumingMemoryBound(to: UInt32.self)
+    let to = UnsafeMutablePointer<UInt32>.allocate(capacity: count)
+    // A pixel's bytes red, green, blue and unused, read as one number on a Mac (little-endian): red the lowest.
+    let colour = UInt32(0x00FF_FFFF)
+    let opaque = UInt32(0xFF00_0000)
+    let level = UInt32(floor)
+    var i = 0
+    if floor == 0 {
+      while i < count {
+        let pixel = from[i]
+        to[i] = pixel & colour == 0 ? 0 : pixel | opaque
+        i += 1
+      }
+    } else {
+      while i < count {
+        let pixel = from[i]
+        let dark = pixel & 0xFF < level && pixel >> 8 & 0xFF < level && pixel >> 16 & 0xFF < level
+        to[i] = dark ? 0 : pixel | opaque
+        i += 1
+      }
+    }
+    guard
+      let provider = CGDataProvider(
+        dataInfo: nil, data: to, size: count * 4, releaseData: { _, data, _ in data.deallocate() })
+    else {
+      to.deallocate()
+      return nil
+    }
+    return CGImage(
+      width: image.width, height: image.height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: image.bytesPerRow,
+      space: space,
+      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
+      provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
   }
 
   func show(_ image: CGImage) {

@@ -50,6 +50,23 @@ final class ClearBlackTests: XCTestCase {
     }
   }
 
+  /// Cleared from the picture's own bytes (1.8.0, a debug build's main thread spent most of its time clearing by
+  /// drawing), the same as by drawing: pure black alone in macOS 26's look, under the frost's floor in the app's own.
+  func testClearedFromItsBytesAsByDrawing() throws {
+    var colours: [(UInt8, UInt8, UInt8)] = [(0, 0, 0), (19, 19, 19), (20, 0, 0), (0, 0, 1), (255, 255, 255)]
+    var seed: UInt64 = 7
+    for _ in 0..<200 {
+      seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+      colours.append((UInt8(seed >> 56 & 0x3F), UInt8(seed >> 48 & 0x3F), UInt8(seed >> 40 & 0x3F)))
+    }
+    let picture = try image(colours)
+    let exact = try XCTUnwrap(ScreenView.cleared(picture, floor: 0))
+    XCTAssertEqual(try pixels(exact), try pixels(try XCTUnwrap(ScreenView.clearingBlackByDrawing(picture))))
+    let frost = try XCTUnwrap(ScreenView.cleared(picture, floor: Frost.blackFloor))
+    XCTAssertEqual(try pixels(frost), try pixels(try XCTUnwrap(Frost.withoutBlack(picture))))
+    XCTAssertNotEqual(try pixels(exact), try pixels(frost), "near blacks kept by the first, cleared by the second")
+  }
+
   /// The view shows the picture as it came until the look is asked for, clear black then, and as it came again after.
   func testTheViewShowsThePictureClearOnlyWhileAskedTo() throws {
     _ = NSApplication.shared
