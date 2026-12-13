@@ -131,26 +131,36 @@ final class GlassSegments: NSSegmentedControl {
     return named
   }
 
-  /// The button whose segment is at a point of the window: by the segments' places as Accessibility has them (the
-  /// control says them no other way), or the only button.
+  /// The segments' places on the screen, in order, as Accessibility has them (the control says them no other way).
+  /// The control's one child is its cell, whose children are the segments: the cell's frame alone took every point
+  /// of a platter for its first button.
+  private var segmentFrames: [NSRect] {
+    var elements = accessibilityChildren() ?? []
+    while elements.count == 1, let inner = (elements[0] as? NSAccessibilityProtocol)?.accessibilityChildren(),
+      !inner.isEmpty
+    {
+      elements = inner
+    }
+    return elements.compactMap { ($0 as? NSAccessibilityProtocol)?.accessibilityFrame() }
+  }
+
+  /// The button whose segment is at a point of the window (`segmentFrames`), or the only button.
   func button(at locationInWindow: NSPoint) -> ToolbarButton? {
     guard let window else { return nil }
     if shown.count == 1, bounds.contains(convert(locationInWindow, from: nil)) { return shown[0] }
+    let frames = segmentFrames
+    guard frames.count == shown.count else { return nil }
     let onScreen = window.convertPoint(toScreen: locationInWindow)
-    let segments = (accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElementProtocol }
-    for (i, segment) in segments.enumerated() where i < shown.count && segment.accessibilityFrame().contains(onScreen) {
-      return shown[i]
-    }
-    return nil
+    return frames.firstIndex { $0.contains(onScreen) }.map { shown[$0] }
   }
 
   /// Where a button's segment is, in the control's own coordinates: where its preview points (Last recording's).
   func rect(of button: ToolbarButton) -> NSRect? {
     guard let window, let index = shown.firstIndex(of: button) else { return nil }
     if shown.count == 1 { return bounds }
-    let segments = (accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElementProtocol }
-    guard index < segments.count else { return nil }
-    return convert(window.convertFromScreen(segments[index].accessibilityFrame()), from: nil)
+    let frames = segmentFrames
+    guard frames.count == shown.count else { return nil }
+    return convert(window.convertFromScreen(frames[index]), from: nil)
   }
 
   // MARK: The pointer over a segment

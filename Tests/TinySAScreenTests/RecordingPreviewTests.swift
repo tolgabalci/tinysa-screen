@@ -284,6 +284,34 @@ final class RecordingPreviewTests: XCTestCase {
     XCTAssertFalse(window.isVisible, "never shown")
   }
 
+  /// On Replay and Record's platter, the segment found at a point is the one there, not the platter's first: the
+  /// control's one Accessibility child is its cell, whose children are the segments (1.8.0: the preview never opened
+  /// on hover in macOS 26's look, and an Option-click opened the recording instead of its menu).
+  func testTheSegmentUnderThePointerOnAPlatterOfThree() throws {
+    let (replay, record, link) = (ToolbarButton(), ToolbarButton(), LastRecordingButton())
+    replay.title = "Replay"
+    record.title = "Record"
+    var over: [Bool] = []
+    link.pointerOver = { over.append($0) }
+    let segments = GlassSegments([replay, record, link])
+    segments.frame = NSRect(origin: NSPoint(x: 20, y: 10), size: segments.fittingSize)
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 60), styleMask: [.borderless], backing: .buffered, defer: true)
+    window.contentView?.addSubview(segments)
+    let rect = try XCTUnwrap(segments.rect(of: link))
+    XCTAssertLessThan(rect.width, segments.bounds.width / 2, "the link's segment alone")
+    XCTAssertGreaterThan(rect.minX, segments.bounds.midX - 1, "at the platter's end")
+    let onLink = segments.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+    XCTAssertTrue(segments.button(at: onLink) === link)
+    let onReplay = segments.convert(NSPoint(x: segments.bounds.minX + 8, y: segments.bounds.midY), to: nil)
+    XCTAssertTrue(segments.button(at: onReplay) === replay)
+    segments.pointer(at: onReplay)
+    segments.pointer(at: onLink)
+    segments.pointer(at: onReplay)
+    XCTAssertEqual(over, [true, false])
+    XCTAssertFalse(window.isVisible, "never shown")
+  }
+
   /// The link opens the recording and the preview goes.
   func testTheLinkOpensTheRecording() throws {
     let trial = Trial(url: url)
