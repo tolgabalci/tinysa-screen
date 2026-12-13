@@ -155,6 +155,7 @@ final class PeakList: ObservableObject {
     return shown.csv(
       rows,
       extra: [
+        ("Occupancy (%)", { $0.occupancy.map { String(format: "%.0f", $0 * 100) } ?? "" }),
         ("Input warning", { warnings[$0.id]?.name ?? "" }),
         ("Origin", { origins[$0.id] ?? (self.spurMarks.isEmpty ? "" : SpurCheck.Origin.notChecked.csv) }),
       ])
@@ -937,7 +938,7 @@ struct PeakListView: View {
               Text(after).opacity(0.6).lineLimit(1).truncationMode(.tail)
             }
             .frame(width: width, alignment: alignment)
-            .modifier(Tip(texts[i] + after + ", ± one sweep"))
+            .modifier(Tip(helps[i] ?? texts[i] + after + ", ± one sweep"))
           } else if i == 2, units, let space = texts[i].lastIndex(of: " ") {
             HStack(spacing: 0) {
               Text(texts[i][..<space]).strikethrough(struck)
@@ -974,22 +975,42 @@ struct PeakListView: View {
     }
     let name = list.numbered ? "Peak \(entry.number)" : "This peak"
     let origin = list.spurMark(entry).map { ". " + $0.origin.tip(at: PeakHold.clock($0.at, hours24: list.hours24)) } ?? ""
-    return (entry.held ? "\(name), circled on the screen" : "\(name), no longer held") + (entry.byHand ? ". Custom label." : "")
-      + origin
+    let state =
+      entry.held ? "\(name), circled on the screen" : entry.present ? "\(name), seen now without a label" : "\(name), no longer seen"
+    var tip = state + (entry.byHand ? ". Custom label." : "")
+    if let occupancy = entry.occupancy, entry.sweepsSinceBegan > 1 {
+      tip += (tip.hasSuffix(".") ? " " : ". ") + "Seen in \(Int((occupancy * 100).rounded()))% of sweeps."
+    }
+    if let before = entry.continues, let earlier = list.shown.entries.first(where: { $0.id == before }) {
+      tip += (tip.hasSuffix(".") ? " " : ". ")
+        + "Continues the row that began at \(PeakHold.clock(earlier.shownTime, hours24: list.hours24))."
+    }
+    return tip + origin
   }
 
   private func peakRow(_ entry: PeakLog.Entry) -> some View {
     let time = PeakHold.clock(entry.shownTime, hours24: list.hours24)
     let warning = list.inputWarning(entry)
     let made = list.spurMark(entry)?.origin.byTheTinySA == true
+    let lasted = PeakLog.lasted(entry)
+    var helps: [Int: String] = [:]
+    if let warning { helps[3] = warning.tip(estimated: list.inputEstimated, gainUnknown: list.inputGainUnknown) }
+    // How close a duration is: a sweep at either end, its length as the list saw the sweeps.
+    if let lasted {
+      helps[1] = time + " " + lasted + ", ± one sweep" + (list.shown.sweepTime.map { String(format: " (%.1f s)", $0) } ?? "")
+    }
+    let lit = list.highlighted.contains(entry.id) || list.flashing.contains(entry.id)
+    // Bright while its signal is seen or it's labelled, grey once it's gone; seen without a label, a little quieter, so
+    // the labelled rows stand out as the list grows past them.
+    let ink = look.rowInk(
+      list.highlighted.contains(entry.id), list.flashing.contains(entry.id), (entry.held || entry.present) && !made)
+    let quiet = entry.present && !entry.held && !made && !lit
     return row(
       ["\(entry.number)", time, PeakList.frequencyText(entry), list.levelText(entry)],
-      byHand: entry.byHand, lighter: PeakLog.lasted(entry).map { [1: " " + $0] } ?? [:], units: true,
-      helps: warning.map { [3: $0.tip(estimated: list.inputEstimated, gainUnknown: list.inputGainUnknown)] } ?? [:],
-      inks: warning.map { [3: Self.warningInk($0)] } ?? [:], struck: made)
+      byHand: entry.byHand, lighter: lasted.map { [1: " " + $0] } ?? [:], units: true,
+      helps: helps, inks: warning.map { [3: Self.warningInk($0)] } ?? [:], struck: made)
       .font(.system(size: 14 * s, weight: look.rowsMedium ? .medium : .regular).monospacedDigit())
-      .foregroundStyle(
-        look.rowInk(list.highlighted.contains(entry.id), list.flashing.contains(entry.id), entry.held && !made))
+      .foregroundStyle(quiet ? ink.opacity(look.unlabelledInk) : ink)
       .padding(.vertical, 3 * s)
       .frame(maxWidth: .infinity, minHeight: rowHeight, maxHeight: rowHeight, alignment: .leading)
       .background(rowBackground(entry))

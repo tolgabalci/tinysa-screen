@@ -61,6 +61,8 @@ struct SideListLook {
   /// A row's fill: highlighted, lit for the moment after a copy, or under the pointer.
   var rowFill: (_ highlighted: Bool, _ flashing: Bool, _ hovered: Bool) -> Color
   /// The rows' fill a little in from the list's edges with round corners, or from edge to edge and square (0).
+  /// How strong a row's words are while its signal is seen without a label on the screen, of the full ink.
+  var unlabelledInk: Double = 0.8
   var rowInset: CGFloat
   var rowCorner: CGFloat
 
