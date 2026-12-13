@@ -10,9 +10,13 @@ import Foundation
 struct SettingsSeen {
   private var last: NSDictionary?
 
+  /// What the app keeps for the next launch, not settings: the window's place, saved at the end of every move, and the
+  /// holds' levels, written as they step.
+  static let memory: Set<String> = [WindowPlace.key, Preferences.Key.referenceHeld, Preferences.Key.attenuationHeld]
+
   /// The settings the app follows, out of all of them.
   static func own(_ all: [String: Any]) -> NSDictionary {
-    all.filter { !$0.key.hasPrefix("NS") && $0.key != WindowPlace.key } as NSDictionary
+    all.filter { !$0.key.hasPrefix("NS") && !Self.memory.contains($0.key) } as NSDictionary
   }
 
   /// Whether `all` differs from the settings as they were the last time, AppKit's own keys aside. The first time,

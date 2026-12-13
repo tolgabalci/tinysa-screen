@@ -1338,7 +1338,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       }
     }
     hold.onChange = { level in
-      Preferences.referenceHeld = level
+      Self.remember(level, Preferences.Key.referenceHeld)
       keeper.referenceHeld(level != nil)
     }
     // With tinySA Markers and the hold on, the reference level is the app's: the check at launch doesn't ask about it,
@@ -1418,6 +1418,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
   }
 
+  /// A hold's level kept for the next launch (the reference level's, the attenuation's), written on the main thread:
+  /// the holds step from the frames queue, and nothing there may write a setting (`preferencesChanged`).
+  nonisolated static func remember(_ level: Double?, _ key: String, defaults: UserDefaults = Preferences.defaults) {
+    DispatchQueue.main.async {
+      if let level { defaults.set(level, forKey: key) } else { defaults.removeObject(forKey: key) }
+    }
+  }
+
   /// Settings › Device: the analyzer as the session has it, from what it said when found. Nothing is asked for this.
   private func deviceChanged(_ status: Status) {
     let device = AnalyzerInput.shared
@@ -1481,7 +1489,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // Its attenuation by hand counts as AUTO for Attenuation: Auto: the check at launch doesn't list it, and Reset
     // leaves it.
     hold.onChange = { level in
-      Preferences.attenuationHeld = level
+      Self.remember(level, Preferences.Key.attenuationHeld)
       keeper.attenuationHeld(level != nil)
     }
     if let level = Preferences.attenuationHeld {
@@ -1872,6 +1880,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var themeColorBefore: ThemeColor?
 
   @objc private func preferencesChanged() {
+    // Posted on whichever thread wrote the setting. Off the main thread, what follows (the side list's published state,
+    // SwiftUI's update waiting on the main thread) deadlocked against the main thread's own update of the list, and the
+    // window froze (1.8.0, the attenuation hold's first step up, from the frames queue).
+    guard Thread.isMainThread else {
+      DispatchQueue.main.async { [weak self] in self?.preferencesChanged() }
+      return
+    }
     // Not for AppKit's own keys: it saves the window's frame at every step of a drag by the title bar.
     guard settingsSeen.changed(Preferences.defaults.dictionaryRepresentation()) else { return }
     // The theme colour chosen: what's drawn in it is drawn again, once the peaks below have their colour.
