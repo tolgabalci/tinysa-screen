@@ -10,7 +10,9 @@
 #   scripts/scenarios.sh --long …       longer random runs: 20 seeds of 200 steps, the menu pictured
 #   scripts/scenarios.sh --list         the areas and the files that select them
 #
-# TINYSA_SCREEN_CORPUS=<folder> adds the corpus entries kept on this Mac. Like swift test, it never opens a USB port
+# TINYSA_SCREEN_BANDS=<folder> holds a real tinySA's recordings of span after span for the bands area (BandsTests
+# says what's in it); without it the area is skipped. TINYSA_SCREEN_CORPUS=<folder> adds the corpus entries kept on
+# this Mac. Like swift test, it never opens a USB port
 # and never puts a window on the screen.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
@@ -27,6 +29,7 @@ AREAS=(
   "sidelist-pictures;TinySAScreenTests.SideListTests/test.*Pictured;Sources/TinySAScreen/(PeakListView|SideListLook|Look|ThemeColor)\.swift"
   "setup;TinySAKitTests.AnalyzerSetupTests/testThePanelsReadingsOnTheBandCaptures;TinySAKitTests.AnalyzerSetupTests/testThePanelsReadingsFromPictures;Sources/TinySAKit/AnalyzerSetup\.swift"
   "settings;TinySAScreenTests.SettingsThemeColorTests;Sources/TinySAScreen/(SettingsView|ThemeColor|Look)\.swift;Tests/TinySAScreenTests/SettingsThemeColorTests\.swift"
+  "bands;TinySAKitTests.BandsTests;Tests/TinySAKitTests/BandsTests\.swift"
   "rig;TinySAKitTests.ScenarioTests;TinySAScreenTests.SideListTests/testTheSideListThroughASession;Tests/TinySAKitTests/Scenario;Tests/TinySAScreenTests/SideListScenarioTests\.swift"
 )
 

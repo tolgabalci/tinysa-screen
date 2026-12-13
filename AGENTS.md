@@ -103,6 +103,12 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
   stays out of the repository, in the folder `TINYSA_SCREEN_CORPUS` names (`corpus:` in a manifest).
   `scripts/replay-analyzer.py` plays a byte log on a pseudo-terminal for a debug build's own session, as the stand-in
   does.
+- `scripts/scenarios.sh bands` (`BandsTests`) replays a real tinySA's screens across its range, span after span, from
+  the folder `TINYSA_SCREEN_BANDS` names: the labels read within seconds of each change, as the span and levels they
+  show, one side list row a signal, a label and its row at one time, and the Band menu's checkmark. It's skipped
+  without the folder, as in check.sh's and CI's runs. Record a span for it with the installed app's command line:
+  `sweep --start … --stop …`, a few sweeps, then `capture --no-peaks --seconds 28 --scale 1 --fps full --no-strip`,
+  and a line `name|start|stop` in the folder's `index.txt`.
 - Where `.pending` exists, `scripts/check.sh` adds each run, and each test that failed, to
   `.pending/check-failures.tsv`, and `scripts/check-failures.py --never` lists the tests that never failed. It never
   makes the folder.
