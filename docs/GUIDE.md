@@ -617,7 +617,8 @@ set by hand, and Reset doesn't put AUTO back on. A level set by hand that either
 room, and AUTO goes back on about 3 seconds after they need a division less. **Off** leaves AUTO to the tinySA.
 
 The first time the tinySA is found each launch, tinySA Screen compares it with the checked items and, if any differ,
-lists them and asks whether to set them up. **Don't ask again** stops the question (Settings › Recommended Setup ›
+lists them and asks whether to set them up. An attenuation set by hand to 0 dB isn't asked about: it goes on AUTO at
+once, as Attenuation: Auto has it. **Don't ask again** stops the question (Settings › Recommended Setup ›
 Check setup at launch turns it back on). A tinySA at its defaults shows marker 1. While the question is open Peak hold
 stays chosen, **Set Up** turns the markers off and Peak hold carries on, and after **Not Now** the markers switch Peaks
 to tinySA Markers, as markers turned on at the tinySA do. Quitting while the question is open answers it Not Now
@@ -740,7 +741,8 @@ On AUTO (LEVEL › ATTENUATE › AUTO) the tinySA moves its attenuation once a s
 about −35 dBm at its mixer. A burst raises it and the burst's end lowers it again, so the noise floor and the whole
 trace jump with every burst, by about 7 dB with an RFID reader nearby. Set by hand at 0 dB the trace stays put, but a
 strong signal can then reach the input's limit. So Recommended Setup's Attenuation: Auto puts 0 dB set by hand, as
-earlier versions of tinySA Screen set it, on AUTO, and the hold keeps it calm. An attenuation set by hand above 0 dB
+earlier versions of tinySA Screen set it, on AUTO, and the hold keeps it calm. The check at launch does it without
+asking, since 0 dB is the least attenuation and AUTO can only add to it. An attenuation set by hand above 0 dB
 is your protection, and Reset, the check at launch, programs' set-ups and the hold all leave it as it is. So does an
 attenuation tinySA Screen couldn't read.
 

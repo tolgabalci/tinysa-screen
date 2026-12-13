@@ -4966,9 +4966,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     setupCheckedThisRun = true
     // Max Decay hidden while peaks are kept for under a minute is as recommended: not offered to be shown, nor hidden
     // with a longer hold.
-    let differences = AnalyzerSetup.differences(
+    let found = AnalyzerSetup.differences(
       setupKeeper.state, items: Preferences.setupItems, keeping: traces.keptTrace(),
       ownMarkers: Preferences.analyzerMarkers, hidingDecay: decayHidden)
+    // An attenuation set by hand to 0 dB (not the hold's own) goes on AUTO without asking: the least attenuation, so
+    // AUTO can only add protection, and the hold then sets what the signals need.
+    let (automatic, differences) = Self.launchCheck(found, checkOn: Preferences.checkSetupAtLaunch)
+    if !automatic.isEmpty { attenuationOnAutoAtLaunch() }
     guard !differences.isEmpty else {
       launchCheckOpen = false
       return
@@ -5007,6 +5011,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         self.launchCheckHeldForQuit = true  // the markers wait while the quit does
       } else if !started {
         self.launchCheckOpen = false
+      }
+    }
+  }
+
+  /// The check at launch's differences split: what's put right without asking (an attenuation set by hand to 0 dB,
+  /// which `AnalyzerSetup.differences` lists only when it isn't the attenuation hold's own and Attenuation: Auto is
+  /// checked), and what's asked about. An attenuation set by hand above 0 dB, or one not read, is never among them.
+  /// With the check at launch off (Don't ask again), nothing either way.
+  nonisolated static func launchCheck(_ differences: [AnalyzerSetup.Difference], checkOn: Bool = true)
+    -> (automatic: [AnalyzerSetup.Difference], asked: [AnalyzerSetup.Difference])
+  {
+    guard checkOn else { return ([], []) }
+    return (differences.filter { $0.item == .attenuation }, differences.filter { $0.item != .attenuation })
+  }
+
+  /// The check at launch puts an attenuation set by hand to 0 dB on AUTO, as Recommended Setup has it: `attenuate auto`
+  /// between drawings, as the app's own command (the set-up follows it).
+  private func attenuationOnAutoAtLaunch() {
+    let keeper: SetupKeeper = setupKeeper
+    let command = "attenuate auto"
+    session.between([command]) { result in
+      DispatchQueue.main.async {
+        guard case .success(let replies) = result, let reply = replies.first,
+          AnalyzerConsole.refusal(reply, to: command) == nil
+        else {
+          Self.log.notice("the check at launch: the attenuation set by hand to 0 dB couldn't be put on AUTO")
+          return
+        }
+        keeper.followed([command], ours: true)
+        Self.log.notice(
+          "the check at launch: the attenuation set by hand to 0 dB is put on AUTO, as Recommended Setup has it")
       }
     }
   }
