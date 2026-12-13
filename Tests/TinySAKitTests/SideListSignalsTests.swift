@@ -125,6 +125,43 @@ final class SideListSignalsTests: XCTestCase {
     XCTAssertEqual(log.signals.sweeps, 5, "every sweep kept")
   }
 
+  /// One Wi-Fi channel's wide pieces are one row; channels 1 and 6, 45 MHz together, stay two.
+  func testOneChannelsWidePiecesAreOneRow() {
+    for (lit, rowsExpected) in [(0.5, 2), (1.0, 3)] { piecesOfOneChannel(lit: lit, rows: rowsExpected) }
+  }
+
+  /// Channel 1 in two pieces and channel 6 whole, each lit in `lit` of its sweeps: bursty pieces join, a carrier's on
+  /// all the time (LTE side by side) don't.
+  func piecesOfOneChannel(lit: Double, rows expected: Int) {
+    let graph = Graph(
+      left: 30, right: 480, top: 0, bottom: 240, gridRows: [0, 24, 48, 72, 96, 120, 144, 168, 192, 216, 240])
+    let scale = GraphScale(level0: 10, perRow: -0.4, start: 2_400_000_000, stop: 2_500_000_000)
+    let start = Date(timeIntervalSinceReferenceDate: 1000)
+    var log = PeakLog()
+    log.rbw = 600_000
+    for n in 0..<4 {
+      var rows = [Int?](repeating: 200, count: 450)
+      for c in [50, 80, 200] { rows[c...(c + 2)] = [150, 150, 150] }
+      var state = PeakHold.State(graph: graph, rows: rows, scale: scale, peaks: [], since: start, window: 60)
+      (state.liveRows, state.liveFloor, state.minimumRows) = (rows, 200, 15)
+      var found = SideListSignals.Sweep()
+      found.left = graph.left
+      // Channel 1 in two pieces, 2.409-2.416 and 2.416-2.420 GHz, and channel 6 whole.
+      found.plateaus = [(1, 40.0, 70.0), (2, 72.0, 92.0), (3, 180.0, 270.0)].map { number, left, right in
+        var block = Plateaus.Plateau(number: number, left: left, right: right, top: 150, highest: 150)
+        block.age = 5
+        block.litShare = lit
+        return block
+      }
+      log.takeSignals(found, state: state, at: start.addingTimeInterval(Double(n)))
+    }
+    let rows = log.entries.filter { $0.width != nil && $0.present }
+    XCTAssertEqual(rows.count, expected, rows.map { "\($0.megahertz) \($0.width ?? 0)" }.joined(separator: ", "))
+    guard expected == 2 else { return }
+    let first = rows.min { $0.frequency < $1.frequency }
+    XCTAssertEqual(Double(first?.width ?? 0), 52 * 100e6 / 450, accuracy: 1, "the two pieces' span")
+  }
+
   /// A hopping system's row: its own, its channels' rows under it (shown only when expanded), all of them in the CSV
   /// with the Group column naming it.
   func testAHoppingSystemsRowAndItsChannels() {

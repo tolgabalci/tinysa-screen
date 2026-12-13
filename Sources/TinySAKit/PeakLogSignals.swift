@@ -78,6 +78,10 @@ extension PeakLog {
   /// One sweep's wideband signals and hopping systems into the rows.
   /// The sweeps after a block's row closed within which its block, found again over the same span, takes it back.
   static let blockBack = 30
+  /// The widest a wideband signal's pieces join to, in hertz: a 2.4 GHz Wi-Fi channel's 22 MHz.
+  static let widestChannel: Int64 = 22_000_000
+  /// The most of its sweeps a bursty wideband signal's block is lit in: a carrier on all the time is lit in more.
+  static let bursty = 0.9
 
   mutating func takeSignals(_ found: SideListSignals.Sweep, state: PeakHold.State, at sweep: Date) {
     guard let scale = state.scale else { return }
@@ -106,6 +110,10 @@ extension PeakLog {
     }
     var handled = Set<Int>()
     let wasOpen = Set(entries.filter { $0.present && $0.span != nil }.map(\.id))
+    // The blocks found this sweep for each row, and whether any was seen: a row a wideband signal's pieces joined
+    // follows them all, seen once.
+    var pieces: [Int: [Plateaus.Plateau]] = [:]
+    var seenRows = Set<Int>()
     for plateau in found.plateaus where plateau.settled {
       let span = hertz(plateau.left)...max(hertz(plateau.left), hertz(plateau.right))
       let seen = plateau.seen(live: state.liveRows, liveFloor: floor, minimum: state.minimumRows, reach: found.reach)
@@ -152,19 +160,59 @@ extension PeakLog {
       // Widened as it fills in, never narrowed while open.
       entries[i].span =
         entries[i].span.map { min($0.lowerBound, span.lowerBound)...max($0.upperBound, span.upperBound) } ?? span
-      entries[i].column = left + Int(plateau.centre.rounded())
-      let centre = Double(scale.start) + perColumn * plateau.centre
+      pieces[entries[i].id, default: []].append(plateau)
+      if seen { seenRows.insert(entries[i].id) }
+    }
+    // One bursty channel's wide pieces, each three RBWs wide at least, open together, no wider together than a 2.4
+    // GHz Wi-Fi channel, and each lit in under 90 % of its sweeps: one row. A Wi-Fi channel's 20 MHz, its bursts
+    // caught a few columns a sweep, came in pieces split at dips that weren't there. LTE carriers side by side, lit in
+    // 93 % of their sweeps or more, keep their rows: their dips are theirs. So do two carriers a few RBWs wide side
+    // by side, and Wi-Fi channels 1 and 6.
+    let wide = Double(max(3 * (rbw ?? 0), 4 * perColumn))
+    var merged = true
+    while merged {
+      merged = false
+      let open = entries.indices.filter { k in
+        entries[k].present && handled.contains(entries[k].id)
+          && entries[k].span.map { Double($0.upperBound - $0.lowerBound) >= wide } == true
+          && (pieces[entries[k].id] ?? []).allSatisfy { $0.litShare < Self.bursty }
+      }
+      search: for a in open {
+        for b in open where b != a {
+          guard let x = entries[a].span, let y = entries[b].span else { continue }
+          let union = min(x.lowerBound, y.lowerBound)...max(x.upperBound, y.upperBound)
+          guard union.upperBound - union.lowerBound <= Self.widestChannel else { continue }
+          let first = (entries[a].shownTime, entries[a].id) <= (entries[b].shownTime, entries[b].id)
+          let (keep, gone) = first ? (a, b) : (b, a)
+          let (keepID, goneID) = (entries[keep].id, entries[gone].id)
+          pieces[keepID, default: []] += pieces[goneID] ?? []
+          if seenRows.contains(goneID) { seenRows.insert(keepID) }
+          let k = join([goneID], into: keepID)
+          entries[k].span = union
+          handled.insert(keepID)
+          merged = true
+          break search
+        }
+      }
+    }
+    // Each block row as its blocks show it: at the middle of its span (all it has covered while open), as wide, at
+    // its highest typical top. Seen once a sweep.
+    for i in entries.indices {
+      guard let blocks = pieces[entries[i].id], !blocks.isEmpty, let span = entries[i].span else { continue }
+      let centre = (Double(span.lowerBound) + Double(span.upperBound)) / 2
+      entries[i].column = left + Int(((centre - Double(scale.start)) / perColumn).rounded())
       entries[i].frequency = Int64(centre.rounded())
       entries[i].megahertz = PeakHold.frequency(entries[i].frequency, resolution: perColumn)
         .replacingOccurrences(of: " MHz", with: "")
-      entries[i].width = Int64((plateau.width * perColumn).rounded())
-      entries[i].widthCut = plateau.cut
+      entries[i].width = span.upperBound - span.lowerBound
+      entries[i].widthCut = blocks.contains(where: \.cut)
       entries[i].widthNotes =
-        (plateau.maybeTwo ? ["May be two channels side by side."] : [])
-        + (plateau.builtUp ? ["Built up over time."] : [])
-      entries[i].level = scale.level(atRow: plateau.top)
+        (blocks.contains(where: \.maybeTwo) ? ["May be two channels side by side."] : [])
+        + (blocks.contains(where: \.builtUp) ? ["Built up over time."] : [])
+      let top = blocks.map(\.top).min() ?? 0
+      entries[i].level = scale.level(atRow: top)
       entries[i].dBm = PeakHold.levelNumber(entries[i].level, resolution: abs(scale.perRow))
-      mark(i, seen: seen, at: sweep)
+      mark(i, seen: seenRows.contains(entries[i].id), at: sweep)
     }
     // A block's row whose block wasn't found this sweep (its line not flat or wide for now, or let go): seen when the
     // sweep lights anything in its span, a top or a run Minimum height over the sweep's floor, as a Wi-Fi channel's
