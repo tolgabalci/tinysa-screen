@@ -3137,12 +3137,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let pause = item("Pause Peaks", #selector(togglePausePeaks(_:)), .pausePeaks)
     pause.toolTip = Self.pauseTip
     let spurs = NSMenuItem(title: "Check for tinySA Spurs", action: #selector(checkForSpurs(_:)), keyEquivalent: "")
+    spurs.keyEquivalentModifierMask = []
     spurs.toolTip = Self.spursTip
     return [item("None", #selector(choosePeaks(_:)), .noPeaks, tag: -1), .separator()]
       + PeakDisplay.allCases.enumerated().map { i, display in
         item(display.menuTitle, #selector(choosePeaks(_:)), display.shortcut, tag: i)
       }
-      + [custom, .separator(), own, .separator(), side, pause, .separator(), spurs]
+      + [custom, .separator(), spurs, .separator(), own, .separator(), side, pause]
   }
 
   /// Check for tinySA Spurs' tooltip.
