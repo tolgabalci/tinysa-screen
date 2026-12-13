@@ -238,47 +238,97 @@ final class AttenuationHoldTests: XCTestCase {
     XCTAssertEqual(once.held, 14, "still waiting for its level")
   }
 
-  /// Readings that never settle on someone else's level (AUTO as before the send, the hold's level from before, nothing
-  /// readable that differs) still give up with AUTO back on once the level has had its time: what's on the analyzer is
-  /// the hold's or AUTO's.
-  func testReadingsOfTheOldLevelOrAUTOStillGiveUpWithAUTO() {
-    let time = Date()
-    // AUTO as before the hold took it over.
-    var fromAuto = AttenuationHold.Rules()
-    _ = fromAuto.step(InputSetting(attenuation: 0, auto: true), strongest: 0, at: time, holdFor: 60, recording: false, mayAct: true, reads: 1)
-    var last = AttenuationHold.Outcome()
-    for k in 1...12 where last.action == nil {
-      last = fromAuto.step(
-        InputSetting(attenuation: 0, auto: true), strongest: 0, at: time + 1.1 * Double(k), holdFor: 60, recording: false,
-        mayAct: true, reads: 1 + k)
-    }
-    XCTAssertEqual(last.action, .auto)
-    XCTAssertEqual(last.note, "14 dB didn't show on the tinySA: hold given up, AUTO back on")
-    XCTAssertFalse(fromAuto.leftAlone)
-    // The hold's own level from before a raise.
-    var raising = AttenuationHold.Rules()
-    _ = raising.step(InputSetting(attenuation: 0, auto: true), strongest: -30, at: time, holdFor: 60, recording: false, mayAct: true, reads: 1)
-    _ = raising.step(InputSetting(attenuation: 0, auto: false), strongest: -30, at: time + 1, holdFor: 60, recording: false, mayAct: true, reads: 2)
-    XCTAssertEqual(
-      raising.step(InputSetting(attenuation: 0, auto: false), strongest: 0, at: time + 2, holdFor: 60, recording: false, mayAct: true, reads: 3).action,
-      .hold(14, fromAuto: nil))
-    var gaveUp: AttenuationHold.Action?
-    for k in 1...12 where gaveUp == nil {
-      gaveUp = raising.step(
-        InputSetting(attenuation: 0, auto: false), strongest: 0, at: time + 2 + 1.1 * Double(k), holdFor: 60,
-        recording: false, mayAct: true, reads: 3 + k).action
-    }
-    XCTAssertEqual(gaveUp, .auto, "0 dB was the hold's own: AUTO back on is safe")
-    // Readings that don't settle (20, then 25, then 20 again...): not someone else's, so AUTO in the end.
-    var restless = AttenuationHold.Rules()
-    _ = restless.step(InputSetting(attenuation: 0, auto: true), strongest: 0, at: time, holdFor: 60, recording: false, mayAct: true, reads: 1)
+  /// A run of sweeps after the hold took AUTO over or raised: each reading by hand at `levels[k]` (nil: AUTO), the read
+  /// count rising. The commands sent and the notes said.
+  private func readings(
+    _ rules: inout AttenuationHold.Rules, _ levels: [Double?], from time: Date, strongest: Double = 0, reads: Int = 1
+  ) -> (actions: [AttenuationHold.Action], notes: [String]) {
     var actions: [AttenuationHold.Action] = []
-    for k in 1...12 {
-      let level = k % 2 == 0 ? 20.0 : 25.0
-      if let a = restless.step(
-        InputSetting(attenuation: level, auto: false), strongest: 0, at: time + 1.1 * Double(k), holdFor: 60,
-        recording: false, mayAct: true, reads: 1 + k).action { actions.append(a) }
+    var notes: [String] = []
+    for (k, level) in levels.enumerated() {
+      let o = rules.step(
+        InputSetting(attenuation: level ?? 0, auto: level == nil), strongest: strongest, at: time + 1.1 * Double(k + 1),
+        holdFor: 60, recording: false, mayAct: true, reads: reads + k + 1)
+      if let a = o.action { actions.append(a) }
+      if let n = o.note { notes.append(n) }
     }
-    XCTAssertEqual(actions, [.auto])
+    return (actions, notes)
+  }
+
+  /// Readings of AUTO throughout, as before the hold took it over: the level sent never showed, and what's on the
+  /// analyzer is AUTO's or the hold's, so AUTO goes back on.
+  func testAUTOThroughoutGivesUpWithAUTO() {
+    let time = Date()
+    var rules = AttenuationHold.Rules()
+    _ = rules.step(InputSetting(attenuation: 0, auto: true), strongest: 0, at: time, holdFor: 60, recording: false, mayAct: true, reads: 1)
+    let run = readings(&rules, Array(repeating: nil, count: 12), from: time)
+    XCTAssertEqual(run.actions, [.auto])
+    XCTAssertEqual(run.notes, ["14 dB didn't show on the tinySA: hold given up, AUTO back on"])
+    XCTAssertFalse(rules.leftAlone)
+  }
+
+  /// A raise from the hold's own 0 dB that never shows, the analyzer still at 0 dB by hand: the hold's own level, or the
+  /// same set again by hand, which can't be told apart. Held, and nothing sent (AUTO over it was sent before).
+  func testTheOldLevelByHandThroughoutIsHeldAndNothingSent() {
+    let time = Date()
+    var rules = AttenuationHold.Rules()
+    _ = rules.step(InputSetting(attenuation: 0, auto: true), strongest: -30, at: time, holdFor: 60, recording: false, mayAct: true, reads: 1)
+    _ = rules.step(InputSetting(attenuation: 0, auto: false), strongest: -30, at: time + 1, holdFor: 60, recording: false, mayAct: true, reads: 2)
+    XCTAssertEqual(
+      rules.step(InputSetting(attenuation: 0, auto: false), strongest: 0, at: time + 2, holdFor: 60, recording: false, mayAct: true, reads: 3).action,
+      .hold(14, fromAuto: nil))
+    let run = readings(&rules, Array(repeating: 0, count: 12), from: time + 2, reads: 3)
+    XCTAssertEqual(run.actions.filter { $0 == .auto }, [], "no AUTO over 0 dB by hand: \(run.notes)")
+    XCTAssertTrue(run.notes.contains("14 dB didn't show on the tinySA, which still shows 0 dB set by hand: 0 dB held, nothing sent"))
+    XCTAssertFalse(rules.leftAlone)
+  }
+
+  /// Readings by hand that never settle (20 dB by hand, its every other read misread as 28, the read back not in yet):
+  /// another level set by hand was seen, so nothing is sent when the level sent never shows.
+  func testReadingsByHandThatDontSettleSendNothing() {
+    let time = Date()
+    var rules = AttenuationHold.Rules()
+    _ = rules.step(InputSetting(attenuation: 0, auto: true), strongest: 0, at: time, holdFor: 60, recording: false, mayAct: true, reads: 1)
+    let run = readings(&rules, (1...12).map { $0 % 2 == 0 ? 20 : 28 }, from: time)
+    XCTAssertEqual(run.actions, [])
+    XCTAssertEqual(run.notes, ["14 dB didn't show on the tinySA, and another level set by hand was read meanwhile: left as it is, no longer held"])
+    XCTAssertNil(rules.held)
+    XCTAssertTrue(rules.leftAlone)
+  }
+
+  /// 0 dB set by hand while the hold raises from AUTO at 0 dB: AUTO before, so 0 dB by hand is someone else's, left
+  /// alone once read twice.
+  func testZeroByHandWhileTheHoldRaisesFromAUTOAtZero() {
+    let time = Date()
+    var rules = AttenuationHold.Rules()
+    _ = rules.step(InputSetting(attenuation: 0, auto: true), strongest: 0, at: time, holdFor: 60, recording: false, mayAct: true, reads: 1)
+    let run = readings(&rules, Array(repeating: 0, count: 12), from: time)
+    XCTAssertEqual(run.actions, [])
+    XCTAssertEqual(run.notes, ["0 dB was set by hand while 14 dB was on its way: left as it is, no longer held"])
+    XCTAssertTrue(rules.leftAlone)
+  }
+
+  /// Letting go (quitting, a feeder taking the analyzer) a read after another level was set by hand: AUTO isn't sent
+  /// over it. Without such a read, AUTO goes back on as before.
+  func testLettingGoSendsNoAUTOOverALevelSetByHandJustRead() {
+    let time = Date()
+    let hold = AttenuationHold()
+    var rules = AttenuationHold.Rules()
+    _ = rules.step(InputSetting(attenuation: 0, auto: true), strongest: -30, at: time, holdFor: 60, recording: false, mayAct: true, reads: 1)
+    _ = rules.step(InputSetting(attenuation: 0, auto: false), strongest: -30, at: time + 1, holdFor: 60, recording: false, mayAct: true, reads: 2)
+    var plain = rules
+    XCTAssertTrue(rules.step(InputSetting(attenuation: 20, auto: false), strongest: -30, at: time + 2, holdFor: 60, recording: false, mayAct: true, reads: 3).askBack)
+    XCTAssertTrue(rules.handLevelInDoubt)
+    hold.rules = rules
+    var sent: [String] = []
+    hold.lettingGo { sent.append($0); return true }
+    XCTAssertEqual(sent, [])
+    XCTAssertNil(hold.held)
+    // Held and shown, nothing else read: AUTO back on.
+    XCTAssertFalse(plain.handLevelInDoubt)
+    _ = plain.step(InputSetting(attenuation: 0, auto: false), strongest: -30, at: time + 2, holdFor: 60, recording: false, mayAct: true, reads: 3)
+    hold.rules = plain
+    hold.lettingGo { sent.append($0); return true }
+    XCTAssertEqual(sent, ["attenuate auto"])
   }
 }
