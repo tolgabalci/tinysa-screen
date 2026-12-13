@@ -9,12 +9,12 @@
 
 tinySA Screen lets you view and control your [tinySA](https://tinysa.org) from your Mac.
 
-![tinySA Screen showing ten minutes of RFID readers on the 902–928 MHz band at 20 times speed, the peak hold labeling each signal with its time, frequency and level as it comes in](docs/images/hero.gif)
+![tinySA Screen showing six minutes of RFID readers on the 902–928 MHz band at 20 times speed, the peak hold labeling each signal with its time, frequency and level as it comes in](docs/images/hero.gif)
 
 It holds the peaks and labels each one with its frequency, level and time. It replays the last 5 minutes with one
 click, and it makes animated GIFs of the screen.
 
-![The recording editor: the GIF's start handle dragged from just before Record back a full minute, then played from there as an RFID reader starts up](docs/images/editor-drag.gif)
+![The recording editor: the GIF's start handle dragged back to before Record was pressed, then played from there with the peaks labeled as they come in](docs/images/editor-drag.gif)
 
 Saw something and pressed Record too late? Drag the start of the recording back to before you pressed Record.
 
@@ -64,10 +64,15 @@ That builds the app and puts it in `~/Applications`, where Spotlight finds it.
 
 On a call, share the **tinySA Screen** window. It keeps updating while the call's window is in front.
 
-The window is frosted. What's behind it shows through, blurred, while it's in front, and the traces stay sharp. On
-macOS 26 and later it's on Liquid Glass, always dark. **Settings › Appearance › Theme** has tinySA Screen's own
-look too, as Dark, Light or Auto, which follows the Mac. **Theme color** there sets the colour of what's on or
-chosen for tinySA Screen alone, where you'd rather it weren't the Mac's.
+### Themes
+
+On macOS 26 and later the window is Liquid Glass, always dark. **Settings › Appearance › Theme** also has tinySA
+Screen's own frosted look, Dark, Light or Auto. **Theme color** picks the color for whatever is on or chosen.
+
+| Liquid Glass | tinySA Screen's own look |
+| --- | --- |
+| ![Liquid Glass with the Mac's theme color: the toolbar's buttons that are on, and the labels, in blue](docs/images/theme-glass-default.jpg) | ![tinySA Screen's own look, Light and frosted, with the Mac's theme color: the buttons that are on, and the labels, in blue](docs/images/theme-own-default.jpg) |
+| ![Liquid Glass with Theme Color Orange: the buttons that are on, and the labels, in orange](docs/images/theme-glass-orange.jpg) | ![tinySA Screen's own look, Light, with Theme Color Orange: the buttons that are on, and the labels, in orange](docs/images/theme-own-orange.jpg) |
 
 ### Mouse and keys
 
@@ -112,7 +117,7 @@ ready to save for a spreadsheet.
 | --- | --- |
 | ![Peaks as labels: the time, frequency and level above each burst, with arrows down to the peaks where they crowd](docs/images/peaks-labels.png) | ![Peaks as a box: each peak numbered on the screen, and their times, frequencies and levels in a box over the graph](docs/images/peaks-box.png) |
 
-![The window with the peak list beside the screen](docs/images/window-list.jpg)
+![The window with its peaks in a box and the side list beside the screen, every peak with its time, frequency and level](docs/images/window-list.jpg)
 
 Peaks stay for a minute. **View › Hold Peaks For** sets anything from 10 seconds to 24 hours, or until you click
 **Clear Peaks**.
@@ -121,10 +126,10 @@ A peak gets a label when it stands at least 6 dB over the noise floor. Next to s
 third of the way up to them, so the noise near the floor goes unlabeled while a quiet band's weak signals keep their
 labels. **Settings › Peaks** sets both, **Minimum height** and **Relative height**.
 
-The held line follows the held levels, as a spectrum analyzer's max hold does. **Settings › Peaks › Line at peak minimum**
-draws it flat instead, at the level a signal must reach to be a peak, with signals rising out of it. To label a peak
-yourself, click it. It gets a custom label, filled in the labels' color, and a click on
-it takes it away. **Peaks › Custom Labels…** shows how.
+The held line follows the held levels, as a spectrum analyzer's max hold does. **Settings › Peaks › Line at peak
+minimum** draws it instead at the level a signal must reach to be a peak, faint, so whatever rises above it stands out.
+To label a peak yourself, click it. It gets a custom label, filled in the labels' color, and a click on it takes it
+away. **Peaks › Custom Labels…** shows how.
 
 ## Replay
 
@@ -155,7 +160,7 @@ Every frame is the tinySA's screen exactly, with the date and time underneath. T
 **Band** in the title bar sets the span in one click, from FM radio to 5 GHz Wi-Fi. **Edit Band List** makes the menu
 yours.
 
-![Edit Band List: the built-in bands in four groups, each with its start and stop, the 915 MHz band selected](docs/images/band-list.png)
+![The Band List: the built-in bands in groups between separators, each with its start and stop frequencies, and the buttons to add a band or a separator](docs/images/band-list.jpg)
 
 **Custom Span** picks any span on a chart of the bands in your tinySA's range.
 

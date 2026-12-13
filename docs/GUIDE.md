@@ -272,7 +272,7 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   failed to lend, this choice is grayed out until it lends the analyzer for a span (asked again a minute later), and
   Peak hold pauses while its markers show.
 
-![tinySA Screen with the peak list beside the screen](images/window-list.jpg)
+![tinySA Screen with its peaks in a box and the side list beside the screen, every peak with its time, frequency and level](images/window-list.jpg)
 
 **Clear Peaks**, next to Peaks while the hold is on (⌘⌫), starts it over. It's also the last item in the Peaks menu.
 
@@ -674,7 +674,7 @@ and ↓ buttons, remove them (**Remove**, or Delete), or go back to the built-in
 band just added has its name selected, ready to type over. **Band › Save Current Span as a Band…** asks for a name, then
 puts the span the analyzer sweeps now at the top of the list.
 
-![Edit Band List: the built-in bands in four groups, each with its start and stop, the 915 MHz band selected](images/band-list.png)
+![The Band List: the built-in bands in groups between separators, each with its start and stop frequencies, and the buttons to add a band or a separator](images/band-list.jpg)
 
 A band sets only the span, the analyzer's start and stop. Its other settings stay as they are, and the ones it works
 out from the span (resolution bandwidth, sweep time) follow, just as when you set the span on the analyzer. Bands need
