@@ -461,7 +461,6 @@
           Preferences.peakListReversed = false
           let list = PeakList()
           list.now = { clock }
-          list.reducesMotion = { false }
           var state = self.state(60, 0, level: -40, number: 1)
           for i in 1..<8 {
             clock = start.addingTimeInterval(Double(i) * 3)
@@ -594,33 +593,27 @@
       }
     }
 
-    /// A new row's mark at each age (`NewMark`): the wash held, fading, gone; the bar steady, fading, gone; with Reduce
-    /// Motion no wash and the bar's short fades. Every fade continuous, ending at rest.
+    /// A new row's mark at each age (`NewMark`): the wash held, fading, gone; the bar steady, fading, gone, Reduce Motion
+    /// or not. Every fade continuous, ending at rest.
     func testANewRowsMarkAtEachAge() {
-      func shown(_ age: TimeInterval, washes: Bool = true, reduce: Bool = false) -> NewMark.Shown {
-        NewMark.shown(age: age, washes: washes, reduceMotion: reduce)
-      }
+      func shown(_ age: TimeInterval, washes: Bool = true) -> NewMark.Shown { NewMark.shown(age: age, washes: washes) }
       XCTAssertEqual(shown(0), .init(wash: 1, bar: 1))
-      XCTAssertEqual(shown(0.39).wash, 1, "the wash held 0.4 s")
-      XCTAssertEqual(shown(1.2).wash, 0.5, accuracy: 1e-9, "half way through its fade")
-      XCTAssertEqual(shown(3), .init(wash: 0, bar: 1))
+      XCTAssertEqual(shown(0.79).wash, 1, "the wash held 0.8 s")
+      XCTAssertEqual(shown(2.4).wash, 0.5, accuracy: 1e-9, "half way through its 3.2 s fade")
+      XCTAssertEqual(shown(4.01), .init(wash: 0, bar: 1))
       XCTAssertEqual(shown(11).bar, 0.5, accuracy: 1e-9)
       XCTAssertEqual(shown(12.01), .none)
       XCTAssertEqual(shown(0, washes: false), .init(wash: 0, bar: 1), "a batch in a burst: the bar alone")
-      XCTAssertEqual(shown(0, reduce: true), .init(wash: 0, bar: 0), "Reduce Motion: no wash, the bar fading in")
-      XCTAssertEqual(shown(0.2, reduce: true).bar, 1)
-      XCTAssertEqual(shown(10.15, reduce: true).bar, 0.5, accuracy: 1e-9)
-      XCTAssertEqual(shown(10.31, reduce: true), .none)
-      for reduce in [false, true] {
-        var before = shown(0, reduce: reduce)
-        for k in 1...1300 {
-          let now = shown(Double(k) / 100, reduce: reduce)
-          XCTAssertLessThan(abs(now.wash - before.wash) + abs(now.bar - before.bar), reduce ? 0.12 : 0.02, "no jump at \(k)")
-          before = now
-        }
-        XCTAssertNil(NewMark.nextChange(age: 13, washes: true, reduceMotion: reduce), "at rest: nothing more to draw")
+      var before = shown(0)
+      for k in 1...1300 {
+        let now = shown(Double(k) / 100)
+        XCTAssertLessThan(abs(now.wash - before.wash) + abs(now.bar - before.bar), 0.02, "no jump at \(k)")
+        before = now
       }
-      XCTAssertEqual(try XCTUnwrap(NewMark.nextChange(age: 3, washes: true, reduceMotion: false)), 7, accuracy: 1e-9)
+      XCTAssertNil(NewMark.nextChange(age: 13, washes: true), "at rest: nothing more to draw")
+      XCTAssertEqual(try XCTUnwrap(NewMark.nextChange(age: 2, washes: true)), 1.0 / 60, accuracy: 1e-9,
+        "fading: the next frame, at 60 a second")
+      XCTAssertEqual(try XCTUnwrap(NewMark.nextChange(age: 5, washes: true)), 5, accuracy: 1e-9)
     }
 
     /// Rows that come with one update share one arrival; a batch that comes within 2 s of the last gets the bar alone;
@@ -629,7 +622,6 @@
       var clock = start
       let list = PeakList()
       list.now = { clock }
-      list.reducesMotion = { false }
       var state = self.state(60, 0, level: -40, number: 1)
       state.peaks.append(PeakHold.Peak(number: 2, column: 200, row: 100, frequency: 911_000_000, level: -45, time: start))
       list.update(state)
