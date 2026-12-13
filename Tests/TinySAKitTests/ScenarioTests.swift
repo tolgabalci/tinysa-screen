@@ -56,6 +56,15 @@ final class ScenarioTests: XCTestCase {
     XCTAssertEqual(rig.log.entries.count, 3, "the same three rows all through")
   }
 
+  /// Fewer peaks and then more again: each peak back on its own row, no second row for it (build 638: two rows with
+  /// the same time, frequency and level, one gone and one held).
+  func testFewerPeaksThenMoreKeepsOneRowEach() throws {
+    let rig = ScenarioRig(count: 5, window: 60)
+    rig.run(settle(three) + [.count(1), .sweep(three), .count(5), .sweep(three)])
+    XCTAssertEqual(rig.log.entries.count, 3, "one row a peak")
+    XCTAssertEqual(rig.log.entries.filter(\.held).count, 3, "all three held again")
+  }
+
   /// A shorter hold time lets go at once of what's older than it, and only that.
   func testAShorterHoldTimeLetsGoOfOldPeaksOnly() throws {
     let rig = ScenarioRig(count: 5, window: 300)

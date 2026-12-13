@@ -2,7 +2,8 @@ import Foundation
 
 /// Every peak the hold has had since the app started, for the window's list beside the screen: a row a peak, kept
 /// after the peak has gone from the hold, its level and time brought up to date while it's held (the same number, at
-/// most 2 % of the graph's width away), a new row for a peak that comes again after it went. Only a label added by
+/// most 2 % of the graph's width away), back on its row when it's labelled again with the level it went with, and a
+/// new row for a peak that comes again after it went. Only a label added by
 /// hand and taken away again (`dismiss`) is taken out, as if it never was, and Clear Peaks takes them all out (`clear`).
 public struct PeakLog: Sendable {
   public struct Entry: Identifiable, Equatable, Sendable {
@@ -167,11 +168,21 @@ public struct PeakLog: Sendable {
       guard let frequency = peak.frequency, let level = peak.level, let time = peak.time else { continue }
       let megahertz = PeakHold.frequency(frequency, resolution: perColumn).replacingOccurrences(of: " MHz", with: "")
       let dBm = PeakHold.levelNumber(level, resolution: abs(scale.perRow))
-      let same = entries.indices.last {
-        entries[$0].held && !seen.contains($0) && entries[$0].number == peak.number
-          && abs(entries[$0].column - peak.column) <= near
-      }
+      let same =
+        entries.indices.last {
+          entries[$0].held && !seen.contains($0) && entries[$0].number == peak.number
+            && abs(entries[$0].column - peak.column) <= near
+        }
+        // Labelled again with the level it had as its label went (Number of peaks lowered and raised, a pause, a
+        // label freed): the same signal, back on its own row and not on a second one. A signal that went and came
+        // again has a level that came in since, and gets a new row.
+        ?? entries.indices.last {
+          !entries[$0].held && !seen.contains($0) && entries[$0].time == time
+            && abs(entries[$0].column - peak.column) <= near
+        }
       if let i = same {
+        entries[i].number = peak.number
+        entries[i].held = true
         entries[i].column = peak.column
         entries[i].time = time
         entries[i].frequency = frequency

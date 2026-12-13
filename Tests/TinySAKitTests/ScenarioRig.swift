@@ -304,6 +304,15 @@ final class ScenarioRig {
       }
       shownTimes[entry.id] = first
     }
+    // No two rows for one signal: the same time, frequency and level shown twice.
+    var shown: [String: Int] = [:]
+    for entry in log.entries {
+      let key = "\(PeakHold.clock(entry.shownTime, hours24: true)) \(entry.megahertz) \(entry.dBm)"
+      if let other = shown[key] {
+        broke("rows \(other) and \(entry.id) are the same signal: \(key) (held \(log.entries.first { $0.id == other }?.held ?? false), \(entry.held); numbers \(log.entries.first { $0.id == other }?.number ?? 0), \(entry.number))")
+      }
+      shown[key] = entry.id
+    }
     // Told nothing is held only by Clear, a mode that turns the hold off, or another span.
     if toldNothing > 0 {
       broke("the hold said nothing is held \(toldNothing) times on \(step)")
