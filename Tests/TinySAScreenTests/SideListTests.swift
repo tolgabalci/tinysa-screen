@@ -458,6 +458,12 @@
           log.entries[2].system = PeakLog.Entry.System(
             range: "902.75–927.25 MHz", detail: "47 ch, 0.5 MHz", tooltip: "Hopping over 47 channels 0.5 MHz apart.")
           log.entries[2].group = 1
+          // A wide row whose time takes the room ("+ 5 secs"): its width shows whole or not at all, never cut to "1…".
+          log.entries[3].width = 1_100_000
+          log.entries[3].frequency = 917_020_000
+          log.entries[3].megahertz = "917.02"
+          log.entries[3].firstSeen = log.entries[3].time
+          log.entries[3].lastSeen = log.entries[3].time.addingTimeInterval(5.4)
           // Its channels, inside its band, shown under it when it's open.
           for (k, hertz) in [(4, Int64(905_250_000)), (5, Int64(918_750_000))] {
             log.entries[k].group = 1

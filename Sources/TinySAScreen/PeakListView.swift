@@ -953,11 +953,17 @@ struct PeakListView: View {
     // What follows the frequency (a wideband signal's width) takes the row's spare room to its left before it gives
     // way: its gap down to the least, and what this row's time leaves of its column. The list is never wider for it.
     var reach: CGFloat = 0
-    if units, lighter[2] != nil, !heads {
+    // Whether what follows the frequency fits whole in that room: a cut width or channel count ("1…") reads as a
+    // wrong number, so it shows whole or not at all, its tooltip saying it either way.
+    var afterFits = false
+    if units, let after = lighter[2], !heads {
       let font = SideListColumns.rowFont(s, medium: look.rowsMedium)
-      let time = NSAttributedString(string: texts[1] + (lighter[1] ?? ""), attributes: [.font: font]).size().width
-      let spareTime = max(0, columns.widths[1] - time.rounded(.up))
+      func measured(_ text: String) -> CGFloat {
+        NSAttributedString(string: text, attributes: [.font: font]).size().width.rounded(.up)
+      }
+      let spareTime = max(0, columns.widths[1] - measured(texts[1] + (lighter[1] ?? "")))
       reach = max(0, columns.gap(before: 2) + extra - columns.leastGap) + spareTime
+      afterFits = measured(texts[2] + "  " + after) <= columns.widths[2] + reach - (indent ? 12 * s : 0)
     }
     return HStack(spacing: 0) {
       ForEach(columns.shown, id: \.self) { i in
@@ -994,12 +1000,12 @@ struct PeakListView: View {
           } else if i == 2, units, let space = texts[i].lastIndex(of: " ") {
             // The unit lighter, and after it what's lighter still to say of the signal: a wideband signal's width, a
             // hopping system's channels ("78 MHz", "47 ch"). The column isn't widened for it: the frequency always
-            // shows whole, and what follows gives way first, in an ellipsis, its tooltip in full.
+            // shows whole, and what follows shows whole where the row has room, else not at all (`afterFits`).
             HStack(spacing: 0) {
               Text(texts[i][..<space]).strikethrough(struck).fixedSize()
               Text(texts[i][space...]).strikethrough(struck).opacity(0.6).fixedSize()
-              if let after = lighter[i] {
-                Text("  " + after).opacity(0.6).lineLimit(1).truncationMode(.tail).layoutPriority(-1)
+              if let after = lighter[i], afterFits {
+                Text("  " + after).opacity(0.6).fixedSize()
               }
             }
             // A hopping system's channel, shown under it: set in from the band's end, under the system's band.
