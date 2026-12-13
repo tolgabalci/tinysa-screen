@@ -566,6 +566,46 @@ final class AnalyzerSetupTests: XCTestCase {
     XCTAssertTrue(after.contains("trace 3 view off") && after.contains("calc 2 maxd"), "\(sent.value)")
   }
 
+  /// A session's opening read (the command line's, before its hello) is done once the console has answered, and the
+  /// screen's panel is read after it: Vision's first read in a fresh program took minutes on a busy Mac, and an MCP
+  /// client's first get_span waited 2 min 46 s for it. A set-up waits for the panel, so it goes by the set-up as found.
+  func testASessionOpensOnTheConsolesAnswersAndThePanelComesAfter() throws {
+    let session = Session()
+    session.recorder.add(try Fixture.screen("screen-915.png"), at: Date())
+    let keeper = SetupKeeper(session: session)
+    let sent = LockedValue<[[String]]>([])
+    keeper.standIn = { commands in
+      sent.value.append(commands)
+      guard [AnalyzerSetup.read, AnalyzerSetup.readWithoutReadings].contains(commands) else {
+        return .failure(.failed("not answered in this test"))
+      }
+      return .success(self.replies(trace: "1: dBm 10.0 10.0\n2: dBm 10.0 10.0", modes: ["OFF", "MAXD", "OFF", "OFF"]))
+    }
+    // The panel's read as slow as it can be: until the test lets it go. MEASURE OIP3 on, to tell it landed, and the
+    // attenuation set by hand.
+    let readable = DispatchSemaphore(value: 0)
+    keeper.panelStandIn = { _ in
+      _ = readable.wait(timeout: .now() + 5)
+      return AnalyzerSetup.Panel(measurement: "OIP3", manualAttenuation: true)
+    }
+    let asked = Date()
+    let read = try XCTUnwrap(keeper.readBetweenSweeps())
+    XCTAssertLessThan(Date().timeIntervalSince(asked), 1, "answered once the console had")
+    XCTAssertEqual(read.span, SweepRange(start: 902_000_000, stop: 928_000_000, points: 450))
+    XCTAssertEqual(keeper.span, read.span)
+    XCTAssertNil(keeper.state.panel, "the panel still being read")
+    // A program's `attenuate auto` followed meanwhile: the panel lands as it left it.
+    keeper.followed(["attenuate auto"])
+
+    // A set-up meanwhile waits for it, and finds MEASURE on as the screen showed it.
+    DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { readable.signal() }
+    let outcome = keeper.setUp([.measure], mayRead: false, for: "a program's screenshot")
+    XCTAssertEqual(keeper.state.panel?.measurement, "OIP3")
+    XCTAssertEqual(keeper.state.panel?.manualAttenuation, false, "AUTO, as the command followed left it")
+    XCTAssertEqual((outcome.fixed + outcome.left).map(\.item), [.measure], "\(outcome)")
+    XCTAssertTrue(sent.value.dropFirst().joined().contains("measure off"), "\(sent.value)")
+  }
+
   /// The check at launch and Reset with peaks kept for under a minute: Trace 2 hidden in Max Decay is as recommended,
   /// so it isn't offered to be shown, and with a longer hold a shown Trace 2 isn't offered to be hidden. What a set-up
   /// put right says it hid Trace 2.

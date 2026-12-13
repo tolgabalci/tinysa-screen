@@ -306,6 +306,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   markers or MEASURE it turned on, another mode.
 - `status` and MCP's status say the span the tinySA sweeps after a program's `menu`, `mode`, `text`, `load` or
   `recall`, and whether it's paused after `menu 1` presses PAUSE. They kept what they said before.
+- A program's session through the command line opens once the tinySA's console has answered, and the left panel is
+  read off the screen after it. The first read of the panel compiles the Mac's text recognition, and an MCP client's
+  first call waited minutes for it on a busy Mac.
 - A screen a program opens on the tinySA, such as the signal generator's form or the SD card's file browser, shows in
   the window within a few seconds. The window kept the graph and its labels until something asked for a picture, 35
   seconds for the generator's form on a tinySA Ultra+ ZS406 (v1.4-345), and the peak hold took the form's buttons for

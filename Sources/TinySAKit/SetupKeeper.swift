@@ -23,6 +23,12 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
   private var readAt = Date.distantPast
   /// One set-up at a time: a program's and Reset's, say.
   private let working = NSLock()
+  /// A session opening's read of the screen's panel, still under way in the background (`readBetweenSweeps`): what
+  /// needs the panel waits for it (`waitForThePanel`).
+  private let panelReading = DispatchGroup()
+  /// The commands followed since that read was kept, nil when none is under way: what they did to the panel is done to
+  /// the panel as it lands (`AnalyzerSetup.assuming`).
+  private var followedSincePanelRead: [String]?
   /// Trace 1 frozen or not, told from the window's pictures; its own lock, as each picture is looked at under it.
   private var watch = FreezeWatch()
   private let watchLock = NSLock()
@@ -265,6 +271,7 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
     var readingsLost = false
     let changed = lock.locked { () -> AnalyzerSetup.State? in
       generation += 1
+      followedSincePanelRead?.append(contentsOf: known)
       if known.contains(where: { $0.lowercased().hasPrefix("trace 1 subtract") }) { subtractToggled = Date() }
       if unfollowed { stale = true }
       guard current.traces != nil else { return nil }
@@ -316,7 +323,9 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
 
   /// The set-up read the way programs' reads go (`Session.console`): over the live screen each command is sent as a
   /// sweep's drawing begins, so none cuts a sweep short (`read` pauses the live screen and sends them as they come). A
-  /// sweep a command, so slower: for the command line alone, before a program's session does its work.
+  /// sweep a command, so slower: for the command line alone, before a program's session does its work. It returns
+  /// once the console has answered, and the screen's panel is read after in the background (`waitForThePanel`): a
+  /// program's session waited for it to open, and Vision's first read in a fresh program took minutes on a busy Mac.
   public func readBetweenSweeps(for why: String = "a session opening") -> AnalyzerSetup.State? {
     // Refused, or held until it closes: read once its program has closed it.
     guard !putOff("setup read", for: why) else { return nil }
@@ -332,10 +341,16 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
       }
     }
     let via = drawing ? between : nil
-    guard let first = readOnce(pictureSince: .distantPast, nth: 1, wait: 3, via: via, for: why) else { return nil }
+    guard let first = readOnce(pictureSince: .distantPast, nth: 1, wait: 3, via: via, panelLater: true, for: why)
+    else { return nil }
     guard first.discarded else { return first.state }
-    return readOnce(pictureSince: Date(), nth: 1, wait: 3, via: via, for: why)?.state  // commands came meanwhile
+    // Commands came meanwhile.
+    return readOnce(pictureSince: Date(), nth: 1, wait: 3, via: via, panelLater: true, for: why)?.state
   }
+
+  /// Waits for a session opening's panel read still under way (`readBetweenSweeps`), so what's known has the panel
+  /// that read's picture showed. At once when none is.
+  public func waitForThePanel() { panelReading.wait() }
 
   /// What the analyzer's latest picture shows where it waits for a touch, its sweep stopped (`ScreenState.isKeypad`): a
   /// keypad, a file it couldn't show, or a screen with no graph on it (CONFIG › VERSION). Nil on the graph, beside a
@@ -378,7 +393,7 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
 
   private func readOnce(
     pictureSince since: Date, nth: Int, wait: TimeInterval,
-    via: (([String]) -> Result<[String], AnalyzerError>)? = nil, for why: String
+    via: (([String]) -> Result<[String], AnalyzerError>)? = nil, panelLater: Bool = false, for why: String
   ) -> (state: AnalyzerSetup.State, discarded: Bool)? {
     let began = (time: Date(), generation: lock.locked { generation })
     // A program's read, a sweep a command, leaves out the readings (RBW, sweep time, external gain), which only the
@@ -398,15 +413,11 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
     }
     // Paused, the analyzer draws nothing new: its latest picture as it is.
     let frozen = state.paused == true
+    // `panelLater`: the panel read from this picture once the read is kept, in the background.
+    var panelFrom: Snapshot?
     if let screen = picture(since: frozen ? .distantPast : since, nth: nth, wait: frozen ? 0 : wait) {
-      state.panel = AnalyzerSetup.panel(on: screen)
+      if panelLater { panelFrom = screen } else { state.panel = settled(readPanel(screen)) }
       state.waterfall = Waterfall.on(screen)
-    }
-    // SUBTRACT toggled a moment ago: a "Norm." still there is the panel not drawn again yet (toggling on it again
-    // would turn it back on).
-    if state.panel?.subtract == true, let toggled = lock.locked({ subtractToggled }), Date().timeIntervalSince(toggled) < 10
-    {
-      state.panel?.subtract = false
     }
     let kept = lock.locked { () -> Bool? in
       // Commands followed while it read: what they left is newer than this read; it's read again before it's relied on.
@@ -420,7 +431,9 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
       if state.traceOneFrozen == nil { state.traceOneFrozen = current.traceOneFrozen }
       state.referenceHeld = current.referenceHeld  // the app's own hold, not the analyzer's to tell
       state.referenceManaged = managesReference()
-      if let span = AnalyzerSetup.spanSeen(state) { lastSpan = span }
+      // With the panel to come, the span waits for it: MULTI BAND's span isn't one to put back.
+      if panelFrom == nil, let span = AnalyzerSetup.spanSeen(state) { lastSpan = span }
+      followedSincePanelRead = panelFrom == nil ? nil : []
       readAt = began.time
       defer {
         current = state
@@ -434,12 +447,58 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
       return (state, true)
     }
     if changed { onChange?(state) }
+    if let screen = panelFrom {
+      Self.log.notice("setup read (\(why, privacy: .public)): the console's part; the panel being read")
+      readPanelLater(from: screen, readAt: began.time, for: why)
+    } else {
+      logFound(state, for: why)
+    }
+    return (state, false)
+  }
+
+  /// What a read found differing from the recommended set-up, in the log.
+  private func logFound(_ state: AnalyzerSetup.State, for why: String) {
     let differences = AnalyzerSetup.differences(
       state, items: Set(AnalyzerSetup.Item.allCases), keeping: keptTrace(), hidingDecay: hidesDecay()
     ).map(\.now)
     let found = differences.isEmpty ? "as recommended" : differences.joined(separator: "; ")
     Self.log.notice("setup read (\(why, privacy: .public)): \(found, privacy: .public)")
-    return (state, false)
+  }
+
+  /// The panel as read, SUBTRACT left out when tinySA Screen undid it a moment ago: a "Norm." still there is the panel
+  /// not drawn again yet (toggling on it again would turn it back on).
+  private func settled(_ panel: AnalyzerSetup.Panel?) -> AnalyzerSetup.Panel? {
+    guard var panel, panel.subtract, let toggled = lock.locked({ subtractToggled }),
+      Date().timeIntervalSince(toggled) < 10
+    else { return panel }
+    panel.subtract = false
+    return panel
+  }
+
+  /// The panel of a read kept without it (`readBetweenSweeps`), read from its picture in the background and added to
+  /// what's known when it lands, as the commands followed meanwhile left it, unless a read came after. Set-ups wait for
+  /// it (`waitForThePanel`).
+  private func readPanelLater(from screen: Snapshot, readAt read: Date, for why: String) {
+    panelReading.enter()
+    DispatchQueue.global(qos: .userInitiated).async { [self] in
+      defer { panelReading.leave() }
+      let panel = settled(readPanel(screen))
+      let landed = lock.locked { () -> AnalyzerSetup.State? in
+        guard readAt == read else { return nil }
+        var then = current
+        then.panel = panel
+        current.panel = AnalyzerSetup.assuming(then, after: followedSincePanelRead ?? []).panel
+        followedSincePanelRead = nil
+        if let span = AnalyzerSetup.spanSeen(current) { lastSpan = span }
+        return current
+      }
+      guard let landed else {
+        Self.log.notice("setup read (\(why, privacy: .public)): the panel left out, a newer read came meanwhile")
+        return
+      }
+      if panel != nil { onChange?(landed) }
+      logFound(landed, for: why)
+    }
   }
 
   /// Why a set-up was put off (`Outcome.putOff`), as the window says it.
@@ -490,6 +549,8 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
     working.lock()
     defer { working.unlock() }
     let putsOff = putOffWhileScreenWaits
+    // A session opening's panel read under way: the set-up goes by the panel as it was found.
+    waitForThePanel()
     // Its commands, the read's too, would get no answer there: none sent, rather than each waited for in vain.
     if putsOff, putOff("setup", for: why) {
       var outcome = Outcome(failure: Self.screenWaits)
@@ -781,7 +842,18 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
   #if DEBUG
     /// Answers the commands in place of the analyzer (the tests): each batch sent, read or set-up.
     var standIn: (([String]) -> Result<[String], AnalyzerError>)?
+    /// Reads the screen's panel in place of the Mac's text recognition (the tests: a slow first read).
+    var panelStandIn: ((Snapshot) -> AnalyzerSetup.Panel?)?
   #endif
+
+  /// The screen's panel read from a picture (`AnalyzerSetup.panel(on:)`): the Mac's text recognition, whose first read
+  /// in a program compiles its models (40 s, minutes on a busy Mac).
+  private func readPanel(_ screen: Snapshot) -> AnalyzerSetup.Panel? {
+    #if DEBUG
+      if let panelStandIn { return panelStandIn(screen) }
+    #endif
+    return AnalyzerSetup.panel(on: screen)
+  }
 
   /// The `nth` picture drawn at `since` or later: the live screen's, waited for up to `wait` seconds; else one
   /// captured now (the command line alone, no live screen; a paused analyzer), else the latest.
