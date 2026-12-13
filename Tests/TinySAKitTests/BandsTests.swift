@@ -8,7 +8,7 @@ import XCTest
 /// each span a GIF of the screen at scale 1 (`tinysa-screen capture --no-peaks --scale 1 --fps full --no-strip`, or
 /// with the strip, which is cut off), from a few seconds before the span was set, and a line of the folder's
 /// `index.txt`: `name|start|stop|…` (`902M`, `100k`,
-/// `0`). For every span the labels are read within seconds of the change, as the span and levels they show; the side
+/// `0`), and `rows<=N` among the rest for a span whose side list must hold no more rows than that. For every span the labels are read within seconds of the change, as the span and levels they show; the side
 /// list's rows show a frequency and a level, one row a signal; and the Band menu checks the band the span is, or none.
 /// 1.8.0: six spans of 29 went unread in the app for the 28 s after the change (868 MHz, 2.4 GHz, ADS-B, 5.15–5.35 GHz,
 /// 0–6 GHz, 1 MHz at 915 MHz), and 5 GHz for minutes.
@@ -16,6 +16,8 @@ final class BandsTests: XCTestCase {
   struct Capture {
     var name: String
     var span: SweepRange
+    /// The most rows its side list may end with (`rows<=N` in its line), where it once listed far more.
+    var rows: Int?
   }
 
   /// The longest a new span's labels may take to be read, from the first frame that shows them: a sweep or two of
@@ -41,7 +43,8 @@ final class BandsTests: XCTestCase {
         let parts = line.split(separator: "|").map(String.init)
         guard parts.count >= 3, let start = Frequency.parseTyped(parts[1]), let stop = Frequency.parseTyped(parts[2])
         else { continue }
-        captures.append(Capture(name: parts[0], span: SweepRange(start: start, stop: stop)))
+        let rows = parts.dropFirst(3).first { $0.hasPrefix("rows<=") }.flatMap { Int($0.dropFirst(6)) }
+        captures.append(Capture(name: parts[0], span: SweepRange(start: start, stop: stop), rows: rows))
       }
       XCTAssertFalse(captures.isEmpty, "no spans in \(path)/index.txt")
       for capture in captures {
@@ -119,8 +122,12 @@ final class BandsTests: XCTestCase {
     // its left panel.
     let picture = PeakPicture(width: 480, height: 320, scale: 1, look: PeakLook(readouts: .labels))
     let memory = LabelMemory()
+    // Each frame told the scale its own labels read as (`levels`, by the labels' print): a waterfall opened or closed
+    // changes the graph's rows and the levels a row stands for, which the window's hold reads again (D2c's sizes).
+    var scale = read.scale
     for frame in frames where frame.time >= read.at {
-      hold.add(frame.screen, at: frame.time, labels: read.scale)
+      if let graph = Graph.find(on: frame.screen), let known = levels[graph.labelPrint(on: frame.screen)] { scale = known }
+      hold.add(frame.screen, at: frame.time, labels: scale)
       _ = log.update(with: hold.state)
       if let state = hold.state, !state.peaks.isEmpty {
         let rects = picture.labelLayout(state, memory: memory).places.filter { !$0.unclear }.map(\.rect)
@@ -146,6 +153,10 @@ final class BandsTests: XCTestCase {
           XCTAssertEqual(peak.time, row.shownTime, "\(name): a label and its row, the same time")
         }
       }
+    }
+    // No more rows than the span's line allows: the modes frames' D2c, as a waterfall closed, once listed 100.
+    if let most = capture.rows {
+      XCTAssertLessThanOrEqual(log.entries.count, most, "\(name): \(log.entries.count) rows, no more than \(most)")
     }
     // Nothing at the tinySA's own signal at 0 Hz, on a span from 0 Hz.
     for row in log.entries where row.frequency <= 3 * (read.scale.stop - read.scale.start) / 450 {
