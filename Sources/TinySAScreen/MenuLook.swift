@@ -81,8 +81,10 @@ enum MenuLook {
 
   /// The checkmark for `choice`: the system's for the Mac's own colour, else the system's symbol in the colour,
   /// taken towards white until it stands 3 to 1 against a menu in the dark.
-  static func glassCheck(_ choice: ThemeColor) -> NSImage? {
-    guard let colour = choice.fixed else { return systemCheck }
+  static func glassCheck(_ choice: ThemeColor, accent: NSColor = .controlAccentColor) -> NSImage? {
+    // The Mac's own colour, chosen or by name (Blue on a Mac in blue): the system's check, as a check in the
+    // highlight's own colour vanishes on the highlighted row.
+    guard let colour = choice.fixed, !alike(colour, accent) else { return systemCheck }
     if let made = checks[choice] { return made }
     let legible = Look.legible(colour, on: NSColor(white: 0.17, alpha: 1))
     var ink = colour
@@ -103,6 +105,16 @@ enum MenuLook {
     image.accessibilityDescription = "On"
     checks[choice] = image
     return image
+  }
+
+  /// Whether two colours are the same to the eye, in sRGB: each part within 0.08.
+  static func alike(_ a: NSColor, _ b: NSColor) -> Bool {
+    var parts: [[CGFloat]] = []
+    NSAppearance(named: .darkAqua)?.performAsCurrentDrawingAppearance {
+      parts = [a, b].compactMap { $0.usingColorSpace(.sRGB).map { [$0.redComponent, $0.greenComponent, $0.blueComponent] } }
+    }
+    guard parts.count == 2 else { return false }
+    return zip(parts[0], parts[1]).allSatisfy { abs($0 - $1) <= 0.08 }
   }
 
   /// A menu item's shortcut as menus show it (⌥⌘R), or nil when it has none.

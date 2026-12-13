@@ -273,6 +273,9 @@ final class ThemeColorTests: XCTestCase {
     Preferences.defaults.set(ThemeColor.macOS.rawValue, forKey: Preferences.Key.themeColor)
     MenuLook.dress(menu)
     XCTAssertTrue(item.onStateImage === system, "the system's own with the Mac's colour")
+    let blue = ThemeColor.blue.fixed!
+    XCTAssertTrue(MenuLook.glassCheck(.blue, accent: blue) === system, "Blue on a Mac in blue: the system's own")
+    XCTAssertFalse(MenuLook.glassCheck(.green, accent: blue) === system)
   }
 
   /// Words on the theme colour as the system draws them: dark on Yellow, white on the rest at full strength; on a
