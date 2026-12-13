@@ -246,10 +246,11 @@ public struct SpurCheck: Equatable, Sendable {
     guard let setting else { return .failure(.notKnown) }
     if setting.lna { return .failure(.lna) }
     let a = setting.attenuation
-    let step = min(10, InputLimits.mostAttenuation - a)
+    if !setting.auto, a != a.rounded() { return .failure(.fractional(a)) }
+    // From the whole decibel it measures at: AUTO's 21.5 dB is set by hand at 22 first, and raised to 31 from there.
+    let step = min(10, InputLimits.mostAttenuation - a.rounded())
     // A step that small leaves no room between the bands a real signal, a compressed one and a spur fall in.
     if step < 5 { return .failure(.attenuationTooHigh(a)) }
-    if !setting.auto, a != a.rounded() { return .failure(.fractional(a)) }
     self = SpurCheck()
     self.original = setting
     self.step = step
@@ -266,6 +267,16 @@ public struct SpurCheck: Equatable, Sendable {
     return .success([])
   }
 
+  /// The attenuation to start from: the panel's (AUTO or by hand, the LNA, the External gain), at the level the tinySA
+  /// read back (`attenuate`), which the panel's picture can lag. While the attenuation hold holds a level, it's by hand
+  /// whatever the panel still shows, so the check puts the hold's own level back.
+  public static func setting(panel: InputSetting?, readBack: Double?, held: Double?) -> InputSetting? {
+    guard var setting = panel else { return nil }
+    if held != nil { setting.auto = false }
+    setting.attenuation = readBack ?? held ?? setting.attenuation
+    return setting
+  }
+
   /// What a sweep led to: commands to send, and the report once the check is over.
   public struct Step: Equatable, Sendable {
     public var commands: [String] = []
@@ -276,7 +287,9 @@ public struct SpurCheck: Equatable, Sendable {
   public mutating func step(_ sweep: InputWatch.Sweep) -> Step {
     guard running, let original else { return Step() }
     let here = sweep.start...sweep.stop
-    if let span, span != here {
+    // Another span while it measures compares nothing, and the attenuation goes back. Not while it goes back: that
+    // waits for the panel to show it whatever the span (each sweep sent the commands again, and the check never ended).
+    if let span, span != here, !restoring {
       failure = "The span changed during the attenuation check, so it compared nothing."
       return restore(at: sweep.time)
     }
@@ -324,7 +337,14 @@ public struct SpurCheck: Equatable, Sendable {
     }
   }
 
-  /// Ends the check now (the analyzer let go, Clear Peaks): the commands that put the attenuation back.
+  /// Putting the attenuation back, waiting for the panel to show it.
+  private var restoring: Bool {
+    if case .waiting(_, _, _, .finish) = phase { return true }
+    return false
+  }
+
+  /// Ends the check now (no sweep came for a while, a program began using the tinySA, the analyzer let go): the
+  /// commands that put the attenuation back.
   public mutating func cancel() -> [String] {
     guard running, let original else { return [] }
     phase = .done

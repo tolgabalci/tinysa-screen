@@ -1261,6 +1261,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     deviceChanged(status)
     if traces.available, !wasAvailable {
       analyzerFound()
+      restoreAfterSpurCheck()
     } else if !traces.available, wasAvailable {
       setupKeeper.forget()
       AnalyzerInput.shared.externalGain = nil
@@ -1373,9 +1374,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let markers = heldMarkers
     let checking = spurGate
     let attenuation = attenuationHold
-    session.beforeLetGo = { send in
-      // The attenuation check's attenuation put back as it was, then AUTO for the attenuation hold's.
-      for command in checking.take() { _ = send(command) }
+    session.beforeLetGo = { [weak self] send in
+      // The attenuation check's attenuation put back as it was, then AUTO for the attenuation hold's. The check is over
+      // then: nothing of it may follow to an analyzer a feeder or a program has taken.
+      let restoring = checking.take()
+      var restored = true
+      for command in restoring where !send(command) { restored = false }
+      if !restoring.isEmpty {
+        DispatchQueue.main.async { self?.spurCheckLetGo(restoring, restored: restored) }
+      }
       attenuation.lettingGo(send)
       markers.lettingGo(send)
       hold.lettingGo(send)
@@ -1596,9 +1603,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// what their signals did (`SpurCheck`).
   @objc func checkForSpurs(_ sender: Any?) {
     if let lock = programLock { return view.flash(lock) }
+    guard !spurReading else { return }
+    spurReading = true
+    // The attenuation in use as the tinySA says it, read between drawings: the panel's picture can still show the
+    // level before the attenuation hold's latest step, and the check would put that one back.
+    session.between(["attenuate"]) { [weak self] result in
+      let level: Double?
+      if case .success(let replies) = result { level = replies.first.flatMap(AttenuationHold.readBack) } else { level = nil }
+      DispatchQueue.main.async { self?.startSpurCheck(readBack: level) }
+    }
+  }
+
+  /// The tinySA's attenuation read back before the check: asked once at a time.
+  private var spurReading = false
+
+  /// The check started from the attenuation the tinySA read back (`checkForSpurs`).
+  private func startSpurCheck(readBack: Double?) {
+    spurReading = false
+    if let lock = programLock { return view.flash(lock) }
     let busy = !(automation?.sessions.all.isEmpty ?? true)
+    let setting = SpurCheck.setting(panel: inputWatch.setting, readBack: readBack, held: attenuationHold.held)
     let started = spurCheck.start(
-      setting: inputWatch.setting, programAtWork: busy, unit: unitWatch.unit,
+      setting: setting, programAtWork: busy, unit: unitWatch.unit,
       minimumHeight: Preferences.peakRule().minimumHeight, at: Date())
     switch started {
     case .failure(let refusal):
@@ -1637,10 +1663,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
       guard let self, self.spurCheck.running else { return }
       guard Date().timeIntervalSince(self.spurSwept) > 2 * SpurCheck.patience else { return self.watchSpurCheck() }
-      self.sendForCheck(self.spurCheck.cancel())
-      self.spurGate.set(nil)
-      self.view.flash("The attenuation check stopped, as no sweep came. The attenuation is put back as it was.", for: 6)
+      self.endSpurCheck(because: "as no sweep came")
     }
+  }
+
+  /// The check ended before its time (no sweep came, a program began using the tinySA): the attenuation put back, and
+  /// said so only once the tinySA took it. A tinySA that didn't (unplugged, a program holding it) has it put back
+  /// once it's connected and free again (`restoreAfterSpurCheck`).
+  private func endSpurCheck(because why: String) {
+    let commands = spurCheck.cancel()
+    spurGate.set(nil)
+    guard !commands.isEmpty else { return }
+    let keeper: SetupKeeper = setupKeeper
+    let source = status.source
+    session.send(commands) { [weak self] result in
+      DispatchQueue.main.async {
+        guard let self else { return }
+        if case .success(let replies) = result, replies.count == commands.count,
+          zip(commands, replies).allSatisfy({ AnalyzerConsole.refusal($1, to: $0) == nil })
+        {
+          keeper.followed(commands, ours: true)
+          self.view.flash("The attenuation check stopped, \(why). The attenuation is put back as it was.", for: 6)
+        } else {
+          self.spurRestorePending = (commands, source)
+          Self.log.notice(
+            "The attenuation check's \(commands.joined(separator: ", "), privacy: .public) wasn't taken: sent once the tinySA is connected and free again")
+          self.view.flash(
+            "The attenuation check stopped, \(why), and the tinySA didn't take its attenuation back. It's put back "
+              + "once the tinySA is connected again.", for: 6)
+        }
+      }
+    }
+  }
+
+  /// The analyzer let go during the check (a feeder or a program took it, the app quitting): its attenuation already
+  /// sent back (`beforeLetGo`), the check over, so its watch sends nothing more.
+  private func spurCheckLetGo(_ commands: [String], restored: Bool) {
+    if !restored { spurRestorePending = (commands, status.source) }
+    guard spurCheck.running else { return }
+    _ = spurCheck.cancel()
+    spurGate.set(nil)
+    view.flash(
+      restored
+        ? "The attenuation check stopped, as the tinySA was let go. The attenuation is put back as it was."
+        : "The attenuation check stopped, as the tinySA was let go. Its attenuation is put back once it's connected "
+          + "again.", for: 6)
+  }
+
+  /// The attenuation a check that ended early couldn't put back, with the analyzer it's for.
+  private var spurRestorePending: (commands: [String], source: String)?
+
+  /// That attenuation put back, once the same tinySA is connected over USB and no program holds it.
+  private func restoreAfterSpurCheck() {
+    guard let pending = spurRestorePending, traces.available, programLock == nil, status.feeder == nil,
+      status.source == pending.source
+    else { return }
+    spurRestorePending = nil
+    Self.log.notice(
+      "The attenuation check's attenuation put back now: \(pending.commands.joined(separator: ", "), privacy: .public)")
+    sendForCheck(pending.commands)
   }
 
   /// The check's commands, as the app's own: the set-up follows them.
@@ -4242,6 +4323,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Programs' sessions changed: the subtitle, the set-up, and the quit question once none is left.
   private func sessionsChanged() {
     updateSubtitle()
+    // A program's session opened during the attenuation check: its readings would have the raised floor, and its own
+    // attenuation would be overwritten by the check's. The check stops and puts the attenuation back first.
+    if spurCheck.running, !(automation?.sessions.all.isEmpty ?? true) {
+      endSpurCheck(because: "as a program began using the tinySA")
+    }
     if programLock != nil, typing.holdsValue { typing.drop() }  // a value typed for a keypad can't go now
     sessionsChangedForSetup()
     // The quit question asks about programs using the tinySA: with none left, the quit it held goes on.
@@ -4253,6 +4339,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Programs' sessions changed: a read put off while they worked is made once they've all ended.
   private func sessionsChangedForSetup() {
     traces.refresh()
+    restoreAfterSpurCheck()  // an attenuation check's, put off while a program held the tinySA
     // The analyzer found while a program held it: Trace 1 and the check at launch once the hold is over.
     if analyzerFoundWaiting, programLock == nil {
       analyzerFoundWaiting = false
@@ -5385,7 +5472,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     case #selector(showCustomLabels(_:)):
       return !keyIsForTyping
     case #selector(checkForSpurs(_:)):
-      return status.instrument == .tinySA && status.settable && status.feeder == nil && !spurCheck.running
+      return status.instrument == .tinySA && status.settable && status.feeder == nil && !spurCheck.running && !spurReading
     case #selector(largerListText(_:)):
       return window.isKeyWindow && window.attachedSheet == nil && Preferences.sideListTextSize.larger != nil
     case #selector(smallerListText(_:)):

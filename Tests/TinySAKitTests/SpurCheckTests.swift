@@ -173,6 +173,68 @@ final class SpurCheckTests: XCTestCase {
     XCTAssertTrue(try XCTUnwrap(found.failure).hasPrefix("The noise floor didn't rise with the attenuation"))
   }
 
+  /// Another span while it measures: the attenuation put back once, and the check over once the panel shows it, the new
+  /// span and all. It sent the commands again every sweep and never ended (1.8.0).
+  func testASpanChangeEndsInOneRestore() throws {
+    var check = SpurCheck()
+    var setting = InputSetting(attenuation: 0, auto: false)
+    var time = Date()
+    _ = check.start(setting: setting, programAtWork: false, unit: .dBm, minimumHeight: 6, at: time)
+    var sent: [String] = []
+    var report: SpurCheck.Report?
+    for n in 0..<30 where report == nil {
+      time += 0.6
+      // A band chosen on the fifth sweep, as the raise to 10 dB shows.
+      let (start, stop): (Int64, Int64) = n < 4 ? (902_000_000, 928_000_000) : (2_400_000_000, 2_500_000_000)
+      let step = check.step(
+        InputWatch.Sweep(time: time, tops: [], floor: -80 + setting.attenuation, start: start, stop: stop,
+          perColumn: 57_778, setting: setting))
+      sent += step.commands
+      report = step.report
+      if let last = step.commands.last {
+        setting = InputSetting(attenuation: Double(last.split(separator: " ")[1])!, auto: false)
+      }
+    }
+    XCTAssertEqual(sent, ["attenuate 10", "attenuate 0"])
+    XCTAssertEqual(try XCTUnwrap(report).failure, "The span changed during the attenuation check, so it compared nothing.")
+    XCTAssertFalse(check.running)
+  }
+
+  /// AUTO at a half decibel: set by hand at the whole decibel first, and raised from there to a level the panel can
+  /// show (21.5 dB raised to 31.5 was sent as 31, never shown).
+  func testAHalfDecibelOnAUTOStepsFromTheWholeOne() throws {
+    var check = SpurCheck()
+    let auto = InputSetting(attenuation: 21.5, auto: true)
+    var time = Date()
+    XCTAssertEqual(
+      try check.start(setting: auto, programAtWork: false, unit: .dBm, minimumHeight: 6, at: time).get(),
+      ["attenuate 23", "attenuate 22"])
+    XCTAssertEqual(check.step, 9)
+    var setting = InputSetting(attenuation: 22, auto: false)
+    var sent: [String] = []
+    for _ in 0..<8 {
+      time += 0.6
+      let step = check.step(
+        InputWatch.Sweep(time: time, tops: [], floor: -80, start: 0, stop: 1, perColumn: 1, setting: setting))
+      sent += step.commands
+      if let last = step.commands.last { setting = InputSetting(attenuation: Double(last.split(separator: " ")[1])!, auto: false) }
+    }
+    XCTAssertEqual(sent.first, "attenuate 31")
+    XCTAssertEqual(check.phase, .measuringAfter, "31 dB shown")
+  }
+
+  /// The level it starts from, and puts back: the tinySA's read-back over a panel that lags, and the attenuation hold's
+  /// level by hand while the panel still shows AUTO.
+  func testItStartsFromTheLevelTheTinySARead() {
+    let panel = InputSetting(attenuation: 4, auto: false, externalGain: -20)
+    XCTAssertEqual(SpurCheck.setting(panel: panel, readBack: 14, held: nil), InputSetting(attenuation: 14, auto: false, externalGain: -20))
+    let auto = InputSetting(attenuation: 0, auto: true)
+    XCTAssertEqual(SpurCheck.setting(panel: auto, readBack: 14, held: 14), InputSetting(attenuation: 14, auto: false))
+    XCTAssertEqual(SpurCheck.setting(panel: auto, readBack: nil, held: 14), InputSetting(attenuation: 14, auto: false))
+    XCTAssertEqual(SpurCheck.setting(panel: auto, readBack: nil, held: nil), auto)
+    XCTAssertNil(SpurCheck.setting(panel: nil, readBack: 14, held: nil), "the LNA and AUTO aren't known without the panel")
+  }
+
   /// A raise the panel never shows: given up after its patience, the attenuation put back all the same.
   func testARaiseThatNeverShowsPutsItBack() throws {
     var check = SpurCheck()
