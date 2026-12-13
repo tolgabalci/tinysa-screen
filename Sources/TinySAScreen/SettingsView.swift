@@ -180,6 +180,7 @@ struct SettingsView: View {
         .toggleStyle(.switch)
         .controlSize(.small)
         .tint(Color(nsColor: Look.checked))  // the theme colour, as Settings shows it now
+        .id(themeColor)  // made again as it changes: a switch kept the colour it was made in
         .disabled(!enabled)
     }
   }
@@ -661,12 +662,12 @@ private struct SectionRow: View {
   var chosen: Bool
   var choose: () -> Void
   @State private var hovering = false
-  /// Read so the row is made again as the theme colour changes: the chosen row is filled in it.
+  /// The chosen row is filled in the theme colour: given to its style, which is drawn again only when what it's
+  /// given changes (it kept the colour before until the page was drawn again).
   @AppStorage(Preferences.Key.themeColor, store: Preferences.defaults)
     private var themeColor = ThemeColor.macOS.rawValue
 
   var body: some View {
-    let _ = themeColor
     Button(action: choose) {
       HStack(spacing: 8) {
         Image(section.icon, size: 18)
@@ -676,7 +677,7 @@ private struct SectionRow: View {
       .padding(.horizontal, 8)
       .frame(height: 30)
     }
-    .buttonStyle(Fill(chosen: chosen, hovering: hovering))
+    .buttonStyle(Fill(chosen: chosen, hovering: hovering, themeColor: themeColor))
     // Not a stop of its own with the Mac's keyboard navigation on: the list is one stop, its arrows choose.
     .focusable(false)
     .onHover { hovering = $0 }
@@ -686,6 +687,8 @@ private struct SectionRow: View {
   private struct Fill: ButtonStyle {
     var chosen: Bool
     var hovering: Bool
+    /// The theme colour's choice: only so a change of it draws the row again.
+    var themeColor: String
 
     func makeBody(configuration: Configuration) -> some View {
       let colour =
@@ -804,7 +807,8 @@ struct SettingPopup<Value: Hashable>: View {
       showMenu()
     } label: {
       HStack(spacing: 6) {
-        if let image = chosen?.image { Image(nsImage: image) }
+        // Made again with each picture: a swatch drawn in the theme colour kept the colour it first had.
+        if let image = chosen?.image { Image(nsImage: image).id(ObjectIdentifier(image)) }
         Text(chosen?.title ?? "").lineLimit(1)
         Image(.chevronDown, size: 10).foregroundStyle(Color(nsColor: Look.secondary))
       }

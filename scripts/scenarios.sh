@@ -25,6 +25,7 @@ AREAS=(
   "freeze;TinySAKitTests.FreezeWatchTests;Sources/TinySAKit/(FreezeWatch|QuietSpell)\.swift"
   "feeder;TinySAKitTests.IntegrationTests/testAFeederThatLentBeforeIsntTakenForOneThatDoesnt;TinySAKitTests.IntegrationTests/testAFeederThatDoesntLendIsNotAskedAgain;TinySAKitTests.IntegrationTests/testAKeypadPictureNeverGoesStale;Sources/TinySAKit/(Integration|Session|SessionInput|ScreenState)\.swift"
   "sidelist-pictures;TinySAScreenTests.SideListTests/test.*Pictured;Sources/TinySAScreen/(PeakListView|SideListLook|Look|ThemeColor)\.swift"
+  "settings;TinySAScreenTests.SettingsThemeColorTests;Sources/TinySAScreen/(SettingsView|ThemeColor|Look)\.swift;Tests/TinySAScreenTests/SettingsThemeColorTests\.swift"
   "rig;TinySAKitTests.ScenarioTests;TinySAScreenTests.SideListTests/testTheSideListThroughASession;Tests/TinySAKitTests/Scenario;Tests/TinySAScreenTests/SideListScenarioTests\.swift"
 )
 
