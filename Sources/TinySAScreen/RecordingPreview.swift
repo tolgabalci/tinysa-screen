@@ -319,6 +319,9 @@ final class RecordingPreviewController: NSViewController {
       hints.addRow(with: [keys, does])
       hintLabels.append((keys, does))
     }
+    // As wide as its words: the stack let the grid be as wide as the frame, and the room to spare went to either
+    // column, so what each does was put anywhere in its row, at the preview's right edge on a later opening.
+    hints.widthAnchor.constraint(equalToConstant: hints.fittingSize.width).isActive = true
 
     let stack = NSStackView(views: [heading, picture, link, hints])
     stack.orientation = .vertical

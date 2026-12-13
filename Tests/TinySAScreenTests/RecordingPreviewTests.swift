@@ -110,6 +110,20 @@ final class RecordingPreviewTests: XCTestCase {
     XCTAssertGreaterThan(top(controller.picture), top(controller.link))
     XCTAssertGreaterThan(top(controller.link), top(controller.hintLabels[0].does))
     XCTAssertGreaterThan(top(controller.hintLabels[0].does), top(controller.hintLabels[1].does))
+    // What each does beside its keys, at every opening (1.8.0: a later opening put them at the preview's right edge).
+    let window = NSWindow(contentViewController: controller)
+    for size in [view.fittingSize, NSSize(width: view.fittingSize.width + 200, height: view.fittingSize.height)] {
+      window.setContentSize(size)
+      view.layoutSubtreeIfNeeded()
+      for (keys, does) in controller.hintLabels {
+        let gap = view.convert(does.bounds, from: does).minX - view.convert(keys.bounds, from: keys).minX
+        XCTAssertLessThan(gap, 120, "\(does.stringValue) beside its keys at \(size.width) points across")
+      }
+    }
+    XCTAssertFalse(window.isVisible)
+    for (keys, does) in controller.hintLabels {
+      XCTAssertFalse(keys.hasAmbiguousLayout || does.hasAmbiguousLayout, "\(does.stringValue) has one place")
+    }
     // The link is a link: a click on it opens the recording.
     controller.link.performClick(nil)
     XCTAssertEqual(opened, 1)
