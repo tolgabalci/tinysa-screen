@@ -407,6 +407,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       MainActor.assumeIsolated { self?.fitToolbarSoon() }
     }
     restoreLastRecording()
+    ToolbarButton.widthChanged = { [weak self] in
+      guard let self, self.fitting == 0, self.window.toolbar != nil else { return }
+      self.fitToolbarSoon()
+    }
     fitToolbarSoon()
     updateWindowLevel()
     for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
@@ -2495,6 +2499,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Each item's share of `itemsWidth`, by its name, in the toolbar's order.
   private func itemWidths(_ fit: ToolbarFit) -> [(name: String, width: CGFloat)] {
     guard let toolbar = window.toolbar else { return [] }
+    fitting += 1
+    defer { fitting -= 1 }
     let shown = toolbarFit
     showWords(fit)
     defer { showWords(shown) }
@@ -2515,6 +2521,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
   }
 
+  /// Above 0 while the toolbar is measured or fitted: the buttons' words change for it, and that asks for no fit.
+  private var fitting = 0
+
   /// The window's width and the items' widths at the step it was last fitted to, to say what made the step change
   /// where the width didn't.
   private var lastFitted: (width: CGFloat, fit: ToolbarFit, items: [(name: String, width: CGFloat)])?
@@ -2523,6 +2532,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// follows what its items need at their narrowest.
   private func fitToolbar() {
     guard window.toolbar != nil else { return }
+    fitting += 1
+    defer { fitting -= 1 }
     let narrowest = itemsWidth(ToolbarFit.allCases[ToolbarFit.allCases.count - 1]) + titleBarReserve.untitled
     if abs(narrowest - toolbarNarrowest) >= 1 {
       toolbarNarrowest = narrowest
@@ -2557,6 +2568,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The toolbar as `fit` has it, checked once it has laid its items out (a moment after: a block queued at once can
   /// come before the layout).
   private func apply(_ fit: ToolbarFit) {
+    fitting += 1
+    defer { fitting -= 1 }
     if fit != toolbarFit {
       Self.log.notice(
         "toolbar: \(String(describing: fit), privacy: .public) at \(Int(self.window.frame.width)) points (was \(String(describing: self.toolbarFit), privacy: .public))")

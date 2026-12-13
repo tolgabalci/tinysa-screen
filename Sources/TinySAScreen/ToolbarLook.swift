@@ -221,6 +221,21 @@ class ToolbarButton: NSButton {
     return NSSize(width: width, height: ToolbarLook.height)
   }
 
+  /// Told when a button's width changed, or it was hidden or shown: the toolbar is fitted again (`AppDelegate`
+  /// ignores what changes while it measures or fits). The words of a button changed as the analyzer was found, say,
+  /// left the step taken at launch until the next resize (1.8.0: a step changed as the window came forward).
+  static var widthChanged: (() -> Void)?
+  private var widthTold: CGFloat?
+
+  override func invalidateIntrinsicContentSize() {
+    super.invalidateIntrinsicContentSize()
+    let width = intrinsicContentSize.width
+    if width != widthTold {
+      widthTold = width
+      Self.widthChanged?()
+    }
+  }
+
   override var title: String {
     didSet {
       guard title != oldValue else { return }
@@ -270,7 +285,11 @@ class ToolbarButton: NSButton {
   }
 
   override var isHidden: Bool {
-    didSet { if isHidden != oldValue { segments?.sync() } }
+    didSet {
+      guard isHidden != oldValue else { return }
+      segments?.sync()
+      Self.widthChanged?()
+    }
   }
   override var toolTip: String? {
     didSet { if toolTip != oldValue { segments?.sync() } }
