@@ -108,8 +108,8 @@ public final class InputWatch: @unchecked Sendable {
     }
   }
 
-  /// The External gain from elsewhere (the tinySA's own setting, read or set by the app), used before the panel's own
-  /// "Gain:" line when it knows one.
+  /// The External gain from elsewhere (the tinySA's own setting, read or set by the app: `SetupKeeper`), used before
+  /// the panel's own "Gain:" line when it knows one.
   public var externalGain: ExternalGainSource?
   /// Minimum height, as the peaks' rule has it: what counts as a top. Asked at each sweep.
   public var minimumHeight: @Sendable () -> Double = { PeakRule.standard.minimumHeight }

@@ -5,7 +5,7 @@ import os
 /// (Reset, a program's work) or as it's found (Trace 1). What it last read is kept, followed from the commands sent
 /// through tinySA Screen since, and read again once it may have changed another way (the analyzer's own menu used, a
 /// new connection). Its work waits for the analyzer: not on the main thread.
-public final class SetupKeeper: @unchecked Sendable {
+public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
   private let session: Session
   private let lock = NSLock()
   private var current = AnalyzerSetup.State()
@@ -55,6 +55,9 @@ public final class SetupKeeper: @unchecked Sendable {
   }
 
   /// What was last read, followed since.
+  /// The tinySA's External gain as last read (`ext_gain`, or the panel's "Gain:"): the input warnings' (`InputWatch`).
+  public var externalGain: Double? { lock.locked { current.externalGain } }
+
   public var state: AnalyzerSetup.State {
     var state = lock.locked { current }
     state.referenceManaged = managesReference()

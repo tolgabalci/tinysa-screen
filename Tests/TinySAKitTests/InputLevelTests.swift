@@ -234,4 +234,27 @@ final class InputLevelTests: XCTestCase {
     XCTAssertEqual(InputSetting.read(on: bare), InputSetting(attenuation: 0, auto: false, externalGain: 0))
     XCTAssertNotEqual(InputSetting.panelPrint(bare), InputSetting.panelPrint(try Fixture.screen("screen-915-burst.png")))
   }
+
+  /// The External gain the set-up read (`ext_gain`) comes first, the panel's own "Gain:" line after it: a panel with no
+  /// Gain line reads 0 dB, and the set-up's −20 dB wins.
+  func testTheExternalGainComesFromTheSetUpFirst() throws {
+    let keeper = SetupKeeper(session: Session())
+    var state = AnalyzerSetup.State()
+    state.externalGain = -20
+    keeper.know(state, stale: false)
+    XCTAssertEqual(keeper.externalGain, -20)
+    var bare = try Fixture.screen("screen-915-burst.png")
+    let black = try XCTUnwrap(bare.pixels.first { pixel in
+      let (r, g, b) = Snapshot.rgb(pixel)
+      return r < 8 && g < 8 && b < 8
+    })
+    for y in 178..<204 { for x in 0..<31 { bare.pixels[y * bare.width + x] = black } }
+    let watch = InputWatch()
+    watch.seen(bare, at: Date())
+    let until = Date() + 60
+    while watch.setting == nil, Date() < until { Thread.sleep(forTimeInterval: 0.05) }
+    XCTAssertEqual(watch.setting?.externalGain, 0, "the panel alone: no Gain line, 0 dB")
+    watch.externalGain = keeper
+    XCTAssertEqual(watch.setting, InputSetting(attenuation: 0, auto: false, externalGain: -20))
+  }
 }

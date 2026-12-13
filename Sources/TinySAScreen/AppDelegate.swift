@@ -1410,6 +1410,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let watch = inputWatch
     let session = session
     watch.minimumHeight = { Preferences.peakRule().minimumHeight }
+    // The External gain as the set-up reads it (`ext_gain`, or the panel's "Gain:" from a feeder's pictures), the
+    // watch's own reading of the panel while it isn't known.
+    watch.externalGain = setupKeeper
     _ = session.onFrame { snapshot, time in
       guard session.status.instrument == .tinySA else { return }
       watch.seen(snapshot, at: time)
