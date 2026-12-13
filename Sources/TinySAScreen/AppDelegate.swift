@@ -401,6 +401,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     window.setFrameAutosaveName("tinySA Screen")
     // On the screen it was on, which AppKit's own saved frame doesn't always find (`WindowPlace`).
     if !Self.neverShown { WindowPlace.restore(window) }
+    // A resize by the person: their width stands, nothing is put back after a widening.
+    NotificationCenter.default.addObserver(forName: NSWindow.didEndLiveResizeNotification, object: window, queue: .main) {
+      [weak self] _ in
+      MainActor.assumeIsolated { self?.widenedFrom = nil }
+    }
     for name in [NSWindow.didMoveNotification, NSWindow.didEndLiveResizeNotification, NSWindow.willCloseNotification] {
       NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
         MainActor.assumeIsolated {
@@ -2097,6 +2102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
           ? "Stop and save, \(TimeText.spoken(length))"
           : "Stop recording, \(TimeText.spoken(length))")
     } else {
+      if widenedFrom != nil { DispatchQueue.main.async { [weak self] in self?.narrowBackAfterWidening() } }
       recordButton.title = "Record"
       recordButton.image = ToolbarLook.symbol("record.circle")
       recordButton.contentTintColor = nil
@@ -2667,8 +2673,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       frame.origin.x = min(frame.minX, screen.maxX - frame.width)
     }
     titleBarReserve.untitled = min(frame.width - itemsWidth(toolbarFit), 300)
+    if widenedFrom == nil { widenedFrom = window.frame.width }
     Self.log.notice(
       "toolbar: \(out.map(\.label).joined(separator: ", "), privacy: .public) still left out at \(String(describing: self.toolbarFit), privacy: .public), \(Int(self.window.frame.width)) points: the window widened to \(Int(frame.width))")
+    window.setFrame(frame, display: true, animate: false)
+    fitToolbarSoon()
+  }
+
+  /// The window's width before `widenForLeftOut` widened it, to put back: nil when it wasn't, or once the person
+  /// resized it.
+  private var widenedFrom: CGFloat?
+
+  /// The recording that made the buttons need more room stopped: the window back to the width it had, its left edge
+  /// where it is, the title bar's room as it started, the toolbar fitted again. The width only came for the
+  /// recording, and a window widened for good broke a tiled or docked layout (the reviewer, 1.8.0).
+  private func narrowBackAfterWidening() {
+    guard let width = widenedFrom, !gifs.isRecording else { return }
+    widenedFrom = nil
+    guard window.frame.width > width, !window.styleMask.contains(.fullScreen) else { return }
+    titleBarReserve.untitled = Self.startingReserve.untitled
+    var frame = window.frame
+    frame.size.width = width
+    Self.log.notice("toolbar: the window back to \(Int(width)) points after the recording it widened for")
     window.setFrame(frame, display: true, animate: false)
     fitToolbarSoon()
   }
