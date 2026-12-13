@@ -2235,7 +2235,12 @@ public final class Session {
         let waited = Date().timeIntervalSince(t0)
         try findPrompt(sent: t0)
         if AnalyzerConsole.runsInTheSweepThread(line) { unanswered = line }
-        if refused(i, .timeout, "No answer to \"\(line)\" within \(Int(waited.rounded())) s.") { break }
+        // A menu's button can put up a screen that waits for a touch (CONFIG › VERSION), and the console waits too.
+        let then =
+          line.lowercased().hasPrefix("menu ")
+          ? " The tinySA may be showing a screen that waits for a touch, such as its Version screen. "
+            + "tinysa-screen escape closes it." : ""
+        if refused(i, .timeout, "No answer to \"\(line)\" within \(Int(waited.rounded())) s.\(then)") { break }
         continue
       }
       let sent = ConsoleRun.Sent(command: line, reply: reply, t0: t0, t1: Date())

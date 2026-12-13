@@ -247,6 +247,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - A screen a program opens on the tinySA, such as the signal generator's form or the SD card's file browser, shows in
   the window a second later. The window kept the graph and its labels until something asked for a picture, 35 seconds
   for the generator's form on a tinySA Ultra+ ZS406 (v1.4-345), and the peak hold took the form's buttons for a graph.
+- The command line says why a recording or `peaks` has no peaks when the tinySA's levels are in Vrms, Vpp, W or RAW,
+  instead of blaming a menu. A note about labels still being read says that labels changing every sweep, such as zero
+  span's time, can't be read, and a `menu` command that gets no answer points to `tinysa-screen escape`.
 - The guide has an [Appearance](docs/GUIDE.md#appearance) section, and How it works describes
   [the app's two looks](docs/HOW-IT-WORKS.md#the-apps-two-looks) and what the peak hold does under the tinySA's menu.
   Building the Liquid Glass copy takes Xcode 26, which CONTRIBUTING.md now says.

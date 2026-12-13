@@ -84,6 +84,14 @@ public final class Automation: @unchecked Sendable {
     return words.first == "trace" && ((words.count == 3 && words[1] == "reflevel") || words == ["trace", "scale", "auto"])
   }
 
+  /// Why no peaks could be held: levels in a unit that isn't decibels (the hold stands aside), else no graph found.
+  func noGraphNote() -> String {
+    if let unit = levelUnit(), !unit.isDecibels {
+      return "Levels are in \(unit.name), and peaks need decibels. Set LEVEL › UNIT to dBm on the tinySA."
+    }
+    return "No graph to hold peaks on. A menu may be covering it."
+  }
+
   /// Whether a command may put another screen up on the tinySA: a menu's buttons pressed (a form, the file browser, the
   /// Version screen), another mode, a keypad's value set, a preset loaded. The firmware draws such a screen once and
   /// sends no sweep drawing after it, so the live screen brings nothing new: on a tinySA Ultra+ (v1.4-345) the window
@@ -2140,8 +2148,7 @@ public final class Automation: @unchecked Sendable {
       stillReading = reading
       held = clip.with(peaks: Self.within(clip, moments.all, ending: state))
       guard held.hasPeaks, state != nil else {
-        return HeldPeaks(
-          clip: clip, labels: reading ? "reading" : "unreadable", notes: ["No graph to hold peaks on. A menu may be covering it."])
+        return HeldPeaks(clip: clip, labels: reading ? "reading" : "unreadable", notes: [noGraphNote()])
       }
       if state?.scale != nil {
         held = held.peaksReplayed(window: window, fresh: true, count: settings.count, rule: settings.rule)
@@ -2409,12 +2416,13 @@ public final class Automation: @unchecked Sendable {
       labels = known != nil ? "read" : stillReading ? "reading" : "unreadable"
       if known == nil, !fromData {
         if !held.hasPeaks {
-          notes.append("No graph to hold peaks on. A menu may be covering it.")
+          notes.append(noGraphNote())
         } else {
           notes.append(
             stillReading
-              ? "The screen's labels were still being read, so the peaks have no frequencies or levels. The Mac's "
-                + "text recognition takes longer the first time, such as after a macOS update."
+              ? "The screen's labels were still being read, so the peaks have no frequencies or levels. Text "
+                + "recognition is slow the first time and on a busy Mac, and labels that change every sweep, such as "
+                + "zero span's time, can't be read."
               : "Couldn't read the screen's labels, so the peaks have no frequencies or levels.")
         }
       }
@@ -2827,7 +2835,7 @@ public final class Automation: @unchecked Sendable {
     let watched = Date()
     let (held, stillReading) = hold.labelsRead(by: watched.addingTimeInterval(Self.labelsWait), cancelled: cancelled)
     if cancelled() { return .failure("Cancelled", code: .cancelled) }
-    guard let state = held else { return .failure("No graph on the screen. A menu may be covering it.", code: .unavailable) }
+    guard let state = held else { return .failure(noGraphNote(), code: .unavailable) }
     var reply = ControlReply(ok: true)
     reply.source = session.status.source
     reply.seconds = seconds
@@ -2835,8 +2843,8 @@ public final class Automation: @unchecked Sendable {
       reply.notes = [
         stillReading
           ? "The screen's labels were still being read \(Int(Self.labelsWait)) s later, so frequencies and levels are "
-            + "unknown. The Mac's text recognition takes longer the first time, such as after a macOS update, and can "
-            + "take minutes on a busy Mac. Try again with more seconds."
+            + "unknown. Text recognition is slow the first time and on a busy Mac, and labels that change every sweep, "
+            + "such as zero span's time, can't be read. Try again with more seconds."
           : "Couldn't read the screen's labels, so frequencies and levels are unknown. A menu may be covering them."
       ]
       reply.labels = stillReading ? "reading" : "unreadable"  // no peaks given: unknown, not none
