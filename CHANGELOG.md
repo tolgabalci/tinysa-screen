@@ -116,9 +116,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   the frequency in a lighter ink: "5.775 GHz  78 MHz", measured 6 dB under the block's typical top, "≥ 40 MHz" where
   the screen's edge cuts it. A carrier standing on the block keeps a row of its own. Two channels side by side with a
   dip between them are two rows. The peaks' labels on the screen are as before.
-- A hopping transmitter, such as a UHF RFID reader on 902–928 MHz, is one row in the side list: "902.75–927.25 MHz
-  47 ch, 0.5 MHz", timed from when its first channel was seen, with how long it has been hopping. Its tooltip says how
-  often it was seen and how often each channel was. Right-click it for **Show Channels**, the rows of its channels
+- A hopping transmitter, such as a UHF RFID reader on 902–928 MHz, is one row in the side list: "903–927 MHz  47 ch",
+  timed from when its first channel was seen, with how long it has been hopping. Its tooltip has its exact band and the
+  channels' spacing, and how often it was seen and how often each channel was. Neither it nor a wideband signal's width
+  makes the list wider. Click its triangle, or right-click it for **Show Channels**, the rows of its channels
   under it. Nothing is set per band: the channels' spacing and timing come from what the sweeps saw, and unrelated
   signals sharing a channel plan aren't taken for one. The CSV files have every row, with **Width (MHz)** and
   **Group** columns.

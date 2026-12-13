@@ -430,6 +430,56 @@
       }
     }
 
+    /// A wideband signal's row and a hopping system's row pictured at the default text size and at Small, the narrowest
+    /// list, in both looks: the width after the frequency whole where the row has room, an ellipsis only where it
+    /// hasn't, and the list no wider for either.
+    func testSignalRowsPictured() throws {
+      try XCTSkipUnless(
+        ProcessInfo.processInfo.environment["TINYSA_SCREEN_SCENARIOS"] != nil, "scripts/scenarios.sh sidelist-pictures")
+      let look = ToolbarLook.glass
+      defer { ToolbarLook.glass = look }
+      for glass in [false, true] {
+        ToolbarLook.glass = glass
+        for size in [SideListTextSize.medium, .small] {
+          Preferences.peakListOrder = .time
+          Preferences.peakListReversed = false
+          let list = PeakList()
+          list.marksShown = false
+          list.textSize = size
+          // At 5.7 to 5.8 GHz, the second row Wi-Fi channel 155's 80 MHz centre (5.775 GHz).
+          for (i, column) in [60, 367, 200, 420, 260, 330].enumerated() {
+            list.update(
+              state(column, Double(i) * 5, level: -40 - Double(i * 3), number: i + 1, from: 5_700_000_000,
+                span: 100_000_000))
+          }
+          let plain = list.width
+          var log = list.shown
+          log.entries[1].width = 78_000_000
+          log.entries[2].system = PeakLog.Entry.System(
+            range: "902.75–927.25 MHz", detail: "47 ch, 0.5 MHz", tooltip: "Hopping over 47 channels 0.5 MHz apart.")
+          log.entries[2].group = 1
+          // Its channels, inside its band, shown under it when it's open.
+          for (k, hertz) in [(4, Int64(905_250_000)), (5, Int64(918_750_000))] {
+            log.entries[k].group = 1
+            log.entries[k].frequency = hertz
+            log.entries[k].megahertz = String(format: "%.2f", Double(hertz) / 1e6)
+          }
+          list.show(log)
+          XCTAssertEqual(list.width, plain, "\(size): no wider for a width or a system")
+          XCTAssertEqual(list.rows.count, 4, "its channels hidden at first")
+          let window = window(list, height: 230)
+          window.appearance = NSAppearance(named: .darkAqua)
+          settle(window)
+          let name = "side-list-signals-\(glass ? "glass" : "own")-\(size.rawValue)"
+          try save(try XCTUnwrap(Showcase.picture(of: window)), name)
+          list.toggle(group: 1)
+          XCTAssertEqual(list.rows.map(\.id).count, 6, "open: its channels under it")
+          settle(window)
+          try save(try XCTUnwrap(Showcase.picture(of: window)), name + "-open")
+        }
+      }
+    }
+
     /// A new row's mark at each age (`NewMark`): the wash held, fading, gone; the bar steady, fading, gone; with Reduce
     /// Motion no wash and the bar's short fades. Every fade continuous, ending at rest.
     func testANewRowsMarkAtEachAge() {
