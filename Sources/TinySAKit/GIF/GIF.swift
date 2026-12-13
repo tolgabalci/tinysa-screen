@@ -297,7 +297,12 @@ public enum GIF {
           width: canvasWidth, height: screenHeight, scale: scale, look: look, locale: options.locale,
           timeZone: options.timeZone) : nil
     }
-    var peaks: (state: PeakHold.State?, pixels: [UInt32]?, drawing: Int) = (nil, nil, 0)
+    var peaks: (state: PeakHold.State?, pixels: [UInt32]?, drawing: Int, washes: [Int: Double]) = (nil, nil, 0, [:])
+    // New labels washed as they come (`LabelWash`), timed by the GIF's playing, shorter the faster it plays: when each
+    // began, by its number. The labels on its first picture were there before, so none of them is new.
+    let wash = options.peaks?.readouts == .labels ? options.peaks?.wash?.at(speed: options.playingSpeed) : nil
+    var newLabels = NewLabels()
+    var washStarts: [Int: TimeInterval] = [:]
     // The frame's state over the graph (a keypad, a menu): how far across the hold is drawn over it.
     var covered = (frame: -1, across: canvasWidth)
     var drawnPeaks: (drawing: Int, across: Int, pixels: [UInt32]?) = (0, canvasWidth, nil)
@@ -323,8 +328,22 @@ public enum GIF {
       if let words = caption?.words(event.caption) { strip = caption?.pixels(for: words) }
       if let peakPicture {
         let state = clip.peaks(at: event.caption.clock)
-        if state != peaks.state {
-          peaks = (state, state.map { peakPicture.pixels(for: $0, memory: labels) }, peaks.drawing + 1)
+        var washes: [Int: Double] = [:]
+        if let wash {
+          if state != peaks.state {
+            let new = newLabels.new(
+              in: state?.peaks ?? [], nearby: state.map { PeakLog.nearby($0.graph) } ?? 0, continuing: k > 0,
+              now: event.caption.clock)
+            for number in new { washStarts[number] = event.time }
+          }
+          let shown = Set(state?.peaks.map(\.number) ?? [])
+          washStarts = washStarts.filter { shown.contains($0.key) && event.time - $0.value < wash.total }
+          washes = washStarts.mapValues { wash.level(at: event.time - $0) }.filter { $0.value > 0 }
+        }
+        if state != peaks.state || washes != peaks.washes {
+          peaks = (
+            state, state.map { peakPicture.pixels(for: $0, memory: labels, washes: washes) }, peaks.drawing + 1, washes
+          )
         }
         // None over a keypad, and only the graph left of a menu, as the window draws it.
         if event.frame != covered.frame,

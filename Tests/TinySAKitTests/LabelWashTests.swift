@@ -1,0 +1,171 @@
+import ImageIO
+import UniformTypeIdentifiers
+import XCTest
+
+@testable import TinySAKit
+
+/// A new label's wash (`LabelWash`, `NewLabels`): which labels are new, how much of the wash shows at an age, and a
+/// GIF's labels washed by its own playing, so a new one glows as long at any speed.
+final class LabelWashTests: XCTestCase {
+  private let t0 = Date(timeIntervalSinceReferenceDate: 800_000_000)
+  private let wash = LabelWash(held: 0.8, fade: 3.2, strength: 0.55, color: PeakLook.Color(red: 255, green: 0, blue: 255))
+
+  private func peak(_ number: Int, column: Int, time: TimeInterval?, level: Double = -40, byHand: Bool = false)
+    -> PeakHold.Peak
+  {
+    var peak = PeakHold.Peak(column: column, row: 100, time: time.map { t0 + $0 })
+    peak.number = number
+    peak.level = level
+    peak.byHand = byHand
+    return peak
+  }
+
+  func testOnlyLabelsThatFirstShowOrComeBackAsNewRowsAreNew() {
+    var labels = NewLabels()
+    XCTAssertEqual(labels.new(in: [peak(1, column: 100, time: 0)], nearby: 9), [1], "the first label")
+    XCTAssertEqual(
+      labels.new(in: [peak(1, column: 100, time: 0), peak(2, column: 300, time: 5)], nearby: 9), [2], "another")
+    // Moved a few columns, its level higher (the hold times it anew until its row's time comes): itself.
+    XCTAssertEqual(
+      labels.new(in: [peak(1, column: 104, time: 7, level: -35), peak(2, column: 300, time: 5)], nearby: 9), [])
+    // Two labels joined as one, the number of one of them kept.
+    XCTAssertEqual(labels.new(in: [peak(1, column: 104, time: 0)], nearby: 9), [], "joined")
+    // Gone, and back within its row's gap: its row's time again.
+    XCTAssertEqual(labels.new(in: [], nearby: 9), [])
+    XCTAssertEqual(labels.new(in: [peak(3, column: 300, time: 5)], nearby: 9), [], "back as its own row")
+    // Back after the gap: a new row, a new time.
+    XCTAssertEqual(labels.new(in: [], nearby: 9), [])
+    XCTAssertEqual(labels.new(in: [peak(3, column: 300, time: 60)], nearby: 9), [3], "back as a new row")
+    // A number given to another peak far off, its signal new.
+    XCTAssertEqual(labels.new(in: [peak(3, column: 50, time: 61)], nearby: 9), [3], "another peak, its number reused")
+  }
+
+  func testNoneNewByHandWithoutATimeOrAsAReplayBeginsOrEnds() {
+    var labels = NewLabels()
+    XCTAssertEqual(labels.new(in: [peak(1, column: 100, time: 0, byHand: true)], nearby: 9), [], "by hand")
+    XCTAssertEqual(labels.new(in: [peak(2, column: 200, time: nil)], nearby: 9), [], "no time yet")
+    let replayed = [peak(4, column: 300, time: -600), peak(5, column: 400, time: -500)]
+    XCTAssertEqual(labels.new(in: replayed, nearby: 9, continuing: false), [], "a replay's first picture")
+    XCTAssertEqual(labels.new(in: replayed + [peak(6, column: 20, time: -400)], nearby: 9), [6], "new in the replay")
+    XCTAssertEqual(labels.new(in: [peak(7, column: 100, time: 0)], nearby: 9, continuing: false), [], "back to live")
+  }
+
+  /// Held at its fullest, then eased out: half way through its fade, half of it; none after. A GIF draws it in
+  /// eighths.
+  func testTheWashsStrengthByItsAge() {
+    XCTAssertEqual(wash.amount(at: -0.1), 0)
+    XCTAssertEqual(wash.amount(at: 0), 1)
+    XCTAssertEqual(wash.amount(at: 0.79), 1)
+    XCTAssertEqual(wash.amount(at: 0.8 + 0.4), (1 + cos(.pi / 8)) / 2, accuracy: 1e-9, "slow as it starts to fade")
+    XCTAssertEqual(wash.amount(at: 2.4), 0.5, accuracy: 1e-9)
+    XCTAssertLessThan(wash.amount(at: 3.9), 0.01)
+    XCTAssertEqual(wash.amount(at: 4), 0)
+    XCTAssertEqual(wash.level(at: 2.4), 0.5)
+    XCTAssertEqual(wash.level(at: 1.2) * 8, (wash.level(at: 1.2) * 8).rounded())
+    XCTAssertEqual(wash.level(at: 3.99), 0, "its last sliver drawn as none")
+  }
+
+  /// Played faster than it happened, a new label's wash is seen for less, smoothly, from 4 s at the speed it happened
+  /// to 2 s at 20× and after, held for a fifth of that and faded for the rest.
+  func testTheWashIsShorterTheFasterItPlays() {
+    for (speed, seconds) in [(0.5, 4.0), (1, 4), (2, 3.54), (5, 2.93), (10, 2.46), (20, 2), (30, 2)] {
+      XCTAssertEqual(LabelWash.onScreen(speed: speed), seconds, accuracy: 0.005, "at \(speed)×")
+    }
+    let fast = wash.at(speed: 10)
+    XCTAssertEqual(fast.total, LabelWash.onScreen(speed: 10), accuracy: 1e-9)
+    XCTAssertEqual(fast.held / fast.total, 0.2, accuracy: 1e-9)
+    XCTAssertEqual(wash.at(speed: 1), wash)
+  }
+
+  /// A 10× GIF of 80 s, a second label coming 20 s in: it's washed from 2 s of playing, for 2.46 s of it (at 10×,
+  /// `LabelWash.onScreen`), its fullest for a fifth of that, while the label that was there from the start never is. The GIF
+  /// stays near its size without the wash, its colours well inside a GIF's 256. On demand (`scripts/scenarios.sh
+  /// recording`): TINYSA_SCREEN_WASH_PICTURES=<folder> saves frames at its fullest, half way and after.
+  func testAGIFWashesANewLabelByItsPlaying() throws {
+    try onlyOnDemand("recording")
+    let screen = try Fixture.screen("screen-915.png")
+    let graph = try XCTUnwrap(Graph.find(on: screen))
+    let scale = GraphScale(level0: 10, perRow: -10.0 / 29, start: 902_000_000, stop: 928_000_000)
+    func state(_ peaks: [PeakHold.Peak]) -> PeakHold.State {
+      var peaks = peaks
+      for k in peaks.indices {
+        peaks[k].frequency = scale.frequency(column: peaks[k].column, of: graph)
+        peaks[k].level = scale.level(atRow: Double(peaks[k].row))
+      }
+      return PeakHold.State(
+        graph: graph, rows: Array(repeating: nil, count: graph.right - graph.left), scale: scale, peaks: peaks,
+        since: t0, window: nil)
+    }
+    var first = peak(1, column: 150, time: 0)
+    first.row = 200
+    var second = peak(2, column: 350, time: 20)
+    second.row = 120
+    let moments = [PeakMoment(time: t0, state: state([first])), PeakMoment(time: t0 + 20, state: state([first, second]))]
+    let frames = stride(from: 0.0, through: 80, by: 0.5).map { RecordedFrame(screen, at: t0 + $0) }
+    let clip = try XCTUnwrap(
+      Clip(frames: frames, from: t0, to: t0 + 80, arrivals: frames.map(\.time), peaks: moments))
+
+    func gif(_ wash: LabelWash?) throws -> (data: Data, frames: [(time: TimeInterval, tinted: Int, image: CGImage)]) {
+      let options = GIFOptions(
+        scale: 2, showsDate: false, showsTime: false, speed: 10, framesPerSecond: 10,
+        peaks: PeakLook(readouts: .labels, wash: wash))
+      let made = try XCTUnwrap(GIF.make(clip, options: options))
+      let source = try XCTUnwrap(CGImageSourceCreateWithData(made.data as CFData, nil))
+      var time = 0.0
+      var out: [(TimeInterval, Int, CGImage)] = []
+      for i in 0..<CGImageSourceGetCount(source) {
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, i, nil))
+        let decoded = try XCTUnwrap(Snapshot(image))
+        // The wash's magenta over the label's black: red and blue up together, green well under both.
+        let tinted = decoded.pixels.filter {
+          let (r, g, b) = Snapshot.rgb($0)
+          return r > 3 && b > 3 && Int(g) * 2 < Int(min(r, b))
+        }.count
+        out.append((time, tinted, image))
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, i, nil) as? [CFString: Any]
+        let info = properties?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
+        time += (info?[kCGImagePropertyGIFUnclampedDelayTime] as? Double) ?? 0.1
+      }
+      return (made.data, out)
+    }
+    let plain = try gif(nil)
+    let washed = try gif(wash)
+    // Every step's colours in the GIF's palette, with room to spare for more labels washing at once.
+    var colours = 0
+    _ = GIF.render(
+      clip, options: GIFOptions(scale: 2, showsDate: false, showsTime: false, speed: 10, framesPerSecond: 10,
+        peaks: PeakLook(readouts: .labels, wash: wash)), progress: { _ in }, stop: { false }, each: { _ in }
+    ).map { colours = $0.palette.count }
+    XCTAssertLessThan(colours, 200, "the GIF's colours")
+    if let folder = ProcessInfo.processInfo.environment["TINYSA_SCREEN_WASH_PICTURES"] {
+      for at in [2.2, 3.2, 4.6] {
+        guard let frame = washed.frames.last(where: { $0.time <= at + 0.001 }) else { continue }
+        let url = URL(fileURLWithPath: folder).appendingPathComponent("gif-wash-\(at).png")
+        let destination = try XCTUnwrap(
+          CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, frame.image, nil)
+        CGImageDestinationFinalize(destination)
+      }
+      print("label wash: \(washed.data.count) bytes washed, \(plain.data.count) plain, \(colours) colours")
+    }
+    XCTAssertTrue(plain.frames.allSatisfy { $0.tinted == 0 }, "no wash without one")
+    let begins = try XCTUnwrap(washed.frames.first { $0.tinted > 0 }?.time)
+    let ends = try XCTUnwrap(washed.frames.first { $0.time > begins && $0.tinted == 0 }?.time)
+    XCTAssertEqual(begins, 2, accuracy: 0.15, "from when the label comes, 20 s of recording at 10×")
+    // Its last eighth until 91% of its 2.46 s (less than a sixteenth of the colour is drawn as none).
+    XCTAssertGreaterThan(ends, 2 + 2.1, "2.46 s of playing at 10×")
+    XCTAssertLessThanOrEqual(ends, 2 + 2.5)
+    func tint(at time: TimeInterval) -> Int { washed.frames.last { $0.time <= time + 0.001 }?.tinted ?? 0 }
+    XCTAssertEqual(tint(at: 1.5), 0, "the label there from the start isn't new")
+    XCTAssertGreaterThan(tint(at: 2.2), 100, "at its fullest")
+    XCTAssertEqual(tint(at: 2.2), tint(at: 2.45), "held")
+    XCTAssertGreaterThan(tint(at: 3.2), 0, "fading")
+    XCTAssertLessThan(tint(at: 3.2), tint(at: 2.2), "fading")
+    XCTAssertEqual(tint(at: 7), 0, "over")
+    XCTAssertLessThan(
+      Double(washed.data.count), Double(plain.data.count) * 1.5 + 20_000,
+      "\(washed.data.count) bytes washed, \(plain.data.count) plain")
+
+
+  }
+}

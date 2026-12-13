@@ -287,8 +287,11 @@ final class ScreenView: NSView {
   }
 
   /// The peak hold over the picture, or nothing (nil).
-  func showPeaks(_ state: PeakHold.State?) {
+  /// `continuing` false: a replay begins or ends, and its labels aren't new. `speed`: how many times faster than it
+  /// happened a replay plays, its new labels' wash shorter for it (`PeakOverlay.noteLabels`).
+  func showPeaks(_ state: PeakHold.State?, continuing: Bool = true, speed: Double = 1) {
     peakState = state
+    peaks.noteLabels(state, continuing: continuing, speed: speed)
     labelsShown &+= 1
     drawPeaks()
     setAccessibilityValue(accessibilityText)

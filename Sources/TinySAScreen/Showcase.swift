@@ -63,6 +63,9 @@
       else { return nil }
       return (rows, numbers.count > 1 ? numbers[1] : nil)
     }
+    /// Every label on the window's pictures as new that many seconds ago (TINYSA_SCREEN_SHOWCASE_WASH=0.8), its wash
+    /// as it is then: nil when not asked for.
+    static var washAge: TimeInterval? { environment["TINYSA_SCREEN_SHOWCASE_WASH"].flatMap(TimeInterval.init) }
     /// How many of the tinySA's markers on the picture are ringed, as the side list's rows ring them with Peaks ›
     /// tinySA Markers (TINYSA_SCREEN_SHOWCASE_MARKERS=3), for a picture of a screen with markers on it.
     static var markersAsked: Int? { environment["TINYSA_SCREEN_SHOWCASE_MARKERS"].flatMap { Int($0) } }

@@ -64,6 +64,48 @@ final class PeakOverlay {
   private let labelMemory = LabelMemory()
   /// Where the numbers' tags went last frame, the same way.
   private let tagMemory = LabelMemory()
+  /// Which labels are new, for their wash (`noteLabels`).
+  private var newLabels = NewLabels()
+  /// When each new label's wash began, by its peak's number, in Core Animation's time, and the wash (shorter in a
+  /// replay that plays faster).
+  private var washStarts: [Int: (start: CFTimeInterval, wash: LabelWash)] = [:]
+  /// How strong the theme colour is over a label's black at the wash's fullest: as plain as the side list's wash over
+  /// its rows, and the white words still read on it.
+  nonisolated static let washStrength: CGFloat = 0.55
+  /// A new label's wash, in the window and a GIF: the side list's timing (`NewMark`), in the theme colour as it is now.
+  nonisolated static var gifWash: LabelWash {
+    let theme = ThemeColor.color.usingColorSpace(.sRGB) ?? .systemBlue
+    func byte(_ c: CGFloat) -> UInt8 { UInt8((min(max(c, 0), 1) * 255).rounded()) }
+    return LabelWash(
+      held: NewMark.washHeld, fade: NewMark.washFade, strength: Double(washStrength),
+      color: PeakLook.Color(
+        red: byte(theme.redComponent), green: byte(theme.greenComponent), blue: byte(theme.blueComponent)))
+  }
+
+  /// The window's peaks for a new picture, live or replayed: the labels new on it begin their wash, a fill of the
+  /// theme colour that holds and fades to black as a new row of the side list does (`NewMark`). Not a label added by
+  /// hand, already filled, nor one that moved, joined another or changed its readouts. `continuing` false (a replay
+  /// begins or ends) takes what shows as seen, none new. `speed`: how many times faster than it happened the picture
+  /// plays (a replay), the wash shorter for it as in a GIF (`LabelWash.at(speed:)`). A screenshot draws none, and a
+  /// GIF washes its own by its playing (`gifWash`).
+  func noteLabels(_ state: PeakHold.State?, continuing: Bool = true, speed: Double = 1) {
+    let now = CACurrentMediaTime()
+    let wash = Self.gifWash.at(speed: speed)
+    let peaks = state?.peaks ?? []
+    let new = newLabels.new(in: peaks, nearby: state.map { PeakLog.nearby($0.graph) } ?? 0, continuing: continuing)
+    #if DEBUG
+      // The showcase's pictures of the wash (TINYSA_SCREEN_SHOWCASE_WASH=0.8): every label as new that long ago.
+      if let age = Showcase.washAge {
+        washStarts = [:]
+        for peak in peaks where !peak.byHand { washStarts[peak.number] = (now - age, wash) }
+        return
+      }
+    #endif
+    let shown = Set(peaks.map(\.number))
+    washStarts = washStarts.filter { shown.contains($0.key) && now - $0.value.start < $0.value.wash.total }
+    // With Reduce Motion too: a slow change of colour, no movement.
+    for number in new { washStarts[number] = (now, wash) }
+  }
 
   init() {
     faint.fillColor = nil
@@ -180,7 +222,9 @@ final class PeakOverlay {
       for (peak, (text, place)) in zip(state.peaks, zip(texts, places)) {
         let r = place.rect
         let frame = CGRect(x: rect.minX + r.minX, y: rect.maxY - r.maxY, width: r.width, height: r.height)
-        let box = peak.byHand ? filledBox(scale: scale) : labelBox(frame.size, scale: scale)
+        let box =
+          peak.byHand
+          ? filledBox(scale: scale) : labelBox(frame.size, scale: scale, washFrom: washStarts[peak.number])
         box.frame = frame
         text.frame = CGRect(x: padding, y: padding, width: r.width - 2 * padding, height: r.height - 2 * padding)
         box.addSublayer(text)
@@ -355,18 +399,57 @@ final class PeakOverlay {
   /// A label's box: its background black and mostly opaque, its edge in the labels' colour and a little translucent
   /// too (`markAlpha`), so the traces and the grid show through it where labels crowd. The background stops at the
   /// edge's inside, or the black under the edge would hide what the edge lets through.
-  private func labelBox(_ size: CGSize, scale: CGFloat) -> CALayer {
+  /// A new label's background washes (`washFrom`: when its wash began, and the wash): the theme colour, held and eased
+  /// out as the side list's wash is, run by Core Animation from that time. A label drawn again meanwhile takes it up
+  /// where it is.
+  private func labelBox(
+    _ size: CGSize, scale: CGFloat, washFrom: (start: CFTimeInterval, wash: LabelWash)? = nil
+  ) -> CALayer {
     let box = CALayer()
     box.borderColor = labelColor.withAlphaComponent(markAlpha).cgColor
     box.borderWidth = Self.labelEdge
     box.cornerRadius = 3 * scale
     let inside = CALayer()
     inside.name = "label background"
-    inside.backgroundColor = NSColor(white: 0, alpha: 0.72).cgColor
+    inside.backgroundColor = washColor(0)
     inside.frame = CGRect(origin: .zero, size: size).insetBy(dx: Self.labelEdge, dy: Self.labelEdge)
     inside.cornerRadius = max(0, 3 * scale - Self.labelEdge)
     box.addSublayer(inside)
+    if let washFrom {
+      let (start, washing) = washFrom
+      let total = washing.total
+      let age = CACurrentMediaTime() - start
+      if age < total {
+        // Now as its model (a picture of the window draws that), the rest as the animation, eased as the list's.
+        inside.backgroundColor = washColor(washing.amount(at: age))
+        let steps = 40
+        let times = (0...steps).map { total * Double($0) / Double(steps) }
+        let wash = CAKeyframeAnimation(keyPath: "backgroundColor")
+        wash.values = times.map { washColor(washing.amount(at: $0)) }
+        wash.keyTimes = times.map { NSNumber(value: $0 / total) }
+        wash.beginTime = start
+        wash.duration = total
+        wash.fillMode = .both
+        wash.isRemovedOnCompletion = false
+        inside.add(wash, forKey: "wash")
+      }
+    }
     return box
+  }
+
+  /// A label's background with the wash at `strength` (0 none, 1 its fullest): over the picture's black, the theme
+  /// colour at `washStrength` times it; at none, black at 72%.
+  private func washColor(_ strength: Double) -> CGColor {
+    let a = Self.washStrength * CGFloat(min(max(strength, 0), 1))
+    guard a > 0, let theme = ThemeColor.color.usingColorSpace(.sRGB) else {
+      return NSColor(white: 0, alpha: 0.72).cgColor
+    }
+    // Drawn over black, a colour shows as its components times its alpha: the theme colour times `a` there.
+    let alpha = 0.72 + 0.28 * a
+    return NSColor(
+      srgbRed: theme.redComponent * a / alpha, green: theme.greenComponent * a / alpha,
+      blue: theme.blueComponent * a / alpha, alpha: alpha
+    ).cgColor
   }
 
   /// How opaque the labels' edges and arrows are: 0.8 for a bright colour, more for one that would be too dim

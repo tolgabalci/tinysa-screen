@@ -12,12 +12,19 @@ public struct PeakLook: Hashable, Sendable {
   public var labelColor: Color
   /// The peaks' times on a 24-hour clock, "17:05:32", whatever the Mac's clock.
   public var hours24: Bool
+  /// A GIF's new labels washed in a colour as they come (`LabelWash`), as the window's are: nil for none. Never in a
+  /// still picture, which can't show what just came.
+  public var wash: LabelWash?
 
-  public init(color: Color = .cyan, readouts: Readouts = .box, labelColor: Color = .orange, hours24: Bool = false) {
+  public init(
+    color: Color = .cyan, readouts: Readouts = .box, labelColor: Color = .orange, hours24: Bool = false,
+    wash: LabelWash? = nil
+  ) {
     self.color = color
     self.readouts = readouts
     self.labelColor = labelColor
     self.hours24 = hours24
+    self.wash = wash
   }
 
   public enum Readouts: String, CaseIterable, Hashable, Sendable {
@@ -233,8 +240,9 @@ struct PeakPicture {
   }
 
   /// What the hold covers, in its colours; 0 where it leaves the screen as it is. `memory`: where the labels went in
-  /// the picture before (a GIF's moment before), which they keep where they can.
-  func pixels(for state: PeakHold.State, memory: LabelMemory? = nil) -> [UInt32] {
+  /// the picture before (a GIF's moment before), which they keep where they can. `washes`: how much of the look's
+  /// wash each new label shows, by its number (`LabelWash.level`).
+  func pixels(for state: PeakHold.State, memory: LabelMemory? = nil, washes: [Int: Double] = [:]) -> [UInt32] {
     var pixels = [UInt32](repeating: 0, count: width * height)
     drawLine(state, into: &pixels)
     switch look.readouts {
@@ -242,7 +250,7 @@ struct PeakPicture {
       drawTags(state, memory: memory, into: &pixels)
       if look.readouts == .box { drawReadouts(state, into: &pixels) }
     case .labels:
-      drawLabels(state, memory: memory, into: &pixels)
+      drawLabels(state, memory: memory, washes: washes, into: &pixels)
     }
     return pixels
   }
@@ -331,7 +339,9 @@ struct PeakPicture {
   }
 
   /// Each peak's label by it (above it, where there's room), inside the graph.
-  private func drawLabels(_ state: PeakHold.State, memory: LabelMemory?, into pixels: inout [UInt32]) {
+  private func drawLabels(
+    _ state: PeakHold.State, memory: LabelMemory?, washes: [Int: Double] = [:], into pixels: inout [UInt32]
+  ) {
     let layout = labelLayout(state, memory: memory)
     for (place, top) in zip(layout.places, layout.tops) {
       if let start = place.arrowStart { drawArrow((start, top), into: &pixels) }
@@ -342,7 +352,7 @@ struct PeakPicture {
         lines, x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), padding: layout.padding,
         edge: peak.byHand ? look.labelColor.pixel : look.labelColor.pixel(alpha: look.labelColor.markAlpha),
         centred: true, filled: peak.byHand, darkWords: look.labelColor.takesDarkWords, edgeWidth: labelEdge,
-        clear: !peak.byHand, into: &pixels)
+        clear: !peak.byHand, wash: peak.byHand ? 0 : washes[peak.number] ?? 0, into: &pixels)
     }
   }
 
@@ -503,14 +513,17 @@ struct PeakPicture {
   /// white as reads better on it (`darkWords`).
   private func drawBox(
     _ lines: [String], x: Int, y: Int, width boxWidth: Int, padding: Int, edge: UInt32, centred: Bool = false,
-    filled: Bool = false, darkWords: Bool = true, edgeWidth: Int = 1, clear: Bool = false,
+    filled: Bool = false, darkWords: Bool = true, edgeWidth: Int = 1, clear: Bool = false, wash: Double = 0,
     into pixels: inout [UInt32]
   ) {
     let boxHeight = lines.count * lineHeight + 2 * padding
     fill((x, y, boxWidth, boxHeight), edge, into: &pixels)
-    let (ink, under) = filled ? (darkWords ? Self.black : Self.white, edge) : (Self.white, Self.black)
     // A label's background lets a little of the screen through (`clear`), as its edge does; the hold's box is solid.
-    let inside = clear ? PeakLook.Color(red: 0, green: 0, blue: 0).pixel(alpha: Self.boxAlpha) : Self.black
+    // A new label's is washed in the look's colour (`LabelWash`), as much of it as `wash` says.
+    let (background, through) =
+      clear ? Self.labelBackground(wash: wash, look.wash) : (PeakLook.Color(red: 0, green: 0, blue: 0), 1)
+    let (ink, under) = filled ? (darkWords ? Self.black : Self.white, edge) : (Self.white, background.pixel)
+    let inside = clear ? background.pixel(alpha: through) : Self.black
     if !filled {
       fill(
         (x + edgeWidth, y + edgeWidth, boxWidth - 2 * edgeWidth, boxHeight - 2 * edgeWidth), inside, into: &pixels)
@@ -519,8 +532,20 @@ struct PeakPicture {
       let left = centred ? x + (boxWidth - measure(line)) / 2 : x + padding
       write(
         line, x: left, y: y + padding + i * lineHeight, ink: ink, over: under,
-        through: clear && !filled ? Self.boxAlpha : 1, into: &pixels)
+        through: clear && !filled ? through : 1, into: &pixels)
     }
+  }
+
+  /// A label's background, and how opaque: black at `boxAlpha`, or with `amount` of a wash, its colour at the wash's
+  /// strength times that as it shows over black, a little more opaque.
+  static func labelBackground(wash amount: Double, _ wash: LabelWash?) -> (PeakLook.Color, Double) {
+    guard let wash, amount > 0 else { return (PeakLook.Color(red: 0, green: 0, blue: 0), boxAlpha) }
+    let a = wash.strength * min(amount, 1)
+    let alpha = boxAlpha + (1 - boxAlpha) * a
+    // Drawn over black, a colour shows as its components times its alpha: the wash's colour times `a` there.
+    func part(_ c: UInt8) -> UInt8 { UInt8(min(255, (Double(c) * a / alpha).rounded())) }
+    let color = wash.color
+    return (PeakLook.Color(red: part(color.red), green: part(color.green), blue: part(color.blue)), alpha)
   }
 
   private func fill(_ box: (x: Int, y: Int, width: Int, height: Int), _ color: UInt32, into pixels: inout [UInt32]) {

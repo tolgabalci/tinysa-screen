@@ -2711,8 +2711,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     view.show(frame.image)
     view.cover = cover
     view.peakReadouts = peaksShown.readouts(at: frame.time)
-    view.showPeaks(frame.peaks)
     let speed = frame.speed >= Replay.fastest - 0.5 ? Replay.fastest : max(1, frame.speed)
+    // The replay's first picture: none new. A new label's wash as long as in a GIF at the replay's speed.
+    view.showPeaks(frame.peaks, continuing: replayRun?.shown != 1, speed: speed)
     view.showReplayBadge("Replay at \(Int(speed.rounded()))× · \(TimeText.duration(frame.behind)) behind")
   }
 
@@ -2737,7 +2738,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if let image { view.show(image) }
     view.cover = liveCover
     view.peakReadouts = Preferences.peakDisplay.window
-    view.showPeaks(livePeaks)
+    view.showPeaks(livePeaks, continuing: false)
     updateReplayButton()
     view.flash(caughtUp ? "Live" : "Replay stopped. Back to live.")
   }

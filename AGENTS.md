@@ -139,7 +139,7 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
   `TINYSA_SCREEN_SHOWCASE_NO_LINK` leaves out Last recording, `TINYSA_SCREEN_SHOWCASE_GLOW=20` pictures its glow
   20 times a second into `glow/` (`TINYSA_SCREEN_SHOWCASE_GLOW_HOLD=1` holds it at a level on the screen), `TINYSA_SCREEN_SHOWCASE_RECORDING=1` has the toolbar's width sweep show Record as while recording (Stop 0:19, red),
   `TINYSA_SCREEN_SHOWCASE_PAUSED` shows the
-  peaks as paused, `TINYSA_SCREEN_SHOWCASE_MARKERS=3` rings the first three of the tinySA's markers a picture shows, `TINYSA_SCREEN_SHOWCASE_HIGHLIGHT=3,4` highlights the side list's first three rows with the pointer
+  peaks as paused, `TINYSA_SCREEN_SHOWCASE_WASH=0.8` draws every label as new that many seconds ago, its wash then, `TINYSA_SCREEN_SHOWCASE_MARKERS=3` rings the first three of the tinySA's markers a picture shows, `TINYSA_SCREEN_SHOWCASE_HIGHLIGHT=3,4` highlights the side list's first three rows with the pointer
   over the fifth, their peaks circled, and `TINYSA_SCREEN_SHOWCASE_LOOK=light` draws the window in the light
   appearance.
 - To look at the frost or the glass, `TINYSA_SCREEN_SHOWCASE_ON_SCREEN=<seconds>` puts the showcase's window on the

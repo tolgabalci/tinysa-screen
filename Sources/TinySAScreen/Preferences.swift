@@ -260,7 +260,7 @@ enum Preferences {
     guard peaks != .none else { return nil }
     return PeakLook(
       color: peakColor.gifColor, readouts: peaks == .box ? .box : .labels, labelColor: peakLabelColor.gifColor,
-      hours24: peakTimes24)
+      hours24: peakTimes24, wash: PeakOverlay.gifWash)
   }
 
   /// The peak hold's look: its colour, its readouts in a box or beside each peak.
