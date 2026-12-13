@@ -76,6 +76,9 @@ extension PeakLog {
   }
 
   /// One sweep's wideband signals and hopping systems into the rows.
+  /// The sweeps after a block's row closed within which its block, found again over the same span, takes it back.
+  static let blockBack = 30
+
   mutating func takeSignals(_ found: SideListSignals.Sweep, state: PeakHold.State, at sweep: Date) {
     guard let scale = state.scale else { return }
     let perColumn = Double(scale.stop - scale.start) / GraphScale.columns(state.graph)
@@ -85,20 +88,38 @@ extension PeakLog {
     // its whole duration, that never jumps back or starts over. A carrier standing on it keeps its own row. The
     // screen's labels stay as they are.
     let left = state.graph.left
-    var blocks = Set<Int>()
+    let floor = state.liveFloor ?? PeakHold.floorRow(in: state) ?? 0
+    func hertz(_ column: Double) -> Int64 { Int64((Double(scale.start) + perColumn * column).rounded()) }
+    // Whether two spans share half the narrower's width.
+    func overlapping(_ a: ClosedRange<Int64>, _ b: ClosedRange<Int64>) -> Bool {
+      let shared = min(a.upperBound, b.upperBound) - max(a.lowerBound, b.lowerBound)
+      return Double(shared) >= 0.5 * Double(min(a.upperBound - a.lowerBound, b.upperBound - b.lowerBound))
+    }
+    var handled = Set<Int>()
+    let wasOpen = Set(entries.filter { $0.present && $0.span != nil }.map(\.id))
     for plateau in found.plateaus where plateau.settled {
-      blocks.insert(plateau.number)
-      let floor = state.liveFloor ?? PeakHold.floorRow(in: state) ?? 0
+      let span = hertz(plateau.left)...max(hertz(plateau.left), hertz(plateau.right))
       let seen = plateau.seen(live: state.liveRows, liveFloor: floor, minimum: state.minimumRows, reach: found.reach)
+      // Its rows: one following it, a detection's inside it, and a block row over half the same span, its own
+      // before the tracker gave it another number.
       let mine = entries.indices.filter { k in
         entries[k].present && entries[k].system == nil
-          && (entries[k].plateau == plateau.number || found.plateau(at: entries[k].column)?.number == plateau.number)
+          && (entries[k].plateau == plateau.number || found.plateau(at: entries[k].column)?.number == plateau.number
+            || entries[k].span.map { overlapping($0, span) } == true)
       }
       // The earliest by the time the list shows, which so never moves.
       func since(_ k: Int) -> Date { entries[k].shownTime }
       let i: Int
       if let earliest = mine.min(by: { (since($0), entries[$0].id) < (since($1), entries[$1].id) }) {
         i = join(mine.filter { $0 != earliest }.map { entries[$0].id }, into: entries[earliest].id)
+      } else if let back = entries.indices.filter({ k in
+        !entries[k].present && entries[k].system == nil && entries[k].span.map { overlapping($0, span) } == true
+          && entries[k].closedSweep.map { sweeps - $0 <= Self.blockBack } == true
+      }).min(by: { (since($0), entries[$0].id) < (since($1), entries[$1].id) }), seen {
+        // A block found again soon over the same span: its row back, open again from when it began. Its bursts'
+        // gaps, or its line no longer flat for a while, closed it and made a row a time.
+        i = back
+        (entries[i].present, entries[i].missed, entries[i].closedSweep) = (true, 0, nil)
       } else {
         // A row of its own once a sweep sees it, as any signal's: timed from when the block was found, or, if its
         // row closed before (its signal gone for longer than its tolerance), from now.
@@ -114,7 +135,11 @@ extension PeakLog {
         entries.append(entry)
         i = entries.count - 1
       }
+      handled.insert(entries[i].id)
       entries[i].plateau = plateau.number
+      // Widened as it fills in, never narrowed while open.
+      entries[i].span =
+        entries[i].span.map { min($0.lowerBound, span.lowerBound)...max($0.upperBound, span.upperBound) } ?? span
       entries[i].column = left + Int(plateau.centre.rounded())
       let centre = Double(scale.start) + perColumn * plateau.centre
       entries[i].frequency = Int64(centre.rounded())
@@ -129,10 +154,26 @@ extension PeakLog {
       entries[i].dBm = PeakHold.levelNumber(entries[i].level, resolution: abs(scale.perRow))
       mark(i, seen: seen, at: sweep)
     }
-    // A block's row whose block went (let go, or no longer flat and wide): missed, until its tolerance closes it.
-    for i in entries.indices where entries[i].present {
-      guard let number = entries[i].plateau, !blocks.contains(number) else { continue }
-      mark(i, seen: false, at: sweep)
+    // A block's row whose block wasn't found this sweep (its line not flat or wide for now, or let go): seen when the
+    // sweep lights anything in its span, a top or a run Minimum height over the sweep's floor, as a Wi-Fi channel's
+    // bursts do between its found sweeps; missed otherwise, until its tolerance at its own catch rate closes it.
+    for i in entries.indices where entries[i].present && entries[i].plateau != nil && !handled.contains(entries[i].id) {
+      guard let span = entries[i].span else {
+        mark(i, seen: false, at: sweep)
+        continue
+      }
+      let low = max(0, Int(((Double(span.lowerBound) - Double(scale.start)) / perColumn).rounded(.down)))
+      let high = min(
+        state.liveRows.count - 1, Int(((Double(span.upperBound) - Double(scale.start)) / perColumn).rounded(.up)))
+      // As a found block is seen (`Plateaus.Plateau.seen`): a run of the side list's reach Minimum height up.
+      let area = Plateaus.Plateau(left: Double(low), right: Double(high), top: 0, highest: 0)
+      let lit = low <= high
+        && (state.liveTops.contains { (low...high).contains($0 - left) }
+          || area.seen(live: state.liveRows, liveFloor: floor, minimum: state.minimumRows, reach: found.reach))
+      mark(i, seen: lit, at: sweep)
+    }
+    for i in entries.indices where wasOpen.contains(entries[i].id) && !entries[i].present {
+      entries[i].closedSweep = sweeps
     }
     // A hopping system: a row of its own, timed from when its first channel was first seen, its duration its run.
     for group in found.groups {

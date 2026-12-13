@@ -42,6 +42,41 @@ final class SideListSignalsTests: XCTestCase {
     XCTAssertEqual(SideListSignals.line([[5, nil, 9], [7, 3, nil]]), [5, 3, 9], "the most of each column")
   }
 
+  /// A block's row stays open while its sweeps light anything in its span, though its block isn't found, and a block
+  /// found again soon over the same span, under another number, takes it back with its first start.
+  func testABlocksRowLastsThroughItsGapsAndComesBack() {
+    let graph = Graph(
+      left: 30, right: 480, top: 0, bottom: 240, gridRows: [0, 24, 48, 72, 96, 120, 144, 168, 192, 216, 240])
+    let scale = GraphScale(level0: 10, perRow: -0.4, start: 2_400_000_000, stop: 2_500_000_000)
+    let start = Date(timeIntervalSinceReferenceDate: 1000)
+    var log = PeakLog()
+    func sweep(_ n: Int, block number: Int?, lit: Bool) {
+      var rows = [Int?](repeating: 200, count: 450)
+      if lit { for c in 60...62 { rows[c] = 150 } }  // a burst inside the block
+      var state = PeakHold.State(graph: graph, rows: rows, scale: scale, peaks: [], since: start, window: 60)
+      (state.liveRows, state.liveFloor, state.minimumRows) = (rows, 200, 15)
+      var found = SideListSignals.Sweep()
+      found.left = graph.left
+      if let number {
+        var block = Plateaus.Plateau(number: number, left: 40, right: 130, top: 150, highest: 150)
+        block.age = 5
+        found.plateaus = [block]
+      }
+      log.takeSignals(found, state: state, at: start.addingTimeInterval(Double(n)))
+    }
+    sweep(0, block: 1, lit: true)
+    guard let row = log.entries.first(where: { $0.width != nil }) else { return XCTFail("no block row") }
+    for n in 1...20 { sweep(n, block: nil, lit: n % 3 == 0) }
+    XCTAssertTrue(log.entries.first { $0.id == row.id }?.present == true, "open across its bursts' gaps")
+    for n in 21...40 { sweep(n, block: nil, lit: false) }
+    XCTAssertFalse(log.entries.first { $0.id == row.id }?.present == true, "closed once nothing lit it")
+    sweep(41, block: 7, lit: true)
+    let rows = log.entries.filter { $0.width != nil }
+    XCTAssertEqual(rows.map(\.id), [row.id], "the same row back")
+    XCTAssertEqual(rows.first?.shownTime, start, "from its first start")
+    XCTAssertTrue(rows.first?.present == true)
+  }
+
   /// A hopping system's row: its own, its channels' rows under it (shown only when expanded), all of them in the CSV
   /// with the Group column naming it.
   func testAHoppingSystemsRowAndItsChannels() {
