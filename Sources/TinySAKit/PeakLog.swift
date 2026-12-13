@@ -64,6 +64,27 @@ public struct PeakLog: Sendable {
     /// Where its row opened: its column follows its signal's top only this close to it, so two rows never creep onto
     /// one signal.
     var anchor: Int?
+    /// A wideband signal's width in hertz, 6 dB under its typical top (`Plateaus`), nil for a narrow one, and whether
+    /// the graph's edge cuts it (at least that wide). Its frequency is the block's centre.
+    public var width: Int64?
+    public var widthCut = false
+    /// Notes on a wideband signal's width for its tooltip: it may be two channels side by side, or built up over time.
+    public var widthNotes: [String] = []
+    /// The hopping system it's a channel of (`Hoppers.Group.id`), or on a system's own row, that system's.
+    public var group: Int?
+    /// A hopping system's own row: how the list writes it.
+    public var system: System?
+    /// The wideband signal's block it follows, by number (`Plateaus.Tracker`).
+    var plateau: Int?
+    /// The rows that joined this one, by id: a wideband signal's pieces, as its block filled in (`join`).
+    public var joined: [Int] = []
+
+    /// How the list writes a hopping system's row: its range, its channels and spacing, and its tooltip.
+    public struct System: Equatable, Sendable {
+      public var range: String
+      public var detail: String
+      public var tooltip: String
+    }
 
     /// The time the list shows: when its signal was first seen, or when its level came in where that wasn't measured
     /// (the tinySA's markers). It never moves.
@@ -123,20 +144,26 @@ public struct PeakLog: Sendable {
   }
 
   /// The rows as they came, the newest last.
-  public private(set) var entries: [Entry] = []
+  public internal(set) var entries: [Entry] = []
   /// The hold's period, as its box says it: "Peak hold, last 1:00".
   public private(set) var title = ""
   /// The tinySA's level unit, as the hold has it (`PeakHold.State.unit`): the levels' column says it. dBm when not
   /// known. A list's rows are all in one unit: the hold starts over on another.
   public private(set) var unit = LevelUnit.dBm.name
   /// The next row's id: rows are taken out (`dismiss`), so not their count.
-  private var nextID = 0
+  var nextID = 0
   /// How far a peak may have moved and be the same, on the latest graph (`nearby`).
   private var near = 3
   /// The hold's runs so far: one more each time it starts over (`Entry.era`).
   private var era = 0
   /// The latest sweep counted for Duration.
   private var lastSweep: Date?
+  /// The wideband signals and hopping systems the list gives rows of their own (`SideListSignals`).
+  public internal(set) var signals = SideListSignals()
+  /// What the latest sweep's wideband signals and hopping systems were, for the labels on them.
+  var lastSignals = SideListSignals.Sweep()
+  /// The tinySA's RBW in hertz, where known: how narrow a signal can be drawn, for the wideband signals' width test.
+  public var rbw: Double?
 
   public init() {}
 
@@ -144,6 +171,7 @@ public struct PeakLog: Sendable {
   public mutating func clear() {
     entries = []
     lastSweep = nil
+    signals.clear()
   }
 
   /// A label added by hand at the screen's column `column` taken away (a ⌘-click on it): its row goes at the next
@@ -217,6 +245,7 @@ public struct PeakLog: Sendable {
     let (before, beforeTitle, beforeUnit, firstNew) = (entries, title, unit, nextID)
     defer { for i in entries.indices where entries[i].id >= firstNew { entries[i].era = era } }
     guard let state else {
+      signals.clear()  // the hold off or starting over
       for i in entries.indices {
         entries[i].held = false
         entries[i].present = false
@@ -266,6 +295,8 @@ public struct PeakLog: Sendable {
       func free(_ i: Int) -> Bool { !labelled.contains(i) && abs(rows[i].column - peak.column) <= reach }
       // The open row nearest it, of two as near the one it marked before.
       func rank(_ i: Int) -> Int { 2 * abs(rows[i].column - peak.column) + (rows[i].number == peak.number ? 0 : 1) }
+      // A label on a wideband signal's block marks the block's row, wherever on the block its top is.
+      let block: Int? = plateauRow(at: peak.column).flatMap { labelled.contains($0) ? nil : $0 }
       let open: Int? = entries.indices.filter { free($0) && rows[$0].present }.min { rank($0) < rank($1) }
       let marked: Int? = entries.indices.last { free($0) && rows[$0].held && rows[$0].number == peak.number }
       // A label with no signal seen near it is for a level the hold still holds: the row that shows it, whenever its
@@ -278,16 +309,19 @@ public struct PeakLog: Sendable {
       // that level, not the open row of the new level.
       let held: Int? = entries.indices.last { free($0) && !rows[$0].present && again($0) }
       let fallen = open.map { decibels > 0 && level - (rows[$0].reference ?? rows[$0].level) >= decibels } ?? false
-      let same = (fallen ? held : nil) ?? open ?? marked ?? entries.indices.last { free($0) && again($0) }
+      let same = block ?? (fallen ? held : nil) ?? open ?? marked ?? entries.indices.last { free($0) && again($0) }
       if let i = same {
         entries[i].number = peak.number
         entries[i].held = true
-        entries[i].column = peak.column
         entries[i].time = time
-        entries[i].frequency = frequency
-        entries[i].megahertz = megahertz
-        entries[i].level = level
-        entries[i].dBm = dBm
+        // A wideband signal's row keeps its block's centre, width and typical top.
+        if entries[i].width == nil {
+          entries[i].column = peak.column
+          entries[i].frequency = frequency
+          entries[i].megahertz = megahertz
+          entries[i].level = level
+          entries[i].dBm = dBm
+        }
         entries[i].byHand = peak.byHand
         entries[i].dismissed = false
         labelled.insert(i)
@@ -369,9 +403,15 @@ public struct PeakLog: Sendable {
         return local - row < minimum
       }
     }
+    // Wideband signals and hopping systems (`SideListSignals`): a top inside a wideband signal's block is the block's,
+    // seen on the block's own row (`takeSignals`), not a row of its own. A block's pieces, as a top filling in shows
+    // them, made a row each.
+    let signalSweep = signals.take(state, at: sweep, rbw: rbw)
+    lastSignals = signalSweep
+    found.removeAll { signalSweep.plateau(at: $0.column) != nil }
     // Each open row: seen when a top is at its own frequency, or once seen, its level still stands half of Minimum
-    // height over the floor there (`seen`).
-    for i in entries.indices where entries[i].present {
+    // height over the floor there (`seen`). A block's row is seen by its block.
+    for i in entries.indices where entries[i].present && entries[i].plateau == nil && entries[i].system == nil {
       let column = entries[i].column
       // Under the tinySA's menu (no level there in the sweep), nothing is known of its signal: neither seen nor missed.
       let k = column - left
@@ -457,6 +497,8 @@ public struct PeakLog: Sendable {
         candidates.append(Candidate(column: detection.column, row: row, first: sweep, sweep: sweeps))
       }
     }
+    // The wideband signals' rows, and the hopping systems' with their channels under them.
+    takeSignals(signalSweep, state: state, at: sweep)
     // A signal on for an hour goes on in a new row.
     for i in entries.indices where entries[i].present {
       guard let began = entries[i].firstSeen, sweep.timeIntervalSince(began) >= Self.longest else { continue }
@@ -472,6 +514,9 @@ public struct PeakLog: Sendable {
       next.lastSeen = sweep
       next.present = true
       next.continues = entries[i].id
+      (next.width, next.widthCut, next.widthNotes) = (entries[i].width, entries[i].widthCut, entries[i].widthNotes)
+      (next.plateau, next.group) = (entries[i].plateau, entries[i].group)
+      entries[i].plateau = nil
       entries[i].held = false
       nextID += 1
       entries.append(next)
@@ -562,7 +607,7 @@ public struct PeakLog: Sendable {
 
   /// A row seen in a sweep or not: its counts, its latest sighting, and closed once missing from more sweeps than its
   /// gap tolerance. One place, for what keeps a row's sweeps (`sweepsSeen`).
-  private mutating func mark(_ i: Int, seen: Bool, at sweep: Date) {
+  mutating func mark(_ i: Int, seen: Bool, at sweep: Date) {
     entries[i].sweepsSinceBegan += 1
     guard seen else {
       entries[i].missed += 1
@@ -687,11 +732,12 @@ public struct PeakLog: Sendable {
     return entries != before || title != beforeTitle || unit != beforeUnit
   }
 
-  /// The list as a CSV file for a spreadsheet: a row a peak, in `order` as the list shows it, its number, the date and
+  /// The list as a CSV file for a spreadsheet: a row a peak (a hopping system's row and each of its channels' rows, the
+  /// Group column naming the system on each), in `order` as the list shows it, its number, the date and
   /// time its level came in, to the second ("2026-11-28 12:05:31 AM"), its frequency in megahertz and its level in the
   /// tinySA's unit (dBm when not known), as the list shows them (with a plain minus), then when its signal was first and
   /// last seen, to the millisecond, its Duration in seconds and in how many sweeps it was seen, empty where not
-  /// measured. Its time is the list's: when its signal was first seen, where measured.
+  /// measured, then a wideband signal's width in megahertz. Its time is the list's: when its signal was first seen, where measured.
   public func csv(order: Order = .time, timeZone: TimeZone = .current) -> String {
     csv(entries(in: order), timeZone: timeZone)
   }
@@ -709,14 +755,18 @@ public struct PeakLog: Sendable {
     seen.locale = formatter.locale
     seen.timeZone = timeZone
     seen.dateFormat = "yyyy-MM-dd hh:mm:ss.SSS a"
-    var lines = ["Peak,Time,Frequency (MHz),Level (\(unit)),First seen,Last seen,Duration (s),Sweeps" + extra.map { "," + $0.name }.joined()]
+    var lines = [
+      "Peak,Time,Frequency (MHz),Level (\(unit)),First seen,Last seen,Duration (s),Sweeps,Width (MHz),Group"
+        + extra.map { "," + $0.name }.joined()
+    ]
     for entry in rows {
       let level = entry.dBm.replacingOccurrences(of: "\u{2212}", with: "-")
       let measured = Self.measured(entry)
       lines.append(
-        "\(entry.number),\(formatter.string(from: entry.shownTime)),\(entry.megahertz),\(level),"
-          + "\(entry.firstSeen.map(seen.string) ?? ""),\(entry.lastSeen.map(seen.string) ?? ""),"
-          + "\(measured.duration),\(measured.sweeps)" + extra.map { "," + $0.value(entry) }.joined())
+        "\(entry.system == nil ? "\(entry.number)" : ""),\(formatter.string(from: entry.shownTime)),\(entry.megahertz),"
+          + "\(level),\(entry.firstSeen.map(seen.string) ?? ""),\(entry.lastSeen.map(seen.string) ?? ""),"
+          + "\(measured.duration),\(entry.system == nil ? measured.sweeps : ""),\(Self.widthMegahertz(entry)),"
+          + "\(entry.group.map(Self.groupName) ?? "")" + extra.map { "," + $0.value(entry) }.joined())
     }
     return lines.joined(separator: "\n") + "\n"
   }

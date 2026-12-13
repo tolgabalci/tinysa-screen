@@ -232,6 +232,16 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   column, and only a much longer one widens the list, until Clear Peaks. Where the list is narrow, its top shows Peak
   hold time and Number of peaks short ("1 min", "5"). With the list hidden, the keys change the size it shows at next.
   Peaks › List, a choice of its own up to 1.7, is Labels with the Side List on now.
+  A wideband signal, such as a Wi-Fi or LTE channel held over time, is one row at the centre of its block, with its
+  width after the frequency in a lighter ink ("5.775 GHz  78 MHz"): measured 6 dB under the block's typical top, at
+  least four columns or three RBWs wide and flat on top, and "≥ 40 MHz" where the screen's edge cuts it. A carrier
+  standing on the block keeps a row of its own, and two channels side by side with a dip between them are two rows.
+  A hopping transmitter, such as a UHF RFID reader, is one row too: "902.75–927.25 MHz  47 ch, 0.5 MHz", timed from
+  when its first channel was seen, its duration how long it has gone on hopping. It's one when, over the last 100
+  sweeps, at least 8 channels at one level sit a regular spacing apart, are seen about one at a time and evenly, and
+  the group is seen far more often than any channel. Its tooltip says how often. Right-click it for **Show Channels**,
+  its channels' rows under it, and **Hide Channels**. The CSV file has every row, with the **Width (MHz)** of a
+  wideband signal and the **Group** a channel belongs to ("Hop 1"). The labels on the screen don't change for either.
 - **tinySA Markers**: the analyzer's markers on its highest peaks, with their readouts at the top of its
   screen, just as on the analyzer itself, and Peak hold off. As many as Settings labels, up to the
   analyzer's eight. tinySA Screen puts them on the peaks the green trace holds, by Peak hold's rule (Minimum height

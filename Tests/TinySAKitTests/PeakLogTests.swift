@@ -64,10 +64,11 @@ final class PeakLogTests: XCTestCase {
     var log = PeakLog()
     log.update(with: state([peak(1, at: 100, 905.2, -45, 0), peak(2, at: 300, 921.75, -52.4, 5)]))
     let lines = log.csv(timeZone: TimeZone(identifier: "UTC")!).split(separator: "\n").map(String.init)
-    XCTAssertEqual(lines.first, "Peak,Time,Frequency (MHz),Level (dBm),First seen,Last seen,Duration (s),Sweeps")
+    XCTAssertEqual(
+      lines.first, "Peak,Time,Frequency (MHz),Level (dBm),First seen,Last seen,Duration (s),Sweeps,Width (MHz),Group")
     XCTAssertEqual(lines.count, 3)
     XCTAssertTrue(lines[1].hasPrefix("1,2001-01-01 12:16:40 AM,905.2"), lines[1])
-    XCTAssertTrue(lines[1].hasSuffix(",-45,,,,"), "not measured: the last four empty: \(lines[1])")
+    XCTAssertTrue(lines[1].hasSuffix(",-45,,,,,,"), "not measured, narrow, in no group: the last six empty: \(lines[1])")
     XCTAssertTrue(lines[2].hasPrefix("2,2001-01-01 12:16:45 AM,921.7"), lines[2])
   }
 

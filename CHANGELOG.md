@@ -112,6 +112,16 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   bar stays with its row in any order and goes by its age. When such rows are out of view, **2 New** at the list's
   edge says how many and scrolls to them. VoiceOver says "New" first on those rows. With Reduce Motion there's no
   wash, and with Increase Contrast the bar is wider.
+- A wideband signal, such as a Wi-Fi or LTE channel, is one row in the side list at its centre, with its width after
+  the frequency in a lighter ink: "5.775 GHz  78 MHz", measured 6 dB under the block's typical top, "≥ 40 MHz" where
+  the screen's edge cuts it. A carrier standing on the block keeps a row of its own. Two channels side by side with a
+  dip between them are two rows. The peaks' labels on the screen are as before.
+- A hopping transmitter, such as a UHF RFID reader on 902–928 MHz, is one row in the side list: "902.75–927.25 MHz
+  47 ch, 0.5 MHz", timed from when its first channel was seen, with how long it has been hopping. Its tooltip says how
+  often it was seen and how often each channel was. Right-click it for **Show Channels**, the rows of its channels
+  under it. Nothing is set per band: the channels' spacing and timing come from what the sweeps saw, and unrelated
+  signals sharing a channel plan aren't taken for one. The CSV files have every row, with **Width (MHz)** and
+  **Group** columns.
 - The side list's CSV files, and Copy as CSV, begin with lines on how the peaks were measured, as monitoring logs give
   them: the span's start and stop in MHz, the RBW in kHz and the sweep time as the tinySA gives them, the revisit time
   from one sweep to the next, the Minimum height and the floor it's counted from. A blank line, then the table as

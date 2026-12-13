@@ -1,0 +1,169 @@
+import Foundation
+
+/// The side list's rows for wideband signals and hopping systems (`SideListSignals`): a wideband signal's row at its
+/// block's centre with its width, a hopping system's row of its own with its channels' rows under it.
+extension PeakLog {
+  /// A hopping system's row's column: off the graph, so no label or detection is ever taken for its signal.
+  static let offGraph = -1_000_000
+
+  /// A hopping system's name in the CSV's Group column: "Hop 1".
+  public static func groupName(_ id: Int) -> String { "Hop \(id)" }
+
+  /// A wideband signal's width in megahertz for the CSV, to the kilohertz; empty for a narrow one.
+  static func widthMegahertz(_ entry: Entry) -> String {
+    entry.width.map { String(format: "%.3f", Double($0) / 1e6) } ?? ""
+  }
+
+  /// What the list writes after a row's frequency, lighter: a wideband signal's width ("78 MHz", "≥ 40 MHz"), or a
+  /// hopping system's channels and spacing ("47 ch, 0.5 MHz"). Nil for a narrow signal.
+  public static func afterFrequency(_ entry: Entry) -> String? {
+    if let system = entry.system { return system.detail }
+    return entry.width.map { Plateaus.widthText(Double($0), cut: entry.widthCut) }
+  }
+
+  /// A wideband signal's or a hopping system's tooltip: "Width 78 MHz, 6 dB under its top." Nil for a narrow signal.
+  public static func signalTip(_ entry: Entry) -> String? {
+    if let system = entry.system { return system.tooltip }
+    guard let width = entry.width else { return nil }
+    let notes = (entry.widthCut ? ["At the screen's edge."] : []) + entry.widthNotes
+    return (["Width \(Plateaus.widthText(Double(width), cut: entry.widthCut)), 6 dB under its top."] + notes)
+      .joined(separator: " ")
+  }
+
+  /// `rows` as the list shows them: a hopping system's channel rows left out, unless the system is in `expanded`,
+  /// when they follow its row, lowest first. The CSV keeps them all.
+  public static func shown(_ rows: [Entry], expanded: Set<Int>) -> [Entry] {
+    let systems = Set(rows.compactMap { $0.system != nil ? $0.group : nil })
+    var out: [Entry] = []
+    for entry in rows {
+      if entry.system == nil, let g = entry.group, systems.contains(g) { continue }
+      out.append(entry)
+      if entry.system != nil, let g = entry.group, expanded.contains(g) {
+        out += rows.filter { $0.system == nil && $0.group == g }.sorted { ($0.frequency, $0.id) < ($1.frequency, $1.id) }
+      }
+    }
+    return out
+  }
+
+  /// The open row of the wideband signal's block that a label at the screen's `column` is on, as the latest sweep found
+  /// the blocks.
+  func plateauRow(at column: Int) -> Int? {
+    guard let number = lastSignals.plateau(at: column)?.number else { return nil }
+    return entries.indices.first { entries[$0].present && entries[$0].plateau == number }
+  }
+
+  /// The rows `ids` joined into the row `keeper` (a wideband signal's pieces into its block's row): its first sighting
+  /// and time the earliest of them, its latest sighting the latest, its sweeps the most any of them counted, a label on
+  /// any of them on it, and they go, their ids kept in its `joined`. The keeper's index after.
+  mutating func join(_ ids: [Int], into keeper: Int) -> Int {
+    guard let k = entries.firstIndex(where: { $0.id == keeper }) else { return 0 }
+    for id in ids {
+      guard let o = entries.first(where: { $0.id == id }) else { continue }
+      func earlier(_ a: Date?, _ b: Date?) -> Date? { [a, b].compactMap { $0 }.min() }
+      entries[k].firstSeen = earlier(entries[k].firstSeen, o.firstSeen)
+      entries[k].began = earlier(entries[k].began, o.began)
+      entries[k].came = min(entries[k].came, o.came)
+      entries[k].lastSeen = [entries[k].lastSeen, o.lastSeen].compactMap { $0 }.max()
+      entries[k].sweepsSeen = max(entries[k].sweepsSeen, o.sweepsSeen)
+      entries[k].sweepsSinceBegan = max(entries[k].sweepsSinceBegan, o.sweepsSinceBegan)
+      entries[k].sweeps = max(entries[k].sweeps, o.sweeps)
+      if o.held, !entries[k].held { (entries[k].held, entries[k].number, entries[k].time) = (true, o.number, o.time) }
+      entries[k].byHand = entries[k].byHand || o.byHand
+      entries[k].joined += [o.id] + o.joined
+    }
+    entries.removeAll { ids.contains($0.id) }
+    return entries.firstIndex { $0.id == keeper } ?? 0
+  }
+
+  /// One sweep's wideband signals and hopping systems into the rows.
+  mutating func takeSignals(_ found: SideListSignals.Sweep, state: PeakHold.State, at sweep: Date) {
+    guard let scale = state.scale else { return }
+    let perColumn = Double(scale.stop - scale.start) / GraphScale.columns(state.graph)
+    // A wideband signal: one row for its block, at its centre, with its width and its typical top, seen when any
+    // slice of the block is. Its pieces' rows, opened on the usual evidence as it filled in, and the narrow rows of
+    // the bursts it was caught in before, join the earliest of them: one row, with the earliest first sighting and
+    // its whole duration, that never jumps back or starts over. A carrier standing on it keeps its own row. The
+    // screen's labels stay as they are.
+    let left = state.graph.left
+    var blocks = Set<Int>()
+    for plateau in found.plateaus where plateau.settled {
+      blocks.insert(plateau.number)
+      let floor = state.liveFloor ?? PeakHold.floorRow(in: state) ?? 0
+      let seen = plateau.seen(live: state.liveRows, liveFloor: floor, minimum: state.minimumRows, reach: found.reach)
+      let mine = entries.indices.filter { k in
+        entries[k].present && entries[k].system == nil
+          && (entries[k].plateau == plateau.number || found.plateau(at: entries[k].column)?.number == plateau.number)
+      }
+      func since(_ k: Int) -> Date { entries[k].firstSeen ?? entries[k].began ?? entries[k].came }
+      let i: Int
+      if let earliest = mine.min(by: { (since($0), entries[$0].id) < (since($1), entries[$1].id) }) {
+        i = join(mine.filter { $0 != earliest }.map { entries[$0].id }, into: entries[earliest].id)
+      } else {
+        // A row of its own once a sweep sees it, as any signal's: timed from when the block was found, or, if its
+        // row closed before (its signal gone for longer than its tolerance), from now.
+        guard seen else { continue }
+        let before = entries.contains { $0.plateau == plateau.number }
+        let since = before ? sweep : found.born[plateau.number] ?? sweep
+        var entry = Entry(
+          id: nextID, number: 0, column: left, time: since, frequency: 0, megahertz: "", level: 0, dBm: "",
+          held: false)
+        (entry.came, entry.began, entry.firstSeen, entry.lastSeen) = (since, since, since, since)
+        entry.present = true
+        nextID += 1
+        entries.append(entry)
+        i = entries.count - 1
+      }
+      entries[i].plateau = plateau.number
+      entries[i].column = left + Int(plateau.centre.rounded())
+      let centre = Double(scale.start) + perColumn * plateau.centre
+      entries[i].frequency = Int64(centre.rounded())
+      entries[i].megahertz = PeakHold.frequency(entries[i].frequency, resolution: perColumn)
+        .replacingOccurrences(of: " MHz", with: "")
+      entries[i].width = Int64((plateau.width * perColumn).rounded())
+      entries[i].widthCut = plateau.cut
+      entries[i].widthNotes =
+        (plateau.maybeTwo ? ["May be two channels side by side."] : [])
+        + (plateau.builtUp ? ["Built up over time."] : [])
+      entries[i].level = scale.level(atRow: plateau.top)
+      entries[i].dBm = PeakHold.levelNumber(entries[i].level, resolution: abs(scale.perRow))
+      mark(i, seen: seen, at: sweep)
+    }
+    // A block's row whose block went (let go, or no longer flat and wide): missed, until its tolerance closes it.
+    for i in entries.indices where entries[i].present {
+      guard let number = entries[i].plateau, !blocks.contains(number) else { continue }
+      mark(i, seen: false, at: sweep)
+    }
+    // A hopping system: a row of its own, timed from when its first channel was first seen, its duration its run.
+    for group in found.groups {
+      let level = group.level
+      let (range, detail) = group.text
+      let i =
+        entries.firstIndex { $0.system != nil && $0.group == group.id }
+        ?? {
+          var entry = Entry(
+            id: nextID, number: 0, column: Self.offGraph, time: group.began, frequency: group.low,
+            megahertz: "", level: level, dBm: "", held: false)
+          entry.came = sweep
+          entry.group = group.id
+          nextID += 1
+          entries.append(entry)
+          return entries.count - 1
+        }()
+      entries[i].system = Entry.System(range: range, detail: detail, tooltip: group.tooltip)
+      entries[i].time = group.began
+      entries[i].began = group.began
+      entries[i].frequency = group.low
+      // The CSV's frequency: the range in megahertz, a plain hyphen between.
+      entries[i].megahertz =
+        String(format: "%.3f", Double(group.low) / 1e6) + "-" + String(format: "%.3f", Double(group.high) / 1e6)
+      entries[i].level = level
+      entries[i].dBm = PeakHold.levelNumber(level, resolution: abs(scale.perRow))
+      entries[i].firstSeen = group.runFirst
+      entries[i].lastSeen = group.runLast
+    }
+    // Its channels' rows: under it.
+    for i in entries.indices where entries[i].system == nil && entries[i].width == nil {
+      if let group = found.group(at: entries[i].column) { entries[i].group = group.id }
+    }
+  }
+}

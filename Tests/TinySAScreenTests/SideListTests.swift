@@ -577,7 +577,7 @@
       XCTAssertEqual(PeakLog.lasted(row), "+ 3 secs")
       XCTAssertEqual(String(cells[1]), PeakList.plainSpaces(PeakHold.clock(row.firstSeen!, hours24: list.hours24)))
       let csv = list.shown.csv([row]).split(separator: "\n")[1]
-      XCTAssertTrue(csv.hasSuffix(",3.0,5"), String(csv))
+      XCTAssertTrue(csv.hasSuffix(",3.0,5,,"), String(csv))
       XCTAssertTrue(csv.contains(",\(row.megahertz),"))
       // Paused and played again: the row's times as they were.
       let seen = (list.shown.entries[0].firstSeen, list.shown.entries[0].lastSeen)
@@ -832,10 +832,10 @@
       let csv = list.shown.csv(list.rowsToCopy(from: rows[2]), timeZone: utc)
       XCTAssertEqual(
         csv,
-        "Peak,Time,Frequency (MHz),Level (dBm),First seen,Last seen,Duration (s),Sweeps\n"
-          + "2,2001-01-01 12:16:41 AM,901.34,-31,,,,\n3,2001-01-01 12:16:42 AM,902.00,-32,,,,\n")
+        "Peak,Time,Frequency (MHz),Level (dBm),First seen,Last seen,Duration (s),Sweeps,Width (MHz),Group\n"
+          + "2,2001-01-01 12:16:41 AM,901.34,-31,,,,,,\n3,2001-01-01 12:16:42 AM,902.00,-32,,,,,,\n")
       XCTAssertEqual(list.shown.csv(order: .time, timeZone: utc).split(separator: "\n").first,
-        "Peak,Time,Frequency (MHz),Level (dBm),First seen,Last seen,Duration (s),Sweeps")
+        "Peak,Time,Frequency (MHz),Level (dBm),First seen,Last seen,Duration (s),Sweeps,Width (MHz),Group")
       XCTAssertFalse(csv.contains("\u{202F}"))
       // The file's header lines first, on how it was measured, then a blank line and the table.
       let header = list.csvHeader(rule: PeakRule(minimumHeight: 6, relativeHeight: 33)).split(
@@ -853,11 +853,12 @@
       XCTAssertTrue(header.contains { $0.hasPrefix("Floor (dBm),") }, "\(header)")
       XCTAssertEqual(header.suffix(2), ["", ""], "a blank line before the table")
       XCTAssertTrue(list.csvFile(rows).hasSuffix(list.csv(rows)))
-      // The table has the side list's own columns after the rest: the input's warning, and the attenuation check's
-      // Origin.
+      // The table has the side list's own columns after the rest: occupancy, the input's warning, and the attenuation
+      // check's Origin.
       XCTAssertEqual(
         list.csv(rows).split(separator: "\n").first,
-        "Peak,Time,Frequency (MHz),Level (dBm),First seen,Last seen,Duration (s),Sweeps,Input warning,Origin")
+        "Peak,Time,Frequency (MHz),Level (dBm),First seen,Last seen,Duration (s),Sweeps,Width (MHz),Group,"
+          + "Occupancy (%),Input warning,Origin")
       XCTAssertEqual(PeakList.rowsLabel(1), "1 row")
       XCTAssertEqual(PeakList.rowsLabel(3), "3 rows")
       let start = Date(timeIntervalSinceReferenceDate: 800_000_000)

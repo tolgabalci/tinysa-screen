@@ -1,0 +1,126 @@
+import XCTest
+
+@testable import TinySAKit
+
+/// The side list's glue (`SideListSignals`): a hold's state in, the plateaus and what belongs to them out.
+final class SideListSignalsTests: XCTestCase {
+  func testABlockInAStateIsAPlateauThatTakesItsDetections() {
+    let graph = Graph(
+      left: 30, right: 480, top: 0, bottom: 240, gridRows: [0, 24, 48, 72, 96, 120, 144, 168, 192, 216, 240])
+    let held = PlateausTests.line(PlateausTests.block(175, 226, 30), PlateausTests.carrier(300, 40))
+    var state = PeakHold.State(
+      graph: graph, rows: held, scale: GraphScale(level0: 10, perRow: -0.4, start: 5_150_000_000, stop: 5_850_000_000),
+      peaks: [], since: .distantPast, window: 60)
+    state.liveRows = held
+    state.liveFloor = PlateausTests.floor
+    state.minimumRows = 15
+    var signals = SideListSignals()
+    let sweep = signals.take(state, at: Date(), rbw: 850_000)
+    XCTAssertEqual(sweep.plateaus.count, 1)
+    XCTAssertNotNil(sweep.plateau(at: 30 + 200), "a detection inside the block is the block's")
+    XCTAssertNil(sweep.plateau(at: 30 + 300), "the carrier beside it isn't")
+    XCTAssertNil(sweep.plateau(at: 30 + 100))
+    XCTAssertTrue(sweep.groups.isEmpty)
+  }
+
+  /// A hopping system's row: its own, its channels' rows under it (shown only when expanded), all of them in the CSV
+  /// with the Group column naming it.
+  func testAHoppingSystemsRowAndItsChannels() {
+    let graph = Graph(
+      left: 30, right: 480, top: 0, bottom: 240, gridRows: [0, 24, 48, 72, 96, 120, 144, 168, 192, 216, 240])
+    let start = Date(timeIntervalSinceReferenceDate: 1000)
+    let scale = GraphScale(level0: 10, perRow: -10.0 / 24, start: 902_000_000, stop: 928_000_000)
+    func peak(_ number: Int, _ column: Int, _ level: Double) -> PeakHold.Peak {
+      PeakHold.Peak(
+        number: number, column: column, row: 50, frequency: scale.frequency(column: column, of: graph), level: level,
+        time: start)
+    }
+    let state = PeakHold.State(
+      graph: graph, rows: Array(repeating: 200, count: 450), scale: scale,
+      peaks: [peak(1, 43, -30), peak(2, 52, -31), peak(3, 300, -60)], since: start, window: 60)
+    var log = PeakLog()
+    log.update(with: state)
+    XCTAssertEqual(log.entries.count, 3)
+    var sweep = SideListSignals.Sweep()
+    sweep.left = graph.left
+    let group = Hoppers.Group(
+      id: 1, members: [1, 2], low: 902_750_000, high: 927_250_000, spacing: 500_000, channels: 47, level: -30.5,
+      seenShare: 0.92, channelShare: 0.02, together: 1.1, columnHertz: 26e6 / 450, began: start,
+      runFirst: start, runLast: start.addingTimeInterval(3480))
+    sweep.groups = [group]
+    sweep.channelColumns = [1: [43, 52]]
+    log.takeSignals(sweep, state: state, at: start)
+    XCTAssertEqual(log.entries.count, 4)
+    guard let system = log.entries.first(where: { $0.system != nil }) else { return XCTFail("no system row") }
+    XCTAssertEqual(system.system?.range, "902.75–927.25 MHz")
+    XCTAssertEqual(PeakLog.afterFrequency(system), "47 ch, 0.5 MHz")
+    XCTAssertEqual(PeakLog.lasted(system), "+ 58 mins")
+    XCTAssertEqual(log.entries.filter { $0.group == 1 }.count, 3, "the system's row and its two channels")
+    let rows = log.entries(in: .time)
+    XCTAssertEqual(PeakLog.shown(rows, expanded: []).count, 2, "the system and the carrier at column 300")
+    XCTAssertEqual(PeakLog.shown(rows, expanded: [1]).map(\.column).suffix(3), [PeakLog.offGraph, 43, 52])
+    let csv = log.csv(timeZone: TimeZone(identifier: "UTC")!).split(separator: "\n").map(String.init)
+    XCTAssertEqual(csv.count, 5)
+    XCTAssertEqual(csv.filter { $0.hasSuffix(",Hop 1") }.count, 3, csv.joined(separator: "\n"))
+    XCTAssertTrue(csv.contains { $0.hasPrefix(",") && $0.contains(",902.750-927.250,") }, csv.joined(separator: "\n"))
+  }
+
+  /// A Wi-Fi channel held, its live tops anywhere in its block from sweep to sweep: one row, at its centre with its
+  /// width, once it has settled, the rows its pieces opened closed, and a carrier beside it a row of its own.
+  func testAWidebandSignalIsOneRow() {
+    let graph = Graph(
+      left: 30, right: 480, top: 0, bottom: 240, gridRows: [0, 24, 48, 72, 96, 120, 144, 168, 192, 216, 240])
+    let scale = GraphScale(level0: 10, perRow: -0.4, start: 5_150_000_000, stop: 5_850_000_000)
+    let held = PlateausTests.line(PlateausTests.block(175, 226, 30, ripple: 2), PlateausTests.carrier(300, 40))
+    let start = Date(timeIntervalSinceReferenceDate: 1000)
+    var log = PeakLog()
+    for n in 0..<16 {
+      var state = PeakHold.State(graph: graph, rows: held, scale: scale, peaks: [], since: start, window: 60)
+      state.liveRows = held
+      state.liveFloor = PlateausTests.floor
+      state.minimumRows = 15
+      state.sweep = start.addingTimeInterval(Double(n))
+      state.liveTops = [graph.left + [180, 205, 220, 190][n % 4], graph.left + 300]
+      log.update(with: state)
+    }
+    let wide = log.entries.filter { $0.width != nil }
+    XCTAssertEqual(wide.count, 1, "\(log.entries.map { ($0.column, $0.width, $0.present) })")
+    guard let row = wide.first else { return }
+    XCTAssertTrue(row.present)
+    XCTAssertEqual(Double(row.frequency) / 1e6, 5150 + 200.5 * 700 / 450, accuracy: 2)
+    XCTAssertEqual(Double(row.width ?? 0) / 1e6, 51 * 700 / 450, accuracy: 3)
+    XCTAssertEqual(PeakLog.afterFrequency(row), "78 MHz", "an 80 MHz channel at its 6 dB edges")
+    XCTAssertEqual(PeakLog.signalTip(row), "Width 78 MHz, 6 dB under its top.")
+    let open = log.entries.filter { $0.present && $0.width == nil }
+    XCTAssertEqual(open.map(\.column), [graph.left + 300], "the carrier's row, and no piece of the block's")
+  }
+
+  /// Bursts of a Wi-Fi channel caught before its block fills in open rows on the usual evidence; when the block is
+  /// found, they're one row, the block's, timed from the first sighting and never later.
+  func testABlocksEarlierRowsJoinIt() {
+    let graph = Graph(
+      left: 30, right: 480, top: 0, bottom: 240, gridRows: [0, 24, 48, 72, 96, 120, 144, 168, 192, 216, 240])
+    let scale = GraphScale(level0: 10, perRow: -0.4, start: 5_150_000_000, stop: 5_850_000_000)
+    let start = Date(timeIntervalSinceReferenceDate: 1000)
+    let bursts = PlateausTests.line(PlateausTests.carrier(190, 30), PlateausTests.carrier(215, 30))
+    let block = PlateausTests.line(PlateausTests.block(175, 226, 30, ripple: 2))
+    var log = PeakLog()
+    for n in 0..<10 {
+      let held = n < 4 ? bursts : block
+      var state = PeakHold.State(graph: graph, rows: held, scale: scale, peaks: [], since: start, window: 60)
+      state.liveRows = held
+      state.liveFloor = PlateausTests.floor
+      state.minimumRows = 15
+      state.sweep = start.addingTimeInterval(Double(n))
+      state.liveTops = n < 4 ? [graph.left + 190, graph.left + 215] : [graph.left + [180, 205, 220][n % 3]]
+      log.update(with: state)
+      if n == 3 { XCTAssertEqual(log.entries.filter(\.present).count, 2, "the bursts' rows, on two sightings") }
+    }
+    XCTAssertEqual(log.entries.count, 1, "\(log.entries.map { ($0.column, $0.width, $0.present) })")
+    guard let row = log.entries.first else { return }
+    XCTAssertNotNil(row.width)
+    XCTAssertEqual(row.firstSeen, start, "the first sighting's time")
+    XCTAssertEqual(row.joined.count, 1)
+    XCTAssertTrue(row.present)
+  }
+}

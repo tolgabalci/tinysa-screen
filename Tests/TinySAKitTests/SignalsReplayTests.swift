@@ -109,4 +109,34 @@ final class SignalsReplayTests: XCTestCase {
       }
     }
   }
+  /// Each band through the side list itself (`PeakLog`): its rows at the end, the wideband ones with their widths, and
+  /// the hopping systems.
+  func testSideListOnRecordings() throws {
+    for url in try recordings() {
+      for part in try SignalsReplay.parts(of: url) {
+        var log = PeakLog()
+        log.rbw = part.rbw
+        SignalsReplay.states(of: part) { state, _ in log.update(with: state) }
+        let rows = log.entries
+        SignalsReplay.report(
+          String(
+            format: "%@ %.3f–%.3f MHz, %d pictures, RBW %@: %d rows, %d open, %d wide, %d systems",
+            url.lastPathComponent, Double(part.scale.start) / 1e6, Double(part.scale.stop) / 1e6, part.frames.count,
+            part.rbw.map { Plateaus.widthText($0) } ?? "unread", rows.count, rows.filter(\.present).count,
+            rows.filter { $0.width != nil }.count, rows.filter { $0.system != nil }.count))
+        for row in rows where row.width != nil || row.system != nil {
+          SignalsReplay.report(
+            "  \(PeakList_frequency(row)) \(PeakLog.afterFrequency(row) ?? "") \(row.dBm) \(row.present ? "open" : "closed")"
+              + " \(PeakLog.lasted(row) ?? ""): \(PeakLog.signalTip(row) ?? "")")
+        }
+      }
+    }
+  }
+}
+
+/// A row's frequency as the list writes it (`PeakList.frequencyText`, in the app's target).
+func PeakList_frequency(_ row: PeakLog.Entry) -> String {
+  if let system = row.system { return system.range }
+  let (number, unit) = row.natural
+  return "\(number) \(unit)"
 }
