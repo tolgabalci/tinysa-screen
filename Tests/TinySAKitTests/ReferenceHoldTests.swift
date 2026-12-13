@@ -77,6 +77,31 @@ final class ReferenceHoldTests: XCTestCase {
       .hold(30))
   }
 
+  /// The cap is in the unit the levels are read in: in dBµV and dBmV an ordinary level isn't a misread, and the hold
+  /// raises as it does in dBm (once in dBµV, −30 dBm read as 77 was over a cap of 20, and nothing was ever held).
+  func testTheCapIsInTheLevelsUnit() throws {
+    XCTAssertEqual(ReferenceHold.raiseCap(unit: .dBm, externalGain: nil), 20)
+    XCTAssertEqual(ReferenceHold.raiseCap(unit: .dBm, externalGain: -20), 40)
+    XCTAssertEqual(try XCTUnwrap(ReferenceHold.raiseCap(unit: LevelUnit("dBµV"), externalGain: nil)), 126.99, accuracy: 0.01)
+    XCTAssertEqual(try XCTUnwrap(ReferenceHold.raiseCap(unit: LevelUnit("dBmV"), externalGain: -20)), 86.99, accuracy: 0.01)
+    XCTAssertNil(ReferenceHold.raiseCap(unit: LevelUnit("Vrms"), externalGain: nil))
+    // Holding 110 dBµV (+3 dBm) with a signal at 105 dBµV near the top: raised a division, as in dBm.
+    var rules = ReferenceHold.Rules()
+    rules.raiseCap = ReferenceHold.raiseCap(unit: LevelUnit("dBµV"), externalGain: nil)
+    _ = rules.step(look(100, auto: true), at: t0, holdFor: minutes5, recording: false, mayAct: true)
+    XCTAssertEqual(rules.step(look(110, auto: true), at: at(1), holdFor: minutes5, recording: false, mayAct: true).action, .hold(110))
+    _ = rules.step(look(110, auto: false), at: at(2), holdFor: minutes5, recording: false, mayAct: true)
+    let raised = rules.step(look(110, auto: false, highest: 107), at: at(3), holdFor: minutes5, recording: false, mayAct: true)
+    XCTAssertEqual(raised.action, .hold(120))
+    XCTAssertNil(raised.note?.range(of: "misread"))
+    // In dBmV, 77 dBmV (+30 dBm) is a misread, 47 dBmV (0 dBm) isn't.
+    var mV = holding()
+    mV.raiseCap = ReferenceHold.raiseCap(unit: LevelUnit("dBmV"), externalGain: nil)
+    XCTAssertNotNil(
+      mV.step(look(20, auto: false, highest: 77), at: at(2), holdFor: minutes5, recording: false, mayAct: true).note?
+        .range(of: "misread"))
+  }
+
   func testAUTOsRiseIsHeldThere() {
     var rules = ReferenceHold.Rules()
     XCTAssertNil(rules.step(look(10, auto: true), at: t0, holdFor: minutes5, recording: false, mayAct: true).action)

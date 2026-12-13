@@ -751,6 +751,13 @@ public final class ReferenceHold: @unchecked Sendable {
   /// shown above this less the External gain can't have come in, and is a misread (a marker's yellow readout read
   /// as the trace raised the level to +40 dBm on a tinySA Ultra+ ZS406, v1.4-345).
   public static let inputLimit = 20.0
+
+  /// The most a level read can be in `unit` before it's a misread: `inputLimit` less the External gain (nil: 0 dB), in
+  /// that unit, as the labels and the markers' readouts give levels in it (+106.99 dB in dBµV, so +126.99 for no pad).
+  /// Nil in a unit that isn't decibels.
+  public static func raiseCap(unit: LevelUnit, externalGain: Double?) -> Double? {
+    unit.offset.map { inputLimit - (externalGain ?? 0) + $0 }
+  }
   /// Asks the analyzer `command` (`marker`, which runs in its shell thread and cuts no sweep) and waits for its reply,
   /// nil when none came. Called on a queue of the hold's own.
   public var ask: (@Sendable (_ command: String) -> String?)?
@@ -838,7 +845,9 @@ public final class ReferenceHold: @unchecked Sendable {
     let readouts = markers(
       for: look, at: time, chosen: markersChosen(), mayList: mayAct && !taken && (seconds ?? 0) > 0,
       print: Self.graphPrint(screen, graph))
-    let cap = Self.inputLimit - (externalGain() ?? 0)
+    // In the unit the levels are read in: in dBµV, −30 dBm reads 77, so a cap in dBm took every ordinary level for a
+    // misread, and the hold never raised.
+    let cap = Self.raiseCap(unit: unit, externalGain: externalGain())
     let relative = levelsRelative()
     let (outcome, held, changed) = lock.locked { () -> (Outcome, Double?, Bool) in
       let before = rules.own
