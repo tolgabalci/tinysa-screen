@@ -154,7 +154,7 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
   picture, and
   `TINYSA_SCREEN_SHOWCASE_LOOK=app` leaves the showcase's window in the app's own appearance, as Settings has it.
 - `TINYSA_SCREEN_SHOWCASE_PREVIEW=<a GIF>` pictures what Last recording's preview holds for that GIF, dark and light,
-  and says which frame it picked. The popover's own frame and arrow can't be pictured. A theme colour for a
+  and says which frame it picked. `TINYSA_SCREEN_SHOWCASE_PREVIEW_PATH` sets the path it shows, such as a long one. The popover's own frame and arrow can't be pictured. A theme colour for a
   picture goes in the binary's own settings (`defaults write tinysa-screen themeColor green`).
 - Don't use `cacheDisplay`, which blurs the analyzer's pixels. On macOS 27, `CGWindowListCreateImage` returns blank
   pictures of the app's own windows.
@@ -268,9 +268,12 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
 - **Recordings never change with the look.** Recordings, GIFs and screenshots take the analyzer's own pictures, black
   and all.
 - **No overflow menu in the toolbar.** As room runs out, `ToolbarFit` shortens Clear Peaks to Clear, then Max Decay to
-  Decay, then the trace buttons to T1 to T4, then joins them into one Traces button, then hides the window's title,
-  then narrows Last recording's picture, then shows icons only, one button at a time. A new toolbar item needs a
-  shorter form for these steps. Last recording is a picture with no words: three times as wide as tall until the
+  Decay, then the trace buttons to T1 to T4, then joins them into one Traces button, then shortens the window's title
+  to "tinySA Screen" over its version (`TitleBar.compact`: what other programs do with the tinySA stays the subtitle),
+  then narrows Last recording's picture, then shows Decay and Waterfall as icons, then Band, then Replay, then hides
+  the title, then shows icons only for the rest, one button at a time (Reset, Clear, Record, Traces, Peaks). A
+  button with its icon alone keeps its hover, press and tooltip. Each title has its own room in the fit
+  (`AppDelegate.reserve`). A new toolbar item needs a shorter form for these steps. Last recording is a picture with no words: three times as wide as tall until the
   step before any button loses its words (`ToolbarFit.linkWide`), and in Liquid Glass smaller again from the step
   where its words GIF used to come (`ToolbarFit.linkShort`), since a segment is wider than those words were. Check a change
   with the width sweep (`TINYSA_SCREEN_SHOWCASE_TOOLBAR`) in both looks: it must say "All passed."

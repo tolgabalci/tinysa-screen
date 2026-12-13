@@ -85,6 +85,36 @@ final class RecordingPreviewTests: XCTestCase {
 
   // MARK: Its content
 
+  /// The file's path in the heading's font, in its own link colour, on two lines broken after a slash where it's long,
+  /// never wider than the frame and never cut short there.
+  func testALongPathWrapsInTheHeadingsFont() throws {
+    let long = URL(
+      fileURLWithPath: "/Users/name/Library/Mobile Documents/com~apple~CloudDocs/Lab recordings/December/tinySA 2026-12-12 at 10.42.31.gif")
+    let content = RecordingPreview.Content(url: long, frame: try frame(), recorded: nil, viewer: nil)
+    let controller = RecordingPreviewController(content, screen: nil, backing: 2, room: NSSize(width: 960, height: 700))
+    let view = controller.view
+    view.layoutSubtreeIfNeeded()
+    let link = controller.link
+    XCTAssertEqual(link.font, controller.titleLabel.font, "the heading's font and size")
+    XCTAssertEqual(link.title, long.path, "the whole path, on two lines")
+    let line = NSLayoutManager().defaultLineHeight(for: try XCTUnwrap(link.font))
+    XCTAssertGreaterThan(link.frame.height, line * 1.5, "two lines")
+    XCTAssertLessThanOrEqual(link.frame.height, line * 2 + 1, "two at most")
+    XCTAssertLessThanOrEqual(link.frame.width, controller.picture.frame.width)
+    XCTAssertEqual(RecordingPreviewController.LinkButton.lines(long.path, font: try XCTUnwrap(link.font), width: 480), 2)
+    // Longer than two lines even with ~ (outside the home folder here): still two lines, the end of the second left
+    // out, the whole path on its tooltip.
+    let longer = URL(
+      fileURLWithPath: long.path.replacingOccurrences(of: "/December/", with: "/December/A folder with a long name/Another one/"))
+    let other = RecordingPreviewController(
+      RecordingPreview.Content(url: longer, frame: try frame(), recorded: nil, viewer: nil), screen: nil, backing: 2,
+      room: NSSize(width: 960, height: 700))
+    other.view.layoutSubtreeIfNeeded()
+    XCTAssertGreaterThan(RecordingPreviewController.LinkButton.lines(longer.path, font: try XCTUnwrap(link.font), width: 480), 2)
+    XCTAssertLessThanOrEqual(other.link.frame.height, line * 2 + 1, "two lines at most")
+    XCTAssertEqual(other.link.toolTip, longer.path)
+  }
+
   /// Top to bottom: the title with the times, the frame, the file as a link, the two hints. Nothing else.
   func testWhatThePreviewHas() throws {
     let content = RecordingPreview.Content(
@@ -127,7 +157,9 @@ final class RecordingPreviewTests: XCTestCase {
     // The link is a link: a click on it opens the recording.
     controller.link.performClick(nil)
     XCTAssertEqual(opened, 1)
-    XCTAssertTrue(controller.link.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor.linkColor)
+    XCTAssertTrue(
+      controller.link.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+        == RecordingPreviewController.LinkButton.ink, "its own bright link colour")
     // A file that says no times: the title alone.
     let plain = RecordingPreviewController(
       RecordingPreview.Content(url: url, frame: nil, recorded: nil, viewer: nil), screen: nil, backing: 2,
@@ -137,7 +169,7 @@ final class RecordingPreviewTests: XCTestCase {
     XCTAssertEqual(plain.hintLabels.first?.does.stringValue, "Opens the recording")
   }
 
-  /// A path too long for the frame's width: with ~ for the home folder, and its middle left out if still too long.
+  /// A path too long for two lines as wide as the frame: with ~ for the home folder.
   func testALongPathInTheLink() throws {
     let deep = FileManager.default.homeDirectoryForCurrentUser
       .appendingPathComponent("Documents/Measurements/915 MHz band/2026/December/tinySA Screen recordings/long runs")

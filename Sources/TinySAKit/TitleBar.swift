@@ -12,6 +12,19 @@ public enum TitleBar {
     return "\(name) v\(version)"
   }
 
+  /// The title and subtitle short, for a title bar short of room: "tinySA Screen" over "v1.8.0", the version taking
+  /// the tagline's place. A subtitle that says what other programs do with the tinySA ("Recording for …") stays, as
+  /// something to see. A title with no version is the name alone, over no tagline.
+  public static func compact(title: String, subtitle: String) -> (title: String, subtitle: String) {
+    var name = title
+    var version = ""
+    if let space = title.range(of: " v", options: .backwards), title[space.upperBound...].first?.isNumber == true {
+      name = String(title[..<space.lowerBound])
+      version = String(title[title.index(after: space.lowerBound)...])
+    }
+    return (name, subtitle == tagline ? version : subtitle)
+  }
+
   /// The tagline, or "Recording for …" while other programs record the screen.
   public static func subtitle(recordingFor names: [String]) -> String {
     names.isEmpty ? tagline : "Recording for \(names.joined(separator: ", "))"

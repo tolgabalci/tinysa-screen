@@ -701,9 +701,11 @@
       print("Picked frame \(read.index + 1) of \(read.count)")
       let recorded =
         GIFComment.text(of: url).flatMap(GIFComment.recorded(in:)) ?? (Date().addingTimeInterval(-24), Date())
-      // Under a name as a recording's is, in the home folder's Downloads, so the picture shows a path of that kind.
-      let shownAs = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Downloads/tinySA 2026-12-12 at 10.42.31.gif")
+      // Under a name as a recording's is, in the home folder's Downloads, so the picture shows a path of that kind,
+      // or the path TINYSA_SCREEN_SHOWCASE_PREVIEW_PATH gives, as a long one.
+      let shownAs = environment["TINYSA_SCREEN_SHOWCASE_PREVIEW_PATH"].map { URL(fileURLWithPath: $0) }
+        ?? FileManager.default.homeDirectoryForCurrentUser
+          .appendingPathComponent("Downloads/tinySA 2026-12-12 at 10.42.31.gif")
       let content = RecordingPreview.Content(
         url: shownAs, frame: RecordingPicture.screen(of: read.image), recorded: recorded,
         viewer: LastRecordingOpener.viewer(for: url)?.name)

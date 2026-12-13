@@ -32,7 +32,7 @@ final class RecordingPreview: NSObject {
   }
 
   /// The file as its link says it: the whole path, with the home folder as ~ only where the whole path doesn't
-  /// fit the preview's width (`fits`).
+  /// fit the preview's room for it, two lines as wide as the frame (`fits`).
   static func path(_ url: URL, fits: (String) -> Bool) -> String {
     let whole = url.path
     return fits(whole) ? whole : (whole as NSString).abbreviatingWithTildeInPath
@@ -268,18 +268,19 @@ final class RecordingPreviewController: NSViewController {
   override func loadView() {
     let size = pictureSize
     let font = NSFont.systemFont(ofSize: Self.textSize)
+    let heading = NSFont.systemFont(ofSize: Self.textSize + 1, weight: .semibold)
 
     titleLabel.stringValue = "Last Recording"
-    titleLabel.font = .systemFont(ofSize: Self.textSize + 1, weight: .semibold)
+    titleLabel.font = heading
     titleLabel.textColor = .labelColor
     timesLabel.stringValue = content.recorded.map { RecordingPreview.times($0) } ?? ""
     timesLabel.font = .monospacedDigitSystemFont(ofSize: Self.textSize + 1, weight: .regular)
     timesLabel.textColor = .secondaryLabelColor
     timesLabel.isHidden = content.recorded == nil
-    let heading = NSStackView(views: [titleLabel, timesLabel])
-    heading.orientation = .horizontal
-    heading.spacing = 8
-    heading.alignment = .firstBaseline
+    let top = NSStackView(views: [titleLabel, timesLabel])
+    top.orientation = .horizontal
+    top.spacing = 8
+    top.alignment = .firstBaseline
 
     // The frame at the screen's own pixels: each of the GIF's pixels a whole number of the screen's where it can.
     picture.wantsLayer = true
@@ -295,12 +296,12 @@ final class RecordingPreviewController: NSViewController {
     picture.setAccessibilityLabel("The recording's picture")
     picture.translatesAutoresizingMaskIntoConstraints = false
 
-    // The file: its whole path where it fits the frame's width, else with ~ for the home folder.
+    // The file, in the heading's font: its whole path where it fits two lines as wide as the frame, else with ~ for
+    // the home folder.
     let width = size.width
-    link.title = RecordingPreview.path(content.url) { path in
-      (path as NSString).size(withAttributes: [.font: font]).width <= width
-    }
-    link.font = font
+    link.font = heading
+    link.wrapWidth = width
+    link.title = RecordingPreview.path(content.url) { path in LinkButton.lines(path, font: heading, width: width) <= 2 }
     link.toolTip = content.url.path
     link.target = self
     link.action = #selector(linkPressed(_:))
@@ -323,7 +324,7 @@ final class RecordingPreviewController: NSViewController {
     // column, so what each does was put anywhere in its row, at the preview's right edge on a later opening.
     hints.widthAnchor.constraint(equalToConstant: hints.fittingSize.width).isActive = true
 
-    let stack = NSStackView(views: [heading, picture, link, hints])
+    let stack = NSStackView(views: [top, picture, link, hints])
     stack.orientation = .vertical
     stack.alignment = .leading
     stack.spacing = 8
@@ -365,10 +366,26 @@ final class RecordingPreviewController: NSViewController {
     override func mouseExited(with event: NSEvent) { pointerOver(false) }
   }
 
-  /// A link: words in the link colour that a click follows, underlined under the pointer, the pointing hand over
-  /// them. One line, its middle left out where it's too long.
+  /// A link: words in a bright link colour that a click follows, underlined under the pointer, the pointing hand
+  /// over them. Up to two lines `wrapWidth` wide, broken after a slash, the end of the second left out where it's
+  /// longer still. With no `wrapWidth`, one line, its middle left out where it's too long.
   final class LinkButton: NSButton {
     private var hovering = false { didSet { if hovering != oldValue { restyle() } } }
+    /// The width to wrap at, or 0 for one line.
+    var wrapWidth: CGFloat = 0 {
+      didSet {
+        restyle()
+        invalidateIntrinsicContentSize()
+      }
+    }
+    static let mostLines = 2
+
+    /// The link's colour: the system's link blue made lighter in the dark and deeper in the light, so it reads
+    /// clearly on the preview's background in either.
+    static let ink = NSColor(name: "Last recording's link") { appearance in
+      appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        ? NSColor(srgbRed: 0.45, green: 0.76, blue: 1, alpha: 1) : NSColor(srgbRed: 0, green: 0.36, blue: 0.86, alpha: 1)
+    }
 
     override init(frame: NSRect) {
       super.init(frame: frame)
@@ -381,17 +398,56 @@ final class RecordingPreviewController: NSViewController {
 
     required init?(coder: NSCoder) { fatalError("not from a nib") }
 
-    override var title: String { didSet { restyle() } }
+    /// The words, as given: what the link shows has a place to break after each slash too (`breakable`), which
+    /// `attributedTitle` keeps.
+    private var words = ""
+    override var title: String {
+      get { words }
+      set {
+        words = newValue
+        restyle()
+      }
+    }
     override var font: NSFont? { didSet { restyle() } }
+
+    /// `text` with a place to break after each slash, so a path wraps between its folders.
+    static func breakable(_ text: String) -> String { text.replacingOccurrences(of: "/", with: "/\u{200B}") }
+
+    /// How many lines `text` takes in `font`, `width` wide, broken after its slashes.
+    static func lines(_ text: String, font: NSFont, width: CGFloat) -> Int {
+      let style = NSMutableParagraphStyle()
+      style.lineBreakMode = .byWordWrapping
+      let height = NSAttributedString(string: breakable(text), attributes: [.font: font, .paragraphStyle: style])
+        .boundingRect(with: NSSize(width: width, height: 10_000), options: [.usesLineFragmentOrigin, .usesFontLeading])
+        .height
+      let line = NSLayoutManager().defaultLineHeight(for: font)
+      return max(1, Int((height / line).rounded()))
+    }
 
     private func restyle() {
       let style = NSMutableParagraphStyle()
-      style.lineBreakMode = .byTruncatingMiddle
+      let wraps = wrapWidth > 0
+      style.lineBreakMode = wraps ? .byWordWrapping : .byTruncatingMiddle
       var attributes: [NSAttributedString.Key: Any] = [
-        .foregroundColor: NSColor.linkColor, .font: font ?? NSFont.systemFont(ofSize: 12), .paragraphStyle: style,
+        .foregroundColor: Self.ink, .font: font ?? NSFont.systemFont(ofSize: 12), .paragraphStyle: style,
       ]
       if hovering { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
-      attributedTitle = NSAttributedString(string: title, attributes: attributes)
+      cell?.wraps = wraps
+      cell?.truncatesLastVisibleLine = wraps
+      lineBreakMode = style.lineBreakMode
+      attributedTitle = NSAttributedString(string: wraps ? Self.breakable(words) : words, attributes: attributes)
+      invalidateIntrinsicContentSize()
+    }
+
+    /// Wrapping, as tall as its lines, two at most, and as wide as the widest.
+    override var intrinsicContentSize: NSSize {
+      guard wrapWidth > 0, let font else { return super.intrinsicContentSize }
+      let line = NSLayoutManager().defaultLineHeight(for: font)
+      let drawn = attributedTitle.boundingRect(
+        with: NSSize(width: wrapWidth, height: 10_000), options: [.usesLineFragmentOrigin, .usesFontLeading])
+      return NSSize(
+        width: min(wrapWidth, drawn.width.rounded(.up) + 2),
+        height: min(drawn.height, line * CGFloat(Self.mostLines)).rounded(.up))
     }
 
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }

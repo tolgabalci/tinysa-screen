@@ -4,9 +4,10 @@ import XCTest
 @testable import TinySAScreen
 
 /// The title bar's steps as the window narrows, in the order asked for: Clear Peaks says Clear, Max Decay says Decay,
-/// the Trace buttons say T1 to T4, then one Traces button, no title, then the buttons show their pictures alone one at
-/// a time (Reset, Max Decay, Waterfall, Clear, Band, Replay, Record, Traces, Peaks), the Last recording link saying GIF
-/// before Record's words go, and at the narrowest narrower gaps and snug outlines. The widths each step takes are checked on the real title bar by
+/// the Trace buttons say T1 to T4, then one Traces button, then the title short ("tinySA Screen" over its version),
+/// then Decay and Waterfall show their pictures alone, then Band, then Replay, then the title goes, then the rest one
+/// at a time (Reset, Clear, Record, Traces, Peaks), the Last recording link saying GIF before Record's words go, and at
+/// the narrowest narrower gaps and snug outlines. The widths each step takes are checked on the real title bar by
 /// `AppDelegate.toolbarSweep` (TINYSA_SCREEN_SHOWCASE_TOOLBAR).
 @MainActor
 final class ToolbarFitTests: XCTestCase {
@@ -19,39 +20,45 @@ final class ToolbarFitTests: XCTestCase {
     XCTAssertEqual(Fit.shortDecay.pictures, 0, "Decay keeps its words, short")
   }
 
-  func testTheButtonsGiveUpTheirWordsOneAtATimeInTheOrderAsked() {
-    let order: [Fit.Worded] = [.reset, .decay, .waterfall, .clear, .band, .replay, .record, .traces, .peaks]
-    var alone: [Fit.Worded] = []
-    for fit in Fit.allCases {
-      let now = Fit.Worded.allCases.filter { fit.pictureAlone($0) }
-      XCTAssertTrue(now.count == alone.count || now.count == alone.count + 1, "\(fit): one more at most")
-      XCTAssertEqual(now, Array(order.prefix(now.count)), "\(fit): in the order asked")
-      alone = now
-    }
-    XCTAssertEqual(alone, order, "every one at the narrowest")
+  /// The steps in the order asked, each button's words going at its own step and the title in between.
+  func testTheStepsComeInTheOrderAsked() {
     XCTAssertEqual(
-      Fit.allCases.filter { $0 > .noTitle && $0 <= .picturePeaks }.count, 11,
-      "nine buttons, the link's words and its wide picture, a step each")
-    XCTAssertFalse(Fit.noTitle.pictureAlone(.reset), "the title goes before any button's words")
-    // Last recording's picture is three to one while every button has its words and the title is gone, and
-    // narrows before the first button gives its words up.
-    XCTAssertTrue(Fit.noTitle.linkWide)
+      Fit.allCases,
+      [
+        .full, .shortClear, .shortDecay, .shortTraces, .tracesTogether, .shortTitle, .narrowLink, .pictureDecay,
+        .pictureBand, .pictureReplay, .noTitle, .pictureReset, .pictureClear, .shortLink, .pictureRecord,
+        .pictureTraces, .picturePeaks, .narrowGaps, .snugPictures,
+      ])
+    // The title: whole, then short right after the traces join, then gone after Replay's words.
+    XCTAssertEqual(Fit.allCases.filter { $0.title == .full }.last, .tracesTogether)
+    XCTAssertEqual(Fit.allCases.filter { $0.title == .short }, [.shortTitle, .narrowLink, .pictureDecay, .pictureBand, .pictureReplay])
+    XCTAssertEqual(Fit.allCases.first { $0.title == .none }, .noTitle)
+    // Which buttons show their pictures alone at each step, in order.
+    func alone(_ fit: Fit) -> [Fit.Worded] { Fit.Worded.allCases.filter { fit.pictureAlone($0) } }
+    XCTAssertEqual(alone(.narrowLink), [])
+    XCTAssertEqual(alone(.pictureDecay), [.decay, .waterfall], "Decay and Waterfall together")
+    XCTAssertEqual(alone(.pictureBand), [.decay, .waterfall, .band])
+    XCTAssertEqual(alone(.pictureReplay), [.decay, .waterfall, .band, .replay])
+    XCTAssertEqual(alone(.noTitle), alone(.pictureReplay), "the title goes before any other button's words")
+    XCTAssertEqual(alone(.pictureReset), alone(.noTitle) + [.reset])
+    XCTAssertEqual(alone(.pictureClear), alone(.pictureReset) + [.clear])
+    XCTAssertEqual(alone(.shortLink), alone(.pictureClear))
+    XCTAssertEqual(alone(.pictureRecord), alone(.shortLink) + [.record])
+    XCTAssertEqual(alone(.pictureTraces), alone(.pictureRecord) + [.traces])
+    XCTAssertEqual(alone(.picturePeaks), Fit.Worded.allCases, "every one at the narrowest")
+    XCTAssertEqual(alone(.snugPictures), Fit.Worded.allCases)
+  }
+
+  /// Last recording's picture is three to one until the step before any button gives its words up, and in macOS 26's
+  /// look smaller from the step before Record's words go.
+  func testLastRecordingsPictureNarrowsBeforeAnyButtonsWords() {
+    XCTAssertTrue(Fit.shortTitle.linkWide)
     XCTAssertFalse(Fit.narrowLink.linkWide)
-    XCTAssertFalse(Fit.narrowLink.pictureAlone(.reset), "the picture narrows before Reset loses its word")
-    XCTAssertEqual(Fit.narrowLink.rawValue, Fit.noTitle.rawValue + 1)
-    XCTAssertEqual(Fit.pictureReset.rawValue, Fit.narrowLink.rawValue + 1)
+    XCTAssertEqual(Fit.pictureDecay.rawValue, Fit.narrowLink.rawValue + 1)
     XCTAssertFalse(Fit.snugPictures.linkWide)
-    XCTAssertTrue(Fit.pictureReset.pictureAlone(.reset))
-    XCTAssertFalse(Fit.pictureReset.pictureAlone(.decay))
-    XCTAssertTrue(Fit.pictureDecay.pictureAlone(.decay), "Max Decay's words go right after Reset's")
-    XCTAssertFalse(Fit.pictureDecay.pictureAlone(.waterfall))
-    XCTAssertTrue(Fit.pictureWaterfall.pictureAlone(.waterfall), "Waterfall's right after Max Decay's")
-    XCTAssertFalse(Fit.pictureWaterfall.pictureAlone(.clear))
-    XCTAssertFalse(Fit.pictureReplay.linkShort)
+    XCTAssertFalse(Fit.pictureClear.linkShort)
     XCTAssertTrue(Fit.shortLink.linkShort)
     XCTAssertFalse(Fit.shortLink.pictureAlone(.record), "the link says GIF before Record shows its picture alone")
-    XCTAssertTrue(Fit.pictureRecord.pictureAlone(.record))
-    XCTAssertFalse(Fit.pictureRecord.pictureAlone(.traces))
   }
 
   /// Instant replay memory and Stop recording after go to 5 minutes once, whatever they were (Nothing too), and a choice made

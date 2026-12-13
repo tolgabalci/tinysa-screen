@@ -340,7 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       [(.pen, "Turns the pen on or off"), (.escape, "Turns it off")],
       "Draws on the picture. Strokes fade after a few seconds.")
     view.onEscape = { [weak self] in self?.escape(nil) }
-    window.title = TitleBar.title(Bundle.main.infoDictionary)
+    showTitle()
     updateSubtitle()
     if let inspector = screenAndList as? ScreenAndInspector {
       // The content under the title bar, on the system's glass from edge to edge (`ScreenAndInspector`); no line
@@ -653,6 +653,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       }
       // Real frames replayed through the window, pictured for the README: Showcase.window.
       if let frames = ProcessInfo.processInfo.environment["TINYSA_SCREEN_SHOWCASE"] {
+        // As a release names itself.
+        if let title = ProcessInfo.processInfo.environment["TINYSA_SCREEN_SHOWCASE_TITLE"] { titleText = title }
         Showcase.window(
           window, frames: URL(fileURLWithPath: frames),
           show: { [weak self] image in
@@ -1299,9 +1301,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// The window's subtitle: the tagline, or who records the screen from outside while they do.
   private func updateSubtitle() {
-    window.subtitle = TitleBar.subtitle(
+    subtitleText = TitleBar.subtitle(
       recordingFor: otherRecordings, using: automation?.sessions.all ?? [],
       keptByPerson: automation?.sessions.keptByPerson ?? false, waiting: automation?.sessions.waiting ?? [])
+  }
+
+  /// The window's title and subtitle in full: "tinySA Screen v1.8.0" over the tagline, or over who records the screen
+  /// or uses the tinySA (`updateSubtitle`).
+  var titleText = TitleBar.title(Bundle.main.infoDictionary) {
+    didSet { showTitle() }
+  }
+  private var subtitleText = TitleBar.tagline {
+    didSet { showTitle() }
+  }
+
+  /// The title and subtitle as the title bar has room for them (`ToolbarFit.shortTitle`): in full, or the name over
+  /// the version, which takes the tagline's place (`TitleBar.compact`).
+  private func showTitle() {
+    let words =
+      toolbarFit >= .shortTitle
+      ? TitleBar.compact(title: titleText, subtitle: subtitleText) : (title: titleText, subtitle: subtitleText)
+    if window.title != words.title { window.title = words.title }
+    if window.subtitle != words.subtitle { window.subtitle = words.subtitle }
   }
 
   // MARK: Reference level hold
@@ -2929,19 +2950,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     case shortTraces
     /// One Traces button for the four.
     case tracesTogether
-    /// The window's title hidden, the buttons keeping their words (Double Size).
-    case noTitle
+    /// The window's title short: "tinySA Screen" over its version, which takes the tagline's place
+    /// (`TitleBar.compact`). What other programs do with the tinySA stays the subtitle.
+    case shortTitle
     /// Last recording's picture no longer three times as wide as tall: the last thing given up before a button
     /// loses its words.
     case narrowLink
-    /// From here the buttons show their pictures alone, one more at each step, in `Worded`'s order (their words in
-    /// their tooltips and for VoiceOver): Reset's first, then Max Decay's and Waterfall's.
-    case pictureReset
+    /// From here buttons show their pictures alone, in `Worded`'s order (their words in their tooltips and for
+    /// VoiceOver): Decay's and Waterfall's together, then Band's, then Replay's.
     case pictureDecay
-    case pictureWaterfall
-    case pictureClear
     case pictureBand
     case pictureReplay
+    /// The window's title hidden.
+    case noTitle
+    /// Then one button more at each step: Reset's, then Clear's.
+    case pictureReset
+    case pictureClear
     /// Last recording's picture smaller in macOS 26's look, where the link said GIF before Record gave up its words.
     case shortLink
     case pictureRecord
@@ -2956,19 +2980,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// The buttons with words, in the order they show their pictures alone as the room runs out.
     enum Worded: Int, CaseIterable {
-      case reset, decay, waterfall, clear, band, replay, record, traces, peaks
+      case decay, waterfall, band, replay, reset, clear, record, traces, peaks
     }
 
     /// How many of the buttons with words show their pictures alone at this step, the first in `Worded`'s order.
     var pictures: Int {
       switch self {
-      case .full, .shortClear, .shortDecay, .shortTraces, .tracesTogether, .noTitle, .narrowLink: 0
-      case .pictureReset: 1
+      case .full, .shortClear, .shortDecay, .shortTraces, .tracesTogether, .shortTitle, .narrowLink: 0
       case .pictureDecay: 2
-      case .pictureWaterfall: 3
-      case .pictureClear: 4
-      case .pictureBand: 5
-      case .pictureReplay, .shortLink: 6
+      case .pictureBand: 3
+      case .pictureReplay, .noTitle: 4
+      case .pictureReset: 5
+      case .pictureClear, .shortLink: 6
       case .pictureRecord: 7
       case .pictureTraces: 8
       case .picturePeaks, .narrowGaps, .snugPictures: 9
@@ -2984,6 +3007,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Last recording's picture is three times as wide as tall.
     var linkWide: Bool { self < .narrowLink }
 
+    /// The window's title: in full, short (`shortTitle`) or hidden.
+    var title: TitleRoom { self < .shortTitle ? .full : self < .noTitle ? .short : .none }
+    enum TitleRoom { case full, short, none }
+
     static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
   }
   private var toolbarFit = ToolbarFit.full
@@ -2992,9 +3019,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// macOS 27 in the app's own look (`AppDelegate.toolbarSweep`), every item a view of the app's own: the toolbar lays
   /// out an AppKit-bordered button 2 points narrower than one of these, and Pointer, Pen and Side List were those.
   private var titleBarReserve = startingReserve
-  /// In macOS 26's look more: the toolbar keeps more room around its platters (the same sweep there).
-  private static let startingReserve: (titled: CGFloat, untitled: CGFloat) =
-    ToolbarLook.glass ? (257, 97) : (241, 81)
+  /// In macOS 26's look more: the toolbar keeps more room around its platters (the same sweep there). `short`: with
+  /// the title short, the same, since the title bar keeps its title the same room however short its words (measured
+  /// on macOS 27: "tinySA Screen" over "v1.8.0" left 67 points empty beside it at every width).
+  private static let startingReserve: (titled: CGFloat, short: CGFloat, untitled: CGFloat) =
+    ToolbarLook.glass ? (257, 257, 97) : (241, 241, 81)
+
+  /// The title bar's room that isn't the items' at `fit`, as its title shows there.
+  private func reserve(_ fit: ToolbarFit) -> CGFloat {
+    switch fit.title {
+    case .full: titleBarReserve.titled
+    case .short: titleBarReserve.short
+    case .none: titleBarReserve.untitled
+    }
+  }
+
+  /// The reserve for `fit`'s title set to `value`.
+  private func setReserve(_ fit: ToolbarFit, _ value: CGFloat) {
+    switch fit.title {
+    case .full: titleBarReserve.titled = value
+    case .short: titleBarReserve.short = value
+    case .none: titleBarReserve.untitled = value
+    }
+  }
+
+  /// Where `fit`'s reserve starts, and the most a glitch can raise it to.
+  private static func reserveBounds(_ fit: ToolbarFit) -> (start: CGFloat, most: CGFloat) {
+    switch fit.title {
+    case .full: (startingReserve.titled, 330)
+    case .short: (startingReserve.short, 260)
+    case .none: (startingReserve.untitled, 160)
+    }
+  }
   /// The button with words that `worded` names: the narrower the window, the more of them show their pictures alone.
   private func wordedButton(_ worded: ToolbarFit.Worded) -> ToolbarButton {
     switch worded {
@@ -3117,7 +3173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let width = window.frame.width
     var chosen = ToolbarFit.allCases[ToolbarFit.allCases.count - 1]
     for fit in ToolbarFit.allCases {
-      let reserve = fit >= .noTitle ? titleBarReserve.untitled : titleBarReserve.titled
+      let reserve = self.reserve(fit)
       let margin: CGFloat = fit < toolbarFit ? 12 : 0  // back to more words only with a little room to spare
       if itemsWidth(fit) + reserve + margin <= width {
         chosen = fit
@@ -3150,6 +3206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         "toolbar: \(String(describing: fit), privacy: .public) at \(Int(self.window.frame.width)) points (was \(String(describing: self.toolbarFit), privacy: .public))")
       toolbarFit = fit
       showItems(fit)
+      showTitle()
       let title: NSWindow.TitleVisibility = fit >= .noTitle ? .hidden : .visible
       if window.titleVisibility != title { window.titleVisibility = title }
     }
@@ -3183,11 +3240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       widening?.cancel()
       widening = nil
       let room = window.frame.width - itemsWidth(toolbarFit)
-      if toolbarFit >= .noTitle {
-        titleBarReserve.untitled = max(Self.startingReserve.untitled, min(titleBarReserve.untitled, room))
-      } else {
-        titleBarReserve.titled = max(Self.startingReserve.titled, min(titleBarReserve.titled, room))
-      }
+      setReserve(toolbarFit, max(Self.reserveBounds(toolbarFit).start, min(reserve(toolbarFit), room)))
       // Widened before, no recording running, and everything would fit at the width it had with the room the widening
       // found the toolbar needs: back to it (a GIF's words while it was saved took more room than its picture, a
       // moment). Against the title bar's starting room it narrowed back mid-recording and widened again, over and over.
@@ -3218,11 +3271,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     // At most a little more than the title bar's buttons and title could take: a glitch costs a step, no more.
     let reserve = window.frame.width - itemsWidth(toolbarFit) + 8
-    if toolbarFit >= .noTitle {
-      titleBarReserve.untitled = min(max(titleBarReserve.untitled, reserve), 160)
-    } else {
-      titleBarReserve.titled = min(max(titleBarReserve.titled, reserve), 330)
-    }
+    setReserve(toolbarFit, min(max(self.reserve(toolbarFit), reserve), Self.reserveBounds(toolbarFit).most))
     Self.log.notice(
       "toolbar: an item or gap left out at \(String(describing: self.toolbarFit), privacy: .public), \(Int(self.window.frame.width)) points: reserve \(Int(reserve))")
     apply(next)  // the next step at least, whatever the reckoning says
@@ -6705,7 +6754,7 @@ final class LastRecordingOpener {
       let pictures = out.appendingPathComponent("toolbar")
       try? FileManager.default.createDirectory(at: pictures, withIntermediateDirectories: true)
       NSApp.appearance = NSAppearance(named: .darkAqua)
-      if let title = environment["TINYSA_SCREEN_SHOWCASE_TITLE"] { window.title = title }  // as a release names itself
+      if let title = environment["TINYSA_SCREEN_SHOWCASE_TITLE"] { titleText = title }  // as a release names itself
       status = Status(source: "tinySA Ultra", note: nil, controllable: true, tunable: true, instrument: .tinySA)
       traces.status = status
       // Max Decay shown on Trace 2, as recommended (nothing is read here: shown as a click would ask it).
@@ -6870,7 +6919,7 @@ final class LastRecordingOpener {
         say("\(pass): the narrowest width at which each step leaves every item and gap in")
         for fit in ToolbarFit.allCases {
           say("    (\(parts(fit)); gaps \(toolbar.items.filter { gaps.contains($0.itemIdentifier) }.count))")
-          let reckoned = itemsWidth(fit) + (fit >= .noTitle ? titleBarReserve.untitled : titleBarReserve.titled)
+          let reckoned = itemsWidth(fit) + reserve(fit)
           guard let fits = narrowestFitting(fit) else {
             say("  \(name(fit)): more than \(widest) points")
             continue
@@ -7093,12 +7142,12 @@ final class LastRecordingOpener {
       if needed > narrowest {
         fail("the window goes narrower than its items fit: \(narrowest) points, \(needed) needed")
       }
-      let reserve = titleBarReserve.untitled
+      let kept = titleBarReserve.untitled
       titleBarReserve.untitled = 160
       fitToolbar()
       let grown = Int(window.contentMinSize.width.rounded(.up))
       let wanted = Int((itemsWidth(last) + 160).rounded(.up))
-      titleBarReserve.untitled = reserve
+      titleBarReserve.untitled = kept
       fitToolbar()
       let back = Int(window.contentMinSize.width.rounded(.up))
       say(
