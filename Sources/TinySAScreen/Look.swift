@@ -51,8 +51,20 @@ enum Look {
     return (pressed ? plain.blended(withFraction: 0.2, of: .black) : plain.blended(withFraction: 0.12, of: .white))
       ?? accent
   }
-  /// Words and icons on the accent.
-  static let onAccent = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+  /// Words and icons on the accent at full strength (a button that's on): dark on Yellow, white on the rest, as the
+  /// system draws them (`ThemeColor.takesDarkWords`).
+  static var onAccent: NSColor { ThemeColor.takesDarkWords ? darkOnAccent : onSelection }
+  static let darkOnAccent = NSColor(srgbRed: 0.1, green: 0.1, blue: 0.1, alpha: 1)
+  /// Words on a highlighted row, the theme colour's darker shade (`ThemeColor.selection`): white, as the system's.
+  static let onSelection = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+  /// A highlighted row's fill: the theme colour's darker shade, a little lighter under the pointer, darker while
+  /// pressed, as `accentFill` is.
+  static func selectionFill(hovering: Bool = false, pressed: Bool = false) -> NSColor {
+    let shade = ThemeColor.selection
+    guard pressed || hovering, let plain = shade.usingColorSpace(.sRGB) else { return shade }
+    return (pressed ? plain.blended(withFraction: 0.2, of: .black) : plain.blended(withFraction: 0.12, of: .white))
+      ?? shade
+  }
   /// A line between two parts.
   static let hairline = ink(0.1, dark: 0.1)
   /// A button that stands filled at rest (Settings' buttons, a stepper).

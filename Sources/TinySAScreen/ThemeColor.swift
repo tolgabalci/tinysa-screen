@@ -130,6 +130,25 @@ enum ThemeColor: String, CaseIterable, Identifiable {
   /// colour, or the system's for the Mac's own.
   static var selection: NSColor { chosen.fixedSelection ?? .selectedContentBackgroundColor }
 
+  /// Whether words on the theme colour at full strength (a button that's on) are dark: as the system draws them in
+  /// macOS 26's look, dark on Yellow and white on every other colour (measured on the screen with Yellow, Green and
+  /// Orange). For the Mac's own, whether its colour is the Mac's yellow. On the darker shade of a highlighted row
+  /// (`selection`) words are white, as the system's are.
+  static var takesDarkWords: Bool {
+    switch chosen {
+    case .yellow: return true
+    case .macOS: return isYellow(.controlAccentColor)
+    default: return false
+    }
+  }
+
+  /// A colour of the Mac's yellow: its hue between orange's and green's, bright and full.
+  static func isYellow(_ colour: NSColor) -> Bool {
+    guard let c = colour.usingColorSpace(.sRGB) else { return false }
+    let hue = c.hueComponent * 360
+    return hue >= 38 && hue <= 62 && c.saturationComponent > 0.6 && c.brightnessComponent > 0.75
+  }
+
   /// Selected text's fill in the app's text fields (`themeSelection`): the choice's shade, or the system's.
   static var textSelection: NSColor { chosen.fixedTextSelection ?? .selectedTextBackgroundColor }
 

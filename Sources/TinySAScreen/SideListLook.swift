@@ -76,7 +76,7 @@ struct SideListLook {
     headWeight: .medium, headInk: Color(nsColor: Look.secondary),
     rowInk: { highlighted, flashing, held in
       highlighted && !flashing
-        ? (held ? Color(nsColor: Look.onAccent) : Color(nsColor: Look.onAccent).opacity(goneOnAccent))
+        ? (held ? Color(nsColor: Look.onSelection) : Color(nsColor: Look.onSelection).opacity(goneOnAccent))
         : Color(nsColor: held ? Look.text : Look.secondary)
     },
     pausedWeight: .medium, pausedInk: Color(nsColor: Look.warning),
@@ -88,7 +88,7 @@ struct SideListLook {
     headCorner: 5,
     headFill: { pressed, hovering in Color(nsColor: pressed ? Look.pressed : hovering ? Look.hover : .clear) },
     rowFill: { highlighted, flashing, hovered in
-      Color(nsColor: flashing ? Look.pressed : highlighted ? Look.accentFill() : hovered ? Look.hover : .clear)
+      Color(nsColor: flashing ? Look.pressed : highlighted ? Look.selectionFill() : hovered ? Look.hover : .clear)
     },
     rowInset: 4, rowCorner: 6, systemSymbols: false)
 
@@ -99,7 +99,8 @@ struct SideListLook {
     var look = own
     look.rowInk = { highlighted, flashing, held in
       highlighted && !flashing
-        ? (held ? Color(nsColor: Look.onAccent) : Color(nsColor: Look.onAccent).opacity(goneOnAccent)) : held ? .white : Color.white.opacity(goneRowInk)
+        ? (held ? Color(nsColor: Look.onSelection) : Color(nsColor: Look.onSelection).opacity(goneOnAccent))
+        : held ? .white : Color.white.opacity(goneRowInk)
     }
     look.rowsMedium = true
     look.headInk = Color.white.opacity(0.85)

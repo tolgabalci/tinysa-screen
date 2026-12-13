@@ -732,12 +732,12 @@ private struct SectionRow: View {
       let lit = chosen && keyboard
       let colour =
         lit
-        ? Look.accentFill(hovering: hovering, pressed: configuration.isPressed)
+        ? Look.selectionFill(hovering: hovering, pressed: configuration.isPressed)
         : chosen
           ? (configuration.isPressed ? Look.pressed : hovering ? Look.onHover : Look.on)
           : configuration.isPressed ? Look.pressed : hovering ? Look.hover : .clear
       return configuration.label
-        .foregroundStyle(lit ? Color(nsColor: Look.onAccent) : Color(nsColor: Look.text))
+        .foregroundStyle(lit ? Color(nsColor: Look.onSelection) : Color(nsColor: Look.text))
         .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: colour)))
         .contentShape(RoundedRectangle(cornerRadius: 8))
     }

@@ -274,6 +274,20 @@ final class ThemeColorTests: XCTestCase {
     XCTAssertTrue(item.onStateImage === system, "the system's own with the Mac's colour")
   }
 
+  /// Words on the theme colour as the system draws them: dark on Yellow, white on the rest at full strength; on a
+  /// highlighted row, the darker shade, white (1.8.0: always white on full strength, poor on Yellow).
+  func testWordsOnTheThemeColorAreTheSystems() {
+    for colour in ThemeColor.allCases where colour != .macOS {
+      Preferences.defaults.set(colour.rawValue, forKey: Preferences.Key.themeColor)
+      XCTAssertEqual(ThemeColor.takesDarkWords, colour == .yellow, "\(colour)")
+      XCTAssertEqual(Look.onAccent == Look.darkOnAccent, colour == .yellow, "\(colour)")
+      XCTAssertEqual(rgb(ThemeColor.selection), rgb(colour.fixedSelection!), "\(colour): rows on the darker shade")
+    }
+    XCTAssertTrue(ThemeColor.isYellow(ThemeColor.yellow.fixed!))
+    XCTAssertFalse(ThemeColor.isYellow(ThemeColor.orange.fixed!))
+    XCTAssertFalse(ThemeColor.isYellow(ThemeColor.green.fixed!))
+  }
+
   /// The Theme row shows the theme in force and stores the one chosen.
   func testTheThemeRowStoresTheChoice() {
     Preferences.defaults.removeObject(forKey: Preferences.Key.theme)
