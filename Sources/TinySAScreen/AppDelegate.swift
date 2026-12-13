@@ -4122,7 +4122,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let setup = setupKeeper.state
     // Zero span as the set-up knows it, however it was set: its time axis has no labels to read.
     if let zero = setup.zeroSpan { peakHold.showsTimeAxis = zero }
-    peakList.rbw = setup.rbw  // for the list's CSV files
+    peakList.rbw = setup.rbw  // for the list's CSV files and its wideband signals' test
+    peakHold.rbw = setup.rbw  // the side list's look at a row's own frequency
+    // Another number of points starts the hold over. Only a number read: while the set-up doesn't know it (after a
+    // `sweep` that named none), the hold keeps the last, so 450, unknown, then 25 still starts over.
+    if let points = setup.span?.points { peakHold.points = points }
     peakList.sweepTime = setup.sweepTime
     AnalyzerInput.shared.externalGain = setup.externalGain  // Settings' input pad
     traces.refresh()

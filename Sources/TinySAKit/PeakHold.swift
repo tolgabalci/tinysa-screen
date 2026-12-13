@@ -89,6 +89,12 @@ public final class PeakHold: @unchecked Sendable {
     /// tells whether a row's signal was there in the sweep (`PeakLog.see`). Left out of `==` too.
     public var liveRows: [Int?] = []
     public var minimumRows = 0
+    /// How many columns either side of a row's own its signal is looked for in that sweep: two, or the RBW's width in
+    /// columns where it's known and wider (`PeakHold.rbw`). Left out of `==` too.
+    public var reach = 2
+    /// The hertz between the sweep's points where that's coarser than a column (a sweep of 25 points), for the
+    /// frequencies' decimals: a column's resolution claims more than the sweep has (`PeakHold.points`).
+    public var resolution: Double?
 
     /// The row of the level a top must reach to be a peak: the rule's Minimum height over the held line's floor
     /// (`PeakHold.thresholdRow`). The held line is drawn no lower than it (`lineRows`), and a custom label goes
@@ -249,6 +255,29 @@ public final class PeakHold: @unchecked Sendable {
   /// When labels that couldn't be read (a trace across them, say) are read again from a later frame, and the wait
   /// before the next try, doubling up to 30 s while they still can't.
   private var retry = (at: Date.distantPast, after: 2.0)
+  /// The tinySA's RBW in hertz, where known (the set-up's reading): how wide a signal spreads, for the side list's
+  /// look at a row's own frequency (`State.reach`). Nil while not known, as after a span set until it's read.
+  nonisolated(unsafe) public var rbw: Double?
+
+  /// The sweep's points where known (the set-up's span): another number starts the hold over, as a trace of 25 points
+  /// is drawn in straight lines between them, and its coarse dips stayed held at 450 (1.8.0, modes finding M-14).
+  public var points: Int? {
+    get { lock.locked { pointsKnown } }
+    set {
+      let over = lock.locked { () -> Bool in
+        defer { pointsKnown = newValue }
+        guard let before = pointsKnown, let newValue, before != newValue else { return false }
+        startOver()
+        return true
+      }
+      if over {
+        note("Another number of sweep points (\(newValue ?? 0)): starting over")
+        onChange?(nil, nil)
+      }
+    }
+  }
+  private var pointsKnown: Int?
+
   /// The span is known to have changed (`readLabelsSoon`): the labels read again every sweep until a read succeeds,
   /// not after waits doubling up to 30 s. With waits, a few misreads after a change of band left them unread for
   /// minutes (1.8.0). For `eagerSweeps` sweeps at most, so labels that never read (a layout the reading doesn't know)
@@ -1075,6 +1104,16 @@ public final class PeakHold: @unchecked Sendable {
       state.sweep = time
       state.liveTops = Self.liveTops(rows, graph: graph, scale: scale, rule: labelRule)
       state.liveRows = rows
+      if let scale, scale.stop > scale.start {
+        let perColumn = Double(scale.stop - scale.start) / GraphScale.columns(graph)
+        if let rbw { state.reach = max(2, Int((rbw / perColumn).rounded(.up))) }
+        // Fewer points than columns only (450 points are a hair coarser than a column: still a column's). Under the
+        // lock already: not `points`, which takes it.
+        if let points = pointsKnown, points > 1, Double(points) < GraphScale.columns(graph) {
+          let between = Double(scale.stop - scale.start) / Double(points - 1)
+          if between > perColumn { state.resolution = between }
+        }
+      }
       state.minimumRows = Self.minimumRows(labelRule, in: state)
       let live = rows.compactMap { $0 }.sorted()
       state.liveFloor = live.isEmpty ? nil : live[live.count / 2]

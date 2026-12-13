@@ -441,6 +441,26 @@ final class PeakHoldTests: XCTestCase {
     }
   }
 
+  /// Another number of sweep points starts the hold over, and at 25 points the frequencies have the points'
+  /// resolution, not a column's (modes finding M-14: 1.08 MHz between points, given to the kilohertz).
+  func testSweepPointsSetTheResolutionAndStartOver() throws {
+    let screen = try Fixture.screen("screen-915.png")
+    let scale = GraphScale(level0: 10, perRow: -10.0 / 24, start: 902_000_000, stop: 928_000_000)
+    let hold = PeakHold(readsLabels: false)
+    hold.points = 25
+    hold.add(screen, at: Date(timeIntervalSinceReferenceDate: 1), labels: scale)
+    let resolution = try XCTUnwrap(hold.state?.resolution)
+    XCTAssertEqual(resolution, 26_000_000 / 24, accuracy: 1)
+    var log = PeakLog()
+    log.update(with: hold.state)
+    let decimals = log.entries.map { $0.megahertz.contains(".") ? $0.megahertz.split(separator: ".").last?.count ?? 0 : 0 }
+    XCTAssertTrue(decimals.allSatisfy { $0 <= 1 }, "\(log.entries.map(\.megahertz))")
+    hold.points = 450
+    XCTAssertNil(hold.state, "started over")
+    hold.add(screen, at: Date(timeIntervalSinceReferenceDate: 2), labels: scale)
+    XCTAssertNil(hold.state?.resolution, "a column's, at 450 points")
+  }
+
   /// The levels and the span are read from the screen's own labels.
   func testReadsTheScale() throws {
     let cases: [(String, Double, Double, Int64, Int64)] = [
