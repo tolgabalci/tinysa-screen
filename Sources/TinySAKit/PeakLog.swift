@@ -72,10 +72,6 @@ public struct PeakLog: Sendable {
     public var widthCut = false
     /// Notes on a wideband signal's width for its tooltip: it may be two channels side by side, or built up over time.
     public var widthNotes: [String] = []
-    /// The hopping system it's a channel of (`Hoppers.Group.id`), or on a system's own row, that system's.
-    public var group: Int?
-    /// A hopping system's own row: how the list writes it.
-    public var system: System?
     /// The wideband signal's block it follows, by number (`Plateaus.Tracker`).
     var plateau: Int?
     /// That block's span in hertz, widened as it fills in while its row is open: what any sweep must light for its
@@ -87,13 +83,6 @@ public struct PeakLog: Sendable {
     var closedSweep: Int?
     /// The rows that joined this one, by id: a wideband signal's pieces, as its block filled in (`join`).
     public var joined: [Int] = []
-
-    /// How the list writes a hopping system's row: its range, its channels and spacing, and its tooltip.
-    public struct System: Equatable, Sendable {
-      public var range: String
-      public var detail: String
-      public var tooltip: String
-    }
 
     /// The time the list shows: when its signal was first seen, or when its level came in where that wasn't measured
     /// (the tinySA's markers). It never moves.

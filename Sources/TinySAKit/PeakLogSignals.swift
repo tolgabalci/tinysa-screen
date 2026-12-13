@@ -8,38 +8,18 @@ extension PeakLog {
     entry.width.map { String(format: "%.3f", Double($0) / 1e6) } ?? ""
   }
 
-  /// What the list writes after a row's frequency, lighter: a wideband signal's width ("78 MHz", "≥ 40 MHz"), or a
-  /// hopping system's channels and spacing ("47 ch, 0.5 MHz"). Nil for a narrow signal.
+  /// What the list writes after a row's frequency, lighter: a wideband signal's width ("78 MHz", "≥ 40 MHz"). Nil for
+  /// a narrow signal.
   public static func afterFrequency(_ entry: Entry) -> String? {
-    if let system = entry.system { return system.detail }
     return entry.width.map { Plateaus.widthText(Double($0), cut: entry.widthCut) }
   }
 
-  /// A wideband signal's or a hopping system's tooltip: "Width 78 MHz, 6 dB under its top." Nil for a narrow signal.
+  /// A wideband signal's tooltip: "Width 78 MHz, 6 dB under its top." Nil for a narrow signal.
   public static func signalTip(_ entry: Entry) -> String? {
-    if let system = entry.system { return system.tooltip }
     guard let width = entry.width else { return nil }
     let notes = (entry.widthCut ? ["At the screen's edge."] : []) + entry.widthNotes
     return (["Width \(Plateaus.widthText(Double(width), cut: entry.widthCut)), 6 dB under its top."] + notes)
       .joined(separator: " ")
-  }
-
-  /// `rows` as the list shows them: a hopping system's channel rows left out, unless the system is in `expanded`,
-  /// when they follow its row, lowest first. The CSV keeps them all.
-  /// Channels `kept` stay listed under their system even while it's folded: the list keeps the labelled ones, so every
-  /// label on the picture has its row.
-  public static func shown(_ rows: [Entry], expanded: Set<Int>, kept: (Entry) -> Bool = { _ in false }) -> [Entry] {
-    let systems = Set(rows.compactMap { $0.system != nil ? $0.group : nil })
-    var out: [Entry] = []
-    for entry in rows {
-      if entry.system == nil, let g = entry.group, systems.contains(g) { continue }
-      out.append(entry)
-      if entry.system != nil, let g = entry.group {
-        out += rows.filter { $0.system == nil && $0.group == g && (expanded.contains(g) || kept($0)) }
-          .sorted { ($0.frequency, $0.id) < ($1.frequency, $1.id) }
-      }
-    }
-    return out
   }
 
   /// The open row of the wideband signal's block that a label at the screen's `column` is on, as the latest sweep found
