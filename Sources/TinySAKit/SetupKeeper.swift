@@ -508,7 +508,7 @@ public final class SetupKeeper: @unchecked Sendable {
     let hidden = hiddenAsked ?? hidesDecay()
     // From what's known alone, nothing that redraws all of the screen or sets its span: not the waterfall's presses,
     // the spectrum analyzer's defaults, nor a span in place of zero span.
-    let allowed = mayRead ? items : items.subtracting([.waterfall, .analyzer, .span, .multiBand])
+    let allowed = mayRead ? items : items.subtracting([.waterfall, .analyzer, .span, .multiBand, .points])
     var differences = AnalyzerSetup.differences(
       state, items: allowed, keeping: kept, ownMarkers: ownMarkers, hidingDecay: hidden)
     let before = differences

@@ -259,6 +259,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   tinySA.
 - Reset unlocks the tinySA's display (DISPLAY › LOCK DISPLAY › UNLOCK DISPLAY) on firmware v1.4-333 to v1.4-345. A
   locked display ignores every touch, clicks in the window among them, and nothing shows that it's locked.
+- **Settings › Recommended Setup › Sweep Points: 450** is new. The check at launch lists a tinySA sweeping fewer
+  points, and Reset puts 450 back on the same span. With fewer, a peak's frequency is known only to the nearest point.
 - The guide has an [Appearance](docs/GUIDE.md#appearance) section, and How it works describes
   [the app's two looks](docs/HOW-IT-WORKS.md#the-apps-two-looks) and what the peak hold does under the tinySA's menu.
   Building the Liquid Glass copy takes Xcode 26, which CONTRIBUTING.md now says.

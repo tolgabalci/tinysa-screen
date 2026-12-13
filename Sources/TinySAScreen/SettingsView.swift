@@ -52,6 +52,7 @@ struct SettingsView: View {
   @AppStorage(Preferences.Key.setup(.reference), store: Preferences.defaults) private var setupReference = true
   @AppStorage(Preferences.Key.setup(.attenuation), store: Preferences.defaults) private var setupAttenuation = true
   @AppStorage(Preferences.Key.setup(.multiBand), store: Preferences.defaults) private var setupMultiBand = true
+  @AppStorage(Preferences.Key.setup(.points), store: Preferences.defaults) private var setupPoints = true
   @AppStorage(Preferences.Key.checkSetupAtLaunch, store: Preferences.defaults) private var checkSetupAtLaunch = true
   @AppStorage(Preferences.Key.refLevelHold, store: Preferences.defaults)
     private var refLevelHold = Preferences.refLevelHoldSameAsReplay
@@ -431,6 +432,7 @@ struct SettingsView: View {
       Group {
         setupToggle(.span, $setupSpan)
         setupToggle(.multiBand, $setupMultiBand)
+        setupToggle(.points, $setupPoints)
         setupToggle(.reference, $setupReference)
         popup(
           "Ref level hold", $refLevelHold,

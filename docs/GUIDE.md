@@ -561,6 +561,7 @@ program. Settings › **Recommended Setup** chooses what it sets:
 | Levels | dBm | LEVEL › UNIT |
 | Zero Span | Off: the last span tinySA Screen saw, or 0–800 MHz | FREQUENCY |
 | Multi Band | Off: one span, the last one tinySA Screen saw. MEASURE › HARMONIC turns MULTI BAND on and MEASURE › OFF leaves it on | FREQUENCY › MULTI BAND |
+| Sweep Points | 450, the most. With fewer, a peak's frequency is known only to the nearest point | DISPLAY › SWEEP POINTS |
 | Ref Level | Auto (set by hand, it can leave the trace above or below the graph) | LEVEL › REF LEVEL › AUTO |
 | Attenuation | Manual, 0 dB if it was on AUTO. On AUTO a strong signal lifts the noise and the whole trace until it goes | LEVEL › ATTENUATE › MANUAL |
 

@@ -435,6 +435,27 @@ final class AnalyzerSetupTests: XCTestCase {
       "the traces as recommended: nothing for them")
   }
 
+  /// Fewer sweep points (DISPLAY › SWEEP POINTS) make a peak's frequency known only to the nearest point: a tinySA
+  /// Ultra+ on v1.4-345 at 25 points labelled frequencies 1.08 MHz apart to the pixel. Sweep Points puts 450 back on
+  /// the span as it is, or with the span Zero Span puts back; zero span itself has no points to judge.
+  func testFewerSweepPointsDifferAndAreMadeWhole() {
+    var state = AnalyzerSetup.State(traces: AnalyzerTraces.State(AnalyzerTraces.suggested), markers: [], paused: false)
+    state.span = SweepRange(start: 902_000_000, stop: 928_000_000, points: 25)
+    let found = AnalyzerSetup.differences(state, items: [.points])
+    XCTAssertEqual(found.map(\.now), ["The tinySA sweeps 25 points (DISPLAY › SWEEP POINTS)"])
+    XCTAssertEqual(AnalyzerSetup.commands(for: found, state: state), ["sweep 902000000 928000000 450"])
+    XCTAssertEqual(AnalyzerSetup.assuming(state, after: ["sweep 902000000 928000000 450"]).span?.points, 450)
+    state.span = SweepRange(start: 915_000_000, stop: 915_000_000, points: 25)
+    let zero = AnalyzerSetup.differences(state, items: [.span, .points])
+    XCTAssertEqual(zero.map(\.item), [.span], "zero span: its points aren't judged")
+    XCTAssertEqual(
+      AnalyzerSetup.commands(for: zero, state: state, span: SweepRange(start: 902_000_000, stop: 928_000_000)),
+      ["sweep 902000000 928000000"], "points not asked for: left as they are")
+    state.span = SweepRange(start: 902_000_000, stop: 928_000_000, points: 450)
+    XCTAssertTrue(AnalyzerSetup.differences(state, items: [.points]).isEmpty)
+    XCTAssertEqual(AnalyzerSetup.Item.points.title, "Sweep Points: 450")
+  }
+
   func testWhatASetUpsCommandsLeaveIsFollowedNotReadAgain() throws {
     var state = try XCTUnwrap(
       AnalyzerSetup.state(

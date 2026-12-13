@@ -13,6 +13,7 @@ public enum AnalyzerSetup {
     case trace1, trace2, trace3, trace4, waterfall, measure, markers, sweeping, analyzer, dBm, span, reference
     case attenuation
     case multiBand
+    case points
 
     /// In Settings: what it sets, as the analyzer names it.
     public var title: String {
@@ -31,6 +32,7 @@ public enum AnalyzerSetup {
       case .reference: return "Ref Level: Auto"
       case .attenuation: return "Attenuation: Manual"
       case .multiBand: return "Multi Band: Off"
+      case .points: return "Sweep Points: \(AnalyzerSetup.fullPoints)"
       }
     }
 
@@ -72,6 +74,9 @@ public enum AnalyzerSetup {
       case .multiBand:
         return "Sweeps one span, not a list of bands (FREQUENCY › MULTI BAND). MEASURE › HARMONIC turns MULTI BAND on "
           + "and MEASURE › OFF leaves it on, so the tinySA kept sweeping the harmonics and a band chosen had no effect."
+      case .points:
+        return "Sweeps \(AnalyzerSetup.fullPoints) points, the tinySA's most (DISPLAY › SWEEP POINTS). With fewer, a "
+          + "peak's frequency is known only to the nearest point and narrow signals fall between points."
       }
     }
 
@@ -239,6 +244,10 @@ public enum AnalyzerSetup {
     guard words.count >= 2, let start = Int64(words[0]), let stop = Int64(words[1]), stop >= start else { return nil }
     return SweepRange(start: start, stop: stop, points: words.count > 2 ? Int(words[2]) : nil)
   }
+
+  /// The points a tinySA Ultra sweeps at most (DISPLAY › SWEEP POINTS: 25, 50, 100, 200, 290 or 450, firmware
+  /// `points_setting`), as Sweep Points sets them.
+  public static let fullPoints = 450
 
   /// The span Reset sets in place of zero span when none was seen before: the tinySA Ultra's own default, 0–800 MHz.
   public static let defaultSpan = SweepRange(start: 0, stop: 800_000_000)
@@ -593,6 +602,10 @@ public enum AnalyzerSetup {
         if state.panel?.multiBand == true {
           found.append(Difference(item: item, now: "MULTI BAND is on (FREQUENCY › MULTI BAND)"))
         }
+      case .points:
+        if let points = state.span?.points, points != fullPoints, state.zeroSpan == false {
+          found.append(Difference(item: item, now: "The tinySA sweeps \(points) points (DISPLAY › SWEEP POINTS)"))
+        }
       }
     }
     return found
@@ -623,9 +636,12 @@ public enum AnalyzerSetup {
     let multiBandOff =
       items.contains(.multiBand) && state.panel?.multiBand == true && toggles && pressesMultiBand(firmware: firmware)
     if multiBandOff { commands += multiBandPress }
+    let points = items.contains(.points) ? " \(fullPoints)" : ""
     if items.contains(.span) || multiBandOff {
       let span = lastSpan ?? defaultSpan
-      commands.append("sweep \(span.start) \(span.stop)")
+      commands.append("sweep \(span.start) \(span.stop)\(points)")
+    } else if items.contains(.points), let span = state.span, span.start != span.stop {
+      commands.append("sweep \(span.start) \(span.stop)\(points)")  // the span kept, its points made whole
     }
     var markersOff = items.contains(.markers)
     if items.contains(.measure) {
