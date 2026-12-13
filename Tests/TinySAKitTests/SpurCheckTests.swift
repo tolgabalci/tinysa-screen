@@ -95,12 +95,13 @@ final class SpurCheckTests: XCTestCase {
       // Displayed at the attenuation shown: 902.5 MHz on air, 910 MHz a spur rising with it, 920 MHz compressing.
       let a = setting.attenuation
       let tops = [
+        InputWatch.Top(column: 31, frequency: 0, level: 30, clipped: true),  // the tinySA's own signal at 0 Hz
         InputWatch.Top(column: 50, frequency: 902_500_000, level: -30),
         InputWatch.Top(column: 200, frequency: 910_000_000, level: -50 + (a - 6)),
         InputWatch.Top(column: 350, frequency: 920_000_000, level: -6 + min(a - 6, 4)),
       ]
       let s = InputWatch.Sweep(
-        time: time, tops: tops, floor: -80 + (a - 6), start: 902_000_000, stop: 928_000_000, perColumn: 57_778,
+        time: time, tops: tops, floor: -80 + (a - 6), start: 0, stop: 928_000_000, perColumn: 57_778,
         setting: setting)
       let step = check.step(s)
       sent += step.commands
@@ -124,15 +125,15 @@ final class SpurCheckTests: XCTestCase {
     XCTAssertEqual(sent, ["attenuate 16", "attenuate auto"])
     XCTAssertNil(found.failure)
     XCTAssertFalse(found.notRestored)
-    XCTAssertEqual(found.lines.map(\.origin), [.real, .spur, .compressed])
-    XCTAssertEqual(found.marks.map(\.frequency), [902_500_000, 910_000_000, 920_000_000])
+    XCTAssertEqual(found.lines.map(\.origin), [.spur, .real, .spur, .compressed])
+    XCTAssertEqual(found.marks.map(\.frequency), [0, 902_500_000, 910_000_000, 920_000_000])
     XCTAssertEqual(found.marks.first?.attenuation, 6)
     XCTAssertEqual(check.sweepsBefore, 3)
     XCTAssertEqual(check.sweepsAfter, 3)
     XCTAssertFalse(check.running)
-    XCTAssertEqual(found.summary, "1 of 3 signals are made by the tinySA, 1 on air, 1 compressing it. Their rows are struck through in the side list.")
+    XCTAssertEqual(found.summary, "2 of 4 signals are made by the tinySA, 1 on air, 1 compressing it. Their rows are struck through in the side list.")
     // A mark is its signal's row within Minimum height of its level.
-    let spur = found.marks[1]
+    let spur = found.marks[2]
     XCTAssertTrue(spur.matches(frequency: 910_050_000, level: -48, minimumHeight: 6))
     XCTAssertFalse(spur.matches(frequency: 910_500_000, level: -50, minimumHeight: 6), "the next channel over")
     XCTAssertFalse(spur.matches(frequency: 910_000_000, level: -30, minimumHeight: 6), "a strong signal on its frequency")

@@ -64,7 +64,9 @@ final class InputLevelTests: XCTestCase {
     let setting = InputSetting(attenuation: 0, auto: false, externalGain: 0)
     func sweep(_ levels: [Double]) -> InputWatch.Sweep {
       InputWatch.Sweep(
-        time: Date(), tops: levels.enumerated().map { InputWatch.Top(column: 100 + 50 * $0, frequency: 0, level: $1) },
+        time: Date(), tops: levels.enumerated().map {
+          InputWatch.Top(column: 100 + 50 * $0, frequency: 905_000_000 + 3_000_000 * Int64($0), level: $1)
+        },
         floor: -80, start: 902_000_000, stop: 928_000_000, perColumn: 57_778, setting: setting)
     }
     // Two signals at −14 dBm in one sweep make −11 dBm at the mixer: near compression.
@@ -83,6 +85,26 @@ final class InputLevelTests: XCTestCase {
     s.setting = InputSetting(attenuation: 0, auto: false, externalGain: -20)
     var padded = InputFlag()
     XCTAssertNil(padded.step(mixer: s.mixer?.level, lna: false))
+  }
+
+  func testTheTinySAsOwnSignalAt0HzIsNoInputSignal() {
+    // A span from 0 Hz: the LO leaking through at 0 Hz, about +30 dBm and drawn at the top, isn't at the input.
+    let setting = InputSetting(attenuation: 0, auto: false, externalGain: 0)
+    let sweep = InputWatch.Sweep(
+      time: Date(),
+      tops: [
+        InputWatch.Top(column: 30, frequency: 0, level: 30, clipped: true),
+        InputWatch.Top(column: 200, frequency: 300_000_000, level: -40),
+      ],
+      floor: -80, start: 0, stop: 800_000_000, perColumn: 1_777_778, setting: setting)
+    XCTAssertTrue(sweep.zeroSpur(sweep.tops[0]))
+    XCTAssertFalse(sweep.zeroSpur(sweep.tops[1]))
+    XCTAssertEqual(sweep.mixer?.level, -40)
+    XCTAssertEqual(sweep.mixer?.clipped, false)
+    XCTAssertEqual(sweep.strongestInput, -40)
+    var flags = InputFlags()
+    XCTAssertNil(flags.sweep(sweep, rows: [], near: 9))
+    XCTAssertNil(flags.worst)
   }
 
   func testTheMessageOverTheLimitIsShownOnceAnEpisode() throws {
@@ -132,8 +154,8 @@ final class InputLevelTests: XCTestCase {
     let rows = [entry(0, column: 100), entry(1, column: 200), entry(2, column: 300)]
     func sweep(_ tops: [(Int, Double)], at time: Date = Date()) -> InputWatch.Sweep {
       InputWatch.Sweep(
-        time: time, tops: tops.map { InputWatch.Top(column: $0.0, frequency: 0, level: $0.1) }, floor: -80, start: 0,
-        stop: 1, perColumn: 1, setting: setting)
+        time: time, tops: tops.map { InputWatch.Top(column: $0.0, frequency: Int64($0.0), level: $0.1) }, floor: -80,
+        start: 0, stop: 450, perColumn: 1, setting: setting)
     }
     var flags = InputFlags()
     // A signal at −5 dBm and one at −40: only the strong one brings a share of the power.
@@ -165,7 +187,7 @@ final class InputLevelTests: XCTestCase {
     XCTAssertEqual(flags.rows, [0: .compressing])
     // The attenuation check measured row 2's signal compressing at 0 dB: compressing while the attenuation stays.
     var measured = InputFlags()
-    measured.compressed(at: 0, near: 5, attenuation: 0)
+    measured.compressed(at: 300, near: 5, attenuation: 0)
     _ = measured.sweep(sweep([(300, -30)]), rows: rows, near: 9)
     XCTAssertEqual(measured.flag.state, .compressing)
     _ = measured.sweep(attenuated, rows: rows, near: 9)

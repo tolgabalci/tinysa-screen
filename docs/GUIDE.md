@@ -691,6 +691,10 @@ the mixer), and the tooltip says the limit is estimated. Programs get the same w
 `inputWarning` (`near`, `compressing` or `overLimit`), and each peak of `peaks` its own. The side list's CSV file has
 an Input warning column.
 
+On a span from 0 Hz the tinySA shows its own signal at 0 Hz, its local oscillator leaking through, about +30 dBm and
+drawn at the graph's top. It isn't at the input, so it counts for none of the warnings, and the attenuation check
+below takes it as the tinySA's own.
+
 The warnings see only what's in the span. A strong signal outside it, such as a phone or an access point beside the
 antenna while you look at 902–928 MHz, can overload the tinySA too, especially above 800 MHz on the Ultra (900 MHz on
 the Ultra+), where it measures without its input filter.

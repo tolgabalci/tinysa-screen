@@ -98,6 +98,8 @@ public struct SpurCheck: Equatable, Sendable {
     public var after: [Double] = []
     public var clipped = false
     public var origin: Origin = .notChecked
+    /// The tinySA's own signal at 0 Hz (`InputWatch.Sweep.zeroSpur`): made by the tinySA, whatever its levels.
+    public var zeroSpur = false
   }
 
   /// A finding, kept for the side list's rows: within `near` hertz of `frequency` and Minimum height of `level`.
@@ -344,6 +346,7 @@ public struct SpurCheck: Equatable, Sendable {
         if top.clipped { lines[i].clipped = true }
       } else if before {
         var line = Line(column: top.column, frequency: top.frequency)
+        line.zeroSpur = sweep.zeroSpur(top)
         line.before = [top.level]
         line.clipped = top.clipped
         lines.append(line)
@@ -387,6 +390,10 @@ public struct SpurCheck: Equatable, Sendable {
     }
     for i in lines.indices {
       let line = lines[i]
+      if line.zeroSpur {
+        lines[i].origin = .spur
+        continue
+      }
       let caughtEnough = Self.sweeps(caught: line.before.count, of: sweepsBefore) <= Self.most
       lines[i].origin = Self.origin(
         before: line.before, after: line.after, floorBefore: f1, floorAfter: f2, step: step,

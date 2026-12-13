@@ -53,16 +53,25 @@ public final class InputWatch: @unchecked Sendable {
       self.setting = setting
     }
 
+    /// Whether a top is the tinySA's own signal at 0 Hz (its LO leaking through, about +30 dBm on a tinySA Ultra and
+    /// drawn at the graph's top): its top on the span's first two columns, at 0 Hz. It isn't at the input, so it counts
+    /// for none of the input's warnings, and the attenuation check takes it as the tinySA's own.
+    public func zeroSpur(_ top: Top) -> Bool { top.frequency <= Int64((2 * perColumn).rounded()) }
+
+    /// The tops at the input: all but the tinySA's own signal at 0 Hz.
+    public var inputTops: [Top] { tops.filter { !zeroSpur($0) } }
+
     /// The tops' levels at the mixer added as powers (`InputLimits.powerSum`), and whether any was drawn at the top
     /// line: compression goes by the total power reaching the mixer. Nil without tops or a setting.
     public var mixer: (level: Double, clipped: Bool)? {
+      let tops = inputTops
       guard let setting, let sum = InputLimits.powerSum(tops.map { setting.mixer($0.level) }) else { return nil }
       return (sum, tops.contains(where: \.clipped))
     }
 
     /// The strongest top's level at the input connector.
     public var strongestInput: Double? {
-      guard let setting, let top = tops.map(\.level).max() else { return nil }
+      guard let setting, let top = inputTops.map(\.level).max() else { return nil }
       return setting.input(top)
     }
 
@@ -298,7 +307,7 @@ public struct InputFlags: Equatable, Sendable {
     // the input's state.
     rows = rows.compactMapValues { min($0, state) }
     if let total = mixer?.level {
-      for top in sweep.tops where pow(10, (setting.mixer(top.level) - total) / 10) >= Self.share {
+      for top in sweep.inputTops where pow(10, (setting.mixer(top.level) - total) / 10) >= Self.share {
         for entry in entries where entry.held && abs(entry.column - top.column) <= near {
           rows[entry.id] = max(rows[entry.id] ?? state, state)
         }
