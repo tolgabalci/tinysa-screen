@@ -69,7 +69,15 @@ public struct PeakTally: Sendable {
     } else if state != nil, !rows.isEmpty || !(state?.peaks.isEmpty ?? true) {
       heldSince = true
     }
-    log.update(with: state)
+    // The hold's peaks alone: the window's list also has rows for what the live sweeps see (`PeakLog`), but those
+    // aren't peaks the hold had, and a recording kept on disk doesn't keep its sweeps' own levels, so its replay
+    // would differ from the one in memory (PeakMomentsTests, 1.8.0).
+    var peaksOnly = state
+    peaksOnly?.sweep = nil
+    peaksOnly?.liveTops = []
+    peaksOnly?.liveRows = []
+    peaksOnly?.liveFloor = nil
+    log.update(with: peaksOnly)
     var events: [Event] = []
     for entry in log.entries {
       if var row = rows[entry.id] {
