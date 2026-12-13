@@ -180,7 +180,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - The side list shows each frequency in its own unit, as the tinySA does: kHz under 1 MHz, MHz under 1 GHz and GHz from
   there, the unit a little lighter than the number. It has the decimals the span resolves, GHz to 3 at most ("915.20
   MHz", "5.800 GHz"). Copies and CSV files keep plain megahertz to every decimal resolved (5800.125), so a spreadsheet's
-  column stays one unit. The column is named Frequency.
+  column stays one unit. The column is named Frequency. Peak labels write a frequency in the same unit, to three figures:
+  "918 MHz", "13.6 MHz", "5.75 GHz", where they said "5746 MHz". The box's list writes it as the side list does.
 
 - A side list row whose signal lasted a second or more says how long after its time, a little lighter: "7:42:58 PM + 2
   secs", in whole seconds rounded down ("+ 1 sec" from 1.00 to 1.99 s, "+ 125 secs"). It's measured in the live sweeps,

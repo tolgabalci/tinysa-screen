@@ -147,6 +147,27 @@ final class PeakPictureTests: XCTestCase {
     XCTAssertEqual(state.readouts(locale: us, timeZone: utc).first, "Peak hold, last 1:00")
   }
 
+  /// A label's frequency is in the side list's unit for the value, to three figures, rounded, even where rounding
+  /// makes a thousand; the box's list has the side list's unit at the graph's resolution.
+  func testALabelsFrequencyInTheSideListsUnit() {
+    let cases: [(Int64, String)] = [
+      (918_400_000, "918 MHz"), (13_560_000, "13.6 MHz"), (50_300_000, "50.3 MHz"), (5_746_000_000, "5.75 GHz"),
+      (2_437_000_000, "2.44 GHz"), (472_000, "472 kHz"), (99_960_000, "100 MHz"), (9_996_000, "10.0 MHz"),
+      (999_600_000, "1000 MHz"), (999_960, "1000 kHz"), (1_000_000, "1.00 MHz"), (7_300_000_000, "7.30 GHz"),
+    ]
+    for (hertz, words) in cases { XCTAssertEqual(PeakHold.labelFrequency(hertz), words, "\(hertz) Hz") }
+    var state = PeakHold.State(
+      graph: Graph(left: 30, right: 480, top: 0, bottom: 240, gridRows: []), rows: [], times: [],
+      scale: GraphScale(level0: 10, perRow: -10.0 / 24, start: 5_700_000_000, stop: 5_800_000_000), peaks: [],
+      since: start, window: 60)
+    var peak = PeakHold.Peak(number: 1, column: 100, row: 50)
+    (peak.time, peak.frequency, peak.level) = (start, 5_746_000_000, -45)
+    state.peaks = [peak]
+    XCTAssertEqual(
+      state.readouts(locale: us, timeZone: utc).last,
+      "1  \(PeakHold.clock(start, locale: us, timeZone: utc))  5.746 GHz  −45 dBm")
+  }
+
   /// Without the box, a peak's label is when it came in, its megahertz to the nearest and its level to the decibel.
   func testALabelBesideAPeak() {
     var peak = PeakHold.Peak(number: 3, column: 100, row: 50)

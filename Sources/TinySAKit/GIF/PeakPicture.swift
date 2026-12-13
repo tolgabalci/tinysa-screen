@@ -95,7 +95,8 @@ extension PeakHold.State {
 
   /// The box of readouts: the hold's period, then a peak a line in the order their levels came in (a peak whose
   /// level came in again later moves down): its number, when, the frequency and the level, as finely as the graph
-  /// resolves, "1  11:09:21 PM  915.200 MHz  −45 dBm". None before the screen's labels are read, or without a peak.
+  /// resolves, in the side list's unit (`PeakLog.natural`), "1  11:09:21 PM  915.200 MHz  −45 dBm", "5.746 GHz". None
+  /// before the screen's labels are read, or without a peak.
   public func readouts(locale: Locale = .current, timeZone: TimeZone = .current, hours24: Bool = false) -> [String] {
     guard let scale, !peaks.isEmpty else { return [] }
     let perColumn = Double(scale.stop - scale.start) / GraphScale.columns(graph)
@@ -103,7 +104,9 @@ extension PeakHold.State {
     return [title] + inOrder.compactMap { peak in
       guard let frequency = peak.frequency, let level = peak.level else { return nil }
       let when = peak.time.map { PeakHold.clock($0, locale: locale, timeZone: timeZone, hours24: hours24) + "  " } ?? ""
-      return "\(peak.number)  " + when + PeakHold.frequency(frequency, resolution: perColumn) + "  "
+      let megahertz = PeakHold.frequency(frequency, resolution: perColumn).replacingOccurrences(of: " MHz", with: "")
+      let natural = PeakLog.natural(frequency, megahertz: megahertz)
+      return "\(peak.number)  " + when + natural.number + " " + natural.unit + "  "
         + PeakHold.level(level, resolution: abs(scale.perRow), unit: unit)
     }
   }
@@ -111,8 +114,9 @@ extension PeakHold.State {
 
 extension PeakHold.Peak {
   /// Written beside the peak when the peaks aren't listed in a box: when its level came in (without AM or PM, for
-  /// room), its frequency to the nearest megahertz and its level to the decibel, a line each: "11:09:21", "911 MHz",
-  /// "−58 dBm", in the tinySA's level unit when it's known (`unit`). Before the screen's labels are read, when only.
+  /// room), its frequency to three figures in the side list's unit (`PeakHold.labelFrequency`) and its level to the
+  /// decibel, a line each: "11:09:21", "911 MHz", "−58 dBm", in the tinySA's level unit when it's known (`unit`).
+  /// Before the screen's labels are read, when only.
   public func label(
     locale: Locale = .current, timeZone: TimeZone = .current, hours24: Bool = false, unit: String? = nil
   ) -> [String] {
@@ -120,7 +124,7 @@ extension PeakHold.Peak {
       [PeakHold.clock($0, locale: locale, timeZone: timeZone, dayPeriod: false, hours24: hours24)]
     } ?? []
     if let frequency, let level {
-      lines.append("\(Int((Double(frequency) / 1e6).rounded())) MHz")
+      lines.append(PeakHold.labelFrequency(frequency))
       lines.append(PeakHold.level(level, resolution: 1, unit: unit))
     }
     return lines.isEmpty ? ["\(number)"] : lines
@@ -128,6 +132,22 @@ extension PeakHold.Peak {
 }
 
 extension PeakHold {
+  /// A frequency as a label writes it: in the side list's unit (kHz under 1 MHz, MHz under 1 GHz, GHz from there), to
+  /// three significant figures, rounded: "918 MHz", "13.6 MHz", "5.75 GHz", "472 kHz". The unit is always the side
+  /// list's for the value, so one that rounds up to a thousand stays in it: "1000 MHz" for 999.6 MHz.
+  public static func labelFrequency(_ hertz: Int64) -> String {
+    let (divisor, unit): (Double, String) =
+      hertz < 1_000_000 ? (1e3, "kHz") : hertz < 1_000_000_000 ? (1e6, "MHz") : (1e9, "GHz")
+    let value = Double(hertz) / divisor
+    func decimals(_ value: Double) -> Int { value >= 100 ? 0 : value >= 10 ? 1 : 2 }
+    var text = String(format: "%.\(decimals(value))f", value)
+    // 99.96 makes "100.0": three figures are "100".
+    if let rounded = Double(text), decimals(rounded) != decimals(value) {
+      text = String(format: "%.\(decimals(rounded))f", value)
+    }
+    return text + " " + unit
+  }
+
   /// A frequency in megahertz with as many decimals as a column of the graph resolves.
   public static func frequency(_ hertz: Int64, resolution: Double) -> String {
     let decimals = max(0, min(6, Int((-log10(max(resolution, 1) / 1e6)).rounded(.up))))
