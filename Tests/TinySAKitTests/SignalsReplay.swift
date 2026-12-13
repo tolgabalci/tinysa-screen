@@ -1,0 +1,152 @@
+import Foundation
+import XCTest
+
+@testable import TinySAKit
+
+/// Real recordings played through the hold for the wideband and hopping detections (`Plateaus`, `Hoppers`): a GIF's
+/// pictures, cut where the screen's labels change (another band), each part's scale read from its last picture.
+struct SignalsReplay {
+  /// A line of the replay's report: into the file SIGNALS_OUT names (swift test cuts long output short), else printed.
+  static func report(_ line: String) {
+    guard let path = ProcessInfo.processInfo.environment["SIGNALS_OUT"] else { return print("SIGNALS " + line) }
+    let data = Data((line + "\n").utf8)
+    if let handle = FileHandle(forWritingAtPath: path) {
+      handle.seekToEndOfFile()
+      handle.write(data)
+      try? handle.close()
+    } else {
+      FileManager.default.createFile(atPath: path, contents: data)
+    }
+  }
+
+  struct Part {
+    var frames: [(snapshot: Snapshot, time: Date)]
+    var graph: Graph
+    var scale: GraphScale
+    /// The RBW in hertz, as the screen's left panel shows it ("RBW:" then "300kHz"); nil where it couldn't be read.
+    var rbw: Double?
+
+    var columnHertz: Double { Double(scale.stop - scale.start) / GraphScale.columns(graph) }
+    var rbwColumns: Double? { rbw.map { $0 / columnHertz } }
+  }
+
+  /// The RBW on a picture's left panel.
+  static func rbw(on screen: Snapshot) -> Double? {
+    guard let image = screen.image() else { return nil }
+    let lines = LabelReader.lines(in: image, region: (0, 0, 31, 200), zoom: 8).map(\.text)
+    guard let at = lines.firstIndex(where: { $0.uppercased().hasPrefix("RBW") }), at + 1 < lines.count else { return nil }
+    let text = lines[at + 1].lowercased().replacingOccurrences(of: " ", with: "")
+    for (unit, factor) in [("khz", 1e3), ("mhz", 1e6), ("hz", 1.0)] where text.hasSuffix(unit) {
+      return Double(text.dropLast(unit.count)).map { $0 * factor }
+    }
+    return nil
+  }
+
+  /// The parts of a GIF a scale could be read for, in order.
+  static func parts(of url: URL) throws -> [Part] {
+    let gif = try DecodedGIF(Data(contentsOf: url))
+    var frames: [(Snapshot, Date)] = []
+    var t = 0.0
+    let start = Date(timeIntervalSinceReferenceDate: 0)
+    // GIFs made at 2× are taken back to the screen's pixels.
+    let k = max(1, gif.width / 480)
+    // The screen alone: a strip a GIF adds under it (its times) left out.
+    let (width, height) = (gif.width / k, min(gif.height / k, 320))
+    for image in gif.images {
+      var pixels = [UInt32](repeating: 0, count: width * height)
+      for y in 0..<height {
+        for x in 0..<width {
+          let c = image.canvas[(y * k) * gif.width + x * k]
+          pixels[y * width + x] = Snapshot.pixel(r: UInt8(c & 255), g: UInt8(c >> 8 & 255), b: UInt8(c >> 16 & 255))
+        }
+      }
+      frames.append((Snapshot(width: width, height: height, pixels: pixels), start.addingTimeInterval(t)))
+      t += Double(max(image.delay, 1)) / 100
+    }
+    var parts: [Part] = []
+    var current: [(Snapshot, Date)] = []
+    var labels: Int?
+    var graph: Graph?
+    func close() {
+      guard let graph, let last = current.last else { return }
+      // The last picture's labels, or failing that an earlier one's (a trace across them).
+      let tries = stride(from: current.count - 1, through: 0, by: -max(1, current.count / 8)).prefix(8)
+      let scale = tries.lazy.compactMap { GraphScale.read(graph, on: current[$0].0) }.first
+      _ = last
+      if ProcessInfo.processInfo.environment["SIGNALS_PARTS"] != nil {
+        SignalsReplay.report("part of \(current.count) pictures, scale \(scale.map { "\($0)" } ?? "unread")")
+      }
+      guard let scale else { return }
+      // The app's own reading of the panel first (AnalyzerSetup.readings), then a plain one.
+      let rbw =
+        tries.lazy.compactMap { AnalyzerSetup.readings(on: current[$0].0)?.rbw }.first
+        ?? tries.lazy.compactMap { rbw(on: current[$0].0) }.first
+      if ProcessInfo.processInfo.environment["SIGNALS_PARTS"] != nil { SignalsReplay.report("  RBW \(rbw.map { "\($0)" } ?? "unread")") }
+      parts.append(Part(frames: current.map { (snapshot: $0.0, time: $0.1) }, graph: graph, scale: scale, rbw: rbw))
+    }
+    for frame in frames {
+      guard let g = Graph.find(on: frame.0) else { continue }
+      let p = g.labelPrint(on: frame.0)
+      if p != labels || g != graph {
+        close()
+        current = []
+        labels = p
+        graph = g
+      }
+      current.append(frame)
+    }
+    close()
+    return parts
+  }
+
+  /// A part played through a hold that keeps `window` seconds, each state given to `each` with its picture's time.
+  static func states(of part: Part, window: TimeInterval? = 60, _ each: (PeakHold.State, Date) -> Void) {
+    let hold = PeakHold(readsLabels: false)
+    hold.window = window
+    for frame in part.frames {
+      hold.add(frame.snapshot, at: frame.time, labels: part.scale)
+      if let state = hold.state { each(state, frame.time) }
+    }
+  }
+
+  /// What one sweep gives the detections.
+  struct Sweep {
+    var held: [Int?]
+    var live: [Int?]
+    var floor: Int
+    var liveFloor: Int
+    var minimum: Int
+    var time: Date
+  }
+
+  /// A part played through a hold that keeps `window` seconds.
+  static func sweeps(of part: Part, window: TimeInterval? = 60) -> [Sweep] {
+    let hold = PeakHold(readsLabels: false)
+    hold.window = window
+    let minimum = Int((PeakRule.standard.minimumHeight / abs(part.scale.perRow)).rounded())
+    var out: [Sweep] = []
+    for frame in part.frames {
+      hold.add(frame.snapshot, at: frame.time, labels: part.scale)
+      guard let state = hold.state, let floor = PeakHold.floorRow(in: state) else { continue }
+      let live = part.graph.traceRows(on: frame.snapshot)
+      let sorted = live.compactMap { $0 }.sorted()
+      guard !sorted.isEmpty else { continue }
+      out.append(
+        Sweep(
+          held: state.rows, live: live, floor: floor, liveFloor: sorted[sorted.count / 2], minimum: minimum,
+          time: frame.time))
+    }
+    return out
+  }
+
+  /// A column's frequency in megahertz.
+  static func megahertz(_ column: Double, _ part: Part) -> Double {
+    let span = Double(part.scale.stop - part.scale.start)
+    return (Double(part.scale.start) + span * column / GraphScale.columns(part.graph)) / 1e6
+  }
+
+  /// A row's level in dBm.
+  static func level(_ row: Double, _ part: Part) -> Double {
+    part.scale.level(atRow: row)
+  }
+}

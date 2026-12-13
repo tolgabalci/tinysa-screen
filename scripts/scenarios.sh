@@ -11,8 +11,9 @@
 #   scripts/scenarios.sh --list         the areas and the files that select them
 #
 # TINYSA_SCREEN_BANDS=<folder> holds a real tinySA's recordings of span after span for the bands area (BandsTests
-# says what's in it); without it the area is skipped. TINYSA_SCREEN_CORPUS=<folder> adds the corpus entries kept on
-# this Mac. Like swift test, it never opens a USB port
+# says what's in it); without it the area is skipped. TINYSA_SCREEN_SIGNALS=<folder> replays the GIFs in it for the
+# wideband and hopping rows (signals), a report in the file SIGNALS_OUT names. TINYSA_SCREEN_CORPUS=<folder> adds the
+# corpus entries kept on this Mac. Like swift test, it never opens a USB port
 # and never puts a window on the screen.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
@@ -31,6 +32,7 @@ AREAS=(
   "settings;TinySAScreenTests.SettingsThemeColorTests;Sources/TinySAScreen/(SettingsView|ThemeColor|Look)\.swift;Tests/TinySAScreenTests/SettingsThemeColorTests\.swift"
   "bands;TinySAKitTests.BandsTests;Tests/TinySAKitTests/BandsTests\.swift"
   "input;TinySAKitTests.InputStandInTests;Sources/TinySAKit/(InputLevel|InputWatch|SpurCheck|AttenuationHold)\.swift;scripts/standin-analyzer\.py;Tests/TinySAKitTests/InputStandInTests\.swift"
+  "signals;TinySAKitTests.SignalsReplayTests;TinySAKitTests.HoppersTests;Sources/TinySAKit/(Plateaus|Hoppers)\.swift;Tests/TinySAKitTests/(SignalsReplay|SignalsReplayTests|HoppersTests|PlateausTests)\.swift"
   "rig;TinySAKitTests.ScenarioTests;TinySAScreenTests.SideListTests/testTheSideListThroughASession;Tests/TinySAKitTests/Scenario;Tests/TinySAScreenTests/SideListScenarioTests\.swift"
 )
 
