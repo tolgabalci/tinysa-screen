@@ -399,6 +399,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     updateWindowShape()  // the title bar as tall as it is with the toolbar in it
     if !window.setFrameUsingName("tinySA Screen") { window.center() }
     window.setFrameAutosaveName("tinySA Screen")
+    // On the screen it was on, which AppKit's own saved frame doesn't always find (`WindowPlace`).
+    if !Self.neverShown { WindowPlace.restore(window) }
+    for name in [NSWindow.didMoveNotification, NSWindow.didEndLiveResizeNotification, NSWindow.willCloseNotification] {
+      NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated {
+          guard let window = self?.window, window.isVisible, !Self.neverShown else { return }
+          WindowPlace.save(window)
+        }
+      }
+    }
     window.delegate = self
     // The title bar's buttons give way as the window narrows, and come back as it widens.
     NotificationCenter.default.addObserver(

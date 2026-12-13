@@ -145,6 +145,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - **Last recording** opens the recording once, however often it's pressed. While the app that plays it starts (a
   browser that wasn't running takes seconds), its picture dims and it takes no more presses, until the recording is
   open or 10 seconds have passed. It showed nothing meanwhile, so eight presses opened eight tabs.
+- The window opens on the screen it was on. When that screen's menu bar or Dock had changed the room it leaves for
+  windows, it opened on the main screen instead.
 - If macOS refuses to move the window from a drag in the picture's empty space, on the graph or in the side list, the
   app's log says so, in the "window" category. A Mac did that once to every app until it was restarted.
 - The **Band** menu checks the band the tinySA sweeps now, when its start and stop are a band's, however they were

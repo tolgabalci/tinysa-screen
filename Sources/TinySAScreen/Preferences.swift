@@ -677,3 +677,54 @@ enum PeakColor: String, CaseIterable, Identifiable {
     }()
   }
 #endif
+
+/// The main window's place: its frame and the screen it was on, by that screen's display number and whole frame.
+/// AppKit's saved frame records the screen's visible frame, which changes with the menu bar and the Dock (1,440
+/// points high at one moment and 1,410 at another on one display): no screen matched it, and the window opened on
+/// the main screen. Restored onto the same screen, moved with it where the screens were arranged again, and kept
+/// inside its visible frame. AppKit's own restore is what stays where the screen isn't there.
+@MainActor
+enum WindowPlace {
+  static let key = "windowPlace"
+
+  static func save(_ window: NSWindow, defaults: UserDefaults = Preferences.defaults) {
+    guard let screen = window.screen else { return }
+    defaults.set(
+      [
+        "frame": NSStringFromRect(window.frame), "screen": NSStringFromRect(screen.frame),
+        "display": number(of: screen) ?? 0,
+      ], forKey: key)
+  }
+
+  /// The window put back on its screen; false where that screen isn't there (nothing saved, another display).
+  @discardableResult
+  static func restore(_ window: NSWindow, screens: [NSScreen] = NSScreen.screens, defaults: UserDefaults = Preferences.defaults)
+    -> Bool
+  {
+    guard let saved = defaults.dictionary(forKey: key), let frame = (saved["frame"] as? String).map(NSRectFromString),
+      let screenFrame = (saved["screen"] as? String).map(NSRectFromString), frame.width > 0, frame.height > 0
+    else { return false }
+    let display = saved["display"] as? Int ?? 0
+    guard
+      let screen = screens.first(where: { number(of: $0) == display && $0.frame == screenFrame })
+        ?? screens.first(where: { $0.frame == screenFrame })
+        ?? screens.first(where: { display != 0 && number(of: $0) == display })
+    else { return false }
+    window.setFrame(place(frame, savedOn: screenFrame, on: screen.frame, visible: screen.visibleFrame), display: false)
+    return true
+  }
+
+  /// `frame`, saved on a screen at `savedOn`, on that screen now at `screen`, inside its `visible` part.
+  nonisolated static func place(_ frame: NSRect, savedOn: NSRect, on screen: NSRect, visible: NSRect) -> NSRect {
+    var place = frame.offsetBy(dx: screen.minX - savedOn.minX, dy: screen.minY - savedOn.minY)
+    place.size.width = min(place.width, visible.width)
+    place.size.height = min(place.height, visible.height)
+    place.origin.x = min(max(place.minX, visible.minX), visible.maxX - place.width)
+    place.origin.y = min(max(place.minY, visible.minY), visible.maxY - place.height)
+    return place
+  }
+
+  static func number(of screen: NSScreen) -> Int? {
+    (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.intValue
+  }
+}
