@@ -7,7 +7,7 @@ import XCTest
 @testable import TinySAScreen
 
 /// The toolbar's Last recording (`LastRecordingButton`): a small picture of the recording's busiest frame, in Replay
-/// and Record's group in both looks, its border glowing for 5 seconds as a recording is made, its tooltip, and the
+/// and Record's group in both looks, its border glowing for 15 seconds as a recording is made, its tooltip, and the
 /// menu an Option-click or a right-click shows. Nothing is shown: pictures are drawn into memory, the time is said.
 @MainActor
 final class LastRecordingTests: XCTestCase {
@@ -237,40 +237,91 @@ final class LastRecordingTests: XCTestCase {
 
   // MARK: The glow
 
-  func testTheGlowIsTwoBreathsInFiveSeconds() {
-    XCTAssertEqual(ThumbnailGlow.duration(reducedMotion: false), 5, accuracy: 1e-9)
-    func level(_ t: TimeInterval) -> CGFloat { ThumbnailGlow.level(at: t, reducedMotion: false) }
+  /// Seven breaths in 14.7 seconds, one curve: up from nothing, never back to nothing between breaths (the dip read as
+  /// a flicker), and away after the last top. A glow begun again carries on from its level.
+  func testTheGlowBreathesOnceWithNoDip() {
+    XCTAssertEqual(ThumbnailGlow.duration(reducedMotion: false), 14.7, accuracy: 1e-9)
+    func level(_ t: TimeInterval, from start: CGFloat = 0) -> CGFloat {
+      ThumbnailGlow.level(at: t, reducedMotion: false, from: start)
+    }
     XCTAssertEqual(level(0), 0)
-    for breath in 0..<2 {
-      let start = 2.5 * Double(breath)
-      XCTAssertEqual(level(start + 1.25), 1, accuracy: 1e-6, "breath \(breath + 1): brightest at its middle")
-      XCTAssertEqual(level(start + 0.625), 0.5, accuracy: 1e-6, "halfway up")
-      XCTAssertEqual(level(start + 1.875), 0.5, accuracy: 1e-6, "halfway down")
-      XCTAssertLessThan(level(start + 0.02), 0.001, "from nothing")
-      XCTAssertLessThan(level(start + 2.48), 0.001, "and back to it")
-      XCTAssertLessThan(level(start + 0.12), 0.03, "eased: slow as it begins")
+    XCTAssertLessThan(level(0.05), 0.01, "eased: slow as it begins")
+    for k in 0..<7 {
+      XCTAssertEqual(level(2.1 * Double(k) + 1.05), 1, accuracy: 1e-6, "breath \(k + 1): full at its middle")
     }
-    XCTAssertEqual(level(5), 0, "over at 5 seconds")
-    XCTAssertEqual(level(8), 0)
-    for k in 0...500 {
-      let now = level(Double(k) / 100)
-      XCTAssertTrue(now >= 0 && now <= 1, "\(k): \(now)")
+    for k in 1..<7 { XCTAssertEqual(level(2.1 * Double(k)), 0.4, accuracy: 1e-6, "the low between breaths") }
+    XCTAssertGreaterThan(level(14.6), 0, "fading")
+    XCTAssertLessThan(level(14.68), 0.01, "to nothing at its end")
+    XCTAssertEqual(level(14.7), 0, "over")
+    // Smooth: no step between two moments 1/30 s apart larger than the breathing's own steepest, and never below the
+    // low once up until the fade.
+    var before = level(0)
+    for k in 1...441 {
+      let now = level(Double(k) / 30)
+      XCTAssertLessThan(abs(now - before), 0.1, "\(k)")
+      if Double(k) / 30 > 1.05, Double(k) / 30 < 13.65 { XCTAssertGreaterThanOrEqual(now, 0.4 - 1e-9, "\(k)") }
+      before = now
     }
-    // With Reduce Motion: up once, held, and away, in the same 5 seconds.
-    XCTAssertEqual(ThumbnailGlow.duration(reducedMotion: true), 5, accuracy: 1e-9)
+    // Begun again from a glow at 0.7: from there, up to the first top, no dip.
+    XCTAssertEqual(level(0, from: 0.7), 0.7, accuracy: 1e-9)
+    var risen: CGFloat = 0.7
+    for k in 1...31 {
+      XCTAssertGreaterThanOrEqual(level(Double(k) / 30, from: 0.7), risen, "up only from where it was, \(k)")
+      risen = level(Double(k) / 30, from: 0.7)
+    }
+    XCTAssertEqual(level(1.05, from: 0.7), 1, accuracy: 1e-6)
+    // With Reduce Motion: up once, held, and away, in the same time.
+    XCTAssertEqual(ThumbnailGlow.duration(reducedMotion: true), 14.7, accuracy: 1e-9)
     func still(_ t: TimeInterval) -> CGFloat { ThumbnailGlow.level(at: t, reducedMotion: true) }
-    var before: CGFloat = 0
-    for k in 1...150 {
+    before = 0
+    for k in 1...100 {
       XCTAssertGreaterThanOrEqual(still(Double(k) / 100), before, "up only, \(k)")
       before = still(Double(k) / 100)
     }
-    for k in 150...350 { XCTAssertEqual(still(Double(k) / 100), 1, accuracy: 1e-6, "held, \(k)") }
+    for k in 100...1070 { XCTAssertEqual(still(Double(k) / 100), 1, accuracy: 1e-6, "held, \(k)") }
     before = 1
-    for k in 351...499 {
+    for k in 1071...1469 {
       XCTAssertLessThanOrEqual(still(Double(k) / 100), before, "down only, \(k)")
       before = still(Double(k) / 100)
     }
-    XCTAssertEqual(still(5), 0)
+    XCTAssertEqual(still(14.7), 0)
+  }
+
+  /// The black above the screen in the picture, clear of the edge's line: a point in the smallest picture, two in the
+  /// narrow one, three in the wide one, so a label at the screen's top never meets the edge.
+  func testTheBlackAboveTheScreenIsClearOfTheEdge() throws {
+    let looks: [(RecordingThumbnail.Metrics, CGFloat)] = [
+      (.glassSmall, 1), (.own, 2), (.glass, 2), (.ownWide, 3), (.glassWide, 3),
+    ]
+    for (metrics, clear) in looks {
+      XCTAssertGreaterThanOrEqual(metrics.clearTop, clear, "\(metrics.picture)")
+      // Drawn at two pixels a point: the screen white, the rows under the edge's line black, then the screen.
+      let white = NSImage(size: metrics.screen, flipped: false) { rect in
+        NSColor.white.setFill()
+        rect.fill()
+        return true
+      }
+      let image = RecordingThumbnail.image(frame: nil, reduced: white, metrics: metrics)
+      let (w, h) = (Int(metrics.canvas.width * 2), Int(metrics.canvas.height * 2))
+      let rep = try XCTUnwrap(
+        NSBitmapImageRep(
+          bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+          isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+      rep.size = metrics.canvas
+      NSGraphicsContext.saveGraphicsState()
+      NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+      image.draw(in: NSRect(origin: .zero, size: metrics.canvas))
+      NSGraphicsContext.restoreGraphicsState()
+      let x = w / 2
+      let edgeBottom = Int((metrics.margin.height + RecordingThumbnail.Metrics.edge) * 2)  // rows from the top
+      for y in edgeBottom..<(edgeBottom + Int(clear * 2)) {
+        let pixel = try XCTUnwrap(rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
+        XCTAssertLessThan(pixel.brightnessComponent, 0.05, "\(metrics.picture): row \(y) black")
+      }
+      let screenTop = Int((metrics.margin.height + metrics.top) * 2)
+      let pixel = try XCTUnwrap(rep.colorAt(x: x, y: screenTop + 1)?.usingColorSpace(.deviceRGB))
+      XCTAssertGreaterThan(pixel.brightnessComponent, 0.9, "\(metrics.picture): the screen under it")
+    }
   }
 
   private func button(glass: Bool, reducedMotion: Bool = false) throws -> LastRecordingButton {
@@ -308,8 +359,9 @@ final class LastRecordingTests: XCTestCase {
     XCTAssertEqual(button.image?.size, button.metrics.canvas, "drawn at the size it ended at")
   }
 
-  /// In both looks the border glows as time goes, the button looks different while it does, and after 5 seconds it
-  /// is as it was, with nothing left running. Its size never changes. Asked for again, the glow starts over.
+  /// In both looks the border glows as time goes, the button looks different while it does, and after 14.7 seconds it
+  /// is as it was, with nothing left running. Its size never changes. Asked for again, the glow begins again from
+  /// where it is.
   func testTheButtonGlowsAndEndsAsItWas() throws {
     for glass in [false, true] {
       let name = glass ? "glass" : "own"
@@ -319,7 +371,7 @@ final class LastRecordingTests: XCTestCase {
       XCTAssertFalse(button.glowing)
       button.drawAttention()
       XCTAssertTrue(button.glowing, name)
-      for (seconds, level) in [(0.625, 0.5), (1.25, 1), (2.5, 0), (3.75, 1), (4.375, 0.5)] {
+      for (seconds, level) in [(1.05, 1.0), (2.1, 0.4), (3.15, 1), (4.2, 0.4)] {
         clock = 500 + seconds
         button.glowOn()
         XCTAssertEqual(Double(button.glowLevel), level, accuracy: 1e-6, "\(name) at \(seconds) s")
@@ -328,16 +380,20 @@ final class LastRecordingTests: XCTestCase {
         XCTAssertEqual(button.intrinsicContentSize, size, "\(name): the button's size never changes")
       }
       clock = 502
+      button.glowOn()
+      let level = button.glowLevel
       button.drawAttention()
-      clock = 503.25
       button.glowOn()
-      XCTAssertEqual(button.glowLevel, 1, accuracy: 1e-6, "\(name): started over")
-      clock = 502 + 4.99
+      XCTAssertEqual(button.glowLevel, level, accuracy: 1e-6, "\(name): begun again from where it was, no dip")
+      clock = 503.05
       button.glowOn()
-      XCTAssertTrue(button.glowing, "\(name): still going just before 5 s")
-      clock = 502 + 5.01
+      XCTAssertEqual(button.glowLevel, 1, accuracy: 1e-6, "\(name): begun again")
+      clock = 502 + 14.69
       button.glowOn()
-      XCTAssertFalse(button.glowing, "\(name): over after 5 s")
+      XCTAssertTrue(button.glowing, "\(name): still going just before 14.7 s")
+      clock = 502 + 14.71
+      button.glowOn()
+      XCTAssertFalse(button.glowing, "\(name): over after 14.7 s")
       XCTAssertEqual(button.glowLevel, 0)
       XCTAssertEqual(try drawn(button), before, "\(name): exactly as it was")
       clock = 500
@@ -352,7 +408,7 @@ final class LastRecordingTests: XCTestCase {
       let button = try button(glass: glass)
       let before = try drawn(button)
       button.drawAttention()
-      clock = 501.25
+      clock = 501.05
       button.glowOn()
       XCTAssertEqual(button.glowLevel, 1, accuracy: 1e-6, name)
       _ = button.sendAction(nil, to: nil)
@@ -369,13 +425,13 @@ final class LastRecordingTests: XCTestCase {
       let still = try self.button(glass: glass, reducedMotion: true)
       still.drawAttention()
       var levels: [Double] = []
-      for seconds in [0.75, 1.5, 2.5, 3.5, 4.25] {
+      for seconds in [0.5, 1, 5, 10.7, 12.7] {
         clock = 500 + seconds
         still.glowOn()
         levels.append((Double(still.glowLevel) * 1000).rounded() / 1000)
       }
       XCTAssertEqual(levels, [0.5, 1, 1, 1, 0.5], "\(name): with Reduce Motion, up, held and away")
-      clock = 505.01
+      clock = 514.71
       still.glowOn()
       XCTAssertFalse(still.glowing)
       clock = 500

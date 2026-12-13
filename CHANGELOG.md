@@ -148,8 +148,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   platter in Liquid Glass). The picture is the graph and the top of the waterfall at the recording's busiest
   moment, the frame with the most peaks and labels standing, not its first frame, which is often idle. It's three
   times as wide as tall while the title bar has the room, and its traces stay sharp lines. As a recording is saved
-  its border glows in your theme color for five seconds (one slow glow with Reduce Motion), and a press ends the
-  glow. It was a link of words that shortened to GIF in a narrow window. It's there when tinySA Screen starts
+  its picture shows the new recording at once and its border breathes in your theme color for about 15 seconds,
+  dimmer between breaths but never out (a steady glow that fades with Reduce Motion), and a press ends the glow. It was a link of words that shortened to GIF in a narrow window. It's there when tinySA Screen starts
   again, and ⌘O opens it, for as long as the file is.
   While a GIF is saved, **Saving…** takes the old picture's place, no wider (a spinner where the words don't fit),
   and the new picture comes once the GIF is written. A strip of black above the screen in the picture keeps a label at the screen's top clear of its edge.

@@ -2402,13 +2402,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return
       }
     #endif
+    // The new recording's first frame at once, so the old recording's picture never shows after a save, nor its glow
+    // on it (the busiest frame took 5 to 7 s to read under load): the busiest takes its place once read.
+    if let source = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(source) > 0,
+      let first = CGImageSourceCreateImageAtIndex(source, 0, nil)
+    {
+      lastGIFButton.picture = first
+    }
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       let read = RecordingPicture.busiest(of: url)
       let recorded = GIFComment.text(of: url).flatMap(GIFComment.recorded(in:))
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
           guard let self, self.pictured == url else { return }
-          self.lastGIFButton.picture = read?.image
+          if let image = read?.image { self.lastGIFButton.picture = image }
           self.picturedRecorded = recorded
           Self.log.info(
             "Last recording's picture: frame \(read.map { "\($0.index + 1)" } ?? "none", privacy: .public) of \(url.lastPathComponent, privacy: .public)")

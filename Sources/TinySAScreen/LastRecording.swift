@@ -91,8 +91,14 @@ enum RecordingThumbnail {
     /// How far the glow's halo spreads at its fullest.
     var halo: CGFloat
     /// The black left above the analyzer's screen inside the picture: the screen's own black carried on, so a label at
-    /// its very top stands clear of the picture's edge instead of running into it. Not on the screen or in a GIF.
-    var top: CGFloat = 2
+    /// its very top stands clear of the picture's edge instead of running into it. Not on the screen or in a GIF. The
+    /// edge's line takes its first point (`edge`), so what's clear of it is a point less: one in the smallest picture,
+    /// two in the narrow one, three in the wide one.
+    var top: CGFloat = 3
+    /// The edge's line at rest, inside the picture's shape.
+    static let edge: CGFloat = 1
+    /// The black clear of the edge's line above the screen.
+    var clearTop: CGFloat { top - Self.edge }
 
     /// The part of the picture the screen fills, under `top`.
     var screen: NSSize { NSSize(width: picture.width, height: picture.height - top) }
@@ -112,15 +118,15 @@ enum RecordingThumbnail {
     /// Three to one, as tall as the look's buttons allow: 24 points in the app's own 28-point buttons, 28 in the
     /// system's 36-point segments.
     static let ownWide = Metrics(
-      picture: NSSize(width: 72, height: 24), margin: NSSize(width: 5, height: 2), corner: 5, halo: 3, top: 3)
+      picture: NSSize(width: 72, height: 24), margin: NSSize(width: 5, height: 2), corner: 5, halo: 3, top: 4)
     static let glassWide = Metrics(
-      picture: NSSize(width: 84, height: 28), margin: NSSize(width: 5, height: 4), corner: 7, halo: 4.5, top: 3)
+      picture: NSSize(width: 84, height: 28), margin: NSSize(width: 5, height: 4), corner: 7, halo: 4.5, top: 4)
     static let own = Metrics(picture: NSSize(width: 27, height: 18), margin: NSSize(width: 5, height: 2), corner: 4, halo: 3)
     static let glass = Metrics(picture: NSSize(width: 27, height: 18), margin: NSSize(width: 5, height: 4), corner: 5, halo: 4.5)
     /// The system's segments are wider than the app's own buttons, and a segment as wide as the full picture's came
     /// at a wider window than the words GIF did before it. So from that step on the picture is 18 by 12.
     static let glassSmall = Metrics(
-      picture: NSSize(width: 18, height: 12), margin: NSSize(width: 5, height: 4), corner: 3.5, halo: 4, top: 1)
+      picture: NSSize(width: 18, height: 12), margin: NSSize(width: 5, height: 4), corner: 3.5, halo: 4, top: 2)
   }
 
   /// A frame's part for the picture (`ThumbnailPicture.crop`) made `size` points, for screens of one and of two
@@ -196,7 +202,7 @@ enum RecordingThumbnail {
       // Its edge: thin and quiet, the accent and wider as it glows.
       let edge = NSColor.labelColor.withAlphaComponent(dimmed ? 0.25 : 0.5)
       (level > 0 ? LastRecordingButton.mixed(edge, accent, level) : edge).setStroke()
-      shape.lineWidth = 1 + level
+      shape.lineWidth = Metrics.edge + level
       shape.stroke()
       return true
     }
@@ -206,37 +212,50 @@ enum RecordingThumbnail {
   }
 }
 
-/// The glow of Last recording's border as a recording is made: brighter and bigger, dimmer, brighter, dimmer, and
-/// then as it was. Two breaths of 2.5 seconds, eased in and out: 5 seconds. With Reduce Motion on nothing pulses:
-/// one slow glow up, held, and a fade, in the same 5 seconds.
+/// The glow of Last recording's border as a recording is made: it comes up, breathes, and goes, one curve with no
+/// restart in it. Seven breaths of 2.1 seconds, each eased in and out between full and a low of 40%, never out between
+/// them (the glow of before dropped to nothing between its two breaths, which read as a flicker), then a fade from the
+/// last breath's top: 14.7 seconds in all. With Reduce Motion on nothing breathes: the glow comes up, stays and fades,
+/// in the same time.
 enum ThumbnailGlow {
-  static let breath: TimeInterval = 2.5
-  static let breaths = 2
+  /// One breath, up and back to the low: a fifth faster than the 2.5 seconds of before.
+  static let breath: TimeInterval = 2.1
+  static let breaths = 7
+  /// The glow between breaths: dimmer, never out.
+  static let low = 0.4
   /// With Reduce Motion: up, held, and away.
-  static let still: (up: TimeInterval, held: TimeInterval, away: TimeInterval) = (1.5, 2, 1.5)
+  static let still: (up: TimeInterval, held: TimeInterval, away: TimeInterval) = (1, 9.7, 4)
 
   static func duration(reducedMotion: Bool) -> TimeInterval {
     reducedMotion ? still.up + still.held + still.away : breath * Double(breaths)
   }
 
-  /// The glow's level, 0 to 1, `seconds` after it began: 0 before it and once it's over.
-  static func level(at seconds: TimeInterval, reducedMotion: Bool) -> CGFloat {
-    guard seconds > 0, seconds < duration(reducedMotion: reducedMotion) else { return 0 }
+  /// The glow's level, 0 to 1, `seconds` after it began from the level `start` (a glow under way when another
+  /// recording came: it carries on from where it is, never back to nothing): 0 once it's over.
+  static func level(at seconds: TimeInterval, reducedMotion: Bool, from start: CGFloat = 0) -> CGFloat {
+    let duration = duration(reducedMotion: reducedMotion)
+    guard seconds < duration else { return 0 }
+    let start = Double(min(max(start, 0), 1))
+    guard seconds > 0 else { return CGFloat(start) }
     /// From 0 to 1 as `x` goes from 0 to 1, slow at both ends.
     func eased(_ x: Double) -> Double { (1 - cos(.pi * min(max(x, 0), 1))) / 2 }
     if reducedMotion {
-      if seconds < still.up { return CGFloat(eased(seconds / still.up)) }
+      if seconds < still.up { return CGFloat(start + (1 - start) * eased(seconds / still.up)) }
       if seconds < still.up + still.held { return 1 }
       return CGFloat(eased(1 - (seconds - still.up - still.held) / still.away))
     }
-    let phase = seconds.truncatingRemainder(dividingBy: breath) / breath
-    return CGFloat(eased(phase < 0.5 ? phase * 2 : (1 - phase) * 2))
+    // The breaths: between the low and full, full at each breath's middle.
+    let half = breath / 2
+    let breathing = low + (1 - low) * (1 - cos(2 * .pi * seconds / breath)) / 2
+    if seconds < half { return CGFloat(start + (1 - start) * eased(seconds / half)) }  // up to the first top, no dip
+    if seconds > duration - half { return CGFloat(breathing * eased((duration - seconds) / half)) }  // the last top away
+    return CGFloat(breathing)
   }
 }
 
 /// The toolbar's Last recording: a small picture of the recording itself, a button in Replay and Record's group in
 /// both looks (a segment of their platter in macOS 26's). A click opens the recording. An Option-click or a
-/// right-click shows its menu (`alternateMenu`). As a recording is made its border glows for 5 seconds
+/// right-click shows its menu (`alternateMenu`). As a recording is made its border glows for 15 seconds
 /// (`ThumbnailGlow`), and a press ends the glow. While a GIF is being made it's the words that say so, dimmed, in the
 /// old picture's place (the Mac's spinner where they don't fit), and while the recording is being opened its picture
 /// is dimmed. Either way it takes no press then.
@@ -501,6 +520,8 @@ final class LastRecordingButton: ToolbarButton {
   var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
   private var began: TimeInterval?
+  /// The level a glow began from: a glow under way when another came carries on from there.
+  private var startLevel: CGFloat = 0
   private var still = false
   private var ticker: Timer?
   /// Whether its border glows now, and how much (0 to 1).
@@ -516,12 +537,13 @@ final class LastRecordingButton: ToolbarButton {
     return accent
   }
 
-  /// Its border glows: two breaths in 5 seconds, then it's as it was (`ThumbnailGlow`). One under way starts over.
-  /// Only while it shows the recording's picture.
+  /// Its border glows: seven breaths in about 15 seconds, then it's as it was (`ThumbnailGlow`). One under way begins
+  /// again from where it is, with no dip. Only while it shows the recording's picture.
   func drawAttention() {
     guard shows == .picture else { return }
     ticker?.invalidate()
     began = uptime()
+    startLevel = glowLevel
     still = reducesMotion()
     let ticker = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated { self?.glowOn() }
@@ -536,7 +558,7 @@ final class LastRecordingButton: ToolbarButton {
     guard let began else { return }
     let seconds = uptime() - began
     guard seconds < ThumbnailGlow.duration(reducedMotion: still) else { return endAttention() }
-    show(glow: ThumbnailGlow.level(at: seconds, reducedMotion: still))
+    show(glow: ThumbnailGlow.level(at: seconds, reducedMotion: still, from: startLevel))
   }
 
   /// The glow ended, the button as it was: it ran its time, or the button was pressed.
