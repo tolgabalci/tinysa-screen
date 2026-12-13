@@ -419,7 +419,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     NotificationCenter.default.addObserver(
       forName: NSWindow.didResizeNotification, object: window, queue: .main
     ) { [weak self] _ in
-      MainActor.assumeIsolated { self?.fitToolbarSoon() }
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        // Any size but the toolbar's own widening or narrowing back (a zoom, a tiling, a window manager's) stands
+        // as the person's, as a drag does: nothing is put back after it.
+        if self.window.frame.width != self.toolbarSetWidth { self.widenedFrom = nil }
+        self.fitToolbarSoon()
+      }
     }
     restoreLastRecording()
     ToolbarButton.widthChanged = { [weak self] in
@@ -2719,16 +2725,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       frame.origin.x = min(frame.minX, screen.maxX - frame.width)
     }
     titleBarReserve.untitled = min(frame.width - itemsWidth(toolbarFit), 300)
-    if widenedFrom == nil { widenedFrom = window.frame.width }
+    let before = widenedFrom ?? window.frame.width
     Self.log.notice(
       "toolbar: \(out.map(\.label).joined(separator: ", "), privacy: .public) still left out at \(String(describing: self.toolbarFit), privacy: .public), \(Int(self.window.frame.width)) points: the window widened to \(Int(frame.width))")
+    toolbarSetWidth = frame.width
     window.setFrame(frame, display: true, animate: false)
+    widenedFrom = before
     fitToolbarSoon()
   }
 
   /// The window's width before `widenForLeftOut` widened it, to put back: nil when it wasn't, or once the person
   /// resized it.
   private var widenedFrom: CGFloat?
+  /// The width the toolbar last gave the window itself (`widenForLeftOut`, `narrowBackAfterWidening`): a resize to
+  /// any other is the person's.
+  private var toolbarSetWidth: CGFloat?
   /// A widening waiting to see the items still left out.
   private var widening: DispatchWorkItem?
 
@@ -2743,6 +2754,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     var frame = window.frame
     frame.size.width = width
     Self.log.notice("toolbar: the window back to \(Int(width)) points after the recording it widened for")
+    toolbarSetWidth = frame.width
     window.setFrame(frame, display: true, animate: false)
     fitToolbarSoon()
   }
@@ -5733,9 +5745,6 @@ final class LastRecordingOpener {
       }
     }
 
-    /// What the title bar holds now, for a check of the showcase's pictures (`BothLooksTests`): the look and the step
-    /// the buttons are at, then a line for each item that isn't a gap, with its name, its place in the window's
-    /// frame in points from the top left, and whether the toolbar has it in (not moved to a » menu).
     /// How the toolbar fits while recording, for a check of both looks (`BothLooksTests`): Record as while recording,
     /// its time going on, the toolbar fitted after each tick. A line "settle": the fits, the times Last recording's
     /// picture was made meanwhile, and the fits a button's width asked for. The picture made at every step measured,
@@ -5756,6 +5765,9 @@ final class LastRecordingOpener {
       return line
     }
 
+    /// What the title bar holds now, for a check of the showcase's pictures (`BothLooksTests`): the look and the step
+    /// the buttons are at, then a line for each item that isn't a gap, with its name, its place in the window's
+    /// frame in points from the top left, and whether the toolbar has it in (not moved to a » menu).
     func toolbarReport() -> String {
       guard let toolbar = window.toolbar, let frame = window.contentView?.superview else { return "" }
       frame.layoutSubtreeIfNeeded()
