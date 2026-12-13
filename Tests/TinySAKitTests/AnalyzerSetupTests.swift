@@ -482,11 +482,11 @@ final class AnalyzerSetupTests: XCTestCase {
   func testWhichCommandsMayChangeTheSetUp() {
     for line in [
       "measure off", "mode input", "trigger normal", "marker 2", "marker 1 off", "pause", "load 1", "calc 2 maxh",
-      "sweep 902000000 928000000",
+      "sweep 902000000 928000000", "menu 1", "menu 7 6", "text 915M",
     ] {
       XCTAssertTrue(AnalyzerSetup.mayChange(line), line)
     }
-    for line in ["measure", "marker", "status", "data 2", "sweep", "trigger", "menu 1", "level"] {
+    for line in ["measure", "marker", "status", "data 2", "sweep", "trigger", "menu", "level"] {
       XCTAssertFalse(AnalyzerSetup.mayChange(line), line)
     }
   }

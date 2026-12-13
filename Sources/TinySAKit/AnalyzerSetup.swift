@@ -746,8 +746,10 @@ public enum AnalyzerSetup {
     if AnalyzerTraces.mayChange(line) { return true }
     let words = line.split(separator: " ").map { $0.lowercased() }
     switch words.first {
-    // Alone, each prints its usage; `marker N` alone turns marker N on; `sweep A B` sets the span.
-    case "measure", "mode", "trigger", "output", "marker", "attenuate", "rbw", "sweeptime", "ext_gain":
+    // Alone, each prints its usage; `marker N` alone turns marker N on; `sweep A B` sets the span. `menu` with
+    // buttons presses them (MARKER, MEASURE, MODE, PAUSE: anything the menus set), and `menu` alone only closes a
+    // menu; `text` sets an open keypad's value.
+    case "measure", "mode", "trigger", "output", "marker", "attenuate", "menu", "text", "rbw", "sweeptime", "ext_gain":
       return words.count > 1
     case "sweep": return words.count > 2
     case "pause", "resume", "load", "recall", "restart": return true

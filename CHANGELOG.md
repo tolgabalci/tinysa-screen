@@ -239,6 +239,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - Pressing Peaks, Traces or Band with VoiceOver, or another Accessibility tool, opens its menu and returns at once.
   The press waited until the menu closed, so the tool timed out. The app is brought forward too, where macOS allows it,
   so the menu takes the keys.
+- A program's `menu` or `text` command, which presses the tinySA's own buttons or sets a keypad's value, has the
+  tinySA's settings read again after it, as a `measure` or `marker` command does, so what it changed is known: the
+  markers or MEASURE it turned on, another mode.
 - The guide has an [Appearance](docs/GUIDE.md#appearance) section, and How it works describes
   [the app's two looks](docs/HOW-IT-WORKS.md#the-apps-two-looks) and what the peak hold does under the tinySA's menu.
   Building the Liquid Glass copy takes Xcode 26, which CONTRIBUTING.md now says.
