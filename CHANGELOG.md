@@ -261,6 +261,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   locked display ignores every touch, clicks in the window among them, and nothing shows that it's locked.
 - **Settings › Recommended Setup › Sweep Points: 450** is new. The check at launch lists a tinySA sweeping fewer
   points, and Reset puts 450 back on the same span. With fewer, a peak's frequency is known only to the nearest point.
+- Screenshots draw no peaks while the tinySA's own markers show, unless they're the Peaks menu's choice, as the window
+  holds its peaks back then. A screenshot labelled a peak beside four markers.
 - The guide has an [Appearance](docs/GUIDE.md#appearance) section, and How it works describes
   [the app's two looks](docs/HOW-IT-WORKS.md#the-apps-two-looks) and what the peak hold does under the tinySA's menu.
   Building the Liquid Glass copy takes Xcode 26, which CONTRIBUTING.md now says.

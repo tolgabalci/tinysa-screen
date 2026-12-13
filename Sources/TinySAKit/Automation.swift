@@ -2634,6 +2634,15 @@ public final class Automation: @unchecked Sendable {
       shot.held = PeakHold.picked(held, count: shot.count, rule: settings.rule)
       shot.rule = settings.rule
     }
+    // The tinySA's own markers on the picture, live over USB and not the Peaks menu's choice: no peaks drawn over them,
+    // as the window holds its peaks back while they show (a screenshot labelled a peak beside four of them). A feeding
+    // program's pictures keep their peaks, its markers its own.
+    if session.status.feeder == nil, !ownMarkersChosen(),
+      AnalyzerMarkers.shown(on: snapshot, menuOpen: ScreenState.of(snapshot) == .menu)
+    {
+      shot.held = nil
+      shot.hold = nil
+    }
     return .success(shot)
   }
 
