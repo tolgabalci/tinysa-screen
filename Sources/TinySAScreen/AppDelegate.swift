@@ -2593,7 +2593,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       }
       return
     }
-    guard let next = ToolbarFit(rawValue: toolbarFit.rawValue + 1) else { return }
+    guard let next = ToolbarFit(rawValue: toolbarFit.rawValue + 1) else { return widenForLeftOut(visible) }
     // At most a little more than the title bar's buttons and title could take: a glitch costs a step, no more.
     let reserve = window.frame.width - itemsWidth(toolbarFit) + 8
     if toolbarFit >= .noTitle {
@@ -2604,6 +2604,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     Self.log.notice(
       "toolbar: an item or gap left out at \(String(describing: self.toolbarFit), privacy: .public), \(Int(self.window.frame.width)) points: reserve \(Int(reserve))")
     apply(next)  // the next step at least, whatever the reckoning says
+  }
+
+  /// Items still left out at the last step: the window wider by what they take, on its screen, and its narrowest with
+  /// it, so no » menu stays (1.8.0: in Liquid Glass at 690 points Stop's platter and Side List went to one while
+  /// recording, the toolbar laying the items out about 50 points wider than they measure). The room the title bar
+  /// keeps comes back down once everything is in with room to spare (`checkToolbarFit`).
+  private func widenForLeftOut(_ visible: [NSToolbarItem]) {
+    guard let toolbar = window.toolbar, !window.styleMask.contains(.fullScreen) else { return }
+    let between = ToolbarLook.glass ? Self.glassSpacing : 0
+    let out = toolbar.items.filter { $0.itemIdentifier != .flexibleSpace && !visible.contains($0) }
+    let more = out.reduce(CGFloat(0)) { $0 + ($1.view?.fittingSize.width ?? 0) + between } + 8
+    var frame = window.frame
+    frame.size.width = (frame.width + more).rounded(.up)
+    if let screen = window.screen?.visibleFrame {
+      frame.size.width = min(frame.width, screen.width)
+      frame.origin.x = min(frame.minX, screen.maxX - frame.width)
+    }
+    titleBarReserve.untitled = min(frame.width - itemsWidth(toolbarFit), 300)
+    Self.log.notice(
+      "toolbar: \(out.map(\.label).joined(separator: ", "), privacy: .public) still left out at \(String(describing: self.toolbarFit), privacy: .public), \(Int(self.window.frame.width)) points: the window widened to \(Int(frame.width))")
+    window.setFrame(frame, display: true, animate: false)
+    fitToolbarSoon()
   }
 
   /// The toolbar fitted again once it has laid out what changed.
@@ -5811,6 +5833,14 @@ final class LastRecordingOpener {
       session(session, show: image)
       if let screen = Snapshot(image) { waterfallSeen(Waterfall.on(screen), at: Date()) }
       updateWaterfallButton()
+      // Record as while recording (TINYSA_SCREEN_SHOWCASE_RECORDING): Stop with its time, on in its red in macOS
+      // 26's look, as updateGIFControls has it.
+      if environment["TINYSA_SCREEN_SHOWCASE_RECORDING"] != nil {
+        recordButton.title = "Stop 0:19"
+        recordButton.image = ToolbarLook.symbol("stop.fill")
+        recordButton.contentTintColor = Look.danger
+        if ToolbarLook.glass { recordButton.state = .on }
+      }
       EditorDemo.drawInFront(window)
       ToolbarLook.drawnInFront = true
       ToolbarLook.redraw(toolbar)
