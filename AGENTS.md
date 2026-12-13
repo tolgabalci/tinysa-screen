@@ -78,6 +78,9 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
   `TINYSA_SCREEN_HOME` (debug builds) so it never meets the installed app's files. A socket's path can't be longer
   than 104 bytes, so keep that folder's path short.
 - After a check, make sure nothing is left running: `pgrep -fl '.build/debug/tinysa-screen'`.
+- Stop only the processes you started, by their PIDs (`kill <pid>`). On macOS, `pkill` and `pgrep` take the words after
+  the pattern as more patterns, not options: `pkill -f NAME -U 501` stops every process whose command line holds `-U`
+  or `501`, the Mac's own apps' helpers and other programs' shells among them.
 - A bare debug build keeps its settings in the defaults domain `tinysa-screen`, apart from the app's. Remove them with
   `defaults delete tinysa-screen`.
 
