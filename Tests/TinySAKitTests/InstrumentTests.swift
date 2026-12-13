@@ -59,12 +59,35 @@ final class InstrumentTests: XCTestCase {
     XCTAssertEqual(Session.shortVersion("1.2.52"), "v1.2.52")
   }
 
-  /// Who has the port isn't waited for past its limit: a session asks before it opens the port, and an lsof that ran
-  /// over 10 s on a busy Mac kept a session from opening its port.
-  func testWhoHasThePortIsntWaitedForPastItsLimit() {
-    let asked = Date()
-    XCTAssertEqual(PortUsers.of("/dev/null", limit: 0.001), [], "none known")
-    XCTAssertLessThan(Date().timeIntervalSince(asked), 0.5)
+  /// Who has the port is waited for however long it takes, and the port opened only once it's known no other program
+  /// has it: a program that opened it without exclusive access doesn't refuse another open. On a busy Mac lsof took
+  /// 5.7 s, and over 10 s once. Past `PortUsers.slow` the window says the session is checking, and only a hung lsof
+  /// (past `PortUsers.limit`) is stopped, who has the port not known then. Here the times are scaled down: the note
+  /// after 0.05 s, the answer after 0.4 s.
+  func testWhoHasThePortIsWaitedForAndNeverTakenForFree() {
+    XCTAssertNil(PortUsers.of("/dev/null", limit: 0.001), "hung: not known")
+
+    let session = Session()
+    session.devices = { [Device(path: "/dev/null", product: "tinySA4", serialNumber: "none")] }
+    session.portUsersNote = 0.05
+    let asks = LockedValue(0)
+    session.portUsers = { _ in
+      asks.locked { asks.value += 1 }
+      Thread.sleep(forTimeInterval: 0.4)
+      return []
+    }
+    session.start()
+    defer { session.stop() }
+    let checking = "Checking whether another program is using the tinySA…"
+    var notes: [String] = []
+    let until = Date() + 3
+    while session.status.why != "not-answering", Date() < until {
+      if let note = session.status.note, notes.last != note { notes.append(note) }
+      Thread.sleep(forTimeInterval: 0.01)
+    }
+    XCTAssertTrue(notes.contains(checking), "the note while it checks: \(notes)")
+    XCTAssertEqual(session.status.why, "not-answering", "the port opened once none was known to have it")
+    XCTAssertEqual(asks.locked { asks.value }, 1, "one check, waited for")
   }
 
   /// Who has the tinySA's port, as the window's note names them: tinySA Screen's own command line by the program it

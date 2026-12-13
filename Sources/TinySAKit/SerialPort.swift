@@ -232,19 +232,22 @@ private func fdSet(_ fd: Int32, _ set: inout fd_set) {
 }
 
 public enum PortUsers {
-  /// How long `lsof` is waited for. It looks through every process's open files: of 232 runs on a busy Mac, 7 took 2 s
-  /// or more and one 5.7 s, and one as a session started took over 10, the port not opened meanwhile (the session asks
-  /// before it opens it).
-  public static let limit: TimeInterval = 5
+  /// How long `lsof` runs before it counts as hung, is stopped, and who has the port isn't known. It looks through
+  /// every process's open files, which takes long on a busy Mac: of 232 runs, 7 took 2 s or more and one 5.7 s, and
+  /// one as a session started took over 10. A slow answer is waited for, as the port isn't opened without it.
+  public static let limit: TimeInterval = 60
+  /// How long a session waits for lsof's answer before the window says it's checking (and goes on waiting).
+  public static let slow: TimeInterval = 5
 
   private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "live console")
 
   /// The other programs that have a file open, by name (lsof), so the window can say who has the tinySA. tinySA
   /// Screen's own command line, using the analyzer with the window closed for a program (a script's session, say), is
   /// named for that program, as its session is (`commandLine`).
-  /// Who has it isn't waited for longer than `limit` seconds: none is known then, and the port is opened (a program
-  /// that holds it exclusively still refuses the open).
-  public static func of(_ path: String, limit: TimeInterval = Self.limit) -> [String] {
+  /// Nil when lsof doesn't answer within `limit` seconds (hung): who has it isn't known then, and the port stays
+  /// closed until it is. A program that opened the port without exclusive access (TIOCEXCL) doesn't refuse another open, so only
+  /// lsof's answer says the port is free.
+  public static func of(_ path: String, limit: TimeInterval = Self.limit) -> [String]? {
     let lsof = Process()
     lsof.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
     lsof.arguments = ["-F", "pc", "--", path]
@@ -262,8 +265,8 @@ public enum PortUsers {
     guard done.wait(timeout: .now() + limit) == .success else {
       lsof.terminate()
       log.notice(
-        "who has \(path, privacy: .public) not known: lsof took over \(limit, privacy: .public) s, so the port is opened")
-      return []
+        "who has \(path, privacy: .public) not known: lsof ran over \(limit, privacy: .public) s and was stopped, so the port stays closed")
+      return nil
     }
     lsof.waitUntilExit()
     let data = read.locked { read.value }

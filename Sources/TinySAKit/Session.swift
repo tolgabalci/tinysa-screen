@@ -216,8 +216,10 @@ public final class Session {
 
   /// The instruments on USB (others in tests, which never open the analyzer on the Mac they run on).
   var devices: @Sendable () -> [Device] = { DeviceFinder.instruments() }
-  /// The other programs with a port open (others in tests).
-  var portUsers: @Sendable (String) -> [String] = { PortUsers.of($0) }
+  /// The other programs with a port open, nil when that isn't known (others in tests).
+  var portUsers: @Sendable (String) -> [String]? = { PortUsers.of($0) }
+  /// How long the session waits for who has the port before the window says it's checking (shorter in tests).
+  var portUsersNote: TimeInterval = PortUsers.slow
 
   /// When the latest picture came (the recorder's latest frame keeps its first time while the screen stays the same).
   public var pictureCame: Date? { lock.locked { pictureCameAt } }
@@ -994,7 +996,12 @@ public final class Session {
       pause(1)
       return
     }
-    let users = portUsers(device.path)
+    guard let users = whoHas(device.path) else {
+      // Who has the port isn't known (lsof hung, or the session stops): never opened then, since a program that
+      // opened it without exclusive access doesn't refuse another open. Asked again in a moment.
+      pause(1)
+      return
+    }
     if !users.isEmpty, borrowAsked != nil {
       pause(0.2)  // the feeder lending the analyzer is still letting go of it
       return
@@ -1069,6 +1076,30 @@ public final class Session {
           why: "not-answering", controllable: false))
       pause(2)
     }
+  }
+
+  /// Who has a port, as `portUsers` answers, waited for however long it takes (lsof on a busy Mac can take over 10 s).
+  /// Past `portUsersNote` seconds the window says the session is checking. Nil when it isn't known (lsof hung and was
+  /// stopped) or the session stops meanwhile.
+  private func whoHas(_ path: String) -> [String]? {
+    let check = portUsers
+    let answer = LockedValue<[String]??>(.none)
+    let answered = DispatchSemaphore(value: 0)
+    DispatchQueue.global(qos: .userInitiated).async {
+      let users = check(path)
+      answer.locked { answer.value = .some(users) }
+      answered.signal()
+    }
+    let noteAt = Date() + portUsersNote
+    var noted = false
+    while answered.wait(timeout: .now() + 0.05) == .timedOut {
+      if isStopping { return nil }
+      if !noted, Date() >= noteAt, borrowAsked == nil {
+        noted = true
+        publish(Status(source: "", note: "Checking whether another program is using the tinySA…", controllable: false))
+      }
+    }
+    return answer.locked { answer.value } ?? nil
   }
 
   private func inUse(by names: String?) -> Status {
@@ -3383,7 +3414,7 @@ public final class Session {
       } else {
         // An original tinySA on USB too: the feeder's is an Ultra unless the original is the one open (an idle Ultra
         // beside it isn't the feeder's, nor a span set there the one it shows). Neither seen open: as before.
-        let open = Set(tinySAs.filter { !portUsers($0.path).isEmpty }.map(\.path))
+        let open = Set(tinySAs.filter { !(portUsers($0.path) ?? []).isEmpty }.map(\.path))
         ultraOnUSB = ultras.contains { open.contains($0.path) } || !tinySAs.contains { open.contains($0.path) }
       }
     }
@@ -3396,7 +3427,7 @@ public final class Session {
   private func feederPorts(_ feed: FeedState) -> (ultras: Set<String>, original: Bool)? {
     guard feed.state == "holding" else { return nil }
     let tinySAs = devices().filter { $0.instrument == .tinySA }
-    let open = Set(tinySAs.filter { !portUsers($0.path).isEmpty }.map(\.path))
+    let open = Set(tinySAs.filter { !(portUsers($0.path) ?? []).isEmpty }.map(\.path))
     let ultras = Set(tinySAs.filter { Self.isUltra($0) && open.contains($0.path) }.map(\.path))
     // `original`: an original tinySA's port is the one open, no Ultra's.
     return (ultras, ultras.isEmpty && !open.isEmpty)
