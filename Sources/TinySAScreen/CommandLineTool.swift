@@ -1596,6 +1596,13 @@ enum CommandLineTool {
             + (back.map { "\($0), later if another strong signal comes or a recording is running." } ?? ""))
       }
       if let line = readingsText(reply) { lines.append(line) }
+      switch reply.inputWarning {
+      case "near": lines.append("The tinySA's input is near its compression level. Add attenuation.")
+      case "compressing": lines.append("The tinySA's input is compressing, so levels read low. Add attenuation.")
+      case "overLimit":
+        lines.append("A signal is over the tinySA's input limit. Add attenuation or an external attenuator.")
+      default: break
+      }
       if let editing = reply.editing, editing > 0 {
         lines.append(
           editing == 1

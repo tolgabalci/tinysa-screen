@@ -359,8 +359,11 @@ public struct PeakLog: Sendable {
     csv(entries(in: order), timeZone: timeZone)
   }
 
-  /// The same for `rows` alone, in their order (some of the list's: Copy as CSV, Save Rows as CSV).
-  public func csv(_ rows: [Entry], timeZone: TimeZone = .current) -> String {
+  /// The same for `rows` alone, in their order (some of the list's: Copy as CSV, Save Rows as CSV), with `extra`
+  /// columns after the rest, each a name and a row's value (the window's Input warning and Origin).
+  public func csv(
+    _ rows: [Entry], timeZone: TimeZone = .current, extra: [(name: String, value: (Entry) -> String)] = []
+  ) -> String {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.timeZone = timeZone
@@ -369,14 +372,14 @@ public struct PeakLog: Sendable {
     seen.locale = formatter.locale
     seen.timeZone = timeZone
     seen.dateFormat = "yyyy-MM-dd hh:mm:ss.SSS a"
-    var lines = ["Peak,Time,Frequency (MHz),Level (\(unit)),First seen,Last seen,Duration (s),Sweeps"]
+    var lines = ["Peak,Time,Frequency (MHz),Level (\(unit)),First seen,Last seen,Duration (s),Sweeps" + extra.map { "," + $0.name }.joined()]
     for entry in rows {
       let level = entry.dBm.replacingOccurrences(of: "\u{2212}", with: "-")
       let measured = Self.measured(entry)
       lines.append(
         "\(entry.number),\(formatter.string(from: entry.shownTime)),\(entry.megahertz),\(level),"
           + "\(entry.firstSeen.map(seen.string) ?? ""),\(entry.lastSeen.map(seen.string) ?? ""),"
-          + "\(measured.duration),\(measured.sweeps)")
+          + "\(measured.duration),\(measured.sweeps)" + extra.map { "," + $0.value(entry) }.joined())
     }
     return lines.joined(separator: "\n") + "\n"
   }

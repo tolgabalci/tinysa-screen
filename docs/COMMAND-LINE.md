@@ -407,10 +407,12 @@ programs using it, and the one holding it), `waiting` (requests waiting for it, 
 reads the screen's labels), `keptSeconds`, `availableSeconds`, `recordings` and `editing` (recordings stopped and open
 in the editor, not saved yet: quitting the app saves them as the editor shows them), and while the app holds the
 reference level up for a strong signal (Settings › Recommended Setup › Ref level hold), `referenceHeld` (its dBm) and
-`referenceAutoAt` (when AUTO goes back on if no strong signal comes and no recording runs, in seconds since 1970).
-From the open app it also has `rbw` (the resolution bandwidth in use, in hertz, AUTO's choice too), `sweepTime` (a
-sweep's time, in seconds) and `externalGain` (the tinySA's External gain in dB, −20 for a 20 dB pad on its input),
-each where it's known. They're what the app last read of the tinySA's set-up, so asking costs no sweep.
+`referenceAutoAt` (when AUTO goes back on if no strong signal comes and no recording runs, in seconds since 1970),
+and while the window warns of the tinySA's input, `inputWarning`: `near` (near its compression point), `compressing`
+or `overLimit` (over its input limit), as [the guide](GUIDE.md#the-tinysas-input) says. From the open app it also has
+`rbw` (the resolution bandwidth in use, in hertz, AUTO's choice too), `sweepTime` (a sweep's time, in seconds) and
+`externalGain` (the tinySA's External gain in dB, −20 for a 20 dB pad on its input), each where it's known. They're
+what the app last read of the tinySA's set-up, so asking costs no sweep.
 
 `version --json` answers with `version` and `build` (the app's when it's open), `cli` (the command line's own),
 `protocol`, `commands`, `events`, `features` and `python`. When the open app is another copy than the command line
@@ -526,6 +528,7 @@ version, so a program looks for the one it needs rather than a version number. W
 | `session-close` | `close` asked in a session closes the window as the session ends, under the same rules as `closeAtEnd` |
 | `clean-start` | `record` and `record-start` take `cleanStart`: a quiet spell waited for (`quietFor`, `quietBelow`, `quietWait`), the tinySA's held traces cleared, the recording begun once the next sweep is drawn, that sweep its first frame, its reply's `tracesCleared`, `quiet` and `quietWaited` saying what was done |
 | `peaks-paused` | `status`, `screenshot`, `peaks` and `trace` replies say `"peaksPaused": true` while the window's peak hold is paused (its side list's Pause, ⌥P): it picks up no new peaks, so screenshots show only the ones it had, and `peaks` and `trace` read the tinySA's sweeps over their own seconds as always |
+| `input-warning` | `status` and `peaks` replies say `inputWarning` (`near`, `compressing` or `overLimit`) while the window warns that the tinySA's input is near compression, compressing or over its limit, and each peak of `peaks` has its own `inputWarning` when the side list warns of its signal |
 | `peaks-seen` | `peaks` replies over the screen give each peak `firstSeen` and `lastSeen` (ISO 8601 times, to the millisecond), `durationSeconds` (to a tenth) and `sweeps`: how long its signal was seen in the live sweeps over the seconds asked, as the side list measures it |
 
 ## The control socket

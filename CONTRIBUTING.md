@@ -137,7 +137,8 @@ line and its MCP server. The files, by part (`.swift` left out):
   line), `AnalyzerConsole` (what programs may send, and how the analyzer refuses a command), `NumberKeypad` (the
   tinySA's number keypad, read from its picture) and `KeypadInput` (what a key typed on the Mac does to it).
 - **The setup** (TinySAKit): `AnalyzerSetup`, `AnalyzerTraces`, `SetupKeeper`, `FreezeWatch` (Trace 1 frozen),
-  `ReferenceHold` (Ref level hold), `LevelUnit` (the tinySA's level unit).
+  `ReferenceHold` (Ref level hold), `LevelUnit` (the tinySA's level unit), `InputLevel` (the input's limits and the
+  compression warnings), `InputWatch` (the input read off each sweep).
 - **Peaks** (TinySAKit): `Graph` (the graph, its trace and its labels, read with Vision), `LabelCache`, `PeakHold`,
   `PeakRule` (which tops get labels), `PeakLabels`, `MarkersWait`, `PeakLog` (the list beside the screen), `PeakTally`
   (a recording's peaks), `LevelHold` and `LevelPeaks` (peaks from levels read with `data 2`), and

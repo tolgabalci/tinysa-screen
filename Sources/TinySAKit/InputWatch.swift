@@ -1,0 +1,342 @@
+import Foundation
+import os
+
+/// What each sweep shows of the tinySA's input: the live trace's tops with their levels, its floor, and how the input
+/// is set (`InputSetting`, read off the screen's left panel). The compression warnings (`InputFlags`), the
+/// attenuation check (`SpurCheck`) and the attenuation hold (`AttenuationHold`) work from it. Nothing is asked of the
+/// analyzer: the panel is read with the Mac's text recognition only when its pixels change.
+public final class InputWatch: @unchecked Sendable {
+  /// A top of the live trace: its column on the screen, its frequency, its level, and whether it was drawn at the
+  /// graph's top line (its level may be higher).
+  public struct Top: Equatable, Sendable {
+    public var column: Int
+    public var frequency: Int64
+    public var level: Double
+    public var clipped: Bool
+
+    public init(column: Int, frequency: Int64, level: Double, clipped: Bool = false) {
+      self.column = column
+      self.frequency = frequency
+      self.level = level
+      self.clipped = clipped
+    }
+  }
+
+  /// One sweep as the screen drew it.
+  public struct Sweep: Equatable, Sendable {
+    public var time: Date
+    /// Every top standing Minimum height over its valleys and the sweep's floor, by column.
+    public var tops: [Top]
+    /// The sweep's floor (the middle of its levels), and whether it was at the graph's bottom (it may be lower).
+    public var floor: Double?
+    public var floorClipped = false
+    /// The span, in hertz, and the hertz a column of the graph takes.
+    public var start: Int64
+    public var stop: Int64
+    public var perColumn: Double
+    /// How the input is set, as last read off the panel; nil while not known.
+    public var setting: InputSetting?
+    /// How far a peak may move, in columns, and be the same (`PeakLog.nearby`).
+    public var near = 3
+
+    public init(
+      time: Date, tops: [Top], floor: Double?, floorClipped: Bool = false, start: Int64, stop: Int64,
+      perColumn: Double, setting: InputSetting?
+    ) {
+      self.time = time
+      self.tops = tops
+      self.floor = floor
+      self.floorClipped = floorClipped
+      self.start = start
+      self.stop = stop
+      self.perColumn = perColumn
+      self.setting = setting
+    }
+
+    /// The tops' levels at the mixer added as powers (`InputLimits.powerSum`), and whether any was drawn at the top
+    /// line: compression goes by the total power reaching the mixer. Nil without tops or a setting.
+    public var mixer: (level: Double, clipped: Bool)? {
+      guard let setting, let sum = InputLimits.powerSum(tops.map { setting.mixer($0.level) }) else { return nil }
+      return (sum, tops.contains(where: \.clipped))
+    }
+
+    /// The strongest top's level at the input connector.
+    public var strongestInput: Double? {
+      guard let setting, let top = tops.map(\.level).max() else { return nil }
+      return setting.input(top)
+    }
+
+    /// A sweep from levels a point each (`data 2`), its tops standing `minimumHeight` over their valleys and the
+    /// floor, as the screen's tops are found: for programs and checks that read levels rather than pictures.
+    public static func levels(
+      _ levels: [Double], start: Int64, stop: Int64, setting: InputSetting?, minimumHeight: Double = 6,
+      at time: Date = Date()
+    ) -> Sweep {
+      let points = max(levels.count - 1, 1)
+      let step = Double(stop - start) / Double(points)
+      let sorted = levels.sorted()
+      let floor = sorted.isEmpty ? nil : sorted[sorted.count / 2]
+      var tops: [Top] = []
+      if let floor {
+        var i = 0
+        while i < levels.count {
+          // A run of points over the floor by Minimum height: its highest is a top.
+          guard levels[i] >= floor + minimumHeight else {
+            i += 1
+            continue
+          }
+          var best = i
+          var j = i
+          while j < levels.count, levels[j] >= floor + minimumHeight {
+            if levels[j] > levels[best] { best = j }
+            j += 1
+          }
+          tops.append(Top(column: best, frequency: start + Int64((Double(best) * step).rounded()), level: levels[best]))
+          i = j
+        }
+      }
+      return Sweep(time: time, tops: tops, floor: floor, start: start, stop: stop, perColumn: step, setting: setting)
+    }
+  }
+
+  /// The External gain from elsewhere (the tinySA's own setting, read or set by the app), used before the panel's own
+  /// "Gain:" line when it knows one.
+  public var externalGain: ExternalGainSource?
+  /// Minimum height, as the peaks' rule has it: what counts as a top. Asked at each sweep.
+  public var minimumHeight: @Sendable () -> Double = { PeakRule.standard.minimumHeight }
+
+  private let lock = NSLock()
+  private var handlers: [UUID: (Sweep) -> Void] = [:]
+  /// The panel as last read, and the print of its pixels then; whether a read is under way.
+  private var panel: (print: UInt64, setting: InputSetting?)?
+  private var readingPanel = false
+  private var latestSetting: InputSetting?
+  private var latestSweep: Sweep?
+  /// The labels read for each fingerprint (`Graph.labelPrint`), and whether a read is under way.
+  private var scales: [Int: GraphScale] = [:]
+  private var readingLabels = false
+  private let panelQueue = DispatchQueue(label: "tinySA Screen input panel", qos: .utility)
+  private let labelQueue = DispatchQueue(label: "tinySA Screen input labels", qos: .utility)
+
+  static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "input")
+
+  public init() {}
+
+  /// Calls `handler` with each sweep, on the thread the frames come on. Returns a token for `remove`.
+  @discardableResult
+  public func onSweep(_ handler: @escaping (Sweep) -> Void) -> UUID {
+    let id = UUID()
+    lock.locked { handlers[id] = handler }
+    return id
+  }
+
+  public func remove(_ id: UUID) { _ = lock.locked { handlers.removeValue(forKey: id) } }
+
+  /// How the input is set, as last read (the External gain from `externalGain` when it knows one); nil while not known.
+  public var setting: InputSetting? {
+    let read = lock.locked { latestSetting }
+    return read.map(withGain)
+  }
+
+  /// The latest sweep seen.
+  public var sweep: Sweep? { lock.locked { latestSweep } }
+
+  private func withGain(_ setting: InputSetting) -> InputSetting {
+    var setting = setting
+    if let gain = externalGain?.externalGain { setting.externalGain = gain }
+    return setting
+  }
+
+  /// A frame: the panel read again when its pixels changed, and the sweep it shows handed on. Frames with something
+  /// over the graph, or labels not read yet, are passed over.
+  public func seen(_ screen: Snapshot, at time: Date) {
+    guard !screen.levelsMayBeStale, ScreenState.of(screen) == .graph, let graph = Graph.find(on: screen),
+      graph.gridRows.count > 1
+    else { return }
+    readPanelIfChanged(screen)
+    guard let scale = scale(for: graph.labelPrint(on: screen), graph: graph, screen: screen) else { return }
+    let rows = graph.traceRows(on: screen)
+    let rule = PeakRule(minimumHeight: minimumHeight(), relativeHeight: 0)
+    let columns = PeakHold.liveTops(rows, graph: graph, scale: scale, rule: rule)
+    let tops = columns.compactMap { column -> Top? in
+      let i = column - graph.left
+      guard rows.indices.contains(i), let row = rows[i] else { return nil }
+      return Top(
+        column: column, frequency: scale.frequency(column: column, of: graph),
+        level: (scale.level(atRow: Double(row)) * 10).rounded() / 10, clipped: row <= graph.top)
+    }
+    let live = rows.compactMap { $0 }.sorted()
+    let middle = live.isEmpty ? nil : live[live.count / 2]
+    let sweep = Sweep(
+      time: time, tops: tops, floor: middle.map { scale.level(atRow: Double($0)) }, floorClipped: middle.map { $0 >= graph.bottom } ?? false,
+      start: scale.start, stop: scale.stop, perColumn: Double(scale.stop - scale.start) / GraphScale.columns(graph),
+      setting: setting)
+    var seenSweep = sweep
+    seenSweep.near = PeakLog.nearby(graph)
+    let handlers = lock.locked { () -> [(Sweep) -> Void] in
+      latestSweep = seenSweep
+      return Array(self.handlers.values)
+    }
+    for handler in handlers { handler(seenSweep) }
+  }
+
+  /// The panel read on a queue of its own when its pixels changed since the last read (the attenuation, AUTO's
+  /// colour, the External gain or the LNA changed, or only its clock).
+  private func readPanelIfChanged(_ screen: Snapshot) {
+    let print = InputSetting.panelPrint(screen)
+    let start = lock.locked { () -> Bool in
+      guard panel?.print != print, !readingPanel else { return false }
+      readingPanel = true
+      return true
+    }
+    guard start else { return }
+    panelQueue.async { [weak self] in
+      let read = InputSetting.read(on: screen)
+      guard let self else { return }
+      let changed = self.lock.locked { () -> Bool in
+        self.readingPanel = false
+        self.panel = (print, read)
+        // A panel that couldn't be read (a misread) leaves the last setting known.
+        guard let read, read != self.latestSetting else { return false }
+        self.latestSetting = read
+        return true
+      }
+      if changed, let read {
+        Self.log.info(
+          "The tinySA's input: \(InputLimits.text(read.attenuation, signed: false), privacy: .public) dB attenuation \(read.auto ? "on AUTO" : "set by hand", privacy: .public), External gain \(InputLimits.text(read.gain), privacy: .public) dB\(read.lna ? ", LNA on" : "", privacy: .public)")
+      }
+    }
+  }
+
+  /// The labels for `print`: read before (by this process, or another, on disk), or read now on a queue of their own,
+  /// nil meanwhile.
+  private func scale(for print: Int, graph: Graph, screen: Snapshot) -> GraphScale? {
+    let known = lock.locked { () -> GraphScale? in
+      if let scale = scales[print] { return scale }
+      if LabelCache.enabled, let scale = LabelCache.shared.scale(for: print) {
+        scales[print] = scale
+        return scale
+      }
+      return nil
+    }
+    if let known { return known }
+    let start = lock.locked { () -> Bool in
+      guard !readingLabels else { return false }
+      readingLabels = true
+      return true
+    }
+    guard start else { return nil }
+    labelQueue.async { [weak self] in
+      let scale = GraphScale.read(graph, on: screen)
+      guard let self else { return }
+      self.lock.locked {
+        self.readingLabels = false
+        guard let scale else { return }
+        if self.scales.count > 32 { self.scales.removeAll() }
+        self.scales[print] = scale
+      }
+      if let scale, LabelCache.enabled { LabelCache.shared.store(scale, for: print) }
+    }
+    return nil
+  }
+}
+
+/// The compression warnings, sweep by sweep: the input's state (`InputFlag`) from the power of the sweep's tops at the
+/// mixer, the side list's rows that carry it, and an episode over the input's limit (`OverLimit`).
+public struct InputFlags: Equatable, Sendable {
+  public private(set) var flag = InputFlag()
+  public private(set) var overLimit = OverLimit()
+  /// The side list's rows that carry a warning, by id.
+  public private(set) var rows: [Int: InputWarning] = [:]
+  /// Signals the attenuation check measured compressing, and the attenuation then: compressing while the attenuation
+  /// is no more than that.
+  public private(set) var measured: [Measured] = []
+  /// The LNA was on for the latest sweep: the limits are estimates.
+  public private(set) var estimated = false
+  /// The External gain wasn't known for the latest sweep: taken as 0 dB.
+  public private(set) var gainUnknown = false
+
+  public struct Measured: Equatable, Sendable {
+    public var frequency: Int64
+    public var near: Int64
+    public var attenuation: Double
+
+    public init(frequency: Int64, near: Int64, attenuation: Double) {
+      self.frequency = frequency
+      self.near = near
+      self.attenuation = attenuation
+    }
+  }
+
+  /// A top carries the input's state when it brings at least this share of the power reaching the mixer.
+  public static let share = 0.1
+
+  public init() {}
+
+  /// The worst now: over the limit during an episode, else the input's state.
+  public var worst: InputWarning? { overLimit.since != nil ? .overLimit : flag.state }
+
+  /// A sweep, with the side list's rows (`entries`) and how far a row may be from a top and be its signal, in columns
+  /// (`near`). The over-limit message, once an episode.
+  public mutating func sweep(_ sweep: InputWatch.Sweep, rows entries: [PeakLog.Entry], near: Int) -> OverLimit.Message? {
+    guard let setting = sweep.setting else { return nil }
+    estimated = setting.lna
+    gainUnknown = setting.externalGain == nil
+    let mixer = sweep.mixer
+    let compressedHere = sweep.tops.contains { top in
+      measured.contains { abs(top.frequency - $0.frequency) <= $0.near && setting.attenuation <= $0.attenuation + 0.25 }
+    }
+    measured.removeAll { setting.attenuation > $0.attenuation + 0.25 }
+    let state = flag.step(mixer: mixer?.level, clipped: mixer?.clipped ?? false, lna: setting.lna, measured: compressedHere)
+    let message = overLimit.step(
+      input: sweep.strongestInput, compressing: state == .compressing, setting: setting, at: sweep.time)
+    guard let state else {
+      rows = [:]
+      return message
+    }
+    // A row's warning goes no higher than the input's now; a row whose signal brings a good share of the power takes
+    // the input's state.
+    rows = rows.compactMapValues { min($0, state) }
+    if let total = mixer?.level {
+      for top in sweep.tops where pow(10, (setting.mixer(top.level) - total) / 10) >= Self.share {
+        for entry in entries where entry.held && abs(entry.column - top.column) <= near {
+          rows[entry.id] = max(rows[entry.id] ?? state, state)
+        }
+      }
+    }
+    let ids = Set(entries.map(\.id))
+    rows = rows.filter { ids.contains($0.key) }
+    return message
+  }
+
+  /// The attenuation check measured a signal compressing at `attenuation`.
+  public mutating func compressed(at frequency: Int64, near: Int64, attenuation: Double) {
+    measured.append(Measured(frequency: frequency, near: near, attenuation: attenuation))
+  }
+
+  /// Clear Peaks, or another span: the rows and what was measured start over (an episode over the limit goes on).
+  public mutating func clearRows() {
+    rows = [:]
+    measured = []
+  }
+}
+
+/// The warnings as the window has them, for programs asking from other threads (`Automation.inputWarnings`).
+public final class InputReport: @unchecked Sendable {
+  private let lock = NSLock()
+  private var worst: InputWarning?
+  private var signals: [(frequency: Int64, near: Int64, warning: InputWarning)] = []
+
+  public init() {}
+
+  public func set(worst: InputWarning?, signals: [(frequency: Int64, near: Int64, warning: InputWarning)]) {
+    lock.locked {
+      self.worst = worst
+      self.signals = signals
+    }
+  }
+
+  public var now: (worst: InputWarning?, signals: [(frequency: Int64, near: Int64, warning: InputWarning)]) {
+    lock.locked { (worst: worst, signals: signals) }
+  }
+}

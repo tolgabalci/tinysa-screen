@@ -111,6 +111,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private let peakList = PeakList()
   /// Keeps the reference level up for a strong signal, for a while (Settings › Recommended Setup › Ref level hold).
   private let referenceHold = ReferenceHold()
+  /// The tinySA's input, read off each sweep (its attenuation, External gain and LNA, and the live trace's tops): the
+  /// compression warnings, the attenuation check and the attenuation hold work from it.
+  private let inputWatch = InputWatch()
+  /// The compression warnings: the side list's level column and the message over the input's limit.
+  private var inputFlags = InputFlags()
+  /// The warnings for programs (`status`, `peaks`), asked from other threads.
+  private let inputReport = InputReport()
+  /// The message over the input's limit, while it shows.
+  private var overLimitAlert: NSAlert?
   /// The tinySA's level unit as the pictures and its own list show it (`UnitWatch`): the reference level hold acts only
   /// in a decibel unit, and the peaks start over in another unit and say it.
   private let unitWatch = UnitWatch()
@@ -714,6 +723,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     #endif
     startControl()
     startReferenceHold()
+    startInputWatch()
     session.delegate = self
     session.start()
     #if DEBUG
@@ -1375,6 +1385,86 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     automation?.levelUnit = { unitKnown.unit }
     automation?.referenceHold = {
       hold.held.map { (level: $0, autoAt: hold.autoAt(holdFor: Preferences.refLevelHoldSeconds)) }
+    }
+  }
+
+  // MARK: The tinySA's input
+
+  /// The input read off every frame of a tinySA (not a NanoVNA's), each sweep's warnings worked out on the main thread.
+  private func startInputWatch() {
+    let watch = inputWatch
+    let session = session
+    watch.minimumHeight = { Preferences.peakRule().minimumHeight }
+    _ = session.onFrame { snapshot, time in
+      guard session.status.instrument == .tinySA else { return }
+      watch.seen(snapshot, at: time)
+    }
+    watch.onSweep { [weak self] sweep in
+      DispatchQueue.main.async { self?.inputSwept(sweep) }
+    }
+    let report = inputReport
+    automation?.inputWarnings = { report.now }
+  }
+
+  /// A sweep's warnings: the side list's level column, programs' report, and the message over the input's limit once
+  /// an episode.
+  private func inputSwept(_ sweep: InputWatch.Sweep) {
+    let message = inputFlags.sweep(sweep, rows: peakList.log.entries, near: sweep.near)
+    if peakList.inputWarnings != inputFlags.rows { peakList.inputWarnings = inputFlags.rows }
+    peakList.inputEstimated = inputFlags.estimated
+    peakList.inputGainUnknown = inputFlags.gainUnknown
+    let entries = peakList.log.entries
+    let near = Int64((Double(sweep.near) * sweep.perColumn).rounded())
+    inputReport.set(
+      worst: inputFlags.worst,
+      signals: inputFlags.rows.compactMap { id, warning in
+        entries.first { $0.id == id }.map { (frequency: $0.frequency, near: near, warning: warning) }
+      })
+    if let message { showOverLimit(message) }
+  }
+
+  /// The message over the input's limit: what happened, what to do, and a button that sets enough attenuation (20 dB,
+  /// more for a stronger signal) where the app may set the tinySA. Said in the window instead while another sheet
+  /// shows.
+  private func showOverLimit(_ message: OverLimit.Message) {
+    Self.log.notice("\(message.title, privacy: .public)")
+    let settable = status.settable && programLock == nil && status.feeder == nil && !message.lna
+    guard window.attachedSheet == nil, overLimitAlert == nil else {
+      view.flash("\(message.title). \(message.advice)", for: 6)
+      return
+    }
+    let alert = NSAlert()
+    alert.alertStyle = .warning
+    alert.messageText = message.title
+    alert.informativeText = message.advice
+    if settable { alert.addButton(withTitle: message.button) }
+    alert.addButton(withTitle: settable ? "Not Now" : "OK")
+    overLimitAlert = alert
+    quitQuestions.showing(alert, .change("the message over the tinySA's input limit"), on: window)
+    alert.beginSheetModal(for: window) { [weak self] response in
+      self?.quitQuestions.answered(alert)
+      guard let self else { return }
+      self.overLimitAlert = nil
+      guard settable, response == .alertFirstButtonReturn else { return }
+      self.setAttenuation(message.sets)
+    }
+  }
+
+  /// Sets the tinySA's attenuation by hand to `decibels` (LEVEL › ATTENUATE), as the app's own command: the set-up
+  /// follows it.
+  private func setAttenuation(_ decibels: Double) {
+    let keeper: SetupKeeper = setupKeeper
+    let command = "attenuate \(Int(decibels.rounded()))"
+    session.send([command]) { [weak self] result in
+      DispatchQueue.main.async {
+        guard let self else { return }
+        if case .success(let replies) = result, let reply = replies.first, AnalyzerConsole.refusal(reply, to: command) == nil {
+          keeper.followed([command], ours: true)
+          Self.log.notice("Attenuation set to \(Int(decibels.rounded()), privacy: .public) dB, from the message over the input limit")
+        } else {
+          self.view.flash("The tinySA didn't take the attenuation. Set it on the tinySA with LEVEL › ATTENUATE.")
+        }
+      }
     }
   }
 
@@ -3584,6 +3674,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   @objc func clearPeakHold(_ sender: Any?) {
     // The side list too: it starts again from scratch.
     peakList.clear()
+    inputFlags.clearRows()
+    peakList.inputWarnings = [:]
     // With the analyzer's markers holding their peaks on its trace 2, that trace starts over, and markers the person
     // moved are the app's to place again.
     if Preferences.analyzerMarkers, Preferences.markersHoldTrace {

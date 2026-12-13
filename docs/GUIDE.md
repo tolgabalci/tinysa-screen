@@ -658,6 +658,43 @@ own menu closes, and follows the commands sent), never by reading it or pressing
 program's work, which would cut the sweeps it reads. With the command line alone (the app not running), the setup is
 read as the session opens, before the session says hello, so never in the middle of the program's work either.
 
+## The tinySA's input
+
+A signal strong enough to overload the tinySA makes it read levels too low and draw signals that aren't on air: its
+own harmonics and mixing products, labelled like any other peak. tinySA Screen watches how close each sweep comes.
+
+It goes by the level at the tinySA's mixer, after its attenuator, as the firmware does for AUTO attenuation: the level
+shown, plus the External gain (LEVEL › EXTERNAL GAIN, a negative gain for a pad on the input), less the attenuation.
+Behind a 20 dB pad with External gain set to −20 dB, a reading of −1 dBm is −21 dBm at the input. Compression goes by
+the power of every signal in a sweep together, so two signals at −14 dBm count as −11 dBm. A hopping reader counts one
+channel at a time, as each sweep catches it. The attenuation, AUTO or manual, the External gain and the LNA are read
+from the tinySA's left panel ("Atten:", "Gain:", "LNA:ON"), only when it changes. When the External gain can't be read
+it's taken as 0 dB, and the warnings say so.
+
+The figures are the tinySA Ultra's and Ultra+'s specification: a 1 dB compression point of −1 dBm and an absolute
+maximum input of +6 dBm, both at 0 dB attenuation.
+
+- **Near compression**, from −11 dBm at the mixer: the side list shows the level of each signal that brings much of
+  that power in orange, with a warning sign. 10 dB under the compression point is the usual working margin, where the
+  tinySA's own intermodulation products stay about 40 dB under the signal.
+- **Compressing**, from −1 dBm: the same in red.
+- Each clears once the level is 3 dB under where it started, so a signal near one doesn't flicker. A level drawn at
+  the graph's top line may be higher than it shows, so it never clears one. Adding attenuation clears them at once.
+- **Over the input limit**: a signal at the input over +6 dBm at 0 dB attenuation, more with attenuation (each dB of it
+  adds a dB, up to +20 dBm), or compression at 0 dB, since a compressed level reads low. The window says so once, with
+  a **Set 20 dB Attenuation** button (more for a stronger signal, up to 31 dB). It says it again only after 10 seconds
+  under the limit.
+
+Hovering over a warned level says what it means. The peak labels on the screen don't change. With the LNA on the
+specification gives no limit, so near compression starts 10 dB over the firmware's own target for the LNA (−35 dBm at
+the mixer), and the tooltip says the limit is estimated. Programs get the same warnings: `status` and `peaks` have
+`inputWarning` (`near`, `compressing` or `overLimit`), and each peak of `peaks` its own. The side list's CSV file has
+an Input warning column.
+
+The warnings see only what's in the span. A strong signal outside it, such as a phone or an access point beside the
+antenna while you look at 902–928 MHz, can overload the tinySA too, especially above 800 MHz on the Ultra (900 MHz on
+the Ultra+), where it measures without its input filter.
+
 ## Bands
 
 The **Band** menu, in the title bar and the menu bar, sets the analyzer to sweep a band in one click: FM radio,

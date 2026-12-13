@@ -1,0 +1,215 @@
+import XCTest
+
+@testable import TinySAKit
+
+/// The level at the tinySA's mixer, the compression warnings' states and their hysteresis, and the episodes over the
+/// input's limit, from the tinySA Ultra's and Ultra+'s specification.
+final class InputLevelTests: XCTestCase {
+  func testTheLevelAtTheMixerTakesTheExternalGainAndTheAttenuation() {
+    // Behind a 20 dB pad, External gain −20 dB: levels read as at the antenna, 20 dB more than at the input.
+    let padded = InputSetting(attenuation: 0, auto: false, externalGain: -20)
+    XCTAssertEqual(padded.input(-1), -21)
+    XCTAssertEqual(padded.mixer(-1), -21)
+    XCTAssertEqual(padded.mixer(8), -12)
+    // With no pad, and 10 dB of attenuation.
+    let attenuated = InputSetting(attenuation: 10, auto: true, externalGain: 0)
+    XCTAssertEqual(attenuated.input(-5), -5)
+    XCTAssertEqual(attenuated.mixer(-5), -15)
+    // An External gain not known counts as 0 dB.
+    let unknown = InputSetting(attenuation: 0, auto: false, externalGain: nil)
+    XCTAssertEqual(unknown.mixer(-3), -3)
+  }
+
+  func testTheLimitsFromTheSpecification() {
+    XCTAssertEqual(InputLimits.nearCompression(lna: false), -11)
+    XCTAssertEqual(InputLimits.compressing(lna: false), -1)
+    XCTAssertEqual(InputLimits.nearCompression(lna: true), -35, "the firmware's LNA target plus the margin")
+    XCTAssertEqual(InputLimits.inputLimit(attenuation: 0), 6)
+    XCTAssertEqual(InputLimits.inputLimit(attenuation: 10), 16)
+    XCTAssertEqual(InputLimits.inputLimit(attenuation: 30), 20, "the short-term peak at 30 dB is the most")
+    XCTAssertEqual(try XCTUnwrap(InputLimits.powerSum([-14, -14])), -10.99, accuracy: 0.01)
+    XCTAssertNil(InputLimits.powerSum([]))
+    // Attenuation that keeps a signal under near compression, by the hysteresis, or by nothing.
+    XCTAssertEqual(InputLimits.attenuation(for: 8), 22)
+    XCTAssertEqual(InputLimits.attenuation(for: 8, under: 0), 19)
+    XCTAssertEqual(InputLimits.attenuation(for: -30), 0)
+    XCTAssertEqual(InputLimits.settable(for: 30), 31)
+  }
+
+  func testEachStateClearsThreeDecibelsUnderWhereItStarted() {
+    var flag = InputFlag()
+    XCTAssertNil(flag.step(mixer: -12, lna: false))
+    XCTAssertEqual(flag.step(mixer: -11, lna: false), .near)
+    XCTAssertEqual(flag.step(mixer: -13.9, lna: false), .near, "within 3 dB of −11")
+    XCTAssertNil(flag.step(mixer: -14.1, lna: false))
+    XCTAssertNil(flag.step(mixer: -13, lna: false), "not entered again under −11")
+    XCTAssertEqual(flag.step(mixer: -1, lna: false), .compressing)
+    XCTAssertEqual(flag.step(mixer: -3.9, lna: false), .compressing, "within 3 dB of −1")
+    XCTAssertEqual(flag.step(mixer: -4.1, lna: false), .near)
+    XCTAssertEqual(flag.step(mixer: -13, lna: false), .near)
+    XCTAssertNil(flag.step(mixer: -20, lna: false))
+    // A level drawn at the graph's top line may be higher: it doesn't end a state.
+    XCTAssertEqual(flag.step(mixer: 0, lna: false), .compressing)
+    XCTAssertEqual(flag.step(mixer: -20, clipped: true, lna: false), .compressing)
+    XCTAssertNil(flag.step(mixer: -20, lna: false))
+    // Compression the attenuation check measured, whatever the level.
+    XCTAssertEqual(flag.step(mixer: -30, lna: false, measured: true), .compressing)
+    // With the LNA on, the estimate.
+    var lna = InputFlag()
+    XCTAssertEqual(lna.step(mixer: -35, lna: true), .near)
+    XCTAssertEqual(lna.step(mixer: -25, lna: true), .compressing)
+  }
+
+  func testCompressionGoesByThePowerOfTheSweepsTopsTogether() {
+    let setting = InputSetting(attenuation: 0, auto: false, externalGain: 0)
+    func sweep(_ levels: [Double]) -> InputWatch.Sweep {
+      InputWatch.Sweep(
+        time: Date(), tops: levels.enumerated().map { InputWatch.Top(column: 100 + 50 * $0, frequency: 0, level: $1) },
+        floor: -80, start: 902_000_000, stop: 928_000_000, perColumn: 57_778, setting: setting)
+    }
+    // Two signals at −14 dBm in one sweep make −11 dBm at the mixer: near compression.
+    var flag = InputFlag()
+    XCTAssertEqual(flag.step(mixer: sweep([-14, -14]).mixer?.level, lna: false), .near)
+    // A hopper, one channel at −14 dBm a sweep: never summed across sweeps.
+    var hopper = InputFlag()
+    for _ in 0..<5 { XCTAssertNil(hopper.step(mixer: sweep([-14]).mixer?.level, lna: false)) }
+    // At 10 dB attenuation and 30 dB: the same levels shown are 10 and 30 dB under at the mixer.
+    var at10 = setting
+    at10.attenuation = 10
+    var s = sweep([-1])
+    s.setting = at10
+    XCTAssertEqual(s.mixer?.level, -11)
+    // Behind a 20 dB pad, −1 dBm shown is −21 dBm at the mixer: nothing.
+    s.setting = InputSetting(attenuation: 0, auto: false, externalGain: -20)
+    var padded = InputFlag()
+    XCTAssertNil(padded.step(mixer: s.mixer?.level, lna: false))
+  }
+
+  func testTheMessageOverTheLimitIsShownOnceAnEpisode() throws {
+    let start = Date()
+    let bare = InputSetting(attenuation: 0, auto: false, externalGain: 0)
+    var over = OverLimit()
+    let message = try XCTUnwrap(over.step(input: 8, compressing: false, setting: bare, at: start))
+    XCTAssertEqual(
+      message.title, "A signal at +8 dBm is over the tinySA's +6 dBm input limit at 0 dB attenuation")
+    XCTAssertEqual(message.advice, "Add attenuation or an external attenuator.")
+    XCTAssertEqual(message.button, "Set 20 dB Attenuation")
+    XCTAssertNil(over.step(input: 9, compressing: false, setting: bare, at: start + 1), "once an episode")
+    XCTAssertNil(over.step(input: -20, compressing: false, setting: bare, at: start + 5))
+    XCTAssertNil(over.step(input: 8, compressing: false, setting: bare, at: start + 9), "under for less than 10 s")
+    XCTAssertNil(over.step(input: -20, compressing: false, setting: bare, at: start + 15))
+    XCTAssertNil(over.step(input: -20, compressing: false, setting: bare, at: start + 19.5))
+    XCTAssertNotNil(over.step(input: 7, compressing: false, setting: bare, at: start + 20), "a new episode")
+    // Compressing at 0 dB counts as over: a compressed level reads low.
+    var compressed = OverLimit()
+    XCTAssertNotNil(compressed.step(input: 2, compressing: true, setting: bare, at: start))
+    // At 10 dB the limit is +16 dBm.
+    var attenuated = OverLimit()
+    let at10 = InputSetting(attenuation: 10, auto: false, externalGain: 0)
+    XCTAssertNil(attenuated.step(input: 8, compressing: true, setting: at10, at: start))
+    XCTAssertEqual(attenuated.step(input: 17, compressing: false, setting: at10, at: start)?.limit, 16)
+    // A stronger signal: more than 20 dB, and an external attenuator when 31 dB isn't enough.
+    var strong = OverLimit()
+    XCTAssertEqual(strong.step(input: 15, compressing: false, setting: bare, at: start)?.button, "Set 26 dB Attenuation")
+    var stronger = OverLimit()
+    let most = try XCTUnwrap(stronger.step(input: 25, compressing: false, setting: bare, at: start))
+    XCTAssertEqual(most.button, "Set 31 dB Attenuation")
+    XCTAssertEqual(most.advice, "Add an external attenuator. The tinySA's own attenuation isn't enough for it.")
+    // External gain not known: said so.
+    var unknown = OverLimit()
+    let said = try XCTUnwrap(
+      unknown.step(input: 8, compressing: false, setting: InputSetting(attenuation: 0, auto: false, externalGain: nil), at: start))
+    XCTAssertTrue(said.advice.hasSuffix("The External gain isn't known, so it's taken as 0 dB."), said.advice)
+  }
+
+  func testTheSideListsRowsCarryTheWarningOfTheSignalsThatMakeIt() {
+    let setting = InputSetting(attenuation: 0, auto: false, externalGain: 0)
+    func entry(_ id: Int, column: Int) -> PeakLog.Entry {
+      PeakLog.Entry(
+        id: id, number: id + 1, column: column, time: Date(), frequency: 0, megahertz: "", level: 0, dBm: "",
+        held: true)
+    }
+    let rows = [entry(0, column: 100), entry(1, column: 200), entry(2, column: 300)]
+    func sweep(_ tops: [(Int, Double)], at time: Date = Date()) -> InputWatch.Sweep {
+      InputWatch.Sweep(
+        time: time, tops: tops.map { InputWatch.Top(column: $0.0, frequency: 0, level: $0.1) }, floor: -80, start: 0,
+        stop: 1, perColumn: 1, setting: setting)
+    }
+    var flags = InputFlags()
+    // A signal at −5 dBm and one at −40: only the strong one brings a share of the power.
+    _ = flags.sweep(sweep([(101, -5), (299, -40)]), rows: rows, near: 9)
+    XCTAssertEqual(flags.rows, [0: .near])
+    XCTAssertEqual(flags.worst, .near)
+    // It comes up to compression, at 0 dB attenuation: over the limit too (a compressed level reads low). The other
+    // row's signal joins it, at a third of the power.
+    let start = Date()
+    let message = flags.sweep(sweep([(101, 0), (200, -5)], at: start), rows: rows, near: 9)
+    XCTAssertEqual(message?.input, 0)
+    XCTAssertEqual(flags.rows, [0: .compressing, 1: .compressing])
+    XCTAssertEqual(flags.worst, .overLimit)
+    // Gone from one sweep (a hopper between channels): the rows keep their warning, as high as the input's.
+    _ = flags.sweep(sweep([(299, -9)], at: start + 1), rows: rows, near: 9)
+    XCTAssertEqual(flags.rows, [0: .near, 1: .near, 2: .near])
+    // Attenuation added: the input's state clears, and every row with it; the episode over the limit ends 10 s on.
+    var attenuated = sweep([(101, 0), (200, -5)], at: start + 2)
+    attenuated.setting?.attenuation = 20
+    XCTAssertNil(flags.sweep(attenuated, rows: rows, near: 9))
+    XCTAssertEqual(flags.rows, [:])
+    XCTAssertEqual(flags.worst, .overLimit)
+    attenuated.time = start + 12
+    _ = flags.sweep(attenuated, rows: rows, near: 9)
+    XCTAssertNil(flags.worst)
+    // Over the limit again: the message, once more.
+    XCTAssertEqual(flags.sweep(sweep([(101, 8)], at: start + 13), rows: rows, near: 9)?.input, 8)
+    XCTAssertEqual(flags.worst, .overLimit)
+    XCTAssertEqual(flags.rows, [0: .compressing])
+    // The attenuation check measured row 2's signal compressing at 0 dB: compressing while the attenuation stays.
+    var measured = InputFlags()
+    measured.compressed(at: 0, near: 5, attenuation: 0)
+    _ = measured.sweep(sweep([(300, -30)]), rows: rows, near: 9)
+    XCTAssertEqual(measured.flag.state, .compressing)
+    _ = measured.sweep(attenuated, rows: rows, near: 9)
+    XCTAssertTrue(measured.measured.isEmpty, "more attenuation since")
+  }
+
+  func testThePanelsLinesAsRead() throws {
+    func read(_ texts: [String], manual: Bool? = true) -> InputSetting? {
+      InputSetting.panel(from: texts.enumerated().map { (top: 50 + 9 * $0, text: $1) }, manual: manual)
+    }
+    XCTAssertEqual(
+      read(["10/", "Atten:", "0dB", "Spur:", "AUTO", "Gain:", "-20.0dB"]),
+      InputSetting(attenuation: 0, auto: false, externalGain: -20))
+    XCTAssertEqual(read(["Atten:", "6dB"], manual: false), InputSetting(attenuation: 6, auto: true, externalGain: 0))
+    XCTAssertEqual(read(["Atten: 12.5dB", "LNA:ON"]), InputSetting(attenuation: 12.5, auto: false, externalGain: 0, lna: true))
+    XCTAssertNil(read(["Atten:", "0dB", "Gain:", "-2O.OxB"]), "a Gain line not read: not known")
+    XCTAssertNil(read(["Atten:", "0dB"], manual: nil), "its colour not told")
+    XCTAssertNil(read(["Spur:", "AUTO"]))
+  }
+
+  func testTheSettingOnTheRecordedScreens() throws {
+    // Firmware v1.4-333 behind a 20 dB pad: Gain −20.0 dB in every recording.
+    XCTAssertEqual(
+      InputSetting.read(on: try Fixture.screen("screen-915-burst.png")),
+      InputSetting(attenuation: 0, auto: false, externalGain: -20))
+    XCTAssertEqual(
+      InputSetting.read(on: try Fixture.screen("screen-ref-manual.png")),
+      InputSetting(attenuation: 6, auto: true, externalGain: -20), "AUTO at 6 dB, red")
+    XCTAssertEqual(
+      InputSetting.read(on: try Fixture.screen("screen-measure-off.png")),
+      InputSetting(attenuation: 0, auto: true, externalGain: -20), "AUTO at 0 dB, white")
+    // With no pad the firmware draws no Gain line: the same screen with it taken off reads 0 dB.
+    var bare = try Fixture.screen("screen-915-burst.png")
+    let green = (175..<210).filter { y in (0..<30).contains { x in
+      let (r, g, b) = bare.rgb(x: x, y: y)
+      return g > 180 && r < 120 && b < 120
+    } }
+    let rows = try XCTUnwrap(green.first)...(try XCTUnwrap(green.last) + 1)
+    let black = try XCTUnwrap(bare.pixels.first { pixel in
+      let (r, g, b) = Snapshot.rgb(pixel)
+      return r < 8 && g < 8 && b < 8
+    })
+    for y in rows { for x in 0..<31 { bare.pixels[y * bare.width + x] = black } }
+    XCTAssertEqual(InputSetting.read(on: bare), InputSetting(attenuation: 0, auto: false, externalGain: 0))
+    XCTAssertNotEqual(InputSetting.panelPrint(bare), InputSetting.panelPrint(try Fixture.screen("screen-915-burst.png")))
+  }
+}

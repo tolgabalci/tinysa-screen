@@ -108,6 +108,38 @@ final class PeakList: ObservableObject {
   /// The rows shown: the peaks', or the markers'.
   var shown: PeakLog { source == .markers ? markerLog : log }
 
+  // MARK: The input's warnings
+
+  /// The peaks' rows whose signals bring the tinySA's input near compression, or over it (`InputFlags`), by id: their
+  /// level drawn orange or red, with a warning sign.
+  @Published var inputWarnings: [Int: InputWarning] = [:] {
+    didSet { if inputWarnings.keys != oldValue.keys { fitColumns() } }
+  }
+  /// The warnings' limits are estimated (the LNA on), or the External gain isn't known: their tooltips say so.
+  var inputEstimated = false
+  var inputGainUnknown = false
+
+  /// A row's warning, on the peaks' list only.
+  func inputWarning(_ entry: PeakLog.Entry) -> InputWarning? {
+    source == .peaks ? inputWarnings[entry.id] : nil
+  }
+
+  /// The level as the list shows it: with a warning sign before it when its signal has one.
+  func levelText(_ entry: PeakLog.Entry) -> String {
+    inputWarning(entry) == nil ? entry.dBm : Self.warningSign + entry.dBm
+  }
+
+  /// The warning sign, as text (not the emoji), with its space.
+  nonisolated static let warningSign = "\u{26A0}\u{FE0E} "
+
+  /// The rows as CSV, as the list shows them, with the Input warning column (the peaks' list): the table of a CSV
+  /// file (`csvFile`).
+  func csv(_ rows: [PeakLog.Entry]) -> String {
+    guard source == .peaks else { return shown.csv(rows) }
+    let warnings = inputWarnings
+    return shown.csv(rows, extra: [("Input warning", { warnings[$0.id]?.name ?? "" })])
+  }
+
   func update(_ state: PeakHold.State?) {
     var log = self.log
     if log.update(with: state) {
@@ -162,7 +194,7 @@ final class PeakList: ObservableObject {
   }
 
   /// `rows` as Save's CSV file has them: the header lines (`csvHeader`), then the table.
-  func csvFile(_ rows: [PeakLog.Entry]) -> String { csvHeader() + shown.csv(rows) }
+  func csvFile(_ rows: [PeakLog.Entry]) -> String { csvHeader() + csv(rows) }
 
   /// The tinySA's markers as the app has them now (nil: none placed), the span's hertz between points.
   func updateMarkers(_ readings: [PeakLog.MarkerReading]?, step: Double) {
@@ -313,7 +345,7 @@ final class PeakList: ObservableObject {
     let needed = SideListColumns.measure(
       scale: textSize.scale, numbered: numbered, hours24: hours24, unit: shown.unit,
       medium: SideListLook.current.rowsMedium, numbers: entries.map { "\($0.number)" }, lasted: entries.compactMap(PeakLog.lasted),
-      frequencies: entries.map(Self.frequencyText), levels: entries.map(\.dBm))
+      frequencies: entries.map(Self.frequencyText), levels: entries.map(levelText))
     let next = afresh || !columns.sameKind(as: needed) ? needed : columns.widened(to: needed)
     if next != columns { columns = next }
   }
@@ -848,7 +880,7 @@ struct PeakListView: View {
   /// signal lasted, after its time).
   private func row(
     _ texts: [String], byHand: Bool = false, lighter: [Int: String] = [:], units: Bool = false,
-    helps: [Int: String] = [:], heads: Bool = false
+    helps: [Int: String] = [:], heads: Bool = false, inks: [Int: Color] = [:]
   ) -> some View {
     let columns = list.columns
     let mark = columns.shown[0]  // the cell a custom label fills
@@ -893,6 +925,8 @@ struct PeakListView: View {
             }
             .lineLimit(1)
             .frame(width: width, alignment: alignment)
+          } else if let ink = inks[i] {
+            Text(texts[i]).lineLimit(1).foregroundStyle(ink).frame(width: width, alignment: alignment)
           } else {
             Text(texts[i]).lineLimit(1).frame(width: width, alignment: alignment)
           }
@@ -924,9 +958,12 @@ struct PeakListView: View {
 
   private func peakRow(_ entry: PeakLog.Entry) -> some View {
     let time = PeakHold.clock(entry.shownTime, hours24: list.hours24)
+    let warning = list.inputWarning(entry)
     return row(
-      ["\(entry.number)", time, PeakList.frequencyText(entry), entry.dBm],
-      byHand: entry.byHand, lighter: PeakLog.lasted(entry).map { [1: " " + $0] } ?? [:], units: true)
+      ["\(entry.number)", time, PeakList.frequencyText(entry), list.levelText(entry)],
+      byHand: entry.byHand, lighter: PeakLog.lasted(entry).map { [1: " " + $0] } ?? [:], units: true,
+      helps: warning.map { [3: $0.tip(estimated: list.inputEstimated, gainUnknown: list.inputGainUnknown)] } ?? [:],
+      inks: warning.map { [3: Self.warningInk($0)] } ?? [:])
       .font(.system(size: 14 * s, weight: look.rowsMedium ? .medium : .regular).monospacedDigit())
       .foregroundStyle(
         look.rowInk(list.highlighted.contains(entry.id), list.flashing.contains(entry.id), entry.held))
@@ -951,6 +988,11 @@ struct PeakListView: View {
       .accessibilityAction(named: "Copy Frequency") { copyFrequency(from: entry) }
       .accessibilityAction(named: "Copy as CSV") { copyCSV(from: entry) }
       .accessibilityAction(named: "Save Rows as CSV") { saveRows(from: entry) }
+  }
+
+  /// A warning's colour in the level column: orange near compression, red compressing or over the limit.
+  static func warningInk(_ warning: InputWarning) -> Color {
+    Color(nsColor: warning == .near ? .systemOrange : .systemRed)
   }
 
   /// Highlighted by a drag, or just copied: filled, its words in the full ink.

@@ -78,6 +78,11 @@ public final class Automation: @unchecked Sendable {
   /// asked of the analyzer for it.
   public var readings: (@Sendable () -> (rbw: Double?, sweepTime: Double?, externalGain: Double?))?
 
+  /// How close the tinySA's input is to its limits as the window judges it (`InputFlags`): the worst now, and the
+  /// signals its side list warns of, each a frequency, how far from it a peak is the same signal (hertz) and its
+  /// warning. Nil outside the app.
+  public var inputWarnings: (@Sendable () -> (worst: InputWarning?, signals: [(frequency: Int64, near: Int64, warning: InputWarning)]))?
+
   /// Whether a command sets the reference level: a level (AUTO off), AUTO, or the scale's AUTO (AUTO on).
   public static func setsReference(_ line: String) -> Bool {
     let words = line.split(separator: " ").map { $0.lowercased() }
@@ -373,6 +378,7 @@ public final class Automation: @unchecked Sendable {
     "session-requests", "session-wrapper", "mark", "live-reads-unechoed", "send-values", "sweeps-dropped",
     "record-stop-line", "first-sweep-read", "data-peaks-exact", "frames-let-go", "no-app-nap", "unread-exact", "setup",
     "peaks-range", "record-kept", "session-close", "clean-start", "peak-heights", "peaks-paused", "peaks-seen",
+    "input-warning",
   ]
 
   /// The window closing at a program's request (`close`): set by the app, which closes only a window a program
@@ -2916,6 +2922,15 @@ public final class Automation: @unchecked Sendable {
   private func finish(_ reply: ControlReply, picture: URL?, held: PeakHold.State?, request: ControlRequest) -> ControlReply {
     var reply = reply
     reply.peaks = reply.peaks.map { Self.wanted($0, by: request) }
+    if let warnings = inputWarnings?() {
+      reply.inputWarning = warnings.worst?.name
+      reply.peaks = reply.peaks?.map { peak in
+        var peak = peak
+        peak.inputWarning = warnings.signals.filter { abs($0.frequency - peak.frequency) <= $0.near }
+          .map(\.warning).max()?.name
+        return peak
+      }
+    }
     guard let picture else { return reply }
     guard let (snapshot, time) = session.recorder.latestSnapshot() else {
       reply.notes = (reply.notes ?? []) + ["No picture of the screen to label."]
@@ -3081,6 +3096,7 @@ public final class Automation: @unchecked Sendable {
       reply.sweepTime = known.sweepTime
       reply.externalGain = known.externalGain
     }
+    reply.inputWarning = inputWarnings?().worst?.name
     return reply
   }
 

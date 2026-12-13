@@ -458,6 +458,9 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public var rbw: Double?
   public var sweepTime: Double?
   public var externalGain: Double?
+  /// How close the tinySA's input is to its limits, as the window judges it from the sweeps: "near" (near
+  /// compression), "compressing", or "overLimit" (over the input's limit); nil when none. For `status` and `peaks`.
+  public var inputWarning: String?
   /// The tinySA's level unit for the levels in `peaks` and `levels` ("dBµV"), when it's known and isn't dBm.
   public var unit: String?
   /// Recordings stopped and open in the editor, not saved yet: quitting the app saves them as the editor shows them.
@@ -1251,6 +1254,9 @@ public struct PeakReading: Codable, Equatable, Sendable {
   public var lastSeen: String?
   public var durationSeconds: Double?
   public var sweeps: Int?
+  /// For `peaks`: "near" or "compressing" when the window's side list warns of this signal (its level near the
+  /// tinySA's compression point, or over it); left out otherwise.
+  public var inputWarning: String?
 
   public init(
     frequency: Int64, level: Double, number: Int? = nil, at: Double? = nil, first: Double? = nil, last: Double? = nil,
