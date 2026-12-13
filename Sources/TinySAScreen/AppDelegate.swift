@@ -1158,12 +1158,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// The list as a CSV file, in the order it shows, in the folder GIFs go to.
   private func savePeakList() {
-    saveCSV(peakList.shown.csv(peakList.rows), label: nil)
+    saveCSV(peakList.csvFile(peakList.rows), label: nil)
   }
 
   /// The side list's Save Rows as CSV: those rows, named for how many ("(3 rows)").
   private func savePeakRows(_ rows: [PeakLog.Entry]) {
-    saveCSV(peakList.shown.csv(rows), label: PeakList.rowsLabel(rows.count))
+    saveCSV(peakList.csvFile(rows), label: PeakList.rowsLabel(rows.count))
   }
 
   /// A CSV file of the list's in the folder GIFs go to, said over the picture.

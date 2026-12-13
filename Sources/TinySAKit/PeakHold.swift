@@ -1470,7 +1470,7 @@ public final class PeakHold: @unchecked Sendable {
   /// first. Before the labels are read, 10 dB is taken as a grid division (the usual).
   /// The held line's floor: the middle of its rows (most of a span is the floor, whatever stands in it). Nil with
   /// nothing held.
-  static func floorRow(in state: State) -> Int? {
+  public static func floorRow(in state: State) -> Int? {
     let seen = state.rows.compactMap { $0 }.sorted()
     return seen.isEmpty ? nil : seen[seen.count / 2]
   }

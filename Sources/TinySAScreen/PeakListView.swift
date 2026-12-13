@@ -111,7 +111,48 @@ final class PeakList: ObservableObject {
   func update(_ state: PeakHold.State?) {
     var log = self.log
     if log.update(with: state) { self.log = log }
+    if let state {
+      latest = state
+      if let sweep = state.sweep, sweep != sweeps.last {
+        sweeps.append(sweep)
+        if sweeps.count > 21 { sweeps.removeFirst(sweeps.count - 21) }
+      }
+    }
   }
+
+  /// The latest hold the list was given, and when its last sweeps were: a CSV file's header lines go by them.
+  private var latest: PeakHold.State?
+  private var sweeps: [Date] = []
+
+  /// From one sweep to the next, as the list saw its last ones: the middle of their spacings. Nil before two.
+  var revisitTime: TimeInterval? {
+    let spacings = zip(sweeps.dropFirst(), sweeps).map { $0.timeIntervalSince($1) }.sorted()
+    return spacings.isEmpty ? nil : spacings[spacings.count / 2]
+  }
+
+  /// A CSV file's lines on how its peaks were measured, ahead of its table and a blank line, as monitoring logs give
+  /// them (ITU-R SM.1880): the span's start and stop in megahertz, the revisit time (one sweep to the next, as the list
+  /// saw them), and for the peaks the Minimum height and the floor it's counted from (the held line's middle level),
+  /// in the list's unit. Each where it's known. Empty with no span known.
+  func csvHeader(rule: PeakRule = Preferences.peakRule()) -> String {
+    guard let state = latest, let scale = state.scale else { return "" }
+    var lines = [
+      String(format: "Start (MHz),%.3f", Double(scale.start) / 1e6),
+      String(format: "Stop (MHz),%.3f", Double(scale.stop) / 1e6),
+    ]
+    if let revisit = revisitTime { lines.append(String(format: "Revisit time (s),%.2f", revisit)) }
+    if source == .peaks {
+      lines.append(String(format: "Minimum height (dB),%g", rule.minimumHeight))
+      if let floor = PeakHold.floorRow(in: state) {
+        let level = PeakHold.levelNumber(scale.level(atRow: Double(floor)), resolution: abs(scale.perRow))
+        lines.append("Floor (\(shown.unit)),\(level.replacingOccurrences(of: "\u{2212}", with: "-"))")
+      }
+    }
+    return lines.joined(separator: "\n") + "\n\n"
+  }
+
+  /// `rows` as Save's CSV file has them: the header lines (`csvHeader`), then the table.
+  func csvFile(_ rows: [PeakLog.Entry]) -> String { csvHeader() + shown.csv(rows) }
 
   /// The tinySA's markers as the app has them now (nil: none placed), the span's hertz between points.
   func updateMarkers(_ readings: [PeakLog.MarkerReading]?, step: Double) {
@@ -800,7 +841,7 @@ struct PeakListView: View {
   /// The rows as Save's CSV file has them, its header first.
   private func copyCSV(from entry: PeakLog.Entry) {
     let rows = list.rowsToCopy(from: entry)
-    list.copy(list.shown.csv(rows), rows: rows)
+    list.copy(list.csvFile(rows), rows: rows)
   }
 
   /// The rows saved as a CSV file, as Save saves the list, the highlight gone.

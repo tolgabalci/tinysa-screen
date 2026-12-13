@@ -91,6 +91,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - The side list's right-click menu has **Copy as CSV**, the rows as Save's CSV file has them, with its header, and
   **Save Rows as CSV**, which saves them as Save does, to the folder GIFs go to, the file named for how many rows
   ("tinySA 2026-12-09 at 18.40.00 (3 rows).csv"). Both take the highlighted rows, or the row clicked.
+- The side list's CSV files, and Copy as CSV, begin with lines on how the peaks were measured, as monitoring logs give
+  them: the span's start and stop in MHz, the revisit time from one sweep to the next, the Minimum height and the floor
+  it's counted from. A blank line, then the table as before.
 - While rows are highlighted, the side list's **Save** saves them alone, and says so: "Save 3 Rows". Without a
   highlight it saves the whole list, as before.
 - **Clear Peaks** empties the side list too, so it starts from scratch. It kept every peak since the app started.

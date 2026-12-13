@@ -730,6 +730,14 @@
       XCTAssertEqual(list.shown.csv(order: .time, timeZone: utc).split(separator: "\n").first,
         "Peak,Time,Frequency (MHz),Level (dBm),First seen,Last seen,Duration (s),Sweeps")
       XCTAssertFalse(csv.contains("\u{202F}"))
+      // The file's header lines first, on how it was measured, then a blank line and the table.
+      let header = list.csvHeader(rule: PeakRule(minimumHeight: 6, relativeHeight: 33)).split(
+        separator: "\n", omittingEmptySubsequences: false)
+      XCTAssertEqual(header.prefix(2).map { $0.split(separator: ",").first }, ["Start (MHz)", "Stop (MHz)"])
+      XCTAssertTrue(header.contains("Minimum height (dB),6"), "\(header)")
+      XCTAssertTrue(header.contains { $0.hasPrefix("Floor (dBm),") }, "\(header)")
+      XCTAssertEqual(header.suffix(2), ["", ""], "a blank line before the table")
+      XCTAssertTrue(list.csvFile(rows).hasSuffix(list.shown.csv(rows)))
       XCTAssertEqual(PeakList.rowsLabel(1), "1 row")
       XCTAssertEqual(PeakList.rowsLabel(3), "3 rows")
       let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
