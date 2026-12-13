@@ -1025,6 +1025,9 @@ public final class PeakHold: @unchecked Sendable {
       }
       let stands = standing(of: best, in: state)
       let stood = top.standing ?? stands
+      // With the line at peak minimum, a top fallen under the line lets go of its label: no label points at what the
+      // line covers.
+      if let line = thresholdRow(in: state, rule: rule), best.row > line { continue }
       guard best.row <= top.row + slack, stands >= max(1, min(slack, stood / 2)),
         !found.contains(where: { samePeak($0, best, in: state) })
       else { continue }
@@ -1466,29 +1469,37 @@ public final class PeakHold: @unchecked Sendable {
     return floorRow(in: state).map { max($0 - minimumRows(rule, in: state), state.graph.top) }
   }
 
-  /// Settings › Peaks › Flat held line: the held line drawn flat at the threshold where nothing reaches a peak's
+  /// Settings › Peaks › Line at peak minimum: the held line drawn flat at the threshold where nothing reaches a peak's
   /// height, and custom labels only on a top over it. Off (the default, the owner's choice), the line follows the held
   /// levels as an analyzer's max hold does, and a custom label goes on any top that stands as a peak, as up to 1.7.
   /// Read as each line is drawn, so the window, GIFs and programs' pictures follow it at once.
   nonisolated(unsafe) public static var flatLine = false
 
+  /// How strong the line's flat part is drawn, with the setting on: what isn't a peak, faint, and what rises out of it
+  /// at full strength (the owner: "what punches through becomes brighter"). The line's colour at 45%, which still
+  /// reads on the analyzer's black and over its yellow and green traces.
+  public static let flatOpacity = 0.45
+
+  /// The rows the line rises above its flat part, as drawn (`lineRows`): each segment from one column to the next
+  /// that has an end above the threshold, drawn at full strength over the faint line. Nil without the flat line.
+  public static func risen(_ state: State) -> [Bool]? {
+    guard flatLine, let threshold = state.threshold else { return nil }
+    let rows = lineRows(of: state)
+    return rows.indices.map { i in
+      let here = rows[i].map { $0 < threshold } ?? false
+      let before = i > 0 ? rows[i - 1].map { $0 < threshold } ?? false : false
+      return here || before
+    }
+  }
+
   /// `state`'s held line as it's drawn (`State.lineRows`).
   static func lineRows(of state: State) -> [Int?] {
     guard flatLine, let threshold = state.threshold else { return state.rows }
-    var shown = state.rows.map { row in row.map { min($0, threshold) } }
-    // A labelled peak under the threshold, or so little over it that the flat line would swallow it (a top that
-    // just reaches a peak's height): the held line itself around it, from valley to valley, but no deeper than a
-    // ripple under the lower of the line and the peak's top. Down to the valleys a peak just off the floor took the
-    // line into a deep V under itself, 18 rows on a tinySA Ultra+ (1.8.0, the owner's custom labels at -66 dBm).
-    let ripple = rows(1, in: state)
-    for peak in state.peaks where peak.row > threshold - barelyOver {
-      let deepest = max(peak.row, threshold) + ripple
-      for column in stretch(of: Top(column: peak.column, row: peak.row), in: state) {
-        let i = column - state.graph.left
-        if i >= 0, i < shown.count { shown[i] = state.rows[i].map { min($0, deepest) } }
-      }
-    }
-    return shown
+    // Flat at the threshold, what rises above it as it is. Nothing cuts into it: a labelled peak that barely reaches
+    // it shows at full strength over the faint flat part (`risen`), and one under it has let go of its label
+    // (`handTops`). Drawn from valley to valley around such a peak, the line dived into the noise, a V 18 rows deep
+    // on a tinySA Ultra+ (1.8.0, the owner's custom labels at -66 dBm).
+    return state.rows.map { row in row.map { min($0, threshold) } }
   }
 
   /// A labelled peak this many rows over the threshold or fewer has the held line drawn around it (`lineRows`):

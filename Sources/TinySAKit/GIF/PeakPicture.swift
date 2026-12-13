@@ -236,6 +236,10 @@ struct PeakPicture {
     let thickness = max(1, Int((0.75 * Double(scale)).rounded()))
     var line = [Bool](repeating: false, count: width * height)
     var edge = line
+    var faint = line
+    // With Line at peak minimum, the flat part faint, with no dark edge, and what rises above it at full strength,
+    // as the window draws it (`PeakHold.risen`).
+    let risen = PeakHold.risen(state)
     var previous: (x: Int, y: Int)?
     for (i, row) in state.lineRows.enumerated() {
       guard let row else {
@@ -243,11 +247,25 @@ struct PeakPicture {
         continue
       }
       let point = center(state.graph.left + i, row)
-      stroke(from: previous ?? point, to: point, thickness: thickness, into: &line)
-      stroke(from: previous ?? point, to: point, thickness: thickness + 2, into: &edge)
+      if let risen, !risen[i] {
+        stroke(from: previous ?? point, to: point, thickness: thickness, into: &faint)
+      } else {
+        stroke(from: previous ?? point, to: point, thickness: thickness, into: &line)
+        stroke(from: previous ?? point, to: point, thickness: thickness + 2, into: &edge)
+      }
       previous = point
     }
+    if risen != nil {
+      for i in pixels.indices where faint[i] && !edge[i] { pixels[i] = Self.mix(pixels[i], color, PeakHold.flatOpacity) }
+    }
     for i in pixels.indices where edge[i] { pixels[i] = line[i] ? color : Self.black }
+  }
+
+  /// `over` laid on `under` at `amount` (0 to 1), opaque.
+  static func mix(_ under: UInt32, _ over: UInt32, _ amount: Double) -> UInt32 {
+    let (a, b) = (Snapshot.rgb(under), Snapshot.rgb(over))
+    func part(_ x: UInt8, _ y: UInt8) -> UInt8 { UInt8((Double(x) * (1 - amount) + Double(y) * amount).rounded()) }
+    return Snapshot.pixel(r: part(a.r, b.r), g: part(a.g, b.g), b: part(a.b, b.b))
   }
 
   /// A straight line `thickness` pixels across, square pen.

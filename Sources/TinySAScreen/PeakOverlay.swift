@@ -13,6 +13,8 @@ final class PeakOverlay {
   /// (`ScreenView.wordsOnTop`).
   static let zPosition: CGFloat = 5
   private let line = CAShapeLayer()
+  /// The line's flat part with Line at peak minimum on: faint, under `line`, which has what rises above it.
+  private let faint = CAShapeLayer()
   private let marks = CALayer()
   private(set) var state: PeakHold.State?
   /// Each label's or tag's box as last drawn, in `marks`' points, and its peak's top on the screen: a ⌘-click on a box
@@ -64,6 +66,9 @@ final class PeakOverlay {
   private let tagMemory = LabelMemory()
 
   init() {
+    faint.fillColor = nil
+    faint.lineJoin = .round
+    layer.addSublayer(faint)
     line.fillColor = nil
     line.lineWidth = 1.5
     line.lineJoin = .round
@@ -105,23 +110,41 @@ final class PeakOverlay {
     }
     guard let state, scale > 0, across != 0 else {
       line.path = nil
+      faint.path = nil
       return
     }
     line.strokeColor = color.cgColor
-    let path = CGMutablePath()
-    var drawing = false
-    // The line as it's drawn: flat at the level a peak must reach wherever nothing held reaches it.
+    // The line as it's drawn (`lineRows`). With Line at peak minimum, all of it faint, and over that, at full
+    // strength, each segment that rises above the flat part (`PeakHold.risen`).
     let lineRows = state.lineRows
-    for (i, row) in lineRows.enumerated() {
-      guard let row else {
-        drawing = false
-        continue
+    let risen = PeakHold.risen(state)
+    func path(_ wanted: (Int) -> Bool) -> CGMutablePath {
+      let path = CGMutablePath()
+      var drawing = false
+      for (i, row) in lineRows.enumerated() {
+        guard let row else {
+          drawing = false
+          continue
+        }
+        let p = point(state.graph.left + i, row)
+        if drawing, wanted(i) {
+          path.addLine(to: p)
+        } else {
+          path.move(to: p)
+        }
+        drawing = true
       }
-      let p = point(state.graph.left + i, row)
-      if drawing { path.addLine(to: p) } else { path.move(to: p) }
-      drawing = true
+      return path
     }
-    line.path = path
+    if let risen {
+      faint.path = path { _ in true }
+      faint.strokeColor = color.withAlphaComponent(color.alphaComponent * PeakHold.flatOpacity).cgColor
+      faint.lineWidth = max(1, scale * 0.75)
+      line.path = path { risen[$0] }
+    } else {
+      faint.path = nil
+      line.path = path { _ in true }
+    }
     line.lineWidth = max(1, scale * 0.75)
 
     let font = NSFont.monospacedDigitSystemFont(ofSize: max(8, 5.5 * scale), weight: .semibold)

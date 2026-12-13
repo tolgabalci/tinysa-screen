@@ -297,13 +297,15 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   field takes the keyboard (`ThemeColor.themeSelection`). A window's field editor is never replaced: SwiftUI's text
   fields bring their own and crash on another. A text field in an alert is a `ThemedTextField`. The keyboard's
   focus ring, menus' highlights and an alert's default button have no colour a program can set, and stay the Mac's.
-- **The held line.** It follows the held levels, as an analyzer's max hold does, unless Settings › Peaks › Flat held
-  line is on (`PeakHold.flatLine`, off by default: the owner's choice, 1.8.0). With it on, it's drawn no lower than
+- **The held line.** It follows the held levels, as an analyzer's max hold does, unless Settings › Peaks › Line at peak
+  minimum is on (`PeakHold.flatLine`, off by default: the owner's choice, 1.8.0). With it on, it's drawn no lower than
   the level a top must reach to be a peak, the rule's Minimum height over the held line's floor
-  (`PeakHold.State.threshold`, `lineRows`), so it's flat where nothing stands and signals rise out of it. That's the line's look alone, in the window, GIFs and screenshots: the peaks, the side list, `peaks`
-  and MCP go by the held rows. A custom label goes only on a top at or above it (`handPick`'s `underLine`), and a
-  labelled peak under it has the held line itself around it, no deeper than a ripple under the line or the peak's top,
-  so no label points at something the line covers and the line never dives into the noise.
+  (`PeakHold.State.threshold`, `lineRows`), so it's flat where nothing stands and signals rise out of it. Its flat part
+  is drawn faint (`PeakHold.flatOpacity`) and what rises above it at full strength (`risen`). That's the line's look
+  alone, in the window, GIFs and screenshots: the peaks, the side list, `peaks` and MCP go by the held rows. A custom
+  label goes only on a top at or above it (`handPick`'s `underLine`), and lets go once its top falls under it
+  (`handTops`), so no label points at something the line covers. Nothing cuts into the line: drawn from valley to valley
+  around a labelled peak, it dived into the noise (1.8.0).
 - **Under the tinySA's menu the hold carries on.** The menu covers the levels at the graph's right edge, which the
   labels' fingerprint goes by, so the hold tells whether the labels changed by what the menu leaves in sight
   (`Graph.sidePrint`). The hold is drawn up to the menu's edge (`PeakHold.menuEdge`, 80 pixels from the right on

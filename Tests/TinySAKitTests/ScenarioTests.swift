@@ -195,12 +195,12 @@ final class ScenarioTests: XCTestCase {
     let length = env["SCENARIO_STEPS"].flatMap(Int.init) ?? 60
     defer { PeakHold.flatLine = false }
     for seed in seeds {
-      // Odd seeds with Settings › Peaks › Flat held line on, even ones with it off, the default.
+      // Odd seeds with Settings › Peaks › Line at peak minimum on, even ones with it off, the default.
       PeakHold.flatLine = seed % 2 == 1
       let rig = ScenarioRig(count: 10, window: 60)
       rig.checksPictures = env["SCENARIO_PICTURES"] != nil
       let fail = rig.fail
-      rig.fail = { fail("seed \(seed) (flat held line \(seed % 2 == 1 ? "on" : "off")): \($0)") }
+      rig.fail = { fail("seed \(seed) (line at peak minimum \(seed % 2 == 1 ? "on" : "off")): \($0)") }
       var random = SplitMix64(seed: seed)
       rig.run(Self.randomSteps(length, using: &random))
     }

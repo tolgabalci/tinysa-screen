@@ -157,7 +157,7 @@ func makeMenuBar() -> NSMenu {
 }
 
 // The held line as Settings › Peaks has it, for the window, GIFs and programs' pictures alike (`PeakHold.flatLine`).
-PeakHold.flatLine = Preferences.flatHeldLine
+PeakHold.flatLine = Preferences.lineAtPeakMinimum
 
 if CommandLineTool.isAsked(CommandLine.arguments) {
   exit(CommandLineTool.run(CommandLine.arguments))
