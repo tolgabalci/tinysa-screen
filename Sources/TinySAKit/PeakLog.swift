@@ -480,7 +480,8 @@ public struct PeakLog: Sendable {
       }
     }
     // Rows whose level moved for good: closed where the new level began, and a row for it from then.
-    for i in entries.indices where entries[i].present && Self.levelRows {
+    // Not a wideband signal's row: its bursts vary all over its block, and its level is the block's typical top.
+    for i in entries.indices where entries[i].present && entries[i].plateau == nil && Self.levelRows {
       // A fall splits a labelled row once its label's level has fallen too: a label shows the hold's highest, which
       // stays for Peak hold time, and a row split under it would show the level of the one before.
       guard let reference = entries[i].reference else { continue }

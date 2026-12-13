@@ -294,8 +294,10 @@ final class ScenarioRig {
     if let state, state.peaks.filter({ !$0.byHand }).count > count {
       broke("\(state.peaks.count) peaks held with Number of peaks at \(count)")
     }
-    // Rows never vanish, except by Clear.
+    // Rows never vanish, except by Clear, or by joining another (a wideband signal's pieces, its id in that row's
+    // `joined`).
     let gone = Set(beforeLog.entries.map(\.id)).subtracting(log.entries.map(\.id))
+      .subtracting(log.entries.flatMap(\.joined))
     if !gone.isEmpty, !isClear(step) { broke("the side list lost rows \(gone.sorted()) on \(step)") }
     // Shown times never change, from the row's first showing.
     for entry in log.entries {

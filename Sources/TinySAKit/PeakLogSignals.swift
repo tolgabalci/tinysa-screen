@@ -94,7 +94,8 @@ extension PeakLog {
         entries[k].present && entries[k].system == nil
           && (entries[k].plateau == plateau.number || found.plateau(at: entries[k].column)?.number == plateau.number)
       }
-      func since(_ k: Int) -> Date { entries[k].firstSeen ?? entries[k].began ?? entries[k].came }
+      // The earliest by the time the list shows, which so never moves.
+      func since(_ k: Int) -> Date { entries[k].shownTime }
       let i: Int
       if let earliest = mine.min(by: { (since($0), entries[$0].id) < (since($1), entries[$1].id) }) {
         i = join(mine.filter { $0 != earliest }.map { entries[$0].id }, into: entries[earliest].id)
