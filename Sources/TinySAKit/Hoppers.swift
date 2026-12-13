@@ -59,6 +59,16 @@ public struct SweepBits: Equatable, Sendable {
     }
   }
 
+  /// Another's sightings as well, both recorded to the same sweep: one row's bits, joined.
+  public mutating func merge(_ other: SweepBits) {
+    guard let latest, other.latest == latest else { return }
+    let both = (w0 & other.w0).nonzeroBitCount + (w1 & other.w1).nonzeroBitCount + (w2 & other.w2).nonzeroBitCount
+      + (w3 & other.w3).nonzeroBitCount
+    (w0, w1, w2, w3) = (w0 | other.w0, w1 | other.w1, w2 | other.w2, w3 | other.w3)
+    seenCount += other.seenCount - both
+    first = [first, other.first].compactMap { $0 }.min()
+  }
+
   /// Whether it was seen in the sweep numbered `sweep`: false for one older than 256 sweeps, or not recorded yet.
   public func seen(at sweep: Int) -> Bool {
     guard let latest, sweep <= latest, latest - sweep < Self.capacity else { return false }
@@ -112,7 +122,6 @@ public enum Hoppers {
     public var bits: SweepBits
     /// When its signal was first seen.
     public var firstSeen: Date?
-
     public init(
       id: Int, column: Double, frequency: Int64, level: Double, narrow: Bool = true, bits: SweepBits,
       firstSeen: Date? = nil
@@ -167,6 +176,10 @@ public enum Hoppers {
     public var runLast: Date
     /// Still hopping: false once its run ended or it no longer passes as one.
     public var active = true
+    /// Its raster's origin, in hertz: a channel of it.
+    var origin = 0.0
+    /// The sweep it ended in, once it has.
+    var ended: Int?
 
     public var duration: TimeInterval { runLast.timeIntervalSince(runFirst) }
     public var probablyMore: Bool { together >= 1.8 }
@@ -257,7 +270,7 @@ public enum Hoppers {
         }
         let median = Hoppers.median(kept.map(\.level)) ?? groups[g].level
         let raster = Raster(
-          origin: Double(groups[g].low), spacing: Double(groups[g].spacing), columnHertz: rule.columnHertz)
+          origin: groups[g].origin, spacing: Double(groups[g].spacing), columnHertz: rule.columnHertz)
         // New channels on its raster at its level join it.
         for m in members
         where !kept.contains(where: { $0.id == m.id }) && m.narrow && !taken.contains(m.id)
@@ -268,22 +281,34 @@ public enum Hoppers {
           kept.append(m)
         }
         let stats = Stats(kept, window: window)
+        // Whether it's on: any hop at its level within its band, on its raster or a stray beside it.
+        let spacing = groups[g].spacing
+        let band = members.filter { m in
+          kept.contains { $0.id == m.id }
+            || (m.narrow && abs(m.level - median) <= rule.minimum && (Hoppers.share(m, in: window) ?? 1) < 0.5
+              && m.frequency >= groups[g].low - spacing && m.frequency <= groups[g].high + spacing)
+        }
+        let seen = Stats(band, window: window)
         let seenNow = kept.filter { $0.bits.count(in: window) > 0 }.count
-        let tolerance = Hoppers.tolerance(stats.union)
-        let lastSeen = stats.lastSeen ?? Int.min
-        if kept.count >= 8, stats.together <= 2.5, stats.union >= 0.5, stats.union >= 3 * stats.channel,
+        let tolerance = Hoppers.tolerance(seen.union)
+        let lastSeen = seen.lastSeen ?? Int.min
+        if kept.count >= 8, stats.together <= 2.5, seen.union >= 0.5, seen.union >= 3 * stats.channel,
           seenNow * 2 >= kept.count, sweep - lastSeen <= tolerance
         {
+          let began = groups[g].began
           groups[g] = describe(
-            groups[g].id, kept, stats: stats, rule: rule, runFirst: groups[g].runFirst, raster: raster)
+            groups[g].id, kept, band: band, stats: stats, rule: rule, runFirst: groups[g].runFirst, raster: raster)
+          groups[g].began = min(began, groups[g].began)
+          groups[g].seenShare = seen.union
           if let t = times[lastSeen] { groups[g].runLast = t }
           taken.formUnion(kept.map(\.id))
         } else {
           Hoppers.trace?(
             "sweep \(sweep): group \(groups[g].id) ends: \(kept.count) channels, together \(stats.together), "
-              + "union \(stats.union), channel \(stats.channel), seen \(seenNow), since seen \(sweep - lastSeen) "
+              + "union \(seen.union), channel \(stats.channel), seen \(seenNow), since seen \(sweep - lastSeen) "
               + "of \(tolerance)")
           groups[g].active = false
+          groups[g].ended = sweep
         }
       }
 
@@ -294,22 +319,46 @@ public enum Hoppers {
       for cluster in Hoppers.levelClusters(candidates, within: rule.minimum) where cluster.count >= 8 {
         guard let raster = Raster.fit(cluster, columnHertz: rule.columnHertz) else { continue }
         let on = cluster.filter { raster.fits($0.frequency) }
-        guard on.count >= 8, Double(on.count) >= 0.7 * Double(cluster.count) else { continue }
+        guard on.count >= 8, Double(on.count) >= Raster.share * Double(cluster.count) else { continue }
         let stats = Stats(on, window: window)
+        // Whether it's on: any hop at its level within its band, on its raster or a stray beside it. An RFD40's
+        // hops at an RBW of 300 kHz fell beside its raster's channels in a sweep of three.
+        let spacing = Int64(raster.spacing.rounded())
+        let (low, high) = (on.map(\.frequency).min() ?? 0, on.map(\.frequency).max() ?? 0)
+        let band = cluster.filter { $0.frequency >= low - spacing && $0.frequency <= high + spacing }
+        let seen = Stats(band, window: window)
         // 30 sweeps at least: over fewer, a few unrelated signals' sightings line up by chance too often.
         guard stats.sweeps >= Hoppers.evidence, stats.together <= 2.5,
-          stats.unionLowerBound >= 0.5, stats.union >= 3 * stats.channel,
+          seen.unionLowerBound >= 0.5, seen.union >= 3 * stats.channel,
           stats.evenness >= 0.8,
-          let run = stats.run(tolerance: Hoppers.tolerance(stats.union)), run.count >= 10,
-          sweep - run.upperBound <= Hoppers.tolerance(stats.union)
+          let run = seen.run(tolerance: Hoppers.tolerance(seen.union)), run.count >= 10,
+          sweep - run.upperBound <= Hoppers.tolerance(seen.union)
         else { continue }
-        Hoppers.trace?(
-          "sweep \(sweep): group \(next) forms: \(on.count) of \(cluster.count), together \(stats.together), union "
-            + "\(stats.union) (lower \(stats.unionLowerBound)) over \(stats.sweeps), channel \(stats.channel), evenness "
-            + "\(stats.evenness), run \(run.count)")
         var group = describe(
-          next, on, stats: stats, rule: rule, runFirst: times[run.lowerBound] ?? time, raster: raster)
+          next, on, band: band, stats: stats, rule: rule, runFirst: times[run.lowerBound] ?? time, raster: raster)
+        group.seenShare = seen.union
         group.runLast = times[run.upperBound] ?? time
+        Hoppers.trace?(
+          "sweep \(sweep): group \(group.id) forms: \(on.count) of \(cluster.count), together \(stats.together), union "
+            + "\(seen.union) (lower \(seen.unionLowerBound)) over \(stats.sweeps), channel \(stats.channel), evenness "
+            + "\(stats.evenness), run \(run.count)")
+        // One that ended within the sweeps of evidence, over most of the same band at the same spacing, is the same
+        // system back: its row again, from when it began. A reader's few sweeps unseen, a chance at a catch rate of
+        // 70 % that comes every few hundred sweeps, ended it and made a row a time.
+        if let old = groups.lastIndex(where: { o in
+          !o.active && o.ended.map { sweep - $0 <= Hoppers.evidence } == true
+            && abs(Double(o.spacing - group.spacing)) <= 0.05 * Double(group.spacing)
+            && Double(min(o.high, group.high) - max(o.low, group.low))
+              >= 0.5 * Double(min(o.high - o.low, group.high - group.low))
+        }) {
+          group.id = groups[old].id
+          group.began = min(group.began, groups[old].began)
+          group.runFirst = groups[old].runFirst
+          Hoppers.trace?("sweep \(sweep): it's group \(group.id) back")
+          groups[old] = group
+          taken.formUnion(on.map(\.id))
+          continue
+        }
         next += 1
         groups.append(group)
         taken.formUnion(on.map(\.id))
@@ -317,18 +366,38 @@ public enum Hoppers {
       return groups != before
     }
 
-    /// A group's row from its channels.
-    func describe(_ id: Int, _ members: [Member], stats: Stats, rule: Rule, runFirst: Date, raster: Raster?) -> Group {
+    /// A group's row from its channels, and every channel at its level within its band (`band`): its channels are
+    /// the raster's channels any of them is on, and it began when the first of them was first seen.
+    func describe(
+      _ id: Int, _ members: [Member], band: [Member], stats: Stats, rule: Rule, runFirst: Date, raster: Raster?
+    ) -> Group {
       let sorted = members.sorted { $0.frequency < $1.frequency }
       let spacing = raster.map { Int64($0.spacing.rounded()) } ?? 0
-      let channels = raster.map { r in Set(members.map { r.index($0.frequency) }).count } ?? members.count
-      let began = members.compactMap(\.firstSeen).min() ?? runFirst
-      return Group(
-        id: id, members: sorted.map(\.id), low: sorted.first?.frequency ?? 0, high: sorted.last?.frequency ?? 0,
+      let onSlots = raster.map { r in members.filter { r.fits($0.frequency) }.map { r.index($0.frequency) } } ?? []
+      // Within its range: a stray beyond its end channels isn't a channel of it.
+      let slots = raster.map { r in
+        Set((members + band).map { r.index($0.frequency) }.filter {
+          $0 >= (onSlots.min() ?? .min) && $0 <= (onSlots.max() ?? .max)
+        })
+      } ?? []
+      let channels = raster == nil ? members.count : slots.count
+      let began = (members + band).compactMap(\.firstSeen).min() ?? runFirst
+      // Its range from its raster's lowest and highest channels, each where its rows on it are: a row between two
+      // channels, nearer the edge, isn't its end.
+      func slot(_ k: Int?) -> Int64? {
+        guard let raster, let k else { return nil }
+        let on = members.filter { raster.index($0.frequency) == k && raster.fits($0.frequency) }.map(\.frequency)
+        return on.isEmpty ? nil : on.reduce(0, +) / Int64(on.count)
+      }
+      var group = Group(
+        id: id, members: sorted.map(\.id), low: slot(onSlots.min()) ?? sorted.first?.frequency ?? 0,
+        high: slot(onSlots.max()) ?? sorted.last?.frequency ?? 0,
         spacing: spacing, channels: channels, level: Hoppers.median(members.map(\.level)) ?? 0,
         seenShare: stats.union, channelShare: stats.channel, together: stats.together, columnHertz: rule.columnHertz,
         began: began,
         runFirst: runFirst, runLast: runFirst)
+      group.origin = raster?.origin ?? Double(group.low)
+      return group
     }
   }
 
@@ -361,6 +430,10 @@ public enum Hoppers {
 
   /// Channels at a regular spacing: `origin` plus a whole number of `spacing`s, each within a column.
   struct Raster: Equatable {
+    /// The share of a system's channels on its raster: 60 %. An RFD40's channels, placed from a few hundred sweeps'
+    /// sightings at an RBW of 300 kHz, fitted 30 of 46 at best; the chance test below is what keeps scattered signals
+    /// off a raster.
+    static let share = 0.6
     var origin: Double
     var spacing: Double
     var columnHertz: Double
@@ -387,20 +460,22 @@ public enum Hoppers {
     }
 
     /// The raster most of `members` sit on: the widest spacing (two columns at least, as a raster of one column fits
-    /// anything) that puts 70 % of them within a column of a channel, with the origin where they sit within it (their
-    /// circular mean), the spacing then refined by least squares. A narrower spacing always fits as many (half of it
-    /// fits all the same), and a reader's sidebands, beside its channels, fit none. Nil when none does.
+    /// anything) that puts 60 % of them (`share`) within a column of a channel, at the phase within a column of their
+    /// circular mean that puts the most on it, the origin and spacing then refined by least squares. A narrower
+    /// spacing always fits as many (half of it fits all the same), and a reader's sidebands, beside its channels, fit
+    /// none. Nil when none does.
     static func fit(_ members: [Member], columnHertz: Double) -> Raster? {
       guard columnHertz > 0 else { return nil }
       let columns = members.map { Double($0.frequency) / columnHertz }.sorted()
       guard columns.count >= 2, let lowest = columns.first, let highest = columns.last else { return nil }
-      let needed = Int((0.7 * Double(columns.count)).rounded(.up))
+      let needed = Int((Self.share * Double(columns.count)).rounded(.up))
       // Wide enough for 8 channels across the members, down to 2 columns, a twentieth of a column at a time.
       var spacing = (highest - lowest) / 7
       // So many spacings tried, one fits most of a few scattered tops by chance (11 tops of a 2.4 GHz band's
       // bursts, 1.3 MHz apart): a raster counts only where that many on it would happen by chance under 1 % of the
       // time over all the spacings tried.
-      let tries = max(1.0, (spacing - 2) / 0.05)
+      // Each spacing tried at 9 phases, within a column of the circular mean.
+      let tries = max(1.0, (spacing - 2) / 0.05) * 9
       while spacing >= 2 {
         var sx = 0.0
         var sy = 0.0
@@ -411,20 +486,30 @@ public enum Hoppers {
         }
         var phase = atan2(sy, sx) / (2 * .pi) * spacing
         if phase < 0 { phase += spacing }
-        let on = columns.filter { abs(remainder($0 - phase, spacing)) <= 1 }
-        if on.count >= needed, Self.chance(on.count, of: columns.count, p: min(1, 2 / spacing)) * tries < 0.01,
-          let first = on.first
-        {
-          var num = 0.0
-          var den = 0.0
-          for c in on {
-            let k = ((c - first) / spacing).rounded()
-            guard k != 0 else { continue }
-            num += k * (c - first)
-            den += k * k
-          }
-          let refined = den > 0 ? num / den : spacing
-          return Raster(origin: first * columnHertz, spacing: refined * columnHertz, columnHertz: columnHertz)
+        // The phase within a column of the circular mean that puts the most on it: a few channels placed between
+        // two pull the mean off the rest.
+        let mean = phase
+        var on: [Double] = []
+        for step in [0, -1, 1, -2, 2, -3, 3, -4, 4] {
+          let trial = mean + Double(step) / 4
+          let fitting = columns.filter { abs(remainder($0 - trial, spacing)) <= 1 }
+          if fitting.count > on.count { (on, phase) = (fitting, trial) }
+        }
+        if on.count >= needed, Self.chance(on.count, of: columns.count, p: min(1, 2 / spacing)) * tries < 0.01 {
+          // Origin and spacing by least squares over the channels on it, column = origin + k × spacing: a raster
+          // through one channel moved with that channel's stray.
+          let ks = on.map { (($0 - phase) / spacing).rounded() }
+          let n = Double(on.count)
+          let (mk, mc) = (ks.reduce(0, +) / n, on.reduce(0, +) / n)
+          let skk = ks.reduce(0) { $0 + ($1 - mk) * ($1 - mk) }
+          let skc = zip(ks, on).reduce(0) { $0 + ($1.0 - mk) * ($1.1 - mc) }
+          let refined = skk > 0 ? skc / skk : spacing
+          let fitted = Raster(
+            origin: (mc - refined * mk) * columnHertz, spacing: refined * columnHertz, columnHertz: columnHertz)
+          // Kept only if it keeps as many on it: a few strays at the band's ends tilt the line.
+          let kept = members.filter { fitted.fits($0.frequency) }.count
+          return kept >= on.count
+            ? fitted : Raster(origin: phase * columnHertz, spacing: spacing * columnHertz, columnHertz: columnHertz)
         }
         spacing -= 0.05
       }
@@ -502,65 +587,145 @@ public enum Hoppers {
 }
 
 extension Hoppers {
-  /// The narrow tops of the held line, followed sweep by sweep, each with its sightings: the channels a hopper is
-  /// looked for among. They're kept apart from the side list's rows, which open on a signal seen in two sweeps of three:
-  /// a hopper's channel, caught in about one sweep of fifty, rarely would.
+  /// The narrow tops of the sweeps themselves, followed sweep by sweep, each with its sightings: the channels a hopper
+  /// is looked for among. Never the held line's: what Peak hold time keeps (a minute, a day) mustn't decide whether a
+  /// system is found, and a day's hold of a reader's fifty channels ran its neighbours together. They're kept apart
+  /// from the side list's rows, which open on a signal seen in two sweeps of three: a hopper's channel, caught in about
+  /// one sweep of fifty, rarely would.
+  ///
+  /// A channel is what its strongest sightings say, and where most of them agree. A reader's hop at −8 dBm stood with
+  /// tops 30 to 40 dB under it about 0.46 and 0.81 MHz below it, on or beside its neighbours' channels (an RFD40 on the
+  /// bench, RBW 300 kHz): the middle of every sighting put a channel's level anywhere between, and those tops counted
+  /// as its neighbours' hops.
   public struct Channels: Sendable {
     public struct Channel: Equatable, Sendable {
       public var id: Int
-      /// Its column from the graph's left, and its held row there.
+      /// Its column from the graph's left (`position`, rounded), and its level as a row: the strongest of its latest
+      /// sightings.
       public var column: Int
       public var row: Int
       public var bits = SweepBits()
       public var firstSeen: Date?
       /// The sweep it was found in.
       var created = 0
+      /// Where it is: the mean of its latest strong sightings' middles (within Minimum height of its level) where most
+      /// of them agree, within a column.
+      var position: Double
+      /// Its latest sightings, the newest last.
+      var recent: [Sighting] = []
+      /// The Minimum height in rows its sightings were last judged by.
+      var minimum = 0
+
+      /// Its strong sightings (within Minimum height of its level) where most of them agree, within a column.
+      var agreeing: [Sighting] {
+        let best = recent.map(\.row).min() ?? row
+        let strong = recent.filter { $0.row - best <= minimum }
+        return strong.map { s in strong.filter { abs($0.column - s.column) <= 1 } }.max { $0.count < $1.count } ?? []
+      }
+
+      /// Its level and place from its sightings. Where most strong sightings agree, within a column: a hop caught as
+      /// it began or ended during the sweep's pass stands anywhere within the RBW (two thirds of an RFD40's at 300
+      /// kHz did), one caught whole at its channel (the rest, within half a column of it).
+      mutating func settle(minimum: Int) {
+        self.minimum = minimum
+        row = recent.map(\.row).min() ?? row
+        let agreeing = self.agreeing
+        if !agreeing.isEmpty { position = agreeing.map(\.column).reduce(0, +) / Double(agreeing.count) }
+        column = Int(position.rounded())
+      }
+    }
+
+    struct Sighting: Equatable, Sendable {
+      var column: Double
+      var row: Int
     }
 
     public private(set) var channels: [Channel] = []
     private var next = 1
     /// How far a top may be from a channel's column and be it: the side list's reach.
     static let reach = 2
+    /// The sightings a channel's level and position are taken from.
+    static let sightings = 32
 
     public init() {}
 
     public mutating func clear() { self = Channels() }
 
-    /// After the sweep numbered `sweep`: `tops`, the held line's tops (columns from the graph's left) standing
-    /// Minimum height over the floor and their valleys; `liveTops`, the sweep's own tops, the same way; `held`, the
-    /// held line's rows; `rbwColumns`, the RBW in columns where known. Tops inside a plateau, unless they stand on it
-    /// as spikes, aren't channels. Of held tops closer than an RBW, the strongest is the channel: a reader's sidebands
-    /// beside its channel, found first, put a channel half a spacing off its raster. A channel is seen when one of the
-    /// sweep's own tops is within `reach` of it: a strong hop's skirts stood Minimum height over the floor channels
-    /// away, and one hop was taken for several channels seen together. One not seen for 256 sweeps goes.
+    /// After the sweep numbered `sweep`: `liveTops`, the sweep's own tops (columns from the graph's left) standing
+    /// Minimum height (`minimum` rows) over its floor and their valleys, and `liveRows`, its rows; `rbwColumns`, the
+    /// RBW in columns where known. Tops inside a plateau, unless they stand on it as spikes, aren't channels. Of the
+    /// sweep's tops closer than an RBW, the strongest is the hop: a reader's sidebands stand beside its channel. A top
+    /// within an RBW of a channel is that channel's, and the channel is seen when it's within Minimum height of the
+    /// channel's level. One not seen for 256 sweeps goes.
     public mutating func update(
-      tops: [Int], liveTops: [Int], held: [Int?], plateaus: [Plateaus.Plateau] = [], rbwColumns: Double? = nil,
+      liveTops: [Int], liveRows: [Int?], minimum: Int, plateaus: [Plateaus.Plateau] = [], rbwColumns: Double? = nil,
       sweep: Int, time: Date
     ) {
-      let apart = max(Self.reach, Int((rbwColumns ?? 0).rounded(.up)))
-      func row(_ c: Int) -> Int { held.indices.contains(c) ? held[c] ?? Int.max : Int.max }
-      for top in tops.sorted(by: { row($0) < row($1) }) {
+      let apart = Double(max(Self.reach, Int((rbwColumns ?? 0).rounded(.up))))
+      func row(_ c: Int) -> Int { liveRows.indices.contains(c) ? liveRows[c] ?? Int.max : Int.max }
+      var hops: [Int] = []
+      for top in liveTops.sorted(by: { row($0) < row($1) }) where row(top) < Int.max {
         if plateaus.contains(where: { $0.covers(top) && !$0.spikes.contains(where: { abs($0 - top) <= Self.reach }) }) {
           continue
         }
-        if let i = channels.firstIndex(where: { abs($0.column - top) <= apart }) {
-          // A stronger top beside a channel: the channel is there.
-          if row(top) < row(channels[i].column) - 1 { channels[i].column = top }
-          continue
+        if !hops.contains(where: { Double(abs($0 - top)) <= apart }) { hops.append(top) }
+      }
+      // A hop's middle: halfway between where it falls 3 dB under its top on either side. Its top's own column is
+      // chance where an RBW wider than a few columns flattens it (±3 columns at 300 kHz on 26 MHz).
+      func middle(_ c: Int) -> Double {
+        let limit = row(c) + max(1, minimum / 2)
+        var (low, high) = (c, c)
+        while low > 0, row(low - 1) <= limit { low -= 1 }
+        while high < liveRows.count - 1, row(high + 1) <= limit { high += 1 }
+        return Double(low + high) / 2
+      }
+      var seen = Set<Int>()
+      var taken = Set<Int>()
+      for top in hops {
+        let r = row(top)
+        let hop = middle(top)
+        let i: Int
+        if let near = channels.indices
+          .filter({ abs(channels[$0].position - hop) <= apart && !taken.contains($0) })
+          .min(by: { abs(channels[$0].position - hop) < abs(channels[$1].position - hop) })
+        {
+          i = near
+        } else {
+          channels.append(
+            Channel(id: next, column: Int(hop.rounded()), row: r, created: sweep, position: hop))
+          next += 1
+          i = channels.count - 1
         }
-        var channel = Channel(id: next, column: top, row: row(top))
-        channel.created = sweep
-        channels.append(channel)
-        next += 1
+        taken.insert(i)
+        channels[i].recent.append(Sighting(column: hop, row: r))
+        if channels[i].recent.count > Self.sightings { channels[i].recent.removeFirst() }
+        channels[i].settle(minimum: minimum)
+        if r - channels[i].row <= minimum { seen.insert(i) }
       }
       for i in channels.indices {
-        let c = channels[i].column
-        let seen = liveTops.contains { abs($0 - c) <= Self.reach }
-        channels[i].bits.record(seen, at: sweep)
-        if seen, channels[i].firstSeen == nil { channels[i].firstSeen = time }
-        let heldLo = max(0, c - 1)
-        let heldHi = min(held.count - 1, c + 1)
-        if heldLo <= heldHi, let row = held[heldLo...heldHi].compactMap({ $0 }).min() { channels[i].row = row }
+        channels[i].bits.record(seen.contains(i), at: sweep)
+        if seen.contains(i), channels[i].firstSeen == nil { channels[i].firstSeen = time }
+      }
+      // Two channels closer than an RBW are one: a top within an RBW of a channel is its. One made early of a hop's
+      // stray sightings, before its channel had a place, stood halfway between two (seven of an RFD40's 50 did):
+      // it joins the one its sightings agree with less than the other's do.
+      var k = 0
+      while k < channels.count {
+        if let j = channels.indices.first(where: {
+          $0 != k && abs(channels[$0].position - channels[k].position) <= apart
+        }) {
+          let (keep, drop) = channels[k].agreeing.count >= channels[j].agreeing.count ? (k, j) : (j, k)
+          let gone = channels[drop]
+          channels[keep].bits.merge(gone.bits)
+          channels[keep].recent = Array((channels[keep].recent + gone.recent).suffix(Self.sightings))
+          channels[keep].firstSeen = [channels[keep].firstSeen, gone.firstSeen].compactMap { $0 }.min()
+          channels[keep].created = min(channels[keep].created, gone.created)
+          channels[keep].settle(minimum: minimum)
+          channels.remove(at: drop)
+          k = 0
+          continue
+        }
+        k += 1
       }
       channels.removeAll { ch in
         sweep - ch.created >= SweepBits.capacity - 1
@@ -570,10 +735,13 @@ extension Hoppers {
 
     /// The channels as members for `Tracker.update`: `frequency` and `level` give a column's hertz and a row's level.
     public func members(frequency: (Int) -> Int64, level: (Int) -> Double) -> [Member] {
-      channels.map {
-        Member(
-          id: $0.id, column: Double($0.column), frequency: frequency($0.column), level: level($0.row), bits: $0.bits,
-          firstSeen: $0.firstSeen)
+      channels.map { ch in
+        // Its fractional column's hertz, between its columns'.
+        let c = Int(ch.position.rounded(.down))
+        let f = Double(frequency(c)) + (ch.position - Double(c)) * Double(frequency(c + 1) - frequency(c))
+        return Member(
+          id: ch.id, column: ch.position, frequency: Int64(f.rounded()), level: level(ch.row), bits: ch.bits,
+          firstSeen: ch.firstSeen)
       }
     }
   }

@@ -166,5 +166,13 @@ extension PeakLog {
     for i in entries.indices where entries[i].system == nil && entries[i].width == nil {
       if let group = found.group(at: entries[i].column) { entries[i].group = group.id }
     }
+    // A system began when the first of its channels was first seen, its channels' rows among them.
+    for i in entries.indices where entries[i].system != nil {
+      let id = entries[i].group
+      let earliest = entries.filter { $0.system == nil && $0.group == id }.map(\.shownTime).min()
+      if let earliest, earliest < entries[i].time {
+        (entries[i].time, entries[i].began) = (earliest, earliest)
+      }
+    }
   }
 }

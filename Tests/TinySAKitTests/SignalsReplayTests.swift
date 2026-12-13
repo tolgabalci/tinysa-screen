@@ -29,7 +29,7 @@ final class SignalsReplayTests: XCTestCase {
         let debugAt = ProcessInfo.processInfo.environment["SIGNALS_DEBUG"].flatMap(Int.init)
         for (n, sweep) in sweeps.enumerated() {
           Plateaus.trace = n == debugAt.map({ min($0, sweeps.count - 1) }) ? { SignalsReplay.report("    \($0)") } : nil
-          let rule = Plateaus.Rule(minimum: sweep.minimum, rbwColumns: part.rbwColumns)
+          let rule = Plateaus.Rule(minimum: sweep.minimum)
           let found = tracker.update(
             held: sweep.held, floor: sweep.floor, rule: rule, live: sweep.live, liveFloor: sweep.liveFloor)
           numbers.formUnion(found.map(\.number))
@@ -109,6 +109,115 @@ final class SignalsReplayTests: XCTestCase {
       }
     }
   }
+  /// Why a hopping system forms or doesn't, sweep by sweep, through the side list itself (`PeakLog`), with the hold
+  /// keeping `SIGNALS_WINDOW` seconds (60 by default, 0 for until cleared): the held line's tops, the channels, the
+  /// plateaus, the largest level cluster, its raster and statistics, and the first test it fails, every
+  /// `SIGNALS_EVERY` sweeps (25). `SIGNALS_DUMP` (a spacing in hertz) lists the channels at the end, each with how far
+  /// it sits off a raster that far apart.
+  func testHoppersDiagnosis() throws {
+    let seconds = ProcessInfo.processInfo.environment["SIGNALS_WINDOW"].flatMap(Double.init) ?? 60
+    let every = ProcessInfo.processInfo.environment["SIGNALS_EVERY"].flatMap(Int.init) ?? 25
+    for url in try recordings() {
+      for part in try SignalsReplay.parts(of: url) {
+        var log = PeakLog()
+        log.rbw = part.rbw
+        var failures: [String: Int] = [:]
+        var formedAt: Int?
+        var n = 0
+        Hoppers.trace = { SignalsReplay.report("    \($0)") }
+        defer { Hoppers.trace = nil }
+        SignalsReplay.report(
+          String(
+            format: "%@ %.3f–%.3f MHz, %d pictures, RBW %@, hold %.0f s", url.lastPathComponent,
+            Double(part.scale.start) / 1e6, Double(part.scale.stop) / 1e6, part.frames.count,
+            part.rbw.map { Plateaus.widthText($0) } ?? "unread", seconds))
+        SignalsReplay.states(of: part, window: seconds > 0 ? seconds : nil) { state, _ in
+          log.update(with: state)
+          guard let scale = state.scale else { return }
+          let signals = log.signals
+          let last = signals.sweeps - 1
+          guard last >= 0 else { return }
+          let rule = Hoppers.Rule(
+            minimum: Double(state.minimumRows) * abs(scale.perRow), columnHertz: part.columnHertz)
+          let window = max(0, last - rule.window + 1)...last
+          let members = signals.channels.members(
+            frequency: { scale.frequency(column: $0 + part.graph.left, of: part.graph) },
+            level: { scale.level(atRow: Double($0)) })
+          let seenInWindow = members.filter { $0.bits.count(in: window) > 0 }
+          let candidates = seenInWindow.filter { (Hoppers.share($0, in: window) ?? 1) < 0.5 }
+          let clusters = Hoppers.levelClusters(candidates, within: rule.minimum).sorted { $0.count > $1.count }
+          var why = "no cluster"
+          var detail = ""
+          if let cluster = clusters.first {
+            if cluster.count < 8 {
+              why = "cluster under 8"
+            } else if let raster = Hoppers.Raster.fit(cluster, columnHertz: rule.columnHertz) {
+              let on = cluster.filter { raster.fits($0.frequency) }
+              let stats = Hoppers.Stats(on, window: window)
+              let tolerance = Hoppers.tolerance(stats.union)
+              let run = stats.run(tolerance: tolerance)
+              detail = String(
+                format: " raster %@ fits %d; sweeps %d, together %.2f, union %.2f (lower %.2f), channel %.3f, "
+                  + "evenness %.2f, run %d", Hoppers.spacingText(Int64(raster.spacing)), on.count, stats.sweeps,
+                stats.together, stats.union, stats.unionLowerBound, stats.channel, stats.evenness, run?.count ?? 0)
+              why =
+                on.count < 8 || Double(on.count) < Hoppers.Raster.share * Double(cluster.count) ? "raster fits too few"
+                : stats.sweeps < Hoppers.evidence ? "under 30 sweeps"
+                : stats.together > 2.5 ? "together over 2.5"
+                : stats.unionLowerBound < 0.5 ? "union's lower bound under 0.5"
+                : stats.union < 3 * stats.channel ? "union under 3 channels"
+                : stats.evenness < 0.8 ? "evenness under 0.8"
+                : (run?.count ?? 0) < 10 ? "run under 10"
+                : last - (run?.upperBound ?? Int.min) > tolerance ? "run ended" : "passes"
+            } else {
+              why = "no raster"
+            }
+          }
+          if !signals.hoppers.active.isEmpty {
+            why = "active"
+            if formedAt == nil { formedAt = last }
+          }
+          failures[why, default: 0] += 1
+          if n % every == 0 {
+            let plateaus = log.lastSignals.plateaus
+            let widths = plateaus.map { Plateaus.widthText($0.width * part.columnHertz, cut: $0.cut) }
+            SignalsReplay.report(
+              "  sweep \(last): \(members.count) channels, \(seenInWindow.count) seen in the window, "
+                + "\(candidates.count) candidates, clusters \(clusters.prefix(3).map(\.count)), plateaus \(widths), "
+                + "rows \(log.entries.filter(\.present).count) open: \(why)\(detail)")
+          }
+          n += 1
+        }
+        SignalsReplay.report(
+          "  formed at sweep \(formedAt.map(String.init) ?? "never") of \(n); by sweep: "
+            + failures.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))
+        for g in log.signals.hoppers.groups {
+          SignalsReplay.report("  #\(g.id) \(g.text.range), \(g.text.detail), \(g.active ? "active" : "ended")")
+        }
+        if let spacing = ProcessInfo.processInfo.environment["SIGNALS_DUMP"].flatMap(Double.init) {
+          let scale = part.scale
+          // Each channel, by frequency: its level, its sightings, and how far it sits off a raster `spacing` hertz
+          // apart through the channels' circular mean.
+          let channels = log.signals.channels.channels.sorted { $0.column < $1.column }
+          let hertz = channels.map { Double(scale.frequency(column: $0.column + part.graph.left, of: part.graph)) }
+          var (sx, sy) = (0.0, 0.0)
+          for h in hertz { sx += cos(2 * .pi * h / spacing); sy += sin(2 * .pi * h / spacing) }
+          let phase = atan2(sy, sx) / (2 * .pi) * spacing
+          for (c, h) in zip(channels, hertz) {
+            SignalsReplay.report(
+              String(
+                format: "    %.3f MHz, %.1f dBm, seen %d, off the raster %+.0f kHz", h / 1e6,
+                scale.level(atRow: Double(c.row)), c.bits.seenCount, remainder(h - phase, spacing) / 1e3))
+          }
+        }
+        let open = log.entries.filter { $0.system == nil }
+        SignalsReplay.report(
+          "  rows: \(open.count), \(open.filter { $0.width != nil }.count) wideband, "
+            + "\(open.filter { $0.group != nil }.count) in a system")
+      }
+    }
+  }
+
   /// Each band through the side list itself (`PeakLog`): its rows at the end, the wideband ones with their widths, and
   /// the hopping systems.
   func testSideListOnRecordings() throws {

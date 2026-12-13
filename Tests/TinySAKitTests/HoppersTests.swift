@@ -291,20 +291,32 @@ final class HoppersTests: XCTestCase {
     XCTAssertEqual(Hoppers.spacingText(25_000), "25 kHz")
   }
 
-  /// A reader's channel and its sideband an RBW apart are one channel, at the stronger top, whichever came first; and
-  /// a channel is seen by a top of the sweep's own at it, not by a strong hop's skirt beside it.
-  func testChannelsTakeTheStrongerTopAndTheSweepsTops() {
-    var held = [Int?](repeating: 200, count: 450)
-    held[104] = 120  // a sideband
-    held[100] = 60  // the channel
-    held[109] = 70  // the next channel
+  /// Channels come from the sweeps' own tops, never the held line. A reader's channel and its sideband an RBW apart
+  /// are one channel, at the stronger top, whichever was seen first; a channel's level is its strongest sighting's;
+  /// a top far under that (a stronger hop's satellite on it) isn't the channel seen; and a strong hop's skirt beside a
+  /// channel, not a top, isn't either.
+  func testChannelsComeFromTheSweepsTops() {
     var channels = Hoppers.Channels()
     let t = Date(timeIntervalSinceReferenceDate: 0)
-    channels.update(tops: [104], liveTops: [], held: held, rbwColumns: 5.2, sweep: 0, time: t)
-    channels.update(tops: [104, 100, 109], liveTops: [100], held: held, rbwColumns: 5.2, sweep: 1, time: t)
+    func sweep(_ tops: [Int: Int], skirt: [Int: Int] = [:], _ n: Int) {
+      var rows = [Int?](repeating: 200, count: 450)
+      for (c, r) in tops.merging(skirt, uniquingKeysWith: { a, _ in a }) { rows[c] = r }
+      channels.update(liveTops: Array(tops.keys), liveRows: rows, minimum: 15, rbwColumns: 5.2, sweep: n, time: t)
+    }
+    sweep([104: 120], 0)  // a sideband alone
+    sweep([104: 120, 100: 60], 1)  // the hop, its sideband beside it
+    sweep([109: 70], skirt: [100: 150], 2)  // the next channel, the last one's skirt under it
+    sweep([101: 64], 3)
+    sweep([99: 62], 4)
+    sweep([109: 140], 5)  // 70 rows under the channel's level: a satellite of a hop elsewhere
     XCTAssertEqual(channels.channels.map(\.column).sorted(), [100, 109])
-    let seen = channels.channels.filter { $0.bits.seen(at: 1) }.map(\.column)
-    XCTAssertEqual(seen, [100], "the hop at 100, its skirt over 109 no sighting")
+    let first = channels.channels.first { $0.column == 100 }
+    XCTAssertEqual(first?.row, 60, "the strongest of its sightings")
+    XCTAssertEqual(channels.channels.filter { $0.bits.seen(at: 1) }.map(\.column), [100], "one hop, one channel")
+    XCTAssertEqual(channels.channels.filter { $0.bits.seen(at: 2) }.map(\.column), [109], "no sighting by a skirt")
+    XCTAssertTrue(channels.channels.allSatisfy { !$0.bits.seen(at: 5) }, "no sighting by a satellite")
+    let members = channels.members(frequency: { Int64($0) * 1000 }, level: { -Double($0) })
+    XCTAssertEqual(members.first { $0.id == first?.id }?.frequency, 100_000, "the mean of 100, 101 and 99")
   }
 
   func testSweepBits() {

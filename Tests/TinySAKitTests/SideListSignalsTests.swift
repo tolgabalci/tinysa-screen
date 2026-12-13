@@ -45,7 +45,7 @@ final class SideListSignalsTests: XCTestCase {
     sweep.left = graph.left
     let group = Hoppers.Group(
       id: 1, members: [1, 2], low: 902_750_000, high: 927_250_000, spacing: 500_000, channels: 47, level: -30.5,
-      seenShare: 0.92, channelShare: 0.02, together: 1.1, columnHertz: 26e6 / 450, began: start,
+      seenShare: 0.92, channelShare: 0.02, together: 1.1, columnHertz: 26e6 / 450, began: start.addingTimeInterval(60),
       runFirst: start, runLast: start.addingTimeInterval(3480))
     sweep.groups = [group]
     sweep.channelColumns = [1: [43, 52]]
@@ -53,6 +53,7 @@ final class SideListSignalsTests: XCTestCase {
     XCTAssertEqual(log.entries.count, 4)
     guard let system = log.entries.first(where: { $0.system != nil }) else { return XCTFail("no system row") }
     XCTAssertEqual(system.system?.range, "902.75–927.25 MHz")
+    XCTAssertEqual(system.shownTime, start, "from its channels' rows, the earliest")
     XCTAssertEqual(PeakLog.afterFrequency(system), "47 ch, 0.5 MHz")
     XCTAssertEqual(PeakLog.lasted(system), "+ 58 mins")
     XCTAssertEqual(log.entries.filter { $0.group == 1 }.count, 3, "the system's row and its two channels")

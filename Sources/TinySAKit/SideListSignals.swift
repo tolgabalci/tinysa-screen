@@ -73,13 +73,10 @@ public struct SideListSignals: Sendable {
     for p in out.plateaus where born[p.number] == nil { born[p.number] = time }
     out.born = born
     if !live.isEmpty {
-      // The held line's tops, every one standing Minimum height, whatever the labels' bar.
-      let tops = PeakHold.liveTops(
-        state.rows, graph: state.graph, scale: scale,
-        rule: PeakRule(minimumHeight: Double(state.minimumRows) * abs(scale.perRow), relativeHeight: 0)
-      ).map { $0 - state.graph.left }
+      // The sweep's own tops: the held line's would make what Peak hold time keeps decide the channels.
       channels.update(
-        tops: tops, liveTops: state.liveTops.map { $0 - state.graph.left }, held: state.rows, plateaus: out.plateaus,
+        liveTops: state.liveTops.map { $0 - state.graph.left }, liveRows: live, minimum: state.minimumRows,
+        plateaus: out.plateaus,
         rbwColumns: rbwColumns, sweep: sweeps, time: time)
       let members = channels.members(
         frequency: { scale.frequency(column: $0 + state.graph.left, of: state.graph) },
