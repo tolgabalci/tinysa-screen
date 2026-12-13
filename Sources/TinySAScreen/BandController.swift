@@ -319,6 +319,7 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
             self.original = change.before
           }
           self.lastSpan = change.after
+          self.spanMayHaveChanged()  // the band set is checked, whether or not the screen's labels are read yet
           if let leftOn {
             self.view.flash(Self.bandWaits(leftOn), for: 8)
           } else {

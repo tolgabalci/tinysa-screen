@@ -278,6 +278,11 @@ public final class SetupKeeper: @unchecked Sendable {
     if readingsLost { onReadingsLost?() }
   }
 
+  /// The span the analyzer sweeps as last known: the set-up's as read, or the session's own where it's newer (the Band
+  /// menu, Custom Span, a program's `sweep`). The set-up's alone still said the span of the launch's read after a band
+  /// was chosen, and the Band menu checked that band while the screen's labels went unread (1.8.0).
+  public var span: SweepRange? { withSessionSpan(state).span }
+
   /// `state` with the session's own span where it's newer (set by the Band menu, Custom Span, a program's `sweep` or a
   /// recording with a span of its own, after the read).
   private func withSessionSpan(_ state: AnalyzerSetup.State) -> AnalyzerSetup.State {

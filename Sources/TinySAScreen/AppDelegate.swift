@@ -206,7 +206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return self?.peakHold.state?.scale.map { SweepRange(start: $0.start, stop: $0.stop) }
     }
     // The span the analyzer itself gave or was set to, for the Band menu's checkmark beside the screen's.
-    bands.analyzerSpan = { [weak self] in self?.setupKeeper?.state.span }
+    bands.analyzerSpan = { [weak self] in self?.setupKeeper?.span }
     bands.locked = { [weak self] in self?.programLock }  // a program holding the analyzer: Set and bands locked
     // A span set: the analyzer's markers drawn on it are waited for a moment before none count as gone.
     bands.spanSet = { [weak self] in self?.markersSettled() }
