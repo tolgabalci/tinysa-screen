@@ -77,6 +77,26 @@
       return window
     }
 
+    /// What VoiceOver says of a row names a hopping system and its channels, and a wide signal's width, and its state
+    /// says whether a system's channels show.
+    func testARowsSpokenWordsNameASystemAndAWidth() {
+      let list = PeakList()
+      list.marksShown = false
+      for i in 0..<2 { list.update(state(80 + i * 90, Double(i) * 5, level: -40, number: i + 1)) }
+      var wide = list.shown.entries[0]
+      wide.width = 78_000_000
+      XCTAssertTrue(PeakListView.spoken(wide, list: list, new: false).contains("78 MHz wide"))
+      var system = list.shown.entries[1]
+      system.system = PeakLog.Entry.System(range: "902.75–927.25 MHz", detail: "47 ch, 0.5 MHz", tooltip: "")
+      system.group = 3
+      XCTAssertTrue(
+        PeakListView.spoken(system, list: list, new: true).contains("hopping system, 47 channels, 0.5 MHz apart"),
+        PeakListView.spoken(system, list: list, new: true))
+      XCTAssertTrue(PeakListView.spokenState(system, list: list).hasSuffix("channels hidden"))
+      list.toggle(group: 3)
+      XCTAssertTrue(PeakListView.spokenState(system, list: list).hasSuffix("channels shown"))
+    }
+
     func settle(_ window: NSWindow) {
       for _ in 0..<6 {
         window.contentView?.layoutSubtreeIfNeeded()

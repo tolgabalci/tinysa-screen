@@ -1076,9 +1076,23 @@ struct PeakListView: View {
   /// list shows numbers, its time and how long it lasted, its frequency and its level.
   static func spoken(_ entry: PeakLog.Entry, list: PeakList, new: Bool) -> String {
     let time = PeakHold.clock(entry.shownTime, hours24: list.hours24) + (PeakLog.lasted(entry).map { " " + $0 } ?? "")
-    let parts = [new ? "New" : nil, list.numbered ? "\(entry.number)" : nil, time, PeakList.frequencyText(entry),
+    // What the lighter words after the frequency say, in words: a hopping system and its channels, a signal's width.
+    var kind: String?
+    if let system = entry.system {
+      kind = "hopping system, " + system.detail.replacingOccurrences(of: " ch,", with: " channels,") + " apart"
+    } else if let width = PeakList.afterFrequency(entry) {
+      kind = width + " wide"
+    }
+    let parts = [new ? "New" : nil, list.numbered ? "\(entry.number)" : nil, time, PeakList.frequencyText(entry), kind,
       entry.dBm + " " + list.shown.unit]
     return parts.compactMap { $0 }.joined(separator: ", ")
+  }
+
+  /// A row's state for VoiceOver, its value: labelled on the screen, seen now, or ended; a system's channels shown or not.
+  static func spokenState(_ entry: PeakLog.Entry, list: PeakList) -> String {
+    let state = entry.held ? "labelled" : entry.present ? "seen now" : "ended"
+    guard entry.system != nil, let group = entry.group else { return state }
+    return state + (list.expandedGroups.contains(group) ? ", channels shown" : ", channels hidden")
   }
 
   /// A row's tooltip: the marker or the peak, on the screen or not.
@@ -1152,6 +1166,8 @@ struct PeakListView: View {
       }
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(Self.spoken(entry, list: list, new: list.mark(entry.id).bar > 0))
+      .accessibilityValue(Self.spokenState(entry, list: list))
+      .modifier(ChannelsAction(group: group, list: list))
       .accessibilityAction(named: "Copy") { copy(from: entry) }
       .accessibilityAction(named: "Copy Frequency") { copyFrequency(from: entry) }
       .accessibilityAction(named: "Copy as CSV") { copyCSV(from: entry) }
@@ -2043,5 +2059,22 @@ struct HeaderLabelButton: View {
     .opacity(enabled ? 1 : 0.45)
     .onHover { hovering = $0 }
     .help(help)
+  }
+}
+
+/// A hopping system's row's Show Channels or Hide Channels for VoiceOver, as its triangle and menu have them; nothing on
+/// other rows.
+private struct ChannelsAction: ViewModifier {
+  let group: Int?
+  @ObservedObject var list: PeakList
+
+  func body(content: Content) -> some View {
+    if let group {
+      content.accessibilityAction(named: list.expandedGroups.contains(group) ? "Hide Channels" : "Show Channels") {
+        list.toggle(group: group)
+      }
+    } else {
+      content
+    }
   }
 }
