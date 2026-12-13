@@ -308,6 +308,20 @@ public final class PeakHold: @unchecked Sendable {
     }
   }
 
+  /// Settings › Peaks › Line at peak minimum turned on or off (`flatLine`): the line's threshold worked out again and
+  /// the custom labels kept or let go by it, drawn at once, paused or not (a paused hold takes in no sweep that would).
+  public func flatLineChanged() {
+    let state: State? = lock.locked {
+      guard var state = current else { return nil }
+      state.threshold = Self.thresholdRow(in: state, rule: labelRule)
+      let rule = picked(in: state)
+      state.peaks = number(byHand(rule, in: state), rule: rule, width: state.graph.right - state.graph.left)
+      current = state
+      return state
+    }
+    if let state { onChange?(state, nil) }
+  }
+
   /// When the latest sweep was taken in: what a new hold time counts the held levels' ages from.
   private var lastSweep: Date?
   /// The latest sweep's own levels, for a hold until cleared given a time (`window`).

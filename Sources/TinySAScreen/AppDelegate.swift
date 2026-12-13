@@ -1584,7 +1584,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // Settings › Peaks › Line at peak minimum: the held line drawn again as it now has it.
     if PeakHold.flatLine != Preferences.lineAtPeakMinimum {
       PeakHold.flatLine = Preferences.lineAtPeakMinimum
-      peaksChanged(peakHold.state)
+      peakHold.flatLineChanged()
     }
     let clicksOn = Preferences.controlEnabled
     view.controllable = status.controllable && clicksOn

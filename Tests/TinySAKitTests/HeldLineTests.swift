@@ -22,6 +22,20 @@ final class HeldLineTests: XCTestCase {
     XCTAssertEqual(PeakHold.handPick(at: 400, 192, in: held), .top(.init(column: 400, row: 190)), "a small top: labelled")
   }
 
+  /// Turned on with nothing coming in (peaks paused, or the analyzer paused): drawn at once, without a sweep.
+  func testTurnedOnTheLineDrawsAtOnce() {
+    PeakHold.flatLine = false
+    let hold = PeakHold()
+    hold.seed(state(rows(peaks: [(100, 60), (400, 190)])))
+    XCTAssertNil(hold.state?.threshold)
+    var drawn: PeakHold.State?
+    hold.onChange = { state, _ in drawn = state }
+    PeakHold.flatLine = true
+    hold.flatLineChanged()
+    XCTAssertEqual(drawn?.threshold, 200 - 14, "the line at the threshold, told at once")
+    XCTAssertEqual(hold.state?.threshold, 200 - 14)
+  }
+
   private let start = Date(timeIntervalSinceReferenceDate: 1000)
   private let graph = Graph(left: 30, right: 480, top: 0, bottom: 240, gridRows: Array(stride(from: 0, through: 240, by: 24)))
   /// +10 dBm at the top, 10 dB a division of 24 rows: 6 dB is 14 rows.
