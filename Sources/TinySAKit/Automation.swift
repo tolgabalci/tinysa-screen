@@ -1624,6 +1624,7 @@ public final class Automation: @unchecked Sendable {
     let started = Date()
     let t0 = Date()
     var touches = 0
+    var menusClosed = 0  // menus closed by the console's `menu`, no touch
     var nameCleared = false  // the name keyboard's name cleared (its ← held): the next ← closes it
     var versionTouched = false  // the Version screen touched: once, never again
     var touched: (state: ScreenState, part: [UInt32], at: Date)?
@@ -1658,7 +1659,9 @@ public final class Automation: @unchecked Sendable {
       case .graph:
         var reply = ControlReply(ok: true)
         reply.note =
-          touches == 0 ? "Nothing to close on the tinySA" : "Back on the graph after \(touches) touch\(touches == 1 ? "" : "es")"
+          touches > 0
+          ? "Back on the graph after \(touches) touch\(touches == 1 ? "" : "es")"
+          : menusClosed > 0 ? "Back on the graph, the menu closed" : "Nothing to close on the tinySA"
         reply.t0 = Self.seconds(t0)
         reply.t1 = Self.seconds(Date())
         return reply
@@ -1681,7 +1684,7 @@ public final class Automation: @unchecked Sendable {
           AnalyzerSetup.closesMenuByCommand(firmware: session.analyzer?.firmware),
           case .success(let run) = session.console(["menu"]), run.stopped == nil
         {
-          touches += 1
+          menusClosed += 1
           touched = (state, state.touchedPart(of: screen), Date())
           Thread.sleep(forTimeInterval: 0.4)
           continue
